@@ -59,10 +59,20 @@ describe("the inbox digest", () => {
     const later = await r.stub.inboxDigest(r.bind(MUSE), { limit: 10, after: again.rooms.cursor,
                                                           head_chars: 3 });
     expect(live(later.rooms.rows).map((row) => [row.row_id, row.head])).toEqual([["m2", "lat"]]);
-    for (const after of [0, "0".repeat(64)]) {
-      expect((await failure(() => r.stub.inboxDigest(r.bind(MUSE), { limit: 10,
-                                                                    after } as never))).code)
-        .toBe(after === 0 ? "invalid" : "cursor_invalid");
+    // None, as a client holding the tool's schema from before its cursor was opaque sends it
+    // (an integer, 0 at first) or a model does, reads from the start; a cursor no answer gave,
+    // of any type, is refused by name, saying what to send.
+    const whole = (await r.stub.inboxDigest(r.bind(MUSE), { limit: 10 })).rooms.rows;
+    for (const after of [0, "0", "", null]) {
+      expect((await r.stub.inboxDigest(r.bind(MUSE), { limit: 10, after } as never)).rooms.rows,
+             String(after)).toEqual(whole);
+    }
+    for (const after of [7, "0".repeat(64)]) {
+      const refused = await failure(() => r.stub.inboxDigest(r.bind(MUSE), { limit: 10,
+                                                                             after } as never));
+      expect([refused.code, refused.message]).toEqual(["cursor_invalid", "cursor_invalid: " +
+        "after is not a cursor an answer gave. Leave after out to read from the start, then " +
+        "pass back, as it was, the cursor the last answer gave"]);
     }
     // Mail is since its own acknowledged cursor.
     await r.ack(MUSE, first.mail.messages.at(-1)!.seq);
@@ -351,15 +361,17 @@ describe("the board digest", () => {
     expect(live((await r.stub.boardDigest(r.bind(MUSE), { limit: 5, after: done.cursor })).rows)
       .map((row) => [row.row_id, row.head])).toEqual([["t1", "claimed"]]);
     // A cursor is the object's own and the feed's: one made up, altered, a pull's, or a
-    // number, is refused by name.
+    // number no answer gave, is refused by name.
     const altered = (page.cursor[0] === "0" ? "1" : "0") + page.cursor.slice(1);
     const pulled = (await r.stub.collectionPull(r.bind(MUSE), { collection: "board",
                                                                 limit: 1 })).cursor;
-    for (const after of ["0".repeat(64), altered, pulled, 0]) {
+    for (const after of ["0".repeat(64), altered, pulled, 7]) {
       expect((await failure(() => r.stub.boardDigest(r.bind(MUSE), { limit: 1,
                                                                     after } as never))).code)
-        .toBe(after === 0 ? "invalid" : "cursor_invalid");
+        .toBe("cursor_invalid");
     }
+    expect((await r.stub.boardDigest(r.bind(MUSE), { limit: 1, after: 0 } as never)).rows)
+      .toEqual((await r.stub.boardDigest(r.bind(MUSE), { limit: 1 })).rows);
     for (const bad of [{ limit: 0 }, { limit: 1, head_chars: -1 }, {}]) {
       expect((await failure(() => r.stub.boardDigest(r.bind(MUSE), bad as never))).code)
         .toBe("invalid");

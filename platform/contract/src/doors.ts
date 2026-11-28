@@ -13,7 +13,8 @@
  *   doors' version before may still hand, taken and left out (`requestFields`). Each field's
  *   schema is its type (`fieldTypes`), which the doors' `/mcp` holds outside calls to and the
  *   owner's fields step every call (`requestFields`); a type the doors' version before may
- *   still hand, which the schema names no more, is listed beside it (`droppedTypes`).
+ *   still hand, which the schema names no more, is listed beside it (`droppedTypes`). A field
+ *   that takes a cursor an answer gave is listed as one (`cursors`), read by one rule.
  *
  * - its answer (`answer`), where the doors' code or the app they serve reads one field by
  *   field, or the sandbox's runner reads it as the doors relay it: the fields the owner
@@ -45,7 +46,9 @@
  * doors serve on `/mcp` and as `POST /api/tools/<name>` (`doors/src/tools.ts`): its capability
  * and its arguments are its door's own. Each tool's four hints are explicit (OpenAI's
  * directory requires three, and `idempotentHint`); none is open world, each confined to the
- * owner's own account; `room_post` is destructive, since a send cannot be taken back; no tool
+ * owner's own account; `room_post` is destructive, since a send cannot be taken back and mail
+ * to one of the owner's own agents starts its run; a write held to an etag, or resent with its
+ * client's id, is idempotent (a second is a conflict, or the same message or run); no tool
  * selects an operation. The run tools start an engine run in the owner's sandbox, so their
  * effects cannot be taken back; `code` (code mode) is a generic executor, never in
  * the directory profile. Descriptions say what a tool does and when to use it, never "always",
@@ -63,7 +66,7 @@ import profiles from "../profiles.json" with { type: "json" };
 import { actNamed, type Condition, isCondition } from "./acts.ts";
 import { RUN_CAPABILITIES, type RunCapability } from "./capabilities.ts";
 import { among, frozen, keyed, object } from "./checks.ts";
-import { Refusal } from "./refusal.ts";
+import { cursorInvalid, Refusal } from "./refusal.ts";
 
 type JsonSchema = Readonly<Record<string, unknown>>;
 
@@ -108,6 +111,13 @@ export interface Args {
    * (`deploy/handed.ts`).
    */
   readonly droppedTypes?: Readonly<Record<string, readonly FieldType[]>>;
+  /**
+   * Fields that take a cursor an answer gave, each an optional string field, read by one rule
+   * (`requestFields`): what no cursor can be and plainly means none (`CURSOR_NONE`) as the
+   * field left out, any other value but a string refused `cursor_invalid` (`cursorInvalid`),
+   * and a string the door's to read.
+   */
+  readonly cursors?: readonly string[];
 }
 
 /**
@@ -296,9 +306,16 @@ function argsProblems(value: unknown): string[] {
     problems.push("dropped types that are not, by a typed field it lists, types its schema " +
                   "names not");
   }
+  const cursors = value["cursors"];
+  if (cursors !== undefined && (!Array.isArray(cursors) || cursors.length === 0
+      || new Set(cursors).size !== cursors.length || cursors.some((name) =>
+        typeof name !== "string" || !object(value["optional"])
+        || !Object.hasOwn(value["optional"], name) || typed.get(name)?.join() !== "string"))) {
+    problems.push("cursors that are not a list of its optional string fields");
+  }
   for (const key of Object.keys(value)) {
     if (!["refused", "required", "optional", "undefinedAllowed", "omitted", "dropped",
-          "droppedTypes"].includes(key)
+          "droppedTypes", "cursors"].includes(key)
         || (["undefinedAllowed", "omitted"].includes(key) && value[key] !== true)) {
       problems.push(`an argument key ${key}`);
     }
@@ -525,37 +542,64 @@ export function toolNames(): readonly string[] {
 
 /**
  * The request's fields are exactly `required`, plus any of `optional`, and none is
- * `undefined` unless `undefinedAllowed`: a field sent is a value. Else refused `refusal`.
+ * `undefined` unless `undefinedAllowed`: a field sent is a value. Else refused `refusal`, with
+ * the field at fault and the fields the call takes, so a caller holding an older list of them
+ * (a client's cached tool schema) learns what to send.
  */
 export function fields(request: unknown, required: readonly string[], optional: readonly string[],
                 refusal: string, undefinedAllowed = false): Record<string, unknown> {
+  const takes = [...required, ...optional];
+  const listed = takes.length === 0 ? "it takes no fields" : `its fields are ${takes.join(", ")}`;
   if (typeof request !== "object" || request === null || Array.isArray(request)) {
-    throw new Refusal("invalid", refusal);
+    throw new Refusal("invalid", `${refusal}: the arguments are an object; ${listed}`);
   }
   const entries = Object.entries(request);
   const keys = entries.map(([key]) => key);
-  if (!required.every((key) => keys.includes(key))
-      || !keys.every((key) => required.includes(key) || optional.includes(key))
-      || (!undefinedAllowed && entries.some(([, value]) => value === undefined))) {
-    throw new Refusal("invalid", refusal);
+  const missing = required.find((key) => !keys.includes(key));
+  const unknown = keys.find((key) => !takes.includes(key));
+  const unset = undefinedAllowed ? undefined
+    : entries.find(([, value]) => value === undefined)?.[0];
+  const fault = missing !== undefined ? `${missing} is required`
+    : unknown !== undefined ? `${unknown} is not one of its fields`
+    : unset !== undefined ? `${unset} is undefined: send a value, or leave it out` : null;
+  if (fault !== null) {
+    throw new Refusal("invalid", `${refusal}: ${fault}; ${listed}`);
   }
   return request as Record<string, unknown>;
 }
 
 /**
+ * What a cursor field takes for none, as if it were left out (`Args.cursors`): values no
+ * cursor an answer gives can be. A client may hold a tool's schema from before its cursors
+ * were opaque strings (a tool list claude.ai or ChatGPT cached, whose `after` was an integer,
+ * 0 at first), and a model may send an empty value for none.
+ */
+export const CURSOR_NONE: readonly unknown[] = Object.freeze([0, "0", "", null]);
+
+/**
  * A door's request held to its arguments (`fields`): none at all an empty one where it may be
  * `omitted`; each field's value of a type its schema names, or one of its `droppedTypes`
  * (an `undefined` one, where `undefinedAllowed`, its module's to read), else refused with the
- * row's words and the types it names; and its dropped fields taken and left out.
+ * row's words and the types it names; each of its `cursors` a string, or none (`CURSOR_NONE`)
+ * and left out, else refused `cursor_invalid`; and its dropped fields taken and left out.
  */
 export function requestFields(args: Args, request: unknown): Record<string, unknown> {
-  const { dropped = [] } = args;
+  const { dropped = [], cursors = [] } = args;
   const asked = args.omitted === true && (request === undefined || request === null) ? {}
     : request;
   const r = fields(asked, Object.keys(args.required), [...Object.keys(args.optional), ...dropped],
                    args.refused, args.undefinedAllowed === true);
+  const left = [...dropped];
   for (const [name, value] of Object.entries(r)) {
     if (dropped.includes(name) || value === undefined) {
+      continue;
+    }
+    if (cursors.includes(name)) {
+      if (CURSOR_NONE.includes(value)) {
+        left.push(name);
+      } else if (typeof value !== "string") {
+        throw cursorInvalid(name);
+      }
       continue;
     }
     const schema = Object.hasOwn(args.required, name) ? args.required[name] : args.optional[name];
@@ -566,6 +610,6 @@ export function requestFields(args: Args, request: unknown): Record<string, unkn
         types.map((each) => TYPE_WORDS[each]).join(" or ")}`);
     }
   }
-  return dropped.some((key) => key in r)
-    ? Object.fromEntries(Object.entries(r).filter(([key]) => !dropped.includes(key))) : r;
+  return left.some((key) => key in r)
+    ? Object.fromEntries(Object.entries(r).filter(([key]) => !left.includes(key))) : r;
 }

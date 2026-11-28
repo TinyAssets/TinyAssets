@@ -3374,10 +3374,7 @@ function agentsListed(o: LedgerDoorNeeds, { account, r }: Call):
   // The owner's connected AI apps, to every caller, a narrowed grant's and a run's too:
   // names and dates, no data, so any agent can offer an
   // app that is not connected yet.
-  const after = r["after"] === undefined ? null : r["after"];
-  if (after !== null && typeof after !== "string") {
-    throw new Refusal("invalid", "after is a next an agents list answered");
-  }
+  const after = (r["after"] ?? null) as string | null;
   // Each agent's `room_id`: the room the caller reaches it in (`room_post`), named before its
   // first post. An outside identity that is not one enabled agent has no room to list.
   const actor = actorOf(account);

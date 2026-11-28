@@ -160,7 +160,8 @@ describe("the revision primitive", () => {
     // The caller is the binding's, never a request field.
     const named = await failure(() => stub.collectionGet(as("cara"), {
       collection: ROOM, row_id: "p", writer: "bob" } as never));
-    expect(named.message).toBe("invalid collection request");
+    expect(named.message)
+      .toMatch(/^invalid collection request: writer is not one of its fields; /);
     expect((await failure(() => get("cara", ROOM, ""))).code).toBe("invalid");
     expect((await rows(stub)).map((r) => r[1])).toEqual(["p", "s"]); // a get writes nothing
   });
@@ -210,7 +211,8 @@ describe("the revision primitive", () => {
     const forged = await failure(() => stub.collectionWrite(as("bob"), {
       collection: "board", row_id: "t", body: "2", expected_etag: "", private: false,
       writer: alice } as never));
-    expect(forged.message).toBe("invalid collection request");
+    expect(forged.message)
+      .toMatch(/^invalid collection request: writer is not one of its fields; /);
     const elsewhere = await failure(() => stub.collectionPull(as("bob", "cara"), {
       collection: "board", limit: 1 }));
     expect(elsewhere.message).toBe("this object belongs to another owner");
@@ -518,7 +520,8 @@ describe("the primitive's history", () => {
     expect(await entries("bob", "p", true)).toEqual([]); // a deleted row shows no history
     const extra = await failure(() => stub.collectionHistory(as("bob"), {
       collection: ROOM, row_id: "s", limit: 11 } as never));
-    expect(extra.message).toBe("invalid collection request");
+    expect(extra.message)
+      .toMatch(/^invalid collection request: limit is not one of its fields; /);
   });
 });
 
@@ -911,7 +914,8 @@ describe("the RPC door's fields", () => {
     const refused = await failure(() => stub.collectionWrite(as("bob"), {
       collection: "board", row_id: "t", body: "1", expected_etag: "", private: false,
       history_op: undefined } as never));
-    expect([refused.code, refused.message]).toEqual(["invalid", "invalid collection request"]);
+    expect([refused.code, refused.message]).toEqual(["invalid", expect.stringMatching(
+      /^invalid collection request: history_op is undefined: send a value, or leave it out; /)]);
     expect(await rows(stub)).toEqual([]);
   });
 
@@ -920,20 +924,24 @@ describe("the RPC door's fields", () => {
     const o = await ownerObject();
     const { stub, as } = o;
     await write(o, "bob", { row_id: "t", body: "x" });
-    for (const cursor of ["1", "", true, null, 0, 7, "0".repeat(64)]) {
-      for (const call of [
-        () => stub.collectionPull(as("bob"), { collection: "board", after: cursor,
-                                               limit: 1 } as never),
-        () => stub.collectionHistory(as("bob"), { collection: "board", row_id: "t",
-                                                  before: cursor } as never)]) {
-        // A cursor of no string is a malformed call, the fields step's; a string no answer
-        // gave is no cursor.
-        const refused = await failure(call);
-        expect(refused.code, `cursor ${String(cursor)}`)
-          .toBe(typeof cursor === "string" ? "cursor_invalid" : "invalid");
-        expect(refused.message).toMatch(typeof cursor === "string" ? /^cursor_invalid: /
-          : /^invalid collection request: (after|before) is a string$/);
+    const pull = (after?: unknown) => stub.collectionPull(as("bob"), { collection: "board",
+      limit: 1, ...(after === undefined ? {} : { after }) } as never);
+    const history = (before?: unknown) => stub.collectionHistory(as("bob"), {
+      collection: "board", row_id: "t", ...(before === undefined ? {} : { before }) } as never);
+    for (const cursor of ["1", true, 7, -1, "0".repeat(64)]) {
+      for (const [field, call] of [["after", pull], ["before", history]] as const) {
+        // Of any type, what no answer gave is no cursor, refused saying what to send.
+        const refused = await failure(() => call(cursor));
+        expect([refused.code, refused.message], `${field} ${String(cursor)}`).toEqual([
+          "cursor_invalid", `cursor_invalid: ${field} is not a cursor an answer gave. Leave ` +
+          `${field} out to read from the start, then pass back, as it was, the cursor the ` +
+          "last answer gave"]);
       }
+    }
+    // None, as a client holding an older schema sends it or a model does, reads from the start.
+    for (const none of [0, "0", "", null]) {
+      expect((await pull(none)).rows, String(none)).toEqual((await pull()).rows);
+      expect((await history(none)).entries, String(none)).toEqual((await history()).entries);
     }
     for (const limit of [1.5, Number.POSITIVE_INFINITY, "2", 101, 0, null]) {
       const refused = await failure(() => stub.collectionPull(as("bob"), {

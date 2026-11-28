@@ -71,7 +71,7 @@ A tool's result SHALL be one `text` content block holding its JSON, with no `str
 - **THEN** the call fails as `internal error` and the size is logged, and no truncated text is sent
 
 ### Requirement: A refused tool call tells the model whether to call again
-On `/mcp`, a refused tool call SHALL be the tool's error result (`isError: true`), one `text` block: the refusal's message, then whether to make the call again; a `code` script's refused tool call SHALL throw into the script with the same text. A refusal for the moment SHALL say that it is temporary and the wait in seconds, its code's `Retry-After` or its own; any other SHALL say that it is final. Whether a refusal is for the moment SHALL be read as every other MCP request's error reads it, and no message SHALL say when to try again.
+On `/mcp`, a refused tool call SHALL be the tool's error result (`isError: true`), one `text` block: the refusal's message, then whether to make the call again; a `code` script's refused tool call SHALL throw into the script with the same text. A refusal for the moment SHALL say that it is temporary and the wait in seconds, its code's `Retry-After` or its own; a malformed call's SHALL say to correct it as the message says and call again; any other SHALL say that the same call is refused again until what its message names changes. None SHALL call a refusal final, since another value of a field, or what the message names changing, gets the call through. Whether a refusal is for the moment SHALL be read as every other MCP request's error reads it, and no message SHALL say when to try again.
 
 #### Scenario: A tool call during a restore
 - **WHEN** a tool is called while a restore holds its owner

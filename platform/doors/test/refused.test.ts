@@ -124,17 +124,20 @@ function toolText(refusal: Refusal): string[] {
 }
 
 describe("an MCP tool's answer", () => {
-  it("is the tool's error result: the refusal's message, then that it is final", () => {
+  it("is the tool's error result: the refusal's message, then what gets the call through, " +
+     "never that it is final", () => {
     expect(asTool(new Refusal("refused", "agent not found"))).toEqual({ isError: true,
-      content: [{ type: "text", text: "agent not found\nThis refusal is final: the same call " +
-                                      "is refused again until what it names changes." }] });
+      content: [{ type: "text", text: "agent not found\nThe same call is refused again until " +
+                                      "what this names changes." }] });
     expect(toolText(new Refusal("storage_full", "storage_full: used 9 of 9",
                                 { retryAfterS: 2 })))
-      .toEqual(["storage_full: used 9 of 9", "This refusal is final: the same call is " +
-                "refused again until what it names changes."]);
+      .toEqual(["storage_full: used 9 of 9", "The same call is refused again until what this " +
+                "names changes."]);
+    const corrected = "Correct the call as this says, then make it again: the same call is " +
+      "refused again.";
     expect(toolText(new Refusal("invalid", "a room is room:<app>:<room>")))
-      .toEqual(["a room is room:<app>:<room>", "This refusal is final: the call is malformed, " +
-                "and is refused again until it is corrected."]);
+      .toEqual(["a room is room:<app>:<room>", corrected]);
+    expect(toolText(new Refusal("cursor_invalid", "cursor_invalid: after"))[1]).toBe(corrected);
   });
 
   it("tells the model to call again, and in how many seconds, for any refusal for the moment",

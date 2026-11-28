@@ -617,7 +617,8 @@ describe("a run and the mailbox", () => {
     expect([(await failure(() => r.stub.mailboxRead(asRun, malformed))).message,
             (await failure(() => r.stub.mailboxAck(asRun, malformed))).message,
             (await failure(() => r.stub.inboxDigest(asRun, malformed))).message])
-      .toEqual(Array(3).fill("invalid ledger request"));
+      .toEqual(["limit", "through", "limit"].map((field) => expect.stringMatching(
+        new RegExp(`^invalid ledger request: ${field} is required; its fields are `))));
     // An owner run reads none either: every run's mail is its input.
     await drainDue(r.stub);
     const ownersRun = await newest(r);
@@ -972,7 +973,8 @@ describe("the owner-mail schedules", () => {
     const r = await gated();
     for (const extra of [{ on_mail: true }, { cron: "0 * * * *", if_mail: true }]) {
       expect((await failure(() => r.stub.agentRun(r.bind({ control: OPEN_RECORD }), {
-        agent: "main", input: "x", ...extra } as never))).message).toBe("invalid run request");
+        agent: "main", input: "x", ...extra } as never))).message)
+        .toMatch(/^invalid run request: (on_mail|if_mail) is not one of its fields; /);
     }
     const properties = Object.keys(toolsNamed(["run_graph"])[0]!.input["properties"] as object);
     expect(properties.filter((name) => name.includes("mail"))).toEqual([]);

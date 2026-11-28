@@ -13,7 +13,7 @@
 import { inlineWindow, PAGE_BYTES, type Window } from "./bodies";
 import type { Changed, Changes, ReadsOn, Row } from "./collections";
 import { fitted, jsonBytes, RESULT_CHARS } from "../../contract/src/encoded";
-import { Refusal } from "../../contract/src/refusal";
+import { cursorInvalid, Refusal } from "../../contract/src/refusal";
 
 export const RESULT_TOO_LARGE = `result_too_large: this item's fields alone pass the ${
   RESULT_CHARS} characters one answer holds`;
@@ -284,7 +284,7 @@ export function agentsPage<A extends { readonly agent_id: string },
     after.slice(0, after.indexOf(":")) as (typeof AGENT_LISTS)[number]),
                                        key: after.slice(after.indexOf(":") + 1) };
   if (at !== null && at.list < 0) {
-    throw new Refusal("invalid", "after is a next an agents list answered");
+    throw cursorInvalid("after");
   }
   const items = AGENT_LISTS.flatMap((list, index) => [...all[list]]
     .map((item) => ({ list, item, key: agentKey(list, item) }))

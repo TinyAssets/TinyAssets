@@ -53,7 +53,7 @@ import {
   READ_PAGE_BYTES,
 } from "./bodies";
 import { BODY_BYTES_MAX } from "../../contract/src/limits";
-import { Refusal } from "../../contract/src/refusal";
+import { cursorInvalid, Refusal } from "../../contract/src/refusal";
 import type { OwnerStorage } from "./gate";
 import {
   bodied, conflictShown, contentsOf, fitPage, fittedRow, headChars, heads, headWindow, onFrom,
@@ -253,8 +253,7 @@ function cursorsOf(sql: OwnerStorage["sql"]): Cursors {
     }
     const read = typeof given === "string" ? cursorPlace(key, order, given) : null;
     if (read === null) {
-      throw new Refusal("cursor_invalid",
-                        `cursor_invalid: ${field} is a cursor an answer gave, or left out`);
+      throw cursorInvalid(field);
     }
     return read.incarnation === incarnation ? read.place : null;
   };

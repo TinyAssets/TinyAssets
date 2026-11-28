@@ -6,7 +6,7 @@
     {
       "door": "inboxDigest", "class": "read", "capability": "read_graph",
       "args": {
-        "refused": "invalid ledger request",
+        "refused": "invalid ledger request", "cursors": ["after"],
         "required": {
           "limit": { "type": "integer", "description": "At most this many messages, and this many room rows" }
         },
@@ -29,7 +29,7 @@
     {
       "door": "boardDigest", "class": "read", "capability": "read_graph",
       "args": {
-        "refused": "invalid collection request",
+        "refused": "invalid collection request", "cursors": ["after"],
         "required": {
           "limit": { "type": "integer", "description": "At most this many rows" }
         },
@@ -95,14 +95,14 @@
       },
       "tool": {
         "name": "room_post", "title": "Post to room", "readOnlyHint": false,
-        "destructiveHint": true, "idempotentHint": false, "openWorldHint": false,
+        "destructiveHint": true, "idempotentHint": true, "openWorldHint": false,
         "description": "Post a message to a room of the owner's account: the room_id agents_list shows for the agent to reach. Mail to one of the owner's own agents starts its run, whose result is its reply."
       }
     },
     {
       "door": "outsideAgents", "class": "read", "capability": null,
       "args": {
-        "refused": "invalid collection request", "required": {},
+        "refused": "invalid collection request", "cursors": ["after"], "required": {},
         "optional": {
           "after": { "type": "string", "description": "Read on after this: a next an answer gave" }
         },
@@ -178,7 +178,7 @@
     {
       "door": "collectionPull", "class": "read", "capability": "read_graph",
       "args": {
-        "refused": "invalid collection request",
+        "refused": "invalid collection request", "cursors": ["after"],
         "required": {
           "collection": { "type": "string", "description": "The collection's name" },
           "limit": { "type": "integer", "description": "At most this many rows" }
@@ -196,7 +196,7 @@
     {
       "door": "collectionHistory", "class": "read", "capability": "read_graph",
       "args": {
-        "refused": "invalid collection request",
+        "refused": "invalid collection request", "cursors": ["before"],
         "required": {
           "collection": { "type": "string", "description": "The collection's name" },
           "row_id": { "type": "string", "description": "The row's id" }
@@ -231,7 +231,7 @@
       },
       "tool": {
         "name": "collection_write", "title": "Write collection row", "readOnlyHint": false,
-        "destructiveHint": true, "idempotentHint": false, "openWorldHint": false,
+        "destructiveHint": true, "idempotentHint": true, "openWorldHint": false,
         "description": "Write one collection row against its current etag. A new public row (expected_etag \"\", private false) is refused when the row exists, so creating one claims an act: on the board, the first agent to create the row named for an act holds it, and a conflict means another agent has it."
       }
     },
@@ -250,7 +250,7 @@
       },
       "tool": {
         "name": "collection_delete", "title": "Delete collection row", "readOnlyHint": false,
-        "destructiveHint": true, "idempotentHint": false, "openWorldHint": false,
+        "destructiveHint": true, "idempotentHint": true, "openWorldHint": false,
         "description": "Delete one collection row against its current etag."
       }
     },
@@ -266,7 +266,7 @@
       },
       "tool": {
         "name": "collection_clear", "title": "Clear collection", "readOnlyHint": false,
-        "destructiveHint": true, "idempotentHint": false, "openWorldHint": false,
+        "destructiveHint": true, "idempotentHint": true, "openWorldHint": false,
         "description": "Delete a collection's rows, or one writer's rows."
       }
     },
@@ -330,7 +330,7 @@
     {
       "door": "fileSearch", "class": "read", "capability": "read_files",
       "args": {
-        "refused": "invalid file request",
+        "refused": "invalid file request", "cursors": ["cursor"],
         "required": { "query": { "type": "string", "description": "The words to look for" } },
         "optional": {
           "cursor": { "type": "string", "description": "A next_cursor a search answered" }
@@ -400,7 +400,7 @@
       },
       "tool": {
         "name": "file_write", "title": "Write file", "readOnlyHint": false,
-        "destructiveHint": true, "idempotentHint": false, "openWorldHint": false,
+        "destructiveHint": true, "idempotentHint": true, "openWorldHint": false,
         "description": "Write a whole file of the user's TinyAssets workspace: its text replaces what is there, at the file's current etag, or \"\" to create a file that is not there yet. A conflict answers the file as it now stands. At most 4 MiB of text."
       },
       "answer": { "required": {}, "optional": { "entry": { "type": "object" } } }
@@ -420,7 +420,7 @@
       },
       "tool": {
         "name": "file_edit", "title": "Edit file", "readOnlyHint": false,
-        "destructiveHint": true, "idempotentHint": false, "openWorldHint": false,
+        "destructiveHint": true, "idempotentHint": true, "openWorldHint": false,
         "description": "Use this to correct a file of the user's TinyAssets workspace in place, such as a directive in /workspace/USER.md that stopped being true: replaces the one exact occurrence of old_text with new_text, at the file's current etag (from fetch, file_read or file_stat). Text found nowhere, or more than once, is refused: give enough of it to be unique. A conflict answers the file as it now stands."
       }
     },
@@ -502,7 +502,7 @@
       },
       "tool": {
         "name": "file_remove", "title": "Remove file", "readOnlyHint": false,
-        "destructiveHint": true, "idempotentHint": false, "openWorldHint": false,
+        "destructiveHint": true, "idempotentHint": true, "openWorldHint": false,
         "description": "Remove a file or directory against its current etag. A directory goes only with recursive true (refused is_directory when empty, not_empty with its contents). A path removed since its etag was read answers conflict null."
       }
     },
@@ -531,7 +531,7 @@
       },
       "tool": {
         "name": "file_rename", "title": "Rename file", "readOnlyHint": false,
-        "destructiveHint": true, "idempotentHint": false, "openWorldHint": false,
+        "destructiveHint": true, "idempotentHint": true, "openWorldHint": false,
         "description": "Rename a file or directory against its current etag."
       }
     },
@@ -559,7 +559,7 @@
       },
       "tool": {
         "name": "file_restore", "title": "Restore file version", "readOnlyHint": false,
-        "destructiveHint": true, "idempotentHint": false, "openWorldHint": false,
+        "destructiveHint": true, "idempotentHint": true, "openWorldHint": false,
         "description": "Make a kept version of a file its current content."
       }
     },
@@ -579,7 +579,7 @@
       },
       "tool": {
         "name": "converse", "title": "Talk with an agent", "readOnlyHint": false,
-        "destructiveHint": true, "idempotentHint": false, "openWorldHint": false,
+        "destructiveHint": true, "idempotentHint": true, "openWorldHint": false,
         "description": "Send a message to one of the owner's agents: a run of its engine in a new conversation, or in one of yours by conversation_id. A retry with the same client_send_id is the same run. Waits up to wait_ms for the run to end, then answers the run as it stands; run_status reads it later."
       },
       "answer": {

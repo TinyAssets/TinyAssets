@@ -20,7 +20,8 @@
  * with its reason and whether to call again, and when (`refused.ts` `asTool`); anything
  * else is a bug, logged in full and failing the call as
  * `internal error`. The `Origin` and credential checks (an owner's key or an OAuth token) run
- * before this (`doors.ts`); the handler is deliberately validation-free.
+ * before this (`doors.ts`); the handler is deliberately validation-free, a tool's arguments
+ * included (`OWNER_CHECKS`).
  *
  * **Each result is sent once, as text** (memory_research.md §3): one `text` block holding
  * the result's JSON, and no `structuredContent`. No tool declares an `outputSchema`, so the
@@ -30,7 +31,7 @@
  * (`owner/src/pages.ts`); a result past it here is a bug, failed loudly, never cut.
  */
 import {
-  type CallToolResult, createMcpHandler, fromJsonSchema, McpServer,
+  type CallToolResult, createMcpHandler, fromJsonSchema, type jsonSchemaValidator, McpServer,
 } from "@modelcontextprotocol/server";
 
 import { resultText } from "./answers";
@@ -46,6 +47,18 @@ import { type ProfileName, type Tool, toolsNamed } from "../../contract/src/door
 import { callDoor } from "./tools";
 
 const SERVER_INFO = Object.freeze({ name: "tinyassets", version: "1.0.0" });
+
+/**
+ * A tool's arguments as `/mcp` checks them: not at all. The owner holds every call's fields to
+ * its door's row (`requestFields`), from `/mcp`, `/api` and code mode alike, in words that say
+ * what to send (the field at fault and the fields it takes, a cursor's one rule) and then
+ * whether to call again. The SDK's own check, against the schema served now, would refuse
+ * first, in its words alone, the shapes a client's cached older tool list still sends (an
+ * `after` of 0), which the owner takes (`docs/decisions/untangle-2026-11/stage-batch-4.md`).
+ */
+const OWNER_CHECKS = Object.freeze({
+  getValidator: () => (input: unknown) => ({ valid: true, data: input, errorMessage: undefined }),
+}) as jsonSchemaValidator;
 
 /**
  * How long a 2025-11-25 caller is taken to wait for one tool call, in ms, since its leaving
@@ -108,7 +121,7 @@ function server(bound: Bound, tools: readonly Tool[], env: DoorsEnv,
     mcp.registerTool(tool.name, {
       title: tool.title,
       description: tool.description,
-      inputSchema: fromJsonSchema<Record<string, unknown>>(tool.input),
+      inputSchema: fromJsonSchema<Record<string, unknown>>(tool.input, OWNER_CHECKS),
       annotations: {
         title: tool.title,
         readOnlyHint: tool.readOnlyHint,

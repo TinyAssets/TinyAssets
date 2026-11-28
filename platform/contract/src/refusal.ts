@@ -388,7 +388,9 @@ export function told(refusal: Refusal): Told {
 /**
  * The line a model reads after a refused tool call's message: whether to make the call again,
  * and when. MCP names no field for it, and the connectors give the model a tool result's text
- * (`docs/decisions/untangle-2026-11/tool-transient.md`).
+ * (`docs/decisions/untangle-2026-11/tool-transient.md`). It never calls a refusal final: a
+ * model told so stops, where another value of the same field, or what the message names
+ * changing, gets the call through (`docs/decisions/untangle-2026-11/stage-batch-4.md`).
  */
 export function callAgain(refusal: Refusal): string {
   const said = told(refusal);
@@ -397,8 +399,18 @@ export function callAgain(refusal: Refusal): string {
       `second${said.waitS === 1 ? "" : "s"}.`;
   }
   return said.kind === "invalid"
-    ? "This refusal is final: the call is malformed, and is refused again until it is corrected."
-    : "This refusal is final: the same call is refused again until what it names changes.";
+    ? "Correct the call as this says, then make it again: the same call is refused again."
+    : "The same call is refused again until what this names changes.";
+}
+
+/**
+ * The refusal of `field`'s value as a cursor no answer gave, every door's (`Args.cursors`,
+ * `contract/src/doors.ts`): what to send instead.
+ */
+export function cursorInvalid(field: string): Refusal {
+  return new Refusal("cursor_invalid", `cursor_invalid: ${field} is not a cursor an answer ` +
+    `gave. Leave ${field} out to read from the start, then pass back, as it was, the cursor ` +
+    "the last answer gave");
 }
 
 function plainObject(value: unknown): value is Facts {

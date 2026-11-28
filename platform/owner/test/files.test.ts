@@ -525,7 +525,7 @@ describe("every file door", () => {
     const r = await rig();
     for (const request of [{ path: `${W}/a`, owner: "x" }, {}, null, [`${W}/a`]]) {
       expect((await failure(() => r.stub.fileStat(r.bind(null), request as never))).message)
-        .toBe("invalid file request");
+        .toMatch(/^invalid file request: (owner is not one of its fields|path is required|the arguments are an object); its fields are path$/);
     }
   });
 });

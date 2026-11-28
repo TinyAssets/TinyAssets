@@ -480,7 +480,7 @@ describe("an agent's proposal", () => {
       expect([refused.code, refused.message]).toEqual(["invalid", reason]);
     }
     expect((await failure(() => r.stub.policyPropose(r.bind(null), { request_id: "x" } as never)))
-      .message).toBe("invalid policy request");
+      .message).toMatch(/^invalid policy request: change is required; /);
     // A proposal naming no card is held under one minted for it.
     const minted = await r.stub.policyPropose(r.bind(null), { change: asking() });
     expect(minted.card_id).toMatch(/^pol_[0-9a-f]{32}$/);

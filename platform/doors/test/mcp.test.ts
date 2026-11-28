@@ -181,8 +181,8 @@ describe.each([
       const refused = await client.callTool({ name, arguments: args });
       expect(refused.isError).toBe(true);
       expect(refused.content).toEqual([{ type: "text",
-        text: `${NOT_AN_AGENT}\nThis refusal is final: the same call is refused again until ` +
-              "what it names changes." }]);
+        text: `${NOT_AN_AGENT}\nThe same call is refused again until what this names ` +
+              "changes." }]);
     }
     const invalid = await client.callTool({ name: "mailbox_read",
                                             arguments: { limit: 5, owner: "bob" } });
@@ -202,8 +202,7 @@ describe.each([
       .isError).toBeFalsy();
     const made = answerOf(await client.callTool({ name: "file_mkdir", arguments: {
       path: "/workspace/empty", expected_etag: null } })) as { entry: { etag: string } };
-    const final = "\nThis refusal is final: the same call is refused again until what it " +
-      "names changes.";
+    const final = "\nThe same call is refused again until what this names changes.";
     const skills = answerOf(await client.callTool({ name: "file_stat", arguments: {
       path: "/workspace/.agents" } })) as { entry: { etag: string } };
     // A stat answers a missing path, and a remove at its old etag a conflict; a read refuses it.
