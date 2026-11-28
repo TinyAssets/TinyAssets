@@ -43,6 +43,10 @@
       {
         "workers": ["sandbox"],
         "why": "the image moves to tinyassets-sandbox:sb31f0bce0edffd2a (pi 1.6.0, each engine's model argv as written): a sandbox created from it holds those engines, and a sandbox Worker from before would resume it with its older runner and engine records"
+      },
+      {
+        "workers": ["doors"],
+        "why": "the pager queue (tinyassets-pager): the sandbox Worker from this change, forward-only by its line's migration 2, sends the founder's pages of its room to it, and the doors' version before consume no such queue and throw on its every batch, so each page a rollback past it would leave to them is lost"
       }
     ]
   },

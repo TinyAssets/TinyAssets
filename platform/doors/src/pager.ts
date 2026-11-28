@@ -6,10 +6,12 @@
  * Worker (its line's pages of the platform's room against the control record's ceiling,
  * `sandbox/src/slots.ts`), which reaches E2B alone and holds no pager key.
  *
- * A page out of shape is dropped loudly, never guessed at. With no keys set (before the
- * founder gives them at a deploy) a page reaches no one: logged, and acknowledged, since no
- * retry sets them. One Pushover refuses or never answers is retried by the queue, and one the
- * queue gives up on is in the Worker's logs alone.
+ * A page out of shape is dropped loudly, never guessed at. A page with no keys to send it
+ * (the founder gives them at a deploy), or one Pushover refuses or never answers, fails
+ * loudly: logged, and retried by the queue, which puts one it gives up on in its dead-letter
+ * queue (the consumer's, `wrangler.jsonc`), kept there to be seen. The line tells a
+ * page again the next day the room still calls for it (`sandbox/src/slots.ts`), so a lost
+ * page is never the last.
  */
 import { PAGER, type Page, pageForm, pageOf } from "../../contract/src/canary";
 
@@ -43,14 +45,11 @@ export async function pagerQueue(batch: MessageBatch<unknown>, env: DoorsEnv): P
     const paged = await pageFounder(env, page);
     if (paged === "sent") {
       message.ack();
-    } else if (paged === "unkeyed") {
-      console.error(`a page reached no one: no ${PAGER.user} or ${PAGER.token} is set: ${
-        page.title}`);
-      message.ack();
-    } else {
-      console.error(`Pushover did not take a page (${paged.failed}); the queue tries again: ${
-        page.title}`);
-      message.retry();
+      continue;
     }
+    console.error(`a page reached no one (${paged === "unkeyed"
+      ? `no ${PAGER.user} or ${PAGER.token} is set` : `Pushover answered ${paged.failed}`}); ` +
+                  `the queue tries again, then keeps it in its dead-letter queue: ${page.title}`);
+    message.retry();
   }
 }

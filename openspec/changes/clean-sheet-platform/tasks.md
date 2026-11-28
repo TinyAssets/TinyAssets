@@ -747,8 +747,9 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
   running count (`X-Total-Running`) against the control record's
   `sandbox_concurrency_ceiling`, the one place the two meet, and the sandbox line
   (`sandbox/src/slots.ts`) pages the founder through `contract/canary.json`'s pager at 80% and
-  at 100% of it, and at once when E2B refuses one more running sandbox (`429`), each once a
-  ceiling, on the pager queue the doors send (`doors/src/pager.ts`). The canary's alarm reads
+  at 100% of it, and at once when E2B refuses one more running sandbox (its `429` with no
+  `Retry-After`), each again daily while it holds and at once at a new ceiling, on the pager
+  queue the doors send (`doors/src/pager.ts`). The canary's alarm reads
   neither the live record nor the refusal (`untangle-2026-11/sandbox-ceiling-alert.md`).
 - [ ] The canary's alerts for what is only log lines today (list3 P18):
   `sandbox_renewal_refused`, `sandbox_runner_mismatch` and `exceededMemory` (`sandbox_waiting`

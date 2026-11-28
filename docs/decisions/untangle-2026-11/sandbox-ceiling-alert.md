@@ -47,8 +47,11 @@ probes (`openspec/changes/clean-sheet-platform/sandbox-probe.md`). No E2B call w
    no `error_code` (`orchestrator/create_join.go` `reserveStart`;
    `apierrors/httperror` omits an empty `error_code`). A resume (`POST
    /v2/sandboxes/{id}/connect`) reserves its start the same way, so it answers the same.
-   E2B's API rate limiter also answers `429` (`"Rate limit exceeded"`, with `Retry-After`).
-   No status or code tells the two apart, only the message text, so the page names both.
+   E2B's API rate limiter also answers `429` (`"Rate limit exceeded"`), and it always sets
+   `Retry-After` with `RateLimit-*` (`middleware/ratelimit/ratelimit.go` `writeRateLimitResult`).
+   The concurrency refusal sets no `Retry-After`; the only other handler that does is the
+   pause's. So `Retry-After` tells the two apart. (The first push said only the message text
+   did; #5867's review of `b4ab0e1c4` found the header.)
    `503` and `sandbox_capacity_unavailable` mean E2B has no capacity to place a sandbox.
    That is E2B's own outage, not our plan, so it makes the run wait but sends no page.
 3. **Where the refusal is seen.** In the sandbox Worker's admission, `control.ts`
@@ -88,21 +91,31 @@ probes (`openspec/changes/clean-sheet-platform/sandbox-probe.md`). No E2B call w
    - when it waits at the ceiling;
    - after a resume or create goes through;
    - when E2B refuses one more running sandbox.
-   `E2b.create` and `E2b.connect` throw E2B's `429` as `AtLimit`. So a `429` from any other
-   call, such as the list, is not taken for a refusal.
+   `E2b.create` and `E2b.connect` throw E2B's `429` with no `Retry-After` as `AtLimit`
+   (`E2bError.retryAfter`, read from every answer in `transport.ts` `api`). So a `429` from
+   any other call, such as the list, or E2B's rate limit on a create, is not taken for a
+   refusal: the run still waits (`noRoom`), unpaged.
    A failed reading is logged and never fails the start, as `#took` is.
 2. **The line tells the founder** (`slots.ts` `read`; the `told` table, migration 2,
    pinned). It tells one of three things:
    - `near`: at least 80% of the ceiling is taken (`taken * 5 >= ceiling * 4`, 8 of 10);
    - `full`: the whole ceiling is taken, so the next start waits;
    - `refused`: E2B refused, whatever the count.
-   Each is told once a ceiling. The row keeps the ceiling it was told at. So a raised
-   ceiling, the act every page asks for, arms each one again, and nothing pages twice at
-   one ceiling, however many ticks or starts pass.
+   Each is told once a day while starts still read it (`RETELL_MS`), and at once at a new
+   ceiling. The row keeps the ceiling and the time it was told at. So a raised ceiling, the
+   act every page asks for, arms each one again; a lasting need is told daily, which tells
+   it apart from a one-off spike; and nothing pages every tick.
+   - Why daily, not "once a ceiling" as first built: the line cannot learn whether
+     Pushover took a page. The doors send it, the sandbox Worker reaches nothing else, and
+     no channel comes back. Told once forever, a page lost on the way (the doors deployed
+     with no pager keys, as production is today, or Pushover down past the queue's retries)
+     would never fire again at that ceiling (#5867's review of `b4ab0e1c4`, Important 1).
+     Told daily, a lost page is told again the next day the room is still that full.
+   - The row is claimed before the send, since the send lets another call into the object:
+     however many starts read at once, one page goes. A send the queue refuses gives the
+     claim back, so the next reading tries again.
    - `full` also marks `near` as told, because falling back to 80% after 100% is not news.
    - An unknown count (`null`) tells nothing, except a refusal.
-   - The row is written only after the queue takes the page, so a refused send is tried
-     again at the next reading.
    - The pages are Pushover's high priority, as the clock's are. They are a capacity
      warning, not the alarm's emergency ladder.
 3. **What each page says to do:** "Upgrade the E2B plan, then raise
@@ -115,10 +128,15 @@ probes (`openspec/changes/clean-sheet-platform/sandbox-probe.md`). No E2B call w
      one consumer (`doors/src/pager.ts` `pagerQueue`, by `QUEUES.PAGES`).
    - The doors read each message strictly (`pageOf`) and send it with the pager's keys they
      already hold.
-   - A page out of shape is dropped loudly. A page with no keys set is logged and acked,
-     because no retry sets them. A page Pushover refuses is retried by the queue.
-   - The deploy kit makes the queue from the configs, as it makes every other queue
-     (`deploy/facts.ts`).
+   - A page out of shape is dropped loudly. A page with no keys to send it, or one
+     Pushover refuses, fails loudly: logged and retried by the queue, which keeps one it
+     gives up on in the consumer's dead-letter queue (`tinyassets-pager-dlq`), to be seen.
+   - The deploy kit makes the queue and its dead-letter queue from the configs, as it
+     makes every other queue (`deploy/facts.ts`).
+   - **A forward change names the doors** (`deploy/platform.json` `forward`): the queue is
+     an edge outside the binding graph, and the doors' version before throw on its every
+     batch. A rollback past this change stops at the doors, as it stops at the sandbox
+     Worker for its line's migration 2 (#5867's review, Important 3).
    - One pager, two senders in the doors. The clock's page and the queue's go through one
      function, `pageFounder`, so the doors now have one way to the pager instead of two
      copies of the key reads and the fetch.
@@ -138,8 +156,11 @@ probes (`openspec/changes/clean-sheet-platform/sandbox-probe.md`). No E2B call w
   item's.
 - Kept: `noRoom` still treats every `429` and `503` as no room, so a start waits. Only a
   create's or a resume's `429` (`AtLimit`) pages.
-- Kept: E2B's rate-limit `429` on a create cannot be told apart from its concurrency `429`
-  (Research 2). The refusal page names both.
+- Found and fixed: the first push said E2B's two `429`s could not be told apart and paged
+  both as a refusal. `Retry-After` tells them apart (Research 2), and only the concurrency
+  one pages.
+- Found and fixed: `owner/guards/rules.ts`'s hold said a bound queue's consumer "reaches no
+  owner"; the ring's reaches one, and grants nothing. It says so now.
 
 ## Tests
 
@@ -150,11 +171,15 @@ probes (`openspec/changes/clean-sheet-platform/sandbox-probe.md`). No E2B call w
   - Raising the ceiling to 6 in the record pages once more. The queue's order proves that
     nothing more was sent at 5.
   - E2B's `429` on a create pages at once ("E2B refused a sandbox"), and the run waits.
+  - E2B's rate-limit `429` (with `Retry-After`) makes the run wait and pages nothing: the
+    later concurrency refusal's page is the only one, and names its own reading.
+  - On a line of its own, eight reads at once send one page, the same reading a moment
+    later none, and a day on (the fake clock) one more.
   - Each page asks for the upgrade and the raise.
 - `doors/test/pager.test.ts`, through the doors' queue entry:
   - each page reaches Pushover with the keys, at high priority;
   - five pages out of shape are dropped and sent nowhere;
-  - with no keys, a page is acked and logged;
+  - with no keys, a page fails loudly and is retried, for the dead-letter queue to keep;
   - when Pushover answers `500`, the page is retried.
 - `doors/test/canary-clock.test.ts` is unchanged and passes, so the clock's page goes
   through `pageFounder` as before.

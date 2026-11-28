@@ -13,7 +13,9 @@ import { classProblems, configProblems as ruleProblems, configTests, exactProble
 import { type Config, platformConfigs, workerSources } from "../../ci/kit/sources";
 import { wranglerKeys } from "../../ci/wrangler";
 
-import { BOUND_KEYS, type Bound, CONFIG, ENV_KEYS, LIMITS, BOUND_QUEUES, SERVICES } from "./rules";
+import {
+  BOUND_KEYS, BOUND_QUEUES, type Bound, CONFIG, ENV_KEYS, LIMITS, SERVICES,
+} from "./rules";
 
 /** Where a kind's bindings sit when the kind nests them: a namespace's, a queue's producers. */
 const NESTED: Readonly<Record<string, string>> = Object.freeze({

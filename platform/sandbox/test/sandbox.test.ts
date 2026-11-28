@@ -698,9 +698,46 @@ describe("the founder's pages of the room", () => {
     const [page] = pagesAt(await seenOnce((state) => pagesAt(state, 7).length === 1,
                                           "the refusal's page"), 7);
     expect(page).toEqual({ title: "TinyAssets: E2B refused a sandbox", urgent: false,
-                           message: expect.stringMatching(
-                             /^E2B refused one more running sandbox \(HTTP 429\) with 0 of /) });
+                           message: expect.stringMatching(new RegExp(
+                             "^E2B refused one more running sandbox at its concurrency limit " +
+                             "\\(HTTP 429\\) with 0 of ")) });
     expect(page!.message).toContain(RAISE);
+  });
+
+  it("takes E2B's rate-limit 429 (its Retry-After) for no refusal: the run waits, unpaged",
+     async () => {
+    await control({ ...OPEN, ...NUMBERS, sandbox_concurrency_ceiling: 8 });
+    await e2b("/script", { paced: true });
+    const who = owner();
+    expect(await stub(who).start(start())).toEqual({ started: false, code: "sandbox_waiting" });
+    // Then the concurrency refusal, with another count, so the page names which reading sent it.
+    await e2b("/script", { paced: false, full: true, others: 1 });
+    expect(await stub(who).start(start())).toEqual({ started: false, code: "sandbox_waiting" });
+    const state = await seenOnce((each) => pagesAt(each, 8).length > 0, "the refusal's page");
+    expect(pagesAt(state, 8).map((page) => page.message.split(" taken")[0])).toEqual([
+      "E2B refused one more running sandbox at its concurrency limit (HTTP 429) with 1 of the " +
+      "control record's 8"]);
+  });
+
+  it("tells a page once however many read it at once, and again a day on while it holds",
+     async () => {
+    // A line of its own, read directly: the day passes on the fake clock.
+    const line = env.LINE.getByName(crypto.randomUUID());
+    const full = { taken: 9, ceiling: 9, refused: false };
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      await Promise.all(Array.from({ length: 8 }, () => line.read(full)));
+      await seenOnce((state) => pagesAt(state, 9).length === 1, "the page at the ceiling");
+      await line.read(full);
+      vi.setSystemTime(Date.now() + 24 * 3600_000);
+      await line.read(full);
+      // A last page at another ceiling, sent after every read above on the one queue.
+      await line.read({ taken: 10, ceiling: 10, refused: false });
+      const state = await seenOnce((each) => pagesAt(each, 10).length === 1, "the last page");
+      expect(pagesAt(state, 9).map((page) => page.title)).toEqual([FULL, FULL]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

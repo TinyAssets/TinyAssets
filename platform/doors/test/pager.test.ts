@@ -1,8 +1,8 @@
 /**
  * The pager queue's consumer (`src/pager.ts`), through the doors' queue entry: each page the
  * sandbox Worker's line sends reaches the founder's pager with the pager's two keys, in the
- * one form every page takes; a page out of shape is dropped, never guessed at; with no keys
- * it reaches no one and is not retried; one Pushover does not take is retried by the queue.
+ * one form every page takes; a page out of shape is dropped, never guessed at; one with no
+ * keys to send it, or one Pushover does not take, fails loudly and is retried by the queue.
  */
 import { env } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -64,12 +64,12 @@ describe("the pager queue's consumer", () => {
     expect([dropped.acked, dropped.retried, forms]).toEqual([[0, 1, 2, 3, 4], [], []]);
   });
 
-  it("logs a page no keys can send and takes it, since no retry sets them", async () => {
+  it("fails a page no keys can send loudly, for the queue to retry and then keep", async () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     const forms = pushover(200);
     const unkeyed = batch([PAGE]);
     await worker.queue(unkeyed.batch, DOORS);
-    expect([unkeyed.acked, unkeyed.retried, forms]).toEqual([[0], [], []]);
+    expect([unkeyed.acked, unkeyed.retried, forms]).toEqual([[], [0], []]);
     expect(String(logged.mock.calls[0]![0])).toContain(`no ${PAGER.user} or ${PAGER.token}`);
   });
 

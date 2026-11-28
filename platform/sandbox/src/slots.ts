@@ -30,12 +30,16 @@
  *   `sandbox_concurrency_ceiling`, the two read together nowhere else. The line pages the
  *   founder through the pager queue (`PAGES`, which the doors send to the pager,
  *   `doors/src/pager.ts`) when 80% of the ceiling is taken, when all of it is (the next start
- *   waits), and at once when E2B refused one more running sandbox (`AtLimit`), each once a
- *   ceiling: told is kept by the ceiling it was told at, so a raised ceiling, the act each
- *   page asks for, tells it again, and nothing pages twice at one ceiling.
+ *   waits), and at once when E2B refused one more running sandbox (`AtLimit`). Each is told
+ *   once a day while starts still read it (`RETELL_MS`), and at once at a new ceiling: told
+ *   is kept by the ceiling and the time it was told at. The line cannot learn whether the
+ *   founder's pager took a page (the doors send it, and nothing comes back), so a page lost
+ *   on the way (no pager keys yet, Pushover down past the queue's retries, then its
+ *   dead-letter queue) is told again the next day the room is still that full. A page is
+ *   claimed before it is sent, so starts reading at once send it once.
  *
- * It holds owner ids and an order, and what it told the founder at which ceiling, nothing
- * else; an owner's erasure takes its row.
+ * It holds owner ids and an order, and what it told the founder at which ceiling and when,
+ * nothing else; an owner's erasure takes its row.
  */
 import { DurableObject } from "cloudflare:workers";
 
@@ -64,6 +68,9 @@ export interface Reading {
 /** What a reading tells the founder: 80% of the ceiling taken, all of it, or E2B's refusal. */
 type Told = "near" | "full" | "refused";
 
+/** How long a told page stands: a reading that still tells it a day on tells it again. */
+const RETELL_MS = 24 * 3600_000;
+
 /** What the founder does about each: the same act, since E2B's plan is what binds. */
 const RAISE = "Upgrade the E2B plan, then raise sandbox_concurrency_ceiling to the new " +
   "plan's limit with the deploy kit's mode control (platform/deploy/checklist.md).";
@@ -86,10 +93,10 @@ function pageFor(told: Told, { taken, ceiling }: Reading): Page {
           `At ${ceiling}, the next run waits for one to free.`,
     full: `${taken} of the ${ceiling} running sandboxes the control record allows are taken: ` +
           "the next run waits for one to free.",
-    refused: `E2B refused one more running sandbox (HTTP 429) with ${taken ?? "an unknown " +
-             "number"} of the control record's ${ceiling} taken: the team is at its E2B ` +
-             "plan's limit of concurrent sandboxes (or, rarely, E2B's API rate limit), and " +
-             "the run waits for one to free.",
+    refused: `E2B refused one more running sandbox at its concurrency limit (HTTP 429) with ${
+             taken ?? "an unknown number"} of the control record's ${ceiling} taken: the team ` +
+             "is at its E2B plan's limit of concurrent sandboxes, below the ceiling, and the " +
+             "run waits for one to free.",
   }[told];
   return { title: `TinyAssets: ${title}`, message: `${said} ${RAISE}`, urgent: false };
 }
@@ -117,7 +124,7 @@ export interface SlotLine {
   leave(owner: string): Promise<void>;
   /** A sandbox of the platform's paused or was killed: the first in line is rung. */
   freed(): Promise<void>;
-  /** A start's reading of the room: the founder paged once a ceiling at what it tells. */
+  /** A start's reading of the room: the founder paged at what it tells, once a day. */
   read(reading: Reading): Promise<void>;
 }
 
@@ -184,15 +191,30 @@ export class SandboxSlots extends DurableObject<SandboxEnv> implements SlotLine 
 
   async read(reading: Reading): Promise<void> {
     const told = toldOf(reading);
-    if (told === null || this.#sql.exec<{ ceiling: number }>(
-      "SELECT ceiling FROM told WHERE told = ?", told).toArray()[0]?.ceiling === reading.ceiling) {
+    if (told === null) {
       return;
     }
-    await this.env.PAGES.send(pageFor(told, reading));
-    // All of the ceiling taken tells 80% of it too: falling back to 80% is no news.
-    for (const each of told === "full" ? ["full", "near"] : [told]) {
-      this.#sql.exec("INSERT INTO told (told, ceiling) VALUES (?, ?) ON CONFLICT (told) DO " +
-                       "UPDATE SET ceiling = excluded.ceiling", each, reading.ceiling);
+    const at = Date.now();
+    const last = this.#sql.exec<{ ceiling: number; at: number }>(
+      "SELECT ceiling, at FROM told WHERE told = ?", told).toArray()[0];
+    if (last !== undefined && last.ceiling === reading.ceiling && at - last.at < RETELL_MS) {
+      return;
+    }
+    // Claimed before the send, which lets another call in. All of the ceiling taken tells
+    // 80% of it too: falling back to 80% is no news.
+    const claimed = told === "full" ? ["full", "near"] : [told];
+    for (const each of claimed) {
+      this.#sql.exec("INSERT INTO told (told, ceiling, at) VALUES (?, ?, ?) ON CONFLICT (told) " +
+                       "DO UPDATE SET ceiling = excluded.ceiling, at = excluded.at", each,
+                     reading.ceiling, at);
+    }
+    try {
+      await this.env.PAGES.send(pageFor(told, reading));
+    } catch (error) {
+      for (const each of claimed) {
+        this.#sql.exec("DELETE FROM told WHERE told = ? AND at = ?", each, at);
+      }
+      throw error;
     }
   }
 

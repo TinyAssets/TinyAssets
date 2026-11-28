@@ -56,6 +56,8 @@ interface Script {
   busy: number;
   /** A create or resume answered 429 (E2B's concurrency limit). */
   full: boolean;
+  /** A create answered 429 with `Retry-After` (E2B's API rate limit). */
+  paced: boolean;
   /** What the next pause saves. */
   pauseMode: "full" | "filesystem";
   /** The list answers with no `X-Total-Running`. */
@@ -112,7 +114,7 @@ function reset(): void {
   fake.pages = [];
   fake.held = [];
   fake.script = { signin: {}, state: { live: 1, quiet: false }, others: 0, busy: 0,
-                  full: false, pauseMode: "full", noCount: false, down: 0,
+                  full: false, paced: false, pauseMode: "full", noCount: false, down: 0,
                   refuseResume: false, broken: null, tampered: null,
                   protocol: (env as unknown as { RUNNER_PROTOCOL: number }).RUNNER_PROTOCOL,
                   room: null, lost: null, hold: null };
@@ -223,6 +225,10 @@ async function api(request: Request, url: URL): Promise<Response> {
   if (request.method === "POST" && first === "v2" && second === "sandboxes" && !third) {
     if (fake.script.full) {
       return Response.json({ code: 429, message: "concurrency" }, { status: 429 });
+    }
+    if (fake.script.paced) {
+      return Response.json({ code: 429, message: "Rate limit exceeded" },
+                           { status: 429, headers: { "Retry-After": "1" } });
     }
     const b = body as { templateID: string; timeout: number; network: unknown; secure: boolean;
                         metadata: Record<string, string> };

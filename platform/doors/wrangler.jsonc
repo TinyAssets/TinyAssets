@@ -45,7 +45,8 @@
 //   else; the sandbox Worker is its one producer. And of the pager queue (src/pager.ts),
 //   whose one producer is the sandbox Worker too: each page sent to the founder with the
 //   pager's keys the clock holds (contract/canary.json), since the sandbox Worker reaches
-//   E2B alone.
+//   E2B alone; a page it cannot send (no keys, Pushover down) is retried, then kept in its
+//   dead-letter queue.
 // - ROUTING_KEYRING: the keyring sandbox tokens are MAC'd and their routes sealed under (made
 //   with keyring-new and set in the owner Worker too); the egress door verifies a token by
 //   the kid it names before any stub call (contract/src/routing-mac.ts).
@@ -134,7 +135,7 @@
     ],
     "consumers": [
       { "queue": "tinyassets-sandbox-ring" },
-      { "queue": "tinyassets-pager" },
+      { "queue": "tinyassets-pager", "dead_letter_queue": "tinyassets-pager-dlq" },
       { "queue": "tinyassets-erasure" },
       { "queue": "tinyassets-import", "max_batch_size": 1, "max_concurrency": 4,
         "dead_letter_queue": "tinyassets-import-dlq" },

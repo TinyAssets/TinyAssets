@@ -16,9 +16,10 @@
  * consumer, an unsafe binding, an environment) refuses the owner's binding. What each binding
  * of those kinds may be is the owner's invariant over every bound Worker (`config.test.ts`'s
  * `boundProblems`): a namespace only of a class the Worker's own migrations make (no
- * `script_name`), never `OwnerDO`, by migrations that only make classes; a queue only one
- * whose consumer reaches no owner (`BOUND_QUEUES`). What binds nothing (its secrets, vars, limits, flags and
- * build) is that Worker's own allow-list, its `guards/rules.ts`:
+ * `script_name`), never `OwnerDO`, by migrations that only make classes; a queue only the
+ * sandbox line's ring or its pager (`BOUND_QUEUES`), whose one consumer grants nothing. What
+ * binds nothing (its secrets, vars, limits, flags and build) is that Worker's own allow-list,
+ * its `guards/rules.ts`:
  * - `FILES`, the files Worker: its one R2 bucket;
  * - `GATEWAY`, the model gateway: no binding at all;
  * - `CODEMODE_VM`, the codemode Worker (H0, narrowed to code mode by ADR-034): one namespace
