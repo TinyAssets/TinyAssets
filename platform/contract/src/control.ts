@@ -47,9 +47,11 @@ export type TierName = (typeof TIER_NAMES)[number];
 export const DEFAULT_TIER: TierName = "free";
 
 /**
- * The most live runs any tier record may give: what the owner-bound guard costs the owner's
- * database for. A frozen bound, which the owner's schema spells (the frozen-bounds guard holds
- * them equal). The sandbox template's run pool is this many users (`sandbox/template/image.ts`).
+ * The most live runs the owner's object holds, and so the most sandboxes any tier record may
+ * give (a lease is opened only for a live run or sign-in): what the owner-bound guard costs
+ * the owner's database for. A frozen bound, which the owner's schema spells (the frozen-bounds
+ * guard holds them equal). The sandbox template's run pool is this many users
+ * (`sandbox/template/image.ts`).
  */
 export const RUNS_CEILING = 1000;
 /**
@@ -62,16 +64,20 @@ export const RUNS_CEILING = 1000;
 export const TIER_STORAGE_MAX = 59_605 * 8 * 1024 * 1024;
 
 export interface TierNumbers {
-  /** Simultaneous runs. */
-  readonly runs: number;
+  /**
+   * Simultaneous sandboxes (ADR-040 decision 6): one an authority whose work is live, the
+   * owner's own and each outside client's. Runs that join a live sandbox count none.
+   */
+  readonly sandboxes: number;
   /** Storage, in bytes. */
   readonly storage_bytes: number;
 }
 
 /**
- * Each tier's simultaneous runs and storage, which the founder edits with no deploy (free 5
- * runs and 25 GB, paid 10 and 250 GB: founder, 2026-11-02). No number is in code: a record
- * without them refuses every run, never a default.
+ * Each tier's simultaneous sandboxes and storage, which the founder edits with no deploy
+ * (free 5 sandboxes and 25 GB, paid 10 and 250 GB: founder, 2026-11-02, counted as sandboxes
+ * 2026-11-28). No number is in code: a record without them refuses every run, never a
+ * default.
  */
 export type Tiers = Readonly<Record<TierName, TierNumbers>>;
 
@@ -240,15 +246,15 @@ export function parseTiers(value: unknown): Tiers {
     throw new Refusal("invalid", "the tier record names free and paid");
   }
   const numbers = (tier: unknown): TierNumbers => {
-    if (!keyed(tier, ["runs", "storage_bytes"])) {
-      throw new Refusal("invalid", "a tier is its runs and its storage_bytes");
+    if (!keyed(tier, ["sandboxes", "storage_bytes"])) {
+      throw new Refusal("invalid", "a tier is its sandboxes and its storage_bytes");
     }
-    const { runs, storage_bytes: bytes } = tier;
-    if (!whole(runs, 1, RUNS_CEILING) || !whole(bytes, 1, TIER_STORAGE_MAX)) {
-      throw new Refusal("invalid", `a tier's runs are 1 to ${RUNS_CEILING}, its storage whole ` +
-                                   `bytes up to ${TIER_STORAGE_MAX}`);
+    const { sandboxes, storage_bytes: bytes } = tier;
+    if (!whole(sandboxes, 1, RUNS_CEILING) || !whole(bytes, 1, TIER_STORAGE_MAX)) {
+      throw new Refusal("invalid", `a tier's sandboxes are 1 to ${RUNS_CEILING}, its storage ` +
+                                   `whole bytes up to ${TIER_STORAGE_MAX}`);
     }
-    return Object.freeze({ runs, storage_bytes: bytes });
+    return Object.freeze({ sandboxes, storage_bytes: bytes });
   };
   return Object.freeze({ free: numbers(value["free"]), paid: numbers(value["paid"]) });
 }

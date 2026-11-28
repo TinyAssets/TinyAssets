@@ -20,7 +20,7 @@ import { gated } from "./gateway-support";
 import { ownerRun, runnerBinding, scripted } from "./runs-support";
 import { drainDue, failure } from "./support";
 
-const SIGNED_IN = Object.freeze({ engine: "claude-code", credential: "vendor_login_in_sandbox",
+const SIGNED_IN = Object.freeze({ engine: "claude-code",
                                   scopes: [] });
 const S = 1000;
 /** A day E2B billed nothing for: only the Worker's own log counted it. */

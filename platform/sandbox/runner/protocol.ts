@@ -201,7 +201,7 @@ export interface StartDoc {
   readonly agent: string;
   readonly conversation: string;
   readonly engine: string;
-  readonly credential: "vendor_login_in_sandbox" | "api_key";
+  readonly credential: "vendor_login" | "api_key";
   /**
    * The model the run is given. Protocol 5's record keeps `string|null` (frozen): its Workers
    * before #5842 could hand null, and none serves (`probe-model.md`).

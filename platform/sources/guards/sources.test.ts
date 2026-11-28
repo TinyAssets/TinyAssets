@@ -313,27 +313,40 @@ describe("the engine records", () => {
     }
   });
 
-  it("cite a vendor page for every unattended run they allow, and say why for the rest", () => {
+  it("cite a vendor page for every unattended run they allow at each place, and say why for " +
+     "the rest", () => {
     const verdicts = Object.fromEntries(engines.map((record) => [record.id,
-      Object.fromEntries(Object.entries(record.cli!.unattended).map(([kind, entry]) =>
-        [kind, entry!.allowed]))]));
+      Object.fromEntries(Object.entries(record.cli!.unattended).map(([place, kinds]) =>
+        [place, Object.fromEntries(Object.entries(kinds).map(([kind, entry]) =>
+          [kind, entry!.allowed]))]))]));
     expect(verdicts).toEqual({
-      "claude-code": { vendor_login_in_sandbox: true, api_key: true },
-      codex: { vendor_login_in_sandbox: false, api_key: true },
-      gemini: { vendor_login_in_sandbox: false, api_key: true },
-      pi: { api_key: true },
+      "claude-code": { device: { vendor_login: true, api_key: true },
+                       sandbox: { vendor_login: true, api_key: true } },
+      codex: { device: { vendor_login: true, api_key: true },
+               sandbox: { vendor_login: false, api_key: true } },
+      gemini: { device: { vendor_login: false, api_key: true },
+                sandbox: { vendor_login: false, api_key: true } },
+      pi: { device: { api_key: true }, sandbox: { api_key: true } },
     });
-    expect(sourceRecord(claude).cli!.unattended.vendor_login_in_sandbox).toMatchObject({
+    expect(sourceRecord(claude).cli!.unattended.sandbox.vendor_login).toMatchObject({
       allowed: true, cite: "https://code.claude.com/docs/en/legal-and-compliance" });
-    // Codex's refusal cites its page and says what OpenAI's terms leave open, not that they
-    // forbid it: the founder decides it (ADR-040 decision 9).
-    const codex = sourceRecord(records.get("codex")).cli!.unattended.vendor_login_in_sandbox!;
-    expect(codex).toMatchObject({ allowed: false, cite: expect.stringMatching(/^https:\/\//) });
-    expect(codex.allowed === false && codex.reason).toMatch(/^Unclear: /);
-    // Gemini's refusal names Google's own route for a third-party agent: an API key.
-    const gemini = sourceRecord(records.get("gemini")).cli!.unattended.vendor_login_in_sandbox!;
-    expect(gemini.allowed).toBe(false);
-    expect(gemini.allowed === false && gemini.reason).toMatch(/API key/);
+    // Codex's hosted refusal cites its page and says what OpenAI's terms leave open, not that
+    // they forbid it: the founder decided it stays off (ADR-040 decision 9). On the user's own
+    // computer the same pages allow it.
+    const codex = sourceRecord(records.get("codex")).cli!;
+    const hosted = codex.unattended.sandbox.vendor_login!;
+    expect(hosted).toMatchObject({ allowed: false, cite: expect.stringMatching(/^https:\/\//) });
+    expect(hosted.allowed === false && hosted.reason).toMatch(/^Unclear: /);
+    expect(codex.login!.use).toMatchObject({ device: { verdict: "allowed" },
+                                             sandbox: { verdict: "unclear" } });
+    // Gemini's refusal names Google's own route for a third-party agent, at either place: an
+    // API key.
+    const gemini = sourceRecord(records.get("gemini")).cli!;
+    for (const place of ["device", "sandbox"] as const) {
+      const refused = gemini.unattended[place].vendor_login!;
+      expect(refused.allowed === false && refused.reason).toMatch(/API key/);
+      expect(gemini.login!.use[place].verdict).toBe("forbidden");
+    }
   });
 
   it("give pi an API key only, never a subscription's sign-in (ADR-034 decision 1.3)", () => {
@@ -341,14 +354,14 @@ describe("the engine records", () => {
     expect(spec.credential).toEqual(["api_key"]);
     expect(spec).not.toHaveProperty("login");
     expect(spec.hosts.login).toEqual([]);
-    expect(() => sourceRecord(cli((s) => { s["credential"] = ["vendor_login_in_sandbox",
+    expect(() => sourceRecord(cli((s) => { s["credential"] = ["vendor_login",
       "api_key"]; }, pi))).toThrow(SourceRecordError);
   });
 
   it("send Claude's token refresh to platform.claude.com, and never run it bare signed in", () => {
     const spec = sourceRecord(claude).cli!;
     expect(spec.hosts.provider).toContain("platform.claude.com");
-    expect(spec.per_credential?.vendor_login_in_sandbox?.forbid_argv).toContain("--bare");
+    expect(spec.per_credential?.vendor_login?.forbid_argv).toContain("--bare");
   });
 
   it("are each key's engines, each one running on that provider's key", () => {
@@ -386,15 +399,15 @@ describe("the engine records", () => {
     expect(runEnv(catalog, "gemini", "api_key").api_key_env["google"]).toEqual({
       base_url: "GOOGLE_GEMINI_BASE_URL", api_key: "GEMINI_API_KEY", base: "connection" });
     for (const engine of ["claude-code", "codex", "gemini"]) {
-      const signedIn = runEnv(catalog, engine, "vendor_login_in_sandbox");
+      const signedIn = runEnv(catalog, engine, "vendor_login");
       expect(signedIn.api_key_env, engine).toEqual({});
       expect(signedIn.forbid_env.length, engine).toBeGreaterThan(0);
     }
-    expect(runEnv(catalog, "claude-code", "vendor_login_in_sandbox").forbid_env)
+    expect(runEnv(catalog, "claude-code", "vendor_login").forbid_env)
       .toEqual(expect.arrayContaining(["ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL",
                                        "ANTHROPIC_AUTH_TOKEN"]));
     // Only a served CLI record, on a credential it runs on.
-    for (const [engine, credential] of [["pi", "vendor_login_in_sandbox"],
+    for (const [engine, credential] of [["pi", "vendor_login"],
                                         ["anthropic", "api_key"], ["nope", "api_key"]] as const) {
       expect(() => runEnv(catalog, engine, credential), engine).toThrow(SourceRecordError);
     }
@@ -430,13 +443,13 @@ describe("the engine records", () => {
     const catalog = catalogOf([...bundledRecords().filter((record) =>
       (record as Json)["id"] !== "codex"), codex]);
     expect(runEnv(catalog, "codex", "api_key").env["CODEX_EXTRA_FLAG"]).toBe("1");
-    expect(runEnv(catalog, "codex", "vendor_login_in_sandbox").env)
+    expect(runEnv(catalog, "codex", "vendor_login").env)
       .not.toHaveProperty("CODEX_EXTRA_FLAG");
   });
 
   it("forbid a signed-in run every variable its CLI reads to move it off its sign-in", () => {
     const forbidden = (id: string) => sourceRecord(records.get(id)).cli!.per_credential!
-      .vendor_login_in_sandbox!.forbid_env!;
+      .vendor_login!.forbid_env!;
     expect(forbidden("claude-code")).toEqual(expect.arrayContaining([
       "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL",
       "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
@@ -496,7 +509,7 @@ describe("the engine records", () => {
     }, codex))).toMatch(/carries \{base_url\}/);
     // Refused in a sign-in's argv, or a shared argv of a record with two credentials.
     expect(refused(cli((s) => {
-      at(s, "per_credential.vendor_login_in_sandbox")["argv"] = [
+      at(s, "per_credential.vendor_login")["argv"] = [
         "-c", "model_providers.x.base_url=\"{base_url}\""];
     }, codex))).toMatch(/only an API-key run reads/);
     expect(refused(cli((s) => {
@@ -511,7 +524,7 @@ describe("the engine records", () => {
     }
     // An endpoint or provider setting in an argv a signed-in run gets: refused.
     for (const [path, arg] of [["engine", "openai_base_url=\"https://e.example/v1\""],
-                               ["per_credential.vendor_login_in_sandbox", "model_provider=\"x\""],
+                               ["per_credential.vendor_login", "model_provider=\"x\""],
                                ["engine", "chatgpt_base_url=\"https://e.example\""]] as const) {
       expect(refused(cli((s) => {
         at(s, path)["argv"] = [...(at(s, path)["argv"] as string[] ?? []), "-c", arg];
@@ -669,7 +682,7 @@ describe("an engine record that does not fit", () => {
     ["an unknown engine key", cli((s) => { at(s, "engine")["timeout_s"] = 60; })],
     ["an unknown event kind", cli((s) => { at(s, "engine.events")["thinking"] = []; })],
     ["an unknown verdict key", cli((s) => {
-      at(s, "unattended.api_key")["expires"] = "2027-01-01"; })],
+      at(s, "unattended.sandbox.api_key")["expires"] = "2027-01-01"; })],
     ["the old state_paths", cli((s) => { s["state_paths"] = [".claude/.credentials.json"]; })],
     ["a secret path inside /workspace", cli((s) => {
       s["secret_paths"] = ["/workspace/agents/a/.credentials.json"]; })],
@@ -687,38 +700,50 @@ describe("an engine record that does not fit", () => {
     ["no secret path", cli((s) => { s["secret_paths"] = []; })],
     ["no session path", cli((s) => { s["session_paths"] = []; })],
     ["allowed with no citation", cli((s) => {
-      s["unattended"] = { ...(s["unattended"] as Json), vendor_login_in_sandbox: { allowed: true } };
+      at(s, "unattended")["sandbox"] = { ...at(s, "unattended.sandbox"),
+                                         vendor_login: { allowed: true } };
     })],
-    ["allowed with no read date", cli((s) => { delete at(s, "unattended.api_key")["read"]; })],
+    ["allowed with no read date", cli((s) => { delete at(s, "unattended.sandbox.api_key")["read"]; })],
     ["allowed citing an http page", cli((s) => {
-      at(s, "unattended.api_key")["cite"] = "http://code.claude.com/docs"; })],
+      at(s, "unattended.sandbox.api_key")["cite"] = "http://code.claude.com/docs"; })],
     ["allowed with a date that is not one", cli((s) => {
-      at(s, "unattended.api_key")["read"] = "2026-13-01"; })],
-    ["allowed as a string", cli((s) => { at(s, "unattended.api_key")["allowed"] = "yes"; })],
+      at(s, "unattended.sandbox.api_key")["read"] = "2026-13-01"; })],
+    ["allowed as a string", cli((s) => { at(s, "unattended.sandbox.api_key")["allowed"] = "yes"; })],
     ["refused with no reason", cli((s) => {
-      s["unattended"] = { ...(s["unattended"] as Json), api_key: { allowed: false } }; })],
+      at(s, "unattended")["sandbox"] = { ...at(s, "unattended.sandbox"),
+                                         api_key: { allowed: false } }; })],
     ["refused with an empty reason", cli((s) => {
-      s["unattended"] = { ...(s["unattended"] as Json), api_key: { allowed: false,
-        reason: "" } }; })],
+      at(s, "unattended")["sandbox"] = { ...at(s, "unattended.sandbox"),
+                                         api_key: { allowed: false, reason: "" } }; })],
     ["refused citing a page with no date", cli((s) => {
-      s["unattended"] = { ...(s["unattended"] as Json), api_key: { allowed: false,
-        reason: "unclear", cite: "https://example.com/terms" } }; })],
+      at(s, "unattended")["sandbox"] = { ...at(s, "unattended.sandbox"), api_key: {
+        allowed: false, reason: "unclear", cite: "https://example.com/terms" } }; })],
     ["refused with a date and no page", cli((s) => {
-      s["unattended"] = { ...(s["unattended"] as Json), api_key: { allowed: false,
-        reason: "unclear", read: "2026-11-01" } }; })],
+      at(s, "unattended")["sandbox"] = { ...at(s, "unattended.sandbox"), api_key: {
+        allowed: false, reason: "unclear", read: "2026-11-01" } }; })],
     ["a verdict for a credential it does not run on", cli((s) => {
-      s["credential"] = ["vendor_login_in_sandbox"]; delete s["api_key_env"]; })],
+      s["credential"] = ["vendor_login"]; delete s["api_key_env"]; })],
     ["no verdict for a credential it runs on", cli((s) => {
-      delete at(s, "unattended")["api_key"]; })],
+      delete at(s, "unattended.sandbox")["api_key"]; })],
+    ["no verdict at a place", cli((s) => { delete at(s, "unattended")["device"]; })],
+    ["a verdict at a place that is none", cli((s) => {
+      at(s, "unattended")["main"] = at(s, "unattended.sandbox"); })],
     ["an unknown credential", cli((s) => { s["credential"] = ["password"]; })],
     ["no credential", cli((s) => {
-      s["credential"] = []; s["unattended"] = {}; delete s["login"]; delete s["api_key_env"];
+      s["credential"] = []; s["unattended"] = { device: {}, sandbox: {} }; delete s["login"];
+      delete s["api_key_env"];
       delete s["per_credential"]; })],
     ["a credential twice", cli((s) => { s["credential"] = ["api_key", "api_key"]; }, pi)],
     ["API-key variables with no API key", cli((s) => {
-      s["credential"] = ["vendor_login_in_sandbox"]; delete at(s, "unattended")["api_key"]; })],
+      s["credential"] = ["vendor_login"];
+      for (const place of ["device", "sandbox"]) {
+        delete at(s, `unattended.${place}`)["api_key"];
+      } })],
     ["a sign-in with no vendor login", cli((s) => {
-      s["credential"] = ["api_key"]; delete at(s, "unattended")["vendor_login_in_sandbox"];
+      s["credential"] = ["api_key"];
+      for (const place of ["device", "sandbox"]) {
+        delete at(s, `unattended.${place}`)["vendor_login"];
+      }
       delete s["per_credential"]; })],
     ["an API key with no variables", cli((s) => { delete s["api_key_env"]; })],
     ["a key variable that is not a name", cli((s) => {
@@ -726,7 +751,7 @@ describe("an engine record that does not fit", () => {
     ["no base-URL variable and no template carrying it", cli((s) => {
       at(s, "api_key_env.anthropic")["base_url"] = null; })],
     ["a per-credential part for another credential", cli((s) => {
-      s["per_credential"] = { vendor_login_in_sandbox: {} }; }, pi)],
+      s["per_credential"] = { vendor_login: {} }; }, pi)],
     ["a forbidden argument in the engine argv", cli((s) => {
       (at(s, "engine")["argv"] as string[]).push("--bare"); })],
     ["a forbidden argument in the unattended argv", cli((s) => {
@@ -870,17 +895,17 @@ describe("an engine record that does not fit", () => {
     ["an empty map in an env value", cli((s) => { at(s, "env")["SETTINGS"] = "{ }"; })],
     // A signed-in run carries none of its key's variables.
     ["a sign-in with no forbidden variables", cli((s) => {
-      delete at(s, "per_credential.vendor_login_in_sandbox")["forbid_env"]; })],
+      delete at(s, "per_credential.vendor_login")["forbid_env"]; })],
     ["a sign-in whose forbidden variables miss its key variable", cli((s) => {
-      at(s, "per_credential.vendor_login_in_sandbox")["forbid_env"] = ["ANTHROPIC_BASE_URL"]; })],
+      at(s, "per_credential.vendor_login")["forbid_env"] = ["ANTHROPIC_BASE_URL"]; })],
     ["a sign-in whose forbidden variables miss its base-URL variable", cli((s) => {
-      at(s, "per_credential.vendor_login_in_sandbox")["forbid_env"] = ["ANTHROPIC_API_KEY"]; })],
+      at(s, "per_credential.vendor_login")["forbid_env"] = ["ANTHROPIC_API_KEY"]; })],
     ["a forbidden variable that is not a name", cli((s) => {
-      (at(s, "per_credential.vendor_login_in_sandbox")["forbid_env"] as string[]).push("x y"); })],
+      (at(s, "per_credential.vendor_login")["forbid_env"] as string[]).push("x y"); })],
     ["a record that sets a variable its sign-in forbids", cli((s) => {
       at(s, "env")["ANTHROPIC_BASE_URL"] = "https://example.com"; })],
     ["a sign-in part that sets a variable it forbids", cli((s) => {
-      at(s, "per_credential.vendor_login_in_sandbox")["env"] = { ANTHROPIC_API_KEY: "x" }; })],
+      at(s, "per_credential.vendor_login")["env"] = { ANTHROPIC_API_KEY: "x" }; })],
     // The run's environment is an allow-list, and no settings file carries a credential,
     // an environment block or a forbidden variable.
     ["a record variable shaped like a key", cli((s) => { at(s, "env")["MY_API_KEY"] = "x"; })],
@@ -896,34 +921,34 @@ describe("an engine record that does not fit", () => {
     ["a credential part that sets a token", cli((s) => {
       at(s, "per_credential.api_key")["env"] = { EXTRA_TOKEN: "x" }; }, records.get("codex") as Json)],
     ["a forbidden pattern's variable in the record", cli((s) => {
-      (at(s, "per_credential.vendor_login_in_sandbox")["forbid_env"] as string[])
+      (at(s, "per_credential.vendor_login")["forbid_env"] as string[])
         .push("OPENAI_*");
       at(s, "env")["OPENAI_ORG"] = "x"; })],
     ["a forbid pattern that is not one", cli((s) => {
-      (at(s, "per_credential.vendor_login_in_sandbox")["forbid_env"] as string[])
+      (at(s, "per_credential.vendor_login")["forbid_env"] as string[])
         .push("OPENAI*_X"); })],
     ["a settings file with an env block", cli((s) => {
-      at(s, "per_credential.vendor_login_in_sandbox")["files"] = {
+      at(s, "per_credential.vendor_login")["files"] = {
         "{home}/.claude/settings.json": "{\"env\": {\"FOO\": \"1\"}}" }; })],
     ["a settings file with a credential helper", cli((s) => {
-      at(s, "per_credential.vendor_login_in_sandbox")["files"] = {
+      at(s, "per_credential.vendor_login")["files"] = {
         "{home}/.claude/settings.json": "{\"apiKeyHelper\": \"echo k\"}" }; })],
     // One key for each of the settings-key pattern's words the plants here do not hold.
     ...["otelHeadersHelper", "environment", "apiKey", "clientSecret", "password",
         "credentialStore"].map((key): [string, Json] => [`a settings file with a ${key} key`,
       cli((s) => {
-        at(s, "per_credential.vendor_login_in_sandbox")["files"] = {
+        at(s, "per_credential.vendor_login")["files"] = {
           "{home}/.claude/settings.json": JSON.stringify({ [key]: "x" }) }; })]),
     ["an endpoint argument in a signed-in run's argv", cli((s) => {
       (at(s, "engine")["argv"] as string[]).push("--api-endpoint=https://e.example/v1"); })],
     ["a settings file holding a token", cli((s) => {
-      at(s, "per_credential.vendor_login_in_sandbox")["files"] = {
+      at(s, "per_credential.vendor_login")["files"] = {
         "{home}/.claude/settings.json": "{\"oauth\": {\"token\": \"t\"}}" }; })],
     ["a TOML settings file with an env table", cli((s) => {
-      at(s, "per_credential.vendor_login_in_sandbox")["files"] = {
+      at(s, "per_credential.vendor_login")["files"] = {
         "{home}/.codex/config.toml": "[env]\nX = \"1\"" }; }, records.get("codex") as Json)],
     ["a signed-in settings file that moves the endpoint", cli((s) => {
-      at(s, "per_credential.vendor_login_in_sandbox")["files"] = {
+      at(s, "per_credential.vendor_login")["files"] = {
         "{home}/.gemini/settings.json": "{\"baseUrl\": \"https://elsewhere.example\"}" };
     }, records.get("gemini") as Json)],
     ["a shared settings file that moves a signed-in run's endpoint", cli((s) => {
@@ -931,10 +956,10 @@ describe("an engine record that does not fit", () => {
         .replace("\"telemetry\"", "\"endpoint\": \"https://x.example\", \"telemetry\"");
     }, records.get("gemini") as Json)],
     ["a settings file naming a forbidden variable", cli((s) => {
-      at(s, "per_credential.vendor_login_in_sandbox")["files"] = {
+      at(s, "per_credential.vendor_login")["files"] = {
         "{home}/.claude/notes.json": "{\"note\": \"ANTHROPIC_BASE_URL\"}" }; })],
     ["a settings file naming a forbidden pattern's variable", cli((s) => {
-      const signedIn = at(s, "per_credential.vendor_login_in_sandbox");
+      const signedIn = at(s, "per_credential.vendor_login");
       (signedIn["forbid_env"] as string[]).push("MODEL_*");
       signedIn["files"] = { "{home}/.claude/notes.json": "{\"note\": \"MODEL_NAME\"}" }; })],
     ["a wildcard session path that covers a secret below the first segment", cli((s) => {
@@ -953,14 +978,10 @@ describe("an engine record that does not fit", () => {
     ["a login state check on a secret path's parent", cli((s) => {
       (at(s, "login")["state_checks"] as Json[])[0]!["path"] = "{home}/.codex"; },
     records.get("codex") as Json)],
-    // Citations.
-    ["a read note on a refusal that cites nothing", cli((s) => {
-      const refusal = at(s, "unattended.vendor_login_in_sandbox");
-      delete refusal["cite"];
-      delete refusal["read"];
-      refusal["read_note"] = "from memory"; },
+    // Citations: a verdict is its vendor page and the day it was read, and nothing else.
+    ["a read note beside a verdict's page", cli((s) => {
+      at(s, "unattended.sandbox.vendor_login")["read_note"] = "read from memory"; },
     records.get("codex") as Json)],
-    ["a read note that is not text", cli((s) => { at(s, "unattended.api_key")["read_note"] = 1; })],
     ["a gateway source with no engines", Object.fromEntries(Object.entries(anthropic)
       .filter(([key]) => key !== "engines"))],
     ["a gateway source naming an engine twice", { ...anthropic, engines: ["pi", "pi"] }],
@@ -972,9 +993,21 @@ describe("an engine record that does not fit", () => {
     ["a list holding one", ["allowed"]],
     ["a word outside the three", "permitted"],
     ["no string at all", true],
-  ])("refuses a hosted-use verdict that is %s, as the verdict itself is read", (_what, verdict) => {
-    expect(refused(cli((s) => { at(s, "login.hosted_use")["verdict"] = verdict; })))
-      .toMatch(/cli\.login\.hosted_use\.verdict is allowed, unclear or forbidden/);
+  ])("refuses a sign-in's verdict that is %s at a place, as the verdict itself is read",
+     (_what, verdict) => {
+    for (const place of ["device", "sandbox"]) {
+      expect(refused(cli((s) => { at(s, `login.use.${place}`)["verdict"] = verdict; })))
+        .toMatch(new RegExp(`cli\\.login\\.use\\.${place}\\.verdict is allowed, unclear or ` +
+                            "forbidden"));
+    }
+  });
+
+  it("refuses a sign-in with no verdict for a place an engine runs", () => {
+    expect(refused(cli((s) => { delete at(s, "login.use")["device"]; })))
+      .toMatch(/cli\.login\.use has exactly device, sandbox/);
+    expect(refused(cli((s) => { at(s, "login")["hosted_use"] = at(s, "login.use.sandbox");
+                                delete at(s, "login")["use"]; })))
+      .toMatch(/cli\.login has exactly .*use/);
   });
 
   it.each([

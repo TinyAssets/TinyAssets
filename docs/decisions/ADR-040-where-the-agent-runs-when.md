@@ -110,7 +110,8 @@ those ADRs' bodies are not edited: only their Status lines point here.
    - **What the owner chose stays chosen.** Each admission reads only the stored policy,
      never what the owner happens to hold. So a vendor withdrawing a path, or the kill
      switch failing a source closed, moves no agent onto a key unless its fallback covers it:
-     its runs wait with the offer. A fallback or pin for agent A never runs agent B.
+     its runs wait with the offer. A fallback or pin for the agent named A never runs the
+     agent named B: "agent" here is the name, the key of every per-agent entry.
    - **A pin and a fallback are the owner's choice for a name**, whatever definition that
      name's folder holds. A run that overwrites the folder's files, or deletes and recreates
      them within one sync, leaves the pin and runs on it: the owner pinned the name, so that
@@ -169,15 +170,18 @@ those ADRs' bodies are not edited: only their Status lines point here.
        recreating the agent's folder never clears them. So a run that renames a device-only
        agent away and recreates its name, or deletes and recreates it, still gets a
        device-only agent.
-     - **Grants are cleared when the agent is deleted**: a pin to a key, and its place in
-       `fallback_agents`. A pin to a subscription the sandbox can run is neither a restriction
-       nor a grant, and is cleared the same way.
+     - **Grants are cleared when the agent is deleted**: a pin to a key, its place in
+       `fallback_agents`, and a pin to a subscription the sandbox can run. That last one
+       restricts nothing, so it is a grant, and cleared as one.
      - **"Deleted"** means the agent's `agent.json` is gone, however it went: a door's
-       delete, a rename away, or a sync that removes it. A rename away clears the grants as a
-       delete does.
-     - **The owner is told** what went and what stays: "Your research agent was deleted: its
-       pin to your OpenAI key went with it. Its device-only limit stays on the name." A
-       recreated agent of that name has no grant until the owner gives one.
+       delete, a rename away, or a sync whose end state lacks it. A sync names each path once,
+       with its end state, so deleting and recreating the file within one sync is no removal:
+       that is how the pin above survives it. A rename away clears the grants as a delete
+       does.
+     - **The owner is told** what went and what stays, in words that fit a delete and a
+       rename alike: "Your research agent is gone (deleted or renamed away): its pin to your
+       OpenAI key went with it. Its places (device) stay on the name." A recreated agent of
+       that name has no grant until the owner gives one.
      - `default_places` applies to a name that has no `places` of its own, whatever else it
        has.
    - **What an agent's files hold, and what they cannot do.**
@@ -407,8 +411,9 @@ those ADRs' bodies are not edited: only their Status lines point here.
    - **The founder decides** only where the terms are genuinely ambiguous *and* the choice
      is risky for users.
    - **Where the verdict lives.** It is data: the engine record's terms fields
-     (`cli.login.hosted_use` and `cli.unattended` today, keyed by place from
-     `untangle/place-shapes`), and a main agent's wake record. A vendor with no record yet
+     (`cli.login.use` and `cli.unattended`, each keyed by the place an engine runs, `device`
+     or `sandbox`, since `untangle/place-shapes`), and a main agent's wake record. A vendor
+     with no record yet
      keeps its verdict here, until its record cites them.
    - **When it is read again.** It is read again whenever its record changes. A vendor that
      withdraws a path fails that source closed through the per-source kill switch (ADR-034).
@@ -461,7 +466,7 @@ those ADRs' bodies are not edited: only their Status lines point here.
        - the control record's sign-in switch (`control.signins`) offers the sign-in, and with
          it attended sandbox runs, with no deploy;
        - unattended sandbox runs wait for the record's own verdict
-         (`unattended.vendor_login_in_sandbox`), which is a record change and so a deploy.
+         (`unattended.sandbox.vendor_login`), which is a record change and so a deploy.
    - **Google's subscribers.** Neither of Google's CLIs runs a consumer Google plan for an
      app like TinyAssets, and Jules does not yet reach the door. Such a user's Gemini runs on
      a Google API key they connect, as Google's own FAQ recommends [8]. The app says why.

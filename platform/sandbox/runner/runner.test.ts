@@ -344,7 +344,7 @@ function pureStart(engine: string, over: Partial<StartDoc> = {}): StartDoc {
   const credential = served().get(engine)!.cli.credential[0]!;
   const connection = `c${"3".repeat(24)}`;
   const made = runEnv(sources, engine, credential);
-  const keyed = credential === "vendor_login_in_sandbox" ? {} : sandboxEnv(
+  const keyed = credential === "vendor_login" ? {} : sandboxEnv(
     [{ connection, provider: "openai",
        egress: { apis: [{ api: "x", base_url: "https://api.example/v1", meter: null }],
                  endpoints: [] } }],
@@ -1503,9 +1503,9 @@ describe("an API-key run's base URL", () => {
 
   /** A key run's start for `engine` on `provider`, its environment as the owner makes it. */
   function keyStart(engine: string, provider: string, credential: "api_key"
-                    | "vendor_login_in_sandbox" = "api_key"): StartDoc {
+                    | "vendor_login" = "api_key"): StartDoc {
     const made = runEnv(sources, engine, credential);
-    const keyed = credential === "vendor_login_in_sandbox" ? {} : sandboxEnv(
+    const keyed = credential === "vendor_login" ? {} : sandboxEnv(
       [{ connection: CONNECTION, provider,
          egress: { apis: [{ api: "x", base_url: "https://api.example/v1", meter: null }],
                    endpoints: [] } }],
@@ -1534,7 +1534,7 @@ describe("an API-key run's base URL", () => {
     expect(key.argv).toContain("model_providers.tinyassets.wire_api=\"responses\"");
     expect(key.env["CODEX_API_KEY"]).toMatch(/^ta_ph_/);
     for (const engine of ["claude-code", "codex", "gemini"]) {
-      const signedIn = call(keyStart(engine, "openai", "vendor_login_in_sandbox"));
+      const signedIn = call(keyStart(engine, "openai", "vendor_login"));
       expect(signedIn.argv.join(" "), engine).not.toMatch(/base_?url|\/c\/c[0-9a-f]{24}/i);
     }
   });

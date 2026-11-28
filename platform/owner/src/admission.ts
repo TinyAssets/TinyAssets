@@ -32,14 +32,15 @@
  * (`admission-caller.test.ts`). A suspension adds a reason, a resumption takes one away,
  * and an erased owner is never set again.
  *
- * **The tier** (ADR-034 decision 8): every tier gets the same product and the same security,
- * and tiers differ only by simultaneous runs and storage.
+ * **The tier** (ADR-034 decision 8, as ADR-040 decision 6 amends it): every tier gets the
+ * same product and the same security, and tiers differ only by simultaneous sandboxes and
+ * storage.
  *
  * - **Where the numbers live.** In the platform's control record (`contract/src/control.ts`,
- *   its `tiers`), which the founder edits with no deploy: `{ free: { runs, storage_bytes },
- *   paid: { runs, storage_bytes } }` (founder, 2026-11-02: free 5 runs and 25 GB, paid 10 and
- *   250 GB). No number is in code: a record without them refuses every run (`TIER_UNREAD`),
- *   never a default. The binder, which reads the record at every outside and owner call to
+ *   its `tiers`), which the founder edits with no deploy: `{ free: { sandboxes,
+ *   storage_bytes }, paid: { sandboxes, storage_bytes } }` (founder, 2026-11-02: free 5 and
+ *   25 GB, paid 10 and 250 GB, counted as sandboxes since 2026-11-28). No number is in code: a
+ *   record without them refuses every run (`TIER_UNREAD`), never a default. The binder, which reads the record at every outside and owner call to
  *   gate it, hands the record read fresh to the doors in the binding (`Binding.control`),
  *   never a request field, so a door never waits on a read of its own. The object keeps one
  *   copy of the record (`control_kept`, `contract/src/control.ts` `SqlKeeper`), written at
@@ -51,14 +52,15 @@
  *   `free` until set), which only the platform sets (`tierSet`, as the reserved
  *   `PLATFORM_CALLER`, the one caller `admissionSet` takes too). No client, request or
  *   binding names it: the object reads its own row.
- * - **What is held.** The tier's simultaneous runs, at admission, against the object's own
- *   live runs (`runs.ts`), and its storage, as the files byte quota's `max_bytes`
+ * - **What is held.** The tier's simultaneous sandboxes, at admission, against the object's
+ *   own live leases (`runs.ts`: a run that joins its authority's live sandbox counts none,
+ *   and one past them waits), and its storage, as the files byte quota's `max_bytes`
  *   (`policy.ts`'s `fileLimits`), which counts the owner's file chunks and the bodies placed
  *   in R2 (ADR-035), so the storage figure is the kept record's for every change.
  *
  * The contract's `RUNS_CEILING` is a technical ceiling, not a tier: the most live runs the
  * owner's database is costed for (the owner-bound guard counts each live run's rows at it),
- * so a record past it is malformed.
+ * and so the most sandboxes, so a record past it is malformed.
  */
 import { keyed } from "../../contract/src/checks";
 import { taken } from "../../contract/src/handed";

@@ -91,8 +91,8 @@ describe("no REPLACE against an exported table (review L5-2)", () => {
  * it is of. A shape is one schema's: changed with no migration, two generations of one schema
  * would read two ways. Pinned again, with its count, at each new migration.
  */
-const EXPORT_SHAPE = { schema: 35, sha256:
-  "c33e3a62020f259faf5a52aeadf081843c5e60fd6af8f5c55e69c8d9b9ae9449" };
+const EXPORT_SHAPE = { schema: 36, sha256:
+  "b4324ebfde23dc180ca27401446f308f4fa8a2307a8150ee0e19b7afafefe2e4" };
 
 describe("every migration says how a generation from before it is brought forward", () => {
   it("one entry a migration, null only where its text names no exported table, nor reaches " +
@@ -124,11 +124,11 @@ describe("every migration says how a generation from before it is brought forwar
     expect(named).toEqual([]);
   });
 
-  it("brings a generation forward from schema 31 on (migration 31 keys each private row " +
-     "by its writer), and none before it or newer than the code", () => {
+  it("brings a generation forward from schema 36 on (migration 36 keys each sign-in by its " +
+     "place and names each run's), and none before it or newer than the code", () => {
     const schemas = Array.from({ length: MIGRATIONS.length + 1 }, (_, at) => at + 1);
     expect(schemas.filter((schema) => unforwardable(schema) === null))
-      .toEqual(schemas.filter((schema) => schema >= 31 && schema <= MIGRATIONS.length));
+      .toEqual(schemas.filter((schema) => schema >= 36 && schema <= MIGRATIONS.length));
   });
 
   it("holds the export's shape to the schema it is of", () => {

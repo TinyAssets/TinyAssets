@@ -16,11 +16,11 @@ import { until } from "../../ci/workerd";
 import { SANDBOX_WAITING } from "../../contract/src/sandbox";
 import { gated } from "./gateway-support";
 import {
-  defineAgent, ownerRun, recorder, runnerBinding, scripted, startOf,
+  defineAgent, keyPin, ownerRun, recorder, runnerBinding, scripted, startOf,
 } from "./runs-support";
 import { drainDue } from "./support";
 
-const SIGNED_IN = Object.freeze({ engine: "claude-code", credential: "vendor_login_in_sandbox",
+const SIGNED_IN = Object.freeze({ engine: "claude-code",
                                   scopes: [] });
 
 describe("a run the sandbox has no room for", () => {
@@ -87,7 +87,7 @@ describe("the vendor hosts a job hands the sandbox Worker", () => {
                                           "claude.com"]);
     const connection = await r.connect("sk-good");
     const keyed = await ownerRun(r.stub, r.bind(), { engine: "claude-code",
-                                                     credential: "api_key", connection,
+                                                     pin: keyPin(connection),
                                                      scopes: [] });
     expect(keyed.start.hosts).toEqual([]);
   });

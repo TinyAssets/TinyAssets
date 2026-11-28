@@ -16,8 +16,8 @@ import table from "../../../contract/doors.json" with { type: "json" };
 import { gated, type Gated } from "../gateway-support";
 import { MCP, origin, signedIn } from "../ledger-support";
 import {
-  ALL_SCOPES, defineAgent, OPEN_RECORD, ownerRun, runBinding, runnerBinding, runnerSandbox,
-  sandboxOf, startOf, syncOf,
+  ALL_SCOPES, defineAgent, keyPin, OPEN_RECORD, ownerRun, runBinding, runnerBinding,
+  runnerSandbox, sandboxOf, startOf, syncOf,
 } from "../runs-support";
 import { asked } from "./support";
 
@@ -179,7 +179,7 @@ const all = (universe: string, agent: string) =>
 /** Every caller, made real in a fresh owner; the setup's own answers logged. */
 async function callers(r: Gated, setup: string[]): Promise<Caller[]> {
   const conn = await r.connect("sk-good");
-  const file = { engine: "claude-code", credential: "api_key", connection: conn,
+  const file = { engine: "claude-code", pin: keyPin(conn),
                  scopes: ALL_SCOPES };
   await defineAgent(r.stub, r.bind(), "main", file);
   await defineAgent(r.stub, r.bind(), "narrow", { ...file, scopes: ["read_files"] });
@@ -342,8 +342,7 @@ describe("rv rpc: each door under each admission state", () => {
       for (const [state, changes] of STATES) {
         const r = await gated();
         const conn = await r.connect("sk-good");
-        await defineAgent(r.stub, r.bind(), "main", { engine: "claude-code", credential: "api_key",
-                                                      connection: conn, scopes: ALL_SCOPES });
+        await defineAgent(r.stub, r.bind(), "main", { engine: "claude-code", pin: keyPin(conn), scopes: ALL_SCOPES });
         const own = await ownerRun(r.stub, r.bind(), undefined, "main");
         await client(r, origin(1), null);
         const platform = { owner: r.name, caller: "platform", origin: null };

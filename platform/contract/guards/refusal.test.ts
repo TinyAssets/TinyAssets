@@ -94,7 +94,7 @@ describe("a transient refusal", () => {
                 "storage_busy", "unavailable"]);
     expect([new Refusal("busy").transient, new Refusal("storage_busy").transient,
             new Refusal("unavailable", MAINTENANCE).transient,
-            new Refusal("tier_runs").transient, new Refusal("refused").transient])
+            new Refusal("tier_sandboxes").transient, new Refusal("refused").transient])
       .toEqual([true, true, true, false, false]);
   });
 });

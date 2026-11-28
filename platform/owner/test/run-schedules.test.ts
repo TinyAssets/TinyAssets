@@ -19,7 +19,7 @@ import {
 } from "./runs-support";
 import { drainDue, failure } from "./support";
 
-const SIGNED_IN = Object.freeze({ engine: "claude-code", credential: "vendor_login_in_sandbox",
+const SIGNED_IN = Object.freeze({ engine: "claude-code",
                                   scopes: ALL_SCOPES });
 
 /** The owner's notices but the one of the model its agents' runs are given (`runs.test.ts`). */

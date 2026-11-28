@@ -344,7 +344,7 @@ describe("the owner app's sources and tools routes", () => {
                                                  "suggested"]);
     }
     const claude = sources.find((s) => s["id"] === "claude-code")!;
-    expect(claude["credentials"]).toEqual(["vendor_login_in_sandbox", "api_key"]);
+    expect(claude["credentials"]).toEqual(["vendor_login", "api_key"]);
     expect(JSON.stringify(sources)).not.toMatch(/authorization_endpoint|argv|client_id/);
   });
 

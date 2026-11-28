@@ -781,7 +781,7 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
   Each lane runs the untangle skill and carries its own decision file.
   - [x] ADR-040, Fact 15 as sandboxes, this re-cut, and the records' terms read again by place
     (`untangle/placement-adr`).
-  - [ ] PL1, the stored shapes before real data, one owner migration: `CredentialKind`
+  - [x] PL1, the stored shapes before real data, one owner migration: `CredentialKind`
     `vendor_login` (no place in the name), `runs.place`, `engine_signins` keyed `(engine,
     place)`, each record's verdicts keyed by place (ADR-040 decision 9), `TierNumbers.sandboxes`
     and admission by sandboxes, a run past them waiting (it absorbs
@@ -797,7 +797,7 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     (`doors/app/app.js`, "Runs on" and "API key connection") and their end-to-end test
     (`doors/test/app.e2e.mjs`); the starter names neither and the importer maps none, and the
     stage's own `agent.json` files that name either get that loud refusal, acceptable before
-    real data (`untangle/place-shapes`).
+    real data (`untangle/place-shapes`, done: `place-shapes.md`).
   - [ ] PL2, the rule: `contract/placement.json`; `choose` reading PL1's `places` table
     (`order`, `default_places`, each agent's `places`, the `sources` pins and the `metered`
     fallbacks); `agent.json` `needs`; each wake record's `can`, and
@@ -913,8 +913,8 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     taken from pi's defaults and the 300 s idle cut (each engine's own) put in one of Fact 15's
     kinds (`untangle/fact15-caps-2`, done: `fact15-caps-2.md`); a guard holding every
     cap in Worker and runner source to `limits-audit.md` (`untangle/limits-guard`).
-  - [ ] 12. A run past the tier's sandboxes or E2B's ceiling waits with a clear message. Merged
-    into PL1 (`untangle/place-shapes`).
+  - [x] 12. A run past the tier's sandboxes or E2B's ceiling waits with a clear message. Merged
+    into PL1 (`untangle/place-shapes`, done: `place-shapes.md`).
   - [ ] 13. An unreadable control record served from the last good copy, only the writes that
     need a fresh one refused (`untangle/control-last-good`).
   - [x] 14. A Cloudflare-side kill switch beside the GitHub one (`untangle/kill-switch-cloudflare`,
@@ -1205,11 +1205,12 @@ real data, in step 5 (d3 §P).
   frontier, is Step 19's comparison, its loop changing only `platform/starter/` unless a primitive
   is approved; B2, agents on unmodified engines, is ADR-034; S6, one extension unit, is the
   package (Step 5); N1, one inbound door, is `/hooks/inbound`; N5, the owner's egress gate, is
-  G4; N8, the optional link to the user's computer, is Step 5's PL4 to PL6; N10, the
-  owner-only policy layer, is R5; N11, one user-built app, is S6; N12, cost-driver receipts measured and never enforced, is
-  the sandbox time and the usage receipts. Still to build, each researched first: N2 phone push,
-  N3 realtime voice and video, N4 a live takeover view of the sandbox's browser, N6 undo by
-  snapshot, N7 agent purchases under the owner's caps with receipts, N9 media results.
+  G4; N8, the optional link to the user's computer, is Step 5's PL4 to PL6; N10, the owner-only
+  policy layer, is R5; N11, one user-built app, is S6; N12, cost-driver receipts measured and
+  never enforced, is the sandbox time and the usage receipts. Still to build, each researched
+  first: N2 phone push, N3 realtime voice and video, N4 a live takeover view of the sandbox's
+  browser, N6 undo by snapshot, N7 agent purchases under the owner's caps with receipts, N9
+  media results.
 - [ ] Mail archive's later phases (ADR-036), past step 5's four: a batched or tiered merge for
   sparse late acks; unread mail archived, with its own research.
 

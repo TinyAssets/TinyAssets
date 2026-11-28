@@ -26,12 +26,12 @@ import { CODE_LOADING_ENV, RUN_BASICS } from "./run-env";
 import {
   type ApiKeyEnv, type CliSpec, type ConnectMethod, type Credit, type Decide, type Definition,
   type DefinitionHooks, type DefinitionNative, type DefinitionSkills,
-  type Engine, type HostedUse,
+  type Engine, type UseVerdict,
   type Install, type Instructions, type LoginSpec, type Mcp, type OAuthSpec, type PerCredential,
   type Listing, type Router, type SourceRecord, SourceRecordError, type ToolFilter,
   type Unattended,
 } from "./schema";
-import type { CredentialKind } from "../../contract/src/sandbox";
+import { type CredentialKind, ENGINE_PLACES } from "../../contract/src/sandbox";
 
 const FLOW_PARAMS: readonly string[] = Object.freeze([
   "response_type", "client_id", "redirect_uri", "state", "code_challenge",
@@ -412,20 +412,25 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
 
   const install = installSpec(check, fields["install"], argv);
 
-  // The credentials it runs on, and each one's unattended verdict (ADR-033 decision 3).
+  // The credentials it runs on, and each one's unattended verdict at each place an engine
+  // runs (ADR-040 decision 9).
   const credential = check.strings(fields["credential"], "cli.credential",
-                                   /^(?:vendor_login_in_sandbox|api_key)$/, 2) as CredentialKind[];
+                                   /^(?:vendor_login|api_key)$/, 2) as CredentialKind[];
   if (credential.length === 0 || new Set(credential).size !== credential.length) {
-    check.fail("cli.credential lists vendor_login_in_sandbox and api_key, at least one, each once");
+    check.fail("cli.credential lists vendor_login and api_key, at least one, each once");
   }
-  const unattended = check.keys(fields["unattended"], "cli.unattended", credential);
-  for (const kind of credential) {
-    unattended[kind] = verdict(check, unattended[kind], `cli.unattended.${kind}`);
+  const unattended = check.keys(fields["unattended"], "cli.unattended", ENGINE_PLACES);
+  for (const place of ENGINE_PLACES) {
+    const at = check.keys(unattended[place], `cli.unattended.${place}`, credential);
+    for (const kind of credential) {
+      at[kind] = verdict(check, at[kind], `cli.unattended.${place}.${kind}`);
+    }
+    unattended[place] = Object.freeze(at);
   }
-  const signsIn = credential.includes("vendor_login_in_sandbox");
+  const signsIn = credential.includes("vendor_login");
   if ((fields["login"] !== undefined) !== signsIn) {
     check.fail("cli.login is present exactly when the record signs in with the vendor's own " +
-               "flow in the sandbox");
+               "flow");
   }
   const keyed = credential.includes("api_key");
   if ((fields["api_key_env"] !== undefined) !== keyed) {
@@ -552,9 +557,9 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
   if (signsIn) {
     const owned = Object.values(apiKeyEnv ?? {}).flatMap((vars) =>
       vars.base_url === null ? [vars.api_key] : [vars.base_url, vars.api_key]);
-    const listed = forbidEnv.vendor_login_in_sandbox ?? [];
+    const listed = forbidEnv.vendor_login ?? [];
     if (listed.length === 0 || owned.some((name) => !forbids(listed, name))) {
-      check.fail("cli.per_credential.vendor_login_in_sandbox.forbid_env lists every " +
+      check.fail("cli.per_credential.vendor_login.forbid_env lists every " +
                  "variable that would move a signed-in run onto a key or another endpoint, " +
                  "each of its cli.api_key_env names among them");
     }
@@ -601,7 +606,7 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
         check.fail(`${what} sets ${key}: a settings file carries no credential, credential ` +
                    "helper or environment block");
       }
-      if (kinds.includes("vendor_login_in_sandbox") && ENDPOINT_KEY.test(key)) {
+      if (kinds.includes("vendor_login") && ENDPOINT_KEY.test(key)) {
         check.fail(`${what} sets ${key}, which would move a signed-in run's calls`);
       }
     }
@@ -832,17 +837,13 @@ function installSpec(check: ReturnType<typeof checker>, value: unknown, argv: Ar
 function verdict(check: ReturnType<typeof checker>, value: unknown, what: string): Unattended {
   const allowed = object(value) ? value["allowed"] : undefined;
   if (allowed === true) {
-    const fields = check.keys(value, what, ["allowed", "cite", "read"], ["read_note"]);
+    const fields = check.keys(value, what, ["allowed", "cite", "read"]);
     check.https(fields["cite"], `${what}.cite`);
     check.text(fields["read"], DATE, `${what}.read`);
-    if (fields["read_note"] !== undefined) {
-      check.text(fields["read_note"], REASON, `${what}.read_note`);
-    }
     return Object.freeze(fields) as unknown as Unattended;
   }
   if (allowed === false) {
-    const fields = check.keys(value, what, ["allowed", "reason"], ["cite", "read",
-                                                                 "read_note"]);
+    const fields = check.keys(value, what, ["allowed", "reason"], ["cite", "read"]);
     check.text(fields["reason"], REASON, `${what}.reason`);
     if ((fields["cite"] === undefined) !== (fields["read"] === undefined)) {
       check.fail(`${what} cites a page together with the day it was read`);
@@ -850,12 +851,6 @@ function verdict(check: ReturnType<typeof checker>, value: unknown, what: string
     if (fields["cite"] !== undefined) {
       check.https(fields["cite"], `${what}.cite`);
       check.text(fields["read"], DATE, `${what}.read`);
-    }
-    if (fields["read_note"] !== undefined) {
-      if (fields["cite"] === undefined) {
-        check.fail(`${what}.read_note says how its cited page was read, so it has a cite`);
-      }
-      check.text(fields["read_note"], REASON, `${what}.read_note`);
     }
     return Object.freeze(fields) as unknown as Unattended;
   }
@@ -1379,7 +1374,7 @@ function noUpdateSpec(check: ReturnType<typeof checker>, value: unknown, argv: A
     ...(fields["file"] === undefined ? {} : { file: String(fields["file"]) }),
   });
 }
-const HOSTED_USE: readonly HostedUse[] = Object.freeze(["allowed", "unclear", "forbidden"]);
+const USE_VERDICTS: readonly UseVerdict[] = Object.freeze(["allowed", "unclear", "forbidden"]);
 
 /** A URL parameter's name, as a record pins it. */
 const PARAM_NAME = /^[a-z][a-z0-9_]{0,63}$/;
@@ -1389,7 +1384,7 @@ const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$/;
 /** The vendor's own sign-in in the sandbox (`LoginSpec`), checked whole, frozen. */
 function loginSpec(check: ReturnType<typeof checker>, value: unknown, argv: Argv): LoginSpec {
   const fields = check.keys(value, "cli.login", ["argv", "url_pattern", "url", "expires",
-                                                 "hosted_use", "model"], [
+                                                 "use", "model"], [
     "status_argv", "status_equals", "accepts_code", "code_pattern", "state_checks",
     "complete_on_state", "logout_argv"]);
   argv(fields["argv"], "cli.login.argv", 16);
@@ -1422,12 +1417,14 @@ function loginSpec(check: ReturnType<typeof checker>, value: unknown, argv: Argv
   if (free.some((key) => key in (params as Record<string, unknown>))) {
     check.fail("cli.login.url.free names parameters the record does not fix");
   }
-  const hosted = check.keys(fields["hosted_use"], "cli.login.hosted_use",
-                            ["verdict", "citation"]);
-  if (!(HOSTED_USE as readonly unknown[]).includes(hosted["verdict"])) {
-    check.fail("cli.login.hosted_use.verdict is allowed, unclear or forbidden");
+  const use = check.keys(fields["use"], "cli.login.use", ENGINE_PLACES);
+  for (const place of ENGINE_PLACES) {
+    const at = check.keys(use[place], `cli.login.use.${place}`, ["verdict", "citation"]);
+    if (!(USE_VERDICTS as readonly unknown[]).includes(at["verdict"])) {
+      check.fail(`cli.login.use.${place}.verdict is allowed, unclear or forbidden`);
+    }
+    check.text(at["citation"], CITATION, `cli.login.use.${place}.citation`);
   }
-  check.text(hosted["citation"], CITATION, "cli.login.hosted_use.citation");
   const model = check.keys(fields["model"], "cli.login.model", ["id", "citation"]);
   check.text(model["id"], MODEL_ID, "cli.login.model.id");
   check.text(model["citation"], CITATION, "cli.login.model.citation");

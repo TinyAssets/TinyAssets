@@ -18,7 +18,7 @@
       ]
     },
     "credential": [
-      "vendor_login_in_sandbox",
+      "vendor_login",
       "api_key"
     ],
     "login": {
@@ -67,9 +67,15 @@
         "s": 900,
         "citation": "openai/codex codex-rs/login/src/device_code_auth.rs: Enter this one-time code (expires in 15 minutes) (inflight_research.md section 1, read 2026-11-03)"
       },
-      "hosted_use": {
-        "verdict": "unclear",
-        "citation": "ADR-040 decision 9 (read 2026-11-28): OpenAI documents Sign in with ChatGPT in the Codex CLI \"in a remote or headless environment\" by device code (learn.chatgpt.com/docs/auth) and for automation when \"the runner is trusted private infrastructure\" (learn.chatgpt.com/docs/auth/ci-cd-auth), and sends \"a paid or remotely hosted app\" that uses a user's plan to its interest form (developers.openai.com/siwc/token-sharing-open-source). No page says which a platform's per-user hosted sandbox is, so this sign-in is off until the founder decides; on your own computer, and as ChatGPT over MCP, your plan is allowed"
+      "use": {
+        "device": {
+          "verdict": "allowed",
+          "citation": "ADR-040 decision 9 (read 2026-11-28): OpenAI documents the Codex CLI signed in with ChatGPT \"for local work\" (learn.chatgpt.com/docs/auth), and automation as the user's own account on \"trusted private infrastructure\" (learn.chatgpt.com/docs/auth/ci-cd-auth): on your own computer your CLI signs itself in and TinyAssets never holds the token, so the account is made available to no one else (openai.com/policies/terms-of-use)"
+        },
+        "sandbox": {
+          "verdict": "unclear",
+          "citation": "ADR-040 decision 9 (read 2026-11-28): OpenAI documents Sign in with ChatGPT in the Codex CLI \"in a remote or headless environment\" by device code (learn.chatgpt.com/docs/auth) and for automation when \"the runner is trusted private infrastructure\" (learn.chatgpt.com/docs/auth/ci-cd-auth), and sends \"a paid or remotely hosted app\" that uses a user's plan to its interest form (developers.openai.com/siwc/token-sharing-open-source). No page says which a platform's per-user hosted sandbox is, so this sign-in is off until the founder decides; on your own computer, and as ChatGPT over MCP, your plan is allowed"
+        }
       },
       "model": {
         "id": "gpt-6.1-sol",
@@ -84,20 +90,34 @@
       }
     },
     "unattended": {
-      "vendor_login_in_sandbox": {
-        "allowed": false,
-        "reason": "Unclear: OpenAI documents ChatGPT-managed Codex automation only where \"the runner is trusted private infrastructure\", and developers.openai.com/siwc/token-sharing-open-source sends \"a paid or remotely hosted app\" that uses a user's plan to its interest form; no page says which a platform's per-user hosted sandbox is, so it stays off until the founder decides (ADR-040 decision 9).",
-        "cite": "https://learn.chatgpt.com/docs/auth/ci-cd-auth",
-        "read": "2026-11-28"
+      "device": {
+        "vendor_login": {
+          "allowed": true,
+          "cite": "https://learn.chatgpt.com/docs/auth/ci-cd-auth",
+          "read": "2026-11-28"
+        },
+        "api_key": {
+          "allowed": true,
+          "cite": "https://learn.chatgpt.com/docs/auth",
+          "read": "2026-11-28"
+        }
       },
-      "api_key": {
-        "allowed": true,
-        "cite": "https://learn.chatgpt.com/docs/auth",
-        "read": "2026-11-28"
+      "sandbox": {
+        "vendor_login": {
+          "allowed": false,
+          "reason": "Unclear: OpenAI documents ChatGPT-managed Codex automation only where \"the runner is trusted private infrastructure\", and developers.openai.com/siwc/token-sharing-open-source sends \"a paid or remotely hosted app\" that uses a user's plan to its interest form; no page says which a platform's per-user hosted sandbox is, so it stays off until the founder decides (ADR-040 decision 9).",
+          "cite": "https://learn.chatgpt.com/docs/auth/ci-cd-auth",
+          "read": "2026-11-28"
+        },
+        "api_key": {
+          "allowed": true,
+          "cite": "https://learn.chatgpt.com/docs/auth",
+          "read": "2026-11-28"
+        }
       }
     },
     "per_credential": {
-      "vendor_login_in_sandbox": {
+      "vendor_login": {
         "argv": [
           "-c",
           "forced_login_method=\"chatgpt\"",
@@ -214,7 +234,7 @@
               "type": "turn.failed"
             },
             "pattern": {
-              "error.message": "^(?:You\u2019ve hit your usage limit|Quota exceeded\\. Check your plan and billing details\\.|To use Codex with your ChatGPT plan, upgrade to Plus|Your workspace is out of credits|You hit your spend cap|exceeded retry limit, last status: 429)"
+              "error.message": "^(?:You’ve hit your usage limit|Quota exceeded\\. Check your plan and billing details\\.|To use Codex with your ChatGPT plan, upgrade to Plus|Your workspace is out of credits|You hit your spend cap|exceeded retry limit, last status: 429)"
             },
             "path": ""
           }
@@ -262,7 +282,12 @@
         "file": "/etc/codex/requirements.toml",
         "template": "[features]\nhooks = true\n",
         "each": "\n[[hooks.{native}]]\n\n[[hooks.{native}.hooks]]\ntype = \"command\"\ncommand = \"{dispatcher} {event}\"\ntimeout = 600\n",
-        "runs": {"shell": ["sh", "-lc"]},
+        "runs": {
+          "shell": [
+            "sh",
+            "-lc"
+          ]
+        },
         "fails": "open",
         "alterable": "Codex runs every command hook through the run user's login shell ($SHELL -lc, codex-rs/hooks/src/engine/command_runner.rs), which reads ~/.profile in the run's home, a file the agent writes, so what the dispatcher runs can be changed (read 2026-11-22)",
         "cite": "https://github.com/openai/codex/tree/rust-v0.166.0/codex-rs/hooks/src/events",

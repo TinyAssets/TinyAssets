@@ -20,6 +20,7 @@ import { actDoors, toolNames } from "./doors.ts";
 import { type FileDefaults, KEEP_CEILING } from "./file-defaults.ts";
 import { CHUNK_BYTES, MAX_INTENT_CHUNKS } from "./limits.ts";
 import { Refusal } from "./refusal.ts";
+import { CONNECTION_ID } from "./ids.ts";
 import { AGENT_ID, codePoints, SOURCE_ID } from "./text.ts";
 
 /**
@@ -318,12 +319,133 @@ function validModels(models: unknown): boolean {
   });
 }
 
+/**
+ * Where the owner's agents run (ADR-040 decisions 2 and 3): the `places` table. Each part
+ * either spends the owner's money or overrides the platform's orders, so only the owner
+ * writes it, and an agent only proposes a change (`edited`). Every per-agent entry is keyed by
+ * the agent's name (`AGENT_ID`), the one identity the ledger, mail and the `actions` table
+ * use. The default document leaves the table out, and every part left out keeps the
+ * platform's default (`contract/placement.json`, `untangle/place-rule`).
+ *
+ * - `order`: the owner's own orders by the work's kind (`ORDERS`), and `warm_first`.
+ * - `agents.<name>.places`: the places an agent of that name may use.
+ * - `default_places`: the places an agent name with no `places` of its own may use.
+ * - `sources.<name>`: a pin (`SourcePin`), the owner choosing one source for that agent: a
+ *   subscription by its engine's record, or a key by its source and connection.
+ * - `metered`: `fallback`, a key acceptable for every agent when no subscription can take
+ *   its run, and `fallback_agents`, for those agents alone; both off by default (Fact 15).
+ *
+ * A list of places is of distinct kinds (`PLACE_KINDS`), at least one, and holds the sandbox,
+ * if at all, last: the sandbox is the last place in every order (ADR-040 decision 5). What the
+ * owner sets for a name stays with the name or goes with its agent by kind: a restriction (an
+ * agent's `places`, a pin to a source the sandbox cannot run) stays through a delete, a
+ * rename or a recreate; a grant (a key's pin, a place in `fallback_agents`) and a pin to a
+ * subscription the sandbox can run go when its `agent.json` does (`owner/src/policy.ts`
+ * `agentGone`).
+ */
+export const PLACE_KINDS = Object.freeze(["main_push", "main_pull", "device",
+                                          "sandbox"] as const);
+export type PlaceKind = (typeof PLACE_KINDS)[number];
+/** The kinds of work the owner may order the places for (`places.order`). */
+export const ORDERS = Object.freeze(["attended", "unattended", "unattended_due"] as const);
+export type OrderName = (typeof ORDERS)[number];
+
+/** A pin: one source for one agent, and for a key its connection. */
+export interface SourcePin {
+  readonly source: string;
+  readonly connection?: string;
+}
+
+/** The document's `places` table, as written. */
+export interface PlacesPolicy {
+  readonly order?: { readonly [K in OrderName]?: readonly PlaceKind[] }
+    & { readonly warm_first?: boolean };
+  readonly agents?: { readonly [agent: string]: { readonly places: readonly PlaceKind[] } };
+  readonly default_places?: readonly PlaceKind[];
+  readonly sources?: { readonly [agent: string]: SourcePin };
+  readonly metered?: { readonly fallback?: boolean;
+                       readonly fallback_agents?: readonly string[] };
+}
+
+/** The refusal of a places list that puts the sandbox anywhere but last. */
+export const SANDBOX_NOT_LAST = "invalid places policy: the sandbox is the last place in " +
+  "every order, so a list of places names it last or not at all";
+
+/** A list of places: distinct kinds, at least one, the sandbox last if named. */
+function checkPlaces(value: unknown): void {
+  if (!Array.isArray(value) || value.length === 0 || new Set(value).size !== value.length
+      || !value.every((kind) => (PLACE_KINDS as readonly unknown[]).includes(kind))) {
+    throw new Refusal("invalid", "invalid places policy: a list of places is distinct kinds " +
+                      `of ${PLACE_KINDS.join(", ")}, at least one`);
+  }
+  const sandbox = value.indexOf("sandbox");
+  if (sandbox !== -1 && sandbox !== value.length - 1) {
+    throw new Refusal("invalid", SANDBOX_NOT_LAST);
+  }
+}
+
+/** An object whose keys are agent names, each value checked by `each`. */
+function byAgent(value: unknown, each: (entry: unknown) => boolean): boolean {
+  return object(value) && Object.entries(value).every(([agent, entry]) =>
+    AGENT_ID.test(agent) && each(entry));
+}
+
+/** The `places` table: its parts only, each as `PlacesPolicy` says. */
+function checkPlacesTable(places: unknown): void {
+  const invalid = (what: string) => new Refusal("invalid", `invalid places policy: ${what}`);
+  if (!object(places) || !Object.keys(places).every((key) =>
+    ["order", "agents", "default_places", "sources", "metered"].includes(key))) {
+    throw invalid("order, agents, default_places, sources and metered");
+  }
+  const { order, agents, default_places: defaults, sources, metered } = places;
+  if (order !== undefined) {
+    if (!object(order) || !Object.entries(order).every(([key, value]) =>
+      key === "warm_first" ? typeof value === "boolean"
+        : (ORDERS as readonly string[]).includes(key))) {
+      throw invalid(`an order is named ${ORDERS.join(", ")}, beside warm_first, a boolean`);
+    }
+    for (const name of ORDERS) {
+      if (order[name] !== undefined) {
+        checkPlaces(order[name]);
+      }
+    }
+  }
+  if (agents !== undefined) {
+    if (!object(agents) || !byAgent(agents, (entry) => keyed(entry, ["places"]))) {
+      throw invalid("agents maps an agent's name to its places");
+    }
+    for (const entry of Object.values(agents)) {
+      checkPlaces((entry as { places: unknown }).places);
+    }
+  }
+  if (defaults !== undefined) {
+    checkPlaces(defaults);
+  }
+  if (sources !== undefined && !byAgent(sources, (pin) =>
+    keyed(pin, ["source"], ["connection"]) && typeof pin["source"] === "string"
+    && SOURCE_ID.test(pin["source"])
+    && (pin["connection"] === undefined
+        || (typeof pin["connection"] === "string" && CONNECTION_ID.test(pin["connection"]))))) {
+    throw invalid("sources maps an agent's name to its pin: a source, and a key's connection");
+  }
+  if (metered !== undefined && (!keyed(metered, [], ["fallback", "fallback_agents"])
+      || (metered["fallback"] !== undefined && typeof metered["fallback"] !== "boolean")
+      || (metered["fallback_agents"] !== undefined
+          && (!Array.isArray(metered["fallback_agents"])
+              || new Set(metered["fallback_agents"]).size !== metered["fallback_agents"].length
+              || !metered["fallback_agents"].every((agent) => typeof agent === "string"
+                && AGENT_ID.test(agent)))))) {
+    throw invalid("metered is fallback, a boolean, and fallback_agents, distinct agents' names");
+  }
+}
+
 /** The document as `validate` leaves it. */
 export interface PolicyDocument {
   readonly actions?: readonly ActionRule[];
   readonly codemode?: CodemodePolicy;
   readonly files?: Partial<FileSettings>;
   readonly models?: ModelPolicy;
+  readonly places?: PlacesPolicy;
   readonly tools?: ToolPolicy;
   readonly egress: { readonly mode: EgressMode;
                      readonly destinations: { readonly host: string; readonly port: number }[] };
@@ -337,7 +459,7 @@ export function policyDigest(value: unknown): string {
 /** The whole document, or a refusal naming its first fault. */
 export function validate(document: unknown): PolicyDocument {
   if (!object(document) || !keyed(document, ["egress",
-    ...(["actions", "codemode", "files", "models", "tools"] as const).filter((table) =>
+    ...(["actions", "codemode", "files", "models", "places", "tools"] as const).filter((table) =>
       Object.hasOwn(document, table))])) {
     throw new Refusal("invalid", "invalid policy document");
   }
@@ -369,6 +491,9 @@ export function validate(document: unknown): PolicyDocument {
   if (document["actions"] !== undefined) {
     checkActions(document["actions"]);
   }
+  if (document["places"] !== undefined) {
+    checkPlacesTable(document["places"]);
+  }
   if (codePoints(canonical(document)) > POLICY_LIMITS.maxDocument) {
     throw new Refusal("refused", "the policy document is too large");
   }
@@ -377,26 +502,42 @@ export function validate(document: unknown): PolicyDocument {
 
 const ACTION_RULES = Object.freeze(["actions"]);
 const DESTINATIONS = Object.freeze(["egress", "destinations"]);
+const FALLBACK_AGENTS = Object.freeze(["places", "metered", "fallback_agents"]);
 /**
- * The lists whose entries a change adds and removes, by their places, each entry a whole rule.
- * Not the `tools` table's `custom`: left out, it is every tool, so an entry added to it or
- * taken from it means nothing of its own; the owner sets it whole.
+ * The lists whose entries a change adds and removes, by their places, each entry a whole rule
+ * or name. Not the `tools` table's `custom`: left out, it is every tool, so an entry added to
+ * it or taken from it means nothing of its own; the owner sets it whole.
  */
-const LISTS: readonly (readonly string[])[] = Object.freeze([ACTION_RULES, DESTINATIONS]);
+const LISTS: readonly (readonly string[])[] = Object.freeze([ACTION_RULES, DESTINATIONS,
+                                                             FALLBACK_AGENTS]);
 /**
- * Every list of the document, by its place: a `set` names none, nor anything holding one, so
- * no change replaces a list whole.
+ * Every list of the document whose entries stand alone, by its place: a `set` names none, nor
+ * anything holding one, so no change replaces such a list whole.
  */
 const LIST_PLACES: readonly (readonly string[])[] = Object.freeze([
-  ACTION_RULES, DESTINATIONS, Object.freeze(["tools", "custom"])]);
+  ACTION_RULES, DESTINATIONS, FALLBACK_AGENTS, Object.freeze(["tools", "custom"])]);
+
+/**
+ * Whether `path` is a list of places (`places.order.<order>`, `places.default_places`,
+ * `places.agents.<name>.places`): one setting, its entries an order, so a `set` names it whole.
+ */
+function placesList(path: readonly string[]): boolean {
+  return path[0] === "places"
+    && ((path[1] === "order" && path.length === 3)
+        || (path[1] === "default_places" && path.length === 2)
+        || (path[1] === "agents" && path.length === 4 && path[3] === "places"));
+}
 
 const CHANGE_REFUSED = "invalid policy change: it sets settings, nested as the policy is " +
-  "(set, null for the default), and adds or removes action rules (actions) and egress " +
-  "destinations (egress.destinations), naming at least one, and sets no list";
+  "(set, null for the default; a list of places whole), and adds or removes action rules " +
+  "(actions), egress destinations (egress.destinations) and fallback agents " +
+  "(places.metered.fallback_agents), naming at least one, and sets no other list";
 
-/** Whether `value` is a list or holds one: what a `set` never names. */
-function holdsList(value: unknown): boolean {
-  return Array.isArray(value) || (object(value) && Object.values(value).some(holdsList));
+/** Whether `value`, at `path`, is a list or holds one other than a list of places. */
+function holdsList(value: unknown, path: readonly string[]): boolean {
+  return Array.isArray(value) ? !placesList(path)
+    : object(value) && Object.entries(value).some(([key, inner]) =>
+      holdsList(inner, [...path, key]));
 }
 
 /**
@@ -405,7 +546,7 @@ function holdsList(value: unknown): boolean {
  * from the owner's document, so a refusal tells an agent nothing of what the owner set.
  */
 function replacesList(path: readonly string[], value: unknown): boolean {
-  return holdsList(value) || LIST_PLACES.some((place) =>
+  return holdsList(value, path) || LIST_PLACES.some((place) =>
     path.every((key, at) => place[at] === key)
     && (place.length === path.length || !object(value)));
 }
@@ -433,7 +574,7 @@ function merged(target: Record<string, unknown>, patch: Record<string, unknown>,
     if (replacesList([...path, key], value)) {
       throw new Refusal("invalid", CHANGE_REFUSED);
     }
-    if (object(value)) {
+    if (object(value) && !placesList([...path, key])) {
       const held = own(target, key);
       const into = object(held) ? held : {};
       put(target, key, into);
@@ -495,13 +636,29 @@ export function edited(document: PolicyDocument, change: unknown): PolicyDocumen
   // No document holds a malformed entry, so removing one is refused for what it is.
   checkActions(removed[0]!);
   removed[1]!.forEach(checkDestination);
+  if (!removed[2]!.every((agent) => typeof agent === "string" && AGENT_ID.test(agent))) {
+    throw new Refusal("invalid", CHANGE_REFUSED);
+  }
   if (set + added.flat().length + removed.flat().length === 0) {
     throw new Refusal("invalid", CHANGE_REFUSED);
   }
   LISTS.forEach((place, list) => {
-    // A list's table is there: the document itself, or `egress`, which no `set` replaces.
-    const table = place.slice(0, -1).reduce((at, key) => own(at, key) as Record<string, unknown>,
-                                            next);
+    // A list's table: the document itself, `egress`, which no `set` replaces, or made here for
+    // an entry added under a table the document leaves out (`places.metered`).
+    let table: Record<string, unknown> | undefined = next;
+    for (const key of place.slice(0, -1)) {
+      const held = own(table, key);
+      if (!object(held) && added[list]!.length === 0) {
+        table = undefined;
+        break;
+      }
+      const into: Record<string, unknown> = object(held) ? held : {};
+      put(table, key, into);
+      table = into;
+    }
+    if (table === undefined) {
+      return;
+    }
     const key = place.at(-1)!;
     const before = own(table, key);
     const gone = new Set(removed[list]!.map((entry) => canonical(entry)));

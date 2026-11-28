@@ -35,7 +35,7 @@ function owner(): string {
   return `user_${crypto.randomUUID().replace(/-/g, "")}`;
 }
 
-const SIGNED_IN = Object.freeze({ engine: "claude-code", credential: "vendor_login_in_sandbox",
+const SIGNED_IN = Object.freeze({ engine: "claude-code",
                                   scopes: ["read_files", "read_graph"] });
 
 let restore: () => void = () => undefined;
@@ -64,9 +64,7 @@ async function ownedOnKey() {
   const connected = await appPost("connections/key", app.access_token, app.session,
                                   { source: "groq", key: `gsk-good-${crypto.randomUUID()}` });
   expect(connected.status).toBe(200);
-  const { connection } = await connected.json<{ connection: string }>();
-  await defineMain(who, app, { engine: "pi", credential: "api_key", connection,
-                         scopes: ["read_files", "read_graph"] });
+  await defineMain(who, app, { engine: "pi", scopes: ["read_files", "read_graph"] });
   return { who, app };
 }
 
@@ -152,24 +150,25 @@ describe("the run tools", () => {
     await other.close();
   });
 
-  it("are refused without the control record's tier numbers, and held to them", async () => {
+  it("are refused without the control record's tier numbers, and held to its sandboxes",
+     async () => {
     const { who, app } = await owned();
     await setControl({ ...OPEN, tiers: undefined });
     const unread = await appPost("agent/submit", app.access_token, null,
                                  { message: "x", client_send_id: "t-1" });
     expect(unread.status).toBe(403);
     expect(await unread.json()).toEqual({ error: expect.stringMatching(/^tier_unread/) });
-    // The founder edits the record: one run at once on the free tier.
-    await setControl({ ...OPEN, tiers: { free: { runs: 1, storage_bytes: 1 },
-                                         paid: { runs: 2, storage_bytes: 1 } } });
-    const first = await appPost("agent/submit", app.access_token, null,
-                                { message: "x", client_send_id: "t-2" });
-    expect(first.status).toBe(200);
-    const second = await appPost("agent/submit", app.access_token, null,
-                                 { message: "x", client_send_id: "t-3" });
-    expect([second.status, await second.json()])
-      .toEqual([403, { error: "tier_runs: the owner's tier runs this many runs at once (free: 1)" }]);
-    expect(await starts(who)).toHaveLength(1);
+    // The founder edits the record: one sandbox at once on the free tier, which every run of
+    // the owner's own work joins.
+    await setControl({ ...OPEN, tiers: { free: { sandboxes: 1, storage_bytes: 1 },
+                                         paid: { sandboxes: 2, storage_bytes: 1 } } });
+    for (const send of ["t-2", "t-3"]) {
+      const sent = await appPost("agent/submit", app.access_token, null,
+                                 { message: "x", client_send_id: send });
+      expect([sent.status, await sent.json()])
+        .toEqual([200, expect.objectContaining({ state: "running", place: "sandbox" })]);
+    }
+    expect(await starts(who)).toHaveLength(2);
   });
 });
 

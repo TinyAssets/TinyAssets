@@ -278,7 +278,7 @@ test("the owner signs in: the code leaves the address bar first, and a session i
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.waitForURL(`${ORIGIN}/app`);
   await page.getByRole("heading", { name: "Home" }).waitFor();
-  assert.match(await page.locator("main").innerText(), /Your plan: Free[\s\S]*Runs at once: 5\./);
+  assert.match(await page.locator("main").innerText(), /Your plan: Free[\s\S]*Sandboxes at once: 5\./);
   const cookies = await context.cookies(ORIGIN);
   const session = cookies.find((c) => c.name === "__Host-ta-owner");
   assert.ok(session?.httpOnly && session.secure && session.sameSite === "Strict");
@@ -370,12 +370,11 @@ test("the owner makes an agent, starts a run and sees its live frames and its re
   // An agent of the owner's own making: main is the starter's, seeded at sign-up.
   await form.getByLabel(/^Name/).fill("helper");
   await form.getByLabel(/^Engine/).selectOption("pi");
-  await form.getByLabel(/^Runs on/).selectOption("api_key");
-  const connection = form.getByLabel(/^API key connection/);
-  const groq = await connection.locator("option", { hasText: "groq" }).getAttribute("value");
-  const keyName = (await connection.locator("option", { hasText: "groq" }).innerText())
-    .replace(/ [(]groq[)]$/, "");
-  await connection.selectOption(groq);
+  // pi runs on the owner's one active key, Groq's: the form pins no source.
+  const { body: { connections } } = await api("connections/list");
+  const [key] = connections.filter((c) => c.status === "active");
+  assert.equal(key.source, "groq");
+  const [groq, keyName] = [key.connection, key.display_name];
   await form.getByRole("checkbox", { name: "Read your files" }).check();
   // Every change the making sends, in order: the agent is its agent.json, so that is the
   // last write, after its folder and its AGENTS.md.
@@ -447,18 +446,15 @@ test("the owner makes an agent, starts a run and sees its live frames and its re
     .includes(`Run failed on pi (${again.model}): exit`));
 });
 
-test("the agent form offers a subscription signed in inside the sandbox, beside an API key " +
-     "(SIGNIN, kept through APP's merge)", { timeout: 60_000 }, async () => {
+test("the agent form writes no source into the agent's file: which source an agent runs on " +
+     "is the owner's own pin (ADR-040 decision 3)", { timeout: 60_000 }, async () => {
   await page.goto(`${ORIGIN}/app#agents`);
   await page.getByRole("heading", { name: "New agent" }).waitFor();
   const form = page.locator("section", { hasText: "New agent" });
+  assert.equal(await form.getByLabel(/^Runs on/).count(), 0);
+  assert.equal(await form.getByLabel(/^API key connection/).count(), 0);
   await form.getByLabel(/^Engine/).selectOption("claude-code");
-  const runsOn = form.getByLabel(/^Runs on/);
-  assert.deepEqual(await runsOn.locator("option").allInnerTexts(),
-                   ["Whichever the engine has", "Your subscription, signed in inside your sandbox",
-                    "An API key you connected"]);
   await form.getByLabel(/^Name/).fill("subscribed");
-  await runsOn.selectOption("vendor_login_in_sandbox");
   const written = [];
   const onRequest = (request) => {
     if (new URL(request.url()).pathname === "/app/api/files/write") {
@@ -471,26 +467,7 @@ test("the agent form offers a subscription signed in inside the sandbox, beside 
   page.off("request", onRequest);
   const file = written.find((each) => each.path === "/workspace/agents/subscribed/agent.json");
   assert.ok(file, "the form wrote the agent's agent.json");
-  assert.match(JSON.stringify(file), /vendor_login_in_sandbox/);
-  // Codex's sign-in is switched off (its terms unclear), so the form offers its key alone;
-  // switched on in the control record, the form offers its sign-in beside it.
-  const offered = async () => {
-    await page.goto(`${ORIGIN}/app#home`);
-    await page.goto(`${ORIGIN}/app#agents`);
-    const again = page.locator("section", { hasText: "New agent" });
-    await again.getByLabel(/^Engine/).selectOption("codex");
-    return await again.getByLabel(/^Runs on/).locator("option").allInnerTexts();
-  };
-  assert.deepEqual(await offered(), ["Whichever the engine has", "An API key you connected"]);
-  const control = await mf.getKVNamespace("CONTROL", workerConfig(DOORS).name);
-  await writeControl(control, JSON.stringify({ ...OPEN, signins: { codex: true } }));
-  try {
-    assert.deepEqual(await offered(), ["Whichever the engine has",
-                                       "Your subscription, signed in inside your sandbox",
-                                       "An API key you connected"]);
-  } finally {
-    await writeControl(control, JSON.stringify(OPEN));
-  }
+  assert.deepEqual(Object.keys(JSON.parse(file.text)).sort(), ["engine", "scopes"]);
 });
 
 test("the owner signs in to a subscription inside its sandbox: the vendor's page, a code " +

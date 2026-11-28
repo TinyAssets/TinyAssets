@@ -32,7 +32,7 @@ import egress from "../egress.json" with { type: "json" };
 
 import { object } from "./checks.ts";
 import type { EgressScope } from "./egress-scope.ts";
-import type { NetworkRule } from "./sandbox.ts";
+import type { CredentialKind, NetworkRule } from "./sandbox.ts";
 import { Refusal } from "./refusal.ts";
 import { CONNECTION_ID, HEX64, RUN_ID, SIGNIN_ID } from "./ids.ts";
 import { forbids } from "./text.ts";
@@ -348,7 +348,7 @@ export interface EngineRun {
   readonly secret: string;
   /** Where the CLI takes the secret as a header instead (its record's `run_secret_env`). */
   readonly secret_header?: { readonly env: string; readonly value: string };
-  readonly credential: "vendor_login_in_sandbox" | "api_key";
+  readonly credential: CredentialKind;
   readonly connection: string | null;
   /**
    * The API of the model an API-key run is given (its record's `api`, `modelApi`): its base is
@@ -421,7 +421,7 @@ export function connectorUrl(connection: string, run: string, secret: string,
  */
 export function sandboxEnv(connections: readonly Egressible[], random: () => string,
                            run: EngineRun): Readonly<Record<string, string>> {
-  if (run.credential === "vendor_login_in_sandbox") {
+  if (run.credential === "vendor_login") {
     if (run.connection !== null) {
       throw new Refusal("run_config_invalid",
                         "a run on the vendor's own sign-in is on no connection");

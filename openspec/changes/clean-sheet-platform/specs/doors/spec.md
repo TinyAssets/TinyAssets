@@ -151,11 +151,12 @@ A door that does one of the acts an owner's action rule names (`contract/acts.js
 - **THEN** one MCP call answers the script's value, with two calls counted `ok` and the write listed as landed
 
 ### Requirement: The tier's numbers ride the control record to the run doors
-The control record (`c:control`) MAY hold `tiers`: each tier's simultaneous runs (1 to 1,000, the owner database's ceiling) and storage bytes, which the founder edits with no deploy. A record whose `tiers` are malformed SHALL be malformed whole. The doors SHALL read the record once per outside or owner call and hand its `tiers` in the binding (`withAccount`), never from a request; a record without them hands `null`, and the object then forgets the numbers it kept and refuses every run `tier_unread`.
+The control record (`c:control`) MAY hold `tiers`: each tier's simultaneous sandboxes (1 to 1,000, the owner database's ceiling) and storage bytes, which the founder edits with no deploy. A record whose `tiers` are malformed SHALL be malformed whole. The doors SHALL read the record once per outside or owner call and hand its `tiers` in the binding (`withAccount`), never from a request; a record without them hands `null`, and the object then forgets the numbers it kept and refuses every run `tier_unread`.
 
-#### Scenario: The founder edits the free tier's runs
-- **WHEN** the record's free tier says one run, and a free owner starts a second while the first runs
-- **THEN** the second is refused `tier_runs`, with no deploy
+#### Scenario: The founder edits the free tier's sandboxes
+- **WHEN** the record's free tier says one sandbox, and a free owner starts a second run while
+  the first runs
+- **THEN** the second joins the owner's live sandbox and runs, with no deploy
 
 ### Requirement: A run's own doors are on the egress host, by its egress token
 `egress.tinyassets.io/r/<run>/<secret>/mcp` SHALL be the run's MCP door, by the run's own secret its path carries, or `/r/<run>/mcp` with the secret as the `x-ta-run` header, where the CLI's record says it sends one (`run_secret_missing` without either; a model call's path likewise); `/r/<run>/events` its event door and `/signin` the sandbox's report of its engines' sign-ins, by the runner's secret (`x-ta-runner`, else `runner_token_missing`); each also by the egress token E2B's transform sets outside the VM (its MAC verified before any object, then its expiry, its generation and the maintenance gate), bound with the run its path names (`bindRun`; the sign-in report with none, `bindSandbox`) and the SHA-256 of the secret presented, never the secret. A request carrying an `Origin` SHALL be refused, and an events post past `EVENTS_BODY_MAX` or its frame bounds refused `events_too_large`. An events post the object holds no room for (`events_busy`) SHALL be answered 503 with `Retry-After`. A run's model calls SHALL be `/r/<run>/<secret>/c/<connection>/...`.

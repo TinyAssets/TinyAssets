@@ -86,8 +86,11 @@ import { object, whole } from "../../contract/src/checks";
 import { canonical } from "../../contract/src/canonical";
 import {
   CODEMODE_DEFAULTS, DEFAULT_POLICY_DIGEST, DEFAULT_POLICY_JSON, edited, MODEL_DEFAULTS,
-  policyDigest, type PolicyDocument, POLICY_LIMITS, type SourceCeilings, validate,
+  type PlacesPolicy, policyDigest, type PolicyDocument, POLICY_LIMITS, type SourceCeilings,
+  validate,
 } from "../../contract/src/policy-document";
+import { agentOfFile } from "../../contract/src/agent-definition";
+import { bundledSources } from "../../sources/src/catalog";
 import { Refusal } from "../../contract/src/refusal";
 import type { OwnerStorage } from "./gate";
 import { profileNames } from "../../contract/src/doors";
@@ -99,7 +102,8 @@ import {
 } from "./door";
 import { type ActionReceipt, type Actions, hookNote, type RuleNote, ruleNotes } from "./actions";
 import type { Egress } from "./egress";
-import type { Files } from "./files";
+import type { FileReaction, Files } from "./files";
+import { switchedOn } from "./signins";
 import { narrows } from "./network";
 import { clock } from "./clock";
 import { OWNER } from "./authority";
@@ -358,6 +362,85 @@ export class Policy {
     return listed.sort((a, b) => b.seq - a.seq).map(({ seq: _seq, ...receipt }) => receipt);
   }
 
+  /**
+   * The agents' own files' reaction (`FileReaction`, the files' table): when an agent's
+   * `agent.json` is gone however it went (a door's delete, a rename away, or a sync whose
+   * commit removes it: a commit names each path once, so its end state), what the owner's
+   * `places` table holds for that name goes or stays by kind (ADR-040 decision 3). An
+   * agent's file appearing changes nothing here: a recreated agent of the name has no grant
+   * until the owner gives one.
+   */
+  readonly agentFiles: FileReaction = (path, present, now) => {
+    const agent = agentOfFile(path);
+    if (agent !== null && !present) {
+      this.agentGone(agent, now);
+    }
+  };
+
+  /**
+   * In the file change's unit: `agent`'s `agent.json` is gone. Its grants go: a pin to a key,
+   * a pin to a subscription the sandbox runs (cleared as a grant is, since nothing it keeps
+   * the agent from), and its place among `fallback_agents`. Its restrictions stay with the
+   * name until the owner removes them: its `places`, and a pin to a source the sandbox cannot
+   * run, so a run that deletes, renames away or recreates the agent cannot move it into the
+   * sandbox. Whatever went is a write the platform makes for the owner (`agent_gone`), and
+   * the owner is told what went and what stays whenever the name held anything.
+   */
+  agentGone(agent: string, now: number): void {
+    this.#storage.transactionSync(() => {
+      const { generation, document } = this.read();
+      const places = document.places;
+      if (places === undefined) {
+        return;
+      }
+      const named = (source: string) => bundledSources().get(source)?.display_name ?? source;
+      const went: string[] = [];
+      const stays: string[] = [];
+      const pin = places.sources?.[agent];
+      const sources = { ...places.sources };
+      if (pin !== undefined) {
+        if (pin.connection !== undefined) {
+          delete sources[agent];
+          went.push(`its pin to your ${named(pin.source)} key`);
+        } else if (switchedOn(this.#storage)?.has(pin.source) === true) {
+          delete sources[agent];
+          went.push(`its pin to your ${named(pin.source)} plan`);
+        } else {
+          stays.push(`its pin to your ${named(pin.source)} plan, which TinyAssets' sandbox ` +
+                     "does not run, stays on the name");
+        }
+      }
+      const fallback = places.metered?.fallback_agents ?? [];
+      if (fallback.includes(agent)) {
+        went.push("its use of a key whenever no plan can take its run");
+      }
+      const own = places.agents?.[agent]?.places;
+      if (own !== undefined) {
+        stays.push(`its places (${own.join(", ")}) stay on the name`);
+      }
+      if (went.length > 0) {
+        const { sources: _sources, metered, ...rest } = places;
+        const left = fallback.filter((each) => each !== agent);
+        const kept: PlacesPolicy = {
+          ...rest,
+          ...(Object.keys(sources).length === 0 ? {} : { sources }),
+          ...(metered === undefined ? {} : { metered: {
+            ...(metered.fallback === undefined ? {} : { fallback: metered.fallback }),
+            ...(left.length === 0 ? {} : { fallback_agents: left }) } }),
+        };
+        const { places: _places, ...others } = document;
+        this.#write("agent_gone", generation,
+                    Object.keys(kept).length === 0 ? others : { ...others, places: kept }, now);
+      }
+      if (went.length + stays.length > 0) {
+        this.#notices.add("agent_gone", `Your ${agent} agent is gone (deleted or renamed ` +
+                          `away)${went.length === 0 ? "" : `: ${went.join(" and ")} went with it`}.${
+                          stays.map((each) => ` ${each[0]!.toUpperCase()}${each.slice(1)}.`)
+                            .join("")}`, now);
+      }
+    });
+  }
+
   /** The owner's write, in its session. */
   write(session: LiveSession, expectedGeneration: unknown, document: unknown,
         now: number): PolicyState {
@@ -402,7 +485,10 @@ export class Policy {
     return { card_id: card as string, change: JSON.parse(held.document) as Change };
   }
 
-  /** A write receipted under `sessionId`: the owner's session's, or the import's. */
+  /**
+   * A write receipted under `sessionId`: the owner's session's, the import's, or the
+   * platform's own for the owner when an agent's `agent.json` went (`agent_gone`).
+   */
   #write(sessionId: string, expectedGeneration: unknown, document: unknown,
          now: number): PolicyState {
     validate(document);

@@ -44,9 +44,8 @@ import {
 } from "../src/launch";
 import { LANE_CALL_MS } from "../src/schedule";
 import {
-  defineAgent, hashed, later, ownerFile, ownerRun, recorder, runnerBinding, runnerSandbox,
-  sandboxOf,
-  scripted, whileOut,
+  defineAgent, hashed, keyPin, later, ownerFile, ownerRun, recorder, runnerBinding,
+  runnerSandbox, sandboxOf, scripted, whileOut,
 } from "./runs-support";
 import { secretOf, until } from "../../ci/workerd";
 import {
@@ -88,8 +87,7 @@ interface Leased {
  * The run a lease is for unless a test says otherwise: Claude Code on the owner's own
  * sign-in, whose environment carries no key at all.
  */
-const SIGNED_IN = Object.freeze({ engine: "claude-code",
-                                  credential: "vendor_login_in_sandbox" as const });
+const SIGNED_IN = Object.freeze({ engine: "claude-code" });
 
 /** Caps roomy enough that a test's every call fits, each charging up to the most it costs. */
 const ROOMY = Object.freeze({ turn_requests: 10_000, turn_tokens: 1_000_000_000,
@@ -102,7 +100,7 @@ function hashOf(kind: "egress" | "sync", token: string): string {
 
 /** The run a lease is for when the owner holds a connection: pi on that key. */
 const onKey = (connection: string) =>
-  Object.freeze({ engine: "pi", credential: "api_key" as const, connection });
+  Object.freeze({ engine: "pi", pin: keyPin(connection) });
 
 /** The run the calls name unless a test says otherwise: the newest one leased. */
 let RUN = "";
@@ -114,14 +112,14 @@ const secretFor = (run: string) =>
 const OPENED = new Map<string, Omit<Opened, "lease">>();
 
 /**
- * A run admitted for `run` (an agent's file naming its engine, credential and connection),
+ * A run admitted for `run` (an agent's fixture: its engine, and the owner's pin of its key),
  * through the run door, which opens the sandbox's lease (or joins the live one), its network
  * applied by the start that opened it; the owner's caps made roomy first, unless `roomy`
  * is false. Unless a test names the run, it is pi on the owner's oldest active connection,
  * the one the test calls, or a run on the owner's own sign-in when the owner holds none.
  */
 async function leased(r: Gated, roomy = true,
-                      run?: Omit<SandboxRun, "run" | "secret" | "model">): Promise<Leased> {
+                      run?: Readonly<Record<string, unknown>>): Promise<Leased> {
   if (roomy) {
     await capped(r, ROOMY);
   }
@@ -1469,8 +1467,7 @@ describe("the owner's erasure", () => {
     await stub.connectionCommit(session, {
       connection: prepared.connection, version: 1, blob: sealed.blob, kid: sealed.kid,
       models: await catalog(ANTHROPIC), egress: await scopeOf(ANTHROPIC) });
-    const { start } = await ownerRun(stub, bind(), { engine: "pi", credential: "api_key",
-                                                     connection: prepared.connection,
+    const { start } = await ownerRun(stub, bind(), { engine: "pi", pin: keyPin(prepared.connection),
                                                      scopes: [] });
     RUN = start.run;
     const sandbox = bind({ sandbox: { kind: "egress",
@@ -1609,7 +1606,7 @@ describe("the sandbox's lease", () => {
     const r = await gated();
     const connection = await r.connect("sk-good");
     const { start } = await ownerRun(r.stub, r.bind(), { engine: "claude-code",
-                                                         credential: "api_key", connection,
+                                                         pin: keyPin(connection),
                                                          scopes: [] });
     const { config } = start;
     expect(config.generation).toBe(1);
@@ -1631,7 +1628,8 @@ describe("the sandbox's lease", () => {
     const r = await gated();
     const connection = await r.connect("sk-good", OPENROUTER as never);
     const started = async (engine: string, model?: string) => (await ownerRun(r.stub, r.bind(), {
-      engine, connection, scopes: [], ...(model === undefined ? {} : { model }) })).start;
+      engine, pin: keyPin(connection, "openrouter_user_models_v1"), scopes: [],
+      ...(model === undefined ? {} : { model }) })).start;
     const apis = new Map((await recordsOf(r, connection)).map((model) => [model.id, model.api]));
     const paths: Readonly<Record<string, string>> = { "anthropic-messages": "/api",
                                                       "openai-completions": "/api/v1" };
@@ -1656,7 +1654,7 @@ describe("the sandbox's lease", () => {
     const { start: { config } } = await ownerRun(r.stub, r.bind(), { ...SIGNED_IN, scopes: [] });
     // The allow-list alone: HOME and Claude Code's own variables, no key and no base URL.
     expect(config.env).toEqual(runEnv(bundledSources(), "claude-code",
-                                      "vendor_login_in_sandbox").env);
+                                      "vendor_login").env);
     expect(config.env["HOME"]).toBe("{home}");
     expect(Object.keys(config.env).filter((name) => /API_KEY|BASE_URL|TOKEN/.test(name)))
       .toEqual([]);

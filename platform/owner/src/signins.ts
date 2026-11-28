@@ -462,7 +462,7 @@ export const signinsDoors = Object.freeze({
       id: begun.row.id, engine: begun.row.engine, mode: begun.row.mode,
       authority: begun.row.authority, lease: begun.lease,
       tokens: begun.opened?.tokens ?? null, network: begun.opened?.network ?? null,
-      hosts: vendorHosts(begun.row.engine, "vendor_login_in_sandbox"),
+      hosts: vendorHosts(begun.row.engine, "vendor_login"),
       route: await sealRoute(o.env.ROUTING_KEYRING, { owner: o.owner(),
                                                          authority: begun.row.authority }),
       urls: signinUrls(begun.row.id) };
@@ -572,7 +572,7 @@ export const signinsDoors = Object.freeze({
                                            engines: ReturnType<Runs["signins"]> } {
     const now = clock();
     o.signins.lost(now, new Set(o.files.liveLeases(now).map((each) => each.lease_id)));
-    return { signins: o.signins.list().map(signinView), engines: o.runs.signins() };
+    return { signins: o.signins.list().map(signinView), engines: o.runs.signins("sandbox") };
   },
   /**
    * The runner's report of the engines' sign-ins (`SigninRequest`), on the egress host by
@@ -611,8 +611,9 @@ export const signinsDoors = Object.freeze({
       }
       return { recorded: reports.length, lapsed };
     }
+    // The owner's own sandbox's runner reports at this door: its sign-ins are the sandbox's.
     for (const report of reports) {
-      if (o.runs.reportSignin(report.engine, report.signed_in, clock()).lapsed) {
+      if (o.runs.reportSignin(report.engine, "sandbox", report.signed_in, clock()).lapsed) {
         lapsed.push(report.engine);
         o.notices.add("signin_lapsed", `${report.engine}: sign in again`, clock());
       }

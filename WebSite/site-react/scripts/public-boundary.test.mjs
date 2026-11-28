@@ -154,9 +154,9 @@ test("plans name no price, do not claim a live cutoff, and upgrade only in the a
   // The only upgrade entry is the app, not a price restated on the site.
   const finePrint = source("app/fine-print/page.tsx");
   assert.match(finePrint, /same app and the same security/);
-  assert.match(finePrint, /simultaneous runs/);
+  assert.match(finePrint, /simultaneous sandboxes/);
   assert.match(finePrint, /storage/);
-  assert.match(finePrint, /more simultaneous runs and more storage/i);
+  assert.match(finePrint, /more simultaneous sandboxes and more storage/i);
   assert.match(finePrint, /usage is metered/i);
   assert.match(finePrint, /is not switched on/);
   assert.match(finePrint, /<OwnerDecision>/);

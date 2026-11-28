@@ -138,8 +138,7 @@ describe("the starter package", () => {
     }
     // The engine is the strongest connected source; its scopes let it schedule its own runs.
     const agent = agentFile(fileAt("/agent.json").text);
-    expect(agent).toMatchObject({ engine: "auto", model: null, credential: null,
-                                  connection: null, enabled: true });
+    expect(agent).toMatchObject({ engine: "auto", model: null, enabled: true });
     expect(agent.scopes).toContain("run_graph");
     // Its own servers and hooks: none, with every hook event named for the owner to fill.
     expect(agentMcp(fileAt("/agents/main/mcp.json").text).servers).toEqual({});

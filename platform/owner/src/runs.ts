@@ -17,8 +17,11 @@
  *    a conversation whose run is live, or that has inputs waiting, is written `waiting`
  *    with its input (`run_inputs`; `QUEUE_FULL` past `QUEUE_ROWS` or `QUEUE_BYTES`), and
  *    the lane starts it, in order, once the run before it settles (`nextWaiting`);
- * 6. the tier's simultaneous runs hold (`TIER_RUNS`), from the numbers the binder handed
- *    and the owner's own tier (`admission.ts`);
+ * 6. the run has a sandbox (ADR-040 decision 6): its authority's live one, which it joins and
+ *    which counts nothing new, or room for one more of the owner's tier's simultaneous
+ *    sandboxes, from the numbers the control record holds and the owner's own tier
+ *    (`admission.ts`); past them it is never refused but waits (`TIER_SANDBOXES`), and the
+ *    lane starts it once a sandbox frees (`nextWaiting`);
  * 7. the source is chosen (`choose`): `agent.json`'s engine, or `auto`'s strongest connected
  *    source that has an engine (Direction 4): the owner's connections and its signed-in
  *    engines (`engine_signins`, each as the runner reports its record's `status_argv`,
@@ -62,9 +65,8 @@
  * the same admission, its input the mail, its conversation the mail thread's (one a thread,
  * agent and authority, its id that triple's digest: `mailConversation`), its authority the
  * mail's, attended only when a person sent it, and its result the agent's reply in that
- * thread when a person or client sent it (`RunHost.answer`, before the settle). Such a run
- * never refuses for the tier: past the tier's simultaneous runs it waits, as an input to a
- * busy conversation does. Its mail stays held until it settles (`RunHost.mailSettled`).
+ * thread when a person or client sent it (`RunHost.answer`, before the settle). Its mail stays
+ * held until it settles (`RunHost.mailSettled`).
  *
  * **The `runs` lane** (`lane`): a schedule's due time, a waiting run's turn, mail no run has
  * taken, or a live run's lease expiry while runs are live, never a poll: with none the lane
@@ -80,6 +82,7 @@ import {
 } from "../../contract/src/run-events";
 
 import { AGENT_DISABLED, type AgentFile, AUTO } from "../../contract/src/agent-definition";
+import type { SourcePin } from "../../contract/src/policy-document";
 import { RANKING } from "../../contract/src/paths";
 import type { RunCapability } from "../../contract/src/capabilities";
 import { AUTHORITY_CHANGED, may, OWNER, type StandingGrant, type Stamped } from "./authority";
@@ -109,7 +112,7 @@ import { fittedRun } from "./pages";
 import { placedAs } from "./bodies";
 import { eventsRequest } from "./reports";
 import {
-  type CredentialKind, type NetworkPlan, type RunConfig, SANDBOX_WAITING,
+  type CredentialKind, type EnginePlace, type NetworkPlan, type RunConfig, SANDBOX_WAITING,
 } from "../../contract/src/sandbox";
 
 /**
@@ -119,8 +122,19 @@ import {
  */
 export const RUNS_KEPT = 2000;
 
-/** Over the tier's simultaneous runs. */
-export const TIER_RUNS = "tier_runs: the owner's tier runs this many runs at once";
+/**
+ * Where a run runs (`runs.place`, ADR-040 decision 1): the owner's sandbox, for every run
+ * until the place rule chooses among the places (`untangle/place-rule`).
+ */
+const PLACE = "sandbox" satisfies EnginePlace;
+
+/**
+ * Why a run waits: every sandbox the owner's tier runs at once is in use, and the run's own
+ * authority has none live to join (ADR-040 decision 6). It is a waiting run's code, never a
+ * refusal anyone is answered with: a waiting run's turn that finds no room keeps it waiting.
+ */
+export const TIER_SANDBOXES = "tier_sandboxes: every sandbox the owner's tier runs at once " +
+  "is in use";
 export const NO_CONVERSATION = "no_conversation: no such conversation of the caller's";
 const CONVERSATION_BUSY = "conversation_busy: a run in this conversation is still live";
 /** The inputs waiting for their conversations are at their ceiling (`QUEUE_ROWS`, `QUEUE_BYTES`). */
@@ -166,6 +180,8 @@ export interface SpendCaps {
 
 /** A sandbox's live lease, as the runs read it (`Files.sandboxLease`). */
 export interface LiveLease {
+  /** Whose sandbox: the owner's own work's (`OWNER`), or an outside client's id. */
+  readonly authority: string;
   readonly lease_id: string;
   readonly epoch: number;
   readonly expires_at: number;
@@ -202,6 +218,8 @@ export interface RunHost {
   standing(stamp: Stamped): StandingGrant;
   /** The owner's own spending caps, as the model policy leaves them. */
   caps(): SpendCaps;
+  /** The owner's pin of `agent`'s source (`places.sources`), or null for none. */
+  pin(agent: string): SourcePin | null;
   /** What the owner spent in `period`, on `source` or (null) on every source. */
   spent(period: string, source: string | null): number;
   /** `authority`'s live lease (the owner's own work's, or one outside client's). */
@@ -209,7 +227,7 @@ export interface RunHost {
   /** Every live lease. */
   leases(now: number): readonly LiveLease[];
   /** In the unit: `authority`'s new lease, its tokens minted; refused while one is held. */
-  openLease(now: number, authority: string): { readonly lease: LiveLease;
+  openLease(now: number, authority: string): { readonly lease: Omit<LiveLease, "authority">;
                                                readonly tokens: OpenedTokens;
                                                readonly network: NetworkPlan };
   /**
@@ -309,11 +327,11 @@ interface Source {
 }
 
 /**
- * What a run would be given now (`preview`): its engine, model and where it runs (`#place`),
+ * What a run would be given now (`preview`): its engine, model and source (`#sourceLabel`),
  * or the words of the refusal it would be refused with.
  */
 export type ModelPreview = { readonly engine: string; readonly model: string;
-                             readonly place: string } | { readonly refused: string };
+                             readonly source: string } | { readonly refused: string };
 
 /** The source a run was given, its id and secret: what its environment is made from. */
 interface Chosen {
@@ -343,6 +361,8 @@ export interface RunReceipt {
   readonly agent: string;
   readonly engine: string;
   readonly credential: CredentialKind;
+  /** Where it runs (`runs.place`, ADR-040 decision 1). */
+  readonly place: string;
   readonly model: string | null;
   readonly state: RunState;
   readonly initiator: Initiator;
@@ -418,7 +438,7 @@ export interface RunSchedule {
 
 type RunRow = {
   id: string; agent: string; conversation: string; source: string; credential: CredentialKind;
-  model: string | null; state: RunState; initiator: Initiator; client: string | null;
+  place: string; model: string | null; state: RunState; initiator: Initiator; client: string | null;
   lease_id: string | null; epoch: number | null; beat_at: number | null;
   stamp: string | null; request: string | null; unattended: number; cancel_requested: number;
   mail: string | null;
@@ -610,8 +630,8 @@ export function runMeter(sql: OwnerStorage["sql"]): RunMeter {
 function receipt(row: RunRow): RunReceipt {
   return {
     run_id: row.id, conversation_id: row.conversation, agent: row.agent, engine: row.source,
-    credential: row.credential, model: row.model, state: row.state, initiator: row.initiator,
-    code: row.code, result: row.result, result_cut: row.result_cut === 1, error: row.error,
+    credential: row.credential, place: row.place, model: row.model, state: row.state,
+    initiator: row.initiator, code: row.code, result: row.result, result_cut: row.result_cut === 1, error: row.error,
     exit_code: row.exit_code, requests: row.requests, tokens: row.tokens, cost: row.cost,
     created_at: row.created_at, started_at: row.started_at, settled_at: row.settled_at,
     mail: row.mail, sandbox_s: row.sandbox_ms === null ? null : row.sandbox_ms / 1000,
@@ -654,11 +674,14 @@ export class Runs {
   }
 
   /**
-   * The owner's tier's simultaneous runs, by the numbers last kept, or null when none were
-   * (no waiting run starts): whether a waiting run may start (the lane's).
+   * Whether a run of `authority` has a sandbox now (ADR-040 decision 6): its authority's live
+   * one to join, which counts nothing new, or room for one more of the owner's tier's
+   * simultaneous sandboxes (`tiers`, the numbers as kept; none kept, and no room). Every live
+   * lease is a sandbox in use, a sign-in's among them.
    */
-  #capacity(): number | null {
-    return this.#host.tiers()?.[this.#host.tier()].runs ?? null;
+  #sandboxFor(authority: string, tiers: Tiers | null, now: number): boolean {
+    return this.#host.lease(now, authority) !== null
+      || (tiers !== null && this.#host.leases(now).length < tiers[this.#host.tier()].sandboxes);
   }
 
   /**
@@ -722,17 +745,16 @@ export class Runs {
       }
       return this.#wait(ask, conversation.id, now);
     }
-    const tier = this.#host.tier();
-    if (this.live() >= ask.tiers[tier].runs) {
-      if (ask.mail !== null && waiting === null) {
-        // Mail never refuses for the tier: its run waits its turn, in its thread's
-        // conversation (made now when the thread has none), as a busy conversation's input.
-        const chosen = conversation === null
-          ? this.choose(ask, now) : null;
-        return this.#wait(ask, conversation?.id
-          ?? this.#newConversation(ask, chosen!.engine, now), now);
+    const authority = authorityOf(ask.origin);
+    if (!this.#sandboxFor(authority, ask.tiers, now)) {
+      if (waiting !== null) {
+        throw new Refusal("tier_sandboxes", TIER_SANDBOXES);  // not its turn yet: it keeps waiting
       }
-      throw new Refusal("tier_runs", `${TIER_RUNS} (${tier}: ${ask.tiers[tier].runs})`);
+      // Never refused for room: the run waits its turn, in its conversation (made now for a new
+      // one), until a sandbox frees (`nextWaiting`).
+      const chosen = conversation === null ? this.choose(ask, now) : null;
+      return this.#wait(ask, conversation?.id ?? this.#newConversation(ask, chosen!.engine, now),
+                        now, "tier_sandboxes");
     }
     const chosen = this.choose(ask, now);
     if (chosen.credential === "api_key") {
@@ -745,7 +767,6 @@ export class Runs {
     const config = prepare({ run: runId, engine: chosen.engine, credential: chosen.credential,
                              connection: chosen.connection, model: chosen.model, secret });
     // Written from here: nothing above refused.
-    const authority = authorityOf(ask.origin);
     const live = this.#host.lease(now, authority);
     const opened = live === null ? this.#host.openLease(now, authority) : null;
     const lease = opened?.lease ?? live!;
@@ -768,21 +789,21 @@ export class Runs {
     let prompt = ask.prompt;
     if (waiting !== null) {
       // Its turn: its source as chosen now, its kept input taken.
-      this.#sql.exec("UPDATE runs SET state = 'queued', source = ?, credential = ?, model = ?, " +
-                       "lease_id = ?, epoch = ?, beat_at = ?, sandbox_wait = 0, code = NULL " +
-                       "WHERE id = ? AND state = 'waiting'",
-                     chosen.engine, chosen.credential, chosen.model, lease.lease_id, lease.epoch,
-                     now, waiting);
+      this.#sql.exec("UPDATE runs SET state = 'queued', source = ?, credential = ?, place = ?, " +
+                       "model = ?, lease_id = ?, epoch = ?, beat_at = ?, sandbox_wait = 0, " +
+                       "code = NULL WHERE id = ? AND state = 'waiting'",
+                     chosen.engine, chosen.credential, PLACE, chosen.model, lease.lease_id,
+                     lease.epoch, now, waiting);
       const kept = this.#sql.exec<{ prompt: string }>(
         "DELETE FROM run_inputs WHERE run = ? RETURNING prompt", waiting).one().prompt;
       // A mail's run kept its mail's reference: its input is the mail as read again now.
       prompt = ask.mail === null ? kept : ask.prompt;
     } else {
       this.#sql.exec(
-        "INSERT INTO runs (id, agent, conversation, source, credential, model, state, " +
+        "INSERT INTO runs (id, agent, conversation, source, credential, place, model, state, " +
           "initiator, client, stamp, request, unattended, mail, created_at, lease_id, epoch, " +
-          "beat_at) VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        runId, ask.agent, conversationId, chosen.engine, chosen.credential, chosen.model,
+          "beat_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        runId, ask.agent, conversationId, chosen.engine, chosen.credential, PLACE, chosen.model,
         ask.initiator, ask.origin?.client ?? null,
         ask.stamp === null ? null : JSON.stringify(ask.stamp), ask.request,
         ask.unattended ? 1 : 0, ask.mail?.message ?? null, now, lease.lease_id, lease.epoch,
@@ -797,7 +818,7 @@ export class Runs {
       chosen.connection, JSON.stringify(ask.connectors), now);
     if (ask.file.model === null) {
       this.#host.noticeOnce(MODEL_CHOSEN, `${ask.agent}: its runs are given ${chosen.model} on ` +
-        `${this.#place(chosen.engine, chosen.connection)}, ${CHOSEN_DETAIL}`);
+        `${this.#sourceLabel(chosen.engine, chosen.connection)}, ${CHOSEN_DETAIL}`);
     }
     this.#prune();
     return { run: runId, conversation: conversationId, existing: false, engine: chosen.engine,
@@ -811,17 +832,19 @@ export class Runs {
    * In a unit: a run of `ask` written `waiting` in its conversation, behind the live run and
    * any that wait already, its input kept (`run_inputs`, refused past `QUEUE_ROWS` or
    * `QUEUE_BYTES`). Its source is chosen now, so a run no source can serve is refused at
-   * once, and chosen again when its turn comes.
+   * once, and chosen again when its turn comes. `code` says why it waits beyond its
+   * conversation, if it does (`tier_sandboxes`), as the owner's app shows it.
    */
-  #wait(ask: Ask, conversation: string, now: number): Retried {
+  #wait(ask: Ask, conversation: string, now: number, code: string | null = null): Retried {
     const chosen = this.choose(ask, now);
     // A mail's run keeps only its mail's reference (its `mail`): its input is read again
     // from the mail, held until the run settles, as it starts (ADR-035).
     const runId = this.#waiting({
       agent: ask.agent, conversation, source: chosen.engine, credential: chosen.credential,
-      model: chosen.model, initiator: ask.initiator, client: ask.origin?.client ?? null,
+      place: PLACE, model: chosen.model, initiator: ask.initiator,
+      client: ask.origin?.client ?? null,
       stamp: ask.stamp === null ? null : JSON.stringify(ask.stamp), request: ask.request,
-      unattended: ask.unattended ? 1 : 0, mail: ask.mail?.message ?? null,
+      unattended: ask.unattended ? 1 : 0, mail: ask.mail?.message ?? null, code,
     }, ask.mail === null ? ask.prompt : "",
                                 ask.origin === null ? null : JSON.stringify(ask.origin), now);
     return { existing: true, run: runId, conversation };
@@ -832,19 +855,20 @@ export class Runs {
    * its `input` and `origin` kept beside it (`run_inputs`, refused past `QUEUE_ROWS` or
    * `QUEUE_BYTES`); the conversation touched, and the receipts pruned. Its id.
    */
-  #waiting(run: Pick<RunRow, "agent" | "conversation" | "source" | "credential" | "model"
-    | "initiator" | "client" | "stamp" | "request" | "unattended" | "mail">, input: string,
-           origin: string | null, now: number): string {
+  #waiting(run: Pick<RunRow, "agent" | "conversation" | "source" | "credential" | "place"
+    | "model" | "initiator" | "client" | "stamp" | "request" | "unattended" | "mail" | "code">,
+           input: string, origin: string | null, now: number): string {
     if (!this.queueRoom(utf8Bytes(input))) {
       throw new Refusal("run_inputs_full", QUEUE_FULL);
     }
     const runId = id("run_");
     this.#sql.exec(
-      "INSERT INTO runs (id, agent, conversation, source, credential, model, state, initiator, " +
-        "client, stamp, request, unattended, mail, created_at) " +
-        "VALUES (?, ?, ?, ?, ?, ?, 'waiting', ?, ?, ?, ?, ?, ?, ?)",
-      runId, run.agent, run.conversation, run.source, run.credential, run.model,
-      run.initiator, run.client, run.stamp, run.request, run.unattended, run.mail, now);
+      "INSERT INTO runs (id, agent, conversation, source, credential, place, model, state, " +
+        "initiator, client, stamp, request, unattended, mail, code, created_at) " +
+        "VALUES (?, ?, ?, ?, ?, ?, ?, 'waiting', ?, ?, ?, ?, ?, ?, ?, ?)",
+      runId, run.agent, run.conversation, run.source, run.credential, run.place, run.model,
+      run.initiator, run.client, run.stamp, run.request, run.unattended, run.mail, run.code,
+      now);
     this.#sql.exec("INSERT INTO run_inputs (run, prompt, bytes, origin) VALUES (?, ?, ?, ?)",
                    runId, input, utf8Bytes(input), origin);
     this.#sql.exec("UPDATE conversations SET last_at = ? WHERE id = ?", now, run.conversation);
@@ -870,7 +894,8 @@ export class Runs {
     }
     const origin = held.client === null || family === null ? null
       : JSON.stringify({ client: held.client, family });
-    return this.#waiting({ ...held, request: null, mail: null }, prompt, origin, now);
+    return this.#waiting({ ...held, request: null, mail: null, code: null }, prompt, origin,
+                         now);
   }
 
   /** The engine `runId` runs on (its source), or null for a run this object has no row of. */
@@ -880,20 +905,24 @@ export class Runs {
 
   /**
    * The waiting run whose turn it is, oldest first: the first waiting in a conversation with
-   * no live run, while the tier has room, and not one waiting for a sandbox until the
-   * platform's line rings the owner (`sandbox_wait`). A read; null for none.
+   * no live run that has a sandbox now (its authority's live one, or room for one more of the
+   * tier's, `#sandboxFor`; none while no tier numbers are kept), and not one waiting for a
+   * sandbox until the platform's line rings the owner (`sandbox_wait`). A read; null for none.
    */
-  nextWaiting(): RunRow | null {
-    const room = this.#capacity();
-    if (room === null || this.live() >= room) {
+  nextWaiting(now: number): RunRow | null {
+    const tiers = this.#host.tiers();
+    if (tiers === null) {
       return null;
     }
+    const leases = this.#host.leases(now);
+    const room = leases.length < tiers[this.#host.tier()].sandboxes;
     return this.#sql.exec<RunRow>(
       "SELECT w.* FROM runs w WHERE w.state = 'waiting' AND NOT EXISTS (SELECT 1 FROM runs r " +
         `WHERE r.conversation = w.conversation AND r.${LIVE}) AND NOT EXISTS (SELECT 1 FROM ` +
         "runs e WHERE e.conversation = w.conversation AND e.state = 'waiting' " +
-        "AND e.seq < w.seq) AND w.sandbox_wait = 0 ORDER BY w.seq LIMIT 1").toArray()[0]
-      ?? null;
+        "AND e.seq < w.seq) AND w.sandbox_wait = 0 AND (? = 1 OR coalesce(w.client, ?) IN " +
+        "(SELECT value FROM json_each(?))) ORDER BY w.seq LIMIT 1", room ? 1 : 0, OWNER,
+      JSON.stringify(leases.map((lease) => lease.authority))).toArray()[0] ?? null;
   }
 
   /**
@@ -1064,13 +1093,14 @@ export class Runs {
 
   /**
    * The engine, credential, connection and model a run of `file` runs on (ADR-034 decision
-   * 4.1): its named engine, on its named credential (else its record's credentials in
-   * order), a key's run on the named connection, else the strongest connected one whose
-   * source lists the engine; or for `auto`, the strongest connected source that lists an
-   * engine. Every run is given its model, never left to its engine's own default: the one the
+   * 4.1): the owner's pin of the agent's source (`places.sources`, ADR-040 decision 3), a
+   * subscription's engine on its sign-in or a key's run on its connection; else its named
+   * engine, on its record's credentials in order, a key's run on the strongest connected one
+   * whose source lists the engine; or for `auto`, the strongest connected source that lists
+   * an engine. The agent's own file never pins a source: any full-grant run can write it. Every run is given its model, never left to its engine's own default: the one the
    * agent names, a plan's (`cli.login.model`), or the key's strongest that a run can call turn
    * by turn and the key can pay for (`pickable`), by the one ranking. An unattended
-   * run takes only a credential its record allows unattended. The sign-ins read are the
+   * run takes only a credential its record allows unattended at the run's place (`PLACE`). The sign-ins read are the
    * run's own sandbox's (`authority`'s): the owner's own sandbox's (`engine_signins`), or an
    * outside client's, as its own runner reported them on its live
    * lease. A login is never copied: a client's `auto` run uses a plan only where that
@@ -1079,7 +1109,8 @@ export class Runs {
    * own, `SIGNIN_LAPSED`); the sandbox's start checks it (`SIGNIN_REQUIRED`). Sources rank
    * by `ask.ranking` (`auto.ts`).
    */
-  choose(ask: Pick<Ask, "file" | "ranking" | "unattended" | "origin">, now: number): Source {
+  choose(ask: Pick<Ask, "agent" | "file" | "ranking" | "unattended" | "origin">, now: number):
+      Source {
     const picked = this.#pick(ask, now);
     if (picked instanceof Refusal) {
       throw picked;
@@ -1089,32 +1120,32 @@ export class Runs {
     // is told, once while the notice is kept; one the agent names is its own choice.
     if (unranked !== null) {
       this.#host.noticeOnce(MODEL_UNRANKED, `${unranked.model} (${
-        this.#place(unranked.source, unranked.connection)}): ${UNRANKED_DETAIL}`);
+        this.#sourceLabel(unranked.source, unranked.connection)}): ${UNRANKED_DETAIL}`);
     }
     return chosen;
   }
 
   /**
    * What the owner's own run of `file` would be given now (`agentModel`), attended and
-   * unattended: `choose`'s pick, each its engine, model and place, or the words of the refusal
+   * unattended: `choose`'s pick, each its engine, model and source, or the words of the refusal
    * it would be refused with. A read: it tells nothing.
    */
-  preview(file: AgentFile, ranking: Ranking, now: number):
+  preview(agent: string, file: AgentFile, ranking: Ranking, now: number):
       { attended: ModelPreview; unattended: ModelPreview } {
     const one = (unattended: boolean): ModelPreview => {
-      const picked = this.#pick({ file, ranking, unattended, origin: null }, now);
+      const picked = this.#pick({ agent, file, ranking, unattended, origin: null }, now);
       return picked instanceof Refusal ? { refused: picked.message }
         : { engine: picked.engine, model: picked.model,
-            place: this.#place(picked.engine, picked.connection) };
+            source: this.#sourceLabel(picked.engine, picked.connection) };
     };
     return { attended: one(false), unattended: one(true) };
   }
 
   /**
-   * Where a run runs, as the owner's notices and its app name it: a key's connection by its
-   * name and id, else `engine`'s sign-in.
+   * The source a run runs on, as the owner's notices and its app name it: a key's connection
+   * by its name and id, else `engine`'s sign-in.
    */
-  #place(engine: string, connection: string | null): string {
+  #sourceLabel(engine: string, connection: string | null): string {
     return connection === null ? `${engine}'s sign-in`
       : `${this.#host.reachable().find((key) => key.connection === connection)!.display_name} (${
         connection})`;
@@ -1125,9 +1156,14 @@ export class Runs {
    * why there is none, and the candidate picked when no entry ranks its model and the agent
    * names none (`unranked`). A read.
    */
-  #pick(ask: Pick<Ask, "file" | "ranking" | "unattended" | "origin">, now: number):
+  #pick(ask: Pick<Ask, "agent" | "file" | "ranking" | "unattended" | "origin">, now: number):
       (Source & { readonly unranked: Candidate | null }) | Refusal {
     const { file, unattended } = ask;
+    // The owner's own pin of the agent's source (`places.sources`, ADR-040 decision 3): a
+    // key by its connection, or a subscription by its engine. The agent's file names neither.
+    const pin = this.#host.pin(ask.agent);
+    const engine = pin !== null && pin.connection === undefined ? pin.source : file.engine;
+    const connection = pin?.connection ?? null;
     const authority = authorityOf(ask.origin);
     const sources = bundledSources();
     const keys = this.#host.reachable();
@@ -1136,7 +1172,7 @@ export class Runs {
     const signins = new Map<string, SignIn>(client
       ? (this.#host.lease(now, authority)?.signins ?? []).map((engine) =>
         [engine, { engine, signed_in: true, checked_at: now, changed_at: 0 }])
-      : this.signins().map((signin) => [signin.engine, signin]));
+      : this.signins(PLACE).map((signin) => [signin.engine, signin]));
     const lapsed = (engine: string) => new Refusal("signin_lapsed", `${SIGNIN_LAPSED} (${engine})`);
     let unattendedOnly = false;
     const allows = (engine: string, credential: CredentialKind): boolean => {
@@ -1144,20 +1180,20 @@ export class Runs {
       if (cli === undefined || !cli.credential.includes(credential)) {
         return false;
       }
-      if (unattended && cli.unattended[credential]?.allowed !== true) {
+      if (unattended && cli.unattended[PLACE][credential]?.allowed !== true) {
         unattendedOnly = true;
         return false;
       }
       return true;
     };
-    // A candidate a run of `file` may take: on the connection it names, of the model it names.
-    // A key's model its source record marks `not_interactive` answers no run's turn, and a key
-    // that pays for nothing is served only its source's free models, so neither is picked for
-    // an agent that names no model; one the agent names is its own choice.
+    // A candidate a run of `file` may take: on the connection the owner pinned, of the model
+    // it names. A key's model its source record marks `not_interactive` answers no run's turn,
+    // and a key that pays for nothing is served only its source's free models, so neither is
+    // picked for an agent that names no model; one the agent names is its own choice.
     let unpicked = false;
     const pays = new Map(keys.map((key) => [key.connection, key.pays]));
     const takes = (candidate: Candidate): boolean => {
-      if ((file.connection !== null && candidate.connection !== file.connection)
+      if ((connection !== null && candidate.connection !== connection)
           || (file.model !== null && candidate.model !== file.model)) {
         return false;
       }
@@ -1171,40 +1207,39 @@ export class Runs {
     };
     const unranked = (candidate: Candidate) =>
       candidate.place === null && file.model === null ? candidate : null;
-    if (file.engine !== AUTO) {
-      const record = servedRecord(file.engine);
+    if (engine !== AUTO) {
+      const record = servedRecord(engine);
       if (record === undefined) {
-        return new Refusal("no_source", `${NO_SOURCE} (${file.engine} is no served engine)`);
+        return new Refusal("no_source", `${NO_SOURCE} (${engine} is no served engine)`);
       }
-      const credentials: readonly CredentialKind[] = file.credential !== null
-        ? [file.credential] : file.connection !== null ? ["api_key"] : record.cli.credential;
+      const credentials: readonly CredentialKind[] = pin === null ? record.cli.credential
+        : connection === null ? ["vendor_login"] : ["api_key"];
       for (const credential of credentials) {
-        if (!allows(file.engine, credential)) {
+        if (!allows(engine, credential)) {
           continue;
         }
-        if (credential === "vendor_login_in_sandbox") {
+        if (credential === "vendor_login") {
           // Never a silent fall back to a key. A switched-off source's login is never used,
           // even where it is signed in (review H1). A sign-in not known signed out is
           // admitted: the sandbox's start checks it in that sandbox (`SIGNIN_REQUIRED`).
-          if (!this.#signinOn(file.engine)) {
-            return new Refusal("signin_off", `${SIGNIN_OFF} (${file.engine})`);
+          if (!this.#signinOn(engine)) {
+            return new Refusal("signin_off", `${SIGNIN_OFF} (${engine})`);
           }
-          if (!client && signins.get(file.engine)?.signed_in === false) {
-            return lapsed(file.engine);
+          if (!client && signins.get(engine)?.signed_in === false) {
+            return lapsed(engine);
           }
           // A record runs on the sign-in exactly when it has one (the record check), so its
           // plan's model is there.
-          return { engine: file.engine, credential, connection: null, source: null,
+          return { engine: engine, credential, connection: null, source: null,
                    model: file.model ?? record.cli.login!.model.id, unranked: null };
         }
-        // The connection the file names (the run's environment then refuses an engine that
-        // runs no key of its provider), else the strongest whose source lists the engine.
+        // The pinned connection (the run's environment then refuses an engine that runs no key
+        // of its provider), else the strongest whose source lists the engine.
         const key = ranked(keys, [], ask.ranking).find((candidate) =>
-          (file.connection !== null
-           || (sources.get(candidate.source)?.engines ?? []).includes(file.engine))
+          (connection !== null || (sources.get(candidate.source)?.engines ?? []).includes(engine))
           && takes(candidate));
         if (key !== undefined) {
-          return { engine: file.engine, credential, connection: key.connection,
+          return { engine: engine, credential, connection: key.connection,
                    source: key.source, model: key.model, unranked: unranked(key) };
         }
       }
@@ -1232,21 +1267,21 @@ export class Runs {
           continue;
         }
         const plan = candidate.connection === null ? plans.get(candidate.source)
-          : file.connection === null ? covering.get(candidate.provider) : undefined;
-        if (plan !== undefined && allows(plan.engine, "vendor_login_in_sandbox")) {
+          : connection === null ? covering.get(candidate.provider) : undefined;
+        if (plan !== undefined && allows(plan.engine, "vendor_login")) {
           if (signins.get(plan.engine)?.signed_in !== true) {
             return lapsed(plan.engine);  // stops picking it, and never falls back silently
           }
-          return { engine: plan.engine, credential: "vendor_login_in_sandbox", connection: null,
+          return { engine: plan.engine, credential: "vendor_login", connection: null,
                    source: null, model: file.model ?? plan.model, unranked: unranked(candidate) };
         }
         if (candidate.connection === null) {
           continue;  // a plan its record does not allow here (unattended)
         }
-        const engine = (sources.get(candidate.source)?.engines ?? [])
+        const keyEngine = (sources.get(candidate.source)?.engines ?? [])
           .find((name) => allows(name, "api_key"));
-        if (engine !== undefined) {
-          return { engine, credential: "api_key", connection: candidate.connection,
+        if (keyEngine !== undefined) {
+          return { engine: keyEngine, credential: "api_key", connection: candidate.connection,
                    source: candidate.source, model: candidate.model,
                    unranked: unranked(candidate) };
         }
@@ -1281,31 +1316,32 @@ export class Runs {
 
   // -- SIGN-INS: each engine's, as the runner reports it --------------------------------
 
-  /** Every engine's sign-in as last reported. A read. */
-  signins(): SignIn[] {
+  /** Every engine's sign-in at `place` as last reported. A read. */
+  signins(place: EnginePlace): SignIn[] {
     return this.#sql.exec<{ engine: string; signed_in: number; checked_at: number;
                             changed_at: number }>(
-      "SELECT engine, signed_in, checked_at, changed_at FROM engine_signins ORDER BY engine")
+      "SELECT engine, signed_in, checked_at, changed_at FROM engine_signins WHERE place = ? " +
+        "ORDER BY engine", place)
       .toArray()
       .map((row) => ({ engine: row.engine, signed_in: row.signed_in === 1,
                        checked_at: row.checked_at, changed_at: row.changed_at }));
   }
 
   /**
-   * In a unit: the runner's report of `engine`'s sign-in (its record's `status_argv`);
-   * whether it lapsed (was signed in, now is not).
+   * In a unit: the report of `engine`'s sign-in at `place` (its record's `status_argv`, run
+   * there); whether it lapsed (was signed in, now is not).
    */
-  reportSignin(engine: string, signedIn: boolean, now: number): { lapsed: boolean } {
+  reportSignin(engine: string, place: EnginePlace, signedIn: boolean, now: number):
+      { lapsed: boolean } {
     const before = this.#sql.exec<{ signed_in: number }>(
-      "SELECT signed_in FROM engine_signins WHERE engine = ?", engine).toArray()[0];
-    // `models` is the frozen schema's column, read by nothing: a plan's model is its
-    // record's (`cli.login.model`). Its drop is owed (strongest-plan.md).
-    this.#sql.exec("INSERT INTO engine_signins (engine, signed_in, models, checked_at, " +
-                     "changed_at) VALUES (?, ?, '[]', ?, ?) ON CONFLICT (engine) DO UPDATE " +
+      "SELECT signed_in FROM engine_signins WHERE engine = ? AND place = ?", engine, place)
+      .toArray()[0];
+    this.#sql.exec("INSERT INTO engine_signins (engine, place, signed_in, checked_at, " +
+                     "changed_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (engine, place) DO UPDATE " +
                      "SET signed_in = excluded.signed_in, " +
                      "checked_at = excluded.checked_at, changed_at = CASE WHEN " +
                      "signed_in = excluded.signed_in THEN changed_at ELSE excluded.changed_at " +
-                     "END", engine, signedIn ? 1 : 0, now, now);
+                     "END", engine, place, signedIn ? 1 : 0, now, now);
     return { lapsed: before?.signed_in === 1 && !signedIn };
   }
 
@@ -1752,7 +1788,7 @@ export class Runs {
     const due = !admitted ? null : this.#sql.exec<{ at: number | null }>(
       "SELECT MIN(next_at) AS at FROM run_schedules WHERE next_at IS NOT NULL").one().at;
     const times = due === null ? [] : [Math.max(now, due)];
-    if (admitted && this.nextWaiting() !== null) {
+    if (admitted && this.nextWaiting(now) !== null) {
       times.push(now);  // a waiting run's turn has come
     }
     // A live run is looked at again when its lease or its own heartbeat would lapse.
@@ -2179,7 +2215,7 @@ export const runsDoors = Object.freeze({
     const read = await o.launcher.readAgent(agent);
     return o.door(() => {
       door.check();
-      return o.runs.preview(read.file, read.ranking, clock());
+      return o.runs.preview(agent, read.file, read.ranking, clock());
     });
   },
   /**

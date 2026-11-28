@@ -43,6 +43,10 @@
       {
         "workers": ["sandbox"],
         "why": "the image moves to tinyassets-sandbox:sb31f0bce0edffd2a (pi 1.6.0, each engine's model argv as written): a sandbox created from it holds those engines, and a sandbox Worker from before would resume it with its older runner and engine records"
+      },
+      {
+        "workers": ["sandbox"],
+        "why": "the owner hands each start's credential as vendor_login, not vendor_login_in_sandbox (untangle-2026-11/place-shapes.md): a sandbox Worker from before would skip the sign-in check and hand its runner a word its records do not hold"
       }
     ]
   },

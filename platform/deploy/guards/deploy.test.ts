@@ -4434,9 +4434,9 @@ describe("the operator path's modes", () => {
   const KEPT = `deploy:control:${runOf(ENV, NOW).id}`;
   const writes = (w: ReturnType<typeof world>) =>
     w.events.filter((event) => event.startsWith("cf PUT"));
-  const EDITS = "outside=on ordinary=all canary+=user_bob tiers.free.runs=6";
+  const EDITS = "outside=on ordinary=all canary+=user_bob tiers.free.sandboxes=6";
   const OPENED = { ...DARK, outside: "on", ordinary: "all", canary: ["user_bob"],
-                   tiers: { ...DARK.tiers, free: { ...DARK.tiers.free, runs: 6 } } };
+                   tiers: { ...DARK.tiers, free: { ...DARK.tiers.free, sandboxes: 6 } } };
 
   it("control plans each field's difference from the live record, and with no --yes writes " +
      "nothing", async () => {
@@ -4448,7 +4448,7 @@ describe("the operator path's modes", () => {
         'set the control record\'s outside: "off" → "on"',
         'set the control record\'s ordinary: "canary" → "all"',
         'set the control record\'s canary: [] → ["user_bob"]',
-        "set the control record's tiers.free.runs: 5 → 6",
+        "set the control record's tiers.free.sandboxes: 5 → 6",
         `keep the previous record's bytes in ${NAMESPACES["CONTROL"]} under this run's id, to ` +
         "put back with --replace"]);
       expect(writes(w)).toEqual([]);

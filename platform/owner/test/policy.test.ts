@@ -378,8 +378,9 @@ describe("an agent's proposal", () => {
       return [refused.code, refused.message];
     }));
     const delta = ["invalid", "invalid policy change: it sets settings, nested as the policy " +
-      "is (set, null for the default), and adds or removes action rules (actions) and egress " +
-      "destinations (egress.destinations), naming at least one, and sets no list"];
+      "is (set, null for the default; a list of places whole), and adds or removes action " +
+      "rules (actions), egress destinations (egress.destinations) and fallback agents " +
+      "(places.metered.fallback_agents), naming at least one, and sets no other list"];
     const expected = [
       ...Array.from({ length: 15 }, () => delta),
       ["invalid", "invalid action rule: no such act"], ["invalid", "invalid egress policy"],

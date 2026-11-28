@@ -90,7 +90,7 @@ export function boundSandbox(service: SandboxService, id: DurableObjectId): Owne
  * sign-in and model hosts; none on a key.
  */
 export function vendorHosts(engine: string, credential: CredentialKind): string[] {
-  return credential === "vendor_login_in_sandbox" ? engineHosts(engine) : [];
+  return credential === "vendor_login" ? engineHosts(engine) : [];
 }
 
 /**

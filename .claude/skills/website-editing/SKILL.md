@@ -44,9 +44,9 @@ Copy and tokens are reviewed in the browser (`npm run dev`), not in the diff.
 - **Honest availability.** No platform model; Claude is a setup-token deposit,
   not an OAuth button; ChatGPT/Codex is one tap. Android is a pre-release APK;
   desktop builds are unsigned and from source. Say so in words.
-- **Plans.** `/fine-print#plans`: same app and security, runs and storage only,
-  no price. Upgrade entry: `/app?upgrade=1`. Home and `/start` may link there
-  and must not name a price.
+- **Plans.** `/fine-print#plans`: same app and security, simultaneous
+  sandboxes and storage only, no price. Upgrade entry: `/app?upgrade=1`. Home
+  and `/start` may link there and must not name a price.
 - **Do not advertise** the paid market, crypto or tokens, hardware, host-run
   fleets, per-channel integration lists, the retired `Workflow` name, or
   "powered by <model>". No engagement metrics anywhere.

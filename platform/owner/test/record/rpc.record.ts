@@ -10,7 +10,7 @@ import { OwnerDO } from "../../src/owner-do";
 import { rpcReserved } from "../../../contract/src/doors";
 import { gated } from "../gateway-support";
 import { DOT, MCP, MUSE, rig } from "../ledger-support";
-import { ALL_SCOPES, ownerRun, runBinding, runnerBinding } from "../runs-support";
+import { ALL_SCOPES, keyPin, ownerRun, runBinding, runnerBinding } from "../runs-support";
 import { OPEN_RECORD } from "../support";
 import { asked } from "./support";
 
@@ -94,9 +94,9 @@ describe("rpc: every door, as a live run", () => {
       const r = await gated();
       const connection = await r.connect("sk-good");
       const { start } = await ownerRun(r.stub, r.bind(), {
-        engine: "claude-code", credential: "api_key", connection, scopes: ALL_SCOPES });
+        engine: "claude-code", pin: keyPin(connection), scopes: ALL_SCOPES });
       const narrow = await ownerRun(r.stub, r.bind(), {
-        engine: "claude-code", credential: "api_key", connection, scopes: ["read_files"] },
+        engine: "claude-code", pin: keyPin(connection), scopes: ["read_files"] },
                                     "narrow");
       await record(r.stub, method, [
         ["run", runBinding(r, start)],

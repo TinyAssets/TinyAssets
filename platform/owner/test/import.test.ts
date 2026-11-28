@@ -282,7 +282,7 @@ describe("the import's files", () => {
     const entries = [inline(`${I}/a.md`, "alpha")];
     expect((await failure(() => stub.importFiles(importing(owner, null), { entries }))).code)
       .toBe("tier_unread");
-    const tiny = { free: { runs: 1, storage_bytes: 2 }, paid: { runs: 1, storage_bytes: 2 } };
+    const tiny = { free: { sandboxes: 1, storage_bytes: 2 }, paid: { sandboxes: 1, storage_bytes: 2 } };
     expect((await failure(() => stub.importFiles(importing(owner, openRecord(tiny)),
                                                  { entries }))).code).toBe("storage_full");
     expect(await stub.importFiles(importing(owner), { entries })).toEqual({ written: 1, skipped: 0 });

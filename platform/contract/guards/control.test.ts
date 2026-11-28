@@ -13,8 +13,8 @@ import {
 } from "../src/control";
 
 const GATES = Object.freeze({ outside: "on", ordinary: "all", canary: [], inbound: true });
-const TIERS = Object.freeze({ free: { runs: 5, storage_bytes: 1 },
-                              paid: { runs: 10, storage_bytes: 2 } });
+const TIERS = Object.freeze({ free: { sandboxes: 5, storage_bytes: 1 },
+                              paid: { sandboxes: 10, storage_bytes: 2 } });
 
 describe("the control record", () => {
   it("is read under its live key, which renaming would orphan", () => {
@@ -30,12 +30,16 @@ describe("the control record", () => {
   });
 
   it("bounds each tier by the owner database's own ceilings", () => {
-    const tier = (runs: number, bytes: number) => ({ ...GATES, tiers: {
-      free: { runs, storage_bytes: bytes }, paid: { runs: 1, storage_bytes: 1 } } });
+    const tier = (sandboxes: number, bytes: number) => ({ ...GATES, tiers: {
+      free: { sandboxes, storage_bytes: bytes }, paid: { sandboxes: 1, storage_bytes: 1 } } });
     expect(parseControl(tier(RUNS_CEILING, TIER_STORAGE_MAX))?.tiers?.free)
-      .toEqual({ runs: RUNS_CEILING, storage_bytes: TIER_STORAGE_MAX });
+      .toEqual({ sandboxes: RUNS_CEILING, storage_bytes: TIER_STORAGE_MAX });
     expect(parseControl(tier(RUNS_CEILING + 1, 1))).toBeNull();
     expect(parseControl(tier(1, TIER_STORAGE_MAX + 1))).toBeNull();
+    // A record that still counts runs is malformed whole, never read as sandboxes.
+    expect(parseControl({ ...GATES, tiers: { free: { runs: 5, storage_bytes: 1 },
+                                             paid: { runs: 10, storage_bytes: 1 } } }))
+      .toBeNull();
   });
 
   it("opens the inbound door only on a record read well formed with it on", () => {

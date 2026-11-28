@@ -21,6 +21,7 @@ import type { Recorded, Script } from "../../ci/fake-sandbox";
 
 import { clockAt, gateFor, OPEN_RECORD, openRecord, TIERS } from "./support";
 import type { SandboxStart } from "../../contract/src/sandbox";
+import type { SourcePin } from "../../contract/src/policy-document";
 
 export { OPEN_RECORD, openRecord, TIERS };
 
@@ -64,7 +65,34 @@ export async function defineAgent(stub: DurableObjectStub<OwnerDO>, owner: Bindi
       await stub.fileMkdir(binding, { path, expected_etag: null });
     }
   }
-  await ownerFile(stub, binding, `/workspace/agents/${agent}/agent.json`, JSON.stringify(file));
+  const { pin, ...agentJson } = file;
+  if (pin !== undefined) {
+    await pinSource(stub, binding, agent, pin as SourcePin);
+  }
+  await ownerFile(stub, binding, `/workspace/agents/${agent}/agent.json`,
+                  JSON.stringify(agentJson));
+}
+
+/**
+ * The owner's pin of a key for an agent, as a test's agent fixture names it beside its
+ * `agent.json` (`pin`, which `defineAgent` writes as the owner's policy): its connection,
+ * and the source it is of.
+ */
+export function keyPin(connection: string, source = "anthropic"): SourcePin {
+  return { source, connection };
+}
+
+/** The owner's policy written with `agent`'s source pinned (`places.sources`), in its session. */
+export async function pinSource(stub: DurableObjectStub<OwnerDO>, owner: Binding,
+                                agent: string, pin: SourcePin): Promise<void> {
+  const binding = await inSession(stub, owner);
+  const { generation, policy } = await stub.policyRead(binding);
+  const places = policy.places ?? {};
+  if (JSON.stringify(places.sources?.[agent]) === JSON.stringify(pin)) {
+    return;  // a write would end the sandbox's egress streams for nothing
+  }
+  await stub.policyWrite(binding, { expected_generation: generation, policy: {
+    ...policy, places: { ...places, sources: { ...places.sources, [agent]: pin } } } as never });
 }
 
 /** The owner's file at `path` written as `text`, or removed (null), by the owner. */

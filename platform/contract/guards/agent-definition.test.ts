@@ -27,8 +27,20 @@ function refusal(read: (text: string) => unknown, value: unknown): string {
 describe("agent.json", () => {
   it("reads an agent, with its defaults", () => {
     expect(agentFile(JSON.stringify({ engine: "auto", scopes: ["read_files"] }))).toEqual({
-      engine: "auto", credential: null, connection: null, model: null,
-      scopes: ["read_files"], enabled: true });
+      engine: "auto", model: null, scopes: ["read_files"], enabled: true });
+  });
+
+  it("refuses a credential or a connection, naming the owner's pin that replaced them", () => {
+    for (const [file, named] of [
+      [{ engine: "claude-code", scopes: [], credential: "vendor_login" }, "credential is"],
+      [{ engine: "pi", scopes: [], connection: `c${"0".repeat(24)}` }, "connection is"],
+      [{ engine: "codex", scopes: [], credential: "api_key", connection: `c${"0".repeat(24)}` },
+       "connection and credential are"],
+    ] as const) {
+      expect(refusal(agentFile, file)).toBe(`agent.json: ${named} retired: the source an ` +
+        "agent runs on is the owner's own pin, set in the owner app (the owner policy's " +
+        "places.sources)");
+    }
   });
 
   it.each<readonly [string, unknown]>([
@@ -37,9 +49,6 @@ describe("agent.json", () => {
     ["a key it does not hold", { engine: "auto", scopes: [], mcp: {} }],
     ["no engine", { scopes: [] }],
     ["an engine that is no record's id", { engine: "Claude Code", scopes: [] }],
-    ["an unknown credential", { engine: "auto", scopes: [], credential: "cookie" }],
-    ["a connection on the vendor's own sign-in", { engine: "codex", scopes: [],
-      credential: "vendor_login_in_sandbox", connection: `c${"0".repeat(24)}` }],
     ["a scope twice", { engine: "auto", scopes: ["read_files", "read_files"] }],
     ["a scope no run holds", { engine: "auto", scopes: ["admin"] }],
     ["an enabled that is not true or false", { engine: "auto", scopes: [], enabled: "yes" }],
