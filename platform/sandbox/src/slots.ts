@@ -78,7 +78,7 @@ function toldOf({ taken, ceiling, refused }: Reading): Told | null {
   return taken >= ceiling ? "full" : taken * 5 >= ceiling * 4 ? "near" : null;
 }
 
-function pageOf(told: Told, { taken, ceiling }: Reading): Page {
+function pageFor(told: Told, { taken, ceiling }: Reading): Page {
   const title = { near: "E2B sandboxes at 80% of the ceiling",
                   full: "E2B sandboxes at the ceiling", refused: "E2B refused a sandbox" }[told];
   const said = {
@@ -188,7 +188,7 @@ export class SandboxSlots extends DurableObject<SandboxEnv> implements SlotLine 
       "SELECT ceiling FROM told WHERE told = ?", told).toArray()[0]?.ceiling === reading.ceiling) {
       return;
     }
-    await this.env.PAGES.send(pageOf(told, reading));
+    await this.env.PAGES.send(pageFor(told, reading));
     // All of the ceiling taken tells 80% of it too: falling back to 80% is no news.
     for (const each of told === "full" ? ["full", "near"] : [told]) {
       this.#sql.exec("INSERT INTO told (told, ceiling) VALUES (?, ?) ON CONFLICT (told) DO " +

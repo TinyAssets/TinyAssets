@@ -17,8 +17,9 @@
  *    (`slots.ts`), and past `sandbox_concurrency_ceiling` (E2B's own team count) or refused
  *    by E2B for room, the run waits (`sandbox_waiting`) until the doorbell rings, never
  *    refused. What it read of the room (E2B's count, the slots renewals hold, its own, and
- *    E2B's refusal) goes to the line, which pages the founder by it. Every resume runs `prepare` again (the lockdown re-checked, not assumed), and
- *    its row says whether that ended (`prepared`): a start that finds the sandbox running
+ *    E2B's refusal) goes to the line, which pages the founder by it. Every resume runs
+ *    `prepare` again (the lockdown re-checked, not assumed), and its row says whether that
+ *    ended (`prepared`): a start that finds the sandbox running
  *    unprepared (a fault after its create, resume or adoption) prepares it first. A
  *    start that opened the lease (`tokens`) applies its network whole and hands the runner
  *    its two secrets, the sync token and its own (`/var/lib/ta/lease.json`, in the root-only
