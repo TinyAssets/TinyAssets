@@ -17,10 +17,12 @@
  * A new name is one every place the owner's files reach can hold (`unportable`): they sync
  * to Linux sandboxes and to the owner's own computers, Windows and macOS among them
  * (ADR-040), so a name Windows cannot hold, or one holding a control character, is never
- * made. The owner's object holds the rule wherever an entry is made (`owner/src/files.ts`
- * `#upsert`: the file tools, uploads, the sync, a rename's target, a restore), and the
- * cutover's importer keeps such a name in `refused.tar` (`newPath`). A name made before the
- * rule is read, written, removed and renamed as it is (`untangle-2026-11/stage-batch-3.md`).
+ * made. The owner's object holds the rule wherever a caller makes a name (`owner/src/files.ts`
+ * `#named`: a write's or folder's new name, the parents a write makes, a rename's new name;
+ * the file tools, uploads, the sync and a restore alike), and the cutover's importer gives
+ * such a name a portable one, recorded (`portableName`, `platform/import/survey.ts`). A name
+ * made before the rule is read, written, removed and moved as it is, its folder's moves
+ * carrying it (`untangle-2026-11/stage-batch-3.md`).
  *
  * The owner's agent trees (Direction 3: abilities are editable files): the agent
  * definitions, the abilities' trees that reach every engine's instructions, the owner's
@@ -156,16 +158,18 @@ export function unportable(name: string): string | null {
 }
 
 /**
- * A stored path whose last name may be made (`unportable`), or refused as invalid: what a
- * walk that makes each name below its parent checks, one name at a time (the importer's).
+ * A name every place can hold made from `name` (`unportable` answers null for it), for the
+ * cutover's one-time import of names made before the rule (`platform/import/survey.ts`, which
+ * records each it renames): each control character and each character Windows cannot hold
+ * becomes `-`, a trailing space or dot goes (an empty name is `-`), and a device name Windows
+ * reserves takes a `-` after it (`CON.txt` is `CON-.txt`). Live writers never rename: a name
+ * they make is refused, saying why.
  */
-export function newPath(value: unknown): string {
-  const path = storedPath(value);
-  const why = unportable(nameOf(path));
-  if (why !== null) {
-    throw new Refusal("invalid", why);
-  }
-  return path;
+export function portableName(name: string): string {
+  const made = name.replace(new RegExp(`${CONTROL.source}|${NOT_ON_WINDOWS.source}`, "gu"), "-")
+    .replace(/[ .]+$/u, "") || "-";
+  const base = made.split(".")[0]!;
+  return RESERVED.test(base.trimEnd()) ? `${base}-${made.slice(base.length)}` : made;
 }
 
 /**

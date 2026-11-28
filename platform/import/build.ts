@@ -8,9 +8,11 @@
  * charged once however many paths hold it.
  *
  * Beside what it carries, the tree holds what the import makes: `README.md`, `links.txt`
- * (each link and its target: never followed, never made), `refused.tar` (the names the
- * files plane cannot store, and links whose target is not UTF-8) and `ignored.tar` (what the sync's defaults leave out of a
- * live tree, kept verbatim all the same, Fact 9), the archived stores' table copies, and
+ * (each link and its target: never followed, never made), `renamed.txt` (each name a Windows
+ * computer cannot hold, carried under a portable one: its new path and its old),
+ * `refused.tar` (the names the files plane cannot store, links whose target is not UTF-8,
+ * and each renamed file as it came) and `ignored.tar` (what the sync's defaults leave out of
+ * a live tree, kept verbatim all the same, Fact 9), the archived stores' table copies, and
  * `policy.json`: the owner's old policy document, verbatim, beside its mapping to the new
  * rules (`policy.ts`), which is the owner's policy row.
  * The census makes them in a temporary folder of its own and deletes them; the bundle
@@ -42,6 +44,7 @@ import { TarWriter } from "./tar";
 /** The files the import itself writes into an owner's tree beside what it carries. */
 export const README = `${IMPORTED}/README.md`;
 export const LINKS = `${IMPORTED}/links.txt`;
+export const RENAMED = `${IMPORTED}/renamed.txt`;
 export const REFUSED = `${IMPORTED}/refused.tar`;
 export const IGNORED = `${IMPORTED}/ignored.tar`;
 export const POLICY_ARCHIVE = `${IMPORTED}/policy.json`;
@@ -256,13 +259,20 @@ function readme(owner: Owner, policy: PolicyImport): string {
     lines.push(`\`links.txt\` lists the ${tree.links.length} links your files held and where ` +
                "each pointed. They were not followed and are not made here.", "");
   }
+  if (tree.renamed.length > 0) {
+    const count = tree.renamed.length;
+    lines.push(`\`renamed.txt\` lists the ${count} file and folder name${count === 1 ? "" : "s"} ` +
+               "renamed here, each with its new name and its old: your files now reach Windows " +
+               "computers, which cannot hold such a name (a control character, one of " +
+               "\\ : * ? \" < > |, a trailing space or dot, or a device name such as CON or " +
+               "NUL). Each such character became -; a renamed file is also in `refused.tar` " +
+               "as it came.", "");
+  }
   if (tree.refused.length > 0) {
-    lines.push(`\`refused.tar\` keeps ${tree.refused.length} entries that cannot be stored ` +
-               "here, unchanged: names that are not UTF-8, longer than 255 bytes a name or " +
-               "4,096 a path, or that a Windows computer cannot hold (a control character, " +
-               "one of \\ : * ? \" < > |, a trailing space or dot, or a device name such as CON " +
-               "or NUL), with everything in them; and links whose target is not UTF-8, which " +
-               "`links.txt` does not list.", "");
+    lines.push(`\`refused.tar\` keeps ${tree.refused.length} entries, unchanged: names that ` +
+               "cannot be stored here (not UTF-8, or longer than 255 bytes a name or 4,096 a " +
+               "path), with everything in them; links whose target is not UTF-8, which " +
+               "`links.txt` does not list; and each renamed file under its old name.", "");
   }
   if (tree.ignoredTrees.length > 0) {
     lines.push(`\`ignored.tar\` keeps ${tree.ignored} files your agents can rebuild ` +
@@ -280,6 +290,14 @@ function linksText(owner: Owner): string {
   return ["# Each link your old files held: its path -> where it pointed. Not followed.",
           ...owner.tree.links.map((link) =>
             `${JSON.stringify(link.path)} -> ${JSON.stringify(link.target)}`), ""].join("\n");
+}
+
+/** `renamed.txt`: each renamed path and the path it had, as JSON strings, one a line. */
+function renamedText(owner: Owner): string {
+  return ["# Each name a Windows computer cannot hold, renamed so your files reach every " +
+            "device: its new path <- its old one.",
+          ...owner.tree.renamed.map((each) =>
+            `${JSON.stringify(each.path)} <- ${JSON.stringify(each.from)}`), ""].join("\n");
 }
 
 /** The backup's own time (its archive's stamp): the mtime of the files the import makes. */
@@ -352,6 +370,9 @@ export function buildTree(owner: Owner, copy: Copy, dir: string | null): Built {
     }
     if (owner.tree.links.length > 0) {
       make(LINKS, (at) => writeFileSync(at, linksText(owner), { flag: "wx" }));
+    }
+    if (owner.tree.renamed.length > 0) {
+      make(RENAMED, (at) => writeFileSync(at, renamedText(owner), { flag: "wx" }));
     }
     if (owner.tree.refused.length > 0) {
       make(REFUSED, (at) => tarOf(at, owner.tree.refused));

@@ -52,25 +52,50 @@ hand. So:
   name Windows reserves (`CON`, `PRN`, `AUX`, `NUL`, `COM0`-`COM9`, `LPT0`-`LPT9` and the
   superscript `COM¹²³`/`LPT¹²³`, any case, any extension, the part before the first dot read
   without its trailing spaces). Each refusal names the name and the rule.
-- **One rule for every writer.** The owner's `Files.#upsert` is the one place an entry is made
-  or changed: a name it would make is refused `invalid` with that reason, so the file tools,
-  `file_append`, a folder and the parents a write makes, a rename's target, an upload's
-  commit, a restore and a sandbox's sync op are all held alike (the sync refuses that op
-  alone, reported by the sync agent each sync as any refused file is, `sandbox/runner/sync.ts`).
-  The cutover's importer keeps such a name in `refused.tar` (`newPath`, `import/survey.ts`),
-  and its report says why (`import/build.ts`).
-- **A name held before the rule** (the stage's `back\slash.md`) is read, written, renamed and
-  removed as it is: refusing it would strand the owner's own file. Only a new entry meets the
-  rule, so it can be renamed to a name that passes.
+- **One rule for every writer.** The owner's `Files.#named` holds it wherever a caller makes a
+  name: a new file's or folder's, each parent a write makes, a rename's new name. So the file
+  tools, `file_append`, an upload's commit, a restore and a sandbox's sync op are all held
+  alike (the sync refuses that op alone, reported by the sync agent each sync as any refused
+  file is, `sandbox/runner/sync.ts`).
+- **A name held before the rule** (the stage's `back\slash.md`) is read, written, removed and
+  moved as it is: refusing it would strand the owner's own file. The first build held the rule
+  in `#upsert`, on every entry a change makes, so a folder rename carrying a held name, or the
+  held file moved under its own name, was refused (review at `891ed1394`): a carried name is
+  no new name, so only the caller's own new name meets the rule now. It can also be renamed to
+  a name that passes.
+- **The cutover's import renames, recorded** (the coordinator's decision, 2026-11-28, with the
+  review's). The first build kept such a name in `refused.tar`, which hid users' files (a
+  chapter titled "Chapter 1: Beginnings.md", "What next?.md", a timestamp) in a tar the app
+  does not browse and Windows cannot unpack. Live writers refuse, since a name chosen now can
+  be chosen again, and encoding would make every place hold a map with stand-ins that collide
+  forever; the import is one pass over names made before the rule, so one map written once
+  costs neither. Each such name is carried under `portableName`'s (`contract/src/paths.ts`:
+  each character the rule refuses becomes `-`, a trailing space or dot goes, a device name
+  takes a `-`), then ` (2)`, ` (3)` and on before its extension where a sibling holds it
+  (`import/survey.ts`); every renaming is a line of `/workspace/imported/renamed.txt`, its
+  new path and its old, which the README names; and each renamed file is kept as it came in
+  `refused.tar` too. A renamed folder's files are carried under it, never twice: a second copy
+  of a whole tree would count against the owner's storage at the census, and `renamed.txt`
+  keeps the folder's old name. Bytes stay verbatim (Fact 9); the object stores the name it is
+  given verbatim (`owner-object`'s "stored verbatim"). Tests: `census.test.ts` (each kind of
+  name, a collision with a held sibling and between two renamed ones, the files kept as they
+  came), `bundle.test.ts` (`renamed.txt`, the README, the bytes).
 - `storedPath`'s one refusal is now three, each saying what it holds: absolute, no NUL,
   well-formed Unicode within 4,096 bytes.
-- Tests: every writer and the held name (`owner/test/file-names.test.ts`), the MCP doors
-  (`mcp.test.ts`). The app's payload test wrote file names of markup (`<img onerror=…>`,
-  `"><svg onload=…>`), which the rule now refuses: it asserts that refusal, and proves the
-  app escapes a name through names the rule lets be that are markup if built into HTML
-  unescaped (an attribute broken out of by `'`, markup written as entities), its markup
-  instrument and `__xss` count unchanged; the markup payloads stay in the file text, frames,
-  results, posts and hash it renders.
+- Tests: every writer and the held name, its folder's move and its move under its own name
+  among them (`owner/test/file-names.test.ts`), the MCP doors (`mcp.test.ts`). The app's
+  payload test wrote file names of markup (`<img onerror=…>`, `"><svg onload=…>`), which the
+  rule now refuses: it asserts that refusal; it lists two such names as an owner who held
+  them before the rule is answered (the doors' own listing, with them beside its entries), so
+  the app is still shown `<` and `"` in a name, not left to its Trusted Types alone (review
+  nit); and it writes names the rule lets be that are markup if built into HTML unescaped (an
+  attribute broken out of by `'`, markup written as entities). Its markup instrument and
+  `__xss` count are unchanged, and the markup payloads stay in the file text, frames, results,
+  posts and hash it renders.
+- **The agent is told** (review nit): a run's sync reports a refused file in the run's
+  events, after the engine has ended, so the engine that named it never heard why. The
+  starter agent's `AGENTS.md` (version 11) says the rule where every engine reads it, and how
+  to write a time in a name (Direction 3: the agent's abilities are its files).
 
 **Left.** Two names that differ only in case (`Notes.md`, `notes.md`) are two files here, as on
 Linux, and one on a case-insensitive disk (macOS's default, Windows): Nextcloud does not
@@ -97,6 +122,29 @@ fix.
 **Measured.** 100,000 polls of a tight loop took 46 s in workerd on this host (the codemode
 Worker's own test, budget raised); pi measured about 10 s on Cloudflare.
 
+**Review: what the budget bounds** (the review at `891ed1394`). pi 1.4.0 keeps one poll count
+for the whole execution and spends one every 50 promise jobs, so the budget is the script's
+total compute, its tool calls' handling included, and the first text ("between its tool
+calls") was wrong. Weighed, three ways to stop a runaway loop without cutting a long script of
+tool waits:
+
+- **The Worker's CPU time** (`cpu_ms`): waits cost none, but reaching it resets the object,
+  losing the script's output and its calls, as no script error; workerd does not enforce it,
+  so nothing here can test it.
+- **A poll budget reset at each tool call:** pi 1.4.0 offers none (its count is the
+  execution's, `maxInterruptBudget` its only setting), so only a fork would.
+- **A wall budget below the client's wait:** it cuts every script whose caller waits longer
+  (Claude Code, a run's engine), what `code-caller-leaves.md` designs for.
+
+Measured in workerd, the execution's own count already is the bound wanted: waiting spends no
+poll and a tool call's handling about 1/200 to 1/500 of one (20,000 calls fit in 100 polls,
+5,000 pass 10; 20,000 bare awaits fit in 1,000, 200,000 pass it), where about 4,000 steps of a
+loop spend one. So 50,000 polls is about 5 s of computing in one script, tool calls hardly
+counting, and a script of tens of thousands of calls runs on. It stays, recorded as a
+per-execution total; the error says "in one script … waiting on its tool calls spends almost
+none"; `codemode.test.ts` holds the measurement (20,000 calls at 100 polls run, 5,000,000 loop
+steps do not).
+
 **Fix.** The budget is 50,000 polls, recorded once in the contract (`contract/src/codemode.ts`
 `CODEMODE_INTERRUPT_BUDGET`, with `CODEMODE_MEMORY_BYTES`), where both the codemode Worker's
 cap (`codemode/src/codemode.ts`) and the owner read it: about 5 s on Cloudflare and 23 s at
@@ -117,8 +165,9 @@ message "out of memory") is answered with `CODE_VM_LIMIT` after its words: the c
 less at once, to read a file a window at a time, and that a file past 4 MiB is uploaded (the
 owner app's `files/upload` doors, or made in a run's sandbox, whose sync uploads it), never
 written through a script. It is known by the error's name, never its message, which the
-refusal guard holds no code reads (`ci/kit/refusals.ts`). `UPLOAD_LARGER` (`owner/src/files.ts`) is that sentence once: `file_write`'s
-own refusal past 4 MiB says it too, where it said only "larger ones are uploaded".
+refusal guard holds no code reads (`ci/kit/refusals.ts`). `UPLOAD_LARGER`
+(`owner/src/files.ts`) is that sentence once: `file_write`'s own refusal past 4 MiB says it
+too, where it said only "larger ones are uploaded".
 
 **No whole file is buffered needlessly.** A script reads a file through `file_read` and
 `fetch`, each at most one answer (50,000 characters); nothing hands a script a whole file. A
@@ -186,9 +235,13 @@ will never get in.
 - **The gate says why, one rule** (`contract/src/control.ts` `gateClosed`, replacing
   `outsideOpen` and `ownerOpen`): outside access off is `OUTSIDE_OFF`; a maintenance gate
   admitting no owner is `MAINTENANCE`; one admitting only the canary owners tells any other
-  owner `CANARY_ONLY` ("this account can't use TinyAssets here for now: only the accounts this
-  deployment is being tested with can (on the stage, sign in with a stage account)"), naming no
-  account. The doors' two gates, the hooks' (`ordinaryClosed`) and the object's own
+  owner `CANARY_ONLY` ("this account can't use TinyAssets here yet: it is open only to its
+  test accounts right now, so sign in with one of them or try again later"), naming no account
+  and no host. Production runs the canary gate too, from the cutover's opening until it opens
+  to all (`deploy/checklist.md`), so the first text's "on the stage, sign in with a stage
+  account" (review at `891ed1394`) would have told every migrated owner to use an account
+  they have no way to make; a host-derived hint would be a special case for one deployment.
+  On the stage "its test accounts" are the stage accounts. The doors' two gates, the hooks' (`ordinaryClosed`) and the object's own
   (`control-gate.ts`) read it, so an MCP call, `/api`, the app and a sign-in all say the same.
   It stays a refusal for the moment (`unavailable`, 503): the gate opens later, and a lane or an
   inbound sender must try again rather than settle. An outside call with outside access on and
@@ -226,7 +279,25 @@ Every he, his, him and himself for the founder in `docs/`, `openspec/`, `platfor
 root Markdown files is now "the founder" or they/them (`host-actions.md`, `REVIEW.md`,
 `tasks.md`, `limits-audit.md`, ADR-035 and ADR-037's Status lines, the latter's quote marked
 `[the founder]`, a concern, and six decision logs). The rest of the matches name test
-personas (Bob). AGENTS.md's Direction holds none.
+personas (Bob). AGENTS.md's Direction holds none. `REVIEW.md` is pinned in bytes (the
+context budget, `scripts/check_context_budget.py`): its founder-answer rule reads "The
+founder's answer counts only from a writer's comment quoting it, dated", within the pin and
+still the founder's alone (a shorter wording dropped that, review at `891ed1394`).
+
+## 10. `inbox_digest`'s `mail.cursor: 0` beside an opaque `rooms.cursor`
+
+Seen on the stage after registering an agent (2026-11-28 21:20Z): the answer's `mail.cursor`
+was a number beside the rooms' opaque cursor, and the test session passed it as `after`
+("after is a string"). #5822 made every cursor opaque and dropped counts; this one survived
+because it is no paging cursor at all: mail is read from past the reader's acknowledgement,
+always, and moved on only by `mailbox_ack` through a message's `seq`
+(`owner/src/ledger.ts` `read`). Nothing reads it (searched: the doors, the app, the runner,
+the starter's skills). So it goes from every mailbox page (`MailPage`: `mailbox_read` and
+`inbox_digest`'s `mail`), and `inbox_digest`'s description says mail has no cursor, that
+`after` is `rooms.cursor`, and that the rooms' cursor may change while nothing new arrives,
+so the newest is always passed (by design since #5822: no hidden stamps). The MCP Events
+doorbell carries the same numeric mailbox `cursor` beside its `after`; its payload is
+reshaped with its `command_center_id` (owed below).
 
 ## Owed
 
@@ -241,3 +312,6 @@ personas (Bob). AGENTS.md's Direction holds none.
 - [ ] `untangle/old-names`: `command_center_id` renamed to the space in the owner's tables (a
   migration), the wire (`agent_register`, MCP Events' subscription) with `Recorders-Differ`,
   the importer's map, the wake kinds and the app.
+- [ ] `untangle/old-names`: the MCP Events doorbell's numeric mailbox `cursor` dropped beside
+  its `after` (`owner/src/wakes.ts`, `doors/src/events.ts`), as `MailPage`'s was (finding 10),
+  in the same reshaping of its payload.

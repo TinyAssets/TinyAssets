@@ -1151,8 +1151,25 @@ test("no payload runs through file names, file text, frames, results, posts or t
   const agentsMd = (await api("files/read", { path: "/workspace/agents/helper/AGENTS.md" })).body;
   assert.equal((await api("files/write", { path: "/workspace/agents/helper/AGENTS.md",
     expected_etag: agentsMd.entry.etag, text: PAYLOAD })).status, 200);
-  await page.goto(`${ORIGIN}/app#agents/helper`);
-  await page.reload();
+  // A name made before the rule may still hold `<` and `"`: the doors' own listing, with two
+  // such names beside what they list, as an owner who held them would be answered.
+  const held = [`${P_IMG}.md`, `${P_SVG.replaceAll("/", "")}.md`];
+  const real = (await api("tools/file_list", { dir: "/workspace/agents/helper", limit: 200 }))
+    .body;
+  const like = real.entries.find((entry) => entry.kind === "file");
+  const listed = { ...real, entries: [...real.entries, ...held.map((name) =>
+    ({ ...like, path: `/workspace/agents/helper/${name}` }))] };
+  const listing = (route) => route.fulfill({ json: listed });
+  await page.route("**/app/api/tools/file_list", listing);
+  try {
+    await page.goto(`${ORIGIN}/app#agents/helper`);
+    await page.reload();
+    for (const name of held) {
+      await page.getByRole("link", { name, exact: true }).waitFor();
+    }
+  } finally {
+    await page.unroute("**/app/api/tools/file_list", listing);
+  }
   await page.getByRole("link", { name: "AGENTS.md" }).click();
   await page.locator("textarea.editor").waitFor();
   assert.equal(await page.locator("textarea.editor").inputValue(), PAYLOAD);
@@ -1303,9 +1320,9 @@ test("the sign-in return page says each refusal's reason in words, with what to 
   };
   const upstream = "the sign-in was refused: access_denied: The user cancelled";
   for (const [error, reason, said] of [
-    ["temporarily_unavailable", CANARY_ONLY, "This account can't use TinyAssets here for now: " +
-      "only the accounts this deployment is being tested with can (on the stage, sign in with " +
-      "a stage account)."],
+    ["temporarily_unavailable", CANARY_ONLY, "This account can't use TinyAssets here yet: it " +
+      "is open only to its test accounts right now, so sign in with one of them or try again " +
+      "later."],
     ["temporarily_unavailable", MAINTENANCE, "TinyAssets is in maintenance."],
     ["access_denied", STALE_SIGN_IN, "The sign-in is too old to use: sign in again."],
     ["access_denied", ERASED_SIGN_IN, "This account was erased, so it can't sign in again: " +

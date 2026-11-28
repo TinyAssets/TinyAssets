@@ -112,7 +112,28 @@ describe("code mode's executor", () => {
       await sandbox.close();
     }
     expect(CODE_VM_LIMIT).toMatch(/32 MiB at once.*a file past 4 MiB is uploaded/);
-    expect(CODE_COMPUTE_LIMIT).toMatch(/50,000 interrupt polls.*Date\.now\(\) never ends/);
+    expect(CODE_COMPUTE_LIMIT).toMatch(/50,000 interrupt polls in one script.*Date\.now\(\)/);
+  });
+
+  it("spends its compute budget on computing, never on waiting: a long script of tool calls " +
+     "runs on", async () => {
+    // At a budget of 100 polls, a two-hundredth of the Worker's, 20,000 tool calls still run,
+    // each held a moment, where a loop of 5,000,000 steps is stopped.
+    const sandbox = new RemoteCodemodeSandbox({
+      timeoutMs: 60_000, interruptBudget: 100,
+      tools: [{ name: "wait", execute: () => new Promise((done) => setTimeout(done, 0)) }],
+      remote: (): CodemodeRemote => ({ execute: (request, exchange) =>
+        env.CODEMODE_VM.codemodeExecute(`owner-a/${crypto.randomUUID()}`, request, exchange) }),
+    });
+    try {
+      expect(await sandbox.execute(
+        "let n = 0; for (; n < 20000; n++) { await tools.wait({}); } return n;"))
+        .toMatchObject({ ok: true, value: 20_000 });
+      expect(await sandbox.execute("let n = 0; for (let i = 0; i < 5e6; i++) { n += i; }"))
+        .toMatchObject({ ok: false, error: { kind: "timeout" } });
+    } finally {
+      await sandbox.close();
+    }
   });
 
   it("runs for an owner of any principal's length: its name is the principal's digest",

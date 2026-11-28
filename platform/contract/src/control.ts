@@ -42,12 +42,12 @@ export const OUTSIDE_OFF = "outside access is switched off";
 export const MAINTENANCE = "TinyAssets is in maintenance";
 /**
  * The maintenance gate's refusal of an owner it does not admit while it admits the canary
- * owners: on the live stage, every account but the stage accounts (d3 §H). It names no
- * account.
+ * owners: on the live stage every account but the stage accounts (d3 §H), and on production
+ * every account from the cutover's opening to the canary owners until it opens to all
+ * (`deploy/checklist.md`). So it names no account and no host: true on either.
  */
-export const CANARY_ONLY = "this account can't use TinyAssets here for now: only the " +
-  "accounts this deployment is being tested with can (on the stage, sign in with a stage " +
-  "account)";
+export const CANARY_ONLY = "this account can't use TinyAssets here yet: it is open only to " +
+  "its test accounts right now, so sign in with one of them or try again later";
 
 export const TIER_NAMES = Object.freeze(["free", "paid"] as const);
 export type TierName = (typeof TIER_NAMES)[number];

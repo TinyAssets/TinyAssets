@@ -20,16 +20,20 @@ export interface CodemodeWorker<Request, Exchange> {
 }
 
 /**
- * Interrupt polls per execution, the script's compute between its tool calls, a technical
- * ceiling (`limits-audit.md`): the codemode Worker's cap on every request
- * (`codemode/src/codemode.ts`), which the owner asks for and names when a script reaches it
- * (`owner/src/codemode.ts`). A script that computes holds no clock (the VM has no timers and
- * `Date.now()` stands still while it computes, pi-codemode's "Limits on Cloudflare"), so this
- * is the only bound on a loop that never calls a tool, and it must end one, with its own
- * error, before the caller stops waiting: 60 s is the MCP SDK's and pi's default wait, and
- * claude.ai's (stage batch 3, `untangle-2026-11/stage-batch-3.md`). pi-codemode measured
- * 100,000 polls at about 10 s of a tight loop on Cloudflare; workerd on this build's host took
- * 46 s. So 50,000: about 5 s on Cloudflare, 23 s at the slowest rate seen, both well inside
+ * Interrupt polls per execution, a technical ceiling (`limits-audit.md`): one count for the
+ * whole script, which pi-codemode never resets at a tool call. It bounds the script's total
+ * compute, not its time: waiting on a tool call spends no poll, and handling one about 1/200
+ * to 1/500 of one (measured in workerd: 20,000 calls fit in 100 polls, 5,000 pass 10;
+ * `owner/test/codemode.test.ts` holds it), so a long script of tool calls is not cut by it.
+ * It is the codemode Worker's cap on every request (`codemode/src/codemode.ts`), which the
+ * owner asks for and names when a script reaches it (`owner/src/codemode.ts`). A script that
+ * computes holds no clock (the VM has no timers and `Date.now()` stands still while it
+ * computes, pi-codemode's "Limits on Cloudflare"), so this is the only bound on a loop that
+ * never ends, and it must end one, with its own error, before the caller stops waiting: 60 s
+ * is the MCP SDK's and pi's default wait, and claude.ai's (stage batch 3,
+ * `untangle-2026-11/stage-batch-3.md`). pi-codemode measured 100,000 polls at about 10 s of a
+ * tight loop on Cloudflare; workerd on this build's host took 46 s. So 50,000: about 5 s of
+ * computing in one script on Cloudflare, 23 s at the slowest rate seen, both well inside
  * 60 s, and far under the Worker's `cpu_ms` (300 s), whose reach resets the object instead of
  * failing one script. H2's probe 1 measures it live.
  */

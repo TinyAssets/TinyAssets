@@ -1280,15 +1280,19 @@ export class Files {
   }
 
   /**
-   * The one place an entry is made or changed. A name it would make is one every place can
-   * hold (`unportable`), or refused; one the owner already holds is kept as it is.
+   * A name a caller makes (`unportable`): a new file's or folder's, a parent a write makes, a
+   * rename's new name. A name carried as it is (a moved folder's entries, a file moved under
+   * its own name) is no new name, so one held before the rule moves with it.
    */
-  #upsert(path: string, kind: FileKind, version: number, contentId: string | null, size: number,
-          mode: number, writer: string, now: number, mtimeMs: number | null = null): StoredEntry {
+  #named(path: string): void {
     const why = unportable(nameOf(path));
-    if (why !== null && this.#entry(path) === undefined) {
+    if (why !== null) {
       throw new Refusal("invalid", why);
     }
+  }
+
+  #upsert(path: string, kind: FileKind, version: number, contentId: string | null, size: number,
+          mode: number, writer: string, now: number, mtimeMs: number | null = null): StoredEntry {
     return this.#sql.exec<StoredEntry>(
       "INSERT INTO file_entries (parent, name, kind, version, content_id, size, mode, " +
         "mtime_ms, writer) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (parent, name) DO " +
@@ -1318,6 +1322,7 @@ export class Files {
         if (!parents) {
           throw new FileFault("not_found", "no such parent directory");
         }
+        this.#named(dir);
         this.#upsert(dir, "dir", this.#record(dir, "mkdir", "dir", null, 0, 0, writer, now),
                      null, 0, 0, writer, now);
       }
@@ -1340,6 +1345,9 @@ export class Files {
       throw new Refusal("file_quota", FILE_TOO_LARGE);
     }
     this.#parents(path, parents, writer, now);
+    if (current === undefined) {
+      this.#named(path);
+    }
     const mode = wanted ?? current?.mode ?? 0;
     const version = this.#record(path, op, "file", contentId, size, mode, writer, now);
     return shown(this.#upsert(path, "file", version, contentId, size, mode, writer, now,
@@ -1973,6 +1981,7 @@ export class Files {
       return shown(current);
     }
     this.#parents(path, parents, writer, now);
+    this.#named(path);
     return shown(this.#upsert(path, "dir", this.#record(path, "mkdir", "dir", null, 0, 0,
                                                         writer, now),
                               null, 0, 0, writer, now));
@@ -2057,6 +2066,9 @@ export class Files {
         throw new FileFault("not_directory", "the destination's parent is not a directory");
       }
       const there = this.#entry(target);
+      if (there === undefined && nameOf(target) !== nameOf(source)) {
+        this.#named(target);
+      }
       if (there !== undefined) {
         if (!options.replace) {
           throw fileConflict(shown(there));

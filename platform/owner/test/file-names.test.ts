@@ -111,4 +111,27 @@ describe("a name the owner held before the rule", () => {
                                                    recursive: false }))
       .toEqual({ removed: 1 });
   });
+
+  it("moves with its folder, and under its own name to another folder; a new name it is " +
+     "given meets the rule", async () => {
+    const r = await rig();
+    await write(r, `${W}/proj/legacy.md`);
+    await write(r, `${W}/proj/plain.md`);
+    await sqlIn(r.stub, "UPDATE file_entries SET name = ? WHERE parent = ? AND name = ?",
+                "a:b.md", `${W}/proj`, "legacy.md");
+    const rename = (from: string, to: string) => r.stub.fileRename(r.bind(null), {
+      from, to, expected_etag: null, replace: false });
+    // Its folder renamed: every entry carried, the held name among them.
+    expect("entry" in await rename(`${W}/proj`, `${W}/proj2`)).toBe(true);
+    expect([await stat(r, `${W}/proj2/a:b.md`), await stat(r, `${W}/proj2/plain.md`)]
+      .map((entry) => entry?.kind)).toEqual(["file", "file"]);
+    // Moved under its own name to another folder.
+    await r.stub.fileMkdir(r.bind(null), { path: `${W}/other`, expected_etag: null });
+    expect("entry" in await rename(`${W}/proj2/a:b.md`, `${W}/other/a:b.md`)).toBe(true);
+    expect((await stat(r, `${W}/other/a:b.md`))?.kind).toBe("file");
+    // A name newly chosen for it, in a rename, is refused as any new name is.
+    const renamed = await failure(() => rename(`${W}/other/a:b.md`, `${W}/other/c:d.md`));
+    expect([renamed.code, renamed.message]).toEqual(["invalid", unportable("c:d.md")]);
+    expect((await stat(r, `${W}/other/a:b.md`))?.kind).toBe("file");
+  });
 });
