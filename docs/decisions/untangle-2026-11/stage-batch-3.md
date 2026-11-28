@@ -307,8 +307,9 @@ reshaped with its `command_center_id` (owed below).
   non-stage account's sign-in page saying it can't sign in there.
 - [ ] live: H2's probe 1 (`platform/deploy/h2-probes.ts`) measures 50,000 polls of a tight loop
   on Cloudflare well within 60 s.
-- [ ] #5865: a device place on a case-insensitive disk meets two owner names that differ only
-  in case; ADR-040's device sync says which it keeps and how the other is reported.
+- [ ] `untangle/device-runner` (PL5, after ADR-040 merged in #5865): a device place on a
+  case-insensitive disk meets two owner names that differ only in case; its sync says which
+  it keeps and how the other is reported.
 - [ ] `untangle/old-names`: `command_center_id` renamed to the space in the owner's tables (a
   migration), the wire (`agent_register`, MCP Events' subscription) with `Recorders-Differ`,
   the importer's map, the wake kinds and the app.
