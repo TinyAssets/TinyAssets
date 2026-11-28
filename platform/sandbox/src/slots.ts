@@ -31,8 +31,8 @@
  *   founder through the pager queue (`PAGES`, which the doors send to the pager,
  *   `doors/src/pager.ts`) when 80% of the ceiling is taken, when all of it is (the next start
  *   waits), and at once when E2B refused one more running sandbox (`AtLimit`). Each is told
- *   once a day while starts still read it (`RETELL_MS`), and at once at a new ceiling: told
- *   is kept by the ceiling and the time it was told at. The line cannot learn whether the
+ *   once a day while starts still read it (`RETELL_MS`), and at once at a raised ceiling:
+ *   told is kept by the ceiling and the time it was told at. The line cannot learn whether the
  *   founder's pager took a page (the doors send it, and nothing comes back), so a page lost
  *   on the way (no pager keys yet, Pushover down past the queue's retries, then its
  *   dead-letter queue) is told again the next day the room is still that full. A page is
@@ -197,7 +197,10 @@ export class SandboxSlots extends DurableObject<SandboxEnv> implements SlotLine 
     const at = Date.now();
     const last = this.#sql.exec<{ ceiling: number; at: number }>(
       "SELECT ceiling, at FROM told WHERE told = ?", told).toArray()[0];
-    if (last !== undefined && last.ceiling === reading.ceiling && at - last.at < RETELL_MS) {
+    // Only a raise tells it again at once: the control record reaches each owner's object
+    // through KV's edge cache, so for about a minute after a change starts read the old and
+    // the new ceiling in turn, and a fall never needs the founder sooner than a day.
+    if (last !== undefined && reading.ceiling <= last.ceiling && at - last.at < RETELL_MS) {
       return;
     }
     // Claimed before the send, which lets another call in. All of the ceiling taken tells

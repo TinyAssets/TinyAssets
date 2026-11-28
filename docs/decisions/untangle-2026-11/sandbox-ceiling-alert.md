@@ -101,10 +101,15 @@ probes (`openspec/changes/clean-sheet-platform/sandbox-probe.md`). No E2B call w
    - `near`: at least 80% of the ceiling is taken (`taken * 5 >= ceiling * 4`, 8 of 10);
    - `full`: the whole ceiling is taken, so the next start waits;
    - `refused`: E2B refused, whatever the count.
-   Each is told once a day while starts still read it (`RETELL_MS`), and at once at a new
-   ceiling. The row keeps the ceiling and the time it was told at. So a raised ceiling, the
-   act every page asks for, arms each one again; a lasting need is told daily, which tells
-   it apart from a one-off spike; and nothing pages every tick.
+   Each is told once a day while starts still read it (`RETELL_MS`), and at once at a
+   raised ceiling. The row keeps the ceiling and the time it was told at. So a raised
+   ceiling, the act every page asks for, arms each one again; a lasting need is told daily,
+   which tells it apart from a one-off spike; and nothing pages every tick.
+   - Only a raise tells it again at once, never a fall. Each owner's object reads the
+     control record from KV through its edge cache (about 60 s), so for about a minute after
+     a change starts read the old and the new ceiling in turn. A rule of "any other ceiling"
+     paged at every alternating start (#5867's review of `2412af20e`). A fall is left to the
+     daily retell: it never needs the founder sooner.
    - Why daily, not "once a ceiling" as first built: the line cannot learn whether
      Pushover took a page. The doors send it, the sandbox Worker reaches nothing else, and
      no channel comes back. Told once forever, a page lost on the way (the doors deployed
@@ -175,6 +180,8 @@ probes (`openspec/changes/clean-sheet-platform/sandbox-probe.md`). No E2B call w
     later concurrency refusal's page is the only one, and names its own reading.
   - On a line of its own, eight reads at once send one page, the same reading a moment
     later none, and a day on (the fake clock) one more.
+  - On a line of its own, readings at a ceiling, then a raised one, then the old one again
+    (the edge cache's stale read) send two pages, not three, for `near` and for `full`.
   - Each page asks for the upgrade and the raise.
 - `doors/test/pager.test.ts`, through the doors' queue entry:
   - each page reaches Pushover with the keys, at high priority;
