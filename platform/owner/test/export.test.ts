@@ -609,7 +609,9 @@ describe("an open export", () => {
     const big = filled(INLINE_BYTES + 10, 7);
     await write(o, `${W}/named.bin`, big);
     const { lines, exportId } = await exportFrom(o, null);
-    const sha = lines.find((line) => line.t === "chunk")!["sha256"] as string;
+    // This test's own chunk, the seed's left out: their order in the stream is the hashes'.
+    const sha = SEED.mine(lines.filter((line) => line.t === "chunk"),
+                          (line) => line["sha256"] as string)[0]!["sha256"] as string;
     const [{ ends_at: endsAt }] = await sqlIn(o.stub, "SELECT ends_at FROM owner_exports") as
       [{ ends_at: number }];
     // The file goes after the export read it: its chunk is garbage, due only past the export.

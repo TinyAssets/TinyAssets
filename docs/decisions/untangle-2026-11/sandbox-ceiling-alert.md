@@ -171,10 +171,13 @@ probes (`openspec/changes/clean-sheet-platform/sandbox-probe.md`). No E2B call w
 
 - `sandbox/test/sandbox.test.ts` "the founder's pages of the room", in workerd against the
   fake E2B. The fake is now the pager queue's consumer too, and records each page.
-  - Three starts at a ceiling of 5, with 3 other sandboxes running, page at 4 of 5 (80%) and
-    at 5 of 5. The third start waits and pages nothing new.
-  - Raising the ceiling to 6 in the record pages once more. The queue's order proves that
-    nothing more was sent at 5.
+  - Three starts at a ceiling of 105, with 103 other sandboxes running, page at 104 of 105
+    (80%) and at 105 of 105. The third start waits and pages nothing new the same day.
+  - Raising the ceiling to 106 in the record pages once more. The queue's order proves that
+    nothing more was sent at 105.
+  - These tests go through starts to the one line of the platform, so their ceilings (105 to
+    108) are above every other the test file reads: a told page stands a day against any
+    ceiling at or below its own.
   - E2B's `429` on a create pages at once ("E2B refused a sandbox"), and the run waits.
   - E2B's rate-limit `429` (with `Retry-After`) makes the run wait and pages nothing: the
     later concurrency refusal's page is the only one, and names its own reading.
