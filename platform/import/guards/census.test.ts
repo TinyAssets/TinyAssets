@@ -16,7 +16,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { TIERS } from "../../ci/fixtures";
 import { PLATFORM } from "../../ci/paths";
 import { FILE_DEFAULTS } from "../../contract/src/file-defaults";
-import { IMPORTED } from "../../contract/src/paths";
+import { IMPORTED, portableName, unportable } from "../../contract/src/paths";
 import { DEFAULT_IGNORES, ignoredBy } from "../../contract/src/sync-ignore";
 import { buildBundles } from "../bundle";
 import { census } from "../census";
@@ -479,6 +479,48 @@ describe("the walk of an owner's files", () => {
     expect(tree.carried.map((item) => [item.kind, item.path.slice(path.length)]))
       .toEqual([["dir", ""], ["file", "/ok.txt"]]);
     expect(tree.refused.map((refusal) => refusal.member.toString())).toEqual([`m/${"x".repeat(15)}`]);
+  });
+
+  it("carries a name a Windows computer cannot hold under a portable one, recorded, a " +
+     "sibling's name never taken, and keeps a renamed file as it came for refused.tar", () => {
+    const f = fresh();
+    const source = join(f.work, "titled");
+    mkdirSync(join(source, "Part: One"), { recursive: true });
+    writeFileSync(join(source, "Part: One", "inner.md"), "in the folder");
+    writeFileSync(join(source, "Chapter 1: Beginnings.md"), "colon");
+    writeFileSync(join(source, "What next?.md"), "question");
+    // `a-b.md` is held, so `a:b.md` and `a*b.md` take the next free names after it.
+    writeFileSync(join(source, "a-b.md"), "plain");
+    writeFileSync(join(source, "a:b.md"), "colon");
+    writeFileSync(join(source, "a*b.md"), "star");
+    writeFileSync(join(source, "CON.txt"), "device");
+    writeFileSync(join(source, "trailing."), "dot");
+    const tree = newTree();
+    walkUser(Buffer.from(source), IMPORTED, Buffer.from("m"), tree, ignoredBy(DEFAULT_IGNORES));
+    const I = IMPORTED;
+    expect(tree.carried.map((item) => item.path).sort()).toEqual([I, `${I}/CON-.txt`,
+      `${I}/Chapter 1- Beginnings.md`, `${I}/Part- One`, `${I}/Part- One/inner.md`,
+      `${I}/What next-.md`, `${I}/a-b (2).md`, `${I}/a-b (3).md`, `${I}/a-b.md`,
+      `${I}/trailing`].sort());
+    expect(tree.renamed.map((each) => [each.from.slice(I.length + 1),
+                                       each.path.slice(I.length + 1)]).sort()).toEqual([
+      ["CON.txt", "CON-.txt"], ["Chapter 1: Beginnings.md", "Chapter 1- Beginnings.md"],
+      ["Part: One", "Part- One"], ["What next?.md", "What next-.md"],
+      ["a*b.md", "a-b (2).md"], ["a:b.md", "a-b (3).md"], ["trailing.", "trailing"]].sort());
+    // Each renamed file kept as it came; a renamed folder's files are carried, never twice.
+    expect(tree.refused.map((each) => each.member.toString()).sort()).toEqual(
+      ["m/CON.txt", "m/Chapter 1: Beginnings.md", "m/What next?.md", "m/a*b.md", "m/a:b.md",
+       "m/trailing."].sort());
+    for (const path of tree.carried.map((item) => item.path)) {
+      expect([path, unportable(path.slice(path.lastIndexOf("/") + 1))]).toEqual([path, null]);
+    }
+  });
+
+  it("makes every name portable that the rule refuses", () => {
+    for (const name of ["a\\b", "a:b", "x\u0000y", "tab\tname", "dots...", " ", ".", "nul",
+                        "LPT1.tar.gz", "COM¹ .txt", "q?\"<>|*.md"]) {
+      expect([name, unportable(portableName(name))]).toEqual([name, null]);
+    }
   });
 
   it("keeps for refused.tar a link whose target is not UTF-8, and lists it nowhere else", () => {
