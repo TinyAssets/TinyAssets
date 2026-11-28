@@ -1788,11 +1788,16 @@ export class Runs {
     const due = !admitted ? null : this.#sql.exec<{ at: number | null }>(
       "SELECT MIN(next_at) AS at FROM run_schedules WHERE next_at IS NOT NULL").one().at;
     const times = due === null ? [] : [Math.max(now, due)];
+    const live = this.#host.leases(now);
     if (admitted && this.nextWaiting(now) !== null) {
       times.push(now);  // a waiting run's turn has come
+    } else if (admitted && this.#sql.exec("SELECT 1 FROM runs WHERE state = 'waiting' AND " +
+                                            "sandbox_wait = 0 LIMIT 1").toArray().length > 0) {
+      // A run waiting for a sandbox may start once any lease lapses, a sign-in's among them.
+      times.push(...live.map((lease) => Math.max(now, lease.expires_at)));
     }
     // A live run is looked at again when its lease or its own heartbeat would lapse.
-    const leases = new Map(this.#host.leases(now)
+    const leases = new Map(live
       .map((lease) => [`${lease.lease_id}/${lease.epoch}`, lease.expires_at]));
     for (const row of this.#sql.exec<{ lease_id: string; epoch: number; beat_at: number }>(
       `SELECT lease_id, epoch, beat_at FROM runs WHERE ${LIVE}`).toArray()) {

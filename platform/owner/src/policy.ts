@@ -91,6 +91,7 @@ import {
 } from "../../contract/src/policy-document";
 import { agentOfFile } from "../../contract/src/agent-definition";
 import { bundledSources } from "../../sources/src/catalog";
+import { servedRecord } from "../../sources/src/served";
 import { Refusal } from "../../contract/src/refusal";
 import type { OwnerStorage } from "./gate";
 import { profileNames } from "../../contract/src/doors";
@@ -103,7 +104,6 @@ import {
 import { type ActionReceipt, type Actions, hookNote, type RuleNote, ruleNotes } from "./actions";
 import type { Egress } from "./egress";
 import type { FileReaction, Files } from "./files";
-import { switchedOn } from "./signins";
 import { narrows } from "./network";
 import { clock } from "./clock";
 import { OWNER } from "./authority";
@@ -379,8 +379,10 @@ export class Policy {
 
   /**
    * In the file change's unit: `agent`'s `agent.json` is gone. Its grants go: a pin to a key,
-   * a pin to a subscription the sandbox runs (cleared as a grant is, since nothing it keeps
-   * the agent from), and its place among `fallback_agents`. Its restrictions stay with the
+   * a pin to a subscription the sandbox runs by its record's own verdict for the sandbox
+   * (`login.use.sandbox`, never the operator's switch, which an incident turns off; cleared
+   * as a grant is, since nothing it keeps the agent from), and its place among
+   * `fallback_agents`. Its restrictions stay with the
    * name until the owner removes them: its `places`, and a pin to a source the sandbox cannot
    * run, so a run that deletes, renames away or recreates the agent cannot move it into the
    * sandbox. Whatever went is a write the platform makes for the owner (`agent_gone`), and
@@ -402,7 +404,7 @@ export class Policy {
         if (pin.connection !== undefined) {
           delete sources[agent];
           went.push(`its pin to your ${named(pin.source)} key`);
-        } else if (switchedOn(this.#storage)?.has(pin.source) === true) {
+        } else if (servedRecord(pin.source)?.cli.login?.use.sandbox.verdict === "allowed") {
           delete sources[agent];
           went.push(`its pin to your ${named(pin.source)} plan`);
         } else {
