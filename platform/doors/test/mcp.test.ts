@@ -235,8 +235,8 @@ describe.each([
      "saying why, nothing made, and the connection serves the next call", async () => {
     const client = await mcpClient(await connect(await registerClient(), { owner: owner() }),
                                    mode);
-    const malformed = "\nThis refusal is final: the call is malformed, and is refused again " +
-      "until it is corrected.";
+    const malformed = "\nCorrect the call as this says, then make it again: the same call is " +
+      "refused again.";
     for (const path of ["/workspace/back\\slash.md", "/workspace/a\u0001b.md",
                         "/workspace/a\nb.md", "/workspace/CON.md", "/workspace/notes.",
                         "/workspace/a\u0000b.md"]) {

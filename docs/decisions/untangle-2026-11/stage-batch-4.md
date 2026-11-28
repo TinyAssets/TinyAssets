@@ -162,8 +162,8 @@ whose every run claude.ai asks for.
 
 ## 3. `inbox_digest`'s mail cursor
 
-#5866 (`fix/stage-batch-3`, its section 10) drops `cursor` from every mailbox page: it is the
-reader's acknowledged seq, no paging cursor, and nothing reads it. This lane relies on it, and
+#5866 (merged, `stage-batch-3.md` section 10) dropped `cursor` from every mailbox page: it was
+the reader's acknowledged seq, no paging cursor, and nothing read it. This lane relies on it, and
 adds nothing of its own to the mail page.
 
 ## 4. Phone sign-in offered only "Continue with Google"
@@ -220,10 +220,9 @@ takes one at most 600 s old). Not changed: WorkOS's settings. Checked live, owed
   `untangle/old-names`.
 - **The tool texts** keep saying "left out at first": the start rule is for old shapes, never
   offered.
-- **Overlap with #5866.** It edits `contract/src/refusal.ts`, `owner/src/collections.ts`,
-  `doors/test/mcp.test.ts`, `doors/test/refused.test.ts` and `owner/test/code-door.test.ts` in
-  other hunks, and its new `mcp.test.ts` case pins the old "final" line; whichever merges second
-  merges main and takes the other's lines (its case then reads the new line).
+- **Overlap with #5866**, merged first: its hunks in the files both edit merged cleanly, and its
+  new `mcp.test.ts` case for names a place cannot hold reads the new line after a malformed
+  call.
 
 ## Owed
 
