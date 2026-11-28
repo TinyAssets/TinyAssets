@@ -542,9 +542,12 @@ export interface Mail {
 /** A message as a read answers it: its body cut to fit the answer says so (`pages.ts`). */
 type ReadMail = Mail & Partial<Cut>;
 
+/**
+ * A mailbox page: no cursor, since mail is acknowledged (`mailboxAck` through a message's
+ * `seq`), never paged by one; a read always starts past the reader's acknowledgement.
+ */
 export interface MailPage {
   readonly reader: string;
-  readonly cursor: number;
   readonly messages: ReadMail[];
   readonly more: boolean;
 }
@@ -2618,7 +2621,7 @@ export class Ledger {
           "message_id IN (SELECT value FROM json_each(?))", ids,
       ).toArray().map((b) => [b.message_id, b]));
       const messages: ReadMail[] = [];
-      let used = jsonBytes({ reader, cursor, messages: [], more: true });
+      let used = jsonBytes({ reader, messages: [], more: true });
       let padded = 0;
       let bodyBytes = 0;
       let cut = false;
@@ -2668,7 +2671,7 @@ export class Ledger {
                         row.message_id, reader);
         }
       }
-      return { reader, cursor, messages, more: cut || messages.length < rows.length };
+      return { reader, messages, more: cut || messages.length < rows.length };
     });
   }
 

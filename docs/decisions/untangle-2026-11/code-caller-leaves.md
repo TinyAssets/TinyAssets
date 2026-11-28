@@ -61,8 +61,8 @@ and recorded technical ceilings, each with its reason. Research first (Fact 14),
   a promise that can never settle"), so no script idles holding a VM.
 - A script computing between calls: workerd runs every isolate on one thread, so the test
   cannot show whether the abort reaches the VM before its next exchange. Either way its
-  compute ends at the interrupt budget (`CODEMODE_INTERRUPT_BUDGET`, about 100 s), and H2's
-  probe 1 measures it live.
+  compute ends at the interrupt budget (`CODEMODE_INTERRUPT_BUDGET`, about 100 s then; about
+  5 s of computing in one script since `stage-batch-3.md`), and H2's probe 1 measures it live.
 - `timeoutMs`: pi's sandbox takes one, its default 300,000 ms; `0` ends a script at once;
   `Infinity`, `2^31 - 1` and `2^31` never ended a short script.
 

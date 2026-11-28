@@ -15,7 +15,9 @@ import { join } from "node:path";
 
 import { sha256Hex } from "../contract/src/digest";
 import { SUSPENSIONS } from "../contract/src/owner";
-import { IMPORTED, storedPath, WORKSPACE } from "../contract/src/paths";
+import {
+  IMPORTED, portableName, storedPath, unportable, WORKSPACE,
+} from "../contract/src/paths";
 import { DEFAULT_IGNORES, ignoredBy, type Matcher } from "../contract/src/sync-ignore";
 
 import {
@@ -67,6 +69,15 @@ export interface Link {
   readonly target: string;
 }
 
+/**
+ * A name made before the rule that some place cannot hold, carried under a portable one
+ * (`portableName`): listed in `renamed.txt`, its new path and its old.
+ */
+export interface Renamed {
+  readonly path: string;
+  readonly from: string;
+}
+
 /** A name that cannot be stored: kept, with all below it, as a member of `refused.tar`. */
 export interface Refusal {
   readonly member: Buffer;
@@ -98,6 +109,7 @@ export interface Tree {
   readonly carried: Carried[];
   readonly links: Link[];
   readonly refused: Refusal[];
+  readonly renamed: Renamed[];
   readonly archived: Archived[];
   readonly stores: StoreCount[];
   readonly problems: Problem[];
@@ -208,7 +220,8 @@ export function hidden(name: Buffer | string): string {
 }
 
 export function newTree(): Tree {
-  return { carried: [], links: [], refused: [], archived: [], stores: [], problems: [],
+  return { carried: [], links: [], refused: [], renamed: [], archived: [], stores: [],
+           problems: [],
            ignoredTrees: [], ignored: 0, specials: 0, hardlinks: 0, sqliteInUser: 0,
            rows: { policy: 0, collection: 0, body_bytes: 0 } };
 }
@@ -377,10 +390,13 @@ export function ignores(matcher: Matcher, path: string, dir: boolean): boolean {
 
 /**
  * The owner's files below `source`, carried at `path`: every node read by `lstat` and never
- * followed. A link is listed; a socket, FIFO or device is skipped and counted; a name that
- * is not UTF-8, or whose stored path the files plane would refuse, is kept (with everything
- * below it) for `refused.tar` as `member`; a path the sync's defaults ignore is counted and
- * left in the final backup.
+ * followed. A link is listed; a socket, FIFO or device is skipped and counted; a name a
+ * Windows computer cannot hold (`unportable`) is carried under a portable one
+ * (`portableName`, then ` (2)` and on where a sibling holds it), listed in `renamed.txt`,
+ * and a renamed file kept as it came in `refused.tar` too; a name that is not UTF-8, or
+ * whose path the files plane cannot store, is kept (with everything below it) for
+ * `refused.tar` as `member`; a path the sync's defaults ignore is counted and left in the
+ * final backup.
  */
 export function walkUser(source: Buffer, path: string, member: Buffer, tree: Tree,
                          matcher: Matcher): void {
@@ -423,24 +439,52 @@ function walkNode(source: Buffer, path: string, member: Buffer, tree: Tree,
     tree.sqliteInUser += stat.size > 0 && isStore(source) ? 1 : 0;
     return;
   }
-  for (const name of entriesOf(source)) {
-    const text = nameText(name);
+  const names = entriesOf(source).map((name) => ({ name, text: nameText(name) }));
+  // The names carried as they are, which a portable name is never given.
+  const taken = new Set(names.flatMap(({ text }) =>
+    text !== null && unportable(text) === null ? [text] : []));
+  for (const { name, text } of names) {
     const child = at(source, name);
     const childMember = Buffer.concat([member, Buffer.from("/"), name]);
-    let stored: string | null = null;
-    if (text !== null) {
-      try {
-        stored = storedPath(`${path}/${text}`);
-      } catch {
-        stored = null;
-      }
-    }
+    const given = text === null || unportable(text) === null ? text : freeName(text, taken);
+    const stored = given === null ? null : storable(`${path}/${given}`);
     if (stored === null) {
       tree.refused.push({ member: childMember, source: child });
-    } else {
-      walkUser(child, stored, childMember, tree, matcher);
+      continue;
     }
+    if (given !== text) {
+      taken.add(given!);
+      tree.renamed.push({ path: stored, from: `${path}/${text}` });
+      if (lstatSync(child).isFile()) {
+        tree.refused.push({ member: childMember, source: child });
+      }
+    }
+    walkUser(child, stored, childMember, tree, matcher);
   }
+}
+
+/** `path` as the files plane stores it, or null where it cannot (too long, ill-formed). */
+function storable(path: string): string | null {
+  try {
+    return storedPath(path);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The portable name for `name` (`portableName`) that no sibling holds (`taken`): as it is, or
+ * with ` (2)`, ` (3)` and on before its extension.
+ */
+function freeName(name: string, taken: ReadonlySet<string>): string {
+  const made = portableName(name);
+  const dot = made.lastIndexOf(".");
+  const [stem, ext] = dot > 0 ? [made.slice(0, dot), made.slice(dot)] : [made, ""];
+  let free = made;
+  for (let n = 2; taken.has(free); n++) {
+    free = `${stem} (${n})${ext}`;
+  }
+  return free;
 }
 
 /** The regular files below `dir`, by the folder's own entry types (no `lstat` each). */
