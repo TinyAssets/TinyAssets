@@ -435,10 +435,10 @@ export class Policy {
                     Object.keys(kept).length === 0 ? others : { ...others, places: kept }, now);
       }
       if (went.length + stays.length > 0) {
+        const gone = went.length === 0 ? "" : `: ${went.join(" and ")} went with it`;
+        const staying = stays.map((each) => ` ${each[0]!.toUpperCase()}${each.slice(1)}.`).join("");
         this.#notices.add("agent_gone", `Your ${agent} agent is gone (deleted or renamed ` +
-                          `away)${went.length === 0 ? "" : `: ${went.join(" and ")} went with it`}.${
-                          stays.map((each) => ` ${each[0]!.toUpperCase()}${each.slice(1)}.`)
-                            .join("")}`, now);
+                          `away)${gone}.${staying}`, now);
       }
     });
   }

@@ -75,8 +75,11 @@ research found before each mechanism was built (Fact 14), the redesigns, and wha
    it opens one only within `TierNumbers.sandboxes`; past them it is written `waiting`, code
    `tier_sandboxes`, and the lane starts it once a sandbox frees (`nextWaiting` picks the
    first waiting run whose authority holds a live lease, or any while there is room). The
-   mail-only special case goes: every run waits alike. `tier_runs` is gone; the lane's
-   internal "not its turn" is `tier_sandboxes`. The app says "waiting for a free sandbox".
+   mail-only special case goes: every run waits alike. A sign-in's lease is a sandbox too,
+   so the sign-in doors that give one back sync the schedule, and the lane looks again at
+   each live lease's lapse while a run waits for a sandbox (review of 4b76e7ab6). `tier_runs`
+   is gone; the lane's internal "not its turn" is `tier_sandboxes`. The app says "waiting for
+   a free sandbox".
    Runs inside one sandbox are bounded by the run pool, `RUNS_CEILING` (owed below).
 3. **The record verdicts are keyed by place** (above). The sandbox's are what the control
    record's switch falls back on, as before.
@@ -86,7 +89,8 @@ research found before each mechanism was built (Fact 14), the redesigns, and wha
    Every list of places is distinct kinds of `main_push`, `main_pull`, `device`, `sandbox`,
    at least one, the sandbox last or absent (`SANDBOX_NOT_LAST`).
 5. **An agent's `agent.json` gone** (`Policy.agentFiles`): its key pin, a subscription pin
-   the sandbox runs (`switchedOn`, the same rule that offers the sign-in there) and its place
+   the sandbox runs (by the record's own sandbox verdict, `login.use.sandbox`, never the
+   operator's switch, which an incident turns off: review of 4b76e7ab6) and its place
    in `fallback_agents` go, as one write receipted under `agent_gone`; its `places` and a pin
    to a plan the sandbox does not run stay. The owner is told, in words that fit a delete and
    a rename: "Your research agent is gone (deleted or renamed away): ... went with it. ...

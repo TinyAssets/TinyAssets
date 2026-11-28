@@ -771,6 +771,26 @@ describe("the tier numbers", () => {
       .toEqual([{ authority: MUSE.client }]);
   });
 
+  it("start a waiting run once a sign-in gives back the sandbox it held", async () => {
+    const r = await gated();
+    const tiers = { free: { sandboxes: 1, storage_bytes: 1 },
+                    paid: { sandboxes: 10, storage_bytes: 1 } };
+    await writeControl(env.CONTROL, { ...OPEN, tiers });
+    const owner = r.bind({ control: openRecord(tiers) });
+    await defineAgent(r.stub, r.bind(), "main", await keyed(r));
+    const client = { ...await fullClient(r), control: openRecord(tiers) };
+    // The owner's sign-in holds the owner's sandbox, the free tier's one, with no run.
+    const { id } = await r.stub.signinStart(owner, { engine: "claude-code" }) as { id: string };
+    expect(await r.sql("SELECT authority FROM sandbox_leases")).toEqual([{ authority: OWNER }]);
+    const waiting = await r.stub.agentSubmit(client, { message: "c", client_send_id: "c-1" });
+    expect(waiting).toMatchObject({ state: "waiting", code: "tier_sandboxes" });
+    // The owner stops it: its lease goes, and the lane, rung by that door, starts the run.
+    await r.stub.signinCancel(owner, { id });
+    await drainDue(r.stub);
+    expect(await r.stub.agentStatus(r.bind(), { run_id: waiting.run_id }))
+      .toMatchObject({ state: "running", code: null });
+  });
+
   it("start a waiting run within the sandboxes of the owner's own tier, the paid tier's too",
      async () => {
     const r = await gated();

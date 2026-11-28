@@ -811,7 +811,8 @@ export class Launcher implements RunHost {
     await this.reapply();
     while (clock() < until) {
       const waiting = await this.#o.door(() => {
-        const next = this.#o.admission.unadmitted() !== null ? null : this.runs.nextWaiting(clock());
+        const next = this.#o.admission.unadmitted() !== null ? null
+          : this.runs.nextWaiting(clock());
         return next === null ? null : { run: next.id, ask: this.runs.waitingAsk(next.id)! };
       });
       if (waiting === null) {

@@ -39,10 +39,10 @@
  * - **Where the numbers live.** In the platform's control record (`contract/src/control.ts`,
  *   its `tiers`), which the founder edits with no deploy: `{ free: { sandboxes,
  *   storage_bytes }, paid: { sandboxes, storage_bytes } }` (founder, 2026-11-02: free 5 and
- *   25 GB, paid 10 and 250 GB, counted as sandboxes since 2026-11-28). No number is in code: a
- *   record without them refuses every run (`TIER_UNREAD`), never a default. The binder, which reads the record at every outside and owner call to
- *   gate it, hands the record read fresh to the doors in the binding (`Binding.control`),
- *   never a request field, so a door never waits on a read of its own. The object keeps one
+ *   25 GB, paid 10 and 250 GB, counted as sandboxes since 2026-11-28). No number is in code:
+ *   a record without them refuses every run (`TIER_UNREAD`), never a default. The binder,
+ *   which reads the record at every outside and owner call to gate it, hands the record read
+ *   fresh to the doors in the binding (`Binding.control`), never a request field, so a door never waits on a read of its own. The object keeps one
  *   copy of the record (`control_kept`, `contract/src/control.ts` `SqlKeeper`), written at
  *   each bind that hands one and at each of its own reads (`control-gate.ts`: a code-mode
  *   script's tool calls, the `runs` lane's pass), and every run and file byte reads the numbers

@@ -203,6 +203,16 @@ describe("an agent's name in the places table", () => {
       "does not run, stays on the name. Its places (main_push, device) stay on the name."]);
   });
 
+  it("clears a pin to a plan the sandbox runs by its record's verdict, though the operator's " +
+     "switch for it is off", async () => {
+    const r = await rigged();
+    const off = { ...r.session(null), control: signinRecord([]) };
+    await r.stub.fileRemove(off, { path: `${AGENTS_DIR}/writer/agent.json`, expected_etag: null,
+                                   recursive: false });
+    expect((await places(r))?.sources).toEqual({ research: { source: "openai", connection: KEY },
+                                                coder: { source: "codex" } });
+  });
+
   it("keeps everything while its agent.json is only written over, and tells nothing of a name " +
      "the table holds nothing for", async () => {
     const r = await rigged();

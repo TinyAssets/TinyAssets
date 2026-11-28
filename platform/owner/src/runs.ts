@@ -631,7 +631,8 @@ function receipt(row: RunRow): RunReceipt {
   return {
     run_id: row.id, conversation_id: row.conversation, agent: row.agent, engine: row.source,
     credential: row.credential, place: row.place, model: row.model, state: row.state,
-    initiator: row.initiator, code: row.code, result: row.result, result_cut: row.result_cut === 1, error: row.error,
+    initiator: row.initiator, code: row.code, result: row.result,
+    result_cut: row.result_cut === 1, error: row.error,
     exit_code: row.exit_code, requests: row.requests, tokens: row.tokens, cost: row.cost,
     created_at: row.created_at, started_at: row.started_at, settled_at: row.settled_at,
     mail: row.mail, sandbox_s: row.sandbox_ms === null ? null : row.sandbox_ms / 1000,
@@ -1097,12 +1098,13 @@ export class Runs {
    * subscription's engine on its sign-in or a key's run on its connection; else its named
    * engine, on its record's credentials in order, a key's run on the strongest connected one
    * whose source lists the engine; or for `auto`, the strongest connected source that lists
-   * an engine. The agent's own file never pins a source: any full-grant run can write it. Every run is given its model, never left to its engine's own default: the one the
-   * agent names, a plan's (`cli.login.model`), or the key's strongest that a run can call turn
-   * by turn and the key can pay for (`pickable`), by the one ranking. An unattended
-   * run takes only a credential its record allows unattended at the run's place (`PLACE`). The sign-ins read are the
-   * run's own sandbox's (`authority`'s): the owner's own sandbox's (`engine_signins`), or an
-   * outside client's, as its own runner reported them on its live
+   * an engine. The agent's own file never pins a source: any full-grant run can write it.
+   * Every run is given its model, never left to its engine's own default: the one the agent
+   * names, a plan's (`cli.login.model`), or the key's strongest that a run can call turn by
+   * turn and the key can pay for (`pickable`), by the one ranking. An unattended run takes
+   * only a credential its record allows unattended at the run's place (`PLACE`). The
+   * sign-ins read are the run's own sandbox's (`authority`'s): the owner's own sandbox's
+   * (`engine_signins`), or an outside client's, as its own runner reported them on its live
    * lease. A login is never copied: a client's `auto` run uses a plan only where that
    * client's sandbox is known signed in itself, else the owner's keys. An agent that names
    * the vendor's sign-in is admitted unless its sandbox is known signed out (the owner's
