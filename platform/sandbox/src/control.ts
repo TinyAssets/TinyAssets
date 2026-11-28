@@ -55,7 +55,8 @@
  * nothing in it for `MOVE_QUIET_MS`, made from another template than the pin (its row's
  * `template`; none, for one made before rows named it), is moved to the pin on the chain, bound
  * whole by `MOVE_MS`: it is resumed, what no sync holds (the sign-ins, the session copies the
- * owner's files lack, the workspace's links, empty folders and unnamed entries) packed while its
+ * owner's files lack, the workspace's folders, links and unnamed entries, and a run user's own
+ * folders and files the sync agent may not read, with their owners and modes) packed while its
  * workspace holds nothing the sync has not sent, and it is paused again; a new one is made from
  * the pin, the carry put in, it is paused, and the old one killed. Its workspace comes by the
  * next run's sync-in, as a new sandbox's does, and its sessions by their resumes. One sandbox of
@@ -116,7 +117,8 @@ import {
 
 import { install } from "../e2b/install";
 import type { Exec, Handle } from "../e2b/transport";
-import { type AnswerFields, ANSWERS, CARRY_FILE, type CarryAnswer, COMMAND, COMMAND_MS, EXIT,
+import { type AnswerFields, ANSWERS, CARRY_FILE, CARRY_MAX_BYTES, type CarryAnswer, COMMAND,
+         COMMAND_MS, EXIT,
          inboxCode, inboxDoc, type JobKind, JOBS, LEASE_FILE, type LeaseFile, LOADER,
          type OwnCommand, type QuietAnswer, SPEAKS, type SigninDoc, type StartDoc,
          type StateAnswer, type WorkerCommand } from "../runner/protocol";
@@ -270,16 +272,6 @@ const MOVE_QUIET_MS = 30 * 60_000;
  */
 const MOVE_STUCK_TRIES = 3;
 
-/**
- * The most a move carries, read whole into this isolate between the two sandboxes, so never two
- * of the owner's run at once: 16 MiB, an eighth of the isolate's 128 MiB, since other owners'
- * objects may share the isolate and move at once (each owner's moves run one at a time on its
- * own chain). A carry is the engines' sign-ins and the session copies the owner's files lack
- * (the rest a resume fetches), the mirror's session rows, the workspace's folders, and what of
- * it no sync holds (its links, its unnamed entries, a run user's own `0700` folders and `0600`
- * files); a larger one fails the try, counted.
- */
-const CARRY_MAX_BYTES = 16 * 1024 * 1024;
 
 /**
  * A carry command's budget (ms) for a step this Worker cuts at `until`: what is left less a
@@ -1146,10 +1138,12 @@ export class SandboxControl extends DurableObject<SandboxEnv> {
    * 2. the old one woken (`#wake`: marked unprepared before it is sent, memory kept, its runner
    *    made this Worker's where nothing lives; not prepared, nothing of the owner's running in
    *    it); its runner packs what no sync holds (`carry-out`: the sign-ins, the session copies
-   *    the owner's files lack, the mirror's session rows, the workspace's links, empty folders
-   *    and unnamed entries), refused while a job lives or its workspace holds what the sync has
-   *    not sent, at most `CARRY_MAX_BYTES`, read whole into this isolate; the archive dropped
-   *    there and the old one paused again;
+   *    the owner's files lack, the mirror's session rows, the workspace's folders, its links and
+   *    unnamed entries and a run user's own folders and files the sync agent may not read, with
+   *    their owners and modes), refused, naming why, while a job lives, its workspace holds what
+   *    the sync has not sent, an entry cannot be carried as it is, or the carry is past
+   *    `CARRY_MAX_BYTES`; read whole into this isolate; the archive dropped there and the old one
+   *    paused again;
    * 3. the new sandbox made from the pin with the old one's network and sealed route, named by
    *    the move's token before its create is sent (`move_tag`) and by its id once it answers
    *    (`move_to`); its runner installed; the carry written and put in place (`carry-in`);
@@ -1213,6 +1207,7 @@ export class SandboxControl extends DurableObject<SandboxEnv> {
         return;
       }
       const carry = answerOf<CarryAnswer>(out.out, ANSWERS[COMMAND.carryOut]);
+      // Its runner refuses a larger one by name; an answer past it is no carry this isolate holds.
       if (carry.bytes > CARRY_MAX_BYTES) {
         this.#moveFailed(authority, tries,
                          `its carry is ${carry.bytes} bytes, past ${CARRY_MAX_BYTES}`);

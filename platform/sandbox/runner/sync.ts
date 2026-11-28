@@ -1414,8 +1414,8 @@ export async function syncOut(client: SyncClient, place: Place, mirror: Mirror,
  * - `dir/entries.list`, what of the workspace no sync can hold, by each path's bytes from its
  *   top, NUL-ended, for the root runner to pack with its owner and mode: each link (but the
  *   projection's own, `made`, which the next sync-in makes again), each entry whose name is not
- *   UTF-8, and each this user may not read (a folder it may not list, a file it may not read: a
- *   run user's own, `0700` or `0600`), whole.
+ *   UTF-8, and each this user may not read (a folder it may not list or search, a file it may
+ *   not read: a run user's own, `0700`, `0744` or `0600`), whole.
  * What the sync-ignore keeps out is the working copy's own, never carried; nor is a mode alone
  * of a file the sync holds, which no row keeps; nor a socket, which no run's state is.
  */
@@ -1445,7 +1445,9 @@ export async function carryOut(place: Pick<Place, "local" | "authority">, mirror
           && !skip(met.rel, false) && !made.has(met.at)) {
         whole.push(Buffer.from(met.rel));
       }
-    } else if (unlisted.has(met.rel)) {
+    } else if (unlisted.has(met.rel) || !readable(met.at)) {
+      // One this user may not list, or may list but not search (a run user's `0700`, `0744`):
+      // what is in it is not this user's to see (each child's `lstat` refused), so it goes whole.
       whole.push(Buffer.from(met.rel));
     } else {
       dirs.push(met.rel);

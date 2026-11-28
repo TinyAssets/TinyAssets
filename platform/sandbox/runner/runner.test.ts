@@ -3090,6 +3090,10 @@ describe("a template move's carry", () => {
     own(box.path("/workspace/.netrc"), 0o600);
     mkdirSync(box.path("/workspace/proj2/.gnupg"), { recursive: true });
     own(box.path("/workspace/proj2/.gnupg"), 0o700);
+    // A folder the sync agent may list but not search (`chmod 744 made`), its file the group's.
+    box.write("/workspace/made/out.bin", "built");
+    own(box.path("/workspace/made/out.bin"), 0o644);
+    own(box.path("/workspace/made"), 0o744);
     const at = (sandbox: Sandbox, ...parts: (string | number)[]) => Buffer.concat([
       Buffer.from(`${sandbox.path("/workspace")}/`),
       ...parts.map((part) => typeof part === "number" ? Buffer.from([part]) : Buffer.from(part))]);
@@ -3107,6 +3111,8 @@ describe("a template move's carry", () => {
                                 [next.path("/workspace/tmpab12"), 0o700],
                                 [next.path("/workspace/.netrc"), 0o600],
                                 [next.path("/workspace/proj2/.gnupg"), 0o700],
+                                [next.path("/workspace/made"), 0o744],
+                                [next.path("/workspace/made/out.bin"), 0o644],
                                 [at(next, "k", 0xff), 0o600], [at(next, "d", 0xfe), 0o755],
                                 [at(next, "d", 0xfe, "/mine"), 0o600]] as const) {
       expect(statSync(path), String(path)).toMatchObject({ uid, gid });
@@ -3116,7 +3122,8 @@ describe("a template move's carry", () => {
     const asRunUser = (argv: string[]) => next!.exec([
       "setpriv", `--reuid=${uid}`, `--regid=${gid}`, `--groups=${TA_GID}`, ...argv]);
     for (const [path, text] of [["/workspace/.ssh/deploy_key", "a private key"],
-                                ["/workspace/.netrc", "machine example login me"]]) {
+                                ["/workspace/.netrc", "machine example login me"],
+                                ["/workspace/made/out.bin", "built"]]) {
       expect(asRunUser(["cat", path!]).stdout, path).toBe(text);
     }
     expect(readFileSync(at(next, "d", 0xfe, "/mine"), "utf8")).toBe("its own");
@@ -3133,6 +3140,34 @@ describe("a template move's carry", () => {
     expect(out.code, out.why).toBe(0);
     await left;
     expect(box.processesOf(POOL_UIDS[0]!)).toEqual([]);
+  });
+
+  it("puts back no owner the new template does not hold by name, refusing the carry", () => {
+    lived();
+    next = new Sandbox();
+    // The new template names its first run user otherwise: the carry's owner is none of its.
+    const passwd = readFileSync(next.path("/etc/passwd"), "utf8");
+    writeFileSync(next.path("/etc/passwd"), passwd.replace(/^ta-run-0:/m, "ta-run-renamed:"));
+    const out = box.runner(COMMAND.carryOut, "owner", soon());
+    expect(out.code, out.why).toBe(0);
+    const answer = JSON.parse(out.out) as { sha256: string };
+    writeFileSync(next.path(CARRY_FILE), readFileSync(box.path(CARRY_FILE)));
+    const placed = next.runner(COMMAND.carryIn, answer.sha256, soon());
+    expect(placed.code).toBe(1);
+    expect(placed.err).toMatch(/ta-run-0\/[^ ]+ .* is owned outside this template's run users/);
+    expect(existsSync(next.path("/workspace/proj/CLAUDE.md"))).toBe(false);
+  });
+
+  it("refuses a carry past its cap, naming its largest entries", () => {
+    lived();
+    box.write("/workspace/big/venv.tar", "x".repeat(17 * 1024 * 1024));
+    chownSync(box.path("/workspace/big/venv.tar"), POOL_UIDS[0]!, POOL_GIDS[0]!);
+    chownSync(box.path("/workspace/big"), POOL_UIDS[0]!, POOL_GIDS[0]!);
+    chmodSync(box.path("/workspace/big"), 0o700);
+    const out = box.runner(COMMAND.carryOut, "owner", soon());
+    expect(out.code, out.why).toBe(3);
+    expect(out.err).toMatch(/the carry is [0-9]+ bytes, past 16777216; its largest: "\/workspace\/big" \(17825792 bytes\)/);
+    expect(existsSync(box.path(CARRY_FILE))).toBe(false);
   });
 
   it("refuses, naming it, an entry no sync holds whose owner is outside the run users", () => {

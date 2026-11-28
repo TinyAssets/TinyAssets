@@ -51,7 +51,8 @@
  *   carry, sent to this runner alone by the Worker that ships it (`control.ts` `#moveIdle`),
  *   each step stopped within its budget on the runner's own clock: what no sync holds (the
  *   sign-ins, the session copies the owner's files lack, the sync's session rows, the
- *   workspace's links, empty folders and unnamed entries) packed while nothing lives and the
+ *   workspace's folders, links and unnamed entries, and a run user's own folders and files the
+ *   sync agent may not read, with their owners and modes) packed while nothing lives and the
  *   workspace holds nothing unsent, then put in place in a new one, or stopped and dropped where
  *   the move went no further.
  * - `sync` (internal, as `ta-sync`, its job on stdin): the sync agent and the projection.
@@ -114,7 +115,7 @@ import {
   syncOut, type SyncReport, tookSessions,
 } from "./sync";
 import { sha256Hex, sha256Stream } from "../../contract/src/digest";
-import { CARRY_FILE, type CarryAnswer, CODE_SUFFIX, type Command, COMMAND, COMMAND_MS, EXIT,
+import { CARRY_FILE, CARRY_MAX_BYTES, type CarryAnswer, CODE_SUFFIX, type Command, COMMAND, COMMAND_MS, EXIT,
          type HookCommand, hookProgram, inboxCode, inboxDoc, JOB_FILES, type JobKind, JOBS,
          INBOX, LEASE_FILE, type LeaseFile, PROTOCOL, type QuietAnswer, RUNNERS,
          type SigninDoc, type StartDoc, type StateAnswer, STATE_DIR } from "./protocol";
@@ -799,6 +800,51 @@ function carriedOwners():
            gids: new Set([...ours.map((each) => each.gid), group(SHARED_GROUP)]) };
 }
 
+/** A NUL-ended list's names, each its bytes. */
+function splitList(list: Buffer): Buffer[] {
+  const names: Buffer[] = [];
+  for (let from = 0, end = list.indexOf(0); end >= 0; from = end + 1, end = list.indexOf(0, from)) {
+    names.push(list.subarray(from, end));
+  }
+  return names;
+}
+
+/** An entry's bytes on disk, its tree's where it is a folder, read by `lstat` alone. */
+function treeBytes(at: Buffer): number {
+  const stat = lstatSync(at);
+  return stat.isDirectory() ? readdirSync(at, { encoding: "buffer" }).reduce(
+    (sum, name) => sum + treeBytes(Buffer.concat([at, Buffer.from("/"), name])), 0) : stat.size;
+}
+
+/**
+ * Each member's owner and group in the archive at `archive`, by name as `tar` lists them, held
+ * to this template's own `carriedOwners`: why one is not, or null. A template numbers its users
+ * itself, so a carry's owners cross by name, and one this template does not hold is refused.
+ */
+function ownersNotHeld(archive: string, until: number): string | null {
+  const ours = users().filter((each) => each.name.startsWith(POOL_PREFIX)
+    || each.name === SYNC_USER);
+  const groups = new Map(readFileSync("/etc/group", "utf8").split("\n").flatMap((line) => {
+    const [name, , gid] = line.split(":");
+    return name && gid ? [[Number(gid), name] as const] : [];
+  }));
+  const names = new Set(ours.map((each) => each.name));
+  const groupNames = new Set([...ours.map((each) => groups.get(each.gid)), SHARED_GROUP]);
+  const done = spawnSync("tar", ["-t", "-v", "-f", archive, "--quoting-style=escape"],
+                         { encoding: "utf8", timeout: left(until), maxBuffer: 64 * 1024 * 1024 });
+  if (done.status !== 0) {
+    throw new Error(`the workspace's carry could not be read (${String(done.status)}): ${
+      done.stderr}`);
+  }
+  for (const line of done.stdout.split("\n").filter((each) => each !== "")) {
+    const [owner, group] = (line.split(/ +/)[1] ?? "").split("/");
+    if (!names.has(owner ?? "") || !groupNames.has(group ?? "")) {
+      return `${line} is owned outside this template's run users and group ta`;
+    }
+  }
+  return null;
+}
+
 /** A workspace path's bytes as a person reads it, a name not UTF-8 escaped. */
 function shown(at: Buffer): string {
   return JSON.stringify(at.toString("latin1"));
@@ -908,17 +954,17 @@ async function carryOutCommand(authority: string, withinArg: string): Promise<nu
       throw new Error("the sync agent's carry holds no list of the workspace's entries");
     }
     const owners = carriedOwners();
-    for (let from = 0, end = entries.indexOf(0); end >= 0;
-         from = end + 1, end = entries.indexOf(0, from)) {
-      const why = notCarried(entries.subarray(from, end), owners);
+    for (const rel of splitList(entries)) {
+      const why = notCarried(rel, owners);
       if (why !== null) {
         process.stderr.write(`ta-runner: ${why}: nothing is carried\n`);
         return NO;
       }
     }
     safeWrite(STATE, CARRY_ENTRIES, entries, 0o600);
-    tarUntil(["-c", "-f", CARRY_WORKSPACE, "-C", WORKSPACE, "--numeric-owner", "--null", "-T",
-              CARRY_ENTRIES], until, "packed");
+    // Owners by name, as each template numbers its own (`carry-in` holds them to its own).
+    tarUntil(["-c", "-f", CARRY_WORKSPACE, "-C", WORKSPACE, "--null", "-T", CARRY_ENTRIES], until,
+             "packed");
     const known = (report["known"] ?? {}) as Record<string, Held>;
     const held = new Set(sessions.filter((each) => synced(each, known[each.path]))
       .map((each) => `${STORE}/${each.rec.id}/${each.rel}`));
@@ -935,7 +981,23 @@ async function carryOutCommand(authority: string, withinArg: string): Promise<nu
     tarUntil(["-r", "-f", CARRY_FILE, "-C", SYNC_HOME, relative(SYNC_HOME, SYNC_CARRY)], until,
              "packed");
     chmodSync(CARRY_FILE, 0o600);
-    const packed = { bytes: lstatSync(CARRY_FILE).size, sha256: await fileSha(CARRY_FILE) };
+    const bytes = lstatSync(CARRY_FILE).size;
+    if (bytes > CARRY_MAX_BYTES) {
+      // Named, the largest first, so its owner knows what to remove.
+      const largest = [...CARRIED.flatMap((dir) => [...walkFiles(dir)].map((rel) => join(dir, rel))
+        .filter((path) => !held.has(path)).map((path) => ({ name: path,
+                                                          size: lstatSync(path).size }))),
+                       ...splitList(entries).map((rel) => ({
+                         name: shown(Buffer.concat([Buffer.from(`${WORKSPACE}/`), rel])),
+                         size: treeBytes(Buffer.concat([Buffer.from(`${WORKSPACE}/`), rel])) }))]
+        .sort((a, b) => b.size - a.size).slice(0, 3)
+        .map((each) => `${each.name} (${each.size} bytes)`).join(", ");
+      process.stderr.write(`ta-runner: the carry is ${bytes} bytes, past ${CARRY_MAX_BYTES}; its ` +
+                           `largest: ${largest}: nothing is carried\n`);
+      remove(CARRY_FILE);
+      return NO;
+    }
+    const packed = { bytes, sha256: await fileSha(CARRY_FILE) };
     if (performance.now() >= until) {
       throw new Error("the carry was packed past its budget");
     }
@@ -1033,7 +1095,11 @@ async function carryInCommand(sha: string, withinArg: string): Promise<number> {
       safeDirs(WORKSPACE, join(WORKSPACE, rel), 0o2775,
                { uid: sync.uid, gid: group(SHARED_GROUP) });
     }
-    tarUntil(["-x", "-f", packedWorkspace, "-C", WORKSPACE, "--numeric-owner", "--same-owner",
+    const foreign = ownersNotHeld(packedWorkspace, until);
+    if (foreign !== null) {
+      throw new Error(`the carry is refused: ${foreign}`);
+    }
+    tarUntil(["-x", "-f", packedWorkspace, "-C", WORKSPACE, "--same-owner",
               "--same-permissions", "--no-overwrite-dir"], until, "put back");
     for (const dir of CARRIED) {
       renameSync(join(stage, relative(STATE, dir)), dir);

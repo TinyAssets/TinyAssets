@@ -155,6 +155,18 @@ export const LEASE_FILE = `${STATE_DIR}/lease.json`;
  */
 export const CARRY_FILE = `${STATE_DIR}/carry.tar`;
 
+/**
+ * The most a move carries (`CARRY_FILE`), read whole into the Worker's isolate between the two
+ * sandboxes, so never two of the owner's run at once: 16 MiB, an eighth of the isolate's 128
+ * MiB, since other owners' objects may share the isolate and move at once (each owner's moves
+ * run one at a time on its own chain). A carry is the engines' sign-ins and the session copies
+ * the owner's files lack (the rest a resume fetches), the mirror's session rows, the
+ * workspace's folders, and what of it no sync holds (its links, its unnamed entries, a run
+ * user's own folders and files the sync agent may not read); the runner refuses a larger one,
+ * naming its largest entries (`runner.ts` `carry-out`), and the try is counted.
+ */
+export const CARRY_MAX_BYTES = 16 * 1024 * 1024;
+
 /** A runner's upload, by its digest. */
 export function incoming(digest: string): string {
   return `${INCOMING}/${digest}`;

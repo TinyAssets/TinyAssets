@@ -249,11 +249,14 @@ whole, backs off and counts.**
    every folder the walk met, made again as sync-in makes one; and what of the workspace no sync
    holds, each with its owner and mode, packed by root (`CARRY_WORKSPACE`) from the sync agent's
    list (`sync.ts` `carryOut`): its links, its entries whose names are not UTF-8, and what the
-   sync agent may not read (a run user's `0700` folder or `0600` file, which every solo run, the
-   pool's first user, reads again), each checked first (`notCarried`: no link on its path, no
-   device, an owner among the run users and the sync agent and a group among theirs and `ta`).
-   Refused, naming why, while a job lives, the workspace holds what sync-out would send or
-   remove (`differs`, `rowOut`: sync-out's own), or an entry fails its check. The first sync-in
+   sync agent may not read (a run user's folder it may not list or search, `0700` or `0744`, or
+   `0600` file, which every solo run, the pool's first user, reads again), each checked first
+   (`notCarried`: no link on its path, no device, an owner among the run users and the sync
+   agent and a group among theirs and `ta`), its owners carried by name (each template numbers
+   its own) and held on the new side to that template's own (`ownersNotHeld`). Refused, naming
+   why, while a job lives, the workspace holds what sync-out would send or remove (`differs`,
+   `rowOut`: sync-out's own), an entry fails its check, or the carry is past its cap (its
+   largest entries named). The first sync-in
    in the new sandbox reads the workspace's files from the owner's files, and each session's
    resume fetches it. Not carried: the workspace's files the sync holds, the sync-ignore's
    kept-out paths and the agents' scratch (the owner's files', the working copy's own, a
@@ -315,11 +318,27 @@ run is lost, and a start that comes during a move waits for it inside its lease;
 billed twice; nothing is orphaned; every try that does not move counts, and a move that cannot
 is named. Zero hosts: the Worker alone moves it.
 
+## Review findings (#5857, at f7252b4c8), with the fix above each
+
+- **A folder the sync agent may list but not search goes whole** (`readable` asked of every
+  folder, as of every file): its children's `lstat` is refused, so the walk saw none of them,
+  and the folder came back empty. "carries what the sync agent may not read" now moves a run
+  user's `0744` folder with its file, owner and mode, read again by the run user; dropping the
+  check fails it.
+- Nits:
+  - owners cross by name (`--numeric-owner` gone), and the new side refuses a carry whose owner or
+    group it does not hold by name ("puts back no owner the new template does not hold by
+    name"); dropping the check fails it;
+  - a carry past its cap is refused by the runner, naming its largest entries ("refuses a carry
+    past its cap, naming its largest entries"); the cap is one constant both sides read
+    (`protocol.ts` `CARRY_MAX_BYTES`);
+  - the stale lines on what the carry holds are rewritten (`control.ts`, `runner.ts`, the body).
+
 ## Review findings (#5857, at 27369c3ee), with the fix above each
 
 - **What the sync agent may not read is carried, with its owner and mode, never dropped**: the
   sync agent lists it, root checks each (`notCarried`) and packs it (`CARRY_WORKSPACE`, `tar` as
-  root, numeric owners), and the new sandbox's root puts it back as it was (`--same-owner`,
+  root, owners by name since f7252b4c8), and the new sandbox's root puts it back as it was (`--same-owner`,
   `--same-permissions`) into a workspace holding only the folders it made. "carries what the
   sync agent may not read, with its owner and mode, for the run user that reads it in the next
   sandbox" moves a deploy key in a `0700` `.ssh`, a `0600` `.netrc`, a temporary folder, a
@@ -467,13 +486,20 @@ is named. Zero hosts: the Worker alone moves it.
   from the third. The owner is told of the refusal at each run's end already
   (`ta.sync_refused`); once it is sent or removed, the next try moves.
 - **An entry no sync holds whose owner is outside the run users and the sync agent** (one root
-  or E2B's `user` made in the workspace), or a device, holds the move, refused by name, each try
-  counted, named stuck from the third. No run writes as them.
+  or E2B's `user` made in the workspace, as a sandbox from before the run users' pool may
+  hold), or a device, holds the move, refused by name, each try counted, named stuck from the
+  third. No run writes as them now. What the owner does: has the agent copy it as the run user
+  and remove the original (the workspace's folders are group `ta`'s to write), or remove it; the
+  next try moves.
+- **A large carried folder of a run user's own** (a private `mkdtemp` build, a venv made
+  `0700`) past the cap holds the move, refused naming the largest entries, counted, named stuck
+  from the third; one whose `lstat` and pack outlast `carry-out`'s budget fails the try the same
+  way, counted.
 - **A file the sync agent may not read is reported "gone" at each run's end** (`offer`,
   `ta.sync_skipped`), as before this change: the move carries it, but the run-end report still
   words it so. Owed: `untangle/sync-unreadable`.
   - [ ] untangle/sync-unreadable: sync-out says a file it may not read as such, not "gone", and
-    a folder it may not list.
+    a folder it may not list or search (whose files it passes as gone).
 - **A workspace whose walk outlasts `carry-out`'s budget** (some 235,000 files at the measured
   rate) never moves, each try counted, named stuck from the third. Its time on E2B is owed to
   the `live:` wait below.
@@ -541,7 +567,8 @@ is named. Zero hosts: the Worker alone moves it.
   of a synced file, sockets and the projection's links, which the next sync-in makes again. One
   that cannot finish leaves the old sandbox paused with everything it had, and is tried again
   later; one whose workspace holds what no sync has sent waits for a run's end to send it; one
-  holding an entry no run's user owns is refused by name until it is removed.
+  holding an entry no run's user owns is refused by name until it is removed; one past the
+  cap is refused naming its largest entries.
 
 ## As built
 
@@ -564,7 +591,8 @@ is named. Zero hosts: the Worker alone moves it.
 - `sandbox/runner/runner.ts`: `carry-out` (refused while a job lives or the workspace holds what
   no sync has sent; each synced session copy left out), `carry-in` and `carry-drop` (`CARRIED`,
   `CARRY_PID`, `stopCarry` (`childrenOf`), also at `prepare`; `CARRY_WORKSPACE`,
-  `carriedOwners`, `notCarried`; `ownTree`, `fileSha`, `withinOf`, `tarUntil`),
+  `carriedOwners`, `notCarried`, `ownersNotHeld`, `splitList`, `treeBytes`; `ownTree`,
+  `fileSha`, `withinOf`, `tarUntil`), `protocol.ts` `CARRY_MAX_BYTES`,
   each carry stopped within its budget on the runner's own clock and leaving no archive past
   it; `syncAgent` taking the lapse it stops on; `session.ts` `GENERATIONS`; `pid-lock.ts`
   `holderLine` and `liveHolder` (the lock's one form); `sync.ts` `carryOut` (sync-out's own rules
@@ -600,7 +628,10 @@ is named. Zero hosts: the Worker alone moves it.
 - [ ] live: the stage owner's sandbox moves to the pin at the look half an hour after its next
   use once this deploys (before it, what the sync agent may not read listed, `find /workspace
   \( -type f ! -perm -g+r ! -perm -o+r \) -o \( -type d ! -perm -g+rx ! -perm -o+rx \)`, and
-  checked to come across; envd takes the file read and write; the move's time and
+  checked to come across; and the links and unreadable entries owned by neither `ta-run-*` nor
+  `ta-sync` listed, `find /workspace \( -type l -o \( -type f ! -perm -o+r \) -o \( -type d !
+  -perm -o+rx \) \) ! -user ta-sync ! -user ta-run-0 ...`, each the move refuses by name and
+  the owner removes or copies as a run user; envd takes the file read and write; the move's time and
   `carry-out`'s, against the workspace's file count, the store's size and the carry's bytes,
   recorded here),
   and one `auto` pi run on an OpenRouter
