@@ -49,13 +49,10 @@ const SESSION_NEEDED = "interactive owner session required";
 
 /**
  * Why a sandbox start (a run's or a sign-in's) did not start, in plain words, by its code
- * (`START_CODES`, `contract/src/sandbox.ts`), and why a run waits for a sandbox of the
- * owner's plan (`TIER_SANDBOXES`, `owner/src/runs.ts`). Any other code is shown as it came.
+ * (`START_CODES`, `contract/src/sandbox.ts`). Any other code is shown as it came.
  */
 const NOT_STARTED = Object.freeze({
   sandbox_waiting: "every sandbox TinyAssets may run is in use just now; one frees soon",
-  tier_sandboxes: "waiting for a free sandbox: every sandbox your plan runs at once is in " +
-    "use, and it starts as soon as one frees",
   signin_required: "nothing is signed in to its engine inside the sandbox: sign in under " +
     "Model sources",
   sandbox_unconfigured: "TinyAssets cannot start sandboxes yet: its operator has not set " +
@@ -63,9 +60,18 @@ const NOT_STARTED = Object.freeze({
   sandbox_lost: "the sandbox it was to join had already gone: start it again",
 });
 
-/** A code in plain words: a start code's, else the code as it came. */
+/**
+ * Why a run waits for a sandbox of the owner's plan, in plain words (`TIER_SANDBOXES`,
+ * `owner/src/runs.ts`): every one the plan runs at once is in use.
+ */
+const TIER_WAIT = Object.freeze({
+  tier_sandboxes: "waiting for a free sandbox: every sandbox your plan runs at once is in " +
+    "use, and it starts as soon as one frees",
+});
+
+/** A code in plain words: a start code's or the tier's wait's, else the code as it came. */
 function inWords(code) {
-  return NOT_STARTED[code] ?? code;
+  return NOT_STARTED[code] ?? TIER_WAIT[code] ?? code;
 }
 
 /**

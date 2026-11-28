@@ -370,11 +370,15 @@ test("the owner makes an agent, starts a run and sees its live frames and its re
   // An agent of the owner's own making: main is the starter's, seeded at sign-up.
   await form.getByLabel(/^Name/).fill("helper");
   await form.getByLabel(/^Engine/).selectOption("pi");
-  // pi runs on the owner's one active key, Groq's: the form pins no source.
+  // The agent's file names no source: the owner pins helper to its Groq key, by the agent's
+  // name, in its own policy (`places.sources`, ADR-040 decision 3), before the agent exists.
   const { body: { connections } } = await api("connections/list");
-  const [key] = connections.filter((c) => c.status === "active");
-  assert.equal(key.source, "groq");
+  const key = connections.find((c) => c.status === "active" && c.source === "groq");
   const [groq, keyName] = [key.connection, key.display_name];
+  const { body: held } = await api("policy");
+  const pinned = await api("policy/write", { expected_generation: held.generation, policy: {
+    ...held.policy, places: { sources: { helper: { source: "groq", connection: groq } } } } });
+  assert.equal(pinned.status, 200, JSON.stringify(pinned.body));
   await form.getByRole("checkbox", { name: "Read your files" }).check();
   // Every change the making sends, in order: the agent is its agent.json, so that is the
   // last write, after its folder and its AGENTS.md.

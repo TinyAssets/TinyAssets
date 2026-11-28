@@ -88,7 +88,8 @@ export async function pinSource(stub: DurableObjectStub<OwnerDO>, owner: Binding
   const binding = await inSession(stub, owner);
   const { generation, policy } = await stub.policyRead(binding);
   const places = policy.places ?? {};
-  if (JSON.stringify(places.sources?.[agent]) === JSON.stringify(pin)) {
+  const held = places.sources?.[agent];
+  if (held?.source === pin.source && held.connection === pin.connection) {
     return;  // a write would end the sandbox's egress streams for nothing
   }
   await stub.policyWrite(binding, { expected_generation: generation, policy: {

@@ -970,7 +970,7 @@ Every ceiling SHALL read only counters the schema's triggers write: `model_spend
 - **THEN** the day's and the month's counters hold all six calls' cost
 
 ### Requirement: A recurrence's cron is ours and bounded
-A recurrence SHALL be the five classic cron fields in UTC, numbers only (no names, `?`, `L`, `W` or `#`), each value in its field's range, a field `*`, a value, a range, a step (`*/n`, `a-b/n`, `a/n`) or a list of at most 60 of them, the whole at most 256 characters; when both day fields are restricted a day SHALL match if either does. Consecutive occurrences SHALL be at least a minute apart (the tier's simultaneous runs bound what a schedule starts), and an expression SHALL have an occurrence within eight years, else it is refused when parsed. The next occurrence SHALL be the first matching whole minute strictly after the time, found a day at a time. The runs slice (R) schedules a run by it.
+A recurrence SHALL be the five classic cron fields in UTC, numbers only (no names, `?`, `L`, `W` or `#`), each value in its field's range, a field `*`, a value, a range, a step (`*/n`, `a-b/n`, `a/n`) or a list of at most 60 of them, the whole at most 256 characters; when both day fields are restricted a day SHALL match if either does. Consecutive occurrences SHALL be at least a minute apart (the tier's simultaneous sandboxes bound what a schedule starts), and an expression SHALL have an occurrence within eight years, else it is refused when parsed. The next occurrence SHALL be the first matching whole minute strictly after the time, found a day at a time. The runs slice (R) schedules a run by it.
 
 #### Scenario: Every minute
 - **WHEN** an expression runs every minute, as `* * * * *`

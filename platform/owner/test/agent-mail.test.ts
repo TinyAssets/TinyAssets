@@ -70,6 +70,21 @@ function end(r: Gated, start: SandboxStart, result: string, session = `s-${start
 }
 
 /** The starts the sandbox has seen, newest last. */
+/**
+ * The free tier's one sandbox taken by Muse's mail run to `main` (in the record the lane
+ * reads), so a run of the owner's own waits for it (`tier_sandboxes`): the first start.
+ */
+async function occupied(r: Gated, main: string): Promise<void> {
+  await writeControl(env.CONTROL, { ...OPEN, tiers: { ...TIERS, free: { ...TIERS.free,
+                                                                       sandboxes: 1 } } });
+  const { client, agent } = await muse(r, { mode: "full", scopes: [] });
+  await r.stub.roomPost(client, { room_id: dm(agent, main), client_message_id: "c-1",
+                                  body: "muse's job", parent_id: null });
+  await drainDue(r.stub);
+  expect(await r.sql("SELECT authority FROM sandbox_leases"))
+    .toEqual([{ authority: MUSE.client }]);
+}
+
 async function starts(r: Gated): Promise<SandboxStart[]> {
   return (await recorder(r.stub)).starts;
 }
@@ -350,11 +365,11 @@ describe("mail to an agent", () => {
     const r = await gated();
     await defineAgent(r.stub, r.bind(), "main", SIGNED_IN);
     const main = await identity(r, "main");
-    // The long mail answers the first in its thread, so its run waits for that one's.
-    const first = await ownerMail(r, dm(main.agent_id), "job 0");
+    // Muse's run holds the tier's one sandbox, so the owner's mail's run waits for it.
+    await occupied(r, main.agent_id);
     // Past a chunk: bounded by the body bound alone, as any mail.
     const long = "w".repeat(5 * 1024 * 1024) + "!";
-    await ownerMail(r, dm(main.agent_id), long, first.message_id);
+    await ownerMail(r, dm(main.agent_id), long);
     await drainDue(r.stub);
     expect(await r.sql("SELECT prompt, bytes FROM run_inputs")).toEqual([{ prompt: "", bytes: 0 }]);
     await end(r, (await starts(r))[0]!, "done 0");
@@ -369,10 +384,10 @@ describe("mail to an agent", () => {
     const r = await gated();
     await defineAgent(r.stub, r.bind(), "main", SIGNED_IN);
     const main = await identity(r, "main");
-    // The long mail answers the first in its thread, so its run waits for that one's.
-    const first = await ownerMail(r, dm(main.agent_id), "job 0");
+    // Muse's run holds the tier's one sandbox, so the owner's mail's run waits for it.
+    await occupied(r, main.agent_id);
     const long = "w".repeat(5 * 1024 * 1024) + "!";
-    await ownerMail(r, dm(main.agent_id), long, first.message_id);
+    await ownerMail(r, dm(main.agent_id), long);
     await drainDue(r.stub);
     // The isolate's pool full in its larger class, and no call waiting for it: the body's
     // read at the run's turn takes its units now or is refused `busy` (a transient refusal).
@@ -388,7 +403,7 @@ describe("mail to an agent", () => {
       await drainDue(r.stub);
       expect(Date.now() - before).toBeLessThan(SLOT_WAIT_MS);
       expect(await r.sql("SELECT state, code FROM runs WHERE state NOT IN ('running', " +
-                         "'succeeded')")).toEqual([{ state: "waiting", code: null }]);
+                         "'succeeded')")).toEqual([{ state: "waiting", code: "tier_sandboxes" }]);
       const held = (await laneAt(r.stub, "runs"))!;
       expect(held).toBeGreaterThanOrEqual(began + slotBusy().retryAfter!);
       expect(held).toBeLessThan(began + LANE_RETRY_S);
@@ -510,18 +525,10 @@ describe("mail to an agent", () => {
   it("past the tier's sandboxes waits its turn, never refused, and is held in the ledger " +
      "while the inputs' queue is full", async () => {
     const r = await gated();
-    // One sandbox on the free tier, in the record the lane reads.
-    await writeControl(env.CONTROL, { ...OPEN, tiers: { ...TIERS, free: { ...TIERS.free,
-                                                                         sandboxes: 1 } } });
     await defineAgent(r.stub, r.bind(), "main", SIGNED_IN);
     const main = await identity(r, "main");
     // Muse's mail runs in Muse's own sandbox, the free tier's one.
-    const { client, agent } = await muse(r, { mode: "full", scopes: [] });
-    await r.stub.roomPost(client, { room_id: dm(agent, main.agent_id), client_message_id: "c-1",
-                                    body: "muse's job", parent_id: null });
-    await drainDue(r.stub);
-    expect(await r.sql("SELECT authority FROM sandbox_leases"))
-      .toEqual([{ authority: MUSE.client }]);
+    await occupied(r, main.agent_id);
     // Three threads of the owner's own: no sandbox of the owner's to join and none free, so
     // each waits, its mail taken.
     for (let i = 0; i < 3; i++) {
@@ -534,17 +541,11 @@ describe("mail to an agent", () => {
                                                      n: 3 }]);
     expect(await r.sql("SELECT DISTINCT state FROM ledger_recipients WHERE agent_id = ?",
                        main.agent_id)).toEqual([{ state: "read" }]);
-    // Muse's run settles, its sandbox frees, and the owner's three start in the owner's one.
-    await end(r, (await starts(r))[0]!, "done");
-    await drainDue(r.stub);
-    expect((await starts(r)).slice(1).map((start) => told(start).body))
-      .toEqual(["job 0", "job 1", "job 2"]);
-    expect(await r.sql("SELECT authority FROM sandbox_leases")).toEqual([{ authority: "owner" }]);
-    // With the inputs' queue at its ceiling, a mail's run cannot wait: the mail stays in the
-    // ledger, held, and the lane has no work for it (no poll) until the queue has room.
+    // With the inputs' queue at its ceiling too, a mail's run cannot wait: the mail stays in
+    // the ledger, held, and the lane has no work for it (no poll) until the queue has room.
     await r.sql("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?) " +
                   "INSERT INTO run_inputs (run, prompt, bytes) SELECT printf('run_%032x', i), " +
-                  "'x', 1 FROM n", QUEUE_ROWS);
+                  "'x', 1 FROM n", QUEUE_ROWS - 3);
     const held = await ownerMail(r, dm(main.agent_id), "job 3");
     await drainDue(r.stub);
     expect(await r.sql("SELECT state, unacked FROM ledger_recipients WHERE message_id = ?",
@@ -552,13 +553,20 @@ describe("mail to an agent", () => {
     const [job] = await r.sql("SELECT time FROM cf_agents_jobs WHERE id = " +
                                 "'owner-schedule/runs'");
     expect(job!["time"]).toBeGreaterThan(Date.now() + 30_000);
-    // Room in the queue: the held mail's run joins the owner's live sandbox like the rest.
+    // Room in the queue: the held mail's run waits its turn like the rest.
     await r.sql("DELETE FROM run_inputs WHERE prompt = 'x'");
     await r.stub.fileMkdir(r.bind(), { path: "/workspace/d", expected_etag: null });
     await drainDue(r.stub);
     expect(await r.sql("SELECT state, unacked FROM ledger_recipients WHERE message_id = ?",
                        held.message_id)).toEqual([{ state: "read", unacked: 1 }]);
-    expect((await starts(r)).map((start) => told(start).body).at(-1)).toBe("job 3");
+    expect(await r.sql("SELECT COUNT(*) AS n FROM runs WHERE state = 'waiting'"))
+      .toEqual([{ n: 4 }]);
+    // Muse's run settles, its sandbox frees, and the owner's four start in the owner's one.
+    await end(r, (await starts(r))[0]!, "done");
+    await drainDue(r.stub);
+    expect((await starts(r)).slice(1).map((start) => told(start).body))
+      .toEqual(["job 0", "job 1", "job 2", "job 3"]);
+    expect(await r.sql("SELECT authority FROM sandbox_leases")).toEqual([{ authority: "owner" }]);
   });
 
   it("from a revoked sender starts nothing", async () => {

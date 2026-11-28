@@ -106,6 +106,15 @@ research found before each mechanism was built (Fact 14), the redesigns, and wha
    a subscription pin the sandbox runs is named a grant; "agent" in "never runs agent B" is
    the name; "a sync that removes it" is the sync's end state; `tasks.md`'s long lines rewrapped.
 
+## What the recorders show, and why each differs
+
+- **rpc, rv:** the export header's schema is 36 (migration 36).
+- **rv:** the recorders' agent on a key is pinned by the owner's policy, so `policyRead` holds
+  `places.sources` at generation 2, and its `agent.json` lost its two retired keys, so
+  `storageUsage` reads 64 bytes fewer. The run receipt carries `place`; the model preview's
+  source label is `source`.
+- **wire:** a policy proposal's refusal words name the places table's lists.
+
 ## Untangle
 
 Fixed in scope: the credential kind naming a place; the verdicts with no field for a place;
