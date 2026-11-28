@@ -750,8 +750,9 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
   refuses for concurrency pages at once. Researched first: where the refusal is read
   (`sandbox/src/slots.ts`, or the sandbox Worker's logs) (`untangle/sandbox-ceiling-alert`).
 - [ ] The canary's alerts for what is only log lines today (list3 P18): `sandbox_waiting`,
-  `sandbox_renewal_refused`, `sandbox_runner_mismatch` and `exceededMemory` (E2B's team
-  metrics against the ceiling are the item above). Reading the logs needs a
+  `sandbox_renewal_refused`, `sandbox_runner_mismatch`, `sandbox_move_stuck` (a template move
+  that failed three tries in a row, `untangle-2026-11/template-move.md`) and `exceededMemory`
+  (E2B's team metrics against the ceiling are the item above). Reading the logs needs a
   read-only Cloudflare token (Workers Observability Read), not the deploy token. E2B's credit
   and spend have no API. (The off-account copy's alarm past two nights is built: `x7.md`.)
 - [x] The deletion-jobs step before `admit` (§9 step 11; d3 §C4).

@@ -336,10 +336,14 @@ test("a connected key with no credit says it runs free models only", { timeout: 
   await card.locator("input[type=password]").fill(`sk-or-free-${randomBytes(8).toString("hex")}`);
   await card.getByRole("button", { name: "Connect with a key" }).click();
   await page.locator(".message.good", { hasText: "Connected OpenRouter" }).waitFor();
-  // The owner's connections lane reads the key's credit once it is connected.
+  // The owner's connections lane reads the key's credit once it is connected, at its next
+  // pass, which a busy host puts off by seconds (this test took 0.6 s to 24 s on a loaded
+  // host). So the screen is read again until the test's own bound, by time, not by a count of
+  // reloads: fifty took 13 s on CI's fast page, before the read landed.
   const row = page.locator("tr", { hasText: "OpenRouter" });
-  for (let tries = 0; await row.getByText("Free models only").count() === 0; tries++) {
-    assert.ok(tries < 50, "the sources screen says the key runs free models only");
+  const until = Date.now() + 50_000;
+  while (await row.getByText("Free models only").count() === 0) {
+    assert.ok(Date.now() < until, "the sources screen says the key runs free models only");
     await new Promise((resolve) => setTimeout(resolve, 200));
     await page.reload();
   }
