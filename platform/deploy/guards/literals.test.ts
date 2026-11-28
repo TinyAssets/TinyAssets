@@ -37,9 +37,9 @@ const KEPT: readonly Kept[] = Object.freeze([
   { file: "platform/sandbox/template/image.ts", count: 1,
     reason: "E2B's template name (`NAME`), an input of the image the template digest pins " +
             "(`s6.md` item 2): E2B's name, not the Worker's" },
-  { file: "platform/owner/guards/rules.ts", count: 1,
-    reason: "the owner's own statement of the one queue a bound Worker may produce onto " +
-            "(`RING_QUEUES`), which by design follows no producer's config" },
+  { file: "platform/owner/guards/rules.ts", count: 2,
+    reason: "the owner's own statement of the two queues a bound Worker may produce onto " +
+            "(`BOUND_QUEUES`), which by design follows no producer's config" },
 ]);
 
 /** Every live name, as the facts read it from its home. */

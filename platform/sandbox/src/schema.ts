@@ -94,4 +94,10 @@ export const SLOTS_MIGRATIONS: readonly Migration[] = Object.freeze([
       "(only = 1), next_seq INTEGER NOT NULL, ceiling_s INTEGER NOT NULL)",
     "CREATE TABLE IF NOT EXISTS held (sandbox_id TEXT PRIMARY KEY)",
   ]),
+  // 2 (`untangle-2026-11/sandbox-ceiling-alert.md`): what the line told the founder of the
+  // platform's room, each at the ceiling and the time it was told at.
+  Object.freeze([
+    "CREATE TABLE told (told TEXT PRIMARY KEY CHECK (told IN ('near', 'full', 'refused')), " +
+      "ceiling INTEGER NOT NULL, at INTEGER NOT NULL)",
+  ]),
 ]);

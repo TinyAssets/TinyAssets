@@ -16,9 +16,11 @@ import { PROTOCOLS } from "./runner/test/state-shape";
 const SANDBOX = dirname(fileURLToPath(import.meta.url));
 /** Builds the runner the Worker ships before the tests that need it (`runner-build.ts`). */
 const RUNNER_BUILD = join(SANDBOX, "runner-build.ts");
-/** The ring queue the Worker's `RING` produces to, as its config names it. */
-const RING = (configBindings(workerConfig(SANDBOX))["queueProducers"] as
-  Record<string, { queueName: string }>)["RING"]!.queueName;
+/** The queues the Worker's `RING` and `PAGES` produce to, as its config names them. */
+const PRODUCERS = configBindings(workerConfig(SANDBOX))["queueProducers"] as
+  Record<string, { queueName: string }>;
+const RING = PRODUCERS["RING"]!.queueName;
+const PAGER = PRODUCERS["PAGES"]!.queueName;
 /** The fake E2B, E2B's two hosts in tests. */
 const FAKE_E2B = join(SANDBOX, "test", "fake-e2b.ts");
 /** The tests' E2B key, the Worker's one secret: never the host's. */
@@ -55,12 +57,15 @@ export default defineConfig({
                                          outboundService: fakeConfig(FAKE_E2B).name }),
               gate(SLOTS_GATE, methodsOf(join(SANDBOX, "src", "slots.ts"), "SlotLine"),
                    { worker: SANDBOX, className: "SandboxSlots" }),
-              // The ring queue's consumer in tests: each ring recorded at once. The fake's
-              // loader and runner answer by the runner protocol's record (`PROTOCOL`), its
-              // runner speaking this runner's protocol unless a test scripts another.
+              // The ring's and the pager's queue consumer in tests: each ring and each page
+              // recorded at once, by its queue (`PAGER`). The fake's loader and runner answer
+              // by the runner protocol's record (`PROTOCOL`), its runner speaking this
+              // runner's protocol unless a test scripts another.
               fake(FAKE_E2B, {
-                bindings: { PROTOCOL: PROTOCOLS[String(PROTOCOL)]!, RUNNER_PROTOCOL: PROTOCOL },
-                queueConsumers: { [RING]: { maxBatchSize: 1, maxBatchTimeout: 0 } } }),
+                bindings: { PROTOCOL: PROTOCOLS[String(PROTOCOL)]!, RUNNER_PROTOCOL: PROTOCOL,
+                            PAGER },
+                queueConsumers: { [RING]: { maxBatchSize: 1, maxBatchTimeout: 0 },
+                                  [PAGER]: { maxBatchSize: 1, maxBatchTimeout: 0 } } }),
             ],
           })))),
         ],

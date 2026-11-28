@@ -350,7 +350,7 @@ def earlier_findings(reviews: list[object], comments: list[object], *,
 def pr_comments(comments: list[object], *,
                 writers: frozenset[str]) -> tuple[list[dict], list[dict]]:
     """The PR's comments (`GET issues/{n}/comments`): the writers', where a founder
-    answer can be, and the repo's bots', which never answer for him. Anyone
+    answer can be, and the repo's bots', which never answer for the founder. Anyone
     else's is left out."""
     by_writers: list[dict] = []
     by_bots: list[dict] = []

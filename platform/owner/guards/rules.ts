@@ -16,9 +16,10 @@
  * consumer, an unsafe binding, an environment) refuses the owner's binding. What each binding
  * of those kinds may be is the owner's invariant over every bound Worker (`config.test.ts`'s
  * `boundProblems`): a namespace only of a class the Worker's own migrations make (no
- * `script_name`), never `OwnerDO`, by migrations that only make classes; a queue only a
- * ring's producer (`RING_QUEUES`). What binds nothing (its secrets, vars, limits, flags and
- * build) is that Worker's own allow-list, its `guards/rules.ts`:
+ * `script_name`), never `OwnerDO`, by migrations that only make classes; a queue only the
+ * sandbox line's ring or its pager (`BOUND_QUEUES`), whose one consumer grants nothing. What
+ * binds nothing (its secrets, vars, limits, flags and build) is that Worker's own allow-list,
+ * its `guards/rules.ts`:
  * - `FILES`, the files Worker: its one R2 bucket;
  * - `GATEWAY`, the model gateway: no binding at all;
  * - `CODEMODE_VM`, the codemode Worker (H0, narrowed to code mode by ADR-034): one namespace
@@ -26,9 +27,9 @@
  *   reaches no owner;
  * - `SANDBOX`, the sandbox Worker (slice S): two namespaces of its own classes (one per
  *   owner, its E2B calls; one for the platform's line), one KV namespace (the control
- *   record's, read for its sandbox numbers alone) and one queue producer, the ring's. It
- *   reaches nothing but E2B and the ring (`sandbox/guards/config.test.ts` reads its every
- *   fetch).
+ *   record's, read for its sandbox numbers alone) and two queue producers, the ring's and
+ *   the pager's. It reaches nothing but E2B and those two queues
+ *   (`sandbox/guards/config.test.ts` reads its every fetch).
  *
  * Its compatibility flags carry `disable_ctx_exports`, so the runtime does not hand the
  * object its own namespaces as `ctx.exports`. Its `limits` are exactly `LIMITS`, set at top
@@ -114,10 +115,13 @@ export const BOUND_KEYS: ReadonlySet<string> = new Set([
 /**
  * The only queues a bound Worker may produce onto: the sandbox line's ring, whose one
  * consumer, the doors Worker, turns `{owner}` into that owner's `sandboxRung` and nothing
- * else. The owner's own statement, so it is named here: read from the producers' configs (the
- * generated `QUEUES`), it would follow a producer that moved onto the erasure queue.
+ * else, and its pager, whose one consumer, the doors too, sends each page to the founder's
+ * pager and reaches no owner. The owner's own statement, so it is named here: read from the
+ * producers' configs (the generated `QUEUES`), it would follow a producer that moved onto the
+ * erasure queue.
  */
-export const RING_QUEUES: readonly string[] = Object.freeze(["tinyassets-sandbox-ring"]);
+export const BOUND_QUEUES: readonly string[] = Object.freeze(["tinyassets-sandbox-ring",
+                                                              "tinyassets-pager"]);
 
 export interface Bound {
   /** The Worker the binding names, by its folder under `platform/`. */
@@ -137,7 +141,7 @@ export const SERVICES: Readonly<Record<string, Bound>> = Object.freeze({
   CODEMODE_VM: Object.freeze({ worker: "codemode",
                                bindings: Object.freeze({ durable_objects: 1 }) }),
   SANDBOX: Object.freeze({ worker: "sandbox", bindings: Object.freeze({
-    durable_objects: 2, kv_namespaces: 1, queues: 1 }) }),
+    durable_objects: 2, kv_namespaces: 1, queues: 2 }) }),
 });
 
 /**

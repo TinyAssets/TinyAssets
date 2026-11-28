@@ -1,10 +1,14 @@
 /**
  * The platform canary's clock and pager (`canary.json`, d3 §J2), what the doors' Cron Trigger
- * (`doors/src/canary-clock.ts`) and the deploy kit (`deploy/actions.ts`, `deploy/alarm.ts`)
- * share: the repository's GitHub API calls, the clock's dispatch among them, and the one page
- * form both send to the founder.
+ * (`doors/src/canary-clock.ts`), the doors' pages queue (`doors/src/pager.ts`), the sandbox
+ * Worker's line (`sandbox/src/slots.ts`) and the deploy kit (`deploy/actions.ts`,
+ * `deploy/alarm.ts`) share: the repository's GitHub API calls, the clock's dispatch among
+ * them, and the one page each sends to the founder.
  */
 import canary from "../canary.json" with { type: "json" };
+
+import { keyed } from "./checks.ts";
+import { Refusal } from "./refusal.ts";
 
 // Read as text (templates), so this module holds strings alone, never the shared file
 // object (`ci/kit/module-state.ts`).
@@ -68,6 +72,25 @@ export interface Page {
 const URGENT = Object.freeze({ priority: "2", retry: "60", expire: "3600" });
 /** High priority: past quiet hours, once. */
 const HIGH = Object.freeze({ priority: "1" });
+
+/**
+ * A page as the pages queue carries it (`contract/services.json` `PAGES`, which the doors send
+ * with the pager's keys): exactly a `Page`, or `invalid`, so one out of shape is dropped,
+ * never guessed at.
+ */
+export function pageOf(body: unknown): Page {
+  if (!keyed(body, ["title", "message", "urgent"], ["url"])
+      || typeof body["title"] !== "string" || body["title"] === ""
+      || typeof body["message"] !== "string" || body["message"] === ""
+      || typeof body["urgent"] !== "boolean"
+      || (body["url"] !== undefined && typeof body["url"] !== "string")) {
+    throw new Refusal("invalid", "a page is its title, its message, whether it is urgent, " +
+                                 "and its link if any");
+  }
+  return Object.freeze({ title: body["title"], message: body["message"],
+                         urgent: body["urgent"],
+                         ...(body["url"] === undefined ? {} : { url: body["url"] }) });
+}
 
 /** The page as Pushover's form takes it, its title and message cut to Pushover's lengths. */
 export function pageForm(keys: PagerKeys, page: Page): RequestInit {
