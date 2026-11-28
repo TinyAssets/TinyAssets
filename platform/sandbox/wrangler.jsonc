@@ -11,6 +11,10 @@
 //   deploy.
 // - RING: the producer of the ring queue, the line's doorbell: `{owner}` messages, which the
 //   doors Worker consumes and turns into that owner's `sandboxRung`, and nothing else.
+// - PAGES: the producer of the pager queue: the line's pages of the platform's room against
+//   the control record's ceiling (`src/slots.ts`), which the doors Worker consumes and sends
+//   to the founder with the pager's keys (`doors/src/pager.ts`), so this Worker reaches E2B
+//   alone and holds no pager key.
 // - E2B_API_KEY: the one secret, declared by name; `secrets.required` makes a deploy without
 //   it fail. Whoever holds it can read a sandbox's egress token back from E2B, so it has
 //   the egress token's custody.
@@ -45,7 +49,8 @@
   ],
   "queues": {
     "producers": [
-      { "binding": "RING", "queue": "tinyassets-sandbox-ring" }
+      { "binding": "RING", "queue": "tinyassets-sandbox-ring" },
+      { "binding": "PAGES", "queue": "tinyassets-pager" }
     ]
   }
 }

@@ -80,6 +80,7 @@ interface Seen {
   files: Record<string, string>;
   commands: { sandbox: string; argv: string[]; runner: string | null; user: string }[];
   rings: { owner: string }[];
+  pages: { title: string; message: string; urgent: boolean }[];
   held: string[];
 }
 
@@ -646,6 +647,60 @@ describe("the platform's line", () => {
     await e2b("/script", { others: 1000 });
     expect(await stub(who).start(start({ run: `run_${hex(32, "4")}`, tokens: null,
                                         network: null }))).toEqual({ started: true });
+  });
+});
+
+describe("the founder's pages of the room", () => {
+  /** The pages the fake saw whose message names `ceiling` as the record's. */
+  const pagesAt = (state: Seen, ceiling: number) => state.pages.filter((page) =>
+    page.message.includes(`of the ${ceiling} running sandboxes`)
+    || page.message.includes(`record's ${ceiling} taken`));
+  /** What every page asks the founder to do. */
+  const RAISE = "Upgrade the E2B plan, then raise sandbox_concurrency_ceiling to the new " +
+    "plan's limit with the deploy kit's mode control";
+  const NEAR = "TinyAssets: E2B sandboxes at 80% of the ceiling";
+  const FULL = "TinyAssets: E2B sandboxes at the ceiling";
+
+  it("pages at 80% and at all of the ceiling, once each a ceiling, again once it is raised",
+     async () => {
+    // A ceiling no other test of this file reads, since the line is one for the platform.
+    await control({ ...OPEN, ...NUMBERS, sandbox_concurrency_ceiling: 5 });
+    await e2b("/script", { others: 3, signin: { "claude-code": 0 } });
+    expect(await stub(owner()).start(start())).toEqual({ started: true });
+    const [near] = pagesAt(await seenOnce((state) => pagesAt(state, 5).length === 1,
+                                          "the page at 80%"), 5);
+    expect(near).toEqual({ title: NEAR, urgent: false,
+                           message: expect.stringMatching(/^4 of the 5 running sandboxes /) });
+    expect(near!.message).toContain(RAISE);
+    expect(await stub(owner()).start(start())).toEqual({ started: true });
+    await seenOnce((state) => pagesAt(state, 5).length === 2, "the page at the ceiling");
+    // Full: the next start waits, and its reading tells nothing new at this ceiling.
+    const waiter = owner();
+    expect(await stub(waiter).start(start())).toEqual({ started: false,
+                                                        code: "sandbox_waiting" });
+    // Raised in the record (the act each page asks for): told again, at the new ceiling.
+    await control({ ...OPEN, ...NUMBERS, sandbox_concurrency_ceiling: 6 });
+    expect(await stub(waiter).start(start())).toEqual({ started: true });
+    const state = await seenOnce((each) => pagesAt(each, 6).length === 1,
+                                 "the page at the raised ceiling");
+    // The waiter's reading at 5 was sent before the page at 6, on the one queue: no page.
+    expect([...pagesAt(state, 5), ...pagesAt(state, 6)].map((page) => page.title))
+      .toEqual([NEAR, FULL, FULL]);
+    expect(pagesAt(state, 6)[0]!.message)
+      .toMatch(/^6 of the 6 running sandboxes .*: the next run waits/);
+  });
+
+  it("pages at once when E2B refuses one more running sandbox, the run waiting", async () => {
+    await control({ ...OPEN, ...NUMBERS, sandbox_concurrency_ceiling: 7 });
+    await e2b("/script", { full: true });
+    expect(await stub(owner()).start(start())).toEqual({ started: false,
+                                                        code: "sandbox_waiting" });
+    const [page] = pagesAt(await seenOnce((state) => pagesAt(state, 7).length === 1,
+                                          "the refusal's page"), 7);
+    expect(page).toEqual({ title: "TinyAssets: E2B refused a sandbox", urgent: false,
+                           message: expect.stringMatching(
+                             /^E2B refused one more running sandbox \(HTTP 429\) with 0 of /) });
+    expect(page!.message).toContain(RAISE);
   });
 });
 

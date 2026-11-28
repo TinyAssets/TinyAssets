@@ -16,6 +16,7 @@ import { ringQueue } from "./ring";
 import { erasureQueue } from "./erase";
 import { importQueue } from "./import";
 import { operatorQueue } from "./operator";
+import { pagerQueue } from "./pager";
 import { bundledSources } from "../../sources/src/catalog";
 
 // workerd serves every named export of the entry as a handler or an entrypoint, so the entry
@@ -23,14 +24,16 @@ import { bundledSources } from "../../sources/src/catalog";
 export default Object.freeze({
   fetch: async (request: Request, env: DoorsEnv, ctx: ExecutionContext): Promise<Response> =>
     versioned(await serve(request, env, ctx, bundledSources()), env.CF_VERSION_METADATA),
-  // Four queues, each by its producer's name and to its one consumer: the sandbox line's
-  // doorbell (`ring.ts`), the erasure's outside record (`erase.ts`), the operator channel
-  // (`operator.ts`) and the cutover's import window (`import/`). A batch of any other queue is
-  // no one's, and fails loudly.
+  // Five queues, each by its producer's name and to its one consumer: the sandbox line's
+  // doorbell (`ring.ts`) and its pages (`pager.ts`), the erasure's outside record
+  // (`erase.ts`), the operator channel (`operator.ts`) and the cutover's import window
+  // (`import/`). A batch of any other queue is no one's, and fails loudly.
   queue: async (batch: MessageBatch<unknown>, env: DoorsEnv): Promise<void> => {
     switch (batch.queue) {
       case QUEUES.RING:
         return ringQueue(batch, env);
+      case QUEUES.PAGES:
+        return pagerQueue(batch, env);
       case QUEUES.ERASURES:
         return erasureQueue(batch, env);
       case QUEUES.OPERATOR:

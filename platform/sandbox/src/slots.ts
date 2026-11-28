@@ -24,11 +24,22 @@
  *   transient failure's back-off, with no count) up to the plan's runtime ceiling, the
  *   longest any running sandbox runs before it is paused or renewed: a technical ceiling,
  *   not a poll of E2B.
+ * - **The founder's pages** (founder, 2026-11-28: "we will need a way of knowing when we hit
+ *   this limit so we can upgrade then"). Every start that reads E2B's count gives the line
+ *   its reading of the room (`read`): what is taken against the control record's
+ *   `sandbox_concurrency_ceiling`, the two read together nowhere else. The line pages the
+ *   founder through the pager queue (`PAGES`, which the doors send to the pager,
+ *   `doors/src/pager.ts`) when 80% of the ceiling is taken, when all of it is (the next start
+ *   waits), and at once when E2B refused one more running sandbox (`AtLimit`), each once a
+ *   ceiling: told is kept by the ceiling it was told at, so a raised ceiling, the act each
+ *   page asks for, tells it again, and nothing pages twice at one ceiling.
  *
- * It holds owner ids and an order, nothing else; an owner's erasure takes its row.
+ * It holds owner ids and an order, and what it told the founder at which ceiling, nothing
+ * else; an owner's erasure takes its row.
  */
 import { DurableObject } from "cloudflare:workers";
 
+import type { Page } from "../../contract/src/canary";
 import { LEASE_TTL_S } from "../../contract/src/limits";
 import { migrate } from "../../contract/src/migrate";
 
@@ -36,6 +47,52 @@ import { SLOTS_MIGRATIONS } from "./schema";
 import type { SandboxEnv } from "./env";
 
 export const SLOTS = "slots";
+
+/** A start's reading of the platform's room, as it read E2B's count and the control record. */
+export interface Reading {
+  /**
+   * The running sandboxes taken: E2B's count for the team, the slots renewals hold, and the
+   * start's own once it got one; null when E2B gave no count.
+   */
+  readonly taken: number | null;
+  /** The control record's `sandbox_concurrency_ceiling`, as the start read it. */
+  readonly ceiling: number;
+  /** E2B refused the start one more running sandbox (`AtLimit`). */
+  readonly refused: boolean;
+}
+
+/** What a reading tells the founder: 80% of the ceiling taken, all of it, or E2B's refusal. */
+type Told = "near" | "full" | "refused";
+
+/** What the founder does about each: the same act, since E2B's plan is what binds. */
+const RAISE = "Upgrade the E2B plan, then raise sandbox_concurrency_ceiling to the new " +
+  "plan's limit with the deploy kit's mode control (platform/deploy/checklist.md).";
+
+function toldOf({ taken, ceiling, refused }: Reading): Told | null {
+  if (refused) {
+    return "refused";
+  }
+  if (taken === null) {
+    return null;
+  }
+  return taken >= ceiling ? "full" : taken * 5 >= ceiling * 4 ? "near" : null;
+}
+
+function pageOf(told: Told, { taken, ceiling }: Reading): Page {
+  const title = { near: "E2B sandboxes at 80% of the ceiling",
+                  full: "E2B sandboxes at the ceiling", refused: "E2B refused a sandbox" }[told];
+  const said = {
+    near: `${taken} of the ${ceiling} running sandboxes the control record allows are taken. ` +
+          `At ${ceiling}, the next run waits for one to free.`,
+    full: `${taken} of the ${ceiling} running sandboxes the control record allows are taken: ` +
+          "the next run waits for one to free.",
+    refused: `E2B refused one more running sandbox (HTTP 429) with ${taken ?? "an unknown " +
+             "number"} of the control record's ${ceiling} taken: the team is at its E2B ` +
+             "plan's limit of concurrent sandboxes (or, rarely, E2B's API rate limit), and " +
+             "the run waits for one to free.",
+  }[told];
+  return { title: `TinyAssets: ${title}`, message: `${said} ${RAISE}`, urgent: false };
+}
 
 /** The line, as the sandbox Worker's control and entrypoint call it. */
 export interface SlotLine {
@@ -60,6 +117,8 @@ export interface SlotLine {
   leave(owner: string): Promise<void>;
   /** A sandbox of the platform's paused or was killed: the first in line is rung. */
   freed(): Promise<void>;
+  /** A start's reading of the room: the founder paged once a ceiling at what it tells. */
+  read(reading: Reading): Promise<void>;
 }
 
 export class SandboxSlots extends DurableObject<SandboxEnv> implements SlotLine {
@@ -121,6 +180,20 @@ export class SandboxSlots extends DurableObject<SandboxEnv> implements SlotLine 
 
   async freed(): Promise<void> {
     await this.#ring();
+  }
+
+  async read(reading: Reading): Promise<void> {
+    const told = toldOf(reading);
+    if (told === null || this.#sql.exec<{ ceiling: number }>(
+      "SELECT ceiling FROM told WHERE told = ?", told).toArray()[0]?.ceiling === reading.ceiling) {
+      return;
+    }
+    await this.env.PAGES.send(pageOf(told, reading));
+    // All of the ceiling taken tells 80% of it too: falling back to 80% is no news.
+    for (const each of told === "full" ? ["full", "near"] : [told]) {
+      this.#sql.exec("INSERT INTO told (told, ceiling) VALUES (?, ?) ON CONFLICT (told) DO " +
+                       "UPDATE SET ceiling = excluded.ceiling", each, reading.ceiling);
+    }
   }
 
   async #ring(): Promise<void> {

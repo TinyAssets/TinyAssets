@@ -16,7 +16,8 @@
  *    create is one more running sandbox: it waits its turn in the platform's line
  *    (`slots.ts`), and past `sandbox_concurrency_ceiling` (E2B's own team count) or refused
  *    by E2B for room, the run waits (`sandbox_waiting`) until the doorbell rings, never
- *    refused. Every resume runs `prepare` again (the lockdown re-checked, not assumed), and
+ *    refused. What it read of the room (E2B's count, the slots renewals hold, its own, and
+ *    E2B's refusal) goes to the line, which pages the founder by it. Every resume runs `prepare` again (the lockdown re-checked, not assumed), and
  *    its row says whether that ended (`prepared`): a start that finds the sandbox running
  *    unprepared (a fault after its create, resume or adoption) prepares it first. A
  *    start that opened the lease (`tokens`) applies its network whole and hands the runner
@@ -107,7 +108,7 @@ import { type AnswerFields, ANSWERS, COMMAND, COMMAND_MS, EXIT, inboxCode, inbox
          type SigninDoc, type StartDoc, type StateAnswer,
          type WorkerCommand } from "../runner/protocol";
 
-import { type E2b, noRoom, runtimeE2b, type SandboxInfo } from "./e2b";
+import { AtLimit, type E2b, noRoom, runtimeE2b, type SandboxInfo } from "./e2b";
 import { runnerBytes, runnerDigest } from "./runner-bytes";
 import { CONTROL_MIGRATIONS } from "./schema";
 import type { SandboxEnv } from "./env";
@@ -501,6 +502,21 @@ export class SandboxControl extends DurableObject<SandboxEnv> {
     }
   }
 
+  /**
+   * A start's reading of the room given to the line, which pages the founder at what it tells
+   * (`slots.ts`): `taken` and E2B's refusal against the ceiling the start read. Logged on
+   * fault, never failing the start: the next start's reading tells it again.
+   */
+  async #read(taken: number | null, ceilings: SandboxCeilings, refused: boolean):
+      Promise<void> {
+    try {
+      await this.#slots().read({ taken, ceiling: ceilings.concurrency_ceiling, refused });
+    } catch (error) {
+      console.error("the sandbox line did not take a start's reading of the room; the next " +
+                    "start's tells it again", error);
+    }
+  }
+
   /** A sandbox of the platform's paused or ended: the line's first is rung (logged on fault). */
   async #freed(): Promise<void> {
     try {
@@ -819,18 +835,24 @@ export class SandboxControl extends DurableObject<SandboxEnv> {
     if (!turn) {
       return wait();
     }
+    // What is taken of the room, once E2B's count is read: the line pages the founder by it.
+    let taken: number | null = null;
     try {
       const count = await e2b.running();
+      taken = count === null ? null : count + reserved;
       // E2B's count is the team's, and advisory: unknown, the create is tried and E2B's
       // own refusal holds the plan. A renewal's sandbox, paused for a moment, keeps its slot
       // (`reserved`): counted, and with no count to set it against, nothing is tried.
-      if (count === null ? reserved > 0 : count + reserved >= ceilings.concurrency_ceiling) {
+      if (taken === null ? reserved > 0 : taken >= ceilings.concurrency_ceiling) {
+        await this.#read(taken, ceilings, false);
         return await wait();
       }
+      const got = taken === null ? null : taken + 1;
       if (found !== null) {
         const handle = await this.#resume(row!, found, network, ceilings);
         if (handle !== null) {
           await this.#took();
+          await this.#read(got, ceilings, false);
           return { handle };
         }
         if (network === null) {
@@ -855,6 +877,7 @@ export class SandboxControl extends DurableObject<SandboxEnv> {
                      info === null ? Date.now() : Date.parse(info.endAt), digest);
       this.#log(authority, "start");
       await this.#took();
+      await this.#read(got, ceilings, false);
       // The template holds no runner: this Worker's, installed before its first command.
       const box = { ...created, runner: digest };
       await this.#install(box);
@@ -862,6 +885,9 @@ export class SandboxControl extends DurableObject<SandboxEnv> {
       return { handle: box };
     } catch (error) {
       if (noRoom(error)) {
+        if (error instanceof AtLimit) {
+          await this.#read(taken, ceilings, true);
+        }
         return wait();
       }
       throw error;

@@ -1710,9 +1710,9 @@ describe("a dark run", () => {
       .filter((each) => MADE_HERE.includes(each));
     expect(BUCKETS).toEqual([FILES_BUCKET, IMPORT_NAMES.staging_bucket, OPERATOR_NAMES.bucket,
                              IMPORT_NAMES.final_backup_bucket]);
-    expect(QUEUES).toEqual([QUEUE_NAMES.RING, QUEUE_NAMES.ERASURES, QUEUE_NAMES.IMPORTS,
-                            QUEUE_NAMES.OPERATOR, IMPORT_NAMES.dead_letter_queue,
-                            OPERATOR_NAMES.dead_letter_queue]);
+    expect(QUEUES).toEqual([QUEUE_NAMES.RING, QUEUE_NAMES.PAGES, QUEUE_NAMES.ERASURES,
+                            QUEUE_NAMES.IMPORTS, QUEUE_NAMES.OPERATOR,
+                            IMPORT_NAMES.dead_letter_queue, OPERATOR_NAMES.dead_letter_queue]);
     const fresh = world();
     await runMode(fresh, "dark", ["--yes"]);
     expect(its(fresh)).toEqual(MADE_HERE);
