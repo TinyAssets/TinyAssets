@@ -350,12 +350,11 @@ describe("mail to an agent", () => {
     const r = await gated();
     await defineAgent(r.stub, r.bind(), "main", SIGNED_IN);
     const main = await identity(r, "main");
-    for (let i = 0; i < 5; i++) {
-      await ownerMail(r, dm(main.agent_id), `job ${i}`);
-    }
+    // The long mail answers the first in its thread, so its run waits for that one's.
+    const first = await ownerMail(r, dm(main.agent_id), "job 0");
     // Past a chunk: bounded by the body bound alone, as any mail.
     const long = "w".repeat(5 * 1024 * 1024) + "!";
-    await ownerMail(r, dm(main.agent_id), long);
+    await ownerMail(r, dm(main.agent_id), long, first.message_id);
     await drainDue(r.stub);
     expect(await r.sql("SELECT prompt, bytes FROM run_inputs")).toEqual([{ prompt: "", bytes: 0 }]);
     await end(r, (await starts(r))[0]!, "done 0");
@@ -370,11 +369,10 @@ describe("mail to an agent", () => {
     const r = await gated();
     await defineAgent(r.stub, r.bind(), "main", SIGNED_IN);
     const main = await identity(r, "main");
-    for (let i = 0; i < 5; i++) {
-      await ownerMail(r, dm(main.agent_id), `job ${i}`);
-    }
+    // The long mail answers the first in its thread, so its run waits for that one's.
+    const first = await ownerMail(r, dm(main.agent_id), "job 0");
     const long = "w".repeat(5 * 1024 * 1024) + "!";
-    await ownerMail(r, dm(main.agent_id), long);
+    await ownerMail(r, dm(main.agent_id), long, first.message_id);
     await drainDue(r.stub);
     // The isolate's pool full in its larger class, and no call waiting for it: the body's
     // read at the run's turn takes its units now or is refused `busy` (a transient refusal).

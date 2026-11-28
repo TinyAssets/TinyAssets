@@ -33,9 +33,9 @@ let made = 0;
 function settledRun(sql: SqlStorage, started: number | null, settled: number,
                     client: string | null = null): string {
   const id = `run_${(++made).toString(16).padStart(32, "0")}`;
-  sql.exec("INSERT INTO runs (id, agent, conversation, source, credential, state, initiator, " +
-             "client, unattended, created_at, started_at, settled_at) VALUES (?, 'main', ?, " +
-             "'claude-code', 'api_key', 'succeeded', ?, ?, 0, ?, ?, ?)",
+  sql.exec("INSERT INTO runs (id, agent, conversation, source, credential, place, state, " +
+             "initiator, client, unattended, created_at, started_at, settled_at) VALUES (?, " +
+             "'main', ?, 'claude-code', 'api_key', 'sandbox', 'succeeded', ?, ?, 0, ?, ?, ?)",
            id, `c_${"0".repeat(33)}`, client === null ? "owner" : "client", client,
            (started ?? settled) / S, started === null ? null : started / S, settled / S);
   return id;

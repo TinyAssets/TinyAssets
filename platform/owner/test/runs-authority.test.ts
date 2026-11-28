@@ -786,7 +786,7 @@ describe("the tier numbers", () => {
     // The platform sets the owner's tier paid: two sandboxes, so the lane starts it.
     await r.stub.tierSet({ owner: r.name, caller: PLATFORM_CALLER, origin: null },
                          { tier: "paid" });
-    await drainDue(r.stub);
+    await laneRuns(r);
     expect(await r.stub.agentStatus(r.bind(), { run_id: waiting.run_id }))
       .toMatchObject({ state: "running" });
     expect((await r.sql("SELECT authority FROM sandbox_leases ORDER BY authority"))
