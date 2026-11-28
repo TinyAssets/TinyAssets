@@ -63,14 +63,14 @@ flags, one session per variant, each told to run one command:
    the planted home token.
 6. **The founder's pronoun.** What #5864 added said "him" and "his" of the
    founder: the peer-agents skill's founder step, `REVIEW.md`'s authority line
-   ("read as theirs", fewer bytes), `review_post.py`'s comment reader, and
+   ("read as the founder's"), `review_post.py`'s comment reader, and
    `ship-code-review.md` item 6. `REVIEW.md`'s older founder-question paragraph
-   did too and is fixed with them.
+   did too; #5866 fixed it on main first, and its line is kept.
 
 ## Pins
 
 The skills aggregate drops from 39,383 to 39,379 B, `REVIEW.md` from 5,022 to
-5,019 B, and the aggregate total from 58,305 to 58,298: the added words are
+5,020 B, and the aggregate total from 58,305 to 58,299: the added words are
 paid for by shorter wording in the peer-agents skill.
 
 ## Probe

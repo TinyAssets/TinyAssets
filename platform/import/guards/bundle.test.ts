@@ -236,8 +236,8 @@ describe("the bundle builder", () => {
     // what refused.tar holds beside names, the links links.txt does not list.
     expect(readme).toContain("(copies, kept as they came: don't write to them)");
     expect(readme).not.toContain("read-only");
-    expect(readme).toContain("and links whose target is not UTF-8, which `links.txt` does not " +
-                             "list.");
+    expect(readme).toContain("links whose target is not UTF-8, which `links.txt` does not " +
+                             "list;");
     // Nothing secret travels: no credential vault, no engine HOME, no box secret.
     const all = readdirSync(join(bundle, "inline")).map((name) =>
       readFileSync(join(bundle, "inline", name)).toString("latin1")).join("\n");
@@ -304,6 +304,25 @@ describe("the bundle builder", () => {
     expect(readFileSync(Buffer.concat([at, slash, BAD_NAME])).toString()).toBe("odd");
     expect(readFileSync(Buffer.concat([at, slash, BAD_DIR, Buffer.from("/inside.md")])).toString())
       .toBe("kept in the tar");
+  });
+
+  it("carries a name a Windows computer cannot hold under a portable one, listed in a " +
+     "visible renamed.txt and said in the README, its bytes as they came", () => {
+    const { f, out, options } = setup();
+    const workspace = join(f.tree(ALICE), "novel", "workspace");
+    writeFileSync(join(workspace, "Chapter 1: Beginnings.md"), "it began");
+    buildBundles(f.copy, options);
+    const bundle = join(out, keyOf(ALICE));
+    const entries = manifest(bundle);
+    const renamed = `${I}/novel/workspace/Chapter 1- Beginnings.md`;
+    expect(bytesOf(bundle, entries.find((e) => e.path === renamed)!).toString()).toBe("it began");
+    expect(entries.some((e) => e.path.includes("Chapter 1:"))).toBe(false);
+    expect(bytesOf(bundle, entries.find((e) => e.path === `${I}/renamed.txt`)!).toString()).toBe(
+      "# Each name a Windows computer cannot hold, renamed so your files reach every device: " +
+      "its new path <- its old one.\n" +
+      `"${renamed}" <- "${I}/novel/workspace/Chapter 1: Beginnings.md"\n`);
+    const readme = bytesOf(bundle, entries.find((e) => e.path === `${I}/README.md`)!).toString();
+    expect(readme).toContain("`renamed.txt` lists the 1 file and folder name renamed here");
   });
 
   it("writes the excluded owner's bundle to the private folder alone, with the private record", () => {

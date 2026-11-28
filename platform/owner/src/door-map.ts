@@ -318,11 +318,13 @@ export type AnswerIn<H, D extends keyof DoorRows> =
 export interface DoorMethods<H> {
   /**
    * Read what is new for this agent in one call: its unacknowledged mail, oldest first, and the
-   * rows of the owner's rooms changed after a cursor, each with the head of its body. Acknowledge
-   * mail with mailbox_ack; a mail body cut to fit (truncated true) is read on with mailbox_read's
-   * body_offset and message_id; read a whole row with collection_get. An answer with reset true
-   * means a deletion past the cursor is no longer kept: read the rooms again whole, then go on from
-   * the cursor given. A connection has mail once it is a registered agent: file one with
+   * rows of the owner's rooms changed after a cursor, each with the head of its body. Mail has no
+   * cursor: it is read until acknowledged with mailbox_ack through a message's seq. rooms.cursor is
+   * the after to pass next; it may change while nothing new arrives, so pass the one the last
+   * answer gave. A mail body cut to fit (truncated true) is read on with mailbox_read's body_offset
+   * and message_id; read a whole row with collection_get. An answer with reset true means a
+   * deletion past the cursor is no longer kept: read the rooms again whole, then go on from the
+   * cursor given. A connection has mail once it is a registered agent: file one with
    * agent_register, for the owner to approve.
    */
   inboxDigest(binding: Binding, request: RequestIn<H, "inboxDigest">):

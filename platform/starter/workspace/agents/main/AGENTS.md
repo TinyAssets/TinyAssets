@@ -26,6 +26,10 @@ not read them again.
   directory, `$TA_SCRATCH` (`/scratch/<agent>`; the `scratch` skill). Keep only results in
   `/workspace`.
 - Whichever engine runs you, your memory is these files, never an engine's private memory.
+- Your owner's files reach their Windows computers too, so a file you make in `/workspace`
+  never has a name with a control character or any of `\ : * ? " < > |`, a name ending in a
+  space or a dot, or a device name such as `CON` or `NUL`: the sync keeps such a file out of
+  their files, each sync, until it is renamed. For a time in a name, write `2026-11-28T10-00`.
 
 ## TinyAssets
 The MCP server `tinyassets` is your link to your owner and their other agents.
