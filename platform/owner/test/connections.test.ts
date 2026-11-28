@@ -176,8 +176,10 @@ describe("connecting a pasted key", () => {
       [{ models: [models[0], models[0]] }, "invalid connection models"],
       [{ expires_at: Date.now() }, "an OAuth connection's expiry is epoch ms or null; a key " +
                                    "has none"],
-      [{ extra: 1 }, "invalid connection request"],
-      [{ egress: undefined }, "invalid connection request"],
+      [{ extra: 1 },
+       expect.stringMatching(/^invalid connection request: extra is not one of its fields; /)],
+      [{ egress: undefined }, expect.stringMatching(
+        /^invalid connection request: egress is undefined: send a value, or leave it out; /)],
       [{ egress: { base_url: "https://api.anthropic.com" } }, "invalid connection egress scope"],
       [{ egress: { ...scope, base_url: "https://api.openai.com" } },
        "invalid connection egress scope"],
@@ -186,7 +188,7 @@ describe("connecting a pasted key", () => {
            `/v1/${"p".repeat(200)}${i}`), methods: ["POST"] })) } },
        "invalid connection egress scope"],
     ] as const) {
-      expect((await failure(() => commit(extra))).message).toBe(message);
+      expect((await failure(() => commit(extra))).message).toEqual(message);
     }
     await r.sql("UPDATE connections SET pending_until = 1");
     expect((await failure(() => commit({}))).message).toBe("no pending connection at this version");
@@ -281,14 +283,14 @@ describe("an OAuth flow", () => {
       [{ ...base, kind: "api_key", revocable: true },
        "revocable is a boolean, and false for a pasted key"],
       [{ ...base, kind: "oauth2", redirect_uri: REDIRECT },
-       "invalid connection request"],
+       expect.stringMatching(/^invalid connection request: revocable is required; /)],
       [{ ...base, kind: "oauth2", revocable: "yes", redirect_uri: REDIRECT },
        "revocable is a boolean, and false for a pasted key"],
       [{ ...base, kind: "oauth2", revocable: true, redirect_uri: "http://tinyassets.io/cb" },
        "invalid redirect URI"],
     ] as const) {
       expect((await failure(() => r.stub.connectionPrepare(r.session(), request as never)))
-        .message).toBe(message);
+        .message).toEqual(message);
     }
     expect(await r.sql("SELECT id FROM connections")).toEqual([]);
     expect(await r.sql("SELECT flow FROM connection_flows")).toEqual([]);

@@ -213,7 +213,8 @@ describe("the owner export", () => {
       .toBe("only the owner may export everything it holds");
     expect((await failure(() => o.stub.ownerExport(o.bind(), {}))).code).toBe("refused");
     expect((await failure(() => o.stub.ownerExport(o.session(), { cursor: null, x: 1 } as never)))
-      .message).toBe("an export request is at most its cursor and its export_id");
+      .message).toBe("an export request is at most its cursor and its export_id: x is not one " +
+                     "of its fields; its fields are cursor, export_id");
   });
 
   it("holds every table of the schema to exported or kept out, and every column decided",

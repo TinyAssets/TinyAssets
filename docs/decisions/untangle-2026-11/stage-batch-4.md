@@ -205,7 +205,12 @@ takes one at most 600 s old). Not changed: WorkOS's settings. Checked live, owed
   - Etag-held writes and the two resends with a client's id were marked not idempotent;
     `contract/guards/tools.test.ts`'s lists repeated the old values, and are the audited ones now.
 - **Tests.** The tests that pinned a bare field refusal (`toBe("invalid ledger request")`) now
-  hold the field it names; a number refused by both digests and by a pull and a history is
+  hold the field it names, each still refused: among them a registration applied with no digest
+  (`doors/test/app-routes.test.ts`), a connection's commit with an unknown or undefined field and
+  an OAuth prepare with no `revocable` (`owner/test/connections.test.ts`, whose other callers of
+  `fields` are the connection doors' own), and an export request with a field it does not take
+  (`owner/test/export.test.ts`; an outside client and a call without the session are refused as
+  before). A number refused by both digests and by a pull and a history is
   now 0 read from the start and 7 refused; the refusal-line tests hold the new lines.
   `doors/test/stale-tools.test.ts` is the founder's path end to end over `/mcp`.
 
