@@ -13,7 +13,9 @@ import { classProblems, configProblems as ruleProblems, configTests, exactProble
 import { type Config, platformConfigs, workerSources } from "../../ci/kit/sources";
 import { wranglerKeys } from "../../ci/wrangler";
 
-import { BOUND_KEYS, type Bound, CONFIG, ENV_KEYS, LIMITS, RING_QUEUES, SERVICES } from "./rules";
+import {
+  BOUND_KEYS, BOUND_QUEUES, type Bound, CONFIG, ENV_KEYS, LIMITS, SERVICES,
+} from "./rules";
 
 /** Where a kind's bindings sit when the kind nests them: a namespace's, a queue's producers. */
 const NESTED: Readonly<Record<string, string>> = Object.freeze({
@@ -60,17 +62,17 @@ export function ownProblems(config: Config): string[] {
   return problems;
 }
 
-/** Each queue a bound Worker produces onto that is not a ring (`RING_QUEUES`). */
-export function ringProblems(config: Config): string[] {
+/** Each queue a bound Worker produces onto that is not one it may (`BOUND_QUEUES`). */
+export function queueProblems(config: Config): string[] {
   return (bindingsOf(config, "queues") ?? [])
-    .filter((producer) => !RING_QUEUES.includes(String(producer["queue"])))
-    .map((producer) => `it produces onto ${String(producer["queue"])}, not a ring`);
+    .filter((producer) => !BOUND_QUEUES.includes(String(producer["queue"])))
+    .map((producer) => `it produces onto ${String(producer["queue"])}, not a ring or the pager`);
 }
 
 /**
  * Each way a bound Worker's config reaches further than `allowed` lets it, whatever its own
  * rules say: a key that binds anything but the kinds allowed, a count other than the one
- * allowed, a namespace of a class not its own, or a queue that is not a ring.
+ * allowed, a namespace of a class not its own, or a queue that is not a ring or the pager.
  */
 export function boundProblems(config: Config, allowed: Bound): string[] {
   const kinds = Object.keys(allowed.bindings);
@@ -87,7 +89,7 @@ export function boundProblems(config: Config, allowed: Bound): string[] {
   if (classes) {
     problems.push(...ownProblems(config));
   }
-  return [...problems, ...ringProblems(config)];
+  return [...problems, ...queueProblems(config)];
 }
 
 /**
@@ -451,6 +453,9 @@ describe("the owner's own hold on the Workers it binds, whatever their rules say
     ["SANDBOX", "a second KV namespace", { kv_namespaces: [
       ...(CONFIGS.get("sandbox")!["kv_namespaces"] as Config[]), { binding: "KV", id: "x" }] }],
     ["SANDBOX", "no ring", { queues: undefined }],
+    ["SANDBOX", "its pager's producer onto the erasure queue", { queues: { producers: [
+      (CONFIGS.get("sandbox")!["queues"] as { producers: Config[] }).producers[0]!,
+      { binding: "PAGES", queue: erasure }] } }],
     ["SANDBOX", "a producer onto another queue as well", { queues: { producers: [
       ...(CONFIGS.get("sandbox")!["queues"] as { producers: Config[] }).producers,
       { binding: "OUT", queue: "other" }] } }],

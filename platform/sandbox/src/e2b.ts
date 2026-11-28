@@ -26,6 +26,25 @@ export function noRoom(error: unknown): boolean {
     || error.code === "sandbox_capacity_unavailable");
 }
 
+/**
+ * E2B's `429` to one more running sandbox, a create's or a resume's, with no `Retry-After`:
+ * the team is at its plan's limit of concurrent sandboxes (e2b-dev/infra
+ * `orchestrator/create_join.go`, read 2026-11-28: "you have reached the maximum number of
+ * concurrent E2B sandboxes", no `error_code`, no `Retry-After`). E2B's API rate limiter's `429`
+ * carries `Retry-After`, and stays a plain `E2bError`: the run waits all the same (`noRoom`).
+ */
+export class AtLimit extends E2bError {
+  constructor(from: E2bError) {
+    super(from.status, from.code, from.message, from.retryAfter);
+  }
+}
+
+/** `error`, made `AtLimit` when it is E2B's `429` at the concurrency limit. */
+function atLimit(error: unknown): unknown {
+  return error instanceof E2bError && error.status === 429 && error.retryAfter === null
+    ? new AtLimit(error) : error;
+}
+
 /** What the platform API tells of one sandbox. */
 export interface SandboxInfo {
   readonly sandboxID: string;
@@ -64,8 +83,9 @@ export function runtimeE2b(key: string, until: number): E2b {
 export class E2b extends E2bTransport {
   /**
    * A new sandbox from `template`, its network and its timeout, paused on timeout with its
-   * memory. `secure`: envd answers only a caller with the sandbox's envd token (without it,
-   * anything that reaches envd could run commands as root, undoing the per-run users).
+   * memory; E2B's concurrency `429` thrown `AtLimit`. `secure`: envd answers only a caller
+   * with the sandbox's envd token (without it, anything that reaches envd could run commands
+   * as root, undoing the per-run users).
    */
   async create(request: { template: string; timeoutS: number; network: NetworkDocument;
                           metadata: Readonly<Record<string, string>> }): Promise<Handle> {
@@ -73,7 +93,7 @@ export class E2b extends E2bTransport {
       templateID: request.template, timeout: request.timeoutS, secure: true, autoPause: true,
       autoPauseMemory: true, autoResume: { enabled: false }, network: request.network,
       metadata: request.metadata,
-    }, [201, 200]);
+    }, [201, 200]).catch((error: unknown) => { throw atLimit(error); });
     return created(json);
   }
 
@@ -108,7 +128,10 @@ export class E2b extends E2bTransport {
     }
   }
 
-  /** Resume it if paused (memory restored), its timeout at least `timeoutS` from now. */
+  /**
+   * Resume it if paused (memory restored), its timeout at least `timeoutS` from now. E2B's
+   * concurrency `429` is thrown `AtLimit`, as a create's is.
+   */
   async connect(id: string, timeoutS: number): Promise<Handle | null> {
     try {
       return created((await this.api("POST", `/v2/sandboxes/${sandboxId(id)}/connect`,
@@ -117,7 +140,7 @@ export class E2b extends E2bTransport {
       if (error instanceof E2bError && error.status === 404) {
         return null;
       }
-      throw error;
+      throw atLimit(error);
     }
   }
 

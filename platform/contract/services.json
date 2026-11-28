@@ -41,6 +41,7 @@
     "ERASURES": "queues#OwnerMessage",
     "IMPORTS": "import-message#ImportMessage",
     "OPERATOR": "operator-message#OperatorMessage",
+    "PAGES": "canary#Page",
     "RING": "queues#OwnerMessage"
   }
 }

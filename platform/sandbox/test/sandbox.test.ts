@@ -80,6 +80,7 @@ interface Seen {
   files: Record<string, string>;
   commands: { sandbox: string; argv: string[]; runner: string | null; user: string }[];
   rings: { owner: string }[];
+  pages: { title: string; message: string; urgent: boolean }[];
   held: string[];
 }
 
@@ -661,6 +662,117 @@ describe("the platform's line", () => {
     expect(await stub(who).start(start({ run: `run_${hex(32, "4")}`, tokens: null,
                                         network: null }))).toEqual({ started: true });
   });
+});
+
+describe("the founder's pages of the room", () => {
+  /** The pages the fake saw whose message names `ceiling` as the record's. */
+  const pagesAt = (state: Seen, ceiling: number) => state.pages.filter((page) =>
+    page.message.includes(`of the ${ceiling} running sandboxes`)
+    || page.message.includes(`record's ${ceiling} taken`));
+  /** What every page asks the founder to do. */
+  const RAISE = "Upgrade the E2B plan, then raise sandbox_concurrency_ceiling to the new " +
+    "plan's limit with the deploy kit's mode control";
+  const NEAR = "TinyAssets: E2B sandboxes at 80% of the ceiling";
+  const FULL = "TinyAssets: E2B sandboxes at the ceiling";
+
+  it("pages at 80% and at all of the ceiling, once a day each, again once it is raised",
+     async () => {
+    // Ceilings above every other this file reads: the line is one for the platform, and a
+    // told page stands a day against any ceiling at or below its own.
+    await control({ ...OPEN, ...NUMBERS, sandbox_concurrency_ceiling: 105 });
+    await e2b("/script", { others: 103, signin: { "claude-code": 0 } });
+    expect(await stub(owner()).start(start())).toEqual({ started: true });
+    const [near] = pagesAt(await seenOnce((state) => pagesAt(state, 105).length === 1,
+                                          "the page at 80%"), 105);
+    expect(near).toEqual({ title: NEAR, urgent: false,
+                           message: expect.stringMatching(/^104 of the 105 running sandboxes /) });
+    expect(near!.message).toContain(RAISE);
+    expect(await stub(owner()).start(start())).toEqual({ started: true });
+    await seenOnce((state) => pagesAt(state, 105).length === 2, "the page at the ceiling");
+    // Full: the next start waits, and its reading tells nothing new the same day.
+    const waiter = owner();
+    expect(await stub(waiter).start(start())).toEqual({ started: false,
+                                                        code: "sandbox_waiting" });
+    // Raised in the record (the act each page asks for): told again, at the new ceiling.
+    await control({ ...OPEN, ...NUMBERS, sandbox_concurrency_ceiling: 106 });
+    expect(await stub(waiter).start(start())).toEqual({ started: true });
+    const state = await seenOnce((each) => pagesAt(each, 106).length === 1,
+                                 "the page at the raised ceiling");
+    // The waiter's reading at 105 was sent before the page at 106, on the one queue: no page.
+    expect([...pagesAt(state, 105), ...pagesAt(state, 106)].map((page) => page.title))
+      .toEqual([NEAR, FULL, FULL]);
+    expect(pagesAt(state, 106)[0]!.message)
+      .toMatch(/^106 of the 106 running sandboxes .*: the next run waits/);
+  });
+
+  it("pages at once when E2B refuses one more running sandbox, the run waiting", async () => {
+    await control({ ...OPEN, ...NUMBERS, sandbox_concurrency_ceiling: 107 });
+    await e2b("/script", { full: true });
+    expect(await stub(owner()).start(start())).toEqual({ started: false,
+                                                        code: "sandbox_waiting" });
+    const [page] = pagesAt(await seenOnce((state) => pagesAt(state, 107).length === 1,
+                                          "the refusal's page"), 107);
+    expect(page).toEqual({ title: "TinyAssets: E2B refused a sandbox", urgent: false,
+                           message: expect.stringMatching(new RegExp(
+                             "^E2B refused one more running sandbox at its concurrency limit " +
+                             "\\(HTTP 429\\) with 0 of ")) });
+    expect(page!.message).toContain(RAISE);
+  });
+
+  it("takes E2B's rate-limit 429 (its Retry-After) for no refusal: the run waits, unpaged",
+     async () => {
+    await control({ ...OPEN, ...NUMBERS, sandbox_concurrency_ceiling: 108 });
+    await e2b("/script", { paced: true });
+    const who = owner();
+    expect(await stub(who).start(start())).toEqual({ started: false, code: "sandbox_waiting" });
+    // Then the concurrency refusal, with another count, so the page names which reading sent it.
+    await e2b("/script", { paced: false, full: true, others: 1 });
+    expect(await stub(who).start(start())).toEqual({ started: false, code: "sandbox_waiting" });
+    const state = await seenOnce((each) => pagesAt(each, 108).length > 0, "the refusal's page");
+    expect(pagesAt(state, 108).map((page) => page.message.split(" taken")[0])).toEqual([
+      "E2B refused one more running sandbox at its concurrency limit (HTTP 429) with 1 of the " +
+      "control record's 108"]);
+  });
+
+  it("tells a page once however many read it at once, and again a day on while it holds",
+     async () => {
+    // A line of its own, read directly: the day passes on the fake clock.
+    const line = env.LINE.getByName(crypto.randomUUID());
+    const full = { taken: 9, ceiling: 9, refused: false };
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      await Promise.all(Array.from({ length: 8 }, () => line.read(full)));
+      await seenOnce((state) => pagesAt(state, 9).length === 1, "the page at the ceiling");
+      await line.read(full);
+      vi.setSystemTime(Date.now() + 24 * 3600_000);
+      await line.read(full);
+      // A last page at another ceiling, sent after every read above on the one queue.
+      await line.read({ taken: 10, ceiling: 10, refused: false });
+      const state = await seenOnce((each) => pagesAt(each, 10).length === 1, "the last page");
+      expect(pagesAt(state, 9).map((page) => page.title)).toEqual([FULL, FULL]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([["80% of it", 13, NEAR], ["all of it", 17, FULL]] as const)(
+    "tells %s again at once at a raised ceiling, never at a stale lower one",
+    async (_what, ceiling, title) => {
+      // A line of its own. Just after a raise, starts read the old ceiling and the new one in
+      // turn (KV's edge cache): the old one again tells nothing.
+      const line = env.LINE.getByName(crypto.randomUUID());
+      const at = (each: number) => ({ taken: title === FULL ? each : 13, ceiling: each,
+                                      refused: false });
+      await line.read(at(ceiling + 1));
+      await line.read(at(ceiling + 2));
+      await line.read(at(ceiling + 1));
+      // A last page at a ceiling raised again, sent after every read above on the one queue.
+      await line.read(at(ceiling + 3));
+      const state = await seenOnce((each) => pagesAt(each, ceiling + 3).length === 1,
+                                   "the last page");
+      expect([...pagesAt(state, ceiling + 1), ...pagesAt(state, ceiling + 2)]
+        .map((page) => page.title)).toEqual([title, title]);
+    });
 });
 
 describe("cancel and release", () => {

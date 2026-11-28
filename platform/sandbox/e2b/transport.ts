@@ -30,18 +30,27 @@ export const E2B_API = "https://api.e2b.app";
 export const E2B_ENVD = "https://sandbox.e2b.app";
 const ENVD_PORT = 49983;
 
-/** E2B answered other than the call expects: its status, and E2B's `error_code` if it gave one. */
+/**
+ * E2B answered other than the call expects: its status, E2B's `error_code` if it gave one, and
+ * its `Retry-After` if it sent one. E2B's API rate limiter sends `Retry-After` with its `429`
+ * (e2b-dev/infra `middleware/ratelimit/ratelimit.go`, read 2026-11-28); its refusal of one
+ * more running sandbox at the team's concurrency limit sends none
+ * (`orchestrator/create_join.go`). An error no answer of E2B's carries has neither.
+ */
 export class E2bError extends Error {
   override readonly name = "E2bError";
   readonly status: number;
   readonly code: string | null;
+  readonly retryAfter: string | null;
 
   // Fields, not parameter properties: Node's type stripping, which runs this file in the
   // deploy kit, takes no parameter property.
-  constructor(status: number, code: string | null, message: string) {
+  constructor(status: number, code: string | null, message: string,
+              retryAfter: string | null = null) {
     super(message);
     this.status = status;
     this.code = code;
+    this.retryAfter = retryAfter;
   }
 }
 
@@ -186,7 +195,7 @@ export class E2bTransport {
         code = null;
       }
       throw new E2bError(response.status, code, `E2B ${method} ${path.split("?")[0]} answered ${
-        response.status}`);
+        response.status}`, response.headers.get("Retry-After"));
     }
     return { status: response.status, json: text === "" ? null : JSON.parse(text),
              headers: response.headers };

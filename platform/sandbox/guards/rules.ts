@@ -4,11 +4,13 @@
  * allowance for `SANDBOX` (`owner/guards/rules.ts`).
  *
  * Its config binds its own two classes' namespaces, the control record's namespace and the
- * ring queue's producer, and nothing else (no `OWNER`, no service, no bucket, no consumer,
- * no route), carries `global_fetch_strictly_public` and `disable_ctx_exports`, and declares
- * its one secret by name. The ring's one consumer, the doors Worker, turns `{owner}` into that
- * owner's `sandboxRung` (its waiting runs started again through their whole admission) and
- * nothing else: a ring grants nothing. Its build makes the runner it ships, imported as data.
+ * ring's and the pager's queue producers, and nothing else (no `OWNER`, no service, no bucket,
+ * no consumer, no route), carries `global_fetch_strictly_public` and `disable_ctx_exports`,
+ * and declares its one secret by name. The ring's one consumer, the doors Worker, turns
+ * `{owner}` into that owner's `sandboxRung` (its waiting runs started again through their
+ * whole admission) and nothing else: a ring grants nothing. The pager's, the doors too, sends
+ * each page to the founder's pager, so the founder is paged with no pager key here. Its build
+ * makes the runner it ships, imported as data.
  * The queue's and the namespace's names, the build and its rules are the config's own.
  */
 import type { ConfigRules } from "../../ci/kit/config";
@@ -28,7 +30,7 @@ export const CONFIG: ConfigRules = Object.freeze({
   /** The template it starts, pinned (`template.test.ts` holds its tag). */
   vars: Object.freeze({ E2B_TEMPLATE: null }),
   kv: Object.freeze(["CONTROL"]),
-  queues: Object.freeze({ producers: Object.freeze(["RING"]), consumes: false }),
+  queues: Object.freeze({ producers: Object.freeze(["RING", "PAGES"]), consumes: false }),
 });
 
 /**

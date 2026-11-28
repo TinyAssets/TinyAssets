@@ -16,10 +16,12 @@
  *    create is one more running sandbox: it waits its turn in the platform's line
  *    (`slots.ts`), and past `sandbox_concurrency_ceiling` (E2B's own team count) or refused
  *    by E2B for room, the run waits (`sandbox_waiting`) until the doorbell rings, never
- *    refused. Every resume runs `prepare` again (the lockdown re-checked, not assumed), and
- *    its row says whether that ended (`prepared`, cleared before the resume is sent): a start
- *    that finds the sandbox running unprepared (a fault after its create, resume or adoption,
- *    or a resume whose answer never came) prepares it first. A
+ *    refused. What it read of the room (E2B's count, the slots renewals hold, its own, and
+ *    E2B's refusal) goes to the line, which pages the founder by it. Every resume runs
+ *    `prepare` again (the lockdown re-checked, not assumed), and its row says whether that
+ *    ended (`prepared`, cleared before the resume is sent): a start that finds the sandbox
+ *    running unprepared (a fault after its create, resume or adoption, or a resume whose
+ *    answer never came) prepares it first. A
  *    start that opened the lease (`tokens`) applies its network whole and hands the runner
  *    its two secrets, the sync token and its own (`/var/lib/ta/lease.json`, in the root-only
  *    state directory), never the egress token, which the network's transform carries. A
@@ -123,7 +125,7 @@ import { type AnswerFields, ANSWERS, CARRY_FILE, CARRY_MAX_BYTES, type CarryAnsw
          type OwnCommand, type QuietAnswer, SPEAKS, type SigninDoc, type StartDoc,
          type StateAnswer, type WorkerCommand } from "../runner/protocol";
 
-import { type E2b, noRoom, runtimeE2b, type SandboxInfo } from "./e2b";
+import { AtLimit, type E2b, noRoom, runtimeE2b, type SandboxInfo } from "./e2b";
 import { runnerBytes, runnerDigest } from "./runner-bytes";
 import { CONTROL_MIGRATIONS } from "./schema";
 import type { SandboxEnv } from "./env";
@@ -647,6 +649,21 @@ export class SandboxControl extends DurableObject<SandboxEnv> {
     }
   }
 
+  /**
+   * A start's reading of the room given to the line, which pages the founder at what it tells
+   * (`slots.ts`): `taken` and E2B's refusal against the ceiling the start read. Logged on
+   * fault, never failing the start: the next start's reading tells it again.
+   */
+  async #read(taken: number | null, ceilings: SandboxCeilings, refused: boolean):
+      Promise<void> {
+    try {
+      await this.#slots().read({ taken, ceiling: ceilings.concurrency_ceiling, refused });
+    } catch (error) {
+      console.error("the sandbox line did not take a start's reading of the room; the next " +
+                    "start's tells it again", error);
+    }
+  }
+
   /** A sandbox of the platform's paused or ended: the line's first is rung (logged on fault). */
   async #freed(): Promise<void> {
     try {
@@ -1016,14 +1033,21 @@ export class SandboxControl extends DurableObject<SandboxEnv> {
     if (!turn) {
       return wait();
     }
+    // What is taken of the room, once E2B's count is read: the line pages the founder by it.
+    let taken: number | null = null;
     try {
-      if (!roomForOne(await e2b.running(), reserved, ceilings.concurrency_ceiling)) {
+      const count = await e2b.running();
+      taken = count === null ? null : count + reserved;
+      if (!roomForOne(count, reserved, ceilings.concurrency_ceiling)) {
+        await this.#read(taken, ceilings, false);
         return await wait();
       }
+      const got = taken === null ? null : taken + 1;
       if (found !== null) {
         const handle = await this.#resume(row!, found, network, ceilings);
         if (handle !== null) {
           await this.#took();
+          await this.#read(got, ceilings, false);
           return { handle };
         }
         if (network === null) {
@@ -1042,6 +1066,7 @@ export class SandboxControl extends DurableObject<SandboxEnv> {
                        Date.parse(info.endAt), created.sandboxID);
       }
       await this.#took();
+      await this.#read(got, ceilings, false);
       // The template holds no runner: this Worker's, installed before its first command.
       const box = { ...created, runner: this.#digest };
       await this.#install(box);
@@ -1049,6 +1074,9 @@ export class SandboxControl extends DurableObject<SandboxEnv> {
       return { handle: box };
     } catch (error) {
       if (noRoom(error)) {
+        if (error instanceof AtLimit) {
+          await this.#read(taken, ceilings, true);
+        }
         return wait();
       }
       throw error;

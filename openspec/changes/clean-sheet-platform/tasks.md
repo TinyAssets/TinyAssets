@@ -742,17 +742,21 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
   `dry-run-queue.md`).
 - [x] The platform's canary and one alert path, as d3 §J2 and §J3 design them (R6; X5,
   `x5.md`). Live from `routes` (§9 step 13).
-- [ ] The E2B team's ceiling, told before it is reached (founder, 2026-11-28: "we will need
-  a way of knowing when we hit this limit so we can upgrade then"): the canary's alarm
-  (`platform/deploy/alarm.ts`) reads the team's live sandboxes (E2B's
-  `/teams/{id}/metrics/max`) against the control record's `sandbox_concurrency_ceiling` and
-  pages the founder through `contract/canary.json`'s pager at 80% and at 100%; a create E2B
-  refuses for concurrency pages at once. Researched first: where the refusal is read
-  (`sandbox/src/slots.ts`, or the sandbox Worker's logs) (`untangle/sandbox-ceiling-alert`).
-- [ ] The canary's alerts for what is only log lines today (list3 P18): `sandbox_waiting`,
+- [x] The E2B team's ceiling, told before it is reached (founder, 2026-11-28: "we will need
+  a way of knowing when we hit this limit so we can upgrade then"): each start reads E2B's
+  running count (`X-Total-Running`) against the control record's
+  `sandbox_concurrency_ceiling`, the one place the two meet, and the sandbox line
+  (`sandbox/src/slots.ts`) pages the founder through `contract/canary.json`'s pager at 80% and
+  at 100% of it, and at once when E2B refuses one more running sandbox (its `429` with no
+  `Retry-After`), each again daily while it holds and at once at a raised ceiling, on the pager
+  queue the doors send (`doors/src/pager.ts`). The canary's alarm reads
+  neither the live record nor the refusal (`untangle-2026-11/sandbox-ceiling-alert.md`).
+- [ ] The canary's alerts for what is only log lines today (list3 P18):
   `sandbox_renewal_refused`, `sandbox_runner_mismatch`, `sandbox_move_stuck` (a template move
   that failed three tries in a row, `untangle-2026-11/template-move.md`) and `exceededMemory`
-  (E2B's team metrics against the ceiling are the item above). Reading the logs needs a
+  (`sandbox_waiting` at the ceiling pages: the item above). The sandbox Worker's three can page
+  on its pager queue (`PAGES`), with no log reader; `exceededMemory` is Cloudflare's, and
+  reading the logs needs a
   read-only Cloudflare token (Workers Observability Read), not the deploy token. E2B's credit
   and spend have no API. (The off-account copy's alarm past two nights is built: `x7.md`.)
 - [x] The deletion-jobs step before `admit` (§9 step 11; d3 §C4).

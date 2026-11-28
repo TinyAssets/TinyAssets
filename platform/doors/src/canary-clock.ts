@@ -12,12 +12,14 @@
  *   logged and the tick fails, so the Worker's own logs hold it. On the ticks of each hour's
  *   first ten minutes and of its second half's (`:00` and `:30` at this schedule) the founder
  *   is paged directly, when the pager's keys are set: GitHub can open no issue then, and a
- *   page every tick would wake the founder six times an hour for one dead token.
+ *   page every tick would wake the founder six times an hour for one dead token. The page
+ *   is the doors' one way to the pager (`pager.ts`).
  */
-import { DISPATCH, PAGER, dispatchRequest, pageForm } from "../../contract/src/canary";
+import { DISPATCH, dispatchRequest } from "../../contract/src/canary";
 
 import { namedSecret } from "./config";
 import type { DoorsEnv } from "./env";
+import { pageFounder } from "./pager";
 
 /** Whether the tick at `scheduledTime` pages a failed dispatch: twice an hour. */
 function pages(scheduledTime: number): boolean {
@@ -40,17 +42,13 @@ export async function canaryClock(env: DoorsEnv, scheduledTime: number): Promise
   } catch (error) {
     failed = `the dispatch of ${DISPATCH.workflow} reached no answer: ${(error as Error).message}`;
   }
-  const user = namedSecret(env, PAGER.user);
-  const key = namedSecret(env, PAGER.token);
-  if (pages(scheduledTime) && user !== null && key !== null) {
-    const page = pageForm({ user, token: key }, {
+  if (pages(scheduledTime)) {
+    const paged = await pageFounder(env, {
       title: "TinyAssets: the platform canary is not running", urgent: false,
       message: `${failed}. No canary run checks the platform until it is fixed: a 401 or 403 ` +
                `is the token (renew ${DISPATCH.token}), anything else GitHub.` });
-    const paged = await fetch(PAGER.url, page).then((answer) => String(answer.status),
-                                                    (error: Error) => error.message);
-    if (paged !== "200") {
-      failed += `; the page failed too (${paged})`;
+    if (typeof paged === "object") {
+      failed += `; the page failed too (${paged.failed})`;
     }
   }
   throw new Error(failed);

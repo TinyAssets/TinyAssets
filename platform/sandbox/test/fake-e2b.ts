@@ -2,8 +2,8 @@
  * A fake E2B, in tests only: the platform API (`api.e2b.app`) and envd (`sandbox.e2b.app`)
  * as `sandbox/e2b/transport.ts` speaks them, in the field names of E2B's OpenAPI document, with
  * sandboxes held in memory. The tests script it and read back what it received at
- * `https://fake.test/*` (through the `E2B` service binding). It is also the ring queue's
- * consumer in tests, recording each ring.
+ * `https://fake.test/*` (through the `E2B` service binding). It is also the ring's and the
+ * pager's queue consumer in tests, recording each ring and each page.
  *
  * The runner's loader (`/usr/local/bin/ta-runner`, `template/ta-runner`) as the template
  * bakes it: a sandbox holds no runner until one is uploaded to the loader's incoming path and
@@ -61,6 +61,8 @@ interface Script {
   busy: number;
   /** A create or resume answered 429 (E2B's concurrency limit). */
   full: boolean;
+  /** A create answered 429 with `Retry-After` (E2B's API rate limit). */
+  paced: boolean;
   /** What the next pause saves. */
   pauseMode: "full" | "filesystem";
   /** The list answers with no `X-Total-Running`. */
@@ -102,6 +104,8 @@ const fake = {
   incoming: new Map<string, string>(),
   commands: [] as { sandbox: string; argv: string[]; runner: string | null; user: string }[],
   rings: [] as unknown[],
+  /** Each page the line sent the founder (`PAGER`, the pager queue's name). */
+  pages: [] as unknown[],
   /** The commands held now (`hold`), each let go by `/release` or a reset. */
   held: [] as { command: string }[],
   script: null as unknown as Script,
@@ -120,9 +124,10 @@ function reset(): void {
   fake.incoming.clear();
   fake.commands = [];
   fake.rings = [];
+  fake.pages = [];
   fake.held = [];
   fake.script = { signin: {}, state: { live: 1, quiet: false }, others: 0, busy: 0,
-                  full: false, pauseMode: "full", noCount: false, down: 0,
+                  full: false, paced: false, pauseMode: "full", noCount: false, down: 0,
                   refuseResume: false, broken: null, tampered: null,
                   protocol: (env as unknown as { RUNNER_PROTOCOL: number }).RUNNER_PROTOCOL,
                   room: null, lost: null, killLost: false, createLost: false,
@@ -234,6 +239,10 @@ async function api(request: Request, url: URL): Promise<Response> {
   if (request.method === "POST" && first === "v2" && second === "sandboxes" && !third) {
     if (fake.script.full) {
       return Response.json({ code: 429, message: "concurrency" }, { status: 429 });
+    }
+    if (fake.script.paced) {
+      return Response.json({ code: 429, message: "Rate limit exceeded" },
+                           { status: 429, headers: { "Retry-After": "1" } });
     }
     const b = body as { templateID: string; timeout: number; network: unknown; secure: boolean;
                         metadata: Record<string, string> };
@@ -480,15 +489,17 @@ export default {
       return Response.json({ sandboxes: [...fake.sandboxes.values()].map((box) => ({
                                ...box, runners: [...box.runners] })), calls: fake.calls,
                              files: Object.fromEntries(fake.files), commands: fake.commands,
-                             rings: fake.rings, held: fake.held.map((each) => each.command) });
+                             rings: fake.rings, pages: fake.pages,
+                             held: fake.held.map((each) => each.command) });
     }
     return new Response(`the sandbox Worker reached ${url.host}, which is not E2B`,
                         { status: 599 });
   },
-  /** The ring queue's consumer, in tests: each ring recorded. */
+  /** The ring's and the pager's queue consumer, in tests: each ring and each page recorded. */
   async queue(batch: MessageBatch<unknown>): Promise<void> {
+    const pager = (env as unknown as { PAGER: string }).PAGER;
     for (const message of batch.messages) {
-      fake.rings.push(message.body);
+      (batch.queue === pager ? fake.pages : fake.rings).push(message.body);
       message.ack();
     }
   },
