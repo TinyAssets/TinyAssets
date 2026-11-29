@@ -1,6 +1,6 @@
-// The desktop window's page: what the app's main process says the owner's sign-in and state
-// are (`window.ts` `View`), shown read-only, and the owner's four acts. It holds no token and
-// reaches nothing but the preload's calls; every value is set as text.
+// The desktop window's page: what the app's main process says the owner's sign-in, state and
+// this computer's pairing are (`window.ts` `View`), shown read-only, and the owner's acts. It
+// holds no token and reaches nothing but the preload's calls; every value is set as text.
 "use strict";
 
 const main = document.getElementById("main");
@@ -77,6 +77,51 @@ function runs({ runs: rows }) {
           h("td", {}, run.engine)))))));
 }
 
+/**
+ * Where a paired computer's link stands, in plain words (`link.ts` `LinkState`): a revoked
+ * one is never shown paired, since the app forgets it then (`pairing.ts`).
+ */
+const LINK = Object.freeze({
+  online: () => "Online: your agents can run here while it is on.",
+  connecting: () => "Connecting…",
+  offline: (link) => `Offline: ${link.said}. Trying again shortly.`,
+});
+
+/** This computer's pairing: paired, being paired, or not, and the owner's acts on it. */
+function computer({ device }, signedIn) {
+  const title = h("h2", {}, "This computer");
+  if (device.state === "pairing") {
+    return h("section", {}, title,
+      h("p", {}, "Approve this computer in TinyAssets, in the page your browser opened. It " +
+        "shows the code ", h("code", {}, device.user_code), "."),
+      h("p", { class: "muted" }, `If no page opened, go to ${device.verification_uri} and ` +
+        "approve the code there."),
+      act("Cancel pairing", () => window.tinyassets.cancelPairing(), true));
+  }
+  if (device.state === "paired") {
+    return h("section", {}, title,
+      h("p", {}, `Paired as ${device.name}.`),
+      h("p", { class: device.link.kind === "online" ? "good" : "muted" },
+        LINK[device.link.kind](device.link)),
+      device.kept ? null : h("p", { class: "muted" }, "Your keychain has not kept this " +
+        "pairing yet, so quitting the app now would unpair this computer."),
+      !signedIn ? h("p", { class: "muted" }, "To unpair it, sign in, or remove it in " +
+          "TinyAssets under Your computers.")
+        : device.mine ? act("Unpair", () => window.tinyassets.unpair(), true)
+          : h("p", { class: "muted" }, "Checking that this computer is this account's."));
+  }
+  const said = device.said === null ? null : h("p", { class: "bad", role: "alert" }, device.said);
+  if (!signedIn) {
+    return said === null ? null : h("section", {}, title, said);
+  }
+  return h("section", {}, title, said,
+    device.keychain
+      ? [h("p", {}, "Pair this computer to run your agents on it while it is on."),
+         act("Pair this computer", () => window.tinyassets.pair())]
+      : h("p", { class: "muted" }, "This computer has no keychain TinyAssets can keep its " +
+          "key in, so it cannot be paired."));
+}
+
 function paint(...children) {
   main.replaceChildren(h("h1", {}, "TinyAssets"), ...children.flat());
 }
@@ -99,10 +144,12 @@ async function render() {
     paint(said(view),
           h("p", {}, "Sign in to use TinyAssets on this computer. Signing in opens your browser."),
           act("Sign in", () => window.tinyassets.signIn()),
-          keptNote(view));
+          keptNote(view),
+          computer(view, false));
     return;
   }
   paint(said(view),
+        computer(view, true),
         view.account === null ? null : plan(view.account),
         view.runs === null ? null : runs(view.runs),
         h("p", {}, act("Open TinyAssets", () => window.tinyassets.openApp()),

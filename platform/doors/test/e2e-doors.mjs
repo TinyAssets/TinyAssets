@@ -34,9 +34,11 @@ const FIRST_PARTY = [WEB_CLIENT, DESKTOP_CLIENT];
 export const HAND_OFF_HOSTS = Object.freeze(["upstream.test", "auth.test"]);
 
 /**
- * The hand-off hosts' Worker: the identity provider signs `WHO` in at once, its code the
- * fake AuthKit's (`fake-providers.ts`'s `signInCode`), and the test source's authorization
- * server approves (`fake-providers.ts` takes `good-code`); each sends the browser back.
+ * The hand-off hosts' Worker: the identity provider signs `WHO` in at once, or the owner its
+ * own session cookie `who` names, as a real provider signs in whoever is signed in to it (a
+ * test's second owner on one computer), its code the fake AuthKit's (`fake-providers.ts`'s
+ * `signInCode`), and the test source's authorization server approves (`fake-providers.ts`
+ * takes `good-code`); each sends the browser back.
  */
 const HAND_OFF = `
 export default {
@@ -45,7 +47,8 @@ export default {
     const back = new URL(url.searchParams.get("redirect_uri") ?? "${ORIGIN}/");
     const state = url.searchParams.get("state") ?? "";
     if (url.hostname === "upstream.test" && url.pathname === "/authorize") {
-      const signIn = JSON.stringify({ subject: env.WHO,
+      const named = /(?:^|; )who=([^;]+)/.exec(request.headers.get("Cookie") ?? "");
+      const signIn = JSON.stringify({ subject: named === null ? env.WHO : named[1],
         authenticated_at: Math.floor(Date.now() / 1000) - 5,
         challenge: url.searchParams.get("code_challenge") });
       const code = btoa(signIn).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
