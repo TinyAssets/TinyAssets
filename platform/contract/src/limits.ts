@@ -170,6 +170,13 @@ export const COMMAND_CENTER_MAX = 512;
  */
 export const RECOVERY_WINDOW_S = 30 * 86_400;
 
+/**
+ * The engines' sign-ins one report names, a sandbox runner's or a device's: past every CLI
+ * record. The rows they write are one an engine whose record signs in at each place (the
+ * owner's sandbox and each device), so bounded by structure.
+ */
+export const ENGINE_SIGNINS = 64;
+
 // The owner's frozen bounds. Each number below is spelled in the owner's migrations, whose
 // SQL text is frozen from its first deploy (`owner/src/schema.ts`, pinned by
 // `owner/migrations.json`), and each module that enforces it in code reads it from here.
@@ -331,8 +338,6 @@ export const DOORBELL_BLOB_CHARS = 8192;
 // - `INPUT_BYTES`: a schedule's stored input. A door's input is stored only while it waits
 //   for its conversation (`QUEUE_ROWS`, `QUEUE_BYTES`); otherwise it goes to the sandbox
 //   with the run's start, bounded by the door's own body bound;
-// - `ENGINE_SIGNINS`: one sign-in row an engine at each place it signs in at, past every CLI
-//   record at the sandbox.
 
 /** `run_` and 32 hex (`ids.ts`'s `RUN_ID`). */
 export const RUN_ID_CHARS = 36;
@@ -358,8 +363,6 @@ export const INPUT_BYTES = 16384;
  */
 export const QUEUE_ROWS = 256;
 export const QUEUE_BYTES = 6_291_456;
-/** Sign-ins a runner reports, one row an engine at each place: past every CLI record. */
-export const ENGINE_SIGNINS = 64;
 /**
  * A sandbox's signed-in engines, comma-joined: each one a served record that signs in, so far
  * past what the records' ids join to. The platform's sign-ins' row (`platform_signins`).

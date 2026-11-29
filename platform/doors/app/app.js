@@ -72,12 +72,34 @@ const WAITS = Object.freeze({
     w`use, and it starts as soon as one frees`],
   place_waiting: [w`waiting for a place that can run it on what you connected: your notices `,
     w`say what it waits for, and which key could run it if you let one`],
+  device_busy: [w`waiting for your computer: it runs as many runs at once as you let it, `,
+    w`and this one starts there as soon as one ends`],
 });
 
-/** A code in plain words: a start code's or a wait's, else the code as it came. */
+/**
+ * Why a device's run ended `unknown` (`owner/src/runs.ts`, ADR-040 decision 7), in plain words:
+ * its computer came back without it, was removed, or was away past the owner's own bound.
+ */
+const AWAY_ENDED = Object.freeze({
+  device_lost: w`your computer came back without it, so what it did is not known`,
+  device_revoked: w`your computer was removed while it ran, so what it did is not known`,
+  away_bound: [w`your computer was asleep longer than your policy lets a run wait for it, `,
+    w`so what it did is not known`],
+});
+
+/** A code in plain words: a start's, a wait's or an away run's end, else as it came. */
 function inWords(code) {
-  return NOT_STARTED[code] ?? WAITS[code] ?? code;
+  return NOT_STARTED[code] ?? WAITS[code] ?? AWAY_ENDED[code] ?? code;
 }
+
+/** A run's place in the owner's words: never a computer's name, which the computer chose. */
+function placeWords(place) {
+  return place === "sandbox" ? w`your sandbox`
+    : place.startsWith("device:") ? w`your computer` : place;
+}
+
+/** A run is live (not settled) in these states; `away` is a device's whose computer sleeps. */
+const LIVE_STATES = Object.freeze(["waiting", "queued", "running", "away"]);
 
 /**
  * Why a run stopped short: its code's plain words, the object's, or its own error, which an
@@ -457,7 +479,7 @@ function modelLine(who, preview) {
     ? [w`${who}: refused: `, factsShown([preview.refused])]
     : "waits" in preview ? [w`${who}: waits. `, factsShown([preview.waits])]
       : w`${who}: ${preview.engine} (${preview.model}) on ${preview.source}, in ${
-        preview.place === "sandbox" ? w`your sandbox` : preview.place}.`);
+        placeWords(preview.place)}.`);
 }
 
 /**
@@ -497,10 +519,12 @@ async function agent(name) {
   const showRun = () => {
     const run = talk.run;
     const why = run === null ? null : runWhy(run);
-    fill(state, run === null ? w`` : [w`Run ${run.state}`,
-      w`${run.engine ? w` on ${run.engine}` : ""}${run.model ? w` (${run.model})` : ""}`],
+    fill(state, run === null ? w`` : run.state === "away"
+      ? w`Your computer is asleep: this run is paused. It goes on when your computer wakes.`
+      : [w`Run ${run.state}`,
+        w`${run.engine ? w` on ${run.engine}` : ""}${run.model ? w` (${run.model})` : ""}`],
          why === null ? null : [w`: `, why]);
-    const live = run !== null && ["waiting", "queued", "running"].includes(run.state);
+    const live = run !== null && LIVE_STATES.includes(run.state);
     fill(cancel, live ? action(w`Stop this run`, async () => {
       talk.run = await call("agent/cancel", { run_id: run.run_id });
       showRun();
@@ -520,7 +544,7 @@ async function agent(name) {
     }
     showRun();
     clearTimeout(talk.timer);
-    if (["waiting", "queued", "running"].includes(run.state)) {
+    if (LIVE_STATES.includes(run.state)) {
       // Frames show the run as it goes; its state is read again until it settles.
       talk.timer = setTimeout(() => settle().catch(report), 3000);
     }

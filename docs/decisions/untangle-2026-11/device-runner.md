@@ -208,18 +208,20 @@ shell there and an owner check by the file's security descriptor: owed, its own 
 
 ## Owed
 
-- [ ] A device as a place `choose` enumerates, its sign-ins its own (reported at each attach
+- [x] A device as a place `choose` enumerates, its sign-ins its own (reported at each attach
   by `signin-check`), its arrival ringing the held runs, and `warm_first` read once a kind
-  holds more than one place (#5879's owed lines): `untangle/device-run`.
-- [ ] A device run's lease and epoch, `away` (a run state, its migration the next after
+  holds more than one place (#5879's owed lines): `untangle/device-run`. Done in
+  `device-run.md`.
+- [x] A device run's lease and epoch, `away` (a run state, its migration the next after
   main's), settled `unknown` only on an attach without it, a revoke or Stop, and the owner's
-  bound on it off by default: `untangle/device-run`.
-- [ ] The egress-host doors (MCP, model calls, events, sync) admitting the device's key plus
+  bound on it off by default: `untangle/device-run`. Done in `device-run.md`.
+- [x] The egress-host doors (MCP, model calls, events, sync) admitting the device's key plus
   the run's secret, the object resolving the run at `device:<id>` under its lease:
-  `untangle/device-run`.
-- [ ] The commands down the link, each with its caller (`launch` from the admission, `cancel`
+  `untangle/device-run`. Moved by `device-run.md`'s split, and owed there
+  (`untangle/device-egress`).
+- [x] The commands down the link, each with its caller (`launch` from the admission, `cancel`
   from `agentCancel` and Stop, `signin-check` at attach), and `/device*` confirmed in
-  `edge_kill.left` against them (§6): `untangle/device-run`.
+  `edge_kill.left` against them (§6): `untangle/device-run`. Done in `device-run.md`.
 - [ ] The device's layout (§5: the user's data folder by system, its real path once at start),
   one home per vendor-signed-in engine (§2), a run's own home for a key-only one, and a run's
   own config files under its `{system}` folder where the home is shared (Claude Code's MCP file,

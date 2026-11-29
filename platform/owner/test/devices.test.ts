@@ -10,7 +10,6 @@ import { BINDING_HEADER } from "../../contract/src/socket-shape";
 import { randomHex } from "../../contract/src/ids";
 import { verifyToken } from "../../contract/src/routing-mac";
 import { DEVICE_REVOKED, NOT_DEVICE } from "../src/devices";
-import type { Lease } from "../src/files";
 import { rig, type Rig } from "./ledger-support";
 import { failure, inFiles } from "./support";
 
@@ -28,13 +27,17 @@ async function paired(r: Rig): Promise<string> {
 }
 
 /**
- * A run live at `place`, as a place's runner would hold it: under `lease`, a live lease the
- * object issued, and just heartbeated, so the lane's pass, which settles `lost` each live run
- * whose lease or heartbeat lapsed (`runs.ts` `lost`), leaves it be.
+ * A run live at the device `device`, as its runner would hold it: under a lease of its own (a
+ * device's run's lease is its row's id and an epoch of the one counter, `runs.ts` `admit`),
+ * and just heartbeated, so the lane's pass, which makes a device's run whose heartbeat lapsed
+ * `away` (`runs.ts` `lost`), leaves it be.
  */
-async function liveAt(r: Rig, place: string, lease: Lease): Promise<string> {
+async function liveAt(r: Rig, device: string): Promise<string> {
   const id = `run_${randomHex(16)}`;
   const now = Date.now() / 1000;
+  const lease = { lease_id: randomHex(16),
+                  epoch: await inFiles(r.stub, (files, unit) => unit(() => files.nextEpoch())) };
+  const place = `device:${device}`;
   await r.sql("INSERT INTO runs (id, agent, conversation, source, credential, place, state, " +
                 "initiator, unattended, created_at, started_at, lease_id, epoch, beat_at) " +
                 "VALUES (?, 'main', ?, 'claude-code', 'vendor_login', ?, 'running', 'owner', 0, " +
@@ -43,20 +46,13 @@ async function liveAt(r: Rig, place: string, lease: Lease): Promise<string> {
   return id;
 }
 
-/** The owner's sandbox lease, taken in the object (three token hashes, as a lease's). */
-const leased = (r: Rig): Promise<Lease> => inFiles(r.stub, (files, unit) => unit(() =>
-  files.leaseAcquire("owner", "sandbox-1",
-                     { egress: "a".repeat(64), sync: "b".repeat(64), runner: "c".repeat(64) },
-                     1)));
-
 describe("a device's revoke", () => {
   it("settles its live runs unknown, and no other place's, and fences its key", async () => {
     const r = await rig();
     const device = await paired(r);
     const other = await paired(r);
-    const lease = await leased(r);
-    const here = await liveAt(r, `device:${device}`, lease);
-    const there = await liveAt(r, `device:${other}`, lease);
+    const here = await liveAt(r, device);
+    const there = await liveAt(r, other);
     expect(await r.stub.deviceRevoke(r.bind(null), { device_id: device }))
       .toEqual({ device_id: device, revoked: true, runs: 1 });
     expect(await r.sql("SELECT id, state, code FROM runs ORDER BY id IN (?) DESC", here))

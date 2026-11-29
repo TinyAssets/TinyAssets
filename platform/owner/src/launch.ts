@@ -64,8 +64,11 @@ import { clock, inTime } from "./clock";
 import { agentServers, connectorsOf, networkDocument, throughConnectors } from "./network";
 import { type Notices, SAID_BESIDE, WAITING_ON_HOME } from "./notices";
 import type { Relay } from "./relay";
+import type { DeviceLink } from "./devices";
+import { LINK_VERSION } from "../../contract/src/device";
 import {
-  type Ask, type LiveLease, type MailAnswer, mailConversation, NO_SCHEDULE,
+  type Ask, deviceOf, type DevicePlace, type LiveLease, type MailAnswer, mailConversation,
+  NO_SCHEDULE,
   type OpenedTokens, type RunHost, type RunReceipt, RUN_REFUSED, Runs, scheduleAuthority,
   type SpendCaps,
 } from "./runs";
@@ -157,6 +160,13 @@ export interface SandboxRun {
   readonly model: string;
 }
 
+/**
+ * A run's start, wherever it runs: the sandbox's (`SandboxStart`) but for what only a sandbox
+ * has (its lease's tokens, its network, its vendor hosts and its route), as a device's
+ * `launch` frame carries it.
+ */
+type RunStart = Omit<SandboxStart, "tokens" | "network" | "hosts" | "route">;
+
 /** A run as the owner's rules decide its calls (`actions.ts`): its id, agent and conversation. */
 interface DecidedRun {
   readonly id: string;
@@ -193,8 +203,8 @@ export interface LauncherNeeds extends Pick<DoorUnits, "door" | "sync">,
   };
   readonly egress: Pick<Egress, "end" | "spent">;
   readonly files: Pick<Files, "held" | "leaseAcquire" | "leaseRelease" | "leaseRenew"
-    | "leasesLapsed" | "liveLeases" | "networkAnswered" | "networkSent" | "openFile" | "range"
-    | "sandboxLease" | "stat">;
+    | "leasesLapsed" | "liveLeases" | "networkAnswered" | "networkSent" | "nextEpoch"
+    | "openFile" | "range" | "sandboxLease" | "stat">;
   readonly grants: {
     standing(client: unknown, generation: unknown, authenticatedAt: number | null):
         StandingGrant;
@@ -210,6 +220,8 @@ export interface LauncherNeeds extends Pick<DoorUnits, "door" | "sync">,
   readonly relay: Pick<Relay, "settled">;
   readonly signins: Pick<Signins, "end" | "holds" | "list">;
   readonly starter: Pick<Starter, "seeded" | "version">;
+  /** The owner's devices' links: the places they are, and the commands down them. */
+  readonly link: Pick<DeviceLink, "command" | "places">;
 }
 
 export class Launcher implements RunHost {
@@ -340,6 +352,14 @@ export class Launcher implements RunHost {
 
   noticeState(type: string, subject: string, detail: string | null): void {
     this.#o.notices.state(type, subject, detail, clock());
+  }
+
+  devices(now: number): readonly DevicePlace[] {
+    return this.#o.link.places(now);
+  }
+
+  nextEpoch(): number {
+    return this.#o.files.nextEpoch();
   }
 
   /** From a unit: each run's cancel sent to the sandbox once the unit is over (`stopAfter`). */
@@ -584,23 +604,34 @@ export class Launcher implements RunHost {
       const own = this.#ownCommands({ id: admitted.run, agent: made.agent,
                                       conversation: admitted.conversation }, made.origin,
                                     kept.servers, read.hooks.hooks);
-      return { agent: made.agent, unattended: made.unattended, admitted, hooks: own.hooks,
-               servers: throughConnectors(own.servers, bound, admitted.run, admitted.secret) };
+      const start: RunStart = {
+        run: admitted.run, agent: made.agent, conversation: admitted.conversation,
+        engine: admitted.engine, credential: admitted.credential, model: admitted.model,
+        session_id: admitted.session_id, prompt: admitted.prompt, unattended: made.unattended,
+        authority: admitted.authority, lease: admitted.lease, config: admitted.config,
+        urls: runUrls(admitted.run, admitted.secret), hooks: own.hooks,
+        mcp_servers: throughConnectors(own.servers, bound, admitted.run, admitted.secret) };
+      // A run placed at a device is launched down its link in this same unit, so no attach's
+      // check can be taken between its lease's epoch and its launch: a report judges it only
+      // by a check taken after the launch went down (`Runs.deviceReported`). One whose device
+      // took no frame never started, and waits again for the lane's next pass.
+      const device = deviceOf(this.runs.placeOf(admitted.run));
+      if (device !== null) {
+        if (!this.#o.link.command(device, { v: LINK_VERSION, type: "launch", start })) {
+          this.runs.launchUnsent(admitted.run, admitted.prompt);
+        }
+        return admitted.run;
+      }
+      return { start, tokens: admitted.tokens, network: admitted.network };
     });
     if (typeof admission === "string") {
       return admission;
     }
-    const { admitted, agent, unattended, servers, hooks } = admission;
+    const { start, tokens, network } = admission;
     return {
-      run: admitted.run, agent, conversation: admitted.conversation,
-      engine: admitted.engine, credential: admitted.credential, model: admitted.model,
-      session_id: admitted.session_id, prompt: admitted.prompt, unattended,
-      authority: admitted.authority, lease: admitted.lease, tokens: admitted.tokens,
-      network: admitted.network, config: admitted.config,
-      hosts: vendorHosts(admitted.engine, admitted.credential),
+      ...start, tokens, network, hosts: vendorHosts(start.engine, start.credential),
       route: await sealRoute(this.#o.env.ROUTING_KEYRING, { owner: this.#o.owner(),
-                                                            authority: admitted.authority }),
-      urls: runUrls(admitted.run, admitted.secret), mcp_servers: servers, hooks };
+                                                            authority: start.authority }) };
   }
 
   /**
@@ -682,12 +713,21 @@ export class Launcher implements RunHost {
     }
   }
 
-  /** Stop a run's CLI through the sandbox; a failure is logged, the run settles regardless. */
+  /**
+   * Stop a run's CLI where it runs: down its device's link (`cancel`), else through the
+   * sandbox. A failure is logged, and the run settles regardless: a device not there now is
+   * answered the cancel at its next report (`deviceReport`), which lists the runs it holds.
+   */
   async cancel(run: string): Promise<void> {
     try {
-      await this.#o.sandbox.cancel({ run });
+      const device = deviceOf(this.runs.placeOf(run));
+      if (device === null) {
+        await this.#o.sandbox.cancel({ run });
+      } else {
+        this.#o.link.command(device, { v: LINK_VERSION, type: "cancel", run });
+      }
     } catch {
-      console.error("a run's cancel did not reach the sandbox");
+      console.error("a run's cancel did not reach where it runs");
     }
   }
 
@@ -872,7 +912,7 @@ export class Launcher implements RunHost {
         if (refusal === null || refusal.transient) {
           throw error;  // a transient refusal holds the lane, and the run waits on
         }
-        if (refusal.code === "conversation_busy" || refusal.code === "tier_sandboxes") {
+        if (refusal.code === "conversation_busy") {
           break;  // not its turn after all: it keeps waiting, and the lane comes back
         }
         await this.#o.door(() => {

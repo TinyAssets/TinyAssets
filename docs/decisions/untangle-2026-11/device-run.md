@@ -1,0 +1,332 @@
+# device-run as built (2026-11-29)
+
+`untangle/device-run`, the owner's and the doors' half of PL5 (ADR-040's placement block,
+`tasks.md` Step 5), owed by `device-runner.md` (#5881, the PL5 research) and by
+`place-rule.md` (#5879). It makes a paired device a place the rule enumerates, gives a
+device run its own lease and epoch and the `away` state, and sends the commands down the
+device's link, each with its caller. The research came first (Fact 14) and is recorded here
+whole; it shows the egress-host doors are their own PR (below, "The split").
+
+## Research (Fact 14), every source read 2026-11-29, code at #5879's head (f74eee2c6)
+
+### 1. What a device place needs that the rule does not have
+
+- **Presence alone is not a place.** `DeviceLink.present` is a socket open with a recent ping
+  (`device-door.md` §3). The desktop app of #5882 keeps that socket with no runner behind it
+  (`desktop-pairing.md`: "PL5 adds what its commands need"). A rule that took a present device
+  as a place would launch runs at every paired desktop app today, and they would sit until an
+  attach settled them. ADR-040 decision 3's condition 4 ("the engine is signed in there") is
+  known only from the device's own report. So a device is a place only once it has answered
+  its attach's `signin-check`: present, and reported at its current attach.
+- **The device's report is whole.** A sandbox's sign-ins are known only from runs there, so
+  `choose` tries a named engine whose sign-in is not known and the sandbox's start checks it
+  (`place-rule.md`, "What a place knows of its sign-ins"). A device answers `signin-check` for
+  every engine whose record signs in, at each attach, so an engine it did not report is not
+  signed in there: its sign-in is known for every engine. No try, no flag: `known` is true.
+- **Sign-ins by place.** `engine_signins` is keyed `(engine, place)` since migration 36, and
+  its `place` takes `device:<id>`. Its cap, `ENGINE_SIGNINS` (64) rows, was the sandbox's one
+  place "past every CLI record"; with `MAX_DEVICES` (100) devices it is `(1 + MAX_DEVICES)`
+  places times the engines whose records sign in, the bound `client_signins` already uses
+  (owner-bound guard, `SIGNING_ENGINES`). The rows are written only for such engines
+  (`signinRequest`), let go at the object's start for one that no longer signs in
+  (`objectStarted`), and a device's go with its row (a trigger), so the bound is structural.
+- **Room** (condition 6): "the device's own capacity setting". The device knows it (its app's
+  setting, `device-shell`'s), so it says it in its report; a device has room while its live and
+  away runs are fewer. Bound: at most `RUNS_CEILING` (1000, `runs_live_full`), past which no run
+  is live anywhere.
+- **Its authority** (condition 5): the owner's own only; `choose` already drops every kind but
+  the sandbox for a client's run.
+- **Its verdicts** (condition 3): each record's `unattended.device` (codex's ChatGPT plan is
+  allowed on a device and not in the sandbox, ADR-040 decision 9), read by `allows` with the
+  place's kind as now. The device's run takes the record's unattended flags and permissions as
+  the sandbox's does: the launch carries `unattended` and the run's config, the same start.
+
+### 2. What rings a run held for a device
+
+`place-rule.md` decision 10 lists a device as "none yet; their places bring their rings".
+
+- **An arrival.** A device becomes a place at its report: that report rings every run held
+  for a place (`placeHeldRung`), in its unit. Its sign-ins rows ring too, by migration 38's
+  triggers, but a key run waiting only for a place with room is rung by the arrival alone.
+- **Room.** Before this PR a run with no room waited `tier_sandboxes` unheld, and the lane's
+  `nextWaiting` offered it only while a sandbox had room, a filter computed each pass. A device
+  arriving, or freeing room, could never ring it: it would wait for the sandbox though the
+  device could take it, and a device full would ring nothing. A filter by the sandbox's room
+  cannot know whether the device can take the run (only `choose` knows), and widening it to
+  "some device has room" offers again a run the device cannot take, refused at once, looping
+  the lane. So room is a hold like the others: `held = 'room'`, set when the rule finds a place
+  that would take the run full, and rung by what frees room: a sandbox lease's row gone (given
+  back or lapsed), a device run settled, a device's arrival, the tier numbers kept (the
+  control record) and the owner's tier. `nextWaiting` loses its room filter: it offers each
+  unheld waiting run, and a turn that still finds no room holds it again, so no pass loops.
+  The lane still wakes at a live lease's expiry while a run is held for room, as before.
+- **Its code** says which place was full first in its order: `tier_sandboxes` for the
+  sandbox, `device_busy` for a device, each in the app's words.
+
+### 3. `warm_first`
+
+ADR-040 decision 3: "Within one kind of place, a conversation's next input prefers the one
+holding its warm session. Across kinds, the order wins." Read once a kind holds more than
+one place (`place-rule.md` owed line): devices are the first. The warm one is the place of the
+conversation's last placed run. The owner's `order.warm_first`, else the platform's, puts that
+device first among the devices; the rest by when they attached, the latest first (the one
+the owner most likely sits at). The preview has no conversation, so nothing is warm there.
+
+### 4. A device run's lease and epoch
+
+- **One a run.** A sandbox's lease is one an authority, shared by its runs, renewed by any
+  run's batch, its tokens the sandbox's (`files.ts` `sandbox_leases`). A device's runs share no
+  VM and no token: each runs under the device's key and its own secret. So a device run's
+  lease is its own row's: a fresh `lease_id`, an `epoch` taken from the one counter every lease
+  takes (`file_space.epoch`, `Files.nextEpoch`, which `leaseAcquire` now uses too), and
+  `beat_at`, renewed by its batches. A separate lease table would be a copy of the run's
+  columns. It counts no sandbox (ADR-040 decision 6): it is no row of `sandbox_leases`.
+- **What settles a lease's end.** A sandbox run is settled `lost` when its lease or its own
+  heartbeat lapses (`Runs.lost`). A device run whose heartbeat lapses is not settled: it becomes
+  `away` (ADR-040 decision 7), its grant kept so its outbox's posts are taken when it comes back.
+  It is settled `unknown`, never replayed, only:
+  - when the device's report at an attach does not list it (`device_lost`): only a run whose
+    epoch is at most the epoch the attach's `signin-check` named, so a run launched after the
+    check, which the device's report may not yet hold, is never settled by it;
+  - when the device is revoked (`device_revoked`, PL4's `endPlace`, which now takes `away`);
+  - when the owner presses Stop (`agentCancel`): an `away` run is settled `unknown`
+    (`cancelled`) at once, since its device cannot be told now; a live one is cancelled down
+    the link as a sandbox run is through the sandbox, and since its grant goes with the cancel
+    its runner cannot post its end, so it is settled `unknown` (`cancelled`) once its own
+    heartbeat lapses, never made `away`, and a report that still holds it never renews it (it
+    is answered its cancel again; review 6103606635);
+  - by the owner's own bound, off by default (Fact 15): `places.away_s`, the most seconds a run
+    may be away, past its last heartbeat (`away_bound`). This is the owner's stored choice of a
+    window, not the platform's.
+  A device run listed with its epoch at an attach goes on (`running`, its heartbeat renewed);
+  one listed with another epoch is not the run the object holds, and is settled as unlisted.
+- **"Has not happened" read from records.** `away` is read from the run's `beat_at`, as `lost`
+  is; `device_lost` from the device's report; the bound from the owner's policy.
+- **A device present whose run's heartbeat lapsed** is `away` too: the socket and the egress
+  host are different hosts, and a runner may be gone while its app's link is up. Its next attach
+  settles it; the device shell reattaches when its runner restarts (owed there).
+- **`away` is a run state** (the brief, ADR-040 decision 7): migration 40 makes `runs` again
+  with `away` among its states, live and unsettled (its conversation busy, its grant kept,
+  counted in `runs_live_full`), never settled twice; and `held` takes `room`.
+- **Sandbox time** (`sandbox-time.ts`): a device run ran in no sandbox, so the meter does not
+  count it against the owner's sandbox's spans: only a run in the sandbox, or one that never
+  ran, is metered.
+
+### 5. The commands, each with its caller
+
+Each is a link frame `{v, type, ...}` beside PL4's `attached` (`contract/src/device.ts`):
+
+| Frame | Caller | What it carries |
+|---|---|---|
+| `signin-check` | the attach (`DeviceLink.connected`), after `attached` | the epoch the answer fences by |
+| `launch` | the admission that placed the run at the device, in its own unit (`Launcher.#admit`) | the run's start, as the sandbox's but for what only a sandbox has (its tokens, network, hosts and route) |
+| `cancel` | `agentCancel` and Stop (`Launcher.cancel`), and a report listing a run the object no longer holds live there (a Stop while it was away, a settle while it was gone) | the run |
+
+- **The answer goes up over HTTPS** (ADR-040 decision 8: "Events, MCP, sync and egress go up
+  over HTTPS"; the link takes only pings up, `desktop-pairing.md`): the owner door
+  `deviceReport` (caller `device`), the device's key its binding. It carries the check's epoch,
+  the device's capacity, each signing engine's sign-in (status only, `signinRequest`'s shape)
+  and its live runs with their epochs. Each check is answered once: a second report of it is
+  refused (`REPORT_STALE`), so a device posting its report in a loop rings the held runs once
+  an attach at most (review 6103606635).
+- **The order of the halves is the gate** (review 6103606635). A device is a place once it
+  reports, and its runs can post only through the egress-host doors. Routed before those doors,
+  the report would make any holder of a paired device's key (the desktop app's keychain key
+  today, or a stolen one) a place that every run then goes to, each lapsing `away` with its
+  conversation busy. So this PR adds the door and no doors route to it: nothing outside the
+  object can call `deviceReport`, so no device becomes a place. `untangle/device-egress` adds
+  the route (`/device/report`, under `identity.json`'s `/device*`, the device's key its bearer,
+  its body bounded at the doors) with the egress-host doors, in one change. A flag that turns
+  the report on later was rejected: the order needs none, and a flag is a special case to remove.
+- **The launch goes down in the admission's own unit** (review 6103606635). Sent after it, an
+  attach could take its check between the run's epoch and the send, and that check's report,
+  which cannot hold a launch sent after it, would settle the run `device_lost`. In the unit, no
+  check is taken in between: every check a report answers is taken either before the run's
+  epoch (and does not judge it) or after its launch went down (and does). A frame sent from a
+  unit whose writes are then lost to a crash names a run the object does not hold, which the
+  device's next report lists and is answered its cancel.
+- **A launch that cannot go down** (the device's socket gone between the rule and the send) is
+  put back to waiting, unplaced, as a sandbox's start with no room is, and placed again at the
+  lane's next pass: it never started, so it is not `away`.
+- **The frames' size.** Cloudflare's limits page states a WebSocket message limit "only for
+  received messages", 32 MiB [D1]; it states none for sent ones. A launch is the run's start,
+  bounded as the sandbox's (its input by `INPUT_BYTES` or the door's body bound, its servers
+  and hooks by their files' bounds).
+
+### 6. `/device*` in `edge_kill.left`, confirmed against the commands
+
+`device-runner.md` §6 asked it again once the commands exist. The commands go down the
+owner's own device's socket, sent by the owner's own object running the owner's own runs; the
+report comes up the same route under the device's key, which binds only the owner's own
+account (`device-door.md`). None is an outside caller's, so `edge_kill.outside`, which closes
+the doors whose callers are outside the owner, does not reach it, and `all` still closes it
+with every route. **It stays in `left`.** Asked again for when the egress-host doors take the
+device's key (the next PR): those are on the egress host, which `all` closes with the
+sandbox's and `outside` never covered, so nothing there moves `/device*` either. The edge
+kill's `why` names the socket, with its commands, and the poll; the report's route adds its
+words with `untangle/device-egress`.
+
+## Checked against the Direction and the founder
+
+- **Placement order** (vendor's agent, then the device, then the sandbox): the platform's
+  orders, unchanged; the device is now a place in them.
+- **Subscriptions before keys:** unchanged by the device: `plansAt` before `keysAt` at every
+  place, and a key only by the owner's policy.
+- **Basic steps never need code mode or "always allow":** the device's run takes the record's
+  `unattended_argv` and its permissions through the same start as the sandbox's.
+- **Rules on the PC are allowed, and the app says so:** the app's "Your computers" already says
+  "On your computer, your rule files are editable" (#5882); unchanged.
+- **2:** no provider code: a device's verdicts are the records' `unattended.device`.
+- **8:** with no device reporting, every run is placed as before.
+- **Fact 15:** no new limit: a device's room is its owner's setting; the away bound is the
+  owner's, off by default; the report's lists are bounded by structure (below).
+
+## Bounds of what the device controls
+
+| Input | Bound |
+|---|---|
+| The report's body | no doors route here; its byte bound at the doors comes with its route (`untangle/device-egress`) |
+| `epoch` | a whole number, equal to the epoch an unanswered check of a socket of the device named, else refused (`REPORT_STALE`, `conflict`): one report a check |
+| `capacity` | a whole number, 0 to `RUNS_CEILING` |
+| `signins` | 0 to `ENGINE_SIGNINS` entries, each an engine whose record signs in, once (`signinRequest`) |
+| `runs` | 0 to `RUNS_CEILING` entries, each a run id (`RUN_ID`) and a whole epoch, each run once |
+| The device's name (`os.hostname()`) | never in a notice; drawn as a data chip in the app |
+
+Owner notices this PR adds or changes are keyed by closed data and quote none of it (#5884's
+rule): `place_waiting`'s words for a device are fixed, and name no device.
+
+## The split, by what each part waits on
+
+1. **This PR, `untangle/device-run`:** owed lines 1, 2 and 4 of `device-runner.md`, and the
+   carried nit of #5883's review (`devices.test.ts`'s lease).
+2. **`untangle/device-egress`:** owed line 3, the egress-host doors (MCP, model calls, events,
+   sync and decide) admitting the device's key plus the run's secret, the object resolving the
+   run at `device:<id>` under its own lease. It needs this PR's lease; it changes the binder,
+   the egress door's identity step, the run's account and the sync's fence, a second door
+   surface as large as this one, and it adds the report's doors route with them, so the code
+   holds the gate: until it lands no doors route reaches `deviceReport`, so no device is a
+   place, and no run goes to one that cannot post.
+3. **`untangle/device-shell`**, as `device-runner.md` names it.
+
+## Decided and built, each fix above what it removes
+
+- **A device is a place once present and reported** (`devices.ts` `DeviceLink.places`,
+  `reported`; `runs.ts` `#pick`). The socket's attachment keeps its check's epoch and, once its
+  report answers it, its capacity; `choose` enumerates those devices for the `device` kind,
+  each with its own sign-ins (`engine_signins` at `device:<id>`), every engine's known, its room
+  its live runs under its capacity, the warm one first.
+  - Removes: `#pick`'s comment and empty branch for a device ("No run can live at a paired
+    device yet"), and the sandbox's own sign-in map built inline (`signedInOf`, one for both).
+- **A device run's lease is its own row's** (`runs.ts` `admit`; `files.ts` `nextEpoch`, which
+  `leaseAcquire` takes its epoch from too). `settle`, `#unplace` and `events` leave a sandbox's
+  lease alone for it; `lost` makes it `away`; `next` wakes at its heartbeat's lapse and at the
+  owner's bound.
+  - Removes: the one counter's increment written inline in `leaseAcquire`, which a device's
+    lease would have copied.
+- **`away`, and its four ends** (`runs.ts` `lost`, `deviceReported`, `cancel`; `devices.ts`
+  `deviceRevoke`'s `endPlace`, which now takes `away` with the live states; migration 40).
+- **Room is a hold** (`held = 'room'`, `heldFor`; migration 40's rings). `nextWaiting` offers
+  every unheld waiting run; `admit` holds one for room or for a place again at its turn.
+  - Removes: `nextWaiting`'s sandbox-room filter, the lane's `tier_sandboxes` break, and the
+    refusal thrown for a waiting run's turn with no room, each a copy of the rule's room in a
+    second place that could not see a device.
+- **The commands** (`devices.ts` `command`, `connected`; `launch.ts` `#admit`, `cancel`;
+  `devices.ts` `deviceReport`). The sandbox's start and a device's launch are one `RunStart`. `Runs.waitForSandbox` and the new `launchUnsent` are one
+  `#unplace`.
+- **The report door** (`contract/doors.json` `deviceReport`, caller `device`;
+  `owner/src/reports.ts` `deviceReportRequest`), no doors route to it yet (above).
+- **The owner's bound** (`policy-document.ts` `places.away_s`).
+- **The sandbox meter** counts only a run in the sandbox or one that never ran (`SANDBOXED`).
+- **The app** (`doors/app/app.js`): an away run reads "Your computer is asleep: this run is
+  paused. It goes on when your computer wakes." with Stop; a device's place reads "your
+  computer" on the preview line (`placeWords`, never the computer's name); the waits and the
+  away ends have their words (`device_busy`, `device_lost`, `device_revoked`, `away_bound`).
+- **`engine_signins`' cap** goes (migration 40): `ENGINE_SIGNINS` stays the bound of one
+  report, out of the frozen bounds; the owner-bound guard counts the rows by structure.
+- **#5883's carried nit** (`owner/test/devices.test.ts`): its fixture's run at a device now
+  holds a lease of its own, as the admission gives it, in place of the sandbox's lease.
+
+## Rejected
+
+- **A device as a place on its presence alone:** it would launch runs at every paired desktop
+  app of #5882, which has no runner yet.
+- **A `device_leases` table:** a copy of the run's own lease columns, one row a run.
+- **Settling a device run `lost` at its heartbeat's lapse while its device is present:**
+  ADR-040 decision 7 names the three ends, and a present socket says nothing of the egress
+  host.
+- **Widening `nextWaiting`'s filter to a device's room:** it offers again a run the device
+  cannot take, refused at once, looping the lane (§2).
+- **The report's answer carrying the runs to stop:** commands go down the link; the report's
+  answer says only what it did.
+
+## What the recorders show, and why each differs
+
+- **rpc, rv:** the export header's schema is 40 (migration 40); a door is added
+  (`deviceReport`); the policy's places table takes `away_s`; a run's state may be `away`, a
+  waiting run's hold `room`; the waiting words name the computer as on or not.
+- **wire:** unchanged: no doors route is added (the report's comes with
+  `untangle/device-egress`).
+
+## How it was proved
+
+- `owner/test/device-run.test.ts` (workerd, the real owner object, the device's socket through
+  the binder's upgrade): a present device takes no run until its report, and its arrival rings
+  the held run, which is launched down its link under an epoch past its check, with no sandbox
+  started and no sandbox lease; its sign-ins are its place's; a stale report and one past each
+  bound are refused; the warm computer is preferred, and not with `warm_first` off; a run is
+  held for room at a full computer and launched there once a run there ends; a run goes away
+  at its heartbeat's lapse, its conversation busy, on again at a report with it, and `unknown`
+  at one without it; Stop settles an away run at once and cancels a live one down the link,
+  which is settled `cancelled` at its heartbeat's lapse, never away, and never renewed by a
+  report that still holds it; the next report is answered a cancel for what the object no
+  longer holds; a check is answered once; a run is launched in its admission's unit under the
+  epoch its row holds, and a check taken before its launch does not judge it; an away run
+  waits 30 days with no bound and is settled by the owner's bound once set; a revoke settles
+  an away run and takes the device's sign-ins.
+- `doors/test/device.test.ts`: the attach's frames, `attached` first, unchanged.
+- The owner's guards: migration 40's pin, its frozen bounds, the export's shape at 40, the
+  owner-bound worst case (`limits-audit.md`). The doors' answer-reads guard: the report's
+  answer is passed on to the device unread, so its row declares none.
+- Mutations, each applied alone, each failing `device-run.test.ts`: a device a place on its
+  presence alone; a report settling no unlisted run; a device's run settled `lost` in place of
+  `away`; Stop leaving an away run away; the owner's bound read nowhere; no warm computer
+  first; a device run's settle ringing no room (migration 40's trigger); a stale report taken;
+  a check answered twice; a report judging every run, its check's epoch unread; a stopped run
+  whose heartbeat lapses made away; a report renewing a stopped run; a launch never sent; a
+  revoke keeping the device's sign-ins. The interleaving review 6103606635 named (a check taken
+  between the admission and a launch sent after it) cannot be driven in a test: it needs an
+  attach to land inside an await of one door, which nothing orders. The fix removes the await
+  (the send is in the admission's synchronous unit), and the fence it relies on is driven by a
+  run whose epoch is past the check, which the epoch-unread mutation fails.
+
+## Untangle check
+
+Found and fixed: `nextWaiting`'s room filter, the lane's `tier_sandboxes` break and the
+waiting turn's refusal (one hold now); the epoch counter's increment inline in
+`leaseAcquire`; `waitForSandbox`'s body, which a device's unsent launch would have copied
+(`#unplace`); the sandbox's sign-in map built inline (`signedInOf`); `#pick`'s dead device
+branch; the sandbox meter counting a run that ran in no sandbox; `engine_signins`' cap, which
+a second place made a hidden link to the number of places; the app's live states spelled in two
+places (`LIVE_STATES`); the app's place drawn raw for a device. The diff adds no shim, alias,
+copy of a value, one-caller parameter, test-only hook or optional binding: `#unplace`'s hold
+and code are its two callers' own.
+
+## Owed
+
+- [ ] The egress-host doors (MCP, model calls, events, sync, decide) admitting the device's key
+  plus the run's secret, the object resolving the run at `device:<id>` under its own lease
+  (`lease_id`, `epoch` on its row), and the sync fenced by it; with them, in the same change,
+  the report's doors route (`POST /device/report`, the device's key its bearer as `/device`
+  takes it, a native client's only, its body bounded at the doors), so a device becomes a place
+  only once its runs can post: `untangle/device-egress`.
+- [ ] The device shell answers `signin-check` with its report, launches from `launch`, stops
+  from `cancel`, reattaches its link when its runner restarts and when its capacity or an
+  engine's sign-in changes (a fresh check, since each check is answered once), and sets its
+  capacity: `untangle/device-shell`.
+
+## Sources
+
+- [D1] Cloudflare, Durable Objects limits ("32 MiB (only for received messages)"):
+  https://developers.cloudflare.com/durable-objects/platform/limits/
+- ADR-040 decisions 1, 3, 6, 7 and 8; `device-runner.md` (#5881), `device-door.md` (#5877),
+  `desktop-pairing.md` (#5882), `place-rule.md` (#5879)

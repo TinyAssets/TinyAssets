@@ -625,8 +625,12 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
                   bytes: ROW + 36 + ORIGIN_CHARS + QUEUE_BYTES / QUEUE_ROWS + 2 * 4092,
                   by: "QUEUE_ROWS, QUEUE_BYTES of input in all, each its run and origin" },
     // Each engine's sign-in as the runner reports it: presence, times and models, no secret.
-    engine_signins: { rows: ENGINE_SIGNINS, bytes: ROW + 64 + PLACE_CHARS + 16,
-                      by: "ENGINE_SIGNINS, each its engine and place (visible ASCII)" },
+    // One row an engine whose record signs in (the only ones a report names) at each place:
+    // the owner's sandbox and each device, whose rows go with its row.
+    engine_signins: { rows: (1 + MAX_DEVICES) * SIGNING_ENGINES,
+                      bytes: ROW + 64 + PLACE_CHARS + 16,
+                      by: "1 + MAX_DEVICES places times the engines whose records sign in, " +
+                        "each its engine and place (visible ASCII)" },
     // Each outside client's sandbox's sign-in, as its runner reports it: presence and times,
     // one row a client the owner set a grant for (a revoke takes its rows) and an engine
     // whose record signs in (the only ones a report names), so bounded by their product.

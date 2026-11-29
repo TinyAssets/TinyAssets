@@ -183,6 +183,12 @@ export interface DoorRequests {
   readonly devicePair: { readonly name: string; readonly os: string };
   readonly devicePairAnswer: { readonly user_code: string; readonly approve: boolean };
   readonly deviceRevoke: { readonly device_id: string };
+  readonly deviceReport: {
+    readonly epoch: number;
+    readonly capacity: number;
+    readonly signins: readonly unknown[];
+    readonly runs: readonly unknown[];
+  };
   readonly ownerErase: { readonly confirm: string };
   readonly erasureBegin: { readonly confirm: string };
   readonly inboundAccept: {
