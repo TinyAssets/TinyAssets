@@ -6,7 +6,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { secretOf } from "../../ci/workerd";
+import { secretOf, sqlIn } from "../../ci/workerd";
 import type { Binding, SandboxToken } from "../../contract/src/binding";
 import { sha256Hex } from "../../contract/src/digest";
 import type { SandboxStart } from "../../contract/src/sandbox";
@@ -17,7 +17,7 @@ import { RUN_ENDED } from "../src/runs";
 import { attach, CLAUDE, lanePass, type Link, paired, placedAt, report } from "./device-support";
 import { gated, type Gated } from "./gateway-support";
 import { defineAgent, later, ownerPlaces } from "./runs-support";
-import { failure } from "./support";
+import { failure, inFiles } from "./support";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -113,11 +113,37 @@ describe("a device's run's calls", () => {
   });
 });
 
+/** A sandbox lease's three token hashes, as the launcher mints them. */
+const SANDBOX_TOKENS = Object.freeze({ egress: "1".repeat(64), sync: "2".repeat(64),
+                                       runner: "3".repeat(64) });
+
+describe("a sandbox's sync", () => {
+  it("is fenced by its own lease alone, never by another live one it names", async () => {
+    const r = await gated();
+    const mine = await inFiles(r.stub, (files, unit) => unit(() =>
+      files.leaseAcquire("owner", "sandbox-1", SANDBOX_TOKENS, 1)));
+    const theirs = await inFiles(r.stub, (files, unit) => unit(() =>
+      files.leaseAcquire("c".repeat(64), "sandbox-2", { egress: "4".repeat(64),
+                                                        sync: "5".repeat(64),
+                                                        runner: "6".repeat(64) }, 1)));
+    const synced = asToken(r, { kind: "sync", token: SANDBOX_TOKENS.sync,
+                                egress: SANDBOX_TOKENS.egress });
+    expect(await r.stub.fileSyncCommit(synced, { lease_id: mine.lease_id, epoch: mine.epoch,
+                                                 ops: [{ op: "mkdir", path: "/workspace/mine",
+                                                         base: null }] }))
+      .toMatchObject({ outcomes: [{ outcome: "committed" }] });
+    expect((await failure(() => r.stub.fileSyncCommit(synced, {
+      lease_id: theirs.lease_id, epoch: theirs.epoch,
+      ops: [{ op: "mkdir", path: "/workspace/theirs", base: null }] }))).message)
+      .toBe(SYNC_FENCED);
+  });
+});
+
 describe("a device's run's sync", () => {
   it("reads the feed and commits under its run's own lease, at the epoch it names alone",
      async () => {
     const r = await gated();
-    const { device, start, secret } = await deviceRun(r);
+    const { device, link, start, secret } = await deviceRun(r);
     const synced = asToken(r, token("device_sync", device, secret));
     const lease = { lease_id: start.lease.lease_id, epoch: start.lease.epoch };
     expect(await r.stub.fileChanges(synced, { after: 0, limit: 10 }))
@@ -126,12 +152,26 @@ describe("a device's run's sync", () => {
       { op: "mkdir", path: "/workspace/from-desk", base: null }] }))
       .toMatchObject({ outcomes: [{ path: "/workspace/from-desk", outcome: "committed" }] });
     for (const call of [
-      () => r.stub.fileSyncCommit(synced, { ...lease, epoch: lease.epoch + 1, ops: [] }),
+      () => r.stub.fileSyncCommit(synced, { ...lease, epoch: lease.epoch + 1, ops: [
+        { op: "mkdir", path: "/workspace/late", base: null }] }),
       () => r.stub.fileSyncCommit(asToken(r, token("device_sync", device, "c".repeat(64))),
                                   { ...lease, ops: [] }),
       () => r.stub.fileChanges(asToken(r, token("device_sync", device, "c".repeat(64))),
                                { after: 0, limit: 10 })]) {
       expect((await failure(call)).message).toBe(SYNC_FENCED);
+    }
+    // Another live lease named, a second run's at the same device or the owner's sandbox's:
+    // the sync is fenced by its caller's own lease alone, never by any lease that lives.
+    const second = await placedAt(r, device, link, "desk");
+    const sandbox = await inFiles(r.stub, (files, unit) => unit(() =>
+      files.leaseAcquire("owner", "sandbox-1", SANDBOX_TOKENS, 1)));
+    const [secondLease] = await sqlIn(r.stub, "SELECT lease_id, epoch FROM runs WHERE id = ?",
+                                      second.run.run_id) as { lease_id: string; epoch: number }[];
+    for (const named of [secondLease!,
+                         { lease_id: sandbox.lease_id, epoch: sandbox.epoch }]) {
+      expect((await failure(() => r.stub.fileSyncCommit(synced, { ...named, ops: [
+        { op: "mkdir", path: "/workspace/as-another", base: null }] }))).message)
+        .toBe(SYNC_FENCED);
     }
     // A device's run's token (`device`) at the sync doors is refused: each kind reaches its own.
     expect((await failure(() => r.stub.fileChanges(asToken(r, token("device", device, secret)),

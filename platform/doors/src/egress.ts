@@ -170,14 +170,18 @@ type Caller =
       readonly hash: string };
 
 async function callerOf(request: Request, env: DoorsEnv): Promise<Caller> {
-  const key = request.headers.get(DEVICE_HEADER);
-  if (key === null) {
-    return { kind: "sandbox", sandbox: await sandboxToken(request, env) };
-  }
+  return request.headers.get(DEVICE_HEADER) === null
+    ? { kind: "sandbox", sandbox: await sandboxToken(request, env) }
+    : deviceCallerOf(request, env);
+}
+
+/** A paired device's run's call, by the device's key it carries (`DEVICE_HEADER`), or refused. */
+async function deviceCallerOf(request: Request, env: DoorsEnv):
+    Promise<Extract<Caller, { kind: "device" }>> {
   if (request.headers.get(SANDBOX_HEADER) !== null) {
     throw refused("device_key_unknown");
   }
-  const verified = await verifiedOf(env, key);
+  const verified = await verifiedOf(env, request.headers.get(DEVICE_HEADER));
   if (verified === null) {
     throw refused("device_key_unknown");
   }
@@ -383,10 +387,7 @@ function decoded(items: unknown, field: string): unknown {
  */
 async function syncBound(request: Request, env: DoorsEnv): Promise<Bound> {
   if (request.headers.get(DEVICE_HEADER) !== null) {
-    const caller = await callerOf(request, env);
-    if (caller.kind !== "device") {
-      throw refused("device_key_unknown");
-    }
+    const caller = await deviceCallerOf(request, env);
     return bindDeviceSync(env, caller.owner, deviceToken("device_sync", caller.device,
                                                          caller.hash,
                                                          deviceSecret(request, undefined)));

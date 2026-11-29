@@ -78,15 +78,33 @@ it back to `running` (`Runs.events`).
 - **MCP, decide and model calls:** the run named in the path, live at the device, by its secret.
 - **Events:** the same.
 - **Sync:** the run whose grant holds the presented secret, live at the device.
-  - A sync request names its `lease_id` and `epoch`, and the object holds them to that run's
-    own, as `#syncer` holds a sandbox's.
-  - The files plane fences each commit inside its own transaction (`Files.#fenced`), reading
-    `sandbox_leases`. A device run's lease is no row of that table. So the files plane is handed
-    the device runs' leases as a function the object builds from the runs' rows
-    (`deviceRunLease`), one dependency the files plane names in its constructor beside its
-    others.
   - The device's sync writes as the owner's own leases do (`lease:<epoch>`), with the owner's
     trees.
+  - Its sync is bound to its own run's lease in one place (review 6103966285; below).
+
+### 4a. Where a sync's lease is bound, asked again (review 6103966285)
+
+The first draft bound a sync to its caller's lease in two halves:
+
+- the object's `#syncer` compared the lease a request named with the caller's own;
+- the files plane fenced the commit by any live lease of that id and epoch (`#fenced`, and for
+  a device any live device run's).
+
+Only the first half tied the sync to its caller. With it removed, device A's run could commit
+naming device B's run's lease, or a client's sandbox lease, and write as that lease's writer.
+The sandbox path had the same split: `#syncer` held its own request to its own lease, and the
+files plane took any live sandbox lease. It was never open, because `#syncer` ran first in the
+same unit. But the binding lived in the bind step, and the files plane trusted whatever lease
+it was named.
+
+Now it lives in one place. The sync binding resolves the caller's own lease in the door's unit
+(`#syncer`) and hands it on as the call's `readable`: its id, its epoch and whose it is. The
+files plane fences every sync request by exactly that lease (`Files.#syncLease`): the
+commit, the upload's begin, its chunks and its abort. A request naming any other lease is
+`sync_fenced`, the same for a sandbox and a device. The files plane no longer reads a device's
+lease, nor is it handed a read of the runs' rows: the first draft's `DeviceLease` dependency
+goes. A commit by the owner itself (the `lease` caller as the owner, no `readable`) keeps the
+live sandbox lease it names, as before.
 
 ### 5. The report's route
 
@@ -94,9 +112,11 @@ It is the same shape as `/device`: `POST` on the doors' public host, with the de
 its bearer.
 
 - It is for a native client only: no `Origin` but Chromium's `null`.
-- Its body is held to `DEVICE_REPORT_MAX` bytes at the doors. That is `RUNS_CEILING` runs at 77
-  bytes each, `{"run_id":"run_<32 hex>","epoch":<15 digits>},`, with the sign-ins well inside
-  the remainder.
+- Its body is held to `DEVICE_REPORT_MAX` bytes at the doors, derived from the bounds a
+  report is held to, never a literal (review 6103966285): `RUNS_CEILING` runs, each at its
+  widest (`{"run_id":"<RUN_ID_CHARS>","epoch":<the widest whole number>},`), `ENGINE_SIGNINS`
+  sign-ins at an engine id's widest (`SOURCE_ID`, 64), and the report's own fields. A
+  contract guard holds each width to its grammar.
 - A key the directory does not hold is answered `401`.
 
 ### 6. The edge kill, asked again
@@ -161,9 +181,10 @@ report, place a run, watch it finish.
 - **A device's model call has no generation to hold** (`egress.ts` `open`). The checks of the
   sandbox's network apply to a sandbox's token alone. The per-call checks stand for both: the
   run's grant, the connection's sealed endpoints, and `reaches`.
-- **The files plane fences a device's sync by its run's lease** (`files.ts` `#syncFenced`, its
-  `DeviceLease` dependency; `runs.ts` `deviceRunLease`). The files plane names no runs table:
-  the object hands the read in.
+- **The files plane fences every sync by its caller's own lease** (`files.ts` `#syncLease`;
+  `owner-do.ts` `#syncer`, `Readable`'s `epoch` and `authority`), as §4a says.
+  - Removes: `#syncer`'s second copy of the check, against the request, and the files plane's
+    "any live lease" for a sync caller.
 - **The doors take a key from any header they are handed** (`api-keys.ts` `verifiedOf`), as
   `verifiedKey` takes the bearer's.
 - **The report's route** (`doors/src/device.ts` `report`, `doors.ts`), as §5 says.
@@ -180,7 +201,7 @@ report, place a run, watch it finish.
 | A model call's, decide's body | `EGRESS_BODY_MAX`, as a sandbox's |
 | An events post | `EVENTS_BODY_MAX`, `EVENT_FRAMES_MAX`, `FRAME_UNITS_MAX`, as a sandbox's |
 | A sync call | `SYNC_BODY_MAX` and `MAX_SYNC_OPS`, as a sandbox's |
-| The report's body | `DEVICE_REPORT_MAX` at the doors, then `deviceReportRequest`'s bounds (`device-run.md`) |
+| The report's body | `DEVICE_REPORT_MAX` at the doors, derived from `RUNS_CEILING` runs at `REPORT_RUN_BYTES` (`RUN_ID_CHARS`, the widest epoch), `ENGINE_SIGNINS` sign-ins at `REPORT_SIGNIN_BYTES` (`SOURCE_ID`'s 64) and the report's own fields at their widest; then `deviceReportRequest`'s bounds (`device-run.md`) |
 
 ## Rejected
 
@@ -189,7 +210,10 @@ report, place a run, watch it finish.
 - **A runner's secret for a device:** a device's runner and its CLIs are one user, so a
   second secret would protect nothing.
 - **A `device_leases` table or a sandbox lease row for a device's run:** the run's own lease
-  already holds both (`device-run.md`). The files plane is handed a read of it instead.
+  already holds both (`device-run.md`). The files plane fences by the lease the binding
+  resolved, so it needs neither.
+- **Handing the files plane a read of the runs' leases** (the first draft's `DeviceLease`):
+  it fenced by any live lease, and it was a second place the binding lived.
 - **A network generation for a device:** TinyAssets applies no network on a device, so a
   generation there would prove nothing.
 
@@ -226,7 +250,14 @@ report, place a run, watch it finish.
   egress door; a sandbox's token beside a device's key taken; a revoked device's row not
   checked; a device's run found by any secret, or at any device; a device's model call held to
   a network generation; a device's sync fenced as a sandbox's alone; a device's run's secret
-  not needed at its event door; the report unrouted.
+  not needed at its event door; the report unrouted. After review 6103966285: a sync fenced by any live lease rather than its caller's own (a
+  second run's at the device, a sandbox's, and a sandbox naming a client's: three tests fail);
+  the report's cap a literal again (the doors' report at every bound's ceiling, and the
+  contract's `guards/device.test.ts`); a run's width off its grammar (the guard).
+- `owner/test/device-egress.test.ts` "a sandbox's sync": a sandbox's sync token naming another
+  live sandbox lease (a client's) is fenced, as a device's naming another run's is.
+- `doors/test/device.test.ts`: a report at every bound's ceiling, at every field's widest,
+  passes the doors' cap, and one byte past it is `413`.
 
 ## Owed
 

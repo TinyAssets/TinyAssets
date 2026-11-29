@@ -82,6 +82,8 @@ export function isPrintable(value: string): boolean {
  * a source's ceilings outlive any one connection of it.
  */
 export const SOURCE_ID = /^[a-z0-9][a-z0-9_.-]{0,63}$/;
+/** The widest `SOURCE_ID`, an engine's or a source's id (the contract's guard holds the two). */
+export const SOURCE_ID_CHARS = 64;
 
 /**
  * One of the owner's agents: its directory's name under `/workspace/agents/`, which its runs,

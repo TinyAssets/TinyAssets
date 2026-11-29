@@ -317,21 +317,6 @@ export function deviceOf(place: string | null): string | null {
     : null;
 }
 
-/**
- * The live lease of a device's run with the lease `leaseId` at `epoch`, as the files plane
- * fences a device's sync commit by it (`Files`, its `deviceLease`): the owner's authority, or
- * null for none. A run's lease is its own row's; it lives while its run is live (an away one
- * too, whose outbox's posts are taken when its device comes back). A read.
- */
-export function deviceRunLease(sql: OwnerStorage["sql"], leaseId: unknown, epoch: unknown):
-    { authority: string; epoch: number } | null {
-  return typeof leaseId !== "string" || typeof epoch !== "number" ? null
-    : sql.exec<{ epoch: number }>(
-      `SELECT epoch FROM runs WHERE lease_id = ? AND epoch = ? AND place GLOB 'device:?*' AND ` +
-        LIVE, leaseId, epoch).toArray().map((row) => ({ authority: OWNER, epoch: row.epoch }))[0]
-      ?? null;
-}
-
 /** A device's place, as a run's `place` holds it. */
 export function devicePlace(device: string): string {
   return `${DEVICE_PLACE}${device}`;

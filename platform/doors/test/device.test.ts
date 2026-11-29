@@ -6,8 +6,9 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { RUNS_CEILING } from "../../contract/src/control";
 import {
-  DEVICE_CLOSE, LINK_PING, LINK_PONG, PAIR_STATES, USER_CODE_ALPHABET,
+  DEVICE_CLOSE, DEVICE_REPORT_MAX, LINK_PING, LINK_PONG, PAIR_STATES, USER_CODE_ALPHABET,
 } from "../../contract/src/device";
 import { until } from "../../ci/workerd";
 import { ORIGIN } from "../../contract/src/identity";
@@ -280,5 +281,29 @@ describe("a device's report", () => {
     const stale = await post(device.device_key, { ...body, epoch: check.epoch - 1 });
     expect([stale.status, (await stale.json<{ code: string }>()).code]).toEqual([403, "conflict"]);
     expect((await post(device.device_key, { ...body, capacity: -1 })).status).toBe(400);
+  });
+
+  it("takes a report at every bound's ceiling through the doors' cap, and one byte past the " +
+     "cap is too large", async () => {
+    const app = await signInApp({ owner: owner() });
+    const device = await paired(app);
+    const socket = link(await open(device.device_key));
+    await until(() => socket.seen.length > 1, "the signin-check frame");
+    const check = JSON.parse(socket.seen[1]!) as { epoch: number };
+    // Every run at its widest, none the object holds, so each is answered its cancel.
+    const runs = Array.from({ length: RUNS_CEILING }, (_, n) =>
+      ({ run_id: `run_${n.toString(16).padStart(32, "0")}`, epoch: Number.MAX_SAFE_INTEGER }));
+    const body = { epoch: check.epoch, capacity: RUNS_CEILING, runs,
+                   signins: [{ engine: "claude-code", signed_in: true }] };
+    expect(new TextEncoder().encode(JSON.stringify(body)).byteLength)
+      .toBeLessThanOrEqual(DEVICE_REPORT_MAX);
+    const answered = await post(device.device_key, body);
+    expect([answered.status, await answered.json()])
+      .toEqual([200, { runs: 0, cancelled: RUNS_CEILING }]);
+    const past = await call(new Request(url("/device/report"), {
+      method: "POST", body: " ".repeat(DEVICE_REPORT_MAX + 1),
+      headers: { Authorization: `Bearer ${device.device_key}`,
+                 "Content-Type": "application/json" } }));
+    expect(past.status).toBe(413);
   });
 });

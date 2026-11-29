@@ -93,12 +93,6 @@ import {
 
 import type { OwnerStorage } from "./gate";
 import type { SandboxLease } from "./files";
-
-/** The lease a call is under: a sandbox's, or a device's run's own; what both have. */
-export type CallLease = Pick<SandboxLease, "authority" | "lease_id" | "epoch" | "expires_at">;
-
-/** The token kinds whose calls are admitted here: a sandbox's egress token, a device's run's. */
-const CALLS: readonly SandboxToken["kind"][] = Object.freeze(["egress", "device"]);
 import { costMicros, keptFrom, largestFitting, periods, priced, SETTLED_WITHIN_S } from "./money";
 import { EGRESS_BEAT_S, type Outcome, OUTCOMES } from "../../contract/src/egress";
 import { meteredCost, type MeterOutcome, MODEL_NAME } from "../../contract/src/gateway";
@@ -114,6 +108,12 @@ import type { Runs } from "./runs";
 import { bundledSources } from "../../sources/src/catalog";
 import { pricedBy } from "../../sources/src/routers";
 import { clock, clockMs } from "./clock";
+
+/** The lease a call is under: a sandbox's, or a device's run's own; what both have. */
+export type CallLease = Pick<SandboxLease, "authority" | "lease_id" | "epoch" | "expires_at">;
+
+/** The token kinds whose calls are admitted here: a sandbox's egress token, a device's run's. */
+const CALLS: readonly SandboxToken["kind"][] = Object.freeze(["egress", "device"]);
 
 
 /**

@@ -139,7 +139,7 @@ import { DeviceLink, Devices, devicesDoors, type DeviceState, NOT_DEVICE } from 
 import { Sockets } from "./sockets";
 import { LINK_PING, LINK_PONG } from "../../contract/src/device";
 import {
-  agentsAt, deviceRunLease, objectStarted, placeRung, RUN_ENDED, Runs, runsDoors,
+  agentsAt, objectStarted, placeRung, RUN_ENDED, Runs, runsDoors,
 } from "./runs";
 import { PostGate } from "../../contract/src/run-events";
 import { TICKET_REFUSED } from "../../contract/src/socket-shape";
@@ -355,9 +355,7 @@ export function ownerStores(units: Units, env: OwnerEnv, id: DurableObjectId) {
     // notice.
     () => reactions,
     // Garbage a generation kept names is never collected early.
-    () => backups.protectsSince(clock()),
-    // A device's run's sync is fenced by its run's own lease, the runs' rows'.
-    (leaseId, epoch) => deviceRunLease(storage.sql, leaseId, epoch));
+    () => backups.protectsSince(clock()));
   const bodies = new Bodies(files, storage, write);
   // An outside writer's share of the collections is the owner's own `client_share`.
   const collections = new Collections(storage, bodies.adopt,
@@ -1163,19 +1161,17 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
       }
       case "lease": {
         const held = this.#bind(binding, row.caller, row);
-        return held.kind === "sync"
-          ? this.#syncer(held.binding, door, capability, request as SyncCommitRequest)
+        return held.kind === "sync" ? this.#syncer(held.binding, door, capability)
           : bound(held.binding, this.#ownerOf(held, row.action!));
       }
       case "sync":
-        return this.#syncer(this.#bind(binding, row.caller, row).binding, door, capability,
-                            request as { lease_id?: unknown; epoch?: unknown });
+        return this.#syncer(this.#bind(binding, row.caller, row).binding, door, capability);
       case "reader":
       case "changes": {
         // A run's own call carries its egress token as its sandbox: a reader's caller too.
         const held = this.#bind(binding, row.caller, row);
         if (held.kind === "sync") {
-          return this.#syncer(held.binding, door, capability, null);
+          return this.#syncer(held.binding, door, capability);
         }
         const account = this.#account(held);
         this.#scope(account, capability);
@@ -1467,44 +1463,37 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
   }
 
   /**
-   * A sync door's caller by the sync token: the live lease's own, and when `request` names a
-   * lease, that lease at its epoch; else refused, as a lost lease's sync is fenced. What it
-   * reads and writes is held to `capability` as the lease's authority holds it. A device's
-   * run's sync (`device_sync`) is its run's own lease's, the owner's (`#deviceLease`), held to
-   * the lease it names the same way.
+   * A sync door's caller by the sync token: the live lease's own, else refused, as a lost
+   * lease's sync is fenced; a device's run's (`device_sync`), its run's own lease, the
+   * owner's (`#deviceLease`). That lease is the call's `readable`, which the files plane fences
+   * every sync request by, exactly (`Files.#syncLease`): the one place a sync is bound to its
+   * caller's lease. What it reads and writes is held to `capability` as the lease's authority
+   * holds it.
    */
-  #syncer(binding: SyncBinding, door: DoorClass, capability: RunCapability,
-          request: { lease_id?: unknown; epoch?: unknown } | null): Bound {
-    const readable = (held: Readable): Bound =>
-      ({ ...bound(binding, unaccounted(binding.owner, binding.caller)), readable: held });
+  #syncer(binding: SyncBinding, door: DoorClass, capability: RunCapability): Bound {
     const { sandbox } = binding;
-    if (sandbox.kind === "device_sync") {
-      const run = this.#deviceLease(sandbox, null);
-      if (run === null || (request !== null && (request.lease_id !== run.lease_id
-                                                || request.epoch !== run.epoch))) {
-        throw new Refusal("sync_fenced", SYNC_FENCED);
-      }
-      return readable({ lease: run.lease_id, scope: null, test: () => true });
-    }
-    const lease = this.#files.leaseByToken("sync", sandbox.token, clock());
-    // The call came from inside the lease's own sandbox: E2B's transform set that lease's
-    // egress token beside the sync token.
-    const inside = this.#files.leaseByToken("egress", sandbox.egress, clock());
-    if (lease === null || inside?.lease_id !== lease.lease_id
-        || (request !== null && (request.lease_id !== lease.lease_id
-                                 || request.epoch !== lease.epoch))) {
+    const held = sandbox.kind === "device_sync" ? this.#deviceLease(sandbox, null)
+      : this.#files.leaseByToken("sync", sandbox.token, clock());
+    // A sandbox's call came from inside the lease's own sandbox: E2B's transform set that
+    // lease's egress token beside the sync token.
+    if (held === null || (sandbox.kind === "sync" && this.#files.leaseByToken(
+      "egress", sandbox.egress, clock())?.lease_id !== held.lease_id)) {
       throw new Refusal("sync_fenced", SYNC_FENCED);
     }
+    const lease = { lease: held.lease_id, epoch: held.epoch, authority: held.authority };
+    const readable = (scope: string | null, test: Readable["test"]): Bound =>
+      ({ ...bound(binding, unaccounted(binding.owner, binding.caller)),
+         readable: { ...lease, scope, test } });
     // A client's sandbox always reads its live runs' agents' own definitions (their
     // `AGENTS.md`, `agent.json` and the abilities' trees: without them the agent cannot run),
     // read-only; the rest of the owner's files only as that client may read them; and writes
     // only what it may write (as itself, never into the owner's trees: `Files.syncCommit`),
     // by its grant as its live run stamped it, standing now.
-    if (lease.authority === OWNER) {
-      return readable({ lease: lease.lease_id, scope: null, test: () => true });
+    if (held.authority === OWNER) {
+      return readable(null, () => true);
     }
     {
-      const stamp = this.#runs.authorityStamp(lease.authority);
+      const stamp = this.#runs.authorityStamp(held.authority);
       let grant: Grant;
       try {
         if (stamp === null) {
@@ -1518,17 +1507,16 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
         throw error;
       }
       if (may(grant, capability, stamp!)) {
-        return readable({ lease: lease.lease_id, scope: "*", test: () => true });
+        return readable("*", () => true);
       }
       if (door !== "read") {
         throw new Refusal("not_granted", NOT_GRANTED);
       }
-      const agents = this.#runs.liveAgents(lease.authority)
+      const agents = this.#runs.liveAgents(held.authority)
         .map((agent) => `${AGENTS_DIR}/${agent}`);
-      return readable({ lease: lease.lease_id, scope: agents.join("\n"),
-                        test: (path) => path === AGENTS_DIR
-                          || agents.some((dir) => within(path, dir))
-                          || ABILITY_TREES.some((tree) => within(path, tree)) });
+      return readable(agents.join("\n"), (path) => path === AGENTS_DIR
+        || agents.some((dir) => within(path, dir))
+        || ABILITY_TREES.some((tree) => within(path, tree)));
     }
   }
 
