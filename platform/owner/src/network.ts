@@ -50,7 +50,8 @@
  *
  * **The agent's own MCP servers** (`agentServers`) are held to the same rule at each run's
  * admission: one its sandbox's network would never let out is left out of the run, and the
- * owner is told which and why, so no engine is handed a server it cannot reach. A kept server
+ * owner is told why, never its name or host, which are its file's text, so no engine is handed
+ * a server it cannot reach. A kept server
  * whose URL one of the owner's connectors is sealed for (`connectorsOf`) is reached through the
  * egress door instead (`throughConnectors`), where the gateway puts that connector's key in:
  * the key is bound to its URL by the seal, so it never goes to another host.
@@ -138,16 +139,10 @@ export function networkDocument(egress: EgressPolicy, generation: number): Netwo
   });
 }
 
-/** An agent's server its runs go without, and why, for the owner's notice. */
-export interface DroppedServer {
-  readonly name: string;
-  readonly host: string;
-  readonly why: string;
-}
-
 /**
  * The agent's own MCP servers (`mcp.json`, `agentMcp`) its runs take under the owner's egress
- * policy, and those left out. A server started by its command is kept: it runs in the sandbox,
+ * policy, and why each one left out is (`serverUnreached`, one of a closed set of the
+ * platform's words, never the server's name or host). A server started by its command is kept: it runs in the sandbox,
  * whose network holds its traffic as it holds any other. A server reached by its URL is kept
  * when the sandbox's network lets its host out by the rule `networkDocument` makes it by: a
  * name (`checkDestination`, so never an IP address), on 80 or 443, the only ports E2B matches
@@ -155,16 +150,16 @@ export interface DroppedServer {
  */
 export function agentServers(mcp: AgentMcp, egress: EgressPolicy):
     { readonly servers: Readonly<Record<string, McpServer>>;
-      readonly dropped: readonly DroppedServer[] } {
+      readonly dropped: readonly string[] } {
   const servers: Record<string, McpServer> = {};
-  const dropped: DroppedServer[] = [];
+  const dropped: string[] = [];
   for (const [name, server] of Object.entries(mcp.servers)) {
     const url = "url" in server ? new URL(server.url) : null;
     const why = url === null ? null : serverUnreached(url, egress);
     if (why === null) {
       servers[name] = server;
     } else {
-      dropped.push(Object.freeze({ name, host: url!.host, why }));
+      dropped.push(why);
     }
   }
   return Object.freeze({ servers: Object.freeze(servers), dropped: Object.freeze(dropped) });

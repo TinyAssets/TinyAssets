@@ -113,8 +113,8 @@ const ID = (column: string) => (n: number) => `length(${column}) = ${n}`;
 const CAPTURE = /^CREATE TRIGGER \w+_logged_(?:insert|update|delete) /;
 const CAPTURE_UPDATE = /^CREATE TRIGGER \w+_logged_update /;
 /** The capture triggers the migrations make, and the updates among them. */
-const CAPTURES = 167;
-const UPDATES = 57;
+const CAPTURES = 169;
+const UPDATES = 58;
 /** The triggers that count a content's chunk list's rows from its size. */
 const CHUNK_LIST = new RegExp("^CREATE TRIGGER (?:file_contents_(?:added|removed)|" +
   "file_scope_contents_(?:added|removed)|file_content_chunks_planned) ");
@@ -218,7 +218,9 @@ export const SPELLED: Readonly<Record<string, readonly Place[]>> = Object.freeze
   INBOUND_SECRET_MAX: TABLE("inbound_bindings", (n) => `length(secret) <= ${n})`),
   INBOUND_AGENT_MAX: TABLE("inbound_bindings", (n) => `length(agent) BETWEEN 1 AND ${n})`),
   INBOUND_ROUTE_MAX: TABLE("inbound_bindings", (n) => `length(route) <= ${n})`),
-  NOTICE_DETAIL: TABLE("owner_notices", (n) => `length(detail) <= ${n})`),
+  NOTICE_DETAIL: [...TABLE("owner_notices", (n) => `length(detail) <= ${n})`),
+                  ["ALTER TABLE owner_notices ADD COLUMN said", 1,
+                   (n) => `length(said) <= ${n})`]],
   MAX_PATH_BYTES: TABLE("starter_receipts", (n) => `length(CAST(path AS BLOB)) <= ${n})`),
   SCOPES_JSON_MAX: TABLE("outside_clients", (n) => `length(CAST(scopes AS BLOB)) <= ${n})`),
   CARD_REQUEST_MAX: TABLE("agent_cards", (n) => `length(request) <= ${n})`),
@@ -478,7 +480,7 @@ describe("the owner's frozen bounds", () => {
       }
     }
     // Every place of every bound, the products of two counted with each.
-    expect(places).toBe(733);
+    expect(places).toBe(742);
   });
 
   it("see a bound changed without its SQL, a place more or less, or a number left over", () => {

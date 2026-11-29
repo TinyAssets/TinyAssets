@@ -550,7 +550,7 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
     action_receipts: { rows: P.receiptsPerBucket, bytes: ROW + 64 + 8 + 8 + 71 + 36 + 128 + 64
                          + 2 * NUMBER,
                        by: "receiptsPerBucket decisions, each at its checks' widest" },
-    owner_notices: { rows: N.kept, bytes: ROW + N.detail * 4, by: "N.kept" },
+    owner_notices: { rows: N.kept, bytes: ROW + 2 * N.detail * 4, by: "N.kept, a detail and its said" },
     connections: { rows: CN.maxConnections + CN.maxRevokedKept,
                    bytes: ROW + MODELS_BYTES + EGRESS_BYTES,
                    by: "connections and revoked kept, the schema's models and egress scope " +

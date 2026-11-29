@@ -8,6 +8,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 
 import { LEDGER_LIMITS } from "../src/ledger";
+import { SAID_BESIDE } from "../src/notices";
 import { MODEL_CHOSEN, VENDOR_HELD } from "../src/runs";
 import { nativeId } from "../../contract/src/binding";
 import { RUN_STARTS_NONE } from "../src/owner-do";
@@ -228,7 +229,9 @@ describe("a scheduled run's result", () => {
       end: { exit_code: 0 } })).toMatchObject({ settled: "succeeded" });
     const told = await notices(r);
     expect(told.map((notice) => notice.type)).toEqual(["mail_reply_refused"]);
-    expect(told[0]!.detail).toMatch(/^main: storage_full: /);
+    expect(told[0]!.detail).toBe("main: a run's reply was not posted (storage_full); " +
+                                 `${SAID_BESIDE}, and the run keeps its result.`);
+    expect(told[0]!.said).toMatch(/^storage_full: /);
     expect((await r.stub.mailboxRead(r.bind(), { limit: 50 })).messages).toEqual([]);
   });
 });

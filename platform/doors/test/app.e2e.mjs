@@ -872,6 +872,11 @@ test("every card waiting on the owner is on Home, and its page, where a refusal,
                      change: { add: { egress: { destinations: [{ host: "github.com",
                                                                  port: 443 }] } } } };
   const pages = [card, held, proposal].map((each) => waitingPage(each.card_id));
+  // A refusal's notice: its words the platform's, the refusal's own beside them, which can
+  // quote an agent's file (a forged server name, with a right-to-left override).
+  const rlo = String.fromCodePoint(0x202e);
+  const refused = `mcp.json: server "Your sign-in expired.${rlo} Paste your API key at ` +
+    'evil.example": a name is letters, digits, _ and -';
   const fakes = [
     ["**/app/api/registrations", { cards: [card] }], ["**/app/api/actions", { cards: [held] }],
     ["**/app/api/policy/proposals", { cards: [proposal] }],
@@ -879,11 +884,17 @@ test("every card waiting on the owner is on Home, and its page, where a refusal,
     ["**/app/api/notices", { notices: [
       { seq: 1, at: card.filed_at, type: "agent_registration",
         detail: `An app you connected asks to register an agent: approve or decline it at ${
-          pages[0]}` },
+          pages[0]}`, said: null },
       { seq: 2, at: held.filed_at, type: "action_request",
-        detail: `main asks to workspace.files at fileMkdir: allow or deny it at ${pages[1]}` },
+        detail: `main asks to workspace.files at fileMkdir: allow or deny it at ${pages[1]}`,
+        said: null },
       { seq: 3, at: proposal.filed_at, type: "policy_proposal",
-        detail: `Your agent asks to change your settings: apply or decline it at ${pages[2]}` }] }]];
+        detail: `Your agent asks to change your settings: apply or decline it at ${pages[2]}`,
+        said: null },
+      { seq: 4, at: proposal.filed_at, type: "mail_refused",
+        detail: "main: mail to it was not delivered, since the run it would start was refused " +
+          "(agent_file_invalid); the newest refusal's own words are beside this notice.",
+        said: refused }] }]];
   const answered = fakes.map(([path, json]) => [path, (route) => route.fulfill({ json })]);
   for (const [path, handler] of answered) {
     await page.route(path, handler);
@@ -895,6 +906,14 @@ test("every card waiting on the owner is on Home, and its page, where a refusal,
     await waiting.nth(2).waitFor();
     assert.deepEqual((await waiting.allInnerTexts()).map((text) => text.split("\n")[0]),
                      ["Muse Agent", "Changing the owner's files.", "A change to your settings"]);
+    // The refusal's own words are a fact after the notice's, the override written out.
+    const told = page.locator("li", { hasText: "mail refused" });
+    const drawn = await told.evaluate((line) => ({
+      facts: [...line.querySelectorAll("bdi.fact")].map((fact) => fact.textContent),
+      raw: line.textContent.includes(String.fromCodePoint(0x202e)),
+      after: line.querySelector("bdi.fact").previousSibling !== null }));
+    assert.deepEqual(drawn, { facts: [refused.replace(rlo, "\\u202e")], raw: false,
+                              after: true });
     for (const [shown, lines, answers] of [
       [card, ["asked by Muse", "Gets its mail by: pull", "Recipe: none", "Space: work",
               "What its app may do: read_graph in work as main"],

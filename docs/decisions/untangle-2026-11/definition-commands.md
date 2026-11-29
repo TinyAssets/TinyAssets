@@ -97,8 +97,10 @@ left out never lets past anything an owner's rule holds; refusing the run instea
    is bound to the run's conversation like any call of the run.
 3. **The admission (`owner/src/launch.ts` `#ownCommands`)**: in the admission's unit, once
    `runs.admit` admitted a run that starts now, each command server and each hook is decided;
-   one a rule holds is left out of the start, and the owner told once of each, and why
-   (`definition_command_dropped`: the rule's words, or the card it waits on). A run retried or
+   one a rule holds is left out of the start, and the owner told once for each file and
+   refusal code (`definition_command_dropped`; corrected by `owner-notice-agent-text.md`: never
+   the command or name the file wrote, and a held one's card linked by its own `action_request`
+   notice). A run retried or
    written waiting decides nothing, so it uses no yes (the run's own admission, when its turn
    comes, decides); a later refusal of the unit takes the cards back with it. A server reached
    by its URL is no command (the egress holds it, D4), and a command server is bound to no

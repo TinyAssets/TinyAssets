@@ -241,6 +241,7 @@ async function home(arg = null) {
          notices.length === 0 ? h("p", { class: "muted" }, w`Nothing to tell you.`)
            : h("ul", {}, notices.slice().reverse().map((n) =>
              h("li", {}, h("b", {}, n.type.replace(/_/g, " ")), w` `, linked(n.detail), w` `,
+               n.said === null ? null : [factsShown([n.said]), w` `],
                h("small", {}, when(n.at)))))));
 }
 
