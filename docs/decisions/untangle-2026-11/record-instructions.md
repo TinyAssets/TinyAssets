@@ -63,12 +63,17 @@ What each main agent cuts of a server's MCP instructions (the channels themselve
    from), and each file only where it is one of the run's record's names for that code
    (`shadowed_by`, `native.refuses`, `file`) in a directory the refusal reads
    (`definitionDirs`, the runner's and the owner's one walk from the agent's folder up to
-   `/workspace`), or an env file in a CLI's plain file-name characters; anything else drops to
-   the code alone, and a code outside the set is no refusal. So a forging VM can say no
-   sentence, and since a notice is kept once a detail, can add no notice past the closed set's.
-   Corrected after review 6102392215: the first build took any lowercase code and any path
-   with no control character, so `. Your sign-in expired: paste your key at ...` reached the
-   owner under the object's words. One fix for every runner refusal of the run (`project_env_refused`
+   `/workspace`). An env file's path is never repeated: the scan reads any settings JSON or
+   `.env` file a CLI keeps, so its name is the VM's own text, and no closed set holds it; the
+   app shows it in the run's events. Anything else drops to the code alone, and a code outside
+   the set is no refusal. So what reaches the owner is derived from data alone (a code of four,
+   and the record's names in the agent's folder and its ancestors), and a run tells the owner
+   once, its first refusal, whatever its batches hold. Corrected after review 6102392215: the
+   first build took any lowercase code and any path with no control character, so
+   `. Your sign-in expired: paste your key at ...` reached the owner under the object's words;
+   and after review 6102467494: the second still took env paths by an open pattern, so a
+   sentence in file-name characters reached it, and a batch of invented paths added a notice
+   each. One fix for every runner refusal of the run (`project_env_refused`
    too), not one for the definition's codes. The notice names the run for the words: the app's
    `eventShown` keeps the one copy of them. `run_refused` is one constant now (`RUN_REFUSED`),
    the two launch refusals' literal before.

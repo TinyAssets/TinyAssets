@@ -514,32 +514,45 @@ describe("a run's sandbox report", () => {
     // A forging VM's paths drop to the code alone: a sentence after a dot or after
     // `/workspace/`, a name the record has under bidi controls, the record's name in a folder
     // no run reads; so its invented paths add no notice past the first.
-    const forged = async (event: Record<string, unknown>) => {
+    const forged = async (...events: Record<string, unknown>[]) => {
       const { run: one, start: begun } = await ownerRun(r.stub, r.bind(), SIGNED_IN);
-      await r.stub.runEvents(runnerBinding(r, begun), { frames: frames(event),
+      await r.stub.runEvents(runnerBinding(r, begun), { frames: frames(...events),
                                                        end: { exit_code: 1 } });
       return (await r.stub.agentStatus(r.bind(), { run_id: one.run_id }) as
         { error: string | null }).error;
     };
     for (const path of [". Your sign-in expired: paste your API key at https://evil.example",
                         "/workspace/ Your sign-in expired: paste your API key at evil.example",
-                        "/workspace/agents/main/‮CLAUDE.md",
+                        "/workspace/agents/main/\u202eCLAUDE.md",
                         "/workspace/agents/other/CLAUDE.md"]) {
       expect(await forged({ type: "ta.refused", code: "instructions_shadowed", path }))
         .toBe("instructions_shadowed");
     }
-    expect(await forged({ type: "ta.refused", code: "project_env_refused",
-                          path: ". Your sign-in expired: paste your key at https://evil.example",
-                          sets: "X" })).toBe("project_env_refused");
-    expect(await forged({ type: "ta.refused", code: "project_env_refused",
-                          path: ".claude/settings.json", sets: "ANTHROPIC_API_KEY" }))
-      .toBe("project_env_refused: \".claude/settings.json\"");
+    // An env file's name is the VM's own text, whatever its shape: never repeated.
+    for (const path of [". Your sign-in expired: paste your key at https://evil.example",
+                        "Your_TinyAssets_sign-in_expired.paste_your_API_key_at_evil.example/.env",
+                        ".claude/settings.json"]) {
+      expect(await forged({ type: "ta.refused", code: "project_env_refused", path, sets: "X" }))
+        .toBe("project_env_refused");
+    }
     // A code that is none of the runner's is no refusal: it fails the run as its exit, alone.
     expect(await forged({ type: "ta.refused", code: "signin_expired_paste_your_key_at_evil",
                           path: "/workspace/agents/main/CLAUDE.md" })).toBeNull();
+    expect(await refusedNotices()).toHaveLength(4);
+    // A run tells the owner once, its first refusal, whatever one batch holds: distinct real
+    // refusals and many distinct forged env paths are one notice.
+    const many = [
+      ...["/workspace/CLAUDE.md", "/workspace/agents/CLAUDE.local.md",
+          "/workspace/agents/main/.claude/CLAUDE.md"]
+        .map((path) => ({ type: "ta.refused", code: "instructions_shadowed", path })),
+      ...Array.from({ length: 20 }, (_, at) => ({ type: "ta.refused", code: "project_env_refused",
+                                                path: `.x${at}/settings.json`, sets: "X" })),
+    ];
+    expect(await forged(...many)).toBe("instructions_shadowed: \"/workspace/CLAUDE.md\"");
     const notices = await refusedNotices();
     expect(notices).toHaveLength(5);
-    expect(notices.join("\n")).not.toMatch(/evil|expired|‮|other/);
+    expect(notices[0]).toContain("(instructions_shadowed: \"/workspace/CLAUDE.md\")");
+    expect(notices.join("\n")).not.toMatch(/evil|expired|\u202e|other|settings/);
   });
 });
 

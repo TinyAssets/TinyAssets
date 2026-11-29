@@ -78,10 +78,12 @@ or `hooks.json`, where every engine reads it and the admission decides its comma
 
 ## Left, with why
 
-- **Claude Code's `.claude/commands` and `.claude/workflows`** stay unrefused: neither starts a
-  command no hook sees while a rule holds (a command's inline shell is the placeholder; a
-  workflow runs only as the model's own `Workflow` call, whose script API is `agent()`,
-  `parallel()`, `pipeline()`, `phase()` and `log()`).
+- **Claude Code's `.claude/commands` and `.claude/workflows`** were left unrefused here:
+  neither starts a command no hook sees while a rule holds (a command's inline shell is the
+  placeholder; a workflow runs only as the model's own `Workflow` call). Corrected by
+  `record-instructions.md` (2026-11-29): both are refused now, for another reason, as Gemini's
+  commands are: they are the engine's own layer beside the one definition (Fact 8, Direction
+  2), which no run loads.
 - **Codex's plugins** come from the config layers' `[plugins]` and the vendor account's own
   installs; a repository's `.agents/plugins/marketplace.json` only lists them. Neither is the
   agent's folder.

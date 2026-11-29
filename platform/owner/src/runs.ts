@@ -570,27 +570,19 @@ function batch(row: RunRow, cli: CliSpec, frames: readonly PostedFrame[]): {
 }
 
 /**
- * An env file as the runner's scan names it, from the directory it read it in (its home's,
- * the cwd's or an ancestor's): a `.env` file or JSON settings (`.env`, `.claude/settings.json`,
- * `sandbox/runner/core/guards.ts` `homeEnvFile`), in a CLI's file names' plain characters, so
- * no sentence is one.
- */
-const ENV_FILE = /^(?:[\w.-]+\/)*(?:\.env(?:\.[\w.-]+)?|[\w.-]+\.json)$/;
-
-/**
- * Whether `path` is one a runner's refusal `code` could name for a run of `agent` on `cli`:
- * a file of the record's for that code (`definition`) in the run's cwd, its agent's folder
- * (`sandbox/runner/core/engine.ts` `agentDir`), or an ancestor under `/workspace`; or an env
- * file the scan reads.
+ * Whether `path` is one a runner's refusal `code` could name for a run of `agent` on `cli`,
+ * derived from data alone: a file of the record's for that code (`definition`) in the run's
+ * cwd, its agent's folder (`sandbox/runner/core/engine.ts` `agentDir`), or an ancestor under
+ * `/workspace`. An env file's name is none: the scan reads any settings JSON or `.env` file a
+ * CLI keeps, so its name is the VM's own text, which the app shows in the run's events.
  */
 function refusable(code: RunRefusalCode, path: string, cli: CliSpec, agent: string): boolean {
   const { instructions, native } = cli.definition;
-  const names = code === "project_env_refused" ? null
-    : code === "instructions_shadowed" ? instructions.shadowed_by
-    : code === "engine_settings_refused" ? native.refuses : [instructions.file];
-  return names === null ? ENV_FILE.test(path)
-    : definitionDirs(WORKSPACE, `${AGENTS_DIR}/${agent}`)
-      .some((dir) => names.some((name) => path === `${dir}/${name}`));
+  const names = code === "instructions_shadowed" ? instructions.shadowed_by
+    : code === "engine_settings_refused" ? native.refuses
+    : code === "instructions_too_large" ? [instructions.file] : [];
+  return definitionDirs(WORKSPACE, `${AGENTS_DIR}/${agent}`)
+    .some((dir) => names.some((name) => path === `${dir}/${name}`));
 }
 
 /**
@@ -598,9 +590,9 @@ function refusable(code: RunRefusalCode, path: string, cli: CliSpec, agent: stri
  * read beside its agent's definition or in place of its `AGENTS.md`, instructions past what
  * the engine reads, an env file setting what the run never takes) as the run's error: its
  * code, one of the runner's (`RUN_REFUSALS`), and the files it names that it could name
- * (`refusable`), never its other text (round 8, R8-1): the VM is untrusted, and a notice is
- * kept once a detail, so no invented path adds one. Null for any other event, or one not of
- * that shape. The app says each in words (`doors/app/view.js`).
+ * (`refusable`, derived from data alone), never its other text (round 8, R8-1): the VM is
+ * untrusted. Null for any other event, or one not of that shape. The app says each in
+ * words (`doors/app/view.js`).
  */
 function refusedOf(event: unknown, cli: CliSpec, agent: string): string | null {
   if (typeof event !== "object" || event === null
@@ -1569,18 +1561,21 @@ export class Runs {
     const { last, result, resultCut, error, session, deferred, limit, relayed } =
       batch(row, record.cli, frames);
     for (const frame of frames) {
-      const fresh = frame.seq > row.last_seq;
-      const notice = fresh ? unnamedNotice(frame.event) : null;
+      const notice = frame.seq > row.last_seq ? unnamedNotice(frame.event) : null;
       if (notice !== null) {
         this.#host.notice("sync_unnamed", `${row.agent}: ${notice}`);
       }
-      // Told once while it is kept: a schedule refused each hour for one file tells it once.
-      const refused = fresh ? refusedOf(frame.event, record.cli, row.agent) : null;
-      if (refused !== null) {
-        this.#host.noticeOnce(RUN_REFUSED, `${row.agent}: a run was refused before its engine ` +
-          `started (${refused}), as every run of it is until that changes. The run says why ` +
-          "and what to change.");
-      }
+    }
+    // A run is refused once, so it tells the owner once, its first refusal, whatever its
+    // batches hold; and once while that notice is kept, so a schedule refused each hour for
+    // one file tells it once.
+    const refused = row.error !== null ? null : frames.filter((frame) => frame.seq > row.last_seq)
+      .map((frame) => refusedOf(frame.event, record.cli, row.agent))
+      .find((each) => each !== null) ?? null;
+    if (refused !== null) {
+      this.#host.noticeOnce(RUN_REFUSED, `${row.agent}: a run was refused before its engine ` +
+        `started (${refused}), as every run of it is until that changes. The run says why ` +
+        "and what to change.");
     }
     const limited = limit !== null || row.code === VENDOR_LIMIT;
     // The batch is this run's own heartbeat, as it renews the lease.
