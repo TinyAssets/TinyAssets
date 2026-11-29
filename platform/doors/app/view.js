@@ -297,6 +297,11 @@ export function eventShown(event) {
     return words === null ? came : { words, facts: { type, lines: event.lines,
       count: event.count, list_bytes_past: event.list_bytes_past } };
   }
+  if (type === "ta.sync_unnamed" && event.count === 0 && Array.isArray(event.paths)
+      && event.paths.length === 0) {
+    return { words: "This sync found no file or folder name that cannot sync.",
+             facts: { type, count: 0 } };
+  }
   if (type === "ta.sync_unnamed" && whole(event.count) && event.count >= 1
       && texts(event.paths) && event.paths.length >= 1) {
     const paths = [...new Set(event.paths)].slice(0, Math.min(UNNAMED_SHOWN, event.count));

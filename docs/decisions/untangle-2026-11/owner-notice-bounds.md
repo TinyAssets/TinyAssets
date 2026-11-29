@@ -109,7 +109,7 @@ need a delete on every way a card ends, in three modules: a hidden link each.
    | `definition_command_dropped` (`#ownCommands`) | state | the agent and an outside client's sandbox: `decideCommand` decides a run's commands for its own actor, whose held calls `#room` keeps apart (a client's full share is `refused` for it alone). Round 3 keyed it on the agent alone (round 4, the sweep; `place-rule.test.ts` tells the two apart) | "commands its files start are left out ...": true while it holds | the admission's unit | the files and codes move, or a run starts with none left out (gone) |
    | `instructions_unserved`, `instructions_cut` (`definition.ts`) | state | the file's path and version. The cut also depends on the apps the owner connected, which its words name | "<path> (version N) ...": true of that version, and let go once the path is another version, at its read (`outdated`) or its write or removal (`instructionsReaction`, round 4). A cut that no connected app makes any more is let go at the read (round 4) | a read whose unit comes after a newer write tells nothing (`stillThe`, round 4) | a new version is unserved or cut, or the read finds it fits (gone) |
    | `connection_listing_unmatched`, `connection_models_limit` (`connections.ts`) | state | the connection, whose models read decides it | "its vendor lists it none ...": true while it holds | `#modelsRead` applies its own read in its unit | the read's outcome moves; a failed read says neither |
-   | `sync_unnamed` (`runs.ts` `events`) | event (round 4) | the agent, the run's own row | "as of this notice's date, a run found ...; if you have since, this is past": dated at the latest finding batch | the batch's unit | each batch that finds such names |
+   | `sync_unnamed` (`runs.ts` `events`) | event (round 4); a state of the sandbox since `sync-unnamed-clear.md` | the agent, the run's own row | "as of this notice's date, a run found ...; if you have since, this is past": dated at the latest finding batch | the batch's unit | each batch that finds such names |
    | `vendor_limit` (`runs.ts` `events`) | event | the agent, its sandbox, engine and credential: `#hold` holds a sandbox's schedules. Round 3 keyed it without the sandbox, so a client's limit with no reset took the owner's reset's place (round 4) | "Where the vendor stated its reset, it is beside this notice ...": dated at the latest batch that met or stated it | the batch's unit | a run's first batch meeting the limit, and a later batch stating the reset |
    | `run_refused` (runner's, `runs.ts`; the lane's, `launch.ts`), `mail_refused`, `mail_reply_refused` | event | agent, code: each refusal is the run's, mail's or reply's own | "was refused ... (<code>)": dated at the newest refusal | each refusal's own unit | each refusal |
    | `signin_required` (`launch.ts`), `signin_lapsed` (`signins.ts`), `signin_unchecked` (`runs.ts`) | event | agent, engine, sandbox; engine, sandbox; engine: each as its start, report or object start decides | "sign in ...": dated at the latest refusal, lapse or let-go | each in the unit of its answer, report or start | a start refused for it, a lapse reported (only a change), a sign-in let go at the object's start |
@@ -223,9 +223,10 @@ writes that tell it; the ring (`NOTICES_KEPT`) still bounds the whole.
 
 ## Owed
 
-- [ ] `sync_unnamed` becomes a state, let go when a sync finds every name UTF-8: the
+- [x] `sync_unnamed` becomes a state, let go when a sync finds every name UTF-8: the
   runner's sync report says how many names it could not sync, zero included, so the owner's
-  object reads the state's end (`fix/sync-unnamed-clear`).
+  object reads the state's end (`fix/sync-unnamed-clear`). Done there
+  (`sync-unnamed-clear.md`): a state of the sandbox, keyed on it, not on the agent.
 
 ## Rejected
 

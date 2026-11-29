@@ -737,20 +737,29 @@ function refusedOf(event: unknown, cli: CliSpec, agent: string):
 }
 
 /**
- * The owner's notice that `agent`'s sandbox holds files or folders whose names are not UTF-8,
- * which never sync (`ta.sync_unnamed`): null for any other event. The VM is untrusted (round
- * 8, R8-1), so nothing of the event but its type reaches it: its paths and count are the VM's,
- * and the run's events, which the app shows, keep them. The words are the object's and the
- * agent is the run's own row, so it is one notice an agent, dated at its latest finding.
+ * How many files or folders whose names are not UTF-8, which never sync, a sandbox's sync-out
+ * counted (`ta.sync_unnamed`, the runner's report of each, zero included): a whole number, or
+ * null for any other event or a count of no such shape. The VM is untrusted (round 8, R8-1),
+ * so only whether the count is none or some reaches the owner's notice: the count and the
+ * paths are the VM's, and the run's events, which the app shows, keep them.
  */
-function unnamedNotice(event: unknown, agent: string): string | null {
-  if (typeof event !== "object" || event === null
-      || (event as Record<string, unknown>)["type"] !== "ta.sync_unnamed") {
+function unnamedCount(event: unknown): number | null {
+  if (typeof event !== "object" || event === null) {
     return null;
   }
-  return `${agent}: as of this notice's date, a run found files or folders in its sandbox ` +
-    "whose names are not UTF-8, which do not sync to your files. That run names them in its " +
-    "events; rename them to sync them, and if you have since, this is past.";
+  const { type, count } = event as Record<string, unknown>;
+  return type === "ta.sync_unnamed" && Number.isSafeInteger(count) && (count as number) >= 0
+    ? count as number : null;
+}
+
+/**
+ * The owner's notice of a sandbox whose files or folders have names that are not UTF-8: a
+ * state of the sandbox, the authority's own workspace, which every agent's run there syncs.
+ */
+function unnamedNotice(sandbox: string): string {
+  return `${sandbox} files or folders in it have names that are not UTF-8, which do not sync ` +
+    "to your files. The runs that find them name them in their events; rename them to sync " +
+    "them.";
 }
 
 /** `text` cut to at most `bytes` UTF-8 bytes on a character boundary, and whether it was. */
@@ -1881,11 +1890,17 @@ export class Runs {
     }
     const { last, result, resultCut, error, session, deferred, limit, relayed } =
       batch(row, record.cli, frames);
-    // An event, dated at each batch that finds such names: the VM reports no end to them.
-    const unnamed = frames.map((frame) => frame.seq > row.last_seq
-      ? unnamedNotice(frame.event, row.agent) : null).find((each) => each !== null);
-    if (unnamed !== undefined && unnamed !== null) {
-      this.#host.noticeOnce("sync_unnamed", unnamed);
+    // A state of the run's sandbox, which each sync-out reports, zero included
+    // (`unnamedCount`): some tells it, none lets it go. A batch with no such report (an older
+    // runner, a fenced or failed sync, a run on a computer of the owner's, whose place is no
+    // sandbox) leaves it as it is (Fact 8).
+    const counted = row.place !== "sandbox" ? undefined : frames
+      .filter((frame) => frame.seq > row.last_seq).map((frame) => unnamedCount(frame.event))
+      .filter((each) => each !== null).at(-1);
+    if (counted !== undefined) {
+      const sandbox = row.client === null ? "Your sandbox:" : `${row.client}'s sandbox:`;
+      this.#host.noticeState("sync_unnamed", sandbox,
+                             counted === 0 ? null : unnamedNotice(sandbox));
     }
     // A run tells the owner its first refusal, whatever its batches hold, keyed on its agent
     // and the code alone: at most four notices an agent while they are kept, however many

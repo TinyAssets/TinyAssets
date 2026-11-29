@@ -14,7 +14,7 @@
 import { execFileSync } from "node:child_process";
 import { createServer, type Server } from "node:net";
 import { chmodSync, chownSync, existsSync, lchownSync, lstatSync, mkdirSync, readdirSync,
-         readFileSync, rmSync, statfsSync, statSync, symlinkSync, truncateSync,
+         readFileSync, renameSync, rmSync, statfsSync, statSync, symlinkSync, truncateSync,
          writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -194,7 +194,9 @@ describe("a CLI's line shaped as the runner's own event", () => {
     const { end } = await run("claude-code");
     expect(end).toEqual({ exit_code: 0 });
     const posted = doors.frames();
-    expect(posted.filter((frame) => frame["type"] === type)).toEqual([]);
+    // The runner's own: its sync-out's count of names it could not sync, none here.
+    expect(posted.filter((frame) => frame["type"] === type))
+      .toEqual(type === "ta.sync_unnamed" ? [{ type, paths: [], count: 0 }] : []);
     expect(posted.filter((frame) => frame["type"] === "ta.cli_refused"))
       .toEqual([expect.objectContaining({ text: JSON.stringify(forged) })]);
   });
@@ -2256,6 +2258,13 @@ describe("the sync", () => {
     await run("codex");
     const said = doors.frames().find((frame) => frame["type"] === "ta.sync_unnamed")!;
     expect(said).toMatchObject({ count: 1, paths: ["/workspace/agents/main/b\\xfe"] });
+    // Renamed, the next run's sync says none, so the owner's notice of them is let go.
+    renameSync(Buffer.concat([Buffer.from(box.path("/workspace/agents/main/")),
+                              Buffer.from([0x62, 0xfe])]), box.path("/workspace/agents/main/b"));
+    box.cli("codex", { lines: SHAPES["codex"]!.lines });
+    await run("codex");
+    expect(doors.frames().filter((frame) => frame["type"] === "ta.sync_unnamed").at(-1))
+      .toEqual({ type: "ta.sync_unnamed", paths: [], count: 0 });
     expect(said["message"]).toBeUndefined();  // the app's words, from the count and paths
     expect(doors.ops().map((op) => op.path)).toContain("/workspace/agents/main/fine.md");
   });

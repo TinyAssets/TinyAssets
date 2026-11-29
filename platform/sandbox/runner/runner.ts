@@ -1452,10 +1452,11 @@ function reportSync(outbox: Outbox, report: SyncReport | null): void {
                   automaton_states: AUTOMATON_STATES, list_bytes: LIST_BYTES });
   }
   // Names that are not UTF-8 never sync (a path is text at the owner's files): said, with
-  // their bytes escaped, never silently missed; the object makes it the owner's notice.
-  if ((report?.unnamed_count ?? 0) > 0) {
-    outbox.push({ type: "ta.sync_unnamed", paths: report!.unnamed,
-                  count: report!.unnamed_count });
+  // their bytes escaped, never silently missed. Said at every sync-out, a count of none too,
+  // so the object's notice of the sandbox's names is let go once a sync finds none.
+  if (report !== null) {
+    outbox.push({ type: "ta.sync_unnamed", paths: report.unnamed,
+                  count: report.unnamed_count });
   }
   // A slow list says so, so the owner sees why a sync took long: its pattern lines (`*`,
   // `?`) cost the most. Said past `SLOW_MATCH_MS`, which refuses nothing.
