@@ -116,15 +116,10 @@ zero: the notice is told but never let go, as it was an event before.
 
 ## Owed
 
-- [x] A computer's run's `sync_unnamed`: its own subject, the device, never `Your sandbox:`,
+- [ ] A computer's run's `sync_unnamed`: its own subject, the device, never `Your sandbox:`,
   once a device's run syncs and reports a count (#5888's decision file owes the device sync).
   Today a run whose place is no sandbox reports none and its batch is read for none
-  (`untangle/device-sync`). Reworded as the next line (`revoked-sandbox-notices.md`): a
-  device's run does report today.
-- [ ] A computer's run's `sync_unnamed`: its own subject, the device, never `Your sandbox:`. A
-  device's run reports `ta.sync_unnamed` today (the core's `reportSync`, called by
-  `DeviceRun.run`), and the object leaves it out of the notice (`row.place !== "sandbox"`), so
-  the device's own subject is all that is left to add (`untangle/device-sync`).
+  (`untangle/device-sync`).
 
 - [x] A revoked client's sandbox's state notices are let go with its grant: `sync_unnamed`
   (`<client>'s sandbox:`), and the client-keyed placement states (`runsOf`'s `, in <client>'s
@@ -133,6 +128,10 @@ zero: the notice is told but never let go, as it was an event before.
   events without a list of state types beside the types' callers. Found here (review
   6104651444's nit) (`fix/revoked-sandbox-notices`). Done there
   (`revoked-sandbox-notices.md`): every notice of that sandbox, states and events alike.
+
+(Since #5888 a device's run does report `ta.sync_unnamed`: the runner core's `reportSync`,
+called by `DeviceRun.run`. The object leaves it out of the notice by `row.place`, so the
+`untangle/device-sync` line above has only the device's own subject left to add.)
 
 ## Rejected
 
