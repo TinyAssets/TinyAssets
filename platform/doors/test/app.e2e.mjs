@@ -931,6 +931,7 @@ test("every card waiting on the owner is on Home, and its page, where a refusal,
       await page.goto(`${ORIGIN}/app#home`);
       await page.goto(waitingPage(shown.card_id));
       await page.getByRole("heading", { name: "Waiting for your answer" }).waitFor();
+      assert.equal(new URL(page.url()).hash, `#home/${shown.card_id}`);
       const one = page.locator(".card");
       assert.equal(await one.count(), 1);
       for (const line of lines) {
