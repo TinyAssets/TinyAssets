@@ -163,7 +163,8 @@ the doors whose callers are outside the owner, does not reach it, and `all` stil
 with every route. **It stays in `left`.** Asked again for when the egress-host doors take the
 device's key (the next PR): those are on the egress host, which `all` closes with the
 sandbox's and `outside` never covered, so nothing there moves `/device*` either. The edge
-kill's `why` names the report beside the socket and the poll.
+kill's `why` names the socket, with its commands, and the poll; the report's route adds its
+words with `untangle/device-egress`.
 
 ## Checked against the Direction and the founder
 
@@ -319,8 +320,9 @@ and code are its two callers' own.
   takes it, a native client's only, its body bounded at the doors), so a device becomes a place
   only once its runs can post: `untangle/device-egress`.
 - [ ] The device shell answers `signin-check` with its report, launches from `launch`, stops
-  from `cancel`, reattaches its link when its runner restarts, and sets its capacity:
-  `untangle/device-shell`.
+  from `cancel`, reattaches its link when its runner restarts and when its capacity or an
+  engine's sign-in changes (a fresh check, since each check is answered once), and sets its
+  capacity: `untangle/device-shell`.
 
 ## Sources
 
