@@ -254,10 +254,12 @@ def review_dir_problem(path: str) -> str | None:
 
 
 def review_writers_problem(prompt: str, main: str) -> str | None:
-    """Why the brief `prompt` names no usable writers file, or None: its every
-    `--writers` path must be `<main>/.review-writers.json`, in main's worktree,
-    which the reviewer reads but cannot write. A path outside its working
-    directories makes Claude Code deny the poster's call (ship-review-nits.md)."""
+    """Why the brief `prompt` (its `--system` text with it) names no usable writers
+    file, or None: its every `--writers` path must be `<main>/.review-writers.json`,
+    in main's worktree, which the reviewer reads but cannot write. A path outside
+    its working directories makes Claude Code deny the poster's call
+    (ship-review-nits.md). The poster takes no abbreviated flag, so this one
+    spelling is the only one that names a file."""
     want = f"{main}/.review-writers.json"
     named = {path.rstrip(".,;:)") for path in
              re.findall(r"--writers[=\s]+[`'\"]?([^\s`'\"]+)", prompt)}
@@ -897,7 +899,9 @@ def _main() -> int:
             checked = managed_snapshot()
         except OSError as exc:
             return fail(f"managed settings cannot be read: {exc}", 2)
-        problem = (review_dir_problem(args.review) or review_writers_problem(prompt, args.cwd)
+        # The system text reaches claude as --system-prompt, not through `prompt`.
+        brief = f"{args.system or ''}\n\n{prompt}"
+        problem = (review_dir_problem(args.review) or review_writers_problem(brief, args.cwd)
                    or managed_settings_problem())
         if problem:
             return fail(problem, 2)

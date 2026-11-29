@@ -249,28 +249,36 @@ def test_a_failed_self_check_stops_the_dispatch_before_the_review(setup, act, sa
     assert _leftovers(setup) == []
 
 
-@pytest.mark.parametrize("named", ["", "--writers /elsewhere/writers.json",
-                                   "--writers {main}/.review-writers.json and "
-                                   "--writers=/elsewhere/writers.json"])
-def test_a_brief_whose_writers_file_is_not_mains_starts_no_session(setup, named):
+_MAINS = "--writers {main}/.review-writers.json"
+
+
+@pytest.mark.parametrize(("named", "system"), [
+    ("", ""), ("--writers /elsewhere/writers.json", ""),
+    (_MAINS + " and --writers=/elsewhere/writers.json", ""),
+    # The poster takes no abbreviation, so `--writer` names no file.
+    ("--writer {main}/.review-writers.json", ""),
+    # The system text reaches claude as --system-prompt, apart from the prompt.
+    (_MAINS, "Read your writers with --writers /elsewhere/writers.json.")])
+def test_a_brief_whose_writers_file_is_not_mains_starts_no_session(setup, named, system):
     """A writers path outside main's worktree gets the poster's call denied, so the
     review reads nothing (#5866); it fails here, before any session starts."""
     main, _, _, tmp_path = setup
     (tmp_path / "act").write_text("refuse")
-    said = _dispatch(setup, f"Review PR 1. {named.format(main=main)}")
+    said = _dispatch(setup, f"Review PR 1. {named.format(main=main)}",
+                     *(["--system", system] if system else []))
     assert f"must name its writers file as --writers {main}/.review-writers.json" in said
     assert not (tmp_path / "calls").exists()
 
 
-def _dispatch(setup, prompt: str) -> str:
-    """The whole review dispatch with `prompt`, failing: its --out."""
+def _dispatch(setup, prompt: str, *flags: str) -> str:
+    """The whole review dispatch with `prompt` and `flags`, failing: its --out."""
     main, _, fake, tmp_path = setup
     review = tmp_path / "review"
     review.mkdir()
     out = tmp_path / "out.md"
     done = subprocess.run(
         [sys.executable, str(_SCRIPTS / "peer_agent.py"), "claude", "--review", str(review),
-         "--cwd", str(main), "--prompt", prompt, "--out", str(out)],
+         "--cwd", str(main), "--prompt", prompt, "--out", str(out), *flags],
         capture_output=True, text=True, env={**os.environ, "CLAUDE_BIN": str(fake)},
         timeout=120)
     assert done.returncode == 2

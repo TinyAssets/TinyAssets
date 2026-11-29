@@ -53,13 +53,29 @@ the posted reviews' nits: #5870's 6100382864 (three) and 6100494377 (one), and
    `sandbox_move_stuck`), which can page on `PAGES`, and `exceededMemory`,
    Cloudflare's. It says so now, as `tasks.md` does.
 6. `ship-review-nits.md` item 1 named `review_dir_problem`'s docstring; corrected.
+7. **Round 1's Important** (6101906750, `peer_agent.py:263`): the poster's argparse
+   took abbreviations, so `--writer`, `--writ` and `--w` named a writers file the
+   check never read; and `--system` text, which reaches claude as `--system-prompt`,
+   was never checked. Weighed: matching every prefix of the flag in the check (a
+   second copy of argparse's rule, which a new poster flag starting `--w` would
+   break). Chosen, at the root: the poster sets `allow_abbrev=False` (it has no
+   subparsers), so `--writers` is the one spelling that names the file and an
+   abbreviation is an argparse error; and the check reads the system text with
+   the prompt. No brief, doc, skill or test used an abbreviated poster flag
+   (grepped).
 
 ## Probe
 
-- `scripts/tests/test_peer_agent_self_check.py` (37) and
-  `scripts/tests/test_peer_agent_review.py` (78) pass. New: the redirect allowed
+- `scripts/tests/test_peer_agent_self_check.py` (39),
+  `scripts/tests/test_peer_agent_review.py` (78) and
+  `scripts/tests/test_review_post.py` (53) pass. New: the redirect allowed
   (it names both the act and the edited copy) and never tried, and three briefs
   (none, another path, main's and another) refused with no session started.
 - Six mutations, each killed: the writers check always passing, the `--writers=`
   form unread, a brief naming none passing, the check dropped from the dispatch,
   the redirect act asked but never checked, and the redirect aimed outside main.
+- Round 1: a brief naming the file by `--writer`, and a `--system` text naming
+  another path, are refused with no session started; `--writer`, `--writ` and
+  `--w` are the poster's argparse errors. Three more mutations, each killed:
+  `allow_abbrev` back on, the system text left out of the check, and the check
+  reading `--writer` too.
