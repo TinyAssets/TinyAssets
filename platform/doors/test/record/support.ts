@@ -8,7 +8,7 @@ import { defineMain, OPEN_RECORD, signInApp } from "../support";
 
 /** The agent every recorder's owner has: Claude Code, signed in inside its sandbox. */
 export const SIGNED_IN = Object.freeze({ engine: "claude-code",
-                                         credential: "vendor_login_in_sandbox", scopes: [] });
+                                         scopes: [] });
 
 /** `text` with each id, token, digest and timestamp a run mints in its place. */
 export function clean(text: string): string {

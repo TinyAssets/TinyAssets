@@ -45,10 +45,10 @@ import {
   EGRESS_PATH_MAX, ENGINE_SIGNINS, ERROR_BYTES, IMAGE_MAX, INBOUND_ROUTE_MAX, INBOUND_SECRET_MAX,
   INPUT_BYTES, KEY_NAME_MAX, LOG_BYTES, LOG_ROW_BYTES, MANIFEST_PARTS, MAX_PATH_BYTES,
   MESSAGE_ID_CHARS, MODEL_RECORD_MAX, MODELS_JSON_MAX, NATIVE_ID_CHARS, NOTICE_DETAIL,
-  PART_ENTRY, PLACE_BYTES,
+  PART_ENTRY, PLACE_BYTES, PLACE_CHARS,
   QUEUE_BYTES, QUEUE_ROWS, RESULT_BYTES, RUN_CONNECTORS_CHARS, RUN_ID_CHARS, SCHEDULE_ID_CHARS,
   SCHEDULES_KEPT,
-  SCOPES_JSON_MAX, SEGMENT_ENTRY, SIGNIN_CODE_MAX, SIGNIN_LIST_CHARS, SIGNIN_MODELS_CHARS,
+  SCOPES_JSON_MAX, SEGMENT_ENTRY, SIGNIN_CODE_MAX, SIGNIN_LIST_CHARS,
   SIGNIN_URL_MAX, SOCKET_TICKETS, SPEND_KEPT, SUBSCRIPTIONS_PER_AGENT,
 } from "../../contract/src/limits";
 import {
@@ -580,10 +580,10 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
     // grant; the conversations; the runs lane's schedules; the tier numbers kept; tickets.
     runs: { rows: RUNS_KEPT + RUNS_CEILING + QUEUE_ROWS,
             bytes: ROW + RESULT_BYTES + ERROR_BYTES + 4 * STAMP_CHARS + 256 + 512 + 32 + 16
-              + 1 + MESSAGE_ID_CHARS + 9,
+              + 1 + MESSAGE_ID_CHARS + 9 + PLACE_CHARS,
             by: "RUNS_KEPT settled receipts, RUNS_CEILING live and QUEUE_ROWS waiting, each " +
               "its result, error, stamp, model, ids, counters, lease, heartbeat, whether it " +
-              "waits for a sandbox, mail and sandbox time at their widest",
+              "waits for a sandbox, mail, sandbox time and place at their widest",
             indexes: { sqlite_autoindex_runs_1: key(RUN_ID_CHARS), runs_by_request: key(64),
                        runs_live: key(9), runs_by_conversation: key(CONVERSATION_ID_CHARS,
                                                                    NUMBER),
@@ -616,8 +616,8 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
                   bytes: ROW + 36 + ORIGIN_CHARS + QUEUE_BYTES / QUEUE_ROWS + 2 * 4092,
                   by: "QUEUE_ROWS, QUEUE_BYTES of input in all, each its run and origin" },
     // Each engine's sign-in as the runner reports it: presence, times and models, no secret.
-    engine_signins: { rows: ENGINE_SIGNINS, bytes: ROW + 64 + SIGNIN_MODELS_CHARS + 16,
-                      by: "ENGINE_SIGNINS, each its engine and models (visible ASCII)" },
+    engine_signins: { rows: ENGINE_SIGNINS, bytes: ROW + 64 + PLACE_CHARS + 16,
+                      by: "ENGINE_SIGNINS, each its engine and place (visible ASCII)" },
     run_grants: { rows: RUNS_CEILING,
                   bytes: ROW + 4 * STAMP_CHARS + ORIGIN_CHARS + 512 + 128 + 64
                     + RUN_CONNECTORS_CHARS,

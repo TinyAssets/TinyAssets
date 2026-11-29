@@ -16,11 +16,23 @@
 import type { AgentHooks, McpServer } from "./agent-definition.ts";
 import type { EgressMode } from "./policy-document.ts";
 
-/** What an engine runs on: the vendor's own sign-in in the sandbox, or an egress-keyed key. */
-export type CredentialKind = "vendor_login_in_sandbox" | "api_key";
+/**
+ * What an engine runs on: the vendor's own sign-in, made where the engine runs (a place is
+ * the run's, never the credential's: `ENGINE_PLACES`), or an egress-keyed key.
+ */
+export type CredentialKind = "vendor_login" | "api_key";
 /** Every credential an engine runs on. */
 export const CREDENTIAL_KINDS: readonly CredentialKind[] = Object.freeze([
-  "vendor_login_in_sandbox", "api_key"]);
+  "vendor_login", "api_key"]);
+
+/**
+ * Where an engine's own CLI runs (ADR-040 decision 1): the owner's paired computer, or the
+ * owner's hosted sandbox. A vendor's own agent is the third place, but it runs no engine of
+ * ours: its terms are its wake record's (`wake-kinds.json`). Each engine record's verdicts
+ * on its vendor's terms are keyed by these (`cli.login.use`, `cli.unattended`).
+ */
+export type EnginePlace = "device" | "sandbox";
+export const ENGINE_PLACES: readonly EnginePlace[] = Object.freeze(["device", "sandbox"]);
 
 /** E2B's `SandboxNetworkRule`, its static transform. */
 export interface NetworkRule {
@@ -137,8 +149,8 @@ export const SIGNIN_REQUIRED = "signin_required";
  * - `sandbox_waiting`: no room for one more running sandbox (the platform's line, the
  *   control record's ceiling, or E2B's own refusal), so the job waits until the line rings
  *   its owner, never refused;
- * - `signin_required`: a run on the vendor's own sign-in (`credential`
- *   `vendor_login_in_sandbox`) found no login in its sandbox (the record's `status_argv`, run
+ * - `signin_required`: a run on the vendor's own sign-in (`credential` `vendor_login`)
+ *   found no login in its sandbox (the record's `status_argv`, run
  *   there first): a login is never copied between sandboxes, so the owner signs in inside
  *   it, by the vendor's own flow;
  * - `sandbox_unconfigured`: the control record never held the sandbox numbers;

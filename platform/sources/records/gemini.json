@@ -19,7 +19,7 @@
       "lifecycle_scripts": true
     },
     "credential": [
-      "vendor_login_in_sandbox",
+      "vendor_login",
       "api_key"
     ],
     "login": {
@@ -60,9 +60,15 @@
         "s": 300,
         "citation": "@google/gemini-cli 0.66.0 bundle/chunk-HJ5KJXNZ.js authWithUserCode: Authorization timed out after 5 minutes (setTimeout 3e5), read 2026-11-03"
       },
-      "hosted_use": {
-        "verdict": "forbidden",
-        "citation": "ADR-040 decision 9 (read 2026-11-28): Google AI Pro and Ultra moved to Antigravity CLI on June 18, 2026 (the gemini-cli README), and Antigravity's FAQ says wrapping agy inside third-party applications \"is not supported under consumer plans\" and recommends \"a Gemini Enterprise or Google AI Studio API key\" for a third-party coding agent (antigravity.google/docs/faq). Gemini CLI's terms call accessing its services \"using third-party software, tools, or services\" a violation (docs/resources/tos-privacy.md). So a platform runs Gemini on your Google API key, not your sign-in"
+      "use": {
+        "device": {
+          "verdict": "forbidden",
+          "citation": "ADR-040 decision 9 (read 2026-11-28): Gemini CLI no longer serves Google AI Pro or Ultra (since June 18, 2026, the gemini-cli README), Google's route for a third-party coding agent is \"a Gemini Enterprise or Google AI Studio API key\" (antigravity.google/docs/faq), and Gemini CLI's terms call accessing its services \"using third-party software, tools, or services\" a violation (docs/resources/tos-privacy.md), on your own computer as in a sandbox. So TinyAssets runs Gemini on your Google API key, not your sign-in"
+        },
+        "sandbox": {
+          "verdict": "forbidden",
+          "citation": "ADR-040 decision 9 (read 2026-11-28): Google AI Pro and Ultra moved to Antigravity CLI on June 18, 2026 (the gemini-cli README), and Antigravity's FAQ says wrapping agy inside third-party applications \"is not supported under consumer plans\" and recommends \"a Gemini Enterprise or Google AI Studio API key\" for a third-party coding agent (antigravity.google/docs/faq). Gemini CLI's terms call accessing its services \"using third-party software, tools, or services\" a violation (docs/resources/tos-privacy.md). So a platform runs Gemini on your Google API key, not your sign-in"
+        }
       },
       "model": {
         "id": "gemini-3.1-pro-preview",
@@ -77,20 +83,35 @@
       }
     },
     "unattended": {
-      "vendor_login_in_sandbox": {
-        "allowed": false,
-        "reason": "Google's route for a third-party coding agent is an API key, \"a Gemini Enterprise or Google AI Studio API key\"; Gemini CLI no longer serves Google AI Pro or Ultra, and its terms call accessing its services through third-party software a violation (ADR-040 decision 9).",
-        "cite": "https://antigravity.google/docs/faq",
-        "read": "2026-11-28"
+      "device": {
+        "vendor_login": {
+          "allowed": false,
+          "reason": "Google's route for a third-party coding agent is an API key, \"a Gemini Enterprise or Google AI Studio API key\"; Gemini CLI no longer serves Google AI Pro or Ultra, and its terms call accessing its services through third-party software a violation (ADR-040 decision 9).",
+          "cite": "https://antigravity.google/docs/faq",
+          "read": "2026-11-28"
+        },
+        "api_key": {
+          "allowed": true,
+          "cite": "https://github.com/google-gemini/gemini-cli/blob/main/docs/get-started/authentication.mdx",
+          "read": "2026-11-28"
+        }
       },
-      "api_key": {
-        "allowed": true,
-        "cite": "https://github.com/google-gemini/gemini-cli/blob/main/docs/get-started/authentication.mdx",
-        "read": "2026-11-28"
+      "sandbox": {
+        "vendor_login": {
+          "allowed": false,
+          "reason": "Google's route for a third-party coding agent is an API key, \"a Gemini Enterprise or Google AI Studio API key\"; Gemini CLI no longer serves Google AI Pro or Ultra, and its terms call accessing its services through third-party software a violation (ADR-040 decision 9).",
+          "cite": "https://antigravity.google/docs/faq",
+          "read": "2026-11-28"
+        },
+        "api_key": {
+          "allowed": true,
+          "cite": "https://github.com/google-gemini/gemini-cli/blob/main/docs/get-started/authentication.mdx",
+          "read": "2026-11-28"
+        }
       }
     },
     "per_credential": {
-      "vendor_login_in_sandbox": {
+      "vendor_login": {
         "files": {
           "{home}/.gemini/settings.json": "{\"security\": {\"auth\": {\"selectedType\": \"oauth-personal\", \"enforcedType\": \"oauth-personal\"}}}"
         },
@@ -241,7 +262,12 @@
         "file": "{system}/gemini-settings.json",
         "template": "{\"hooksConfig\": {\"enabled\": true}}",
         "each": "{\"hooks\": {\"{native}\": [{\"hooks\": [{\"name\": \"tinyassets-hooks-{event}\", \"type\": \"command\", \"command\": \"{dispatcher} {event}\", \"timeout\": 600000}]}]}}",
-        "runs": {"shell": ["bash", "-c"]},
+        "runs": {
+          "shell": [
+            "bash",
+            "-c"
+          ]
+        },
         "fails": "open",
         "cite": "https://github.com/google-gemini/gemini-cli/blob/v0.66.0/docs/hooks/reference.md",
         "read": "2026-11-21"

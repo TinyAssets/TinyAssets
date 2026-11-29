@@ -220,7 +220,7 @@ before the ceiling (`tasks.md` questions 6 and 7).
 The retro-check of Fact 15's change and of ADR-039 2.20's replacement: the built, planned and
 open work that says "simultaneous runs", or assumes the sandbox or a key first.
 
-- [ ] `contract/src/control.ts` (`Tiers`), `owner/src/admission.ts`,
+- [x] `contract/src/control.ts` (`Tiers`), `owner/src/admission.ts`,
   `owner/src/runs.ts`, `doors/src/app.ts` and `doors/src/api-keys.ts` say "simultaneous runs";
   `limits-audit.md`'s tier row and the owner-object and doors specs say a run past them is
   refused `tier_runs`; the site's plans
@@ -229,7 +229,7 @@ open work that says "simultaneous runs", or assumes the sandbox or a key first.
   (`WebSite/site-react/scripts/public-boundary.test.mjs`), its spec
   (`openspec/specs/public-website-surface/spec.md`), `engines-replan.md` and the owner-object
   spec's agents-posting requirement say tiers differ by simultaneous runs. Each becomes
-  sandboxes with the shape (`untangle/place-shapes`).
+  sandboxes with the shape (`untangle/place-shapes`). Done (`place-shapes.md`).
 - [x] `platform/deploy/control.json` `sandbox_concurrency_ceiling: 20` against E2B's Hobby 10,
   once the founder names the plan (`untangle/place-shapes`). Done here: the founder kept
   Hobby (2026-11-28), so the record, `checklist.md`, `contract/src/control.ts` and
@@ -244,26 +244,27 @@ open work that says "simultaneous runs", or assumes the sandbox or a key first.
   (https://openai.com/form/sign-in-with-chatgpt-interest/), asking for hosted use of the
   unmodified Codex CLI on a user's own ChatGPT sign-in (`live:` the founder and the
   coordinator, a host act).
-- [ ] `contract/src/limits.ts:226` calls ADR-035's body rule "the placement rule"; it becomes
-  "the body rule", so `placement.json` names one thing (`untangle/place-shapes`).
+- [x] `contract/src/limits.ts:226` calls ADR-035's body rule "the placement rule"; it becomes
+  "the body rule", so `placement.json` names one thing (`untangle/place-shapes`). Done.
 - [ ] `sources/src/model-ranking.json`'s `about` and `ranking.ts` put a top-tier key over a
   lower-tier plan; every subscription goes first (`untangle/place-rule`).
 - [ ] The starter's `AGENTS.md` "Where you run" assumes the sandbox; it says each place, and
   the steer (`untangle/place-rule`).
 - [ ] Whether a Claude scheduled task loads the owner's custom TinyAssets connector (ADR-034's
   owed #106037 probe), before the rule offers it own-agent work (`untangle/place-rule`).
-- [ ] `agent.json`'s `credential` and `connection` (`contract/src/agent-definition.ts`,
+- [x] `agent.json`'s `credential` and `connection` (`contract/src/agent-definition.ts`,
   honoured at `owner/src/runs.ts` `choose`, written today by the owner app's form,
   `doors/app/app.js`, and its end-to-end test) pin a source or a key in a file any
   full-grant run writes. They are retired with the form's fields, and the owner policy
   document gains the `places` table: keyed by agent name, its check keeping `sandbox` last,
   restrictions kept with the name, and grants cleared when the agent's `agent.json` is gone,
-  a rename away included, with a notice (`untangle/place-shapes`).
+  a rename away included, with a notice (`untangle/place-shapes`). Done
+  (`place-shapes.md`).
 - [ ] `choose` reads an engine or model that `agent.json` names as a preference among the
   sources the policy allows, and judges "no subscription can take the run" by the work's
   `needs`, with the tests `tasks.md`'s PL2 lists (`untangle/place-rule`).
-- [ ] `cli.unattended`'s `read_note` has no record using it now that Codex's page was read
-  directly; the rewrite by place keeps or deletes it (`untangle/place-shapes`).
+- [x] `cli.unattended`'s `read_note` has no record using it now that Codex's page was read
+  directly; the rewrite by place keeps or deletes it (`untangle/place-shapes`). Deleted.
 - [ ] The owner app's sources screen offers each vendor's own connect first and an API key
   second (`untangle/place-app`).
 

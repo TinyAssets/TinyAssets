@@ -144,8 +144,8 @@ const NO_FIELDS = "this route takes an empty object";
 
 /**
  * `account`: what the owner's tier gives it, honestly: its tier (the platform's, on its own
- * admission row), every tier's numbers as the control record holds them (simultaneous runs
- * and storage, nothing else), and the files it holds now.
+ * admission row), every tier's numbers as the control record holds them (simultaneous
+ * sandboxes and storage, nothing else), and the files it holds now.
  */
 async function account({ owner: { binding, stub }, gate }: Served) {
   const { tier } = await stub.tierRead(binding);
@@ -205,10 +205,10 @@ function sourceList(sources: Sources, gate: ControlRead) {
         suggested: record.suggested, connect: record.connect,
         engines: record.engines ?? [], credentials: record.cli?.credential ?? [],
         signin: record.cli?.login === undefined ? null : {
-          // Whether the platform offers it (the control record's switch, or the verdict), and
-          // the verdict on the vendor's terms for hosted use, cited.
+          // Whether the platform offers it in the sandbox (the control record's switch, or the
+          // verdict), and the verdicts on the vendor's terms at each place, cited.
           enabled: switchedOn.includes(id),
-          hosted_use: record.cli.login.hosted_use },
+          use: record.cli.login.use },
       };
     }),
   };

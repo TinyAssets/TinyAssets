@@ -223,7 +223,7 @@ export const CARD_REQUEST_MAX = 4096;
 export const ACTION_CARD_BYTES = 64 * 1024;
 
 /**
- * The placement rule's threshold (ADR-035): a collection row's, a history entry's or a
+ * The body rule's threshold (ADR-035): a collection row's, a history entry's or a
  * message's body of more UTF-8 bytes than this is never kept in the object's SQLite but in
  * R2, through the files plane. A rowid table keeps a record of at most 4,061 bytes in place
  * (`owner/src/manifest.ts` `TABLE_KEPT`); past it the record spills onto overflow pages read
@@ -319,10 +319,16 @@ export const DOORBELL_BLOB_CHARS = 8192;
 // - `INPUT_BYTES`: a schedule's stored input. A door's input is stored only while it waits
 //   for its conversation (`QUEUE_ROWS`, `QUEUE_BYTES`); otherwise it goes to the sandbox
 //   with the run's start, bounded by the door's own body bound;
-// - `ENGINE_SIGNINS`: one sign-in row an engine, past every CLI record.
+// - `ENGINE_SIGNINS`: one sign-in row an engine at each place it signs in at, past every CLI
+//   record at the sandbox.
 
 /** `run_` and 32 hex (`ids.ts`'s `RUN_ID`). */
 export const RUN_ID_CHARS = 36;
+/**
+ * Where a run runs, and where an engine's sign-in is kept (each one's `place`): `sandbox`,
+ * `device:<id>` or `main:<agent>`, visible ASCII, past a 128-character agent id.
+ */
+export const PLACE_CHARS = 160;
 /** `cv_` and 32 hex (`CONVERSATION_ID`). */
 export const CONVERSATION_ID_CHARS = 35;
 /** `sch_` and 32 hex (`SCHEDULE_ID`). */
@@ -340,10 +346,8 @@ export const INPUT_BYTES = 16384;
  */
 export const QUEUE_ROWS = 256;
 export const QUEUE_BYTES = 6_291_456;
-/** Engines whose sign-in the runner reports, one row each: past every CLI record. */
+/** Sign-ins a runner reports, one row an engine at each place: past every CLI record. */
 export const ENGINE_SIGNINS = 64;
-/** A sign-in report's models, as JSON: visible ASCII. */
-export const SIGNIN_MODELS_CHARS = 2048;
 /**
  * A client's sandbox's signed-in engines, comma-joined on its lease's row: each one a
  * served record that signs in, so far past what the records' ids join to; the lease row

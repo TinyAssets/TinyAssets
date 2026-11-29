@@ -29,7 +29,7 @@ beforeEach(async () => {
   restore = serveFirstPartyDocument();
 });
 
-const SIGNED_IN = Object.freeze({ engine: "claude-code", credential: "vendor_login_in_sandbox",
+const SIGNED_IN = Object.freeze({ engine: "claude-code",
                                   scopes: [] });
 
 async function leased() {

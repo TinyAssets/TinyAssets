@@ -25,7 +25,7 @@ import { type Binding, PLATFORM_CALLER } from "../../contract/src/binding";
 import { MUSE } from "./ledger-support";
 import { failure } from "./support";
 import { egressTokenOf, generationOf } from "../../contract/src/egress";
-import { hashed, ownerRun } from "./runs-support";
+import { hashed, keyPin, ownerRun } from "./runs-support";
 import {
   ANTHROPIC, catalog, type Gated, gated, keySealed, OAUTH, OPENAI, opensRetired, REDIRECT, scopeOf,
   tokensSealed,
@@ -58,8 +58,7 @@ async function lanes(r: Gated): Promise<void> {
 async function sandboxOf(r: Gated): Promise<Binding> {
   const [{ id: connection }] = await r.sql(
     "SELECT id FROM connections ORDER BY created_at, id LIMIT 1") as [{ id: string }];
-  const { start } = await ownerRun(r.stub, r.bind(), { engine: "pi", credential: "api_key",
-                                                       connection, scopes: [] });
+  const { start } = await ownerRun(r.stub, r.bind(), { engine: "pi", pin: keyPin(connection), scopes: [] });
   RUN = start.run;
   const token = verifyToken(env.ROUTING_KEYRING, "egress",
                             egressTokenOf(start.network!.network)!)!.hash;
@@ -108,8 +107,7 @@ async function usable(r: Gated): Promise<string[]> {
     { id: string }[];
   const given: string[] = [];
   for (const { id } of rows) {
-    const made = await ownerRun(r.stub, r.bind(), { engine: "pi", credential: "api_key",
-                                                    connection: id, scopes: [] })
+    const made = await ownerRun(r.stub, r.bind(), { engine: "pi", pin: keyPin(id), scopes: [] })
       .then(() => true, (error: { code?: string }) => {
         if (error.code !== "no_source") {
           throw error;

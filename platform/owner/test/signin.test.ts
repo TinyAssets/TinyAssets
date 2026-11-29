@@ -590,7 +590,6 @@ describe("the per-source switch, in the owner's object", () => {
     const r = await gated();
     const off = r.bind({ control: signinRecord(["claude-code"]) });
     await defineAgent(r.stub, off, "coder", { engine: "codex",
-                                              credential: "vendor_login_in_sandbox",
                                               scopes: [] });
     expect((await failure(() => ownerRun(r.stub, off, undefined, "coder"))).message)
       .toBe(`${SIGNIN_OFF} (codex)`);
@@ -610,7 +609,7 @@ describe("the per-source switch, in the owner's object", () => {
     // Switched on (the record the binder hands), the same agent runs on the vendor's login.
     const on = r.bind({ control: signinRecord(["claude-code", "codex"]) });
     expect((await ownerRun(r.stub, on, undefined, "coder")).start)
-      .toMatchObject({ engine: "codex", credential: "vendor_login_in_sandbox" });
+      .toMatchObject({ engine: "codex", credential: "vendor_login" });
   });
 });
 
@@ -633,9 +632,7 @@ describe("the runs lane's own read of the switches", () => {
   it("stops a switched-off source powering the lane's runs, though no door call hands a list",
      async () => {
     const r = await gated();
-    await defineAgent(r.stub, r.bind(), "main", { engine: "claude-code",
-                                                  credential: "vendor_login_in_sandbox",
-                                                  scopes: [] });
+    await defineAgent(r.stub, r.bind(), "main", { engine: "claude-code", scopes: [] });
     // The founder switches Claude Code off in the control record the object reads.
     await writeControl(env.CONTROL, { ...OPEN, signins: { "claude-code": false } });
     expect(await laneRuns(r, "main")).toEqual([]);
@@ -644,15 +641,13 @@ describe("the runs lane's own read of the switches", () => {
     // Switched on again, the lane's next schedule runs on it.
     await writeControl(env.CONTROL, { ...OPEN, signins: { "claude-code": true } });
     expect((await laneRuns(r, "main")).map((start) => [start.engine, start.credential]))
-      .toEqual([["claude-code", "vendor_login_in_sandbox"]]);
+      .toEqual([["claude-code", "vendor_login"]]);
   });
 
   it("fails closed: a control record the lane reads malformed starts nothing, its copy and " +
      "the tier numbers in it dropped", async () => {
     const r = await gated();
-    await defineAgent(r.stub, r.bind(), "main", { engine: "claude-code",
-                                                  credential: "vendor_login_in_sandbox",
-                                                  scopes: [] });
+    await defineAgent(r.stub, r.bind(), "main", { engine: "claude-code", scopes: [] });
     await writeControl(env.CONTROL, "{not json");
     expect(await laneRuns(r, "main")).toEqual([]);
     expect(await r.sql("SELECT text FROM control_kept")).toEqual([]);

@@ -21,10 +21,8 @@
 import { isHookKind, type HookKind, TOOL_MATCHER } from "./acts.ts";
 import { RUN_CAPABILITIES, type RunCapability } from "./capabilities.ts";
 import { keyed, object, whole } from "./checks.ts";
-import { CONNECTION_ID } from "./ids.ts";
 import { ABILITIES_DIR, AGENTS_DIR, SKILLS_DIR } from "./paths.ts";
 import { Refusal } from "./refusal.ts";
-import { CREDENTIAL_KINDS, type CredentialKind } from "./sandbox.ts";
 import { AGENT_ID, CREDENTIAL_NAME, isPrintable } from "./text.ts";
 
 /** The definition's files, by part, relative to the agent's directory. */
@@ -46,6 +44,17 @@ export const RUN_DOOR_SERVER = "tinyassets";
 /** The path of `agent`'s definition file `name` (`AGENT_FILES`). */
 export function agentPath(agent: string, name: string): string {
   return `${AGENTS_DIR}/${agent}/${name}`;
+}
+
+/**
+ * The agent whose `agent.json` is at `path`, or null for any other path: an agent exists
+ * while that file does, so whatever follows an agent's life follows this path.
+ */
+export function agentOfFile(path: string): string | null {
+  const prefix = `${AGENTS_DIR}/`;
+  const name = path.startsWith(prefix) ? path.slice(prefix.length) : "";
+  const at = name.indexOf("/");
+  return at > 0 && name.slice(at + 1) === AGENT_FILES.agent ? name.slice(0, at) : null;
 }
 
 // ---- the skills ----
@@ -117,17 +126,19 @@ function parsed(text: string, name: string): Record<string, unknown> {
 
 // ---- agent.json ----
 
-const AGENT_KEYS: readonly string[] = Object.freeze(["connection", "credential", "enabled",
-                                                     "engine", "model", "scopes"]);
+const AGENT_KEYS: readonly string[] = Object.freeze(["enabled", "engine", "model", "scopes"]);
+/**
+ * `agent.json`'s retired keys: a pin to one source or one key, which any full-grant run could
+ * write. Which source an agent runs on is the owner's own choice, the owner policy's pin
+ * (`places.sources`, ADR-040 decision 3), which only the owner writes.
+ */
+const RETIRED_KEYS: readonly string[] = Object.freeze(["connection", "credential"]);
 const RECORD = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
 /**
  * `agent.json`:
  * - `engine`: a CLI source record's id (`claude-code`, `codex`, `pi`, ...), or `auto`, the
  *   owner's strongest connected source that has an engine (Direction 4);
- * - `credential` (optional): `vendor_login_in_sandbox` or `api_key`, when the agent pins
- *   which the engine runs on;
- * - `connection` (optional): the owner's connection an API-key run spends on;
  * - `model` (optional): the model the engine is asked for; absent, the run is given its
  *   source's strongest, as `auto` ranks it (`owner/src/runs.ts` `choose`), never left to the
  *   engine's own default;
@@ -135,11 +146,12 @@ const RECORD = /^[a-z0-9][a-z0-9_-]{0,63}$/;
  *   owner-started or scheduled run gets whole and a client-started run only where that
  *   client's grant holds them too (ADR-034 decision 6);
  * - `enabled` (optional, true by default): false refuses every run (`AGENT_DISABLED`).
+ *
+ * A file naming `credential` or `connection` (`RETIRED_KEYS`) is refused, naming the owner's
+ * pin that replaced them.
  */
 export interface AgentFile {
   readonly engine: string;
-  readonly credential: CredentialKind | null;
-  readonly connection: string | null;
   readonly model: string | null;
   readonly scopes: readonly RunCapability[];
   readonly enabled: boolean;
@@ -149,22 +161,18 @@ export interface AgentFile {
 export function agentFile(text: string): AgentFile {
   const name = AGENT_FILES.agent;
   const file = parsed(text, name);
+  const retired = RETIRED_KEYS.filter((key) => Object.hasOwn(file, key));
+  if (retired.length > 0) {
+    refuse(name, `${retired.join(" and ")} ${retired.length === 1 ? "is" : "are"} retired: ` +
+                 "the source an agent runs on is the owner's own pin, set in the owner app " +
+                 "(the owner policy's places.sources)");
+  }
   if (!keyed(file, [], AGENT_KEYS)) {
     refuse(name, `holds only ${AGENT_KEYS.join(", ")}`);
   }
-  const { engine, credential, connection, model, scopes, enabled } = file;
+  const { engine, model, scopes, enabled } = file;
   if (typeof engine !== "string" || !RECORD.test(engine)) {
     refuse(name, "its engine is a source record's id, or auto");
-  }
-  if (credential !== undefined && !CREDENTIAL_KINDS.includes(credential as CredentialKind)) {
-    refuse(name, `its credential is one of ${CREDENTIAL_KINDS.join(", ")}`);
-  }
-  if (connection !== undefined && (typeof connection !== "string"
-                                   || !CONNECTION_ID.test(connection))) {
-    refuse(name, "its connection is a connection id");
-  }
-  if (connection !== undefined && credential === "vendor_login_in_sandbox") {
-    refuse(name, "a run on the vendor's own sign-in is on no connection");
   }
   if (model !== undefined && (typeof model !== "string" || model.length < 1
                               || model.length > 256 || !isPrintable(model))) {
@@ -178,8 +186,7 @@ export function agentFile(text: string): AgentFile {
     refuse(name, "its enabled is true or false");
   }
   return Object.freeze({
-    engine: engine as string, credential: (credential as CredentialKind | undefined) ?? null,
-    connection: (connection as string | undefined) ?? null,
+    engine: engine as string,
     model: (model as string | undefined) ?? null,
     scopes: Object.freeze([...scopes] as RunCapability[]),
     enabled: (enabled as boolean | undefined) ?? true,

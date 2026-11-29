@@ -134,7 +134,7 @@ export function exported(): Readonly<Record<string, ExportTable>> {
     connections: t("id source kind display_name provider models status version expires_at " +
                    "created_at pending_until revoked_at revoke_due revoke_tries revocable egress",
                    "id", { lease_id: "a refresh's claim token", lease_until: "its claim's end" }),
-    engine_signins: t("engine signed_in models checked_at changed_at", "engine"),
+    engine_signins: t("engine place signed_in checked_at changed_at", "engine place"),
     owner_notices: t("seq at type detail", "seq"),
     // Files: the tree, its kept versions, the contents and their chunks.
     file_entries: t("parent name kind version content_id size mode mtime_ms writer",
@@ -193,8 +193,8 @@ export function exported(): Readonly<Record<string, ExportTable>> {
                            "code ended outcome status bytes settled_at", "id",
                            { token: "the sandbox's egress token" }),
     // Runs, their inputs, schedules and conversations, and the sandbox time they took.
-    runs: t("seq id agent conversation source credential model state initiator client stamp " +
-            "request unattended mail cancel_requested requests tokens cost last_seq result " +
+    runs: t("seq id agent conversation source credential place model state initiator client " +
+            "stamp request unattended mail cancel_requested requests tokens cost last_seq result " +
             "result_cut error code exit_code created_at started_at settled_at epoch beat_at " +
             "sandbox_ms sandbox_wait",
             "seq", { lease_id: "the sandbox lease's claim token" }),

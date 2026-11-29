@@ -113,8 +113,8 @@ import { migrate } from "../../contract/src/migrate";
 import { Refusal, refusalOf } from "../../contract/src/refusal";
 import { ROUTE_METADATA, routeShaped } from "../../contract/src/routing-mac";
 import {
-  METER_BATCH, type MeterEvent, type NetworkApplied, type NetworkDocument, type NetworkReapply,
-  type SandboxSignin, type SandboxStart, type Started,
+  CREDENTIAL_KINDS, METER_BATCH, type MeterEvent, type NetworkApplied, type NetworkDocument,
+  type NetworkReapply, type SandboxSignin, type SandboxStart, type Started,
 } from "../../contract/src/sandbox";
 
 import { install } from "../e2b/install";
@@ -1393,13 +1393,15 @@ export class SandboxControl extends DurableObject<SandboxEnv> {
   async start(start: SandboxStart): Promise<Started> {
     return this.#launch(async () => {
       if (!RUN_ID.test(start.run) || !AUTHORITY.test(start.authority)
+          || !CREDENTIAL_KINDS.includes(start.credential)
           || typeof start.model !== "string" || start.model === ""
           || !LEASE.test(start.lease.lease_id)
           || (start.tokens === null) !== (start.network === null)
           || !routeShaped(start.route)
           || !httpsDoors(start.urls) || !hostList(start.hosts)) {
-        throw new Error("a sandbox start names its run, its model, its authority, its lease, " +
-                        "its vendor hosts and its https doors on the egress host");
+        throw new Error("a sandbox start names its run, its credential, its model, its " +
+                        "authority, its lease, its vendor hosts and its https doors on the " +
+                        "egress host");
       }
       const ceilings = await this.#control();
       if (ceilings === null) {
@@ -1408,7 +1410,7 @@ export class SandboxControl extends DurableObject<SandboxEnv> {
       return { ceilings, job: {
         kind: "run", id: start.run, request: start, document: startDocument(start),
         ready: async (handle) => {
-          if (start.credential === "vendor_login_in_sandbox") {
+          if (start.credential === "vendor_login") {
             const signedIn = await this.#run(handle, [COMMAND.signinCheck, start.engine]);
             if (signedIn.code === EXIT.no) {
               return { started: false, code: "signin_required" };

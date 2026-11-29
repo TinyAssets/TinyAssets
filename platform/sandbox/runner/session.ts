@@ -363,9 +363,9 @@ export async function withRunUser<T>(rec: Served, name: string,
   }
 }
 
-/** A sign-in's own files (its record's `vendor_login_in_sandbox` files), its user's. */
+/** A sign-in's own files (its record's `vendor_login` files), its user's. */
 export function loginFiles(rec: Served, { as, home }: RunSession): void {
-  const files = rec.cli.per_credential?.vendor_login_in_sandbox?.files ?? {};
+  const files = rec.cli.per_credential?.vendor_login?.files ?? {};
   for (const [path, text] of Object.entries(files)) {
     safeWrite(home, path.replaceAll("{home}", home), new TextEncoder().encode(text), 0o600, as);
   }

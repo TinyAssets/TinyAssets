@@ -47,6 +47,10 @@
       {
         "workers": ["doors"],
         "why": "the pager queue (tinyassets-pager): the sandbox Worker from this change, forward-only by its line's migration 2, sends the founder's pages of its room to it, and the doors' version before consume no such queue and throw on its every batch, so each page a rollback past it would leave to them is lost"
+      },
+      {
+        "workers": ["sandbox"],
+        "why": "the owner hands each start's credential as vendor_login, not vendor_login_in_sandbox (untangle-2026-11/place-shapes.md): a sandbox Worker from before would skip the sign-in check and hand its runner a word its records do not hold"
       }
     ]
   },

@@ -40,9 +40,10 @@ export default function FinePrintPage() {
             <RitualLabel>Plans</RitualLabel>
             <h2>Free is the same app and the same security.</h2>
             <p>
-              Tiers differ only by simultaneous runs and by storage. The product is not cut down on
-              the free tier, and the security is not cut down either. A paid plan is the same command
-              center with room for more simultaneous runs and more stored data. Paid tiers are not on
+              Tiers differ only by simultaneous sandboxes, the hosted computers your agents run
+              on at once, and by storage. The product is not cut down on the free tier, and the
+              security is not cut down either. A paid plan is the same command center with room
+              for more simultaneous sandboxes and more stored data. Paid tiers are not on
               sale. This page does not name a price.
             </p>
           </div>
@@ -59,25 +60,27 @@ export default function FinePrintPage() {
                 <tr>
                   <td>Free, today</td>
                   <td>The same app and the same security as every other tier. You bring your own model.</td>
-                  <td>Simultaneous runs and storage. The caps are not published.</td>
+                  <td>Simultaneous sandboxes and storage. The caps are not published.</td>
                 </tr>
                 <tr>
                   <td>Paid</td>
                   <td>The same app and the same security. Not on sale. The upgrade entry is in the app.</td>
-                  <td>More simultaneous runs and more storage. No monthly price is stated here.</td>
+                  <td>
+                    More simultaneous sandboxes and more storage. No monthly price is stated here.
+                  </td>
                 </tr>
               </tbody>
             </table>
           </div>
           <OwnerDecision>
-            Publish the free simultaneous-run cap and the free storage cap, then any paid tier
+            Publish the free simultaneous-sandbox cap and the free storage cap, then any paid tier
             names, prices, and caps. Until those numbers are chosen, leave them off this page.
           </OwnerDecision>
           <p className="note">
             Being straight about where this stands. Usage is metered, and the gate that would
             refuse a run or a save is not switched on. Today nobody is cut off for how much they
-            run or how much they store. When a cap is enforced, it will be simultaneous runs and
-            storage only, the same on every tier except for the numbers. Upgrade per account in the
+            run or how much they store. When a cap is enforced, it will be simultaneous sandboxes
+            and storage only, the same on every tier except for the numbers. Upgrade per account in the
             app. <a href={`${SITE.app}?upgrade=1`}>Plans</a>. Questions:{" "}
             <a href={`mailto:${SITE.contact}`}>{SITE.contact}</a>. The platform never
             bills you for a model; your subscription is your own.

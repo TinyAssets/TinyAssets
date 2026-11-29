@@ -394,7 +394,7 @@ export interface SigninRequest {
  * runs' signed-in engines; the app sockets a sign-in's frames go to; a client's grant; and the
  * owner's notices.
  */
-export interface SigninsDoorNeeds extends Pick<DoorUnits, "door">,
+export interface SigninsDoorNeeds extends Pick<DoorUnits, "door" | "synced">,
                                           Pick<ObjectReads, "owner" | "sandbox" | "storage"> {
   readonly env: Pick<OwnerEnv, "ROUTING_KEYRING">;
   readonly signins: Signins;
@@ -462,13 +462,14 @@ export const signinsDoors = Object.freeze({
       id: begun.row.id, engine: begun.row.engine, mode: begun.row.mode,
       authority: begun.row.authority, lease: begun.lease,
       tokens: begun.opened?.tokens ?? null, network: begun.opened?.network ?? null,
-      hosts: vendorHosts(begun.row.engine, "vendor_login_in_sandbox"),
+      hosts: vendorHosts(begun.row.engine, "vendor_login"),
       route: await sealRoute(o.env.ROUTING_KEYRING, { owner: o.owner(),
                                                          authority: begun.row.authority }),
       urls: signinUrls(begun.row.id) };
     const answer = await startOutcome("a sign-in", () => o.sandbox.signin(signin),
                                       () => o.door(() => o.signins.owned(begun.row.id)));
-    const ended = await o.door(() => {
+    // A lease given back frees one of the tier's sandboxes: the `runs` lane's rows, synced.
+    const ended = await o.synced(() => {
       if (answer.started === true && o.signins.owned(begun.row.id)) {
         return null;
       }
@@ -502,7 +503,7 @@ export const signinsDoors = Object.freeze({
    */
   async signinEvents(o: SigninsDoorNeeds, door: Door<SigninEventsRequest>):
       Promise<{ accepted: number; ended: boolean }> {
-    const { row, ended, stopped, events, frames } = await o.door(() => {
+    const { row, ended, stopped, events, frames } = await o.synced(() => {
       const lease = door.check().lease!;
       const r = eventsRequest({ frames: door.request.frames, ...(door.request.end === undefined ? {}
         : { end: door.request.end }) });
@@ -554,7 +555,7 @@ export const signinsDoors = Object.freeze({
    */
   async signinCancel(o: SigninsDoorNeeds, door: Door<SigninRequestById>):
       Promise<{ cancelled: boolean }> {
-    const { row, stopped } = await o.door(() => {
+    const { row, stopped } = await o.synced(() => {
       const row = o.signins.get(door.check().r["id"]);
       o.signins.end(row.id);
       o.launcher.leaseFreed(row.lease_id, row.epoch);
@@ -572,7 +573,7 @@ export const signinsDoors = Object.freeze({
                                            engines: ReturnType<Runs["signins"]> } {
     const now = clock();
     o.signins.lost(now, new Set(o.files.liveLeases(now).map((each) => each.lease_id)));
-    return { signins: o.signins.list().map(signinView), engines: o.runs.signins() };
+    return { signins: o.signins.list().map(signinView), engines: o.runs.signins("sandbox") };
   },
   /**
    * The runner's report of the engines' sign-ins (`SigninRequest`), on the egress host by
@@ -611,8 +612,9 @@ export const signinsDoors = Object.freeze({
       }
       return { recorded: reports.length, lapsed };
     }
+    // The owner's own sandbox's runner reports at this door: its sign-ins are the sandbox's.
     for (const report of reports) {
-      if (o.runs.reportSignin(report.engine, report.signed_in, clock()).lapsed) {
+      if (o.runs.reportSignin(report.engine, "sandbox", report.signed_in, clock()).lapsed) {
         lapsed.push(report.engine);
         o.notices.add("signin_lapsed", `${report.engine}: sign in again`, clock());
       }

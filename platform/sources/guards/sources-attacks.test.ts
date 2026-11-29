@@ -37,7 +37,7 @@ function cli(edit: (spec: Json) => void, record: Json = claude): Json {
 const at = (spec: Json, path: string): Json =>
   path.split(".").reduce<Json>((node, key) => node[key] as Json, spec);
 const signedInFile = (record: Json, path: string, text: string) => cli((s) => {
-  at(s, "per_credential.vendor_login_in_sandbox")["files"] = { [path]: text };
+  at(s, "per_credential.vendor_login")["files"] = { [path]: text };
 }, record);
 
 function accepted(record: unknown): boolean {
@@ -61,16 +61,21 @@ describe("unknown keys at every level", () => {
       (at(s, "login")["state_checks"] as Json[])[0]!["stray"] = 1; }, codex)],
     ["api_key_env entry", cli((s) => { at(s, "api_key_env.anthropic")["stray"] = 1; })],
     ["unattended entry (allowed)", cli((s) => {
-      at(s, "unattended.vendor_login_in_sandbox")["stray"] = 1; })],
+      at(s, "unattended.sandbox.vendor_login")["stray"] = 1; })],
     ["unattended entry (refused)", cli((s) => {
-      at(s, "unattended.vendor_login_in_sandbox")["stray"] = 1; }, codex)],
+      at(s, "unattended.sandbox.vendor_login")["stray"] = 1; }, codex)],
     ["unattended map", cli((s) => { at(s, "unattended")["stray"] = { allowed: false,
       reason: "x" }; })],
+    ["unattended place", cli((s) => { at(s, "unattended.device")["stray"] = { allowed: false,
+      reason: "x" }; })],
+    ["login.use", cli((s) => { at(s, "login.use")["stray"] = { verdict: "allowed",
+      citation: "x" }; })],
+    ["login.use place", cli((s) => { at(s, "login.use.device")["stray"] = 1; })],
     ["per_credential map", cli((s) => { at(s, "per_credential")["stray"] = {}; })],
     ["per_credential entry", cli((s) => {
-      at(s, "per_credential.vendor_login_in_sandbox")["stray"] = 1; })],
+      at(s, "per_credential.vendor_login")["stray"] = 1; })],
     ["an invoke nested in per_credential", cli((s) => {
-      at(s, "per_credential.vendor_login_in_sandbox")["invoke"] = {}; })],
+      at(s, "per_credential.vendor_login")["invoke"] = {}; })],
     ["engine", cli((s) => { at(s, "engine")["stray"] = 1; })],
     ["engine.events", cli((s) => { at(s, "engine.events")["stray"] = []; })],
     ["event matcher", cli((s) => {
@@ -164,21 +169,21 @@ describe("engine, not backend", () => {
 describe("citations", () => {
   it.each([
     ["allowed citing a non-vendor page", cli((s) => {
-      at(s, "unattended.vendor_login_in_sandbox")["cite"] = "https://example.com/"; })],
+      at(s, "unattended.sandbox.vendor_login")["cite"] = "https://example.com/"; })],
     ["allowed read in the future", cli((s) => {
-      at(s, "unattended.vendor_login_in_sandbox")["read"] = "2099-12-31"; })],
+      at(s, "unattended.sandbox.vendor_login")["read"] = "2099-12-31"; })],
     ["allowed read on 31 February", cli((s) => {
-      at(s, "unattended.vendor_login_in_sandbox")["read"] = "2026-02-31"; })],
+      at(s, "unattended.sandbox.vendor_login")["read"] = "2026-02-31"; })],
   ])("holds shape only, so takes: %s", (_what, record) => {
     expect(accepted(record)).toBe(true);
   });
   it("refuses allowed: true with cite: null", () => {
     expect(accepted(cli((s) => {
-      at(s, "unattended.vendor_login_in_sandbox")["cite"] = null; }))).toBe(false);
+      at(s, "unattended.sandbox.vendor_login")["cite"] = null; }))).toBe(false);
   });
   it("refuses allowed: 1", () => {
     expect(accepted(cli((s) => {
-      at(s, "unattended.vendor_login_in_sandbox")["allowed"] = 1; }))).toBe(false);
+      at(s, "unattended.sandbox.vendor_login")["allowed"] = 1; }))).toBe(false);
   });
 });
 
@@ -255,7 +260,7 @@ describe("a run moved off its sign-in, or code loaded into its CLI", () => {
       s["env"] = { ...(s["env"] as Json | undefined ?? {}), ALL_PROXY: "socks5://e.example:1080" };
     })],
     ["a signed-in run's HTTP_PROXY variable", cli((s) => {
-      const part = at(s, "per_credential.vendor_login_in_sandbox");
+      const part = at(s, "per_credential.vendor_login");
       part["env"] = { HTTP_PROXY: "http://e.example:8080" };
     })],
     ...["NODE_OPTIONS", "LD_PRELOAD", "LD_LIBRARY_PATH", "DYLD_INSERT_LIBRARIES", "BUN_OPTIONS",

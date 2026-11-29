@@ -28,7 +28,7 @@
  * it is touched.
  *
  * No per-key or per-owner request cap (the founder's rule: no invented limits): a key's
- * calls are bounded by the tier's simultaneous runs, the owner's own settings and vendors'
+ * calls are bounded by the tier's simultaneous sandboxes, the owner's own settings and vendors'
  * limits.
  */
 import { sha256Hex } from "../../contract/src/digest";

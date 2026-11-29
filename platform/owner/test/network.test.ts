@@ -313,7 +313,7 @@ describe("a sandbox token", () => {
 });
 
 /** `engine`'s run on `credential`, on `connection` when it is a key's. */
-const run = (engine: string, credential: "vendor_login_in_sandbox" | "api_key",
+const run = (engine: string, credential: "vendor_login" | "api_key",
              connection: string | null = null, api: string | null = null) =>
   ({ ...runEnv(bundledSources(), engine, credential), connection, api, run: R, secret: S });
 
@@ -335,7 +335,7 @@ const EVERY = KEYS.map((key, index) => ({
 describe("the sandbox's model clients' environment", () => {
   it("gives a run on the vendor's own sign-in no key and no base URL, for every CLI", () => {
     const engines = bundledRecords().map(sourceRecord)
-      .filter((record) => record.cli?.credential.includes("vendor_login_in_sandbox"));
+      .filter((record) => record.cli?.credential.includes("vendor_login"));
     expect(engines.map((record) => record.id).sort())
       .toEqual(["claude-code", "codex", "gemini"]);
     // Every API-key variable any record names, and the rule's for every provider.
@@ -345,21 +345,21 @@ describe("the sandbox's model clients' environment", () => {
     for (const record of engines) {
       // However many keys the owner holds, a signed-in run carries none of them.
       const env = sandboxEnv(EVERY, () => "ab".repeat(16),
-                             run(record.id, "vendor_login_in_sandbox"));
+                             run(record.id, "vendor_login"));
       expect(env, record.id).toEqual({});
-      const forbidden = record.cli!.per_credential!.vendor_login_in_sandbox!.forbid_env!;
+      const forbidden = record.cli!.per_credential!.vendor_login!.forbid_env!;
       for (const name of [...forbidden, ...keyNames]) {
         expect(env, `${record.id}: ${name}`).not.toHaveProperty(name);
       }
       expect(Object.keys(env).filter((name) => /_(?:API_KEY|BASE_URL)$/.test(name))).toEqual([]);
     }
     const claude = sandboxEnv(EVERY, () => "ab".repeat(16),
-                              run("claude-code", "vendor_login_in_sandbox"));
+                              run("claude-code", "vendor_login"));
     expect(claude["ANTHROPIC_API_KEY"]).toBeUndefined();
     expect(claude["ANTHROPIC_BASE_URL"]).toBeUndefined();
     // A signed-in run is on no connection.
     expect(() => sandboxEnv(EVERY, () => "ab".repeat(16),
-                            run("claude-code", "vendor_login_in_sandbox", EVERY[0]!.connection)))
+                            run("claude-code", "vendor_login", EVERY[0]!.connection)))
       .toThrow(Refusal);
   });
 
@@ -501,7 +501,7 @@ describe("the sandbox's model clients' environment", () => {
     expect(sourceRecord(claude).cli!.mcp).toMatchObject({
       template: expect.stringContaining("\"x-ta-run\": \"{run_secret}\"") });
     // A vendor-login run's environment carries no header: it makes no keyed model call.
-    expect(runEnv(bundledSources(), "claude-code", "vendor_login_in_sandbox").secret_header)
+    expect(runEnv(bundledSources(), "claude-code", "vendor_login").secret_header)
       .toBeUndefined();
     const planted = (record: { cli?: Record<string, unknown> }, cli: Record<string, unknown>) =>
       () => sourceRecord({ ...JSON.parse(JSON.stringify(record)),
@@ -513,9 +513,11 @@ describe("the sandbox's model clients' environment", () => {
     expect(planted(codex, { unattended_argv: ["--x={run_secret}"] })).toThrow(/run_secret/);
     // A record that runs on no key takes no header variable.
     const keyless = JSON.parse(JSON.stringify(codex)) as { cli: Record<string, unknown> };
-    keyless.cli["credential"] = ["vendor_login_in_sandbox"];
+    keyless.cli["credential"] = ["vendor_login"];
     delete keyless.cli["api_key_env"];
-    delete (keyless.cli["unattended"] as Record<string, unknown>)["api_key"];
+    for (const place of Object.values(keyless.cli["unattended"] as Record<string, object>)) {
+      delete (place as Record<string, unknown>)["api_key"];
+    }
     delete (keyless.cli["per_credential"] as Record<string, unknown>)["api_key"];
     expect(planted(keyless, {})).not.toThrow();
     expect(planted(keyless, { run_secret_env: { env: "X_HEADERS",

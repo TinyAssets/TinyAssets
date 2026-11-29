@@ -136,7 +136,7 @@ export const REFUSALS = Object.freeze({
   subscription_limit: REFUSED,
   sync_fenced: REFUSED,
   ticket_refused: REFUSED,
-  tier_runs: REFUSED,
+  tier_sandboxes: REFUSED,
   tier_unread: REFUSED,
   tool_not_served: REFUSED,
   unattended_refused: REFUSED,

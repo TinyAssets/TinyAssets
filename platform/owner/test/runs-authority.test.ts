@@ -17,8 +17,9 @@ import { AGENT_DISABLED, AGENT_FILES, agentPath } from "../../contract/src/agent
 import { AGENT_CHANGED } from "../src/launch";
 import { INLINE_BYTES } from "../../contract/src/limits";
 import { SIGNIN_REQUIRED } from "../../contract/src/sandbox";
-import { NO_CONVERSATION, RUN_ENDED, RUNS_KEPT, TIER_RUNS } from "../src/runs";
+import { NO_CONVERSATION, RUN_ENDED, RUNS_KEPT } from "../src/runs";
 import { AGENTS_OWNER_ONLY } from "../src/paths";
+import { OWNER } from "../src/authority";
 import { OWN_CARD } from "../src/owner-do";
 import {
   EVENT_FRAMES_MAX, EVENTS_BUSY, EVENTS_IN_FLIGHT, FRAME_UNITS_MAX, PostGate,
@@ -27,9 +28,10 @@ import { TIER_UNREAD } from "../src/files";
 import { eraseBegun, finished, wipedWhole } from "./erasure-support";
 import { gated, type Gated } from "./gateway-support";
 import { MCP, MUSE, signedIn, dm } from "./ledger-support";
-import { ALL_SCOPES, defineAgent, hashed, later, OPEN_RECORD, openRecord, ownerRun, recorder,
-  runBinding, runnerBinding, runnerSandbox, sandboxOf, scripted, startOf, syncOf }
-  from "./runs-support";
+import {
+  ALL_SCOPES, defineAgent, hashed, keyPin, later, OPEN_RECORD, openRecord, ownerRun, recorder,
+  runBinding, runnerBinding, runnerSandbox, sandboxOf, scripted, startOf, syncOf,
+} from "./runs-support";
 import { OPEN, writeControl } from "../../ci/fixtures";
 import { secretOf } from "../../ci/workerd";
 import { drainDue, failure, gateFor, laneAt, spaceOf, storesOn } from "./support";
@@ -38,7 +40,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const SIGNED_IN = Object.freeze({ engine: "claude-code", credential: "vendor_login_in_sandbox",
+const SIGNED_IN = Object.freeze({ engine: "claude-code",
                                   scopes: [] });
 const text = (value: string) => new TextEncoder().encode(value);
 
@@ -58,7 +60,7 @@ async function fullClient(r: Gated): Promise<Binding> {
  * holding no login of the owner's (a login is never copied between sandboxes).
  */
 async function keyed(r: Gated, extra: Record<string, unknown> = {}) {
-  return { engine: "claude-code", credential: "api_key", connection: await r.connect("sk-good"),
+  return { engine: "claude-code", pin: keyPin(await r.connect("sk-good")),
            scopes: ALL_SCOPES, ...extra };
 }
 
@@ -119,7 +121,7 @@ describe("one sandbox an authority", () => {
     const r = await gated();
     const key = await r.connect("sk-good");
     const keyed = await ownerRun(r.stub, r.bind(), { engine: "claude-code",
-                                                      credential: "api_key", connection: key,
+                                                      pin: keyPin(key),
                                                       scopes: ["read_files"] }, "keyed");
     const plan = await ownerRun(r.stub, r.bind(), { ...SIGNED_IN, scopes: ["read_files"] },
                                 "plan");
@@ -260,10 +262,10 @@ describe("one sandbox an authority", () => {
   it("opens a client's sandbox without ending the owner's own streams", async () => {
     const r = await gated();
     const key = await r.connect("sk-good");
-    await defineAgent(r.stub, r.bind(), "main", { engine: "claude-code", credential: "api_key",
-                                                  connection: key, scopes: ALL_SCOPES });
+    await defineAgent(r.stub, r.bind(), "main", { engine: "claude-code", pin: keyPin(key),
+                                                  scopes: ALL_SCOPES });
     const keyed = await ownerRun(r.stub, r.bind(), { engine: "claude-code",
-                                                      credential: "api_key", connection: key,
+                                                      pin: keyPin(key),
                                                       scopes: [] }, "keyed");
     const opened = await r.stub.egressOpen(
       sandboxOf(r, keyed.start, { secret: hashed(secretOf(keyed.start)) }),
@@ -323,15 +325,15 @@ describe("a sandbox's own sign-ins (ADR-039 decision 2.20)", () => {
     const r = await gated();
     const key = await r.connect("sk-good");
     // The owner signs in inside its own sandbox.
-    const own = await ownerRun(r.stub, r.bind(), { engine: "claude-code", credential: "api_key",
-                                                    connection: key, scopes: [] }, "keyed");
+    const own = await ownerRun(r.stub, r.bind(), { engine: "claude-code", pin: keyPin(key),
+                                                    scopes: [] }, "keyed");
     await r.stub.signinReport(runnerSandbox(r, own.start), {
       signins: [{ engine: "claude-code", signed_in: true }] });
     await defineAgent(r.stub, r.bind(), "auto", { engine: "auto", scopes: ALL_SCOPES });
     await defineAgent(r.stub, r.bind(), "plan", { ...SIGNED_IN, scopes: ALL_SCOPES });
     // The owner's own auto run uses its plan; a client's, in the client's sandbox, its key.
     expect((await ownerRun(r.stub, r.bind(), undefined, "auto")).run)
-      .toMatchObject({ credential: "vendor_login_in_sandbox" });
+      .toMatchObject({ credential: "vendor_login" });
     const client = await fullClient(r);
     // A cold client sandbox: the named agent is admitted (its sign-in unknown, as the
     // owner's own path admits one), and the sandbox's start finds no login there.
@@ -339,7 +341,7 @@ describe("a sandbox's own sign-ins (ADR-039 decision 2.20)", () => {
     const cold = await r.stub.agentSubmit({ ...client, control: OPEN_RECORD }, {
       message: "hi", client_send_id: "p-0", agent_id: "plan" });
     expect(cold).toMatchObject({ state: "failed", code: SIGNIN_REQUIRED,
-                                 credential: "vendor_login_in_sandbox" });
+                                 credential: "vendor_login" });
     expect((await startOf(r.stub, cold.run_id)).authority).toBe(MUSE.client);
     expect(await notices(r)).toContain(`plan: sign in to claude-code inside ${MUSE.client}'s ` +
                                        "sandbox, through the vendor's own flow");
@@ -353,7 +355,7 @@ describe("a sandbox's own sign-ins (ADR-039 decision 2.20)", () => {
     // Every client start on a sign-in is its own sandbox's: the owner's never reaches it.
     expect((await recorder(r.stub)).starts
       .filter((start) => start.authority !== "owner"
-                         && start.credential === "vendor_login_in_sandbox")
+                         && start.credential === "vendor_login")
       .map((start) => start.run)).toEqual([cold.run_id]);
   });
 
@@ -377,10 +379,10 @@ describe("a sandbox's own sign-ins (ADR-039 decision 2.20)", () => {
       signins: [{ engine: "claude-code", signed_in: true }] }))
       .toEqual({ recorded: 1, lapsed: [] });
     const planned = await submit("plan", "p-1");
-    expect(planned).toMatchObject({ state: "running", credential: "vendor_login_in_sandbox" });
+    expect(planned).toMatchObject({ state: "running", credential: "vendor_login" });
     expect((await startOf(r.stub, planned.run_id)).lease).toEqual(start.lease);
     // Auto prefers that plan to the key of its provider, in that sandbox.
-    expect(await submit("auto", "a-2")).toMatchObject({ credential: "vendor_login_in_sandbox" });
+    expect(await submit("auto", "a-2")).toMatchObject({ credential: "vendor_login" });
     // Its sign-in lapses: a notice; auto takes the key again, and the named agent's start
     // finds no login there (never the owner's used).
     expect(await r.stub.signinReport(runnerSandbox(r, start), {
@@ -511,7 +513,8 @@ describe("the runners' events posts", () => {
   it("all land, however many runners post at once, each retrying a busy answer",
      async () => {
     const r = await gated();
-    const tiers = { free: { runs: 20, storage_bytes: 1 }, paid: { runs: 20, storage_bytes: 1 } };
+    const tiers = { free: { sandboxes: 20, storage_bytes: 1 },
+                    paid: { sandboxes: 20, storage_bytes: 1 } };
     await defineAgent(r.stub, r.bind(), "main", SIGNED_IN);
     const runs = [];
     for (let i = 0; i < EVENTS_IN_FLIGHT + 4; i++) {
@@ -551,7 +554,7 @@ describe("the runners' events posts", () => {
 });
 
 describe("a client's revoke", () => {
-  it("settles its runs at once, frees the tier, drops its schedules and disarms the lane",
+  it("settles its runs at once, frees its sandbox, drops its schedules and disarms the lane",
      async () => {
     const r = await gated();
     const file = await keyed(r);
@@ -564,8 +567,9 @@ describe("a client's revoke", () => {
     }
     await r.stub.agentRun({ ...client, control: OPEN_RECORD }, { agent: "main", input: "later",
                                                          cron: "0 * * * *" });
-    expect((await failure(() => ownerRun(r.stub, r.bind(), undefined, "main"))).message)
-      .toBe(`${TIER_RUNS} (free: 5)`);
+    // The client's five runs share its one sandbox.
+    expect(await r.sql("SELECT authority FROM sandbox_leases"))
+      .toEqual([{ authority: MUSE.client }]);
     await r.stub.grantRevoke(r.bind(), { client: MUSE.client });
     expect(await r.sql("SELECT state, code FROM runs WHERE client = ? ORDER BY seq",
                        MUSE.client)).toEqual(Array(5).fill({ state: "failed", code: "revoked" }));
@@ -577,7 +581,7 @@ describe("a client's revoke", () => {
     await laneRuns(r);
     expect(await r.sql("SELECT id FROM cf_agents_jobs WHERE id = 'owner-schedule/runs'"))
       .toEqual([]);
-    // The five slots are free.
+    // Its sandbox is free.
     expect((await ownerRun(r.stub, r.bind(), undefined, "main")).run.state).toBe("running");
   });
 });
@@ -676,7 +680,7 @@ describe("a run's cancel and its heartbeat", () => {
     const r = await gated();
     const key = await r.connect("sk-good");
     const keyed = await ownerRun(r.stub, r.bind(), { engine: "claude-code",
-                                                      credential: "api_key", connection: key,
+                                                      pin: keyPin(key),
                                                       scopes: ["read_files"] }, "keyed");
     await r.stub.agentCancel(r.bind(), { run_id: keyed.run.run_id });
     expect((await failure(() => r.stub.fileStat(runBinding(r, keyed.start),
@@ -734,51 +738,103 @@ describe("the tier numbers", () => {
       message: "x", client_send_id: "t-3" }))).message).toBe(TIER_UNREAD);
   });
 
-  it("start a waiting run only within the owner's own tier's room", async () => {
+  it("count the tier's simultaneous sandboxes: a run joins its authority's live one, and one " +
+     "past them waits, never refused, until a sandbox frees", async () => {
     const r = await gated();
-    const tiers = { free: { runs: 2, storage_bytes: 1 }, paid: { runs: 10, storage_bytes: 1 } };
+    const tiers = { free: { sandboxes: 1, storage_bytes: 1 },
+                    paid: { sandboxes: 10, storage_bytes: 1 } };
     // The founder's numbers, in the record the doors hand and the object's own lane reads.
     await writeControl(env.CONTROL, { ...OPEN, tiers });
     const owner = r.bind({ control: openRecord(tiers) });
-    await defineAgent(r.stub, r.bind(), "main", SIGNED_IN);
-    const a = await r.stub.agentSubmit(owner, { message: "a1", client_send_id: "a-1" });
-    await r.stub.agentSubmit(owner, { message: "b1", client_send_id: "b-1" });
-    const waiting = await r.stub.agentSubmit(owner, {
-      message: "a2", client_send_id: "a-2", conversation_id: a.conversation_id });
-    expect(waiting.state).toBe("waiting");
-    await r.stub.runEvents(runnerBinding(r, await startOf(r.stub, a.run_id)),
-                           { frames: [], end: { exit_code: 0 } });
-    // Another run takes the slot first: the free tier's two are live, so it still waits.
-    await r.stub.agentSubmit(owner, { message: "c1", client_send_id: "c-1" });
+    await defineAgent(r.stub, r.bind(), "main", await keyed(r));
+    const client = { ...await fullClient(r), control: openRecord(tiers) };
+    const a = await r.stub.agentSubmit(owner, { message: "a", client_send_id: "a-1" });
+    // The owner's second run joins its live sandbox: it counts nothing new.
+    const b = await r.stub.agentSubmit(owner, { message: "b", client_send_id: "b-1" });
+    expect([a.state, b.state]).toEqual(["running", "running"]);
+    // The client's run needs a sandbox of its own, past the free tier's one: it waits.
+    const waiting = await r.stub.agentSubmit(client, { message: "c", client_send_id: "c-1" });
+    expect(waiting).toMatchObject({ state: "waiting", code: "tier_sandboxes" });
+    expect(await r.sql("SELECT authority FROM sandbox_leases")).toEqual([{ authority: OWNER }]);
     await drainDue(r.stub);
     expect(await r.stub.agentStatus(r.bind(), { run_id: waiting.run_id }))
-      .toMatchObject({ state: "waiting" });
-    // Its turn has not come, so the lane waits for the live runs' leases, not now.
-    const [job] = await r.sql("SELECT time FROM cf_agents_jobs WHERE id = 'owner-schedule/runs'");
-    expect(job!["time"]).toBeGreaterThan(Date.now() + 30_000);
+      .toMatchObject({ state: "waiting", code: "tier_sandboxes" });
+    // The owner's runs settle, its sandbox frees, and the lane starts the client's.
+    for (const run of [a, b]) {
+      await r.stub.runEvents(runnerBinding(r, await startOf(r.stub, run.run_id)),
+                             { frames: [], end: { exit_code: 0 } });
+    }
+    await drainDue(r.stub);
+    expect(await r.stub.agentStatus(r.bind(), { run_id: waiting.run_id }))
+      .toMatchObject({ state: "running", code: null });
+    expect(await r.sql("SELECT authority FROM sandbox_leases"))
+      .toEqual([{ authority: MUSE.client }]);
   });
 
-  it("start a waiting run within the room of the owner's own tier, the paid tier's too",
-     async () => {
+  it("start a waiting run once a sign-in gives back the sandbox it held", async () => {
     const r = await gated();
-    const tiers = { free: { runs: 2, storage_bytes: 1 }, paid: { runs: 3, storage_bytes: 1 } };
+    const tiers = { free: { sandboxes: 1, storage_bytes: 1 },
+                    paid: { sandboxes: 10, storage_bytes: 1 } };
     await writeControl(env.CONTROL, { ...OPEN, tiers });
     const owner = r.bind({ control: openRecord(tiers) });
-    await r.stub.tierSet({ owner: r.name, caller: PLATFORM_CALLER, origin: null },
-                         { tier: "paid" });
-    await defineAgent(r.stub, r.bind(), "main", SIGNED_IN);
-    const a = await r.stub.agentSubmit(owner, { message: "a1", client_send_id: "a-1" });
-    await r.stub.agentSubmit(owner, { message: "b1", client_send_id: "b-1" });
-    const waiting = await r.stub.agentSubmit(owner, {
-      message: "a2", client_send_id: "a-2", conversation_id: a.conversation_id });
-    expect(waiting.state).toBe("waiting");
-    await r.stub.runEvents(runnerBinding(r, await startOf(r.stub, a.run_id)),
-                           { frames: [], end: { exit_code: 0 } });
-    // Another run takes a slot: two live, past the free tier's room but not the paid tier's.
-    await r.stub.agentSubmit(owner, { message: "c1", client_send_id: "c-1" });
+    await defineAgent(r.stub, r.bind(), "main", await keyed(r));
+    const client = { ...await fullClient(r), control: openRecord(tiers) };
+    // The owner's sign-in holds the owner's sandbox, the free tier's one, with no run.
+    const { id } = await r.stub.signinStart(owner, { engine: "claude-code" }) as { id: string };
+    expect(await r.sql("SELECT authority FROM sandbox_leases")).toEqual([{ authority: OWNER }]);
+    const waiting = await r.stub.agentSubmit(client, { message: "c", client_send_id: "c-1" });
+    expect(waiting).toMatchObject({ state: "waiting", code: "tier_sandboxes" });
+    // The owner stops it: its lease goes, and the lane, rung by that door, starts the run.
+    await r.stub.signinCancel(owner, { id });
     await drainDue(r.stub);
     expect(await r.stub.agentStatus(r.bind(), { run_id: waiting.run_id }))
+      .toMatchObject({ state: "running", code: null });
+  });
+
+  it("look again at a sign-in's lease's lapse while a run waits for a sandbox, and start it " +
+     "then", async () => {
+    const r = await gated();
+    const tiers = { free: { sandboxes: 1, storage_bytes: 1 },
+                    paid: { sandboxes: 10, storage_bytes: 1 } };
+    await writeControl(env.CONTROL, { ...OPEN, tiers });
+    const owner = r.bind({ control: openRecord(tiers) });
+    await defineAgent(r.stub, r.bind(), "main", await keyed(r));
+    const client = { ...await fullClient(r), control: openRecord(tiers) };
+    // The owner's sign-in holds the free tier's one sandbox and lets it lapse: no door runs.
+    await r.stub.signinStart(owner, { engine: "claude-code" });
+    const [lease] = await r.sql("SELECT lease_expires FROM sandbox_leases");
+    const waiting = await r.stub.agentSubmit(client, { message: "c", client_send_id: "c-1" });
+    expect(waiting).toMatchObject({ state: "waiting", code: "tier_sandboxes" });
+    // The lane's job is the lease's lapse, the one thing that frees a sandbox now.
+    expect(await laneAt(r.stub, "runs")).toBe(lease!["lease_expires"]);
+    later();
+    await drainDue(r.stub);
+    expect(await r.stub.agentStatus(r.bind(), { run_id: waiting.run_id }))
+      .toMatchObject({ state: "running", code: null });
+    expect(await r.sql("SELECT authority FROM sandbox_leases"))
+      .toEqual([{ authority: MUSE.client }]);
+  });
+
+  it("start a waiting run within the sandboxes of the owner's own tier, the paid tier's too",
+     async () => {
+    const r = await gated();
+    const tiers = { free: { sandboxes: 1, storage_bytes: 1 },
+                    paid: { sandboxes: 2, storage_bytes: 1 } };
+    await writeControl(env.CONTROL, { ...OPEN, tiers });
+    const owner = r.bind({ control: openRecord(tiers) });
+    await defineAgent(r.stub, r.bind(), "main", await keyed(r));
+    const client = { ...await fullClient(r), control: openRecord(tiers) };
+    await r.stub.agentSubmit(owner, { message: "a", client_send_id: "a-1" });
+    const waiting = await r.stub.agentSubmit(client, { message: "c", client_send_id: "c-1" });
+    expect(waiting.state).toBe("waiting");
+    // The platform sets the owner's tier paid: two sandboxes, so the lane starts it.
+    await r.stub.tierSet({ owner: r.name, caller: PLATFORM_CALLER, origin: null },
+                         { tier: "paid" });
+    await laneRuns(r);
+    expect(await r.stub.agentStatus(r.bind(), { run_id: waiting.run_id }))
       .toMatchObject({ state: "running" });
+    expect((await r.sql("SELECT authority FROM sandbox_leases ORDER BY authority"))
+      .map((row) => row["authority"]).sort()).toEqual([MUSE.client, OWNER].sort());
   });
 
   it("settle a waiting run refused at its turn with the refusal's own code, its words its error",
@@ -853,8 +909,8 @@ describe("cases no other test holds", () => {
      async () => {
     const r = await gated();
     const key = await r.connect("sk-good");
-    await defineAgent(r.stub, r.bind(), "keyed", { engine: "claude-code", credential: "api_key",
-                                                   connection: key, scopes: [] });
+    await defineAgent(r.stub, r.bind(), "keyed", { engine: "claude-code", pin: keyPin(key),
+                                                   scopes: [] });
     const { generation, policy } = await r.stub.policyRead(r.bind());
     await r.stub.policyWrite(r.session(), { expected_generation: generation, policy: {
       ...policy, models: { ...policy.models, sources: { anthropic: { daily_cost: 100 } } } } });

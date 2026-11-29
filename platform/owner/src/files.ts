@@ -264,8 +264,9 @@ export interface FileChange {
  * What a module does when a workspace path a change made or took away is one it follows,
  * in that change's own unit: whether the path is there now, and the change. Each reaction
  * holds its own path's test, the files' table of them (`Files`' `reactions`) none: the
- * ledger's follows each agent's `agent.json` (`Ledger.agentFiles`), and the sync's ignore
- * list's tells the owner (`syncIgnoreReaction`). A refusal refuses the change.
+ * ledger's and the owner policy's follow each agent's `agent.json` (`Ledger.agentFiles`,
+ * `Policy.agentFiles`), and the sync's ignore list's tells the owner (`syncIgnoreReaction`).
+ * A refusal refuses the change.
  */
 export type FileReaction = (path: string, present: boolean, now: number, change: FileChange)
   => void;

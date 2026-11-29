@@ -36,7 +36,7 @@ import { LEASE_LIVED, mintToken, sealRoute } from "../../contract/src/routing-ma
 import {
   type Egressible, runUrls, sandboxEnv, withEgressToken,
 } from "../../contract/src/egress";
-import type { PolicyDocument } from "../../contract/src/policy-document";
+import type { PolicyDocument, SourcePin } from "../../contract/src/policy-document";
 import { LEASE_TTL_S, PLACE_BYTES } from "../../contract/src/limits";
 import { slotted, type SlotPool } from "../../contract/src/slots";
 import { Refusal, refusalOf } from "../../contract/src/refusal";
@@ -264,6 +264,10 @@ export class Launcher implements RunHost {
     return this.#o.policy.models();
   }
 
+  pin(agent: string): SourcePin | null {
+    return this.#o.policy.read().document.places?.sources?.[agent] ?? null;
+  }
+
   spent(period: string, source: string | null): number {
     return this.#o.egress.spent(period, source);
   }
@@ -475,6 +479,9 @@ export class Launcher implements RunHost {
       Promise<string> {
     const start = await this.#admit(read, ask, null, () => {});
     if (typeof start === "string") {
+      // A run written waiting for a sandbox is the lane's from now: its next look is a lease's
+      // lapse, which no other door may ring.
+      await this.#o.sync();
       return start;
     }
     await this.#start(start);
@@ -807,7 +814,8 @@ export class Launcher implements RunHost {
     await this.reapply();
     while (clock() < until) {
       const waiting = await this.#o.door(() => {
-        const next = this.#o.admission.unadmitted() !== null ? null : this.runs.nextWaiting();
+        const next = this.#o.admission.unadmitted() !== null ? null
+          : this.runs.nextWaiting(clock());
         return next === null ? null : { run: next.id, ask: this.runs.waitingAsk(next.id)! };
       });
       if (waiting === null) {
@@ -825,7 +833,7 @@ export class Launcher implements RunHost {
         if (refusal === null || refusal.transient) {
           throw error;  // a transient refusal holds the lane, and the run waits on
         }
-        if (refusal.code === "conversation_busy" || refusal.code === "tier_runs") {
+        if (refusal.code === "conversation_busy" || refusal.code === "tier_sandboxes") {
           break;  // not its turn after all: it keeps waiting, and the lane comes back
         }
         const reason = refusal.message;

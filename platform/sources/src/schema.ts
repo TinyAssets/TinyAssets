@@ -52,7 +52,7 @@ import type {
   CreditRead, Endpoint, ListingRead, Upstream,
 } from "../../contract/src/egress-scope";
 import type { EngineEvents } from "../../contract/src/run-events";
-import type { CredentialKind } from "../../contract/src/sandbox";
+import type { CredentialKind, EnginePlace } from "../../contract/src/sandbox";
 
 export type ConnectMethod = "api_key" | "oauth" | "cli";
 
@@ -235,12 +235,11 @@ export type ToolFilter =
   | { readonly argv: readonly string[]; readonly each: true }
   | { readonly file: string; readonly key: string };
 
-/** Whether unattended hosted runs on one credential are allowed, with the vendor page. */
+/** Whether unattended runs on one credential at one place are allowed, with the vendor page. */
 export type Unattended =
-  | { readonly allowed: true; readonly cite: string; readonly read: string;
-      readonly read_note?: string }
+  | { readonly allowed: true; readonly cite: string; readonly read: string }
   | { readonly allowed: false; readonly reason: string; readonly cite?: string;
-      readonly read?: string; readonly read_note?: string };
+      readonly read?: string };
 
 /** The variables a CLI reads its egress base URL and placeholder key from, for a provider. */
 export interface ApiKeyEnv {
@@ -269,8 +268,8 @@ export interface PerCredential {
   readonly forbid_env?: readonly string[];
 }
 
-/** The verdicts on the vendor's terms for a platform hosting its CLI's sign-in. */
-export type HostedUse = "allowed" | "unclear" | "forbidden";
+/** The verdicts on the vendor's terms for its CLI's sign-in at a place. */
+export type UseVerdict = "allowed" | "unclear" | "forbidden";
 
 /** A credential file the sign-in writes, and the fields it holds once signed in. */
 export interface StateCheck {
@@ -285,8 +284,8 @@ export interface StateCheck {
  * status (`status_argv` and `status_equals`, or `state_checks` over its store), its sign-out
  * (`logout_argv`, the vendor's own, before its secrets are deleted), the vendor's code's
  * lifetime (`expires`, cited: the sign-in's deadline), and the verdict on the vendor's terms
- * for hosting it (`hosted_use`, cited), which sets whether the platform offers it unless the
- * control record says otherwise.
+ * for its use at each place an engine runs (`use`, cited, ADR-040 decision 9): the sandbox's
+ * sets whether the platform offers it there unless the control record says otherwise.
  */
 export interface LoginSpec {
   readonly argv: readonly string[];
@@ -302,7 +301,8 @@ export interface LoginSpec {
   readonly accepts_code?: true;
   /** The vendor's code's lifetime, whole seconds, and where that is documented or measured. */
   readonly expires: { readonly s: number; readonly citation: string };
-  readonly hosted_use: { readonly verdict: HostedUse; readonly citation: string };
+  readonly use: Readonly<Record<EnginePlace, { readonly verdict: UseVerdict;
+                                                readonly citation: string }>>;
   /**
    * The model a run on the sign-in is given: the vendor's default for a plan on the pinned
    * version, as `engine.model_argv`'s `{model}` takes it, and where that is documented or
@@ -371,7 +371,9 @@ export interface CliSpec {
   readonly credential: readonly CredentialKind[];
   readonly login?: LoginSpec;
   readonly api_key_env?: Readonly<Record<string, ApiKeyEnv>>;
-  readonly unattended: Readonly<Partial<Record<CredentialKind, Unattended>>>;
+  /** Each place's unattended verdict on each credential the record runs on. */
+  readonly unattended: Readonly<Record<EnginePlace,
+                                       Readonly<Partial<Record<CredentialKind, Unattended>>>>>;
   readonly per_credential?: Readonly<Partial<Record<CredentialKind, PerCredential>>>;
   readonly engine: Engine;
   readonly definition: Definition;

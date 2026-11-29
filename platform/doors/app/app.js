@@ -42,8 +42,8 @@ const MISSING = Object.freeze({
 const TALK_NOTE = "Only this tab's conversation is shown, and it is not kept across reloads: " +
   "your past runs are under Past runs. Each engine's own transcript is kept in your files.";
 
-/** The credential of a subscription signed in inside the sandbox (its record's switch). */
-const SIGNIN_CREDENTIAL = "vendor_login_in_sandbox";
+/** The credential of a subscription, signed in where its engine runs (its record's switch). */
+const SIGNIN_CREDENTIAL = "vendor_login";
 
 const SESSION_NEEDED = "interactive owner session required";
 
@@ -60,9 +60,18 @@ const NOT_STARTED = Object.freeze({
   sandbox_lost: "the sandbox it was to join had already gone: start it again",
 });
 
-/** A code in plain words: a start code's, else the code as it came. */
+/**
+ * Why a run waits for a sandbox of the owner's plan, in plain words (`TIER_SANDBOXES`,
+ * `owner/src/runs.ts`): every one the plan runs at once is in use.
+ */
+const TIER_WAIT = Object.freeze({
+  tier_sandboxes: "waiting for a free sandbox: every sandbox your plan runs at once is in " +
+    "use, and it starts as soon as one frees",
+});
+
+/** A code in plain words: a start code's or the tier's wait's, else the code as it came. */
 function inWords(code) {
-  return NOT_STARTED[code] ?? code;
+  return NOT_STARTED[code] ?? TIER_WAIT[code] ?? code;
 }
 
 /**
@@ -181,7 +190,7 @@ async function render() {
 // -- Home: the plan, honestly, and what the platform told the owner -------------------
 
 function planLine(name, numbers) {
-  return h("tr", {}, h("td", {}, name), h("td", {}, String(numbers.runs)),
+  return h("tr", {}, h("td", {}, name), h("td", {}, String(numbers.sandboxes)),
            h("td", {}, bytes(numbers.storage_bytes)));
 }
 
@@ -209,15 +218,16 @@ async function home(arg = null) {
          mine === null
            ? h("p", { class: "message bad" }, "The plan numbers cannot be read right now, so " +
                "no run can start until they can.")
-           : [h("p", {}, `Runs at once: ${mine.runs}.`),
+           : [h("p", {}, `Sandboxes at once: ${mine.sandboxes}.`),
               h("p", {}, `Storage: ${bytes(used)} used of ${bytes(mine.storage_bytes)}.`)],
          account.tiers === null ? null : h("div", { class: "scroll" }, h("table", {},
-           h("thead", {}, h("tr", {}, h("th", {}, "Plan"), h("th", {}, "Runs at once"),
+           h("thead", {}, h("tr", {}, h("th", {}, "Plan"), h("th", {}, "Sandboxes at once"),
                             h("th", {}, "Storage"))),
            h("tbody", {}, planLine("Free", account.tiers.free),
              planLine("Paid", account.tiers.paid)))),
          h("p", { class: "muted" }, "Every plan has the same app and the same security. Plans " +
-           "differ only in how many runs go at once and how much you can store."),
+           "differ only in how many sandboxes run at once and how much you can store. Your " +
+           "own work shares one sandbox, and each app you let run your agents gets its own."),
          upgrade ? h("p", { class: "message bad" }, "Changing plan is not open yet.") : null),
        h("section", {},
          h("h2", {}, "Notices"),
@@ -383,33 +393,17 @@ async function agents(arg) {
   if (arg !== null) {
     return agent(arg);
   }
-  const [{ owner_agents: owned }, { sources }, { connections }, { capabilities }] =
-    await Promise.all([call("tools/agents_list"), call("sources"), call("connections/list"),
-                       call("capabilities")]);
+  const [{ owner_agents: owned }, { sources }, { capabilities }] =
+    await Promise.all([call("tools/agents_list"), call("sources"), call("capabilities")]);
   const live = owned.filter((a) => a.retired_at === null);
-  // Each engine's credentials are its record's; a subscription's only while its sign-in is
-  // switched on.
-  const usable = (record) => record.credentials.filter((kind) => kind !== SIGNIN_CREDENTIAL
-                                                       || record.signin?.enabled === true);
-  const engines = sources.filter((s) => usable(s).length > 0);
+  // An engine runs on its record's credentials: a subscription's only while its sign-in is
+  // switched on. Which source an agent runs on is the owner's own pin, never its file's.
+  const engines = sources.filter((record) => record.credentials.some((kind) =>
+    kind !== SIGNIN_CREDENTIAL || record.signin?.enabled === true));
   const name = h("input", { type: "text", placeholder: "main", autocomplete: "off" });
   const engine = h("select", {}, h("option", { value: "auto" },
     "Your strongest connected source"), engines.map((s) => h("option", { value: s.id },
     s.display_name)));
-  const credential = h("select", {});
-  const words = { api_key: "An API key you connected",
-                  [SIGNIN_CREDENTIAL]: "Your subscription, signed in inside your sandbox" };
-  const credentials = () => {
-    const record = engines.find((s) => s.id === engine.value);
-    fill(credential, h("option", { value: "" }, "Whichever the engine has"),
-         (record === undefined ? [] : usable(record)).map((kind) =>
-           h("option", { value: kind }, words[kind] ?? kind)));
-  };
-  engine.addEventListener("change", credentials);
-  credentials();
-  const connection = h("select", {}, h("option", { value: "" }, "None"),
-    connections.filter((c) => c.status === "active").map((c) =>
-      h("option", { value: c.connection }, `${c.display_name} (${c.source})`)));
   // What a run may hold, as the object lists it; none is chosen for the owner.
   const checks = capabilities.map((c) =>
     h("label", {}, h("input", { type: "checkbox", value: c.id }), c.words));
@@ -422,12 +416,6 @@ async function agents(arg) {
     const file = { engine: engine.value,
                    scopes: checks.map((c) => c.firstChild).filter((c) => c.checked)
                      .map((c) => c.value) };
-    if (credential.value !== "") {
-      file.credential = credential.value;
-    }
-    if (connection.value !== "") {
-      file.connection = connection.value;
-    }
     // The agent is its agent.json, so that file is written last, in one write: until it
     // lands there is no agent, and a failure before it leaves only a folder and its notes.
     await call("tools/file_mkdir", { path: agentDir(chosen), expected_etag: null });
@@ -451,8 +439,6 @@ async function agents(arg) {
          field("Engine", engine, "What runs the agent: a provider's own app in your sandbox. " +
            "Each run is given the strongest model it can run on what you connected, shown on " +
            "the run's line; name a model in its agent.json to pin one."),
-         field("Runs on", credential),
-         field("API key connection", connection, "Only for an agent that runs on an API key."),
          h("div", { class: "field" }, h("span", {}, "What its runs may do"),
            h("div", { class: "checks" }, checks)),
          action("Make the agent", create, report)));
@@ -461,7 +447,7 @@ async function agents(arg) {
 /** What `who`, a run of an agent, would be given now (`agent/model`): where, or why none. */
 function modelLine(who, preview) {
   return h("p", { class: "muted" }, "refused" in preview ? `${who}: refused, ${preview.refused}`
-    : `${who}: ${preview.engine} (${preview.model}) on ${preview.place}.`);
+    : `${who}: ${preview.engine} (${preview.model}) on ${preview.source}.`);
 }
 
 /**
@@ -848,8 +834,8 @@ function signinPanel(record, present, live) {
       fill(box, h("p", { class: "muted" },
                   `Signing in with your ${record.display_name} subscription is off for now: ` +
                   `the vendor's terms for a platform hosting its sign-in are ` +
-                  `${record.signin.hosted_use.verdict}. `,
-                  h("small", {}, record.signin.hosted_use.citation)),
+                  `${record.signin.use.sandbox.verdict}. `,
+                  h("small", {}, record.signin.use.sandbox.citation)),
            present?.signed_in ? h("div", { class: "row" }, action("Sign out",
              () => begin("out"), report, { class: "danger" })) : null);
       return;

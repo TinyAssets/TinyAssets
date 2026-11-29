@@ -337,7 +337,8 @@ export function ownerStores(units: Units, env: OwnerEnv, id: DurableObjectId) {
     // The one wall's refusal names the owner's tier and the next one up (`storage_full`).
     (stored, needed, held, limit) => storageFullRefusal(storageFull(
       stored, needed, held, limit, admission.tier(), admission.tiers())),
-    // What follows a file change: each agent's ledger identity, the sync's ignore list's notice.
+    // What follows a file change: each agent's ledger identity and what the owner's places
+    // table holds for its name, and the sync's ignore list's notice.
     () => reactions,
     // Garbage a generation kept names is never collected early.
     () => backups.protectsSince(clock()));
@@ -360,6 +361,7 @@ export function ownerStores(units: Units, env: OwnerEnv, id: DurableObjectId) {
   const archive = new Archive({ door: write, ledger, files, bodies, notices });
   const reactions: readonly FileReaction[] = Object.freeze([
     ledger.agentFiles,
+    policy.agentFiles,
     syncIgnoreReaction({ policy, notices, grants, files,
                          agentsAt: (epoch, most) => agentsAt(storage, epoch, most) }),
   ]);

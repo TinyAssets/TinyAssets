@@ -1755,7 +1755,7 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
       throw new RunRefused("recover_unresumable: the run's session is unknown, so the " +
                            "rebooted sandbox cannot continue it");
     }
-    await withRunUser(rec, run, { signedIn: start.credential === "vendor_login_in_sandbox",
+    await withRunUser(rec, run, { signedIn: start.credential === "vendor_login",
                                   resumes: start.session_id, keeps: true, files: call.files },
                       async ({ as }) => {
       try {

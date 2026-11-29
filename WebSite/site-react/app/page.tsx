@@ -146,12 +146,12 @@ export default function HomePage() {
                 <tr>
                   <td>Free, today</td>
                   <td>The same app and the same security as every other tier.</td>
-                  <td>Simultaneous runs and storage. The numbers are not published.</td>
+                  <td>Simultaneous sandboxes and storage. The numbers are not published.</td>
                 </tr>
                 <tr>
                   <td>Paid</td>
                   <td>The same app and the same security. Not on sale.</td>
-                  <td>Simultaneous runs and storage. No price is set on this site.</td>
+                  <td>Simultaneous sandboxes and storage. No price is set on this site.</td>
                 </tr>
               </tbody>
             </table>

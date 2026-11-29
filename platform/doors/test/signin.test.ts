@@ -93,11 +93,11 @@ describe("the sign-in routes and door", () => {
     expect(off.status).toBe(403);
     expect(await off.text()).toMatch(/signin_off/);
     const listed = await (await appPost("sources", app.access_token, null, {})).json() as {
-      sources: { id: string; signin: { enabled: boolean; hosted_use: { verdict: string } }
-                 | null }[] };
+      sources: { id: string; signin: { enabled: boolean;
+                                       use: { sandbox: { verdict: string } } } | null }[] };
     const by = new Map(listed.sources.map((source) => [source.id, source.signin]));
-    expect(by.get("claude-code")).toMatchObject({ enabled: true,
-                                                  hosted_use: { verdict: "allowed" } });
+    expect(by.get("claude-code")).toMatchObject({ enabled: true, use: {
+      device: { verdict: "allowed" }, sandbox: { verdict: "allowed" } } });
     for (const id of ["codex", "gemini"]) {
       expect(by.get(id)).toMatchObject({ enabled: false });
     }
@@ -116,9 +116,9 @@ describe("the sign-in routes and door", () => {
     const codex = (records: readonly unknown[], id: string, verdict: string) => {
       const record = structuredClone(records.find((each) =>
         (each as { id: string }).id === "codex")) as {
-          id: string; cli: { login: { hosted_use: { verdict: string } } } };
+          id: string; cli: { login: { use: { sandbox: { verdict: string } } } } };
       record.id = id;
-      record.cli.login.hosted_use.verdict = verdict;
+      record.cli.login.use.sandbox.verdict = verdict;
       return record;
     };
     const bundled = bundledRecords();

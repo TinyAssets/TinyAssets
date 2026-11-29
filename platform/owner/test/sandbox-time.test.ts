@@ -20,7 +20,7 @@ import { gated } from "./gateway-support";
 import { ownerRun, runnerBinding, scripted } from "./runs-support";
 import { drainDue, failure } from "./support";
 
-const SIGNED_IN = Object.freeze({ engine: "claude-code", credential: "vendor_login_in_sandbox",
+const SIGNED_IN = Object.freeze({ engine: "claude-code",
                                   scopes: [] });
 const S = 1000;
 /** A day E2B billed nothing for: only the Worker's own log counted it. */
@@ -33,9 +33,9 @@ let made = 0;
 function settledRun(sql: SqlStorage, started: number | null, settled: number,
                     client: string | null = null): string {
   const id = `run_${(++made).toString(16).padStart(32, "0")}`;
-  sql.exec("INSERT INTO runs (id, agent, conversation, source, credential, state, initiator, " +
-             "client, unattended, created_at, started_at, settled_at) VALUES (?, 'main', ?, " +
-             "'claude-code', 'api_key', 'succeeded', ?, ?, 0, ?, ?, ?)",
+  sql.exec("INSERT INTO runs (id, agent, conversation, source, credential, place, state, " +
+             "initiator, client, unattended, created_at, started_at, settled_at) VALUES (?, " +
+             "'main', ?, 'claude-code', 'api_key', 'sandbox', 'succeeded', ?, ?, 0, ?, ?, ?)",
            id, `c_${"0".repeat(33)}`, client === null ? "owner" : "client", client,
            (started ?? settled) / S, started === null ? null : started / S, settled / S);
   return id;

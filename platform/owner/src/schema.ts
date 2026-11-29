@@ -1078,7 +1078,8 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
     // (`run_inputs`) until it starts, at most `QUEUE_ROWS` and `QUEUE_BYTES` of input in all.
     // Each engine's sign-in, as the runner last reported it (`engine_signins`, one row an
     // engine, at most `ENGINE_SIGNINS`): signed in or not, and when; never a credential.
-    // Its `models` is read by nothing (a plan's model is its record's), its drop owed.
+    // Its `models` was read by nothing (a plan's model is its record's): migration 36 drops
+    // it, and keys each sign-in by its place.
     "CREATE TABLE runs (seq INTEGER PRIMARY KEY AUTOINCREMENT, " +
       "id TEXT NOT NULL UNIQUE CHECK (length(id) = 36), " +
       "agent TEXT NOT NULL CHECK (length(agent) BETWEEN 1 AND 128), " +
@@ -2857,6 +2858,120 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
       "record TEXT NOT NULL CHECK (json_valid(record) AND length(CAST(record AS BLOB)) <= 2048), " +
       "score REAL, PRIMARY KEY (connection, model)) WITHOUT ROWID",
   ]),
+  // 36 (`runs.ts`, `signins.ts`; `untangle-2026-11/place-shapes.md`, ADR-040): where a run
+  // runs is the run's own field, apart from its credential. Each run's `place` (`sandbox`, a
+  // paired device's `device:<id>`, or a vendor's own agent's `main:<agent>`), chosen with its
+  // source as it is admitted and never moved once it starts; and its credential's kind names no
+  // place (`vendor_login`). Each engine's sign-in is kept for each place it is signed in at
+  // (`sandbox`, or a device's), and its `models`, which nothing read, goes. SQLite changes no
+  // check nor key in place, so both tables are made again: every trigger that names one is
+  // dropped first (`egress_reservations`' charges among them, which a rename would point at the
+  // old table), the old one renamed, the new one made and its rows copied (each run's
+  // AUTOINCREMENT sequence with them, so no run id's order is reused), the old dropped, and
+  // the indexes and triggers made again, the capture triggers with the new columns. Both are
+  // exported and their lines change, so no generation from before is brought forward
+  // (`PLACES_KEYED`). A migration ends the generation under way (`backup.ts`).
+  Object.freeze([
+    "DROP TRIGGER egress_reservations_run_charged",
+    "DROP TRIGGER egress_reservations_run_recharged",
+    "DROP TRIGGER runs_live_full",
+    "DROP TRIGGER runs_settled_once",
+    "DROP TRIGGER runs_kept",
+    "DROP TRIGGER runs_source_kept",
+    "DROP TRIGGER runs_logged_insert",
+    "DROP TRIGGER runs_logged_update",
+    "DROP TRIGGER runs_logged_delete",
+    "DROP INDEX runs_by_request",
+    "DROP INDEX runs_live",
+    "DROP INDEX runs_by_conversation",
+    "DROP INDEX runs_waiting",
+    "DROP INDEX runs_settled",
+    "ALTER TABLE runs RENAME TO runs_old",
+    "CREATE TABLE runs (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE " +
+      "CHECK (length(id) = 36), agent TEXT NOT NULL CHECK (length(agent) BETWEEN 1 AND 128), " +
+      "conversation TEXT NOT NULL CHECK (length(conversation) = 35), source TEXT NOT NULL " +
+      "CHECK (length(source) BETWEEN 1 AND 64), credential TEXT NOT NULL CHECK (credential IN " +
+      "('vendor_login', 'api_key')), place TEXT NOT NULL CHECK (place = 'sandbox' OR ((place " +
+      "GLOB 'device:?*' OR place GLOB 'main:?*') AND length(place) <= 160 AND place NOT GLOB " +
+      "'*[^!-~]*')), model TEXT CHECK (model IS NULL OR (length(model) BETWEEN 1 AND 256 AND " +
+      "model NOT GLOB '*[^!-~]*')), state TEXT NOT NULL CHECK (state IN ('waiting', 'queued', " +
+      "'running', 'succeeded', 'failed', 'unknown')), initiator TEXT NOT NULL CHECK " +
+      "(initiator IN ('owner', 'client', 'schedule', 'mail')), client TEXT CHECK (client IS " +
+      "NULL OR length(client) = 64), stamp TEXT CHECK (stamp IS NULL OR length(stamp) <= " +
+      "1024), request TEXT CHECK (request IS NULL OR length(request) = 64), unattended " +
+      "INTEGER NOT NULL CHECK (unattended IN (0, 1)), mail TEXT CHECK (mail IS NULL OR " +
+      "length(mail) = 36), cancel_requested INTEGER NOT NULL DEFAULT 0 CHECK " +
+      "(cancel_requested IN (0, 1)), requests INTEGER NOT NULL DEFAULT 0 CHECK (requests >= " +
+      "0), tokens INTEGER NOT NULL DEFAULT 0 CHECK (tokens >= 0), cost INTEGER NOT NULL " +
+      "DEFAULT 0 CHECK (cost >= 0), last_seq INTEGER NOT NULL DEFAULT 0 CHECK (last_seq >= " +
+      "0), result TEXT CHECK (result IS NULL OR length(CAST(result AS BLOB)) <= 16384), " +
+      "result_cut INTEGER NOT NULL DEFAULT 0 CHECK (result_cut IN (0, 1)), error TEXT CHECK " +
+      "(error IS NULL OR length(CAST(error AS BLOB)) <= 1024), code TEXT CHECK (code IS NULL " +
+      "OR length(code) BETWEEN 1 AND 64), exit_code INTEGER, created_at REAL NOT NULL, " +
+      "started_at REAL, settled_at REAL, lease_id TEXT CHECK (lease_id IS NULL OR " +
+      "length(lease_id) = 32), epoch INTEGER, beat_at REAL, sandbox_ms INTEGER CHECK " +
+      "(sandbox_ms IS NULL OR sandbox_ms >= 0), sandbox_wait INTEGER NOT NULL DEFAULT 0 CHECK " +
+      "(sandbox_wait IN (0, 1) AND (sandbox_wait = 0 OR state = 'waiting')), CHECK ((state IN " +
+      "('waiting', 'queued', 'running')) = (settled_at IS NULL)), CHECK (state NOT IN " +
+      "('queued', 'running') OR (lease_id IS NOT NULL AND epoch IS NOT NULL AND beat_at IS " +
+      "NOT NULL)), CHECK (initiator != 'client' OR client IS NOT NULL), CHECK (initiator != " +
+      "'owner' OR client IS NULL))",
+    "INSERT INTO runs (seq, id, agent, conversation, source, credential, place, model, " +
+      "state, initiator, client, stamp, request, unattended, mail, cancel_requested, " +
+      "requests, tokens, cost, last_seq, result, result_cut, error, code, exit_code, " +
+      "created_at, started_at, settled_at, lease_id, epoch, beat_at, sandbox_ms, " +
+      "sandbox_wait) SELECT seq, id, agent, conversation, source, CASE credential WHEN " +
+      "'vendor_login_in_sandbox' THEN 'vendor_login' ELSE credential END, 'sandbox', model, " +
+      "state, initiator, client, stamp, request, unattended, mail, cancel_requested, " +
+      "requests, tokens, cost, last_seq, result, result_cut, error, code, exit_code, " +
+      "created_at, started_at, settled_at, lease_id, epoch, beat_at, sandbox_ms, sandbox_wait " +
+      "FROM runs_old",
+    "DELETE FROM sqlite_sequence WHERE name = 'runs'",
+    "INSERT INTO sqlite_sequence (name, seq) SELECT 'runs', seq FROM sqlite_sequence WHERE " +
+      "name = 'runs_old'",
+    "DROP TABLE runs_old",
+    "CREATE UNIQUE INDEX runs_by_request ON runs (request) WHERE request IS NOT NULL",
+    "CREATE INDEX runs_live ON runs (state) WHERE state IN ('queued', 'running')",
+    "CREATE INDEX runs_by_conversation ON runs (conversation, seq)",
+    "CREATE INDEX runs_waiting ON runs (seq) WHERE state = 'waiting'",
+    "CREATE INDEX runs_settled ON runs (settled_at, seq) WHERE settled_at IS NOT NULL",
+    "CREATE TRIGGER runs_live_full BEFORE INSERT ON runs WHEN (SELECT COUNT(*) FROM runs " +
+      "WHERE state IN ('queued', 'running')) >= 1000 BEGIN SELECT RAISE(ABORT, 'runs_full: " +
+      "1000 runs are live'); END",
+    "CREATE TRIGGER runs_settled_once BEFORE UPDATE OF state ON runs WHEN OLD.state NOT IN " +
+      "('waiting', 'queued', 'running') BEGIN SELECT RAISE(ABORT, 'a run is settled once'); " +
+      "END",
+    "CREATE TRIGGER runs_kept BEFORE UPDATE OF seq, id, agent, conversation, initiator, " +
+      "client, stamp, request, unattended, mail, created_at ON runs BEGIN SELECT RAISE(ABORT, " +
+      "'a run never changes what it was admitted as'); END",
+    "CREATE TRIGGER runs_source_kept BEFORE UPDATE OF source, credential, place ON runs " +
+      "WHEN OLD.state != 'waiting' BEGIN SELECT RAISE(ABORT, 'a run never changes what it was " +
+      "admitted as'); END",
+    "CREATE TRIGGER runs_logged_insert AFTER INSERT ON runs WHEN (SELECT capturing FROM log_capture) = 1 BEGIN INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', 'row', 'table', 'runs', 'row', json_object('seq', NEW.seq, 'id', NEW.id, 'agent', NEW.agent, 'conversation', NEW.conversation, 'source', NEW.source, 'credential', NEW.credential, 'place', NEW.place, 'model', NEW.model, 'state', NEW.state, 'initiator', NEW.initiator, 'client', NEW.client, 'stamp', NEW.stamp, 'request', NEW.request, 'unattended', NEW.unattended, 'mail', NEW.mail, 'cancel_requested', NEW.cancel_requested, 'requests', NEW.requests, 'tokens', NEW.tokens, 'cost', NEW.cost, 'last_seq', NEW.last_seq, 'result', NEW.result, 'result_cut', NEW.result_cut, 'error', NEW.error, 'code', NEW.code, 'exit_code', NEW.exit_code, 'created_at', NEW.created_at, 'started_at', NEW.started_at, 'settled_at', NEW.settled_at, 'epoch', NEW.epoch, 'beat_at', NEW.beat_at, 'sandbox_ms', NEW.sandbox_ms, 'sandbox_wait', NEW.sandbox_wait)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168; UPDATE log_capture SET capturing = 0, overflow = 1 WHERE capturing = 1 AND (bytes >= 71303168 OR (SELECT line FROM change_log WHERE seq = log_capture.last) = '{\"t\":\"wide\"}'); END",
+    "CREATE TRIGGER runs_logged_update AFTER UPDATE ON runs WHEN (SELECT capturing FROM log_capture) = 1 BEGIN INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', 'gone', 'table', 'runs', 'key', json_array(OLD.seq)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168 AND NOT (OLD.seq IS NEW.seq); INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', 'row', 'table', 'runs', 'row', json_object('seq', NEW.seq, 'id', NEW.id, 'agent', NEW.agent, 'conversation', NEW.conversation, 'source', NEW.source, 'credential', NEW.credential, 'place', NEW.place, 'model', NEW.model, 'state', NEW.state, 'initiator', NEW.initiator, 'client', NEW.client, 'stamp', NEW.stamp, 'request', NEW.request, 'unattended', NEW.unattended, 'mail', NEW.mail, 'cancel_requested', NEW.cancel_requested, 'requests', NEW.requests, 'tokens', NEW.tokens, 'cost', NEW.cost, 'last_seq', NEW.last_seq, 'result', NEW.result, 'result_cut', NEW.result_cut, 'error', NEW.error, 'code', NEW.code, 'exit_code', NEW.exit_code, 'created_at', NEW.created_at, 'started_at', NEW.started_at, 'settled_at', NEW.settled_at, 'epoch', NEW.epoch, 'beat_at', NEW.beat_at, 'sandbox_ms', NEW.sandbox_ms, 'sandbox_wait', NEW.sandbox_wait)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168; UPDATE log_capture SET capturing = 0, overflow = 1 WHERE capturing = 1 AND (bytes >= 71303168 OR (SELECT line FROM change_log WHERE seq = log_capture.last) = '{\"t\":\"wide\"}'); END",
+    "CREATE TRIGGER runs_logged_delete AFTER DELETE ON runs WHEN (SELECT capturing FROM log_capture) = 1 BEGIN INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', 'gone', 'table', 'runs', 'key', json_array(OLD.seq)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168; UPDATE log_capture SET capturing = 0, overflow = 1 WHERE capturing = 1 AND (bytes >= 71303168 OR (SELECT line FROM change_log WHERE seq = log_capture.last) = '{\"t\":\"wide\"}'); END",
+    "CREATE TRIGGER egress_reservations_run_charged AFTER UPDATE OF charge ON egress_reservations WHEN OLD.charge IS NULL AND NEW.charge IS NOT NULL BEGIN UPDATE runs SET requests = requests + 1, tokens = tokens + ((CASE WHEN NEW.charge IN ('held', 'unknown') THEN NEW.est_tokens WHEN NEW.charge IN ('succeeded', 'failed') THEN coalesce(NEW.tokens, 0) ELSE 0 END)), cost = cost + ((CASE WHEN NEW.charge IN ('held', 'unknown') THEN NEW.est_cost WHEN NEW.charge IN ('succeeded', 'failed') THEN coalesce(NEW.cost, 0) ELSE 0 END)) WHERE id = NEW.run; END",
+    "CREATE TRIGGER egress_reservations_run_recharged AFTER UPDATE OF charge, tokens, cost ON egress_reservations WHEN NEW.charge IS NOT NULL AND OLD.charge IS NOT NULL AND ((CASE WHEN NEW.charge IN ('held', 'unknown') THEN NEW.est_cost WHEN NEW.charge IN ('succeeded', 'failed') THEN coalesce(NEW.cost, 0) ELSE 0 END) != (CASE WHEN OLD.charge IN ('held', 'unknown') THEN OLD.est_cost WHEN OLD.charge IN ('succeeded', 'failed') THEN coalesce(OLD.cost, 0) ELSE 0 END) OR (CASE WHEN NEW.charge IN ('held', 'unknown') THEN NEW.est_tokens WHEN NEW.charge IN ('succeeded', 'failed') THEN coalesce(NEW.tokens, 0) ELSE 0 END) != (CASE WHEN OLD.charge IN ('held', 'unknown') THEN OLD.est_tokens WHEN OLD.charge IN ('succeeded', 'failed') THEN coalesce(OLD.tokens, 0) ELSE 0 END)) BEGIN UPDATE runs SET requests = requests + 0, tokens = tokens + ((CASE WHEN NEW.charge IN ('held', 'unknown') THEN NEW.est_tokens WHEN NEW.charge IN ('succeeded', 'failed') THEN coalesce(NEW.tokens, 0) ELSE 0 END) - (CASE WHEN OLD.charge IN ('held', 'unknown') THEN OLD.est_tokens WHEN OLD.charge IN ('succeeded', 'failed') THEN coalesce(OLD.tokens, 0) ELSE 0 END)), cost = cost + ((CASE WHEN NEW.charge IN ('held', 'unknown') THEN NEW.est_cost WHEN NEW.charge IN ('succeeded', 'failed') THEN coalesce(NEW.cost, 0) ELSE 0 END) - (CASE WHEN OLD.charge IN ('held', 'unknown') THEN OLD.est_cost WHEN OLD.charge IN ('succeeded', 'failed') THEN coalesce(OLD.cost, 0) ELSE 0 END)) WHERE id = NEW.run; END",
+    "DROP TRIGGER engine_signins_full",
+    "DROP TRIGGER engine_signins_logged_insert",
+    "DROP TRIGGER engine_signins_logged_update",
+    "DROP TRIGGER engine_signins_logged_delete",
+    "ALTER TABLE engine_signins RENAME TO engine_signins_old",
+    "CREATE TABLE engine_signins (engine TEXT NOT NULL CHECK (length(engine) BETWEEN 1 AND " +
+      "64), place TEXT NOT NULL CHECK (place = 'sandbox' OR (place GLOB 'device:?*' AND " +
+      "length(place) <= 160 AND place NOT GLOB '*[^!-~]*')), signed_in INTEGER NOT NULL CHECK " +
+      "(signed_in IN (0, 1)), checked_at REAL NOT NULL, changed_at REAL NOT NULL, PRIMARY KEY " +
+      "(engine, place)) WITHOUT ROWID",
+    "INSERT INTO engine_signins (engine, place, signed_in, checked_at, changed_at) SELECT " +
+      "engine, 'sandbox', signed_in, checked_at, changed_at FROM engine_signins_old",
+    "DROP TABLE engine_signins_old",
+    "CREATE TRIGGER engine_signins_full BEFORE INSERT ON engine_signins WHEN (SELECT " +
+      "COUNT(*) FROM engine_signins) >= 64 BEGIN SELECT RAISE(ABORT, 'engine_signins_full: 64 " +
+      "sign-ins are known'); END",
+    "CREATE TRIGGER engine_signins_logged_insert AFTER INSERT ON engine_signins WHEN (SELECT capturing FROM log_capture) = 1 BEGIN INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', 'row', 'table', 'engine_signins', 'row', json_object('engine', NEW.engine, 'place', NEW.place, 'signed_in', NEW.signed_in, 'checked_at', NEW.checked_at, 'changed_at', NEW.changed_at)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168; UPDATE log_capture SET capturing = 0, overflow = 1 WHERE capturing = 1 AND (bytes >= 71303168 OR (SELECT line FROM change_log WHERE seq = log_capture.last) = '{\"t\":\"wide\"}'); END",
+    "CREATE TRIGGER engine_signins_logged_update AFTER UPDATE ON engine_signins WHEN (SELECT capturing FROM log_capture) = 1 BEGIN INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', 'gone', 'table', 'engine_signins', 'key', json_array(OLD.engine, OLD.place)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168 AND NOT (OLD.engine IS NEW.engine AND OLD.place IS NEW.place); INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', 'row', 'table', 'engine_signins', 'row', json_object('engine', NEW.engine, 'place', NEW.place, 'signed_in', NEW.signed_in, 'checked_at', NEW.checked_at, 'changed_at', NEW.changed_at)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168; UPDATE log_capture SET capturing = 0, overflow = 1 WHERE capturing = 1 AND (bytes >= 71303168 OR (SELECT line FROM change_log WHERE seq = log_capture.last) = '{\"t\":\"wide\"}'); END",
+    "CREATE TRIGGER engine_signins_logged_delete AFTER DELETE ON engine_signins WHEN (SELECT capturing FROM log_capture) = 1 BEGIN INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', 'gone', 'table', 'engine_signins', 'key', json_array(OLD.engine, OLD.place)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168; UPDATE log_capture SET capturing = 0, overflow = 1 WHERE capturing = 1 AND (bytes >= 71303168 OR (SELECT line FROM change_log WHERE seq = log_capture.last) = '{\"t\":\"wide\"}'); END",
+  ]),
 ]);
 
 /**
@@ -2907,6 +3022,13 @@ const PRIVATE_SPACES = "before a restore could bring a generation forward: migra
   "each private row by its writer, which a generation's lines for a row gone do not name";
 
 /**
+ * Why no generation from before migration 36 can be brought forward. Declared before the
+ * cutover, when no owner keeps a generation (`untangle-2026-11/place-shapes.md`).
+ */
+const PLACES_KEYED = "before a restore could bring a generation forward: migration 36 keys " +
+  "each sign-in by its place and names each run's, which a generation's lines do not hold";
+
+/**
  * How a generation of an older schema is brought forward across each migration, one entry a
  * migration in `MIGRATIONS`' order (`restore.ts`; `untangle-2026-11/r-restore-schema.md`):
  * null where the migration changes no exported table (`export.ts` `exported`), so each line
@@ -2953,6 +3075,7 @@ export const FORWARD: readonly (string | null)[] = Object.freeze([
   null,  // 33
   null,  // 34
   null,  // 35
+  PLACES_KEYED,  // 36
 ]);
 
 /**

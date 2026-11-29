@@ -56,7 +56,10 @@ const EDIT = /^([^=]+?)(\+=|-=|=)(.*)$/s;
 /** One key of an edit's path. */
 const KEY = /^[A-Za-z0-9_-]+$/;
 
-/** `--set`'s edits, separated by white space: `outside=on canary+=user_x tiers.free.runs=5`. */
+/**
+ * `--set`'s edits, separated by white space: `outside=on canary+=user_x
+ * tiers.free.sandboxes=5`.
+ */
 export function controlEdits(text: string): Edit[] {
   return text.split(/\s+/).filter(Boolean).map((edit) => {
     const [, path, how, value] = EDIT.exec(edit) ?? [];

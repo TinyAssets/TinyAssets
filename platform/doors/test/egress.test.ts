@@ -121,7 +121,7 @@ async function sandbox(models: Record<string, unknown> = {
     expected_generation: generation,
     policy: { ...policy, models } });
   // The run door admits pi on the key, which opens the sandbox's lease.
-  await defineMain(owner, app, { engine: "pi", credential: "api_key", connection, scopes: [] });
+  await defineMain(owner, app, { engine: "pi", scopes: [] });
   const submitted = await appPost("agent/submit", app.access_token, null,
                                   { message: "go", client_send_id: "s-1" });
   expect(submitted.status).toBe(200);

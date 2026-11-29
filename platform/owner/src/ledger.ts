@@ -88,6 +88,7 @@
  * refusal receipt of a refused register, disable or delete are the object's (`owner-do.ts`,
  * `sessions.ts`, `policy.ts`), around the ledger.
  */
+import { agentOfFile } from "../../contract/src/agent-definition";
 import { apiKeyOrigin, nativeId } from "../../contract/src/binding";
 import { clock } from "./clock";
 import type { Origin, Source } from "../../contract/src/binding";
@@ -514,9 +515,6 @@ export type Registered = {
   readonly delivery_method: string;
   readonly recipe_id: string | null;
 };
-
-/** An agent's file, whose agent is a ledger identity while it exists. */
-const AGENT_FILE = /^\/workspace\/agents\/([^/]+)\/agent\.json$/;
 
 export interface Posted {
   readonly message_id: string;
@@ -1161,8 +1159,8 @@ export class Ledger {
    * ledger identity while its `agent.json` exists.
    */
   readonly agentFiles: FileReaction = (path, present, now) => {
-    const agent = AGENT_FILE.exec(path)?.[1];
-    if (agent === undefined) {
+    const agent = agentOfFile(path);
+    if (agent === null) {
       return;
     }
     if (present) {

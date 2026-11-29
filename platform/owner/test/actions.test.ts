@@ -267,7 +267,7 @@ describe("a run's call", () => {
     const r = await gated();
     const o = { stub: r.stub, owner: r.bind(), session: r.session() };
     const { start } = await ownerRun(r.stub, r.bind(), {
-      engine: "claude-code", credential: "vendor_login_in_sandbox", scopes: ALL_SCOPES });
+      engine: "claude-code", scopes: ALL_SCOPES });
     const run = runBinding(r, start);
     const client = r.bind({ origin: MUSE, source: MCP, authenticated_at: signedIn() });
     // A rule on another agent holds neither this run nor an outside client.
@@ -300,7 +300,7 @@ describe("a run's CLI's own tool call, at its hook's decide door (R5 P-hooks)", 
     const r = await gated();
     const o = { stub: r.stub, owner: r.bind(), session: r.session() };
     const { start } = await ownerRun(r.stub, r.bind(), {
-      engine, credential: "vendor_login_in_sandbox", scopes: ALL_SCOPES });
+      engine, scopes: ALL_SCOPES });
     return { r, o, run: runBinding(r, start) };
   }
 
@@ -420,7 +420,7 @@ describe("a run's held call (R5 P-resume)", () => {
     const r = await gated();
     const o = { stub: r.stub, owner: r.bind(), session: r.session() };
     const { run, start } = await ownerRun(r.stub, r.bind(), {
-      engine: "claude-code", credential: "vendor_login_in_sandbox", scopes: ALL_SCOPES });
+      engine: "claude-code", scopes: ALL_SCOPES });
     await ruled(o, [{ act: "workspace.files", do: "ask", agent: "main" }]);
     const card = await heldCard(() => mkdir(r.stub, runBinding(r, start), "/workspace/held"));
     // The run goes on and ends; its engine's session is the conversation's.
@@ -483,7 +483,7 @@ describe("a run's held call (R5 P-resume)", () => {
     const r = await gated();
     const o = { stub: r.stub, owner: r.bind(), session: r.session() };
     await ownerRun(r.stub, r.bind(), {
-      engine: "claude-code", credential: "vendor_login_in_sandbox", scopes: ALL_SCOPES });
+      engine: "claude-code", scopes: ALL_SCOPES });
     const client = r.bind({ origin: MUSE, source: MCP, authenticated_at: signedIn() });
     await r.stub.outsideAgents(client);
     const { revision } = (await r.stub.grantList(r.bind())).clients
