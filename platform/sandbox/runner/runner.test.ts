@@ -14,7 +14,7 @@
 import { execFileSync } from "node:child_process";
 import { createServer, type Server } from "node:net";
 import { chmodSync, chownSync, existsSync, lchownSync, lstatSync, mkdirSync, readdirSync,
-         readFileSync, rmSync, statfsSync, statSync, symlinkSync,
+         readFileSync, rmSync, statfsSync, statSync, symlinkSync, truncateSync,
          writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -33,10 +33,10 @@ import { AUTOMATON_STATES, LIST_BYTES } from "../../contract/src/sync-ignore";
 import { sha256Hex } from "../../contract/src/digest";
 import { AGENTS_DIR } from "../../contract/src/paths";
 
-import { DECIDE_ENV } from "./decide";
-import { dispatcherCommand, fill, invocation, SYSTEM } from "./engine";
-import { dispatch } from "./hooks";
-import { HEARTBEAT_MS, lineEvent } from "./frames";
+import { DECIDE_ENV } from "./core/decide";
+import { dispatcherCommand, fill, invocation } from "./core/engine";
+import { dispatch } from "./core/hooks";
+import { HEARTBEAT_MS, lineEvent } from "./core/frames";
 import { fromSchema, outsideConnects, reply, routeVerdict, underPrefix } from "./route";
 import { SCRATCH_ENV } from "./scratch";
 import { CARRY_FILE, COMMAND, HOOK_COMMANDS, hookProgram, inboxCode, JOB_FILES, LOADER,
@@ -45,8 +45,8 @@ import { READS, STATE_FORMAT } from "./state-format";
 import { Doors, POOL_GIDS, POOL_UIDS, probesBundle, runnerBundle, Sandbox, simulated, startDoc,
          SYNC_UID, TA_GID } from "./test/harness";
 import { NODE } from "./test/layout";
-import { openMirror } from "./sync";
-import { SYNC_HOME } from "./users";
+import { openMirror } from "./core/sync";
+import { SANDBOX, SYNC_HOME, SYSTEM } from "./sandbox";
 import { FORMATS, PROTOCOLS, sample, shapeProblems } from "./test/state-shape";
 
 const sources = bundledSources();
@@ -153,7 +153,7 @@ async function waitFor(check: () => boolean, ms = 15_000): Promise<void> {
 }
 
 /**
- * Every event type the runner makes (`runner.ts`, `frames.ts`): the doors and the object act
+ * Every event type the runner makes (`runner.ts`, `core/frames.ts`): the doors and the object act
  * on `ta.sync_unnamed` (the owner's notice) and `ta.signin` (a sign-in's state, the app's
  * panel); the rest are shown. A CLI's line of any of them, which the run's agent and its
  * tools may write, is never posted as it.
@@ -288,7 +288,8 @@ describe("the invocation", () => {
     // pi reads `--model=<id>` as an unknown option and exits 1 before any request (the pair
     // check of run 45307631080): the record's form is what runs, never rewritten.
     const call = (model: string) => invocation(served().get("pi")!, pureStart("pi", { model }),
-                                               {}, { home: "/h", system: "/s", skills: [] });
+                                               {}, { layout: SANDBOX, home: "/h", system: "/s",
+                                                     skills: [] });
     const { argv } = call("model-1");
     const after = (flag: string) => argv[argv.indexOf(flag) + 1];
     expect([after("--provider"), after("--model")]).toEqual(["openai", "model-1"]);
@@ -300,7 +301,8 @@ describe("the invocation", () => {
   it.each(["claude-code", "codex", "gemini", "pi"])(
     "resumes %s by its session id, and refuses one that would read as a flag", (engine) => {
       const call = (session_id: string) => invocation(served().get(engine)!,
-        pureStart(engine, { session_id }), {}, { home: "/h", system: "/s", skills: [] });
+        pureStart(engine, { session_id }), {},
+        { layout: SANDBOX, home: "/h", system: "/s", skills: [] });
       expect(call("s-1").argv).toContain("s-1");
       expect(() => call("--dangerously-skip-permissions"))
         .toThrow("a value that reads as a flag is never a bare argument");
@@ -372,7 +374,7 @@ describe("the run's MCP servers (D4)", () => {
   };
   const startOf = (engine: string, mcp_servers = SERVERS) => pureStart(engine, { mcp_servers });
   const call = (start: StartDoc) => invocation(served().get(start.engine)!, start, {}, {
-    home: "/h", system: "/s", skills: [] });
+    layout: SANDBOX, home: "/h", system: "/s", skills: [] });
   const json = (made: ReturnType<typeof call>, path: string) =>
     JSON.parse(made.files.get(path)!) as Record<string, unknown>;
   /** Each `-c` pair that names a server, in order. */
@@ -440,7 +442,7 @@ describe("an engine's own sessions, kept as long as the owner's files keep them"
     const rec = served().get(engine)!;
     const shell = (rec.cli.decide as unknown as { kinds: { shell: string[] } }).kinds.shell;
     return [undefined, shell].map((tools) => invocation(rec, pureStart(engine, { hooks: {} }),
-      {}, { home: "/h", system: "/s", skills: [],
+      {}, { layout: SANDBOX, home: "/h", system: "/s", skills: [],
             ...(tools === undefined ? {} : { hook: { tools, digest: "d".repeat(64) } }) }).files);
   };
 
@@ -473,8 +475,8 @@ describe("the agent's own hooks (D5)", () => {
   /** `engine`'s invocation with `hooks`, and R5's decide hook on `tools` (none: no rule). */
   const call = (engine: string, hooks: StartDoc["hooks"] = HOOKS, tools: string[] = []) =>
     invocation(served().get(engine)!, pureStart(engine, { hooks }), {}, {
-      home: "/h", system: "/s", skills: [], hook: { tools, digest: DIGEST } });
-  const dispatcher = (event: string) => `${dispatcherCommand(DIGEST)} ${event}`;
+      layout: SANDBOX, home: "/h", system: "/s", skills: [], hook: { tools, digest: DIGEST } });
+  const dispatcher = (event: string) => `${dispatcherCommand(SANDBOX, DIGEST)} ${event}`;
   const recordOf = (engine: string) => served().get(engine)!.cli;
   const shellOf = (engine: string) => (recordOf(engine).decide as unknown as
     { kinds: { shell: string[] } }).kinds.shell;
@@ -647,7 +649,7 @@ describe("the agent's own hooks (D5)", () => {
 
   it("refuses a start whose hooks no dispatcher would run, never runs it without them", () => {
     expect(() => invocation(served().get("gemini")!, pureStart("gemini", { hooks: HOOKS }), {},
-                            { home: "/h", system: "/s", skills: [] }))
+                            { layout: SANDBOX, home: "/h", system: "/s", skills: [] }))
       .toThrow(/runs no hooks of the agent's here/);
   });
 
@@ -1526,7 +1528,7 @@ describe("an API-key run's base URL", () => {
              mcp_servers: {}, hooks: {} };
   }
   const call = (start: StartDoc) => invocation(served().get(start.engine)!, start, {}, {
-    home: "/h", system: "/s", skills: [] });
+    layout: SANDBOX, home: "/h", system: "/s", skills: [] });
 
   it("gives Codex's key run the door through its own model provider, and no sign-in run any",
      () => {
@@ -1901,7 +1903,7 @@ describe("the agent's definition, and nothing beside it", () => {
       for (const unattended of [false, true]) {
         const start = startDoc(doors, engine, { config: config(engine), unattended });
         const { argv } = invocation(served().get(engine)!, start, {}, {
-          home: "/h", system: "/s", skills });
+          layout: SANDBOX, home: "/h", system: "/s", skills });
         const given = argv.flatMap((arg, at) => argv[at - 1] === "--skill" ? [arg] : []);
         if (engine === "pi") {
           // Its project's trust-gated files (.pi/mcp.json, .pi/extensions, .agents/skills)
@@ -2748,7 +2750,7 @@ describe("cancel and the runner's state", () => {
 });
 
 describe("renewal", () => {
-  /** A run's directory's entries, but a state write in flight (`fsafe.ts`'s `.ta-` names). */
+  /** A run's directory's entries, but a state write in flight (`core/fsafe.ts`'s `.ta-` names). */
   const jobEntries = (run: string) => readdirSync(box.path(`/var/lib/ta/runs/${run}`))
     .filter((name) => !name.startsWith(".ta-")).sort();
   const runState = (run: string) => JSON.parse(readFileSync(
@@ -3155,7 +3157,10 @@ describe("a template move's carry", () => {
     const placed = next.runner(COMMAND.carryIn, answer.sha256, soon());
     expect(placed.code).toBe(1);
     expect(placed.err).toMatch(/ta-run-0\/[^ ]+ .* is owned outside this template's run users/);
-    expect(existsSync(next.path("/workspace/proj/CLAUDE.md"))).toBe(false);
+    // Nothing of it is put in place: no folder it lists, no link it carries, no sign-in.
+    for (const path of ["/workspace/proj/empty", "/workspace/proj/CLAUDE.md", STORE_FILE]) {
+      expect(lstatSync(next.path(path), { throwIfNoEntry: false }), path).toBeUndefined();
+    }
   });
 
   it("refuses a carry past its cap, naming its largest entries", () => {
@@ -3167,6 +3172,21 @@ describe("a template move's carry", () => {
     const out = box.runner(COMMAND.carryOut, "owner", soon());
     expect(out.code, out.why).toBe(3);
     expect(out.err).toMatch(/the carry is [0-9]+ bytes, past 16777216; its largest: "\/workspace\/big" \(17825792 bytes\)/);
+    expect(existsSync(box.path(CARRY_FILE))).toBe(false);
+  });
+
+  it("refuses a carry past its cap by its entries' bytes on disk, before packing any", () => {
+    lived();
+    // A run user's own folder of a GiB (sparse, so the box holds it): packed, it would fill the
+    // box's disk long before the cap's check of the archive.
+    box.write("/workspace/models/weights.bin", "");
+    truncateSync(box.path("/workspace/models/weights.bin"), 1024 ** 3);
+    chownSync(box.path("/workspace/models/weights.bin"), POOL_UIDS[0]!, POOL_GIDS[0]!);
+    chownSync(box.path("/workspace/models"), POOL_UIDS[0]!, POOL_GIDS[0]!);
+    chmodSync(box.path("/workspace/models"), 0o700);
+    const out = box.runner(COMMAND.carryOut, "owner", soon());
+    expect(out.code, out.why).toBe(3);
+    expect(out.err).toMatch(/past 16777216; its largest: "\/workspace\/models" \(1073741824 bytes\)/);
     expect(existsSync(box.path(CARRY_FILE))).toBe(false);
   });
 

@@ -155,10 +155,11 @@ probes (`openspec/changes/clean-sheet-platform/sandbox-probe.md`). No E2B call w
   form and the fetch). It and the pager queue now share `pager.ts` `pageFounder`.
 - Found and fixed: the `tasks.md` line named `alarm.ts` and `/teams/{id}/metrics/max`, both
   of which the research ruled out. The line is ticked as built. The P18 item below it said
-  every log-only alert needs a Cloudflare log token. That is no longer true of the sandbox
-  Worker's two (`sandbox_renewal_refused`, `sandbox_runner_mismatch`): they can page on
-  `PAGES`. The item now says so and stays open, and `sandbox_waiting` at the ceiling is this
-  item's.
+  every log-only alert needs a Cloudflare log token. Of its four, that is no longer true of
+  the sandbox Worker's three (`sandbox_renewal_refused`, `sandbox_runner_mismatch`,
+  `sandbox_move_stuck`): they can page on `PAGES`. The fourth, `exceededMemory`, is
+  Cloudflare's. The item now says so and stays open, and `sandbox_waiting` at the ceiling is
+  this item's.
 - Kept: `noRoom` still treats every `429` and `503` as no room, so a start waits. Only a
   create's or a resume's `429` (`AtLimit`) pages.
 - Found and fixed: the first push said E2B's two `429`s could not be told apart and paged

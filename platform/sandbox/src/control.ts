@@ -85,7 +85,7 @@
  * heartbeats, has lapsed, so a release that never reached this Worker leaves no sandbox
  * running to its ceiling. Only a live run is renewed, and a run lives only while the owner's
  * object takes its heartbeat: a job none of whose posts it took for a lease's TTL ends
- * itself (`runner/frames.ts` `Poster`), as the object has settled it lost, so an owner
+ * itself (`runner/core/frames.ts` `Poster`), as the object has settled it lost, so an owner
  * that cannot be reached renews no sandbox past that. The
  * look reads a runner by its `state` alone, so it reaps a sandbox whose runner speaks a
  * protocol this Worker does not as any other; but no renewal can carry on a job living on

@@ -187,18 +187,17 @@ interface Built {
   readonly inputs: readonly string[];
 }
 
-/** The run session (`withRunUser`, `spawnBounded`): every CLI either bundle starts. */
-const SESSION = "sandbox/runner/session.ts";
+/** The core's process starter (`spawnBounded`): every process either bundle starts. */
+const STARTER = "sandbox/runner/core/session.ts";
+/** The sandbox's run session (`withRunUser`): every CLI as a run runs it, as a pool user. */
+const SESSION = "sandbox/runner/run-user.ts";
 
 /**
- * What the source at `path` (from `platform/`) imports that only the run session may: a
- * process starter of `node:child_process` (anything but `spawnSync`, whose callers start no
- * CLI: none can take a run user), or the pool's `take`.
+ * What the source at `path` (from `platform/`) imports that only the starter or the run session
+ * may: a process starter of `node:child_process` (anything but `spawnSync`, whose callers start
+ * no CLI: none can take a run user), the starter's alone, or the pool's `take`, the session's.
  */
 function outsideSession(path: string, source: string): string[] {
-  if (path === SESSION) {
-    return [];
-  }
   const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true);
   const found: string[] = [];
   for (const statement of file.statements) {
@@ -209,7 +208,8 @@ function outsideSession(path: string, source: string): string[] {
     const from = statement.moduleSpecifier.text;
     const users = from.startsWith(".")
       && join(path, "..", from).replace(/\.ts$/, "") === "sandbox/runner/users";
-    if (from !== "node:child_process" && from !== "child_process" && !users) {
+    if ((from !== "node:child_process" && from !== "child_process" && !users)
+        || path === (users ? SESSION : STARTER)) {
       continue;
     }
     const bindings = statement.importClause.namedBindings;
@@ -312,8 +312,8 @@ describe("the image", () => {
                                                         "RUNS_CEILING = 999")],
       ["sandbox/template/image.ts", (text) => text.replace('version: "v22.22.0"',
                                                           'version: "v22.22.1"')],
-      ["sandbox/runner/engine.ts", (text) => text.replace('ENGINE_ROOT = "/opt/ta/engines"',
-                                                          'ENGINE_ROOT = "/opt/ta/cli"')],
+      ["sandbox/runner/sandbox.ts", (text) => text.replace('ENGINE_ROOT = "/opt/ta/engines"',
+                                                           'ENGINE_ROOT = "/opt/ta/cli"')],
     ];
     for (const [file, change] of moves) {
       expect(await changed(copy, file, change, () => tagOf(copy)), file).not.toBe(image);
@@ -399,19 +399,21 @@ describe("the pair", () => {
       .sort()).toEqual(["node:child_process", "node:fs", "node:path"]);
   });
 
-  it("starts each process and takes each run user in the run session alone", async () => {
+  it("starts each process in the starter, and takes each run user in the run session alone",
+     async () => {
     const built = await (await bundler()).build();
     const reached = [...new Set([...built.hooks.inputs, ...built.runner.inputs,
                                  ...built.probes.inputs])].filter((path) => path.endsWith(".ts"));
-    expect(reached).toContain(SESSION);
+    expect(reached).toEqual(expect.arrayContaining([STARTER, SESSION]));
     expect(reached.flatMap((path) => outsideSession(path, readFileSync(join(PLATFORM, path),
                                                                        "utf8")))).toEqual([]);
-    // What it sees: either, anywhere but the session.
+    // What it sees: either, anywhere but its own module.
     for (const planted of ['import { spawn } from "node:child_process";',
                            'import * as child from "node:child_process";',
                            'import { take as hold } from "./users";']) {
       expect(outsideSession("sandbox/runner/runner.ts", planted), planted).not.toEqual([]);
-      expect(outsideSession(SESSION, planted), planted).toEqual([]);
+      expect(outsideSession(planted.includes("take") ? SESSION : STARTER, planted), planted)
+        .toEqual([]);
     }
   });
 

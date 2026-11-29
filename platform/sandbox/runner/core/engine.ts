@@ -1,7 +1,7 @@
 /**
  * One run's invocation, from its engine's source record as data (ADR-034 decision 4.3;
  * `sources/src/schema.ts`'s `CliSpec`): the argv, stdin, environment, cwd and the files
- * the record's templates make. Pure: the runner (`runner.ts`) does the I/O. No provider is
+ * the record's templates make. Pure: the runner (`../runner.ts`) does the I/O. No provider is
  * named here; every difference is the record's.
  *
  * - The environment is the run's allow-list alone (`config.env`, the lease's `runEnv` and
@@ -40,22 +40,24 @@
  *   leaves the owner's latest rules there; null text when it holds neither, null for a call
  *   given no hook.
  */
-import type { CliSpec, Mcp } from "../../sources/src/schema";
-import type { Served } from "../../sources/src/served";
-import { type HookKind, toolPatterns, type ToolNames } from "../../contract/src/acts";
+import { join, relative } from "node:path";
+
+import type { CliSpec, Mcp } from "../../../sources/src/schema";
+import type { Served } from "../../../sources/src/served";
+import { type HookKind, toolPatterns, type ToolNames } from "../../../contract/src/acts";
 import {
   HOOK_EVENTS, HOOK_TIMEOUT_S, type HookEvent, RUN_DOOR_SERVER,
-} from "../../contract/src/agent-definition";
-import { object } from "../../contract/src/checks";
-import { DECIDE_HEADER, decideDoor, egressDoor, envStem } from "../../contract/src/egress";
-import { AGENTS_DIR } from "../../contract/src/paths";
-import { SESSION_ID } from "../../contract/src/run-events";
-import { forbids } from "../../contract/src/text";
+} from "../../../contract/src/agent-definition";
+import { object } from "../../../contract/src/checks";
+import { DECIDE_HEADER, decideDoor, egressDoor, envStem } from "../../../contract/src/egress";
+import { AGENTS_DIR, WORKSPACE } from "../../../contract/src/paths";
+import { SESSION_ID } from "../../../contract/src/run-events";
+import { forbids } from "../../../contract/src/text";
+
+import { COMMAND, type DocHook, type DocMcpServer, type StartDoc } from "../protocol";
 
 import { DECIDE_ENV, helperArgv, helperCommand, matcherOf } from "./decide";
-import { COMMAND, type DocHook, type DocMcpServer, hookProgram, type StartDoc } from "./protocol";
-
-export const ENGINE_ROOT = "/opt/ta/engines";
+import type { Layout } from "./layout";
 
 /** The run's own hooks on `event`, in its system directory; none there, it has none on it. */
 export function hooksFile(event: string): string {
@@ -64,29 +66,29 @@ export function hooksFile(event: string): string {
 
 /**
  * The dispatcher's argv before its event, as a hook file names it: the hook program of the
- * runner of `digest`, by the Node the loader runs the runner with, Node's own warnings off.
+ * runner of `digest` at `layout`, by the Node the runner runs on, Node's own warnings off.
  */
-export function dispatcherArgv(digest: string): string[] {
-  return [process.execPath, "--no-warnings", hookProgram(digest), COMMAND.hooks];
+export function dispatcherArgv(layout: Layout, digest: string): string[] {
+  return [process.execPath, "--no-warnings", layout.hookProgram(digest), COMMAND.hooks];
 }
 
 /**
  * The dispatcher's command line before its event, as a shell runs it from a hook file (`sh`
  * and `bash` alike, by their builtins alone): where the one run directory of the shell's
- * group (`[ -G ]`, the run the dispatcher finds, `hooks.ts` `ownRun`; only root makes one,
- * `SYSTEM` being root's alone to write) holds no file of the event's hooks (`hooksFile`, the
- * whole of the run's written before its CLI starts), it exits 0 at once, no decision, having
- * started nothing;
+ * group (`[ -G ]`, the run the dispatcher finds, `hooks.ts` `ownRun`; only root makes one in
+ * the sandbox, its `systems` being root's alone to write) holds no file of the event's hooks
+ * (`hooksFile`, the whole of the run's written before its CLI starts), it exits 0 at once, no
+ * decision, having started nothing;
  * anywhere else (that file there, or no one such directory) it starts the dispatcher, which
  * reads that file or fails loudly. So a file every run shares carries every event, and a run
  * starts a dispatcher only on the events its own agent has hooks on.
  */
-export function dispatcherCommand(digest: string): string {
-  return `ta_hooks() { run=; for dir in ${SYSTEM}/*/; do if [ -G "$dir" ]; then ` +
+export function dispatcherCommand(layout: Layout, digest: string): string {
+  return `ta_hooks() { run=; for dir in ${layout.systems}/*/; do if [ -G "$dir" ]; then ` +
     `if [ -z "$run" ]; then run=$dir; else run=/; fi; fi; done; ` +
     `if [ -n "$run" ] && [ "$run" != / ] && [ -x "$run" ] && ` +
     `[ ! -e "$run"${hooksFile("$1")} ]; then exit 0; fi; ` +
-    `exec ${dispatcherArgv(digest).join(" ")} "$1"; }; ta_hooks`;
+    `exec ${dispatcherArgv(layout, digest).join(" ")} "$1"; }; ta_hooks`;
 }
 
 /** One hook, as the run's file holds it: its argv, its timeout, the calls it matches. */
@@ -127,23 +129,6 @@ export function runHooks(engine: string, names: ToolNames, cwd: string,
           names, (hook.match.kinds ?? []) as HookKind[], hook.match.tools ?? [])),
       })) }]];
   }));
-}
-
-/**
- * Where one run's own home is made (`{home}`): a fresh directory a run, owned by the run's
- * own user, filled from its engine's store and emptied back into it (`runner.ts`); and its
- * own root-owned directory (`{system}`), for the files a CLI takes only from a path root
- * owns at every level.
- */
-export const HOMES = "/var/lib/ta-homes";
-export const SYSTEM = "/etc/ta/runs";
-
-/** The engine's binary as the template installs it. */
-export function binPath(record: Served): string {
-  const install = record.cli.install;
-  return install.manager === "npm"
-    ? `${ENGINE_ROOT}/${record.id}/node_modules/.bin/${install.bin}`
-    : `${ENGINE_ROOT}/${record.id}/bin/${install.bin}`;
 }
 
 /**
@@ -299,6 +284,8 @@ export interface Invocation {
 export function invocation(record: Served, start: StartDoc,
                            inherited: Readonly<Record<string, string | undefined>>,
                            options: { readonly prompt?: string;
+                                      /** Where the run's place keeps what it names. */
+                                      readonly layout: Layout;
                                       /** The run's own home and system directory. */
                                       readonly home: string; readonly system: string;
                                       /** The agent's skills' directories (`skillsOf`). */
@@ -320,12 +307,12 @@ export function invocation(record: Served, start: StartDoc,
   }
   const home = options.home;
   const system = options.system;
-  const agentDir = `${AGENTS_DIR}/${start.agent}`;
+  const agentDir = join(options.layout.workspace, relative(WORKSPACE, AGENTS_DIR), start.agent);
   const mcp = cli.mcp;
   const servers = runServers(start, mcp.template?.includes("{run_secret}") === true
     ? start.urls.mcp_bare : start.urls.mcp);
   const values: Record<string, string> = {
-    bin: binPath(record), home, system, agent: start.agent,
+    bin: options.layout.bin(record), home, system, agent: start.agent,
     run_secret: runSecret(start.urls.mcp), model: start.model,
   };
   if (mcp.file !== undefined) {
@@ -404,11 +391,11 @@ export function invocation(record: Served, start: StartDoc,
   const hookValues = options.hook === undefined || door === null ? values : {
     ...values, matcher: matcherOf(options.hook.tools), decide_url: door.url,
     decide_header: DECIDE_HEADER, decide_env: DECIDE_ENV,
-    decide: helperCommand(options.hook.digest, door.url),
-    decide_argv: JSON.stringify(helperArgv(options.hook.digest, door.url)) };
+    decide: helperCommand(options.layout, options.hook.digest, door.url),
+    decide_argv: JSON.stringify(helperArgv(options.layout, options.hook.digest, door.url)) };
   const dispatchValues = options.hook === undefined ? hookValues : {
-    ...hookValues, dispatcher: dispatcherCommand(options.hook.digest),
-    dispatcher_argv: JSON.stringify(dispatcherArgv(options.hook.digest)),
+    ...hookValues, dispatcher: dispatcherCommand(options.layout, options.hook.digest),
+    dispatcher_argv: JSON.stringify(dispatcherArgv(options.layout, options.hook.digest)),
     hook_events: JSON.stringify(used) };
   // The files: the record's, the credential's, the MCP servers and their file's template,
   // then the run's own hook, then the dispatcher's entries; one file's parts joined in that

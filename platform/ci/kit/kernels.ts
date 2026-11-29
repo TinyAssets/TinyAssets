@@ -4,7 +4,7 @@
  * (`layers.ts`) it holds, by their names there, and the folder it holds them under:
  *
  * - SHA-256 is `contract/src/digest.ts`'s, in the contract beside it (every Worker's code
- *   too), every Worker's source and the runner. An HMAC is a key's, not the digest's. The
+ *   too), every Worker's source and the runner (its core and its shell). An HMAC is a key's, not the digest's. The
  *   template's pin reader and the builds keep their own, since they import nothing by rule:
  *   their layers are not held.
  * - Now is the owner's clock's (`owner/src/clock.ts`), in the owner's source.
@@ -112,16 +112,16 @@ const readsNow = (node: ts.Node): boolean => ts.isPropertyAccessExpression(node)
 
 /** Every layer that may import the contract, where its shape checks are held. */
 const CONTRACT_READERS = Object.freeze([
-  "the contract", "the source records", "a Worker's source", "the runner", "the probes",
-  "the E2B client", "the template", "the deploy kit", "the importer", "the wrangler module",
-  "the ci kit", "the ci guards", "a workspace's tools", "a workspace's tests and memory legs",
-  "a workspace's guards",
+  "the contract", "the source records", "a Worker's source", "the runner's core", "the runner",
+  "the probes", "the E2B client", "the template", "the deploy kit", "the importer",
+  "the wrangler module", "the ci kit", "the ci guards", "a workspace's tools",
+  "a workspace's tests and memory legs", "a workspace's guards",
 ]);
 
 export const KERNELS: readonly Kernel[] = Object.freeze([
   { name: "SHA-256", home: "platform/contract/src/digest.ts",
-    layers: ["the contract", "a Worker's source", "the runner"], under: "platform/",
-    does: hashesSha256 },
+    layers: ["the contract", "a Worker's source", "the runner's core", "the runner"],
+    under: "platform/", does: hashesSha256 },
   { name: "Date.now()", home: "platform/owner/src/clock.ts", layers: ["a Worker's source"],
     under: "platform/owner/src/", does: readsNow },
   { name: "the object test", home: "platform/contract/src/checks.ts", layers: CONTRACT_READERS,

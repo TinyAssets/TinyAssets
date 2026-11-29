@@ -24,7 +24,7 @@ import { egressDoor } from "../../../contract/src/egress";
 import { served } from "../../../sources/src/served";
 
 import { BUNDLES, bundles } from "../../template/pair";
-import { binPath } from "../engine";
+import { binPath } from "../sandbox";
 import { incoming, inboxDoc, INSTALL, LEASE_FILE, type LeaseFile, LOADER, RUNNERS,
          type SigninDoc, type StartDoc } from "../protocol";
 import { DIRS, EGRESS_CA, GROUPS, NODE, USERS } from "./layout";

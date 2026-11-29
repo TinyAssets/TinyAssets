@@ -590,7 +590,9 @@ def run(argv: list[str], *, get: Get | None = None, post: Post | None = None,
         git: Callable[..., str] | None = None) -> int:
     """The command line; `get` and `post` are GitHub's, through `resolve_tool`'s `gh`,
     and `git` the reads' (`git_reader`), unless given."""
-    parser = argparse.ArgumentParser(prog="review_post.py")
+    # Only the exact flags: the dispatcher reads a brief's `--writers` by that one
+    # spelling (peer_agent.review_writers_problem), so `--writer` must not work.
+    parser = argparse.ArgumentParser(prog="review_post.py", allow_abbrev=False)
     parser.add_argument("command", choices=("read", "post", *_GIT_READS))
     parser.add_argument("--repo", required=True, help="owner/name")
     parser.add_argument("--pr", type=int, required=True)

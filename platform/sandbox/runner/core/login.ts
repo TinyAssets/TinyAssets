@@ -11,8 +11,8 @@
  * to type there, never a token: a value holding a secret file's atom, or credential-shaped
  * (`credentialLike`, checked again on the trusted side), is refused, and the sign-in ends.
  */
-import type { LoginSpec } from "../../sources/src/schema";
-import { credentialLike } from "../../sources/src/signin";
+import type { LoginSpec } from "../../../sources/src/schema";
+import { credentialLike } from "../../../sources/src/signin";
 
 import { heldSecret } from "./guards";
 
