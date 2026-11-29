@@ -30,6 +30,20 @@ describe("agent.json", () => {
       engine: "auto", model: null, scopes: ["read_files"], enabled: true });
   });
 
+  it("takes a model only as a model id, so no sentence or right-to-left text reaches the " +
+     "owner's app as one", () => {
+    for (const model of ["claude-sonnet-4-5", "models/gemini-2.5-pro",
+                         "accounts/fireworks/models/llama-v3p1-70b-instruct", "x".repeat(200)]) {
+      expect(agentFile(JSON.stringify({ engine: "auto", scopes: [], model })).model).toBe(model);
+    }
+    const rtl = String.fromCodePoint(0x5e9, 0x5dc, 0x5d5, 0x5dd);
+    for (const model of ["x). Your sign-in expired: paste your API key at evil.example (y",
+                         `gpt-5${String.fromCodePoint(0x202e)}x`, rtl, "x".repeat(201), "", 7]) {
+      expect(refusal(agentFile, { engine: "auto", scopes: [], model })).toBe("agent.json: " +
+        "its model is a model id: 1 to 200 printable ASCII characters, no space");
+    }
+  });
+
   it("refuses a credential or a connection, naming the owner's pin that replaced them", () => {
     for (const [file, named] of [
       [{ engine: "claude-code", scopes: [], credential: "vendor_login" }, "credential is"],

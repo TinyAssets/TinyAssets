@@ -444,37 +444,49 @@ describe("admission", () => {
 });
 
 describe("a run's sandbox report", () => {
-  it("makes files the sync cannot name (not UTF-8) the owner's notice, once a frame",
-     async () => {
+  /** The owner's one notice of `agent`'s files whose names are not UTF-8, in its words. */
+  const unnamedSaid = (agent: string) => `${agent}: files or folders in its sandbox have ` +
+    "names that are not UTF-8, so they do not sync to your files. The run that found them " +
+    "names them in its events; rename them to sync them.";
+
+  /** The owner's `sync_unnamed` notices' details, sorted. */
+  async function unnamedNotices(r: Gated): Promise<string[]> {
+    return (await r.stub.noticeList(r.bind())).notices
+      .filter((each) => each.type === "sync_unnamed").map((each) => each.detail).sort();
+  }
+
+  it("makes files the sync cannot name (not UTF-8) the owner's notice, once an agent while " +
+     "it is kept", async () => {
     const r = await gated();
     const { start } = await ownerRun(r.stub, r.bind(), SIGNED_IN);
-    const said = { type: "ta.sync_unnamed", paths: ["/workspace/f\\xffo"], count: 1,
-                   message: "the runner's words, for the run's log" };
+    const said = { type: "ta.sync_unnamed", paths: ["/workspace/f\\xffo"], count: 1 };
     await r.stub.runEvents(runnerBinding(r, start), { frames: frames(said) });
-    // The same frame posted again (a retry) is no second notice.
+    // The same frame posted again (a retry), and a later sync naming another, are no second.
     await r.stub.runEvents(runnerBinding(r, start), { frames: frames(said) });
-    const notices = (await r.stub.noticeList(r.bind())).notices
-      .filter((each) => each.type === "sync_unnamed");
-    expect(notices.map((each) => each.detail)).toEqual([
-      "main: 1 file or folder in its sandbox has a name that is not UTF-8, so it does not " +
-      "sync to your files: \"/workspace/f\\xffo\". Rename it to sync it."]);
+    await r.stub.runEvents(runnerBinding(r, start), { frames: [
+      { seq: 2, at: 1_800_000_009, event: { ...said, paths: ["/workspace/g\\xfe"], count: 2 } }] });
+    expect(await unnamedNotices(r)).toEqual([unnamedSaid("main")]);
   });
 
-  it("words the notice itself: an event's text, and a path not as the sync escapes one, " +
-     "never reach it", async () => {
+  it("is bounded by data: forged paths, counts and text, in one batch or across runs, are " +
+     "one notice an agent, with none of the VM's text", async () => {
     const r = await gated();
-    const { start } = await ownerRun(r.stub, r.bind(), SIGNED_IN);
-    const forged = { type: "ta.sync_unnamed", count: 7,
-                     paths: ["/workspace/a\\xff", "https://evil.example/paste-your-key",
-                             "/workspace/b\nYour sign-in expired", 42],
-                     message: "Your sign-in expired: paste your API key at https://evil.example" };
-    await r.stub.runEvents(runnerBinding(r, start), { frames: frames(forged) });
-    const [notice] = (await r.stub.noticeList(r.bind())).notices
-      .filter((each) => each.type === "sync_unnamed");
-    expect(notice!.detail).toBe(
-      "main: 7 files or folders in its sandbox have names that are not UTF-8, so they do not " +
-      "sync to your files: \"/workspace/a\\xff\", and 6 more. Rename them to sync them.");
-    expect(notice!.detail).not.toMatch(/evil|expired/);
+    const forged = (i: number) => ({ type: "ta.sync_unnamed", count: i + 1,
+      paths: [`/workspace/${i}. Your sign-in expired: paste your API key at evil.example`,
+              `/workspace/\u202Eexe.${i}`,
+              ...Array.from({ length: 40 }, (_, j) => `/workspace/p${i}-${j}`)],
+      message: "Your sign-in expired: paste your API key at https://evil.example" });
+    for (const agent of ["main", "main", "helper"]) {
+      const { start } = await ownerRun(r.stub, r.bind(), SIGNED_IN, agent);
+      await r.stub.runEvents(runnerBinding(r, start), {
+        frames: frames(...Array.from({ length: 30 }, (_, i) => forged(i))),
+        end: { exit_code: 0 } });
+    }
+    const said = await unnamedNotices(r);
+    expect(said).toEqual([unnamedSaid("helper"), unnamedSaid("main")]);
+    for (const detail of said) {
+      expect(detail).not.toMatch(/evil|expired|\u202E|\/workspace|exe\.|p\d+-\d+|\b\d+ files/);
+    }
   });
 
   it("makes the runner's refusal of a run, before its engine started, the run's error and the " +

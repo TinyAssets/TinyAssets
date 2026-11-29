@@ -91,13 +91,13 @@ What each main agent cuts of a server's MCP instructions (the channels themselve
    | any other field (`message`, `sets`, `bytes`, `helper`) | nothing | never read |
    | frames in a batch, batches in a run, their timing | the run's error, the notice | the run's first refusal only: the error is set once (`error === null`), and a run whose error is set adds no notice |
    | runs started (`run_graph`), and their count | one error a run, on that run's own row | the notice is keyed on the agent and the code: at most four an agent while kept, whatever the runs |
-   | the agent | the notice | not the VM's: the run's own row (`runs.agent`), one of the owner's live agents, of which the ledger holds at most `LEDGER_LIMITS.maxAgents` (1,000) |
+   | the agent | the notice | the run's own row (`runs.agent`), never the frame's; but under a full grant the VM can make up to 1,000 agents (`LEDGER_LIMITS.maxAgents`), so the notices are bounded at four for each live agent the owner can see, which can pass `NOTICES_KEPT`'s 1,000. Accepted: making agents is the grant's own power, and each notice names a real agent, as `MODEL_CHOSEN` already does once an agent. Corrected after review 6102536928 (#5880) |
 
    So the refusal notices are at most four for each live agent the owner has, none of them
    carrying text the VM wrote. An agent is made by a write of its `agent.json`, which the owner
-   or their full-grant agents may make (Direction 3); one agent's runs can therefore add at
-   most four. The run's error, like an engine's own error the CLI reports, is the run's: read
-   on the run.
+   or their full-grant agents may make (Direction 3), so a full grant's runs can add four for
+   each agent they make. The run's error, like an engine's own error the CLI reports, is the
+   run's: read on the run.
    - Left, owed below: the sync's `sync_unnamed` notice (`unnamedNotice`, before this PR) is
      added once a frame, its paths the VM's escaped names, so it is not bounded the same way.
 3. **A main agent's cut is data** (`contract/apps.json` `cuts`: an app's surface, its
@@ -139,8 +139,9 @@ stays theirs: the fix is theirs to make, in their files.
 
 ## Owed
 
-- [ ] The sync's `sync_unnamed` notice is added once a frame, naming the VM's escaped paths:
+- [x] The sync's `sync_unnamed` notice is added once a frame, naming the VM's escaped paths:
   bound it as `run_refused` is, once a run and keyed by data (`fix/sync-unnamed-notice`).
+  Done (#5880): keyed on the agent alone, `sync-unnamed-notice.md`.
 
 - [ ] live: at the dark redeploy, the stage owner's connected Claude Code session is told their
   4,621-character `AGENTS.md` whole, and the owner's notices hold one `instructions_cut` for

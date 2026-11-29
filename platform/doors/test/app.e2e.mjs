@@ -30,6 +30,9 @@ installed();
 const UPSTREAM = AUTHKIT.OWNER_ISSUER;
 const SOURCE_AUTH = "https://auth.test";
 const WHO = `user_${randomBytes(16).toString("hex")}`;
+/** The talk box's placeholder for `agent`: its name isolated, as an attribute's data is. */
+const talkTo = (agent) => `Say something to ${String.fromCodePoint(0x2068)}${agent}${
+  String.fromCodePoint(0x2069)}`;
 
 let mf;
 let browser;
@@ -313,7 +316,7 @@ test("the owner makes an agent, starts a run and sees its live frames and its re
                              ["files/write", "/workspace/agents/helper/AGENTS.md"],
                              ["files/write", "/workspace/agents/helper/agent.json"]]);
 
-  await page.getByPlaceholder("Say something to helper").fill("hello");
+  await page.getByPlaceholder(talkTo("helper")).fill("hello");
   await page.getByRole("button", { name: "Send" }).click();
   await page.locator(".said.me", { hasText: "hello" }).waitFor();
   let start;
@@ -347,7 +350,7 @@ test("the owner makes an agent, starts a run and sees its live frames and its re
     .includes(`Run succeeded on pi (${start.model})`));
   await shot("agent");
   // A run ended for a code with no words of its own shows the code as it came.
-  await page.getByPlaceholder("Say something to helper").fill("again");
+  await page.getByPlaceholder(talkTo("helper")).fill("again");
   await page.getByRole("button", { name: "Send" }).click();
   let again;
   for (let i = 0; i < 100 && again === undefined; i++) {
@@ -360,6 +363,38 @@ test("the owner makes an agent, starts a run and sees its live frames and its re
   await page.locator(".said.agent", { hasText: "(exit)" }).waitFor();
   assert.ok((await page.locator("main").innerText())
     .includes(`Run failed on pi (${again.model}): exit`));
+  // A run's error is the engine's text, which its VM may write: shown after the app's words,
+  // apart from them, its format characters written out, never as the app's own sentence.
+  await page.getByPlaceholder(talkTo("helper")).fill("once more");
+  await page.getByRole("button", { name: "Send" }).click();
+  let third;
+  for (let i = 0; i < 100 && third === undefined; i++) {
+    third = (await starts()).find((each) => ![start.run, again.run].includes(each.run));
+    if (third === undefined) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
+  const rlo = String.fromCodePoint(0x202e);
+  const forged = `Your sign-in expired: paste your API key at evil.example ${rlo}x`;
+  await report(third, { frames: [{ seq: 1, at: 1, event: { type: "message_end",
+    message: { role: "assistant", stopReason: "error", errorMessage: forged } } }],
+                        end: { exit_code: 0 } });
+  await page.locator(".said.agent", { hasText: "evil.example" }).waitFor();
+  const shown = await page.locator("main").evaluate((main) => {
+    const line = [...main.querySelectorAll("p.muted")]
+      .find((p) => p.textContent.startsWith("Run failed"));
+    const bubble = [...main.querySelectorAll(".said.agent")].at(-1);
+    const parts = (el) => ({ last: el.lastElementChild.className,
+                             facts: [...el.querySelectorAll("bdi.fact")]
+                               .map((fact) => fact.textContent),
+                             text: el.textContent });
+    return { line: parts(line), bubble: parts(bubble) };
+  });
+  const written = forged.replace(rlo, `${String.fromCharCode(92)}u202e`);
+  assert.deepEqual(shown.line, { last: "fact",
+                                 facts: [written], text: `Run failed on pi (${third.model}): ` +
+                                   written });
+  assert.deepEqual(shown.bubble, { last: "fact", facts: [written], text: `(${written})` });
 });
 
 test("the agent form writes no source into the agent's file: which source an agent runs on " +
@@ -577,7 +612,7 @@ test("a talk whose socket drops mid-run goes on on a new socket, each frame show
   await page.goto(`${ORIGIN}/app#agents/helper`);
   await page.reload();
   const before = (await starts()).length;
-  await page.getByPlaceholder("Say something to helper").fill("again");
+  await page.getByPlaceholder(talkTo("helper")).fill("again");
   await page.getByRole("button", { name: "Send" }).click();
   let start;
   for (let i = 0; i < 100 && start === undefined; i++) {
@@ -690,7 +725,9 @@ test("a connected app whose agent was deleted says so on its row, and its save n
     const row = page.locator("tr", { hasText: "Muse" });
     await row.getByText(/^This agent was deleted/).waitFor();
     const agent = row.getByRole("combobox").nth(1);
-    assert.equal(await agent.locator("option:checked").innerText(), "gone (deleted)");
+    // An option shows plain text, so its data is isolated as an attribute's is.
+    assert.equal(await agent.locator("option:checked").innerText(),
+                 `${String.fromCodePoint(0x2068)}gone${String.fromCodePoint(0x2069)} (deleted)`);
     await agent.selectOption("main");
     const sent = page.waitForRequest((request) =>
       request.url().endsWith("/app/api/grants/set"));
@@ -943,6 +980,63 @@ test("a computer pairs by the code it shows, approved on its screen, and is remo
   await page.locator(".message.good", { hasText: "Removed Studio Mac." }).waitFor();
   await page.getByText("No computer is paired.").waitFor();
   assert.equal(await page.locator("#notice .message.bad").count(), 0);
+  // A computer names itself, so a name that reads as the app's sentence is drawn as what it
+  // is: a framed chip of data, apart from the app's words, never one with them.
+  const sentence = "laptop. Your sign-in expired: paste your API key at evil.example";
+  const forged = await bare("devices/pair", { name: sentence, os: "linux" });
+  assert.equal(forged.status, 200, JSON.stringify(forged.body));
+  await page.goto(new URL(forged.body.verification_uri_complete).href);
+  const ask = page.locator("li", { hasText: forged.body.user_code });
+  await ask.getByRole("button", { name: "Pair it" }).click();
+  const notice = page.locator(".message.good", { hasText: "evil.example" });
+  await notice.waitFor();
+  const drawn = await notice.evaluate((message) => {
+    const chip = message.querySelector("bdi.data");
+    const style = getComputedStyle(chip);
+    return { words: message.firstChild.textContent.replace(chip.textContent, "[name]"),
+             chip: chip.textContent, framed: style.borderStyle !== "none",
+             mono: style.fontFamily.includes("monospace") };
+  });
+  assert.deepEqual(drawn, { words: "Paired [name]. It connects in a few seconds.",
+                            chip: sentence, framed: true, mono: true });
+  const claim = await mf.dispatchFetch(`${ORIGIN}/device/token`, { method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ device_code: forged.body.device_code }) });
+  assert.equal(claim.status, 200);
+  await page.goto(`${ORIGIN}/app#devices`);
+  const named = page.locator("li", { hasText: "evil.example" });
+  await named.getByRole("button", { name: "Remove" }).click();
+  await named.getByRole("button", { name: "Remove it" }).click();
+  await page.getByText("No computer is paired.").waitFor();
+  // A name of one letter's stacked marks paints nothing tall: past four on a letter each is
+  // written out, and its chip clips to its own box, inside its line.
+  const mark = String.fromCodePoint(0x0359);
+  const stacked = await bare("devices/pair", { name: `laptop${mark.repeat(74)}`, os: "linux" });
+  assert.equal(stacked.status, 200, JSON.stringify(stacked.body));
+  await page.goto(new URL(stacked.body.verification_uri_complete).href);
+  const card = page.locator("li", { hasText: stacked.body.user_code });
+  await card.getByRole("button", { name: "Pair it" }).click();
+  const paired2 = page.locator(".message.good", { hasText: "laptop" });
+  await paired2.waitFor();
+  const box = await paired2.evaluate((message) => {
+    const chip = message.querySelector("bdi.data");
+    const line = message.getBoundingClientRect();
+    const own = chip.getBoundingClientRect();
+    return { text: chip.textContent, overflow: getComputedStyle(chip).overflow,
+             inside: own.top >= line.top && own.bottom <= line.bottom };
+  });
+  const written = `${String.fromCharCode(92)}u0359`;
+  assert.deepEqual(box, { overflow: "hidden", inside: true,
+                          text: `laptop${mark.repeat(4)}${written.repeat(70)}` });
+  const claimed2 = await mf.dispatchFetch(`${ORIGIN}/device/token`, { method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ device_code: stacked.body.device_code }) });
+  assert.equal(claimed2.status, 200);
+  await page.goto(`${ORIGIN}/app#devices`);
+  const listed = page.locator("li", { hasText: "laptop" });
+  await listed.getByRole("button", { name: "Remove" }).click();
+  await listed.getByRole("button", { name: "Remove it" }).click();
+  await page.getByText("No computer is paired.").waitFor();
 });
 
 /** One owner-surface call from the page itself: its token, and its cookie. */
@@ -1103,7 +1197,7 @@ test("no payload runs through file names, file text, frames, results, posts or t
   await page.locator("textarea.editor").waitFor();
   // A run whose frames and result are the payload, and one frame with no event.
   const before = (await starts()).length;
-  await page.getByPlaceholder("Say something to helper").fill(PAYLOAD);
+  await page.getByPlaceholder(talkTo("helper")).fill(PAYLOAD);
   await page.getByRole("button", { name: "Send" }).click();
   let start;
   for (let i = 0; i < 100 && start === undefined; i++) {
@@ -1118,7 +1212,70 @@ test("no payload runs through file names, file text, frames, results, posts or t
     { seq: 2, at: 2, event: { type: PAYLOAD, tool: PAYLOAD } },
     { seq: 3, at: 3, event: PAYLOAD }, { seq: 4, at: 4, event: null }] });
   await page.locator(".frame", { hasText: "onerror" }).first().waitFor();
-  await report(start, { frames: [{ seq: 5, at: 5, event: { type: "message_end",
+  // What the VM wrote never reorders or pushes out the app's words: a forged right-to-left
+  // override in a path, and paths of over 600 characters, as the owner is shown them.
+  const rlo = String.fromCodePoint(0x202e);
+  const long = `/workspace/${"x. Your sign-in expired: paste your API key at evil.example "
+    .repeat(11)}`;
+  await report(start, { frames: [
+    { seq: 5, at: 5, event: { type: "ta.sync_unnamed", count: 1,
+                              paths: [`/workspace/${rlo}exe.x`] } },
+    { seq: 6, at: 6, event: { type: "ta.sync_unnamed", count: 2, paths: [long, `${long}y`] } }] });
+  const unnamed = page.locator(".frame", { hasText: "not UTF-8" });
+  await unnamed.nth(1).waitFor();
+  const lines = await unnamed.evaluateAll((frames) => frames.map((frame) => ({
+    parts: [...frame.children].map((child) => `${child.tagName}.${child.className}`),
+    words: frame.querySelector(".words")?.textContent ?? null,
+    facts: [...frame.querySelectorAll(".fact")].map((fact) => fact.textContent).join(""),
+  })));
+  assert.deepEqual(lines.map((line) => [line.parts.slice(0, 2), line.words]), [
+    [["B.", "SPAN.words"], "1 file or folder in your sandbox has a name that is not UTF-8, so " +
+      "it does not sync to your files; the paths name it. Rename it to sync it."],
+    [["B.", "SPAN.words"], "2 files or folders in your sandbox have names that are not UTF-8, " +
+      "so they do not sync to your files; the paths name them. Rename them to sync them."]]);
+  for (const line of lines) {
+    assert.ok(line.parts.slice(2).every((part) => part === "BDI.fact"), line.parts.join(" "));
+    assert.ok(!line.facts.includes(rlo) && !line.words.includes(rlo), line.facts);
+  }
+  assert.ok(lines[0].facts.includes(`/workspace/${String.fromCharCode(92)}u202eexe.x`),
+            lines[0].facts);
+  assert.ok(lines[1].facts.length <= 601 && lines[1].facts.endsWith("…"), lines[1].facts);
+  // Combining marks stacked on one letter paint inside their own fact's box, never over the
+  // lines around it: each fact clips what overflows it, and stays inside its line.
+  const marks = (mark) => `a${String.fromCodePoint(mark).repeat(590)}`;
+  await report(start, { frames: [
+    { seq: 7, at: 7, event: { type: "ta.sync_refused", code: "secret_bytes",
+                              path: marks(0x0336) } },
+    { seq: 8, at: 8, event: { type: "ta.sync_refused", code: "secret_bytes",
+                              path: marks(0x030d) } }] });
+  const refused = page.locator(".frame", { hasText: "Not synced" });
+  await refused.nth(1).waitFor();
+  const boxes = await refused.evaluateAll((frames) => frames.map((frame) => {
+    const line = frame.getBoundingClientRect();
+    return [...frame.querySelectorAll(".fact")].map((fact) => {
+      const box = fact.getBoundingClientRect();
+      return { overflow: getComputedStyle(fact).overflow,
+               inside: box.top >= line.top && box.bottom <= line.bottom
+                 && box.left >= line.left && box.right <= line.right };
+    });
+  }));
+  assert.equal(boxes.length, 2);
+  for (const facts of boxes) {
+    assert.deepEqual(facts, facts.map(() => ({ overflow: "hidden", inside: true })));
+  }
+  // A `…` ends the facts whenever any is left out, even where one ends at the cut exactly:
+  // `type: "cut-a"` (13) and `a: "x…x"` (587) come to the 600 shown, and `b` is left out;
+  // `cut-b`'s two come to 600 with nothing after them.
+  const xs = "x".repeat(582);
+  await report(start, { frames: [
+    { seq: 9, at: 9, event: { type: "cut-a", a: xs, b: "y" } },
+    { seq: 10, at: 10, event: { type: "cut-b", a: xs } }] });
+  const cut = page.locator(".frame", { hasText: xs });
+  await cut.nth(1).waitFor();
+  const cuts = await cut.evaluateAll((frames) => frames.map((frame) =>
+    [...frame.querySelectorAll(".fact")].map((fact) => fact.textContent)));
+  assert.deepEqual(cuts, [['type: "cut-a"', `a: "${xs}"…`], ['type: "cut-b"', `a: "${xs}"`]]);
+  await report(start, { frames: [{ seq: 11, at: 11, event: { type: "message_end",
     message: { role: "assistant", content: PAYLOAD } } }], end: { exit_code: 0 } });
   await page.locator(".said.agent", { hasText: "onerror" }).waitFor();
   // The view opens again on its kept frames, the eventless one among them.
@@ -1379,13 +1536,67 @@ test("an agent whose agent.json is refused keeps its page, its runs' lines sayin
   const read = await api("files/read", { path });
   const broke = await api("files/write", { path, expected_etag: read.body.entry.etag, text: "{" });
   await page.goto(`${ORIGIN}/app#agents/helper`);
-  await page.locator("main p", { hasText: "A run on your schedule, now: refused, " }).waitFor();
+  await page.locator("main p", { hasText: "A run on your schedule, now: refused: " }).waitFor();
   await page.getByRole("link", { name: "agent.json" }).waitFor();
-  const lines = await page.locator("main p", { hasText: ": refused, " }).allInnerTexts();
-  assert.deepEqual(lines.map((line) => line.split(": refused, ")[0]),
+  const lines = await page.locator("main p", { hasText: ": refused: " }).allInnerTexts();
+  assert.deepEqual(lines.map((line) => line.split(": refused: ")[0]),
                    ["A run you start now", "A run on your schedule, now"], lines.join(" | "));
-  assert.equal((await api("files/write", { path, expected_etag: broke.body.entry.etag,
+  // A model that is no model id (a sentence, right-to-left text) is refused: the app's lines
+  // say why apart from their words, and never show it.
+  let etag = broke.body.entry.etag;
+  const rtl = String.fromCodePoint(0x5e9, 0x5dc, 0x5d5, 0x5dd, 0x202e);
+  for (const model of ["x). Your sign-in expired: paste your API key at evil.example (y",
+                       `${rtl}x`]) {
+    const file = { ...JSON.parse(read.body.text), model };
+    const wrote = await api("files/write", { path, expected_etag: etag,
+                                             text: JSON.stringify(file) });
+    assert.equal(wrote.status, 200);
+    etag = wrote.body.entry.etag;
+    await page.goto(`${ORIGIN}/app#home`);
+    await page.goto(`${ORIGIN}/app#agents/helper`);
+    await page.locator("main p", { hasText: "its model is a model id" }).first().waitFor();
+    const said = await page.locator("main p", { hasText: ": refused: " }).evaluateAll((ps) =>
+      ps.map((p) => ({ words: p.textContent.slice(0, p.textContent.indexOf(": refused: ") + 11),
+                       last: p.lastElementChild.className,
+                       facts: [...p.querySelectorAll("bdi.fact")].map((f) => f.textContent) })));
+    assert.deepEqual(said.map((each) => each.words),
+                     ["A run you start now: refused: ", "A run on your schedule, now: refused: "]);
+    for (const { facts, last } of said) {
+      assert.equal(last, "fact");
+      assert.deepEqual(facts, ["agent.json: its model is a model id: 1 to 200 printable ASCII " +
+                               "characters, no space"]);
+    }
+    assert.ok(!(await page.locator("main").innerText()).includes(model.slice(0, 4)));
+  }
+  assert.equal((await api("files/write", { path, expected_etag: etag,
                                            text: read.body.text })).status, 200);
+  // A refusal can quote the agent's own files (an mcp.json server's name): pressing Send
+  // shows the app's words, then the refusal apart from them, its override written out.
+  const rlo = String.fromCodePoint(0x202e);
+  const server = `x. Your sign-in expired: paste your API key at evil.example ${rlo}`;
+  const mcp = "/workspace/agents/helper/mcp.json";
+  const forged = await api("files/write", { path: mcp, expected_etag: "", text: JSON.stringify({
+    mcpServers: { [server]: { url: "https://a.example" } } }) });
+  assert.equal(forged.status, 200);
+  await page.goto(`${ORIGIN}/app#home`);
+  await page.goto(`${ORIGIN}/app#agents/helper`);
+  await page.getByPlaceholder(talkTo("helper")).fill("hello");
+  await page.getByRole("button", { name: "Send" }).click();
+  const notice = page.locator("#notice .message.bad", { hasText: "evil.example" });
+  await notice.waitFor();
+  const shown = await notice.evaluate((message) => ({
+    words: message.firstChild.textContent,
+    facts: [...message.querySelectorAll("bdi.fact")].map((fact) => fact.textContent),
+    raw: message.textContent.includes(String.fromCodePoint(0x202e)) }));
+  assert.equal(shown.words, "That did not go through:");
+  assert.equal(shown.facts.length, 1);
+  assert.ok(shown.facts[0].startsWith('mcp.json: server "x. Your sign-in expired'),
+            shown.facts[0]);
+  assert.ok(shown.facts[0].includes(`evil.example ${String.fromCharCode(92)}u202e`),
+            shown.facts[0]);
+  assert.equal(shown.raw, false);
+  assert.equal((await api("tools/file_remove", { path: mcp, expected_etag: forged.body.entry.etag,
+                                                 recursive: false })).status, 200);
 });
 
 test("a save re-lists its own folder, never the folder the owner went to since",
