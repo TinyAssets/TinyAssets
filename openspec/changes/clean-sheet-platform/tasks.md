@@ -824,9 +824,9 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     `preview` and the notices name the place; the starter's instructions per place, with the
     steer of ADR-040 decision 5. It merges `untangle/strongest-ranking` (call 4: the same
     function and ranking file), after `untangle/main-agent-definition` (`untangle/place-rule`).
-  - [ ] PL3, the runner split into its core (invocation, projection, sync, frames, the session
+  - [x] PL3, the runner split into its core (invocation, projection, sync, frames, the session
     store) and the sandbox shell (root, users, `lockDown`, envd), recorders equal, after #5857
-    (`untangle/runner-core`).
+    (`untangle/runner-core`, done: `runner-core.md`).
   - [ ] PL4, the device door: pairing by a device code approved in the owner app, a `device`
     key kind on ADR-028's keys, the doors' `/device` socket to the owner object's hibernating
     socket, presence, commands down it, the egress-host doors admitting a device key plus the

@@ -359,7 +359,7 @@ function serverEnv(value: unknown, name: string, what: string):
 /**
  * The engine-neutral events a hook runs on: whether each is a tool call's, which a hook's
  * `match` narrows, and what a hook's answer may do on it, which the dispatcher reads
- * (`sandbox/runner/hooks.ts`): `block` it (the call, or the prompt), or add `context` for the
+ * (`sandbox/runner/core/hooks.ts`): `block` it (the call, or the prompt), or add `context` for the
  * model. Nothing else: on every other event a hook only sees what happened, so no engine's
  * own reading of an answer there (a stop refused, a compaction blocked, a result replaced)
  * is ever reached.

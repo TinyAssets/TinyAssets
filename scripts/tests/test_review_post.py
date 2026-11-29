@@ -471,3 +471,16 @@ def test_a_repo_that_is_not_owner_and_name_is_refused_before_any_read(writers, r
                 "--commit", HEAD, "--path", "a.py"]
         assert rp.run(argv, get=get, post=get, git=get) == 2
         assert "--repo is owner/name" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("flag", ["--writer", "--writ", "--w"])
+def test_an_abbreviated_flag_is_an_error(writers, flag, capsys):
+    """peer_agent checks a brief's writers file by `--writers` alone, so an
+    abbreviation must not name another one."""
+    def get(path: str) -> object:
+        raise AssertionError(f"read {path}")
+    with pytest.raises(SystemExit) as stop:
+        rp.run(["read", "--repo", REPO, "--pr", str(PR), flag, str(writers)],
+               get=get, post=get)
+    assert stop.value.code == 2
+    assert f"unrecognized arguments: {flag}" in capsys.readouterr().err

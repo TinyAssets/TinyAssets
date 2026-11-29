@@ -11,7 +11,7 @@
  * - memory stays bounded both ways: sync-in of a file larger than the sandbox's memory, and
  *   sync-out over many paths; the matcher's, at `LIST_BYTES` of any class and
  *   `AUTOMATON_STATES` at the deepest path, within what the sandbox's heap leaves beside the
- *   agent (`sizing.ts`).
+ *   agent (`../sizing.ts`).
  */
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmdirSync, rmSync,
          statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
@@ -28,15 +28,15 @@ import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   AUTOMATON_STATES, ignoredBy, LIST_BYTES, REMEMBERED_NAME_BYTES, SYNC_IGNORE,
-} from "../../contract/src/sync-ignore";
+} from "../../../contract/src/sync-ignore";
 import { CHUNK_BYTES, INLINE_BYTES, INTENT_ID_BYTES, MAX_PATH_BYTES, MAX_SYNC_OPS,
-         SYNC_BODY_MAX } from "../../contract/src/limits";
-import { sha256Hex } from "../../contract/src/digest";
-import { WORKSPACE } from "../../contract/src/paths";
-import { served } from "../../sources/src/served";
+         SYNC_BODY_MAX } from "../../../contract/src/limits";
+import { sha256Hex } from "../../../contract/src/digest";
+import { WORKSPACE } from "../../../contract/src/paths";
+import { served } from "../../../sources/src/served";
 import { isKept, resumePaths } from "./engine";
 import { walkFiles } from "./fsafe";
-import { AGENT_PEAK, HEAP_PER_LIST_BYTE, SANDBOX_HEAP } from "./sizing";
+import { AGENT_PEAK, HEAP_PER_LIST_BYTE, SANDBOX_HEAP } from "../sizing";
 import { fetchSessions, openMirror, type Place, SyncClient, SyncFenced, syncIn, syncOut,
          tookSessions } from "./sync";
 
@@ -829,7 +829,7 @@ describe("a list larger than the sandbox's heap would hold whole", () => {
     lines.length = 0;
     writeFileSync(join(local, "kept.txt"), "kept");
     const entry = join(root, "entry.mjs");
-    const require = createRequire(join(HERE, "..", "..", "package.json"));
+    const require = createRequire(join(HERE, "..", "..", "..", "package.json"));
     (require("esbuild") as { buildSync: (options: unknown) => void }).buildSync({
       stdin: { contents: `
         import { createServer } from "node:http";

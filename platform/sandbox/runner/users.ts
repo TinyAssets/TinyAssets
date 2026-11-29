@@ -15,8 +15,8 @@
 import { mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 
-import { HEARTBEAT_MS } from "./frames";
-import { tryLock, unlock } from "./pid-lock";
+import { HEARTBEAT_MS } from "./core/frames";
+import { tryLock, unlock } from "./core/pid-lock";
 
 export interface Identity {
   readonly name: string;
@@ -54,17 +54,22 @@ export function user(name: string): Identity {
 export const POOL_PREFIX = "ta-run-";
 /** The group every pool user is in, which the shared workspace is of. */
 export const SHARED_GROUP = "ta";
-/** The sync agent's user, and its own directory (0700): its mirror, sessions in and out. */
+
+/** The shared group's id, every run's supplementary group. */
+export function shared(): number {
+  return group(SHARED_GROUP);
+}
+
+/** The sync agent's user (its own directory is `sandbox.ts` `SYNC_HOME`). */
 export const SYNC_USER = "ta-sync";
-export const SYNC_HOME = "/var/lib/ta-sync";
 /** E2B's own default user, whom its provisioning puts back in `sudo` at every boot. */
 export const E2B_USER = "user";
 
 /**
- * A pool user taken by this process: its lock (`pid-lock.ts`) in the root-only state
+ * A pool user taken by this process: its lock (`core/pid-lock.ts`) in the root-only state
  * directory, one a pool user; a lock whose holder is gone is taken over (its holder died).
  * Every process the user still has is killed first. A run session's alone
- * (`session.ts` `withRunUser`).
+ * (`run-user.ts` `withRunUser`).
  */
 export async function take(state: string): Promise<Identity> {
   const dir = `${state}/pool`;
