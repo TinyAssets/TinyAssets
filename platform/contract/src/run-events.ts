@@ -214,10 +214,16 @@ export interface Read {
   readonly retry: boolean;
 }
 
-/** The reset a vendor's limit event states at `path`: a finite count of seconds, else null. */
+/** The latest time a `Date` holds, in seconds since the epoch (ECMA-262, Time Values). */
+const LATEST_S = 8.64e12;
+
+/**
+ * The reset a vendor's limit event states at `path`: a count of seconds a `Date` holds, so
+ * the owner is told it as a time (`runs.ts` `vendorNotice`), else null. The VM is untrusted.
+ */
 function resetAt(event: unknown, path: string): number | null {
   const reset = valueAt(event, path);
-  return typeof reset === "number" && Number.isFinite(reset) ? reset : null;
+  return typeof reset === "number" && Math.abs(reset) <= LATEST_S ? reset : null;
 }
 
 /** `event`, read by `events`. */

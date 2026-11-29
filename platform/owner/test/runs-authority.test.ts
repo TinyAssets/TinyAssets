@@ -758,9 +758,16 @@ describe("the tier numbers", () => {
     // The owner's second run joins its live sandbox: it counts nothing new.
     const b = await r.stub.agentSubmit(owner, { message: "b", client_send_id: "b-1" });
     expect([a.state, b.state]).toEqual(["running", "running"]);
+    // Its runs' notice that no place could take one, kept from before: a wait for room has a
+    // place, so the wait below lets it go.
+    await r.sql("INSERT INTO owner_notices (at, type, detail) VALUES (1, 'place_waiting', ?)",
+                `main (attended, in ${MUSE.client}'s sandbox): main waits for a place that can ` +
+                "run it: none of its places is in your order for this work.");
     // The client's run needs a sandbox of its own, past the free tier's one: it waits.
     const waiting = await r.stub.agentSubmit(client, { message: "c", client_send_id: "c-1" });
     expect(waiting).toMatchObject({ state: "waiting", code: "tier_sandboxes" });
+    expect(await r.sql("SELECT detail FROM owner_notices WHERE type = 'place_waiting'"))
+      .toEqual([]);
     expect(await r.sql("SELECT authority FROM sandbox_leases")).toEqual([{ authority: OWNER }]);
     await drainDue(r.stub);
     expect(await r.stub.agentStatus(r.bind(), { run_id: waiting.run_id }))

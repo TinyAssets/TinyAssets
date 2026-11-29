@@ -462,7 +462,7 @@ describe("an app's agent registration, answered in the owner app", () => {
     const { notices } = await answered(await appPost("notices", token, null, {})) as
       { notices: { type: string; detail: string }[] };
     expect(notices.filter((n) => n.type === "agent_registration")
-      .map((n) => n.detail.endsWith(` ${filed.approve_url}`))).toEqual([true]);
+      .map((n) => n.detail.endsWith(" under Waiting for you, on Home"))).toEqual([true]);
     // A full grant's agent registers in main: its client names no place.
     expect(await cards(token)).toMatchObject([{ card_id: filed.card_id, digest: filed.digest,
       request: { command_center_id: "main", display_name: "Muse", delivery_method: "pull",
@@ -621,7 +621,7 @@ describe("an agent's held call, answered in the owner app", () => {
     const { notices } = await answered(await appPost("notices", token, null, {})) as
       { notices: { type: string; detail: string }[] };
     expect(notices.filter((n) => n.type === "action_request")
-      .map((n) => n.detail.endsWith(` ${waitingPage(card)}`))).toEqual([true]);
+      .map((n) => n.detail.endsWith(" under Waiting for you, on Home"))).toEqual([true]);
     const [shown, ...more] = await cards(token);
     expect([shown, more]).toMatchObject([{ card_id: card, act: "workspace.files",
                                            door: "fileMkdir" }, []]);
@@ -683,7 +683,7 @@ describe("an agent's policy proposal, answered in the owner app", () => {
     const { notices } = await answered(await appPost("notices", token, null, {})) as
       { notices: { type: string; detail: string }[] };
     expect(notices.filter((n) => n.type === "policy_proposal")
-      .map((n) => n.detail.endsWith(` ${waitingPage(card)}`))).toEqual([true]);
+      .map((n) => n.detail.endsWith(" under Waiting for you, on Home"))).toEqual([true]);
     const [shown, ...more] = await cards(token);
     expect([shown, more]).toMatchObject([{ card_id: card, client: expect.any(String) }, []]);
     const answer = { card_id: card, digest: shown!.digest };

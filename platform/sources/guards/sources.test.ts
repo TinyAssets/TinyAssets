@@ -566,6 +566,10 @@ describe("the engine records", () => {
         status: "rejected", resetsAt: 1_790_000_000, rateLimitType: "five_hour",
         isUsingOverage: false } },
                1_790_000_000],
+              // A reset no time can hold is none: the owner is told it as a time.
+              [{ type: "rate_limit_event", session_id: "s", rate_limit_info: {
+                status: "rejected", resetsAt: 1e300, rateLimitType: "five_hour",
+                isUsingOverage: false } }, null],
               [{ type: "assistant", message: { content: [] }, error: "billing_error" }, null],
               [{ type: "assistant", message: { content: [] }, error: "rate_limit" }, null]],
       // Rejected, though the plan's paid extra usage serves the call.
