@@ -4,8 +4,10 @@
  * on `session_start` and `prompt`, nothing else), every failure on a blocking event a block,
  * and nothing a hook answers ever an allow or a rewrite.
  */
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync,
+         writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { Readable } from "node:stream";
 import { join } from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -14,8 +16,8 @@ import { agentHooks, type HookEvent } from "../../../contract/src/agent-definiti
 import { served } from "../../../sources/src/served";
 import type { Decide } from "../../../sources/src/schema";
 
-import { runHooks, type RunHooks } from "./engine";
-import { dispatch, unrunnable } from "./hooks";
+import { hooksFile, runHooks, type RunHooks } from "./engine";
+import { dispatch, hooksCommand, unrunnable } from "./hooks";
 
 let dir = "";
 const CLAUDE = served().get("claude-code")!.cli.decide as Exclude<Decide, { unsupported: string }>;
@@ -164,5 +166,38 @@ describe("the dispatcher", () => {
                       ENV)).toEqual([
       "the agent's prompt hook ./plain.sh is no program it can run",
       "the agent's prompt hook no-such-program is no program it can run"]);
+  });
+});
+
+describe("the dispatcher's run", () => {
+  it("reads the hooks of the run's directory it is handed, its place's rule owner's, and no " +
+     "other", async () => {
+    const systems = join(dir, "runs");
+    const run = join(systems, "r-1");
+    mkdirSync(run, { recursive: true });
+    const held = script("held.sh", "echo held >&2; exit 2");
+    writeFileSync(join(run, hooksFile("pre_tool")),
+                  JSON.stringify(file("pre_tool", [{ run: [held] }])));
+    symlinkSync(run, join(systems, "linked"));
+    const place = { systems, ruleOwner: process.getuid!() };
+    const call = async (handed: string, at = place): Promise<[number, string]> => {
+      let err = "";
+      const code = await hooksCommand([handed, "pre_tool"], at, ENV,
+                                      Readable.from([JSON.stringify(BASH)]),
+                                      { write: () => true }, { write: (text: string) => {
+                                        err += text;
+                                      } });
+      return [code, err];
+    };
+    for (const handed of [run, `${run}/`]) {
+      expect(await call(handed), handed).toEqual(
+        [2, "the agent's pre_tool hook ./held.sh blocked it: held\n"]);
+    }
+    for (const [handed, at] of [["", place], ["/", place], [dir, place],
+                                [join(systems, "r-2"), place], [join(systems, "linked"), place],
+                                [run, { systems, ruleOwner: place.ruleOwner + 1 }]] as const) {
+      expect(await call(handed, at), handed).toEqual([2, expect.stringMatching(
+        /^the agent's hooks could not be read: .* is no run's directory of /)]);
+    }
   });
 });

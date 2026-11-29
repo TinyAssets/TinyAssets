@@ -95,6 +95,17 @@ describe("the import layers", () => {
         'import { take } from "../users";\nimport { SANDBOX } from "../sandbox";' },
      ["platform/sandbox/runner/core/probe.ts imports platform/sandbox/runner/users.ts",
       "platform/sandbox/runner/core/probe.ts imports platform/sandbox/runner/sandbox.ts"]],
+    ["the runner's core taking the wire's root-only paths, or all of it", {
+      "platform/sandbox/runner/core/probe.ts": [
+        'import { COMMAND, STATE_DIR as at } from "../protocol";',
+        'export { INBOX } from "../protocol";', 'import * as wire from "../protocol";',
+        'export type T = import("../protocol").LeaseFile;',
+      ].join("\n") },
+     ["platform/sandbox/runner/core/probe.ts imports STATE_DIR from " +
+        "platform/sandbox/runner/protocol.ts",
+      "platform/sandbox/runner/core/probe.ts imports INBOX from " +
+        "platform/sandbox/runner/protocol.ts",
+      "platform/sandbox/runner/core/probe.ts imports all of platform/sandbox/runner/protocol.ts"]],
     ["a test reaching another Worker's source", {
       "platform/doors/test/probe.test.ts": 'import { x } from "../../owner/src/ledger";' },
      ["platform/doors/test/probe.test.ts imports platform/owner/src/ledger.ts"]],

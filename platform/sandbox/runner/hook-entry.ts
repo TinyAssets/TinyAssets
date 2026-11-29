@@ -16,7 +16,7 @@ import { SANDBOX } from "./sandbox";
 const HANDLERS: { readonly [C in HookCommand]: (args: readonly string[]) => Promise<number> } = {
   [COMMAND.decide]: (args) => decideCommand(args, process.env, process.stdin, process.stdout,
                                             process.stderr),
-  [COMMAND.hooks]: (args) => hooksCommand(args, SANDBOX.systems, process.env, process.stdin,
+  [COMMAND.hooks]: (args) => hooksCommand(args, SANDBOX, process.env, process.stdin,
                                           process.stdout, process.stderr),
 };
 
