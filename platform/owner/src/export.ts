@@ -196,7 +196,7 @@ export function exported(): Readonly<Record<string, ExportTable>> {
     runs: t("seq id agent conversation source credential place model state initiator client " +
             "stamp request unattended mail cancel_requested requests tokens cost last_seq result " +
             "result_cut error code exit_code created_at started_at settled_at epoch beat_at " +
-            "sandbox_ms sandbox_wait",
+            "sandbox_ms held",
             "seq", { lease_id: "the sandbox lease's claim token" }),
     run_inputs: t("run prompt bytes origin", "run"),
     run_schedules: t("id agent input trigger cron next_at client stamp origin last_run " +
@@ -233,6 +233,8 @@ export const NOT_EXPORTED: Readonly<Record<string, string>> = Object.freeze({
   socket_tickets: "single-use socket ticket hashes",
   run_grants: "a live run's grant and its secret's hash",
   sandbox_leases: "the sandbox leases' token hashes",
+  client_signins: "an outside client's sandbox's sign-ins, presence only, which its runner " +
+    "reports again at its next run there",
   file_space: "the bucket namespace, the wrapped data key, and counters the triggers keep",
   file_intents: "uploads in flight, not yet a file",
   file_shares: "counters the schema's triggers derive",

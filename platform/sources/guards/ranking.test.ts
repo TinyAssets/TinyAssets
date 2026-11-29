@@ -27,7 +27,7 @@ describe("the platform's ranking", () => {
     const plans = [...served().values()].filter(signsIn);
     expect(plans.map((record) => record.id)).toEqual(["claude-code", "codex", "gemini"]);
     const tiers = Object.fromEntries(plans.map((record) => [record.id, shippedRanking()
-      .place(planProvider(record), record.cli.login.model.id)?.tier]));
+      .rank(planProvider(record), record.cli.login.model.id)?.tier]));
     expect(tiers).toEqual({ "claude-code": 0, codex: 0, gemini: 1 });
   });
 
@@ -40,7 +40,7 @@ describe("the platform's ranking", () => {
     for (const record of keyed) {
       const provider = record.upstream!.provider;
       expect(catalog(provider).some((id) => pickable(record, id, null)
-        && shippedRanking().place(provider, id) !== null), record.id).toBe(true);
+        && shippedRanking().rank(provider, id) !== null), record.id).toBe(true);
     }
   });
 
@@ -103,14 +103,14 @@ describe("a ranking", () => {
 
   it("places a model at its first entry, by provider exactly or any, and a pattern against " +
      "the id or its part after the last /", () => {
-    expect(ranking.place("anthropic", "claude-opus-5")).toEqual({ tier: 0, entry: 0 });
-    expect(ranking.place("openrouter", "vendor/x")).toEqual({ tier: 0, entry: 1 });
-    expect(ranking.place("openrouter", "anthropic/claude.opus.5")).toEqual({ tier: 1, entry: 2 });
+    expect(ranking.rank("anthropic", "claude-opus-5")).toEqual({ tier: 0, entry: 0 });
+    expect(ranking.rank("openrouter", "vendor/x")).toEqual({ tier: 0, entry: 1 });
+    expect(ranking.rank("openrouter", "anthropic/claude.opus.5")).toEqual({ tier: 1, entry: 2 });
     // Only * is special: a dot is a dot.
-    expect(ranking.place("anthropic", "claudeXopusX5")).toBeNull();
+    expect(ranking.rank("anthropic", "claudeXopusX5")).toBeNull();
     // An unmatched model, and a provider the entry does not name, are unknown.
-    expect(ranking.place("openrouter", "anthropic/claude-opus-5")).toBeNull();
-    expect(ranking.place("openrouter", "xx")).toBeNull();
+    expect(ranking.rank("openrouter", "anthropic/claude-opus-5")).toBeNull();
+    expect(ranking.rank("openrouter", "xx")).toBeNull();
   });
 
   it("is refused whole when it is no ranking, its file named", () => {
@@ -129,7 +129,7 @@ describe("a ranking", () => {
         .toThrow(expect.objectContaining({ code: "invalid",
                                            message: expect.stringMatching(/^\/workspace\//) }));
     }
-    expect(rankingOf({ version: 2, about: "mine", tiers: [[entry]] }, FILE).place("x", "m"))
+    expect(rankingOf({ version: 2, about: "mine", tiers: [[entry]] }, FILE).rank("x", "m"))
       .toEqual({ tier: 0, entry: 0 });
   });
 });

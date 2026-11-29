@@ -81,7 +81,7 @@ inside the platform's own words, and every notice is bounded by data, not by fra
    (`owner_limit: daily_cost is spent`), but which ones quote a file is no code's to know,
    and a notice keyed on a message is bounded by nothing. Safe by default, as #5880's app
    drawing is.
-4. **A refusal's own words beside its notice** (owner migration 38, review 6103253501's two
+4. **A refusal's own words beside its notice** (owner migration 39, review 6103253501's two
    Importants). `owner_notices` gains `said`, cut to `NOTICE_DETAIL` (1,024) characters as
    `detail` is (`frozen-bounds.test.ts` spells it). `Notices.refused(type, detail, said, at)`
    keeps one notice of a type and detail while it is kept, as `once` does, and on a repeat
@@ -126,11 +126,11 @@ command server whose text is a sentence with U+202E in it, renamed over three ru
 file, none of the text and no U+202E. It also fires two one-off schedules and a repeating one,
 twice, of an agent whose `mcp.json` names a server with such a sentence. That gives one
 `run_refused` with its code and the refusal's words beside it, the U+202E among them, and the
-repeating schedule's `last_error` keeps them too. A one-off schedule refused `unattended_refused`
-keeps `UNATTENDED_REFUSED` beside its notice. `test/agent-mail.test.ts` sends three mails to
+repeating schedule's `last_error` keeps them too. `test/agent-mail.test.ts` sends three mails to
 that agent: one `mail_refused` with its code and the words beside it, and each recipient row keeps
-`agent_file_invalid`. The revoked sender's, the unattended one's and the spent daily cap's mail
-notices keep `AUTHORITY_CHANGED`, `UNATTENDED_REFUSED` and `owner_limit: daily_cost is spent`.
+`agent_file_invalid`. The revoked sender's and the spent daily cap's mail notices keep
+`AUTHORITY_CHANGED` and `owner_limit: daily_cost is spent`. (An unattended run now waits for a
+place rather than being refused, #5879, so its tests read no refusal notice.)
 A retired agent's reply keeps `AGENT_RETIRED`, and a reply at the storage wall keeps its
 `storage_full` words. `doors/test/app.e2e.mjs` draws a `mail_refused` notice whose `said` is a
 forged server name with U+202E: one `bdi.fact` after the words, the override written out.

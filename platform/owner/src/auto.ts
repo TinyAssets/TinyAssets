@@ -5,10 +5,10 @@
  *
  * - A candidate is a key's model on one of the owner's connections, or a plan: an engine
  *   signed in, ranked by the model its record says a run on it is given (`cli.login.model`).
- * - The order: by tier; within a tier, a plan before a key (the owner pays for the plan
- *   already, so a plan in the top tier wins over every metered key); then by entry, newer ids
- *   first within an entry. A model no entry matches is unknown and comes after every tier,
- *   ordered the same way, its keys by the score its source's vendor lists it at (`listing`,
+ * - The order: every plan before any key (ADR-040 decision 2: a subscription before any
+ *   metered source, the founder's rule); within each, by tier, then by entry, newer ids first
+ *   within an entry. A model no entry matches is unknown and comes after every tier of its
+ *   group, its keys by the score its source's vendor lists it at (`listing`,
  *   `connections.ts`), highest first, a scored one before an unscored one, then by their
  *   catalog output price, highest first: the order an unranked model has, and `auto` tells
  *   the owner when it runs one (`runs.ts`). So on a key that pays only for free models, all
@@ -18,7 +18,7 @@
  *   call).
  */
 import type { ModelRecord } from "../../contract/src/model-record";
-import { newerFirst, type Place, type Ranking } from "../../sources/src/ranking";
+import { newerFirst, type Rank, type Ranking } from "../../sources/src/ranking";
 
 /**
  * A connection a model call may use, as `Connections.usable` lists it: its models, as
@@ -58,8 +58,8 @@ export interface Candidate {
   readonly source: string;
   readonly provider: string;
   readonly model: string;
-  /** Where the ranking places its model, or null when no entry does (unknown). */
-  readonly place: Place | null;
+  /** Where the ranking ranks its model, or null when no entry does (unknown). */
+  readonly rank: Rank | null;
 }
 
 interface Sorted {
@@ -82,21 +82,21 @@ export function ranked(keys: readonly Usable[], plans: readonly Plan[], ranking:
     ...keys.flatMap((connection) => connection.models.map((model) => ({
       candidate: { connection: connection.connection, source: connection.source,
                    provider: connection.provider, model: model.id,
-                   place: ranking.place(connection.provider, model.id) },
+                   rank: ranking.rank(connection.provider, model.id) },
       score: connection.scores.get(model.id) ?? null, price: model.cost.output,
       since: connection.created_at }))),
     ...plans.map((plan) => ({
       candidate: { connection: null, source: plan.engine, provider: plan.provider,
-                   model: plan.model, place: ranking.place(plan.provider, plan.model) },
+                   model: plan.model, rank: ranking.rank(plan.provider, plan.model) },
       score: null, price: 0, since: plan.since })),
   ];
-  const tier = (one: Sorted) => one.candidate.place?.tier ?? Number.MAX_SAFE_INTEGER;
-  const entry = (one: Sorted) => one.candidate.place?.entry ?? Number.MAX_SAFE_INTEGER;
+  const tier = (one: Sorted) => one.candidate.rank?.tier ?? Number.MAX_SAFE_INTEGER;
+  const entry = (one: Sorted) => one.candidate.rank?.entry ?? Number.MAX_SAFE_INTEGER;
   const keyed = (one: Sorted) => one.candidate.connection === null ? 0 : 1;
   const scored = (a: Sorted, b: Sorted) => a.score === b.score ? 0 : a.score === null ? 1
     : b.score === null ? -1 : b.score - a.score;
-  all.sort((a, b) => tier(a) - tier(b) || keyed(a) - keyed(b) || entry(a) - entry(b)
-    || (a.candidate.place === null ? scored(a, b) || b.price - a.price
+  all.sort((a, b) => keyed(a) - keyed(b) || tier(a) - tier(b) || entry(a) - entry(b)
+    || (a.candidate.rank === null ? scored(a, b) || b.price - a.price
       : newerFirst(a.candidate.model, b.candidate.model))
     || a.since - b.since
     || text(a.candidate.connection, b.candidate.connection)

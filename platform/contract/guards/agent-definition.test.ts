@@ -27,7 +27,10 @@ function refusal(read: (text: string) => unknown, value: unknown): string {
 describe("agent.json", () => {
   it("reads an agent, with its defaults", () => {
     expect(agentFile(JSON.stringify({ engine: "auto", scopes: ["read_files"] }))).toEqual({
-      engine: "auto", model: null, scopes: ["read_files"], enabled: true });
+      engine: "auto", model: null, needs: ["tinyassets"], scopes: ["read_files"],
+      enabled: true });
+    expect(agentFile(JSON.stringify({ engine: "auto", scopes: [], needs: ["shell", "local"] }))
+      .needs).toEqual(["shell", "local"]);
   });
 
   it("takes a model only as a model id, so no sentence or right-to-left text reaches the " +
@@ -66,6 +69,8 @@ describe("agent.json", () => {
     ["a scope twice", { engine: "auto", scopes: ["read_files", "read_files"] }],
     ["a scope no run holds", { engine: "auto", scopes: ["admin"] }],
     ["an enabled that is not true or false", { engine: "auto", scopes: [], enabled: "yes" }],
+    ["a need no place can meet", { engine: "auto", scopes: [], needs: ["gpu"] }],
+    ["a need twice", { engine: "auto", scopes: [], needs: ["shell", "shell"] }],
   ])("refuses %s", (_what, value) => {
     expect(refusal(agentFile, value)).toMatch(/^agent\.json: /);
   });

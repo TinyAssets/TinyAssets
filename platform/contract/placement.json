@@ -1,0 +1,7 @@
+{
+  "about": "The platform's place rule (ADR-040 decision 3): for each kind of work, the kinds of place a run is offered to, in order, the sandbox last. attended: a person waits in the app; unattended: schedules and mail; unattended_due: unattended work with a due. warm_first: within one kind of place, a conversation's next input prefers the one holding its warm session. The owner's own orders, in the owner policy's places table, replace these (contract/src/placement.ts). The group order (every subscription before any metered source) is the founder's rule, not a setting, so it is not here.",
+  "attended": ["main_push", "device", "sandbox"],
+  "unattended": ["main_push", "main_pull", "device", "sandbox"],
+  "unattended_due": ["main_push", "device", "main_pull", "sandbox"],
+  "warm_first": true
+}

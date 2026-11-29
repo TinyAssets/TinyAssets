@@ -20,9 +20,9 @@ import { profileNames } from "../../contract/src/doors";
 import { EVENT_FRAMES_MAX } from "../../contract/src/run-events";
 import { secretOf, until } from "../../ci/workerd";
 import {
-  answerOf, appPost, call, connect, crossed, defineMain, OPEN, ownDoor, reached, recorded,
-  refuseOnce, registerClient, rpcBody, serveFirstPartyDocument, setControl, signInApp,
-  type Tokens, url,
+  answerOf, appPost, call, connect, crossed, defineMain, letKeysRun, OPEN, ownDoor, reached,
+  recorded, refuseOnce, registerClient, rpcBody, serveFirstPartyDocument, setControl,
+  signInApp, type Tokens, url,
 } from "./support";
 import type { SandboxStart } from "../../contract/src/sandbox";
 
@@ -54,8 +54,9 @@ async function owned(file: Record<string, unknown> = SIGNED_IN) {
 }
 
 /**
- * A signed-in owner whose `main` agent runs pi on the owner's own key: an outside client's
- * run spends it, its sandbox holding no login (a login is never copied between sandboxes).
+ * A signed-in owner whose `main` agent runs pi on the owner's own key, by the owner's choice
+ * that a key runs when no plan can: an outside client's run spends it, its sandbox holding no
+ * login (a login is never copied between sandboxes).
  */
 async function ownedOnKey() {
   const who = owner();
@@ -63,6 +64,7 @@ async function ownedOnKey() {
   const connected = await appPost("connections/key", app.access_token, app.session,
                                   { source: "groq", key: `gsk-good-${crypto.randomUUID()}` });
   expect(connected.status).toBe(200);
+  await letKeysRun(app);
   await defineMain(who, app, { engine: "pi", scopes: ["read_files", "read_graph"] });
   return { who, app };
 }

@@ -37,7 +37,7 @@ import {
 
 import { servedOf, SqlKeeper, staleRefusal } from "../../contract/src/control";
 import { Refusal } from "../../contract/src/refusal";
-import { LEASE_TTL_S, SIGNIN_LIST_CHARS, SIGNIN_PASTE_MAX } from "../../contract/src/limits";
+import { LEASE_TTL_S, SIGNIN_PASTE_MAX } from "../../contract/src/limits";
 import { OWNER } from "./authority";
 import type { OwnerStorage } from "./gate";
 import { isPrintable } from "../../contract/src/text";
@@ -399,12 +399,12 @@ export interface SigninsDoorNeeds extends Pick<DoorUnits, "door" | "synced">,
                                           Pick<ObjectReads, "owner" | "sandbox" | "storage"> {
   readonly env: Pick<OwnerEnv, "ROUTING_KEYRING">;
   readonly signins: Signins;
-  readonly files: Pick<Files, "leaseRenew" | "leaseSignins" | "liveLeases" | "sandboxLease">;
+  readonly files: Pick<Files, "leaseRenew" | "liveLeases" | "sandboxLease">;
   readonly grants: { live(client: string): boolean };
   readonly launcher: Pick<Launcher, "landed" | "leaseFreed" | "openLease" | "stopAfter">;
   readonly notices: Pick<Notices, "add">;
   readonly relay: Pick<Relay, "relay" | "settled">;
-  readonly runs: Pick<Runs, "reportSignin" | "signins">;
+  readonly runs: Pick<Runs, "reportClientSignin" | "reportSignin" | "signins">;
 }
 
 export const signinsDoors = Object.freeze({
@@ -589,27 +589,21 @@ export const signinsDoors = Object.freeze({
     const reports = signinRequest(r);
     const lapsed: string[] = [];
     if (lease.authority !== OWNER) {
-      // An outside client's sandbox's own sign-ins, kept on its lease: a login is never
-      // copied between sandboxes, so none of the owner's own reaches it.
-      const now = new Set(lease.signins);
+      // An outside client's sandbox's own sign-ins, kept as its: a login is never copied
+      // between sandboxes, so none of the owner's own reaches it. A report for a client whose
+      // grant no longer stands (revoked as it was sent) records nothing: its revoke took what
+      // was kept, and nothing would remove a row written after it.
+      if (!o.grants.live(lease.authority)) {
+        return { recorded: 0, lapsed };
+      }
       for (const report of reports) {
-        if (report.signed_in) {
-          now.add(report.engine);
-        } else {
-          now.delete(report.engine);
+        if (o.runs.reportClientSignin(lease.authority, report.engine, report.signed_in,
+                                      clock()).lapsed) {
+          lapsed.push(report.engine);
+          o.notices.add("signin_lapsed",
+                        `${report.engine}: sign in again inside ${lease.authority}'s sandbox`,
+                        clock());
         }
-      }
-      const joined = [...now].sort().join(",");
-      if (joined.length > SIGNIN_LIST_CHARS) {
-        throw new Refusal("invalid",
-                          `a sandbox's signed-in engines are at most ${SIGNIN_LIST_CHARS} ` +
-                          "characters joined");
-      }
-      const before = o.files.leaseSignins(lease.lease_id, [...now]);
-      for (const engine of before.filter((each) => !now.has(each))) {
-        lapsed.push(engine);
-        o.notices.add("signin_lapsed",
-                          `${engine}: sign in again inside ${lease.authority}'s sandbox`, clock());
       }
       return { recorded: reports.length, lapsed };
     }

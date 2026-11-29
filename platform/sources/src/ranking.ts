@@ -7,8 +7,8 @@
  * A ranking is tiers, strongest first, each a list of entries in order. An entry names a
  * pi-ai provider id, or `*` for any, and a model id in which `*` matches any run of
  * characters, matched against the id and against its part after the last `/` (an
- * aggregator's `vendor/model`). A model ranks at the first entry it matches (`place`); one no
- * entry matches is unknown (`null`), never placed by a guess.
+ * aggregator's `vendor/model`). A model ranks at the first entry it matches (`rank`); one no
+ * entry matches is unknown (`null`), never ranked by a guess.
  *
  * What `auto` may pick on its own is the source's, not the ranking's (`pickable`): a model
  * its source record marks `not_interactive`, by the same patterns, answers no run's turn, and
@@ -24,14 +24,14 @@ import type { SourceRecord } from "./schema";
 import shipped from "./model-ranking.json" with { type: "json" };
 
 /** Where a model ranks: its tier (0, the top, first) and its entry, counted across tiers. */
-export interface Place {
+export interface Rank {
   readonly tier: number;
   readonly entry: number;
 }
 
 export interface Ranking {
   /** Where a model of `provider` ranks, or null for one no entry matches. */
-  place(provider: string, id: string): Place | null;
+  rank(provider: string, id: string): Rank | null;
 }
 
 /**
@@ -88,7 +88,7 @@ export function rankingOf(value: unknown, name: string): Ranking {
     return { tier: index, provider: entry["provider"], model: matcher(entry["model"]) };
   }));
   return {
-    place: (provider, id) => {
+    rank: (provider, id) => {
       const entry = entries.findIndex((one) =>
         (one.provider === "*" || one.provider === provider) && one.model(id));
       return entry === -1 ? null : { tier: entries[entry]!.tier, entry };

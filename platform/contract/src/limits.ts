@@ -361,9 +361,8 @@ export const QUEUE_BYTES = 6_291_456;
 /** Sign-ins a runner reports, one row an engine at each place: past every CLI record. */
 export const ENGINE_SIGNINS = 64;
 /**
- * A client's sandbox's signed-in engines, comma-joined on its lease's row: each one a
- * served record that signs in, so far past what the records' ids join to; the lease row
- * stays within its page share at it (the owner-bound guard costs the leases at it).
+ * A sandbox's signed-in engines, comma-joined: each one a served record that signs in, so far
+ * past what the records' ids join to. The platform's sign-ins' row (`platform_signins`).
  */
 export const SIGNIN_LIST_CHARS = 256;
 /**

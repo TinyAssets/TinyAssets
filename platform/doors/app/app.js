@@ -63,17 +63,20 @@ const NOT_STARTED = Object.freeze({
 });
 
 /**
- * Why a run waits for a sandbox of the owner's plan, in plain words (`TIER_SANDBOXES`,
- * `owner/src/runs.ts`): every one the plan runs at once is in use.
+ * Why a run waits to be placed, in plain words (`owner/src/runs.ts`): every sandbox the
+ * owner's plan runs at once is in use (`TIER_SANDBOXES`), or no place it may use can take it
+ * now (`PLACE_WAITING`), and the owner's notices say why.
  */
-const TIER_WAIT = Object.freeze({
+const WAITS = Object.freeze({
   tier_sandboxes: [w`waiting for a free sandbox: every sandbox your plan runs at once is in `,
     w`use, and it starts as soon as one frees`],
+  place_waiting: [w`waiting for a place that can run it on what you connected: your notices `,
+    w`say what it waits for, and which key could run it if you let one`],
 });
 
-/** A code in plain words: a start code's or the tier's wait's, else the code as it came. */
+/** A code in plain words: a start code's or a wait's, else the code as it came. */
 function inWords(code) {
-  return NOT_STARTED[code] ?? TIER_WAIT[code] ?? code;
+  return NOT_STARTED[code] ?? WAITS[code] ?? code;
 }
 
 /**
@@ -458,12 +461,18 @@ async function agents(arg) {
          action(w`Make the agent`, create, report)));
 }
 
-/** What `who`, a run of an agent, would be given now (`agent/model`): where, or why none. */
+/**
+ * What `who`, a run of an agent, would be given now (`agent/model`): what and where, why it
+ * would wait, or why the read was refused.
+ */
 function modelLine(who, preview) {
-  // A refusal can name a file of the agent's (`agent_file_invalid`), so it is drawn apart.
+  // A refusal can name a file of the agent's (`agent_file_invalid`), and a wait names the
+  // agent and the owner's keys, so each is drawn apart.
   return h("p", { class: "muted" }, "refused" in preview
     ? [w`${who}: refused: `, factsShown([preview.refused])]
-    : w`${who}: ${preview.engine} (${preview.model}) on ${preview.source}.`);
+    : "waits" in preview ? [w`${who}: waits. `, factsShown([preview.waits])]
+      : w`${who}: ${preview.engine} (${preview.model}) on ${preview.source}, in ${
+        preview.place === "sandbox" ? w`your sandbox` : preview.place}.`);
 }
 
 /**

@@ -3004,7 +3004,131 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
       "INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', 'gone', 'table', 'devices', 'key', json_array(OLD.key_id)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168; " +
       "UPDATE log_capture SET capturing = 0, overflow = 1 WHERE capturing = 1 AND (bytes >= 71303168 OR (SELECT line FROM change_log WHERE seq = log_capture.last) = '{\"t\":\"wide\"}'); END",
   ]),
-  // 38 (`notices.ts`; `untangle-2026-11/owner-notice-agent-text.md`): a refusal's notice
+  // 38 (`runs.ts`; `untangle-2026-11/place-rule.md`, ADR-040 decision 3): a run is placed once,
+  // as it is admitted, so a waiting run is not placed: its `source`, `credential`, `place` and
+  // `model` are null while it waits (and stay so if it is settled from waiting), and are set
+  // together at its admission (the table's check), never a guess at where it may go. Why a
+  // waiting run is held until a ring is `held`, which replaces `sandbox_wait`: `line`, the
+  // platform's line for room among E2B's sandboxes, which rings the owner (`sandboxRung`);
+  // `place`, no place it may use can take it now, rung when what could place it changes
+  // (`placeRung`). Made again as 36 made it, its triggers and indexes with it; each waiting
+  // row's choice is dropped, as it is chosen again at its turn. An outside client's sandbox's
+  // sign-ins are kept past its lease (`client_signins`, one row a client and engine that signs
+  // in, as its runner last reported it, gone with the client's revoke), as that sandbox keeps
+  // its logins: at most the owner's set grants times those engines, a bound of structure,
+  // in place of its lease's list (`sandbox_leases.signins`, dropped). A run held for a place
+  // is rung by the schema itself, by every write that can change where a run may go: the
+  // owner's policy (its places table), a sign-in reported signed in in the owner's sandbox or
+  // a client's, a connection made active, and the control record kept (its sign-in switches),
+  // so no module that writes one has to remember the runs. Exported, its lines change, so no
+  // generation from before is brought forward (`RUNS_UNPLACED`).
+  Object.freeze([
+    "DROP TRIGGER egress_reservations_run_charged",
+    "DROP TRIGGER egress_reservations_run_recharged",
+    "DROP TRIGGER runs_live_full",
+    "DROP TRIGGER runs_settled_once",
+    "DROP TRIGGER runs_kept",
+    "DROP TRIGGER runs_source_kept",
+    "DROP TRIGGER runs_logged_insert",
+    "DROP TRIGGER runs_logged_update",
+    "DROP TRIGGER runs_logged_delete",
+    "DROP INDEX runs_by_request",
+    "DROP INDEX runs_live",
+    "DROP INDEX runs_by_conversation",
+    "DROP INDEX runs_waiting",
+    "DROP INDEX runs_settled",
+    "ALTER TABLE runs RENAME TO runs_old",
+    "CREATE TABLE runs (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE " +
+      "CHECK (length(id) = 36), agent TEXT NOT NULL CHECK (length(agent) BETWEEN 1 AND 128), " +
+      "conversation TEXT NOT NULL CHECK (length(conversation) = 35), source TEXT CHECK " +
+      "(source IS NULL OR length(source) BETWEEN 1 AND 64), credential TEXT CHECK " +
+      "(credential IS NULL OR credential IN ('vendor_login', 'api_key')), place TEXT CHECK " +
+      "(place IS NULL OR place = 'sandbox' OR ((place GLOB 'device:?*' OR place GLOB " +
+      "'main:?*') AND length(place) <= 160 AND place NOT GLOB '*[^!-~]*')), model TEXT CHECK " +
+      "(model IS NULL OR (length(model) BETWEEN 1 AND 256 AND model NOT GLOB '*[^!-~]*')), " +
+      "state TEXT NOT NULL CHECK (state IN ('waiting', 'queued', 'running', 'succeeded', " +
+      "'failed', 'unknown')), initiator TEXT NOT NULL CHECK (initiator IN ('owner', " +
+      "'client', 'schedule', 'mail')), client TEXT CHECK (client IS NULL OR length(client) = " +
+      "64), stamp TEXT CHECK (stamp IS NULL OR length(stamp) <= 1024), request TEXT CHECK " +
+      "(request IS NULL OR length(request) = 64), unattended INTEGER NOT NULL CHECK " +
+      "(unattended IN (0, 1)), mail TEXT CHECK (mail IS NULL OR length(mail) = 36), " +
+      "cancel_requested INTEGER NOT NULL DEFAULT 0 CHECK (cancel_requested IN (0, 1)), " +
+      "requests INTEGER NOT NULL DEFAULT 0 CHECK (requests >= 0), tokens INTEGER NOT NULL " +
+      "DEFAULT 0 CHECK (tokens >= 0), cost INTEGER NOT NULL DEFAULT 0 CHECK (cost >= 0), " +
+      "last_seq INTEGER NOT NULL DEFAULT 0 CHECK (last_seq >= 0), result TEXT CHECK (result " +
+      "IS NULL OR length(CAST(result AS BLOB)) <= 16384), result_cut INTEGER NOT NULL " +
+      "DEFAULT 0 CHECK (result_cut IN (0, 1)), error TEXT CHECK (error IS NULL OR " +
+      "length(CAST(error AS BLOB)) <= 1024), code TEXT CHECK (code IS NULL OR length(code) " +
+      "BETWEEN 1 AND 64), exit_code INTEGER, created_at REAL NOT NULL, started_at REAL, " +
+      "settled_at REAL, lease_id TEXT CHECK (lease_id IS NULL OR length(lease_id) = 32), " +
+      "epoch INTEGER, beat_at REAL, sandbox_ms INTEGER CHECK (sandbox_ms IS NULL OR " +
+      "sandbox_ms >= 0), held TEXT CHECK (held IS NULL OR (held IN ('line', 'place') AND " +
+      "state = 'waiting')), CHECK ((source IS NULL) = (place IS NULL) AND (credential IS " +
+      "NULL) = (place IS NULL) AND (place IS NOT NULL OR state NOT IN ('queued', " +
+      "'running'))), CHECK ((state IN ('waiting', 'queued', 'running')) = (settled_at IS " +
+      "NULL)), CHECK (state NOT IN ('queued', 'running') OR (lease_id IS NOT NULL AND epoch " +
+      "IS NOT NULL AND beat_at IS NOT NULL)), CHECK (initiator != 'client' OR client IS NOT " +
+      "NULL), CHECK (initiator != 'owner' OR client IS NULL))",
+    "INSERT INTO runs (seq, id, agent, conversation, source, credential, place, model, " +
+      "state, initiator, client, stamp, request, unattended, mail, cancel_requested, " +
+      "requests, tokens, cost, last_seq, result, result_cut, error, code, exit_code, " +
+      "created_at, started_at, settled_at, lease_id, epoch, beat_at, sandbox_ms, held) " +
+      "SELECT seq, id, agent, conversation, CASE WHEN state = 'waiting' THEN NULL ELSE " +
+      "source END, CASE WHEN state = 'waiting' THEN NULL ELSE credential END, CASE WHEN " +
+      "state = 'waiting' THEN NULL ELSE place END, CASE WHEN state = 'waiting' THEN NULL " +
+      "ELSE model END, state, initiator, client, stamp, request, unattended, mail, " +
+      "cancel_requested, requests, tokens, cost, last_seq, result, result_cut, error, code, " +
+      "exit_code, created_at, started_at, settled_at, lease_id, epoch, beat_at, sandbox_ms, " +
+      "CASE WHEN sandbox_wait = 1 THEN 'line' END FROM runs_old",
+    "DELETE FROM sqlite_sequence WHERE name = 'runs'",
+    "INSERT INTO sqlite_sequence (name, seq) SELECT 'runs', seq FROM sqlite_sequence WHERE " +
+      "name = 'runs_old'",
+    "DROP TABLE runs_old",
+    "CREATE UNIQUE INDEX runs_by_request ON runs (request) WHERE request IS NOT NULL",
+    "CREATE INDEX runs_live ON runs (state) WHERE state IN ('queued', 'running')",
+    "CREATE INDEX runs_by_conversation ON runs (conversation, seq)",
+    "CREATE INDEX runs_waiting ON runs (seq) WHERE state = 'waiting'",
+    "CREATE INDEX runs_settled ON runs (settled_at, seq) WHERE settled_at IS NOT NULL",
+    "CREATE TRIGGER runs_live_full BEFORE INSERT ON runs WHEN (SELECT COUNT(*) FROM runs " +
+      "WHERE state IN ('queued', 'running')) >= 1000 BEGIN SELECT RAISE(ABORT, 'runs_full: " +
+      "1000 runs are live'); END",
+    "CREATE TRIGGER runs_settled_once BEFORE UPDATE OF state ON runs WHEN OLD.state NOT IN " +
+      "('waiting', 'queued', 'running') BEGIN SELECT RAISE(ABORT, 'a run is settled once'); " +
+      "END",
+    "CREATE TRIGGER runs_kept BEFORE UPDATE OF seq, id, agent, conversation, initiator, " +
+      "client, stamp, request, unattended, mail, created_at ON runs BEGIN SELECT " +
+      "RAISE(ABORT, 'a run never changes what it was admitted as'); END",
+    "CREATE TRIGGER runs_source_kept BEFORE UPDATE OF source, credential, place ON runs " +
+      "WHEN OLD.state != 'waiting' BEGIN SELECT RAISE(ABORT, 'a run never changes what it " +
+      "was admitted as'); END",
+    "CREATE TRIGGER runs_logged_insert AFTER INSERT ON runs WHEN (SELECT capturing FROM log_capture) = 1 BEGIN INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', 'row', 'table', 'runs', 'row', json_object('seq', NEW.seq, 'id', NEW.id, 'agent', NEW.agent, 'conversation', NEW.conversation, 'source', NEW.source, 'credential', NEW.credential, 'place', NEW.place, 'model', NEW.model, 'state', NEW.state, 'initiator', NEW.initiator, 'client', NEW.client, 'stamp', NEW.stamp, 'request', NEW.request, 'unattended', NEW.unattended, 'mail', NEW.mail, 'cancel_requested', NEW.cancel_requested, 'requests', NEW.requests, 'tokens', NEW.tokens, 'cost', NEW.cost, 'last_seq', NEW.last_seq, 'result', NEW.result, 'result_cut', NEW.result_cut, 'error', NEW.error, 'code', NEW.code, 'exit_code', NEW.exit_code, 'created_at', NEW.created_at, 'started_at', NEW.started_at, 'settled_at', NEW.settled_at, 'epoch', NEW.epoch, 'beat_at', NEW.beat_at, 'sandbox_ms', NEW.sandbox_ms, 'held', NEW.held)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168; UPDATE log_capture SET capturing = 0, overflow = 1 WHERE capturing = 1 AND (bytes >= 71303168 OR (SELECT line FROM change_log WHERE seq = log_capture.last) = '{\"t\":\"wide\"}'); END",
+    "CREATE TRIGGER runs_logged_update AFTER UPDATE ON runs WHEN (SELECT capturing FROM log_capture) = 1 BEGIN INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', 'gone', 'table', 'runs', 'key', json_array(OLD.seq)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168 AND NOT (OLD.seq IS NEW.seq); INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', 'row', 'table', 'runs', 'row', json_object('seq', NEW.seq, 'id', NEW.id, 'agent', NEW.agent, 'conversation', NEW.conversation, 'source', NEW.source, 'credential', NEW.credential, 'place', NEW.place, 'model', NEW.model, 'state', NEW.state, 'initiator', NEW.initiator, 'client', NEW.client, 'stamp', NEW.stamp, 'request', NEW.request, 'unattended', NEW.unattended, 'mail', NEW.mail, 'cancel_requested', NEW.cancel_requested, 'requests', NEW.requests, 'tokens', NEW.tokens, 'cost', NEW.cost, 'last_seq', NEW.last_seq, 'result', NEW.result, 'result_cut', NEW.result_cut, 'error', NEW.error, 'code', NEW.code, 'exit_code', NEW.exit_code, 'created_at', NEW.created_at, 'started_at', NEW.started_at, 'settled_at', NEW.settled_at, 'epoch', NEW.epoch, 'beat_at', NEW.beat_at, 'sandbox_ms', NEW.sandbox_ms, 'held', NEW.held)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168; UPDATE log_capture SET capturing = 0, overflow = 1 WHERE capturing = 1 AND (bytes >= 71303168 OR (SELECT line FROM change_log WHERE seq = log_capture.last) = '{\"t\":\"wide\"}'); END",
+    "CREATE TRIGGER runs_logged_delete AFTER DELETE ON runs WHEN (SELECT capturing FROM log_capture) = 1 BEGIN INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', 'gone', 'table', 'runs', 'key', json_array(OLD.seq)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168; UPDATE log_capture SET capturing = 0, overflow = 1 WHERE capturing = 1 AND (bytes >= 71303168 OR (SELECT line FROM change_log WHERE seq = log_capture.last) = '{\"t\":\"wide\"}'); END",
+    "CREATE TRIGGER egress_reservations_run_charged AFTER UPDATE OF charge ON egress_reservations WHEN OLD.charge IS NULL AND NEW.charge IS NOT NULL BEGIN UPDATE runs SET requests = requests + 1, tokens = tokens + ((CASE WHEN NEW.charge IN ('held', 'unknown') THEN NEW.est_tokens WHEN NEW.charge IN ('succeeded', 'failed') THEN coalesce(NEW.tokens, 0) ELSE 0 END)), cost = cost + ((CASE WHEN NEW.charge IN ('held', 'unknown') THEN NEW.est_cost WHEN NEW.charge IN ('succeeded', 'failed') THEN coalesce(NEW.cost, 0) ELSE 0 END)) WHERE id = NEW.run; END",
+    "CREATE TRIGGER egress_reservations_run_recharged AFTER UPDATE OF charge, tokens, cost ON egress_reservations WHEN NEW.charge IS NOT NULL AND OLD.charge IS NOT NULL AND ((CASE WHEN NEW.charge IN ('held', 'unknown') THEN NEW.est_cost WHEN NEW.charge IN ('succeeded', 'failed') THEN coalesce(NEW.cost, 0) ELSE 0 END) != (CASE WHEN OLD.charge IN ('held', 'unknown') THEN OLD.est_cost WHEN OLD.charge IN ('succeeded', 'failed') THEN coalesce(OLD.cost, 0) ELSE 0 END) OR (CASE WHEN NEW.charge IN ('held', 'unknown') THEN NEW.est_tokens WHEN NEW.charge IN ('succeeded', 'failed') THEN coalesce(NEW.tokens, 0) ELSE 0 END) != (CASE WHEN OLD.charge IN ('held', 'unknown') THEN OLD.est_tokens WHEN OLD.charge IN ('succeeded', 'failed') THEN coalesce(OLD.tokens, 0) ELSE 0 END)) BEGIN UPDATE runs SET requests = requests + 0, tokens = tokens + ((CASE WHEN NEW.charge IN ('held', 'unknown') THEN NEW.est_tokens WHEN NEW.charge IN ('succeeded', 'failed') THEN coalesce(NEW.tokens, 0) ELSE 0 END) - (CASE WHEN OLD.charge IN ('held', 'unknown') THEN OLD.est_tokens WHEN OLD.charge IN ('succeeded', 'failed') THEN coalesce(OLD.tokens, 0) ELSE 0 END)), cost = cost + ((CASE WHEN NEW.charge IN ('held', 'unknown') THEN NEW.est_cost WHEN NEW.charge IN ('succeeded', 'failed') THEN coalesce(NEW.cost, 0) ELSE 0 END) - (CASE WHEN OLD.charge IN ('held', 'unknown') THEN OLD.est_cost WHEN OLD.charge IN ('succeeded', 'failed') THEN coalesce(OLD.cost, 0) ELSE 0 END)) WHERE id = NEW.run; END",
+    "CREATE TRIGGER runs_rung_by_policy AFTER UPDATE OF document ON owner_policy WHEN " +
+      "NEW.document != OLD.document BEGIN UPDATE runs SET held = NULL WHERE held = 'place'; END",
+    "CREATE TRIGGER runs_rung_by_signin AFTER INSERT ON engine_signins WHEN NEW.signed_in = " +
+      "1 BEGIN UPDATE runs SET held = NULL WHERE held = 'place'; END",
+    "CREATE TRIGGER runs_rung_by_signin_again AFTER UPDATE OF signed_in ON engine_signins " +
+      "WHEN NEW.signed_in = 1 AND OLD.signed_in = 0 BEGIN UPDATE runs SET held = NULL WHERE held = 'place'; END",
+    "CREATE TABLE client_signins (client TEXT NOT NULL CHECK (length(client) = 64), engine " +
+      "TEXT NOT NULL CHECK (length(engine) BETWEEN 1 AND 64), signed_in INTEGER NOT NULL " +
+      "CHECK (signed_in IN (0, 1)), checked_at REAL NOT NULL, changed_at REAL NOT NULL, " +
+      "PRIMARY KEY (client, engine)) WITHOUT ROWID",
+    "ALTER TABLE sandbox_leases DROP COLUMN signins",
+    "CREATE TRIGGER runs_rung_by_client_signin AFTER INSERT ON client_signins WHEN " +
+      "NEW.signed_in = 1 BEGIN UPDATE runs SET held = NULL WHERE held = 'place'; END",
+    "CREATE TRIGGER runs_rung_by_client_signin_again AFTER UPDATE OF signed_in ON " +
+      "client_signins WHEN NEW.signed_in = 1 AND OLD.signed_in = 0 BEGIN UPDATE runs SET held = NULL WHERE held = 'place'; END",
+    "CREATE TRIGGER runs_rung_by_connection AFTER UPDATE OF status ON connections WHEN " +
+      "NEW.status = 'active' AND OLD.status != 'active' BEGIN UPDATE runs SET held = NULL WHERE held = 'place'; END",
+    "CREATE TRIGGER runs_rung_by_control AFTER INSERT ON control_kept " +
+      "BEGIN UPDATE runs SET held = NULL WHERE held = 'place'; END",
+    "CREATE TRIGGER runs_rung_by_control_again AFTER UPDATE OF text ON control_kept WHEN " +
+      "NEW.text != OLD.text BEGIN UPDATE runs SET held = NULL WHERE held = 'place'; END",
+  ]),
+  // 39 (`notices.ts`; `untangle-2026-11/owner-notice-agent-text.md`): a refusal's notice
   // keeps the newest refusal's own words beside it as data (`said`), never inside the
   // notice's words, which are the platform's: a run's, a schedule's or a mail's refusal
   // can quote the agent's own files. Cut to a notice's characters, as `detail` is. Its
@@ -3079,6 +3203,13 @@ const PLACES_KEYED = "before a restore could bring a generation forward: migrati
   "each sign-in by its place and names each run's, which a generation's lines do not hold";
 
 /**
+ * Why no generation from before migration 38 can be brought forward. Declared before the
+ * cutover, when no owner keeps a generation (`untangle-2026-11/place-rule.md`).
+ */
+const RUNS_UNPLACED = "before a restore could bring a generation forward: migration 38 leaves " +
+  "a waiting run unplaced and names why it is held, which a generation's lines do not hold";
+
+/**
  * How a generation of an older schema is brought forward across each migration, one entry a
  * migration in `MIGRATIONS`' order (`restore.ts`; `untangle-2026-11/r-restore-schema.md`):
  * null where the migration changes no exported table (`export.ts` `exported`), so each line
@@ -3090,10 +3221,10 @@ const PLACES_KEYED = "before a restore could bring a generation forward: migrati
  * after the cutover strands every owner's kept generations, which is the founder's call.
  */
 /**
- * Why no generation from before migration 38 can be brought forward. Declared before the
+ * Why no generation from before migration 39 can be brought forward. Declared before the
  * cutover, when no owner keeps a generation (`untangle-2026-11/owner-notice-agent-text.md`).
  */
-const NOTICES_SAID = "before a restore could bring a generation forward: migration 38 adds " +
+const NOTICES_SAID = "before a restore could bring a generation forward: migration 39 adds " +
   "a refusal's own words beside its notice, which a generation's notice lines do not hold";
 
 export const FORWARD: readonly (string | null)[] = Object.freeze([
@@ -3134,7 +3265,8 @@ export const FORWARD: readonly (string | null)[] = Object.freeze([
   null,  // 35
   PLACES_KEYED,  // 36
   null,  // 37
-  NOTICES_SAID,  // 38
+  RUNS_UNPLACED,  // 38
+  NOTICES_SAID,  // 39
 ]);
 
 /**

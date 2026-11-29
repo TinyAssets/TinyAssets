@@ -60,7 +60,7 @@ in the bytes they take, a message has one recipient (the key holds it), the mail
 are within the ledger's ceilings rather than reserved out of them, and a grant's scopes are
 counted in bytes.
 
-**The worst case that ships is 4,652,365,725.5 bytes, 46.52% of the 10 GB: 347.6 MB under
+**The worst case that ships is 4,653,755,225.5 bytes, 46.54% of the 10 GB: 346.2 MB under
 half** (the sum of every term and the runtime's rows, `owner/guards/limits-audit.test.ts`).
 The rooms as rows (`rooms`, `room_members`, and `archive_purges` by room; owner migration 19,
 `untangle-2026-11/shapes.md`) take 27.2 MB of it at `maxRooms`.
@@ -281,7 +281,7 @@ bound lets the oldest go, the asker's own at its share, so none is refused for r
 | `contract/src/policy-document.ts` `POLICY_LIMITS.receiptsPerBucket` | 5,000 a bucket | policy receipts kept, and the action rules' decisions, a bucket of their own (`actions.ts`) | the oldest let go | technical ceiling | The 10 GB: guard terms `policy_receipts`, 65.0 MB, and `action_receipts`. Owner changes, agent proposals, refusals and action decisions each keep their own bucket, so a burst of refusals cannot displace the owner's change history; the current policy and outstanding approval cards have their own records. The action decisions are not exported (`owner/src/export.ts` `NOT_EXPORTED`), so neither an export nor a generation carries them, and a restored owner starts with none, until a migration may change an exported table. Share: the newest kept, about 21.7 MB a bucket, read newest first (`receiptsListed`, 50 a read). |
 | `owner/src/policy.ts` `MODEL_SOURCES_MAX` | 64 | sources a `models.sources` table names | a larger table refused | technical ceiling | Inside `maxDocument`, the one row every door reads. |
 | `owner/src/grants.ts` `GRANT_LIMITS.maxFreeClients` | 1,000 | clients recorded without an owner grant | the oldest free one forgotten (never refused) | technical ceiling | The 10 GB: guard terms `outside_clients`, `proposal_shares`. Share: one a thing another bound counts: every per-client term is costed at the clients (`outside_clients` 81.4 MB, `proposal_shares` 2.8 MB, `owner_keys` 2.9 MB, the sandbox's spans and live rows). A thousand free clients, the least recently seen let go, is far past the AI apps one owner connects. |
-| `owner/src/grants.ts` `GRANT_LIMITS.maxOwnerClients` | 1,000 | clients the owner set a grant for | the 1,001st grant refused | technical ceiling | As above. Share: as above; each an owner-set grant, a thousand far past the clients and keys one owner sets. |
+| `owner/src/grants.ts` `GRANT_LIMITS.maxOwnerClients` | 1,000 | clients the owner set a grant for | the 1,001st grant refused | technical ceiling | As above. Share: as above; each an owner-set grant, a thousand far past the clients and keys one owner sets. It bounds their sandboxes' sign-ins too (`client_signins`, guard term of that name): one row a client and engine whose record signs in, a revoke taking a client's, so never more than this times those engines and no report refused. |
 | `owner/src/grants.ts` `GRANT_LIMITS.maxScopesBytes` | 65,536 bytes | a grant's scopes as JSON | a larger grant refused | technical ceiling | The 10 GB, inside `outside_clients`; the schema's own check on the column. |
 | `contract/src/limits.ts` `MAX_KEYS` | 1,000 | live API keys an owner holds, counted in the mint's own unit (slice L's key store) | a 1,001st refused | technical ceiling | Each key's grant is an owner-set client: `maxOwnerClients`, held equal by a test. Guard term `owner_keys`, its rows bounded by the grants'. |
 | names and ids a caller gives (`text.ts` `name` 256 characters; a scope field 512; a display name 80; a history op 32; a lease holder 128; a connection's name 128; a model's id 200) | as listed | each name | a longer name refused | technical ceiling | The 10 GB: the guard costs every row at its validator's widest name. |
@@ -324,7 +324,7 @@ bound lets the oldest go, the asker's own at its share, so none is refused for r
 | `owner/src/file-search.ts` `SEARCH_QUERY_BYTES` | 1 MiB | a `search` query | a longer query refused | technical ceiling | The isolate's 128 MB: a query's word set takes about 15 bytes of heap a query byte (measured: 16 MiB, 2,643,546 words, 252 MB; 1 MiB, 182,760 words), so 1 MiB takes about 15 MB, inside the room `EGRESS_BODY_MAX`'s derivation leaves (about 44 MB). |
 | `owner/src/file-search.ts` `READ_DEFAULT_BYTES` | 64 KiB | a `file_read` window when none is asked | none: `max_bytes` asks up to a chunk | default | A size a model's context takes; the call may ask more. |
 | `owner/src/owner-do.ts` `file_read` and `fetch` window | 4 MiB | text one call answers | `next_offset` reads on | technical ceiling | One chunk, the files plane's own unit (`CHUNK_BYTES`), so one call holds at most one chunk in the object. |
-| `owner/src/notices.ts` `NOTICES_KEPT` | 1,000 | owner notices kept | the oldest let go | technical ceiling | The 10 GB: guard term `owner_notices`. Share: the newest kept, 9.7 MB (a detail, and for a refusal's notice the refusal's own words beside it, owner migration 38): the owner's notices are read newest first, each telling of a record kept elsewhere (a held card, a run's receipt, a file); a thousand is past what one owner reads back. |
+| `owner/src/notices.ts` `NOTICES_KEPT` | 1,000 | owner notices kept | the oldest let go | technical ceiling | The 10 GB: guard term `owner_notices`. Share: the newest kept, 9.7 MB (a detail, and for a refusal's notice the refusal's own words beside it, owner migration 39): the owner's notices are read newest first, each telling of a record kept elsewhere (a held card, a run's receipt, a file); a thousand is past what one owner reads back. |
 | `contract/src/limits.ts` `NOTICE_DETAIL` | 1,024 characters | a notice's detail, and a refusal's notice's `said` | a longer one cut | technical ceiling | Inside `owner_notices`; the full error stays in its source. |
 | `owner/src/runs.ts` `RUNS_KEPT` | 2,000 | settled runs kept as receipts | an older run's status is gone (its transcript and any delivered mail reply stay) | technical ceiling | The 10 GB: guard term `runs`, 90.4 MB with the live and waiting runs. One reader acts on a receipt: `Runs.resume` reads a held run's authority and conversation when the owner approves its call; with the receipt gone the approval still admits one retry, but the conversation does not resume (R5, `r5-resume-hooks.md` item 3). Share: the newest kept: settled receipts read newest first, and by `Runs.resume`. |
 | `contract/src/limits.ts` `RESULT_BYTES` | 16 KiB | a run's result on its receipt | a longer result kept cut, `result_cut` | technical ceiling | Inside `runs`. The whole result is in the engine's transcript, in the owner's files. |
@@ -336,7 +336,7 @@ bound lets the oldest go, the asker's own at its share, so none is refused for r
 | `contract/src/limits.ts` `QUEUE_ROWS` | 256 | inputs waiting for their conversations | one more refused `run_inputs_full` until a run settles | technical ceiling | The 10 GB: each waits as a `runs` row beside its input. Share: what waits at once: inputs waiting for their conversation's live run, within `QUEUE_BYTES`. |
 | `contract/src/limits.ts` `QUEUE_BYTES` | 6 MiB | the waiting inputs' bytes | as above | technical ceiling | The 10 GB: guard term `run_inputs`. Share: what waits at once, 9.8 MB: what the guard left under the half when it was sized, with every raise then proposed applied (`contract/src/limits.ts`). |
 | `contract/src/limits.ts` `ENGINE_SIGNINS` | 64 | sign-ins kept, an engine's at each place it signs in at (the owner's sandbox, a device) | a report past it fails loudly | technical ceiling | Guard term `engine_signins`. Share: one a thing another bound counts: one row an engine record at each place, past every CLI record at the sandbox; a device's rows are counted with the devices (`untangle/device-door`). |
-| `contract/src/limits.ts` `SIGNIN_LIST_CHARS` | 256 characters | a client's sandbox's signed-in engines | a longer report refused | technical ceiling | Inside `sandbox_leases`. |
+| `contract/src/limits.ts` `SIGNIN_LIST_CHARS` | 256 characters | the platform's sandbox's signed-in engines, comma-joined | a longer report refused | technical ceiling | Inside `platform_signins`; a client's sandbox's sign-ins are `client_signins` rows since migration 38. |
 | `contract/src/limits.ts` `SIGNIN_URL_MAX` | 8,000 characters | the vendor's sign-in URL a sign-in shows | a longer one refused, the sign-in ended `refused` | technical ceiling | RFC 9110 section 4.1: senders and recipients support URIs of at least 8,000 octets. Inside `sandbox_signins`. |
 | `contract/src/limits.ts` `SIGNIN_CODE_MAX` | 16 characters | the device code a sign-in shows | a longer one refused, the sign-in ended `refused` | technical ceiling | RFC 8628 section 6.1 keeps device codes short (8 recommended); every record's shape is within 16. |
 | `contract/src/limits.ts` `RUN_CONNECTORS_CHARS` | 2,048 characters | a run grant's connectors, as JSON | never reached: a grant holds distinct ids of the owner's live connections, which `maxConnections` bounds (the owner-bound guard holds their JSON within it); past it the grant's write fails loudly | technical ceiling | Inside `run_grants` (migration 22). |
@@ -450,13 +450,14 @@ in a making step (review M-a's 12.07 MiB); now 8 MiB in every run.
   `Egress.open`, each signal read from another isolate as the egress door reads it, and fails
   past the figure (2.35 to 2.39 MiB, 154 to 157 B a call, 2026-11-22), or when their ends at
   once take past a beat (`EGRESS_BEAT_S`) to reach their reads;
-- the owner Worker's resting baseline (`OWNER_BASELINE_BYTES`), 8 MiB: the leg measures the
+- the owner Worker's resting baseline (`OWNER_BASELINE_BYTES`), 11 MiB: the leg measures the
   isolate at rest with an owner object built, its SQLite migrated, one request served
-  (6.0 to 6.4 MiB) and fails past the figure. The doors' and files Worker's figures are
+  (6.0 to 6.4 MiB once; 7.96 MiB on main and 8.01 MiB with the place rule, 2026-11-29, past
+  the 8 MiB it was, so raised to keep a fifth free) and fails past the figure. The doors' and files Worker's figures are
   module-load floors only (7.28 and 0.73 MiB, `owner/memory/baselines.mjs`), for their own
   pools in PR 3b and PR 4.
 
-With one owner object, 74.7 MiB of 122.07 MiB: 47.4 MiB left, uncounted.
+With one owner object, 77.7 MiB of 122.07 MiB: 44.4 MiB left, uncounted.
 
 **Uncounted, named, never fitted:**
 - **Garbage V8 has not collected yet.** Sampled in production by the memory probe

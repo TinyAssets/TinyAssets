@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 import { OPEN, writeControl } from "../../ci/fixtures";
 import { staleRefusal } from "../../contract/src/control";
 import { until } from "../../ci/workerd";
-import { NO_SOURCE, RUN_ENDED } from "../src/runs";
+import { PLACE_WAITING, RUN_ENDED } from "../src/runs";
 import { WriteGate } from "../src/gate";
 import {
   NO_CODE_WANTED, NO_SIGNIN, SIGNIN_LIVE, SIGNIN_OFF, SIGNIN_UNREAD, Signins,
@@ -20,7 +20,8 @@ import {
 import { gated, type Gated } from "./gateway-support";
 import { MCP, MUSE, signedIn } from "./ledger-support";
 import {
-  defineAgent, ownerRun, recorder, runnerBinding, runnerSandbox, scripted, startOf, whileOut,
+  defineAgent, meteredFallback, ownerRun, ownerWaits, recorder, runnerBinding, runnerSandbox,
+  scripted, startOf, whileOut,
 } from "./runs-support";
 import { drainDue, failure, gateFor, OPEN_RECORD, signinRecord } from "./support";
 import type { SandboxSignin, SandboxStart } from "../../contract/src/sandbox";
@@ -165,6 +166,7 @@ describe("a sign-in", () => {
     const signin = await lastSignin(r);
     await defineAgent(r.stub, r.bind(), "main", { engine: "auto", scopes: [] });
     await r.connect("sk-ant-x");
+    await meteredFallback(r.stub, r.bind());
     const run = await r.stub.agentSubmit(r.bind(), { message: "go",
                                                                      client_send_id: "j-1" });
     const start = await startOf(r.stub, run.run_id);
@@ -188,6 +190,7 @@ describe("a sign-in", () => {
     const runner = runnerOfSignin(r, signin);
     await defineAgent(r.stub, r.bind(), "main", { engine: "auto", scopes: [] });
     await r.connect("sk-ant-x");
+    await meteredFallback(r.stub, r.bind());
     const run = await r.stub.agentSubmit(r.bind(), { message: "go",
                                                                      client_send_id: "k-1" });
     const start = await startOf(r.stub, run.run_id);
@@ -323,6 +326,39 @@ describe("a sign-in", () => {
     expect((await r.stub.signinList(r.bind())).signins.map(({ id }) => id)).toEqual([begun.id]);
   });
 
+  it("ends with the client's revoke, its lease given back and its sandbox told, and takes no " +
+     "report for a client whose grant no longer stands", async () => {
+    const r = await gated();
+    await client(r);
+    const { id } = await r.stub.signinStart(r.bind(), { engine: "claude-code",
+                                                        authority: MUSE.client }) as { id: string };
+    const signin = await lastSignin(r);
+    await r.stub.signinReport(runnerOfSignin(r, signin), { signins: [
+      { engine: "claude-code", signed_in: true }] });
+    expect(await r.sql("SELECT client FROM client_signins")).toEqual([{ client: MUSE.client }]);
+    // The revoke ends the sign-in the owner started there: no lease of the revoked client's
+    // sandbox lives on, and nothing it reported is kept.
+    await r.stub.grantRevoke(r.bind(), { client: MUSE.client });
+    expect((await r.stub.signinList(r.bind())).signins.map((each) => each.id)).not.toContain(id);
+    expect(await r.sql("SELECT authority FROM sandbox_leases")).toEqual([]);
+    expect((await recorder(r.stub)).signinCancels).toContainEqual({ authority: MUSE.client, id });
+    expect((await r.stub.noticeList(r.bind())).notices
+      .filter((notice) => notice.type === "signins_revoked").map((notice) => notice.detail))
+      .toEqual([`1 sign-in(s) you started in client ${MUSE.client}'s sandbox ended, as you ` +
+                "revoked that client."]);
+    expect(await r.sql("SELECT client FROM client_signins")).toEqual([]);
+    // Another owner's client signing in; its grant stops standing as a report is sent (here
+    // by its row alone, the sign-in's lease still live): the report records nothing.
+    const s2 = await gated();
+    await client(s2);
+    await s2.stub.signinStart(s2.bind(), { engine: "claude-code", authority: MUSE.client });
+    const again = await lastSignin(s2);
+    await s2.sql("UPDATE outside_clients SET mode = 'revoked' WHERE client = ?", MUSE.client);
+    expect(await s2.stub.signinReport(runnerOfSignin(s2, again), { signins: [
+      { engine: "claude-code", signed_in: true }] })).toEqual({ recorded: 0, lapsed: [] });
+    expect(await s2.sql("SELECT client FROM client_signins")).toEqual([]);
+  });
+
   it("signs a client's sandbox in only inside itself", async () => {
     const r = await gated();
     expect((await failure(() => r.stub.signinStart(r.bind(), { engine: "claude-code",
@@ -334,13 +370,13 @@ describe("a sign-in", () => {
     expect(signin.authority).toBe(MUSE.client);
     expect(await r.sql("SELECT authority FROM sandbox_leases"))
       .toEqual([{ authority: MUSE.client }]);
-    // Its presence lands on that sandbox's own lease, never the owner's engines.
+    // Its presence is that sandbox's own, never the owner's engines.
     await r.stub.signinReport(runnerOfSignin(r, signin), { signins: [
       { engine: "claude-code", signed_in: true }] });
     expect((await r.stub.signinList(r.bind())).engines
       .filter((each) => each.signed_in)).toEqual([]);
-    expect(await r.sql("SELECT signins FROM sandbox_leases"))
-      .toEqual([{ signins: "claude-code" }]);
+    expect(await r.sql("SELECT client, engine FROM client_signins"))
+      .toEqual([{ client: MUSE.client, engine: "claude-code" }]);
     // The owner's own sandbox may sign in beside it: one at a time a sandbox.
     await r.stub.signinStart(r.bind(), { engine: "claude-code" });
     expect((await r.stub.signinList(r.bind())).signins.map((each) => each.id)).toContain(id);
@@ -591,12 +627,8 @@ describe("the per-source switch, in the owner's object", () => {
     const off = r.bind({ control: signinRecord(["claude-code"]) });
     await defineAgent(r.stub, off, "coder", { engine: "codex",
                                               scopes: [] });
-    expect((await failure(() => ownerRun(r.stub, off, undefined, "coder"))).message)
-      .toBe(`${SIGNIN_OFF} (codex)`);
-    // Its record's own credentials, none named: refused too, never a silent key.
-    await defineAgent(r.stub, off, "plain", { engine: "codex", scopes: [] });
-    expect((await failure(() => ownerRun(r.stub, off, undefined, "plain"))).message)
-      .toBe(`${SIGNIN_OFF} (codex)`);
+    // Switched off, no plan can take its run: it waits, never a silent key.
+    await ownerWaits(r.stub, off, "coder");
     expect((await recorder(r.stub)).starts).toEqual([]);
     // `auto` passes over a signed-in plan whose switch is off.
     const { id } = await begun(r, "claude-code", [{ state: "open", url: CLAUDE_PAGE }]);
@@ -604,8 +636,7 @@ describe("the per-source switch, in the owner's object", () => {
       { engine: "codex", signed_in: true }] });
     await r.stub.signinCancel(r.bind(), { id });
     await defineAgent(r.stub, off, "main", { engine: "auto", scopes: [] });
-    expect((await failure(() => ownerRun(r.stub, off, undefined, "main"))).message)
-      .toBe(NO_SOURCE);
+    await ownerWaits(r.stub, off, "main");
     // Switched on (the record the binder hands), the same agent runs on the vendor's login.
     const on = r.bind({ control: signinRecord(["claude-code", "codex"]) });
     expect((await ownerRun(r.stub, on, undefined, "coder")).start)
@@ -636,12 +667,13 @@ describe("the runs lane's own read of the switches", () => {
     // The founder switches Claude Code off in the control record the object reads.
     await writeControl(env.CONTROL, { ...OPEN, signins: { "claude-code": false } });
     expect(await laneRuns(r, "main")).toEqual([]);
-    expect((await r.stub.noticeList(r.bind())).notices.map((notice) => notice.detail))
-      .toContainEqual(expect.stringContaining("signin_off"));
-    // Switched on again, the lane's next schedule runs on it.
+    expect((await r.stub.noticeList(r.bind())).notices.map((notice) => notice.type))
+      .toContain(PLACE_WAITING);
+    // Switched on again, the record the lane keeps rings the run that waited, and it and the
+    // lane's next schedule run on it.
     await writeControl(env.CONTROL, { ...OPEN, signins: { "claude-code": true } });
     expect((await laneRuns(r, "main")).map((start) => [start.engine, start.credential]))
-      .toEqual([["claude-code", "vendor_login"]]);
+      .toEqual([["claude-code", "vendor_login"], ["claude-code", "vendor_login"]]);
   });
 
   it("runs on the object's copy when the lane reads a text that is no record, and on a " +
@@ -657,14 +689,15 @@ describe("the runs lane's own read of the switches", () => {
     await writeControl(env.CONTROL, { ...OPEN, tiers: { free: 5 },
                                       signins: { "claude-code": false } });
     expect(await laneRuns(r, "main")).toHaveLength(1);
-    expect((await r.stub.noticeList(r.bind())).notices.map((notice) => notice.detail))
-      .toContainEqual(expect.stringContaining("signin_off"));
-    // Switched back on, then off with a typo: the switch doesn't read, so it is off, never the
-    // copy's on, though Claude Code's record's verdict allows it.
+    expect((await r.stub.noticeList(r.bind())).notices.map((notice) => notice.type))
+      .toContain(PLACE_WAITING);
+    // Switched back on, the run that waited and the next schedule's run on it; then off with a
+    // typo: the switch doesn't read, so it is off, never the copy's on, though Claude Code's
+    // record's verdict allows it.
     await writeControl(env.CONTROL, { ...OPEN, signins: { "claude-code": true } });
-    expect(await laneRuns(r, "main")).toHaveLength(2);
+    expect(await laneRuns(r, "main")).toHaveLength(3);
     await writeControl(env.CONTROL, { ...OPEN, signins: { "claude-code": "off" } });
-    expect(await laneRuns(r, "main")).toHaveLength(2);
+    expect(await laneRuns(r, "main")).toHaveLength(3);
     expect(JSON.parse((await r.sql("SELECT text FROM control_kept"))[0]!.text as string))
       .toMatchObject({ signins: false });
   });
@@ -706,6 +739,7 @@ describe("the past runs", () => {
     const r = await gated();
     await defineAgent(r.stub, r.bind(), "main", { engine: "auto", scopes: [] });
     await r.connect("sk-ant-x");
+    await meteredFallback(r.stub, r.bind());
     const ids: string[] = [];
     for (let i = 0; i < 3; i += 1) {
       const run = await r.stub.agentSubmit(r.bind(), {
@@ -730,6 +764,7 @@ describe("the past runs", () => {
     const r = await gated();
     await defineAgent(r.stub, r.bind(), "main", { engine: "auto", scopes: [] });
     await r.connect("sk-ant-x");
+    await meteredFallback(r.stub, r.bind());
     const owners = await r.stub.agentSubmit(r.bind(), {
       message: "mine", client_send_id: "o-1" });
     await client(r);

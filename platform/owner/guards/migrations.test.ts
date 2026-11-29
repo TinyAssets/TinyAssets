@@ -91,8 +91,8 @@ describe("no REPLACE against an exported table (review L5-2)", () => {
  * it is of. A shape is one schema's: changed with no migration, two generations of one schema
  * would read two ways. Pinned again, with its count, at each new migration.
  */
-const EXPORT_SHAPE = { schema: 38, sha256:
-  "858adf2b9206ca602db256d0f5fd808cbb4f004a7ed679241df5c0267d52c6bb" };
+const EXPORT_SHAPE = { schema: 39, sha256:
+  "62aeaec6f933f5d5fbc32733a8f72aa35cf191527d91223b02839e43268768c8" };
 
 describe("every migration says how a generation from before it is brought forward", () => {
   it("one entry a migration, null only where its text names no exported table, nor reaches " +
@@ -100,17 +100,21 @@ describe("every migration says how a generation from before it is brought forwar
     expect(FORWARD).toHaveLength(MIGRATIONS.length);
     const exportedTables = new Set(Object.keys(exported()));
     const tables = [...exportedTables, ...Object.keys(NOT_EXPORTED)];
-    // Each table's triggers' writes, from every trigger a migration made: a write to a table
-    // reaches what they write, as `file_scope_chunks_removed` reaches `file_chunks`.
-    const writes = new Map<string, string[]>();
-    for (const sql of MIGRATIONS.flat()) {
-      const on = /^CREATE TRIGGER \w+ [^;]*? ON (\w+)/.exec(sql)?.[1];
-      if (on !== undefined) {
-        writes.set(on, [...writes.get(on) ?? [], ...[...sql.slice(sql.indexOf(" BEGIN "))
-          .matchAll(/\b(?:UPDATE|INTO|DELETE FROM)\s+(\w+)/g)].map((write) => write[1]!)]);
+    // Each table's triggers' writes, from every trigger a migration made up to and with
+    // `at`'s (a later one never fires in it): a write to a table reaches what they write, as
+    // `file_scope_chunks_removed` reaches `file_chunks`.
+    const writesBy = (at: number) => {
+      const writes = new Map<string, string[]>();
+      for (const sql of MIGRATIONS.slice(0, at + 1).flat()) {
+        const on = /^CREATE TRIGGER \w+ [^;]*? ON (\w+)/.exec(sql)?.[1];
+        if (on !== undefined) {
+          writes.set(on, [...writes.get(on) ?? [], ...[...sql.slice(sql.indexOf(" BEGIN "))
+            .matchAll(/\b(?:UPDATE|INTO|DELETE FROM)\s+(\w+)/g)].map((write) => write[1]!)]);
+        }
       }
-    }
-    const reached = (from: string[]): Set<string> => {
+      return writes;
+    };
+    const reached = (from: string[], writes: Map<string, string[]>): Set<string> => {
       const seen = new Set(from);
       for (const table of seen) {
         (writes.get(table) ?? []).forEach((write) => seen.add(write));
@@ -123,18 +127,19 @@ describe("every migration says how a generation from before it is brought forwar
       migration.some((sql) => sql.startsWith(`CREATE TABLE ${table} (`));
     const named = MIGRATIONS.flatMap((migration, at) => FORWARD[at] !== null ? []
       : [...reached(tables.filter((table) => migration.some((sql) =>
-          new RegExp(`\\b${table}\\b`).test(sql))))].filter((table) => exportedTables.has(table)
+          new RegExp(`\\b${table}\\b`).test(sql))), writesBy(at))]
+        .filter((table) => exportedTables.has(table)
           && !(makes(migration, table)
                && !MIGRATIONS.slice(0, at).some((before) => makes(before, table))))
         .map((table) => `migration ${at + 1} names or reaches ${table}`));
     expect(named).toEqual([]);
   });
 
-  it("brings a generation forward from schema 38 on (migration 38 keeps a refusal's words " +
+  it("brings a generation forward from schema 39 on (migration 39 keeps a refusal's words " +
      "beside its notice), and none before it or newer than the code", () => {
     const schemas = Array.from({ length: MIGRATIONS.length + 1 }, (_, at) => at + 1);
     expect(schemas.filter((schema) => unforwardable(schema) === null))
-      .toEqual(schemas.filter((schema) => schema >= 38 && schema <= MIGRATIONS.length));
+      .toEqual(schemas.filter((schema) => schema >= 39 && schema <= MIGRATIONS.length));
   });
 
   it("holds the export's shape to the schema it is of", () => {

@@ -1,0 +1,5 @@
+{
+  "about": "What each place TinyAssets runs itself can do (ADR-040 decision 4), from the one vocabulary work's needs name (contract/src/placement.ts CAN): tinyassets (it reaches the door over MCP), shell, repo, browse, long_runs, and local (the owner's own files and apps). A platform fact, which no owner file overrides. A vendor's own agent says what it can do in its wake record (wake-kinds.json).",
+  "device": ["tinyassets", "shell", "repo", "browse", "long_runs", "local"],
+  "sandbox": ["tinyassets", "shell", "repo", "browse", "long_runs"]
+}
