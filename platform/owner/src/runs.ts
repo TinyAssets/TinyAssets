@@ -113,6 +113,7 @@ import type { Account, Call, Door, DoorUnits, ObjectReads } from "./door";
 import type { OwnerEnv } from "./env";
 import type { Launcher } from "./launch";
 import type { PostGate } from "../../contract/src/run-events";
+import type { Notices } from "./notices";
 import type { Relay } from "./relay";
 import type { Binding, Origin } from "../../contract/src/binding";
 import type { Bodies, Placed } from "./bodies";
@@ -727,17 +728,27 @@ export function placeHeldRung(sql: OwnerStorage["sql"]): void {
   sql.exec("UPDATE runs SET held = NULL WHERE held = 'place'");
 }
 
+/** The owner's notice of a sign-in let go as the object started (`objectStarted`). */
+export const SIGNIN_UNCHECKED = "signin_unchecked";
+
 /**
  * In the object's start's unit, whose code may be a new deploy's: every sign-in kept of an
  * engine whose record no longer signs in let go (the owner's places' and each client's
- * sandbox's), so they stay one an engine that does, and every run held for a place rung.
+ * sandbox's), so they stay one an engine that does, the owner told once an engine of its own
+ * that went (`SIGNIN_UNCHECKED`); then every run held for a place rung.
  */
-export function objectStarted(sql: OwnerStorage["sql"]): void {
+export function objectStarted(sql: OwnerStorage["sql"], notices: Pick<Notices, "once">,
+                              now: number): void {
   for (const table of ["engine_signins", "client_signins"]) {
     for (const { engine } of sql.exec<{ engine: string }>(
       `SELECT DISTINCT engine FROM ${table}`).toArray()) {
       if (!signsIn(servedRecord(engine))) {
         sql.exec(`DELETE FROM ${table} WHERE engine = ?`, engine);
+        if (table === "engine_signins") {
+          notices.once(SIGNIN_UNCHECKED, `${engine}: this version of TinyAssets no longer ` +
+            "runs it on a sign-in, so its sign-in is no longer counted; check your sign-ins " +
+            "under Model sources", now);
+        }
       }
     }
   }
@@ -1457,7 +1468,8 @@ export class Runs {
             ? `no plan is known signed in inside ${authority}'s sandbox${alone} (its runner ` +
               "reports them only while a run is there; an engine its agent.json names is tried " +
               "there, and its start checks it)"
-          : `no plan you connected runs it in the sandbox${alone}${metered
+          : `no plan you connected runs it in the sandbox${alone} (a sign-in check under ` +
+            `Model sources finds one signed in there)${metered
             ? ", nor a key you let it use (a key may list only models an agent names)" : ""}`
         : `no ${kind === "main_push" ? "" : "pull-only "}main agent of yours takes runs yet`);
     // The key offered is for a name with no pin: a pin to a plan is the owner's one source.

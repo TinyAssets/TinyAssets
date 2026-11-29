@@ -427,7 +427,7 @@ describe("admission", () => {
       .map((notice) => notice.detail)).toEqual([
       "coder waits for a place that can run it: no main agent of yours takes runs yet; no " +
       "pull-only main agent of yours takes runs yet; no computer of yours is paired to take " +
-      "it; no plan you connected runs it in the sandbox unattended."]);
+      "it; no plan you connected runs it in the sandbox unattended (a sign-in check under Model sources finds one signed in there)."]);
     expect((await recorder(r.stub)).starts).toHaveLength(1);
     expect(schedule).toMatchObject({ agent: "coder", trigger: "at" });
   });
@@ -1228,7 +1228,8 @@ describe("auto and the owner's sign-ins", () => {
       .filter((notice) => notice.type === PLACE_WAITING).map((notice) => notice.detail)
       .reverse()).toEqual([
       "helper waits for a place that can run it: no main agent of yours takes runs yet; no " +
-      "computer of yours is paired to take it; no plan you connected runs it in the sandbox, " +
+      "computer of yours is paired to take it; no plan you connected runs it in the sandbox" +
+      " (a sign-in check under Model sources finds one signed in there), " +
       "nor a key you let it use (a key may list only models an agent names).",
       "named waits for a place that can run it: no main agent of yours takes runs yet; no " +
       `computer of yours is paired to take it; the key it is pinned to (${only}) is not ` +
@@ -1295,7 +1296,8 @@ describe("auto and the owner's sign-ins", () => {
     // With no choice of the owner's, a key's run would wait, and the preview says why.
     const waits = { waits: "engine waits for a place that can run it: no main agent of yours " +
       "takes runs yet; no computer of yours is paired to take it; no plan you connected runs " +
-      `it in the sandbox. Your Weaker (${key}) key could run it: let it whenever no plan can ` +
+      "it in the sandbox (a sign-in check under Model sources finds one signed in there). " +
+      `Your Weaker (${key}) key could run it: let it whenever no plan can ` +
       "(places.metered.fallback_agents), or pin it to this agent (places.sources)." };
     expect((await preview("engine")).attended).toEqual(waits);
     await meteredFallback(r.stub, r.bind());

@@ -99,7 +99,11 @@ found before each mechanism was built (Fact 14), the design chosen from it, and 
    client's logins; after review 6103071046, a revoke also ends each sign-in the owner started
    in that client's sandbox, its lease given back, a report for a client whose grant no longer
    stands records nothing, and the object's start lets go every sign-in kept of an engine whose
-   record no longer signs in, the owner's and the clients', so the rows stay that bound) in
+   record no longer signs in, the owner's and the clients', so the rows stay that bound. Its
+   cost: an owner's plan whose record a deploy stops signing in is no longer counted, and its
+   held runs read "no plan you connected runs it", so the owner is told once an engine
+   (`signin_unchecked`) and the words say a sign-in check finds one; a revoke that ends a
+   sign-in the owner was in tells them so (`signins_revoked`, after review 6103182951)) in
    place of the lease row's list (`sandbox_leases.signins`, dropped), as that sandbox keeps its logins.
    What is not a row rings in code (`placeHeldRung`): an agent's file (`placeRung`, the files'
    reaction) and the object's start, whose code may be a new deploy's. A restore of an older

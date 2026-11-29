@@ -342,6 +342,10 @@ describe("a sign-in", () => {
     expect((await r.stub.signinList(r.bind())).signins.map((each) => each.id)).not.toContain(id);
     expect(await r.sql("SELECT authority FROM sandbox_leases")).toEqual([]);
     expect((await recorder(r.stub)).signinCancels).toContainEqual({ authority: MUSE.client, id });
+    expect((await r.stub.noticeList(r.bind())).notices
+      .filter((notice) => notice.type === "signins_revoked").map((notice) => notice.detail))
+      .toEqual([`1 sign-in(s) you started in client ${MUSE.client}'s sandbox ended, as you ` +
+                "revoked that client."]);
     expect(await r.sql("SELECT client FROM client_signins")).toEqual([]);
     // Another owner's client signing in; its grant stops standing as a report is sent (here
     // by its row alone, the sign-in's lease still live): the report records nothing.

@@ -766,7 +766,7 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
       }
       await write(() => migrate(storage, MIGRATIONS));
       // This code may be a new deploy's: its records and orders (`objectStarted`).
-      await write(() => objectStarted(storage.sql));
+      await write(() => objectStarted(storage.sql, this.#notices, clock()));
       // From here on, a unit that writes (not a quiet one) marks the owner changed for the
       // nightly manifest.
       this.#gate.onChange((sql) => {

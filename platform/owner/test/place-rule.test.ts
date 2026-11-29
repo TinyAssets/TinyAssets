@@ -121,7 +121,8 @@ describe("every subscription before any metered source", () => {
     expect(waiting).toMatchObject({ engine: "auto", place: null, code: PLACE_WAITING });
     expect(await told(r, PLACE_WAITING)).toEqual([
       "keyish waits for a place that can run it: no main agent of yours takes runs yet; no " +
-      "computer of yours is paired to take it; no plan you connected runs it in the sandbox. " +
+      "computer of yours is paired to take it; no plan you connected runs it in the sandbox" +
+      " (a sign-in check under Model sources finds one signed in there). " +
       `Your Key (${key}) key could run it: let it whenever no plan can ` +
       "(places.metered.fallback_agents), or pin it to this agent (places.sources)."]);
     // The owner's plan signed in rings it: the lane's next pass runs it on the plan.
@@ -358,7 +359,7 @@ describe("a run held waiting", () => {
      "signs in, the owner's and each client's", async () => {
     const r = await gated();
     await claudePlan(r);
-    // A record a deploy removed, or one that no longer signs in (pi signs in with no login).
+    // An engine a deploy no longer runs on a sign-in, as pi has none.
     await r.sql("INSERT INTO engine_signins (engine, place, signed_in, checked_at, changed_at) " +
                 "VALUES ('pi', 'sandbox', 1, 1, 1)");
     await r.sql("INSERT INTO client_signins (client, engine, signed_in, checked_at, " +
@@ -368,6 +369,12 @@ describe("a run held waiting", () => {
     await r.stub.noticeList(r.bind());
     expect(await r.sql("SELECT engine FROM engine_signins")).toEqual([{ engine: "claude-code" }]);
     expect(await r.sql("SELECT engine FROM client_signins")).toEqual([{ engine: "claude-code" }]);
+    // The owner is told once of its own, and again of nothing at the next start.
+    const unchecked = ["pi: this version of TinyAssets no longer runs it on a sign-in, so its " +
+      "sign-in is no longer counted; check your sign-ins under Model sources"];
+    expect(await told(r, "signin_unchecked")).toEqual(unchecked);
+    await evictDurableObject(r.stub);
+    expect(await told(r, "signin_unchecked")).toEqual(unchecked);
   });
 
   it("takes every sign-in report the owner's clients can make: each client it may set a grant " +

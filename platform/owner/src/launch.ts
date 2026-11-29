@@ -102,6 +102,9 @@ export const NETWORK_RETRY_S = 30;
  */
 export const NARROWED_WITHIN_S = LEASE_TTL_S;
 
+/** The owner's notice of the sign-ins in a client's sandbox that its revoke ended. */
+export const SIGNINS_REVOKED = "signins_revoked";
+
 /** A run's settle code, and the owner's notice, when a narrowing was not in force in time. */
 export const NETWORK_UNCONFIRMED = "network_unconfirmed";
 
@@ -389,12 +392,19 @@ export class Launcher implements RunHost {
    */
   clientRevoked(client: string): void {
     this.runs.clientRevoked(client);
-    for (const row of this.#o.signins.list().filter((one) => one.authority === client)) {
+    const signins = this.#o.signins.list().filter((one) => one.authority === client);
+    for (const row of signins) {
       this.#o.signins.end(row.id);
       this.leaseFreed(row.lease_id, row.epoch);
       void this.stopAfter(() => this.#o.sandbox.signinCancel({ authority: row.authority,
-                                                                id: row.id }));
+                                                                id: row.id }))
+        .catch(() => console.error("a revoked client's sign-in's cancel did not reach the " +
+                                   "sandbox"));
       this.#o.relay.settled(row.id);
+    }
+    if (signins.length > 0) {
+      this.#o.notices.add(SIGNINS_REVOKED, `${signins.length} sign-in(s) you started in client ${
+        client}'s sandbox ended, as you revoked that client.`, clock());
     }
   }
 
