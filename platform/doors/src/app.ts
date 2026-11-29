@@ -27,7 +27,7 @@ import { answerJson } from "./answers";
 import {
   type Bound, bindOwner, bindOwnerGrant, bindSignOut, bindTicket, socketRequest, withAccount,
 } from "./binder";
-import { FIRST_PARTY_CLIENTS } from "./config";
+import { firstPartyClient } from "./config";
 import type { DoorsEnv } from "./env";
 import { APP_RESOURCE, MCP_RESOURCE } from "../../contract/src/identity";
 import { type ControlRead, gating, requireFresh } from "../../contract/src/control";
@@ -474,7 +474,7 @@ async function ownerToken(env: DoorsEnv, token: string | null) {
     return outside === null ? failure(401, "sign in required")
                             : failure(403, OUTSIDE_CREDENTIAL);
   }
-  if (!FIRST_PARTY_CLIENTS.includes(app.clientId)) {
+  if (!firstPartyClient(app.clientId)) {
     return failure(403, OUTSIDE_CREDENTIAL);
   }
   return app;

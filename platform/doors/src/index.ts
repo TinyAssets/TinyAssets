@@ -10,6 +10,7 @@
 import { QUEUES } from "../../contract/src/queue-names";
 
 import { canaryClock } from "./canary-clock";
+import { controlWatch } from "./control";
 import type { DoorsEnv } from "./env";
 import { serve, versioned } from "./doors";
 import { ringQueue } from "./ring";
@@ -43,7 +44,16 @@ export default Object.freeze({
     }
     throw new Error(`the doors consume no queue ${JSON.stringify(batch.queue)}`);
   },
-  // The platform canary's clock, the config's one schedule (`canary-clock.ts`).
-  scheduled: (controller: ScheduledController, env: DoorsEnv): Promise<void> =>
-    canaryClock(env, controller.scheduledTime),
+  // The config's one schedule, the clock: the platform canary's dispatch (`canary-clock.ts`)
+  // and the control record's watch (`control.ts`), each run whatever the other does, the tick
+  // failing with the first that fails.
+  scheduled: async (controller: ScheduledController, env: DoorsEnv): Promise<void> => {
+    const ticks = await Promise.allSettled([canaryClock(env, controller.scheduledTime),
+                                            controlWatch(env, controller.scheduledTime)]);
+    for (const tick of ticks) {
+      if (tick.status === "rejected") {
+        throw tick.reason;
+      }
+    }
+  },
 });

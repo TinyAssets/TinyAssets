@@ -1,0 +1,16 @@
+// The window's one way to the app (`window.ts`): what it shows, and the owner's four acts.
+// A sandboxed preload is CommonJS, and the main process answers only the app's own page.
+"use strict";
+const { contextBridge, ipcRenderer } = require("electron");
+
+contextBridge.exposeInMainWorld("tinyassets", {
+  view: () => ipcRenderer.invoke("desktop:view"),
+  signIn: () => ipcRenderer.invoke("desktop:sign-in"),
+  cancel: () => ipcRenderer.invoke("desktop:cancel"),
+  signOut: () => ipcRenderer.invoke("desktop:sign-out"),
+  openApp: () => ipcRenderer.invoke("desktop:open-app"),
+  onChanged: (callback) => {
+    ipcRenderer.removeAllListeners("desktop:changed");
+    ipcRenderer.on("desktop:changed", () => callback());
+  },
+});

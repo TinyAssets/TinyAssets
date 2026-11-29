@@ -837,10 +837,12 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     the egress-host doors admitting a device key plus the run's secret under it; the commands
     down the link, each with its caller; the owner's rules on the device, editable there, as
     the app says (`untangle/device-runner`).
-  - [ ] PL6, the desktop app before the cutover (founder, 2026-11-28): the Electron
-    `desktop-app` hosts the runner, Morphy-like; its sign-in through the platform's auth
-    session (Step 19's desktop shell twin, list3 P33, moves here); pairing, keep-awake by the
-    owner's setting, and folder grants one at a time (`untangle/desktop-app`).
+  - [ ] PL6, the desktop app before the cutover (founder, 2026-11-28): the Electron app
+    (`platform/desktop/`) hosts the runner, Morphy-like; its sign-in through the platform's auth
+    session (Step 19's desktop shell twin, list3 P33, moves here; done with the shell and its
+    read-only window in `untangle/desktop-app`, `desktop-app.md`); pairing, keep-awake by the
+    owner's setting, folder grants one at a time and the release, each owed there with its
+    branch.
   - [ ] PL7, unattended work placed by the rule: schedules and mail to the owner's own
     agents offered to main agents by the unattended orders, `due`, an unread delivery offered
     on at its `due`, a device-only source waiting with one catch-up for the newest missed time
@@ -922,8 +924,8 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     cap in Worker and runner source to `limits-audit.md` (`untangle/limits-guard`).
   - [x] 12. A run past the tier's sandboxes or E2B's ceiling waits with a clear message. Merged
     into PL1 (`untangle/place-shapes`, done: `place-shapes.md`).
-  - [ ] 13. An unreadable control record served from the last good copy, only the writes that
-    need a fresh one refused (`untangle/control-last-good`).
+  - [x] 13. An unreadable control record served from the last good copy, only the writes that
+    need a fresh one refused (`untangle/control-last-good`, done: `control-last-good.md`).
   - [x] 14. A Cloudflare-side kill switch beside the GitHub one (`untangle/kill-switch-cloudflare`,
     done: `kill-switch-cloudflare.md`; its stage toggle is owed live there).
   - [ ] 15. Gradual deploys: a percentage, the canary the promote gate, and a rollback mode but

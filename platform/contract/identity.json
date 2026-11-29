@@ -5,8 +5,10 @@
              "/authorize*", "/oauth/*", "/.well-known/oauth-*"],
   "mcp": "/mcp",
   "signin": { "authorize": "/authorize", "callback": "/oauth/upstream/callback" },
-  "first_party": { "client": "/oauth/clients/web.json", "redirect": "/app/signed-in",
-                   "resource": "/app" },
+  "first_party": { "resource": "/app", "clients": {
+    "web": { "client": "/oauth/clients/web.json", "redirect": "/app/signed-in" },
+    "desktop": { "client": "/oauth/clients/desktop.json",
+                 "redirect": "http://127.0.0.1/signed-in" } } },
   "connect_callback": "/oauth/connect/callback",
   "connected": "/app/connected",
   "hook": "/hooks/e2b/lifecycle",

@@ -184,9 +184,9 @@ run's secret". Both need a run live at a device, which only PL5 makes:
   secret: its MCP door, model calls, events and sync (`untangle/device-runner`).
 - [ ] The commands down the link (launch, cancel, the sign-in check), each with its caller
   (`untangle/device-runner`).
-- [ ] The desktop app pairs: asks on its first-party token, opens `verification_uri_complete`,
-  polls at `interval`, keeps the key in `safeStorage`, keeps its socket with a 30 s ping
-  (`untangle/desktop-app`).
+
+The desktop app's side of the pairing is owed in `desktop-app.md`, its line corrected here to
+name its own branch (`untangle/desktop-pairing`): PL4 built the doors and the object's half.
 
 ## How it was proved
 

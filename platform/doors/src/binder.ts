@@ -37,7 +37,7 @@ import { principal } from "../../contract/src/text";
 import type { Vendor } from "../../contract/src/apps";
 import { LEASE_LIVED, verifyToken } from "../../contract/src/routing-mac";
 
-import { FIRST_PARTY_CLIENTS, foreignIssuers, ISSUER, ownerIssuer,
+import { firstPartyClient, foreignIssuers, ISSUER, ownerIssuer,
 } from "./config";
 import type { DoorsEnv } from "./env";
 import { APP_RESOURCE, MCP_RESOURCE } from "../../contract/src/identity";
@@ -306,11 +306,11 @@ export function bindRun(env: DoorsEnv, owner: string, tokenHash: string, generat
 
 /**
  * An account's or an inbound event's binding with the platform control record as the doors
- * read it to gate the call (`control.ts`): the record itself (`freshRecord`; null for none or
- * a malformed one, and the object then drops its copy), which the object keeps as its one copy
- * and reads its tier numbers and its switched-on sign-ins from (`admission.ts`,
- * `signins.ts`). No request names it. A record served from the doors' kept copy hands none
- * (`FRESH_ONLY`): the object keeps its own and starts no sign-in. Both kinds' parsers take it
+ * read it to gate the call (`control.ts`): the record itself (`freshRecord`; null for none,
+ * and the object then drops its copy), which the object keeps as its one copy and reads its
+ * tier numbers and its switched-on sign-ins from (`admission.ts`, `signins.ts`). No request
+ * names it. A record not read whole (served from the doors' kept copy, or malformed) hands
+ * none (`FRESH_ONLY`): the object keeps its own and starts no sign-in. Both kinds' parsers take it
  * as the doors read it, so the binding stays its kind.
  */
 export function withAccount<B extends AccountBinding | InboundBinding>(
@@ -409,9 +409,9 @@ export function bindPlatformFor(env: DoorsEnv, owner: string): Bound {
  * caller (`PLATFORM_CALLER`) with the bundle whose message the consumer verified under
  * `IMPORT_KEY`, and the control record as `read` (`freshRecord`), whose tier numbers the
  * files plane's quota reads, as every account door's binding carries it: none when it was not
- * read fresh, so an outage keeps the copy the owner's object holds. The import passes no gate:
- * it runs dark, before `routes`. The owner's object takes it at its import doors alone, and
- * only while the owner is pending.
+ * read whole, so an outage or a malformed record keeps the copy the owner's object holds. The
+ * import passes no gate: it runs dark, before `routes`. The owner's object takes it at its
+ * import doors alone, and only while the owner is pending.
  */
 export function bindImport(env: DoorsEnv, owner: string, bundle: string,
                            read: ControlRead): Bound {
@@ -443,7 +443,7 @@ export async function bindSignIn(env: DoorsEnv, signIn: SignIn): Promise<Bound> 
 
 function appOwner(token: ValidatedAccessToken<unknown>): string {
   const props = token.props as Partial<AppProps> | null;
-  if (token.audience !== APP_RESOURCE || !FIRST_PARTY_CLIENTS.includes(token.clientId)
+  if (token.audience !== APP_RESOURCE || !firstPartyClient(token.clientId)
       || typeof props !== "object" || props === null || props.kind !== "app") {
     throw new Error("an owner binding needs a first-party token");
   }

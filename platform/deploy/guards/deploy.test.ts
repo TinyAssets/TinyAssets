@@ -1171,7 +1171,8 @@ describe("the deploy kit's facts", () => {
       const w = world({ held: true });
       w.kv.set(`${CONTROL_NS}/${CONTROL_KEY}`, held);
       await expect(runMode(w, "dark", ["--yes"])).rejects.toThrow(
-        `the control record is one no reader takes: ${held}; every gate reads it closed until ` +
+        `the control record is one no reader takes whole: ${held}; every reader serves it a ` +
+        "part at a time over its last good copy, and refuses the acts that need it fresh, until " +
         "the control mode's --replace gives the whole record");
       expect(w.kv.get(`${CONTROL_NS}/${CONTROL_KEY}`)).toBe(held);
     }
@@ -3049,9 +3050,15 @@ describe("the rollout record and mode rollback", () => {
         `node canary.ts${closed}`, `node canary.ts${closed}`,
         `node canary.ts --side doors${closed}`]);
     }
-    // A record no reader takes, or none, is not known to admit no owner: the key is owed.
+    // A record no reader takes whole has its gates read as every reader reads them: the dark
+    // record's beside a typo in its tiers admits no owner. A text that is no record, or none,
+    // is not known to admit no owner: the key is owed.
     const w = world({ held: true });
     await runMode(w, "dark", ["--yes"], RUN);
+    w.events.splice(0);
+    w.kv.set(`${CONTROL_NS}/${CONTROL_KEY}`, JSON.stringify({ ...DARK, tiers: { free: 5 } }));
+    await runMode(w, "rollback", ["--yes", "--record", "7001"], RUN);
+    expect(canaries(w)).toEqual(["node canary.ts --closed"]);
     for (const record of ["off\n", undefined]) {
       w.events.splice(0);
       if (record === undefined) {
@@ -4579,7 +4586,9 @@ describe("the operator path's modes", () => {
     await expect(runMode(w, "control", ["--yes", "--set", "outside=on"])).rejects.toThrow(
       "the control record read back is not the one written 120 s after Cloudflare answered " +
       `its PUT 200, so the write landed: KV answers ${JSON.stringify(DARK)}, a write since or ` +
-      "a copy KV still serves. Run the plan again");
+      "a copy KV still serves. Run the plan again, which reads what KV answers then, before " +
+      "writing it again (its read goes through the same cache: if it still shows the record " +
+      "from before this write, run it again)");
     // Written once, read back every 5 s for 120 s: never written again.
     expect(writes(w).filter(writesControl)).toHaveLength(1);
     expect(w.events.filter((event) => event.startsWith("sleep "))).toEqual(
