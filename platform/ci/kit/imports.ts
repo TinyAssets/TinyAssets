@@ -9,8 +9,9 @@
  * one is held by the path it resolves to, however it is spelled (`./../../owner/...`
  * included). Over the table lies the cutover layer (`cutover.ts`): the files the cutover's
  * manifest deletes may import one another, and a file that stays imports them only where the
- * manifest names the import. `ci/guards/isolation.test.ts` holds it over every file, with
- * what each workspace owes (`owed.ts`) the only exceptions.
+ * manifest names the import. Where a layer limits what it takes of a module (`names`), it
+ * takes only the names listed (`nameViolations`). `ci/guards/isolation.test.ts` holds it over
+ * every file, with what each workspace owes (`owed.ts`) the only exceptions.
  *
  * **Banned names** (`<workspace>/guards/rules.ts`, `ImportRules`). A workspace names what no
  * source of its own may use (an identifier, a private name or any string, template parts
@@ -516,6 +517,84 @@ function edgeViolations(layer: Layer, layers: readonly Layer[], from: string, ws
   return [...new Set(out)];
 }
 
+/**
+ * Each name `from` (held as `layer`) takes from a module whose names its layer limits
+ * (`Layer.names`) that the layer does not list, and each way it names such a module that
+ * takes every name: `<from> imports <name> from <module>`, or `<from> imports all of <module>`.
+ */
+function nameViolations(layer: Layer, from: string, source: string,
+                        has: (path: string) => boolean): string[] {
+  const limits = layer.names ?? {};
+  if (Object.keys(limits).length === 0) {
+    return [];
+  }
+  const limited = (specifier: string): readonly string[] | null => {
+    if (!specifier.startsWith("./") && !specifier.startsWith("../")) {
+      return null;
+    }
+    const to = landing(from, specifier, has);
+    return Object.hasOwn(limits, to) ? limits[to]! : null;
+  };
+  const out: string[] = [];
+  const all = (specifier: string) => {
+    out.push(`${from} imports all of ${landing(from, specifier, has)}`);
+  };
+  const each = (specifier: string, names: readonly string[], allowed: readonly string[]) => {
+    for (const name of names.filter((one) => !allowed.includes(one))) {
+      out.push(`${from} imports ${name} from ${landing(from, specifier, has)}`);
+    }
+  };
+  const visit = (node: ts.Node): void => {
+    const named = moduleNamed(node);
+    const specifier = named !== undefined && ts.isStringLiteralLike(named) ? named.text : null;
+    const allowed = specifier === null ? null : limited(specifier);
+    if (specifier !== null && allowed !== null) {
+      if (ts.isImportDeclaration(node)) {
+        const clause = node.importClause;
+        const bindings = clause?.namedBindings;
+        if (clause?.name !== undefined
+            || (bindings !== undefined && ts.isNamespaceImport(bindings))) {
+          all(specifier);
+        } else if (bindings !== undefined) {
+          each(specifier, bindings.elements.map((one) => (one.propertyName ?? one.name).text),
+               allowed);
+        }
+      } else if (ts.isExportDeclaration(node)) {
+        const clause = node.exportClause;
+        if (clause === undefined || !ts.isNamedExports(clause)) {
+          all(specifier);
+        } else {
+          each(specifier, clause.elements.map((one) => (one.propertyName ?? one.name).text),
+               allowed);
+        }
+      } else {
+        all(specifier);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(ts.createSourceFile(from, source, ts.ScriptTarget.Latest, false,
+                            KINDS[posix.extname(from)] ?? ts.ScriptKind.TS));
+  return [...new Set(out)];
+}
+
+/** The module `node` names, where it is an import, a re-export, `import()` or `require()`. */
+function moduleNamed(node: ts.Node): ts.Expression | undefined {
+  if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+    return node.moduleSpecifier;
+  }
+  if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) {
+    return node.moduleReference.expression;
+  }
+  if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) {
+    return node.argument.literal;
+  }
+  const loads = ts.isCallExpression(node)
+    && (node.expression.kind === ts.SyntaxKind.ImportKeyword
+        || (ts.isIdentifier(node.expression) && node.expression.text === "require"));
+  return loads ? node.arguments[0] : undefined;
+}
+
 /** The files alone that may import `to` (`SOLE_IMPORTERS`), or undefined for any other. */
 function importersOf(to: string): readonly string[] | undefined {
   return Object.hasOwn(SOLE_IMPORTERS, to) ? SOLE_IMPORTERS[to] : undefined;
@@ -580,6 +659,9 @@ export function layerProblems(inputs: LayerInputs): LayerReport {
     const ws = workspaceOf(path);
     for (const what of edgeViolations(placed[0]!, layers, path, ws, specifiers(path, source),
                                       has, workers, cutover, path)) {
+      violations.push({ workspace: ws ?? path.split("/")[0]!, what });
+    }
+    for (const what of nameViolations(placed[0]!, path, source, has)) {
       violations.push({ workspace: ws ?? path.split("/")[0]!, what });
     }
     if (placed[0]!.eager === true && runtimeLoads(path, source) > 0) {

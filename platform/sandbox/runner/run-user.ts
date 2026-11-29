@@ -96,8 +96,9 @@ export async function withRunUser<T>(rec: Served, name: string,
     home = await makeHome(SANDBOX, name, rec, opts.signedIn, opts.resumes);
     safeDirs("/", SANDBOX.systems, 0o755);
     remove(system);
-    // The one directory of the user's group, by which the dispatcher finds its run
-    // (`core/hooks.ts` `ownRun`): one a dead runner left for this user's last run goes.
+    // The one directory of the user's group, by which a file every run shares finds the
+    // dispatcher its run (`core/engine.ts` `dispatcherCommand`): one a dead runner left for
+    // this user's last run goes.
     for (const left of readdirSync(SANDBOX.systems)) {
       if (lstatSync(join(SANDBOX.systems, left), { throwIfNoEntry: false })?.gid === as.gid) {
         remove(join(SANDBOX.systems, left));

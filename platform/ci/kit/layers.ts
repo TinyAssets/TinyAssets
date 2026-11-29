@@ -54,6 +54,12 @@ export interface Layer {
   readonly inherits?: boolean;
   /** It loads no module at run time (`import()`, `require()`): what it runs, it imports. */
   readonly eager?: boolean;
+  /**
+   * Of a module it may import, by its path, the only names it may take from it. Any way of
+   * naming that module that takes every name (a default or namespace import, `export *`,
+   * `import x = require()`, `import()`, `require()`, a type imported by path) is refused.
+   */
+  readonly names?: Readonly<Record<string, readonly string[]>>;
 }
 
 /**
@@ -137,12 +143,15 @@ export const LAYERS: readonly Layer[] = Object.freeze([
   },
   {
     // What every place a run runs on runs (`core/layout.ts`), as whatever user it gives: never
-    // its shell (the sandbox's root, users, `lockDown` and envd commands), only the wire's
-    // documents and verbs, which any place's runner reads.
+    // its shell (the sandbox's root, users, `lockDown` and envd commands), and of the wire
+    // only the documents and verbs any place's runner reads, never the sandbox's root-only
+    // paths beside them (`STATE_DIR`, `INBOX`, `RUNNERS` and the rest).
     name: "the runner's core",
     files: ["platform/sandbox/runner/core/**", ...NOT_TESTS],
     may: ["platform/sandbox/runner/core/**", "platform/sandbox/runner/protocol.ts", ...CONTRACT,
           ...SOURCES, ...NOT_TESTS],
+    names: { "platform/sandbox/runner/protocol.ts": ["COMMAND", "COMMAND_MS", "StartDoc",
+                                                     "DocHook", "DocMcpServer"] },
   },
   {
     name: "the runner",
