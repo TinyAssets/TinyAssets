@@ -110,7 +110,7 @@ import { rehearsalRun } from "../../contract/src/import-message";
 import { Lifecycle } from "agents/lifecycle";
 import { DurableObject } from "cloudflare:workers";
 
-import { requestFields, takesRequest, takesStop } from "../../contract/src/doors";
+import { requestFields, requestFor, takesStop } from "../../contract/src/doors";
 import type { AnswerIn, DoorMethods, DoorRows } from "./door-map";
 import {
   type Binds, CALLER_BINDINGS, type CallerKind, type OwnerRow, ownerRow, ownerRows, type TakenBy,
@@ -961,8 +961,9 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
   #call(row: OwnerRow, binding: unknown, request: unknown, handler: Handled,
         lease: Lease, left: AbortSignal | null): Promise<unknown> {
     // The request's type is its handler's, held to the row's fields by the runner's fields
-    // step at run time, as `tsc` holds the handler to its row at `HANDLERS`.
-    const asked = (takesRequest(row) ? request : undefined) as never;
+    // step at run time, as `tsc` holds the handler to its row at `HANDLERS`; a door that takes
+    // none refuses a field sent to it (`requestFor`).
+    const asked = requestFor(row, request) as never;
     const act = row.act;
     if (act === undefined || (row.caller !== "account" && row.caller !== "visitors")
         || !this.#actions.ruled(act.name)) {

@@ -14,8 +14,18 @@ import { describe, expect, it } from "vitest";
 
 import raw from "../doors.json" with { type: "json" };
 import {
-  type Args, argsSchema, doorProblems, doorRow, doorTable, requestFields, toolTable,
+  type Args, argsSchema, doorProblems, doorRow, doorTable, requestFields, requestFor, toolTable,
 } from "../src/doors";
+
+/** What `act` threw: a refusal, or a test failure when it threw nothing. */
+function refusalOf(act: () => unknown): Error & { code?: string } {
+  try {
+    act();
+  } catch (error) {
+    return error as Error & { code?: string };
+  }
+  throw new Error("nothing was refused");
+}
 
 const row = (name: string): Record<string, unknown> =>
   ({ ...(raw.doors.find((each) => each.door === name) as Record<string, unknown>) });
@@ -163,6 +173,71 @@ describe("the door table", () => {
     expect(requestFields({ ...args, undefinedAllowed: true }, { path: "/a", at: 1,
                                                                  etag: undefined }))
       .toEqual({ path: "/a", at: 1, etag: undefined });
+  });
+
+  it("reads a cursor field by one rule: none as left out, a string the door's, any other " +
+     "value refused by name with what to send", () => {
+    const args = { refused: "invalid ledger request", required: { limit: { type: "integer" } },
+                   optional: { after: { type: "string" } }, cursors: ["after"] } as const;
+    expect(doorProblems(changed("inboxDigest", { args }))).toEqual([]);
+    // What a client holding the tool's schema from before its cursor was opaque sends first
+    // (an integer, 0 at first), and what a model sends for none: each read from the start.
+    for (const none of [0, "0", "", null]) {
+      expect(requestFields(args, { limit: 5, after: none }), String(none)).toEqual({ limit: 5 });
+    }
+    expect(requestFields(args, { limit: 5, after: "c0ffee" })).toEqual({ limit: 5,
+                                                                        after: "c0ffee" });
+    for (const value of [7, -1, 0.5, true, {}, []]) {
+      expect(refusalOf(() => requestFields(args, { limit: 5, after: value })), String(value))
+        .toMatchObject({ code: "cursor_invalid", message: "cursor_invalid: after is not a " +
+          "cursor an answer gave. Leave after out to read from the start, then pass back, as " +
+          "it was, the cursor the last answer gave" });
+    }
+    // Its tool serves the string alone: none is never offered.
+    expect(argsSchema(args)["properties"]).toEqual({ limit: { type: "integer" },
+                                                     after: { type: "string" } });
+    for (const cursors of [[], ["limit"], ["before"], ["after", "after"], "after"]) {
+      expect(doorProblems(changed("inboxDigest", { args: { ...args, cursors } })),
+             JSON.stringify(cursors)).toEqual(["inboxDigest: cursors that are not a list of " +
+                                              "its optional string fields"]);
+    }
+    expect(doorProblems(changed("inboxDigest", { args: { ...args, optional: {
+      after: { type: ["string", "null"] } } } }))).not.toEqual([]);
+  });
+
+  it("names the field a request is refused for, and the fields it takes", () => {
+    const args = { refused: "invalid collection request",
+                   required: { collection: { type: "string" }, row_id: { type: "string" } },
+                   optional: { before: { type: "string" } } } as const;
+    const takes = "; its fields are collection, row_id, before";
+    for (const [request, fault] of [
+      [{ collection: "board", row_id: "r", before_revision: 3 },
+       "before_revision is not one of its fields"],
+      [{ collection: "board" }, "row_id is required"],
+      [{ collection: "board", row_id: "r", before: undefined },
+       "before is undefined: send a value, or leave it out"],
+      [[], "the arguments are an object"],
+    ] as const) {
+      expect(refusalOf(() => requestFields(args, request)), fault).toMatchObject({
+        code: "invalid", message: `invalid collection request: ${fault}${takes}` });
+    }
+    expect(refusalOf(() => requestFields({ refused: "invalid key request", required: {},
+                                           optional: {} }, { key: 1 })).message)
+      .toBe("invalid key request: key is not one of its fields; it takes no fields");
+  });
+
+  it("hands a door that takes no request nothing, and refuses a field sent to it", () => {
+    const usage = doorRow("fileUsage");
+    for (const none of [undefined, null, {}]) {
+      expect(requestFor(usage, none), String(none)).toBeUndefined();
+    }
+    for (const [request, fault] of [[{ path: "/workspace/a" }, "path is not one of its fields"],
+                                    [["/workspace/a"], "the arguments are an object"]] as const) {
+      expect(refusalOf(() => requestFor(usage, request))).toMatchObject({ code: "invalid",
+        message: `invalid request: ${fault}; it takes no fields` });
+    }
+    const stat = doorRow("fileStat");
+    expect(requestFor(stat, { path: "/a", x: 1 })).toEqual({ path: "/a", x: 1 });
   });
 
   it("serves a tool by who asks the outside fields, the owner's its own", () => {

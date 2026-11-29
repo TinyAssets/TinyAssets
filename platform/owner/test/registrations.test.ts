@@ -91,7 +91,8 @@ describe("an outside client's agent registration", () => {
     expect((await failure(() => r.stub.registerPropose(r.bind(null), REQUEST))).message)
       .toBe("only an outside client files its own agent's registration");
     expect((await failure(() => r.stub.registerPropose(r.bind(MUSE), {
-      ...REQUEST, extra: 1 } as never))).message).toBe("invalid ledger request");
+      ...REQUEST, extra: 1 } as never))).message)
+      .toMatch(/^invalid ledger request: extra is not one of its fields; /);
     // A filing is held to the rule its apply is, so the owner is shown only a card that applies.
     for (const [asked, reason] of [
       [{ recipe_id: { nested: 1 } }, "invalid ledger request: recipe_id is a string or null"],

@@ -38,8 +38,8 @@ import { MUSE, rig, type Rig } from "./ledger-support";
 import { later } from "./runs-support";
 import { failure, gateFor, spaceOf } from "./support";
 
-/** What a script's refused call says after its message when the refusal is final. */
-const FINAL = "This refusal is final: the same call is refused again until what it names changes.";
+/** What a script's refused call says after its message: the same call is refused again. */
+const FINAL = "The same call is refused again until what this names changes.";
 
 /** The owner turns code mode on or off, and names its own `custom` tools, in its session. */
 async function setPolicy(r: Rig, codemode: boolean, custom?: string[]): Promise<void> {

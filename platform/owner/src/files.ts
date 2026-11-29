@@ -92,7 +92,7 @@ import {
 
 import { letGo, planEdit } from "./edit";
 import {
-  type Facts, FileFault, orRefused, Refusal, type RefusalCode,
+  cursorInvalid, type Facts, FileFault, orRefused, Refusal, type RefusalCode,
 } from "../../contract/src/refusal";
 import type { OwnerStorage, Write } from "./gate";
 import { CLIENT_WRITER, CLIENTS, INDEX_BYTES } from "./manifest";
@@ -2911,7 +2911,7 @@ function pathCursor(path: string): string {
 
 function cursorPath(cursor: unknown): string {
   if (typeof cursor !== "string" || !/^[A-Za-z0-9_-]{1,5462}$/.test(cursor)) {
-    throw new Refusal("invalid", "a cursor is a next_cursor a search answered");
+    throw cursorInvalid("cursor");
   }
   return Buffer.from(cursor, "base64url").toString("utf8");
 }

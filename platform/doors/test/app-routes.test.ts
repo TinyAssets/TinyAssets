@@ -454,7 +454,8 @@ describe("an app's agent registration, answered in the owner app", () => {
     }
     expect(await answered(await appPost("registrations/apply", token, session,
                                         { card_id: "nope" }), 400))
-      .toEqual({ error: "invalid ledger request" });
+      .toEqual({ error: "invalid ledger request: digest is required; its fields are card_id, " +
+                        "digest" });
     expect(await mailbox(tokens)).toEqual([NOT_AN_AGENT, NOT_AN_AGENT]);
   });
 

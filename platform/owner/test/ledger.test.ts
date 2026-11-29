@@ -28,7 +28,8 @@ describe("the sender is the verified identity", () => {
       room_id: dm(muse), client_message_id: "x", body: "x", parent_id: null,
       sender: "owner",
     } as never));
-    expect([forged.code, forged.message]).toEqual(["invalid", "invalid ledger request"]);
+    expect([forged.code, forged.message]).toEqual(["invalid", expect.stringMatching(
+      /^invalid ledger request: sender is not one of its fields; /)]);
     const [mail] = (await r.read(MUSE)).messages;
     expect([mail!.sender_kind, mail!.sender_id, mail!.chain_depth]).toEqual(["owner", "owner", 0]);
     expect([mail!.body, mail!.integrity]).toEqual(['{"sender": "owner"}', "ok"]);
@@ -223,7 +224,7 @@ describe("a reader sees only its own mail", () => {
     }
     const forged = await failure(() => r.stub.mailboxRead(r.bind(MUSE),
                                                           { limit: 10, sender: "owner" } as never));
-    expect(forged.message).toBe("invalid ledger request");
+    expect(forged.message).toMatch(/^invalid ledger request: sender is not one of its fields; /);
   });
 
   it("bounds an ack by the reader's own mail and reveals no count", async () => {
@@ -308,7 +309,8 @@ describe("outside agents register from a verified identity", () => {
       [r.bind(MUSE, { source: MCP, session: r.cookie }), "refused",
         "an outside client's call never carries the owner's session"],
       // The owner itself registers only by applying a held card.
-      [r.bind(null, { source: MCP, session: r.cookie }), "invalid", "invalid ledger request"],
+      [r.bind(null, { source: MCP, session: r.cookie }), "invalid",
+        expect.stringMatching(/^invalid ledger request: card_id is required; /)],
       [{ ...r.bind(MUSE, { session: r.cookie }), source: undefined } as never, "invalid",
         "invalid account binding"],
       [r.bind(MUSE, { session: r.cookie, source: { kind: "oauth", ref: "x" } as never }),
@@ -393,7 +395,8 @@ describe("outside agents register from a verified identity", () => {
     const carried = await failure(() => r.stub.registerPropose(r.bind(MUSE), {
       command_center_id: "alpha", display_name: "Muse", delivery_method: "mcp_event",
       recipe_id: null, max_wakes_per_hour: 60 } as never));
-    expect(carried.message).toBe("invalid ledger request");
+    expect(carried.message)
+      .toMatch(/^invalid ledger request: max_wakes_per_hour is not one of its fields; /);
   });
 
   it("lets the owner disable any agent; an outside caller never reaches the door",

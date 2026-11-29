@@ -182,8 +182,8 @@ describe.each([
       const refused = await client.callTool({ name, arguments: args });
       expect(refused.isError).toBe(true);
       expect(refused.content).toEqual([{ type: "text",
-        text: `${NOT_AN_AGENT}\nThis refusal is final: the same call is refused again until ` +
-              "what it names changes." }]);
+        text: `${NOT_AN_AGENT}\nThe same call is refused again until what this names ` +
+              "changes." }]);
     }
     const invalid = await client.callTool({ name: "mailbox_read",
                                             arguments: { limit: 5, owner: "bob" } });
@@ -203,8 +203,7 @@ describe.each([
       .isError).toBeFalsy();
     const made = answerOf(await client.callTool({ name: "file_mkdir", arguments: {
       path: "/workspace/empty", expected_etag: null } })) as { entry: { etag: string } };
-    const final = "\nThis refusal is final: the same call is refused again until what it " +
-      "names changes.";
+    const final = "\nThe same call is refused again until what this names changes.";
     const skills = answerOf(await client.callTool({ name: "file_stat", arguments: {
       path: "/workspace/.agents" } })) as { entry: { etag: string } };
     // A stat answers a missing path, and a remove at its old etag a conflict saying what to
@@ -236,8 +235,8 @@ describe.each([
      "saying why, nothing made, and the connection serves the next call", async () => {
     const client = await mcpClient(await connect(await registerClient(), { owner: owner() }),
                                    mode);
-    const malformed = "\nThis refusal is final: the call is malformed, and is refused again " +
-      "until it is corrected.";
+    const malformed = "\nCorrect the call as this says, then make it again: the same call is " +
+      "refused again.";
     for (const path of ["/workspace/back\\slash.md", "/workspace/a\u0001b.md",
                         "/workspace/a\nb.md", "/workspace/CON.md", "/workspace/notes.",
                         "/workspace/a\u0000b.md"]) {

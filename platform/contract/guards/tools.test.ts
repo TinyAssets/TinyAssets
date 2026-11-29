@@ -46,16 +46,21 @@ const DISPATCH: readonly string[] = Object.freeze(["method", "operation", "tool"
                                                    "action", "command"]);
 /**
  * Writes that destroy or send nothing: an ack, a filed card, a proposal, a new directory,
- * text added after a file's bytes (never a byte already there changed).
+ * text added after a file's bytes (never a byte already there changed). A post is no such
+ * write: it cannot be taken back, and mail to one of the owner's own agents starts its run,
+ * as a converse does, whose shell may change any of the owner's files.
  */
 const ADDITIVE: readonly string[] = Object.freeze(["mailboxAck", "registerPropose",
                                                    "policyPropose", "fileMkdir", "fileAppend"]);
 /**
  * Writes that repeat to the same end: an ack through a sequence, a directory made once, a
- * run's cancel (a second ends nothing).
+ * run's cancel (a second ends nothing), a message resent with its client's id (the same
+ * message, or the same run), a clear, and every change held to an etag (a second is a
+ * conflict, which changes nothing).
  */
 const IDEMPOTENT_WRITES: readonly string[] = Object.freeze(["mailboxAck", "fileMkdir",
-                                                           "agentCancel"]);
+  "agentCancel", "roomPost", "agentSubmit", "collectionWrite", "collectionDelete",
+  "collectionClear", "fileWrite", "fileEdit", "fileRemove", "fileRename", "fileRestore"]);
 /**
  * The outside-callable reads with no scope of their own: an identity's own agents, and its
  * own runs' receipts.
@@ -216,7 +221,7 @@ describe("tool table guard", () => {
   });
 
   it("serves the file writers held to write_files in every profile, the append additive " +
-     "and the replacements destructive", () => {
+     "and the replacements destructive and, held to an etag, idempotent", () => {
     const named = (name: string) => toolTable().find((tool) => tool.name === name)!;
     expect(WRITERS.map((name) => named(name).door)).toEqual(["fileAppend", "fileWrite",
                                                              "fileEdit"]);
@@ -224,7 +229,7 @@ describe("tool table guard", () => {
                                                  destructiveHint: false, idempotentHint: false });
     for (const name of ["file_write", "file_edit"]) {
       expect(named(name)).toMatchObject({ capability: "write_files", readOnlyHint: false,
-                                          destructiveHint: true, idempotentHint: false });
+                                          destructiveHint: true, idempotentHint: true });
     }
     for (const profile of ["directory", "custom", "run"] as const) {
       for (const name of WRITERS) {
@@ -283,9 +288,11 @@ describe("tool table guard", () => {
                                             - MAILBOX_TOOLS.length);
   });
 
-  it("sees an ack marked other than idempotent, and a post marked idempotent", () => {
+  it("sees an ack or a resent post marked other than idempotent, and an append marked " +
+     "idempotent", () => {
     const table = toolTable();
-    for (const [name, idempotentHint] of [["mailbox_ack", false], ["room_post", true]] as const) {
+    for (const [name, idempotentHint] of [["mailbox_ack", false], ["room_post", false],
+                                          ["file_append", true]] as const) {
       expect(toolProblems(table.map((tool) => tool.name === name
         ? { ...tool, idempotentHint } : tool))).not.toEqual([]);
     }
