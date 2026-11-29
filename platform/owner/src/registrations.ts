@@ -10,7 +10,7 @@
  * The filing is held to the rule every registration is (`Ledger.registration`), in the place
  * the client's grant acts (`centerOf`), so the owner is shown only a card that applies. Its
  * answer names the owner app's page of the card (`waitingPage`), which the client hands its
- * user, and the owner is told of it there too (`agent_registration`). The owner reads the
+ * user, and the owner is told of it on Home (`agent_registration`). The owner reads the
  * cards (`list`) and applies one in session by its id and the digest it was shown (`take`,
  * then `Ledger.register`, in one transaction), or declines it (`decline`); the card's source
  * is the one its client's grant was recorded from (`Grants.source`). Filing again, applied,
@@ -41,7 +41,7 @@ import { type Call, type LiveSession, proven } from "./door";
 import type { Source } from "../../contract/src/binding";
 import { centerOf } from "./authority";
 import { clock } from "./clock";
-import type { Notices } from "./notices";
+import { type Notices, WAITING_ON_HOME } from "./notices";
 
 /** The outside authority a held card was filed under: its client, generation and sign-in. */
 export interface Stamp {
@@ -100,10 +100,10 @@ type Row = {
 export class Registrations {
   readonly #storage: OwnerStorage;
   readonly #grants: StandingReader;
-  readonly #notices: Pick<Notices, "add" | "once">;
+  readonly #notices: Pick<Notices, "once">;
 
   constructor(storage: OwnerStorage, grants: StandingReader,
-              notices: Pick<Notices, "add" | "once">) {
+              notices: Pick<Notices, "once">) {
     this.#storage = storage;
     this.#grants = grants;
     this.#notices = notices;
@@ -179,9 +179,9 @@ export class Registrations {
                  "authenticated_at, request, digest, filed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                cardId, origin.client, origin.family, sourceRef, by.generation,
                by.authenticated_at, body, shown, now);
-      this.#notices.add("agent_registration", "An app or API key of yours asks to " +
-                        "register an agent, for a mailbox and rooms: approve or decline it at " +
-                        waitingPage(cardId), now);
+      this.#notices.once("agent_registration", "An app or API key of yours asks to " +
+                         "register an agent, for a mailbox and rooms: approve or decline it " +
+                         WAITING_ON_HOME, now);
       return { card_id: cardId, digest: shown };
     });
   }

@@ -4,9 +4,10 @@
  * type. A notice is a type and a short detail cut to `NOTICE_DETAIL` characters, the
  * platform's own words, and for a refusal (`refused`) the refusal's own words beside it
  * (`said`), cut the same: data the owner is shown apart from the words, since a refusal can
- * quote an agent's own files. Only the newest `NOTICES_KEPT` stay, so a
- * report that repeats can never grow the owner's storage. Each is added in one unit of the
- * object's write gate.
+ * quote an agent's own files. A notice a run, a call or a write can tell is kept one a type
+ * and detail (`once`), so however often it repeats it is one row. Only the newest
+ * `NOTICES_KEPT` stay, so a report that repeats can never grow the owner's storage. Each is
+ * added in one unit of the object's write gate.
  */
 import { NOTICE_DETAIL } from "../../contract/src/limits";
 import type { OwnerStorage } from "./gate";
@@ -35,6 +36,12 @@ export interface Notice {
 /** What a refusal's notice says of its `said`, so each such notice points at it alike. */
 export const SAID_BESIDE = "the newest refusal's own words are beside this notice";
 
+/**
+ * Where a card's notice sends the owner: the app's Home lists every waiting card under this
+ * heading (`doors/app/app.js` `home`), so the notice names no card and is one an asker.
+ */
+export const WAITING_ON_HOME = "under Waiting for you, on Home";
+
 export class Notices {
   readonly #storage: OwnerStorage;
 
@@ -58,27 +65,29 @@ export class Notices {
   }
 
   /**
-   * Keep one notice of a state that holds (`auto` running a model the ranking does not
-   * rank), unless the same one is kept already: told once, not once a run.
+   * Keep one notice of a type and detail, its words the platform's and closed data (an
+   * agent, a code, a record id), so it is bounded by them, not by the runs, calls or writes
+   * that tell it. A repeat takes the kept one's place, newest and dated now, as a collapse
+   * key does: on a list read whole, with no read state and nothing that alerts, a repeat is
+   * told by its place and date, so a cause that cleared and came back is told again, and one
+   * that holds stays newest (`untangle-2026-11/owner-notice-bounds.md`). No reader holds a
+   * notice's `seq` as a cursor (the list is read whole), and the export and the change log
+   * key a row by it, so a moved row is a row gone and a row new.
    */
   once(type: string, detail: string, at: number): void {
-    const [cutType, cutDetail] = kept(type, detail);
-    if (this.#storage.sql.exec("SELECT 1 FROM owner_notices WHERE type = ? AND detail = ?",
-                               cutType, cutDetail).toArray().length === 0) {
-      this.add(type, detail, at);
-    }
+    this.#keyed(type, detail, null, at);
   }
 
   /**
-   * Keep one notice of a refusal that holds, as `once` does, its detail the platform's words
-   * and closed data (an agent, a code), so it is bounded by them; and `said`, the refusal's
-   * own words, beside it as data: the newest refusal's, so the owner reads why the latest
-   * was refused, which limit or which file and field. A repeat takes the kept one's place as
-   * a new notice would, newest and dated now: no reader holds a notice's `seq` as a cursor
-   * (the list is read whole), and the export and the change log key a row by it, so a moved
-   * row is a row gone and a row new.
+   * Keep one notice of a refusal, as `once` does, and `said`, the refusal's own words, beside
+   * it as data: the newest refusal's, so the owner reads why the latest was refused, which
+   * limit or which file and field.
    */
   refused(type: string, detail: string, said: string, at: number): void {
+    this.#keyed(type, detail, said, at);
+  }
+
+  #keyed(type: string, detail: string, said: string | null, at: number): void {
     const [cutType, cutDetail] = kept(type, detail);
     this.#storage.transactionSync(() => {
       this.#storage.sql.exec("DELETE FROM owner_notices WHERE type = ? AND detail = ?", cutType,

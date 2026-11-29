@@ -358,7 +358,8 @@ describe("the vendor's limit (ADR-034 decision 7)", () => {
     const told = await notices(r);
     expect(told.map((notice) => notice.type)).toEqual(["vendor_limit"]);
     expect(told[0]!.detail).toContain("main: Claude refused a run on its plan's sign-in");
-    expect(told[0]!.detail).toContain(new Date(reset * 1000).toISOString());
+    expect(told[0]!.detail).toContain("until the vendor's reset, which each one shows as its " +
+                                      "next run");
   });
 
   it("stops a cron where the vendor states no reset, until a run of the agent is served",

@@ -65,7 +65,8 @@ door, a yes in session and a no with none), with no view or case of its own.
 4. **Every proposal is a card**: one naming no `request_id` is held under a minted
    `pol_<32 hex>`. The answer names the card and its page (`approve_url`, as
    `agent_register`'s), the tool's description says to hand it to the user, and a new card
-   files the `policy_proposal` notice naming the page, which Home links.
+   files the `policy_proposal` notice, which names Home's Waiting for you and no card, one a
+   proposer's kind (`owner-notice-bounds.md`).
 5. **`policyProposal`, the one-card read, is `dropped`** one deploy, as #5826 kept
    `actionRequest`: the doors' version before lists it.
 6. **No key request kind**, for the reasons above; its removal is owed (below).

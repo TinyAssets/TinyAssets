@@ -3,7 +3,7 @@
 // the owner reads and writes here as text, and everything else is one door's answer shown
 // in plain words. Every request goes to this origin only.
 import {
-  call, follow, randomText, Refused, RESOURCE, signIn, signOut, signedIn, whenSignedOut,
+  call, follow, randomText, Refused, signIn, signOut, signedIn, whenSignedOut,
 } from "/app/static/api.js";
 import {
   action, add, bytes, confirmed, factsShown, field, fill, frameLine, h, w, when,
@@ -240,7 +240,7 @@ async function home(arg = null) {
          h("h2", {}, w`Notices`),
          notices.length === 0 ? h("p", { class: "muted" }, w`Nothing to tell you.`)
            : h("ul", {}, notices.slice().reverse().map((n) =>
-             h("li", {}, h("b", {}, n.type.replace(/_/g, " ")), w` `, linked(n.detail), w` `,
+             h("li", {}, h("b", {}, n.type.replace(/_/g, " ")), w` `, n.detail, w` `,
                n.said === null ? null : [factsShown([n.said]), w` `],
                h("small", {}, when(n.at)))))));
 }
@@ -358,7 +358,7 @@ const NOT_WAITING = [w`This is not waiting for your answer any more: it was answ
   w`asked again since, or what it was asked under changed (the asking app's access, or your `,
   w`rules). If it is still wanted, its agent or app can ask again.`];
 
-/** One card's page, where a refusal, an `approve_url` and a notice lead. */
+/** One card's page, where a refusal and an `approve_url` lead. */
 async function waitingOne(cardId) {
   const turn = turnOf("home", cardId);
   const cards = (await waitingCards()).filter(({ card }) => card.card_id === cardId);
@@ -368,21 +368,6 @@ async function waitingOne(cardId) {
        h("h1", {}, w`Waiting for your answer`),
        h("section", {}, cards.length === 0 ? h("p", { class: "muted" }, NOT_WAITING)
          : asking(cards[0], names, () => waitingOne(cardId))));
-}
-
-/** A notice's words, each page of this app it names a link to that page. */
-function linked(text) {
-  const parts = [];
-  let words = "";
-  for (const word of text.split(/(\s+)/)) {
-    if (word.startsWith(`${RESOURCE}#`)) {
-      parts.push(words, h("a", { href: word }, word));
-      words = "";
-    } else {
-      words += word;
-    }
-  }
-  return [...parts, words];
 }
 
 // -- Agents ---------------------------------------------------------------------------

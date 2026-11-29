@@ -62,7 +62,7 @@ import { nativeId, type Origin } from "../../contract/src/binding";
 import { RANKING } from "../../contract/src/paths";
 import { clock, inTime } from "./clock";
 import { agentServers, connectorsOf, networkDocument, throughConnectors } from "./network";
-import { type Notices, SAID_BESIDE } from "./notices";
+import { type Notices, SAID_BESIDE, WAITING_ON_HOME } from "./notices";
 import type { Relay } from "./relay";
 import {
   type Ask, type LiveLease, type MailAnswer, mailConversation, NO_SCHEDULE,
@@ -328,10 +328,6 @@ export class Launcher implements RunHost {
 
   mailSettled(mail: string, agent: string): void {
     this.#o.ledger.settled(mail, agent);
-  }
-
-  notice(type: string, detail: string): void {
-    this.#o.notices.add(type, detail, clock());
   }
 
   noticeOnce(type: string, detail: string): void {
@@ -635,7 +631,7 @@ export class Launcher implements RunHost {
         this.runs.settle(run, "failed", answer.code, null, clock());
         if (answer.code === SIGNIN_REQUIRED) {
           // No login inside that sandbox: the owner signs in there, never copies one.
-          this.#o.notices.add(SIGNIN_REQUIRED, `${start.agent}: sign in to ${start.engine
+          this.#o.notices.once(SIGNIN_REQUIRED, `${start.agent}: sign in to ${start.engine
           } inside ${start.authority === OWNER ? "your own" : `${start.authority}'s`
           } sandbox, through the vendor's own flow`, clock());
         }
@@ -1205,7 +1201,7 @@ export class Launcher implements RunHost {
         }
         this.#o.notices.once("definition_command_dropped", `${run.agent}: a command its ${
           door} starts is left out of its runs by your action rules (${refusal.code}). Its ` +
-          "file names it; one held waits for your answer at the card its own notice links.", now);
+          `file names it; one held waits for your answer ${WAITING_ON_HOME}.`, now);
         return false;
       }
     };

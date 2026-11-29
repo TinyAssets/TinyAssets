@@ -255,12 +255,7 @@ export interface RunHost {
   answer(answer: MailAnswer): void;
   /** In the unit, once a mail's run settled, however: its mail no longer held for it. */
   mailSettled(mail: string, agent: string): void;
-  /**
-   * In the unit: what a run's sandbox said the owner must hear (the vendor's limit that holds
-   * its agent's schedules, `vendor_limit`), as the owner's notice.
-   */
-  notice(type: string, detail: string): void;
-  /** In the unit: the owner's notice of a state that holds, kept once while it is kept. */
+  /** In the unit: the owner's notice, kept one a type and detail (`Notices.once`). */
   noticeOnce(type: string, detail: string): void;
   /** In the unit: a run settled lost or revoked, whose CLI the sandbox stops, once over. */
   stop(runs: readonly string[]): void;
@@ -1743,11 +1738,13 @@ export class Runs {
                    deferred ? TOOL_DEFERRED : limited ? VENDOR_LIMIT : row.code,
                    now, now, runId);
     // The vendor's limit holds the schedules from the batch that brings it: once a run, with
-    // a notice, and again where a later batch states the vendor's reset.
+    // a notice (one an agent, engine and credential), and again where a later batch states
+    // the vendor's reset.
     if (limit !== null && (row.code !== VENDOR_LIMIT || limit.reset !== null)) {
       this.#hold(row, limit.reset, now);
       if (row.code !== VENDOR_LIMIT) {
-        this.#host.notice(VENDOR_LIMIT, vendorNotice(row, record.display_name, limit.reset));
+        this.#host.noticeOnce(VENDOR_LIMIT, vendorNotice(row, record.display_name,
+                                                         limit.reset !== null));
       }
     }
     if (session !== null) {
@@ -2116,15 +2113,17 @@ export class Runs {
 /**
  * The owner's notice that the vendor's limit holds `row`'s schedules, in the object's own
  * words (the vendor's own are the run's error, from the untrusted sandbox): which agent,
- * which engine on which credential, and until when.
+ * which engine on which credential, and whether until a reset the vendor stated. The reset
+ * itself is the VM's number, so it is each held schedule's next run (`#hold`), never the
+ * notice's: one an agent, engine and credential, however many runs meet the limit.
  */
-function vendorNotice(row: RunRow, engine: string, reset: number | null): string {
+function vendorNotice(row: RunRow, engine: string, reset: boolean): string {
   const on = row.credential === "api_key" ? "its API key" : "its plan's sign-in";
   return `${row.agent}: ${engine} refused a run on ${on} for the vendor's own rate limit, ` +
-    `usage limit, quota or billing, so its scheduled runs wait ${reset === null
-      ? "until one of its runs is served again: once the limit or billing is cleared, run " +
-        "it yourself and they resume"
-      : `until the vendor's reset, ${new Date(reset * 1000).toISOString()}`}.`;
+    `usage limit, quota or billing, so its scheduled runs wait ${reset
+      ? "until the vendor's reset, which each one shows as its next run"
+      : "until one of its runs is served again: once the limit or billing is cleared, run " +
+        "it yourself and they resume"}.`;
 }
 
 /** A schedule row's stamp and origin, as the lane admits its run. */

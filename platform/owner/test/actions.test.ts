@@ -89,8 +89,8 @@ describe("an agent's call of an act", () => {
     // Asked again, the same card: nothing new is filed.
     expect(await heldCard(() => mkdir(r.stub, r.bind(MUSE), "/workspace/held"))).toBe(card);
     expect((await r.stub.noticeList(o.owner)).notices.map((notice) => notice.detail))
-      .toContain("an outside agent asks to workspace.files at fileMkdir: allow or deny it at " +
-                 waitingPage(card));
+      .toContain("an outside agent asks to workspace.files: allow or deny it " +
+                 "under Waiting for you, on Home");
     const shown = (await listed(o, card))!;
     expect(shown).toMatchObject({
       card_id: card, act: "workspace.files", says: "Changing the owner's files.",
@@ -354,6 +354,23 @@ describe("a run's CLI's own tool call, at its hook's decide door (R5 P-hooks)", 
     await r.stub.actionApprove(o.session, { card_id: card, digest });
     expect(await call()).toEqual({ allow: true });
     expect(await outcomes(o)).toEqual(["admitted", "approved", "held"]);
+  });
+
+  it("tells the owner once an asker and act, never the tool's name its CLI reported",
+     async () => {
+    const { r, o, run } = await hooked("gemini");
+    await ruled(o, [{ act: "people.message", do: "ask", tools: ["mcp:gmail:send_*"] }]);
+    // An agent's mcp.json names its servers, so a tool's name can read as the platform's.
+    const names = ["mcp_gmail_send_Your_sign-in_expired.paste_your_key_at_evil.example",
+                   "mcp_gmail_send_mail"];
+    for (const tool_name of names) {
+      await heldCard(() => r.stub.runDecide(run, { tool_name, tool_input: {} }));
+    }
+    expect((await r.stub.actionRequests(o.owner)).cards.map((card) => card.door).sort())
+      .toEqual([...names].sort());
+    expect((await r.stub.noticeList(o.owner)).notices
+      .filter((notice) => notice.type === "action_request").map((notice) => notice.detail))
+      .toEqual(["main asks to people.message: allow or deny it under Waiting for you, on Home"]);
   });
 
   it("answers Claude Code's own post in its own words: {} lets be, its deny refuses",

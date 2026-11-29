@@ -3312,7 +3312,7 @@ export interface SyncIgnoreTold {
     receipt(kind: "write", fields: { rule: string; outcome: string; decision: string },
             now: number): void;
   };
-  readonly notices: Pick<Notices, "add">;
+  readonly notices: Pick<Notices, "once">;
   readonly grants: { name(client: string): string };
   readonly files: Pick<Files, "inlineOf" | "contentBefore" | "lastVersion">;
   readonly agentsAt: (epoch: number, most: number) => string[];
@@ -3362,16 +3362,18 @@ function syncIgnoreChanged(o: SyncIgnoreTold, present: boolean, now: number,
     }
     // The owner's own sandbox, whose mirror is the owner's whole tree, adds what its sync
     // agent counted (`sync.ts`); an outside client's sees only its part, so its count is
-    // never given, and no count ever takes the sentence away.
+    // never given, and no count ever takes the sentence away. The counts are the sandbox's,
+    // so the notice says only whether there are any, and with changes: one a writer and
+    // clause, however many syncs (`untangle-2026-11/owner-notice-bounds.md`).
     const synced = change.held_back;
     if (synced !== null && /^lease:[0-9]+$/.test(change.writer) && synced.kept > 0) {
-      held += ` In the sync that wrote it, its lines hold back ${synced.kept} file${
-        synced.kept === 1 ? "" : "s"} you keep (${synced.changed} with changes in the ` +
-        "sandbox): your files keep the version they have, and each sync reports them.";
+      held += ` In the sync that wrote it, its lines hold back files you keep${
+        synced.changed > 0 ? ", some with changes in the sandbox" : ""}: your files keep the ` +
+        "version they have, and each sync reports how many and which.";
     }
   }
-  o.notices.add("sync_ignore_changed", `${SYNC_IGNORE} was ${outcome} by ${who}: what ` +
-                      `the sandbox keeps out of your files follows it.${held}`, now);
+  o.notices.once("sync_ignore_changed", `${SYNC_IGNORE} was ${outcome} by ${who}: what ` +
+                       `the sandbox keeps out of your files follows it.${held}`, now);
 }
 
 /**

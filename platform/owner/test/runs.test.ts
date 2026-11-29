@@ -12,7 +12,6 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { verifyToken } from "../../contract/src/routing-mac";
 import { egressTokenOf } from "../../contract/src/egress";
-import { waitingPage } from "../../contract/src/identity";
 import { bundledSources } from "../../sources/src/catalog";
 import { runEnv } from "../../sources/src/run-env";
 import { servedRecord } from "../../sources/src/served";
@@ -310,7 +309,7 @@ describe("admission", () => {
     /** The owner's notice of `main`'s commands in `file` left out with `code`. */
     const dropped = (file: string, code: string) => `main: a command its ${file} starts is ` +
       `left out of its runs by your action rules (${code}). Its file names it; one held waits ` +
-      "for your answer at the card its own notice links.";
+      "for your answer under Waiting for you, on Home.";
 
     it("tells the owner of each file and code, never the command its file wrote, however " +
        "many commands, names and runs", async () => {
@@ -365,11 +364,13 @@ describe("admission", () => {
         .toEqual([{ docs }, [], []]);
       expect((await told("definition_command_dropped")).sort()).toEqual(
         ["hooks.json", "mcp.json"].map((file) => dropped(file, "held_for_owner")));
-      // Each held one is its own card, and the card's notice links it.
+      // Each held one is its own card, and its notice is one an asker and act: three cards,
+      // one notice.
       const { cards } = await r.stub.actionRequests(r.bind());
-      expect((await told("action_request")).sort()).toEqual(cards.map((each) =>
-        `main asks to workspace.shell at ${each.door}: allow or deny it at ${
-          waitingPage(each.card_id)}`).sort());
+      expect(cards.map((each) => each.door).sort())
+        .toEqual(["hooks.json", "hooks.json", "mcp.json"]);
+      expect(await told("action_request")).toEqual(["main asks to workspace.shell: allow or " +
+                                                    "deny it under Waiting for you, on Home"]);
       const shown = cards.find((each) => each.request.includes("pre_tool"))!;
       const card = shown.card_id;
       expect(shown).toMatchObject({

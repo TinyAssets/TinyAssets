@@ -402,7 +402,7 @@ export interface SigninsDoorNeeds extends Pick<DoorUnits, "door" | "synced">,
   readonly files: Pick<Files, "leaseRenew" | "liveLeases" | "sandboxLease">;
   readonly grants: { live(client: string): boolean };
   readonly launcher: Pick<Launcher, "landed" | "leaseFreed" | "openLease" | "stopAfter">;
-  readonly notices: Pick<Notices, "add">;
+  readonly notices: Pick<Notices, "once">;
   readonly relay: Pick<Relay, "relay" | "settled">;
   readonly runs: Pick<Runs, "reportClientSignin" | "reportSignin" | "signins">;
 }
@@ -600,7 +600,7 @@ export const signinsDoors = Object.freeze({
         if (o.runs.reportClientSignin(lease.authority, report.engine, report.signed_in,
                                       clock()).lapsed) {
           lapsed.push(report.engine);
-          o.notices.add("signin_lapsed",
+          o.notices.once("signin_lapsed",
                         `${report.engine}: sign in again inside ${lease.authority}'s sandbox`,
                         clock());
         }
@@ -611,7 +611,7 @@ export const signinsDoors = Object.freeze({
     for (const report of reports) {
       if (o.runs.reportSignin(report.engine, "sandbox", report.signed_in, clock()).lapsed) {
         lapsed.push(report.engine);
-        o.notices.add("signin_lapsed", `${report.engine}: sign in again`, clock());
+        o.notices.once("signin_lapsed", `${report.engine}: sign in again`, clock());
       }
     }
     return { recorded: reports.length, lapsed };
