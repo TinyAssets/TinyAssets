@@ -113,8 +113,8 @@ const ID = (column: string) => (n: number) => `length(${column}) = ${n}`;
 const CAPTURE = /^CREATE TRIGGER \w+_logged_(?:insert|update|delete) /;
 const CAPTURE_UPDATE = /^CREATE TRIGGER \w+_logged_update /;
 /** The capture triggers the migrations make, and the updates among them. */
-const CAPTURES = 164;
-const UPDATES = 56;
+const CAPTURES = 167;
+const UPDATES = 57;
 /** The triggers that count a content's chunk list's rows from its size. */
 const CHUNK_LIST = new RegExp("^CREATE TRIGGER (?:file_contents_(?:added|removed)|" +
   "file_scope_contents_(?:added|removed)|file_content_chunks_planned) ");
@@ -212,7 +212,9 @@ export const SPELLED: Readonly<Record<string, readonly Place[]>> = Object.freeze
   EGRESS_JSON_MAX: TABLE("connections", (n) => `length(CAST(egress AS BLOB)) <= ${n})`),
   REDIRECT_URI_MAX: TABLE("connection_flows", (n) => `length(redirect_uri) <= ${n})`),
   EGRESS_PATH_MAX: TABLE("egress_reservations", (n) => `length(path) BETWEEN 1 AND ${n} AND`),
-  KEY_NAME_MAX: TABLE("owner_keys", (n) => `length(name) BETWEEN 1 AND ${n})`),
+  KEY_NAME_MAX: [...TABLE("owner_keys", (n) => `length(name) BETWEEN 1 AND ${n})`),
+                 ...TABLE("devices", (n) => `length(name) BETWEEN 1 AND ${n})`),
+                 ...TABLE("device_pairings", (n) => `length(name) BETWEEN 1 AND ${n})`)],
   INBOUND_SECRET_MAX: TABLE("inbound_bindings", (n) => `length(secret) <= ${n})`),
   INBOUND_AGENT_MAX: TABLE("inbound_bindings", (n) => `length(agent) BETWEEN 1 AND ${n})`),
   INBOUND_ROUTE_MAX: TABLE("inbound_bindings", (n) => `length(route) <= ${n})`),
@@ -248,7 +250,7 @@ export const SPELLED: Readonly<Record<string, readonly Place[]>> = Object.freeze
  * - 1000 the open model calls' bound, twice in migration 1's `model_reservations_open`, whose
  *   table migration 26 drops: frozen text, as a dropped table's other statements are.
  */
-const SHARED: Values = Object.freeze({ 16: 9, 35: 1, 36: 13, 64: 298, 256: 11, 1000: 6,
+const SHARED: Values = Object.freeze({ 16: 10, 35: 1, 36: 13, 64: 299, 256: 11, 1000: 6,
                                        1024: 7, 2048: 1, 4096: 356 });
 
 /**
@@ -476,7 +478,7 @@ describe("the owner's frozen bounds", () => {
       }
     }
     // Every place of every bound, the products of two counted with each.
-    expect(places).toBe(720);
+    expect(places).toBe(733);
   });
 
   it("see a bound changed without its SQL, a place more or less, or a number left over", () => {

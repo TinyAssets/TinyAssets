@@ -15,7 +15,7 @@ import { sqlIn, until } from "../../ci/workerd";
 import { type Write, WriteGate } from "../src/gate";
 import type { Ledger } from "../src/ledger";
 import type { OwnerDO } from "../src/owner-do";
-import { NOT_BINDER_SHAPE } from "../src/relay";
+import { NOT_BINDER_SHAPE } from "../src/sockets";
 import {
   type Lane, LANE_HUNG_S, LANE_PASS_S, LANE_RETRY_S, laneJob, Schedule, SCHEDULE,
 } from "../src/schedule";

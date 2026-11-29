@@ -31,7 +31,7 @@
  *    its record allows unattended at that place. No place able to take it now is never a
  *    refusal: the run is written `waiting`, unplaced, for a sandbox to free
  *    (`TIER_SANDBOXES`, `nextWaiting`) or held until what could place it changes
- *    (`PLACE_WAITING`, rung by migration 37's triggers and `placeRung`), and the owner is
+ *    (`PLACE_WAITING`, rung by migration 38's triggers and `placeRung`), and the owner is
  *    told why and which key could take it;
  * 7. every run is given its model (the agent's on its own engine's plan or a key that lists
  *    it, else its source's strongest by the same ranking), never its engine's own default;
@@ -670,7 +670,7 @@ export function runMeter(sql: OwnerStorage["sql"]): RunMeter {
  * The agents' own files' reaction (`FileReaction`, the files' table): an agent's `agent.json`
  * written or gone looks again at every run held for a place (`held` `place`), as what its
  * work `needs` may have changed. The schema rings them itself for every other write that can
- * change where a run may go (migration 37's triggers).
+ * change where a run may go (migration 38's triggers).
  */
 export function placeRung(storage: OwnerStorage): FileReaction {
   return (path) => {
@@ -1272,8 +1272,9 @@ export class Runs {
       .filter((kind) => !client || kind === "sandbox");
     const places: Spot[] = kinds.flatMap((kind): Spot[] => {
       if (kind !== "sandbox" || !fits(abilities.sandbox)) {
-        // No device is paired to take a run yet (`untangle/device-door`), and no vendor's own
-        // agent takes one yet (`untangle/place-unattended`).
+        // No run can live at a paired device yet (its lease and commands are
+        // `untangle/device-runner`'s), and no vendor's own agent takes one yet
+        // (`untangle/place-unattended`).
         return [];
       }
       // An outside client's sandbox's sign-ins are known while its lease lives, as its own
@@ -1691,6 +1692,21 @@ export class Runs {
     }
     this.#sql.exec("DELETE FROM run_schedules WHERE client = ?", client);
     return ended.filter((row) => row.state !== "waiting").map((row) => row.id);
+  }
+
+  /**
+   * In a unit: every live run at `place` settled `unknown` with `code`, never replayed: its
+   * place is gone (a device revoked, ADR-040 decision 7), so what it did is not known. Their
+   * ids.
+   */
+  endPlace(place: string, code: string, now: number): string[] {
+    const ended = this.#sql.exec<{ id: string }>(
+      `SELECT id FROM runs WHERE place = ? AND ${LIVE} ORDER BY seq`, place).toArray()
+      .map(({ id }) => id);
+    for (const run of ended) {
+      this.settle(run, "unknown", code, null, now);
+    }
+    return ended;
   }
 
   /**

@@ -180,6 +180,9 @@ export interface DoorRequests {
     readonly name: string;
     readonly scopes: readonly unknown[];
   };
+  readonly devicePair: { readonly name: string; readonly os: string };
+  readonly devicePairAnswer: { readonly user_code: string; readonly approve: boolean };
+  readonly deviceRevoke: { readonly device_id: string };
   readonly ownerErase: { readonly confirm: string };
   readonly erasureBegin: { readonly confirm: string };
   readonly inboundAccept: {
@@ -397,6 +400,22 @@ export interface DoorAnswers {
     readonly scopes: readonly (string | number | boolean | object | null)[];
   };
   readonly keyList: { readonly keys: readonly (string | number | boolean | object | null)[] };
+  readonly devicePair: {
+    readonly device_code: string;
+    readonly user_code: string;
+    readonly expires_at: number;
+    readonly interval: number;
+  };
+  readonly deviceList: {
+    readonly devices: readonly (string | number | boolean | object | null)[];
+    readonly pairings: readonly (string | number | boolean | object | null)[];
+  };
+  readonly devicePairClaim: {
+    readonly state: string;
+    readonly device_id?: string;
+    readonly name?: string;
+  };
+  readonly deviceRevoke: { readonly device_id: string; readonly revoked: boolean };
   readonly ownerErase: { readonly erasing: boolean };
   readonly erasureOutside: {
     readonly keys: readonly (string | number | boolean | object | null)[];

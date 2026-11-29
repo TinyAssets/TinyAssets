@@ -91,8 +91,8 @@ describe("no REPLACE against an exported table (review L5-2)", () => {
  * it is of. A shape is one schema's: changed with no migration, two generations of one schema
  * would read two ways. Pinned again, with its count, at each new migration.
  */
-const EXPORT_SHAPE = { schema: 37, sha256:
-  "af55b91d9d8540050e7c1640be2af291eecdaa1cbd93165ef4e25105b9ffe4cb" };
+const EXPORT_SHAPE = { schema: 38, sha256:
+  "35a5cd32d4666a23d31dc8ed86f1022d7a7ba2ae724aba04070f5f6030a1c942" };
 
 describe("every migration says how a generation from before it is brought forward", () => {
   it("one entry a migration, null only where its text names no exported table, nor reaches " +
@@ -121,19 +121,25 @@ describe("every migration says how a generation from before it is brought forwar
       }
       return seen;
     };
+    // A table a migration makes for the first time has no line in a generation from before it,
+    // so making it changes no line that generation holds.
+    const makes = (migration: readonly string[], table: string) =>
+      migration.some((sql) => sql.startsWith(`CREATE TABLE ${table} (`));
     const named = MIGRATIONS.flatMap((migration, at) => FORWARD[at] !== null ? []
       : [...reached(tables.filter((table) => migration.some((sql) =>
           new RegExp(`\\b${table}\\b`).test(sql))), writesBy(at))]
-        .filter((table) => exportedTables.has(table))
+        .filter((table) => exportedTables.has(table)
+          && !(makes(migration, table)
+               && !MIGRATIONS.slice(0, at).some((before) => makes(before, table))))
         .map((table) => `migration ${at + 1} names or reaches ${table}`));
     expect(named).toEqual([]);
   });
 
-  it("brings a generation forward from schema 37 on (migration 37 leaves a waiting run " +
+  it("brings a generation forward from schema 38 on (migration 38 leaves a waiting run " +
      "unplaced and names why it is held), and none before it or newer than the code", () => {
     const schemas = Array.from({ length: MIGRATIONS.length + 1 }, (_, at) => at + 1);
     expect(schemas.filter((schema) => unforwardable(schema) === null))
-      .toEqual(schemas.filter((schema) => schema >= 37 && schema <= MIGRATIONS.length));
+      .toEqual(schemas.filter((schema) => schema >= 38 && schema <= MIGRATIONS.length));
   });
 
   it("holds the export's shape to the schema it is of", () => {

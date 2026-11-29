@@ -190,6 +190,9 @@ const INLINE_FILE = constant("files", "INLINE_BYTES");
 /** The doors' records in the object: the key store and the inbound bindings. */
 const MAX_KEYS = constant("keys", "MAX_KEYS");
 const MAX_BINDINGS = constant("inbound", "MAX_BINDINGS");
+/** The paired devices and the pairings in flight (`devices.ts`). */
+const MAX_DEVICES = constant("devices", "MAX_DEVICES");
+const MAX_PAIRINGS = constant("devices", "MAX_PAIRINGS");
 /** Mail that starts runs: a message's id, an own agent's id, a mail's authority. */
 /** A stamp's JSON, as the schema's check holds it, in characters (each up to 4 bytes). */
 const STAMP_CHARS = inline("schema", /stamp TEXT CHECK \(stamp IS NULL OR length\(stamp\) <= ([0-9]+)\)/);
@@ -704,6 +707,15 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
                   "client, name and times",
                 indexes: { sqlite_autoindex_owner_keys_1: key(16),
                            sqlite_autoindex_owner_keys_2: key(64) } },
+    // The paired devices: each its key's id, name, system and times.
+    devices: { rows: MAX_DEVICES, bytes: ROW + 16 + 4 * KEY_NAME_MAX + 7 + 3 * 9,
+               by: "MAX_DEVICES, each its key's id, name, system and three times" },
+    // The pairings in flight: each its code's hash, user code, name, system, answer and times.
+    device_pairings: { rows: MAX_PAIRINGS,
+                       bytes: ROW + 64 + 8 + 4 * KEY_NAME_MAX + 7 + 8 + 4 * 9,
+                       by: "MAX_PAIRINGS, each its code's hash, user code, name, system, " +
+                         "answer and times",
+                       indexes: { sqlite_autoindex_device_pairings_2: key(8) } },
     // The inbound bindings: each its route, agent, owner-held proof and secret.
     inbound_bindings: { rows: MAX_BINDINGS,
                         bytes: ROW + 32 + 10 + 64 + 9 + INBOUND_ROUTE_MAX + 1024

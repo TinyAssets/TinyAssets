@@ -82,6 +82,7 @@ import {
 import type { Egress } from "./egress";
 import { type Files, TIER_UNREAD } from "./files";
 import type { Launcher } from "./launch";
+import type { DeviceLink } from "./devices";
 import type { Relay } from "./relay";
 import type { Runs } from "./runs";
 import { clock } from "./clock";
@@ -303,6 +304,7 @@ export interface AdmissionDoorNeeds extends Pick<DoorUnits, "door" | "synced">,
   readonly launcher: Pick<Launcher, "endAll">;
   readonly runs: Pick<Runs, "live">;
   readonly relay: Pick<Relay, "closeAll">;
+  readonly link: Pick<DeviceLink, "closeAll">;
   readonly files: Pick<Files, "storedNow">;
 }
 
@@ -331,6 +333,7 @@ export const admissionDoors = Object.freeze({
     }
     if (doorRefusal(set, "read") !== null) {
       o.relay.closeAll("suspended");  // reads refused: an abuse suspension
+      o.link.closeAll("suspended");
     }
     return set;
   },

@@ -135,6 +135,9 @@ import { Actions, actionsDoors, decidedActor } from "./actions";
 import type { Condition } from "../../contract/src/acts";
 import { agentId } from "../../contract/src/text";
 import { type CloseKind, OWNERS_SOCKET, Relay, relayDoors, type SocketState } from "./relay";
+import { DeviceLink, Devices, devicesDoors, type DeviceState, NOT_DEVICE } from "./devices";
+import { Sockets } from "./sockets";
+import { LINK_PING, LINK_PONG } from "../../contract/src/device";
 import { agentsAt, placeRung, RUN_ENDED, Runs, runsDoors } from "./runs";
 import { PostGate } from "../../contract/src/run-events";
 import { TICKET_REFUSED } from "../../contract/src/socket-shape";
@@ -161,7 +164,7 @@ import { clock, clockMs } from "./clock";
 import type { OwnerEnv } from "./env";
 import {
   type Binding, BINDING_PARSERS, type BindingKind, bindingKind, type BindingOf, type EgressBinding,
-  PLATFORM_CALLER, type RunBinding, type SyncBinding,
+  PLATFORM_CALLER, type DeviceBinding, type RunBinding, type SyncBinding,
 } from "../../contract/src/binding";
 import { Notices, noticesDoors } from "./notices";
 import { importDoors } from "./import";
@@ -221,6 +224,8 @@ type HeldBy<K extends Binds> = Extract<Held, { kind: TakenBy<K> }>;
 type Taking = Pick<OwnerRow, "class" | "action">;
 /** A socket's attach and check, as a `read` door of the owner's account (`#socketAdmit`). */
 const SOCKET: Taking = Object.freeze({ class: "read", action: null });
+/** A device socket's attach, as a `read` door of the device's key (`#deviceAdmit`). */
+const DEVICE: Taking = Object.freeze({ class: "read", action: null });
 
 /** The kinds whose binding is a sandbox's token: a lease's, and so only an opened one's. */
 const TOKENS: readonly BindingKind[] = Object.freeze(["egress", "sync", "run"]);
@@ -229,7 +234,8 @@ const TOKENS: readonly BindingKind[] = Object.freeze(["egress", "sync", "run"]);
  * The refusal of a binding of kind `presented` at a door of a caller that takes `takes`, but
  * not it: an import's, the platform's and an inbound route's binding each reach their own
  * doors alone, and those doors take no other; a sandbox door (one that takes the egress or
- * the sync token, or a run alone) takes no other; then the platform's doors take only the
+ * the sync token, or a run alone) takes no other, nor does a device's; then the platform's
+ * doors take only the
  * platform, and the owner's account no sandbox token.
  */
 function notTaken(presented: BindingKind, takes: readonly BindingKind[], tier: boolean): Refusal {
@@ -245,6 +251,9 @@ function notTaken(presented: BindingKind, takes: readonly BindingKind[], tier: b
   }
   if (presented === "inbound" || takes.includes("inbound")) {
     return new Refusal("refused", presented === "inbound" ? INBOUND_ONLY : INBOUND_DOOR);
+  }
+  if (presented === "device" || takes.includes("device")) {
+    return new Refusal("refused", DEVICE_DOORS);
   }
   if (takes.some((kind) => kind === "egress" || kind === "sync"
                  || (kind === "run" && !takes.includes("account")))) {
@@ -304,6 +313,8 @@ export const OWN_CARD = "only an outside client files its own agent's registrati
 /** A sandbox token's binding at any door but its own, and any other binding at those. */
 export const SANDBOX_DOORS = "a sandbox's token reaches its own doors only";
 export const SANDBOX_ONLY = "a sandbox door takes its own sandbox token only";
+/** A device key's binding at any door but a device's, and any other binding at those. */
+export const DEVICE_DOORS = "a device's key reaches its own doors only";
 /** The refusal of a sandbox binding for an owner whose object never opened a lease. */
 export const NO_SANDBOX = "no sandbox lease was opened for this owner";
 /**
@@ -387,6 +398,8 @@ interface Built {
   readonly runs: Runs;
   readonly launcher: Launcher;
   readonly relay: Relay;
+  readonly devices: Devices;
+  readonly link: DeviceLink;
   readonly signins: Signins;
   readonly tickets: Tickets;
   readonly inbound: Inbound;
@@ -413,6 +426,7 @@ type Parts = Readonly<Stores & Built & DoorUnits & ObjectReads>;
 const HANDLERS = Object.freeze({
   actions: actionsDoors, admission: admissionDoors, codemode: codemodeDoors,
   collections: collectionsDoors, connections: connectionsDoors, definition: definitionDoors,
+  devices: devicesDoors,
   egress: egressDoors, erasure: erasureDoors,
   export: exportDoors, files: filesDoors, grants: grantsDoors, import: importDoors,
   inbound: inboundDoors, keys: keysDoors, ledger: ledgerDoors, notices: noticesDoors,
@@ -489,8 +503,13 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
   readonly #launcher: Launcher;
   /** The object's parts, as the runner hands its handlers them (`Parts`). */
   readonly #parts: Parts;
+  /** The object's hibernating sockets, every kind's (`sockets.ts`). */
+  readonly #sockets: Sockets;
   /** The owner app's sockets and the runs' live tails (`relay.ts`), a Lifecycle capability. */
   readonly #relay: Relay;
+  /** The owner's paired devices (`devices.ts`), and their sockets. */
+  readonly #devices: Devices;
+  readonly #link: DeviceLink;
   /** The vendor's own sign-ins in progress inside a sandbox (`signins.ts`). */
   readonly #signins: Signins;
   readonly #tickets: Tickets;
@@ -610,14 +629,31 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
     this.#tickets = new Tickets(storage);
     this.#signins = new Signins(storage);
     this.#inbound = new Inbound(storage);
-    this.#relay = new Relay({
-      admit: (binding, conversation, ticket) =>
-        this.#door(() => this.#socketAdmit(binding, conversation, ticket)),
-      check: (state) => this.#door(() => this.#socketCheck(state)),
-      // A sign-in's socket gets its own tail on attach, as a conversation's gets its runs'.
-      live: (conversation) => this.#door(() => this.#signins.owned(conversation) ? [conversation]
-        : this.#runs.liveIn(conversation)),
-    });
+    this.#devices = new Devices(storage);
+    // A device's ping is answered by the runtime, without waking the object; its time is what
+    // the device's presence reads (`devices.ts`).
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(LINK_PING, LINK_PONG));
+    let relay: Relay | undefined;
+    let link: DeviceLink | undefined;
+    this.#sockets = new Sockets((sockets) => ({
+      app: relay = new Relay({
+        admit: (binding, conversation, ticket) =>
+          this.#door(() => this.#socketAdmit(binding, conversation, ticket)),
+        check: (state) => this.#door(() => this.#socketCheck(state)),
+        // A sign-in's socket gets its own tail on attach, as a conversation's gets its runs'.
+        live: (conversation) => this.#door(() => this.#signins.owned(conversation)
+          ? [conversation] : this.#runs.liveIn(conversation)),
+      }, sockets),
+      device: link = new DeviceLink({
+        admit: (binding) => this.#door(() => this.#deviceAdmit(binding)),
+        pinged: (connection) => {
+          const at = ctx.getWebSocketAutoResponseTimestamp(connection);
+          return at === null ? null : at.getTime() / 1000;
+        },
+      }, sockets),
+    }));
+    this.#relay = relay!;
+    this.#link = link!;
     this.#launcher = new Launcher({
       env, storage, owner: () => this.#ownerName(), sandbox, control: () => this.#control(),
       door: (act) => this.#door(act), sync: () => this.#schedule.sync(),
@@ -648,6 +684,7 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
       ended: () => {
         this.#egress.drop();
         this.#relay.closeAll("erased");
+        this.#link.closeAll("erased");
         this.#launcher.stop(this.#runs.liveRuns());
       },
       // The namespace's mark, at the erasure's start: the copy back's record of it (no put
@@ -692,12 +729,13 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
       bare: () => this.#gate.wipe(() => undefined),
     });
     this.#lifecycle = lifecycle.use(this.#schedule).use(this.#erasure).use(this.#relay)
-      .use(this.#relay.capability);
+      .use(this.#sockets.capability);
     this.#parts = Object.freeze({
       ...stores, openExports: this.#exports, sandboxTime: this.#sandboxTime,
       starter: this.#starter, connections: this.#connections, doorbell: this.#sender,
       egress: this.#egress, runs: this.#runs, launcher: this.#launcher,
-      relay: this.#relay, signins: this.#signins, tickets: this.#tickets,
+      relay: this.#relay, devices: this.#devices, link: this.#link, signins: this.#signins,
+      tickets: this.#tickets,
       inbound: this.#inbound, erasure: this.#erasure, posts: this.#posts,
       env, storage, owner: () => this.#ownerName(), sandbox,
       door: <T>(act: () => T) => this.#door(act),
@@ -757,12 +795,13 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
   }
 
   /**
-   * The runtime's `fetch`, the object's one non-RPC entry: only the binder's socket upgrade
-   * (`relay.ts`), attached and then handed to Lifecycle's `fetch`, whose `WebSockets`
-   * accepts it; anything else is refused with its fixed code.
+   * The runtime's `fetch`, the object's one non-RPC entry: only the binder's socket upgrades,
+   * a device's (`devices.ts`) or the owner app's (`relay.ts`), each attached by its kind and
+   * then handed to Lifecycle's `fetch`, whose `WebSockets` accepts it; anything else is
+   * refused with its fixed code.
    */
   override async fetch(request: Request): Promise<Response> {
-    return this.#relay.serve(request, (upgrade) => this.#lifecycle.fetch(upgrade));
+    return this.#sockets.serve(request, (upgrade) => this.#lifecycle.fetch(upgrade));
   }
 
   /** A hibernating socket's frame, handed to Lifecycle (`relay.ts` reads it). */
@@ -1179,6 +1218,10 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
           : this.#bind(binding, row.caller, row);
         return bound(given, unaccounted(given.owner, given.caller));
       }
+      case "device": {
+        const { given } = this.#device(binding, row);
+        return bound(given, unaccounted(given.owner, given.caller));
+      }
       case "none":
         return bound(BINDING_PARSERS.none(binding), unaccounted("", ""));
     }
@@ -1406,7 +1449,7 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
       const before = keeper.kept()?.text ?? null;
       keeper.keep(given.control, clockMs());
       // A changed record is due on the lane: its first numbers, a new owner's seed waited for;
-      // its sign-in switches, a run held for a place (rung by migration 37's triggers).
+      // its sign-in switches, a run held for a place (rung by migration 38's triggers).
       if (before !== given.control) {
         queueMicrotask(() => {
           this.#schedule.sync().catch(() => console.error("the schedule's sync failed"));
@@ -1548,6 +1591,30 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
     return { v: 1, owner: account.owner, conversation, grant: ticket.grant,
              expires_at: ticket.token_expires_at,
              binding: { owner: account.owner, caller: account.caller, origin: null } };
+  }
+
+  /**
+   * A device key's binding at a door that takes it: the owner's own device, while its row
+   * stands (a revoke deletes it, so a revoked key opens nothing), with its name.
+   */
+  #device(binding: unknown, row: Taking): { given: DeviceBinding; name: string } {
+    const { binding: given } = this.#bind(binding, "device", row);
+    const name = this.#devices.named(given.device);
+    if (name === null) {
+      throw new Refusal("refused", NOT_DEVICE);
+    }
+    return { given, name };
+  }
+
+  /**
+   * In a unit: a device socket's attach, as a `read` door of the device's key: the owner's
+   * own device, marked seen.
+   */
+  #deviceAdmit(binding: unknown): DeviceState {
+    const { given, name } = this.#device(binding, DEVICE);
+    const now = clock();
+    this.#devices.seen(given.device, now);
+    return { v: 1, owner: given.owner, device: given.device, name, attached_at: now };
   }
 
   /** In a unit: whether a socket's attachment still holds, as at its attach; its close. */

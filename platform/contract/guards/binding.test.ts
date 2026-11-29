@@ -46,6 +46,7 @@ const BUILT: Readonly<Record<BindingKind, readonly unknown[]>> = {
     { owner: OWNER, caller: OWNER, origin: null, sandbox: { ...EGRESS, secret: HEX("1", 64) },
       run: `run_${HEX("2", 32)}` },
   ],
+  device: [{ owner: OWNER, caller: OWNER, origin: null, device: HEX("5", 16) }],
   inbound: [
     { owner: OWNER, caller: OWNER, origin: null, inbound: { binding: HEX("3", 32), revision: 1 },
       control: RECORD },
@@ -119,6 +120,12 @@ const MALFORMED: Readonly<Record<BindingKind, readonly [string, unknown][]>> = {
     ["the sync token", { owner: OWNER, caller: OWNER, origin: null, run: `run_${HEX("2", 32)}`,
                          sandbox: SYNC }],
   ],
+  device: [
+    ["a device out of its grammar", { owner: OWNER, caller: OWNER, origin: null, device: "x" }],
+    ["another caller", { owner: OWNER, caller: "user_other", origin: null,
+                         device: HEX("5", 16) }],
+    ["an outside client", { owner: OWNER, caller: OWNER, origin: ORIGIN, device: HEX("5", 16) }],
+  ],
   inbound: [
     ["revision 0", { owner: OWNER, caller: OWNER, origin: null,
                      inbound: { binding: HEX("3", 32), revision: 0 } }],
@@ -191,6 +198,7 @@ const PLACES: Readonly<Partial<Record<ShapeName, readonly (readonly [BindingKind
   egress_token: [["egress", "sandbox"], ["run", "sandbox"]],
   sync_token: [["sync", "sandbox"]],
   run: [["run"]],
+  device: [["device"]],
   inbound: [["inbound"]],
   inbound_route: [["inbound", "inbound"]],
   reserved: [["reserved"]],

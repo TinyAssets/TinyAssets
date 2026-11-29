@@ -181,6 +181,15 @@ describe("the erasure", () => {
       await appPost("hooks/create", app.access_token, app.session, { agent: "main" }));
     const client = await registerClient();
     const tokens = await connect(client, { owner: who });
+    // A paired device, whose key is one of the owner's keys too.
+    const pairing = await json<{ device_code: string; user_code: string }>(
+      await appPost("devices/pair", app.access_token, null, { name: "Desk", os: "linux" }));
+    await appPost("devices/answer", app.access_token, app.session,
+                  { user_code: pairing.user_code, approve: true });
+    const device = await json<{ device_id: string }>(await call(new Request(
+      url("/device/token"), { method: "POST", headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({ device_code: pairing.device_code }) })));
+    expect(await env.DIRECTORY.get(`k:${device.device_id}`)).not.toBeNull();
     await holdOutside(who);
     await begin(who, app);
     // The mark first: every door refuses from the answer on, while no outside record is in.
@@ -192,6 +201,7 @@ describe("the erasure", () => {
     await letGo(who);
     expect(await readOwner(doorsEnv, who)).toMatchObject({ s: "erased" });
     expect(await env.DIRECTORY.get(`k:${minted.key_id}`)).toBeNull();
+    expect(await env.DIRECTORY.get(`k:${device.device_id}`)).toBeNull();
     expect(await readRoute(doorsEnv, hook.route)).toBeNull();
     expect(await forgotten(who)).toEqual([204]);
     // No key, no inbound route, no token, no refresh, no sign-in resolves the name again.

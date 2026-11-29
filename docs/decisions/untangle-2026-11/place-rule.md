@@ -86,7 +86,7 @@ found before each mechanism was built (Fact 14), the design chosen from it, and 
    and the owner told once, place by place, why, with the key that could take it and the two
    policy entries that would let it ("Use your key whenever no plan can", or a pin). A waiting
    run that its turn still cannot place goes back to its hold, and the lane goes on.
-6. **Owner migration 37** remakes `runs`: `source`, `credential` and `place` are null together,
+6. **Owner migration 38** remakes `runs`: `source`, `credential` and `place` are null together,
    only while a run waits or once one is settled from waiting; `held` (`line`, `place`)
    replaces `sandbox_wait`; and seven triggers ring `place` holds on the writes above. The
    agent's file rings through `placeRung`, the files' reaction. A restore of an older
@@ -125,7 +125,7 @@ sandbox-last check, with the main places' hand-off PL7's.
 
 ## What the recorders show, and why each differs
 
-- **rpc, rv:** the export header's schema is 37 (migration 37); a waiting run's receipt has no
+- **rpc, rv:** the export header's schema is 38 (migration 38, after #5877's 37); a waiting run's receipt has no
   credential or place and its engine is `auto`; the preview's answer names the place, or why it
   waits.
 - **rv:** runs that waited for a source with a key and no owner choice now wait
@@ -146,8 +146,9 @@ their check living in the policy document; the ranking's `place`; the starter's 
   by the unattended orders, its reply the run's result, an unread delivery offered on at its
   `due`, each wake record's `can` beside it, after the #106037 probe for Claude's scheduled
   tasks (`untangle/place-unattended`).
-- [ ] A paired device is a place the rule enumerates, its sign-ins its own, and its arrival
-  rings the held runs (`untangle/device-door`, then `untangle/device-runner`).
+- [ ] A paired, present device is a place the rule enumerates, its sign-ins its own, and its
+  arrival rings the held runs, once a run can live at one: #5877 (PL4) paired devices and their
+  presence, and a device run's lease and commands are PL5's (`untangle/device-runner`).
 - [ ] "Move to…" one run, and the app's offer, pin and fallback switch written to the owner's
   policy (`untangle/place-app`).
 - [ ] A subscription at its vendor's limit: the next run goes to another subscription or waits,

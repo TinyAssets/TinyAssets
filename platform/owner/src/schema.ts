@@ -2972,7 +2972,39 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
     "CREATE TRIGGER engine_signins_logged_update AFTER UPDATE ON engine_signins WHEN (SELECT capturing FROM log_capture) = 1 BEGIN INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', 'gone', 'table', 'engine_signins', 'key', json_array(OLD.engine, OLD.place)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168 AND NOT (OLD.engine IS NEW.engine AND OLD.place IS NEW.place); INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', 'row', 'table', 'engine_signins', 'row', json_object('engine', NEW.engine, 'place', NEW.place, 'signed_in', NEW.signed_in, 'checked_at', NEW.checked_at, 'changed_at', NEW.changed_at)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168; UPDATE log_capture SET capturing = 0, overflow = 1 WHERE capturing = 1 AND (bytes >= 71303168 OR (SELECT line FROM change_log WHERE seq = log_capture.last) = '{\"t\":\"wide\"}'); END",
     "CREATE TRIGGER engine_signins_logged_delete AFTER DELETE ON engine_signins WHEN (SELECT capturing FROM log_capture) = 1 BEGIN INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', 'gone', 'table', 'engine_signins', 'key', json_array(OLD.engine, OLD.place)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168; UPDATE log_capture SET capturing = 0, overflow = 1 WHERE capturing = 1 AND (bytes >= 71303168 OR (SELECT line FROM change_log WHERE seq = log_capture.last) = '{\"t\":\"wide\"}'); END",
   ]),
-  // 37 (`runs.ts`; `untangle-2026-11/place-rule.md`, ADR-040 decision 3): a run is placed once,
+  // 37 (`devices.ts`; `untangle-2026-11/device-door.md`, ADR-040 decision 8): the owner's
+  // paired devices and the pairings in flight. `devices` holds each device's key id (an
+  // ADR-028 key whose directory entry is the doors', `k:<id>`), the name and system it
+  // paired as, when, when it was last seen, and when a restore's fence revoked it (its key is
+  // gone from the directory, so it must pair again); the owner's revoke deletes its row. It is
+  // exported, so it is logged as the rest are. `device_pairings` holds each pairing in flight until its
+  // device claims it or it lapses: the SHA-256 of its device code's secret, its user code,
+  // what the device names itself, the owner's answer, and its poll's last time and interval.
+  // A pairing is never exported: it is a code in flight, gone in `PAIR_S`.
+  Object.freeze([
+    "CREATE TABLE devices (key_id TEXT PRIMARY KEY CHECK (length(key_id) = 16 AND key_id " +
+      "NOT GLOB '*[^0-9a-f]*'), name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 80), " +
+      "os TEXT NOT NULL CHECK (os IN ('macos', 'windows', 'linux')), paired_at " +
+      "INTEGER NOT NULL, seen_at INTEGER, revoked_at INTEGER) WITHOUT ROWID",
+    "CREATE TABLE device_pairings (code TEXT PRIMARY KEY CHECK (length(code) = 64 AND code " +
+      "NOT GLOB '*[^0-9a-f]*'), user_code TEXT NOT NULL UNIQUE CHECK (length(user_code) = 8 " +
+      "AND user_code NOT GLOB '*[^BCDFGHJKLMNPQRSTVWXZ]*'), name TEXT NOT NULL CHECK " +
+      "(length(name) BETWEEN 1 AND 80), os TEXT NOT NULL CHECK (os IN ('macos', " +
+      "'windows', 'linux')), state TEXT NOT NULL CHECK (state IN ('pending', 'approved', " +
+      "'denied')), created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, polled_at REAL, " +
+      "interval INTEGER NOT NULL CHECK (interval >= 1)) WITHOUT ROWID",
+    "CREATE TRIGGER devices_logged_insert AFTER INSERT ON devices WHEN (SELECT capturing FROM log_capture) = 1 BEGIN " +
+      "INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', 'row', 'table', 'devices', 'row', json_object('key_id', NEW.key_id, 'name', NEW.name, 'os', NEW.os, 'paired_at', NEW.paired_at, 'seen_at', NEW.seen_at, 'revoked_at', NEW.revoked_at)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168; " +
+      "UPDATE log_capture SET capturing = 0, overflow = 1 WHERE capturing = 1 AND (bytes >= 71303168 OR (SELECT line FROM change_log WHERE seq = log_capture.last) = '{\"t\":\"wide\"}'); END",
+    "CREATE TRIGGER devices_logged_update AFTER UPDATE ON devices WHEN (SELECT capturing FROM log_capture) = 1 BEGIN " +
+      "INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', 'gone', 'table', 'devices', 'key', json_array(OLD.key_id)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168 AND NOT (OLD.key_id IS NEW.key_id); " +
+      "INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', 'row', 'table', 'devices', 'row', json_object('key_id', NEW.key_id, 'name', NEW.name, 'os', NEW.os, 'paired_at', NEW.paired_at, 'seen_at', NEW.seen_at, 'revoked_at', NEW.revoked_at)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168; " +
+      "UPDATE log_capture SET capturing = 0, overflow = 1 WHERE capturing = 1 AND (bytes >= 71303168 OR (SELECT line FROM change_log WHERE seq = log_capture.last) = '{\"t\":\"wide\"}'); END",
+    "CREATE TRIGGER devices_logged_delete AFTER DELETE ON devices WHEN (SELECT capturing FROM log_capture) = 1 BEGIN " +
+      "INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', 'gone', 'table', 'devices', 'key', json_array(OLD.key_id)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168; " +
+      "UPDATE log_capture SET capturing = 0, overflow = 1 WHERE capturing = 1 AND (bytes >= 71303168 OR (SELECT line FROM change_log WHERE seq = log_capture.last) = '{\"t\":\"wide\"}'); END",
+  ]),
+  // 38 (`runs.ts`; `untangle-2026-11/place-rule.md`, ADR-040 decision 3): a run is placed once,
   // as it is admitted, so a waiting run is not placed: its `source`, `credential`, `place` and
   // `model` are null while it waits (and stay so if it is settled from waiting), and are set
   // together at its admission (the table's check), never a guess at where it may go. Why a
@@ -3142,10 +3174,10 @@ const PLACES_KEYED = "before a restore could bring a generation forward: migrati
   "each sign-in by its place and names each run's, which a generation's lines do not hold";
 
 /**
- * Why no generation from before migration 37 can be brought forward. Declared before the
+ * Why no generation from before migration 38 can be brought forward. Declared before the
  * cutover, when no owner keeps a generation (`untangle-2026-11/place-rule.md`).
  */
-const RUNS_UNPLACED = "before a restore could bring a generation forward: migration 37 leaves " +
+const RUNS_UNPLACED = "before a restore could bring a generation forward: migration 38 leaves " +
   "a waiting run unplaced and names why it is held, which a generation's lines do not hold";
 
 /**
@@ -3196,7 +3228,8 @@ export const FORWARD: readonly (string | null)[] = Object.freeze([
   null,  // 34
   null,  // 35
   PLACES_KEYED,  // 36
-  RUNS_UNPLACED,  // 37
+  null,  // 37
+  RUNS_UNPLACED,  // 38
 ]);
 
 /**

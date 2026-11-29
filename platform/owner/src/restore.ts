@@ -137,6 +137,7 @@ import type { Files } from "./files";
 import type { Inbound } from "./inbound";
 import type { Keys } from "./keys";
 import type { Launcher } from "./launch";
+import type { DeviceLink, Devices } from "./devices";
 import type { Relay } from "./relay";
 import { addNames, emptyFilter, filterOf, mayHold } from "./names-filter";
 import { MIGRATIONS, unforwardable } from "./schema";
@@ -213,6 +214,7 @@ export function loadOrder(): readonly Load[] {
     { table: "run_schedules" },
     { table: "conversations" },
     { table: "owner_keys" },
+    { table: "devices" },
     { table: "inbound_bindings" },
   ].map((load) => Object.freeze(load)));
 }
@@ -674,17 +676,20 @@ const START = "{\"p\":0,\"n\":0}";
 /**
  * In the last unit: the fence, each by its own module. Every outside client is revoked with its
  * API key and its agent, as the owner's own revoke does, and every MCP grant before now is
- * fenced (`Grants.revokeAll`, `Keys.revoked`, `Ledger.removeKeyAgents`); every inbound binding is disabled at a new revision, so
+ * fenced (`Grants.revokeAll`, `Keys.revoked`, `Ledger.removeKeyAgents`); every paired device is
+ * revoked, to pair again (`Devices.fenced`); every inbound binding is disabled at a new revision, so
  * no route the directory still holds for it reaches it (`Inbound.disableAll`); every connection
  * is marked failed, for its owner to connect again (`Connections.secretsLost`). Runs live at E
  * have no lease here, so the runs lane settles them `unknown` once the owner is admitted
- * (`Runs.lost`). The doors delete the API keys from the directory (`restoreStep`'s answer).
+ * (`Runs.lost`). The doors delete the API keys and the devices' keys from the directory
+ * (`restoreStep`'s answer).
  */
 function fence(o: RestoreDoorNeeds, now: number): void {
   for (const client of o.grants.revokeAll(now)) {
     o.keys.revoked(client, now);
     o.ledger.removeKeyAgents(client, now);
   }
+  o.devices.fenced(now);
   o.inbound.disableAll(now);
   o.connections.secretsLost();
 }
@@ -1026,6 +1031,8 @@ export interface RestoreDoorNeeds extends Pick<DoorUnits, "door" | "quiet" | "sy
   readonly launcher: Pick<Launcher, "endAll">;
   readonly ledger: { restored(): void; removeKeyAgents(client: string, now: number): unknown };
   readonly relay: Pick<Relay, "closeAll">;
+  readonly link: Pick<DeviceLink, "closeAll">;
+  readonly devices: Pick<Devices, "fenced">;
 }
 
 /** The namespace and generation a restore door names, or `invalid`. */
@@ -1226,6 +1233,7 @@ export const restoreDoors = Object.freeze({
       });
     if (began) {
       o.relay.closeAll("lost");  // a socket opened again is refused until the restore is done
+      o.link.closeAll("lost");
     }
     if (held.step !== "pinned") {
       return o.door(() => holdOf(o, held));

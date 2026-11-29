@@ -272,6 +272,14 @@ export interface OwnerDoors extends Rpc.DurableObjectBranded {
     Promise<DoorAnswer<"grantForget">>;
   keyMint(binding: Binding, request: DoorRequest<"keyMint">): Promise<DoorAnswer<"keyMint">>;
   keyList(binding: Binding): Promise<DoorAnswer<"keyList">>;
+  devicePair(binding: Binding, request: DoorRequest<"devicePair">):
+    Promise<DoorAnswer<"devicePair">>;
+  deviceList(binding: Binding): Promise<DoorAnswer<"deviceList">>;
+  devicePairAnswer(binding: Binding, request: DoorRequest<"devicePairAnswer">):
+    Promise<DoorAnswer<"devicePairAnswer">>;
+  devicePairClaim(...request: DoorLoose<"devicePairClaim">): Promise<DoorAnswer<"devicePairClaim">>;
+  deviceRevoke(binding: Binding, request: DoorRequest<"deviceRevoke">):
+    Promise<DoorAnswer<"deviceRevoke">>;
   ownerErase(binding: Binding, request: DoorRequest<"ownerErase">):
     Promise<DoorAnswer<"ownerErase">>;
   erasureBegin(binding: Binding, request: DoorRequest<"erasureBegin">):
@@ -416,10 +424,10 @@ export interface OwnerDoors extends Rpc.DurableObjectBranded {
 
 /** The doors whose rows leave their parameters to their modules. */
 type Loose =
-    "sandboxBilled" | "sandboxDays" | "exportEnd" | "inboundCreate" | "inboundSet" | "inboundRevoke"
-      | "connectionPrepare" | "connectionCommit" | "connectionRevoke" | "flowFinish"
-      | "admissionSet" | "wakeEvents" | "signinEvents" | "tierSet" | "egressOpen" | "egressReserve"
-      | "egressBeat" | "egressSettle";
+    "sandboxBilled" | "sandboxDays" | "exportEnd" | "devicePairClaim" | "inboundCreate"
+      | "inboundSet" | "inboundRevoke" | "connectionPrepare" | "connectionCommit"
+      | "connectionRevoke" | "flowFinish" | "admissionSet" | "wakeEvents" | "signinEvents"
+      | "tierSet" | "egressOpen" | "egressReserve" | "egressBeat" | "egressSettle";
 /** The doors the doors call no more, which the object still takes, its types with it. */
 type Dropped = "grantForgetRevoked";
 /** What `DoorTypes` may say of a door, by its row. */

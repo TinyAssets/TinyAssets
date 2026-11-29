@@ -257,10 +257,10 @@ export function ungatedHandlers(
 }
 
 /**
- * The state's members that hold no storage of the gate's: the app's sockets, the events
- * posts' count, the env's bindings (R2), and the sandbox Worker bound to the owner.
+ * The state's members that hold no storage of the gate's: the app's and the devices' sockets,
+ * the events posts' count, the env's bindings (R2), and the sandbox Worker bound to the owner.
  */
-const NOT_STORED: ReadonlySet<string> = new Set(["relay", "posts", "env", "sandbox"]);
+const NOT_STORED: ReadonlySet<string> = new Set(["relay", "link", "posts", "env", "sandbox"]);
 /** Each gate helper of the parts, and which of its arguments run in its unit. */
 const UNIT_ARGUMENTS: Readonly<Record<string, readonly number[]>> = Object.freeze({
   door: [0], quiet: [0], synced: [0], filing: [0], "bodies.placing": [0, 1],

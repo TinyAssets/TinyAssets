@@ -1,0 +1,161 @@
+/**
+ * A paired device's doors (ADR-040 decision 8; `docs/decisions/untangle-2026-11/device-door.md`),
+ * on the doors' public host, and the owner app's routes that pair and revoke one.
+ *
+ * - **Pairing** (RFC 8628's shape). The desktop app, signed in as the first-party `desktop`
+ *   client, asks for a pairing (`devices/pair`, the owner's `devicePair`): it is answered a
+ *   device code, a user code, where the owner answers it (`verification_uri`, and the same
+ *   with the code, `verification_uri_complete`), `expires_in` and `interval`. The owner
+ *   approves or denies it in the app, in their own session (`devices/answer`). The device
+ *   polls `DEVICE_TOKEN_PATH` with `{ device_code }`: the code's MAC is verified here before
+ *   any object is reached (a `pair` routing-MAC token), a fresh key is made, and the object's
+ *   `devicePairClaim` answers RFC 8628's `authorization_pending`, `slow_down`, `access_denied`
+ *   or `expired_token` (each a `400`, as RFC 8628 §3.5 answers them), or the device it now
+ *   is: then the key's directory entry is written, and the key is answered once, as an API
+ *   key's is (`api-keys.ts`). A code that does not verify is `invalid_grant` (RFC 6749 §5.2).
+ * - **The link.** `GET DEVICE_PATH`, a WebSocket upgrade whose bearer is the device's key,
+ *   checked as an API key is (`verifiedKey`), forwarded by the binder to the object's
+ *   `fetch` (`deviceSocketRequest`), whose answer is returned as it is.
+ * - **Revoke** (`devices/revoke`): the object first (`deviceRevoke`: the row gone, its runs
+ *   settled `unknown`, its socket closed), then the key's directory entry.
+ *
+ * The device's doors read the maintenance gate as the owner app's socket does.
+ */
+import { DEVICE_TOKEN_PATH } from "../../contract/src/device";
+import { HEX16 } from "../../contract/src/ids";
+import { sha256Hex } from "../../contract/src/digest";
+import { ORIGIN } from "../../contract/src/identity";
+import type { JsonBody } from "../../contract/src/owner";
+import { Refusal, refusalOf } from "../../contract/src/refusal";
+import { SOCKET_FAILED } from "../../contract/src/socket-shape";
+
+import { newKey, ownEntry, verifiedKey } from "./api-keys";
+import { type Bound, bindDevice, deviceSocketRequest, pairCode } from "./binder";
+import { APP_PATH } from "./config";
+import { ownerRead } from "./control";
+import { deleteKey, putKey } from "./directory";
+import type { DoorsEnv } from "./env";
+import { jsonObject } from "./kit";
+
+/** Where the owner answers a pairing: the owner app's devices screen. */
+export const DEVICES_PAGE = `${ORIGIN}${APP_PATH}#devices`;
+
+/** The longest poll body: a device code and its JSON. */
+const POLL_MAX = 4096;
+
+function oauthError(error: string, status = 400): Response {
+  return Response.json({ error }, { status, headers: { "Cache-Control": "no-store" } });
+}
+
+/** The device's doors on the public host: its socket, and its pairing's poll. */
+export function serveDevice(request: Request, env: DoorsEnv): Promise<Response> {
+  const path = new URL(request.url).pathname;
+  return path === DEVICE_TOKEN_PATH ? poll(request, env) : socket(request, env);
+}
+
+/** A device's poll of its pairing, with its device code. */
+async function poll(request: Request, env: DoorsEnv): Promise<Response> {
+  if (request.method !== "POST") {
+    return oauthError("invalid_request", 405);
+  }
+  if (request.headers.get("Origin") !== null) {
+    return oauthError("invalid_request", 403);  // a device's own poll, never a page's
+  }
+  let body: JsonBody | Response;
+  try {
+    body = await jsonObject(request, POLL_MAX);
+  } catch {
+    return oauthError("invalid_request");
+  }
+  if (body instanceof Response || Object.keys(body).join() !== "device_code") {
+    return oauthError("invalid_request");
+  }
+  const code = pairCode(env, body["device_code"]);
+  if (code === null) {
+    return oauthError("invalid_grant");
+  }
+  if (code === "expired") {
+    return oauthError("expired_token");
+  }
+  try {
+    await ownerRead(env, code.owner);
+    const key = newKey();
+    const claimed = await code.stub.devicePairClaim({ code: code.hash, key_id: key.keyId });
+    if (claimed.state !== "paired") {
+      return oauthError(claimed.state);
+    }
+    await putKey(env, key.keyId, { o: code.owner, h: sha256Hex(key.secret),
+                                   c: Math.floor(Date.now() / 1000) });
+    return Response.json({ device_key: key.key, device_id: claimed.device_id,
+                           name: claimed.name }, { headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    const refusal = refusalOf(error);
+    if (refusal !== null) {
+      return Response.json({ error: refusal.message }, { status: refusal.status });
+    }
+    console.error("a device's poll failed past the doors");  // no ids, no text
+    return oauthError("server_error", 500);
+  }
+}
+
+/** A device's socket: its key the upgrade's bearer, forwarded to its owner's object. */
+async function socket(request: Request, env: DoorsEnv): Promise<Response> {
+  if (request.method !== "GET" || new URL(request.url).search !== "") {
+    return Response.json({ error: "the device door takes a WebSocket upgrade" }, { status: 405 });
+  }
+  if ((request.headers.get("Upgrade") ?? "").toLowerCase() !== "websocket") {
+    return Response.json({ error: "the device door takes a WebSocket upgrade" }, { status: 426 });
+  }
+  if (request.headers.get("Origin") !== null) {
+    return Response.json({ error: "origin not allowed" }, { status: 403 });
+  }
+  const key = await verifiedKey(env, request);
+  if (key === null) {
+    return Response.json({ error: "a paired device's key required" }, { status: 401 });
+  }
+  const bound = bindDevice(env, key.keyId, key.entry);
+  try {
+    await ownerRead(env, bound.binding.owner);
+    return await bound.stub.fetch(deviceSocketRequest(bound));
+  } catch (error) {
+    const refusal = refusalOf(error);
+    if (refusal !== null) {
+      return Response.json({ error: refusal.message }, { status: refusal.status });
+    }
+    console.error("a device socket's upgrade failed past the doors");  // no ids, no text
+    return Response.json({ error: SOCKET_FAILED }, { status: 500 });
+  }
+}
+
+// -- The owner app's routes ---------------------------------------------------------------
+
+/** A pairing asked for by the desktop app, with where the owner answers it. */
+export async function pairDevice({ binding, stub }: Bound, request: unknown) {
+  const { name, os } = (request ?? {}) as { name?: unknown; os?: unknown };
+  const asked = await stub.devicePair(binding, { name: name as string, os: os as string });
+  return { device_code: asked.device_code, user_code: asked.user_code,
+           verification_uri: DEVICES_PAGE,
+           verification_uri_complete: `${DEVICES_PAGE}/${encodeURIComponent(asked.user_code)}`,
+           expires_in: asked.expires_at - Math.floor(Date.now() / 1000),
+           interval: asked.interval };
+}
+
+/**
+ * A device revoked: the object first, so its key opens nothing at once, then the key's
+ * directory entry, only once the object held the id as one of its devices: an API key's id,
+ * which shares the directory's `k:` entries, is not found here, and another owner's key too,
+ * nothing of either touched.
+ */
+export async function revokeDevice(env: DoorsEnv, { binding, stub }: Bound, request: unknown) {
+  const id = (request as { device_id?: unknown } | null)?.device_id;
+  const entry = typeof id === "string" && HEX16.test(id)
+    ? await ownEntry(env, binding.owner, id) : null;
+  const done = await stub.deviceRevoke(binding, { device_id: id as string });
+  if (!done.revoked) {
+    throw new Refusal("not_found", "no paired device has this id");
+  }
+  if (entry !== null) {
+    await deleteKey(env, done.device_id);
+  }
+  return done;
+}

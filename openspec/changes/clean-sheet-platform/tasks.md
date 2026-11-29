@@ -829,14 +829,16 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
   - [x] PL3, the runner split into its core (invocation, projection, sync, frames, the session
     store) and the sandbox shell (root, users, `lockDown`, envd), recorders equal, after #5857
     (`untangle/runner-core`, done: `runner-core.md`).
-  - [ ] PL4, the device door: pairing by a device code approved in the owner app, a `device`
+  - [x] PL4, the device door: pairing by a device code approved in the owner app, a `device`
     key kind on ADR-028's keys, the doors' `/device` socket to the owner object's hibernating
-    socket, presence, commands down it, the egress-host doors admitting a device key plus the
-    run's secret, and revoke settling the device's runs `unknown` (`untangle/device-door`).
+    socket, presence, the link's frames down it, and revoke settling the device's runs
+    `unknown` (`untangle/device-door`; `device-door.md`).
   - [ ] PL5, the device runner: the device shell over the core, as the user, in a workspace
     folder; its bytes fetched by digest; sign-in status only; `session_paths` sync and each
-    engine's cross-place resume probed; `away` and the outbox flush; the owner's rules on the
-    device, editable there, as the app says (`untangle/device-runner`).
+    engine's cross-place resume probed; `away` and the outbox flush; a device run's lease, and
+    the egress-host doors admitting a device key plus the run's secret under it; the commands
+    down the link, each with its caller; the owner's rules on the device, editable there, as
+    the app says (`untangle/device-runner`).
   - [ ] PL6, the desktop app before the cutover (founder, 2026-11-28): the Electron app
     (`platform/desktop/`) hosts the runner, Morphy-like; its sign-in through the platform's auth
     session (Step 19's desktop shell twin, list3 P33, moves here; done with the shell and its

@@ -623,8 +623,8 @@ test("every screen opens on the doors' answers, and says plainly what is not her
   for (const [hash, heading] of [["home", "Home"], ["agents", "Agents"],
                                  ["history", "Past runs"],
                                  ["rooms", "Rooms and board"], ["sources", "Model sources"],
-                                 ["apps", "Connected apps"], ["keys", "API keys"],
-                                 ["data", "Your data"]]) {
+                                 ["apps", "Connected apps"], ["devices", "Your computers"],
+                                 ["keys", "API keys"], ["data", "Your data"]]) {
     await page.goto(`${ORIGIN}/app#${hash}`);
     await page.getByRole("heading", { name: heading, exact: true }).waitFor();
     await page.locator("main p.muted", { hasText: "Loading" }).waitFor({ state: "detached" });
@@ -909,6 +909,40 @@ const PAYLOAD = `${P_IMG}${P_SVG}${P_SCRIPT}`;
 /** File names the name rule lets be that are markup if built into HTML unescaped. */
 const N_ATTR = "x' autofocus onfocus='window.__xss=1";
 const N_ENTITY = "&lt;img src=x onerror=window.__xss=1&gt;";
+
+test("a computer pairs by the code it shows, approved on its screen, and is removed there",
+     { timeout: 60_000 }, async () => {
+  // The desktop app asks on its own token, with no session, as a native client does.
+  const asked = await bare("devices/pair", { name: "Studio Mac", os: "macos" });
+  assert.equal(asked.status, 200, JSON.stringify(asked.body));
+  const poll = async () => {
+    const answer = await mf.dispatchFetch(`${ORIGIN}/device/token`, { method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ device_code: asked.body.device_code }) });
+    return { status: answer.status, body: await answer.json() };
+  };
+  assert.deepEqual(await poll(), { status: 400, body: { error: "authorization_pending" } });
+  // The link the desktop app opens: the owner's devices screen, its code picked out.
+  await page.goto(new URL(asked.body.verification_uri_complete).href);
+  const row = page.locator("li", { hasText: asked.body.user_code });
+  await row.getByText(/^This is the code from the link you opened/).waitFor();
+  assert.match(await row.innerText(),
+               /A computer calling itself Studio Mac \(macOS\) shows the code/);
+  await shot("devices-pairing");
+  await row.getByRole("button", { name: "Pair it" }).click();
+  await page.locator(".message.good", { hasText: "Paired Studio Mac." }).waitFor();
+  const claimed = await poll();
+  assert.equal(claimed.status, 200, JSON.stringify(claimed.body));
+  assert.match(claimed.body.device_key, /^ta_key_[0-9a-f]{16}_/);
+  await page.goto(`${ORIGIN}/app#devices`);
+  const paired = page.locator("li", { hasText: "Studio Mac" });
+  await paired.getByText("not seen yet").waitFor();
+  await paired.getByRole("button", { name: "Remove" }).click();
+  await paired.getByRole("button", { name: "Remove it" }).click();
+  await page.locator(".message.good", { hasText: "Removed Studio Mac." }).waitFor();
+  await page.getByText("No computer is paired.").waitFor();
+  assert.equal(await page.locator("#notice .message.bad").count(), 0);
+});
 
 /** One owner-surface call from the page itself: its token, and its cookie. */
 async function api(path, body = {}) {
