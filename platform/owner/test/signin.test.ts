@@ -644,8 +644,8 @@ describe("the runs lane's own read of the switches", () => {
       .toEqual([["claude-code", "vendor_login"]]);
   });
 
-  it("runs on the object's copy when the lane reads the record malformed, a switch the bad " +
-     "write holds readable applied", async () => {
+  it("runs on the object's copy when the lane reads a text that is no record, and on a " +
+     "malformed record's switches, one that doesn't read off", async () => {
     const r = await gated();
     await defineAgent(r.stub, r.bind(), "main", { engine: "claude-code", scopes: [] });
     const copy = await r.sql("SELECT text FROM control_kept");
@@ -659,6 +659,14 @@ describe("the runs lane's own read of the switches", () => {
     expect(await laneRuns(r, "main")).toHaveLength(1);
     expect((await r.stub.noticeList(r.bind())).notices.map((notice) => notice.detail))
       .toContainEqual(expect.stringContaining("signin_off"));
+    // Switched back on, then off with a typo: the switch doesn't read, so it is off, never the
+    // copy's on, though Claude Code's record's verdict allows it.
+    await writeControl(env.CONTROL, { ...OPEN, signins: { "claude-code": true } });
+    expect(await laneRuns(r, "main")).toHaveLength(2);
+    await writeControl(env.CONTROL, { ...OPEN, signins: { "claude-code": "off" } });
+    expect(await laneRuns(r, "main")).toHaveLength(2);
+    expect(JSON.parse((await r.sql("SELECT text FROM control_kept"))[0]!.text as string))
+      .toMatchObject({ signins: false });
   });
 });
 

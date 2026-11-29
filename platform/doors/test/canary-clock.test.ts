@@ -127,6 +127,20 @@ describe("the control record's watch", () => {
       /^the control record in KV is no record .* every gate is closed/);
   });
 
+  it("pages a text that is no record, with a copy kept, as the copy's gates served as they " +
+     "were, and how to kill", async () => {
+    const requests = answered();
+    await writeControl(env.CONTROL, OPEN);
+    await tick(PAGED, 10);
+    await writeControl(env.CONTROL, '{"outside": "off",');
+    const said = new RegExp("^the control record in KV can't be read \\(not a JSON object, or " +
+      "too long\\): every reader serves its last good copy whole, its gates as they were, " +
+      "outside included, so a kill written in it has closed nothing.* mode control --replace " +
+      ".* or the edge kill");
+    await expect(tick(PAGED, 30)).rejects.toThrow(said);
+    expect(paged(requests)).toEqual([expect.stringMatching(said)]);
+  });
+
   it("names an outage, and the kill that needs no KV", async () => {
     answered();
     await writeControl(env.CONTROL, OPEN);

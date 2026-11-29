@@ -67,6 +67,11 @@ describe("the control record", () => {
       unread: ["maintenance"] });
     const kill = { ...moved, outside: "off" };
     expect(servedOf(JSON.stringify(kill), copy)?.control.outside).toBe("off");
+    // A switch is an opening too: a `signins` that doesn't read switches every source off,
+    // never the copy's on; `false` is that record, read whole.
+    expect(servedOf(JSON.stringify({ ...GATES, signins: { codex: "off" } }), copy)).toEqual({
+      control: { ...GATES, tiers: null, sandbox: null, signins: false }, unread: ["signins"] });
+    expect(parseControl({ ...GATES, signins: false })?.signins).toBe(false);
     // A key no reader knows is named, and the rest read; the record is not read whole.
     expect(servedOf(JSON.stringify({ ...GATES, scratch_retention_days: 30 }), copy)).toEqual({
       control: { ...GATES, tiers: null, sandbox: null, signins: null },
@@ -178,7 +183,7 @@ describe("a read of the control record", () => {
       const keeper = memory(COPY);
       expect(await readControl(store(bad), keeper), bad.slice(0, 20)).toEqual({
         kind: "kept", control: parseControl(JSON.parse(OPEN)), read_at: COPY.read_at,
-        malformed: ["the record (not a JSON object, or too long)"] });
+        malformed: "record" });
       expect([keeper.copy, keeper.writes]).toEqual([COPY, 0]);
       expect(await readControl(store(bad), memory())).toEqual({ kind: "malformed" });
     }
@@ -225,8 +230,9 @@ describe("a kept copy", () => {
       .toEqual([null, null, kept.control]);
     const off = { ...kept, control: { ...kept.control, outside: "off", ordinary: "none",
                                       inbound: false } } as const;
+    // A served hooks gate that is off is a 503 to retry, never the 404 of a URL that is gone.
     expect([gateClosed(off, "a", "outside"), gateClosed(off, "a", "owner"), inboundGate(off)])
-      .toEqual([OUTSIDE_OFF, MAINTENANCE, "off"]);
+      .toEqual([OUTSIDE_OFF, MAINTENANCE, "unavailable"]);
   });
 
   it("refuses each act that needs a fresh read, for a while, and none on any other read", () => {

@@ -548,11 +548,13 @@ It never counts as "absent".
   **A record no reader takes whole** (written outside this mode: the dashboard's KV editor,
   wrangler, another Worker; or one whose shape a deploy moved) is read a part at a time: each
   gate it holds readable applies, so a kill flip beside a typo still kills; a gate it holds
-  unreadable is closed; each other part is each reader's copy's. A text that is not JSON holds
-  no gate to read, so each reader serves its copy whole, as in an outage: kill with this mode
-  or the edge kill, never by hand. Either way new authorizations, first sign-ins, new API keys
-  and vendor sign-ins wait, and the doors' clock fails its ticks and pages you twice an hour,
-  until `replace` mends it. **A change to the record's shape** writes the record in its new
+  unreadable is closed, and a `signins` that doesn't read switches every vendor sign-in off;
+  the tiers and sandbox numbers it holds unreadable are each reader's copy's. A text that is
+  not JSON holds no gate to read, so each reader serves its copy whole, its gates as they were
+  (the founder, 2026-11-29): a kill written so closes nothing, so kill with this mode
+  (`--replace`) or the edge kill, never by hand. Either way new authorizations, first
+  sign-ins, new API keys and vendor sign-ins wait, and the doors' clock fails its ticks and
+  pages you twice an hour, until `replace` mends it. **A change to the record's shape** writes the record in its new
   shape first (`replace`, from the tree that moves it), then deploys: meanwhile the readers
   before it serve their copies' moved part, and the deploy's plan stops on a record its
   readers would not take whole.

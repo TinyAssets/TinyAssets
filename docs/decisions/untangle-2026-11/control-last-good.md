@@ -7,6 +7,53 @@ record held `tiers.<tier>.runs`, a key PL1's readers no longer took, so every ga
 (`place-shapes.md`). The first build (below, 2026-11-21) served a copy only in an outage. The
 research came first (Fact 14); the design is checked against Fact 8 and Direction 8 at the end.
 
+## Review 6102040904 and the founder's answer (2026-11-29)
+
+The review asked: "When the platform's on/off record is garbled so badly it cannot be read at
+all (for example a hand edit with a stray comma), should every surface keep running on its last
+good copy, which means a shut-off typed that way does nothing until fixed, or should everything
+shut, as it did before this change?" The founder answered on the PR (issue comment 7252984553),
+asked with the context that only a hand edit or corruption makes such a text and that the
+deploy kit's kill and the Cloudflare-side kill still work:
+
+> Keep last copy + page
+
+So a text that is no record (not JSON, or past `CONTROL_TEXT_MAX`) serves each reader's last
+good copy whole, and the founder is paged that the record can't be read, that its gates are
+served as they were (`outside` included), and how to kill: mode `control --replace` (with
+`deploy/control.json`, which closes every gate) or the edge kill. A part that reads but is
+wrong still closes. `contract/src/control.ts`'s header cites this answer.
+
+What the review's findings changed:
+
+- **An unreadable `signins` switches every source off** (`control.ts` `partsOf`), never the
+  copy's. Each switch is an opening, off by default, so it is read as a gate is: a switch the
+  operator turned off with a typo (`{"claude-code": "off"}`) is off, and runs stop starting on
+  `vendor_login`. `null` would not do it: `null` names no switch, so a source falls back to its
+  record's verdict, and Claude Code's (`allowed`) would stay on. So the record's `signins` takes
+  `false`, every source's sign-in off whatever its verdict (`signinsOn`): what an unreadable part
+  serves, and so what a reader keeps and reads back whole; the kit can write it too.
+- **The tiers keep the copy's numbers**, and so do the sandbox's. A number is a limit, not an
+  opening: whether anything runs is the gates' (`outside`, the maintenance gate), which read
+  closed when unreadable, and a tier only sizes what they admit; a run past it waits and is
+  never refused. So the copy's numbers, the operator's own last ones, bounded by
+  `RUNS_CEILING` and `TIER_STORAGE_MAX`, cannot open anything the operator closed. A lowered
+  tier written with a typo keeps the previous number until mended, and the page names `tiers`
+  unread. Reading no tiers instead would refuse every run and every file write that adds bytes
+  (`tier_unread`) for a typo in one number: the stage's outage this PR exists to end.
+- **The page for a text that is no record** is its own (`doors/src/control.ts` `unwell`):
+  `ControlRead`'s `kept` names it `malformed: "record"` (it was a list holding one sentence the
+  page could not tell from a part's name), and the page says the copy's gates are served as they
+  were, `outside` included, so a kill written in it closed nothing, and how to kill.
+  `canary-clock.test.ts` tests it on a not-JSON text with a copy kept.
+- **A served hooks gate that is off answers `unavailable`** (`inboundGate`), never `not_found`,
+  which only a fresh read (missing, or read whole with `inbound` off) gives. CI on 0f0c29255
+  failed `doors-live.test.ts`'s "is 503 unread": a record holding only `outside` read `inbound`
+  closed (`false`), which the old `inboundGate` answered as `off`, a `404`. The test was right: a
+  sender told the URL is gone may drop the event or the hook, where a `503` is retried and lands
+  once the record is mended. The same holds for a copy served in an outage, so
+  `contract/guards/control.test.ts`'s kept copy with `inbound` off now expects `unavailable`.
+
 ## Research on main 80d132eeb: what each reader did
 
 Every reader parsed by `controlOf` (`contract/src/control.ts`), whole or nothing, through
@@ -56,7 +103,10 @@ the gates read with it, and none outlasts a close.
      a bad part takes effect, and no stale open copy stands in for a gate the operator wrote.
      This is the rule `gateClosed` already stated: a gate that can't be read is never taken as
      open.
-   - **Any other part** that doesn't read is the copy's (none with none kept).
+   - **A sign-in switch** is read as a gate is (review 6102040904): a `signins` that doesn't
+     read switches every source off (`false`), never the copy's.
+   - **The numbers** (`tiers`, the sandbox's) that don't read are the copy's (none with none
+     kept).
    - **A key no reader knows** is named unread and otherwise left.
    - `controlOf` and `parseControl` are the same reading with nothing unread: the kit's and
      the binding's parser, so the kit still writes only a record every reader takes whole.
@@ -67,8 +117,9 @@ the gates read with it, and none outlasts a close.
      unread part, **and kept**, so an outage after a malformed kill flip keeps the close
      (the 2026-11-21 review's case, now held by keeping, not dropping);
    - a text that is no record (not a JSON object, or past `CONTROL_TEXT_MAX`): it holds no gate
-     to read, so the copy serves whole, as in an outage, and is left as it was; with no copy,
-     `malformed`, every gate closed;
+     to read, so the copy serves whole, its gates as they were, as in an outage, and is left as
+     it was (`malformed: "record"`; the founder, 2026-11-29); with no copy, `malformed`, every
+     gate closed;
    - missing: the copy dropped, as before; KV throwing: the copy, as before.
    A copy is itself read a part at a time, so one kept before a schema move still serves the
    parts that did not move.
@@ -108,14 +159,19 @@ from broken text. Letting mode `control` write a closing edit onto a record it d
 whole: the kit would write a record no reader takes whole; `--replace` with the dark record
 (`deploy/control.json`) closes every gate in one run, and the edge kill needs no KV. Serving
 the copy's gates for a gate the record holds unreadable: a typo'd kill flip would stay open.
+Serving the copy's sign-in switches, or none (`null`), for a `signins` that doesn't read: a
+switch turned off with a typo would stay on (review 6102040904). Closing every gate on a text
+that is no record: the founder chose the copy and the page (2026-11-29).
 
 ## Behaviour changed on purpose
 
 - A record with a part out of shape (or an unknown key) opens the gates it holds open and closes
   the ones it holds closed or unreadable; its other unread parts are each reader's copy's; the
   fresh-only acts wait. Before, every gate closed and every copy went.
-- A text that is not JSON is served as each reader's copy, the copy kept. Before, every gate
-  closed and every copy went.
+- A text that is not JSON is served as each reader's copy, the copy kept, and paged as such
+  with how to kill. Before, every gate closed and every copy went.
+- A `signins` that doesn't read switches every vendor sign-in off; `signins: false` is a record.
+- A served record's hooks gate that is off answers `503`, not `404`.
 - The owner's tiers and switches, and every reader's copy in an outage, are read a part at a
   time: a copy kept before a schema move serves its parts that still read.
 - The doors' clock fails its tick, and pages twice an hour, while the record is not read whole.

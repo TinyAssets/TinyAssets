@@ -99,6 +99,9 @@ export async function ownerRead(env: DoorsEnv, owner: string): Promise<ControlRe
   return gated(await controlRead(env), owner, "owner");
 }
 
+/** The kill that needs no KV (`kill-switch-cloudflare.md`). */
+const EDGE_KILL = "the edge kill (mode edge, or the zone's rule in the dashboard)";
+
 /**
  * What the founder is told while the record is not read whole here (Fact 8), or null while it
  * is read whole or missing: what every reader serves meanwhile, and the mend.
@@ -112,12 +115,16 @@ function unwell(read: ControlRead): string | null {
     case "kept":
       return read.malformed === null
         ? `KV can't be read here: every reader serves its last good copy and ${refused} until ` +
-          "it answers. A kill flipped now reaches no copy: the edge kill (mode edge, or the " +
-          "zone's rule in the dashboard) needs no KV."
+          `it answers. A kill flipped now reaches no copy: ${EDGE_KILL} needs no KV.`
+        : read.malformed === "record"
+        ? "the control record in KV can't be read (not a JSON object, or too long): every " +
+          "reader serves its last good copy whole, its gates as they were, outside included, " +
+          `so a kill written in it has closed nothing, and ${refused}. To kill, run the deploy ` +
+          `kit's mode control --replace (deploy/control.json closes every gate), or ${EDGE_KILL}.`
         : `the control record in KV is malformed (${read.malformed.join(", ")} unread): every ` +
-          "reader applies the gates it holds readable, closes the ones it doesn't, serves its " +
-          `other unread parts from its last good copy, and ${refused} until it is mended with ` +
-          "the deploy kit's mode control (--replace gives the whole record).";
+          "reader applies the gates and switches it holds readable, closes the ones it doesn't, " +
+          `serves its other unread numbers from its last good copy, and ${refused} until it is ` +
+          "mended with the deploy kit's mode control (--replace gives the whole record).";
     case "malformed":
       return "the control record in KV is no record (not a JSON object, or too long) and no " +
              "copy is kept here: every gate is closed until it is mended with the deploy " +
