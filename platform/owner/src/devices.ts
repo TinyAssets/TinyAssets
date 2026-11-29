@@ -393,12 +393,15 @@ export class DeviceLink implements SocketKind {
 
   /**
    * `device`'s report of its attach's check at `epoch` taken: its socket of that check marked
-   * reported with its `capacity`, so it is a place. False when no socket of it holds that
-   * check (it attached again since, or went): the report is stale, and the next check's comes.
+   * reported with its `capacity`, so it is a place. Each check is answered once. False when no
+   * socket of it holds that check unanswered (it attached again since, or went, or answered it
+   * already): the report is stale, and the next check's comes.
    */
   reported(device: string, epoch: number, capacity: number): boolean {
-    const held = this.#sockets.connections("device", tag(device)).filter((connection) =>
-      (connection.state as DeviceState | null)?.check === epoch);
+    const held = this.#sockets.connections("device", tag(device)).filter((connection) => {
+      const state = connection.state as DeviceState | null;
+      return state?.check === epoch && state.capacity === null;
+    });
     for (const connection of held) {
       connection.setState({ ...connection.state as DeviceState, capacity });
     }
@@ -483,9 +486,12 @@ export interface DevicesDoorNeeds extends Pick<DoorUnits, "door" | "sync">,
   readonly runs: Pick<Runs, "endPlace" | "deviceReported" | "reportDeviceSignins">;
 }
 
-/** A report answering a check no socket of the device holds now: the next check's comes. */
+/**
+ * A report answering a check no socket of the device holds now, or one answered already: the
+ * next check's comes. So a device's reports ring the held runs once an attach at most.
+ */
 export const REPORT_STALE = "conflict: this report answers a check of an attach that " +
-  "is gone; answer the newest check";
+  "is gone, or one answered already; answer the newest check";
 
 export const devicesDoors = Object.freeze({
   /**

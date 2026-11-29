@@ -178,6 +178,28 @@ describe("a paired device as a place", () => {
     expect((await failure(() => report(r, device, second, {
       runs: [{ run_id: "run_x", epoch: 1 }] }))).message).toContain("each run once");
     expect(await report(r, device, second)).toEqual({ runs: 0, cancelled: 0 });
+    // Each check is answered once: a device posting its report again rings nothing again.
+    expect((await failure(() => report(r, device, second))).message).toBe(REPORT_STALE);
+  });
+
+  it("launches a run in its admission's unit, under the epoch its row holds, and judges it " +
+     "only by a check taken after its launch went down", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+    const device = await paired(r);
+    const link = await attach(r, device);
+    await report(r, device, link);
+    const { run, epoch } = await placedAt(r, device, link);
+    expect(await sqlIn(r.stub, "SELECT epoch FROM runs WHERE id = ?", run.run_id))
+      .toEqual([{ epoch }]);
+    // No epoch was taken between its lease's and its launch's: the next check is the next.
+    const again = await attach(r, device);
+    expect(again.check).toBe(epoch + 1);
+    // A run whose launch went down after this check (its epoch past it, as one a device took
+    // while this attach was being made) is not judged by this check's report.
+    await sqlIn(r.stub, "UPDATE runs SET epoch = ? WHERE id = ?", again.check + 1, run.run_id);
+    await report(r, device, again);
+    expect((await status(r, run)).state).toBe("queued");
   });
 
   it("prefers the computer holding the conversation's warm session, unless the owner's " +
@@ -237,6 +259,43 @@ describe("a paired device as a place", () => {
       .toEqual([{ held: null }]);
     await lanePass(r);
     await until(() => launched(link).includes(second.run_id), "the second run's launch");
+  });
+});
+
+describe("a device's run stopped", () => {
+  it("is settled unknown once its heartbeat lapses, never away", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+    const device = await paired(r);
+    const link = await attach(r, device);
+    await report(r, device, link);
+    const { run } = await placedAt(r, device, link);
+    await r.stub.agentCancel(r.bind(), { run_id: run.run_id });
+    await until(() => cancelled(link).includes(run.run_id), "the cancel frame");
+    later();
+    await lanePass(r);
+    expect(await status(r, run)).toMatchObject({ state: "unknown", code: "cancelled" });
+  });
+
+  it("is never renewed by a report that still holds it, which is answered its cancel again",
+     async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+    const device = await paired(r);
+    const link = await attach(r, device);
+    await report(r, device, link);
+    const { run, epoch } = await placedAt(r, device, link);
+    await r.stub.agentCancel(r.bind(), { run_id: run.run_id });
+    later(40);
+    const back = await attach(r, device);
+    expect(await report(r, device, back, { runs: [{ run_id: run.run_id, epoch }] }))
+      .toEqual({ runs: 0, cancelled: 1 });
+    await until(() => cancelled(back).includes(run.run_id), "the cancel told again");
+    expect((await status(r, run)).state).toBe("queued");
+    // Past its own heartbeat's lapse (not the report's): settled.
+    later(30);
+    await lanePass(r);
+    expect(await status(r, run)).toMatchObject({ state: "unknown", code: "cancelled" });
   });
 });
 

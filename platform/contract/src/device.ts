@@ -140,16 +140,11 @@ export function shownUserCode(code: string): string {
 // -- The commands down the link, and the device's report up (`untangle-2026-11/device-run.md`)
 
 /**
- * The device's report, the answer to a `signin-check`: `POST` here, on the doors' public host,
- * the device's key its bearer, as `DEVICE_PATH` takes it. Up the link go only pings (ADR-040
- * decision 8: what a device reports goes over HTTPS).
+ * The device's report, the answer to a `signin-check`, is the owner door `deviceReport`
+ * (caller `device`). What a device reports goes up over HTTPS (ADR-040 decision 8), never its
+ * link. Its doors route (`/device/report`) comes with the egress-host doors that let a device's
+ * run post (`untangle/device-egress`), so no device becomes a place before its runs can.
  */
-export const DEVICE_REPORT_PATH = "/device/report";
-/**
- * The longest report body: `RUNS_CEILING` runs, each `{"run_id":"run_<32 hex>","epoch":<15
- * digits>}` and a comma (77 bytes), and the sign-ins and the rest well inside the remainder.
- */
-export const DEVICE_REPORT_MAX = 128 * 1024;
 
 /**
  * Asks the device for its report, sent at each attach after `attached`: `epoch` is the lease

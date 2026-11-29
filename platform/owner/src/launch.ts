@@ -160,6 +160,13 @@ export interface SandboxRun {
   readonly model: string;
 }
 
+/**
+ * A run's start, wherever it runs: the sandbox's (`SandboxStart`) but for what only a sandbox
+ * has (its lease's tokens, its network, its vendor hosts and its route), as a device's
+ * `launch` frame carries it.
+ */
+type RunStart = Omit<SandboxStart, "tokens" | "network" | "hosts" | "route">;
+
 /** A run as the owner's rules decide its calls (`actions.ts`): its id, agent and conversation. */
 interface DecidedRun {
   readonly id: string;
@@ -591,23 +598,34 @@ export class Launcher implements RunHost {
       const own = this.#ownCommands({ id: admitted.run, agent: made.agent,
                                       conversation: admitted.conversation }, made.origin,
                                     kept.servers, read.hooks.hooks);
-      return { agent: made.agent, unattended: made.unattended, admitted, hooks: own.hooks,
-               servers: throughConnectors(own.servers, bound, admitted.run, admitted.secret) };
+      const start: RunStart = {
+        run: admitted.run, agent: made.agent, conversation: admitted.conversation,
+        engine: admitted.engine, credential: admitted.credential, model: admitted.model,
+        session_id: admitted.session_id, prompt: admitted.prompt, unattended: made.unattended,
+        authority: admitted.authority, lease: admitted.lease, config: admitted.config,
+        urls: runUrls(admitted.run, admitted.secret), hooks: own.hooks,
+        mcp_servers: throughConnectors(own.servers, bound, admitted.run, admitted.secret) };
+      // A run placed at a device is launched down its link in this same unit, so no attach's
+      // check can be taken between its lease's epoch and its launch: a report judges it only
+      // by a check taken after the launch went down (`Runs.deviceReported`). One whose device
+      // took no frame never started, and waits again for the lane's next pass.
+      const device = deviceOf(this.runs.placeOf(admitted.run));
+      if (device !== null) {
+        if (!this.#o.link.command(device, { v: LINK_VERSION, type: "launch", start })) {
+          this.runs.launchUnsent(admitted.run, admitted.prompt);
+        }
+        return admitted.run;
+      }
+      return { start, tokens: admitted.tokens, network: admitted.network };
     });
     if (typeof admission === "string") {
       return admission;
     }
-    const { admitted, agent, unattended, servers, hooks } = admission;
+    const { start, tokens, network } = admission;
     return {
-      run: admitted.run, agent, conversation: admitted.conversation,
-      engine: admitted.engine, credential: admitted.credential, model: admitted.model,
-      session_id: admitted.session_id, prompt: admitted.prompt, unattended,
-      authority: admitted.authority, lease: admitted.lease, tokens: admitted.tokens,
-      network: admitted.network, config: admitted.config,
-      hosts: vendorHosts(admitted.engine, admitted.credential),
+      ...start, tokens, network, hosts: vendorHosts(start.engine, start.credential),
       route: await sealRoute(this.#o.env.ROUTING_KEYRING, { owner: this.#o.owner(),
-                                                            authority: admitted.authority }),
-      urls: runUrls(admitted.run, admitted.secret), mcp_servers: servers, hooks };
+                                                            authority: start.authority }) };
   }
 
   /**
@@ -626,10 +644,6 @@ export class Launcher implements RunHost {
    * settles from its runner's end, or is refused at its first post.
    */
   async #start(start: SandboxStart): Promise<void> {
-    const device = deviceOf(this.runs.placeOf(start.run));
-    if (device !== null) {
-      return this.#launchAt(device, start);
-    }
     const { run } = start;
     const stands = () => this.runs.grant(run) !== null;
     const answer = await startOutcome("a run", () => this.#o.sandbox.start(start),
@@ -661,24 +675,6 @@ export class Launcher implements RunHost {
         ? this.landed(start.lease, () => this.cancel(run)) : null;
     });
     await stopped?.stopped;
-    await this.#o.sync();
-  }
-
-  /**
-   * A run the admission placed at a device, launched down its link (`launch`): its start, as
-   * the sandbox's but for what only a sandbox has. One whose device's socket is gone since
-   * the rule placed it never started, so it waits again, unplaced, for the lane's next pass
-   * (`Runs.launchUnsent`); one cancelled meanwhile is not sent. The device's runner then posts
-   * as a sandbox's does, and its report at each attach says what it holds.
-   */
-  async #launchAt(device: string, start: SandboxStart): Promise<void> {
-    const { tokens: _tokens, network: _network, hosts: _hosts, route: _route, ...own } = start;
-    await this.#o.door(() => {
-      if (this.runs.grant(start.run) !== null
-          && !this.#o.link.command(device, { v: LINK_VERSION, type: "launch", start: own })) {
-        this.runs.launchUnsent(start.run, start.prompt);
-      }
-    });
     await this.#o.sync();
   }
 

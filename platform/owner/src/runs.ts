@@ -2103,17 +2103,23 @@ export class Runs {
     const leases = new Set(this.#host.leases(now)
       .map((lease) => `${lease.lease_id}/${lease.epoch}`));
     const beating = this.#sql.exec<{ run: string; lease_id: string; epoch: number;
-                                     beat_at: number; place: string }>(
-      `SELECT id AS run, lease_id, epoch, beat_at, place FROM runs WHERE ${BEATING} ` +
-        "ORDER BY seq").toArray();
+                                     beat_at: number; place: string; cancel_requested: number }>(
+      "SELECT id AS run, lease_id, epoch, beat_at, place, cancel_requested FROM runs WHERE " +
+        `${BEATING} ORDER BY seq`).toArray();
     const lost = beating.filter((row) => !atDevice(row.place)
       && (!leases.has(`${row.lease_id}/${row.epoch}`) || row.beat_at + LEASE_TTL_S <= now));
     for (const row of lost) {
       this.settle(row.run, "unknown", "lost", null, now);
     }
+    // A device's run the owner stopped, whose runner never ended it: settled as a Stop of an
+    // away one is (`cancel`), since its device cannot post its end with its grant gone.
     for (const row of beating) {
       if (atDevice(row.place) && row.beat_at + LEASE_TTL_S <= now) {
-        this.#sql.exec("UPDATE runs SET state = 'away' WHERE id = ?", row.run);
+        if (row.cancel_requested === 1) {
+          this.settle(row.run, "unknown", "cancelled", null, now);
+        } else {
+          this.#sql.exec("UPDATE runs SET state = 'away' WHERE id = ?", row.run);
+        }
       }
     }
     const bound = this.#host.places()?.away_s;
@@ -2138,30 +2144,35 @@ export class Runs {
    * under the epoch it was launched with goes on (`running`, its heartbeat renewed), and each it
    * does not is settled `unknown` (`device_lost`), never replayed: the device came back without
    * it (ADR-040 decision 7). A run launched after the check is not judged: the report may not
-   * hold it yet. Its arrival as a place rings every run held for a place or for room. The runs
-   * it holds that the object holds live there no longer (or cancelled), to cancel down its link.
+   * hold it yet. A run the owner stopped is never renewed by it, so it settles once its
+   * heartbeat lapses (`lost`). Its arrival as a place rings every run held for a place or for
+   * room. The runs it holds that the object holds live there no longer, or stopped, to cancel
+   * down its link.
    */
   deviceReported(device: string, checked: number, held: readonly ReportedRun[], now: number):
       string[] {
     const place = devicePlace(device);
     const kept = new Map(held.map((run) => [run.run_id, run.epoch]));
-    const live = this.#sql.exec<{ id: string; epoch: number }>(
-      `SELECT id, epoch FROM runs WHERE place = ? AND ${LIVE} ORDER BY seq`, place).toArray();
+    const live = this.#sql.exec<{ id: string; epoch: number; cancel_requested: number }>(
+      `SELECT id, epoch, cancel_requested FROM runs WHERE place = ? AND ${LIVE} ORDER BY seq`,
+      place).toArray();
     for (const run of live) {
+      if (run.cancel_requested === 1 && kept.get(run.id) === run.epoch) {
+        continue;  // stopped: told again below, never renewed, settled once its heartbeat lapses
+      }
       if (kept.get(run.id) === run.epoch) {
         this.#sql.exec("UPDATE runs SET state = CASE WHEN state = 'away' THEN 'running' ELSE " +
                          "state END, beat_at = ? WHERE id = ?", now, run.id);
       } else if (run.epoch <= checked) {
-        this.settle(run.id, "unknown", DEVICE_LOST, null, now);
+        this.settle(run.id, "unknown", run.cancel_requested === 1 ? "cancelled" : DEVICE_LOST,
+                    null, now);
       }
     }
     // Its arrival as a place may place what waits for a place or for room (ADR-040 decision 3).
     this.#sql.exec("UPDATE runs SET held = NULL WHERE held IN ('place', 'room')");
-    const standing = new Set(live.filter((run) => kept.get(run.id) === run.epoch)
-      .map((run) => run.id));
-    return held.map((run) => run.run_id).filter((run) => !standing.has(run)
-      || this.#sql.exec("SELECT 1 FROM runs WHERE id = ? AND cancel_requested = 1", run)
-        .toArray().length === 1);
+    const standing = new Set(live.filter((run) => kept.get(run.id) === run.epoch
+      && run.cancel_requested === 0).map((run) => run.id));
+    return held.map((run) => run.run_id).filter((run) => !standing.has(run));
   }
 
   /** Where `runId` runs (its `place`), or null while it waits or for no row. A read. */

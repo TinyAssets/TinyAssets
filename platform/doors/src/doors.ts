@@ -24,7 +24,7 @@ import { serveEgress } from "./egress";
 import { authorize, callback } from "./authorize";
 import { connectCallback } from "./connect";
 import { serveDevice } from "./device";
-import { DEVICE_PATH, DEVICE_REPORT_PATH, DEVICE_TOKEN_PATH } from "../../contract/src/device";
+import { DEVICE_PATH, DEVICE_TOKEN_PATH } from "../../contract/src/device";
 import { presentedKey } from "./api-keys";
 import { type Bound, bindMcp } from "./binder";
 import {
@@ -122,7 +122,7 @@ export async function serve(request: Request, env: DoorsEnv, ctx: ExecutionConte
   if (path.startsWith("/hooks/")) {
     return notFound();
   }
-  if (path === DEVICE_PATH || path === DEVICE_TOKEN_PATH || path === DEVICE_REPORT_PATH) {
+  if (path === DEVICE_PATH || path === DEVICE_TOKEN_PATH) {
     return serveDevice(withoutCookie(request), env);
   }
   if (path.startsWith(OWNER_SURFACE)) {

@@ -22,17 +22,12 @@
  *   key the directory does not hold as `DEVICE_CLOSE.unknown`, never "revoked": the directory
  *   is KV, a routing hint that lags a claim, so the device retries it until `KEY_SETTLED_S`
  *   past its claim. Any other answer is returned as it is.
- * - **The report** (`DEVICE_REPORT_PATH`), the device's answer to its attach's `signin-check`:
- *   its key the bearer, as the socket's, its body bounded here and held to its parts' bounds
- *   by the object (`deviceReport`). What a device reports goes up over HTTPS, never its link.
  * - **Revoke** (`devices/revoke`): the object first (`deviceRevoke`: the row gone, its runs
  *   settled `unknown`, its socket closed), then the key's directory entry.
  *
  * The device's doors read the maintenance gate as the owner app's socket does.
  */
-import {
-  DEVICE_CLOSE, DEVICE_REPORT_MAX, DEVICE_REPORT_PATH, DEVICE_TOKEN_PATH,
-} from "../../contract/src/device";
+import { DEVICE_CLOSE, DEVICE_TOKEN_PATH } from "../../contract/src/device";
 import { HEX16 } from "../../contract/src/ids";
 import { sha256Hex } from "../../contract/src/digest";
 import { ORIGIN } from "../../contract/src/identity";
@@ -58,49 +53,10 @@ function oauthError(error: string, status = 400): Response {
   return Response.json({ error }, { status, headers: { "Cache-Control": "no-store" } });
 }
 
-/** The device's doors on the public host: its socket, its report, and its pairing's poll. */
+/** The device's doors on the public host: its socket, and its pairing's poll. */
 export function serveDevice(request: Request, env: DoorsEnv): Promise<Response> {
   const path = new URL(request.url).pathname;
-  return path === DEVICE_TOKEN_PATH ? poll(request, env)
-    : path === DEVICE_REPORT_PATH ? report(request, env) : socket(request, env);
-}
-
-/**
- * A device's report, its answer to its attach's `signin-check` (`deviceReport`): `POST`, the
- * device's key its bearer as the socket's is, its body at most `DEVICE_REPORT_MAX` bytes of
- * JSON, which the object holds to its bounds. A native client's, never a page's: an `Origin`
- * other than Chromium's `null` is refused. A key the directory does not hold is `401`.
- */
-async function report(request: Request, env: DoorsEnv): Promise<Response> {
-  if (request.method !== "POST") {
-    return Response.json({ error: "a device's report is a POST" }, { status: 405 });
-  }
-  const origin = request.headers.get("Origin");
-  if (origin !== null && origin !== "null") {
-    return Response.json({ error: "origin not allowed" }, { status: 403 });
-  }
-  const key = await verifiedKey(env, request);
-  if (key === null) {
-    return Response.json({ error: "no paired device has this key" }, { status: 401 });
-  }
-  const body = await jsonObject(request, DEVICE_REPORT_MAX);
-  if (body instanceof Response) {
-    return body;
-  }
-  const bound = bindDevice(env, key.keyId, key.entry);
-  try {
-    await ownerRead(env, bound.binding.owner);
-    return Response.json(await bound.stub.deviceReport(bound.binding, body),
-                         { headers: { "Cache-Control": "no-store" } });
-  } catch (error) {
-    const refusal = refusalOf(error);
-    if (refusal !== null) {
-      return Response.json({ error: refusal.message, code: refusal.code },
-                           { status: refusal.status });
-    }
-    console.error("a device's report failed past the doors");  // no ids, no text
-    return Response.json({ error: "server_error" }, { status: 500 });
-  }
+  return path === DEVICE_TOKEN_PATH ? poll(request, env) : socket(request, env);
 }
 
 /** A device's poll of its pairing, with its device code. */
