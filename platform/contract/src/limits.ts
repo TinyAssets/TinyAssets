@@ -361,12 +361,6 @@ export const QUEUE_BYTES = 6_291_456;
 /** Sign-ins a runner reports, one row an engine at each place: past every CLI record. */
 export const ENGINE_SIGNINS = 64;
 /**
- * Outside clients' sandboxes' sign-ins kept (`client_signins`), one row a client and engine
- * that signs in, gone with the client's grant: a few engines for each client whose sandbox
- * signed in, past which a report fails loudly (`client_signins_full`).
- */
-export const CLIENT_SIGNINS = 256;
-/**
  * A sandbox's signed-in engines, comma-joined: each one a served record that signs in, so far
  * past what the records' ids join to. The platform's sign-ins' row (`platform_signins`).
  */

@@ -14,7 +14,11 @@ import { AGENTS_DIR } from "../../contract/src/paths";
 import { SANDBOX_NOT_LAST } from "../../contract/src/placement";
 import type { Binding } from "../../contract/src/binding";
 import { SANDBOX_WAITING, type SandboxStart } from "../../contract/src/sandbox";
-import { PLACE_WAITING, PREFERENCE_UNMET, type RunReceipt, SOURCE_MOVED } from "../src/runs";
+import {
+  PLACE_WAITING, PREFERENCE_UNMET, type RunHost, type RunReceipt, Runs, SOURCE_MOVED,
+} from "../src/runs";
+import { GRANT_LIMITS } from "../src/grants";
+import { served, signsIn } from "../../sources/src/served";
 import { gated, type Gated } from "./gateway-support";
 import { MCP, MUSE, signedIn } from "./ledger-support";
 import {
@@ -330,9 +334,43 @@ describe("a run held waiting", () => {
     const planned = await clientRun(r, client, "c-2");
     expect(planned).toMatchObject({ engine: "claude-code", credential: "vendor_login" });
     expect((await startOf(r.stub, planned.run_id)).authority).toBe(MUSE.client);
-    // Gone with the client's grant.
+    await r.stub.runEvents(runnerBinding(r, await startOf(r.stub, planned.run_id)),
+                           { frames: [], end: { exit_code: 0 } });
+    // A change of its grant that is no revoke (here the agent it is) ends its runs, never what
+    // its sandbox reported: the client and its sandbox's logins remain.
+    await defineAgent(r.stub, r.bind(), "other", { engine: "auto", scopes: [] });
+    const { revision } = (await r.stub.grantList(r.bind())).clients
+      .find((entry) => entry.client === MUSE.client)!;
+    await r.stub.grantSet(r.session(), { client: MUSE.client, source: "mcp", mode: "full",
+                                         scopes: [], expected_revision: revision, name: "Muse",
+                                         agent: "other" });
+    expect(await r.sql("SELECT client, engine FROM client_signins"))
+      .toEqual([{ client: MUSE.client, engine: "claude-code" }]);
+    expect(await clientRun(r, client, "c-3"))
+      .toMatchObject({ engine: "claude-code", credential: "vendor_login" });
+    // Gone with its revoke.
     await r.stub.grantRevoke(r.bind(), { client: MUSE.client });
     expect(await r.sql("SELECT client FROM client_signins")).toEqual([]);
+  });
+
+  it("takes every sign-in report the owner's clients can make: each client it may set a grant " +
+     "for, each engine whose record signs in", { tags: ["large"] }, async () => {
+    const r = await gated();
+    const engines = [...served().values()].filter((record) => signsIn(record))
+      .map((record) => record.id);
+    const clients = Array.from({ length: GRANT_LIMITS.maxOwnerClients },
+                               (_, n) => n.toString(16).padStart(64, "0"));
+    // The object's own runs over its storage: a report is one `reportClientSignin` each.
+    await r.in((_instance, state) => {
+      const runs = new Runs(state.storage, {} as RunHost);
+      for (const client of clients) {
+        for (const engine of engines) {
+          runs.reportClientSignin(client, engine, true, 1);
+        }
+      }
+    });
+    expect((await r.sql("SELECT COUNT(*) AS n FROM client_signins"))[0]!["n"])
+      .toBe(GRANT_LIMITS.maxOwnerClients * engines.length);
   });
 });
 

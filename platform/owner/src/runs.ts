@@ -1242,8 +1242,8 @@ export class Runs {
    * key that lists it, else the plan's (`cli.login.model`) or the key's strongest that a run
    * can call turn by turn and the key can pay for (`pickable`). An unattended run takes only a
    * credential its record allows unattended at that place. The sign-ins read are the place's
-   * own: the owner's own sandbox's (`engine_signins`), or an outside client's, as its own
-   * runner reported them on its live lease, so a login is never copied. Tells the owner, once
+   * own: the owner's own sandbox's (`engine_signins`), or an outside client's, as its runner
+   * last reported them, kept past its lease (`clientSignins`), so a login is never copied. Tells the owner, once
    * while kept, of a model no entry ranks, of a preference no acceptable source meets, and of
    * why a run waits.
    */
@@ -1485,8 +1485,9 @@ export class Runs {
 
   /**
    * Every engine's sign-in inside the outside client `client`'s own sandbox, as its runner
-   * last reported it: kept past its lease, as that sandbox keeps its logins, and gone with the
-   * client's grant (`endClient`). A login is never copied between sandboxes. A read.
+   * last reported it: kept past its lease and through a change of its grant, as that sandbox
+   * keeps its logins, and gone with its revoke (`clientRevoked`). A login is never copied
+   * between sandboxes. A read.
    */
   clientSignins(client: string): SignIn[] {
     return this.#sql.exec<{ engine: string; signed_in: number; checked_at: number;
@@ -1496,6 +1497,11 @@ export class Runs {
       .toArray()
       .map((row) => ({ engine: row.engine, signed_in: row.signed_in === 1,
                        checked_at: row.checked_at, changed_at: row.changed_at }));
+  }
+
+  /** In the revoke's unit: what `client`'s sandbox reported of its sign-ins, gone with it. */
+  clientRevoked(client: string): void {
+    this.#sql.exec("DELETE FROM client_signins WHERE client = ?", client);
   }
 
   /**
@@ -1792,7 +1798,6 @@ export class Runs {
       this.settle(row.id, "failed", "revoked", null, now);
     }
     this.#sql.exec("DELETE FROM run_schedules WHERE client = ?", client);
-    this.#sql.exec("DELETE FROM client_signins WHERE client = ?", client);
     return ended.filter((row) => row.state !== "waiting").map((row) => row.id);
   }
 

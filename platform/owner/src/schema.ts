@@ -3013,8 +3013,9 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
   // `place`, no place it may use can take it now, rung when what could place it changes
   // (`placeRung`). Made again as 36 made it, its triggers and indexes with it; each waiting
   // row's choice is dropped, as it is chosen again at its turn. An outside client's sandbox's
-  // sign-ins are kept past its lease (`client_signins`, one row a client and engine, as its
-  // runner last reported it, gone with the client's grant), as that sandbox keeps its logins,
+  // sign-ins are kept past its lease (`client_signins`, one row a client and engine that signs
+  // in, as its runner last reported it, gone with the client's revoke), as that sandbox keeps
+  // its logins: at most the owner's set grants times those engines, a bound of structure,
   // in place of its lease's list (`sandbox_leases.signins`, dropped). A run held for a place
   // is rung by the schema itself, by every write that can change where a run may go: the
   // owner's policy (its places table), a sign-in reported signed in in the owner's sandbox or
@@ -3115,9 +3116,6 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
       "TEXT NOT NULL CHECK (length(engine) BETWEEN 1 AND 64), signed_in INTEGER NOT NULL " +
       "CHECK (signed_in IN (0, 1)), checked_at REAL NOT NULL, changed_at REAL NOT NULL, " +
       "PRIMARY KEY (client, engine)) WITHOUT ROWID",
-    "CREATE TRIGGER client_signins_full BEFORE INSERT ON client_signins WHEN (SELECT COUNT(*) " +
-      "FROM client_signins) >= 256 BEGIN SELECT RAISE(ABORT, 'client_signins_full: 256 " +
-      "sign-ins are known'); END",
     "ALTER TABLE sandbox_leases DROP COLUMN signins",
     "CREATE TRIGGER runs_rung_by_client_signin AFTER INSERT ON client_signins WHEN " +
       "NEW.signed_in = 1 BEGIN UPDATE runs SET held = NULL WHERE held = 'place'; END",

@@ -92,8 +92,11 @@ found before each mechanism was built (Fact 14), the design chosen from it, and 
    its hold is held by nothing: corrected after review 6102629477, whose cancel of a held run,
    or a revoke of a client with one, failed the table's check); and its triggers ring `place`
    holds on the writes above. An outside client's sandbox's sign-ins are kept past its lease
-   (`client_signins`, at most `CLIENT_SIGNINS`, gone with the client's grant) in place of the
-   lease row's list (`sandbox_leases.signins`, dropped), as that sandbox keeps its logins.
+   (`client_signins`, one row a client and engine whose record signs in, kept through a change
+   of the client's grant and gone with its revoke, so at most `maxOwnerClients` times those
+   engines and no report refused: corrected after review 6102959737, whose shared cap of 256
+   refused the 65th client's report and whose delete at any grant change forgot a widened
+   client's logins) in place of the lease row's list (`sandbox_leases.signins`, dropped), as that sandbox keeps its logins.
    What is not a row rings in code (`placeHeldRung`): an agent's file (`placeRung`, the files'
    reaction) and the object's start, whose code may be a new deploy's. A restore of an older
    generation is refused (`RUNS_UNPLACED`), before real data.

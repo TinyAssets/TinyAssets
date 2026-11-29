@@ -190,8 +190,6 @@ export const SPELLED: Readonly<Record<string, readonly Place[]>> = Object.freeze
                        (n) => ` inputs or ${n} bytes wait already`),
   ENGINE_SIGNINS: TRIGGER("engine_signins_full", (n) => `FROM engine_signins) >= ${n} BEGIN`,
                           (n) => `'engine_signins_full: ${n} sign-ins are known'`),
-  CLIENT_SIGNINS: TRIGGER("client_signins_full", (n) => `FROM client_signins) >= ${n} BEGIN`,
-                          (n) => `'client_signins_full: ${n} sign-ins are known'`),
   SIGNIN_LIST_CHARS: [...TABLE("sandbox_leases", (n) => `length(signins) <= ${n} `),
                       ...TABLE("platform_signins", (n) => `length(engines) <= ${n} `)],
   SIGNIN_URL_MAX: TABLE("sandbox_signins", (n) => `url IS NULL OR length(url) <= ${n})`),
@@ -480,7 +478,7 @@ describe("the owner's frozen bounds", () => {
       }
     }
     // Every place of every bound, the products of two counted with each.
-    expect(places).toBe(735);
+    expect(places).toBe(733);
   });
 
   it("see a bound changed without its SQL, a place more or less, or a number left over", () => {

@@ -36,13 +36,14 @@ import { describe, expect, it } from "vitest";
 import { LIMITS as COLLECTIONS } from "../src/collections";
 import { exported } from "../src/export";
 import { LEDGER_LIMITS } from "../src/ledger";
+import { served, signsIn } from "../../sources/src/served";
 import { REFUSALS } from "../../contract/src/refusal";
 import { ARCHIVE_SEGMENTS_MAX, BLOOM_BYTES, SEGMENT_LEAST_BYTES } from "../src/segments";
 import {
   ACTION_CARD_BYTES, ARGUMENTS_CHARS, AUTHORITY_CHARS, CHUNK_BYTES, COMMAND_CENTER_MAX,
   CONNECTION_BLOB_MAX, CONVERSATION_ID_CHARS, CONVERSATIONS_KEPT, CURSOR_CHARS,
   DOORBELL_BLOB_CHARS, EGRESS_JSON_MAX,
-  CLIENT_SIGNINS, EGRESS_PATH_MAX, ENGINE_SIGNINS, ERROR_BYTES, IMAGE_MAX, INBOUND_ROUTE_MAX, INBOUND_SECRET_MAX,
+  EGRESS_PATH_MAX, ENGINE_SIGNINS, ERROR_BYTES, IMAGE_MAX, INBOUND_ROUTE_MAX, INBOUND_SECRET_MAX,
   INPUT_BYTES, KEY_NAME_MAX, LOG_BYTES, LOG_ROW_BYTES, MANIFEST_PARTS, MAX_PATH_BYTES,
   MESSAGE_ID_CHARS, MODEL_RECORD_MAX, MODELS_JSON_MAX, NATIVE_ID_CHARS, NOTICE_DETAIL,
   PART_ENTRY, PLACE_BYTES, PLACE_CHARS,
@@ -62,6 +63,12 @@ import { MIGRATIONS } from "../src/schema";
 import { SESSION_LIMITS } from "../src/sessions";
 import { PLATFORM } from "../../ci/paths";
 import { CONTROL_TEXT_MAX, RUNS_CEILING } from "../../contract/src/control";
+
+/**
+ * The engines whose records sign in: the only ones a sign-in report names
+ * (`reports.ts` `signinRequest`), so the rows each client's sandbox keeps.
+ */
+const SIGNING_ENGINES = [...served().values()].filter((record) => signsIn(record)).length;
 
 const SRC = join(PLATFORM, "owner", "src");
 
@@ -620,9 +627,12 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
     // Each engine's sign-in as the runner reports it: presence, times and models, no secret.
     engine_signins: { rows: ENGINE_SIGNINS, bytes: ROW + 64 + PLACE_CHARS + 16,
                       by: "ENGINE_SIGNINS, each its engine and place (visible ASCII)" },
-    // Each outside client's sandbox's sign-in, as its runner reports it: presence and times.
-    client_signins: { rows: CLIENT_SIGNINS, bytes: ROW + 64 + 64 + 1 + 16,
-                      by: "CLIENT_SIGNINS, each its client and engine (visible ASCII)" },
+    // Each outside client's sandbox's sign-in, as its runner reports it: presence and times,
+    // one row a client the owner set a grant for (a revoke takes its rows) and an engine
+    // whose record signs in (the only ones a report names), so bounded by their product.
+    client_signins: { rows: G.maxOwnerClients * SIGNING_ENGINES, bytes: ROW + 64 + 64 + 1 + 16,
+                      by: "maxOwnerClients times the engines whose records sign in, each its " +
+                        "client and engine (visible ASCII)" },
     run_grants: { rows: RUNS_CEILING,
                   bytes: ROW + 4 * STAMP_CHARS + ORIGIN_CHARS + 512 + 128 + 64
                     + RUN_CONNECTORS_CHARS,
