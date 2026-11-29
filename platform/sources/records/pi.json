@@ -205,8 +205,13 @@
       "instructions": {
         "file": "AGENTS.md",
         "shadowed_by": [
-          "AGENTS.override.md"
-        ]
+          "AGENTS.override.md",
+          "AGENTS.MD",
+          "CLAUDE.md",
+          "CLAUDE.MD"
+        ],
+        "cite": "https://unpkg.com/@earendil-works/pi-coding-agent@1.6.0/docs/configuration.md",
+        "read": "2026-11-29"
       },
       "skills": {
         "paths": [],

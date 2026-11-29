@@ -958,7 +958,8 @@ function engineSpec(check: ReturnType<typeof checker>, value: unknown, argv: Arg
 
 function instructionsSpec(check: ReturnType<typeof checker>, value: unknown): Instructions {
   const what = "cli.definition.instructions";
-  const fields = check.keys(value, what, ["file", "shadowed_by"], ["max_bytes", "setting"]);
+  const fields = check.keys(value, what, ["file", "shadowed_by", "cite", "read"],
+                           ["max_bytes", "setting"]);
   const names = check.strings(fields["shadowed_by"], `${what}.shadowed_by`, /^.{1,256}$/su, 8);
   if (typeof fields["file"] !== "string" || !relative(fields["file"])
       || !names.every(relative) || names.includes(fields["file"])) {
@@ -971,6 +972,8 @@ function instructionsSpec(check: ReturnType<typeof checker>, value: unknown): In
   if (fields["setting"] !== undefined && runFilePath(fields["setting"]) === null) {
     check.fail(`${what}.setting is a path under {home} or {system}`);
   }
+  check.https(fields["cite"], `${what}.cite`);
+  check.text(fields["read"], DATE, `${what}.read`);
   return Object.freeze({ ...fields, shadowed_by: Object.freeze(names) }) as unknown as
     Instructions;
 }
