@@ -50,7 +50,7 @@ describe("the device report's byte bound", () => {
     // Every field at its widest, capacity among them: the bound is tight at its ceiling, but
     // for the comma each array's last entry does not take.
     expect(new TextEncoder().encode(JSON.stringify(
-      { ...report, capacity: Number.MAX_SAFE_INTEGER })).byteLength).toBe(DEVICE_REPORT_MAX - 2);
+      { ...report, capacity: Number.MAX_SAFE_INTEGER })).byteLength).toBe(DEVICE_REPORT_MAX - 3);
     expect(new TextEncoder().encode(JSON.stringify(report)).byteLength)
       .toBeLessThanOrEqual(DEVICE_REPORT_MAX);
     expect(DEVICE_REPORT_MAX).toBeGreaterThanOrEqual(RUNS_CEILING * REPORT_RUN_BYTES

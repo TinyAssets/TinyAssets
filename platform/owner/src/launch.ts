@@ -49,7 +49,6 @@ import {
   AGENT_FILES, AGENT_UNDEFINED, type AgentFile, agentFile, type AgentHooks, agentHooks,
   type AgentMcp, agentMcp, agentPath, carriesHooks, type McpServer,
 } from "../../contract/src/agent-definition";
-import { type Hook, hookOf } from "./actions";
 import { OWNER, scopeOf, type Stamped, type StandingGrant } from "./authority";
 import type { Bodies, Placed, Placing } from "./bodies";
 import type { DoorUnits, ObjectReads } from "./door";
@@ -190,7 +189,7 @@ export interface LauncherNeeds extends Pick<DoorUnits, "door" | "sync">,
   readonly actions: {
     decideCommand(run: DecidedRun, origin: Origin | null,
                   asked: { readonly door: string; readonly request: unknown }, now: number): void;
-    hookTools(hook: Hook): { tools: string[] };
+    hooked(engine: string): boolean;
   };
   readonly admission: {
     numbers(): Tiers;
@@ -364,8 +363,7 @@ export class Launcher implements RunHost {
   }
 
   ruled(engine: string): boolean {
-    const hook = hookOf(engine);
-    return hook !== null && this.#o.actions.hookTools(hook).tools.length > 0;
+    return this.#o.actions.hooked(engine);
   }
 
   nextEpoch(): number {

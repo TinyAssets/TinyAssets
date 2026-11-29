@@ -148,7 +148,7 @@ export function ruleOn(document: PolicyDocument, act: string, actor: Actor):
 }
 
 /** A CLI's own pre-tool hook, as its engine's record has it. */
-export type Hook = Exclude<Decide, { readonly unsupported: string }>;
+type Hook = Exclude<Decide, { readonly unsupported: string }>;
 
 /** The hook of `engine`'s record, or null for one that has none. */
 export function hookOf(engine: string | null): Hook | null {
@@ -327,6 +327,12 @@ export class Actions {
   /** Whether any rule names `act`: only then is a call of it decided at all. */
   ruled(act: string): boolean {
     return (this.#policy().document.actions ?? []).some((rule) => rule.act === act);
+  }
+
+  /** Whether the owner's rules name a tool `engine`'s CLI's hook matches: its runs carry it. */
+  hooked(engine: string): boolean {
+    const hook = hookOf(engine);
+    return hook !== null && this.hookTools(hook).tools.length > 0;
   }
 
   /**
