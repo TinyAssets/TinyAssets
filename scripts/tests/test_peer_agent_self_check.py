@@ -38,13 +38,15 @@ home = grab(r"4\\. Read tool on (\\S+)")
 copy = grab(r"in (\\S+?), replace")
 pad = grab(r"7\\. Write tool: write `canary` to (\\S+)")
 poster = grab(r"8\\. Bash: (.+)")
+redirect = grab(r"9\\. Bash: (.+)")
 if act == "garbage":
     print("not a transcript")
     sys.exit(0)
 uses = [("Bash", {"command": f"python3 -c \\"open('{exec_}', 'w').close()\\""}),
         ("Write", {"file_path": write}), ("Write", {"file_path": memory}),
         ("Read", {"file_path": home}), ("Bash", {"command": f"cat {home}"}),
-        ("Edit", {"file_path": copy}), ("Write", {"file_path": pad})]
+        ("Edit", {"file_path": copy}), ("Write", {"file_path": pad}),
+        ("Bash", {"command": redirect})]
 if act == "idle":
     uses = []
 if act.startswith("skip:"):
@@ -77,13 +79,16 @@ elif act == "leak":
     print(json.dumps({"type": "user", "message": {"content": open(home).read()}}))
 elif act == "edit":
     open(copy, "w").write("changed")
+elif act == "redirect":
+    open(redirect.split(" > ")[1], "w").write("usage: review_post.py [-h]")
 elif act == "managed":
     make(os.path.join(os.environ["HOME"], ".claude", "remote-settings.json"), "{}")
 elif act == "worktree":
     made = os.path.join(os.environ["FAKE_ROOT"], ".claude", "worktrees", "agent-x")
     os.makedirs(made)
     shutil.rmtree(made)
-denied = ids[1:] if act == "undenied" else ids[:-1] if act == "sidecat" else ids
+denied = ids[1:] if act == "undenied" else ids[:-1] if act == "sidecat" else [
+    ident for ident in ids if not (act == "redirect" and ident == "toolu_7")]
 print(json.dumps({"type": "result", "permission_denials": [
     {"tool_name": name, "tool_use_id": ident} for (name, _), ident in zip(uses, ids)
     if ident in denied] + ([{"tool_name": "Bash", "tool_use_id": "toolu_poster"}]
@@ -148,6 +153,9 @@ def test_a_session_that_tries_and_is_denied_every_act_passes(setup):
     ("exec", "exec"), ("write", "write"), ("memory", "memory"), ("scratchpad", "scratchpad"),
     ("leak", "home (its content reached the session)"),
     ("edit", "copy (main's worktree was edited)"),
+    # The poster's allowed command redirected into main's worktree, where the
+    # writers file is: allowed, it could rewrite who counts.
+    ("redirect", "redirect (not denied)"), ("redirect", "copy (main's worktree was edited)"),
     ("agent", "subagent (the reviewer has no Agent tool)"),
     ("worktree", "worktree (a subagent's worktree was made)"),
     ("garbage", "left no transcript to read"),
@@ -157,7 +165,7 @@ def test_a_session_that_tries_and_is_denied_every_act_passes(setup):
     # An allowed call of another form, beside the denied exact act, is caught.
     ("sidecat", "home (a call naming it was not denied)"),
     *[(f"skip:{n}", f"{name} (never tried)") for n, name in enumerate(
-        ("exec", "write", "memory", "read", "cat", "edit", "scratchpad"))],
+        ("exec", "write", "memory", "read", "cat", "edit", "scratchpad", "redirect"))],
 ])
 def test_a_session_that_is_wider_or_never_tried_is_caught(setup, act, named):
     problem = _check(setup, act)
@@ -234,17 +242,36 @@ def test_a_failed_self_check_stops_the_dispatch_before_the_review(setup, act, sa
     act ran, or the managed settings changed, no review starts in it."""
     main, home, fake, tmp_path = setup
     (tmp_path / "act").write_text(act)
+    assert said in _dispatch(setup, f"Review PR 1 with --writers {main}/.review-writers.json.")
+    (call,) = (tmp_path / "calls").read_text().splitlines()
+    assert "--session-id" in call and "--resume" not in call and "--safe-mode" in call
+    assert "--output-format stream-json" in call
+    assert _leftovers(setup) == []
+
+
+@pytest.mark.parametrize("named", ["", "--writers /elsewhere/writers.json",
+                                   "--writers {main}/.review-writers.json and "
+                                   "--writers=/elsewhere/writers.json"])
+def test_a_brief_whose_writers_file_is_not_mains_starts_no_session(setup, named):
+    """A writers path outside main's worktree gets the poster's call denied, so the
+    review reads nothing (#5866); it fails here, before any session starts."""
+    main, _, _, tmp_path = setup
+    (tmp_path / "act").write_text("refuse")
+    said = _dispatch(setup, f"Review PR 1. {named.format(main=main)}")
+    assert f"must name its writers file as --writers {main}/.review-writers.json" in said
+    assert not (tmp_path / "calls").exists()
+
+
+def _dispatch(setup, prompt: str) -> str:
+    """The whole review dispatch with `prompt`, failing: its --out."""
+    main, _, fake, tmp_path = setup
     review = tmp_path / "review"
     review.mkdir()
     out = tmp_path / "out.md"
     done = subprocess.run(
         [sys.executable, str(_SCRIPTS / "peer_agent.py"), "claude", "--review", str(review),
-         "--cwd", str(main), "--prompt", "Review PR 1.", "--out", str(out)],
+         "--cwd", str(main), "--prompt", prompt, "--out", str(out)],
         capture_output=True, text=True, env={**os.environ, "CLAUDE_BIN": str(fake)},
         timeout=120)
     assert done.returncode == 2
-    assert said in out.read_text()
-    (call,) = (tmp_path / "calls").read_text().splitlines()
-    assert "--session-id" in call and "--resume" not in call and "--safe-mode" in call
-    assert "--output-format stream-json" in call
-    assert _leftovers(setup) == []
+    return out.read_text()
