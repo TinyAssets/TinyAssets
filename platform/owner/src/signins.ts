@@ -35,7 +35,7 @@ import {
   SIGNIN_REFUSALS, SIGNIN_STATES, type SigninRefusal, signinShape, signinsOn,
 } from "../../sources/src/signin";
 
-import { controlOf, SqlKeeper, staleRefusal } from "../../contract/src/control";
+import { servedOf, SqlKeeper, staleRefusal } from "../../contract/src/control";
 import { Refusal } from "../../contract/src/refusal";
 import { LEASE_TTL_S, SIGNIN_LIST_CHARS, SIGNIN_PASTE_MAX } from "../../contract/src/limits";
 import { OWNER } from "./authority";
@@ -339,7 +339,8 @@ function pastedCode(value: unknown): string {
  */
 export function switchedOn(storage: OwnerStorage): Set<string> | null {
   const kept = new SqlKeeper(storage.sql).kept();
-  return kept === null ? null : new Set(signinsOn(bundledSources(), controlOf(kept.text)));
+  return kept === null ? null
+    : new Set(signinsOn(bundledSources(), servedOf(kept.text, null)?.control ?? null));
 }
 
 /** `engine`'s sign-in refused unless it is switched on (`switchedOn`). */

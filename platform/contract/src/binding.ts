@@ -91,11 +91,11 @@ export interface Binding {
   readonly run?: string;
   /**
    * The platform's control record as the binder read it fresh for this call (`freshRecord`):
-   * its text, well formed, or null when it found none or a malformed one. Never a request
+   * its text, read whole, or null when it found none. Never a request
    * field. The object keeps it as its one copy of the record (`control_kept`), which its tier
    * numbers (`admission.ts`) and its switched-on sign-ins (`signins.ts`) are read from; the
    * owner's tier is the object's own row. None when the binder could not read the record
-   * fresh: the object keeps its own, and starts no sign-in.
+   * whole (an outage, or a malformed record): the object keeps its own, and starts no sign-in.
    */
   readonly control?: string | null;
   /**

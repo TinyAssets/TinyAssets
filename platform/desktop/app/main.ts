@@ -1,0 +1,42 @@
+/**
+ * The TinyAssets desktop app's main process (ADR-040 decision 8): one instance per computer,
+ * its owner's sign-in (`account.ts`), and its window (`window.ts`). What runs agents on this
+ * computer, pairs it, keeps it awake and grants it folders comes in later PRs
+ * (`docs/decisions/untangle-2026-11/desktop-app.md`).
+ *
+ * Its start is a continuation of `whenReady`, not a top-level `await`: Electron's ready waits
+ * for the entry module to finish evaluating when a loader is attached (Playwright's), so a
+ * module awaiting ready at its top would wait on itself.
+ */
+import { join } from "node:path";
+
+import { app, type BrowserWindow, dialog } from "electron";
+
+import { Owner } from "./account.ts";
+import { openWindow, registerPageScheme } from "./window.ts";
+
+// A second launch focuses the first, so two never hold the same sign-in.
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  let window: BrowserWindow | null = null;
+  app.on("second-instance", () => {
+    if (window !== null && !window.isDestroyed()) {
+      if (window.isMinimized()) {
+        window.restore();
+      }
+      window.focus();
+    }
+  });
+  app.on("window-all-closed", () => app.quit());
+  registerPageScheme();
+  app.whenReady()
+    .then(async () => {
+      window = await openWindow(await Owner.open(join(app.getPath("userData"), "signin.bin")));
+    })
+    .catch((error: unknown) => {
+      dialog.showErrorBox("TinyAssets could not start",
+                          error instanceof Error ? error.message : String(error));
+      app.exit(1);
+    });
+}

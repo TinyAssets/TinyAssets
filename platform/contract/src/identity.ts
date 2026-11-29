@@ -2,8 +2,9 @@
  * The doors' public identity, the facts more than one Worker serves by (`identity.json`, its
  * one copy, which the doors' config, the deploy kit and the plugins read too): the zone; the
  * doors' host and origin; the MCP door's resource; where the upstream sign-in returns the
- * browser; the first-party app's client document and redirect, which the doors serve and the
- * deploy kit's probe signs in with; the first-party resource, where the owner's own app is,
+ * browser; the first-party clients' documents and redirects, which the doors serve: the owner's
+ * web app's, which the deploy kit's probe signs in with, and the desktop app's; the first-party
+ * resource, where the owner's own app is,
  * whose tokens the doors take for `/app/api/*` and whose pages the owner's object links the
  * owner to (`appPage`, `waitingPage`); the header every doors answer names its version in; the
  * events E2B's lifecycle hook takes; and how a route of its `routes` takes a URL.
@@ -26,10 +27,17 @@ export const HOST = `${identity.host}`;
 export const ORIGIN = `https://${HOST}`;
 /** Where the upstream sign-in returns the browser: the `redirect_uri` WorkOS lists. */
 export const UPSTREAM_CALLBACK = `${ORIGIN}${identity.signin.callback}`;
-/** The first-party app's Client ID Metadata Document, served by the doors. */
-export const WEB_CLIENT = `${ORIGIN}${identity.first_party.client}`;
-/** Where the first-party app finishes its sign-in. */
-export const WEB_REDIRECT = `${ORIGIN}${identity.first_party.redirect}`;
+/** The owner's web app's Client ID Metadata Document, served by the doors. */
+export const WEB_CLIENT = `${ORIGIN}${identity.first_party.clients.web.client}`;
+/** Where the owner's web app finishes its sign-in. */
+export const WEB_REDIRECT = `${ORIGIN}${identity.first_party.clients.web.redirect}`;
+/** The desktop app's Client ID Metadata Document, served by the doors. */
+export const DESKTOP_CLIENT = `${ORIGIN}${identity.first_party.clients.desktop.client}`;
+/**
+ * Where the desktop app finishes its sign-in: a loopback redirect, whose port the app chooses
+ * at each sign-in and the authorization server matches on any port (RFC 8252 §7.3).
+ */
+export const DESKTOP_REDIRECT = `${identity.first_party.clients.desktop.redirect}`;
 /** The MCP door: the outside resource MCP clients' tokens are bound to. */
 export const MCP_RESOURCE = `${ORIGIN}${identity.mcp}`;
 /** The first-party resource: the owner's own app, and its tokens' audience. */

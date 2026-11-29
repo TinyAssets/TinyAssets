@@ -25,7 +25,7 @@ const TAKEN: readonly string[] = [
   "/app?upgrade=1",
   // The Android notification, compiled into installed builds (`TinyAssetsMessagingService.java`).
   "/app?request=r&item=i",
-  // The first-party sign-in's return (`first_party.redirect`), which reads its query.
+  // The web app's sign-in return (`first_party.clients.web.redirect`), which reads its query.
   "/app/signed-in?code=c&state=s&iss=x", "/app/signed-in?error=access_denied",
   // A connect's end (`doors/src/connect.ts`), the app's scripts and the owner surface.
   "/app/connected", "/app/connected#done", "/app/static/app.js", "/app/api/account",
@@ -36,7 +36,8 @@ const TAKEN: readonly string[] = [
   // The other doors (Fact 11): the model door, the keyed API, the sign-in, the hooks and the
   // authorization documents.
   "/mcp", "/mcp?x=1", "/api", "/api/tools/file_read", "/authorize?client_id=x",
-  "/oauth/upstream/callback?code=c", "/oauth/clients/web.json", "/hooks/e2b/lifecycle",
+  "/oauth/upstream/callback?code=c", "/oauth/clients/web.json", "/oauth/clients/desktop.json",
+  "/hooks/e2b/lifecycle",
   "/hooks/inbound/x", "/.well-known/oauth-protected-resource/mcp",
   "/.well-known/oauth-authorization-server",
 ];
@@ -74,10 +75,11 @@ describe("the doors' public identity", () => {
   });
 
   it("hands the doors, at the cutover, every path the outside world reaches them by", () => {
+    // The desktop app's redirect is a loopback on the owner's own computer, no path of ours.
+    const { web, desktop } = identity.first_party.clients;
     for (const path of [identity.mcp, identity.signin.authorize, identity.signin.callback,
-                        identity.first_party.client, identity.first_party.redirect,
-                        identity.first_party.resource, identity.connect_callback,
-                        identity.connected, identity.hook]) {
+                        web.client, web.redirect, desktop.client, identity.first_party.resource,
+                        identity.connect_callback, identity.connected, identity.hook]) {
       expect([path, taken(path)]).toEqual([path, true]);
     }
   });
@@ -105,7 +107,7 @@ describe("the doors' public identity", () => {
         (built[file] ??= {})[found[1]!] = found[2]!;
       }
     }
-    const { client, redirect, resource } = identity.first_party;
+    const { clients: { web: { client, redirect } }, resource } = identity.first_party;
     expect(built).toEqual({
       "api.js": { CLIENT_ID: client, REDIRECT_URI: redirect, RESOURCE: resource },
       "signed-in.js": { client_id: client, redirect_uri: redirect, resource },

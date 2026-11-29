@@ -572,11 +572,12 @@ export class SandboxControl extends DurableObject<SandboxEnv> {
 
   /**
    * The control record's sandbox part (`contract/src/control.ts`), read once for a start, a
-   * sign-in or a look: as read, its numbers kept in `known`; as the copy this object last read
-   * well formed (`#kept`) when KV can't be read, `known` left as it is (`FRESH_ONLY`); and
-   * none when the record is missing, malformed or unreadable with no copy, so nothing new
-   * starts. The numbers in `known` outlast a read that holds none, so the sandboxes already
-   * running are renewed on them (`#look`): only new starts stop.
+   * sign-in or a look: as read, its numbers kept in `known`; as this object's copy serves it
+   * (`#kept`) when KV can't be read or the record reads malformed, `known` left as it is
+   * (`FRESH_ONLY`); and none when the record is missing, or holds none, or is malformed or
+   * unreadable with no copy, so nothing new starts. The numbers in `known` outlast a read
+   * that holds none, so the sandboxes already running are renewed on them (`#look`): only new
+   * starts stop.
    */
   async #control(): Promise<SandboxCeilings | null> {
     const read = await readControl(this.env.CONTROL, this.#kept);

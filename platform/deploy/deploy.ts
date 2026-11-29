@@ -173,7 +173,7 @@ import { WRANGLER } from "../ci/wrangler.ts";
 // The envelope and the E2B client import only by their own names, so Node's type stripping
 // runs them here.
 import { canonical } from "../contract/src/canonical.ts";
-import { closedToAll, CONTROL_KEY, controlOf } from "../contract/src/control.ts";
+import { closedToAll, CONTROL_KEY, controlOf, servedOf } from "../contract/src/control.ts";
 import { EGRESS_HOST } from "../contract/src/egress.ts";
 import {
   KEY_BYTES, newestKid, parseRing, type Ring, ringText, ringWith,
@@ -2270,14 +2270,18 @@ async function controlWritten(run: Run, got: Pick<Values, "cloudflare" | "accoun
                  `the control record read back is not the one written ${KV_READ_BACK.ms / 1000
                  } s after Cloudflare answered its PUT 200, so the write landed: KV answers ${
                  back ?? "none"}, a write since or a copy KV still serves. Run the plan again, ` +
-                 "which reads the record as KV then holds it, before writing it again");
+                 "which reads what KV answers then, before writing it again (its read goes " +
+                 "through the same cache: if it still shows the record from before this write, " +
+                 "run it again)");
 }
 
 /**
  * The control record, written closed only when the API answered there is none, and read back
  * (`controlWritten`), since the canary after the run reads it. One there that no reader takes
- * (`controlOf`: an operator's bad write, or a key the readers no longer hold) stops the run
- * loudly, since every gate reads it closed until `control --replace` mends it.
+ * whole (`controlOf`: an operator's bad write, or a key the readers no longer hold) stops the
+ * run loudly, its plan before the apply moves any Worker: every reader serves it a part at a
+ * time over its last good copy (`servedOf`) and refuses the acts that need it fresh until
+ * `control --replace` mends it.
  */
 const control = step<"cloudflare" | "account" | "ids">(async ({ run, say }, got) => {
   const id = got.ids["CONTROL"];
@@ -2290,8 +2294,10 @@ const control = step<"cloudflare" | "account" | "ids">(async ({ run, say }, got)
       await controlWritten(run, got, id!, JSON.stringify(DARK_CONTROL));
     }
   } else if (controlOf(held) === null) {
-    throw new Error(`the control record is one no reader takes: ${held}; every gate reads it ` +
-                    "closed until the control mode's --replace gives the whole record");
+    throw new Error(`the control record is one no reader takes whole: ${held}; every reader ` +
+                    "serves it a part at a time over its last good copy, and refuses the acts " +
+                    "that need it fresh, until the control mode's --replace gives the whole " +
+                    "record");
   }
 });
 
@@ -3271,17 +3277,18 @@ async function answering(run: Run): Promise<string> {
  * checks wait. `routes` asks for the doors' side: the doors must answer `/mcp` and its
  * resource document, and the old stack must not.
  *
- * Its keyed checks follow the control record as it stands, in every mode: while a record read
- * well formed admits no owner (`closedToAll`, as the dark record), no canary owner can sign in
- * or pass the doors' gate, so they wait (`--closed`); otherwise a canary owner is owed, and a
- * missing key fails.
+ * Its keyed checks follow the control record as it stands, in every mode: while its gates, read
+ * as every reader reads them (`servedOf`), admit no owner (`closedToAll`, as the dark
+ * record's), no canary owner can sign in or pass the doors' gate, so they wait (`--closed`);
+ * otherwise a canary owner is owed, and a missing key fails. A text that is no record holds no
+ * gate to read: each reader serves its own copy, so a canary owner is owed.
  */
 function canary(...side: [] | ["--side", "doors"]): readonly Held[] {
   return Steps.none.then(zone).then(step<"cloudflare" | "account">(async ({ run }, got) => {
     const namespace = await controlNamespace(got.cloudflare, got.account);
     const held = namespace === undefined ? undefined
       : await got.cloudflare.text(got.account, namespace, CONTROL_KEY);
-    const control = held === undefined ? null : controlOf(held);
+    const control = held === undefined ? null : servedOf(held, null)?.control ?? null;
     const args = [...side, ...control !== null && closedToAll(control) ? ["--closed"] : []];
     const exit = canaryExit(run, args);
     if (exit !== 0) {

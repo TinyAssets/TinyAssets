@@ -133,14 +133,16 @@ export function signinShape(rec: SourceRecord, url: string | null,
 /**
  * The served records whose vendor sign-in `control` switches on, sorted: each its switch
  * (`signins`), else its record's verdict on the vendor's terms for the sandbox (on only when
- * `allowed`); none without a record, since a switch is never taken as on unless a record says
- * so (the owner's object with no copy kept, `owner/src/signins.ts` `switchedOn`; the doors'
- * list on any read but a fresh one, `doors/src/app.ts`).
+ * `allowed`); none with every switch off (`false`, as a `signins` that does not read serves),
+ * or without a record, since a switch is never taken as on unless a record says so (the
+ * owner's object with no copy kept, `owner/src/signins.ts` `switchedOn`; the doors' list on
+ * any read but a fresh one, `doors/src/app.ts`).
  */
 export function signinsOn(sources: Sources, control: Control | null): string[] {
-  return control === null ? [] : sources.ids().filter((id) => {
+  const switches = control === null ? false : control.signins;
+  return switches === false ? [] : sources.ids().filter((id) => {
     const login = sources.get(id)!.cli?.login;
     return login !== undefined
-      && (control.signins?.[id] ?? login.use.sandbox.verdict === "allowed");
+      && (switches?.[id] ?? login.use.sandbox.verdict === "allowed");
   }).sort();
 }

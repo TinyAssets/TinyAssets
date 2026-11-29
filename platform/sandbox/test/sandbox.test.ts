@@ -509,19 +509,22 @@ describe("a start", () => {
       .toEqual({ started: false, code: "sandbox_unconfigured" });
   });
 
-  it("starts nothing new on a record that reads but is not well formed, nor in an outage after",
+  it("starts on its copy's numbers when the record reads malformed, and in an outage after",
      async () => {
     await e2b("/script", { signin: { "claude-code": 0 } });
     const who = owner();
     await stub(who).start(start());
-    await writeControl(env.CONTROL, "not json");
-    expect(await stub(who).start(start({ run: `run_${hex(32, "5")}`, tokens: null,
-                                        network: null })))
-      .toEqual({ started: false, code: "sandbox_unconfigured" });
+    // A text that is no record, and a record whose sandbox numbers don't read (one of three).
+    for (const [n, bad] of [["5", "not json"],
+                            ["6", JSON.stringify({ ...OPEN, sandbox_runtime_ceiling_s: 1 })]]) {
+      await writeControl(env.CONTROL, bad!);
+      expect(await stub(who).start(start({ run: `run_${hex(32, n!)}`, tokens: null,
+                                          network: null })), bad).toEqual({ started: true });
+    }
     await outage(who);
-    expect(await stub(who).start(start({ run: `run_${hex(32, "6")}`, tokens: null,
+    expect(await stub(who).start(start({ run: `run_${hex(32, "7")}`, tokens: null,
                                         network: null })))
-      .toEqual({ started: false, code: "sandbox_unconfigured" });
+      .toEqual({ started: true });
   });
 
   it("resumes the paused sandbox, its memory kept, and prepares it again", async () => {

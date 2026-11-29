@@ -1,0 +1,62 @@
+/**
+ * The desktop app holds Electron's security checklist
+ * (https://www.electronjs.org/docs/latest/tutorial/security, read 2026-11-29) in its source,
+ * so no change weakens it unnoticed. What a running window does is the end-to-end test's
+ * (`test/app.e2e.mjs`: no Node, no new window, no permission, no navigation); this holds what
+ * that test cannot see: the switches that would turn a protection off, and the page's ways to
+ * make markup from text.
+ */
+import { readdirSync, readFileSync } from "node:fs";
+import { extname, join } from "node:path";
+
+import { describe, expect, it } from "vitest";
+
+const APP = join(import.meta.dirname, "..", "app");
+
+/** Every script of the app, main process and page, by its path from `app/`. */
+function sources(): Map<string, string> {
+  return new Map((readdirSync(APP, { recursive: true, encoding: "utf8" }))
+    .filter((path) => [".ts", ".js", ".cjs", ".html"].includes(extname(path)))
+    .map((path) => [path.split("\\").join("/"), readFileSync(join(APP, path), "utf8")]));
+}
+
+/** What would turn a protection off, or make markup or code from text (checklist items). */
+const WEAKENINGS: readonly [RegExp, string][] = [
+  [/nodeIntegration\s*:\s*true|nodeIntegrationIn\w+\s*:/, "Node in a renderer (item 2)"],
+  [/contextIsolation\s*:\s*false/, "no context isolation (item 3)"],
+  [/sandbox\s*:\s*false|enableSandbox|no-sandbox/, "no renderer sandbox (item 4)"],
+  [/webSecurity\s*:\s*false|allowRunningInsecureContent/, "web security off (items 6, 8)"],
+  [/experimentalFeatures|enableBlinkFeatures|webviewTag\s*:\s*true/,
+   "experimental features or webviews (items 9 to 12)"],
+  [/\binnerHTML\b|\bouterHTML\b|insertAdjacentHTML|document\.write|\beval\(|new Function\(/,
+   "markup or code made from text"],
+  [/loadFile\(|loadURL\((?!PAGE_URL\))/, "a page other than the app's own, or a file: one " +
+   "(items 1, 13, 18)"],
+  [/openPath\(|shell\.openExternal\((?!APP_RESOURCE\)|`\$\{ORIGIN\}\/authorize)/,
+   "a handoff to the system of an address the app did not build (item 15)"],
+];
+
+describe("the desktop app's sources", () => {
+  it("turn no protection off, make no markup from text, and load only their own page", () => {
+    const found = [...sources()].flatMap(([path, text]) => WEAKENINGS
+      .filter(([pattern]) => pattern.test(text)).map(([, what]) => `${path}: ${what}`));
+    expect(found).toEqual([]);
+  });
+
+  it("see each weakening", () => {
+    for (const [pattern, what] of WEAKENINGS) {
+      const seen = ["sandbox: false", "nodeIntegration: true", "contextIsolation: false",
+                    "webSecurity: false", "experimentalFeatures", "el.innerHTML = s",
+                    "shell.openExternal(url)", "window.loadURL(x)", "window.loadFile(f)"]
+        .some((text) => pattern.test(text));
+      expect(seen, what).toBe(true);
+    }
+  });
+
+  it("give the window the protections on, and a page that runs only its own script", () => {
+    const window = sources().get("window.ts")!;
+    expect(window).toMatch(/contextIsolation: true, nodeIntegration: false, sandbox: true/);
+    expect(sources().get("page/index.html")!)
+      .toContain("default-src 'none'; script-src 'self'; style-src 'self'");
+  });
+});
