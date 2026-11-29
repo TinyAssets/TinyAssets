@@ -228,7 +228,8 @@ describe("a scheduled run's result", () => {
       end: { exit_code: 0 } })).toMatchObject({ settled: "succeeded" });
     const told = await notices(r);
     expect(told.map((notice) => notice.type)).toEqual(["mail_reply_refused"]);
-    expect(told[0]!.detail).toMatch(/^main: storage_full: /);
+    expect(told[0]!.detail).toBe("main: a run's reply was not posted (storage_full); the run " +
+                                 "keeps its result.");
     expect((await r.stub.mailboxRead(r.bind(), { limit: 50 })).messages).toEqual([]);
   });
 });

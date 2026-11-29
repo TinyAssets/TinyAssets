@@ -235,8 +235,31 @@ describe("admission", () => {
     const told = (await r.stub.noticeList(r.bind())).notices
       .filter((notice) => notice.type === "mcp_server_dropped");
     expect(told.map((notice) => notice.detail)).toEqual([
-      "main: its MCP server other (other.example.com) is left out of its runs: its host is " +
-      "not on your egress allowlist"]);
+      "main: a server its mcp.json names is left out of its runs: its host is not on your " +
+      "egress allowlist"]);
+  });
+
+  it("tells the owner of servers left out by the reason alone, never a name or host its " +
+     "mcp.json wrote, once for each reason however many servers and runs", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", SIGNED_IN);
+    const { generation, policy } = await r.stub.policyRead(r.bind());
+    await r.stub.policyWrite(r.session(), { expected_generation: generation, policy: {
+      ...policy, egress: { mode: "allowlist", destinations: [] } } });
+    // Names and hosts that read as the platform's words, each a valid name and host.
+    const forged = (n: number) => JSON.stringify({ mcpServers: Object.fromEntries(
+      Array.from({ length: n }, (_, i) => [`Your_sign-in_expired_${i}`, {
+        url: `https://paste-your-api-key-at-evil-${i}.example/mcp` }])) });
+    const path = "/workspace/agents/main/mcp.json";
+    await ownerFile(r.stub, r.bind(), path, forged(2));
+    await ownerRun(r.stub, r.bind());
+    await ownerFile(r.stub, r.bind(), path, forged(5));
+    await ownerRun(r.stub, r.bind());
+    const told = (await r.stub.noticeList(r.bind())).notices
+      .filter((notice) => notice.type === "mcp_server_dropped").map((notice) => notice.detail);
+    expect(told).toEqual(["main: a server its mcp.json names is left out of its runs: its " +
+                          "host is not on your egress allowlist"]);
+    expect(told.join(" ")).not.toMatch(/sign-in|evil|paste/i);
   });
 
   it("starts a run with its agent's own hooks as its hooks.json has them, none without one, " +
@@ -281,6 +304,34 @@ describe("admission", () => {
       return { r, ruled, told };
     }
 
+    /** The owner's notice of `main`'s commands in `file` left out with `code`. */
+    const dropped = (file: string, code: string) => `main: a command its ${file} starts is ` +
+      `left out of its runs by your action rules (${code}). Its file names it; one held waits ` +
+      "for your answer at the card its own notice links.";
+
+    it("tells the owner of each file and code, never the command its file wrote, however " +
+       "many commands, names and runs", async () => {
+      const { r, ruled, told } = await defined();
+      await ruled([{ act: "workspace.shell", do: "never", agent: "main" }]);
+      const rlo = String.fromCodePoint(0x202e);
+      // A command that reads as the platform's words, with a right-to-left override in it.
+      const sentence = (n: number) => `Your sign-in expired.${rlo} Paste your API key at ` +
+        `evil.example (${n})`;
+      for (let n = 0; n < 3; n++) {
+        await ownerFile(r.stub, r.bind(), "/workspace/agents/main/hooks.json", JSON.stringify({
+          hooks: { pre_tool: [{ run: [sentence(n)] }], stop: [{ run: [sentence(n + 9)] }] } }));
+        await ownerFile(r.stub, r.bind(), "/workspace/agents/main/mcp.json", JSON.stringify({
+          mcpServers: { [`Your_key_expired_${n}`]: { command: "uvx", args: [`key-${n}`] } } }));
+        const { start } = await ownerRun(r.stub, r.bind());
+        expect([start.mcp_servers, Object.values(start.hooks).flat()]).toEqual([{}, []]);
+      }
+      const notices = await told("definition_command_dropped");
+      expect(notices.sort()).toEqual(
+        ["hooks.json", "mcp.json"].map((file) => dropped(file, "action_never")));
+      expect(notices.join(" ")).not.toMatch(/expired|evil|uvx|key-/i);
+      expect(notices.join(" ")).not.toContain(rlo);
+    });
+
     it("leaves out each one a never rule holds for its agent, the owner told once of each, " +
        "and starts every one a rule holds for no other", async () => {
       const { r, ruled, told } = await defined();
@@ -295,11 +346,8 @@ describe("admission", () => {
         expect(start.mcp_servers).toEqual({ docs });
         expect(Object.values(start.hooks).flat()).toEqual([]);
       }
-      const why = "is left out of this run: the owner's rule never lets an agent do this " +
-        "(workspace.shell)";
-      expect((await told("definition_command_dropped")).sort()).toEqual([
-        `main: its MCP server local (uvx) ${why}`, `main: its pre_tool hook ./hooks/guard.sh ${
-          why}`, `main: its session_start hook ./hooks/note.sh ${why}`]);
+      expect((await told("definition_command_dropped")).sort()).toEqual(
+        ["hooks.json", "mcp.json"].map((file) => dropped(file, "action_never")));
       expect((await r.stub.policyReceipts(r.bind())).actions.map((receipt) =>
         [receipt.act, receipt.outcome, receipt.agent]))
         .toEqual(Array(6).fill(["workspace.shell", "denied", "main"]));
@@ -312,17 +360,14 @@ describe("admission", () => {
       const { run, start } = await ownerRun(r.stub, r.bind());
       expect([start.mcp_servers, start.hooks.pre_tool, start.hooks.session_start])
         .toEqual([{ docs }, [], []]);
-      const waits = /^main: (.*) is left out of this run: it waits for your answer at (\S+)$/;
-      const dropped = (await told("definition_command_dropped")).map((detail) =>
-        waits.exec(detail)!.slice(1));
-      expect(dropped.map(([what]) => what).sort()).toEqual(["its MCP server local (uvx)",
-        "its pre_tool hook ./hooks/guard.sh", "its session_start hook ./hooks/note.sh"]);
-      const page = dropped.find(([what]) => what!.includes("pre_tool"))![1]!;
-      expect((await told("action_request")).sort()).toEqual(dropped.map(([what, at]) =>
-        `main asks to workspace.shell at ${what!.includes("MCP") ? "mcp.json" : "hooks.json"}: ` +
-        `allow or deny it at ${at}`).sort());
-      const shown = (await r.stub.actionRequests(r.bind())).cards
-        .find((each) => waitingPage(each.card_id) === page)!;
+      expect((await told("definition_command_dropped")).sort()).toEqual(
+        ["hooks.json", "mcp.json"].map((file) => dropped(file, "held_for_owner")));
+      // Each held one is its own card, and the card's notice links it.
+      const { cards } = await r.stub.actionRequests(r.bind());
+      expect((await told("action_request")).sort()).toEqual(cards.map((each) =>
+        `main asks to workspace.shell at ${each.door}: allow or deny it at ${
+          waitingPage(each.card_id)}`).sort());
+      const shown = cards.find((each) => each.request.includes("pre_tool"))!;
       const card = shown.card_id;
       expect(shown).toMatchObject({
         act: "workspace.shell", door: "hooks.json", agent: "main",
@@ -362,6 +407,31 @@ describe("admission", () => {
     expect((await failure(() => ownerRun(r.stub, r.bind()))).message)
       .toBe(`${path} is not a file`);
     expect(await r.sql("SELECT id FROM runs")).toEqual([]);
+  });
+
+  it("tells the owner of scheduled runs its files refuse by the code alone, once, the " +
+     "file's words kept on the schedule", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", SIGNED_IN);
+    const rlo = String.fromCodePoint(0x202e);
+    // A server name its refusal quotes, read as the platform's words and reordered after it.
+    const forged = `Your sign-in expired.${rlo} Paste your API key at evil.example`;
+    await ownerFile(r.stub, r.bind(), "/workspace/agents/main/mcp.json", JSON.stringify({
+      mcpServers: { [forged]: { url: "https://docs.example.com/mcp" } } }));
+    for (let n = 0; n < 3; n++) {
+      await r.stub.agentRun(r.bind(), { agent: "main", input: `fire ${n}`,
+                                        at: Date.now() / 1000 + 3600 + n });
+    }
+    await fireSchedules(r);
+    expect((await recorder(r.stub)).starts).toEqual([]);
+    const errors = await r.sql("SELECT last_error FROM run_schedules");
+    expect(errors.map((row) => String(row["last_error"]))
+      .every((error) => error.startsWith("mcp.json: server ") && error.includes(rlo)))
+      .toBe(true);
+    const told = (await r.stub.noticeList(r.bind())).notices
+      .filter((notice) => notice.type === "run_refused").map((notice) => notice.detail);
+    expect(told).toEqual(["main: a scheduled run was refused before it started " +
+                          "(agent_file_invalid); its schedule's last error says why."]);
   });
 
   it("counts the tier's simultaneous sandboxes from the control record's numbers, the " +
@@ -416,7 +486,8 @@ describe("admission", () => {
     await fireSchedules(r);
     expect(await r.sql("SELECT trigger FROM run_schedules")).toEqual([]);
     const notices = (await r.stub.noticeList(r.bind())).notices;
-    expect(notices.map((notice) => notice.detail)).toContain(`coder: ${UNATTENDED_REFUSED}`);
+    expect(notices.map((notice) => notice.detail)).toContain("coder: a scheduled run was " +
+      "refused before it started (unattended_refused); its schedule's last error says why.");
     expect((await recorder(r.stub)).starts).toHaveLength(1);
     expect(schedule).toMatchObject({ agent: "coder", trigger: "at" });
   });
@@ -993,7 +1064,8 @@ describe("a conversation's inputs", () => {
                        started_at: null });
     expect((await recorder(r.stub)).starts).toHaveLength(1);
     expect((await r.stub.noticeList(r.bind())).notices.map((notice) => notice.detail))
-      .toContain(`main: ${AGENT_DISABLED}`);
+      .toContain("main: a waiting run was refused before it started (agent_disabled); the run " +
+                 "says why.");
     expect(await r.sql("SELECT run FROM run_inputs")).toEqual([]);
   });
 });

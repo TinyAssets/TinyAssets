@@ -77,8 +77,9 @@ mechanism for both kinds of the owner's answer, not a second view beside it.
 6. **The asking agent can hand its user the page.** `held_for_owner`'s message names the
    card's page ("your owner answers it at <page>: give them that link"), since a client sees
    a refusal's message alone; the `action_request` notice names it as `agent_registration`'s
-   does, so Home links it, and so does a run's notice of a command of its definition held
-   (`definition_command_dropped`).
+   does, so Home links it (a run's notice of a command of its definition held,
+   `definition_command_dropped`, links none since `owner-notice-agent-text.md`: the card's own
+   notice does).
 7. **Each store keeps its own list door** rather than one door answering both: each kind's
    card, binding and answers are its store's, so a joint door would change whenever either
    does. The kinds meet in the view, the page and the card form.

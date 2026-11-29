@@ -614,7 +614,8 @@ describe("a client's schedule", () => {
     await laneRuns(r);
     expect(await r.sql("SELECT last_error FROM run_schedules WHERE trigger = 'cron'"))
       .toEqual([{ last_error: AGENT_DISABLED }]);
-    expect(await notices(r)).toContain(`main: ${AGENT_DISABLED}`);
+    expect(await notices(r)).toContain("main: a scheduled run was refused before it started " +
+                                       "(agent_disabled); its schedule's last error says why.");
     expect(await r.sql("SELECT COUNT(*) AS n FROM conversations")).toEqual(before);
   });
 });

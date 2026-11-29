@@ -8,7 +8,7 @@
  *   (`readAgent`), with the ranking its `auto` ranks by (the owner's
  *   `/workspace/model-ranking.json`, else the platform's), its run admitted in one unit
  *   against the file still at the etag it was read at, with the agent's own MCP servers the owner's egress lets out (`agentServers`; the
- *   owner told of each left out), each one an owner's connector is sealed for bound to it on
+ *   owner told once for each reason one is left out), each one an owner's connector is sealed for bound to it on
  *   the run's grant and reached through the egress door (`connectorsOf`), and only the
  *   servers' and hooks' commands the owner's rules let its run start (`#ownCommands`), then started
  *   through the sandbox Worker (`SANDBOX`), and what came of it recorded (`running`,
@@ -29,7 +29,6 @@
  * (`LauncherNeeds`), each read or write in the unit it is called in.
  */
 import { randomHex } from "../../contract/src/ids";
-import { waitingPage } from "../../contract/src/identity";
 import { sha256Hex } from "../../contract/src/digest";
 import { utf8Bytes, utf8Decoder } from "../../contract/src/text";
 import { LEASE_LIVED, mintToken, sealRoute } from "../../contract/src/routing-mac";
@@ -541,9 +540,10 @@ export class Launcher implements RunHost {
       if (admitted.existing) {
         return admitted.run;
       }
-      for (const { name, host, why } of kept.dropped) {
-        this.#o.notices.once("mcp_server_dropped", `${made.agent}: its MCP server ${name} (${
-          host}) is left out of its runs: ${why}`, clock());
+      // Keyed on the agent and the reason, a closed set: never a name or host its file wrote.
+      for (const why of new Set(kept.dropped)) {
+        this.#o.notices.once("mcp_server_dropped", `${made.agent}: a server its ${
+          AGENT_FILES.mcp} names is left out of its runs: ${why}`, clock());
       }
       // Only a run that starts now decides its definition's commands, so a run retried or
       // written waiting uses no yes. A command server is bound to no connector, so one left
@@ -752,10 +752,11 @@ export class Launcher implements RunHost {
         throw error;
       }
       if (!(error instanceof Refusal)) {
-        console.error("a mail's reply failed in the ledger; the run's settle stands");
+        console.error("a mail's reply failed in the ledger; the run's settle stands", error);
       }
-      this.#o.notices.add("mail_reply_refused", `${answer.agent}: ${
-        error instanceof Error ? error.message : "the ledger failed"}`, clock());
+      this.#o.notices.once("mail_reply_refused", `${answer.agent}: a run's reply was not ` +
+        `posted (${error instanceof Refusal ? error.code : "a fault, logged"}); the run keeps ` +
+        "its result.", clock());
     }
   }
 
@@ -836,10 +837,10 @@ export class Launcher implements RunHost {
         if (refusal.code === "conversation_busy" || refusal.code === "tier_sandboxes") {
           break;  // not its turn after all: it keeps waiting, and the lane comes back
         }
-        const reason = refusal.message;
         await this.#o.door(() => {
           if (this.runs.refuseWaiting(waiting.run, refusal, clock())) {
-            this.#o.notices.add(RUN_REFUSED, `${waiting.ask.agent}: ${reason}`, clock());
+            this.#o.notices.once(RUN_REFUSED, `${waiting.ask.agent}: a waiting run was refused ` +
+              `before it started (${refusal.code}); the run says why.`, clock());
           }
         });
       }
@@ -901,11 +902,12 @@ export class Launcher implements RunHost {
         if (gone) {
           continue;  // cancelled, or claimed, since it was read: nothing of it fires now
         }
-        const reason = refusal.message;
         await this.#o.door(() => {
           if (this.runs.claim(row, clock())) {
-            this.runs.ran(row.id, null, reason);
-            this.#o.notices.add(RUN_REFUSED, `${row.agent}: ${reason}`, clock());
+            this.runs.ran(row.id, null, refusal.message);
+            this.#o.notices.once(RUN_REFUSED, `${row.agent}: a scheduled run was refused ` +
+              `before it started (${refusal.code}); its schedule's last error says why.`,
+              clock());
           }
         });
       }
@@ -980,15 +982,14 @@ export class Launcher implements RunHost {
       if (refusal.code === "agent_changed") {
         return;  // read again on the next turn of the pass
       }
-      const reason = refusal.message;
       await this.#o.door(() => {
         if (refusal.code === "run_inputs_full") {
           this.#o.ledger.hold(mail.message_id, mail.agent_id, clock());
           return;
         }
-        // Its code on the recipient row; its words, a quiet one's own, in the notice.
         this.#o.ledger.undeliverable(mail.message_id, mail.agent_id, refusal.code, clock());
-        this.#o.notices.add("mail_refused", `${mail.agent}: ${reason}`, clock());
+        this.#o.notices.once("mail_refused", `${mail.agent}: mail to it was not delivered, ` +
+          `since the run it would start was refused (${refusal.code}).`, clock());
       });
     }
   }
@@ -1149,15 +1150,16 @@ export class Launcher implements RunHost {
   /**
    * In the admission's unit: `servers` and `hooks` less each command of them (a server started
    * by its command, a hook) the owner's rules hold for `run` (`decideCommand`, its door the
-   * definition's file, its request the entry), the owner told once of each left out, and why.
-   * A held one's card is filed and noticed by the decision; its yes resumes the run's
-   * conversation, whose next run's admission admits it once.
+   * definition's file, its request the entry), the owner told once for each file and refusal
+   * code, never the command its file wrote. A held one's card is filed and noticed by the
+   * decision, its request the card's; its yes resumes the run's conversation, whose next run's
+   * admission admits it once.
    */
   #ownCommands(run: DecidedRun, origin: Origin | null,
                servers: Readonly<Record<string, McpServer>>, hooks: AgentHooks["hooks"]):
       { servers: Readonly<Record<string, McpServer>>; hooks: AgentHooks["hooks"] } {
     const now = clock();
-    const runs = (door: string, what: string, request: object): boolean => {
+    const runs = (door: string, request: object): boolean => {
       try {
         this.#o.actions.decideCommand(run, origin, { door, request }, now);
         return true;
@@ -1166,21 +1168,18 @@ export class Launcher implements RunHost {
         if (refusal === null) {
           throw error;
         }
-        const card = refusal.facts?.["card_id"];
-        this.#o.notices.once("definition_command_dropped", `${run.agent}: ${what} is left ` +
-          `out of this run: ${typeof card === "string" ? `it waits for your answer at ${
-            waitingPage(card)}` : refusal.message}`, now);
+        this.#o.notices.once("definition_command_dropped", `${run.agent}: a command its ${
+          door} starts is left out of its runs by your action rules (${refusal.code}). Its ` +
+          "file names it; one held waits for your answer at the card its own notice links.", now);
         return false;
       }
     };
     return {
       servers: Object.freeze(Object.fromEntries(Object.entries(servers).filter(([name, server]) =>
-        !("command" in server) || runs(AGENT_FILES.mcp, `its MCP server ${name} (${
-          server.command})`, { server: name, ...server })))),
+        !("command" in server) || runs(AGENT_FILES.mcp, { server: name, ...server })))),
       hooks: Object.freeze(Object.fromEntries(Object.entries(hooks).map(([event, list]) =>
         [event, Object.freeze(list.filter((hook, at) => runs(AGENT_FILES.hooks,
-          `its ${event} hook ${hook.run[0]!}`, { hook: `${event}[${at}]`, ...hook })))]))) as
-        AgentHooks["hooks"],
+          { hook: `${event}[${at}]`, ...hook })))]))) as AgentHooks["hooks"],
     };
   }
 
