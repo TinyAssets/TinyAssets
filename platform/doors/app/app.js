@@ -1255,7 +1255,7 @@ async function history(arg) {
                h("td", {}, h("a", { href: `#agents/${encodeURIComponent(run.agent)}` },
                              run.agent)),
                h("td", {}, run.code === null ? run.state : `${run.state} (${run.code})`),
-               h("td", {}, run.engine ?? "—"),
+               h("td", {}, run.engine),
                h("td", {}, run.started_at === null ? "—" : when(run.started_at)),
                h("td", {}, run.settled_at === null ? "—" : when(run.settled_at)),
                h("td", {}, h("code", {}, run.conversation_id)),

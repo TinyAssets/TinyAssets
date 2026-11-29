@@ -251,9 +251,10 @@ open work that says "simultaneous runs", or assumes the sandbox or a key first.
   (`place-rule.md`).
 - [x] The starter's `AGENTS.md` "Where you run" assumes the sandbox; it says each place, and
   the steer (`untangle/place-rule`). Done (`place-rule.md`).
-- [ ] Whether a Claude scheduled task loads the owner's custom TinyAssets connector (ADR-034's
-  owed #106037 probe), before the rule offers it own-agent work (`untangle/place-unattended`,
-  which builds the main places' hand-off: `place-rule.md`).
+- [x] Whether a Claude scheduled task loads the owner's custom TinyAssets connector (ADR-034's
+  owed #106037 probe), before the rule offers it own-agent work (`untangle/place-rule`). Done
+  as far as this PR goes: the rule offers no vendor's own agent a run yet, and the hand-off
+  waits on the probe, owed in `place-rule.md` (`untangle/place-unattended`).
 - [x] `agent.json`'s `credential` and `connection` (`contract/src/agent-definition.ts`,
   honoured at `owner/src/runs.ts` `choose`, written today by the owner app's form,
   `doors/app/app.js`, and its end-to-end test) pin a source or a key in a file any

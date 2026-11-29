@@ -393,8 +393,11 @@ export interface RunReceipt {
   readonly run_id: string;
   readonly conversation_id: string;
   readonly agent: string;
-  /** Its engine, credential and place: none while it waits, as it is not placed yet. */
-  readonly engine: string | null;
+  /**
+   * Its engine: `auto` while it waits, not placed yet, its source chosen at its turn. Its
+   * credential and place are none until then.
+   */
+  readonly engine: string;
   readonly credential: CredentialKind | null;
   /** Where it runs (`runs.place`, ADR-040 decision 1). */
   readonly place: string | null;
@@ -679,7 +682,8 @@ export function placeRung(storage: OwnerStorage): FileReaction {
 
 function receipt(row: RunRow): RunReceipt {
   return {
-    run_id: row.id, conversation_id: row.conversation, agent: row.agent, engine: row.source,
+    run_id: row.id, conversation_id: row.conversation, agent: row.agent,
+    engine: row.source ?? AUTO,
     credential: row.credential, place: row.place, model: row.model, state: row.state,
     initiator: row.initiator, code: row.code, result: row.result,
     result_cut: row.result_cut === 1, error: row.error,

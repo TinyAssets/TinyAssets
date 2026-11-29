@@ -948,7 +948,7 @@ describe("auto and the owner's sign-ins", () => {
     // Nothing reported yet: auto has no source, and its run waits for one.
     await defineAgent(r.stub, r.bind(), "helper", AUTO_AGENT);
     const waiting = await ownerWaits(r.stub, r.bind(), "helper");
-    expect(waiting).toMatchObject({ engine: null, credential: null, place: null,
+    expect(waiting).toMatchObject({ engine: "auto", credential: null, place: null,
                                     code: PLACE_WAITING });
     // The owner's own Claude Code run opens the sandbox; its runner reports the sign-in:
     // presence only, its time, never a credential. A run naming the engine on its sign-in

@@ -93,7 +93,7 @@ describe("every subscription before any metered source", () => {
                                                     scopes: [] });
     // No plan: the key is never run unchosen; the run waits, unplaced, the owner offered it.
     const waiting = await ownerWaits(r.stub, r.bind(), "keyish");
-    expect(waiting).toMatchObject({ engine: null, place: null, code: PLACE_WAITING });
+    expect(waiting).toMatchObject({ engine: "auto", place: null, code: PLACE_WAITING });
     expect(await told(r, PLACE_WAITING)).toEqual([
       "keyish waits for a place that can run it: no main agent of yours takes runs yet; no " +
       "computer of yours is paired to take it; no plan you connected runs it in the sandbox. " +
@@ -173,7 +173,7 @@ describe("the owner's metered choices", () => {
       const waiting = await ownerWaits(r.stub, off, "worker");
       await r.stub.fileMkdir(off, { path: "/workspace/poke", expected_etag: null });
       await drainDue(r.stub);
-      expect(await status(r, waiting)).toMatchObject({ state: "waiting", engine: null });
+      expect(await status(r, waiting)).toMatchObject({ state: "waiting", engine: "auto" });
       // The owner's fallback rings it: the lane's next pass takes the key.
       await meteredFallback(r.stub, off);
       await r.stub.fileMkdir(off, { path: "/workspace/poke-again", expected_etag: null });

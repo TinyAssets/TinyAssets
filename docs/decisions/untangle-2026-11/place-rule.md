@@ -91,8 +91,10 @@ found before each mechanism was built (Fact 14), the design chosen from it, and 
    replaces `sandbox_wait`; and seven triggers ring `place` holds on the writes above. The
    agent's file rings through `placeRung`, the files' reaction. A restore of an older
    generation is refused (`RUNS_UNPLACED`), before real data.
-7. **The receipt, the preview and the notices name the place.** A waiting receipt's engine,
-   credential and place are null (the MCP answers' `engine` is `string | null`); the preview is
+7. **The receipt, the preview and the notices name the place.** A waiting receipt's credential
+   and place are null and its engine is `auto`, the source its turn chooses: the doors' version
+   before reads `engine` as a string (the deploy's handed guard), and `auto` is what it means
+   until then; the preview is
    `{ engine, model, source, place }` or `{ waits }`; `model_chosen` names the place; an agent
    moved onto a subscription it did not run on before is announced once
    (`source_moved`: "Your research agent now runs on your claude-code plan, in your sandbox.").
@@ -124,10 +126,11 @@ sandbox-last check, with the main places' hand-off PL7's.
 ## What the recorders show, and why each differs
 
 - **rpc, rv:** the export header's schema is 37 (migration 37); a waiting run's receipt has no
-  engine, credential or place; the preview's answer names the place, or why it waits.
+  credential or place and its engine is `auto`; the preview's answer names the place, or why it
+  waits.
 - **rv:** runs that waited for a source with a key and no owner choice now wait
   (`place_waiting`); their notices and the starter's version 13.
-- **wire:** the MCP answers of `converse`, `run_status` and `run_cancel` take a null `engine`.
+- **wire:** unchanged: no door's answer changes its shape, and no doors route is added.
 
 ## Untangle
 
