@@ -29,6 +29,24 @@ describe("the owner's notices", () => {
     expect([...kept[0]!.detail].length).toBe(NOTICE_DETAIL);
   });
 
+  it("keep one notice of a refusal, which its repeat moves to the newest, dated then, with " +
+     "the newest refusal's words", async () => {
+    const r = await rig();
+    const kept = await runInDurableObject(r.stub, async (_instance: OwnerDO, state) => {
+      const gate = new WriteGate(state.storage);
+      const notices = new Notices(gate.storage);
+      await gate.write(() => notices.refused("run_refused", "main: refused (owner_limit)",
+                                             "owner_limit: daily_cost is spent", 1));
+      await gate.write(() => notices.add("probe", "in between", 2));
+      await gate.write(() => notices.refused("run_refused", "main: refused (owner_limit)",
+                                             "owner_limit: monthly_cost is spent", 20));
+      return notices.list();
+    });
+    expect(kept.map(({ at, type, said }) => ({ at, type, said }))).toEqual([
+      { at: 20, type: "run_refused", said: "owner_limit: monthly_cost is spent" },
+      { at: 2, type: "probe", said: null }]);
+  });
+
   it("are read by the owner alone", async () => {
     const r = await rig();
     expect((await r.stub.noticeList(r.bind(null))).notices).toEqual([]);

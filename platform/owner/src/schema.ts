@@ -3210,6 +3210,13 @@ const RUNS_UNPLACED = "before a restore could bring a generation forward: migrat
   "a waiting run unplaced and names why it is held, which a generation's lines do not hold";
 
 /**
+ * Why no generation from before migration 39 can be brought forward. Declared before the
+ * cutover, when no owner keeps a generation (`untangle-2026-11/owner-notice-agent-text.md`).
+ */
+const NOTICES_SAID = "before a restore could bring a generation forward: migration 39 adds " +
+  "a refusal's own words beside its notice, which a generation's notice lines do not hold";
+
+/**
  * How a generation of an older schema is brought forward across each migration, one entry a
  * migration in `MIGRATIONS`' order (`restore.ts`; `untangle-2026-11/r-restore-schema.md`):
  * null where the migration changes no exported table (`export.ts` `exported`), so each line
@@ -3220,13 +3227,6 @@ const RUNS_UNPLACED = "before a restore could bring a generation forward: migrat
  * declares a form that brings each line forward alone, built in its own PR; declaring one refused
  * after the cutover strands every owner's kept generations, which is the founder's call.
  */
-/**
- * Why no generation from before migration 39 can be brought forward. Declared before the
- * cutover, when no owner keeps a generation (`untangle-2026-11/owner-notice-agent-text.md`).
- */
-const NOTICES_SAID = "before a restore could bring a generation forward: migration 39 adds " +
-  "a refusal's own words beside its notice, which a generation's notice lines do not hold";
-
 export const FORWARD: readonly (string | null)[] = Object.freeze([
   UNREPLAYABLE,  // 1
   UNREPLAYABLE,  // 2

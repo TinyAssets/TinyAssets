@@ -44,18 +44,17 @@ export class Notices {
 
   /** Keep one notice, and drop what falls past the newest `NOTICES_KEPT`. */
   add(type: string, detail: string, at: number): void {
-    this.#insert(type, detail, null, at);
+    this.#storage.transactionSync(() => this.#insert(type, detail, null, at));
   }
 
+  /** In a transaction: one notice kept, and what falls past the newest `NOTICES_KEPT` let go. */
   #insert(type: string, detail: string, said: string | null, at: number): void {
     const sql = this.#storage.sql;
-    this.#storage.transactionSync(() => {
-      sql.exec("INSERT INTO owner_notices (at, type, detail, said) VALUES (?, ?, ?, ?)", at,
-               ...kept(type, detail), said === null ? null : cut(said));
-      sql.exec("DELETE FROM owner_notices WHERE seq <= " +
-                 "(SELECT seq FROM owner_notices ORDER BY seq DESC LIMIT 1 OFFSET ?)",
-               NOTICES_KEPT);
-    });
+    sql.exec("INSERT INTO owner_notices (at, type, detail, said) VALUES (?, ?, ?, ?)", at,
+             ...kept(type, detail), said === null ? null : cut(said));
+    sql.exec("DELETE FROM owner_notices WHERE seq <= " +
+               "(SELECT seq FROM owner_notices ORDER BY seq DESC LIMIT 1 OFFSET ?)",
+             NOTICES_KEPT);
   }
 
   /**
@@ -74,15 +73,18 @@ export class Notices {
    * Keep one notice of a refusal that holds, as `once` does, its detail the platform's words
    * and closed data (an agent, a code), so it is bounded by them; and `said`, the refusal's
    * own words, beside it as data: the newest refusal's, so the owner reads why the latest
-   * was refused, which limit or which file and field.
+   * was refused, which limit or which file and field. A repeat takes the kept one's place as
+   * a new notice would, newest and dated now: no reader holds a notice's `seq` as a cursor
+   * (the list is read whole), and the export and the change log key a row by it, so a moved
+   * row is a row gone and a row new.
    */
   refused(type: string, detail: string, said: string, at: number): void {
     const [cutType, cutDetail] = kept(type, detail);
-    const sql = this.#storage.sql;
-    if (sql.exec("UPDATE owner_notices SET said = ? WHERE type = ? AND detail = ? RETURNING seq",
-                 cut(said), cutType, cutDetail).toArray().length === 0) {
+    this.#storage.transactionSync(() => {
+      this.#storage.sql.exec("DELETE FROM owner_notices WHERE type = ? AND detail = ?", cutType,
+                             cutDetail);
       this.#insert(type, detail, said, at);
-    }
+    });
   }
 
   /** Every kept notice, newest first. */

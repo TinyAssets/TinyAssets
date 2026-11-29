@@ -84,8 +84,14 @@ inside the platform's own words, and every notice is bounded by data, not by fra
 4. **A refusal's own words beside its notice** (owner migration 39, review 6103253501's two
    Importants). `owner_notices` gains `said`, cut to `NOTICE_DETAIL` (1,024) characters as
    `detail` is (`frozen-bounds.test.ts` spells it). `Notices.refused(type, detail, said, at)`
-   keeps one notice of a type and detail while it is kept, as `once` does, and on a repeat
-   sets its `said` to the newest refusal's, so the owner reads why the latest one was refused.
+   keeps one notice of a type and detail while it is kept, as `once` does. A repeat takes the
+   kept one's place as a new notice would: deleted and kept again in one transaction, newest,
+   dated then, with the newest refusal's `said`. So the owner never reads day 20's words dated
+   day 1, in day 1's place (review 6103429090's nit). Moving `seq` is safe: no reader holds it
+   as a cursor (`noticeList` and Home read the list whole, newest first), and the export and
+   the change log key the row by it, so the move is a row gone and a row new, as any delete and
+   insert is. `notices.test.ts` refuses once, adds another notice, refuses again later with
+   other words, and reads one refusal notice, newest, at the later time, with the later words.
    `noticeList` answers it, the app's Home draws it after the notice as one fact (`view.js`
    `factsShown`: a framed, clipped chip, its format characters written out), and the export
    carries it. Its cost: 1,000 notices of 1,024 characters more, 4.1 MB at four bytes a
