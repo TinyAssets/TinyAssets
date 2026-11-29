@@ -1,0 +1,71 @@
+/**
+ * The device runner's entry in the desktop app's utility process (Electron's `utilityProcess`,
+ * a Node child of the app's main process; `app/runner-host.ts` forks it). Its messages, by
+ * `process.parentPort`:
+ *
+ * - down: `{type: "open", key}` first (the device's key, from the keychain), then each link
+ *   frame `{type: "frame", frame}`, the link's state `{type: "link", up}`, the owner's
+ *   capacity `{type: "capacity", capacity}`, and `{type: "signins"}` once a sign-in here
+ *   changed;
+ * - up: `{type: "reattach"}`, for a fresh link and so a fresh check, and `{type: "ready"}`.
+ *
+ * Its calls to the doors go by Electron's `net.fetch`, Chromium's network in this process
+ * (the owner's system proxy and certificate store), as the app's own calls do.
+ */
+import { net } from "electron";
+
+import { DeviceRunner, type Frame } from "./device.ts";
+import { dataFolder, deviceLayout, deviceSystem } from "./layout.ts";
+
+type Down =
+  | { readonly type: "open"; readonly key: string }
+  | { readonly type: "frame"; readonly frame: Frame }
+  | { readonly type: "link"; readonly up: boolean }
+  | { readonly type: "capacity"; readonly capacity: number }
+  | { readonly type: "signins" };
+
+const port = process.parentPort;
+let runner: DeviceRunner | null = null;
+/** What came before the runner was open, in order. */
+const waiting: Down[] = [];
+
+function handle(message: Down): void {
+  if (runner === null) {
+    waiting.push(message);
+    return;
+  }
+  if (message.type === "frame") {
+    void runner.frame(message.frame).catch((error: unknown) =>
+      console.error("a frame down the link failed here", error));
+  } else if (message.type === "link") {
+    runner.link(message.up);
+  } else if (message.type === "capacity") {
+    runner.capacity = message.capacity;
+  } else if (message.type === "signins") {
+    void runner.signinsChanged();
+  }
+}
+
+port.on("message", (event: { data: Down }) => {
+  const message = event.data;
+  if (message.type !== "open") {
+    handle(message);
+    return;
+  }
+  void DeviceRunner.open({
+    layout: deviceLayout(dataFolder(deviceSystem(), process.env)), key: message.key,
+    fetch: (url, init) => net.fetch(url, init),
+    reattach: () => port.postMessage({ type: "reattach" }),
+  }).then((opened) => {
+    runner = opened;
+    for (const each of waiting.splice(0)) {
+      handle(each);
+    }
+    // A runner that starts holds no run, so its device's runs are asked of it afresh.
+    port.postMessage({ type: "reattach" });
+    port.postMessage({ type: "ready" });
+  }, (error: unknown) => {
+    console.error("this computer's runner could not start", error);
+    process.exit(1);
+  });
+});

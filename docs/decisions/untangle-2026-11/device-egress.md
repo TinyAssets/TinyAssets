@@ -267,8 +267,8 @@ report, place a run, watch it finish.
 
 ## Owed
 
-- [ ] The device shell's half (§7): the runner's loopback forwarder that adds `x-ta-device`,
+- [x] The device shell's half (§7): the runner's loopback forwarder that adds `x-ta-device`,
   its sync agent by the device's key and the run's secret, its report, launch, cancel and
-  outbox, hosted in the desktop app: `untangle/device-shell`.
+  outbox, hosted in the desktop app: `untangle/device-shell`. Done in `device-shell.md`.
 - [ ] The founder's first desktop run, live: pair, report, place a run, watch it finish
   (`live:` the founder's first device run).

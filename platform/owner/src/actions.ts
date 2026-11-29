@@ -329,6 +329,12 @@ export class Actions {
     return (this.#policy().document.actions ?? []).some((rule) => rule.act === act);
   }
 
+  /** Whether the owner's rules name a tool `engine`'s CLI's hook matches: its runs carry it. */
+  hooked(engine: string): boolean {
+    const hook = hookOf(engine);
+    return hook !== null && this.hookTools(hook).tools.length > 0;
+  }
+
   /**
    * The patterns of the CLI's tool names `hook` matches for the owner's rules, every act a
    * rule names: none when no rule is on an act its hook sees.

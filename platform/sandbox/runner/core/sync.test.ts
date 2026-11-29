@@ -34,8 +34,10 @@ import { CHUNK_BYTES, INLINE_BYTES, INTENT_ID_BYTES, MAX_PATH_BYTES, MAX_SYNC_OP
 import { sha256Hex } from "../../../contract/src/digest";
 import { WORKSPACE } from "../../../contract/src/paths";
 import { served } from "../../../sources/src/served";
+import { SYNC_HEADER } from "../../../contract/src/egress";
 import { isKept, resumePaths } from "./engine";
 import { walkFiles } from "./fsafe";
+import { sendWith } from "./send";
 import { AGENT_PEAK, HEAP_PER_LIST_BYTE, SANDBOX_HEAP } from "../sizing";
 import { fetchSessions, openMirror, type Place, SyncClient, SyncFenced, syncIn, syncOut,
          tookSessions } from "./sync";
@@ -111,7 +113,7 @@ async function serve(answer: Answer, kept = false): Promise<SyncClient> {
   (kept ? keptServers : servers).push(server);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as { port: number };
-  return new SyncClient(`http://127.0.0.1:${port}`, "tok", 1, 2);
+  return new SyncClient(`http://127.0.0.1:${port}`, sendWith({ [SYNC_HEADER]: "tok" }), 1, 2);
 }
 
 function client(handler: Handler, log: string[] = []): Promise<SyncClient> {
@@ -848,7 +850,7 @@ describe("a list larger than the sandbox's heap would hold whole", () => {
         });
         await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
         const origin = "http://127.0.0.1:" + server.address().port;
-        const report = await syncOut(new SyncClient(origin, "t", 1, 2),
+        const report = await syncOut(new SyncClient(origin, (url, init) => fetch(url, init), 1, 2),
           { local: ${JSON.stringify(local)}, sessionsIn: ${JSON.stringify(join(root, "in"))},
             sessionsOut: ${JSON.stringify(join(root, "out"))}, authority: "owner",
             records: new Map() }, openMirror(":memory:"), { lease_id: "l", epoch: 1 }, []);

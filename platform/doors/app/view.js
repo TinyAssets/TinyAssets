@@ -278,6 +278,20 @@ function refusedShown({ type, code, path, paths, helper, sets, bytes, max_bytes 
       max_bytes.toLocaleString("en-US")}; shorten them, or move detail into skills`,
              facts: { type, code, paths } };
   }
+  // A computer's, when what it takes changed after its report placed the run there.
+  if (code === "device_hooks_owed") {
+    return { words: "device_hooks_owed: this run carries hooks (the agent's own, or your " +
+      "rules on its tool calls), which your computer does not run yet; its next run goes where " +
+      "they are held", facts: { type, code } };
+  }
+  if (code === "engine_not_installed") {
+    return { words: "engine_not_installed: the run's engine is not installed on your computer; " +
+      "its next run goes to a place that has it", facts: { type, code } };
+  }
+  if (code === "agent_missing") {
+    return { words: "agent_missing: your computer holds no definition of this agent yet; its " +
+      "files had not synced there", facts: { type, code } };
+  }
   return null;
 }
 

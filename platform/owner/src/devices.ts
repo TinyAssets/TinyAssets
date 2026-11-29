@@ -93,7 +93,10 @@ export interface DeviceState {
   readonly name: string;
   readonly attached_at: number;
   readonly check: number;
+  /** What the device takes, as its report of this attach's check said; null until then. */
   readonly capacity: number | null;
+  readonly installed: readonly string[];
+  readonly hooks: boolean;
 }
 
 interface PairingRow {
@@ -388,22 +391,26 @@ export class DeviceLink implements SocketKind {
       .filter((state): state is DeviceState & { capacity: number } => state !== null
         && state.capacity !== null && this.present(state.device, now))
       .sort((a, b) => b.attached_at - a.attached_at)
-      .map((state) => ({ device: state.device, capacity: state.capacity }));
+      .map((state) => ({ device: state.device, capacity: state.capacity,
+                         installed: state.installed, hooks: state.hooks }));
   }
 
   /**
    * `device`'s report of its attach's check at `epoch` taken: its socket of that check marked
-   * reported with its `capacity`, so it is a place. Each check is answered once. False when no
+   * reported with what it takes (`capacity`, its engines `installed`, whether it carries
+   * `hooks`), so it is a place for the runs it can take. Each check is answered once. False when no
    * socket of it holds that check unanswered (it attached again since, or went, or answered it
    * already): the report is stale, and the next check's comes.
    */
-  reported(device: string, epoch: number, capacity: number): boolean {
+  reported(device: string, epoch: number,
+           takes: Pick<DeviceState, "capacity" | "installed" | "hooks">): boolean {
     const held = this.#sockets.connections("device", tag(device)).filter((connection) => {
       const state = connection.state as DeviceState | null;
       return state?.check === epoch && state.capacity === null;
     });
     for (const connection of held) {
-      connection.setState({ ...connection.state as DeviceState, capacity });
+      connection.setState({ ...connection.state as DeviceState, capacity: takes.capacity,
+                            installed: takes.installed, hooks: takes.hooks });
     }
     return held.length > 0;
   }
@@ -562,7 +569,7 @@ export const devicesDoors = Object.freeze({
       const device = binding.device!;
       const report = deviceReportRequest(r);
       const now = clock();
-      if (!o.link.reported(device, report.epoch, report.capacity)) {
+      if (!o.link.reported(device, report.epoch, report)) {
         throw new Refusal("conflict", REPORT_STALE);
       }
       o.runs.reportDeviceSignins(device, report.signins, now);

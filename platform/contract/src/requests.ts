@@ -188,6 +188,8 @@ export interface DoorRequests {
     readonly capacity: number;
     readonly signins: readonly unknown[];
     readonly runs: readonly unknown[];
+    readonly installed?: readonly unknown[];
+    readonly hooks?: boolean;
   };
   readonly ownerErase: { readonly confirm: string };
   readonly erasureBegin: { readonly confirm: string };

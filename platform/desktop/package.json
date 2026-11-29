@@ -6,7 +6,8 @@
   "scripts": {
     "test": "npm run test:guards && npm run test:app",
     "test:guards": "vitest run --tags-filter=!large",
-    "test:app": "node --test --test-concurrency=1 test/app.e2e.mjs"
+    "test:app": "npm run build:runner && node --test --test-concurrency=1 test/app.e2e.mjs",
+    "build:runner": "node build/runner.mjs"
   },
   "devDependencies": {
     "electron": "45.3.2",

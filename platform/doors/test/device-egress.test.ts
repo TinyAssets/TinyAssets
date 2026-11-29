@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { DEVICE_HEADER, EGRESS_ORIGIN, RUN_HEADER } from "../../contract/src/egress";
 import type { SandboxStart } from "../../contract/src/sandbox";
+import { served } from "../../sources/src/served";
 import { secretOf, until } from "../../ci/workerd";
 import doors from "../src/index";
 import { EGRESS_CHUNKS } from "./fake-providers";
@@ -70,7 +71,8 @@ async function deviceRun() {
   const reported = await call(new Request(url("/device/report"), {
     method: "POST", headers: { Authorization: `Bearer ${claimed.device_key}`,
                                "Content-Type": "application/json" },
-    body: JSON.stringify({ epoch: frames[1]!["epoch"], capacity: 2, signins: [], runs: [] }) }));
+    body: JSON.stringify({ epoch: frames[1]!["epoch"], capacity: 2, signins: [], runs: [],
+                           installed: [...served().keys()], hooks: true }) }));
   expect([reported.status, await reported.json()]).toEqual([200, { runs: 0, cancelled: 0 }]);
   const submitted = await (await appPost("agent/submit", app.access_token, null,
                                          { message: "go", client_send_id: "s-1" }))
