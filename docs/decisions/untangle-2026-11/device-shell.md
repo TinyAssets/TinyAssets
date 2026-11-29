@@ -251,6 +251,13 @@ template installs every engine and carries every hook). A run carries hooks when
 its engine's hook matches (`hookTools`). It is the same rule at every place, so a run a device
 cannot take falls through to the next place in the order.
 
+The doors' version before this one hands neither field (`deploy/guards/handed.test.ts`), so
+the object takes both optional, failing safe: a report without `installed` is read as the
+engines it reports signed in alone (a signed-in CLI is surely installed; no key engine), and one
+without `hooks` as none carried. A device reporting through older doors so takes only what it
+surely can, never more. They are required once the stage serves no doors version before this
+one (owed below).
+
 A device whose state changes after its report (an engine removed, a rule written after the
 placement) still refuses at its runner. Its codes are now among `RUN_REFUSALS`, so the object
 makes them the run's error and tells the owner once an agent and code, in a computer's words
@@ -327,6 +334,9 @@ reattaches, so the next report says it.
   `untangle/device-install`.
 - [ ] The founder's first real desktop run, as §11 says: `live:` the founder's first device
   run.
+- [ ] `deviceReport`'s `installed` and `hooks` required, their fail-safe defaults gone, once the
+  stage serves no doors version before #5888 (§12): `live:` the first doors deploy past
+  #5888.
 
 ## How it was proved
 

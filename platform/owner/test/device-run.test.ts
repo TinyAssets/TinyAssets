@@ -14,7 +14,8 @@ import { RUNS_CEILING } from "../../contract/src/control";
 import { DEVICE_REVOKED, REPORT_STALE } from "../src/devices";
 import { AWAY_BOUND, DEVICE_BUSY, DEVICE_LOST } from "../src/runs";
 import {
-  attach, cancelled, CLAUDE, lanePass, launched, paired, placedAt, report, status, submit,
+  attach, cancelled, CLAUDE, keyed, lanePass, launched, paired, placedAt, report, status,
+  submit,
 } from "./device-support";
 import { gated, type Gated } from "./gateway-support";
 import {
@@ -329,5 +330,42 @@ describe("what a device takes, as its report says", () => {
     const run = await submit(r, "main");
     expect(run).toMatchObject({ place: `device:${device}`, engine: "pi" });
     await until(() => launched(link).includes(run.run_id), "the key run's launch");
+  });
+
+  /** A computer's report as the doors before hand it: neither `installed` nor `hooks`. */
+  async function oldReport(r: Gated, planned: boolean) {
+    const device = await paired(r);
+    const link = await attach(r, device);
+    expect(await r.stub.deviceReport(keyed(r, device), {
+      epoch: link.check, capacity: 4, runs: [],
+      signins: [{ engine: "claude-code", signed_in: planned }] }))
+      .toEqual({ runs: 0, cancelled: 0 });
+    return { device, link };
+  }
+
+  it("reads a report of the doors before as carrying no hooks: a hooked run goes on to the " +
+     "sandbox, an unhooked one on its plan stays", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+    await defineAgent(r.stub, r.bind(), "plain", CLAUDE);
+    await ownerFile(r.stub, r.bind(), `${AGENTS_DIR}/main/hooks.json`, JSON.stringify({
+      hooks: { session_start: [{ run: ["./hooks/note.sh"] }] } }));
+    const { device, link } = await oldReport(r, true);
+    expect(await submit(r, "main")).toMatchObject({ place: "sandbox" });
+    // A CLI signed in there is surely installed there.
+    const plain = await submit(r, "plain");
+    expect(plain).toMatchObject({ place: `device:${device}`, credential: "vendor_login" });
+    expect(launched(link)).toEqual([plain.run_id]);
+  });
+
+  it("reads a report of the doors before as installing no key engine: a key run goes on to " +
+     "the sandbox", async () => {
+    const r = await gated();
+    await r.connect("sk-good");
+    await meteredFallback(r.stub, r.bind());
+    await defineAgent(r.stub, r.bind(), "main", { engine: "pi", scopes: [] });
+    const { link } = await oldReport(r, false);
+    expect(await submit(r, "main")).toMatchObject({ place: "sandbox", credential: "api_key" });
+    expect(launched(link)).toEqual([]);
   });
 });

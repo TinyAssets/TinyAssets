@@ -164,8 +164,9 @@ export class DeviceRunner {
       ({ run_id: run.start.run, epoch: run.start.lease.epoch }));
     // What it takes: the engines installed here, and no run's hooks until a device carries
     // them (`untangle/device-hooks`), so `choose` sends it no run it would refuse.
+    const here = installed(this.#o.layout);
     const report: DeviceReport = { epoch, capacity: this.#capacity, signins: found, runs,
-                                   installed: installed(this.#o.layout), hooks: false };
+                                   installed: here, hooks: false };
     for (let wait = HEARTBEAT_MS / 20; this.#check === epoch; wait = Math.min(wait * 2,
                                                                                 HEARTBEAT_MS)) {
       let status: number;
@@ -180,7 +181,7 @@ export class DeviceRunner {
         status = 0;
       }
       if (status === 200) {
-        this.#reported = { signins: found, installed: report.installed };
+        this.#reported = { signins: found, installed: here };
         console.log(`this computer answered its check ${epoch}`);
         return;
       }

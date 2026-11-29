@@ -223,6 +223,10 @@ export interface DeviceReport {
   readonly capacity: number;
   readonly signins: readonly { readonly engine: string; readonly signed_in: boolean }[];
   readonly runs: readonly ReportedRun[];
-  readonly installed: readonly string[];
-  readonly hooks: boolean;
+  /**
+   * Optional only while the stage may serve doors from before them, which hand neither: the
+   * object reads each absent one failing safe (`owner/src/reports.ts`).
+   */
+  readonly installed?: readonly string[];
+  readonly hooks?: boolean;
 }
