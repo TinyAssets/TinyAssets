@@ -132,6 +132,12 @@ found before each mechanism was built (Fact 14), the design chosen from it, and 
       (`untangle/device-runner`, `untangle/place-unattended`) bring their rings.
     A run held for the line (`line`) is rung by the platform's line (`sandboxRung`), as before.
 
+11. **The owner's resting baseline is 11 MiB** (`OWNER_BASELINE_BYTES`). The memory leg
+    measured the resting isolate at 7.96 MiB on main and 8.01 MiB here (the new modules, data
+    files and migration text), past the 8 MiB figure that main already sat within half a
+    percent of; the figure keeps a fifth free, as the untangle skill asks of a measured
+    ceiling, and the isolate's counted terms leave 44.4 MiB of its 128 MB uncounted.
+
 **Against the founder's direction (2026-11-28).** Subscriptions before keys, always: the
 ranking's groups and the rule's acceptability. A key runs only by the owner's stored choice:
 nothing in an agent's files makes one acceptable, and a run never grants itself spend (its own

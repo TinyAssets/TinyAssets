@@ -337,13 +337,13 @@ describe("a sign-in", () => {
     expect(signin.authority).toBe(MUSE.client);
     expect(await r.sql("SELECT authority FROM sandbox_leases"))
       .toEqual([{ authority: MUSE.client }]);
-    // Its presence lands on that sandbox's own lease, never the owner's engines.
+    // Its presence is that sandbox's own, never the owner's engines.
     await r.stub.signinReport(runnerOfSignin(r, signin), { signins: [
       { engine: "claude-code", signed_in: true }] });
     expect((await r.stub.signinList(r.bind())).engines
       .filter((each) => each.signed_in)).toEqual([]);
-    expect(await r.sql("SELECT signins FROM sandbox_leases"))
-      .toEqual([{ signins: "claude-code" }]);
+    expect(await r.sql("SELECT client, engine FROM client_signins"))
+      .toEqual([{ client: MUSE.client, engine: "claude-code" }]);
     // The owner's own sandbox may sign in beside it: one at a time a sandbox.
     await r.stub.signinStart(r.bind(), { engine: "claude-code" });
     expect((await r.stub.signinList(r.bind())).signins.map((each) => each.id)).toContain(id);

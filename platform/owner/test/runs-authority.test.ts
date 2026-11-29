@@ -164,7 +164,7 @@ describe("one sandbox an authority", () => {
   });
 
   it("syncs a client's sandbox as that client, into the agent trees under its default full " +
-     "grant, and keeps its own sign-ins on its own lease", async () => {
+     "grant, and keeps its own sign-ins as its own", async () => {
     const r = await gated();
     const file = await keyed(r);
     await defineAgent(r.stub, r.bind(), "main", file);
@@ -182,12 +182,12 @@ describe("one sandbox an authority", () => {
     // edits the agents' skills and definitions.
     expect((await commit("/workspace/skills/x.md")).outcomes)
       .toMatchObject([{ outcome: "committed" }]);
-    // Its own runner reports its own sandbox's sign-ins, kept on its lease alone.
+    // Its own runner reports its own sandbox's sign-ins, kept as that client's alone.
     expect(await r.stub.signinReport(runnerSandbox(r, start), {
       signins: [{ engine: "claude-code", signed_in: true }] }))
       .toEqual({ recorded: 1, lapsed: [] });
-    expect(await r.sql("SELECT authority, signins FROM sandbox_leases ORDER BY authority"))
-      .toEqual([{ authority: MUSE.client, signins: "claude-code" }]);
+    expect(await r.sql("SELECT client, engine, signed_in FROM client_signins"))
+      .toEqual([{ client: MUSE.client, engine: "claude-code", signed_in: 1 }]);
     expect(await r.sql("SELECT engine FROM engine_signins")).toEqual([]);
     // Its grant moved under its live run (no doors' hook), its sync stops at once.
     await r.sql("UPDATE outside_clients SET generation = generation + 1 WHERE client = ?",

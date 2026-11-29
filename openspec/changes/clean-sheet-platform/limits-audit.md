@@ -451,13 +451,14 @@ in a making step (review M-a's 12.07 MiB); now 8 MiB in every run.
   `Egress.open`, each signal read from another isolate as the egress door reads it, and fails
   past the figure (2.35 to 2.39 MiB, 154 to 157 B a call, 2026-11-22), or when their ends at
   once take past a beat (`EGRESS_BEAT_S`) to reach their reads;
-- the owner Worker's resting baseline (`OWNER_BASELINE_BYTES`), 8 MiB: the leg measures the
+- the owner Worker's resting baseline (`OWNER_BASELINE_BYTES`), 11 MiB: the leg measures the
   isolate at rest with an owner object built, its SQLite migrated, one request served
-  (6.0 to 6.4 MiB) and fails past the figure. The doors' and files Worker's figures are
+  (6.0 to 6.4 MiB once; 7.96 MiB on main and 8.01 MiB with the place rule, 2026-11-29, past
+  the 8 MiB it was, so raised to keep a fifth free) and fails past the figure. The doors' and files Worker's figures are
   module-load floors only (7.28 and 0.73 MiB, `owner/memory/baselines.mjs`), for their own
   pools in PR 3b and PR 4.
 
-With one owner object, 74.7 MiB of 122.07 MiB: 47.4 MiB left, uncounted.
+With one owner object, 77.7 MiB of 122.07 MiB: 44.4 MiB left, uncounted.
 
 **Uncounted, named, never fitted:**
 - **Garbage V8 has not collected yet.** Sampled in production by the memory probe
