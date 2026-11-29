@@ -589,6 +589,17 @@ function id(prefix: string): string {
 
 /** A secret's SHA-256 hex: all the object keeps of one. */
 /** Whose sandbox a run of `ask` runs in: the client it came through, else the owner's. */
+/**
+ * The subject of an ask's placement states (`Notices.state`): its agent, whether attended,
+ * and an outside client's sandbox, each of which `choose` decides apart (`preview`), so an
+ * agent's attended and unattended runs are each told, and kept, on their own.
+ */
+function runsOf(ask: Pick<Ask, "agent" | "unattended" | "origin">): string {
+  const authority = authorityOf(ask.origin);
+  return `${ask.agent} (${ask.unattended ? "unattended" : "attended"}${
+    authority === OWNER ? "" : `, in ${authority}'s sandbox`}):`;
+}
+
 function authorityOf(origin: { readonly client: string } | null): string {
   return origin?.client ?? OWNER;
 }
@@ -737,9 +748,9 @@ function unnamedNotice(event: unknown, agent: string): string | null {
       || (event as Record<string, unknown>)["type"] !== "ta.sync_unnamed") {
     return null;
   }
-  return `${agent}: files or folders in its sandbox have names that are not UTF-8, so they ` +
-    "do not sync to your files. The run that found them names them in its events; rename " +
-    "them to sync them.";
+  return `${agent}: as of this notice's date, a run found files or folders in its sandbox ` +
+    "whose names are not UTF-8, which do not sync to your files. That run names them in its " +
+    "events; rename them to sync them, and if you have since, this is past.";
 }
 
 /** `text` cut to at most `bytes` UTF-8 bytes on a character boundary, and whether it was. */
@@ -1035,9 +1046,11 @@ export class Runs {
       runId, sha256Hex(secret), ask.stamp === null ? null : JSON.stringify(ask.stamp),
       ask.origin === null ? null : JSON.stringify(ask.origin), JSON.stringify(scopes),
       chosen.connection, JSON.stringify(ask.connectors), now);
-    // A state of the agent's, read at every run: told when its model, source or place moves.
-    this.#host.noticeState(MODEL_CHOSEN, `${ask.agent}:`, ask.file.model !== null ? null
-      : `${ask.agent}: its runs are given ${chosen.model} on ${
+    // A state of the agent's runs of this kind, read at every run: told when its model,
+    // source or place moves.
+    const as = runsOf(ask);
+    this.#host.noticeState(MODEL_CHOSEN, as, ask.file.model !== null ? null
+      : `${as} its runs are given ${chosen.model} on ${
         this.#sourceLabel(chosen.engine, chosen.connection)}, in ${placeWords(chosen.place)}, ${
         CHOSEN_DETAIL}`);
     // An agent moved onto a subscription it did not run on before (a newly connected plan
@@ -1364,32 +1377,30 @@ export class Runs {
                    | "conversation">,
          now: number): Source | Unplaced {
     const picked = this.#pick(ask, ask.tiers, now);
-    // Each a state read at every placement, told when it changes (`Notices.state`): why the
-    // agent's run waits, until one is placed; a model no entry ranks, while `auto` runs it;
-    // a preference no acceptable source meets, while it is unmet.
-    const waits = `${ask.agent} waits`;
+    // Each a state of the agent's runs of this kind (`runsOf`), read at every placement and
+    // told when it changes (`Notices.state`): why its run waits, until one is placed; the
+    // model `auto` gives it that no entry ranks, until `auto` gives it a ranked one or its
+    // agent names its own; a preference no acceptable source meets, while it is unmet.
+    const as = runsOf(ask);
     if ("code" in picked) {
       if (picked.code === PLACE_WAITING) {
-        this.#host.noticeState(PLACE_WAITING, waits, picked.why);
+        this.#host.noticeState(PLACE_WAITING, as, `${as} ${picked.why}`);
       }
       return picked;
     }
-    this.#host.noticeState(PLACE_WAITING, waits, null);
+    this.#host.noticeState(PLACE_WAITING, as, null);
     const { unranked, ...chosen } = picked;
-    // A model the ranking does not rank is run only after every ranked one of its group; one
-    // the agent names is its own choice, so only `auto`'s pick says whether it is ranked.
-    const label = `${chosen.model} (${this.#sourceLabel(chosen.engine, chosen.connection)}):`;
-    if (ask.file.model === null) {
-      this.#host.noticeState(MODEL_UNRANKED, label,
-                             unranked === null ? null : `${label} ${UNRANKED_DETAIL}`);
-    }
+    // A model the ranking does not rank is run only after every ranked one of its group.
+    this.#host.noticeState(MODEL_UNRANKED, as, unranked === null ? null
+      : `${as} its runs are given ${unranked.model} (${
+        this.#sourceLabel(unranked.source, unranked.connection)}): ${UNRANKED_DETAIL}`);
     const { engine, model } = ask.file;
     const named = [engine === AUTO || engine === chosen.engine ? null : `engine ${engine}`,
                    model === null || model === chosen.model ? null : `model ${model}`]
       .filter((one) => one !== null);
-    this.#host.noticeState(PREFERENCE_UNMET, `${ask.agent}:`, named.length === 0 ? null
-      : `${ask.agent}: its agent.json names ${named.join(" and ")}, which no source your ` +
-        `policy allows can run now, so it runs ${this.#onWhat(chosen)}`);
+    this.#host.noticeState(PREFERENCE_UNMET, as, named.length === 0 ? null
+      : `${as} its agent.json names ${named.join(" and ")}, which no source your policy ` +
+        `allows can run now, so it runs ${this.#onWhat(chosen)}`);
     return chosen;
   }
 
@@ -1897,19 +1908,16 @@ export class Runs {
                    last, result, resultCut ? 1 : 0, error,
                    deferred ? TOOL_DEFERRED : limited ? VENDOR_LIMIT : row.code,
                    now, now, runId);
-    // The vendor's limit holds the schedules from the batch that brings it: once a run, with
-    // a notice (one an agent, engine and credential), and again where a later batch states
-    // the vendor's reset.
+    // The vendor's limit holds the schedules from the batch that brings it, and again where a
+    // later batch states the vendor's reset: each tells the owner, one notice an agent,
+    // engine and credential, the reset beside it once one is stated.
     if (limit !== null && (row.code !== VENDOR_LIMIT || limit.reset !== null)) {
       this.#hold(row, limit.reset, now);
-      if (row.code !== VENDOR_LIMIT) {
-        const words = vendorNotice(row, record.display_name, limit.reset !== null);
-        if (limit.reset === null) {
-          this.#host.noticeOnce(VENDOR_LIMIT, words);
-        } else {
-          this.#host.noticeBeside(VENDOR_LIMIT, words,
-                                  new Date(limit.reset * 1000).toISOString());
-        }
+      const words = vendorNotice(row, record.display_name);
+      if (limit.reset === null) {
+        this.#host.noticeOnce(VENDOR_LIMIT, words);
+      } else {
+        this.#host.noticeBeside(VENDOR_LIMIT, words, new Date(limit.reset * 1000).toISOString());
       }
     }
     if (session !== null) {
@@ -2363,21 +2371,20 @@ export class Runs {
 /**
  * The owner's notice that the vendor's limit holds `row`'s schedules, in the object's own
  * words (the vendor's own are the run's error, from the untrusted sandbox): which agent,
- * which engine on which credential, and whether the vendor stated its reset. The reset, a
- * time the platform parsed from the VM's report (`limitOf`), is data beside the notice, never
- * its words: one an agent, engine, credential and whether stated, however many runs meet it.
- * Each says what `#hold` does: with a reset, no schedule fires before it, a repeating one at
- * its first time after it; with none, the repeating ones stop until a run is served.
+ * which engine on which credential, and what `#hold` does: with a reset, no schedule fires
+ * before it, a repeating one at its first time after it; with none, the repeating ones stop
+ * until a run is served. The reset, a time the platform parsed from the VM's report
+ * (`resetAt`), is data beside the notice once a batch states it, never its words: one notice
+ * an agent, engine and credential, however many runs and batches meet the limit.
  */
-function vendorNotice(row: RunRow, engine: string, reset: boolean): string {
+function vendorNotice(row: RunRow, engine: string): string {
   const on = row.credential === "api_key" ? "its API key" : "its plan's sign-in";
   return `${row.agent}: ${engine} refused a run on ${on} for the vendor's own rate limit, ` +
-    `usage limit, quota or billing. ${reset
-      ? "The vendor's reset is beside this notice: none of its scheduled runs starts before " +
-        "it, a repeating one next at its first time after it, and a run you start before it " +
-        "may be refused again."
-      : "Its repeating schedules wait until one of its runs is served again: once the limit " +
-        "or billing is cleared, run it yourself and they resume."}`;
+    "usage limit, quota or billing. Where the vendor stated its reset, it is beside this " +
+    "notice: none of its scheduled runs starts before it, a repeating one next at its first " +
+    "time after it. Where it stated none, its repeating schedules wait until one of its runs " +
+    "is served again: once the limit or billing is cleared, run it yourself and they resume. " +
+    "A run you start before then may be refused again.";
 }
 
 /** A schedule row's stamp and origin, as the lane admits its run. */

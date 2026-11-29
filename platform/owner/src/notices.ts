@@ -120,6 +120,28 @@ export class Notices {
     });
   }
 
+  /**
+   * Let go of `subject`'s state notice of `type` unless it is of `current`, a subject of its
+   * own that starts with `subject`: for a subject whose states are versions, of which only
+   * the newest can hold (a file's), read where the version is known but not yet whether it
+   * holds the state. Writes only when there is one to let go.
+   */
+  outdated(type: string, subject: string, current: string): void {
+    if (!current.startsWith(subject)) {
+      throw new Error(`a ${type} notice's version does not start with its subject`);
+    }
+    const [cutType, cutSubject] = kept(type, subject);
+    const [, cutCurrent] = kept(type, current);
+    const of = "FROM owner_notices WHERE type = ? AND substr(detail, 1, ?) = ? AND " +
+      "substr(detail, 1, ?) != ?";
+    const args = [cutType, [...cutSubject].length, cutSubject, [...cutCurrent].length,
+                  cutCurrent] as const;
+    const sql = this.#storage.sql;
+    if (sql.exec(`SELECT 1 ${of}`, ...args).toArray().length > 0) {
+      this.#storage.transactionSync(() => sql.exec(`DELETE ${of}`, ...args));
+    }
+  }
+
   #keyed(type: string, detail: string, said: string | null, at: number): void {
     const [cutType, cutDetail] = kept(type, detail);
     this.#storage.transactionSync(() => {

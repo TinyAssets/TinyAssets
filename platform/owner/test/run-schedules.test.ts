@@ -358,9 +358,9 @@ describe("the vendor's limit (ADR-034 decision 7)", () => {
     const told = await notices(r);
     expect(told.map((notice) => notice.type)).toEqual(["vendor_limit"]);
     expect(told[0]!.detail).toContain("main: Claude refused a run on its plan's sign-in");
-    expect(told[0]!.detail).toContain("The vendor's reset is beside this notice: none of its " +
-                                      "scheduled runs starts before it, a repeating one next " +
-                                      "at its first time after it");
+    expect(told[0]!.detail).toContain("Where the vendor stated its reset, it is beside this " +
+                                      "notice: none of its scheduled runs starts before it, a " +
+                                      "repeating one next at its first time after it.");
     // The reset the platform parsed is data beside the words, never in them.
     expect(told[0]!.detail).not.toMatch(/[0-9]/);
     expect(told[0]!.said).toBe(new Date(reset * 1000).toISOString());
@@ -381,7 +381,30 @@ describe("the vendor's limit (ADR-034 decision 7)", () => {
     const told = await notices(r);
     expect(told.map(({ type, said }) => [type, said]))
       .toEqual([["vendor_limit", new Date(reset * 1000).toISOString()]]);
-    expect(told[0]!.detail).toContain("a run you start before it may be refused again");
+    expect(told[0]!.detail).toContain("A run you start before then may be refused again.");
+  });
+
+  it("tells the owner the reset a later batch of the run states, in its notice's place",
+     async () => {
+    const r = await gated();
+    const { start } = await ownerRun(r.stub, r.bind(), SIGNED_IN);
+    await r.stub.agentRun(r.bind(), { agent: "main", input: "brief", cron: CRON });
+    // The first batch meets the limit with no reset: the notice, nothing beside it.
+    await r.stub.runEvents(runnerBinding(r, start), { frames: [
+      { seq: 1, at: 1, event: { type: "assistant", message: { content: [] },
+                                error: "rate_limit" } }] });
+    const first = await notices(r);
+    expect(first.map(({ type, said }) => [type, said])).toEqual([["vendor_limit", null]]);
+    // A later batch states the reset: the schedules held to it, and the one notice says it.
+    const reset = Math.floor(Date.now() / 1000) + 2 * 86_400;
+    await r.stub.runEvents(runnerBinding(r, start), { frames: [
+      { seq: 2, at: 2, event: { type: "rate_limit_event", session_id: "s", rate_limit_info: {
+        status: "rejected", resetsAt: reset, rateLimitType: "seven_day",
+        isUsingOverage: false } } }], end: { exit_code: 1 } });
+    expect((await held(r, "main"))[0]!.next_at).toBeGreaterThanOrEqual(reset);
+    const told = await notices(r);
+    expect(told.map(({ type, detail, said }) => [type, detail, said]))
+      .toEqual([["vendor_limit", first[0]!.detail, new Date(reset * 1000).toISOString()]]);
   });
 
   it("stops a cron where the vendor states no reset, until a run of the agent is served",
@@ -420,5 +443,35 @@ describe("the vendor's limit (ADR-034 decision 7)", () => {
                                   error: "billing_error" } }], end: { exit_code: 1 } });
     });
     expect(await held(r, "main")).toEqual([{ next_at: null, last_error: VENDOR_HELD }]);
+  });
+});
+
+describe("an agent's runs given a model it does not name", () => {
+  it("tell the owner once for its attended runs and once for its unattended ones, writing " +
+     "nothing more however the two alternate", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", SIGNED_IN);
+    await r.stub.agentRun(r.bind(), { agent: "main", input: "brief", cron: "0 7 * * *" });
+    const chosen = async () => (await r.stub.noticeList(r.bind())).notices
+      .filter((notice) => notice.type === MODEL_CHOSEN)
+      .map(({ seq, at, detail }) => ({ seq, at, kind: detail.split(":")[0] }));
+    const settled = async (start: Parameters<typeof runnerBinding>[1]) =>
+      r.stub.runEvents(runnerBinding(r, start), { frames: [
+        { seq: 1, at: 1, event: { type: "result", is_error: false, result: "done" } }],
+        end: { exit_code: 0 } });
+    const seen: Awaited<ReturnType<typeof chosen>>[] = [];
+    for (let round = 0; round < 3; round++) {
+      await settled((await ownerRun(r.stub, r.bind())).start);
+      await r.sql("UPDATE run_schedules SET next_at = ?", Date.now() / 1000 - 1);
+      // A write arms the object's alarm, whose lane fires the schedule due.
+      await r.stub.fileMkdir(r.bind(), { path: `/workspace/d-${crypto.randomUUID()}`,
+                                         expected_etag: null });
+      await drainDue(r.stub);
+      await settled(await startOf(r.stub, (await recorder(r.stub)).starts.at(-1)!.run));
+      seen.push(await chosen());
+    }
+    expect(seen[0]!.map(({ kind }) => kind).sort()).toEqual(["main (attended)",
+                                                             "main (unattended)"]);
+    expect(seen).toEqual([seen[0], seen[0], seen[0]]);
   });
 });

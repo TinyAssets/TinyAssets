@@ -80,7 +80,7 @@ export interface InstructionsDoorNeeds extends Pick<DoorUnits, "door"> {
   readonly files: Pick<Files, "stat" | "open" | "range">;
   readonly ledger: { natives(all: false): readonly { readonly agent: string }[] };
   readonly grants: { apps(): ConnectedApp[] };
-  readonly notices: Pick<Notices, "state">;
+  readonly notices: Pick<Notices, "state" | "outdated">;
 }
 
 /** The notice of an agent's instructions file that its connections cannot be told. */
@@ -88,8 +88,9 @@ export const INSTRUCTIONS_UNSERVED = "instructions_unserved";
 
 /**
  * The subject of `entry`'s notices: its path. A version is a state of it that never comes
- * back, so each is told once, a newer one in an older one's place (`Notices.state`); a read
- * that serves it tells nothing, since no connection's read writes (`instructionsRead`).
+ * back, so each is told once, a newer one in an older one's place (`Notices.state`), and each
+ * read of the file lets go of a notice of any other version, or of a file gone
+ * (`instructionsPinned`): a newer version still unserved or cut is told again at its read.
  */
 const ofPath = (entry: Pick<Entry, "path">) => `${entry.path} (version `;
 
@@ -103,6 +104,9 @@ function unserved(entry: Pick<Entry, "path" | "version">, why: string): string {
 
 /** The notice of an agent's instructions file that an app the owner connected cuts. */
 export const INSTRUCTIONS_CUT = "instructions_cut";
+
+/** The notices of the instructions file, each a state of its path. */
+const INSTRUCTIONS_NOTICES = [INSTRUCTIONS_UNSERVED, INSTRUCTIONS_CUT] as const;
 
 const counted = (n: number) => n.toLocaleString("en-US");
 
@@ -145,7 +149,15 @@ function instructionsPinned(o: InstructionsDoorNeeds, account: Account):
       || !o.ledger.natives(false).some((live) => live.agent === agent)) {
     return null;
   }
-  const entry = o.files.stat(agentPath(agent, named.file));
+  const path = agentPath(agent, named.file);
+  const entry = o.files.stat(path);
+  for (const type of INSTRUCTIONS_NOTICES) {
+    if (entry === null) {
+      o.notices.state(type, ofPath({ path }), null, clock());
+    } else {
+      o.notices.outdated(type, ofPath(entry), `${ofPath(entry)}${entry.version})`);
+    }
+  }
   if (entry === null) {
     return null;
   }

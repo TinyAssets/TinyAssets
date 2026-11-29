@@ -507,9 +507,10 @@ describe("admission", () => {
     const notices = (await r.stub.noticeList(r.bind())).notices;
     expect(notices.filter((notice) => notice.type === PLACE_WAITING)
       .map((notice) => notice.detail)).toEqual([
-      "coder waits for a place that can run it: no main agent of yours takes runs yet; no " +
-      "pull-only main agent of yours takes runs yet; no computer of yours is on to take " +
-      "it; no plan you connected runs it in the sandbox unattended (a sign-in check under Model sources finds one signed in there)."]);
+      "coder (unattended): coder waits for a place that can run it: no main agent of yours " +
+      "takes runs yet; no pull-only main agent of yours takes runs yet; no computer of yours " +
+      "is on to take it; no plan you connected runs it in the sandbox unattended (a sign-in " +
+      "check under Model sources finds one signed in there)."]);
     expect((await recorder(r.stub)).starts).toHaveLength(1);
     expect(schedule).toMatchObject({ agent: "coder", trigger: "at" });
   });
@@ -538,9 +539,11 @@ describe("admission", () => {
 
 describe("a run's sandbox report", () => {
   /** The owner's one notice of `agent`'s files whose names are not UTF-8, in its words. */
-  const unnamedSaid = (agent: string) => `${agent}: files or folders in its sandbox have ` +
-    "names that are not UTF-8, so they do not sync to your files. The run that found them " +
-    "names them in its events; rename them to sync them.";
+  // What a run found, as of the notice's date: the VM reports no end to it.
+  const unnamedSaid = (agent: string) => `${agent}: as of this notice's date, a run found ` +
+    "files or folders in its sandbox whose names are not UTF-8, which do not sync to your " +
+    "files. That run names them in its events; rename them to sync them, and if you have " +
+    "since, this is past.";
 
   /** The owner's `sync_unnamed` notices' details, sorted. */
   async function unnamedNotices(r: Gated): Promise<string[]> {
@@ -1216,8 +1219,9 @@ describe("auto and the owner's sign-ins", () => {
     expect(await helper()).toMatchObject(plan);
     expect((await r.stub.noticeList(r.bind())).notices
       .filter((notice) => notice.type === "model_unranked").map((notice) => notice.detail))
-      .toEqual([`${PLAN_MODEL} (claude-code's sign-in): no entry of the model ranking ranks ` +
-                `it, so it ranked below every ranked model; rank it in ${RANKING}`]);
+      .toEqual([`helper (attended): its runs are given ${PLAN_MODEL} (claude-code's ` +
+                "sign-in): no entry of the model ranking ranks it, so it ranked below every " +
+                `ranked model; rank it in ${RANKING}`]);
     // A file that is no ranking refuses the run, never a silent fall back to the platform's.
     for (const [text, message] of [
       ["{\"version\": 1}", `${RANKING}: a model ranking holds only version 2`],
@@ -1244,9 +1248,9 @@ describe("auto and the owner's sign-ins", () => {
     expect((await r.stub.noticeList(r.bind())).notices
       .filter((notice) => notice.type === PREFERENCE_UNMET).map((notice) => notice.detail)
       .reverse()).toEqual(["gpt-5.1-codex"].map((model) =>
-      `preferring: its agent.json names model ${model}, which no source your policy allows ` +
-      `can run now, so it runs claude-code (${PLAN_MODEL}) on claude-code's sign-in, in your ` +
-      "sandbox"));
+      `preferring (attended): its agent.json names model ${model}, which no source your ` +
+      `policy allows can run now, so it runs claude-code (${PLAN_MODEL}) on claude-code's ` +
+      "sign-in, in your sandbox"));
     expect((await ownerRun(r.stub, r.bind(), { ...AUTO_AGENT, model: PLAN_MODEL }, "pinned"))
       .run).toMatchObject(plan);
   });
@@ -1323,12 +1327,14 @@ describe("auto and the owner's sign-ins", () => {
     expect((await s.stub.noticeList(s.bind())).notices
       .filter((notice) => notice.type === PLACE_WAITING).map((notice) => notice.detail)
       .reverse()).toEqual([
-      "helper waits for a place that can run it: no main agent of yours takes runs yet; no " +
-      "computer of yours is on to take it; no plan you connected runs it in the sandbox" +
+      "helper (attended): helper waits for a place that can run it: no main agent of yours " +
+      "takes runs yet; no computer of yours is on to take it; no plan you connected runs it " +
+      "in the sandbox" +
       " (a sign-in check under Model sources finds one signed in there), " +
       "nor a key you let it use (a key may list only models an agent names).",
-      "named waits for a place that can run it: no main agent of yours takes runs yet; no " +
-      `computer of yours is on to take it; the key it is pinned to (${only}) is not ` +
+      "named (attended): named waits for a place that can run it: no main agent of yours " +
+      "takes runs yet; no computer of yours is on to take it; the key it is pinned to " +
+      `(${only}) is not ` +
       "connected, or runs no engine there."]);
     expect((await ownerRun(s.stub, s.bind(), { ...named, model: BATCH }, "named")).run)
       .toMatchObject({ engine: "pi", credential: "api_key", model: BATCH });
@@ -1349,7 +1355,8 @@ describe("auto and the owner's sign-ins", () => {
     const told = async () => (await r.stub.noticeList(r.bind())).notices
       .filter((notice) => notice.type === "model_chosen").map((notice) => notice.detail)
       .reverse();
-    const words = (model: string, name: string, connection: string) => "engine: its runs are " +
+    const words = (model: string, name: string, connection: string) => "engine (attended): " +
+      "its runs are " +
       `given ${model} on ${name} (${connection}), in your sandbox, chosen for it because its ` +
       "agent.json names no model; name a model in agent.json to pin one";
     const engine = { engine: "pi", scopes: [] };
@@ -1424,8 +1431,9 @@ describe("auto and the owner's sign-ins", () => {
       .toMatchObject({ engine: "pi", model: "gpt-5.1-codex" });
     expect((await notices()).filter((notice) => notice.type === "model_unranked")
       .map((notice) => notice.detail))
-      .toEqual([`gpt-5.1-codex (Weaker (${key})): no entry of the model ranking ranks it, so ` +
-                `it ranked below every ranked model; rank it in ${RANKING}`]);
+      .toEqual([`engine (attended): its runs are given gpt-5.1-codex (Weaker (${key})): no ` +
+                "entry of the model ranking ranks it, so it ranked below every ranked model; " +
+                `rank it in ${RANKING}`]);
     expect((await failure(() => preview("nobody"))).message).toBe(AGENT_UNDEFINED);
     // The owner's alone: an outside client is refused.
     const client = r.bind({ origin: MUSE, source: MCP, authenticated_at: signedIn() });

@@ -241,14 +241,16 @@ describe("the owner's agent definitions", () => {
       "text, so the AI apps you connected are told none of it as their instructions until " +
       "you fix it. Their tools still work."]);
     expect((await r.stub.toolProfile(r.bind(MUSE))).tools).toContain("file_write");
-    // A connected agent writes the fix, and the next connection is told it.
+    // A connected agent writes the fix, and the next connection is told it: the notice of
+    // the version it replaced is let go at that read.
     await write(instructions, "Fixed.");
     expect(await told()).toBe("Fixed.");
+    expect(await unserved()).toEqual([]);
     // A folder where the file goes is told as none too, the owner told.
     await r.stub.fileRemove(r.session(null), { path: instructions, expected_etag: null,
                                                recursive: false });
     expect(await told()).toBeNull();
-    expect(await unserved()).toHaveLength(1);
+    expect(await unserved()).toEqual([]);
     await r.stub.fileMkdir(r.session(null), { path: instructions, expected_etag: null });
     expect(await told()).toBeNull();
     expect((await unserved())[0]).toMatch(/^\S+AGENTS\.md \(version \d+\) is not a file, /);
@@ -315,8 +317,8 @@ describe("the owner's agent definitions", () => {
       "first 4,096, dropping the last 525. Move detail from it into the skills it names until " +
       "it fits. Every app is still told it whole.";
     expect(await cuts()).toEqual([notice]);
-    // A new version past the cut is told again, in the older one's place; one within it,
-    // never.
+    // A new version past the cut is told again, in the older one's place; one within it
+    // lets it go.
     const longer = await write(`${long}${"y".repeat(79)}`);
     expect(await told(CLAUDE)).toHaveLength(4700);
     expect(await cuts()).toEqual([notice.replace(`version ${version}`, `version ${longer}`)
@@ -324,7 +326,7 @@ describe("the owner's agent definitions", () => {
     // Characters, not bytes: 4,096 two-byte letters fit.
     await write("é".repeat(4096));
     expect(await told(CLAUDE)).toHaveLength(4096);
-    expect(await cuts()).toHaveLength(1);
+    expect(await cuts()).toEqual([]);
   });
 
   it("serve a connection the agent its grant names, main until the owner names another, and " +
