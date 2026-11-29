@@ -32,19 +32,20 @@ export class RunnerHost {
   readonly #frame = (frame: Frame) => this.#child?.postMessage({ type: "frame", frame });
   readonly #state = (state: LinkState) =>
     this.#child?.postMessage({ type: "link", up: state.kind === "online" });
+  readonly #changed = () => this.#follow();
 
   /** The runner kept running while `pairing` is paired, from the bundle at `bundle`. */
   constructor(pairing: Pairing, bundle: string) {
     this.#pairing = pairing;
     this.#bundle = bundle;
-    pairing.on("changed", () => this.#follow());
+    pairing.on("changed", this.#changed);
     this.#follow();
   }
 
   /** The runner stopped for good, at the app's quit. */
   stop(): void {
     clearTimeout(this.#retry ?? undefined);
-    this.#pairing.removeAllListeners("changed");
+    this.#pairing.off("changed", this.#changed);
     this.#end();
   }
 
