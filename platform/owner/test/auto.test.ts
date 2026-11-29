@@ -35,20 +35,14 @@ const first = (keys: readonly Usable[], plans: readonly Plan[], ranking = shippe
   named(ranked(keys, plans, ranking)[0]!);
 
 describe("the strongest source, on the platform's ranking", () => {
-  it("is a plan in the top tier over every metered key, one ranked above it in that tier too",
-     () => {
+  it("is every plan before any metered key, whatever their tiers (ADR-040 decision 2), the " +
+     "strongest first within each", () => {
     const keys = [key("c-o", "openai", 1, model("gpt-6.1-sol"), model("gpt-5.1-codex"))];
-    expect(ranked(keys, [CLAUDE_PLAN], shippedRanking()).map(named)).toEqual([
-      "plan:claude-code/claude-opus-5-5", "c-o/gpt-6.1-sol", "c-o/gpt-5.1-codex"]);
-  });
-
-  it("is a key a tier above a plan lower down, and the plan over a key of its own tier or " +
-     "below", () => {
+    expect(ranked(keys, [GEMINI_PLAN, CLAUDE_PLAN], shippedRanking()).map(named)).toEqual([
+      "plan:claude-code/claude-opus-5-5", "plan:gemini/gemini-3.1-pro-preview",
+      "c-o/gpt-6.1-sol", "c-o/gpt-5.1-codex"]);
+    // A key a tier above the plan still comes after it.
     expect(first([key("c-o", "openai", 1, model("gpt-6.1-sol"))], [GEMINI_PLAN]))
-      .toBe("c-o/gpt-6.1-sol");
-    expect(first([key("c-o", "openai", 1, model("gpt-5.6-sol"))], [GEMINI_PLAN]))
-      .toBe("plan:gemini/gemini-3.1-pro-preview");
-    expect(first([key("c-o", "openai", 1, model("gpt-5.1-codex"))], [GEMINI_PLAN]))
       .toBe("plan:gemini/gemini-3.1-pro-preview");
   });
 
@@ -70,7 +64,7 @@ describe("the strongest source, on the platform's ranking", () => {
       "c-a/claude-fable-5-1", "c-a/claude-fable-5", "c-g/gemini-4-argon",
       "c-o/anthropic/claude-opus-5", "c-a/claude-sonnet-4-5", "c-o/vendor/unranked-y",
       "c-o/vendor/unranked-x"]);
-    expect(order.filter((one) => one.place === null).map(named))
+    expect(order.filter((one) => one.rank === null).map(named))
       .toEqual(["c-o/vendor/unranked-y", "c-o/vendor/unranked-x"]);
   });
 
@@ -106,16 +100,20 @@ describe("the strongest source, on an owner's own ranking", () => {
   const keys = [key("c-o", "openai", 1, model("gpt-6.1-sol")),
                 key("c-x", "xai", 2, model("grok-5", 50))];
 
-  it("follows the owner's tiers in place of the platform's", () => {
-    const own = rankingOf({ version: 2, tiers: [[{ provider: "*", model: "gpt-*" }],
+  it("follows the owner's tiers in place of the platform's, within each group", () => {
+    const own = rankingOf({ version: 2, tiers: [[{ provider: "*", model: "gemini-*" }],
                                                 [{ provider: "*", model: "claude-*" }]] }, "own");
-    expect(first(keys, [CLAUDE_PLAN], own)).toBe("c-o/gpt-6.1-sol");
+    expect(first([], [CLAUDE_PLAN, GEMINI_PLAN], own)).toBe("plan:gemini/gemini-3.1-pro-preview");
+    // No ranking of the owner's puts a key before a plan: the groups are the founder's rule.
+    const keysFirst = rankingOf({ version: 2, tiers: [[{ provider: "*", model: "gpt-*" }]] },
+                                "own");
+    expect(first(keys, [CLAUDE_PLAN], keysFirst)).toBe("plan:claude-code/claude-opus-5-5");
   });
 
-  it("puts a plan whose model it does not rank after every ranked key, before unknown keys",
-     () => {
+  it("puts a key whose model it does not rank after every ranked key, and a plan it does not " +
+     "rank after every ranked plan, yet before every key", () => {
     const own = rankingOf({ version: 2, tiers: [[{ provider: "*", model: "gpt-*" }]] }, "own");
     expect(ranked(keys, [CLAUDE_PLAN], own).map(named))
-      .toEqual(["c-o/gpt-6.1-sol", "plan:claude-code/claude-opus-5-5", "c-x/grok-5"]);
+      .toEqual(["plan:claude-code/claude-opus-5-5", "c-o/gpt-6.1-sol", "c-x/grok-5"]);
   });
 });

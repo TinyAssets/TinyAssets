@@ -803,7 +803,7 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     (`doors/test/app.e2e.mjs`); the starter names neither and the importer maps none, and the
     stage's own `agent.json` files that name either get that loud refusal, acceptable before
     real data (`untangle/place-shapes`, done: `place-shapes.md`).
-  - [ ] PL2, the rule: `contract/placement.json`; `choose` reading PL1's `places` table
+  - [x] PL2, the rule: `contract/placement.json`; `choose` reading PL1's `places` table
     (`order`, `default_places`, each agent's `places`, the `sources` pins and the `metered`
     fallbacks); `agent.json` `needs`; each wake record's `can`, and
     `contract/place-kinds.json` for the device's and the sandbox's; `choose` over `(source,
@@ -823,7 +823,9 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     away clears the pin, as a delete does;
     `preview` and the notices name the place; the starter's instructions per place, with the
     steer of ADR-040 decision 5. It merges `untangle/strongest-ranking` (call 4: the same
-    function and ranking file), after `untangle/main-agent-definition` (`untangle/place-rule`).
+    function and ranking file), after `untangle/main-agent-definition` (`untangle/place-rule`,
+    done: `place-rule.md`; the main places' hand-off, `due` and each wake record's `can` are
+    PL7's, "Move to…" PL9's, a limit reached `untangle/vendor-limit-stop`'s).
   - [x] PL3, the runner split into its core (invocation, projection, sync, frames, the session
     store) and the sandbox shell (root, users, `lockDown`, envd), recorders equal, after #5857
     (`untangle/runner-core`, done: `runner-core.md`).
@@ -839,9 +841,11 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     `desktop-app` hosts the runner, Morphy-like; its sign-in through the platform's auth
     session (Step 19's desktop shell twin, list3 P33, moves here); pairing, keep-awake by the
     owner's setting, and folder grants one at a time (`untangle/desktop-app`).
-  - [ ] PL7, unattended work placed by the rule: schedules and mail to the owner's own
-    agents offered to main agents by the unattended orders, `due`, an unread delivery offered
-    on at its `due`, a device-only source waiting with one catch-up for the newest missed time
+  - [ ] PL7, the vendors' own agents take runs: a run handed to a main agent (attended to a
+    push one, schedules and mail to the owner's own agents by the unattended orders) as mail
+    held until it acks, its reply the run's result, each wake record's `can`, `due`, an unread
+    delivery offered on at its `due`, a device-only source waiting with one catch-up for the
+    newest missed time, after the #106037 probe for Claude's scheduled tasks
     (`untangle/place-unattended`).
   - [ ] PL8, the Copilot cloud agent as a push main place: the agent tasks API on the
     owner's OAuth token, sealed, and the repository's MCP settings carrying an owner key,
@@ -898,9 +902,9 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
   - [ ] The record's instruction fields read: a shadow instruction file, or an `AGENTS.md` past an
     engine's cut, refuses the run and tells the owner (shortfall 3;
     `untangle/record-instructions`).
-  - [ ] 4. The ranking shipped as data that an owner file overrides; every subscription before
+  - [x] 4. The ranking shipped as data that an owner file overrides; every subscription before
     any metered source, the strongest within each (ADR-040 decision 2); its `about` corrected.
-    Merged into PL2 (`untangle/place-rule`).
+    Merged into PL2 (`untangle/place-rule`, done: `place-rule.md`).
   - [ ] 5. An endpoint the owner declares: an owner-written `custom` record under the same check,
     and its door (`untangle/custom-source`).
   - [ ] 6. `/mcp` takes an owner-minted key through the `/api` door's key check, and `apps.json`

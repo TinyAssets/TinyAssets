@@ -144,6 +144,6 @@ the app's plan view reading `runs`. Left: below, each with its branch.
 - [ ] `engine_signins` holds at most `ENGINE_SIGNINS` (64) rows, sized for the sandbox's
   engines; a device's sign-ins are counted with the devices once pairing bounds them
   (`untangle/device-door`).
-- [ ] The ranking's own `place` (`sources/src/ranking.ts` `Ranking.place`, `auto.ts`
+- [x] The ranking's own `place` (`sources/src/ranking.ts` `Ranking.place`, `auto.ts`
   `Candidate.place`: where the ranking puts a model) is a second meaning of the word
-  (`untangle/place-rule`, which owns the ranking).
+  (`untangle/place-rule`, which owns the ranking). Done: `rank` (`place-rule.md`).

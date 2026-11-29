@@ -25,16 +25,18 @@ import { INLINE_BYTES, QUEUE_BYTES, QUEUE_ROWS, SLOT_WAIT_MS } from "../../contr
 import { slotBusy } from "../../contract/src/slots";
 import { clock } from "../src/clock";
 import { periods } from "../src/money";
-import { NO_CONVERSATION, NO_RUN, NO_SOURCE, QUEUE_FULL, RUN_ENDED, SESSION_REFUSED,
-         SIGNIN_LAPSED, UNATTENDED_REFUSED } from "../src/runs";
+import {
+  NO_CONVERSATION, NO_RUN, PLACE_WAITING, PREFERENCE_UNMET, QUEUE_FULL, RUN_ENDED,
+  SESSION_REFUSED,
+} from "../src/runs";
 import { PLATFORM_TIER_ONLY } from "../src/admission";
 import { TIER_UNREAD } from "../src/files";
 import { catalog, gated, type Gated, OPENAI } from "./gateway-support";
 import { MCP, MUSE, signedIn } from "./ledger-support";
 import {
-  ALL_SCOPES, defineAgent, hashed, inSession, keyPin, later, OPEN_RECORD, openRecord,
-  ownerFile, ownerRun, recorder, runBinding, runnerBinding, runnerSandbox, scripted, startOf,
-  TIERS, whileOut,
+  ALL_SCOPES, defineAgent, hashed, inSession, keyPin, later, meteredFallback, OPEN_RECORD,
+  openRecord, ownerFile, ownerRun, ownerWaits, recorder, runBinding, runnerBinding,
+  runnerSandbox, scripted, startOf, TIERS, whileOut,
 } from "./runs-support";
 import { RANKING } from "../../contract/src/paths";
 import type { ActionRule } from "../../contract/src/policy-document";
@@ -404,19 +406,28 @@ describe("admission", () => {
       message: "x", client_send_id: "t-1" }))).message).toBe(TIER_UNREAD);
   });
 
-  it("refuses an unattended run on a source whose record does not allow it", async () => {
+  it("holds an unattended run on a source whose record does not allow it waiting for a " +
+     "place that can, the owner told why, never refused", async () => {
     const r = await gated();
     // Codex on the owner's ChatGPT sign-in: its record refuses unattended hosted use.
     await defineAgent(r.stub, r.bind(), "coder", { engine: "codex",
                                                    scopes: [] });
-    // Attended, it runs; on a schedule, it is refused, the refusal kept on the schedule.
+    // Attended, it runs; on a schedule, it waits, unplaced, held until what could place it
+    // changes, and the schedule fired once.
     await ownerRun(r.stub, r.bind(), undefined, "coder");
     const schedule = await r.stub.agentRun(r.bind(), {
       agent: "coder", input: "nightly", at: Date.now() / 1000 + 3600 });
     await fireSchedules(r);
     expect(await r.sql("SELECT trigger FROM run_schedules")).toEqual([]);
+    expect(await r.sql("SELECT state, source, place, code, held FROM runs WHERE unattended = 1"))
+      .toEqual([{ state: "waiting", source: null, place: null, code: PLACE_WAITING,
+                  held: "place" }]);
     const notices = (await r.stub.noticeList(r.bind())).notices;
-    expect(notices.map((notice) => notice.detail)).toContain(`coder: ${UNATTENDED_REFUSED}`);
+    expect(notices.filter((notice) => notice.type === PLACE_WAITING)
+      .map((notice) => notice.detail)).toEqual([
+      "coder waits for a place that can run it: no main agent of yours takes runs yet; no " +
+      "pull-only main agent of yours takes runs yet; no computer of yours is paired to take " +
+      "it; no plan you connected runs it in the sandbox unattended."]);
     expect((await recorder(r.stub)).starts).toHaveLength(1);
     expect(schedule).toMatchObject({ agent: "coder", trigger: "at" });
   });
@@ -736,7 +747,7 @@ describe("a run's cancel", () => {
       });
       expect(answer).toMatchObject({ run_id: refused, state: "failed", code: "cancelled" });
       expect(await r.sql("SELECT run FROM run_inputs")).toEqual([]);
-      expect(await r.sql("SELECT id FROM runs WHERE sandbox_wait = 1")).toEqual([]);
+      expect(await r.sql("SELECT id FROM runs WHERE held = 'line'")).toEqual([]);
       // Nothing launched: only the cancel's own reached the sandbox.
       expect(await cancels(refused)).toBe(1);
     }
@@ -915,13 +926,15 @@ describe("a source outside the sandbox's egress scope", () => {
     await r.sql("UPDATE connections SET egress = NULL WHERE id = ?", connection);
     expect(await r.sql("SELECT status FROM connections WHERE id = ?", connection))
       .toEqual([{ status: "active" }]);
-    // `auto` is not offered it, and an agent that names it is refused: no run, no start.
+    await meteredFallback(r.stub, r.bind());
+    // `auto` is not offered it, and an agent pinned to it waits: no start.
     await defineAgent(r.stub, r.bind(), "helper", { engine: "auto", scopes: [] });
-    expect((await failure(() => ownerRun(r.stub, r.bind(), undefined, "helper"))).message)
-      .toMatch(/^no_source/);
-    expect((await failure(() => ownerRun(r.stub, r.bind(), keyed))).message)
-      .toMatch(/^no_source/);
-    expect(await r.sql("SELECT id FROM runs")).toEqual([]);
+    await ownerWaits(r.stub, r.bind(), "helper");
+    await defineAgent(r.stub, r.bind(), "main", keyed);
+    await ownerWaits(r.stub, r.bind());
+    expect(await r.sql("SELECT state, place, code FROM runs ORDER BY seq")).toEqual([
+      { state: "waiting", place: null, code: PLACE_WAITING },
+      { state: "waiting", place: null, code: PLACE_WAITING }]);
     expect((await recorder(r.stub)).starts).toEqual([]);
   });
 });
@@ -932,10 +945,11 @@ describe("auto and the owner's sign-ins", () => {
 
   it("runs an owner whose only source is a Claude subscription", async () => {
     const r = await gated();
-    // Nothing reported yet: auto has no source.
+    // Nothing reported yet: auto has no source, and its run waits for one.
     await defineAgent(r.stub, r.bind(), "helper", AUTO_AGENT);
-    expect((await failure(() => ownerRun(r.stub, r.bind(), undefined, "helper"))).message)
-      .toMatch(/^no_source/);
+    const waiting = await ownerWaits(r.stub, r.bind(), "helper");
+    expect(waiting).toMatchObject({ engine: null, credential: null, place: null,
+                                    code: PLACE_WAITING });
     // The owner's own Claude Code run opens the sandbox; its runner reports the sign-in:
     // presence only, its time, never a credential. A run naming the engine on its sign-in
     // is given its plan's model too.
@@ -947,10 +961,16 @@ describe("auto and the owner's sign-ins", () => {
     expect(row).toMatchObject({ engine: "claude-code", place: "sandbox", signed_in: 1 });
     expect(Object.keys(row!).sort())
       .toEqual(["changed_at", "checked_at", "engine", "place", "signed_in"]);
-    // The plan runs the model its record says it does, and the receipt says which.
+    // The sign-in rang the waiting run: at the lane's next pass it starts on the plan.
+    await r.stub.fileMkdir(r.bind(), { path: "/workspace/poke", expected_etag: null });
+    await drainDue(r.stub);
+    expect((await startOf(r.stub, waiting.run_id))).toMatchObject({
+      engine: "claude-code", credential: "vendor_login", model: PLAN_MODEL });
+    // The plan runs the model its record says it does, and the receipt says which and where.
     const auto = await ownerRun(r.stub, r.bind(), undefined, "helper");
     expect(auto.run).toMatchObject({ state: "running", engine: "claude-code",
-                                     credential: "vendor_login", model: PLAN_MODEL });
+                                     credential: "vendor_login", model: PLAN_MODEL,
+                                     place: "sandbox" });
     expect(auto.start).toMatchObject({ engine: "claude-code",
                                        credential: "vendor_login", model: PLAN_MODEL });
     expect(await r.sql("SELECT connection FROM run_grants WHERE run = ?", auto.run.run_id))
@@ -961,8 +981,8 @@ describe("auto and the owner's sign-ins", () => {
       .toMatchObject({ credential: "vendor_login", model: "claude-sonnet-5-5" });
   });
 
-  it("ranks a subscription against another provider's key by tier, on the owner's ranking " +
-     "file where it has one", async () => {
+  it("ranks every subscription before any key, whatever their tiers, a key run only by the " +
+     "owner's fallback, and the owner's ranking file within each", async () => {
     const r = await gated();
     const [base] = await catalog(OPENAI);
     // Each key's models, as its setup check and the gateway's catalog list them.
@@ -971,36 +991,48 @@ describe("auto and the owner's sign-ins", () => {
       await r.gateway.arm("models", { answer: { models } });
       return r.connect("sk-good", OPENAI, display, models);
     };
-    await keyOn("Weaker", "gpt-5.1-codex");
+    const weaker = await keyOn("Weaker", "gpt-5.1-codex");
     await defineAgent(r.stub, r.bind(), "helper", AUTO_AGENT);
-    // A run of `helper`, settled at once, so the tier's simultaneous runs never refuse one.
+    // A run of `helper`, settled at once, so the tier's sandboxes never hold one back.
     const helper = async () => {
       const { run, start } = await ownerRun(r.stub, r.bind(), undefined, "helper");
       await r.stub.runEvents(runnerBinding(r, start), { frames: [], end: { exit_code: 0 } });
       return run;
     };
+    // Only a key, and no choice of the owner's: the run waits, and the owner is offered it.
+    await ownerWaits(r.stub, r.bind(), "helper");
+    expect((await r.stub.noticeList(r.bind())).notices
+      .filter((notice) => notice.type === PLACE_WAITING).map((notice) => notice.detail)[0])
+      .toContain(`Your Weaker (${weaker}) key could run it: let it whenever no plan can`);
+    await meteredFallback(r.stub, r.bind());
     const keyed = await ownerRun(r.stub, r.bind(), undefined, "helper");
     expect(keyed.run).toMatchObject({ credential: "api_key", model: "gpt-5.1-codex" });
-    // Signed in: Claude's plan (`claude-opus-5*`, the top tier) ranks above the key.
+    // Signed in: Claude's plan runs, every key after it.
     await claudeSignin(r, keyed.start, true);
     const plan = { engine: "claude-code", credential: "vendor_login",
                    model: PLAN_MODEL };
     expect(await helper()).toMatchObject(plan);
-    // That provider's key on a model ranked above the plan's in the top tier: still the plan,
-    // which the owner pays for already.
+    // A key on a model ranked above the plan's: still the plan, which the owner pays for.
     const stronger = await keyOn("Stronger", "gpt-6.1-sol");
     expect(await helper()).toMatchObject(plan);
-    // The owner's own ranking, whole in place of the platform's: OpenAI's a tier above, in a
-    // file past the inline bytes, so read from its chunks.
+    // The owner's own ranking, whole in place of the platform's, in a file past the inline
+    // bytes, so read from its chunks: OpenAI a tier above Claude, and still the plan first.
     const own = (tiers: unknown, about = "") => ownerFile(r.stub, r.bind(), RANKING,
                                                           JSON.stringify({ version: 2, about,
                                                                            tiers }));
-    await own([[{ provider: "*", model: "gpt-6*" }], [{ provider: "*", model: "claude-*" }]],
-              "x".repeat(INLINE_BYTES));
-    const strongest = await ownerRun(r.stub, r.bind(), undefined, "helper");
-    expect(strongest.run).toMatchObject({ credential: "api_key", model: "gpt-6.1-sol" });
+    await own([[{ provider: "*", model: "gpt-5*" }], [{ provider: "*", model: "gpt-6*" }],
+               [{ provider: "*", model: "claude-*" }]], "x".repeat(INLINE_BYTES));
+    expect(await helper()).toMatchObject(plan);
+    // The plan lapsed, a key runs by the fallback, in the owner's order: the weaker first.
+    await claudeSignin(r, keyed.start, false);
+    const ranked = await ownerRun(r.stub, r.bind(), undefined, "helper");
+    expect(ranked.run).toMatchObject({ credential: "api_key", model: "gpt-5.1-codex" });
     expect(await r.sql("SELECT connection FROM run_grants WHERE run = ?",
-                       strongest.run.run_id)).toEqual([{ connection: stronger }]);
+                       ranked.run.run_id)).toEqual([{ connection: weaker }]);
+    await r.stub.runEvents(runnerBinding(r, ranked.start), { frames: [],
+                                                             end: { exit_code: 0 } });
+    await claudeSignin(r, ranked.start, true);
+    expect(stronger).toMatch(/^c/);
     // One that ranks none of them: the plan first among the unknown, and the owner told
     // once, not once a run.
     await own([[{ provider: "*", model: "none-*" }]]);
@@ -1024,51 +1056,51 @@ describe("auto and the owner's sign-ins", () => {
     // Removed: the platform's ranking again.
     await ownerFile(r.stub, r.bind(), RANKING, null);
     expect(await helper()).toMatchObject(plan);
-    // An `auto` agent that names a model runs on a source that offers it, whatever ranks
-    // above, and one no source offers is refused, never passed to another vendor's CLI.
-    await defineAgent(r.stub, r.bind(), "unoffered",
-                      { ...AUTO_AGENT, model: "claude-sonnet-5-5" });
-    expect((await failure(() => ownerRun(r.stub, r.bind(), undefined, "unoffered"))).message)
-      .toMatch(/^no_source/);
-    for (const [model, run] of [
-      [PLAN_MODEL, { engine: "claude-code", model: PLAN_MODEL }],
-      ["gpt-5.1-codex", { credential: "api_key", model: "gpt-5.1-codex" }]] as const) {
-      expect((await ownerRun(r.stub, r.bind(), { ...AUTO_AGENT, model }, "pinned")).run)
-        .toMatchObject(run);
+    // A model an `auto` agent names is a preference among the acceptable sources: the plan
+    // runs its own model when no plan offers the one named, a key's among them, and the
+    // owner is told; one the plan offers runs on it.
+    for (const model of ["claude-sonnet-5-5", "gpt-5.1-codex"]) {
+      await defineAgent(r.stub, r.bind(), "preferring", { ...AUTO_AGENT, model });
+      expect((await ownerRun(r.stub, r.bind(), undefined, "preferring")).run)
+        .toMatchObject(plan);
     }
+    expect((await r.stub.noticeList(r.bind())).notices
+      .filter((notice) => notice.type === PREFERENCE_UNMET).map((notice) => notice.detail)
+      .reverse()).toEqual(["claude-sonnet-5-5", "gpt-5.1-codex"].map((model) =>
+      `preferring: its agent.json names model ${model}, which no source your policy allows ` +
+      `can run now, so it runs claude-code (${PLAN_MODEL}) on claude-code's sign-in, in your ` +
+      "sandbox"));
+    expect((await ownerRun(r.stub, r.bind(), { ...AUTO_AGENT, model: PLAN_MODEL }, "pinned"))
+      .run).toMatchObject(plan);
   });
 
-  it("prefers the subscription to a key of its provider; a lapse is refused and noticed, " +
-     "never a fall back to the key", async () => {
+  it("prefers every subscription to a key; a lapse waits and is noticed, never a fall back " +
+     "to the key without the owner's choice", async () => {
     const r = await gated();
     const connection = await r.connect("sk-good");
     await defineAgent(r.stub, r.bind(), "helper", AUTO_AGENT);
-    // Only the key: auto runs on it.
-    const keyed = await ownerRun(r.stub, r.bind(), undefined, "helper");
-    expect(keyed.run).toMatchObject({ credential: "api_key" });
-    expect(await r.sql("SELECT connection FROM run_grants WHERE run = ?", keyed.run.run_id))
-      .toEqual([{ connection }]);
-    // Signed in as well: the plan covers the key's provider, and is used, on its own model.
-    await claudeSignin(r, keyed.start, true);
+    // Only the key, and no choice of the owner's: auto's run waits.
+    await ownerWaits(r.stub, r.bind(), "helper");
+    // The owner's own Claude Code run reports the sign-in: the plan is used, on its model.
+    const named = await ownerRun(r.stub, r.bind(), SIGNED_IN);
+    await claudeSignin(r, named.start, true);
     const planned = await ownerRun(r.stub, r.bind(), undefined, "helper");
     expect(planned.run).toMatchObject({ engine: "claude-code",
                                         credential: "vendor_login",
                                         model: PLAN_MODEL });
     // The sign-in lapses: a "sign in again" notice, and auto stops picking it, the key
-    // never taken in its place.
-    expect(await claudeSignin(r, keyed.start, false))
+    // never taken in its place: its run waits, and so does one that names the engine.
+    expect(await claudeSignin(r, named.start, false))
       .toEqual({ recorded: 1, lapsed: ["claude-code"] });
     expect((await r.stub.noticeList(r.bind())).notices
       .filter((notice) => notice.type === "signin_lapsed").map((notice) => notice.detail))
       .toEqual(["claude-code: sign in again"]);
-    expect((await failure(() => ownerRun(r.stub, r.bind(), undefined, "helper"))).message)
-      .toBe(`${SIGNIN_LAPSED} (claude-code)`);
-    expect((await failure(() => ownerRun(r.stub, r.bind(), SIGNED_IN))).message)
-      .toBe(`${SIGNIN_LAPSED} (claude-code)`);
+    await ownerWaits(r.stub, r.bind(), "helper");
+    await ownerWaits(r.stub, r.bind());
     // Reported lapsed again, it is no new lapse; signed in again, auto picks it again.
-    expect(await claudeSignin(r, keyed.start, false))
+    expect(await claudeSignin(r, named.start, false))
       .toEqual({ recorded: 1, lapsed: [] });
-    await claudeSignin(r, keyed.start, true);
+    await claudeSignin(r, named.start, true);
     expect((await ownerRun(r.stub, r.bind(), undefined, "helper")).run)
       .toMatchObject({ credential: "vendor_login" });
     // The agent the owner pinned to the key runs on it, the owner's own choice.
@@ -1092,6 +1124,7 @@ describe("auto and the owner's sign-ins", () => {
     };
     const r = await gated();
     await keyOn(r, "OpenRouter", BATCH, "~anthropic/claude-fable-latest");
+    await meteredFallback(r.stub, r.bind());
     await defineAgent(r.stub, r.bind(), "helper", AUTO_AGENT);
     expect((await ownerRun(r.stub, r.bind(), undefined, "helper")).run)
       .toMatchObject({ credential: "api_key", model: "~anthropic/claude-fable-latest" });
@@ -1100,18 +1133,25 @@ describe("auto and the owner's sign-ins", () => {
       .toMatchObject({ engine: "pi", model: "~anthropic/claude-fable-latest" });
     expect((await ownerRun(r.stub, r.bind(), { ...AUTO_AGENT, model: BATCH }, "pinned")).run)
       .toMatchObject({ credential: "api_key", model: BATCH });
-    // A key listing only batch variants: no source for an agent that names no model, on
-    // `auto` or on its engine and the connection, saying how to run one; naming one, it runs.
+    // A key listing only batch variants: an agent that names no model waits, on `auto` or on
+    // its engine and the connection, the owner told why; naming one, it runs.
     const s = await gated();
     const only = await keyOn(s, "Batch only", BATCH);
+    await meteredFallback(s.stub, s.bind());
     await defineAgent(s.stub, s.bind(), "helper", AUTO_AGENT);
-    const unpicked = `${NO_SOURCE} (its connections list only models a run is given when its ` +
-      "agent names one (agent.json's model))";
-    expect((await failure(() => ownerRun(s.stub, s.bind(), undefined, "helper"))).message)
-      .toBe(unpicked);
+    await ownerWaits(s.stub, s.bind(), "helper");
     const named = { engine: "pi", pin: keyPin(only), scopes: [] };
-    expect((await failure(() => ownerRun(s.stub, s.bind(), named, "named"))).message)
-      .toBe(unpicked);
+    await defineAgent(s.stub, s.bind(), "named", named);
+    await ownerWaits(s.stub, s.bind(), "named");
+    expect((await s.stub.noticeList(s.bind())).notices
+      .filter((notice) => notice.type === PLACE_WAITING).map((notice) => notice.detail)
+      .reverse()).toEqual([
+      "helper waits for a place that can run it: no main agent of yours takes runs yet; no " +
+      "computer of yours is paired to take it; no plan you connected runs it in the sandbox, " +
+      "nor a key you let it use (a key may list only models an agent names).",
+      "named waits for a place that can run it: no main agent of yours takes runs yet; no " +
+      `computer of yours is paired to take it; the key it is pinned to (${only}) is not ` +
+      "connected, or runs no engine there."]);
     expect((await ownerRun(s.stub, s.bind(), { ...named, model: BATCH }, "named")).run)
       .toMatchObject({ engine: "pi", credential: "api_key", model: BATCH });
   });
@@ -1127,12 +1167,13 @@ describe("auto and the owner's sign-ins", () => {
       return r.connect("sk-good", OPENAI, display, models, "openrouter_user_models_v1");
     };
     const weaker = await keyOn("Weaker", "gpt-5.1-codex");
+    await meteredFallback(r.stub, r.bind());
     const told = async () => (await r.stub.noticeList(r.bind())).notices
       .filter((notice) => notice.type === "model_chosen").map((notice) => notice.detail)
       .reverse();
     const words = (model: string, name: string, connection: string) => "engine: its runs are " +
-      `given ${model} on ${name} (${connection}), chosen for it because its agent.json names ` +
-      "no model; name a model in agent.json to pin one";
+      `given ${model} on ${name} (${connection}), in your sandbox, chosen for it because its ` +
+      "agent.json names no model; name a model in agent.json to pin one";
     const engine = { engine: "pi", scopes: [] };
     await ownerRun(r.stub, r.bind(), engine, "engine");
     await ownerRun(r.stub, r.bind(), engine, "engine");
@@ -1170,16 +1211,24 @@ describe("auto and the owner's sign-ins", () => {
     await defineAgent(r.stub, r.bind(), "gone", { engine: "pi", model: "gone-1", scopes: [] });
     const preview = (agent: string) => r.stub.agentModel(r.bind(), { agent_id: agent });
     const notices = async () => (await r.stub.noticeList(r.bind())).notices;
+    // With no choice of the owner's, a key's run would wait, and the preview says why.
+    const waits = { waits: "engine waits for a place that can run it: no main agent of yours " +
+      "takes runs yet; no computer of yours is paired to take it; no plan you connected runs " +
+      `it in the sandbox. Your Weaker (${key}) key could run it: let it whenever no plan can ` +
+      "(places.metered.fallback_agents), or pin it to this agent (places.sources)." };
+    expect((await preview("engine")).attended).toEqual(waits);
+    await meteredFallback(r.stub, r.bind());
     const before = await notices();
-    const given = { engine: "pi", model: "gpt-5.1-codex", source: `Weaker (${key})` };
+    const given = { engine: "pi", model: "gpt-5.1-codex", source: `Weaker (${key})`,
+                    place: "sandbox" };
     expect(await preview("engine")).toEqual({ attended: given, unattended: given });
-    // A refusal its run would meet is the preview's answer, never its refusal.
+    // A wait its run would meet is the preview's answer, never a refusal.
     expect(await preview("coder")).toEqual({
       attended: { engine: "codex", model: servedRecord("codex")!.cli.login!.model.id,
-                  source: "codex's sign-in" },
-      unattended: { refused: UNATTENDED_REFUSED } });
-    const unlisted = { refused: `${NO_SOURCE} (no connected key lists gone-1)` };
-    expect(await preview("gone")).toEqual({ attended: unlisted, unattended: unlisted });
+                  source: "codex's sign-in", place: "sandbox" },
+      unattended: given });
+    // A model no source lists is a preference: the key's strongest runs.
+    expect(await preview("gone")).toEqual({ attended: given, unattended: given });
     // A ranking that ranks none of its models: the preview tells nothing, and the run it
     // previewed is given that model and tells it, the key named by its name and id.
     await ownerFile(r.stub, r.bind(), RANKING, JSON.stringify({ version: 2, about: "",
@@ -1220,6 +1269,7 @@ describe("auto and the owner's sign-ins", () => {
         { id: FREE, score: null }] } });
       await r.connect("sk-good", OPENAI, "OpenRouter", models, "openrouter_user_models_v1");
       await drainDue(r.stub);
+      await meteredFallback(r.stub, r.bind());
       await defineAgent(r.stub, r.bind(), "helper", AUTO_AGENT);
       return r;
     };
@@ -1231,10 +1281,11 @@ describe("auto and the owner's sign-ins", () => {
     // A model the agent names is its own choice.
     expect((await ownerRun(free.stub, free.bind(), { ...AUTO_AGENT, model: PAID }, "pinned"))
       .run).toMatchObject({ credential: "api_key", model: PAID });
-    // One its vendor no longer lists is refused, saying so.
-    expect((await failure(() => ownerRun(free.stub, free.bind(), {
-      ...AUTO_AGENT, model: "cohere/north-mini-code:free" }, "dropped"))).message).toBe(
-      `${NO_SOURCE} (no connected key lists cohere/north-mini-code:free)`);
+    // One its vendor no longer lists is a preference no source meets: the strongest it may
+    // run on its own runs.
+    expect((await ownerRun(free.stub, free.bind(), {
+      ...AUTO_AGENT, model: "cohere/north-mini-code:free" }, "dropped")).run)
+      .toMatchObject({ credential: "api_key", model: FREE });
     const paid = await keyed(true);
     expect((await ownerRun(paid.stub, paid.bind(), undefined, "helper")).run)
       .toMatchObject({ credential: "api_key", model: PAID });

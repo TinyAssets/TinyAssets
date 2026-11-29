@@ -448,6 +448,23 @@ export async function grantsOf(owner: string) {
  * `owner`'s `main` agent defined as `file`, as its app writes it in its session, once the
  * owner's starter seed (its own `main` among it), which its sign-in began, has landed.
  */
+/**
+ * The owner's own choice, in its app session, that a key runs any agent whenever no plan can
+ * take its run (`places.metered.fallback`, ADR-040 decision 2): a key never runs unchosen.
+ */
+export async function letKeysRun(app: { access_token: string; session: string }):
+    Promise<void> {
+  const read = await appPost("policy", app.access_token, null, {});
+  const { generation, policy } = await read.json<{
+    generation: number; policy: { places?: Record<string, unknown> } }>();
+  const written = await appPost("policy/write", app.access_token, app.session, {
+    expected_generation: generation,
+    policy: { ...policy, places: { ...policy.places, metered: { fallback: true } } } });
+  if (written.status !== 200) {
+    throw new Error(`the owner's fallback: ${written.status} ${await written.text()}`);
+  }
+}
+
 export async function defineMain(owner: string, app: { access_token: string; session: string },
                                  file: Record<string, unknown>): Promise<void> {
   await until(async () => (await ownDoor(owner, "starterReceipts"))

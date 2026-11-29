@@ -117,9 +117,10 @@ async function sandbox(models: Record<string, unknown> = {
                                                              models: string[] }>();
   const bound = ownerBound(owner);
   const { generation, policy } = await policyOf(owner);
+  // The owner lets its key run whenever no plan can take a run (ADR-040 decision 2).
   await bound.stub.policyWrite({ ...bound.binding, session: app.session }, {
     expected_generation: generation,
-    policy: { ...policy, models } });
+    policy: { ...policy, models, places: { metered: { fallback: true } } } });
   // The run door admits pi on the key, which opens the sandbox's lease.
   await defineMain(owner, app, { engine: "pi", scopes: [] });
   const submitted = await appPost("agent/submit", app.access_token, null,

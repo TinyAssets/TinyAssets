@@ -29,8 +29,9 @@ import { eraseBegun, finished, wipedWhole } from "./erasure-support";
 import { gated, type Gated } from "./gateway-support";
 import { MCP, MUSE, signedIn, dm } from "./ledger-support";
 import {
-  ALL_SCOPES, defineAgent, hashed, keyPin, later, OPEN_RECORD, openRecord, ownerRun, recorder,
-  runBinding, runnerBinding, runnerSandbox, sandboxOf, scripted, startOf, syncOf,
+  ALL_SCOPES, defineAgent, hashed, keyPin, later, meteredFallback, OPEN_RECORD, openRecord,
+  ownerRun, recorder, runBinding, runnerBinding, runnerSandbox, sandboxOf, scripted, startOf,
+  syncOf,
 } from "./runs-support";
 import { OPEN, writeControl } from "../../ci/fixtures";
 import { secretOf } from "../../ci/workerd";
@@ -324,6 +325,8 @@ describe("a sandbox's own sign-ins (ADR-039 decision 2.20)", () => {
      "agent naming the sign-in is started only where its own sandbox signed in", async () => {
     const r = await gated();
     const key = await r.connect("sk-good");
+    // The owner lets its key run whenever no plan can take a run.
+    await meteredFallback(r.stub, r.bind());
     // The owner signs in inside its own sandbox.
     const own = await ownerRun(r.stub, r.bind(), { engine: "claude-code", pin: keyPin(key),
                                                     scopes: [] }, "keyed");
@@ -363,6 +366,7 @@ describe("a sandbox's own sign-ins (ADR-039 decision 2.20)", () => {
      async () => {
     const r = await gated();
     const key = await r.connect("sk-good");
+    await meteredFallback(r.stub, r.bind());
     await defineAgent(r.stub, r.bind(), "auto", { engine: "auto", scopes: ALL_SCOPES });
     await defineAgent(r.stub, r.bind(), "plan", { ...SIGNED_IN, scopes: ALL_SCOPES });
     const client = await fullClient(r);

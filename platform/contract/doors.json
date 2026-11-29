@@ -585,7 +585,7 @@
       "answer": {
         "required": {
           "run_id": { "type": "string" }, "conversation_id": { "type": "string" },
-          "state": { "type": "string" }, "engine": { "type": "string" },
+          "state": { "type": "string" }, "engine": { "type": ["string", "null"] },
           "model": { "type": ["string", "null"] }, "result": { "type": ["string", "null"] },
           "error": { "type": ["string", "null"] }, "code": { "type": ["string", "null"] }
         },
@@ -631,7 +631,7 @@
         "required": {},
         "optional": {
           "run_id": { "type": "string" }, "state": { "type": "string" },
-          "engine": { "type": "string" }, "model": { "type": ["string", "null"] },
+          "engine": { "type": ["string", "null"] }, "model": { "type": ["string", "null"] },
           "result": { "type": ["string", "null"] }, "error": { "type": ["string", "null"] },
           "code": { "type": ["string", "null"] }
         }
@@ -655,7 +655,7 @@
         "required": {},
         "optional": {
           "run_id": { "type": "string" }, "state": { "type": "string" },
-          "engine": { "type": "string" }, "model": { "type": ["string", "null"] },
+          "engine": { "type": ["string", "null"] }, "model": { "type": ["string", "null"] },
           "result": { "type": ["string", "null"] }, "error": { "type": ["string", "null"] },
           "code": { "type": ["string", "null"] }
         },

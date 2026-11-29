@@ -435,7 +435,8 @@ test("the owner makes an agent, starts a run and sees its live frames and its re
   // on the agent's page before the run, attended and unattended alike, and on its line.
   assert.equal(typeof start.model, "string");
   for (const who of ["A run you start now", "A run on your schedule, now"]) {
-    assert.ok(previewed.includes(`${who}: pi (${start.model}) on ${keyName} (${groq}).`),
+    assert.ok(previewed.includes(`${who}: pi (${start.model}) on ${keyName} (${groq}), in ` +
+                                 "your sandbox."),
               previewed);
   }
   assert.ok((await page.locator("main").innerText())

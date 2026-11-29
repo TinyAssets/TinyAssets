@@ -135,7 +135,7 @@ import { Actions, actionsDoors, decidedActor } from "./actions";
 import type { Condition } from "../../contract/src/acts";
 import { agentId } from "../../contract/src/text";
 import { type CloseKind, OWNERS_SOCKET, Relay, relayDoors, type SocketState } from "./relay";
-import { agentsAt, RUN_ENDED, Runs, runsDoors } from "./runs";
+import { agentsAt, placeRung, RUN_ENDED, Runs, runsDoors } from "./runs";
 import { PostGate } from "../../contract/src/run-events";
 import { TICKET_REFUSED } from "../../contract/src/socket-shape";
 import { Tickets } from "./tickets";
@@ -337,8 +337,9 @@ export function ownerStores(units: Units, env: OwnerEnv, id: DurableObjectId) {
     // The one wall's refusal names the owner's tier and the next one up (`storage_full`).
     (stored, needed, held, limit) => storageFullRefusal(storageFull(
       stored, needed, held, limit, admission.tier(), admission.tiers())),
-    // What follows a file change: each agent's ledger identity and what the owner's places
-    // table holds for its name, and the sync's ignore list's notice.
+    // What follows a file change: each agent's ledger identity, what the owner's places
+    // table holds for its name and the runs held for a place, and the sync's ignore list's
+    // notice.
     () => reactions,
     // Garbage a generation kept names is never collected early.
     () => backups.protectsSince(clock()));
@@ -362,6 +363,7 @@ export function ownerStores(units: Units, env: OwnerEnv, id: DurableObjectId) {
   const reactions: readonly FileReaction[] = Object.freeze([
     ledger.agentFiles,
     policy.agentFiles,
+    placeRung(storage),
     syncIgnoreReaction({ policy, notices, grants, files,
                          agentsAt: (epoch, most) => agentsAt(storage, epoch, most) }),
   ]);
@@ -1400,10 +1402,12 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
     // quota and every run read, and whose sign-in switches every sign-in and run, written only
     // when it changed.
     if (given.control !== undefined) {
-      const unread = this.#admission.tiers() === null;
-      new SqlKeeper(this.#storage.sql).keep(given.control, clockMs());
-      if (unread && this.#admission.tiers() !== null && this.#starter.version() === 0) {
-        // The first numbers a new owner's door hands: its seed, which waited for them, is due.
+      const keeper = new SqlKeeper(this.#storage.sql);
+      const before = keeper.kept()?.text ?? null;
+      keeper.keep(given.control, clockMs());
+      // A changed record is due on the lane: its first numbers, a new owner's seed waited for;
+      // its sign-in switches, a run held for a place (rung by migration 37's triggers).
+      if (before !== given.control) {
         queueMicrotask(() => void this.#schedule.sync());
       }
     }

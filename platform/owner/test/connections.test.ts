@@ -25,7 +25,7 @@ import { type Binding, PLATFORM_CALLER } from "../../contract/src/binding";
 import { MUSE } from "./ledger-support";
 import { failure } from "./support";
 import { egressTokenOf, generationOf } from "../../contract/src/egress";
-import { hashed, keyPin, ownerRun } from "./runs-support";
+import { defineAgent, hashed, keyPin, OPEN_RECORD, ownerRun } from "./runs-support";
 import {
   ANTHROPIC, catalog, type Gated, gated, keySealed, OAUTH, OPENAI, opensRetired, REDIRECT, scopeOf,
   tokensSealed,
@@ -99,22 +99,18 @@ async function calls(r: Gated, many: number): Promise<(EgressOpened | EgressRefu
 }
 
 /**
- * The owner's connections a run may be given now: each one an API-key run on it is admitted
- * for (one that is not active and usable is no source for it, `no_source`).
+ * The owner's connections a run may be given now: each one an API-key run pinned to it starts
+ * on (one that is not active and usable is no source for it, so its run waits).
  */
 async function usable(r: Gated): Promise<string[]> {
   const rows = await r.sql("SELECT id FROM connections ORDER BY created_at, id") as
     { id: string }[];
   const given: string[] = [];
   for (const { id } of rows) {
-    const made = await ownerRun(r.stub, r.bind(), { engine: "pi", pin: keyPin(id), scopes: [] })
-      .then(() => true, (error: { code?: string }) => {
-        if (error.code !== "no_source") {
-          throw error;
-        }
-        return false;
-      });
-    if (made) {
+    await defineAgent(r.stub, r.bind(), "main", { engine: "pi", pin: keyPin(id), scopes: [] });
+    const run = await r.stub.agentSubmit({ ...r.bind(), control: r.bind().control ?? OPEN_RECORD },
+                                         { message: "x", client_send_id: `u-${id}` });
+    if (run.state !== "waiting") {
       given.push(id);
     }
   }

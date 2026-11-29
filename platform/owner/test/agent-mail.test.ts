@@ -19,7 +19,7 @@ import {
 } from "../src/ledger";
 import { nativeId } from "../../contract/src/binding";
 import type { Binding } from "../../contract/src/binding";
-import { mailConversation, type RunReceipt, UNATTENDED_REFUSED } from "../src/runs";
+import { mailConversation, PLACE_WAITING, type RunReceipt } from "../src/runs";
 import { gated, type Gated } from "./gateway-support";
 import { MCP, MUSE, registerOn, rig, signedIn, dm } from "./ledger-support";
 import {
@@ -668,7 +668,8 @@ describe("attendance", () => {
     await drainDue(r.stub);
     expect((await starts(r)).map((start) => [start.agent, start.unattended]))
       .toEqual([["coder", false], ["coder", false]]);
-    // Alice's run mails coder: no person sent it, so codex's sign-in may not take it.
+    // Alice's run mails coder: no person sent it, so codex's sign-in may not take it, and
+    // coder's run waits for a place that may run it unattended, its mail held.
     await ownerMail(r, dm(alice.agent_id), "ask coder");
     await drainDue(r.stub);
     const a1 = await newest(r);
@@ -678,9 +679,11 @@ describe("attendance", () => {
       client_message_id: "q", body: "a question", parent_id: null });
     await drainDue(r.stub);
     expect((await starts(r)).length).toBe(3);
-    expect(await notices(r)).toContain(`coder: ${UNATTENDED_REFUSED}`);
+    expect(await r.sql("SELECT state, place, code FROM runs WHERE agent = 'coder' AND " +
+                       "unattended = 1")).toEqual([{ state: "waiting", place: null,
+                                                     code: PLACE_WAITING }]);
     expect(await r.sql("SELECT state FROM ledger_recipients WHERE message_id = ?",
-                       asked.message_id)).toEqual([{ state: "failed" }]);
+                       asked.message_id)).not.toEqual([{ state: "failed" }]);
   });
 });
 

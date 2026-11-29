@@ -342,7 +342,7 @@ export interface DoorAnswers {
     readonly run_id: string;
     readonly conversation_id: string;
     readonly state: string;
-    readonly engine: string;
+    readonly engine: string | null;
     readonly model: string | null;
     readonly error: string | null;
     readonly code: string | null;
@@ -350,7 +350,7 @@ export interface DoorAnswers {
   readonly agentStatus: {
     readonly run_id?: string;
     readonly state?: string;
-    readonly engine?: string;
+    readonly engine?: string | null;
     readonly model?: string | null;
     readonly result?: string | null;
     readonly error?: string | null;
@@ -359,7 +359,7 @@ export interface DoorAnswers {
   readonly agentCancel: {
     readonly run_id?: string;
     readonly state?: string;
-    readonly engine?: string;
+    readonly engine?: string | null;
     readonly model?: string | null;
     readonly error?: string | null;
     readonly code?: string | null;

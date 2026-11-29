@@ -196,7 +196,7 @@ export function exported(): Readonly<Record<string, ExportTable>> {
     runs: t("seq id agent conversation source credential place model state initiator client " +
             "stamp request unattended mail cancel_requested requests tokens cost last_seq result " +
             "result_cut error code exit_code created_at started_at settled_at epoch beat_at " +
-            "sandbox_ms sandbox_wait",
+            "sandbox_ms held",
             "seq", { lease_id: "the sandbox lease's claim token" }),
     run_inputs: t("run prompt bytes origin", "run"),
     run_schedules: t("id agent input trigger cron next_at client stamp origin last_run " +

@@ -21,6 +21,7 @@ import { type FileDefaults, KEEP_CEILING } from "./file-defaults.ts";
 import { CHUNK_BYTES, MAX_INTENT_CHUNKS } from "./limits.ts";
 import { Refusal } from "./refusal.ts";
 import { CONNECTION_ID } from "./ids.ts";
+import { checkPlaces, type OrderName, ORDERS, type PlaceKind } from "./placement.ts";
 import { AGENT_ID, codePoints, SOURCE_ID } from "./text.ts";
 
 /**
@@ -319,13 +320,19 @@ function validModels(models: unknown): boolean {
   });
 }
 
+/** A pin: one source for one agent, and for a key its connection. */
+export interface SourcePin {
+  readonly source: string;
+  readonly connection?: string;
+}
+
 /**
  * Where the owner's agents run (ADR-040 decisions 2 and 3): the `places` table. Each part
  * either spends the owner's money or overrides the platform's orders, so only the owner
  * writes it, and an agent only proposes a change (`edited`). Every per-agent entry is keyed by
  * the agent's name (`AGENT_ID`), the one identity the ledger, mail and the `actions` table
  * use. The default document leaves the table out, and every part left out keeps the
- * platform's default (`contract/placement.json`, `untangle/place-rule`).
+ * platform's default (`contract/placement.json`, read by `placement.ts` `orderFor`).
  *
  * - `order`: the owner's own orders by the work's kind (`ORDERS`), and `warm_first`.
  * - `agents.<name>.places`: the places an agent of that name may use.
@@ -335,28 +342,14 @@ function validModels(models: unknown): boolean {
  * - `metered`: `fallback`, a key acceptable for every agent when no subscription can take
  *   its run, and `fallback_agents`, for those agents alone; both off by default (Fact 15).
  *
- * A list of places is of distinct kinds (`PLACE_KINDS`), at least one, and holds the sandbox,
- * if at all, last: the sandbox is the last place in every order (ADR-040 decision 5). What the
- * owner sets for a name stays with the name or goes with its agent by kind: a restriction (an
- * agent's `places`, a pin to a source the sandbox cannot run) stays through a delete, a
- * rename or a recreate; a grant (a key's pin, a place in `fallback_agents`) and a pin to a
- * subscription the sandbox can run go when its `agent.json` does (`owner/src/policy.ts`
- * `agentGone`).
+ * A list of places is of distinct kinds (`placement.ts` `checkPlaces`), at least one, and
+ * holds the sandbox, if at all, last: the sandbox is the last place in every order (ADR-040
+ * decision 5). What the owner sets for a name stays with the name or goes with its agent by
+ * kind: a restriction (an agent's `places`, a pin to a source the sandbox cannot run) stays
+ * through a delete, a rename or a recreate; a grant (a key's pin, a place in
+ * `fallback_agents`) and a pin to a subscription the sandbox can run go when its
+ * `agent.json` does (`owner/src/policy.ts` `agentGone`).
  */
-export const PLACE_KINDS = Object.freeze(["main_push", "main_pull", "device",
-                                          "sandbox"] as const);
-export type PlaceKind = (typeof PLACE_KINDS)[number];
-/** The kinds of work the owner may order the places for (`places.order`). */
-export const ORDERS = Object.freeze(["attended", "unattended", "unattended_due"] as const);
-export type OrderName = (typeof ORDERS)[number];
-
-/** A pin: one source for one agent, and for a key its connection. */
-export interface SourcePin {
-  readonly source: string;
-  readonly connection?: string;
-}
-
-/** The document's `places` table, as written. */
 export interface PlacesPolicy {
   readonly order?: { readonly [K in OrderName]?: readonly PlaceKind[] }
     & { readonly warm_first?: boolean };
@@ -365,23 +358,6 @@ export interface PlacesPolicy {
   readonly sources?: { readonly [agent: string]: SourcePin };
   readonly metered?: { readonly fallback?: boolean;
                        readonly fallback_agents?: readonly string[] };
-}
-
-/** The refusal of a places list that puts the sandbox anywhere but last. */
-export const SANDBOX_NOT_LAST = "invalid places policy: the sandbox is the last place in " +
-  "every order, so a list of places names it last or not at all";
-
-/** A list of places: distinct kinds, at least one, the sandbox last if named. */
-function checkPlaces(value: unknown): void {
-  if (!Array.isArray(value) || value.length === 0 || new Set(value).size !== value.length
-      || !value.every((kind) => (PLACE_KINDS as readonly unknown[]).includes(kind))) {
-    throw new Refusal("invalid", "invalid places policy: a list of places is distinct kinds " +
-                      `of ${PLACE_KINDS.join(", ")}, at least one`);
-  }
-  const sandbox = value.indexOf("sandbox");
-  if (sandbox !== -1 && sandbox !== value.length - 1) {
-    throw new Refusal("invalid", SANDBOX_NOT_LAST);
-  }
 }
 
 /** An object whose keys are agent names, each value checked by `each`. */

@@ -1,0 +1,153 @@
+# place-rule as built (2026-11-29)
+
+`untangle/place-rule`, PL2 of ADR-040's placement block (`tasks.md` Step 5): the place rule as
+data, `choose` over `(source, place)`, and founder call 4 merged (`untangle/strongest-ranking`:
+the ranking shipped as data an owner file overrides, every subscription before any metered
+source). ADR-040 and `placement.md` hold the decisions; this file holds what the code research
+found before each mechanism was built (Fact 14), the design chosen from it, and what is owed.
+
+## Research on main 1fd654ef8, mechanism by mechanism
+
+- **The ranking.** It is data already: `sources/src/model-ranking.json`, replaced whole by the
+  owner's `/workspace/model-ranking.json` (`launch.ts` `readAgent`). But `auto.ts` `ranked`
+  sorted by tier first and put a plan before a key only within a tier, so a key a tier above
+  a plan won, against ADR-040 decision 2. Its `about` said the same. Its `about` no longer
+  claimed a package keeps it current (call 4's other half was done before). And
+  `Ranking.place` and `Candidate.place` were a second meaning of "place" (`place-shapes.md`,
+  owed here).
+- **`choose`.** Two branches: a named engine on its record's credentials in order, and `auto`
+  over every candidate. A key ran whenever it ranked, no policy asked; the `covering` map
+  preferred a plan only over a key of its own provider; the agent's named model filtered the
+  candidates, so a model only a key lists made a key run; and a run no source served was
+  refused (`no_source`, `signin_lapsed`, `unattended_refused`, `signin_off`). Each of those is
+  what ADR-040 decisions 2 and 3 replace: a key only by the owner's policy, a named engine or
+  model a preference, and a run that no place can take now waiting, never refused.
+- **The waiting row.** A waiting run stored a source chosen when it was written, only so its
+  columns held something (`#wait` called `choose`), and was chosen again at its turn. A run
+  that no place can take has no source to store, and "a run is placed once, at admission"
+  (ADR-040 decision 1). PL1's CHECK takes `sandbox`, `device:<id>` and `main:<agent>`, none of
+  them true of a run that waits for a place. So the shape was wrong for the first run the rule
+  makes wait: a waiting run is unplaced.
+- **What holds a waiting run.** `sandbox_wait` held a run until the platform's line rang. A
+  run waiting for a place needs the same hold with another ring: what could place it changing.
+  Those writes are the owner's policy, a sign-in reported in, a client's sandbox's sign-ins, a
+  connection made active, the kept control record and an agent's `agent.json`. Each is a
+  different module; a ring each module must remember is a hidden link. The schema can ring on
+  them itself, in the migration that changes the row anyway; only the agent's file is a path,
+  not a table, and it already has the files' reaction (`FileReaction`) that the ledger and the
+  policy use.
+- **What a place knows of its sign-ins.** A sandbox's sign-ins are known only from its runner's
+  reports: the owner's own sandbox's rows, and an outside client's on its live lease, gone with
+  it. A named engine was admitted "unless known signed out" so a first run could find out. That
+  stays, for the one engine the owner's pin or the agent's file names: trying a subscription
+  spends nothing of the owner's, and the sandbox's start checks it (`SIGNIN_REQUIRED`).
+- **The places that are not the sandbox.** No device is paired yet (PL4 builds the door, PL5
+  the runner), and no vendor's own agent takes a run: nothing hands a run to one, settles it
+  from its reply, or offers it on when unread at its `due`. That hand-off is one mechanism for
+  attended push work and unattended work alike (mail held until one taker acks it, the wake,
+  the reply as the run's result, an unread delivery offered on), and it waits on the live
+  #106037 probe for Claude's scheduled tasks (`placement.md`). It is PL7's, whose line now says
+  so. So the rule enumerates the sandbox alone today, and the device and main kinds are in its
+  orders and its reasons, ready for the places PL4 and PL7 add.
+- **`due`, "Move to…", a limit reached.** No schedule or mail carries a `due` yet (PL7 writes
+  it). "Move to…" one run is a door and the app's (PL9). A subscription at its vendor's limit
+  is a record the run settles with (`vendor_limit`); placing around it is
+  `untangle/vendor-limit-stop`'s, as `placement.md` §7 extended it.
+- **The starter.** Its `AGENTS.md` had 589 bytes left under the instructions budget
+  (`main-agent-definition.md`). Decision 5's steer fits in 422 of them (3,109 of 3,276 bytes).
+
+## Decided
+
+1. **The orders and the places' abilities are data** (`contract/placement.json`,
+   `contract/place-kinds.json`, read and checked by `contract/src/placement.ts`). The place
+   kinds, the orders' names and the sandbox-last check move there from `policy-document.ts`,
+   which reads them, so the platform's orders and the owner's are held to one check.
+2. **`agent.json` `needs`**, from one vocabulary (`CAN`), `["tinyassets"]` by default. It names
+   no place and spends nothing.
+3. **One rule** (`runs.ts` `choose`, ADR-040 decision 3's "the first place in the order that can
+   run an acceptable source wins, and the strongest acceptable source runs there"):
+   - the order is the owner's for its kind of work, else the platform's, holding only the
+     places the agent's name may use (`agents.<name>.places`, else `default_places`) whose kind
+     can do what its work needs; a client's run only the sandbox;
+   - at each place, every subscription signed in there that may run there first (the switch,
+     and for unattended work the record's verdict at that place), the strongest by the ranking;
+   - a key only when the owner's policy makes it acceptable: a key pin, or `metered.fallback`
+     or `fallback_agents` for a name with no pin, once no subscription can take the run at any
+     place now; a pin to a subscription runs only it;
+   - what `agent.json` names is a preference among those, never a filter: a run gets the
+     acceptable source nearest it, and the owner is told when none meets it
+     (`preference_unmet`).
+   One path replaces the two branches, the `covering` map, the model filter and the refusals.
+4. **Every subscription before any metered source** in the ranking itself (`auto.ts`
+   `ranked`), whatever the tiers, and no ranking file changes it; the `about` says so.
+   `Ranking.place` is `rank`.
+5. **A run no place can take now waits, unplaced**, never refused: `tier_sandboxes` when the
+   sandbox would take it but has no room (unchanged), else `place_waiting`, held until rung,
+   and the owner told once, place by place, why, with the key that could take it and the two
+   policy entries that would let it ("Use your key whenever no plan can", or a pin). A waiting
+   run that its turn still cannot place goes back to its hold, and the lane goes on.
+6. **Owner migration 37** remakes `runs`: `source`, `credential` and `place` are null together,
+   only while a run waits or once one is settled from waiting; `held` (`line`, `place`)
+   replaces `sandbox_wait`; and seven triggers ring `place` holds on the writes above. The
+   agent's file rings through `placeRung`, the files' reaction. A restore of an older
+   generation is refused (`RUNS_UNPLACED`), before real data.
+7. **The receipt, the preview and the notices name the place.** A waiting receipt's engine,
+   credential and place are null (the MCP answers' `engine` is `string | null`); the preview is
+   `{ engine, model, source, place }` or `{ waits }`; `model_chosen` names the place; an agent
+   moved onto a subscription it did not run on before is announced once
+   (`source_moved`: "Your research agent now runs on your claude-code plan, in your sandbox.").
+8. **The starter's steer per place** (version 13): a sandbox is the last place, so before work
+   that would open one the agent offers it without (their AI app's own agent, their computer,
+   the door's tools alone); their plans run before any key, which runs only by their choice;
+   where its runs go is their policy, which it asks for with `policy_propose`. The `schedule`
+   skill's "When it cannot run" says `place_waiting`.
+9. **The owner app** says the place on its preview line, the wait in words
+   (`place_waiting`), and a dash for a waiting run's engine. The rest of the app is PL9's.
+
+**Against the founder's direction (2026-11-28).** Subscriptions before keys, always: the
+ranking's groups and the rule's acceptability. A key runs only by the owner's stored choice:
+nothing in an agent's files makes one acceptable, and a run never grants itself spend (its own
+`agent.json` is a preference; `places` is owner policy, which an agent only proposes). The
+vendor's cloud agent first and the sandbox last: the platform's orders, held to the
+sandbox-last check, with the main places' hand-off PL7's.
+
+**Rejected.**
+
+- **A guessed source on a waiting row** (the agent's engine, `vendor_login`, `sandbox`). It
+  reads as where the run will go, and for a device-only agent it would say the sandbox.
+- **Rings in each module that writes what places a run.** A hidden link every new writer
+  would have to know of; the triggers sit in the migration beside the column they clear.
+- **Dropping the try of a named engine whose sign-in is not known.** A client's sandbox forgets
+  its sign-ins with its lease, so its plan runs would wait for a report that only a run makes.
+- **Main places that take a run now with no hand-off.** A run "placed" where nothing takes it.
+
+## What the recorders show, and why each differs
+
+- **rpc, rv:** the export header's schema is 37 (migration 37); a waiting run's receipt has no
+  engine, credential or place; the preview's answer names the place, or why it waits.
+- **rv:** runs that waited for a source with a key and no owner choice now wait
+  (`place_waiting`); their notices and the starter's version 13.
+- **wire:** the MCP answers of `converse`, `run_status` and `run_cancel` take a null `engine`.
+
+## Untangle
+
+Fixed in scope: the ranking's group order and its `about`; `choose`'s two branches, its
+`covering` special case, its model filter and its four refusals for want of a source; the
+guessed source on a waiting row; `sandbox_wait`, a hold with one ring; the place kinds and
+their check living in the policy document; the ranking's `place`; the starter's sandbox-only
+"Where you run". Left: below, each with its branch.
+
+## Owed
+
+- [ ] The vendors' own agents take runs: a run handed to a push main agent (attended) or offered
+  by the unattended orders, its reply the run's result, an unread delivery offered on at its
+  `due`, each wake record's `can` beside it, after the #106037 probe for Claude's scheduled
+  tasks (`untangle/place-unattended`).
+- [ ] A paired device is a place the rule enumerates, its sign-ins its own, and its arrival
+  rings the held runs (`untangle/device-door`, then `untangle/device-runner`).
+- [ ] "Move to…" one run, and the app's offer, pin and fallback switch written to the owner's
+  policy (`untangle/place-app`).
+- [ ] A subscription at its vendor's limit: the next run goes to another subscription or waits,
+  never a key by default (`untangle/vendor-limit-stop`).
+- [ ] `warm_first` is read once a kind holds more than one place for a run
+  (`untangle/device-runner`).

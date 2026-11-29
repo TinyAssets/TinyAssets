@@ -20,6 +20,7 @@
  */
 import { isHookKind, type HookKind, TOOL_MATCHER } from "./acts.ts";
 import { RUN_CAPABILITIES, type RunCapability } from "./capabilities.ts";
+import { CAN, type Can, canList, DEFAULT_NEEDS } from "./placement.ts";
 import { keyed, object, whole } from "./checks.ts";
 import { ABILITIES_DIR, AGENTS_DIR, SKILLS_DIR } from "./paths.ts";
 import { Refusal } from "./refusal.ts";
@@ -137,7 +138,8 @@ function parsed(text: string, name: string): Record<string, unknown> {
 
 // ---- agent.json ----
 
-const AGENT_KEYS: readonly string[] = Object.freeze(["enabled", "engine", "model", "scopes"]);
+const AGENT_KEYS: readonly string[] = Object.freeze(["enabled", "engine", "model", "needs",
+                                                     "scopes"]);
 /**
  * `agent.json`'s retired keys: a pin to one source or one key, which any full-grant run could
  * write. Which source an agent runs on is the owner's own choice, the owner policy's pin
@@ -148,11 +150,14 @@ const RECORD = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
 /**
  * `agent.json`:
- * - `engine`: a CLI source record's id (`claude-code`, `codex`, `pi`, ...), or `auto`, the
- *   owner's strongest connected source that has an engine (Direction 4);
- * - `model` (optional): the model the engine is asked for; absent, the run is given its
- *   source's strongest, as `auto` ranks it (`owner/src/runs.ts` `choose`), never left to the
+ * - `engine`: a CLI source record's id (`claude-code`, `codex`, `pi`, ...), or `auto`: the
+ *   engine its definition is written for, a preference among the sources the owner's policy
+ *   makes acceptable, never a pin (ADR-040 decision 3, `owner/src/runs.ts` `choose`);
+ * - `model` (optional): the model it is written for, a preference the same way; absent, or
+ *   not run, the run is given its source's strongest by the ranking, never left to the
  *   engine's own default;
+ * - `needs` (optional, `["tinyassets"]` by default): what its work needs of the place it runs
+ *   at, from `placement.ts` `CAN`, matched against what each place can do; it names no place;
  * - `scopes`: the capabilities its runs' MCP door holds (`RUN_CAPABILITIES`), which an
  *   owner-started or scheduled run gets whole and a client-started run only where that
  *   client's grant holds them too (ADR-034 decision 6);
@@ -164,6 +169,7 @@ const RECORD = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 export interface AgentFile {
   readonly engine: string;
   readonly model: string | null;
+  readonly needs: readonly Can[];
   readonly scopes: readonly RunCapability[];
   readonly enabled: boolean;
 }
@@ -181,7 +187,7 @@ export function agentFile(text: string): AgentFile {
   if (!keyed(file, [], AGENT_KEYS)) {
     refuse(name, `holds only ${AGENT_KEYS.join(", ")}`);
   }
-  const { engine, model, scopes, enabled } = file;
+  const { engine, model, needs, scopes, enabled } = file;
   if (typeof engine !== "string" || !RECORD.test(engine)) {
     refuse(name, "its engine is a source record's id, or auto");
   }
@@ -196,9 +202,13 @@ export function agentFile(text: string): AgentFile {
   if (enabled !== undefined && typeof enabled !== "boolean") {
     refuse(name, "its enabled is true or false");
   }
+  if (needs !== undefined && !canList(needs)) {
+    refuse(name, `its needs are distinct kinds of ${CAN.join(", ")}`);
+  }
   return Object.freeze({
     engine: engine as string,
     model: (model as string | undefined) ?? null,
+    needs: needs === undefined ? DEFAULT_NEEDS : Object.freeze([...needs as Can[]]),
     scopes: Object.freeze([...scopes] as RunCapability[]),
     enabled: (enabled as boolean | undefined) ?? true,
   });

@@ -132,12 +132,12 @@ function sealing(provider: string, engine: string): Sealing {
  * connection of `record` on that API (`modelInfos`, as the gateway lists one), those a run may
  * be given on its own (`pickable`, the key's payment unknown), the one the platform's ranking
  * places first, newer first within its entry (`newerFirst`): the model `auto` gives a run on
- * a lone key of `record` on that API, when the ranking places one.
+ * a lone key of `record` on that API, when the ranking ranks one.
  */
 function probeModel(catalog: Catalog, record: Sealing, api: string): string {
   const ranking = shippedRanking();
   const provider = record.upstream.provider;
-  const rank = (id: string) => ranking.place(provider, id)?.entry ?? Number.MAX_SAFE_INTEGER;
+  const rank = (id: string) => ranking.rank(provider, id)?.entry ?? Number.MAX_SAFE_INTEGER;
   const [first] = modelInfos(catalog, record.upstream)
     .filter((model) => model.api === api && pickable(record, model.id, null))
     .sort((a, b) => rank(a.id) - rank(b.id) || newerFirst(a.id, b.id));

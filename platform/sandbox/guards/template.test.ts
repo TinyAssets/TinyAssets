@@ -150,8 +150,9 @@ function copied(): string {
   if (tree === null) {
     tree = temp("ta-tree-");
     for (const part of ["contract/src", "contract/identity.json", "contract/acts.json",
-                        "contract/egress.json", "sources", "sandbox/runner", "sandbox/template",
-                        "sandbox/build", "gateway/src/catalog.ts"]) {
+                        "contract/egress.json", "contract/placement.json",
+                        "contract/place-kinds.json", "sources", "sandbox/runner",
+                        "sandbox/template", "sandbox/build", "gateway/src/catalog.ts"]) {
       cpSync(join(PLATFORM, part), join(tree, part), { recursive: true });
     }
     symlinkSync(join(PLATFORM, "node_modules"), join(tree, "node_modules"));

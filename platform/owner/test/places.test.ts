@@ -6,9 +6,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  DEFAULT_POLICY_JSON, edited, type PlacesPolicy, type PolicyDocument, SANDBOX_NOT_LAST,
-  validate,
+  DEFAULT_POLICY_JSON, edited, type PlacesPolicy, type PolicyDocument, validate,
 } from "../../contract/src/policy-document";
+import { SANDBOX_NOT_LAST } from "../../contract/src/placement";
 import { AGENTS_DIR } from "../../contract/src/paths";
 import type { Binding } from "../../contract/src/binding";
 import { rig, type Rig } from "./ledger-support";

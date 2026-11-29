@@ -61,12 +61,15 @@ const NOT_STARTED = Object.freeze({
 });
 
 /**
- * Why a run waits for a sandbox of the owner's plan, in plain words (`TIER_SANDBOXES`,
- * `owner/src/runs.ts`): every one the plan runs at once is in use.
+ * Why a run waits to be placed, in plain words (`owner/src/runs.ts`): every sandbox the
+ * owner's plan runs at once is in use (`TIER_SANDBOXES`), or no place it may use can take it
+ * now (`PLACE_WAITING`), and the owner's notices say why.
  */
 const TIER_WAIT = Object.freeze({
   tier_sandboxes: "waiting for a free sandbox: every sandbox your plan runs at once is in " +
     "use, and it starts as soon as one frees",
+  place_waiting: "waiting for a place that can run it on what you connected: your notices " +
+    "say what it waits for, and which key could run it if you let one",
 });
 
 /** A code in plain words: a start code's or the tier's wait's, else the code as it came. */
@@ -444,10 +447,15 @@ async function agents(arg) {
          action("Make the agent", create, report)));
 }
 
-/** What `who`, a run of an agent, would be given now (`agent/model`): where, or why none. */
+/**
+ * What `who`, a run of an agent, would be given now (`agent/model`): what and where, why it
+ * would wait, or why the read was refused.
+ */
 function modelLine(who, preview) {
   return h("p", { class: "muted" }, "refused" in preview ? `${who}: refused, ${preview.refused}`
-    : `${who}: ${preview.engine} (${preview.model}) on ${preview.source}.`);
+    : "waits" in preview ? `${who}: waits. ${preview.waits}`
+      : `${who}: ${preview.engine} (${preview.model}) on ${preview.source}, in ${
+        preview.place === "sandbox" ? "your sandbox" : preview.place}.`);
 }
 
 /**
@@ -1247,7 +1255,7 @@ async function history(arg) {
                h("td", {}, h("a", { href: `#agents/${encodeURIComponent(run.agent)}` },
                              run.agent)),
                h("td", {}, run.code === null ? run.state : `${run.state} (${run.code})`),
-               h("td", {}, run.engine),
+               h("td", {}, run.engine ?? "—"),
                h("td", {}, run.started_at === null ? "—" : when(run.started_at)),
                h("td", {}, run.settled_at === null ? "—" : when(run.settled_at)),
                h("td", {}, h("code", {}, run.conversation_id)),

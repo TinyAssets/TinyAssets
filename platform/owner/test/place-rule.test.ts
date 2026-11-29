@@ -1,0 +1,285 @@
+/**
+ * The place rule (ADR-040 decisions 2 and 3; `untangle-2026-11/place-rule.md`), driven as the
+ * owner and its agents drive the object: every subscription before any metered source, a key
+ * only by the owner's own policy (a fallback when no plan can, or a pin), what `agent.json`
+ * names a preference and never a grant, the owner's places and orders, and a run no place
+ * can take now waiting, never refused, the owner told why.
+ */
+import { env } from "cloudflare:workers";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { writeControl } from "../../ci/fixtures";
+import { CONTROL_KEY } from "../../contract/src/control";
+import { AGENTS_DIR } from "../../contract/src/paths";
+import { SANDBOX_NOT_LAST } from "../../contract/src/placement";
+import type { SandboxStart } from "../../contract/src/sandbox";
+import { PLACE_WAITING, PREFERENCE_UNMET, type RunReceipt, SOURCE_MOVED } from "../src/runs";
+import { gated, type Gated } from "./gateway-support";
+import {
+  defineAgent, keyPin, meteredFallback, ownerPlaces, ownerRun, ownerWaits, recorder,
+  runBinding, runnerBinding, runnerSandbox, startOf,
+} from "./runs-support";
+import { drainDue, failure, signinRecord } from "./support";
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+/** The model Claude Code's record says a run on its plan is given (`cli.login.model`). */
+const PLAN_MODEL = "claude-opus-5-5";
+
+/** An agent on Claude Code, which the owner's plan runs. */
+const CLAUDE = Object.freeze({ engine: "claude-code", scopes: [] });
+
+/** Every capability a run can hold: its agent writes its own files. */
+const WRITER = Object.freeze({ engine: "claude-code",
+                               scopes: ["read_files", "write_files"] });
+
+/** The runner's report of Claude Code's sign-in in the owner's sandbox, under `start`'s lease. */
+function claudeSignin(r: Gated, start: SandboxStart, signedIn: boolean) {
+  return r.stub.signinReport(runnerSandbox(r, start), {
+    signins: [{ engine: "claude-code", signed_in: signedIn }] });
+}
+
+/** The owner's Claude plan signed in, as the runner of its first Claude Code run reports it. */
+async function claudePlan(r: Gated): Promise<SandboxStart> {
+  const { start } = await ownerRun(r.stub, r.bind(), CLAUDE, "claude");
+  await claudeSignin(r, start, true);
+  return start;
+}
+
+/** The owner's notices of `type`, oldest first. */
+async function told(r: Gated, type: string): Promise<string[]> {
+  return (await r.stub.noticeList(r.bind())).notices.filter((notice) => notice.type === type)
+    .map((notice) => notice.detail).reverse();
+}
+
+/** A door that changes the lane's rows, then the lane's due jobs run. */
+async function lanePass(r: Gated): Promise<void> {
+  await r.stub.fileMkdir(r.bind(), { path: `/workspace/d-${crypto.randomUUID()}`,
+                                     expected_etag: null });
+  await drainDue(r.stub);
+}
+
+/** `run` as it stands now. */
+function status(r: Gated, run: RunReceipt) {
+  return r.stub.agentStatus(r.bind(), { run_id: run.run_id });
+}
+
+describe("every subscription before any metered source", () => {
+  it("runs an agent whose agent.json names pi on a connected Claude plan, the owner's " +
+     "fallback on, and on a key only once no plan can take it", async () => {
+    const r = await gated();
+    await r.connect("sk-good");
+    await meteredFallback(r.stub, r.bind());
+    const plan = await claudePlan(r);
+    const { run } = await ownerRun(r.stub, r.bind(), { engine: "pi", scopes: [] }, "piper");
+    expect(run).toMatchObject({ engine: "claude-code", credential: "vendor_login",
+                                model: PLAN_MODEL, place: "sandbox" });
+    expect(await told(r, PREFERENCE_UNMET)).toEqual([
+      "piper: its agent.json names engine pi, which no source your policy allows can run " +
+      `now, so it runs claude-code (${PLAN_MODEL}) on claude-code's sign-in, in your sandbox`]);
+    // The plan lapses: now no plan can, so the owner's fallback lets the key take it.
+    await claudeSignin(r, plan, false);
+    expect((await ownerRun(r.stub, r.bind(), undefined, "piper")).run)
+      .toMatchObject({ engine: "pi", credential: "api_key", place: "sandbox" });
+  });
+
+  it("runs a key's model an agent names on a connected plan with no policy, and with no plan " +
+     "waits with the offer", async () => {
+    const r = await gated();
+    const key = await r.connect("sk-good");
+    await defineAgent(r.stub, r.bind(), "keyish", { engine: "pi", model: "claude-sonnet-4-5",
+                                                    scopes: [] });
+    // No plan: the key is never run unchosen; the run waits, unplaced, the owner offered it.
+    const waiting = await ownerWaits(r.stub, r.bind(), "keyish");
+    expect(waiting).toMatchObject({ engine: null, place: null, code: PLACE_WAITING });
+    expect(await told(r, PLACE_WAITING)).toEqual([
+      "keyish waits for a place that can run it: no main agent of yours takes runs yet; no " +
+      "computer of yours is paired to take it; no plan you connected runs it in the sandbox. " +
+      `Your Key (${key}) key could run it: let it whenever no plan can ` +
+      "(places.metered.fallback_agents), or pin it to this agent (places.sources)."]);
+    // The owner's plan signed in rings it: the lane's next pass runs it on the plan.
+    await claudePlan(r);
+    await lanePass(r);
+    expect(await status(r, waiting)).toMatchObject({ engine: "claude-code", state: "running" });
+    expect((await startOf(r.stub, waiting.run_id)))
+      .toMatchObject({ credential: "vendor_login", model: PLAN_MODEL });
+  });
+
+  it("never lets a run's own write of its agent.json make a key run", async () => {
+    const r = await gated();
+    await r.connect("sk-good");
+    const plan = await claudePlan(r);
+    // The run rewrites its own agent.json to name a key's engine and model: its next run is on
+    // the plan still, and once the plan lapses it waits, the key never run unchosen.
+    const { start } = await ownerRun(r.stub, r.bind(), WRITER, "self");
+    const path = `${AGENTS_DIR}/self/agent.json`;
+    const { entry } = await r.stub.fileStat(r.bind(), { path });
+    await r.stub.fileWrite(runBinding(r, start), {
+      path, expected_etag: entry!.etag,
+      content: JSON.stringify({ engine: "pi", model: "claude-sonnet-4-5",
+                                scopes: ["read_files", "write_files"] }) });
+    await r.stub.runEvents(runnerBinding(r, start), { frames: [], end: { exit_code: 0 } });
+    expect((await ownerRun(r.stub, r.bind(), undefined, "self")).run)
+      .toMatchObject({ engine: "claude-code", credential: "vendor_login" });
+    await claudeSignin(r, plan, false);
+    await ownerWaits(r.stub, r.bind(), "self");
+    expect((await recorder(r.stub)).starts.filter((one) => one.credential === "api_key"))
+      .toEqual([]);
+  });
+});
+
+describe("the owner's metered choices", () => {
+  it("moves a fallback agent to a newly connected subscription with its notice, and keeps a " +
+     "pinned one on its key", async () => {
+    const r = await gated();
+    const key = await r.connect("sk-good");
+    await defineAgent(r.stub, r.bind(), "fallback", { engine: "auto", scopes: [] });
+    await defineAgent(r.stub, r.bind(), "pinned", { engine: "auto", scopes: [],
+                                                    pin: keyPin(key) });
+    await ownerPlaces(r.stub, r.bind(), (places) => ({
+      ...places, metered: { fallback_agents: ["fallback"] } }));
+    const settle = async (agent: string) => {
+      const { run, start } = await ownerRun(r.stub, r.bind(), undefined, agent);
+      await r.stub.runEvents(runnerBinding(r, start), { frames: [], end: { exit_code: 0 } });
+      return run;
+    };
+    expect(await settle("fallback")).toMatchObject({ credential: "api_key" });
+    expect(await settle("pinned")).toMatchObject({ credential: "api_key" });
+    await claudePlan(r);
+    expect(await settle("fallback")).toMatchObject({ engine: "claude-code",
+                                                     credential: "vendor_login" });
+    expect(await settle("pinned")).toMatchObject({ credential: "api_key" });
+    expect(await told(r, SOURCE_MOVED)).toEqual([
+      "Your fallback agent now runs on your claude-code plan, in your sandbox."]);
+    // Told once while kept, not at every run.
+    await settle("fallback");
+    expect(await told(r, SOURCE_MOVED)).toHaveLength(1);
+  });
+
+  it("holds a run waiting when the kill switch fails its plan closed with no fallback, and " +
+     "lets a key take it with one", async () => {
+    const r = await gated();
+    await r.connect("sk-good");
+    await claudePlan(r);
+    await defineAgent(r.stub, r.bind(), "worker", { engine: "auto", scopes: [] });
+    // Claude Code's sign-in switched off for an incident, in the record the binder hands and
+    // the one the lane reads: no plan can take the run, and it waits.
+    const off = r.bind({ control: signinRecord([]) });
+    const kept = await env.CONTROL.get(CONTROL_KEY);
+    await writeControl(env.CONTROL, signinRecord([]));
+    try {
+      const waiting = await ownerWaits(r.stub, off, "worker");
+      await r.stub.fileMkdir(off, { path: "/workspace/poke", expected_etag: null });
+      await drainDue(r.stub);
+      expect(await status(r, waiting)).toMatchObject({ state: "waiting", engine: null });
+      // The owner's fallback rings it: the lane's next pass takes the key.
+      await meteredFallback(r.stub, off);
+      await r.stub.fileMkdir(off, { path: "/workspace/poke-again", expected_etag: null });
+      await drainDue(r.stub);
+      expect(await status(r, waiting)).toMatchObject({ credential: "api_key" });
+    } finally {
+      await writeControl(env.CONTROL, kept);
+    }
+  });
+
+  it("forgets a deleted agent's key pin and fallback for the agent recreated under its name, " +
+     "the owner told, and a rename away clears its pin as a delete does", async () => {
+    const r = await gated();
+    const key = await r.connect("sk-good");
+    for (const name of ["gone", "moved"]) {
+      await defineAgent(r.stub, r.bind(), name, { engine: "auto", scopes: [], pin: keyPin(key) });
+    }
+    await ownerPlaces(r.stub, r.bind(), (places) => ({
+      ...places, metered: { fallback_agents: ["gone"] } }));
+    expect((await ownerRun(r.stub, r.bind(), undefined, "gone")).run)
+      .toMatchObject({ credential: "api_key" });
+    const session = await r.session();
+    await r.stub.fileRemove(session, { path: `${AGENTS_DIR}/gone/agent.json`,
+                                       expected_etag: null, recursive: false });
+    const moved = await r.stub.fileStat(session, { path: `${AGENTS_DIR}/moved` });
+    await r.stub.fileRename(session, { from: `${AGENTS_DIR}/moved`, to: `${AGENTS_DIR}/kept`,
+                                       expected_etag: moved.entry!.etag, replace: false });
+    expect(await told(r, "agent_gone")).toEqual([
+      "Your gone agent is gone (deleted or renamed away): its pin to your Anthropic API key " +
+      "and its use of a key whenever no plan can take its run went with it.",
+      "Your moved agent is gone (deleted or renamed away): its pin to your Anthropic API key " +
+      "went with it."]);
+    // Recreated under the names, neither holds a grant: each run waits for a plan.
+    for (const name of ["gone", "moved"]) {
+      await defineAgent(r.stub, r.bind(), name, { engine: "auto", scopes: [] });
+      await ownerWaits(r.stub, r.bind(), name);
+    }
+  });
+});
+
+describe("the owner's places", () => {
+  it("refuses an order with the sandbox anywhere but last, takes one without it, and then " +
+     "holds the run waiting rather than open a sandbox", async () => {
+    const r = await gated();
+    await claudePlan(r);
+    expect((await failure(() => ownerPlaces(r.stub, r.bind(), (places) => ({
+      ...places, order: { attended: ["sandbox", "device"] } })))).message)
+      .toBe(SANDBOX_NOT_LAST);
+    await ownerPlaces(r.stub, r.bind(), (places) => ({
+      ...places, order: { attended: ["main_push", "device"] } }));
+    await defineAgent(r.stub, r.bind(), "local", CLAUDE);
+    await ownerWaits(r.stub, r.bind(), "local");
+    expect(await told(r, PLACE_WAITING)).toEqual([
+      "local waits for a place that can run it: no main agent of yours takes runs yet; no " +
+      "computer of yours is paired to take it."]);
+    // Its own places the owner names stand the same way, and the preview says it waits.
+    expect(await r.stub.agentModel(r.bind(), { agent_id: "local" })).toMatchObject({
+      attended: { waits: expect.stringContaining("no computer of yours is paired") } });
+  });
+
+  it("keeps a device-only agent device-only, never in the sandbox, when a run renames it " +
+     "away and recreates its name, or deletes and recreates it", async () => {
+    const r = await gated();
+    await claudePlan(r);
+    await defineAgent(r.stub, r.bind(), "local", WRITER);
+    // Its runner: an agent of the owner's that may write the agents' files.
+    const { start } = await ownerRun(r.stub, r.bind(), WRITER, "runner");
+    await ownerPlaces(r.stub, r.bind(), (places) => ({
+      ...places, agents: { local: { places: ["device"] } } }));
+    const run = runBinding(r, start);
+    const dir = `${AGENTS_DIR}/local`;
+    const file = JSON.stringify({ engine: "claude-code", scopes: [] });
+    // Renamed away, and its name made again by the run.
+    const stat = await r.stub.fileStat(run, { path: dir });
+    await r.stub.fileRename(run, { from: dir, to: `${AGENTS_DIR}/elsewhere`,
+                                   expected_etag: stat.entry!.etag, replace: false });
+    await r.stub.fileMkdir(run, { path: dir, expected_etag: null });
+    await r.stub.fileWrite(run, { path: `${dir}/agent.json`, expected_etag: "",
+                                  content: file });
+    await ownerWaits(r.stub, r.bind(), "local");
+    // Deleted, and made again by the run.
+    const written = await r.stub.fileStat(run, { path: `${dir}/agent.json` });
+    await r.stub.fileRemove(run, { path: `${dir}/agent.json`,
+                                   expected_etag: written.entry!.etag, recursive: false });
+    await r.stub.fileWrite(run, { path: `${dir}/agent.json`, expected_etag: "",
+                                  content: file });
+    await ownerWaits(r.stub, r.bind(), "local");
+    expect((await recorder(r.stub)).starts.filter((one) => one.agent === "local")).toEqual([]);
+    expect(await told(r, PLACE_WAITING)).toEqual([
+      "local waits for a place that can run it: no computer of yours is paired to take it."]);
+  });
+
+  it("holds work that needs the owner's own files for their computer, never the sandbox",
+     async () => {
+    const r = await gated();
+    await claudePlan(r);
+    await defineAgent(r.stub, r.bind(), "desk", { ...CLAUDE, needs: ["tinyassets", "local"] });
+    await ownerWaits(r.stub, r.bind(), "desk");
+    expect(await told(r, PLACE_WAITING)).toEqual([
+      "desk waits for a place that can run it: no main agent of yours takes runs yet; no " +
+      "computer of yours is paired to take it; the sandbox cannot do all its work needs " +
+      "(tinyassets, local)."]);
+    // Its needs written back: the file's change rings it, and the lane places it now.
+    await defineAgent(r.stub, r.bind(), "desk", CLAUDE);
+    await lanePass(r);
+    expect((await recorder(r.stub)).starts.filter((one) => one.agent === "desk"))
+      .toHaveLength(1);
+  });
+});

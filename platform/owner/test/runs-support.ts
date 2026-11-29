@@ -21,7 +21,7 @@ import type { Recorded, Script } from "../../ci/fake-sandbox";
 
 import { clockAt, gateFor, OPEN_RECORD, openRecord, TIERS } from "./support";
 import type { SandboxStart } from "../../contract/src/sandbox";
-import type { SourcePin } from "../../contract/src/policy-document";
+import type { PlacesPolicy, SourcePin } from "../../contract/src/policy-document";
 
 export { OPEN_RECORD, openRecord, TIERS };
 
@@ -94,6 +94,44 @@ export async function pinSource(stub: DurableObjectStub<OwnerDO>, owner: Binding
   }
   await stub.policyWrite(binding, { expected_generation: generation, policy: {
     ...policy, places: { ...places, sources: { ...places.sources, [agent]: pin } } } as never });
+}
+
+/**
+ * The owner's places table changed as the owner's app writes it, in its session: `change` the
+ * table as it should be after (ADR-040 decision 3), merged over what it holds.
+ */
+export async function ownerPlaces(stub: DurableObjectStub<OwnerDO>, owner: Binding,
+                                  change: (places: PlacesPolicy) => PlacesPolicy):
+    Promise<void> {
+  const binding = await inSession(stub, owner);
+  const { generation, policy } = await stub.policyRead(binding);
+  await stub.policyWrite(binding, { expected_generation: generation, policy: {
+    ...policy, places: change(policy.places ?? {}) } as never });
+}
+
+/**
+ * The owner's own choice that a key runs any agent whenever no plan can take its run
+ * (`places.metered.fallback`): a key is never run without the owner's choice.
+ */
+export function meteredFallback(stub: DurableObjectStub<OwnerDO>, owner: Binding):
+    Promise<void> {
+  return ownerPlaces(stub, owner, (places) => ({ ...places, metered: { ...places.metered,
+                                                                         fallback: true } }));
+}
+
+/**
+ * A run of `agent` asked of the owner that no place can take now: its receipt, waiting and
+ * unplaced, and the sandbox saw no start of it.
+ */
+export async function ownerWaits(stub: DurableObjectStub<OwnerDO>, binding: Binding,
+                                  agent = "main"): Promise<RunReceipt> {
+  const run = await stub.agentSubmit({ ...binding, control: binding.control ?? OPEN_RECORD }, {
+    message: "do the thing", client_send_id: `send-${++sent}`, agent_id: agent });
+  if (run.state !== "waiting" || (await recorder(stub)).starts.some((start) =>
+    start.run === run.run_id)) {
+    throw new Error(`run ${run.run_id} did not wait: ${run.state}`);
+  }
+  return run;
 }
 
 /** The owner's file at `path` written as `text`, or removed (null), by the owner. */

@@ -43,7 +43,8 @@ the result with `run_status`.
   outside world only (a web page, a feed, a repository).
 
 ## When it cannot run
-A scheduled run needs a source that may run unattended. If `run_graph` or the run is refused
-for that (`unattended_refused`), tell your owner which source to connect. If `run_graph` is
+A scheduled run needs a place and a plan that may run unattended. If its run waits for one
+(`place_waiting`), your owner's notices say what it waits for: tell them which plan to
+connect, or that they can let a key run it when no plan can. If `run_graph` is
 refused for your grant, tell your owner the exact schedule to make for you, and confirm it
 once it exists.

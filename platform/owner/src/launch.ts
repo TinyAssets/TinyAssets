@@ -36,7 +36,7 @@ import { LEASE_LIVED, mintToken, sealRoute } from "../../contract/src/routing-ma
 import {
   type Egressible, runUrls, sandboxEnv, withEgressToken,
 } from "../../contract/src/egress";
-import type { PolicyDocument, SourcePin } from "../../contract/src/policy-document";
+import type { PlacesPolicy, PolicyDocument } from "../../contract/src/policy-document";
 import { LEASE_TTL_S, PLACE_BYTES } from "../../contract/src/limits";
 import { slotted, type SlotPool } from "../../contract/src/slots";
 import { Refusal, refusalOf } from "../../contract/src/refusal";
@@ -264,8 +264,8 @@ export class Launcher implements RunHost {
     return this.#o.policy.models();
   }
 
-  pin(agent: string): SourcePin | null {
-    return this.#o.policy.read().document.places?.sources?.[agent] ?? null;
+  places(): PlacesPolicy | undefined {
+    return this.#o.policy.read().document.places;
   }
 
   spent(period: string, source: string | null): number {
