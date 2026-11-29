@@ -26,12 +26,10 @@ import { connectCallback } from "./connect";
 import { presentedKey } from "./api-keys";
 import { type Bound, bindMcp } from "./binder";
 import {
-  AUTHORIZE_PATH, CONNECT_CALLBACK_PATH, E2B_HOOK_PATH, INBOUND_PATH, MCP_PATH,
-  UPSTREAM_CALLBACK_PATH,
+  AUTHORIZE_PATH, CONNECT_CALLBACK_PATH, E2B_HOOK_PATH, firstPartyClient, FIRST_PARTY_REDIRECTS,
+  INBOUND_PATH, MCP_PATH, UPSTREAM_CALLBACK_PATH,
 } from "./config";
-import {
-  ORIGIN, VERSION_HEADER, WEB_CLIENT, WEB_REDIRECT,
-} from "../../contract/src/identity";
+import { ORIGIN, VERSION_HEADER } from "../../contract/src/identity";
 import type { AccountBinding } from "../../contract/src/binding";
 import type { DoorsEnv } from "./env";
 import { EGRESS_ORIGIN } from "../../contract/src/egress";
@@ -49,11 +47,11 @@ function notFound(): Response {
   return plain(404, "not found");
 }
 
-/** The first-party app's metadata document, at its own `client_id` URL. */
-function webClient(): Response {
+/** A first-party client's metadata document, at its own `client_id` URL. */
+function firstPartyDocument(client: string): Response {
   return Response.json({
-    client_id: WEB_CLIENT, client_name: "TinyAssets", client_uri: ORIGIN,
-    redirect_uris: [WEB_REDIRECT], token_endpoint_auth_method: "none",
+    client_id: client, client_name: "TinyAssets", client_uri: ORIGIN,
+    redirect_uris: [FIRST_PARTY_REDIRECTS[client]], token_endpoint_auth_method: "none",
     grant_types: ["authorization_code", "refresh_token"], response_types: ["code"],
   }, { headers: { "Cache-Control": "public, max-age=3600" } });
 }
@@ -137,8 +135,8 @@ export async function serve(request: Request, env: DoorsEnv, ctx: ExecutionConte
   if (path === UPSTREAM_CALLBACK_PATH) {
     return callback(request, env);
   }
-  if (url.href === WEB_CLIENT) {
-    return webClient();
+  if (firstPartyClient(url.href)) {
+    return firstPartyDocument(url.href);
   }
   if (path.startsWith("/.well-known/oauth-protected-resource")) {
     return mcpResource(() => Promise.resolve(notFound())).fetch(request, env, ctx);

@@ -227,8 +227,9 @@ jobs:
   # runtime or in Node. Required through `required-tests`' needs; nothing here deploys.
   # One leg a workspace, in parallel. A matrix job's result is every leg's, so one red leg
   # fails `required-tests`. Every workspace in `platform/package.json` has its leg, the
-  # sandbox's `test` split in two (workerd and guards; the runner as root), and the owner's
-  # and the gateway's (each suite here, each memory leg in `platform-checks`). Each test's
+  # sandbox's `test` split in two (workerd and guards; the runner as root), the owner's
+  # and the gateway's (each suite here, each memory leg in `platform-checks`), and the
+  # desktop app's (its guards here, its end-to-end test in `platform-checks`). Each test's
   # budget is its size class's, one a project (platform/ci/classes.ts); the legs leave the
   # large class out (`--tags-filter=!large`), which `platform-sizes` runs. Each leg names
   # its shard, `1/1` when whole, as the sizes legs do: the owner's suite runs in two, so no
@@ -262,6 +263,8 @@ jobs:
             command: npm run test:workerd -w gateway -- --shard=1/1
           - leg: codemode
             command: npm run test -w codemode -- --shard=1/1
+          - leg: desktop
+            command: npm run test:guards -w desktop -- --shard=1/1
           - leg: sandbox
             command: npm run test:workerd -w sandbox -- --shard=1/1
           - leg: runner
@@ -305,8 +308,10 @@ jobs:
 
   # The platform's legs that are not Vitest runs, so measure no budget: the typecheck, the
   # owner's workerd memory leg (each chunk-wise path O(1) in its data's size, by differences
-  # at checkpoints, ADR-037), and the gateway's (the egress door and the gateway, their real
-  # bundles, the same way). Required through `required-tests`' needs.
+  # at checkpoints, ADR-037), the gateway's (the egress door and the gateway, their real
+  # bundles, the same way), and the desktop app end to end (Electron with no display, signing
+  # in at the doors in workerd: 45 s on the build host, Electron's binary fetched at its first
+  # launch). Required through `required-tests`' needs.
   #
   # timeout-minutes is a watchdog: about 6 x the slowest leg's measured time, as
   # `platform-tests`' (the owner's memory, 4m11s of job in merge-group run 43759511841, the
@@ -325,6 +330,8 @@ jobs:
             command: npm run test:memory -w owner
           - leg: gateway memory
             command: npm run test:memory -w gateway
+          - leg: desktop app
+            command: npm run test:app -w desktop
     defaults:
       run:
         working-directory: platform

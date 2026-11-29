@@ -6,7 +6,7 @@
  * - The issuer is the doors' own origin (`ORIGIN`), not the identity vendor: AuthKit is only the
  *   upstream sign-in (`authorize.ts`), so a later vendor change never breaks a
  *   connector. Two resources: `/mcp` for outside clients and `/app` for the owner's own
- *   app (`FIRST_PARTY_CLIENTS`); each grant and token is bound to exactly one, and a new
+ *   apps (`firstPartyClient`); each grant and token is bound to exactly one, and a new
  *   authorization must name it (no default resource is guessed).
  * - Client ID Metadata Documents are on, which needs the `global_fetch_strictly_public`
  *   compatibility flag (the config guard). Dynamic registration is for the vendors that

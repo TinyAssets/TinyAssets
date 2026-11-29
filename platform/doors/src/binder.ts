@@ -36,7 +36,7 @@ import { principal } from "../../contract/src/text";
 import type { Vendor } from "../../contract/src/apps";
 import { LEASE_LIVED, verifyToken } from "../../contract/src/routing-mac";
 
-import { FIRST_PARTY_CLIENTS, foreignIssuers, ISSUER, ownerIssuer,
+import { firstPartyClient, foreignIssuers, ISSUER, ownerIssuer,
 } from "./config";
 import type { DoorsEnv } from "./env";
 import { APP_RESOURCE, MCP_RESOURCE } from "../../contract/src/identity";
@@ -407,7 +407,7 @@ export async function bindSignIn(env: DoorsEnv, signIn: SignIn): Promise<Bound> 
 
 function appOwner(token: ValidatedAccessToken<unknown>): string {
   const props = token.props as Partial<AppProps> | null;
-  if (token.audience !== APP_RESOURCE || !FIRST_PARTY_CLIENTS.includes(token.clientId)
+  if (token.audience !== APP_RESOURCE || !firstPartyClient(token.clientId)
       || typeof props !== "object" || props === null || props.kind !== "app") {
     throw new Error("an owner binding needs a first-party token");
   }
