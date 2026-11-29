@@ -22,9 +22,9 @@
  *   default policy, so its refusal depends on it alone, and is receipted and held for the owner as a card (its
  *   `request_id`, or one minted when it names none), which the owner answers on its app's page
  *   (`waitingPage`): the proposal's answer names it, and the `policy_proposal` notice
- *   names Home, where every card waits. The owner reads the pending cards (`list`), applies one at most once in its
- *   session (`apply`), made onto the policy as it stands then, or declines it (`decline`), a
- *   narrowing that needs no session. A held card never changes; a full pending set lets the
+ *   names Home, where every card waits. The owner reads the pending cards (`list`), applies
+ *   one at most once in its session (`apply`), made onto the policy as it stands then, or
+ *   declines it (`decline`), a narrowing that needs no session. A held card never changes; a full pending set lets the
  *   oldest go.
  * - A refused owner-session call leaves a `refusal` receipt with the digest of what was
  *   asked, never the session proof, written after the refused change rolled back.
@@ -441,7 +441,7 @@ export class Policy {
         const gone = went.length === 0 ? "" : `: ${went.join(" and ")} went with it`;
         const staying = stays.map((each) => ` ${each[0]!.toUpperCase()}${each.slice(1)}.`).join("");
         this.#notices.once("agent_gone", `Your ${agent} agent is gone (deleted or renamed ` +
-                          `away)${gone}.${staying}`, now);
+                           `away)${gone}.${staying}`, now);
       }
     });
   }

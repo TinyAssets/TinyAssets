@@ -360,6 +360,8 @@ describe("the vendor's limit (ADR-034 decision 7)", () => {
     expect(told[0]!.detail).toContain("main: Claude refused a run on its plan's sign-in");
     expect(told[0]!.detail).toContain("until the vendor's reset, which each one shows as its " +
                                       "next run");
+    // The reset is the VM's number: each held schedule's next run, never the notice's words.
+    expect(told[0]!.detail).not.toMatch(/[0-9]/);
   });
 
   it("stops a cron where the vendor states no reset, until a run of the agent is served",

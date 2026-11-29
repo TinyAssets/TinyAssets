@@ -19,8 +19,9 @@
  *   approval waits in its conversation on Claude, ChatGPT or an agents SDK's run state.
  * - **The owner answers a card on its app's page** (`waitingPage`), which the refusal hands
  *   the agent to give its user, and on Home, which the `action_request` notice names (one an
- *   asker, act and door, never a card): the app lists the pending cards (`list`) with every other card waiting on the owner. A yes is a widening,
- *   in the owner's session; a no deletes a card and widens nothing, so it needs none.
+ *   asker and act, never a card): the app lists the pending cards (`list`) with every other
+ *   card waiting on the owner. A yes is a widening, in the owner's session; a no deletes a
+ *   card and widens nothing, so it needs none.
  * - **A run's CLI's own tool calls are decided too** (R5 P-hooks): its pre-tool hook, where its
  *   engine's record has one (`schema.ts` `Decide`), asks the decide door of each call it
  *   matches (`runDecide`). A call is each act whose hook kinds name the tool (`acts.json`) or
