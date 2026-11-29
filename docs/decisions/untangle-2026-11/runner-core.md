@@ -113,8 +113,9 @@ the user's own computer, as the user, in a workspace folder, would run it unchan
 
 ## How it was proved the same
 
-- The runner's own suite, as root (`npm run test:root -w sandbox`): the same 298 tests on main
-  and the head, all passing, the moved tests among them unchanged but their imports.
+- The runner's own suite, as root (`npm run test:root -w sandbox`), on this host: main 298
+  passed and 21 skipped (the `large` ones), the head 299 and 21, the one more the cap's new
+  test; the moved tests are unchanged but their imports and the layout they are handed.
 - `test:workerd -w sandbox` (with its guards) and `--root ci guards/` pass; the image's tag is
   the pinned one (`tinyassets-sandbox:sb31f0bce0edffd2a`), since the spec reads the same values.
 - The recorders: the body declares no `Recorders-Differ:` line, so CI's recorders job, which
