@@ -10,7 +10,7 @@
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { type AnswerRead, answerReads, readerProgram, unanswered } from "../../ci/kit/answer-reads";
 import { PLATFORM } from "../../ci/paths";
@@ -91,29 +91,35 @@ const PROBES = Object.freeze({
   ].join("\n"),
 });
 
-describe("the owner's answers the doors read", () => {
-  /** The readers, and the probe beside them, compiled once. */
-  let readers: ReturnType<typeof readerProgram>;
-  beforeAll(() => {
-    readers = readerProgram(READERS, SERVED, PROBES);
-  });
+/**
+ * The readers, the probes beside them, the doors' tests' types and the owner, compiled once,
+ * by the first test that asks: a test alone compiles them itself.
+ */
+let compiled: ReturnType<typeof readerProgram> | undefined;
+const readers = () => compiled ??= readerProgram(
+  [...READERS, moduleOf(TEST_ANSWERS), moduleOf(OWNER)], SERVED, PROBES);
+
+// Large (`ci/classes.ts`): the compiler types every expression of the doors' source, and the
+// owner's answers, whose cost grows with that source; measured in the decision log
+// (`docs/decisions/untangle-2026-11/test-races.md`).
+describe("the owner's answers the doors read", { tags: ["large"] }, () => {
 
   it("are what the table declares: every field it declares read, and no other", () => {
-    const { reads, undeclared, unheld } = answerReads(readers, READERS);
+    const { reads, undeclared, unheld } = answerReads(readers(), READERS);
     const read = named(reads);
-    expect(read.filter((each) => !declared().includes(each)), "read, not declared").toEqual([]);
-    expect(declared().filter((each) => !read.includes(each)), "declared, not read").toEqual([]);
+    const table = declared();
+    expect(read.filter((each) => !table.includes(each)), "read, not declared").toEqual([]);
+    expect(table.filter((each) => !read.includes(each)), "declared, not read").toEqual([]);
     expect(undeclared.map(({ door, field, at }) => `${at}: ${door}.${field}`)).toEqual([]);
     expect(unheld).toEqual([]);
   });
 
   it("past what the doors read, are typed by the doors' tests as the owner answers them", () => {
-    const program = readerProgram([moduleOf(TEST_ANSWERS), moduleOf(OWNER)]);
-    expect(unanswered(program, TEST_ANSWERS, OWNER)).toEqual([]);
+    expect(unanswered(readers(), TEST_ANSWERS, OWNER)).toEqual([]);
   });
 
   it("find each read, and each read no type holds, in a probe of the doors and of the app", () => {
-    const { reads, undeclared, unheld } = answerReads(readers, [PROBE, APP_PROBE]);
+    const { reads, undeclared, unheld } = answerReads(readers(), [PROBE, APP_PROBE]);
     expect(named(reads)).toEqual(["connectionList.connections", "noticeList.notices"]);
     expect(undeclared.map(({ door, field, at }) => `${at}: ${door}.${field}`)).toEqual([
       "doors/src/zz-probe.ts:6: runDecide.verdict", "doors/app/zz-probe.js:2: noticeList.gone"]);
@@ -126,7 +132,7 @@ describe("the owner's answers the doors read", () => {
       "doors/src/zz-probe.ts:15: a read of an answer by a key no type names",
       "doors/app/zz-probe.js:5: an answer handed to any",
       'doors/app/zz-probe.js:7: a read of "field" from never']);
-    expect(unanswered(readers, `${PROBE}#Typed`, `${PROBE}#Owner`)).toEqual([
+    expect(unanswered(readers(), `${PROBE}#Typed`, `${PROBE}#Owner`)).toEqual([
       "grantList: Owner answers { clients: string[]; }", "noticeList: Owner has no such door"]);
   });
 });

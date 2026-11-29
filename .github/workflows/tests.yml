@@ -374,6 +374,8 @@ jobs:
             command: npm run test:sizes -w owner -- --shard=3/3
           - leg: contract
             command: npm run test:sizes -w contract -- --shard=1/1
+          - leg: doors
+            command: npm run test:sizes -w doors -- --shard=1/1
           - leg: files
             command: npm run test:sizes -w files -- --shard=1/1
           - leg: starter
