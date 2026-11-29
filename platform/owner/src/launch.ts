@@ -479,6 +479,9 @@ export class Launcher implements RunHost {
       Promise<string> {
     const start = await this.#admit(read, ask, null, () => {});
     if (typeof start === "string") {
+      // A run written waiting for a sandbox is the lane's from now: its next look is a lease's
+      // lapse, which no other door may ring.
+      await this.#o.sync();
       return start;
     }
     await this.#start(start);

@@ -213,6 +213,21 @@ describe("an agent's name in the places table", () => {
                                                 coder: { source: "codex" } });
   });
 
+  it("clears a pin to a plan whose record leaves the sandbox unclear once the operator's " +
+     "switch turns it on there", async () => {
+    const r = await rigged();
+    const on = { ...r.session(null), control: signinRecord(["claude-code", "codex"]) };
+    await r.stub.fileRename(on, { from: `${AGENTS_DIR}/coder`, to: `${AGENTS_DIR}/coder-old`,
+                                  expected_etag: await etag(r, `${AGENTS_DIR}/coder`),
+                                  replace: false });
+    expect((await places(r))?.sources).toEqual({ research: { source: "openai", connection: KEY },
+                                                writer: { source: "claude-code" } });
+    expect(await details(r, "agent_gone")).toEqual([
+      "Your coder agent is gone (deleted or renamed away): its pin to your ChatGPT plan and " +
+      "its use of a key whenever no plan can take its run went with it. Its places " +
+      "(main_push, device) stay on the name."]);
+  });
+
   it("keeps everything while its agent.json is only written over, and tells nothing of a name " +
      "the table holds nothing for", async () => {
     const r = await rigged();

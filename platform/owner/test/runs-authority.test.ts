@@ -791,6 +791,30 @@ describe("the tier numbers", () => {
       .toMatchObject({ state: "running", code: null });
   });
 
+  it("look again at a sign-in's lease's lapse while a run waits for a sandbox, and start it " +
+     "then", async () => {
+    const r = await gated();
+    const tiers = { free: { sandboxes: 1, storage_bytes: 1 },
+                    paid: { sandboxes: 10, storage_bytes: 1 } };
+    await writeControl(env.CONTROL, { ...OPEN, tiers });
+    const owner = r.bind({ control: openRecord(tiers) });
+    await defineAgent(r.stub, r.bind(), "main", await keyed(r));
+    const client = { ...await fullClient(r), control: openRecord(tiers) };
+    // The owner's sign-in holds the free tier's one sandbox and lets it lapse: no door runs.
+    await r.stub.signinStart(owner, { engine: "claude-code" });
+    const [lease] = await r.sql("SELECT lease_expires FROM sandbox_leases");
+    const waiting = await r.stub.agentSubmit(client, { message: "c", client_send_id: "c-1" });
+    expect(waiting).toMatchObject({ state: "waiting", code: "tier_sandboxes" });
+    // The lane's job is the lease's lapse, the one thing that frees a sandbox now.
+    expect(await laneAt(r.stub, "runs")).toBe(lease!["lease_expires"]);
+    later();
+    await drainDue(r.stub);
+    expect(await r.stub.agentStatus(r.bind(), { run_id: waiting.run_id }))
+      .toMatchObject({ state: "running", code: null });
+    expect(await r.sql("SELECT authority FROM sandbox_leases"))
+      .toEqual([{ authority: MUSE.client }]);
+  });
+
   it("start a waiting run within the sandboxes of the owner's own tier, the paid tier's too",
      async () => {
     const r = await gated();
