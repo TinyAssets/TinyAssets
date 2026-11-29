@@ -1,0 +1,77 @@
+# sync-unnamed-notice as built (2026-11-29)
+
+`fix/sync-unnamed-notice`, owed by `record-instructions.md` (#5878): the sync's `sync_unnamed`
+owner notice was added once a frame and carried the VM's own escaped paths. The sandbox VM is
+untrusted (round 8, R8-1), so a VM could put its own text before the owner under the object's
+words (a path matching `/workspace/` and printable ASCII is any sentence), and could flood the
+owner's notices, `NOTICES_KEPT` (1,000), with one notice a frame: a batch of
+`EVENT_FRAMES_MAX` (64) frames, each with its own count or paths, added 64. The rule #5878's
+reviews settled: the owner never repeats a VM-supplied string it cannot derive from data, and
+every notice is bounded by data, not by frame or run.
+
+## Research (read 2026-11-29)
+
+- **What the VM controls.** The runner runs in the VM, so a `ta.sync_unnamed` frame is
+  whatever the VM posts: its `count`, its `paths` (the honest sync agent lists at most
+  `LISTED` escaped paths, `sandbox/runner/core/sync.ts`), any other field, how many frames a
+  batch holds (`EVENT_FRAMES_MAX`, 64, `contract/src/run-events.ts`), how many batches a run
+  posts, and, through `run_graph` and a full grant's `agent.json` writes, how many runs and
+  agents there are.
+- **What the owner derives from data.** The run's agent is the run's own row (`runs.agent`,
+  `AGENT_ID`: 128 characters of `[A-Za-z0-9._-]`), never the frame's. Enabled agents are at
+  most `LEDGER_LIMITS.maxAgents` (1,000, `owner/src/ledger.ts`).
+- **What bounds a notice.** `Notices.once` (`owner/src/notices.ts`) keeps a type and detail
+  once while it is kept; `Notices.add` keeps one each call. `NOTICES_KEPT` drops the oldest.
+  `MODEL_CHOSEN` (`runs.ts`) is already told once an agent this way; #5878's `run_refused`
+  is keyed on the agent and a code of a closed set.
+- **Where the paths are the run's own.** The run's events are relayed whole, and the app
+  shows each (`doors/app/app.js` `frameLine`, through `view.js` `eventShown`). The app's
+  words for `ta.sync_unnamed` put the paths inside its own sentence, unfiltered, and so did
+  its words for `ta.refused` (the path, a credential helper's command, a variable's name) and
+  `ta.scratch_cleared` (the agents' names): the same hole in the app, found here.
+
+## Decided
+
+1. **The notice is keyed on the run's agent alone** (`owner/src/runs.ts` `unnamedNotice`,
+   told with `noticeOnce`): `<agent>: files or folders in its sandbox have names that are not
+   UTF-8, so they do not sync to your files. The run that found them names them in its
+   events; rename them to sync them.` Nothing of the event but its type reaches it: no count,
+   no path. So it is one an agent while it is kept, whatever the frames, batches or runs. A
+   `ta.sync_unnamed` frame of any shape tells it: the shape check bounded nothing, since the
+   VM can post a frame of any shape, and the honest runner sends one only when a name is
+   unnamed. `Runs`' host `notice` now says only `vendor_limit`, its one caller.
+2. **The paths stay the run's own data, beside the app's words, never inside them**
+   (`doors/app/view.js`). The app's `ta.sync_unnamed` words say the count and point at the
+   event's `paths`, each once and at most five (`UNNAMED_SHOWN`, as before), and never
+   embed them. One rule for every runner event the app words: `ta.refused` keeps its `code`,
+   `path`/`paths`, `helper` and `sets` as fields beside its `reason`, and
+   `ta.scratch_cleared` its `evicted` beside its `text`. The VM's numbers (`count`, `bytes`,
+   `max_bytes`, a disk's bytes) are read as safe integers, so they stay in the words.
+
+**What a run's VM can put before the owner through `ta.sync_unnamed`, and its bound.**
+
+| Input the VM controls | Where it can reach | Bound |
+|---|---|---|
+| `paths` | the run's events only, which the app shows as the event's `paths` field | never the notice; in the app each once, at most five, beside the words, never in them; the frame itself is the run's, within `FRAME_UNITS_MAX` |
+| `count` | the run's events only | never the notice; in the app a safe integer, else the event is shown as it came |
+| any other field (`message`, ...) | the run's events only, shown as it came only when the event is not of its shape | never the notice, never the app's words |
+| frames in a batch, batches in a run, their timing | the notice | told by `noticeOnce`: a retried frame (`seq <= last_seq`) is none, and the rest add none while one for the agent is kept |
+| runs started (`run_graph`), and their count | the notice | keyed on the agent alone: one an agent while kept, whatever the runs |
+| the agent | the notice | the run's own row, never the frame's. A full grant's runs may make agents (Direction 3) up to `LEDGER_LIMITS.maxAgents` (1,000) enabled at once, so the notices are bounded at one for each agent the owner can see, which can reach `NOTICES_KEPT`'s 1,000. Accepted: making agents is the grant's own power, and each notice names a real agent, as `MODEL_CHOSEN` already does once an agent |
+
+So the `sync_unnamed` notices are at most one for each agent the owner has, none of them
+carrying text the VM wrote.
+
+## Rejected
+
+- **Keeping a filtered path in the notice.** Any path pattern the VM can match carries its
+  sentence (#5878's review 6102467494 found the same of env paths), and a path is not derived
+  from data the owner holds: the sync's names are the VM's.
+- **Once a run.** A full grant's `run_graph` starts runs at will, each joining its sandbox;
+  #5878's review 6102506664 found the same of `run_refused`.
+- **The count in the notice.** A count the VM chose would make each count a new notice under
+  `once`, and it is the VM's number about the VM's names; the run's event keeps it.
+
+## Owed
+
+None.

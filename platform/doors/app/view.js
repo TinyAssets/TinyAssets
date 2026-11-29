@@ -99,8 +99,10 @@ export function confirmed(text, question, sure, act, report, props = {}) {
 // -- the runner's events, in words ----------------------------------------------------
 // The sandbox's runner sends its own events as codes and facts, never the words a person
 // reads: these are those words, so a wording change ships with the
-// app, not a runner. Each event is shown as it always was, its words in their place; any
-// other event, or one whose facts are not of their shape (the VM is untrusted), as it came.
+// app, not a runner. Each event is shown with its words in their place; any other event, or
+// one whose facts are not of their shape, as it came. The VM is untrusted (round 8, R8-1), so
+// the words are the app's alone: what it wrote (a path, a name, a command) stays in its own
+// field beside them, the run's own data, never inside them.
 
 /** Why the sync agent skipped or refused a file, by its code. */
 const SKIPPED = Object.freeze({
@@ -143,23 +145,24 @@ function unappliedWords(event) {
     "order: the files they name go on syncing.";
 }
 
-function unnamedWords({ count, paths }) {
-  if (!whole(count) || !texts(paths)) {
-    return null;
-  }
-  return `${count} file${count === 1 ? "" : "s"} or folder${
-    count === 1 ? "" : "s"} in your sandbox ${count === 1 ? "has a name" :
-    "have names"} that ${count === 1 ? "is" : "are"} not UTF-8, so ${
-    count === 1 ? "it does" : "they do"} not sync to your files: ${
-    paths.slice(0, 5).join(", ")}${count > 5 ? ", …" : ""}. Rename them to sync them.`;
+/** The most of a sync's unnamed paths an event shows. */
+const UNNAMED_SHOWN = 5;
+
+function unnamedWords(count, shown) {
+  const one = count === 1;
+  return `${count} file${one ? "" : "s"} or folder${one ? "" : "s"} in your sandbox ${
+    one ? "has a name" : "have names"} that ${one ? "is" : "are"} not UTF-8, so ${
+    one ? "it does" : "they do"} not sync to your files; ${shown === count
+      ? `the paths name ${one ? "it" : "them"}` : `the paths name ${shown}`}. Rename ${
+    one ? "it" : "them"} to sync ${one ? "it" : "them"}.`;
 }
 
 function scratchWords({ evicted, freed_bytes, free_bytes, total_bytes }) {
   if (!texts(evicted) || !whole(freed_bytes) || !whole(free_bytes) || !whole(total_bytes)) {
     return null;
   }
-  return `The sandbox's working disk was running low, so old scratch was cleared (${
-    evicted.join(", ")}; ${diskBytes(freed_bytes)} freed; ${diskBytes(free_bytes)} of ${
+  return "The sandbox's working disk was running low, so old scratch was cleared (the " +
+    `agents in evicted; ${diskBytes(freed_bytes)} freed; ${diskBytes(free_bytes)} of ${
     diskBytes(total_bytes)} free now). Scratch is a temporary cache: a cleared repository ` +
     "is cloned again when needed. Your storage is unaffected.";
 }
@@ -175,34 +178,29 @@ function diskLowWords({ store_bytes, free_bytes, total_bytes }) {
     "the same on every plan.";
 }
 
-function projectEnvWords({ code, path, helper, sets }) {
-  if (code !== "project_env_refused" || typeof path !== "string") {
-    return null;
+/** A runner's refusal of a run, its facts beside its words; null if not of its shape. */
+function refusedShown({ code, path, paths, helper, sets, bytes, max_bytes }) {
+  if (code === "project_env_refused" && typeof path === "string" && typeof helper === "string") {
+    return { code, path, helper,
+             reason: "project_env_refused: the file at path names a credential helper" };
   }
-  return typeof helper === "string"
-    ? `project_env_refused: ${path} names a credential helper (${helper})`
-    : typeof sets === "string"
-      ? `project_env_refused: ${path} sets ${sets}, which a run's environment never takes ` +
-        "from the agent's files"
-      : null;
-}
-
-/** Why a run read nothing beside its agent's definition, nor a cut of it. */
-function definitionWords({ code, path, paths, bytes, max_bytes }) {
+  if (code === "project_env_refused" && typeof path === "string" && typeof sets === "string") {
+    return { code, path, sets, reason: "project_env_refused: the file at path sets a variable " +
+      "(sets) a run's environment never takes from the agent's files" };
+  }
   if (code === "instructions_shadowed" && typeof path === "string") {
-    return `instructions_shadowed: the engine would read ${path} instead of the agent's ` +
-      "AGENTS.md; move what it says into AGENTS.md and remove it";
+    return { code, path, reason: "instructions_shadowed: the engine would read the file at " +
+      "path instead of the agent's AGENTS.md; move what it says into AGENTS.md and remove it" };
   }
   if (code === "engine_settings_refused" && typeof path === "string") {
-    return `engine_settings_refused: ${path} is the engine's own, which no run loads beside ` +
-      "the agent's definition (agent.json, AGENTS.md, skills, mcp.json, hooks.json); move " +
-      "what it does there and remove it";
+    return { code, path, reason: "engine_settings_refused: the file at path is the engine's " +
+      "own, which no run loads beside the agent's definition (agent.json, AGENTS.md, skills, " +
+      "mcp.json, hooks.json); move what it does there and remove it" };
   }
-  if (code === "instructions_too_large" && Array.isArray(paths)
-      && paths.every((each) => typeof each === "string") && whole(bytes) && whole(max_bytes)) {
-    return `instructions_too_large: ${paths.join(", ")} hold ${bytes.toLocaleString("en-US")} ` +
-      `bytes of instructions, and the engine reads ${max_bytes.toLocaleString("en-US")}; ` +
-      "shorten them, or move detail into skills";
+  if (code === "instructions_too_large" && texts(paths) && whole(bytes) && whole(max_bytes)) {
+    return { code, paths, reason: `instructions_too_large: the files at paths hold ${
+      bytes.toLocaleString("en-US")} bytes of instructions, and the engine reads ${
+      max_bytes.toLocaleString("en-US")}; shorten them, or move detail into skills` };
   }
   return null;
 }
@@ -218,9 +216,9 @@ export function eventShown(event) {
     return message === null ? event : { type, lines: event.lines, count: event.count,
                                         list_bytes_past: event.list_bytes_past, message };
   }
-  if (type === "ta.sync_unnamed") {
-    const message = unnamedWords(event);
-    return message === null ? event : { type, paths: event.paths, count: event.count, message };
+  if (type === "ta.sync_unnamed" && whole(event.count) && texts(event.paths)) {
+    const paths = [...new Set(event.paths)].slice(0, Math.min(UNNAMED_SHOWN, event.count));
+    return { type, paths, count: event.count, message: unnamedWords(event.count, paths.length) };
   }
   if (type === "ta.sync_ignore_slow" && whole(event.match_ms)) {
     return { type, match_ms: event.match_ms, message: `Matching /workspace/.ta/sync-ignore took ${
@@ -228,15 +226,15 @@ export function eventShown(event) {
   }
   if (type === "ta.scratch_cleared") {
     const text = scratchWords(event);
-    return text === null ? event : { type, text };
+    return text === null ? event : { type, evicted: event.evicted, text };
   }
   if (type === "ta.disk_low") {
     const text = diskLowWords(event);
     return text === null ? event : { type, text };
   }
   if (type === "ta.refused") {
-    const reason = projectEnvWords(event) ?? definitionWords(event);
-    return reason === null ? event : { type, reason };
+    const shown = refusedShown(event);
+    return shown === null ? event : { type, ...shown };
   }
   if (type === "ta.sync_refused" && Object.hasOwn(REFUSED, event.code)) {
     return { type, path: event.path, reason: REFUSED[event.code] };
