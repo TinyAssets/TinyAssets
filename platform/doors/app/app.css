@@ -125,14 +125,17 @@ th { color: var(--muted); font-weight: 600; }
 .log:empty::before { content: "Nothing yet."; color: var(--muted); }
 .frame { padding: 2px 0; border-bottom: 1px dotted var(--line); }
 .frame b, .frame .words { margin-right: 6px; }
-/* Data (`view.js`): never the app's words, and drawn so it never reads as them. Inline, so a
-   name inside a button or a link keeps that control's own name whole. */
-.data, .fact { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.92em;
+/* Data (`view.js`): never the app's words, and drawn so it never reads as them: a framed
+   chip, clipped to its own box, so marks stacked on a letter never paint over other lines. */
+.data, .fact { display: inline-block; max-width: 100%; overflow: hidden; vertical-align: bottom;
+               font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.92em;
                white-space: pre-wrap; overflow-wrap: anywhere; padding: 0 0.25em;
                border: 1px solid var(--line); border-radius: 3px; background: var(--wash); }
-/* A run's facts are clipped too, so marks stacked on a letter never paint over other lines. */
-.fact { display: inline-block; max-width: 100%; overflow: hidden; vertical-align: bottom; }
 .fact { margin-right: 6px; color: var(--muted); }
+/* Inside a control, a chip stays inline, so the control's name reads whole ("Open Claude's
+   sign-in page", never "Claude 's"): `view.js` already writes out marks past four on a
+   letter, so nothing in it is painted tall. */
+:is(a, button, label, summary) .data { display: inline; }
 
 .said { padding: 8px 10px; border-radius: 6px; margin: 6px 0; background: var(--wash); }
 .said.me { border-left: 3px solid var(--accent); }

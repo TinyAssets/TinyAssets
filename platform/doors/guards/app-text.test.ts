@@ -273,6 +273,10 @@ describe("the app's text: the drawing calls", () => {
     const chip = h("p", {}, "x".repeat(700)).children[0] as FakeElement;
     expect([chip.tagName, chip.className, chip.textContent])
       .toEqual(["bdi", "data", `${"x".repeat(600)}…`]);
+    // Marks stacked on one letter: four drawn, the rest written out.
+    const mark = String.fromCodePoint(0x0359);
+    expect(h("p", {}, `a${mark.repeat(10)}`).textContent)
+      .toBe(`a${mark.repeat(4)}${`${String.fromCharCode(92)}u0359`.repeat(6)}`);
     const record = (w`x` as { constructor: new (text: unknown) => unknown }[])[0]!;
     const minted = new record.constructor({ text: forged });
     expect(Object.isFrozen(record)).toBe(true);

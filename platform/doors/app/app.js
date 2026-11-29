@@ -275,7 +275,7 @@ const KINDS = Object.freeze(/** @type {const} */ ([
       const { delivery_method: delivery, recipe_id: recipe, command_center_id: space } =
         card.request;
       return [w`Gets its mail by: ${delivery}`, w`Recipe: ${recipe ?? w`none`}`, w`Space: ${space}`,
-              w`What its app may do: ${client === undefined ? "nothing now" : access(client)}`];
+              w`What its app may do: ${client === undefined ? w`nothing now` : access(client)}`];
     },
     note: () => w`Applying gives this app its own mailbox and rooms with you.`,
     yes: answering("registrations/apply", w`Apply`,

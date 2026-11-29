@@ -1006,6 +1006,35 @@ test("a computer pairs by the code it shows, approved on its screen, and is remo
   await named.getByRole("button", { name: "Remove" }).click();
   await named.getByRole("button", { name: "Remove it" }).click();
   await page.getByText("No computer is paired.").waitFor();
+  // A name of one letter's stacked marks paints nothing tall: past four on a letter each is
+  // written out, and its chip clips to its own box, inside its line.
+  const mark = String.fromCodePoint(0x0359);
+  const stacked = await bare("devices/pair", { name: `laptop${mark.repeat(74)}`, os: "linux" });
+  assert.equal(stacked.status, 200, JSON.stringify(stacked.body));
+  await page.goto(new URL(stacked.body.verification_uri_complete).href);
+  const card = page.locator("li", { hasText: stacked.body.user_code });
+  await card.getByRole("button", { name: "Pair it" }).click();
+  const paired2 = page.locator(".message.good", { hasText: "laptop" });
+  await paired2.waitFor();
+  const box = await paired2.evaluate((message) => {
+    const chip = message.querySelector("bdi.data");
+    const line = message.getBoundingClientRect();
+    const own = chip.getBoundingClientRect();
+    return { text: chip.textContent, overflow: getComputedStyle(chip).overflow,
+             inside: own.top >= line.top && own.bottom <= line.bottom };
+  });
+  const written = `${String.fromCharCode(92)}u0359`;
+  assert.deepEqual(box, { overflow: "hidden", inside: true,
+                          text: `laptop${mark.repeat(4)}${written.repeat(70)}` });
+  const claimed2 = await mf.dispatchFetch(`${ORIGIN}/device/token`, { method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ device_code: stacked.body.device_code }) });
+  assert.equal(claimed2.status, 200);
+  await page.goto(`${ORIGIN}/app#devices`);
+  const listed = page.locator("li", { hasText: "laptop" });
+  await listed.getByRole("button", { name: "Remove" }).click();
+  await listed.getByRole("button", { name: "Remove it" }).click();
+  await page.getByText("No computer is paired.").waitFor();
 });
 
 /** One owner-surface call from the page itself: its token, and its cookie. */

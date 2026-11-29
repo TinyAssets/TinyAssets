@@ -348,12 +348,24 @@ const STEERING = /[\p{Cf}\p{Cc}\p{Zl}\p{Zp}]/gu;
 /** As `STEERING`, but a tab and a line break, which data such as a file's text keeps. */
 const DATA_STEERING = /[\p{Cf}\p{Zl}\p{Zp}]|(?![\t\n])\p{Cc}/gu;
 
-/** `text` with each code point `steering` matches written out as its escape, inert. */
+/** The most combining marks on one letter drawn as marks; past it each is written out. */
+const MARKS_KEPT = 4;
+/** A run of combining marks longer than `MARKS_KEPT`, which would paint a stack over lines. */
+const MARK_STACK = new RegExp(`(\\p{M}{${MARKS_KEPT}})(\\p{M}+)`, "gu");
+
+/** A code point written out as its escape. */
+function escaped(point) {
+  const hex = point.codePointAt(0).toString(16);
+  return hex.length <= 4 ? `\\u${hex.padStart(4, "0")}` : `\\u{${hex}}`;
+}
+
+/**
+ * `text` inert: each code point `steering` matches written out as its escape, and each
+ * combining mark past `MARKS_KEPT` on one letter too, so nothing tall is painted at all.
+ */
 function inert(text, steering = STEERING) {
-  return text.replace(steering, (each) => {
-    const hex = each.codePointAt(0).toString(16);
-    return hex.length <= 4 ? `\\u${hex.padStart(4, "0")}` : `\\u{${hex}}`;
-  });
+  return text.replace(steering, escaped)
+    .replace(MARK_STACK, (_, kept, rest) => `${kept}${[...rest].map(escaped).join("")}`);
 }
 
 /**

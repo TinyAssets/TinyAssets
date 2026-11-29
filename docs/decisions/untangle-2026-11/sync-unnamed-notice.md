@@ -137,6 +137,12 @@ every notice is bounded by data, not by frame or run.
        - Data is not a fact. A fact (`factsShown`, 5 and 7) is what a run or its VM writes
          beside the app's words: the same chip, muted, after the words.
        - An empty string draws nothing.
+       - Nothing in it paints outside its box. The chip is an inline block clipped to
+         itself (`overflow: hidden`), and past four combining marks on one letter
+         (`MARKS_KEPT`) each mark is written out too, so a name of stacked marks is never
+         even painted tall (review 6103030196). Inside a link, button, label or summary
+         the chip stays inline, since an inline block there splits the control's accessible
+         name ("Open Claude 's sign-in page"); the mark bound alone keeps it short there.
      - **The app's own words are only `w`'s literal parts**: `` w`Saved ${path}.` `` draws
        "Saved " and "." as words and the path as data. Its `${...}` values are data as lit's
        are. A word is a frozen record kept in a module-private `WeakSet`, so no code outside
@@ -186,6 +192,7 @@ every notice is bounded by data, not by frame or run.
        object and a forged U+202E are each drawn as a `bdi.data` with the override written
        out.
      - 700 characters are cut to 600 and a `…`.
+     - Ten marks on one letter keep four and write out six.
      - A word's record cannot mint words.
      - An `option`'s data is FSI/PDI-isolated.
      - A read attribute, and any attribute outside `NOT_TEXT`, is isolated and written out;
@@ -194,7 +201,10 @@ every notice is bounded by data, not by frame or run.
      - Each sink shape, dialog, constructor and misuse of `w` is refused outside `view.js`.
 
      The app's e2e pairs a computer named like a platform sentence. It checks the notice is
-     "Paired [name]. It connects in a few seconds." with the name a framed monospace chip.
+     "Paired [name]. It connects in a few seconds." with the name a framed monospace chip. It
+     also pairs one named `laptop` and 74 stacked U+0359 marks, and checks its chip is clipped,
+     inside its line, with four marks drawn and seventy written out.
+
    - **Mutations**:
      - `append` drawing a string raw fails the guard's drawing tests and the app's first
        test.
