@@ -27,7 +27,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 
-import { FRAME_UNITS_MAX } from "../../contract/src/run-events.ts";
+import { FRAME_UNITS_MAX, type RunRefusalCode } from "../../contract/src/run-events.ts";
 import { EGRESS_ORIGIN, decideDoor } from "../../contract/src/egress.ts";
 import { type Served, served } from "../../sources/src/served.ts";
 import type { StartDoc } from "../../sandbox/runner/protocol.ts";
@@ -133,7 +133,7 @@ export class DeviceRun {
     try {
       const rec = record(this.start.engine);
       if (!existsSync(layout.bin(rec))) {
-        this.#refuse("engine_not_installed", `${rec.id} is not installed on this computer`);
+        this.#refuse("engine_not_installed");
       }
       await this.#hooksRefused(rec);
       await serial.run("sync", () => this.#syncIn(client, place, rec));
@@ -175,23 +175,23 @@ export class DeviceRun {
     return exitCode;
   }
 
-  #refuse(code: string, reason: string): never {
-    this.outbox.push({ type: "ta.refused", code, reason });
+  /** Refused by its code alone, which the object repeats and the app says (`RUN_REFUSALS`). */
+  #refuse(code: RunRefusalCode): never {
+    this.outbox.push({ type: "ta.refused", code });
     throw new RunRefused(code);
   }
 
   /** A run with a hook to carry, refused until a device carries hooks (`device-hooks`). */
   async #hooksRefused(rec: Served): Promise<void> {
     if (Object.values(this.start.hooks).some((hooks) => hooks.length > 0)) {
-      this.#refuse("device_hooks_owed", "the agent's own hooks do not run on a computer yet");
+      this.#refuse("device_hooks_owed");
     }
     if ("unsupported" in rec.cli.decide) {
       return;
     }
     const door = decideDoor(relocated(this.start, this.#place.doors).urls.mcp);
     if ((await hookTools(door.url, door.credential)).tools.length > 0) {
-      this.#refuse("device_hooks_owed", "the owner's rules on tool calls are not held on a " +
-                   "computer yet, so a run they name does not run on one");
+      this.#refuse("device_hooks_owed");
     }
   }
 
@@ -241,7 +241,7 @@ export class DeviceRun {
     const call = invocation(rec, relocated(this.start, this.#place.doors), process.env, {
       layout, home, system, skills: [...skillsOf(layout.workspace, this.start.agent).values()] });
     if (!existsSync(join(call.cwd, "agent.json"))) {
-      this.#refuse("agent_missing", `the agent ${this.start.agent} has no definition here`);
+      this.#refuse("agent_missing");
     }
     for (const [path, text] of call.files) {
       safeWrite(path.startsWith(`${home}/`) ? home : system, path,

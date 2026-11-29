@@ -138,9 +138,7 @@ import { type CloseKind, OWNERS_SOCKET, Relay, relayDoors, type SocketState } fr
 import { DeviceLink, Devices, devicesDoors, type DeviceState, NOT_DEVICE } from "./devices";
 import { Sockets } from "./sockets";
 import { LINK_PING, LINK_PONG } from "../../contract/src/device";
-import {
-  agentsAt, objectStarted, placeRung, RUN_ENDED, Runs, runsDoors,
-} from "./runs";
+import { agentsAt, objectStarted, placeRung, RUN_ENDED, Runs, runsDoors } from "./runs";
 import { PostGate } from "../../contract/src/run-events";
 import { TICKET_REFUSED } from "../../contract/src/socket-shape";
 import { Tickets } from "./tickets";
@@ -1641,7 +1639,7 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
     const now = clock();
     this.#devices.seen(given.device, now);
     return { v: 1, owner: given.owner, device: given.device, name, attached_at: now,
-             check: this.#files.nextEpoch(), capacity: null };
+             check: this.#files.nextEpoch(), capacity: null, installed: [], hooks: false };
   }
 
   /** In a unit: whether a socket's attachment still holds, as at its attach; its close. */

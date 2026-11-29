@@ -166,9 +166,12 @@ never stacked:
 1. **This PR, `untangle/device-shell`:** the layout, the homes, the forwarder, the report and
    reattach, launch and cancel, the outbox while away, the run sequence over the core, the
    host in the utility process, and the core's four hidden links (§2) removed.
-   - It refuses, loudly, a run that carries a hook: the agent's own hooks, or the owner's rules
-     naming a tool (`device_hooks_owed`).
-   - It refuses a run whose engine is not installed here (`engine_not_installed`).
+   - Its report says what it takes (§12): the engines installed here, and that it carries no
+     run's hooks yet. So `choose` never places there a run that carries a hook (the agent's
+     own, or the owner's rules naming a tool) or one whose engine is not installed; that run
+     goes on to the sandbox.
+   - Where its state changed after its report placed a run, it refuses the run loudly by a
+     code the object repeats (`device_hooks_owed`, `engine_not_installed`, `agent_missing`).
 2. **`untangle/device-hooks`:**
    - each record's hook and decide files by place: Claude Code's `{system}/settings.json` by
      `--settings`; Codex by `-c`, probed first on 0.166.0; pi as now;
@@ -189,8 +192,6 @@ never stacked:
    - each engine installed by its record's integrity under `engines/`;
    - each engine's vendor sign-in on the device, by that CLI's own login in its home;
    - the capacity setting, and the Morphy-like window;
-   - the report naming each engine installed here, so `choose` places a key run only where its
-     engine is (found here: today a device whose engine is missing refuses the run loudly);
    - the release's signing (§10).
 
 ### 10. Signing
@@ -226,6 +227,36 @@ It needs all four PRs merged. Then, on a Mac:
      frames post at the reattach and the run settles with its end;
    - **resume across places:** run in the sandbox, then on the Mac, then in the sandbox, in one
      conversation. Each resumes the last (`live:` cross-place resume, `device-runner.md`).
+
+### 12. What a device takes, said before a run is placed (review 6104509028)
+
+The first draft refused at the device a run it could not take (one carrying a hook, one whose
+engine was not installed). The object did not repeat those codes, so the owner was told
+nothing. And the next run of that conversation was placed straight back on the device, since
+the device comes before the sandbox and is warm-first. So a refused run stranded its
+conversation.
+
+So the device says what it takes, as data in its report, bounded as the rest of it:
+
+- `installed`: each engine whose record's pinned CLI is installed there, each a served CLI
+  record's id, once (at most `ENGINE_SIGNINS`, each at `SOURCE_ID_CHARS`, so
+  `DEVICE_REPORT_MAX` grows by `REPORT_ENGINE_BYTES` each, derived);
+- `hooks`: whether it carries a run's hooks (false until `untangle/device-hooks`).
+
+The object keeps both on the attach's socket beside its capacity, as `capacity` is kept. Every
+place `choose` reads now answers one question, `takes(engine)`: a device's from its report (its
+engine installed, and, for a run that carries hooks, hooks carried), the sandbox's always (its
+template installs every engine and carries every hook). A run carries hooks when its agent's
+`hooks.json` holds any (`carriesHooks`, read with its file) or the owner's rules name a tool
+its engine's hook matches (`hookTools`). It is the same rule at every place, so a run a device
+cannot take falls through to the next place in the order.
+
+A device whose state changes after its report (an engine removed, a rule written after the
+placement) still refuses at its runner. Its codes are now among `RUN_REFUSALS`, so the object
+makes them the run's error and tells the owner once an agent and code, in a computer's words
+("the computer could not run it as its report said"), and the app says each
+(`doors/app/view.js`). The runner reads its installs again at each run's end, and a change
+reattaches, so the next report says it.
 
 ## Checked against the Direction and the founder
 
@@ -266,6 +297,19 @@ It needs all four PRs merged. Then, on a Mac:
   `reattach` up (`Link.reattach`, `Pairing.key`). `desktop/build/runner.mjs` bundles it.
 - **The desktop's tests run its runner's tests** (`desktop/vitest.config.ts`'s `runner`
   project), with its budget estimated until CI measures it.
+- **The runner's bundle is built and run in CI** (review 6104509028): `test:app` builds it
+  (`build:runner`) before the Electron end-to-end test, which then sees the paired app's
+  runner, the built bundle in its utility process, answer the attach's check through the real
+  doors. The root's `build/` ignore had kept `desktop/build/` out of the first push, so
+  `platform/.gitignore` takes it back in.
+- **What a device takes** (§12): the report's `installed` and `hooks` (`contract/src/device.ts`,
+  `owner/src/reports.ts`), kept on its socket (`devices.ts`), read by every place's
+  `takes(engine)` in `choose` (`runs.ts`), the run's hooks from its file and the owner's rules
+  (`launch.ts` `ruled`); the device's refusal codes among `RUN_REFUSALS`, with their notice's
+  and the app's words.
+  - Removes: a device refusing at its runner a run its report could have kept away.
+- **A launch's start is read** (`desktop/runner/start.ts`), each field the runner reads held to
+  its type and grammar, its authority the owner's, its doors the egress host's.
 
 ## Owed
 
@@ -278,13 +322,21 @@ It needs all four PRs merged. Then, on a Mac:
   sessions fetched in, and pi's resume from another place by `--fork` (§9.3):
   `untangle/device-sync`.
 - [ ] The runner's bytes by digest, each engine installed by its record's integrity, each
-  engine's vendor sign-in on the device, the capacity setting, the Morphy-like window, the
-  report naming each engine installed here, and the release's signing (§9.4, §10):
+  engine's vendor sign-in on the device, the capacity setting, the Morphy-like window, and the
+  release's signing (§9.4, §10):
   `untangle/device-install`.
 - [ ] The founder's first real desktop run, as §11 says: `live:` the founder's first device
   run.
 
 ## How it was proved
+
+- `owner/test/device-run.test.ts` "what a device takes": a run carrying the agent's own hooks,
+  one carrying the owner's rules on its tool calls, and a key run whose engine the computer
+  has not installed each go to the sandbox while the computer is online, never launched down
+  its link; a key run whose engine it has installed goes to it.
+- `owner/test/device-egress.test.ts` "a device's refusal of its run": each device code is the
+  run's error and the owner's notice in a computer's words.
+- `desktop/test/app.e2e.mjs`: the paired app's runner, the built bundle, answers its check.
 
 - `desktop/runner/device.test.ts`, in Node, against a fake of the doors and a fake CLI at the
   record's install path:

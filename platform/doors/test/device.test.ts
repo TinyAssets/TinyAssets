@@ -11,6 +11,7 @@ import {
   DEVICE_CLOSE, DEVICE_REPORT_MAX, LINK_PING, LINK_PONG, PAIR_STATES, USER_CODE_ALPHABET,
 } from "../../contract/src/device";
 import { until } from "../../ci/workerd";
+import { served } from "../../sources/src/served";
 import { ORIGIN } from "../../contract/src/identity";
 import {
   appPost, call, OPEN, serveFirstPartyDocument, setControl, signInApp, url,
@@ -272,7 +273,8 @@ describe("a device's report", () => {
     const check = JSON.parse(socket.seen[1]!) as { type: string; epoch: number };
     expect(check.type).toBe("signin-check");
     const body = { epoch: check.epoch, capacity: 2, runs: [],
-                   signins: [{ engine: "claude-code", signed_in: true }] };
+                   signins: [{ engine: "claude-code", signed_in: true }],
+                   installed: ["claude-code"], hooks: false };
     expect((await post(device.device_key, body, ORIGIN)).status).toBe(403);
     expect((await post("ta_key_0000000000000000_" + "a".repeat(43), body)).status).toBe(401);
     const answered = await post(device.device_key, body, "null");
@@ -294,7 +296,8 @@ describe("a device's report", () => {
     const runs = Array.from({ length: RUNS_CEILING }, (_, n) =>
       ({ run_id: `run_${n.toString(16).padStart(32, "0")}`, epoch: Number.MAX_SAFE_INTEGER }));
     const body = { epoch: check.epoch, capacity: RUNS_CEILING, runs,
-                   signins: [{ engine: "claude-code", signed_in: true }] };
+                   signins: [{ engine: "claude-code", signed_in: true }],
+                   installed: [...served().keys()], hooks: true };
     expect(new TextEncoder().encode(JSON.stringify(body)).byteLength)
       .toBeLessThanOrEqual(DEVICE_REPORT_MAX);
     const answered = await post(device.device_key, body);

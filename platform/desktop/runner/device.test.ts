@@ -184,11 +184,33 @@ describe("this computer's runner", () => {
     expect(reports).toHaveLength(1);
     expect(reports[0]!.headers.authorization).toBe(`Bearer ${KEY}`);
     const report = JSON.parse(reports[0]!.body) as Record<string, unknown>;
-    // No engine is installed here, so none is signed in here; each signing one is named.
+    // No engine is installed here, so none is signed in here; each signing one is named, and
+    // it takes no run's hooks yet.
     const signing = [...served().values()].filter((rec) => rec.cli.login !== undefined);
-    expect(report).toEqual({ epoch: 3, capacity: 1000, runs: [],
+    expect(report).toEqual({ epoch: 3, capacity: 1000, runs: [], installed: [], hooks: false,
                              signins: signing.map((rec) => ({ engine: rec.id,
                                                               signed_in: false })) });
+    // An engine installed is reported installed, at the next check.
+    installPi();
+    await device.frame({ v: LINK_VERSION, type: "signin-check", epoch: 4 });
+    const next = took.filter((call) => call.path === "/device/report").at(-1)!;
+    expect(JSON.parse(next.body)).toMatchObject({ epoch: 4, installed: ["pi"] });
+    await device.close();
+  });
+
+  it("runs no launch whose start is not a run's it may run", async () => {
+    installPi();
+    const { device } = await runner();
+    device.link(true);
+    const start = piStart();
+    for (const bad of [null, { ...start, run: "run_x" }, { ...start, authority: "a".repeat(64) },
+                       { ...start, engine: "nope" }, { ...start, lease: { lease_id: "l" } },
+                       { ...start, urls: { ...start.urls, mcp: "https://elsewhere.example/r" } },
+                       { ...start, config: { ...start.config, env: { A: 1 } } }]) {
+      await device.frame({ v: LINK_VERSION, type: "launch", start: bad });
+    }
+    expect(device.runs.size).toBe(0);
+    expect(took).toEqual([]);
     await device.close();
   });
 

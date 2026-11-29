@@ -148,7 +148,7 @@ export function ruleOn(document: PolicyDocument, act: string, actor: Actor):
 }
 
 /** A CLI's own pre-tool hook, as its engine's record has it. */
-type Hook = Exclude<Decide, { readonly unsupported: string }>;
+export type Hook = Exclude<Decide, { readonly unsupported: string }>;
 
 /** The hook of `engine`'s record, or null for one that has none. */
 export function hookOf(engine: string | null): Hook | null {

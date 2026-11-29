@@ -8,14 +8,18 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { sqlIn, until } from "../../ci/workerd";
+import { AGENTS_DIR } from "../../contract/src/paths";
+import { served } from "../../sources/src/served";
 import { RUNS_CEILING } from "../../contract/src/control";
 import { DEVICE_REVOKED, REPORT_STALE } from "../src/devices";
 import { AWAY_BOUND, DEVICE_BUSY, DEVICE_LOST } from "../src/runs";
 import {
   attach, cancelled, CLAUDE, lanePass, launched, paired, placedAt, report, status, submit,
 } from "./device-support";
-import { gated } from "./gateway-support";
-import { defineAgent, later, ownerPlaces, recorder } from "./runs-support";
+import { gated, type Gated } from "./gateway-support";
+import {
+  defineAgent, later, meteredFallback, ownerFile, ownerPlaces, recorder,
+} from "./runs-support";
 import { failure } from "./support";
 
 afterEach(() => {
@@ -268,5 +272,62 @@ describe("a device's run away", () => {
       .toEqual({ device_id: device, revoked: true, runs: 1 });
     expect(await status(r, run)).toMatchObject({ state: "unknown", code: DEVICE_REVOKED });
     expect(await sqlIn(r.stub, "SELECT COUNT(*) AS n FROM engine_signins")).toEqual([{ n: 0 }]);
+  });
+});
+
+describe("what a device takes, as its report says", () => {
+  /** A device online that reported no hooks, `installed`, and Claude Code `planned` or not. */
+  async function online(r: Gated, installed: readonly string[], planned = true) {
+    const device = await paired(r);
+    const link = await attach(r, device);
+    await report(r, device, link, { installed, hooks: false,
+                                    signins: [{ engine: "claude-code", signed_in: planned }] });
+    return { device, link };
+  }
+
+  for (const [why, hook] of [
+    ["the agent's own hooks", async (r: Gated) => {
+      await ownerFile(r.stub, r.bind(), `${AGENTS_DIR}/main/hooks.json`, JSON.stringify({
+        hooks: { session_start: [{ run: ["./hooks/note.sh"] }] } }));
+    }],
+    ["the owner's rules on its tool calls", async (r: Gated) => {
+      const { generation, policy } = await r.stub.policyRead(r.bind());
+      await r.stub.policyWrite(r.session(), { expected_generation: generation, policy: {
+        ...policy, actions: [{ act: "workspace.shell", do: "never" }] } });
+    }],
+  ] as const) {
+    it(`sends a run carrying ${why} to the sandbox, never to a computer that carries none`,
+       async () => {
+      const r = await gated();
+      await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+      await hook(r);
+      const { link } = await online(r, [...served().keys()]);
+      const run = await submit(r, "main");
+      expect(run).toMatchObject({ place: "sandbox", engine: "claude-code" });
+      expect(launched(link)).toEqual([]);
+    });
+  }
+
+  it("sends a key run to the sandbox when its engine is not installed on the computer",
+     async () => {
+    const r = await gated();
+    await r.connect("sk-good");
+    await meteredFallback(r.stub, r.bind());
+    await defineAgent(r.stub, r.bind(), "main", { engine: "pi", scopes: [] });
+    const { link } = await online(r, [], false);
+    const run = await submit(r, "main");
+    expect(run).toMatchObject({ place: "sandbox", credential: "api_key" });
+    expect(launched(link)).toEqual([]);
+  });
+
+  it("takes a key run whose engine it has installed", async () => {
+    const r = await gated();
+    await r.connect("sk-good");
+    await meteredFallback(r.stub, r.bind());
+    await defineAgent(r.stub, r.bind(), "main", { engine: "pi", scopes: [] });
+    const { device, link } = await online(r, ["pi"], false);
+    const run = await submit(r, "main");
+    expect(run).toMatchObject({ place: `device:${device}`, engine: "pi" });
+    await until(() => launched(link).includes(run.run_id), "the key run's launch");
   });
 });

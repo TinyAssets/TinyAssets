@@ -73,11 +73,13 @@ export function signinRequest(r: Record<string, unknown>):
  * A device's report (`deviceReport`), exactly, each part bounded by data
  * (`untangle-2026-11/device-run.md`): the check's lease epoch it answers; how many runs it
  * takes at once, at most `RUNS_CEILING`; its engines' sign-ins as `signinRequest` holds them,
- * or none (a device with no engine signed in names none); and its live runs, at most
- * `RUNS_CEILING`, each a run id and the whole epoch it was launched under, each run once.
+ * or none (a device with no engine signed in names none); its live runs, at most
+ * `RUNS_CEILING`, each a run id and the whole epoch it was launched under, each run once; the
+ * engines installed there, each a served CLI record's, once (so at most the records, under
+ * `ENGINE_SIGNINS`); and whether it carries a run's hooks.
  */
 export function deviceReportRequest(r: Record<string, unknown>): DeviceReport {
-  const { epoch, capacity, signins, runs } = r;
+  const { epoch, capacity, signins, runs, installed, hooks } = r;
   if (!whole(epoch, 0) || !whole(capacity, 0, RUNS_CEILING)) {
     throw new Refusal("invalid", "a device's report names its check's epoch and its capacity, " +
                       `0 to ${RUNS_CEILING} runs`);
@@ -96,6 +98,14 @@ export function deviceReportRequest(r: Record<string, unknown>): DeviceReport {
     seen.add(f["run_id"]);
     return { run_id: f["run_id"], epoch: f["epoch"] };
   });
+  if (!Array.isArray(installed) || installed.length > ENGINE_SIGNINS
+      || installed.some((engine, at) => typeof engine !== "string"
+        || servedRecord(engine)?.cli === undefined || installed.indexOf(engine) !== at)
+      || typeof hooks !== "boolean") {
+    throw new Refusal("invalid", "a device's report names each engine installed there once, " +
+                      "each a CLI record's, and whether it carries a run's hooks");
+  }
   return { epoch, capacity,
-           signins: signins.length === 0 ? [] : signinRequest({ signins }), runs: held };
+           signins: signins.length === 0 ? [] : signinRequest({ signins }), runs: held,
+           installed: [...installed as string[]].sort(), hooks };
 }

@@ -29,6 +29,7 @@ import { createServer } from "node:net";
 import { hostname, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
+import { setTimeout } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 import { _electron as electron } from "playwright";
@@ -72,11 +73,21 @@ function switches(at) {
           `--host-resolver-rules=${local.join(", ")}, MAP * ~NOTFOUND, EXCLUDE 127.0.0.1`];
 }
 
-/** The desktop app on `userData`, its doors at `at`, `store` its keychain's switches and env. */
+/** What the apps launched have written to their output, the device runner's among it. */
+let said = "";
+
+/**
+ * The desktop app on `userData`, its doors at `at`, `store` its keychain's switches and env;
+ * its device runner's data folder under `userData` (`runner/layout.ts`), the bundle
+ * `build:runner` wrote before the test.
+ */
 async function launch(userData, at, store) {
   const app = await electron.launch({
-    env: { ...ENV, ...store.env },
+    env: { ...ENV, ...store.env, XDG_DATA_HOME: join(userData, "data") },
     args: [...switches(at), ...store.args, `--user-data-dir=${userData}`, MAIN] });
+  for (const stream of [app.process().stdout, app.process().stderr]) {
+    stream?.on("data", (chunk) => { said += String(chunk); });
+  }
   return { app, page: await app.firstWindow() };
 }
 
@@ -474,6 +485,13 @@ describe("on a computer with a keychain", () => {
     // The owner's app sees it on now: its socket open and attached.
     await devicesScreen();
     await pairedList().locator("li", { hasText: NAME }).getByText("on now").waitFor();
+    // Its runner, the built bundle in the app's utility process, answered the attach's check
+    // with its report, through the app's own network, and the doors took it.
+    for (const deadline = Date.now() + 30_000; !/answered its check \d+/.test(said);) {
+      assert.ok(Date.now() < deadline, `no report of the runner's; the apps said: ${said}`);
+      await setTimeout(250);
+    }
+    assert.equal(said.includes("could not start"), false);
   });
 
   test("the app opens paired at its next start, from its kept key alone", async () => {

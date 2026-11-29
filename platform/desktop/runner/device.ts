@@ -6,7 +6,8 @@
  *
  * - **`signin-check`**, sent at each attach: answered once with the report (`POST
  *   DEVICE_REPORT_PATH`, the key its bearer): the check's epoch, the device's capacity, each
- *   signing engine's sign-in here (status only), and its live runs with their lease epochs.
+ *   signing engine's sign-in here (status only), its live runs with their lease epochs, and
+ *   what runs it takes (the engines installed here; no run's hooks yet).
  *   A report the doors could not take is sent again, its wait doubling to a heartbeat, while
  *   that check is the latest; any refusal is the end of that check (a newer one answers).
  * - **`launch`**: the start run here (`DeviceRun`), once; the same start sent again is the
@@ -32,7 +33,8 @@ import type { Send } from "../../sandbox/runner/core/send.ts";
 import { type Fetch, Forwarder } from "./forwarder.ts";
 import type { DeviceLayout } from "./layout.ts";
 import { DeviceRun, runSecret, Serial } from "./run.ts";
-import { type Signin, signins } from "./signins.ts";
+import { launchStart } from "./start.ts";
+import { installed, type Signin, signins } from "./signins.ts";
 
 /** A frame down the link, as the app's link hands it (`app/link.ts` `Frame`). */
 export interface Frame {
@@ -59,8 +61,9 @@ export class DeviceRunner {
   readonly #runs = new Map<string, DeviceRun>();
   readonly #serial = new Serial();
   #capacity: number;
-  /** The sign-ins the last report named, to tell a change from none. */
-  #reported: readonly Signin[] | null = null;
+  /** The sign-ins and installs the last report named, to tell a change from none. */
+  #reported: { readonly signins: readonly Signin[]; readonly installed: readonly string[] }
+    | null = null;
   /** The latest check's epoch: an older one's report is no longer sent. */
   #check = -1;
   #up = false;
@@ -107,15 +110,20 @@ export class DeviceRunner {
     } else if (frame.type === "signin-check" && typeof frame["epoch"] === "number") {
       await this.#answer(frame["epoch"]);
     } else if (frame.type === "launch") {
-      this.#launch(frame["start"] as StartDoc);
+      const start = launchStart(frame["start"]);
+      if (start === null) {
+        console.error("a launch down the link is no run this computer may run");
+        return;
+      }
+      this.#launch(start);
     } else if (frame.type === "cancel" && typeof frame["run"] === "string") {
       this.#runs.get(frame["run"])?.cancel();
     }
   }
 
-  /** The sign-ins read again (a sign-in or out here): a change reattaches. */
+  /** The sign-ins and installs read again (one changed here): a change reattaches. */
   async signinsChanged(): Promise<void> {
-    const now = await signins(this.#o.layout);
+    const now = { signins: await signins(this.#o.layout), installed: installed(this.#o.layout) };
     if (this.#reported !== null && JSON.stringify(now) !== JSON.stringify(this.#reported)) {
       this.#o.reattach();
     }
@@ -154,7 +162,10 @@ export class DeviceRunner {
     const found = await signins(this.#o.layout);
     const runs: ReportedRun[] = [...this.#runs.values()].map((run) =>
       ({ run_id: run.start.run, epoch: run.start.lease.epoch }));
-    const report: DeviceReport = { epoch, capacity: this.#capacity, signins: found, runs };
+    // What it takes: the engines installed here, and no run's hooks until a device carries
+    // them (`untangle/device-hooks`), so `choose` sends it no run it would refuse.
+    const report: DeviceReport = { epoch, capacity: this.#capacity, signins: found, runs,
+                                   installed: installed(this.#o.layout), hooks: false };
     for (let wait = HEARTBEAT_MS / 20; this.#check === epoch; wait = Math.min(wait * 2,
                                                                                 HEARTBEAT_MS)) {
       let status: number;
@@ -169,7 +180,8 @@ export class DeviceRunner {
         status = 0;
       }
       if (status === 200) {
-        this.#reported = found;
+        this.#reported = { signins: found, installed: report.installed };
+        console.log(`this computer answered its check ${epoch}`);
         return;
       }
       if (status >= 400 && status < 500 && status !== 429) {

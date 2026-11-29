@@ -47,8 +47,9 @@ import { SourceRecordError } from "../../sources/src/schema";
 
 import {
   AGENT_FILES, AGENT_UNDEFINED, type AgentFile, agentFile, type AgentHooks, agentHooks,
-  type AgentMcp, agentMcp, agentPath, type McpServer,
+  type AgentMcp, agentMcp, agentPath, carriesHooks, type McpServer,
 } from "../../contract/src/agent-definition";
+import { type Hook, hookOf } from "./actions";
 import { OWNER, scopeOf, type Stamped, type StandingGrant } from "./authority";
 import type { Bodies, Placed, Placing } from "./bodies";
 import type { DoorUnits, ObjectReads } from "./door";
@@ -189,6 +190,7 @@ export interface LauncherNeeds extends Pick<DoorUnits, "door" | "sync">,
   readonly actions: {
     decideCommand(run: DecidedRun, origin: Origin | null,
                   asked: { readonly door: string; readonly request: unknown }, now: number): void;
+    hookTools(hook: Hook): { tools: string[] };
   };
   readonly admission: {
     numbers(): Tiers;
@@ -223,6 +225,9 @@ export interface LauncherNeeds extends Pick<DoorUnits, "door" | "sync">,
   /** The owner's devices' links: the places they are, and the commands down them. */
   readonly link: Pick<DeviceLink, "command" | "places">;
 }
+
+/** A run's ask as its caller makes it: what its agent's read adds is left out. */
+type Asked = Omit<Ask, "file" | "ranking" | "connectors" | "hooked">;
 
 export class Launcher implements RunHost {
   readonly #o: LauncherNeeds;
@@ -356,6 +361,11 @@ export class Launcher implements RunHost {
 
   devices(now: number): readonly DevicePlace[] {
     return this.#o.link.places(now);
+  }
+
+  ruled(engine: string): boolean {
+    const hook = hookOf(engine);
+    return hook !== null && this.#o.actions.hookTools(hook).tools.length > 0;
   }
 
   nextEpoch(): number {
@@ -525,7 +535,7 @@ export class Launcher implements RunHost {
    * with what came of it recorded (`#start`). Its id: a run that waits for its conversation's
    * live run is written `waiting` and starts from the lane, its turn come.
    */
-  async launch(read: AgentRead, ask: () => Omit<Ask, "file" | "ranking" | "connectors">):
+  async launch(read: AgentRead, ask: () => Asked):
       Promise<string> {
     const start = await this.#admit(read, ask, null, () => {});
     if (typeof start === "string") {
@@ -548,7 +558,7 @@ export class Launcher implements RunHost {
    * `unknown` and stops it. A fault of the start's own after the pass went on is a bug,
    * logged, since no pass is left to fail.
    */
-  async #laneLaunch(read: AgentRead, ask: () => Omit<Ask, "file" | "ranking" | "connectors">,
+  async #laneLaunch(read: AgentRead, ask: () => Asked,
                     waiting: string | null, taken: (run: string) => void): Promise<void> {
     const start = await this.#admit(read, ask, waiting, taken);
     if (typeof start === "string") {
@@ -566,7 +576,7 @@ export class Launcher implements RunHost {
    * at the etag it was read at), and its start built once, so a second send is the same start;
    * or the run's id alone when it does not start now (a retry's run, or one written waiting).
    */
-  async #admit(read: AgentRead, ask: () => Omit<Ask, "file" | "ranking" | "connectors">,
+  async #admit(read: AgentRead, ask: () => Asked,
                waiting: string | null, taken: (run: string) => void):
       Promise<string | SandboxStart> {
     const admission = await this.#o.door(() => {
@@ -579,7 +589,7 @@ export class Launcher implements RunHost {
       // one an owner's connector is sealed for bound to it, reached through the egress door.
       const kept = agentServers(read.mcp, this.#o.policy.read().document.egress);
       const bound = connectorsOf(kept.servers, this.#o.connections.egressible());
-      const admitted = this.runs.admit({ ...made, file, ranking,
+      const admitted = this.runs.admit({ ...made, file, ranking, hooked: carriesHooks(read.hooks),
                                          connectors: [...new Set(Object.values(bound))] },
                                        clock(), (chosen) =>
         this.#runConfig({ run: chosen.run, secret: chosen.secret,

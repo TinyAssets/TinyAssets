@@ -11,6 +11,7 @@ import { DEVICE_SOCKET_URL, type DeviceReport } from "../../contract/src/device"
 import { randomHex } from "../../contract/src/ids";
 import { verifyToken } from "../../contract/src/routing-mac";
 import { BINDING_HEADER } from "../../contract/src/socket-shape";
+import { served } from "../../sources/src/served";
 import type { Binding } from "../../contract/src/binding";
 import type { RunReceipt } from "../src/runs";
 import type { Gated } from "./gateway-support";
@@ -64,12 +65,16 @@ export async function attach(r: Gated, device: string): Promise<Link> {
   return { ws, frames, check: frames[1]!["epoch"] as number };
 }
 
-/** The device's report of its attach's check: Claude Code signed in, and `runs` it holds. */
+/**
+ * The device's report of its attach's check: Claude Code signed in, every engine installed
+ * and hooks carried (a device that takes any run), and `runs` it holds.
+ */
 export function report(r: Gated, device: string, link: Link,
                 extra: Partial<DeviceReport> = {}) {
   return r.stub.deviceReport(keyed(r, device), {
     epoch: link.check, capacity: 4, runs: [],
-    signins: [{ engine: "claude-code", signed_in: true }], ...extra });
+    signins: [{ engine: "claude-code", signed_in: true }],
+    installed: [...served().keys()], hooks: true, ...extra });
 }
 
 /**

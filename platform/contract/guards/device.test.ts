@@ -1,13 +1,16 @@
 /**
  * The device report's byte bound (`device.ts` `DEVICE_REPORT_MAX`) is derived from the bounds
  * a report is held to, never a copy: each run's width from `RUN_ID`'s grammar, each sign-in's
- * from `SOURCE_ID`'s, and their counts from `RUNS_CEILING` and `ENGINE_SIGNINS`. So a report a
+ * and installed engine's from `SOURCE_ID`'s, and their counts from `RUNS_CEILING` and
+ * `ENGINE_SIGNINS`. So a report a
  * device may send always fits the doors' cap, whatever those bounds become.
  */
 import { describe, expect, it } from "vitest";
 
 import { RUNS_CEILING } from "../src/control.ts";
-import { DEVICE_REPORT_MAX, REPORT_RUN_BYTES, REPORT_SIGNIN_BYTES } from "../src/device.ts";
+import {
+  DEVICE_REPORT_MAX, REPORT_ENGINE_BYTES, REPORT_RUN_BYTES, REPORT_SIGNIN_BYTES,
+} from "../src/device.ts";
 import { RUN_ID } from "../src/ids.ts";
 import { ENGINE_SIGNINS, RUN_ID_CHARS } from "../src/limits.ts";
 import { SOURCE_ID, SOURCE_ID_CHARS } from "../src/text.ts";
@@ -31,6 +34,7 @@ describe("the device report's byte bound", () => {
                                                    epoch: Number.MAX_SAFE_INTEGER }).length + 1);
     expect(REPORT_SIGNIN_BYTES).toBe(JSON.stringify({ engine: "e".repeat(SOURCE_ID_CHARS),
                                                       signed_in: false }).length + 1);
+    expect(REPORT_ENGINE_BYTES).toBe(JSON.stringify("e".repeat(SOURCE_ID_CHARS)).length + 1);
   });
 
   it("holds a report at every bound's ceiling, at every field's widest", () => {
@@ -40,6 +44,8 @@ describe("the device report's byte bound", () => {
         ({ engine: "e".repeat(SOURCE_ID_CHARS), signed_in: false })),
       runs: Array.from({ length: RUNS_CEILING }, () =>
         ({ run_id: `run_${"f".repeat(RUN_ID_CHARS - 4)}`, epoch: Number.MAX_SAFE_INTEGER })),
+      installed: Array.from({ length: ENGINE_SIGNINS }, () => "e".repeat(SOURCE_ID_CHARS)),
+      hooks: false,
     };
     // Every field at its widest, capacity among them: the bound is tight at its ceiling, but
     // for the comma each array's last entry does not take.
@@ -48,6 +54,6 @@ describe("the device report's byte bound", () => {
     expect(new TextEncoder().encode(JSON.stringify(report)).byteLength)
       .toBeLessThanOrEqual(DEVICE_REPORT_MAX);
     expect(DEVICE_REPORT_MAX).toBeGreaterThanOrEqual(RUNS_CEILING * REPORT_RUN_BYTES
-      + ENGINE_SIGNINS * REPORT_SIGNIN_BYTES);
+      + ENGINE_SIGNINS * (REPORT_SIGNIN_BYTES + REPORT_ENGINE_BYTES));
   });
 });

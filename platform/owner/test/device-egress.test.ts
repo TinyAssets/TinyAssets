@@ -187,3 +187,23 @@ describe("a device's run's sync", () => {
       .toBe(SANDBOX_ONLY);
   });
 });
+
+describe("a device's refusal of its run", () => {
+  for (const code of ["device_hooks_owed", "engine_not_installed", "agent_missing"]) {
+    it(`repeats ${code} as the run's error, and tells the owner in a computer's words`,
+       async () => {
+      const r = await gated();
+      const { device, start, secret } = await deviceRun(r);
+      const binding = asRun(r, token("device", device, secret), start.run);
+      await r.stub.runEvents(binding, { frames: [{ seq: 1, at: 1_800_000_000,
+                                                   event: { type: "ta.refused", code } }],
+                                        end: { exit_code: 1 } });
+      expect(await r.stub.agentStatus(r.bind(), { run_id: start.run }))
+        .toMatchObject({ state: "failed", error: code });
+      const told = (await r.stub.noticeList(r.bind())).notices
+        .filter((notice) => notice.type === "run_refused").map((notice) => notice.detail);
+      expect(told).toEqual([`desk: a run on your computer was refused before its engine ` +
+        `started (${code}): the computer could not run it as its report said. The run says why.`]);
+    });
+  }
+});

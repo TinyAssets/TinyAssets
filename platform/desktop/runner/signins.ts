@@ -67,6 +67,11 @@ export async function signedIn(layout: DeviceLayout, rec: Served): Promise<boole
   }
 }
 
+/** Each engine whose record's pinned CLI is installed here (`engineBin`), in records' order. */
+export function installed(layout: DeviceLayout): string[] {
+  return [...served().values()].filter((rec) => existsSync(layout.bin(rec))).map((rec) => rec.id);
+}
+
 /** Every signing engine's sign-in here, in the records' order; a check that fails is out. */
 export async function signins(layout: DeviceLayout): Promise<Signin[]> {
   const found: Signin[] = [];
