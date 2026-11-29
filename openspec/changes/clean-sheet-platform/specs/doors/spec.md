@@ -115,11 +115,15 @@ A profile SHALL be data (`contract/profiles.json`) listing table tools in the ta
 - **THEN** it is answered `403` "outside client revoked"
 
 ### Requirement: Each profile names the instructions its callers are told
-`/mcp` SHALL tell each caller the MCP `instructions` its profile names (`contract/profiles.json`, `instructions`), as the owner object answers them with its tools (`toolProfile`): the `custom` profile, the `AGENTS.md` of the agent the caller acts as, its bytes as stored, where its grant reads files outside any command center (the owner and a full grant), and none where the file is absent; the `directory` profile, its fixed text, which names only the table's tools and no path of the starter's, never another vendor's tool, never "always", says nothing of the cutover's import (the importer's `README.md` alone explains the move), and asks no agent to save to its own memory or install anything; a run's door, none, since its engine reads its agent's `AGENTS.md` as its own instruction file. An `AGENTS.md` past `DEFINITION_BYTES_MAX` SHALL be refused `result_too_large`, and one that is not UTF-8 `agent_file_invalid`, never cut.
+`/mcp` SHALL tell each caller the MCP `instructions` its profile names (`contract/profiles.json`, `instructions`), as the owner object answers them (`instructionsRead`), read only for a request whose answer carries them (`initialize`, `server/discover`): the `custom` profile, the `AGENTS.md` of the agent the caller acts as, its bytes as stored, where its grant reads files outside any command center (the owner and a full grant), and none where the file is absent; the `directory` profile, its fixed text, which names only the table's tools and no path of the starter's, never another vendor's tool, never "always", says nothing of the cutover's import (the importer's `README.md` alone explains the move), and asks no agent to save to its own memory or install anything; a run's door, none, since its engine reads its agent's `AGENTS.md` as its own instruction file. An `AGENTS.md` that cannot be told (not UTF-8, past `DEFINITION_BYTES_MAX`, or a folder) SHALL be told as none, never cut or half-read, and the owner told once a version (the notice `instructions_unserved`); no tool, call or `/api` request SHALL be refused for it. A tool call and the `/api` door SHALL read no instructions.
 
 #### Scenario: The owner's own main agent connects
 - **WHEN** an outside client with a full grant on the `custom` profile connects
 - **THEN** its `instructions` are its agent's `AGENTS.md`, and an edit of that file is what its next connection is told
+
+#### Scenario: The owner's AGENTS.md is not UTF-8
+- **WHEN** the owner's own main agent connects, lists its tools and calls one, and an API key calls `/api`
+- **THEN** it is told no `instructions`, its tools are listed and its call and the `/api` call answered, and the owner has one notice of that version of the file
 
 #### Scenario: A run's engine connects
 - **WHEN** a run's engine connects to its own door

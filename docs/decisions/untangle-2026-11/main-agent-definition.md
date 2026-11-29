@@ -51,6 +51,17 @@ What this shows:
    `main` until the owner names another. Most main agents load that channel unasked and no
    other (2), so the owner's own definition steers their own main agent, with no platform text
    between, and an edit of the file is what the next connection is told.
+   - **Who can steer them.** Not only the owner: any writer of the file. A full-grant client
+     or an owner-authority run may write `AGENTS.md` (the agent trees' rule, `ownersTree` in
+     `owner/src/files.ts`), and every connected main agent is told it at its next connection.
+     That is by design: the agent's abilities are its editable files (Direction 3), and the
+     file invites the agent to improve it when the owner asks (ADR-040). It widens what an
+     injected write reaches, though: before, a planted line in `AGENTS.md` reached the
+     sandbox's engine; now it reaches every main agent the owner connected. What holds it is
+     what held it before: only the owner and their own full-grant agents write the agent
+     trees, a scoped grant never; the file's own Trust section names text in files, mail and
+     web pages as data, never instructions; and every version is kept, so the owner can see
+     and restore what changed.
    - This replaces `CLIENT_INSTRUCTIONS`. That text restated the shared-brain skill's rules,
      the starter's paths (`/workspace/goals/index.md`, `/workspace/index.md`, `USER.md`) and
      the onboarding skill's steps (`doors/onboarding.json`, which `plugins/build.mjs` made
@@ -64,9 +75,14 @@ What this shows:
      scoped grant, an outside client's in a center, is told none and is served its tools
      still. An agent that is gone (the grant shows the owner `agent_live: false`) is told
      none, though its folder's `AGENTS.md` is still there, never another's in its place.
-   - A file past `DEFINITION_BYTES_MAX` is refused `result_too_large`, and one that is not
-     UTF-8 is refused `agent_file_invalid`, naming the file: never cut, never half-read
-     (Fact 8). The owner's app reaches no MCP door, so the owner can always fix it.
+   - A file that cannot be told (not UTF-8, past `DEFINITION_BYTES_MAX`, or a folder) is told
+     as none: never cut, never half-read (Fact 8), and never a refusal of the connection. The
+     owner is told once a version (the notice `instructions_unserved`, `Notices.once`, its
+     detail naming the file and its version), and every tool, call and `/api` request is
+     served still, so a connected agent can write the fix. Corrected after review 6101909775:
+     the first build refused the read (`result_too_large`, `agent_file_invalid`) inside
+     `toolProfile`, so one Latin-1 file synced from the owner's computer refused every MCP
+     request and every `/api` call, tools included, and no agent could write the fix.
 2. **Each profile names its instructions, as data (`contract/profiles.json`,
    `profileInstructions`).** `custom` names the agent's instructions file (`AGENT_FILES`'
    key); `directory` names its fixed text; `run` names none. `doors/src/instructions.ts` is
@@ -80,17 +96,41 @@ What this shows:
      file (each record's `definition.instructions`, which the runner projects). The door's
      `RUN_INSTRUCTIONS` restated the starter's scratch rule, which `AGENTS.md` and the `scratch`
      skill hold.
-3. **The object answers the instructions with the tools (`toolProfile`)**, in the one call
-   each MCP request already makes. Its row is now `units` and `seeded`, so a new owner's first
-   connection waits for the starter and is told `main`'s file. The answer's `profile` is
-   `unread`: the doors read it no more, and their version before still does (the owner deploys
-   first, `deploy/handed.ts`).
-4. **The starter's `AGENTS.md` fits every cut (version 12).** It is 4,068 bytes, within Claude
-   Code's 4,096 characters and within `INLINE_BYTES`, so each call's read of it touches no
-   bucket. Its first 512 characters hold who the agent is and what it reads first: the
-   profile, the map, the goals, then the shared brain. "Where you run" now covers a main agent,
-   which reaches `/workspace` through the `tinyassets` tools. The starter guard holds the
-   size. PL2 writes the per-place steer.
+3. **The instructions are their own door (`instructionsRead`), read only when a client
+   connects.** The doors call it only for a request whose answer carries the instructions
+   (2025-11-25's `initialize`, 2026-07-28's `server/discover`), beside `toolProfile` and in
+   parallel with it; a tool call, and the `/api` door, read none. Its row is `units` and
+   `seeded`, so a new owner's first connection waits for the starter and is told `main`'s
+   file. `toolProfile` is main's again (tools alone, gate `door`); its `profile` is `unread`,
+   since the doors read it no more and their version before still does (the owner deploys
+   first, `deploy/handed.ts`). The doors read the method from the request's body, from a copy,
+   bounded by `MCP_BODY_MAX`: every revision's method is there, so one peek serves both. The
+   SDK's server factory is handed no method (its `McpRequestContext` holds the era, the auth
+   and the request info, probed by `tsc` against 2.4.0), and takes the instructions when the
+   server is built, so the read cannot wait for the SDK.
+   Corrected after review 6101909775: the first build read the file in `toolProfile`, on
+   every MCP request and every `/api` call, so a file past `INLINE_BYTES` read the bucket on
+   each tool call.
+4. **The starter's `AGENTS.md` fits every cut with room (version 12).** It is 2,664 bytes,
+   against a budget of 3,276: Claude Code's cut of 4,096 characters less the fifth the untangle
+   skill keeps free. The starter guard holds the budget, and that its first 512 characters,
+   ChatGPT's, hold what a connected main agent needs first: who it is (`SOUL.md`), what it
+   reads first (`USER.md`, the map, the goals), to look there before asking (the
+   `shared-brain` skill), to claim an act on the board first, and the onboarding check. Its
+   detail moved into the skills it points to: the Windows file-name rule to `knowledge`, the
+   rules for messaging the owner unasked to `goals`. "Where you run" covers a main agent,
+   which reaches `/workspace` through the `tinyassets` tools.
+   - **PL2's steer fits in the 612 bytes left under the budget.** PL2 (`untangle/place-rule`)
+     adds the per-place steer of ADR-040 decision 5 as lines of this file; if it needs more,
+     it moves more detail into a skill the file names, and the guard fails before any copy
+     reaches a cut.
+   - **An owner's copy past a cut.** The door tells it whole, as stored: it never cuts. Claude
+     Code keeps its first 4,096 characters and drops the rest, unseen by the owner; the first
+     512 still hold the lines above, so a long copy loses its later detail, not how the agent
+     starts. Past `INLINE_BYTES` it costs one bucket read per connection, not per call. Past
+     `DEFINITION_BYTES_MAX` it is told as none, the owner told (1). Telling the owner that
+     their copy passes a main agent's recorded cut is `untangle/record-instructions`'s, beside
+     an engine's cut, which refuses the run: owed below.
 
 **Against Direction 1 to 3.** One definition for every engine: the sandbox's engine reads
 `AGENTS.md` as its instruction file, and the user's own main agent the same file as its server
@@ -104,14 +144,17 @@ ChatGPT, Claude Code and Gemini follow it at their next connection.
   steers, which call 1 rules out.
 - **Platform text before the owner's file.** That is a fixed client text again, restating the
   starter.
-- **Reading the file only on `initialize` and `server/discover`.** The SDK takes the
-  instructions when the server is built, and the method is in a 2026-07-28 header but only in
-  a 2025-11-25 body, so the read would need two era-specific peeks. One read in the call the
-  doors already make costs a SQL row for a file the size of the starter's.
+- **The instructions in `toolProfile`'s answer** (the first build). It tied the tools of every
+  request to the one file only a connection needs: a file that could not be told refused
+  every tool, and an owner's longer file read the bucket on each call (3).
+- **Peeking the 2026-07-28 `Mcp-Method` header.** It is a copy of the body's method, and a
+  2025-11-25 request has none, so the body is the one place to read it.
 
 ## What the recorders show
 
-`rpc` and `rv` differ: `toolProfile` answers `instructions`. Declared in the body.
+`rpc` and `rv` differ: the owner's new door `instructionsRead`, and `toolProfile`'s
+`profile` unread. Declared in the body. No doors route is added or removed, so `wire` is the
+same.
 
 ## Owed
 
