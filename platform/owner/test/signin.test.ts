@@ -656,14 +656,15 @@ describe("the runs lane's own read of the switches", () => {
     await writeControl(env.CONTROL, { ...OPEN, tiers: { free: 5 },
                                       signins: { "claude-code": false } });
     expect(await laneRuns(r, "main")).toHaveLength(1);
-    expect((await r.stub.noticeList(r.bind())).notices.map((notice) => notice.detail))
-      .toContainEqual(expect.stringContaining("signin_off"));
-    // Switched back on, then off with a typo: the switch doesn't read, so it is off, never the
-    // copy's on, though Claude Code's record's verdict allows it.
+    expect((await r.stub.noticeList(r.bind())).notices.map((notice) => notice.type))
+      .toContain(PLACE_WAITING);
+    // Switched back on, the run that waited and the next schedule's run on it; then off with a
+    // typo: the switch doesn't read, so it is off, never the copy's on, though Claude Code's
+    // record's verdict allows it.
     await writeControl(env.CONTROL, { ...OPEN, signins: { "claude-code": true } });
-    expect(await laneRuns(r, "main")).toHaveLength(2);
+    expect(await laneRuns(r, "main")).toHaveLength(3);
     await writeControl(env.CONTROL, { ...OPEN, signins: { "claude-code": "off" } });
-    expect(await laneRuns(r, "main")).toHaveLength(2);
+    expect(await laneRuns(r, "main")).toHaveLength(3);
     expect(JSON.parse((await r.sql("SELECT text FROM control_kept"))[0]!.text as string))
       .toMatchObject({ signins: false });
   });

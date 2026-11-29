@@ -184,6 +184,26 @@ describe("the owner's metered choices", () => {
     }
   });
 
+  it("starts a run its switched-off plan held once a door hands the record that turns it on, " +
+     "nothing else changed", async () => {
+    const r = await gated();
+    await claudePlan(r);
+    await defineAgent(r.stub, r.bind(), "worker", CLAUDE);
+    const kept = await env.CONTROL.get(CONTROL_KEY);
+    await writeControl(env.CONTROL, signinRecord([]));
+    try {
+      const waiting = await ownerWaits(r.stub, r.bind({ control: signinRecord([]) }), "worker");
+      // A read hands the record with the switch on: the kept copy rings the run, and the lane
+      // is due, with no write of the owner's.
+      await writeControl(env.CONTROL, signinRecord());
+      await r.stub.noticeList(r.bind({ control: signinRecord() }));
+      await drainDue(r.stub);
+      expect(await status(r, waiting)).toMatchObject({ engine: "claude-code", state: "running" });
+    } finally {
+      await writeControl(env.CONTROL, kept);
+    }
+  });
+
   it("forgets a deleted agent's key pin and fallback for the agent recreated under its name, " +
      "the owner told, and a rename away clears its pin as a delete does", async () => {
     const r = await gated();

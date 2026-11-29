@@ -1408,7 +1408,9 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
       // A changed record is due on the lane: its first numbers, a new owner's seed waited for;
       // its sign-in switches, a run held for a place (rung by migration 37's triggers).
       if (before !== given.control) {
-        queueMicrotask(() => void this.#schedule.sync());
+        queueMicrotask(() => {
+          this.#schedule.sync().catch(() => console.error("the schedule's sync failed"));
+        });
       }
     }
     return held;

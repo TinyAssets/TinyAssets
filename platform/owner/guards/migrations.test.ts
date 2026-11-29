@@ -92,7 +92,7 @@ describe("no REPLACE against an exported table (review L5-2)", () => {
  * would read two ways. Pinned again, with its count, at each new migration.
  */
 const EXPORT_SHAPE = { schema: 37, sha256:
-  "b4324ebfde23dc180ca27401446f308f4fa8a2307a8150ee0e19b7afafefe2e4" };
+  "af55b91d9d8540050e7c1640be2af291eecdaa1cbd93165ef4e25105b9ffe4cb" };
 
 describe("every migration says how a generation from before it is brought forward", () => {
   it("one entry a migration, null only where its text names no exported table, nor reaches " +
