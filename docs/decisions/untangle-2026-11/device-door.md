@@ -185,8 +185,9 @@ run's secret". Both need a run live at a device, which only PL5 makes:
 - [ ] The commands down the link (launch, cancel, the sign-in check), each with its caller
   (`untangle/device-runner`).
 
-The desktop app's side of the pairing is owed in `desktop-app.md`, its line corrected here to
-name its own branch (`untangle/desktop-pairing`): PL4 built the doors and the object's half.
+- [ ] The desktop app's side of the pairing: it asks on its first-party token, opens
+  `verification_uri_complete`, polls at `interval`, keeps the device key in the app's keychain
+  (`safeStorage`) and its socket with a 30 s ping (`untangle/desktop-pairing`).
 
 ## How it was proved
 
