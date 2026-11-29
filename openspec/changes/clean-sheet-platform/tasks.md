@@ -841,9 +841,9 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
   - [ ] PL6, the desktop app before the cutover (founder, 2026-11-28): the Electron app
     (`platform/desktop/`) hosts the runner, Morphy-like; its sign-in through the platform's auth
     session (Step 19's desktop shell twin, list3 P33, moves here; done with the shell and its
-    read-only window in `untangle/desktop-app`, `desktop-app.md`); pairing, keep-awake by the
-    owner's setting, folder grants one at a time and the release, each owed there with its
-    branch.
+    read-only window in `untangle/desktop-app`, `desktop-app.md`); pairing (done in
+    `untangle/desktop-pairing`, `desktop-pairing.md`); keep-awake by the owner's setting,
+    folder grants one at a time and the release, each owed there with its branch.
   - [ ] PL7, unattended work placed by the rule: schedules and mail to the owner's own
     agents offered to main agents by the unattended orders, `due`, an unread delivery offered
     on at its `due`, a device-only source waiting with one catch-up for the newest missed time
