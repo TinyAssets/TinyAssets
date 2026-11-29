@@ -22,9 +22,10 @@
  * 7. Sign-up: an owner the directory has no record of is admitted by the platform, its
  *    explicit admit (`bindPlatformFor`, `admissionSet`), and then recorded; a fresh object
  *    is pending until then and refuses every door (`owner/src/admission.ts`).
- * 8. An outside client: the grant, its props holding the sign-in's time. The owner's
- *    app: `sessionOpen` at the sign-in's time, the session cookie set on the redirect,
- *    and the grant.
+ * 8. An outside client: the grant, its props holding the sign-in's time. A first-party
+ *    app: the grant, and when its redirect is on the one public origin (the owner's web
+ *    app, `sessionLandsAt`), `sessionOpen` at the sign-in's time and the session cookie set
+ *    on the redirect.
  *
  * No number of ours bounds a sign-in. A metadata document the provider
  * fetches for a `client_id` is bounded by the provider itself: public https URLs only,
@@ -63,7 +64,7 @@ import { authorizationServer } from "./oauth";
 import { answered, asRedirect } from "./refused";
 import { replaceInstallation } from "./revoke";
 import { boundedText, mediaType, plain, randomToken, redirect, TOO_LARGE } from "./kit";
-import { sessionCookie } from "./session";
+import { sessionCookie, sessionLandsAt } from "./session";
 import { type SignIn, type Upstream, upstreamOf } from "./upstream";
 
 interface Verifier {
@@ -324,8 +325,8 @@ export async function callback(request: Request, env: DoorsEnv): Promise<Respons
 
 /**
  * A verified sign-in's grant: the erased owner refused, the platform gate its client needs,
- * a new owner admitted, then the grant (and, for the owner's app, its session). A refusal on
- * the way is the client's redirect (`asRedirect`).
+ * a new owner admitted, then the grant (and, for the owner's web app, its session). A
+ * refusal on the way is the client's redirect (`asRedirect`).
  */
 async function granting(env: DoorsEnv, oauth: OAuthHelpers, upstream: Upstream,
                         original: AuthRequest, headers: Headers, signedIn: SignIn):
@@ -363,15 +364,20 @@ async function granting(env: DoorsEnv, oauth: OAuthHelpers, upstream: Upstream,
       requireFresh(gate, "admit");
       await admit(env, owner);
     }
-    const { binding, stub } = await bindSignIn(env, signedIn);
-    const { session } = await stub.sessionOpen(binding);
+    let session: string | null = null;
+    if (sessionLandsAt(original.redirectUri)) {
+      const { binding, stub } = await bindSignIn(env, signedIn);
+      ({ session } = await stub.sessionOpen(binding));
+    }
     const props: AppProps = { kind: "app", owner };
     // Each device keeps its own grant: the app on a phone and in a browser stay signed in
     // together, and sign-out revokes the presented token's grant alone (`app.ts`).
     const { redirectTo } = await oauth.completeAuthorization({
       request: original, userId: owner, metadata: {}, scope, props,
       revokeExistingGrants: false });
-    headers.append("Set-Cookie", sessionCookie(session));
+    if (session !== null) {
+      headers.append("Set-Cookie", sessionCookie(session));
+    }
     return redirect(redirectTo, headers);
   }
   throw new Error("an authorization's resource and client crossed after consent");

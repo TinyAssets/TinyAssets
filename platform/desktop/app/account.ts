@@ -15,7 +15,7 @@ import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import { net, safeStorage } from "electron";
 
 import { APP_RESOURCE } from "../../contract/src/identity.ts";
-import { begin, renew, SignInFailed, type Signing, type Tokens } from "./signin.ts";
+import { begin, renew, SignInEnded, type Signing, type Tokens } from "./signin.ts";
 
 /** An answer of the owner surface that refused, in the doors' own words. */
 export class Refused extends Error {
@@ -33,6 +33,14 @@ async function keychain(): Promise<boolean> {
     && (process.platform !== "linux" || safeStorage.getSelectedStorageBackend() !== "basic_text");
 }
 
+/**
+ * What the window says when the kept sign-in could not be opened: the keychain's entry for the
+ * app reset or removed, the profile moved to a computer whose keychain key differs, or the file
+ * cut short. The file is removed, so the app opens signed out, never failing at every launch.
+ */
+export const FORGOTTEN = "The sign-in kept on this computer could not be read, so it was " +
+  "forgotten. Sign in again.";
+
 /** The sign-in held: its refresh token, and an access token once one is issued or renewed. */
 interface Held {
   readonly access_token: string | null;
@@ -42,38 +50,55 @@ interface Held {
 export class Owner {
   /** Whether the sign-in is kept across restarts, in the keychain. */
   readonly kept: boolean;
+  /** `FORGOTTEN` when a kept sign-in could not be read at the app's start, else null. */
+  readonly forgotten: string | null;
   readonly #file: string;
   #held: Held | null;
   #signing: Signing | null = null;
   #renewing: Promise<string> | null = null;
 
-  private constructor(kept: boolean, file: string, held: Held | null) {
+  private constructor(kept: boolean, file: string, held: Held | null,
+                      forgotten: string | null) {
     this.kept = kept;
+    this.forgotten = forgotten;
     this.#file = file;
     this.#held = held;
   }
 
   /**
    * The owner's sign-in kept at `file`, if any. It is renewed at the first read, so the app
-   * opens with no network; a kept sign-in the doors refuse then (a sign-out elsewhere, or a
-   * revoke in the owner's app) is forgotten.
+   * opens with no network; a kept sign-in the doors no longer know then (a sign-out elsewhere,
+   * or a revoke in the owner's app) is forgotten. One the keychain cannot open is forgotten
+   * here (`FORGOTTEN`), and one sealed under a key the system has since rotated is sealed again
+   * at once.
    */
   static async open(file: string): Promise<Owner> {
     const kept = await keychain();
     if (!kept) {
-      return new Owner(false, file, null);
+      return new Owner(false, file, null, null);
     }
     let sealed: Buffer;
     try {
       sealed = await readFile(file);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-        return new Owner(true, file, null);
+        return new Owner(true, file, null, null);
       }
       throw error;
     }
-    const { result } = await safeStorage.decryptStringAsync(sealed);
-    return new Owner(true, file, { access_token: null, refresh_token: result });
+    let opened: { result: string; shouldReEncrypt: boolean };
+    try {
+      opened = await safeStorage.decryptStringAsync(sealed);
+    } catch {
+      await rm(file, { force: true });
+      return new Owner(true, file, null, FORGOTTEN);
+    }
+    const owner = new Owner(true, file, { access_token: null, refresh_token: opened.result },
+                            null);
+    if (opened.shouldReEncrypt) {
+      await owner.#keep(opened.result);
+    }
+    return owner;
   }
 
   get signedIn(): boolean {
@@ -142,7 +167,8 @@ export class Owner {
 
   /**
    * The access token renewed, once for every read that needed it at once: a refresh token is
-   * spent by its renewal.
+   * spent by its renewal. Only a sign-in the doors no longer know is forgotten; any other
+   * refusal, like a network failure, leaves it kept for the next read.
    */
   async #renewed(held: Held): Promise<string> {
     this.#renewing ??= (async () => {
@@ -151,7 +177,7 @@ export class Owner {
         await this.#hold(tokens);
         return tokens.access_token;
       } catch (error) {
-        if (error instanceof SignInFailed) {
+        if (error instanceof SignInEnded) {
           await this.#forget();
         }
         throw error;
@@ -165,11 +191,15 @@ export class Owner {
   async #hold(tokens: Tokens): Promise<void> {
     this.#held = tokens;
     if (this.kept) {
-      const next = `${this.#file}.next`;
-      await writeFile(next, await safeStorage.encryptStringAsync(tokens.refresh_token),
-                      { mode: 0o600 });
-      await rename(next, this.#file);
+      await this.#keep(tokens.refresh_token);
     }
+  }
+
+  /** The refresh token sealed by the keychain at `file`, replacing it whole. */
+  async #keep(refreshToken: string): Promise<void> {
+    const next = `${this.#file}.next`;
+    await writeFile(next, await safeStorage.encryptStringAsync(refreshToken), { mode: 0o600 });
+    await rename(next, this.#file);
   }
 
   async #forget(): Promise<void> {

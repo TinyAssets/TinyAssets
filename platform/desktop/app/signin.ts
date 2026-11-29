@@ -33,7 +33,16 @@ export interface Signing {
 
 /** A sign-in that did not finish, in words the window shows as they are. */
 export class SignInFailed extends Error {
-  override readonly name = "SignInFailed";
+  override readonly name: string = "SignInFailed";
+}
+
+/**
+ * A sign-in the doors no longer know: its refresh token revoked, expired or spent, which the
+ * token endpoint answers `invalid_grant` (RFC 6749 §5.2). Any other refusal (a `5xx`, a `429`,
+ * the maintenance gate's `503`) leaves the grant as it was.
+ */
+export class SignInEnded extends SignInFailed {
+  override readonly name = "SignInEnded";
 }
 
 const TOKEN_URL = `${ORIGIN}/oauth/token`;
@@ -61,7 +70,8 @@ async function tokens(form: Record<string, string>): Promise<Tokens> {
       || typeof body["refresh_token"] !== "string") {
     const said = typeof body["error_description"] === "string" ? body["error_description"]
       : typeof body["error"] === "string" ? body["error"] : `status ${answer.status}`;
-    throw new SignInFailed(`TinyAssets refused the sign-in: ${said}.`);
+    const Failure = body["error"] === "invalid_grant" ? SignInEnded : SignInFailed;
+    throw new Failure(`TinyAssets refused the sign-in: ${said}.`);
   }
   return { access_token: body["access_token"], refresh_token: body["refresh_token"] };
 }

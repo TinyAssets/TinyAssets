@@ -104,11 +104,30 @@ Electron 45.3.2 (2026-11-13) is the newest release at least two weeks old; 45.5.
 - **What the token can do.** A native request carries no `Origin`, so no owner session rides it
   (`doors/src/session.ts`): the app reads the owner surface and widens nothing. Editing an
   agent's files stays in the owner's web app (Direction 3), which the window opens.
+- **No session in the owner's browser.** A first-party sign-in opens the owner's session and
+  sets its `__Host-ta-owner` cookie only when its redirect is on the one public origin
+  (`session.ts` `sessionLandsAt`), so the desktop app's sign-in opens none: a session it could
+  never present or close would outlive its sign-out (`app.ts` `signOut` closes the presented
+  session only), and in a browser already holding the web app's it would replace that cookie,
+  so the web app's sign-out would close the desktop's session and leave its own open (review
+  round 1). Chosen over the two other shapes the review named: `ours(redirectUri)` is the
+  apex and every subdomain, wider than the cookie serves, since `sessionOf` takes it only from
+  an `Origin` byte-equal to the one origin, and `__Host-` binds it to that host; a field of the
+  first-party table would be a second statement of what each client's redirect already says,
+  free to disagree with it. The rule is the cookie's own, beside its other rules.
 - **Keeping the sign-in.** Electron's `safeStorage` keeps it in the OS keychain (macOS Keychain,
   Windows DPAPI, the Linux desktop's secret store); its synchronous calls are deprecated and
   leave in Electron 46, so the async ones are used; on Linux with no secret store it falls back
   to `basic_text`, "a hardcoded plaintext password" [E5], so there the sign-in is not kept and
-  the window says so.
+  the window says so. A kept sign-in the keychain cannot open (its entry reset or removed, a
+  profile moved to a computer whose key differs, a file cut short) is removed and the app opens
+  signed out, saying so; one whose seal `decryptStringAsync` says to renew (`shouldReEncrypt`,
+  a rotated key [E5]) is sealed again at once. A keychain that refuses once (a denied prompt)
+  costs the owner one sign-in, never an app that cannot start.
+- **Renewal.** Only the token endpoint's `invalid_grant` means the doors no longer know the
+  refresh token (RFC 6749 §5.2 [R2]: "invalid, expired, revoked"), so only it forgets the kept
+  sign-in (`signin.ts` `SignInEnded`); every other refusal (a `5xx`, a `429`, the maintenance
+  gate's `503`) keeps it and the window shows the doors' words, as a network failure does.
 - **The network.** Every request goes through `net.fetch`, Chromium's stack: "Automatic
   management of system proxy configuration, support of the wpad protocol and proxy pac
   configuration files" [E6], as the owner's browser has.
@@ -128,9 +147,12 @@ Electron 45.3.2 (2026-11-13) is the newest release at least two weeks old; 45.5.
 - The end-to-end test (`test/app.e2e.mjs`, `npm run test:app -w desktop`) runs the real app in
   Electron through Playwright, signing in at the real doors in workerd. The harness that starts
   the doors moved out of the owner app's test into `doors/test/e2e-doors.mjs`, which both use. A
-  second Electron process stands in for the owner's browser. It runs with no display and without
-  Chromium's OS sandbox (a root user and a CI runner's user namespaces refuse it); the window's
-  renderer sandbox is unchanged. 45 s on the build host. It is a `platform-checks` leg.
+  second Electron process, on a profile of its own, stands in for the owner's browser. It runs
+  with no display and without Chromium's OS sandbox (a root user and a CI runner's user
+  namespaces refuse it); the window's renderer sandbox is unchanged. No CI runner has a
+  keychain, so the kept sign-in's runs load a stand-in for `safeStorage` into the app's main
+  process before its entry (`test/keychain.cjs`, by Electron's `-r`): the app holds no test
+  hook. 45 s on the build host. It is a `platform-checks` leg.
 - The guards (`guards/security.test.ts`, `npm run test:guards -w desktop`) hold Electron's
   security checklist [E8] in the source: no switch turns a protection off, the page makes no
   markup from text, and nothing loads or hands the system an address the app did not build. A
@@ -159,17 +181,27 @@ Electron 45.3.2 (2026-11-13) is the newest release at least two weeks old; 45.5.
   `DESKTOP_REDIRECT`.
 - The doors: `config.ts` `FIRST_PARTY_REDIRECTS`, the one table of first-party clients, and
   `firstPartyClient(id)`, which every check that asked `FIRST_PARTY_CLIENTS.includes` now asks;
-  `doors.ts` serves each client's document from it.
+  `doors.ts` serves each client's document from it. `authorize.ts` `granting` opens the owner's
+  session only where `session.ts` `sessionLandsAt` says the sign-in lands.
 - `platform/desktop/app/`: `signin.ts` (the loopback sign-in and renewal), `account.ts` (the
   sign-in the main process holds, kept in the keychain or not at all; reads of the owner
   surface, renewed once on `401`, one renewal for concurrent reads; sign-out through
   `session/close`, which ends this app's grant alone), `window.ts` (the window, its scheme, its
   lock-down, its calls answered only to its own page), `main.ts`, `preload.cjs`, `page/`.
-- Tests: the doors' (`app-routes.test.ts`, the desktop sign-in on a loopback port, its renewal
-  and its sign-out leaving the web app signed in; `hardening.test.ts`, each first-party document
-  and no MCP token for either), the desktop app's end to end and its guards.
+- Tests: the doors' (`app-routes.test.ts`, the desktop sign-in on a loopback port in the web
+  app's browser, opening no session and leaving the web app's cookie as it was, its renewal and
+  its sign-out leaving the web app signed in; `hardening.test.ts`, each first-party document, no
+  MCP token for either, and the desktop redirect on any port but no other host, path or
+  scheme), the desktop app's end to end (with no keychain, and with one: an unreadable kept
+  sign-in forgotten at launch, a kept one opening the app signed in, a rotated seal sealed
+  again, a transient refusal and the doors out of reach keeping it, a revoked one forgotten at
+  renewal) and its guards.
 - Mutations run: the loopback's state check removed fails the end-to-end test (a forged return
-  is taken); the desktop client dropped from the first-party table fails the three doors tests.
+  is taken); the desktop client dropped from the first-party table fails the three doors tests;
+  an unreadable kept sign-in thrown again at launch fails the keychain runs; every renewal
+  failure forgetting the sign-in fails three; `shouldReEncrypt` ignored fails one; no
+  `SignInEnded` fails the revoked one; the session opened for every first-party sign-in fails
+  the doors' desktop test and the end-to-end browser's cookie check.
 
 ## Untangle check
 
@@ -185,17 +217,24 @@ Found and fixed:
 - The window's page painted whichever view answer came back last, so a sign-in's failure could
   be painted over by an older answer (found by the test). Only the latest render paints, and a
   failure is kept until the owner's next act instead of being consumed by the first read.
+- Review round 1 (2053d6a2): every first-party sign-in opened an owner session, so the desktop
+  app's opened one in the owner's browser that it could never close, and could replace the web
+  app's cookie. The session now follows from where the sign-in lands (`sessionLandsAt`, above),
+  with no client named.
+- Review round 1: a kept sign-in the keychain could not open made the app exit at every launch,
+  and any refused renewal (a `503` too) forgot the kept sign-in. Now an unreadable one is
+  forgotten with the window saying so, and only `invalid_grant` forgets at renewal (above);
+  `shouldReEncrypt` is honoured. The desktop redirect's matching is pinned in the doors' tests.
+- The end-to-end test's stand-in browser ran on Electron's default profile, shared by every run
+  on the host, so a cookie another run left was in its jar (found by this round's cookie
+  check). It has a profile of its own.
 
 Left, with reasons:
 
-- A desktop sign-in opens an owner session and sets its cookie on the loopback redirect, in the
-  owner's browser, as every first-party sign-in does (`authorize.ts` `granting`). The app never
-  carries it, so it widens nothing; the row ends at its TTL. A special case for the desktop
-  client would be the one thing here that knows which first-party app it is.
 - The window's byte formatting is the owner app's `bytes` written again: the two pages are
   separate apps with no shared module, and the function has no reason to change with either.
-- The keychain path (a sign-in kept across restarts) runs on no CI runner, which has no secret
-  store; the test runs the no-keychain path (owed below).
+- The kept sign-in runs on CI against a stand-in keychain (`test/keychain.cjs`): a real one's
+  seal, and its refusals, are owed live below.
 
 ## Founder asks (none made; no spending, accounts or certificates in this PR)
 
@@ -230,9 +269,10 @@ Left, with reasons:
   and their concern deleted, and the site's desktop link (`WebSite/site-react/lib/site.ts`
   `desktopSource`, its brand-parity test) pointed at `platform/desktop/`, in the cutover's
   manifest (`untangle/shells-cutover`).
-- [ ] The kept sign-in, on a computer with a keychain: signed in, the app quit and opened again,
-  still signed in, and a sign-out leaving nothing in the keychain (`live:` the founder's first
-  run on their own computer).
+- [ ] The kept sign-in, on a computer with a real keychain: signed in, the app quit and opened
+  again, still signed in, the app's keychain entry removed and the app opening signed out and
+  saying so, and a sign-out leaving nothing in the keychain (`live:` the founder's first run on
+  their own computer).
 
 ## Sources
 
@@ -262,6 +302,8 @@ Left, with reasons:
 - [P1] https://playwright.dev/docs/api/class-electron (undated): "experimental support for
   Electron automation", Electron v21+.
 - [R1] https://www.rfc-editor.org/rfc/rfc8252 (October 2017).
+- [R2] https://www.rfc-editor.org/rfc/rfc6749#section-5.2 (October 2012): `invalid_grant`, "The
+  provided authorization grant ... or refresh token is invalid, expired, revoked".
 - [T1] https://v2.tauri.app/concept/process-model/ (undated).
 - [T2] https://v2.tauri.app/develop/sidecar/ (undated).
 - [T3] https://v2.tauri.app/plugin/updater/ (undated).

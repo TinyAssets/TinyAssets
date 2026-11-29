@@ -7,6 +7,8 @@
  * the tool table's names, and the owner calling a table tool as itself. Each takes only the
  * owner's first-party token, and each widening the owner's session.
  */
+import { env } from "cloudflare:workers";
+
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { beforeEach, describe, expect, it } from "vitest";
 
@@ -17,10 +19,11 @@ import { NAVIGATE } from "../../contract/src/navigation";
 import { NOT_AN_AGENT } from "../../contract/src/refusal";
 import { wakeKinds } from "../../contract/src/wake-records";
 import { mcpOrigin } from "../src/binder";
+import { COOKIE } from "../src/session";
 import { bundledSources } from "../../sources/src/catalog";
 import { profileNames, toolNames } from "../../contract/src/doors";
 import {
-  answerOf, appPost, authorizeUrl, call, connect, doorsEnv, Jar, legacyTool, OPEN, OPEN_RECORD,
+  answerOf, appPost, authorizeUrl, call, connect, doorsEnv, legacyTool, OPEN, OPEN_RECORD,
   ownDoor, pkce, refresh, registerClient, serveFirstPartyDocument, setControl, signInApp, TIERS,
   tokenCall, type Tokens, upstreamReturns, url,
 } from "./support";
@@ -108,11 +111,15 @@ describe("the owner app's account route", () => {
 
 describe("the desktop app's sign-in", () => {
   it("is a first-party sign-in on a loopback port of its choosing, whose token reads the " +
-     "owner surface and renews, and whose sign-out ends that grant alone", async () => {
+     "owner surface and renews, which opens no session in the owner's browser, and whose " +
+     "sign-out ends that grant alone", async () => {
     const who = owner();
     const web = await signInApp({ owner: who });
+    // The web app's sign-in opens the owner's session in their browser.
+    expect((await env.OWNER_GATE.seen(who)).map(({ method }) => method)).toContain("sessionOpen");
     const desktop = { clientId: DESKTOP_CLIENT, redirectUri: "http://127.0.0.1:49152/signed-in" };
-    const jar = new Jar();
+    // In the same browser as the web app, its session cookie in the jar.
+    const { jar } = web;
     const { verifier, challenge } = await pkce();
     // No consent page: the desktop app is ours, so the sign-in goes straight upstream.
     const started = jar.take(await call(new Request(
@@ -122,6 +129,13 @@ describe("the desktop app's sign-in", () => {
     const returned = new URL(back.headers.get("Location")!);
     expect(`${returned.origin}${returned.pathname}`).toBe("http://127.0.0.1:49152/signed-in");
     expect(returned.searchParams.get("state")).toBe("desktop-state");
+    // It lands on the loopback, where no page could present a session: none is opened, and
+    // the web app's cookie in the same browser is left as it was.
+    expect(back.headers.getSetCookie().filter((line) => line.startsWith(`${COOKIE}=`)))
+      .toEqual([]);
+    expect((await env.OWNER_GATE.seen(who)).map(({ method }) => method))
+      .not.toContain("sessionOpen");
+    expect(jar.cookies.get(COOKIE)).toBe(web.session);
     const tokens = await (await tokenCall({
       grant_type: "authorization_code", code: returned.searchParams.get("code")!,
       redirect_uri: desktop.redirectUri, client_id: DESKTOP_CLIENT, code_verifier: verifier,
@@ -137,8 +151,10 @@ describe("the desktop app's sign-in", () => {
     expect((await appPost("session/close", renewed.access_token, null, {})).status).toBe(200);
     expect((await appPost("account", renewed.access_token, null, {})).status).toBe(401);
     expect((await refresh(desktop, renewed.refresh_token)).status).toBe(400);
-    // The owner's web app, signed in beside it, stays signed in.
+    // The owner's web app, signed in beside it, stays signed in, its session live.
     expect((await appPost("account", web.access_token, null, {})).status).toBe(200);
+    expect((await appPost("session/extend", web.access_token, web.session, {})).status)
+      .toBe(200);
   });
 });
 

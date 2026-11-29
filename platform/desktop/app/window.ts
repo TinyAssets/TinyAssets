@@ -83,8 +83,11 @@ export async function openWindow(owner: Owner): Promise<BrowserWindow> {
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true,
                       preload: join(HERE, "preload.cjs") },
   });
-  /** Why the owner's last act failed, shown until their next one begins. */
-  let failure: string | null = null;
+  /**
+   * Why the owner's last act failed, or why the app opened signed out though a sign-in was
+   * kept, shown until their next act begins.
+   */
+  let failure: string | null = owner.forgotten;
 
   const view = async (): Promise<View> => {
     const shown = failure;

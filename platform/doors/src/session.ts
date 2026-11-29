@@ -76,6 +76,16 @@ export function sessionOf(request: Request): string | undefined {
   return cookieValue(request);
 }
 
+/**
+ * Whether a sign-in returning to `redirectUri` lands on a page that can present the session:
+ * one at the one public origin, the only `Origin` the cookie is ever taken from (above). A
+ * first-party app elsewhere (the desktop app's loopback) holds its token alone, and its
+ * sign-in opens no session in the owner's browser that it could never present or close.
+ */
+export function sessionLandsAt(redirectUri: string): boolean {
+  return new URL(redirectUri).origin === ORIGIN;
+}
+
 /** The cookie a sign-in sets, or renews with the session's life. */
 export function sessionCookie(value: string): string {
   return `${COOKIE}=${value}; Secure; HttpOnly; Path=/; SameSite=Strict; ` +

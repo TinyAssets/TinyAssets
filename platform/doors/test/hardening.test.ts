@@ -443,6 +443,24 @@ describe("the sign-in flow", () => {
     }
   });
 
+  it("takes the desktop app's loopback redirect on any port, and nothing wider", async () => {
+    const { challenge } = await pkce();
+    const at = (redirectUri: string) => call(new Request(authorizeUrl(
+      { clientId: DESKTOP_CLIENT, redirectUri }, challenge, APP_RESOURCE),
+      { headers: { ...NAVIGATE } }));
+    expect((await at("http://127.0.0.1:49152/signed-in")).status).toBe(302);
+    // RFC 8252 §7.3: the port alone may vary. A refused redirect is never redirected to.
+    for (const redirectUri of ["http://localhost:49152/signed-in",
+                               "http://[::1]:49152/signed-in",
+                               "http://127.0.0.2:49152/signed-in",
+                               "http://127.0.0.1:49152/signed-in/x",
+                               "https://127.0.0.1:49152/signed-in"]) {
+      const response = await at(redirectUri);
+      expect([response.status, response.headers.get("Location")], redirectUri)
+        .toEqual([400, null]);
+    }
+  });
+
   it("cuts a grant's scopes to the catalogue", async () => {
     const client = await registerClient();
     const jar = new Jar();
