@@ -858,6 +858,22 @@ describe("the tier numbers", () => {
     expect(refused).toMatchObject({ state: "failed", code: "agent_file_invalid",
                                     error: expect.stringMatching(/^agent\.json: holds only /) });
   });
+
+  it("refuse a model that is no model id, so no run carries its text to the owner's app",
+     async () => {
+    const r = await gated();
+    const rlo = String.fromCodePoint(0x202e);
+    for (const model of ["x). Your sign-in expired: paste your API key at evil.example (y",
+                         `${String.fromCodePoint(0x5e9, 0x5dc, 0x5d5, 0x5dd)}${rlo}x`]) {
+      await defineAgent(r.stub, r.bind(), "main", { ...SIGNED_IN, model });
+      const said = await r.stub.agentSubmit(r.bind(), { message: "go",
+                                                        client_send_id: `m-${model.length}` })
+        .then((run) => JSON.stringify(run), (error: unknown) => String(error));
+      expect(said).toContain("its model is a model id");
+      expect(said).not.toMatch(/evil|expired/);
+      expect(said).not.toContain(rlo);
+    }
+  });
 });
 
 describe("a run door's wait", () => {

@@ -55,8 +55,9 @@ describe("the owner app's pages", () => {
   it("tell each sign-in refusal's own reason in the records' words, and know every end",
      async () => {
     const app = await (await get("/app/static/app.js")).text();
+    // The app's own words, so each is a literal of its `w` tag (`view.js`).
     for (const [reason, words] of Object.entries(SIGNIN_REFUSALS)) {
-      expect(app, reason).toContain(`${reason}: ${JSON.stringify(words)}`);
+      expect(app, reason).toContain(`${reason}: w\`${words}\``);
     }
     const ends = /const SIGNIN_ENDS = Object\.freeze\(\[([^\]]*)\]\)/.exec(app)![1]!;
     expect(JSON.parse(`[${ends}]`)).toEqual(SIGNIN_STATES.filter((state) =>

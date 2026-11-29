@@ -256,9 +256,8 @@ export interface RunHost {
   /** In the unit, once a mail's run settled, however: its mail no longer held for it. */
   mailSettled(mail: string, agent: string): void;
   /**
-   * In the unit: what a run's sandbox said the owner must hear (its sync's files whose names
-   * are not UTF-8, `ta.sync_unnamed`; the vendor's limit that holds its agent's schedules,
-   * `vendor_limit`), as the owner's notice.
+   * In the unit: what a run's sandbox said the owner must hear (the vendor's limit that holds
+   * its agent's schedules, `vendor_limit`), as the owner's notice.
    */
   notice(type: string, detail: string): void;
   /** In the unit: the owner's notice of a state that holds, kept once while it is kept. */
@@ -651,36 +650,21 @@ function refusedOf(event: unknown, cli: CliSpec, agent: string):
     : `${known}: ${named.join(", ")}`, ERROR_BYTES).text };
 }
 
-/** A path as the sync agent escapes one it cannot name: `/workspace/`, then printable ASCII. */
-const UNNAMED_PATH = /^\/workspace\/[\x20-\x7e]{1,4096}$/;
-
-/** The most of a sync's unnamed paths a notice names. */
-const UNNAMED_SHOWN = 5;
-
 /**
- * The owner's notice for a sync's files whose names are not UTF-8 (`ta.sync_unnamed`), in
- * the object's own words: only the count and the escaped paths come from the event, never
- * its text (round 8, R8-1); null for any other event, or one not of that shape.
+ * The owner's notice that `agent`'s sandbox holds files or folders whose names are not UTF-8,
+ * which never sync (`ta.sync_unnamed`): null for any other event. The VM is untrusted (round
+ * 8, R8-1), so nothing of the event but its type reaches it: its paths and count are the VM's,
+ * and the run's events, which the app shows, keep them. The words are the object's and the
+ * agent is the run's own row, so the notice is told once an agent while it is kept.
  */
-function unnamedNotice(event: unknown): string | null {
+function unnamedNotice(event: unknown, agent: string): string | null {
   if (typeof event !== "object" || event === null
       || (event as Record<string, unknown>)["type"] !== "ta.sync_unnamed") {
     return null;
   }
-  const { count, paths } = event as { count?: unknown; paths?: unknown };
-  if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 1) {
-    return null;
-  }
-  const named = (Array.isArray(paths) ? paths : [])
-    .filter((path): path is string => typeof path === "string" && UNNAMED_PATH.test(path))
-    .slice(0, Math.min(UNNAMED_SHOWN, count));
-  const one = count === 1;
-  return `${count} file${one ? "" : "s"} or folder${one ? "" : "s"} in its sandbox ${
-    one ? "has a name" : "have names"} that ${one ? "is" : "are"} not UTF-8, so ${
-    one ? "it does" : "they do"} not sync to your files${named.length === 0 ? ""
-    : `: ${named.map((path) => `"${path}"`).join(", ")}${count > named.length
-      ? `, and ${count - named.length} more` : ""}`}. Rename ${one ? "it" : "them"} to sync ${
-    one ? "it" : "them"}.`;
+  return `${agent}: files or folders in its sandbox have names that are not UTF-8, so they ` +
+    "do not sync to your files. The run that found them names them in its events; rename " +
+    "them to sync them.";
 }
 
 /** `text` cut to at most `bytes` UTF-8 bytes on a character boundary, and whether it was. */
@@ -1733,9 +1717,9 @@ export class Runs {
     const { last, result, resultCut, error, session, deferred, limit, relayed } =
       batch(row, record.cli, frames);
     for (const frame of frames) {
-      const notice = frame.seq > row.last_seq ? unnamedNotice(frame.event) : null;
+      const notice = frame.seq > row.last_seq ? unnamedNotice(frame.event, row.agent) : null;
       if (notice !== null) {
-        this.#host.notice("sync_unnamed", `${row.agent}: ${notice}`);
+        this.#host.noticeOnce("sync_unnamed", notice);
       }
     }
     // A run tells the owner its first refusal, whatever its batches hold, keyed on its agent
