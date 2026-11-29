@@ -7,7 +7,7 @@
  * which a tool and an owner-surface route make alike.
  */
 import type { Binding } from "../../contract/src/binding";
-import { doorRow, takesRequest, takesStop } from "../../contract/src/doors";
+import { doorRow, requestFor, takesRequest, takesStop } from "../../contract/src/doors";
 import type { DoorAnswer } from "../../contract/src/owner";
 import type { OwnerDoors } from "../../contract/src/owner-doors";
 
@@ -21,7 +21,7 @@ export type DoorName = keyof OwnerDoors & string;
 /**
  * Call the door named `door` on the bound object, its row read first (an unknown name is a
  * bug). The arguments go as the door's request, which the object checks field by field; a
- * door that takes none gets none. Its answer is the contract's for that door (`DoorAnswer`):
+ * door that takes none gets none, and a field sent to it is refused (`requestFor`). Its answer is the contract's for that door (`DoorAnswer`):
  * an object the doors pass on, for a name only the table knows.
  *
  * `left` is the caller's leaving: aborted once it stops waiting for this call. A door whose
@@ -36,7 +36,8 @@ export function callDoor<D extends string>(stub: DurableObjectStub<OwnerDoors>, 
   const row = doorRow(door);
   const method = (stub as unknown as Record<string, unknown>)[row.door] as
     (...args: unknown[]) => Promise<DoorAnswer<D>>;
-  const args = takesRequest(row) ? [binding, request] : [binding];
+  const asked = requestFor(row, request);
+  const args = takesRequest(row) ? [binding, asked] : [binding];
   if (!takesStop(row)) {
     return Reflect.apply(method, stub, args);
   }

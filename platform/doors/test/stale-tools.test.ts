@@ -76,4 +76,19 @@ describe("a client holding an older tool list", () => {
       "before_revision is not one of its fields; its fields are collection, row_id, [^\\n]*" +
       `before[^\\n]*\\n${CORRECT.replace(/[.:]/g, "\\$&")}$`));
   });
+
+  it("is refused a field sent to a tool that takes none, never answered as if it took one",
+     async () => {
+    const tokens = await connect(await registerClient(), { owner: owner() });
+    for (const none of [{}, undefined]) {
+      expect((await legacyTool(tokens.access_token, "file_usage", none)).isError,
+             String(none)).toBeFalsy();
+    }
+    // A path would read as one file's usage; the tool answers only the whole account's.
+    for (const args of [{ path: "/workspace/a" }, { path: "/workspace/a", dir: "/" }]) {
+      expect(await legacyTool(tokens.access_token, "file_usage", args), JSON.stringify(args))
+        .toEqual({ isError: true, content: [{ type: "text", text: "invalid request: path is " +
+          `not one of its fields; it takes no fields\n${CORRECT}` }] });
+    }
+  });
 });

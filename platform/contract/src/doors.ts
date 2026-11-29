@@ -11,8 +11,8 @@
  * - its request (`args`): exactly the required fields and any of the optional ones, none
  *   `undefined`, else refused with the row's words; and any it lists as dropped, which the
  *   doors' version before may still hand, taken and left out (`requestFields`). Each field's
- *   schema is its type (`fieldTypes`), which the doors' `/mcp` holds outside calls to and the
- *   owner's fields step every call (`requestFields`); a type the doors' version before may
+ *   schema is its type (`fieldTypes`), which the owner's fields step holds every call to
+ *   (`requestFields`), on every surface; a type the doors' version before may
  *   still hand, which the schema names no more, is listed beside it (`droppedTypes`). A field
  *   that takes a cursor an answer gave is listed as one (`cursors`), read by one rule.
  *
@@ -511,6 +511,27 @@ export function toolsNamed(names: readonly string[]): readonly Tool[] {
 /** Whether a door takes a request after its binding. */
 export function takesRequest(row: DoorRow): boolean {
   return row.args !== "none";
+}
+
+/** The words a field sent to a door that takes no request is refused with (`requestFor`). */
+const NO_REQUEST = "invalid request";
+
+/**
+ * The request a caller hands `row`'s door: as it came; or, for a door that takes none, nothing,
+ * once it holds no field (none, null or an empty object), else refused as `fields` refuses a
+ * field the call does not take ("it takes no fields"). Every path that hands a door its request
+ * reads it here (the doors' `callDoor`, the object's own call, which code mode's goes through),
+ * so a field sent to such a door is refused on every surface, never dropped to answer a call it
+ * was not (`file_usage` given a path answering the whole account's).
+ */
+export function requestFor(row: Pick<DoorRow, "args">, request: unknown): unknown {
+  if (row.args !== "none") {
+    return request;
+  }
+  if (request !== undefined && request !== null) {
+    fields(request, [], [], NO_REQUEST);
+  }
+  return undefined;
 }
 
 /** Whether a door takes its caller's stop after its request (`stop`). */

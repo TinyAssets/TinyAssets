@@ -67,7 +67,14 @@ no notification reaches it; so the server is what must accept the old shape.
 
 - **One check.** `/mcp` gives the SDK a validator that takes every input (`doors/src/mcp.ts`
   `OWNER_CHECKS`), so the owner's fields step is the one check on every surface, and the served
-  schema is what a client is told, never a second gate.
+  schema is what a client is told, never a second gate. A door that takes no request (`"args":
+  "none"`, `file_usage`) has no fields step: the doors and the object handed it nothing and
+  dropped what was sent, which the SDK alone had refused, so `file_usage` given a path would
+  have answered the whole account's usage as if it were that path's (review of `8a76cdc4b`).
+  Every path that hands a door its request now reads it through `requestFor` (the doors'
+  `callDoor`, the object's own call, which code mode's goes through), which refuses a field sent
+  to such a door as `fields` does: "invalid request: path is not one of its fields; it takes no
+  fields".
 - **One rule for every cursor** (`contract/src/doors.ts` `Args.cursors`, `CURSOR_NONE`): a door's
   row lists the fields that take a cursor an answer gave: `inbox_digest`, `board_digest` and
   `collection_list`'s `after`, `collection_history`'s `before`, `agents_list`'s `after` and
@@ -80,8 +87,9 @@ no notification reaches it; so the server is what must accept the old shape.
   Leave after out to read from the start, then pass back, as it was, the cursor the last answer
   gave". Not cursors: `file_list`'s `after` is a name and `file_history`'s `before` a version.
   The schema served stays the string alone, so no new client is offered a number.
-- **Every field refusal names its field** (`fields`): the field missing, the field the call does
-  not take, or the field sent as undefined, then the fields it takes. A list from before #5822
+- **A field refusal names its field** (`fields`): the field missing, the field the call does
+  not take, or the field sent as undefined, then the fields it takes; a field of the wrong type
+  names itself and the types it takes ("limit is an integer"), as it did. A list from before #5822
   paged `collection_history` by `before_revision`: it is told "before_revision is not one of
   its fields; its fields are collection, row_id, …", `before` among them. A revision is no place in a
   history now (#5822's hidden stamps), so reading it as anything would be a silent wrong answer

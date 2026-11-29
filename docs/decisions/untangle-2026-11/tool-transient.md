@@ -75,7 +75,8 @@ model was told nothing about whether to call again: `BUSY` and the overload's me
    the same call is refused again until what it names changes." "Final" does not say that
    nothing could ever change. A `tier_runs` or `conflict` refusal clears when a run ends or
    the row is read again. It says that waiting does not help, which is what the contract's
-   terminal means.
+   terminal means. (Superseded: no line says "final" since `stage-batch-4.md` §1, as a model
+   told so stopped where another value of the same field got the call through.)
 3. **A `code` script's refused tool call** (`owner/src/codemode.ts` `scripted`) throws into the
    script with the same text. That is the other place a model reads a tool call's refusal.
    The object cannot import the doors, so `told` and `callAgain` are the contract's.

@@ -14,7 +14,7 @@ import { describe, expect, it } from "vitest";
 
 import raw from "../doors.json" with { type: "json" };
 import {
-  type Args, argsSchema, doorProblems, doorRow, doorTable, requestFields, toolTable,
+  type Args, argsSchema, doorProblems, doorRow, doorTable, requestFields, requestFor, toolTable,
 } from "../src/doors";
 
 /** What `act` threw: a refusal, or a test failure when it threw nothing. */
@@ -224,6 +224,20 @@ describe("the door table", () => {
     expect(refusalOf(() => requestFields({ refused: "invalid key request", required: {},
                                            optional: {} }, { key: 1 })).message)
       .toBe("invalid key request: key is not one of its fields; it takes no fields");
+  });
+
+  it("hands a door that takes no request nothing, and refuses a field sent to it", () => {
+    const usage = doorRow("fileUsage");
+    for (const none of [undefined, null, {}]) {
+      expect(requestFor(usage, none), String(none)).toBeUndefined();
+    }
+    for (const [request, fault] of [[{ path: "/workspace/a" }, "path is not one of its fields"],
+                                    [["/workspace/a"], "the arguments are an object"]] as const) {
+      expect(refusalOf(() => requestFor(usage, request))).toMatchObject({ code: "invalid",
+        message: `invalid request: ${fault}; it takes no fields` });
+    }
+    const stat = doorRow("fileStat");
+    expect(requestFor(stat, { path: "/a", x: 1 })).toEqual({ path: "/a", x: 1 });
   });
 
   it("serves a tool by who asks the outside fields, the owner's its own", () => {
