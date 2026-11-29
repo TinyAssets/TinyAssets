@@ -136,3 +136,64 @@ export function userCodeOf(typed: unknown): string | null {
 export function shownUserCode(code: string): string {
   return `${code.slice(0, 4)}-${code.slice(4)}`;
 }
+
+// -- The commands down the link, and the device's report up (`untangle-2026-11/device-run.md`)
+
+/**
+ * The device's report, the answer to a `signin-check`: `POST` here, on the doors' public host,
+ * the device's key its bearer, as `DEVICE_PATH` takes it. Up the link go only pings (ADR-040
+ * decision 8: what a device reports goes over HTTPS).
+ */
+export const DEVICE_REPORT_PATH = "/device/report";
+/**
+ * The longest report body: `RUNS_CEILING` runs, each `{"run_id":"run_<32 hex>","epoch":<15
+ * digits>}` and a comma (77 bytes), and the sign-ins and the rest well inside the remainder.
+ */
+export const DEVICE_REPORT_MAX = 128 * 1024;
+
+/**
+ * Asks the device for its report, sent at each attach after `attached`: `epoch` is the lease
+ * counter as it stood, which the report names back, so it settles only the runs launched
+ * before it was asked (a later launch the report may not hold yet).
+ */
+export interface SigninCheckFrame {
+  readonly v: typeof LINK_VERSION;
+  readonly type: "signin-check";
+  readonly epoch: number;
+}
+
+/**
+ * A run the admission placed at this device, to run as the user: its start, as the sandbox's
+ * (`SandboxStart`) but for what only a sandbox has (its lease's tokens, its network, its vendor
+ * hosts and its route). Its lease is its own (`lease_id`, `epoch`), its authority the owner's.
+ */
+export interface LaunchFrame<Start = unknown> {
+  readonly v: typeof LINK_VERSION;
+  readonly type: "launch";
+  readonly start: Start;
+}
+
+/** A run to stop: the owner's cancel or Stop, or one the device holds that the object does not. */
+export interface CancelFrame {
+  readonly v: typeof LINK_VERSION;
+  readonly type: "cancel";
+  readonly run: string;
+}
+
+/** A run the device holds live, under the lease epoch it was launched with. */
+export interface ReportedRun {
+  readonly run_id: string;
+  readonly epoch: number;
+}
+
+/**
+ * The device's report: the check's epoch it answers, how many runs it takes at once (its
+ * owner's own setting on it), each engine's sign-in there whose record signs in (presence only,
+ * never a credential: an engine it does not name is not signed in there), and its live runs.
+ */
+export interface DeviceReport {
+  readonly epoch: number;
+  readonly capacity: number;
+  readonly signins: readonly { readonly engine: string; readonly signed_in: boolean }[];
+  readonly runs: readonly ReportedRun[];
+}

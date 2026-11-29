@@ -925,6 +925,21 @@
       }
     },
     {
+      "door": "deviceReport", "class": "work", "capability": null,
+      "args": {
+        "refused": "invalid device report",
+        "required": {
+          "epoch": { "type": "integer" }, "capacity": { "type": "integer" },
+          "signins": { "type": "array" }, "runs": { "type": "array" }
+        },
+        "optional": {}
+      },
+      "answer": {
+        "required": { "runs": { "type": "integer" }, "cancelled": { "type": "integer" } },
+        "optional": {}
+      }
+    },
+    {
       "door": "ownerErase", "class": "reduce", "capability": null,
       "args": {
         "refused": "invalid policy request", "required": { "confirm": { "type": "string" } },

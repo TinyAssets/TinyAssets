@@ -661,7 +661,7 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
       connections: this.#connections,
       egress: this.#egress, files: this.#files, grants: this.#grants, ledger: this.#ledger,
       notices: this.#notices, policy: this.#policy, relay: this.#relay, signins: this.#signins,
-      starter: this.#starter,
+      starter: this.#starter, link: this.#link,
     });
     this.#runs = this.#launcher.runs;
     this.#sandboxTime = new SandboxTime(storage, this.#runs.meter(), {
@@ -1610,13 +1610,14 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
 
   /**
    * In a unit: a device socket's attach, as a `read` door of the device's key: the owner's
-   * own device, marked seen.
+   * own device, marked seen, and its check's lease epoch taken (`DeviceState.check`).
    */
   #deviceAdmit(binding: unknown): DeviceState {
     const { given, name } = this.#device(binding, DEVICE);
     const now = clock();
     this.#devices.seen(given.device, now);
-    return { v: 1, owner: given.owner, device: given.device, name, attached_at: now };
+    return { v: 1, owner: given.owner, device: given.device, name, attached_at: now,
+             check: this.#files.nextEpoch(), capacity: null };
   }
 
   /** In a unit: whether a socket's attachment still holds, as at its attach; its close. */

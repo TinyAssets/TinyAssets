@@ -280,6 +280,10 @@ export interface OwnerDoors extends Rpc.DurableObjectBranded {
   devicePairClaim(...request: DoorLoose<"devicePairClaim">): Promise<DoorAnswer<"devicePairClaim">>;
   deviceRevoke(binding: Binding, request: DoorRequest<"deviceRevoke">):
     Promise<DoorAnswer<"deviceRevoke">>;
+  deviceReport(binding: Binding, request: DoorRequest<"deviceReport">):
+    Promise<DoorAnswer<"deviceReport">>;
+  deviceReport(binding: Binding, request: DoorRequest<"deviceReport">):
+    Promise<DoorAnswer<"deviceReport">>;
   ownerErase(binding: Binding, request: DoorRequest<"ownerErase">):
     Promise<DoorAnswer<"ownerErase">>;
   erasureBegin(binding: Binding, request: DoorRequest<"erasureBegin">):

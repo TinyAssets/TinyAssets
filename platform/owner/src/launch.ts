@@ -65,8 +65,11 @@ import { clock, inTime } from "./clock";
 import { agentServers, connectorsOf, networkDocument, throughConnectors } from "./network";
 import type { Notices } from "./notices";
 import type { Relay } from "./relay";
+import type { DeviceLink } from "./devices";
+import { LINK_VERSION } from "../../contract/src/device";
 import {
-  type Ask, type LiveLease, type MailAnswer, mailConversation, NO_SCHEDULE,
+  type Ask, deviceOf, type DevicePlace, type LiveLease, type MailAnswer, mailConversation,
+  NO_SCHEDULE,
   type OpenedTokens, type RunHost, type RunReceipt, RUN_REFUSED, Runs, scheduleAuthority,
   type SpendCaps,
 } from "./runs";
@@ -194,8 +197,8 @@ export interface LauncherNeeds extends Pick<DoorUnits, "door" | "sync">,
   };
   readonly egress: Pick<Egress, "end" | "spent">;
   readonly files: Pick<Files, "held" | "leaseAcquire" | "leaseRelease" | "leaseRenew"
-    | "leasesLapsed" | "liveLeases" | "networkAnswered" | "networkSent" | "openFile" | "range"
-    | "sandboxLease" | "stat">;
+    | "leasesLapsed" | "liveLeases" | "networkAnswered" | "networkSent" | "nextEpoch"
+    | "openFile" | "range" | "sandboxLease" | "stat">;
   readonly grants: {
     standing(client: unknown, generation: unknown, authenticatedAt: number | null):
         StandingGrant;
@@ -211,6 +214,8 @@ export interface LauncherNeeds extends Pick<DoorUnits, "door" | "sync">,
   readonly relay: Pick<Relay, "settled">;
   readonly signins: Pick<Signins, "end" | "holds" | "list">;
   readonly starter: Pick<Starter, "seeded" | "version">;
+  /** The owner's devices' links: the places they are, and the commands down them. */
+  readonly link: Pick<DeviceLink, "command" | "places">;
 }
 
 export class Launcher implements RunHost {
@@ -337,6 +342,14 @@ export class Launcher implements RunHost {
 
   noticeOnce(type: string, detail: string): void {
     this.#o.notices.once(type, detail, clock());
+  }
+
+  devices(now: number): readonly DevicePlace[] {
+    return this.#o.link.places(now);
+  }
+
+  nextEpoch(): number {
+    return this.#o.files.nextEpoch();
   }
 
   /** From a unit: each run's cancel sent to the sandbox once the unit is over (`stopAfter`). */
@@ -613,6 +626,10 @@ export class Launcher implements RunHost {
    * settles from its runner's end, or is refused at its first post.
    */
   async #start(start: SandboxStart): Promise<void> {
+    const device = deviceOf(this.runs.placeOf(start.run));
+    if (device !== null) {
+      return this.#launchAt(device, start);
+    }
     const { run } = start;
     const stands = () => this.runs.grant(run) !== null;
     const answer = await startOutcome("a run", () => this.#o.sandbox.start(start),
@@ -647,6 +664,24 @@ export class Launcher implements RunHost {
     await this.#o.sync();
   }
 
+  /**
+   * A run the admission placed at a device, launched down its link (`launch`): its start, as
+   * the sandbox's but for what only a sandbox has. One whose device's socket is gone since
+   * the rule placed it never started, so it waits again, unplaced, for the lane's next pass
+   * (`Runs.launchUnsent`); one cancelled meanwhile is not sent. The device's runner then posts
+   * as a sandbox's does, and its report at each attach says what it holds.
+   */
+  async #launchAt(device: string, start: SandboxStart): Promise<void> {
+    const { tokens: _tokens, network: _network, hosts: _hosts, route: _route, ...own } = start;
+    await this.#o.door(() => {
+      if (this.runs.grant(start.run) !== null
+          && !this.#o.link.command(device, { v: LINK_VERSION, type: "launch", start: own })) {
+        this.runs.launchUnsent(start.run, start.prompt);
+      }
+    });
+    await this.#o.sync();
+  }
+
   /** The run as it stands once settled, or once `waitMs` passed; the caller's own. */
   async settledWithin(run: string, waitMs: number, client: string | null): Promise<RunReceipt> {
     const live = await this.#o.door(() => this.runs.receipt(run, client).settled_at === null);
@@ -676,12 +711,21 @@ export class Launcher implements RunHost {
     }
   }
 
-  /** Stop a run's CLI through the sandbox; a failure is logged, the run settles regardless. */
+  /**
+   * Stop a run's CLI where it runs: down its device's link (`cancel`), else through the
+   * sandbox. A failure is logged, and the run settles regardless: a device not there now is
+   * answered the cancel at its next report (`deviceReport`), which lists the runs it holds.
+   */
   async cancel(run: string): Promise<void> {
     try {
-      await this.#o.sandbox.cancel({ run });
+      const device = deviceOf(this.runs.placeOf(run));
+      if (device === null) {
+        await this.#o.sandbox.cancel({ run });
+      } else {
+        this.#o.link.command(device, { v: LINK_VERSION, type: "cancel", run });
+      }
     } catch {
-      console.error("a run's cancel did not reach the sandbox");
+      console.error("a run's cancel did not reach where it runs");
     }
   }
 
@@ -860,7 +904,7 @@ export class Launcher implements RunHost {
         if (refusal === null || refusal.transient) {
           throw error;  // a transient refusal holds the lane, and the run waits on
         }
-        if (refusal.code === "conversation_busy" || refusal.code === "tier_sandboxes") {
+        if (refusal.code === "conversation_busy") {
           break;  // not its turn after all: it keeps waiting, and the lane comes back
         }
         const reason = refusal.message;

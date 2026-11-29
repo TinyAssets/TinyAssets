@@ -113,8 +113,8 @@ const ID = (column: string) => (n: number) => `length(${column}) = ${n}`;
 const CAPTURE = /^CREATE TRIGGER \w+_logged_(?:insert|update|delete) /;
 const CAPTURE_UPDATE = /^CREATE TRIGGER \w+_logged_update /;
 /** The capture triggers the migrations make, and the updates among them. */
-const CAPTURES = 167;
-const UPDATES = 57;
+const CAPTURES = 170;
+const UPDATES = 58;
 /** The triggers that count a content's chunk list's rows from its size. */
 const CHUNK_LIST = new RegExp("^CREATE TRIGGER (?:file_contents_(?:added|removed)|" +
   "file_scope_contents_(?:added|removed)|file_content_chunks_planned) ");
@@ -162,23 +162,23 @@ export const SPELLED: Readonly<Record<string, readonly Place[]>> = Object.freeze
   DOORBELL_BLOB_CHARS: TABLE("wake_callbacks", (n) => `length(blob) BETWEEN 1 AND ${n} `,
                              (n) => `length(previous_blob) <= ${n} `),
   RUN_ID_CHARS: [
-    ...TABLE("egress_reservations", ID("run")), ...MADE("runs", 3, ID("id")),
+    ...TABLE("egress_reservations", ID("run")), ...MADE("runs", 4, ID("id")),
     ...TABLE("run_inputs", ID("run")), ...TABLE("run_grants", ID("run")),
     ...TABLE("conversations", ID("last_run")), ...TABLE("run_schedules", ID("last_run")),
     ["ALTER TABLE action_requests ADD COLUMN run", 1, ID("run")],
   ],
-  CONVERSATION_ID_CHARS: [...MADE("runs", 3, ID("conversation")), ...TABLE("conversations", ID("id")),
+  CONVERSATION_ID_CHARS: [...MADE("runs", 4, ID("conversation")), ...TABLE("conversations", ID("id")),
                           ...TABLE("socket_tickets", ID("conversation"))],
   SCHEDULE_ID_CHARS: TABLE("run_schedules", ID("id")),
-  MESSAGE_ID_CHARS: MADE("runs", 3, ID("mail")),
-  // Migrations 36 and 37's tables alone hold a place (a rebuild names the table twice).
-  PLACE_CHARS: [[/^CREATE TABLE runs \(.* place TEXT /, 2, (n) => `length(place) <= ${n} `],
+  MESSAGE_ID_CHARS: MADE("runs", 4, ID("mail")),
+  // Migrations 36, 38 and 39's tables alone hold a place (a rebuild names the table twice).
+  PLACE_CHARS: [[/^CREATE TABLE runs \(.* place TEXT /, 3, (n) => `length(place) <= ${n} `],
                 [/^CREATE TABLE engine_signins \(.* place TEXT /, 1,
                  (n) => `length(place) <= ${n} `]],
   NATIVE_ID_CHARS: TABLE("native_agents", ID("agent_id")),
   AUTHORITY_CHARS: TABLE("ledger_messages", (n) => `length(authority) <= ${n} `),
-  RESULT_BYTES: MADE("runs", 3, (n) => `length(CAST(result AS BLOB)) <= ${n})`),
-  ERROR_BYTES: MADE("runs", 3, (n) => `length(CAST(error AS BLOB)) <= ${n})`),
+  RESULT_BYTES: MADE("runs", 4, (n) => `length(CAST(result AS BLOB)) <= ${n})`),
+  ERROR_BYTES: MADE("runs", 4, (n) => `length(CAST(error AS BLOB)) <= ${n})`),
   CONVERSATIONS_KEPT: TRIGGER("conversations_full", (n) => `FROM conversations) >= ${n} BEGIN`,
                               (n) => `'conversations_full: ${n} conversations are kept'`),
   SCHEDULES_KEPT: TRIGGER("run_schedules_full", (n) => `FROM run_schedules) >= ${n} BEGIN`,
@@ -188,8 +188,6 @@ export const SPELLED: Readonly<Record<string, readonly Place[]>> = Object.freeze
                       (n) => `'run_inputs_full: ${n} inputs or `),
   QUEUE_BYTES: TRIGGER("run_inputs_full", (n) => `+ NEW.bytes > ${n} BEGIN`,
                        (n) => ` inputs or ${n} bytes wait already`),
-  ENGINE_SIGNINS: TRIGGER("engine_signins_full", (n) => `FROM engine_signins) >= ${n} BEGIN`,
-                          (n) => `'engine_signins_full: ${n} sign-ins are known'`),
   SIGNIN_LIST_CHARS: [...TABLE("sandbox_leases", (n) => `length(signins) <= ${n} `),
                       ...TABLE("platform_signins", (n) => `length(engines) <= ${n} `)],
   SIGNIN_URL_MAX: TABLE("sandbox_signins", (n) => `url IS NULL OR length(url) <= ${n})`),
@@ -248,10 +246,14 @@ export const SPELLED: Readonly<Record<string, readonly Place[]>> = Object.freeze
  *   and 36 a subscription's (`sub_` and 32 hex): ids' lengths, which their grammars hold;
  *   36 also a collection deletion's four numbers in its charge (`collection_erasures`);
  * - 1000 the open model calls' bound, twice in migration 1's `model_reservations_open`, whose
- *   table migration 26 drops: frozen text, as a dropped table's other statements are.
+ *   table migration 26 drops: frozen text, as a dropped table's other statements are; and
+ *   twice in each make of `runs_live_full` since migration 38 (`RUNS_CEILING`, held by its
+ *   own guard);
+ * - 64 also the cap of `engine_signins_full`, dropped by migration 39 (its rows bounded by
+ *   structure since): frozen text in migrations 12 and 36.
  */
-const SHARED: Values = Object.freeze({ 16: 10, 35: 1, 36: 13, 64: 301, 256: 11, 1000: 6,
-                                       1024: 7, 2048: 1, 4096: 356 });
+const SHARED: Values = Object.freeze({ 16: 10, 35: 1, 36: 13, 64: 307, 256: 12, 1000: 8,
+                                       1024: 8, 2048: 1, 4096: 356 });
 
 /**
  * The owner modules' names and charges the SQL spells: each place's statements, how many
@@ -478,7 +480,7 @@ describe("the owner's frozen bounds", () => {
       }
     }
     // Every place of every bound, the products of two counted with each.
-    expect(places).toBe(733);
+    expect(places).toBe(748);
   });
 
   it("see a bound changed without its SQL, a place more or less, or a number left over", () => {

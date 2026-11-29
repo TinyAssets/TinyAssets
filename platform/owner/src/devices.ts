@@ -23,9 +23,10 @@
  *   the first `attached`. Anything the device sends but its ping closes it `frame_refused`.
  */
 import {
-  type AttachedFrame, DEVICE_CLOSE, DEVICE_OSES, DEVICE_SHAPE_HEADERS, DEVICE_SOCKET_URL,
-  type DeviceCloseKind, LINK_PING, LINK_PING_S, LINK_PRESENT_S, LINK_VERSION, newUserCode,
-  PAIR_INTERVAL_S, PAIR_S, PAIR_STATES, shownUserCode, SLOW_DOWN_S, userCodeOf,
+  type AttachedFrame, type CancelFrame, DEVICE_CLOSE, DEVICE_OSES, DEVICE_SHAPE_HEADERS,
+  DEVICE_SOCKET_URL, type DeviceCloseKind, type DeviceReport, type LaunchFrame, LINK_PING,
+  LINK_PING_S, LINK_PRESENT_S, LINK_VERSION, newUserCode, PAIR_INTERVAL_S, PAIR_S, PAIR_STATES,
+  shownUserCode, type SigninCheckFrame, SLOW_DOWN_S, userCodeOf,
 } from "../../contract/src/device";
 import { HEX16, HEX64 } from "../../contract/src/ids";
 import { KEY_NAME_MAX, MAX_DEVICES, MAX_PAIRINGS } from "../../contract/src/limits";
@@ -39,7 +40,8 @@ import { type Call, type Door, type DoorUnits, type LiveSession, type ObjectRead
 } from "./door";
 import type { OwnerEnv } from "./env";
 import type { OwnerStorage } from "./gate";
-import type { Runs } from "./runs";
+import type { DevicePlace, Runs } from "./runs";
+import { deviceReportRequest } from "./reports";
 import { type Connection, NOT_BINDER_SHAPE, type SocketKind, type Sockets } from "./sockets";
 
 /** How stale a device's `seen_at` may be before an attach marks it again. */
@@ -78,13 +80,20 @@ export type Claimed =
   | { readonly state: (typeof PAIR_STATES)[keyof typeof PAIR_STATES] }
   | { readonly state: "paired"; readonly device_id: string; readonly name: string };
 
-/** A device socket's attachment: whose, which device, and when it attached. */
+/**
+ * A device socket's attachment: whose, which device, when it attached, the lease epoch its
+ * `signin-check` named (taken at the attach, so every run launched before it has a lower one
+ * and every later one a higher), and, once its report answered that check, how many runs it
+ * takes at once: from then on it is a place (`places`).
+ */
 export interface DeviceState {
   readonly v: number;
   readonly owner: string;
   readonly device: string;
   readonly name: string;
   readonly attached_at: number;
+  readonly check: number;
+  readonly capacity: number | null;
 }
 
 interface PairingRow {
@@ -353,6 +362,47 @@ export class DeviceLink implements SocketKind {
     const frame: AttachedFrame = { v: LINK_VERSION, type: "attached", device_id: state.device,
                                    name: state.name, ping: LINK_PING, ping_s: LINK_PING_S };
     send(connection, JSON.stringify(frame));
+    const check: SigninCheckFrame = { v: LINK_VERSION, type: "signin-check", epoch: state.check };
+    send(connection, JSON.stringify(check));
+  }
+
+  /**
+   * A frame down `device`'s socket (`launch` from an admission, `cancel` from a cancel or a
+   * report): whether a socket of it took it. Gone, the frame is not kept: each caller reads
+   * what came of it from the records (an unsent launch waits again; a cancel is answered at the
+   * device's next report).
+   */
+  command(device: string, frame: LaunchFrame | CancelFrame): boolean {
+    const text = JSON.stringify(frame);
+    return this.#sockets.connections("device", tag(device))
+      .some((connection) => send(connection, text));
+  }
+
+  /**
+   * The devices that are places now: present (`present`), and reported at their current
+   * attach, each with the runs it takes at once; the latest attached first.
+   */
+  places(now: number): DevicePlace[] {
+    return this.#sockets.connections("device")
+      .map((connection) => connection.state as DeviceState | null)
+      .filter((state): state is DeviceState & { capacity: number } => state !== null
+        && state.capacity !== null && this.present(state.device, now))
+      .sort((a, b) => b.attached_at - a.attached_at)
+      .map((state) => ({ device: state.device, capacity: state.capacity }));
+  }
+
+  /**
+   * `device`'s report of its attach's check at `epoch` taken: its socket of that check marked
+   * reported with its `capacity`, so it is a place. False when no socket of it holds that
+   * check (it attached again since, or went): the report is stale, and the next check's comes.
+   */
+  reported(device: string, epoch: number, capacity: number): boolean {
+    const held = this.#sockets.connections("device", tag(device)).filter((connection) =>
+      (connection.state as DeviceState | null)?.check === epoch);
+    for (const connection of held) {
+      connection.setState({ ...connection.state as DeviceState, capacity });
+    }
+    return held.length > 0;
   }
 
   /** Anything the device sends but its ping, which the runtime answers, closes its socket. */
@@ -385,11 +435,13 @@ export class DeviceLink implements SocketKind {
   }
 }
 
-function send(connection: Connection, text: string): void {
+/** Whether the socket took `text`: a peer gone refuses it, and its close follows. */
+function send(connection: Connection, text: string): boolean {
   try {
     connection.send(text);
+    return true;
   } catch {
-    // the peer went: its close follows
+    return false;
   }
 }
 
@@ -427,9 +479,13 @@ export interface DevicesDoorNeeds extends Pick<DoorUnits, "door" | "sync">,
                                           Pick<ObjectReads, "owner" | "gone"> {
   readonly env: Pick<OwnerEnv, "ROUTING_KEYRING">;
   readonly devices: Devices;
-  readonly link: Pick<DeviceLink, "present" | "close">;
-  readonly runs: Pick<Runs, "endPlace">;
+  readonly link: Pick<DeviceLink, "present" | "close" | "command" | "reported">;
+  readonly runs: Pick<Runs, "endPlace" | "deviceReported" | "reportDeviceSignins">;
 }
+
+/** A report answering a check no socket of the device holds now: the next check's comes. */
+export const REPORT_STALE = "conflict: this report answers a check of an attach that " +
+  "is gone; answer the newest check";
 
 export const devicesDoors = Object.freeze({
   /**
@@ -481,6 +537,37 @@ export const devicesDoors = Object.freeze({
       return { state: PAIR_STATES.expired };
     }
     return o.door(() => o.devices.claim(code, key, clock()));
+  },
+  /**
+   * A device's report (`work`, the device's key), the answer to its attach's `signin-check`
+   * (`deviceReportRequest`, each part bounded by data): its engines' sign-ins written whole
+   * for its place (an engine it does not name is not signed in on it); each of its live runs
+   * launched before the check gone on, or settled `unknown` when it does not hold it
+   * (`device_lost`, ADR-040 decision 7); its socket of that check marked reported with its
+   * capacity, so it is a place; and every run held for a place or for room rung, its arrival
+   * able to place them. Then each run it holds that the object does not hold live there is
+   * cancelled down its link. A report of a check no socket of it holds now is refused
+   * (`REPORT_STALE`), writing nothing.
+   */
+  async deviceReport(o: DevicesDoorNeeds, door: Door<DeviceReport, "device">):
+      Promise<{ runs: number; cancelled: number }> {
+    const answer = await o.door(() => {
+      const { binding, r } = door.check();
+      const device = binding.device!;
+      const report = deviceReportRequest(r);
+      const now = clock();
+      if (!o.link.reported(device, report.epoch, report.capacity)) {
+        throw new Refusal("conflict", REPORT_STALE);
+      }
+      o.runs.reportDeviceSignins(device, report.signins, now);
+      const cancel = o.runs.deviceReported(device, report.epoch, report.runs, now);
+      return { device, cancel, runs: report.runs.length - cancel.length };
+    });
+    for (const run of answer.cancel) {
+      o.link.command(answer.device, { v: LINK_VERSION, type: "cancel", run });
+    }
+    await o.sync();
+    return { runs: answer.runs, cancelled: answer.cancel.length };
   },
   /**
    * A device revoked (`reduce`): its row gone, so its key opens nothing, every live run at it
