@@ -6,7 +6,7 @@
  * path within the automaton's own (in this host's own units, `overBound`); what it remembers
  * of a tree the same at any size, its answers the same in any order, and a walk's path its
  * own segment's cost. Its memory a list byte, against the sandbox's heap, is the runner's
- * (`sandbox/runner/sync.test.ts`).
+ * (`sandbox/runner/core/sync.test.ts`).
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync,

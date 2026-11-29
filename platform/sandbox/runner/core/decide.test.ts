@@ -10,7 +10,7 @@ import { Readable } from "node:stream";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { DECIDE_HEADER } from "../../contract/src/egress";
+import { DECIDE_HEADER } from "../../../contract/src/egress";
 import { DECIDE_ENV, decideCommand, matcherOf } from "./decide";
 
 const RUN = `run_${"1".repeat(32)}`;

@@ -1,6 +1,6 @@
 /**
  * The runner's refusals over what an agent's files hold, each pure (the runner reads the
- * files, `runner.ts`):
+ * files, `../runner.ts`):
  *
  * - **The definition** (`sources/src/schema.ts` `Definition`): a run reads its agent's
  *   definition and nothing beside it. It is refused while its cwd or an ancestor under
@@ -26,9 +26,8 @@
  */
 import { dirname } from "node:path";
 
-import { WORKSPACE } from "../../contract/src/paths";
-import { CREDENTIAL_NAME, forbids } from "../../contract/src/text";
-import type { Definition } from "../../sources/src/schema";
+import { CREDENTIAL_NAME, forbids } from "../../../contract/src/text";
+import type { Definition } from "../../../sources/src/schema";
 
 /** Why a run is refused for what its engine would read beside its definition, or cut of it. */
 export type DefinitionRefusal =
@@ -38,15 +37,16 @@ export type DefinitionRefusal =
       readonly bytes: number; readonly max_bytes: number };
 
 /**
- * Why the run is refused, from what its cwd and each of its ancestors under `/workspace` hold
- * (`bytesOf`: a path's size, null when nothing is there), or null. The instructions are counted
- * together, as an engine that reads every copy gets them.
+ * Why the run is refused, from what its cwd and each of its ancestors in the owner's files
+ * (`workspace`, its place's folder of them) hold (`bytesOf`: a path's size, null when nothing
+ * is there), or null. The instructions are counted together, as an engine that reads every
+ * copy gets them.
  */
-export function definitionRefusal(definition: Definition, cwd: string,
+export function definitionRefusal(definition: Definition, workspace: string, cwd: string,
                                   bytesOf: (path: string) => number | null):
     DefinitionRefusal | null {
   const dirs = [cwd];
-  for (let dir = dirname(cwd); dir === WORKSPACE || dir.startsWith(`${WORKSPACE}/`);
+  for (let dir = dirname(cwd); dir === workspace || dir.startsWith(`${workspace}/`);
        dir = dirname(dir)) {
     dirs.push(dir);
   }
