@@ -193,19 +193,17 @@ describe("the agent's own MCP servers under the egress policy", () => {
                                                      destinations: DESTINATIONS });
     expect(Object.keys(servers)).toEqual(["listed", "on80", "local"]);
     expect(servers["local"]).toEqual({ command: "uvx", args: ["some-mcp"], env: {} });
-    expect(dropped).toEqual([
-      { name: "unlisted", host: "mcp.other.example",
-        why: "its host is not on your egress allowlist" },
-      { name: "port", host: "pypi.org:8443",
-        why: "the sandbox's network lets a name out on ports 80 and 443 alone" },
-      { name: "ip", host: "10.0.0.1", why: "the sandbox's network lets no IP address out" }]);
+    expect(dropped).toEqual(["its host is not on your egress allowlist",
+                             "the sandbox's network lets a name out on ports 80 and 443 alone",
+                             "the sandbox's network lets no IP address out"]);
   });
 
   it("keeps in open mode every server the network can name, as networkDocument lets out",
      () => {
     const { servers, dropped } = agentServers(MCP, { mode: "open", destinations: [] });
     expect(Object.keys(servers)).toEqual(["listed", "on80", "unlisted", "local"]);
-    expect(dropped.map((each) => each.name)).toEqual(["port", "ip"]);
+    expect(dropped).toEqual(["the sandbox's network lets a name out on ports 80 and 443 alone",
+                             "the sandbox's network lets no IP address out"]);
   });
 });
 

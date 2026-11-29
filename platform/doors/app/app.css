@@ -133,8 +133,8 @@ th { color: var(--muted); font-weight: 600; }
                border: 1px solid var(--line); border-radius: 3px; background: var(--wash); }
 .fact { margin-right: 6px; color: var(--muted); }
 /* Inside a control, a chip stays inline, so the control's name reads whole ("Open Claude's
-   sign-in page", never "Claude 's"): `view.js` already writes out marks past four on a
-   letter, so nothing in it is painted tall. */
+   sign-in page", never "Claude 's"). An inline chip is not clipped: what keeps it short is
+   the mark bound alone (`view.js` writes out every mark past four on a letter). */
 :is(a, button, label, summary) .data { display: inline; }
 
 .said { padding: 8px 10px; border-radius: 6px; margin: 6px 0; background: var(--wash); }

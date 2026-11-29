@@ -278,6 +278,7 @@ carrying text the VM wrote.
   agent's registration fields, an outside client's and a device's name, and `signed-in.js`'s
   `error` and `error_description`, each held to a shape at write or drawn as a fact
   (`fix/app-outside-names`). Done (#5880): drawn as framed, cut chips of data (8).
-- [ ] The owner's `mcp_server_dropped` and `definition_command_dropped` notices name no text
+- [x] The owner's `mcp_server_dropped` and `definition_command_dropped` notices name no text
   from an agent's own files the owner cannot derive from data, and are bounded by data
-  (`fix/owner-notice-agent-text`).
+  (`fix/owner-notice-agent-text`). Done (#5884): keyed on the agent and closed data
+  (`owner-notice-agent-text.md`).

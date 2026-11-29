@@ -58,8 +58,9 @@ What the research left open, from each pinned version's own source or docs:
    the sandbox's, held to the network like any other); a URL when its host is a name
    (`checkDestination`: never an IP address), on 80 or 443 (the only ports E2B matches a name on),
    and, in `allowlist` mode, a destination's host on one of them. The start carries the rest
-   (`SandboxStart.mcp_servers`), and the owner is told once of each left out, and why
-   (`mcp_server_dropped`, `notices.once`).
+   (`SandboxStart.mcp_servers`), and the owner is told why one is left out, once an agent and
+   reason (`mcp_server_dropped`, `notices.once`; corrected by `owner-notice-agent-text.md`: never
+   its name or host, which are the file's text).
    - **Fact 8 on the way:** `#whole` refused nothing where a folder stood at the path, so a
      folder named `mcp.json` (or `model-ranking.json`) read as no file. It is refused
      (`invalid`, "<path> is not a file"), so the queued `untangle/ranking-path-dir` finding is

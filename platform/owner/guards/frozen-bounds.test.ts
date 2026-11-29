@@ -113,8 +113,8 @@ const ID = (column: string) => (n: number) => `length(${column}) = ${n}`;
 const CAPTURE = /^CREATE TRIGGER \w+_logged_(?:insert|update|delete) /;
 const CAPTURE_UPDATE = /^CREATE TRIGGER \w+_logged_update /;
 /** The capture triggers the migrations make, and the updates among them. */
-const CAPTURES = 170;
-const UPDATES = 58;
+const CAPTURES = 172;
+const UPDATES = 59;
 /** The triggers that count a content's chunk list's rows from its size. */
 const CHUNK_LIST = new RegExp("^CREATE TRIGGER (?:file_contents_(?:added|removed)|" +
   "file_scope_contents_(?:added|removed)|file_content_chunks_planned) ");
@@ -171,7 +171,7 @@ export const SPELLED: Readonly<Record<string, readonly Place[]>> = Object.freeze
                           ...TABLE("socket_tickets", ID("conversation"))],
   SCHEDULE_ID_CHARS: TABLE("run_schedules", ID("id")),
   MESSAGE_ID_CHARS: MADE("runs", 4, ID("mail")),
-  // Migrations 36, 38 and 39's tables alone hold a place (a rebuild names the table twice).
+  // Migrations 36, 38 and 40's tables alone hold a place (a rebuild names the table twice).
   PLACE_CHARS: [[/^CREATE TABLE runs \(.* place TEXT /, 3, (n) => `length(place) <= ${n} `],
                 [/^CREATE TABLE engine_signins \(.* place TEXT /, 1,
                  (n) => `length(place) <= ${n} `]],
@@ -216,7 +216,9 @@ export const SPELLED: Readonly<Record<string, readonly Place[]>> = Object.freeze
   INBOUND_SECRET_MAX: TABLE("inbound_bindings", (n) => `length(secret) <= ${n})`),
   INBOUND_AGENT_MAX: TABLE("inbound_bindings", (n) => `length(agent) BETWEEN 1 AND ${n})`),
   INBOUND_ROUTE_MAX: TABLE("inbound_bindings", (n) => `length(route) <= ${n})`),
-  NOTICE_DETAIL: TABLE("owner_notices", (n) => `length(detail) <= ${n})`),
+  NOTICE_DETAIL: [...TABLE("owner_notices", (n) => `length(detail) <= ${n})`),
+                  ["ALTER TABLE owner_notices ADD COLUMN said", 1,
+                   (n) => `length(said) <= ${n})`]],
   MAX_PATH_BYTES: TABLE("starter_receipts", (n) => `length(CAST(path AS BLOB)) <= ${n})`),
   SCOPES_JSON_MAX: TABLE("outside_clients", (n) => `length(CAST(scopes AS BLOB)) <= ${n})`),
   CARD_REQUEST_MAX: TABLE("agent_cards", (n) => `length(request) <= ${n})`),
@@ -249,7 +251,7 @@ export const SPELLED: Readonly<Record<string, readonly Place[]>> = Object.freeze
  *   table migration 26 drops: frozen text, as a dropped table's other statements are; and
  *   twice in each make of `runs_live_full` since migration 38 (`RUNS_CEILING`, held by its
  *   own guard);
- * - 64 also the cap of `engine_signins_full`, dropped by migration 39 (its rows bounded by
+ * - 64 also the cap of `engine_signins_full`, dropped by migration 40 (its rows bounded by
  *   structure since): frozen text in migrations 12 and 36.
  */
 const SHARED: Values = Object.freeze({ 16: 10, 35: 1, 36: 13, 64: 307, 256: 12, 1000: 8,
@@ -480,7 +482,7 @@ describe("the owner's frozen bounds", () => {
       }
     }
     // Every place of every bound, the products of two counted with each.
-    expect(places).toBe(748);
+    expect(places).toBe(757);
   });
 
   it("see a bound changed without its SQL, a place more or less, or a number left over", () => {

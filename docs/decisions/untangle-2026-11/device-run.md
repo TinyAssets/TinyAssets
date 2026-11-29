@@ -102,7 +102,7 @@ the owner most likely sits at). The preview has no conversation, so nothing is w
 - **A device present whose run's heartbeat lapsed** is `away` too: the socket and the egress
   host are different hosts, and a runner may be gone while its app's link is up. Its next attach
   settles it; the device shell reattaches when its runner restarts (owed there).
-- **`away` is a run state** (the brief, ADR-040 decision 7): migration 39 makes `runs` again
+- **`away` is a run state** (the brief, ADR-040 decision 7): migration 40 makes `runs` again
   with `away` among its states, live and unsettled (its conversation busy, its grant kept,
   counted in `runs_live_full`), never settled twice; and `held` takes `room`.
 - **Sandbox time** (`sandbox-time.ts`): a device run ran in no sandbox, so the meter does not
@@ -201,8 +201,8 @@ rule): `place_waiting`'s words for a device are fixed, and name no device.
   - Removes: the one counter's increment written inline in `leaseAcquire`, which a device's
     lease would have copied.
 - **`away`, and its four ends** (`runs.ts` `lost`, `deviceReported`, `cancel`; `devices.ts`
-  `deviceRevoke`'s `endPlace`, which now takes `away` with the live states; migration 39).
-- **Room is a hold** (`held = 'room'`, `heldFor`; migration 39's rings). `nextWaiting` offers
+  `deviceRevoke`'s `endPlace`, which now takes `away` with the live states; migration 40).
+- **Room is a hold** (`held = 'room'`, `heldFor`; migration 40's rings). `nextWaiting` offers
   every unheld waiting run; `admit` holds one for room or for a place again at its turn.
   - Removes: `nextWaiting`'s sandbox-room filter, the lane's `tier_sandboxes` break, and the
     refusal thrown for a waiting run's turn with no room, each a copy of the rule's room in a
@@ -219,7 +219,7 @@ rule): `place_waiting`'s words for a device are fixed, and name no device.
   paused. It goes on when your computer wakes." with Stop; a device's place reads "your
   computer" on the preview line (`placeWords`, never the computer's name); the waits and the
   away ends have their words (`device_busy`, `device_lost`, `device_revoked`, `away_bound`).
-- **`engine_signins`' cap** goes (migration 39): `ENGINE_SIGNINS` stays the bound of one
+- **`engine_signins`' cap** goes (migration 40): `ENGINE_SIGNINS` stays the bound of one
   report, out of the frozen bounds; the owner-bound guard counts the rows by structure.
 - **#5883's carried nit** (`owner/test/devices.test.ts`): its fixture's run at a device now
   holds a lease of its own, as the admission gives it, in place of the sandbox's lease.
@@ -239,7 +239,7 @@ rule): `place_waiting`'s words for a device are fixed, and name no device.
 
 ## What the recorders show, and why each differs
 
-- **rpc, rv:** the export header's schema is 39 (migration 39); a door is added
+- **rpc, rv:** the export header's schema is 40 (migration 40); a door is added
   (`deviceReport`); the policy's places table takes `away_s`; a run's state may be `away`, a
   waiting run's hold `room`; the waiting words name the computer as on or not.
 - **wire:** a doors route is added (`/device/report`).
@@ -259,7 +259,7 @@ rule): `place_waiting`'s words for a device are fixed, and name no device.
   an away run and takes the device's sign-ins.
 - `doors/test/device.test.ts`: the report through the doors by the device's key; a page's
   origin refused, a key the directory does not hold `401`, a stale check refused, a bound kept.
-- The owner's guards: migration 39's pin, its frozen bounds, the export's shape at 39, the
+- The owner's guards: migration 40's pin, its frozen bounds, the export's shape at 40, the
   owner-bound worst case (`limits-audit.md`).
 
 ## Untangle check

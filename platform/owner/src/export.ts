@@ -135,7 +135,7 @@ export function exported(): Readonly<Record<string, ExportTable>> {
                    "created_at pending_until revoked_at revoke_due revoke_tries revocable egress",
                    "id", { lease_id: "a refresh's claim token", lease_until: "its claim's end" }),
     engine_signins: t("engine place signed_in checked_at changed_at", "engine place"),
-    owner_notices: t("seq at type detail", "seq"),
+    owner_notices: t("seq at type detail said", "seq"),
     // Files: the tree, its kept versions, the contents and their chunks.
     file_entries: t("parent name kind version content_id size mode mtime_ms writer",
                     "parent name"),

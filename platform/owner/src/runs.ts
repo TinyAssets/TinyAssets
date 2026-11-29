@@ -33,7 +33,7 @@
  *    (`warm_first`); its run's lease is its own row's. For an unattended run (a schedule's, a
  *    mail's) only a credential its record allows unattended at that place. No place able to
  *    take it now is never a refusal: the run is written `waiting`, unplaced, held for room
- *    at a place that would take it (`TIER_SANDBOXES`, `DEVICE_BUSY`, rung by migration 39's
+ *    at a place that would take it (`TIER_SANDBOXES`, `DEVICE_BUSY`, rung by migration 40's
  *    triggers and a device's arrival) or until what could place it changes (`PLACE_WAITING`,
  *    rung by migration 38's triggers and `placeRung`), and the owner is told why and which
  *    key could take it;
@@ -401,7 +401,7 @@ export interface Unplaced {
 /**
  * What holds a waiting run until a ring: `room`, a place that would take it is full (rung by
  * a sandbox lease's row going, a device's run settling or a device arriving, the tier's
- * numbers or the owner's tier changing: migration 39's triggers and `placeHeldRung`); `place`,
+ * numbers or the owner's tier changing: migration 40's triggers and `placeHeldRung`); `place`,
  * no place it may use can take it (migration 38's rings).
  */
 function heldFor(code: Unplaced["code"]): "room" | "place" {
@@ -1684,7 +1684,7 @@ export class Runs {
   /**
    * In a unit: a device's report of its sign-ins, whole: each engine it names as it says, and
    * every other engine's row there gone, since an engine it does not name is not signed in on
-   * it. Its rows go with its device's row (migration 39).
+   * it. Its rows go with its device's row (migration 40).
    */
   reportDeviceSignins(device: string, reports: readonly { engine: string; signed_in: boolean }[],
                       now: number): void {
