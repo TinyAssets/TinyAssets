@@ -326,6 +326,35 @@ describe("a sign-in", () => {
     expect((await r.stub.signinList(r.bind())).signins.map(({ id }) => id)).toEqual([begun.id]);
   });
 
+  it("ends with the client's revoke, its lease given back and its sandbox told, and takes no " +
+     "report for a client whose grant no longer stands", async () => {
+    const r = await gated();
+    await client(r);
+    const { id } = await r.stub.signinStart(r.bind(), { engine: "claude-code",
+                                                        authority: MUSE.client }) as { id: string };
+    const signin = await lastSignin(r);
+    await r.stub.signinReport(runnerOfSignin(r, signin), { signins: [
+      { engine: "claude-code", signed_in: true }] });
+    expect(await r.sql("SELECT client FROM client_signins")).toEqual([{ client: MUSE.client }]);
+    // The revoke ends the sign-in the owner started there: no lease of the revoked client's
+    // sandbox lives on, and nothing it reported is kept.
+    await r.stub.grantRevoke(r.bind(), { client: MUSE.client });
+    expect((await r.stub.signinList(r.bind())).signins.map((each) => each.id)).not.toContain(id);
+    expect(await r.sql("SELECT authority FROM sandbox_leases")).toEqual([]);
+    expect((await recorder(r.stub)).signinCancels).toContainEqual({ authority: MUSE.client, id });
+    expect(await r.sql("SELECT client FROM client_signins")).toEqual([]);
+    // Another owner's client signing in; its grant stops standing as a report is sent (here
+    // by its row alone, the sign-in's lease still live): the report records nothing.
+    const s2 = await gated();
+    await client(s2);
+    await s2.stub.signinStart(s2.bind(), { engine: "claude-code", authority: MUSE.client });
+    const again = await lastSignin(s2);
+    await s2.sql("UPDATE outside_clients SET mode = 'revoked' WHERE client = ?", MUSE.client);
+    expect(await s2.stub.signinReport(runnerOfSignin(s2, again), { signins: [
+      { engine: "claude-code", signed_in: true }] })).toEqual({ recorded: 0, lapsed: [] });
+    expect(await s2.sql("SELECT client FROM client_signins")).toEqual([]);
+  });
+
   it("signs a client's sandbox in only inside itself", async () => {
     const r = await gated();
     expect((await failure(() => r.stub.signinStart(r.bind(), { engine: "claude-code",

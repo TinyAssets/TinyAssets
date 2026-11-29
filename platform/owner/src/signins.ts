@@ -590,7 +590,12 @@ export const signinsDoors = Object.freeze({
     const lapsed: string[] = [];
     if (lease.authority !== OWNER) {
       // An outside client's sandbox's own sign-ins, kept as its: a login is never copied
-      // between sandboxes, so none of the owner's own reaches it.
+      // between sandboxes, so none of the owner's own reaches it. A report for a client whose
+      // grant no longer stands (revoked as it was sent) records nothing: its revoke took what
+      // was kept, and nothing would remove a row written after it.
+      if (!o.grants.live(lease.authority)) {
+        return { recorded: 0, lapsed };
+      }
       for (const report of reports) {
         if (o.runs.reportClientSignin(lease.authority, report.engine, report.signed_in,
                                       clock()).lapsed) {

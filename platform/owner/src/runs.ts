@@ -720,11 +720,28 @@ export function runMeter(sql: OwnerStorage["sql"]): RunMeter {
  * In a unit: every run held for a place (`held` `place`) looked at again at the lane's next
  * pass. The schema rings them itself on each write that can change where a run may go
  * (migration 38's triggers); what is not a row rings here: an agent's `agent.json`
- * (`placeRung`), and the object's start, whose code (a record's verdicts, the platform's
- * orders) may be a new deploy's.
+ * (`placeRung`), and the object's start (`objectStarted`), whose code (a record's verdicts,
+ * the platform's orders) may be a new deploy's.
  */
 export function placeHeldRung(sql: OwnerStorage["sql"]): void {
   sql.exec("UPDATE runs SET held = NULL WHERE held = 'place'");
+}
+
+/**
+ * In the object's start's unit, whose code may be a new deploy's: every sign-in kept of an
+ * engine whose record no longer signs in let go (the owner's places' and each client's
+ * sandbox's), so they stay one an engine that does, and every run held for a place rung.
+ */
+export function objectStarted(sql: OwnerStorage["sql"]): void {
+  for (const table of ["engine_signins", "client_signins"]) {
+    for (const { engine } of sql.exec<{ engine: string }>(
+      `SELECT DISTINCT engine FROM ${table}`).toArray()) {
+      if (!signsIn(servedRecord(engine))) {
+        sql.exec(`DELETE FROM ${table} WHERE engine = ?`, engine);
+      }
+    }
+  }
+  placeHeldRung(sql);
 }
 
 /**

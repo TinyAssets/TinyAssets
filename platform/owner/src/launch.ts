@@ -381,6 +381,23 @@ export class Launcher implements RunHost {
     this.stop(this.runs.endClient(client, now));
   }
 
+  /**
+   * In a revoke's unit: what goes with the outside client `client` beside its runs
+   * (`endClient`): what its sandbox's runner reported of its sign-ins (`Runs.clientRevoked`),
+   * and each sign-in the owner started in that sandbox, ended and stopped once the unit is
+   * over, its lease given back with it, so no lease of a revoked client's sandbox lives on.
+   */
+  clientRevoked(client: string): void {
+    this.runs.clientRevoked(client);
+    for (const row of this.#o.signins.list().filter((one) => one.authority === client)) {
+      this.#o.signins.end(row.id);
+      this.leaseFreed(row.lease_id, row.epoch);
+      void this.stopAfter(() => this.#o.sandbox.signinCancel({ authority: row.authority,
+                                                                id: row.id }));
+      this.#o.relay.settled(row.id);
+    }
+  }
+
   /** In a unit: every live run cancelled (`Runs.endAll`), its CLI stopped once it is over. */
   endAll(now: number): void {
     this.stop(this.runs.endAll(now));

@@ -645,7 +645,7 @@ export interface GrantsDoorNeeds extends Pick<ObjectReads, "storage"> {
     natives(all: false): readonly { readonly agent: string }[];
   };
   readonly registrations: { endClient(client: string): void };
-  readonly launcher: Pick<Launcher, "endClient" | "runs">;
+  readonly launcher: Pick<Launcher, "clientRevoked" | "endClient">;
 }
 
 /**
@@ -662,12 +662,13 @@ function endClient(o: GrantsDoorNeeds, client: string): void {
 /**
  * In the revoke's transaction, what goes with a revoked client: the key it is, revoked, with
  * that key's agent (`Ledger.removeKeyAgents`); its sandbox's sign-ins as its runner reported
- * them (a change of its grant keeps them: the client and its sandbox's logins remain); and
+ * them, and the sign-ins the owner started there, ended (`Launcher.clientRevoked`; a change of
+ * its grant keeps them: the client and its sandbox's logins remain); and
  * revoked rows past their bound forgotten, keys with them.
  */
 function revokedWith(o: GrantsDoorNeeds, client: string): void {
   o.keys.revoked(client, Math.floor(clock()));
-  o.launcher.runs.clientRevoked(client);
+  o.launcher.clientRevoked(client);
   o.ledger.removeKeyAgents(client, clock());
   evictRevoked(o);
 }

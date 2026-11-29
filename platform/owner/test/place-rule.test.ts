@@ -5,6 +5,7 @@
  * names a preference and never a grant, the owner's places and orders, and a run no place
  * can take now waiting, never refused, the owner told why.
  */
+import { evictDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -351,6 +352,22 @@ describe("a run held waiting", () => {
     // Gone with its revoke.
     await r.stub.grantRevoke(r.bind(), { client: MUSE.client });
     expect(await r.sql("SELECT client FROM client_signins")).toEqual([]);
+  });
+
+  it("lets go, as the object starts, every sign-in kept of an engine whose record no longer " +
+     "signs in, the owner's and each client's", async () => {
+    const r = await gated();
+    await claudePlan(r);
+    // A record a deploy removed, or one that no longer signs in (pi signs in with no login).
+    await r.sql("INSERT INTO engine_signins (engine, place, signed_in, checked_at, changed_at) " +
+                "VALUES ('pi', 'sandbox', 1, 1, 1)");
+    await r.sql("INSERT INTO client_signins (client, engine, signed_in, checked_at, " +
+                "changed_at) VALUES (?, 'pi', 1, 1, 1), (?, 'claude-code', 1, 1, 1)",
+                MUSE.client, MUSE.client);
+    await evictDurableObject(r.stub);
+    await r.stub.noticeList(r.bind());
+    expect(await r.sql("SELECT engine FROM engine_signins")).toEqual([{ engine: "claude-code" }]);
+    expect(await r.sql("SELECT engine FROM client_signins")).toEqual([{ engine: "claude-code" }]);
   });
 
   it("takes every sign-in report the owner's clients can make: each client it may set a grant " +

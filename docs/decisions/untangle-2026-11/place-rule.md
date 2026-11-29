@@ -96,7 +96,11 @@ found before each mechanism was built (Fact 14), the design chosen from it, and 
    of the client's grant and gone with its revoke, so at most `maxOwnerClients` times those
    engines and no report refused: corrected after review 6102959737, whose shared cap of 256
    refused the 65th client's report and whose delete at any grant change forgot a widened
-   client's logins) in place of the lease row's list (`sandbox_leases.signins`, dropped), as that sandbox keeps its logins.
+   client's logins; after review 6103071046, a revoke also ends each sign-in the owner started
+   in that client's sandbox, its lease given back, a report for a client whose grant no longer
+   stands records nothing, and the object's start lets go every sign-in kept of an engine whose
+   record no longer signs in, the owner's and the clients', so the rows stay that bound) in
+   place of the lease row's list (`sandbox_leases.signins`, dropped), as that sandbox keeps its logins.
    What is not a row rings in code (`placeHeldRung`): an agent's file (`placeRung`, the files'
    reaction) and the object's start, whose code may be a new deploy's. A restore of an older
    generation is refused (`RUNS_UNPLACED`), before real data.
