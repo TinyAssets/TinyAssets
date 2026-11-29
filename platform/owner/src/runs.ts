@@ -550,7 +550,7 @@ function batch(row: RunRow, cli: CliSpec, frames: readonly PostedFrame[]): {
     }
     const refused = refusedOf(frame.event, cli, row.agent);
     if (refused !== null && error === null) {
-      error = refused;
+      error = refused.error;
     }
     // The engine retries the call it reported failed, so that call has not failed yet; the
     // object's own refusal of a session id is not the engine's to withdraw.
@@ -590,11 +590,12 @@ function refusable(code: RunRefusalCode, path: string, cli: CliSpec, agent: stri
  * read beside its agent's definition or in place of its `AGENTS.md`, instructions past what
  * the engine reads, an env file setting what the run never takes) as the run's error: its
  * code, one of the runner's (`RUN_REFUSALS`), and the files it names that it could name
- * (`refusable`, derived from data alone), never its other text (round 8, R8-1): the VM is
- * untrusted. Null for any other event, or one not of that shape. The app says each in
- * words (`doors/app/view.js`).
+ * (`refusable`, derived from data alone), each once, in order, never its other text (round
+ * 8, R8-1): the VM is untrusted. Null for any other event, or one not of that shape. The app
+ * says each in words (`doors/app/view.js`).
  */
-function refusedOf(event: unknown, cli: CliSpec, agent: string): string | null {
+function refusedOf(event: unknown, cli: CliSpec, agent: string):
+    { readonly code: RunRefusalCode; readonly error: string } | null {
   if (typeof event !== "object" || event === null
       || (event as Record<string, unknown>)["type"] !== "ta.refused") {
     return null;
@@ -604,11 +605,12 @@ function refusedOf(event: unknown, cli: CliSpec, agent: string): string | null {
   if (known === undefined) {
     return null;
   }
-  const named = [path, ...(Array.isArray(paths) ? paths : [])]
+  const named = [...new Set([path, ...(Array.isArray(paths) ? paths : [])]
     .filter((each): each is string => typeof each === "string"
-                                      && refusable(known, each, cli, agent))
-    .map((each) => `"${each}"`);
-  return cut(named.length === 0 ? known : `${known}: ${named.join(", ")}`, ERROR_BYTES).text;
+                                      && refusable(known, each, cli, agent)))]
+    .sort().map((each) => `"${each}"`);
+  return { code: known, error: cut(named.length === 0 ? known
+    : `${known}: ${named.join(", ")}`, ERROR_BYTES).text };
 }
 
 /** A path as the sync agent escapes one it cannot name: `/workspace/`, then printable ASCII. */
@@ -1566,16 +1568,16 @@ export class Runs {
         this.#host.notice("sync_unnamed", `${row.agent}: ${notice}`);
       }
     }
-    // A run is refused once, so it tells the owner once, its first refusal, whatever its
-    // batches hold; and once while that notice is kept, so a schedule refused each hour for
-    // one file tells it once.
+    // A run tells the owner its first refusal, whatever its batches hold, keyed on its agent
+    // and the code alone: at most four notices an agent while they are kept, however many
+    // runs, so a schedule refused each hour tells it once. Its files are the run's error.
     const refused = row.error !== null ? null : frames.filter((frame) => frame.seq > row.last_seq)
       .map((frame) => refusedOf(frame.event, record.cli, row.agent))
       .find((each) => each !== null) ?? null;
     if (refused !== null) {
       this.#host.noticeOnce(RUN_REFUSED, `${row.agent}: a run was refused before its engine ` +
-        `started (${refused}), as every run of it is until that changes. The run says why ` +
-        "and what to change.");
+        `started (${refused.code}), as every run of it is until that changes. The run says ` +
+        "which file, why, and what to change.");
     }
     const limited = limit !== null || row.code === VENDOR_LIMIT;
     // The batch is this run's own heartbeat, as it renews the lease.

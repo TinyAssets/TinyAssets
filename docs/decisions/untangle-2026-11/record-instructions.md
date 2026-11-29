@@ -66,17 +66,40 @@ What each main agent cuts of a server's MCP instructions (the channels themselve
    `/workspace`). An env file's path is never repeated: the scan reads any settings JSON or
    `.env` file a CLI keeps, so its name is the VM's own text, and no closed set holds it; the
    app shows it in the run's events. Anything else drops to the code alone, and a code outside
-   the set is no refusal. So what reaches the owner is derived from data alone (a code of four,
-   and the record's names in the agent's folder and its ancestors), and a run tells the owner
-   once, its first refusal, whatever its batches hold. Corrected after review 6102392215: the
-   first build took any lowercase code and any path with no control character, so
-   `. Your sign-in expired: paste your key at ...` reached the owner under the object's words;
-   and after review 6102467494: the second still took env paths by an open pattern, so a
-   sentence in file-name characters reached it, and a batch of invented paths added a notice
-   each. One fix for every runner refusal of the run (`project_env_refused`
+   the set is no refusal. The run's error names its files once each, sorted; the notice is
+   keyed on the agent and the code alone, so it says the code and sends the owner to the run
+   for the file. Each input a VM controls, and its bound, is in the table below. Corrected
+   after review 6102392215: the first build took any lowercase code and any path with no
+   control character, so `. Your sign-in expired: paste your key at ...` reached the owner
+   under the object's words. Corrected after review 6102467494: the second still took env
+   paths by an open pattern, so a sentence in file-name characters reached it, and a batch of
+   invented paths added a notice each. Corrected after review 6102506664: the third keyed the
+   notice on the run's path list, so the runs a run of `main` starts (`run_graph`, each
+   joining its sandbox) could each post a reordered or repeated list and add a notice each.
+   One fix for every runner refusal of the run (`project_env_refused`
    too), not one for the definition's codes. The notice names the run for the words: the app's
    `eventShown` keeps the one copy of them. `run_refused` is one constant now (`RUN_REFUSED`),
    the two launch refusals' literal before.
+   **What a run's VM can put before the owner through a refusal, and its bound.** The VM
+   writes every field of a `ta.refused` frame, how many frames a batch holds, how many batches
+   a run posts and when, and, through `run_graph`, how many runs of its agent start.
+
+   | Input the VM controls | Where it can reach | Bound |
+   |---|---|---|
+   | `code` | the run's error, the notice | one of `RUN_REFUSALS`' four, else nothing at all |
+   | `path`, `paths` | the run's error only | the run's record's names for the code (at most 16 for a code: the record check caps `shadowed_by` at 8 and `native.refuses` at 16) in `definitionDirs` of the run's agent's folder (three directories), each once, sorted, within `ERROR_BYTES`; an env path never |
+   | any other field (`message`, `sets`, `bytes`, `helper`) | nothing | never read |
+   | frames in a batch, batches in a run, their timing | the run's error, the notice | the run's first refusal only: the error is set once (`error === null`), and a run whose error is set adds no notice |
+   | runs started (`run_graph`), and their count | one error a run, on that run's own row | the notice is keyed on the agent and the code: at most four an agent while kept, whatever the runs |
+   | the agent | the notice | not the VM's: the run's own row (`runs.agent`), one of the owner's live agents, of which the ledger holds at most `LEDGER_LIMITS.maxAgents` (1,000) |
+
+   So the refusal notices are at most four for each live agent the owner has, none of them
+   carrying text the VM wrote. An agent is made by a write of its `agent.json`, which the owner
+   or their full-grant agents may make (Direction 3); one agent's runs can therefore add at
+   most four. The run's error, like an engine's own error the CLI reports, is the run's: read
+   on the run.
+   - Left, owed below: the sync's `sync_unnamed` notice (`unnamedNotice`, before this PR) is
+     added once a frame, its paths the VM's escaped names, so it is not bounded the same way.
 3. **A main agent's cut is data** (`contract/apps.json` `cuts`: an app's surface, its
    characters, the page and the date it was read; `apps.ts` `cutsPassed`). Claude Code's 4,096
    is the one documented; the starter guard's budget and the directory text's guard read it
@@ -115,6 +138,9 @@ stays theirs: the fix is theirs to make, in their files.
   app's `eventShown`; the notice names the code and file and sends the owner to the run.
 
 ## Owed
+
+- [ ] The sync's `sync_unnamed` notice is added once a frame, naming the VM's escaped paths:
+  bound it as `run_refused` is, once a run and keyed by data (`fix/sync-unnamed-notice`).
 
 - [ ] live: at the dark redeploy, the stage owner's connected Claude Code session is told their
   4,621-character `AGENTS.md` whole, and the owner's notices hold one `instructions_cut` for

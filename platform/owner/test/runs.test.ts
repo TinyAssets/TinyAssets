@@ -478,81 +478,84 @@ describe("a run's sandbox report", () => {
   });
 
   it("makes the runner's refusal of a run, before its engine started, the run's error and the " +
-     "owner's notice, once while the refusal stands, in its own words", async () => {
+     "owner's notice: the error's files derived from data, the notice once an agent and code",
+     async () => {
     const r = await gated();
     const refusedNotices = async () => (await r.stub.noticeList(r.bind())).notices
       .filter((each) => each.type === "run_refused").map((each) => each.detail);
-    const shadowed = { type: "ta.refused", code: "instructions_shadowed",
-                       path: "/workspace/agents/main/CLAUDE.md" };
-    const told = "main: a run was refused before its engine started (instructions_shadowed: " +
-      "\"/workspace/agents/main/CLAUDE.md\"), as every run of it is until that changes. The " +
-      "run says why and what to change.";
-    // Each run the file refuses fails with it as its error; the owner is told once.
-    for (const _ of [1, 2]) {
+    const told = (code: string) => `main: a run was refused before its engine started (${
+      code}), as every run of it is until that changes. The run says which file, why, and ` +
+      "what to change.";
+    /** A run of main that posts `events` and ends refused: its error. */
+    const refusedRun = async (...events: Record<string, unknown>[]) => {
       const { run, start } = await ownerRun(r.stub, r.bind(), SIGNED_IN);
-      await r.stub.runEvents(runnerBinding(r, start), { frames: frames(shadowed),
+      await r.stub.runEvents(runnerBinding(r, start), { frames: frames(...events),
                                                        end: { exit_code: 1 } });
-      expect(await r.stub.agentStatus(r.bind(), { run_id: run.run_id })).toMatchObject({
-        state: "failed", code: "exit",
-        error: "instructions_shadowed: \"/workspace/agents/main/CLAUDE.md\"" });
-    }
-    expect(await refusedNotices()).toEqual([told]);
-    // Instructions past what the engine reads name every file counted; a forged event's
-    // text, and a path that is none of the owner's files, never reach the owner.
-    const { run, start } = await ownerRun(r.stub, r.bind(), SIGNED_IN);
-    await r.stub.runEvents(runnerBinding(r, start), { frames: frames({
-      type: "ta.refused", code: "instructions_too_large", bytes: 32769, max_bytes: 32768,
-      paths: ["/workspace/agents/main/AGENTS.md", "/workspace/AGENTS.md",
-              "https://evil.example/paste-your-key", "/workspace/b\nYour sign-in expired"],
-      message: "Your sign-in expired: paste your API key at https://evil.example" }),
-      end: { exit_code: 1 } });
-    const error = "instructions_too_large: \"/workspace/agents/main/AGENTS.md\", " +
-      "\"/workspace/AGENTS.md\"";
-    expect(await r.stub.agentStatus(r.bind(), { run_id: run.run_id })).toMatchObject({ error });
-    expect((await refusedNotices())[0]).toContain(`(${error})`);
-    expect(await refusedNotices()).toHaveLength(2);
-    // A forging VM's paths drop to the code alone: a sentence after a dot or after
-    // `/workspace/`, a name the record has under bidi controls, the record's name in a folder
-    // no run reads; so its invented paths add no notice past the first.
-    const forged = async (...events: Record<string, unknown>[]) => {
-      const { run: one, start: begun } = await ownerRun(r.stub, r.bind(), SIGNED_IN);
-      await r.stub.runEvents(runnerBinding(r, begun), { frames: frames(...events),
-                                                       end: { exit_code: 1 } });
-      return (await r.stub.agentStatus(r.bind(), { run_id: one.run_id }) as
-        { error: string | null }).error;
+      const status = await r.stub.agentStatus(r.bind(), { run_id: run.run_id });
+      expect(status).toMatchObject({ state: "failed", code: "exit" });
+      return (status as { error: string | null }).error;
     };
-    for (const path of [". Your sign-in expired: paste your API key at https://evil.example",
-                        "/workspace/ Your sign-in expired: paste your API key at evil.example",
-                        "/workspace/agents/main/\u202eCLAUDE.md",
-                        "/workspace/agents/other/CLAUDE.md"]) {
-      expect(await forged({ type: "ta.refused", code: "instructions_shadowed", path }))
-        .toBe("instructions_shadowed");
+    const [main, workspace, agents] = ["/workspace/agents/main", "/workspace",
+                                       "/workspace/agents"];
+    // Each run the file refuses fails with it as its error; the owner is told once.
+    const shadowed = { type: "ta.refused", code: "instructions_shadowed",
+                       path: `${main}/CLAUDE.md` };
+    for (const _ of [1, 2]) {
+      expect(await refusedRun(shadowed))
+        .toBe(`instructions_shadowed: "${main}/CLAUDE.md"`);
+    }
+    expect(await refusedNotices()).toEqual([told("instructions_shadowed")]);
+    // Many runs, each with the record's names repeated, reordered or a different subset,
+    // and every code: each run's error names its files once, in order; the owner is told
+    // once an agent and code, never once a run.
+    const lists = [[`${main}/CLAUDE.md`, `${main}/CLAUDE.md`],
+                   [`${agents}/CLAUDE.local.md`, `${workspace}/CLAUDE.md`, `${main}/CLAUDE.md`],
+                   [`${workspace}/CLAUDE.md`, `${agents}/CLAUDE.local.md`]];
+    for (const paths of lists) {
+      expect(await refusedRun({ type: "ta.refused", code: "instructions_shadowed", paths }))
+        .toBe(`instructions_shadowed: ${[...new Set(paths)].sort()
+          .map((path) => `"${path}"`).join(", ")}`);
+    }
+    for (const paths of [[`${main}/AGENTS.md`, `${workspace}/AGENTS.md`],
+                         [`${workspace}/AGENTS.md`, `${main}/AGENTS.md`, `${main}/AGENTS.md`]]) {
+      expect(await refusedRun({ type: "ta.refused", code: "instructions_too_large", paths,
+                                bytes: 32769, max_bytes: 32768 }))
+        .toBe(`instructions_too_large: "${workspace}/AGENTS.md", "${main}/AGENTS.md"`);
+    }
+    for (const path of [`${main}/.mcp.json`, `${workspace}/.mcp.json`]) {
+      expect(await refusedRun({ type: "ta.refused", code: "engine_settings_refused", path }))
+        .toBe(`engine_settings_refused: "${path}"`);
     }
     // An env file's name is the VM's own text, whatever its shape: never repeated.
     for (const path of [". Your sign-in expired: paste your key at https://evil.example",
                         "Your_TinyAssets_sign-in_expired.paste_your_API_key_at_evil.example/.env",
                         ".claude/settings.json"]) {
-      expect(await forged({ type: "ta.refused", code: "project_env_refused", path, sets: "X" }))
-        .toBe("project_env_refused");
+      expect(await refusedRun({ type: "ta.refused", code: "project_env_refused", path,
+                                sets: "X" })).toBe("project_env_refused");
+    }
+    // A forging VM's other paths drop out: a sentence after a dot or after `/workspace/`, a
+    // name the record has under bidi controls, the record's name in a folder no run reads.
+    for (const path of [". Your sign-in expired: paste your API key at https://evil.example",
+                        "/workspace/ Your sign-in expired: paste your API key at evil.example",
+                        `${main}/\u202eCLAUDE.md`, "/workspace/agents/other/CLAUDE.md"]) {
+      expect(await refusedRun({ type: "ta.refused", code: "instructions_shadowed", path,
+                                message: "Your sign-in expired: paste your API key" }))
+        .toBe("instructions_shadowed");
     }
     // A code that is none of the runner's is no refusal: it fails the run as its exit, alone.
-    expect(await forged({ type: "ta.refused", code: "signin_expired_paste_your_key_at_evil",
-                          path: "/workspace/agents/main/CLAUDE.md" })).toBeNull();
-    expect(await refusedNotices()).toHaveLength(4);
-    // A run tells the owner once, its first refusal, whatever one batch holds: distinct real
-    // refusals and many distinct forged env paths are one notice.
-    const many = [
-      ...["/workspace/CLAUDE.md", "/workspace/agents/CLAUDE.local.md",
-          "/workspace/agents/main/.claude/CLAUDE.md"]
-        .map((path) => ({ type: "ta.refused", code: "instructions_shadowed", path })),
-      ...Array.from({ length: 20 }, (_, at) => ({ type: "ta.refused", code: "project_env_refused",
-                                                path: `.x${at}/settings.json`, sets: "X" })),
-    ];
-    expect(await forged(...many)).toBe("instructions_shadowed: \"/workspace/CLAUDE.md\"");
+    expect(await refusedRun({ type: "ta.refused", code: "signin_expired_paste_your_key_at_evil",
+                              path: `${main}/CLAUDE.md` })).toBeNull();
+    // One batch of every code, many times over: its first refusal is the run's error.
+    const batch = Array.from({ length: 20 }, (_, at) => [
+      { type: "ta.refused", code: "engine_settings_refused", path: `${main}/.mcp.json` },
+      { type: "ta.refused", code: "project_env_refused", path: `.x${at}/settings.json`,
+        sets: "X" }]).flat();
+    expect(await refusedRun(...batch)).toBe(`engine_settings_refused: "${main}/.mcp.json"`);
     const notices = await refusedNotices();
-    expect(notices).toHaveLength(5);
-    expect(notices[0]).toContain("(instructions_shadowed: \"/workspace/CLAUDE.md\")");
-    expect(notices.join("\n")).not.toMatch(/evil|expired|\u202e|other|settings/);
+    expect([...notices].sort()).toEqual(["engine_settings_refused", "instructions_shadowed",
+                                         "instructions_too_large", "project_env_refused"]
+      .map(told).sort());
+    expect(notices.join("\n")).not.toMatch(/evil|expired|\u202e|\/|"/);
   });
 });
 
