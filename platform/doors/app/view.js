@@ -153,7 +153,7 @@ function unnamedWords(count, shown) {
   return `${count} file${one ? "" : "s"} or folder${one ? "" : "s"} in your sandbox ${
     one ? "has a name" : "have names"} that ${one ? "is" : "are"} not UTF-8, so ${
     one ? "it does" : "they do"} not sync to your files; ${shown === count
-      ? `the paths name ${one ? "it" : "them"}` : `the paths name ${shown}`}. Rename ${
+      ? `the paths name ${one ? "it" : "them"}` : `the paths name ${shown} of them`}. Rename ${
     one ? "it" : "them"} to sync ${one ? "it" : "them"}.`;
 }
 

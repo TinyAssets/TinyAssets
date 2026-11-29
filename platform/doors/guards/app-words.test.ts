@@ -126,7 +126,7 @@ describe("the runner's events, in the app's words", () => {
     expect(unnamed).toEqual({ type: "ta.sync_unnamed", count: 40,
       paths: [`/workspace/${forged}`, ...many.slice(0, 4)],
       message: "40 files or folders in your sandbox have names that are not UTF-8, so they do " +
-        "not sync to your files; the paths name 5. Rename them to sync them." });
+        "not sync to your files; the paths name 5 of them. Rename them to sync them." });
     const words = [
       unnamed.message,
       (eventShown({ type: "ta.scratch_cleared", evicted: [forged], freed_bytes: 1,
