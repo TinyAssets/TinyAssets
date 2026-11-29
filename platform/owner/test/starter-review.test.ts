@@ -14,7 +14,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { AGENT_UNDEFINED } from "../../contract/src/agent-definition";
+import { PLACE_WAITING } from "../src/runs";
 import type { OwnerDO } from "../src/owner-do";
 import { Starter, STARTER_RETRY_S } from "../src/starter";
 import {
@@ -23,7 +23,7 @@ import {
 import { unseededRig } from "./ledger-support";
 import { later } from "./runs-support";
 import {
-  atClock, drainDue, failure, gateFor, setFiles, spaceOf, storesOn, text,
+  atClock, drainDue, gateFor, setFiles, spaceOf, storesOn, text,
 } from "./support";
 import {
   AGENTS, agentJson, failedOwner, file, notices, pass, readText, receipts, type Rig, SEED,
@@ -447,11 +447,11 @@ describe("seeding", () => {
   it("lets a new owner's first converse find main, before the lane's alarm has run",
      async () => {
     const r = await unseededRig();
-    // No source is connected, so the run itself is refused; never for a missing agent.
-    const refused = await failure(() => r.stub.agentSubmit(r.bind(null), {
-      message: "hi", client_send_id: "first" }));
-    expect(refused.message).not.toBe(AGENT_UNDEFINED);
-    expect(refused.message).toMatch(/^no_source/);
+    // No source is connected, so the run itself waits for one; it is never refused for a
+    // missing agent.
+    const run = await r.stub.agentSubmit(r.bind(null), { message: "hi",
+                                                         client_send_id: "first" });
+    expect(run).toMatchObject({ agent: "main", state: "waiting", code: PLACE_WAITING });
     expect((await r.stub.fileStat(r.bind(null), { path: `${AGENTS}/agent.json` })).entry)
       .not.toBeNull();
     expect(await versionOf(r)).toBe(SEED);

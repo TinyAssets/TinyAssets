@@ -36,6 +36,7 @@ import { describe, expect, it } from "vitest";
 import { LIMITS as COLLECTIONS } from "../src/collections";
 import { exported } from "../src/export";
 import { LEDGER_LIMITS } from "../src/ledger";
+import { served, signsIn } from "../../sources/src/served";
 import { REFUSALS } from "../../contract/src/refusal";
 import { ARCHIVE_SEGMENTS_MAX, BLOOM_BYTES, SEGMENT_LEAST_BYTES } from "../src/segments";
 import {
@@ -48,7 +49,7 @@ import {
   PART_ENTRY, PLACE_BYTES, PLACE_CHARS,
   QUEUE_BYTES, QUEUE_ROWS, RESULT_BYTES, RUN_CONNECTORS_CHARS, RUN_ID_CHARS, SCHEDULE_ID_CHARS,
   SCHEDULES_KEPT,
-  SCOPES_JSON_MAX, SEGMENT_ENTRY, SIGNIN_CODE_MAX, SIGNIN_LIST_CHARS,
+  SCOPES_JSON_MAX, SEGMENT_ENTRY, SIGNIN_CODE_MAX,
   SIGNIN_URL_MAX, SOCKET_TICKETS, SPEND_KEPT, SUBSCRIPTIONS_PER_AGENT,
 } from "../../contract/src/limits";
 import {
@@ -62,6 +63,12 @@ import { MIGRATIONS } from "../src/schema";
 import { SESSION_LIMITS } from "../src/sessions";
 import { PLATFORM } from "../../ci/paths";
 import { CONTROL_TEXT_MAX, RUNS_CEILING } from "../../contract/src/control";
+
+/**
+ * The engines whose records sign in: the only ones a sign-in report names
+ * (`reports.ts` `signinRequest`), so the rows each client's sandbox keeps.
+ */
+const SIGNING_ENGINES = [...served().values()].filter((record) => signsIn(record)).length;
 
 const SRC = join(PLATFORM, "owner", "src");
 
@@ -593,11 +600,10 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
                        runs_waiting: key(NUMBER), runs_settled: key(NUMBER, NUMBER) } },
     // The sandbox leases: one an authority, opened only for a live run.
     sandbox_leases: { rows: RUNS_CEILING,
-                      bytes: ROW + 64 + 32 + 8 + 128 + 16 + 3 * 64 + 8 + SIGNIN_LIST_CHARS
-                        + 16 + 5 * NUMBER,
+                      bytes: ROW + 64 + 32 + 8 + 128 + 16 + 3 * 64 + 8 + 16 + 5 * NUMBER,
                       by: "RUNS_CEILING, each its authority, lease id, epoch, holder, " +
-                        "times, three token hashes, network generation, its sandbox's " +
-                        "own signed-in engines (visible ASCII), its readable set's digest, " +
+                        "times, three token hashes, network generation, its readable set's " +
+                        "digest, " +
                         "the re-apply out, its retry clock and generation, and the narrowing " +
                         "it owes and since when" },
     // The vendor's own sign-ins in progress: one a sandbox, each holding that sandbox's lease, so
@@ -621,6 +627,12 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
     // Each engine's sign-in as the runner reports it: presence, times and models, no secret.
     engine_signins: { rows: ENGINE_SIGNINS, bytes: ROW + 64 + PLACE_CHARS + 16,
                       by: "ENGINE_SIGNINS, each its engine and place (visible ASCII)" },
+    // Each outside client's sandbox's sign-in, as its runner reports it: presence and times,
+    // one row a client the owner set a grant for (a revoke takes its rows) and an engine
+    // whose record signs in (the only ones a report names), so bounded by their product.
+    client_signins: { rows: G.maxOwnerClients * SIGNING_ENGINES, bytes: ROW + 64 + 64 + 1 + 16,
+                      by: "maxOwnerClients times the engines whose records sign in, each its " +
+                        "client and engine (visible ASCII)" },
     run_grants: { rows: RUNS_CEILING,
                   bytes: ROW + 4 * STAMP_CHARS + ORIGIN_CHARS + 512 + 128 + 64
                     + RUN_CONNECTORS_CHARS,

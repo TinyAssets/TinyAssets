@@ -17,21 +17,24 @@
  *    a conversation whose run is live, or that has inputs waiting, is written `waiting`
  *    with its input (`run_inputs`; `QUEUE_FULL` past `QUEUE_ROWS` or `QUEUE_BYTES`), and
  *    the lane starts it, in order, once the run before it settles (`nextWaiting`);
- * 6. the run has a sandbox (ADR-040 decision 6): its authority's live one, which it joins and
- *    which counts nothing new, or room for one more of the owner's tier's simultaneous
- *    sandboxes, from the numbers the control record holds and the owner's own tier
- *    (`admission.ts`); past them it is never refused but waits (`TIER_SANDBOXES`), and the
- *    lane starts it once a sandbox frees (`nextWaiting`);
- * 7. the source is chosen (`choose`): `agent.json`'s engine, or `auto`'s strongest connected
- *    source that has an engine (Direction 4): the owner's connections and its signed-in
- *    engines (`engine_signins`, each as the runner reports its record's `status_argv`,
- *    each by its record's plan model, `cli.login.model`) ranked together (`auto.ts`, by the
- *    owner's ranking file, else the platform's), a subscription preferred to a key of the
- *    provider it covers and run on its plan's model, and a lapsed sign-in refused
- *    (`SIGNIN_LAPSED`), never a silent fall back to another source; every run given its
- *    model (the agent's, else its source's strongest by the same ranking), never its
- *    engine's own default; for an unattended run (a schedule's, a mail's) only a credential its record allows
- *    unattended (ADR-033 decision 3, `UNATTENDED_REFUSED`);
+ * 6. the run is placed (`choose`, ADR-040 decisions 2 and 3): the first place of its order
+ *    (the owner's, else `contract/placement.json`, holding the places its name may use and
+ *    whose kind can do what its work `needs`) that can run an acceptable source, and there
+ *    the strongest acceptable source by the one ranking (`auto.ts`: the owner's ranking file,
+ *    else the platform's). Every subscription signed in there comes before any metered
+ *    source, and a key is acceptable only by the owner's policy: a pin, or a fallback when no
+ *    subscription can take the run at any place now. What `agent.json` names is a preference
+ *    among those. A sandbox can take it with room (ADR-040 decision 6): its authority's live
+ *    one, which it joins and which counts nothing new, or one more of the owner's tier's
+ *    simultaneous sandboxes, from the numbers the control record holds and the owner's own
+ *    tier (`admission.ts`). For an unattended run (a schedule's, a mail's) only a credential
+ *    its record allows unattended at that place. No place able to take it now is never a
+ *    refusal: the run is written `waiting`, unplaced, for a sandbox to free
+ *    (`TIER_SANDBOXES`, `nextWaiting`) or held until what could place it changes
+ *    (`PLACE_WAITING`, rung by migration 38's triggers and `placeRung`), and the owner is
+ *    told why and which key could take it;
+ * 7. every run is given its model (the agent's on its own engine's plan or a key that lists
+ *    it, else its source's strongest by the same ranking), never its engine's own default;
  * 8. the owner's own limits hold (`OWNER_LIMIT`): an API-key run's source and the owner's
  *    day and month spend under their caps (the policy's, off by default). A signed-in run
  *    spends on the vendor's plan, which TinyAssets never sees; the vendor's limits hold.
@@ -83,8 +86,11 @@ import {
 } from "../../contract/src/run-events";
 import type { CliSpec } from "../../sources/src/schema";
 
-import { AGENT_DISABLED, type AgentFile, AUTO } from "../../contract/src/agent-definition";
-import type { SourcePin } from "../../contract/src/policy-document";
+import {
+  AGENT_DISABLED, type AgentFile, agentOfFile, AUTO,
+} from "../../contract/src/agent-definition";
+import type { PlacesPolicy } from "../../contract/src/policy-document";
+import { type Can, orderFor, placeCan } from "../../contract/src/placement";
 import { AGENTS_DIR, RANKING, WORKSPACE } from "../../contract/src/paths";
 import type { RunCapability } from "../../contract/src/capabilities";
 import { AUTHORITY_CHANGED, may, OWNER, type StandingGrant, type Stamped } from "./authority";
@@ -96,6 +102,7 @@ import { type Candidate, type Plan, ranked, type Usable } from "./auto";
 import { pickable, type Ranking } from "../../sources/src/ranking";
 import { nextOccurrence, parseCron } from "./cron";
 import { Refusal } from "../../contract/src/refusal";
+import type { FileReaction } from "./files";
 import type { OwnerStorage } from "./gate";
 import { periods } from "./money";
 import type { RunMeter } from "./sandbox-time";
@@ -106,6 +113,7 @@ import type { Account, Call, Door, DoorUnits, ObjectReads } from "./door";
 import type { OwnerEnv } from "./env";
 import type { Launcher } from "./launch";
 import type { PostGate } from "../../contract/src/run-events";
+import type { Notices } from "./notices";
 import type { Relay } from "./relay";
 import type { Binding, Origin } from "../../contract/src/binding";
 import type { Bodies, Placed } from "./bodies";
@@ -125,12 +133,6 @@ import {
 export const RUNS_KEPT = 2000;
 
 /**
- * Where a run runs (`runs.place`, ADR-040 decision 1): the owner's sandbox, for every run
- * until the place rule chooses among the places (`untangle/place-rule`).
- */
-const PLACE = "sandbox" satisfies EnginePlace;
-
-/**
  * Why a run waits: every sandbox the owner's tier runs at once is in use, and the run's own
  * authority has none live to join (ADR-040 decision 6). It is a waiting run's code, never a
  * refusal anyone is answered with: a waiting run's turn that finds no room keeps it waiting.
@@ -143,12 +145,19 @@ const CONVERSATION_BUSY = "conversation_busy: a run in this conversation is stil
 export const QUEUE_FULL = `run_inputs_full: ${QUEUE_ROWS} inputs or ${QUEUE_BYTES} bytes wait ` +
   "already; let a run settle first";
 /** An engine's sign-in lapsed: `auto` no longer picks it, and never falls back silently. */
-export const SIGNIN_LAPSED = "signin_lapsed: sign in to this engine again";
 /** The owner's notice of a run refused before its sandbox started, or its engine did. */
 export const RUN_REFUSED = "run_refused";
-export const UNATTENDED_REFUSED = "unattended_refused: no source of this agent may run " +
-  "unattended on its record";
-export const NO_SOURCE = "no_source: no connected source can run this agent's engine";
+/** Why a run waits: no place it may use can take it now (`choose`); the owner is told why. */
+export const PLACE_WAITING = "place_waiting";
+/** The tier's wait's code (`TIER_SANDBOXES`). */
+const TIER_SANDBOXES_CODE = "tier_sandboxes";
+/**
+ * The notice of a run whose agent's file names an engine or a model no source the owner's
+ * policy makes acceptable can run now: it runs on the strongest acceptable one.
+ */
+export const PREFERENCE_UNMET = "preference_unmet";
+/** The notice of an agent whose run moved to a subscription it did not run on before. */
+export const SOURCE_MOVED = "source_moved";
 /** The notice of a run given a model no entry of the ranking ranks. */
 export const MODEL_UNRANKED = "model_unranked";
 const UNRANKED_DETAIL = "no entry of the model ranking ranks it, so it ranked below every " +
@@ -161,9 +170,6 @@ const UNRANKED_DETAIL = "no entry of the model ranking ranks it, so it ranked be
 export const MODEL_CHOSEN = "model_chosen";
 const CHOSEN_DETAIL = "chosen for it because its agent.json names no model; name a model in " +
   "agent.json to pin one";
-/** Why no source runs an agent naming no model whose keys list only models it must name. */
-const UNPICKED = "its connections list only models a run is given when its agent names one " +
-  "(agent.json's model)";
 const OWNER_LIMIT = "owner_limit";
 export const NO_RUN = "no_run: no such run of the caller's";
 export const RUN_ENDED = "run_ended: the run is no longer live";
@@ -189,8 +195,6 @@ export interface LiveLease {
   readonly lease_id: string;
   readonly epoch: number;
   readonly expires_at: number;
-  /** The engines its own runner reported signed in inside its sandbox. */
-  readonly signins?: readonly string[];
 }
 
 /** A lease the admission opened: its two tokens, for the start that configures the sandbox. */
@@ -222,8 +226,8 @@ export interface RunHost {
   standing(stamp: Stamped): StandingGrant;
   /** The owner's own spending caps, as the model policy leaves them. */
   caps(): SpendCaps;
-  /** The owner's pin of `agent`'s source (`places.sources`), or null for none. */
-  pin(agent: string): SourcePin | null;
+  /** The owner policy's `places` table, or none: where the owner's agents run. */
+  places(): PlacesPolicy | undefined;
   /** What the owner spent in `period`, on `source` or (null) on every source. */
   spent(period: string, source: string | null): number;
   /** `authority`'s live lease (the owner's own work's, or one outside client's). */
@@ -319,7 +323,7 @@ export interface Admitted {
   readonly prompt: string;
 }
 
-/** The source a run is given (`choose`): its engine, credential, connection and model. */
+/** The source a run is given at its place (`choose`): its engine, credential, connection, model. */
 interface Source {
   readonly engine: string;
   readonly credential: CredentialKind;
@@ -327,14 +331,43 @@ interface Source {
   /** A key's source record; null on the vendor's own sign-in. */
   readonly source: string | null;
   readonly model: string;
+  /** Where it runs (`runs.place`, ADR-040 decision 1). */
+  readonly place: string;
+}
+
+/** Why no place can take a run now (`choose`): its waiting code, and the owner's words. */
+export interface Unplaced {
+  readonly code: typeof TIER_SANDBOXES_CODE | typeof PLACE_WAITING;
+  readonly why: string;
+}
+
+/** A place a run may be offered to now (`choose`), and the engines signed in there. */
+interface Spot {
+  /** Its name, as a run's `place` holds it. */
+  readonly place: string;
+  /** Its kind, as an engine record's verdicts are keyed. */
+  readonly kind: EnginePlace;
+  /** Whether it has room for the run now: a sandbox to join, or one more of the tier's. */
+  readonly room: boolean;
+  /** Each engine signed in there, and when its sign-in last changed. */
+  readonly signedIn: ReadonlyMap<string, number>;
+  /** Whether `engine`'s sign-in there is known, reported in or out. */
+  known(engine: string): boolean;
+}
+
+/** A place in the owner's words. */
+function placeWords(place: string): string {
+  return place === "sandbox" ? "your sandbox" : place.startsWith("device:") ? "your computer"
+    : place.slice("main:".length);
 }
 
 /**
- * What a run would be given now (`preview`): its engine, model and source (`#sourceLabel`),
- * or the words of the refusal it would be refused with.
+ * What a run would be given now (`preview`): its engine, model, source (`#sourceLabel`) and
+ * place, or why it would wait.
  */
 export type ModelPreview = { readonly engine: string; readonly model: string;
-                             readonly source: string } | { readonly refused: string };
+                             readonly source: string; readonly place: string }
+  | { readonly waits: string };
 
 /** The source a run was given, its id and secret: what its environment is made from. */
 interface Chosen {
@@ -362,10 +395,14 @@ export interface RunReceipt {
   readonly run_id: string;
   readonly conversation_id: string;
   readonly agent: string;
+  /**
+   * Its engine: `auto` while it waits, not placed yet, its source chosen at its turn. Its
+   * credential and place are none until then.
+   */
   readonly engine: string;
-  readonly credential: CredentialKind;
+  readonly credential: CredentialKind | null;
   /** Where it runs (`runs.place`, ADR-040 decision 1). */
-  readonly place: string;
+  readonly place: string | null;
   readonly model: string | null;
   readonly state: RunState;
   readonly initiator: Initiator;
@@ -440,15 +477,16 @@ export interface RunSchedule {
 }
 
 type RunRow = {
-  id: string; agent: string; conversation: string; source: string; credential: CredentialKind;
-  place: string; model: string | null; state: RunState; initiator: Initiator; client: string | null;
+  id: string; agent: string; conversation: string; source: string | null;
+  credential: CredentialKind | null; place: string | null; model: string | null; state: RunState;
+  initiator: Initiator; client: string | null;
   lease_id: string | null; epoch: number | null; beat_at: number | null;
   stamp: string | null; request: string | null; unattended: number; cancel_requested: number;
   mail: string | null;
   requests: number; tokens: number; cost: number; last_seq: number; result: string | null;
   result_cut: number; error: string | null; code: string | null; exit_code: number | null;
   created_at: number; started_at: number | null; settled_at: number | null;
-  sandbox_ms: number | null;
+  sandbox_ms: number | null; held: "line" | "place" | null;
 };
 
 type GrantRow = {
@@ -663,9 +701,60 @@ export function runMeter(sql: OwnerStorage["sql"]): RunMeter {
   };
 }
 
+/**
+ * In a unit: every run held for a place (`held` `place`) looked at again at the lane's next
+ * pass. The schema rings them itself on each write that can change where a run may go
+ * (migration 38's triggers); what is not a row rings here: an agent's `agent.json`
+ * (`placeRung`), and the object's start (`objectStarted`), whose code (a record's verdicts,
+ * the platform's orders) may be a new deploy's.
+ */
+export function placeHeldRung(sql: OwnerStorage["sql"]): void {
+  sql.exec("UPDATE runs SET held = NULL WHERE held = 'place'");
+}
+
+/** The owner's notice of a sign-in let go as the object started (`objectStarted`). */
+export const SIGNIN_UNCHECKED = "signin_unchecked";
+
+/**
+ * In the object's start's unit, whose code may be a new deploy's: every sign-in kept of an
+ * engine whose record no longer signs in let go (the owner's places' and each client's
+ * sandbox's), so they stay one an engine that does, the owner told once an engine of its own
+ * that went (`SIGNIN_UNCHECKED`); then every run held for a place rung.
+ */
+export function objectStarted(sql: OwnerStorage["sql"], notices: Pick<Notices, "once">,
+                              now: number): void {
+  for (const table of ["engine_signins", "client_signins"]) {
+    for (const { engine } of sql.exec<{ engine: string }>(
+      `SELECT DISTINCT engine FROM ${table}`).toArray()) {
+      if (!signsIn(servedRecord(engine))) {
+        sql.exec(`DELETE FROM ${table} WHERE engine = ?`, engine);
+        if (table === "engine_signins") {
+          notices.once(SIGNIN_UNCHECKED, `${engine}: this version of TinyAssets no longer ` +
+            "runs it on a sign-in, so its sign-in is no longer counted; check your sign-ins " +
+            "under Model sources", now);
+        }
+      }
+    }
+  }
+  placeHeldRung(sql);
+}
+
+/**
+ * The agents' own files' reaction (`FileReaction`, the files' table): an agent's `agent.json`
+ * written or gone rings every run held for a place, as what its work `needs` may have changed.
+ */
+export function placeRung(storage: OwnerStorage): FileReaction {
+  return (path) => {
+    if (agentOfFile(path) !== null) {
+      placeHeldRung(storage.sql);
+    }
+  };
+}
+
 function receipt(row: RunRow): RunReceipt {
   return {
-    run_id: row.id, conversation_id: row.conversation, agent: row.agent, engine: row.source,
+    run_id: row.id, conversation_id: row.conversation, agent: row.agent,
+    engine: row.source ?? AUTO,
     credential: row.credential, place: row.place, model: row.model, state: row.state,
     initiator: row.initiator, code: row.code, result: row.result,
     result_cut: row.result_cut === 1, error: row.error,
@@ -780,20 +869,25 @@ export class Runs {
         throw new Refusal("conversation_busy",
                           CONVERSATION_BUSY);  // not its turn yet: it keeps waiting
       }
-      return this.#wait(ask, conversation.id, now);
+      return this.#wait(ask, conversation.id, now, null);
     }
     const authority = authorityOf(ask.origin);
-    if (!this.#sandboxFor(authority, ask.tiers, now)) {
-      if (waiting !== null) {
+    const chosen = this.choose(ask, now);
+    if ("code" in chosen) {
+      // Never refused for want of a place: the run waits, in its conversation (made now for a
+      // new one, on the engine its agent names until a run is placed), for a sandbox to free
+      // (`nextWaiting`) or for what could place it to change (`placeRung`).
+      if (waiting !== null && chosen.code === TIER_SANDBOXES_CODE) {
         throw new Refusal("tier_sandboxes", TIER_SANDBOXES);  // not its turn yet: it keeps waiting
       }
-      // Never refused for room: the run waits its turn, in its conversation (made now for a new
-      // one), until a sandbox frees (`nextWaiting`).
-      const chosen = conversation === null ? this.choose(ask, now) : null;
-      return this.#wait(ask, conversation?.id ?? this.#newConversation(ask, chosen!.engine, now),
-                        now, "tier_sandboxes");
+      if (waiting !== null) {
+        this.#sql.exec("UPDATE runs SET held = 'place', code = ? WHERE id = ?", chosen.code,
+                       waiting);
+        return { existing: true, run: waiting, conversation: conversation!.id };
+      }
+      return this.#wait(ask, conversation?.id ?? this.#newConversation(ask, ask.file.engine, now),
+                        now, chosen.code);
     }
-    const chosen = this.choose(ask, now);
     if (chosen.credential === "api_key") {
       this.#limits(chosen.source!, now);
     }
@@ -827,10 +921,10 @@ export class Runs {
     if (waiting !== null) {
       // Its turn: its source as chosen now, its kept input taken.
       this.#sql.exec("UPDATE runs SET state = 'queued', source = ?, credential = ?, place = ?, " +
-                       "model = ?, lease_id = ?, epoch = ?, beat_at = ?, sandbox_wait = 0, " +
+                       "model = ?, lease_id = ?, epoch = ?, beat_at = ?, held = NULL, " +
                        "code = NULL WHERE id = ? AND state = 'waiting'",
-                     chosen.engine, chosen.credential, PLACE, chosen.model, lease.lease_id,
-                     lease.epoch, now, waiting);
+                     chosen.engine, chosen.credential, chosen.place, chosen.model,
+                     lease.lease_id, lease.epoch, now, waiting);
       const kept = this.#sql.exec<{ prompt: string }>(
         "DELETE FROM run_inputs WHERE run = ? RETURNING prompt", waiting).one().prompt;
       // A mail's run kept its mail's reference: its input is the mail as read again now.
@@ -840,7 +934,8 @@ export class Runs {
         "INSERT INTO runs (id, agent, conversation, source, credential, place, model, state, " +
           "initiator, client, stamp, request, unattended, mail, created_at, lease_id, epoch, " +
           "beat_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        runId, ask.agent, conversationId, chosen.engine, chosen.credential, PLACE, chosen.model,
+        runId, ask.agent, conversationId, chosen.engine, chosen.credential, chosen.place,
+        chosen.model,
         ask.initiator, ask.origin?.client ?? null,
         ask.stamp === null ? null : JSON.stringify(ask.stamp), ask.request,
         ask.unattended ? 1 : 0, ask.mail?.message ?? null, now, lease.lease_id, lease.epoch,
@@ -855,7 +950,18 @@ export class Runs {
       chosen.connection, JSON.stringify(ask.connectors), now);
     if (ask.file.model === null) {
       this.#host.noticeOnce(MODEL_CHOSEN, `${ask.agent}: its runs are given ${chosen.model} on ` +
-        `${this.#sourceLabel(chosen.engine, chosen.connection)}, ${CHOSEN_DETAIL}`);
+        `${this.#sourceLabel(chosen.engine, chosen.connection)}, in ${
+          placeWords(chosen.place)}, ${CHOSEN_DETAIL}`);
+    }
+    // An agent moved onto a subscription it did not run on before (a newly connected plan
+    // takes every agent with no pin, at its next input) is announced, once while kept.
+    const before = this.#sql.exec<{ source: string; credential: CredentialKind }>(
+      "SELECT source, credential FROM runs WHERE agent = ? AND place IS NOT NULL AND id != ? " +
+        "ORDER BY seq DESC LIMIT 1", ask.agent, runId).toArray()[0];
+    if (chosen.credential === "vendor_login" && before !== undefined
+        && (before.source !== chosen.engine || before.credential !== "vendor_login")) {
+      this.#host.noticeOnce(SOURCE_MOVED, `Your ${ask.agent} agent now runs on your ${
+        chosen.engine} plan, in ${placeWords(chosen.place)}.`);
     }
     this.#prune();
     return { run: runId, conversation: conversationId, existing: false, engine: chosen.engine,
@@ -868,20 +974,20 @@ export class Runs {
   /**
    * In a unit: a run of `ask` written `waiting` in its conversation, behind the live run and
    * any that wait already, its input kept (`run_inputs`, refused past `QUEUE_ROWS` or
-   * `QUEUE_BYTES`). Its source is chosen now, so a run no source can serve is refused at
-   * once, and chosen again when its turn comes. `code` says why it waits beyond its
-   * conversation, if it does (`tier_sandboxes`), as the owner's app shows it.
+   * `QUEUE_BYTES`), not placed: its source and place are chosen when its turn comes. `code`
+   * says why it waits beyond its conversation, if it does, as the owner's app shows it: for a
+   * sandbox to free (`tier_sandboxes`), or held until what could place it changes
+   * (`place_waiting`).
    */
-  #wait(ask: Ask, conversation: string, now: number, code: string | null = null): Retried {
-    const chosen = this.choose(ask, now);
+  #wait(ask: Ask, conversation: string, now: number, code: Unplaced["code"] | null): Retried {
     // A mail's run keeps only its mail's reference (its `mail`): its input is read again
     // from the mail, held until the run settles, as it starts (ADR-035).
     const runId = this.#waiting({
-      agent: ask.agent, conversation, source: chosen.engine, credential: chosen.credential,
-      place: PLACE, model: chosen.model, initiator: ask.initiator,
+      agent: ask.agent, conversation, initiator: ask.initiator,
       client: ask.origin?.client ?? null,
       stamp: ask.stamp === null ? null : JSON.stringify(ask.stamp), request: ask.request,
       unattended: ask.unattended ? 1 : 0, mail: ask.mail?.message ?? null, code,
+      held: code === PLACE_WAITING ? "place" : null,
     }, ask.mail === null ? ask.prompt : "",
                                 ask.origin === null ? null : JSON.stringify(ask.origin), now);
     return { existing: true, run: runId, conversation };
@@ -892,20 +998,19 @@ export class Runs {
    * its `input` and `origin` kept beside it (`run_inputs`, refused past `QUEUE_ROWS` or
    * `QUEUE_BYTES`); the conversation touched, and the receipts pruned. Its id.
    */
-  #waiting(run: Pick<RunRow, "agent" | "conversation" | "source" | "credential" | "place"
-    | "model" | "initiator" | "client" | "stamp" | "request" | "unattended" | "mail" | "code">,
+  #waiting(run: Pick<RunRow, "agent" | "conversation" | "initiator" | "client" | "stamp"
+    | "request" | "unattended" | "mail" | "code" | "held">,
            input: string, origin: string | null, now: number): string {
     if (!this.queueRoom(utf8Bytes(input))) {
       throw new Refusal("run_inputs_full", QUEUE_FULL);
     }
     const runId = id("run_");
     this.#sql.exec(
-      "INSERT INTO runs (id, agent, conversation, source, credential, place, model, state, " +
-        "initiator, client, stamp, request, unattended, mail, code, created_at) " +
-        "VALUES (?, ?, ?, ?, ?, ?, ?, 'waiting', ?, ?, ?, ?, ?, ?, ?, ?)",
-      runId, run.agent, run.conversation, run.source, run.credential, run.place, run.model,
-      run.initiator, run.client, run.stamp, run.request, run.unattended, run.mail, run.code,
-      now);
+      "INSERT INTO runs (id, agent, conversation, state, initiator, client, stamp, request, " +
+        "unattended, mail, code, held, created_at) " +
+        "VALUES (?, ?, ?, 'waiting', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      runId, run.agent, run.conversation, run.initiator, run.client, run.stamp, run.request,
+      run.unattended, run.mail, run.code, run.held, now);
     this.#sql.exec("INSERT INTO run_inputs (run, prompt, bytes, origin) VALUES (?, ?, ?, ?)",
                    runId, input, utf8Bytes(input), origin);
     this.#sql.exec("UPDATE conversations SET last_at = ? WHERE id = ?", now, run.conversation);
@@ -918,7 +1023,7 @@ export class Runs {
    * (`actions.ts`), resumed: a run written `waiting` there, behind any live or waiting one, on
    * the input the yes names, under the held run's authority as its receipt keeps it (its
    * agent, initiator, client, stamp and unattended, and its origin's `family`, which the held
-   * call kept), its source as the held run's until its turn chooses again. It answers no mail: a
+   * call kept), placed again when its turn comes. It answers no mail: a
    * mail's held run answered its own. Null when the held run's receipt or its conversation
    * is gone (past `RUNS_KEPT`, `CONVERSATIONS_KEPT`): the yes still admits the call once,
    * made again. Refused past the inputs' queue, so the yes is not written either.
@@ -931,8 +1036,8 @@ export class Runs {
     }
     const origin = held.client === null || family === null ? null
       : JSON.stringify({ client: held.client, family });
-    return this.#waiting({ ...held, request: null, mail: null, code: null }, prompt, origin,
-                         now);
+    return this.#waiting({ ...held, request: null, mail: null, code: null, held: null }, prompt,
+                         origin, now);
   }
 
   /** The engine `runId` runs on (its source), or null for a run this object has no row of. */
@@ -943,8 +1048,8 @@ export class Runs {
   /**
    * The waiting run whose turn it is, oldest first: the first waiting in a conversation with
    * no live run that has a sandbox now (its authority's live one, or room for one more of the
-   * tier's, `#sandboxFor`; none while no tier numbers are kept), and not one waiting for a
-   * sandbox until the platform's line rings the owner (`sandbox_wait`). A read; null for none.
+   * tier's, `#sandboxFor`; none while no tier numbers are kept), and not one held until a ring
+   * (`held`: the platform's line's, or a change of what could place it). A read; null for none.
    */
   nextWaiting(now: number): RunRow | null {
     const tiers = this.#host.tiers();
@@ -957,17 +1062,17 @@ export class Runs {
       "SELECT w.* FROM runs w WHERE w.state = 'waiting' AND NOT EXISTS (SELECT 1 FROM runs r " +
         `WHERE r.conversation = w.conversation AND r.${LIVE}) AND NOT EXISTS (SELECT 1 FROM ` +
         "runs e WHERE e.conversation = w.conversation AND e.state = 'waiting' " +
-        "AND e.seq < w.seq) AND w.sandbox_wait = 0 AND (? = 1 OR coalesce(w.client, ?) IN " +
+        "AND e.seq < w.seq) AND w.held IS NULL AND (? = 1 OR coalesce(w.client, ?) IN " +
         "(SELECT value FROM json_each(?))) ORDER BY w.seq LIMIT 1", room ? 1 : 0, OWNER,
       JSON.stringify(leases.map((lease) => lease.authority))).toArray()[0] ?? null;
   }
 
   /**
    * In a unit: a run the sandbox had no room to start (`SANDBOX_WAITING`: E2B runs as many
-   * sandboxes as its plan allows) put back to `waiting`, never refused: its input kept
-   * again, its grant revoked and its lease given back as a settle would (it never ran), and
-   * its start tried again once the platform's line rings the owner (`sandboxRung`),
-   * admitted whole. The app reads it as
+   * sandboxes as its plan allows) put back to `waiting`, never refused, and unplaced: its
+   * input kept again, its grant revoked and its lease given back as a settle would (it never
+   * ran), and its start tried again once the platform's line rings the owner (`sandboxRung`),
+   * admitted whole and placed again. The app reads it as
    * waiting to start (`code` `sandbox_waiting`). False when it was no longer queued.
    */
   waitForSandbox(runId: string, prompt: string): boolean {
@@ -981,8 +1086,11 @@ export class Runs {
     const origin = this.#sql.exec<{ origin: string | null }>(
       "SELECT origin FROM run_grants WHERE run = ?", runId).toArray()[0]?.origin ?? null;
     this.#sql.exec("UPDATE runs SET state = 'waiting', lease_id = NULL, epoch = NULL, " +
-                     "beat_at = NULL, sandbox_wait = 1, code = ? WHERE id = ?",
+                     "beat_at = NULL, held = 'line', code = ? WHERE id = ?",
                    SANDBOX_WAITING, runId);
+    // Waiting, it is not placed (a run's place changes only while it waits).
+    this.#sql.exec("UPDATE runs SET source = NULL, credential = NULL, place = NULL, " +
+                     "model = NULL WHERE id = ?", runId);
     this.#sql.exec("INSERT INTO run_inputs (run, prompt, bytes, origin) VALUES (?, ?, ?, ?)",
                    runId, prompt, utf8Bytes(prompt), origin);
     this.#sql.exec("DELETE FROM run_grants WHERE run = ?", runId);
@@ -995,7 +1103,7 @@ export class Runs {
   /** How many runs wait for a sandbox now. A read. */
   waitingForSandbox(): number {
     return this.#sql.exec<{ n: number }>(
-      "SELECT COUNT(*) AS n FROM runs WHERE sandbox_wait = 1").one().n;
+      "SELECT COUNT(*) AS n FROM runs WHERE held = 'line'").one().n;
   }
 
   /**
@@ -1004,9 +1112,10 @@ export class Runs {
    * were: none, and the owner leaves the line.
    */
   sandboxRung(): number {
-    return this.#sql.exec("UPDATE runs SET sandbox_wait = 0 WHERE sandbox_wait = 1 " +
-                            "RETURNING id").toArray().length;
+    return this.#sql.exec("UPDATE runs SET held = NULL WHERE held = 'line' RETURNING id")
+      .toArray().length;
   }
+
 
   /**
    * A waiting run's admission as it was asked, its input kept: the lane admits it again
@@ -1129,52 +1238,68 @@ export class Runs {
   }
 
   /**
-   * The engine, credential, connection and model a run of `file` runs on (ADR-034 decision
-   * 4.1): the owner's pin of the agent's source (`places.sources`, ADR-040 decision 3), a
-   * subscription's engine on its sign-in or a key's run on its connection; else its named
-   * engine, on its record's credentials in order, a key's run on the strongest connected one
-   * whose source lists the engine; or for `auto`, the strongest connected source that lists
-   * an engine. The agent's own file never pins a source: any full-grant run can write it.
-   * Every run is given its model, never left to its engine's own default: the one the agent
-   * names, a plan's (`cli.login.model`), or the key's strongest that a run can call turn by
-   * turn and the key can pay for (`pickable`), by the one ranking. An unattended run takes
-   * only a credential its record allows unattended at the run's place (`PLACE`). The
-   * sign-ins read are the run's own sandbox's (`authority`'s): the owner's own sandbox's
-   * (`engine_signins`), or an outside client's, as its own runner reported them on its live
-   * lease. A login is never copied: a client's `auto` run uses a plan only where that
-   * client's sandbox is known signed in itself, else the owner's keys. An agent that names
-   * the vendor's sign-in is admitted unless its sandbox is known signed out (the owner's
-   * own, `SIGNIN_LAPSED`); the sandbox's start checks it (`SIGNIN_REQUIRED`). Sources rank
-   * by `ask.ranking` (`auto.ts`).
+   * Where a run of `file` runs and on what (ADR-040 decisions 2 and 3; ADR-034 decision 4.1):
+   * the first place in its order that can run an acceptable source, and the strongest
+   * acceptable source there, by the one ranking (`ask.ranking`, `auto.ts`); or, when no place
+   * can take it now, why it waits (`Unplaced`), never a refusal for that. Its order is the
+   * owner's own for its kind of work, else the platform's (`placement.ts` `orderFor`), holding
+   * only the places its name may use, whose kind can do what its work `needs`; a device and a
+   * vendor's own agent take only the owner's own authority. Every subscription comes before
+   * any metered source: a key is acceptable only by the owner's own policy, a pin to it
+   * (`places.sources`), or a fallback (`places.metered`) when no subscription can take the run
+   * at any place now. A pin to a subscription runs only it. What `agent.json` names (an engine,
+   * a model) is a preference among the acceptable sources, never a pin and never a reason a
+   * key is acceptable: any full-grant run can write that file. Every run is given its model,
+   * never its engine's own default: the one the agent names on its own engine's plan or on a
+   * key that lists it, else the plan's (`cli.login.model`) or the key's strongest that a run
+   * can call turn by turn and the key can pay for (`pickable`). An unattended run takes only a
+   * credential its record allows unattended at that place. The sign-ins read are the place's
+   * own: the owner's own sandbox's (`engine_signins`), or an outside client's, as its runner
+   * last reported them, kept past its lease (`clientSignins`), so a login is never copied. Tells the owner, once
+   * while kept, of a model no entry ranks, of a preference no acceptable source meets, and of
+   * why a run waits.
    */
-  choose(ask: Pick<Ask, "agent" | "file" | "ranking" | "unattended" | "origin">, now: number):
-      Source {
-    const picked = this.#pick(ask, now);
-    if (picked instanceof Refusal) {
-      throw picked;
+  choose(ask: Pick<Ask, "agent" | "file" | "ranking" | "unattended" | "origin" | "tiers">,
+         now: number): Source | Unplaced {
+    const picked = this.#pick(ask, ask.tiers, now);
+    if ("code" in picked) {
+      if (picked.code === PLACE_WAITING) {
+        this.#host.noticeOnce(PLACE_WAITING, picked.why);
+      }
+      return picked;
     }
     const { unranked, ...chosen } = picked;
-    // A model the ranking does not rank is run only after every ranked one, and the owner
-    // is told, once while the notice is kept; one the agent names is its own choice.
+    // A model the ranking does not rank is run only after every ranked one of its group, and
+    // the owner is told, once while the notice is kept; one the agent names is its own choice.
     if (unranked !== null) {
       this.#host.noticeOnce(MODEL_UNRANKED, `${unranked.model} (${
         this.#sourceLabel(unranked.source, unranked.connection)}): ${UNRANKED_DETAIL}`);
+    }
+    const { engine, model } = ask.file;
+    const named = [engine === AUTO || engine === chosen.engine ? null : `engine ${engine}`,
+                   model === null || model === chosen.model ? null : `model ${model}`]
+      .filter((one) => one !== null);
+    if (named.length > 0) {
+      this.#host.noticeOnce(PREFERENCE_UNMET, `${ask.agent}: its agent.json names ${
+        named.join(" and ")}, which no source your policy allows can run now, so it runs ${
+        this.#onWhat(chosen)}`);
     }
     return chosen;
   }
 
   /**
    * What the owner's own run of `file` would be given now (`agentModel`), attended and
-   * unattended: `choose`'s pick, each its engine, model and source, or the words of the refusal
-   * it would be refused with. A read: it tells nothing.
+   * unattended: `choose`'s pick, each its engine, model, source and place, or why it would
+   * wait. A read: it tells nothing.
    */
   preview(agent: string, file: AgentFile, ranking: Ranking, now: number):
       { attended: ModelPreview; unattended: ModelPreview } {
     const one = (unattended: boolean): ModelPreview => {
-      const picked = this.#pick({ agent, file, ranking, unattended, origin: null }, now);
-      return picked instanceof Refusal ? { refused: picked.message }
+      const picked = this.#pick({ agent, file, ranking, unattended, origin: null },
+                                this.#host.tiers(), now);
+      return "code" in picked ? { waits: picked.why }
         : { engine: picked.engine, model: picked.model,
-            source: this.#sourceLabel(picked.engine, picked.connection) };
+            source: this.#sourceLabel(picked.engine, picked.connection), place: picked.place };
     };
     return { attended: one(false), unattended: one(true) };
   }
@@ -1189,149 +1314,155 @@ export class Runs {
         connection})`;
   }
 
+  /** What a placed run runs on and where, in the owner's notices' words. */
+  #onWhat(chosen: Source): string {
+    return `${chosen.engine} (${chosen.model}) on ${
+      this.#sourceLabel(chosen.engine, chosen.connection)}, in ${placeWords(chosen.place)}`;
+  }
+
   /**
-   * `choose`'s pick, telling nothing and throwing nothing: the source, or the refusal that says
-   * why there is none, and the candidate picked when no entry ranks its model and the agent
-   * names none (`unranked`). A read.
+   * `choose`'s pick, telling nothing and throwing nothing: the source at its place, and the
+   * candidate picked when no entry ranks its model and the agent names none (`unranked`); or
+   * why no place can take the run now. `tiers` are the numbers its sandbox's room is counted
+   * against (none kept: no room). A read.
    */
-  #pick(ask: Pick<Ask, "agent" | "file" | "ranking" | "unattended" | "origin">, now: number):
-      (Source & { readonly unranked: Candidate | null }) | Refusal {
-    const { file, unattended } = ask;
-    // The owner's own pin of the agent's source (`places.sources`, ADR-040 decision 3): a
-    // key by its connection, or a subscription by its engine. The agent's file names neither.
-    const pin = this.#host.pin(ask.agent);
-    const engine = pin !== null && pin.connection === undefined ? pin.source : file.engine;
-    const connection = pin?.connection ?? null;
+  #pick(ask: Pick<Ask, "agent" | "file" | "ranking" | "unattended" | "origin">,
+        tiers: Tiers | null, now: number): (Source & { readonly unranked: Candidate | null })
+      | Unplaced {
+    const { agent, file, unattended } = ask;
+    const policy = this.#host.places();
     const authority = authorityOf(ask.origin);
+    const client = authority !== OWNER;
     const sources = bundledSources();
     const keys = this.#host.reachable();
-    // Each engine its sandbox's runner reported a sign-in for: presence alone.
-    const client = authority !== OWNER;
-    const signins = new Map<string, SignIn>(client
-      ? (this.#host.lease(now, authority)?.signins ?? []).map((engine) =>
-        [engine, { engine, signed_in: true, checked_at: now, changed_at: 0 }])
-      : this.signins(PLACE).map((signin) => [signin.engine, signin]));
-    const lapsed = (engine: string) => new Refusal("signin_lapsed", `${SIGNIN_LAPSED} (${engine})`);
-    let unattendedOnly = false;
-    const allows = (engine: string, credential: CredentialKind): boolean => {
+    const fits = (can: readonly Can[]) => file.needs.every((need) => can.includes(need));
+    const abilities = placeCan();
+    // The places of its order its name may use (a device and a vendor's own agent take only
+    // the owner's own authority), each a place of that kind that can do what its work needs.
+    const kinds = orderFor(policy, agent, unattended ? "unattended" : "attended")
+      .filter((kind) => !client || kind === "sandbox");
+    const places: Spot[] = kinds.flatMap((kind): Spot[] => {
+      if (kind !== "sandbox" || !fits(abilities.sandbox)) {
+        // No run can live at a paired device yet (its lease and commands are
+        // `untangle/device-runner`'s), and no vendor's own agent takes one yet
+        // (`untangle/place-unattended`).
+        return [];
+      }
+      // The sandbox's sign-ins, each engine's as that sandbox's own runner last reported it:
+      // the owner's own sandbox's, or an outside client's, never another's.
+      const reported = client ? this.clientSignins(authority) : this.signins("sandbox");
+      return [{
+        place: "sandbox", kind: "sandbox", room: this.#sandboxFor(authority, tiers, now),
+        signedIn: new Map(reported.filter((signin) => signin.signed_in)
+          .map((signin) => [signin.engine, signin.changed_at] as const)),
+        known: (engine) => reported.some((signin) => signin.engine === engine),
+      }];
+    });
+    const pin = policy?.sources?.[agent] ?? null;
+    const keyPin = pin?.connection ?? null;
+    // A key is acceptable pinned, or by a fallback for a name with no pin: a pin to a
+    // subscription runs only that subscription.
+    const metered = keyPin !== null || (pin === null && (policy?.metered?.fallback === true
+      || (policy?.metered?.fallback_agents ?? []).includes(agent)));
+    const allows = (engine: string, credential: CredentialKind, place: EnginePlace): boolean => {
       const cli = servedRecord(engine)?.cli;
-      if (cli === undefined || !cli.credential.includes(credential)) {
-        return false;
-      }
-      if (unattended && cli.unattended[PLACE][credential]?.allowed !== true) {
-        unattendedOnly = true;
-        return false;
-      }
-      return true;
+      // A switched-off source's login is never used, even where it is signed in (review H1).
+      return cli !== undefined && cli.credential.includes(credential)
+        && (credential !== "vendor_login" || this.#signinOn(engine))
+        && (!unattended || cli.unattended[place][credential]?.allowed === true);
     };
-    // A candidate a run of `file` may take: on the connection the owner pinned, of the model
-    // it names. A key's model its source record marks `not_interactive` answers no run's turn,
-    // and a key that pays for nothing is served only its source's free models, so neither is
-    // picked for an agent that names no model; one the agent names is its own choice.
-    let unpicked = false;
-    const pays = new Map(keys.map((key) => [key.connection, key.pays]));
-    const takes = (candidate: Candidate): boolean => {
-      if ((connection !== null && candidate.connection !== connection)
-          || (file.model !== null && candidate.model !== file.model)) {
-        return false;
-      }
-      if (file.model === null && candidate.connection !== null
-          && !pickable(sources.get(candidate.source), candidate.model,
-                       pays.get(candidate.connection) ?? null)) {
-        unpicked = true;
-        return false;
-      }
-      return true;
-    };
+    // How far a source is from what the agent's file names: its engine, then its model.
+    const unmet = (source: Source) =>
+      (file.engine !== AUTO && source.engine !== file.engine ? 2 : 0)
+      + (file.model !== null && source.model !== file.model ? 1 : 0);
     const unranked = (candidate: Candidate) =>
-      candidate.place === null && file.model === null ? candidate : null;
-    if (engine !== AUTO) {
+      candidate.rank === null && file.model === null ? candidate : null;
+    // Each subscription signed in at `spot` that may run there, strongest first. A sandbox's
+    // sign-ins are known only from its runner's reports, so the one engine the owner's pin or
+    // the agent's file names is tried where its sign-in is not known, and the sandbox's start
+    // checks it there (`SIGNIN_REQUIRED`): a subscription spends nothing of the owner's.
+    const named = pin?.connection === undefined ? pin?.source ?? file.engine : null;
+    const plansAt = (spot: Spot) => ranked([], [
+      ...spot.signedIn,
+      ...(named === null || spot.signedIn.has(named) || spot.known(named) ? []
+        : [[named, 0] as const]),
+    ].flatMap(([engine, since]) => {
       const record = servedRecord(engine);
-      if (record === undefined) {
-        return new Refusal("no_source", `${NO_SOURCE} (${engine} is no served engine)`);
+      return signsIn(record) && (pin === null || (keyPin === null && pin.source === engine))
+        && allows(engine, "vendor_login", spot.kind)
+        ? [{ engine, provider: planProvider(record), model: record.cli.login.model.id, since }]
+        : [];
+    }), ask.ranking).map((candidate) => ({
+      engine: candidate.source, credential: "vendor_login" as const, connection: null,
+      source: null, place: spot.place,
+      model: (candidate.source === file.engine ? file.model : null) ?? candidate.model,
+      unranked: unranked(candidate) }));
+    // Each connected key's model a run at `spot` may take, strongest first: a model its source
+    // record marks `not_interactive` answers no run's turn, and a key that pays for nothing is
+    // served only its source's free models, so neither is taken unless the agent names it.
+    const pays = new Map(keys.map((key) => [key.connection, key.pays]));
+    // On the key the owner pinned, the engine the agent names, whose run's environment then
+    // refuses it if it runs no key of that provider; else one its source record lists.
+    const keysAt = (spot: Spot) => ranked(keys.filter((key) =>
+      keyPin === null || key.connection === keyPin), [], ask.ranking).flatMap((candidate) => {
+      const engines = [...(keyPin === null || file.engine === AUTO ? [] : [file.engine]),
+                       ...sources.get(candidate.source)?.engines ?? []]
+        .filter((engine) => allows(engine, "api_key", spot.kind));
+      const engine = engines.includes(file.engine) ? file.engine : engines[0];
+      return engine === undefined || (candidate.model !== file.model
+        && !pickable(sources.get(candidate.source), candidate.model,
+                     pays.get(candidate.connection!) ?? null)) ? []
+        : [{ engine, credential: "api_key" as const, connection: candidate.connection,
+             source: candidate.source, place: spot.place, model: candidate.model,
+             unranked: unranked(candidate) }];
+    });
+    // The first place that can run an acceptable source; one that would, but has no room for
+    // it now, makes the run wait for a sandbox.
+    let roomless = false;
+    const first = (at: (spot: Spot) => (Source & { unranked: Candidate | null })[]) => {
+      for (const spot of places) {
+        const [best] = at(spot).sort((a, b) => unmet(a) - unmet(b));
+        if (best !== undefined && spot.room) {
+          return best;
+        }
+        roomless ||= best !== undefined;
       }
-      const credentials: readonly CredentialKind[] = pin === null ? record.cli.credential
-        : connection === null ? ["vendor_login"] : ["api_key"];
-      for (const credential of credentials) {
-        if (!allows(engine, credential)) {
-          continue;
-        }
-        if (credential === "vendor_login") {
-          // Never a silent fall back to a key. A switched-off source's login is never used,
-          // even where it is signed in (review H1). A sign-in not known signed out is
-          // admitted: the sandbox's start checks it in that sandbox (`SIGNIN_REQUIRED`).
-          if (!this.#signinOn(engine)) {
-            return new Refusal("signin_off", `${SIGNIN_OFF} (${engine})`);
-          }
-          if (!client && signins.get(engine)?.signed_in === false) {
-            return lapsed(engine);
-          }
-          // A record runs on the sign-in exactly when it has one (the record check), so its
-          // plan's model is there.
-          return { engine: engine, credential, connection: null, source: null,
-                   model: file.model ?? record.cli.login!.model.id, unranked: null };
-        }
-        // The pinned connection (the run's environment then refuses an engine that runs no key
-        // of its provider), else the strongest whose source lists the engine.
-        const key = ranked(keys, [], ask.ranking).find((candidate) =>
-          (connection !== null || (sources.get(candidate.source)?.engines ?? []).includes(engine))
-          && takes(candidate));
-        if (key !== undefined) {
-          return { engine: engine, credential, connection: key.connection,
-                   source: key.source, model: key.model, unranked: unranked(key) };
-        }
-      }
-    } else {
-      // The owner's subscriptions (each engine signed in, or lapsed) ranked with its
-      // connections, by the same ranking, each by the model its record's plan runs
-      // (`cli.login.model`), which its run is given; a subscription covering a key's provider
-      // is preferred to the key (the plan is used). A model the agent names picks among the
-      // sources that offer it (a key's connection lists it, a plan's record names it), so it
-      // never reaches another vendor's CLI.
-      const plans = new Map<string, Plan>();  // engine -> its plan
-      const covering = new Map<string, Plan>();  // provider -> the plan that covers it
-      for (const signin of signins.values()) {
-        const record = servedRecord(signin.engine);
-        // A switched-off source's plan is no candidate (review H1).
-        if (signsIn(record) && this.#signinOn(signin.engine)) {
-          const plan = { engine: signin.engine, provider: planProvider(record),
-                         model: record.cli.login.model.id, since: signin.changed_at };
-          plans.set(plan.engine, plan);
-          covering.set(plan.provider, plan);
-        }
-      }
-      for (const candidate of ranked(keys, [...plans.values()], ask.ranking)) {
-        if (!takes(candidate)) {
-          continue;
-        }
-        const plan = candidate.connection === null ? plans.get(candidate.source)
-          : connection === null ? covering.get(candidate.provider) : undefined;
-        if (plan !== undefined && allows(plan.engine, "vendor_login")) {
-          if (signins.get(plan.engine)?.signed_in !== true) {
-            return lapsed(plan.engine);  // stops picking it, and never falls back silently
-          }
-          return { engine: plan.engine, credential: "vendor_login", connection: null,
-                   source: null, model: file.model ?? plan.model, unranked: unranked(candidate) };
-        }
-        if (candidate.connection === null) {
-          continue;  // a plan its record does not allow here (unattended)
-        }
-        const keyEngine = (sources.get(candidate.source)?.engines ?? [])
-          .find((name) => allows(name, "api_key"));
-        if (keyEngine !== undefined) {
-          return { engine: keyEngine, credential: "api_key", connection: candidate.connection,
-                   source: candidate.source, model: candidate.model,
-                   unranked: unranked(candidate) };
-        }
-      }
+      return null;
+    };
+    const placed = (keyPin === null ? first(plansAt) : null) ?? (metered ? first(keysAt) : null);
+    if (placed !== null) {
+      return placed;
     }
-    // A model the agent names that no key lists (its vendor no longer serves it) says so, and
-    // so do keys that list only models an agent must name.
-    const unlisted = file.model !== null
-      && !keys.some((key) => key.models.some((model) => model.id === file.model));
-    return unattendedOnly ? new Refusal("unattended_refused", UNATTENDED_REFUSED)
-      : new Refusal("no_source", unlisted ? `${NO_SOURCE} (no connected key lists ${file.model})`
-        : unpicked ? `${NO_SOURCE} (${UNPICKED})` : NO_SOURCE);
+    if (roomless) {
+      return { code: TIER_SANDBOXES_CODE, why: TIER_SANDBOXES };
+    }
+    // Why no place can take it, place by place, and the offer of a key that could.
+    const alone = unattended ? " unattended" : "";
+    const needs = file.needs.join(", ");
+    const why = kinds.map((kind) =>
+      kind === "device" ? fits(abilities.device) ? "no computer of yours is paired to take it"
+        : `your computer cannot do all its work needs (${needs})`
+        : kind === "sandbox" ? !fits(abilities.sandbox)
+          ? `the sandbox cannot do all its work needs (${needs})`
+          : keyPin !== null ? `the key it is pinned to (${keyPin}) is not connected, or runs no ` +
+            `engine there${alone}`
+          : pin !== null ? `the plan it is pinned to (${pin.source}) is not signed in there, or ` +
+            `may not run there${alone}`
+          : client && !places.some((spot) => spot.signedIn.size > 0)
+            ? `no plan is known signed in inside ${authority}'s sandbox${alone} (its runner ` +
+              "reports them only while a run is there; an engine its agent.json names is tried " +
+              "there, and its start checks it)"
+          : `no plan you connected runs it in the sandbox${alone} (a sign-in check under ` +
+            `Model sources finds one signed in there)${metered
+            ? ", nor a key you let it use (a key may list only models an agent names)" : ""}`
+        : `no ${kind === "main_push" ? "" : "pull-only "}main agent of yours takes runs yet`);
+    // The key offered is for a name with no pin: a pin to a plan is the owner's one source.
+    const offer = metered || pin !== null ? undefined : places.flatMap(keysAt)[0];
+    return { code: PLACE_WAITING, why: `${agent} waits for a place that can run it: ${
+      why.length === 0 ? "none of its places is in your order for this work" : why.join("; ")
+    }.${offer === undefined ? "" : ` Your ${this.#sourceLabel(offer.engine, offer.connection)
+    } key could run it: let it whenever no plan can (places.metered.fallback_agents), or pin ` +
+      "it to this agent (places.sources)."}` };
   }
 
   /** The owner's own spending caps, for an API-key run on `source`: off unless set. */
@@ -1363,6 +1494,44 @@ export class Runs {
       .toArray()
       .map((row) => ({ engine: row.engine, signed_in: row.signed_in === 1,
                        checked_at: row.checked_at, changed_at: row.changed_at }));
+  }
+
+  /**
+   * Every engine's sign-in inside the outside client `client`'s own sandbox, as its runner
+   * last reported it: kept past its lease and through a change of its grant, as that sandbox
+   * keeps its logins, and gone with its revoke (`clientRevoked`). A login is never copied
+   * between sandboxes. A read.
+   */
+  clientSignins(client: string): SignIn[] {
+    return this.#sql.exec<{ engine: string; signed_in: number; checked_at: number;
+                            changed_at: number }>(
+      "SELECT engine, signed_in, checked_at, changed_at FROM client_signins WHERE client = ? " +
+        "ORDER BY engine", client)
+      .toArray()
+      .map((row) => ({ engine: row.engine, signed_in: row.signed_in === 1,
+                       checked_at: row.checked_at, changed_at: row.changed_at }));
+  }
+
+  /** In the revoke's unit: what `client`'s sandbox reported of its sign-ins, gone with it. */
+  clientRevoked(client: string): void {
+    this.#sql.exec("DELETE FROM client_signins WHERE client = ?", client);
+  }
+
+  /**
+   * In a unit: the report of `engine`'s sign-in inside `client`'s own sandbox (its record's
+   * `status_argv`, run there); whether it lapsed (was signed in, now is not).
+   */
+  reportClientSignin(client: string, engine: string, signedIn: boolean, now: number):
+      { lapsed: boolean } {
+    const before = this.#sql.exec<{ signed_in: number }>(
+      "SELECT signed_in FROM client_signins WHERE client = ? AND engine = ?", client, engine)
+      .toArray()[0];
+    this.#sql.exec("INSERT INTO client_signins (client, engine, signed_in, checked_at, " +
+                     "changed_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (client, engine) DO UPDATE " +
+                     "SET signed_in = excluded.signed_in, checked_at = excluded.checked_at, " +
+                     "changed_at = CASE WHEN signed_in = excluded.signed_in THEN changed_at " +
+                     "ELSE excluded.changed_at END", client, engine, signedIn ? 1 : 0, now, now);
+    return { lapsed: before?.signed_in === 1 && !signedIn };
   }
 
   /**
@@ -1465,8 +1634,9 @@ export class Runs {
                                      epoch: number | null; mail: string | null;
                                      agent: string }>(
       "UPDATE runs SET state = ?, code = CASE WHEN cancel_requested = 1 AND ? = 'failed' " +
-        "THEN 'cancelled' ELSE ? END, exit_code = ?, settled_at = ? WHERE id = ? " +
-        `AND ${UNSETTLED} RETURNING conversation, lease_id, epoch, mail, agent`, state, state,
+        "THEN 'cancelled' ELSE ? END, exit_code = ?, settled_at = ?, held = NULL WHERE " +
+        `id = ? AND ${UNSETTLED} RETURNING conversation, lease_id, epoch, mail, agent`, state,
+      state,
       code, exitCode, now, runId).toArray();
     if (settled.length === 0) {
       return false;
@@ -1501,7 +1671,7 @@ export class Runs {
   answering(runId: string, lease: LiveLease, frames: readonly PostedFrame[],
             end: { readonly exit_code: number | null } | null): MailAnswer | null {
     const row = end !== null && this.liveUnder(runId, lease) ? this.#run(runId) : undefined;
-    const cli = row === undefined ? undefined : servedRecord(row.source)?.cli;
+    const cli = row === undefined ? undefined : servedRecord(row.source!)?.cli;
     if (row === undefined || end === null || cli === undefined) {
       return null;
     }
@@ -1540,7 +1710,7 @@ export class Runs {
       throw new Refusal("run_ended", RUN_ENDED);
     }
     this.#host.renewLease(lease.lease_id, lease.epoch);
-    const record = servedRecord(row.source);
+    const record = servedRecord(row.source!);
     if (record === undefined) {
       throw new Error(`run ${runId}'s engine ${row.source} has no record`);
     }
@@ -1854,7 +2024,7 @@ export class Runs {
     if (admitted && this.nextWaiting(now) !== null) {
       times.push(now);  // a waiting run's turn has come
     } else if (admitted && this.#sql.exec("SELECT 1 FROM runs WHERE state = 'waiting' AND " +
-                                            "sandbox_wait = 0 LIMIT 1").toArray().length > 0) {
+                                            "held IS NULL LIMIT 1").toArray().length > 0) {
       // A run waiting for a sandbox may start once any lease lapses, a sign-in's among them.
       times.push(...live.map((lease) => Math.max(now, lease.expires_at)));
     }

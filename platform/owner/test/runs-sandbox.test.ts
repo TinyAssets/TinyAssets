@@ -38,8 +38,8 @@ describe("a run the sandbox has no room for", () => {
     expect(await r.sql("SELECT run FROM run_grants")).toEqual([]);
     expect(await r.sql("SELECT prompt FROM run_inputs WHERE run = ?", run.run_id))
       .toEqual([{ prompt: "the input" }]);
-    expect(await r.sql("SELECT sandbox_wait FROM runs WHERE id = ?", run.run_id))
-      .toEqual([{ sandbox_wait: 1 }]);
+    expect(await r.sql("SELECT held FROM runs WHERE id = ?", run.run_id))
+      .toEqual([{ held: "line" }]);
     // Nothing rings: the lane leaves it, however often it runs.
     await r.stub.fileMkdir(r.bind(), { path: "/workspace/poke", expected_etag: null });
     await drainDue(r.stub);

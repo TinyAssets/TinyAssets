@@ -1624,7 +1624,7 @@ describe("the route probe", () => {
         listed.api === api && pickable(record, listed.id, null)).map((listed) => listed.id);
       expect(onApi, what).toContain(model);
       // `auto`'s order on one key: by the ranking's entry, newer first within it.
-      const entry = (id: string) => ranking.place(provider!, id)?.entry ?? Infinity;
+      const entry = (id: string) => ranking.rank(provider!, id)?.entry ?? Infinity;
       expect(onApi.filter((id) => entry(id) < entry(model!)
         || (entry(id) === entry(model!) && newerFirst(id, model!) < 0)), what).toEqual([]);
     }

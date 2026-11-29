@@ -36,7 +36,7 @@ import { LEASE_LIVED, mintToken, sealRoute } from "../../contract/src/routing-ma
 import {
   type Egressible, runUrls, sandboxEnv, withEgressToken,
 } from "../../contract/src/egress";
-import type { PolicyDocument, SourcePin } from "../../contract/src/policy-document";
+import type { PlacesPolicy, PolicyDocument } from "../../contract/src/policy-document";
 import { LEASE_TTL_S, PLACE_BYTES } from "../../contract/src/limits";
 import { slotted, type SlotPool } from "../../contract/src/slots";
 import { Refusal, refusalOf } from "../../contract/src/refusal";
@@ -101,6 +101,9 @@ export const NETWORK_RETRY_S = 30;
  * (`untangle-2026-11/network-narrow-bound.md`).
  */
 export const NARROWED_WITHIN_S = LEASE_TTL_S;
+
+/** The owner's notice of the sign-ins in a client's sandbox that its revoke ended. */
+export const SIGNINS_REVOKED = "signins_revoked";
 
 /** A run's settle code, and the owner's notice, when a narrowing was not in force in time. */
 export const NETWORK_UNCONFIRMED = "network_unconfirmed";
@@ -264,8 +267,8 @@ export class Launcher implements RunHost {
     return this.#o.policy.models();
   }
 
-  pin(agent: string): SourcePin | null {
-    return this.#o.policy.read().document.places?.sources?.[agent] ?? null;
+  places(): PlacesPolicy | undefined {
+    return this.#o.policy.read().document.places;
   }
 
   spent(period: string, source: string | null): number {
@@ -379,6 +382,30 @@ export class Launcher implements RunHost {
    */
   endClient(client: string, now: number): void {
     this.stop(this.runs.endClient(client, now));
+  }
+
+  /**
+   * In a revoke's unit: what goes with the outside client `client` beside its runs
+   * (`endClient`): what its sandbox's runner reported of its sign-ins (`Runs.clientRevoked`),
+   * and each sign-in the owner started in that sandbox, ended and stopped once the unit is
+   * over, its lease given back with it, so no lease of a revoked client's sandbox lives on.
+   */
+  clientRevoked(client: string): void {
+    this.runs.clientRevoked(client);
+    const signins = this.#o.signins.list().filter((one) => one.authority === client);
+    for (const row of signins) {
+      this.#o.signins.end(row.id);
+      this.leaseFreed(row.lease_id, row.epoch);
+      void this.stopAfter(() => this.#o.sandbox.signinCancel({ authority: row.authority,
+                                                                id: row.id }))
+        .catch(() => console.error("a revoked client's sign-in's cancel did not reach the " +
+                                   "sandbox"));
+      this.#o.relay.settled(row.id);
+    }
+    if (signins.length > 0) {
+      this.#o.notices.add(SIGNINS_REVOKED, `${signins.length} sign-in(s) you started in client ${
+        client}'s sandbox ended, as you revoked that client.`, clock());
+    }
   }
 
   /** In a unit: every live run cancelled (`Runs.endAll`), its CLI stopped once it is over. */
