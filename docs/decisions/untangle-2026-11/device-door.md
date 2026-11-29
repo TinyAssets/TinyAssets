@@ -197,10 +197,12 @@ run's secret". Both need a run live at a device, which only PL5 makes:
   point with none (untangle: speculative generality). PL4 carries the link's frame envelope
   and its first frame; PL5 adds each command with its caller.
 
-- [ ] A device run's lease and the egress-host doors under the device's key plus the run's
-  secret: its MCP door, model calls, events and sync (`untangle/device-runner`).
-- [ ] The commands down the link (launch, cancel, the sign-in check), each with its caller
-  (`untangle/device-runner`).
+- [x] A device run's lease and the egress-host doors under the device's key plus the run's
+  secret: its MCP door, model calls, events and sync (`untangle/device-runner`). Designed
+  (`device-runner.md` §6); built with PL2's `choose`, owed there (`untangle/device-run`).
+- [x] The commands down the link (launch, cancel, the sign-in check), each with its caller
+  (`untangle/device-runner`). Designed (`device-runner.md` §6); built with their callers,
+  owed there (`untangle/device-run`).
 
 - [x] The desktop app's side of the pairing: it asks on its first-party token, opens
   `verification_uri_complete`, polls at `interval`, keeps the device key in the app's keychain
