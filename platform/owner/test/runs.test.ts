@@ -237,7 +237,7 @@ describe("admission", () => {
     const told = (await r.stub.noticeList(r.bind())).notices
       .filter((notice) => notice.type === "mcp_server_dropped");
     expect(told.map((notice) => notice.detail)).toEqual([
-      "main: a server its mcp.json names is left out of its runs: its host is not on your " +
+      "main: servers its mcp.json names are left out of its runs: its host is not on your " +
       "egress allowlist"]);
   });
 
@@ -259,7 +259,7 @@ describe("admission", () => {
     await ownerRun(r.stub, r.bind());
     const told = (await r.stub.noticeList(r.bind())).notices
       .filter((notice) => notice.type === "mcp_server_dropped").map((notice) => notice.detail);
-    expect(told).toEqual(["main: a server its mcp.json names is left out of its runs: its " +
+    expect(told).toEqual(["main: servers its mcp.json names are left out of its runs: its " +
                           "host is not on your egress allowlist"]);
     expect(told.join(" ")).not.toMatch(/sign-in|evil|paste/i);
   });
@@ -306,10 +306,11 @@ describe("admission", () => {
       return { r, ruled, told };
     }
 
-    /** The owner's notice of `main`'s commands in `file` left out with `code`. */
-    const dropped = (file: string, code: string) => `main: a command its ${file} starts is ` +
-      `left out of its runs by your action rules (${code}). Its file names it; one held waits ` +
-      "for your answer under Waiting for you, on Home.";
+    /** The owner's notice of `main`'s commands in both its files left out with `code`. */
+    const dropped = (code: string) => "main: commands its files start are left out of its " +
+      `runs by your action rules: hooks.json (${code}), mcp.json (${code}), each a file and ` +
+      "its refusal code. Each file names its own; one held waits for your answer under " +
+      "Waiting for you, on Home.";
 
     it("tells the owner of each file and code, never the command its file wrote, however " +
        "many commands, names and runs", async () => {
@@ -328,8 +329,7 @@ describe("admission", () => {
         expect([start.mcp_servers, Object.values(start.hooks).flat()]).toEqual([{}, []]);
       }
       const notices = await told("definition_command_dropped");
-      expect(notices.sort()).toEqual(
-        ["hooks.json", "mcp.json"].map((file) => dropped(file, "action_never")));
+      expect(notices).toEqual([dropped("action_never")]);
       expect(notices.join(" ")).not.toMatch(/expired|evil|uvx|key-/i);
       expect(notices.join(" ")).not.toContain(rlo);
     });
@@ -348,11 +348,15 @@ describe("admission", () => {
         expect(start.mcp_servers).toEqual({ docs });
         expect(Object.values(start.hooks).flat()).toEqual([]);
       }
-      expect((await told("definition_command_dropped")).sort()).toEqual(
-        ["hooks.json", "mcp.json"].map((file) => dropped(file, "action_never")));
+      expect(await told("definition_command_dropped")).toEqual([dropped("action_never")]);
       expect((await r.stub.policyReceipts(r.bind())).actions.map((receipt) =>
         [receipt.act, receipt.outcome, receipt.agent]))
         .toEqual(Array(6).fill(["workspace.shell", "denied", "main"]));
+      // A state of its files against the rules: a run that leaves none out lets it go.
+      await ruled([]);
+      expect(Object.keys((await ownerRun(r.stub, r.bind())).start.mcp_servers).sort())
+        .toEqual(["docs", "local"]);
+      expect(await told("definition_command_dropped")).toEqual([]);
     });
 
     it("holds each one an ask rule names for the owner's yes, which resumes its conversation " +
@@ -362,8 +366,7 @@ describe("admission", () => {
       const { run, start } = await ownerRun(r.stub, r.bind());
       expect([start.mcp_servers, start.hooks.pre_tool, start.hooks.session_start])
         .toEqual([{ docs }, [], []]);
-      expect((await told("definition_command_dropped")).sort()).toEqual(
-        ["hooks.json", "mcp.json"].map((file) => dropped(file, "held_for_owner")));
+      expect(await told("definition_command_dropped")).toEqual([dropped("held_for_owner")]);
       // Each held one is its own card, and its notice is one an asker and act: three cards,
       // one notice.
       const { cards } = await r.stub.actionRequests(r.bind());
@@ -1231,7 +1234,8 @@ describe("auto and the owner's sign-ins", () => {
     expect(await helper()).toMatchObject(plan);
     // A model an `auto` agent names is a preference among the acceptable sources: the plan
     // runs its own model when no plan offers the one named, a key's among them, and the
-    // owner is told; one the plan offers runs on it.
+    // owner is told, the newest preference in the older one's place; one the plan offers
+    // runs on it.
     for (const model of ["claude-sonnet-5-5", "gpt-5.1-codex"]) {
       await defineAgent(r.stub, r.bind(), "preferring", { ...AUTO_AGENT, model });
       expect((await ownerRun(r.stub, r.bind(), undefined, "preferring")).run)
@@ -1239,7 +1243,7 @@ describe("auto and the owner's sign-ins", () => {
     }
     expect((await r.stub.noticeList(r.bind())).notices
       .filter((notice) => notice.type === PREFERENCE_UNMET).map((notice) => notice.detail)
-      .reverse()).toEqual(["claude-sonnet-5-5", "gpt-5.1-codex"].map((model) =>
+      .reverse()).toEqual(["gpt-5.1-codex"].map((model) =>
       `preferring: its agent.json names model ${model}, which no source your policy allows ` +
       `can run now, so it runs claude-code (${PLAN_MODEL}) on claude-code's sign-in, in your ` +
       "sandbox"));
@@ -1330,8 +1334,8 @@ describe("auto and the owner's sign-ins", () => {
       .toMatchObject({ engine: "pi", credential: "api_key", model: BATCH });
   });
 
-  it("tells the owner, once for each agent and model, of a run given a model its agent does " +
-     "not name, with the remedy", async () => {
+  it("tells the owner, once for each agent while its model holds, of a run given a model its " +
+     "agent does not name, with the remedy", async () => {
     const [base] = await catalog(OPENAI);
     const r = await gated();
     // Each key's models, as its setup check and the gateway's catalog list them.
@@ -1349,8 +1353,14 @@ describe("auto and the owner's sign-ins", () => {
       `given ${model} on ${name} (${connection}), in your sandbox, chosen for it because its ` +
       "agent.json names no model; name a model in agent.json to pin one";
     const engine = { engine: "pi", scopes: [] };
+    const chosen = async () => (await r.stub.noticeList(r.bind())).notices
+      .filter((notice) => notice.type === "model_chosen").map(({ seq, at }) => ({ seq, at }));
+    await ownerRun(r.stub, r.bind(), engine, "engine");
+    const first = await chosen();
+    // Its state unchanged across runs: nothing written, the first time kept.
     await ownerRun(r.stub, r.bind(), engine, "engine");
     await ownerRun(r.stub, r.bind(), engine, "engine");
+    expect(await chosen()).toEqual(first);
     expect(await told()).toEqual([words("gpt-5.1-codex", "Weaker", weaker)]);
     // An agent that names its model is not told, nor is a run refused once its model is
     // chosen (a stronger key's, over the owner's cap).
@@ -1365,11 +1375,11 @@ describe("auto and the owner's sign-ins", () => {
     expect((await failure(() => ownerRun(r.stub, r.bind(), engine, "engine"))).message)
       .toBe("owner_limit: daily_cost is spent");
     expect(await told()).toEqual([words("gpt-5.1-codex", "Weaker", weaker)]);
-    // Its runs given another model, the stronger key's: the owner told again.
+    // Its runs given another model, the stronger key's: the owner told again, in the place of
+    // the state it left.
     await r.sql("DELETE FROM model_spend");
     await ownerRun(r.stub, r.bind(), engine, "engine");
-    expect(await told()).toEqual([words("gpt-5.1-codex", "Weaker", weaker),
-                                  words("~anthropic/claude-fable-latest", "Stronger", stronger)]);
+    expect(await told()).toEqual([words("~anthropic/claude-fable-latest", "Stronger", stronger)]);
   });
 
   it("shows the owner which model its agent's next run is given, attended and unattended, " +

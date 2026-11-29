@@ -54,14 +54,18 @@ inside the platform's own words, and every notice is bounded by data, not by fra
    `<agent>: a server its mcp.json names is left out of its runs: <why>`, told once for each
    distinct reason. `agentServers` (`network.ts`) now returns only the reasons
    (`dropped: string[]`), since nothing else read the name and host. The owner finds which
-   server in the file the notice names, against their egress policy.
+   server in the file the notice names, against their egress policy. Since
+   `owner-notice-bounds.md` it is one state notice an agent, its reasons joined, told when they
+   change and let go by a run that leaves none out.
 2. **`definition_command_dropped` is keyed on the agent, the file and the refusal code**
    (`#ownCommands`): `<agent>: a command its <file> starts is left out of its runs by your
-   action rules (<code>). Its file names it; one held waits for your answer under Waiting for
-   you, on Home.` (so worded since `owner-notice-bounds.md`). The file is `mcp.json` or `hooks.json` (`AGENT_FILES`), and the code is
+   action rules (<code>). Its file names it; one held waits for your answer at the card its
+   own notice links.` The file is `mcp.json` or `hooks.json` (`AGENT_FILES`), and the code is
    `decideCommand`'s (`action_never`, `held_for_owner`, or `refused` when the held calls are
    full). The card's page left the notice: a card id in the detail made each card a new
-   notice.
+   notice. Since `owner-notice-bounds.md` it is one state notice an agent, each file and code
+   joined, sending the owner to Home's Waiting for you, told when they change and let go by a
+   run that leaves none out.
 3. **The lane's refusals are told by their code, the message kept beside the notice as data**
    (`launch.ts`; `Notices.refused`). Each notice's words are the platform's and closed data,
    told once an agent and code, and each says "the newest refusal's own words are beside this
@@ -113,8 +117,9 @@ inside the platform's own words, and every notice is bounded by data, not by fra
    dismissed state (`notices.ts`: a type, a detail, a time, `said`), so a re-arm "while an
    unread one is kept" has nothing to read. Choosing when a refusal is news again (a read
    mark, the cause's own end, a time) is a design of its own (Fact 14), owed below with the
-   other bounds. Since `owner-notice-bounds.md`, a repeat of a kept notice takes its place,
-   newest and dated then, for `once` as for `refused`.
+   other bounds. Since `owner-notice-bounds.md`, a recurring event's repeat takes its kept
+   notice's place, newest and dated then (`once`, `refused`), and a state's notice is told
+   when the state changes and let go when it is read gone (`state`).
 
 **Every agent- or VM-controlled input to these notices, and its bound.**
 

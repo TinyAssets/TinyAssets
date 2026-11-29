@@ -60,38 +60,64 @@ need a delete on every way a card ends, in three modules: a hidden link each.
 
 ## Decided
 
-1. **A kept notice is one a type and detail, and each repeat takes its place, newest and dated
-   then** (`Notices.once`, as #5884's `refused` already did): the collapse key. Home reads the
-   list whole, with no sound, badge, unread count or push, so "alert only once" saves nothing.
-   All that telling leaves is the list's place and date, so a repeat is told by moving to the
-   newest end, dated now. A cause that clears and comes back weeks later is told then, with its
-   new date: an agent disabled, enabled and disabled again (`notices.test.ts`). While a cause
-   holds, its notice stays newest, never pushed out of the ring by the notices after it.
-   - `once` and `refused` are one rule (`#keyed`): in one transaction, the kept notice of the
-     type and detail deleted and the new one kept; `refused` also keeps `said`. `once` keeps its
-     name, since one notice of a type and detail is still kept; what changed is which one.
-   - It covers every `once` caller: #5884's `mail_reply_refused` (a fault),
-     `mcp_server_dropped` and `definition_command_dropped`; #5878's runner `run_refused`;
-     #5879's `signin_unchecked`; and the others (`sync_unnamed`, `model_*`, `source_moved`,
-     `preference_unmet`, `place_waiting`, `instructions_*`, `held_request_evicted`,
-     `egress_overspent`, `connection_*`). #5884's lane `run_refused`, `mail_refused` and
-     `mail_reply_refused` were already told this way (`refused`). `signins_revoked` is `add`,
-     one for each revoke the owner makes, so it is told every time.
-   - **Its cost:** a repeat is a delete and an insert, and two change-log lines, where `once`
-     only read before. Each repeat comes of an act that already writes in a unit of its own: a
-     run's start or batch, a schedule's fire, a model call's settle, a sign-in report, or the
-     instructions' read (`definition.ts`, whose notice already had its own unit, `o.door`). No
-     bound moves: the ring and the row are as they were (`owner-bound.test.ts`
-     `owner_notices`), and `limits-audit.md`'s `NOTICES_KEPT` row says repeats let none go.
-   - **Rejected: a cause-cleared reset** (PagerDuty, Sentry). Each notice's cause ends in its
-     own way (an agent enabled, a file fixed, a sign-in made, a ranking edited). Each would be
-     a code path to find and a call to add: a special case for each notice, and a missed one
-     is silent.
+1. **Two kinds of notice, each told the way its cause recurs** (review 6103679726's Important
+   1 split round 1's one rule, which re-dated a state at every run that read it).
+   - **An event that recurs** (`Notices.once`, `refused`): a run refused, a card filed, a lapse
+     reported, a model call billed past its hold. Each repeat is the event again, so it takes
+     the kept notice's place, newest and dated then: the collapse key (Android's `notify` on a
+     posted id, APNs' `apns-collapse-id`). Home reads the list whole, with no sound, badge,
+     unread count or push, so "alert only once" saves nothing, and a repeat is told by its
+     place and date. A cause that clears and comes back weeks later is told then: an agent
+     disabled, enabled and disabled again (`notices.test.ts`). `once` and `refused` are one
+     rule (`#keyed`), and `refused` also keeps `said`. A repeat costs a delete, an insert and
+     two change-log lines, once an event, each of which already writes its own unit.
+   - **A state that holds** (`Notices.state`): the model an agent's runs are given, a model
+     no entry ranks, a preference unmet, why a run waits, servers or commands left out of an
+     agent's runs, files the sandbox cannot sync, a version of the instructions an app cuts, a
+     connection's listing. Each is read where it is decided, often at every run, so a repeat
+     is no news. One notice is kept a type and subject (the agent, the model, the path, the
+     connection, a prefix of the detail): the same state again writes nothing and keeps its
+     first date; another state takes its place, newest; and a state read gone lets its notice
+     go, so it is told again when it comes back (PagerDuty's resolve, Android's `cancel`). Its
+     writes are bounded by the state's changes, not by the runs that read it. The clear is
+     the same call as the tell (`detail` null), made where the state is read, so it needs no
+     path of its own.
+   - **Rejected: a cause-cleared reset for events** (PagerDuty, Sentry). An event's cause ends
+     in its own way (an agent enabled, a file fixed, a sign-in made), each a code path to find
+     and a call to add, and a missed one is silent. A repeat of the event is its own sign.
    - **Rejected: a window** (Alertmanager's `repeat_interval`). It is a constant with no reason
      of the owner's (Fact 15), and a repeat inside it is still not told.
    - **Rejected: a read state.** A mark the owner sets needs a door and a control in the app,
      a surface the direction does not build (Direction 3: no notification settings).
-2. **The seven are keyed on data**, each now `once`:
+   - **Rejected: one state notice an agent kept a type and detail, as `once` was.** A state
+     that moves A to B and back to A keeps A's first notice, dated before B's, so Home reads B
+     as the newer: a subject's one row is what says which state holds.
+
+   **Every keyed notice, its kind, and what bounds its writes.**
+
+   | Notice (`owner/src/`) | Kind | Subject or key | A write when |
+   |---|---|---|---|
+   | `model_chosen` (`runs.ts` `open`) | state | the agent | its model, source or place moves, or its agent.json names a model (gone) |
+   | `preference_unmet` (`runs.ts` `choose`) | state | the agent | what it names and what it runs on move, or the preference is met (gone) |
+   | `model_unranked` (`choose`) | state | the model and its source | `auto` runs it unranked, or ranked (gone) |
+   | `place_waiting` (`choose`) | state | the agent | why its run waits moves, or a run is placed (gone) |
+   | `sync_unnamed` (`runs.ts` `events`) | state | the agent | first reported; the VM never reports its end, so it is let go only by the ring |
+   | `mcp_server_dropped` (`launch.ts` `#admit`) | state | the agent | the reasons, joined, move, or a run starts with none left out (gone) |
+   | `definition_command_dropped` (`#ownCommands`) | state | the agent | the files and codes, joined, move, or a run starts with none left out (gone) |
+   | `instructions_unserved`, `instructions_cut` (`definition.ts`) | state | the file's path | a new version is unserved or cut; a version is never told twice, and a read that serves one writes nothing, as before |
+   | `connection_listing_unmatched`, `connection_models_limit` (`connections.ts`) | state | the connection | the read's outcome moves; a failed read says neither |
+   | `run_refused` (runner's, `runs.ts`; the lane's, `launch.ts`), `mail_refused`, `mail_reply_refused` | event | agent, code | each refusal |
+   | `vendor_limit` (`runs.ts`) | event | agent, engine, credential, reset stated | a run's first batch meeting the limit |
+   | `source_moved` (`runs.ts`) | event | agent, plan, place | a run on a plan its last placed run was not on (`before`) |
+   | `signin_required` (`launch.ts`), `signin_lapsed` (`signins.ts`), `signin_unchecked` (`runs.ts`) | event | agent, engine, sandbox | a start refused for it, a lapse reported (only a change), a sign-in let go at the object's start |
+   | `action_request`, `policy_proposal`, `agent_registration`, `held_request_evicted` | event | asker, act | a card filed, a card let go |
+   | `agent_gone` (`policy.ts`), `sync_ignore_changed` (`files.ts`) | event | agent, clauses; writer, clauses | the agent goes; the list is written |
+   | `egress_overspent` (`egress.ts`) | event | connection | a model call billed past its hold |
+
+   A state is read only at its own decision (a run's open or placement, its start, a read of
+   the instructions, a connection's models read), each a read when nothing moved: as `once`
+   read before.
+2. **The seven are keyed on data**, each an event (`once`):
    - `action_request`: `<agent or "an outside agent"> asks to <act>: allow or deny it under
      Waiting for you, on Home`. It is keyed on the asker and a closed act (`ACTS`). The door left
      the notice: a tool's name is the run's CLI's, which an agent's `mcp.json` names (the hole
@@ -108,11 +134,22 @@ need a delete on every way a card ends, in three modules: a hidden link each.
      notice's app links into links) had nothing to link, so it is gone, and `app.e2e.mjs`
      opens each card's page at the address its asker is handed.
    - `vendor_limit`: keyed on the agent, the engine record's name, the credential kind and
-     whether the vendor stated a reset: `... so its scheduled runs wait until the vendor's
-     reset, which each one shows as its next run`, or `... until one of its runs is served
-     again ...`. The date left the notice: it is the VM's number, and each held schedule's next
-     run shows it already. `RunHost.notice` had no other caller, so it is gone; the runs tell
-     it through `noticeOnce`.
+     whether the vendor stated a reset. Its words say what `#hold` does (review 6103679726's
+     Important 2: round 1's said each schedule showed the reset as its next run, but a cron
+     next runs at its first time after it, and a run no schedule started has none). With a
+     reset: `The vendor's reset is beside this notice: none of its scheduled runs starts
+     before it, a repeating one next at its first time after it, and a run you start before it
+     may be refused again.` Without: `Its repeating schedules wait until one of its runs is
+     served again ...` (a one-off fires at its time either way). The reset is beside the
+     notice as data (`said`, `RunHost.noticeBeside`), the newest one, drawn as a fact: a time
+     the platform parsed from the VM's report, never VM text. `run-schedules.test.ts` reads it
+     there for a scheduled run and for one the owner started with no schedule.
+     - The parse (`contract/src/run-events.ts` `resetAt`) took any finite number, and
+       `new Date(1e300 * 1000).toISOString()` throws: a VM stating such a reset threw in its
+       batch's unit, before this PR too (found here, Fact 17). A reset is now a count of
+       seconds a `Date` holds (`LATEST_S`), else none; `sources.test.ts` reads `1e300` as
+       none.
+     - `RunHost.notice` had no other caller, so it is gone.
    - `signin_required`, `signin_lapsed` and `agent_gone`: their details were data already, so
      each is now `once`, and a start, report or write that repeats one takes its place.
    - `sync_ignore_changed`: keyed on the outcome, the writer and three closed clauses. The sync
@@ -121,7 +158,7 @@ need a delete on every way a card ends, in three modules: a hidden link each.
      reports how many and which.` The writer is the owner, a client (its owner-given name or 12
      of its `HEX64`), or the agents of one lease's runs, at most three named.
    - `definition_command_dropped` said the card waits "at the card its own notice links"; it
-     now says "under Waiting for you, on Home".
+     now says "under Waiting for you, on Home", and is a state (1).
 
 **Every one of the seven, and its bound.** Each is bounded by data, not by the runs, calls or
 writes that tell it; the ring (`NOTICES_KEPT`) still bounds the whole.

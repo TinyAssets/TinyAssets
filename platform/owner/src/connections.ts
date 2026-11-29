@@ -1324,27 +1324,30 @@ export class Connections {
    * read again after `modelsRecheckS`; a failure, a read that leaves no model (a vendor's
    * renamed ids would otherwise drop every one), or one past `maxModelsKept`, its models kept
    * as they were, read again after `modelsRetryS`. The owner is told when its vendor lists
-   * none of them, once while the notice is kept, since a key that lost every one reads the same,
-   * and when a read is past `maxModelsKept`, once, since only the owner can make room.
+   * none of them, since a key that lost every one reads the same, and when a read is past
+   * `maxModelsKept`, since only the owner can make room: each a state of the connection read
+   * at each read, told when it changes (`Notices.state`), and let go by a read that lists
+   * them, or fits. A failed read says neither.
    */
   #modelsRead(id: string, outcome: ModelsRead | "failed", now: number): void {
     const row = this.#row(id)!;
     const served = outcome === "failed" ? outcome : servedBy(outcome);
-    if (served === "unmatched") {
-      this.#notices.once("connection_listing_unmatched", `${row.display_name} (${id}): its ` +
-                           "vendor lists it none of its models, so they are kept as they were " +
-                           "and read again hourly; if its key lost access, check it at the " +
-                           "provider", now);
+    const of = `${row.display_name} (${id}):`;
+    if (served !== "failed") {
+      this.#notices.state("connection_listing_unmatched", of, served !== "unmatched" ? null
+        : `${of} its vendor lists it none of its models, so they are kept as they were and ` +
+          "read again hourly; if its key lost access, check it at the provider", now);
     }
     const fits = typeof served !== "string" && this.#fits(id, served.length);
-    if (typeof served !== "string" && !fits) {
-      console.error(`a connection's models read kept ${served.length} models, past the ` +
-                    "owner's limit with its other connections'; it is read again later");
-      this.#notices.once("connection_models_limit", `${row.display_name} (${id}): its vendor ` +
-                           "serves it more models than your connections have room for " +
-                           `(${CONNECTION_LIMITS.maxModelsKept} in all), so it keeps the ones ` +
-                           "it had and is read again hourly; disconnect a source you no " +
-                           "longer use to make room", now);
+    if (typeof served !== "string") {
+      if (!fits) {
+        console.error(`a connection's models read kept ${served.length} models, past the ` +
+                      "owner's limit with its other connections'; it is read again later");
+      }
+      this.#notices.state("connection_models_limit", of, fits ? null
+        : `${of} its vendor serves it more models than your connections have room for ` +
+          `(${CONNECTION_LIMITS.maxModelsKept} in all), so it keeps the ones it had and is ` +
+          "read again hourly; disconnect a source you no longer use to make room", now);
     }
     if (typeof served === "string" || !fits) {
       this.#sql.exec("UPDATE connection_model_reads SET due = ? WHERE connection = ?",

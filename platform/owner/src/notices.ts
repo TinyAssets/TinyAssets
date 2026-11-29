@@ -5,7 +5,8 @@
  * platform's own words, and for a refusal (`refused`) the refusal's own words beside it
  * (`said`), cut the same: data the owner is shown apart from the words, since a refusal can
  * quote an agent's own files. A notice a run, a call or a write can tell is kept one a type
- * and detail (`once`), so however often it repeats it is one row. Only the newest
+ * and detail (`once`, `refused`: an event that recurs) or one a type and subject (`state`: a
+ * state that holds), so however often it is told it is one row. Only the newest
  * `NOTICES_KEPT` stay, so a report that repeats can never grow the owner's storage. Each is
  * added in one unit of the object's write gate.
  */
@@ -29,7 +30,10 @@ export interface Notice {
   readonly at: number;
   readonly type: string;
   readonly detail: string;
-  /** The newest refusal's own words, for a refusal's notice (`refused`); else null. */
+  /**
+   * Data beside a recurring event's notice (`refused`): a refusal's own words, or the
+   * vendor's reset; else null.
+   */
   readonly said: string | null;
 }
 
@@ -65,26 +69,55 @@ export class Notices {
   }
 
   /**
-   * Keep one notice of a type and detail, its words the platform's and closed data (an
-   * agent, a code, a record id), so it is bounded by them, not by the runs, calls or writes
-   * that tell it. A repeat takes the kept one's place, newest and dated now, as a collapse
-   * key does: on a list read whole, with no read state and nothing that alerts, a repeat is
-   * told by its place and date, so a cause that cleared and came back is told again, and one
-   * that holds stays newest (`untangle-2026-11/owner-notice-bounds.md`). No reader holds a
-   * notice's `seq` as a cursor (the list is read whole), and the export and the change log
-   * key a row by it, so a moved row is a row gone and a row new.
+   * Keep one notice of an event that recurs (a run refused, a card filed, a lapse reported),
+   * one a type and detail, its words the platform's and closed data (an agent, a code, a
+   * record id), so it is bounded by them, not by the runs, calls or writes that tell it. A
+   * repeat is the event again, so it takes the kept one's place, newest and dated now, as a
+   * collapse key does: on a list read whole, with no read state and nothing that alerts, a
+   * repeat is told by its place and date, so a cause that cleared and came back is told
+   * again (`untangle-2026-11/owner-notice-bounds.md`). No reader holds a notice's `seq` as a
+   * cursor (the list is read whole), and the export and the change log key a row by it, so a
+   * moved row is a row gone and a row new.
    */
   once(type: string, detail: string, at: number): void {
     this.#keyed(type, detail, null, at);
   }
 
   /**
-   * Keep one notice of a refusal, as `once` does, and `said`, the refusal's own words, beside
-   * it as data: the newest refusal's, so the owner reads why the latest was refused, which
-   * limit or which file and field.
+   * Keep one notice of a recurring event, as `once` does, and `said` beside it as data: the
+   * newest refusal's own words (which limit, or which file and field), or the vendor's reset.
    */
   refused(type: string, detail: string, said: string, at: number): void {
     this.#keyed(type, detail, said, at);
+  }
+
+  /**
+   * The notice of a state `subject` is in (the model an agent's runs are given, a model no
+   * entry ranks), told where the state is read, often at every run: `detail`, which starts
+   * with `subject`, while it holds, and null once it is read gone. One a type and subject is
+   * kept, told only when its state changes: the same state again writes nothing and keeps its
+   * first date, another takes its place, and a state gone lets its notice go, so it is told
+   * again when it comes back. Its writes are bounded by the state's changes, not the reads.
+   */
+  state(type: string, subject: string, detail: string | null, at: number): void {
+    if (detail !== null && !detail.startsWith(subject)) {
+      throw new Error(`a ${type} notice's detail does not start with its subject`);
+    }
+    const [cutType, cutSubject] = kept(type, subject);
+    const sql = this.#storage.sql;
+    const of = "FROM owner_notices WHERE type = ? AND substr(detail, 1, ?) = ?";
+    const held = sql.exec<{ detail: string }>(`SELECT detail ${of}`, cutType,
+                                              [...cutSubject].length, cutSubject).toArray();
+    if (detail === null ? held.length === 0
+      : held.length === 1 && held[0]!.detail === kept(type, detail)[1]) {
+      return;
+    }
+    this.#storage.transactionSync(() => {
+      sql.exec(`DELETE ${of}`, cutType, [...cutSubject].length, cutSubject);
+      if (detail !== null) {
+        this.#insert(type, detail, null, at);
+      }
+    });
   }
 
   #keyed(type: string, detail: string, said: string | null, at: number): void {

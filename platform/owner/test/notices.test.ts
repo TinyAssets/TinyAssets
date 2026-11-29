@@ -66,6 +66,37 @@ describe("the owner's notices", () => {
       { at: week, type: "probe", said: null }]);
   });
 
+  it("keep one notice of a state a subject is in, written only when the state changes, and " +
+     "told again once it was gone and comes back", async () => {
+    const r = await rig();
+    const seen = await runInDurableObject(r.stub, async (_instance: OwnerDO, state) => {
+      const gate = new WriteGate(state.storage);
+      const notices = new Notices(gate.storage);
+      const read = () => notices.list().map(({ seq, at, detail }) => ({ seq, at, detail }));
+      const tell = (at: number, detail: string | null) =>
+        gate.write(() => notices.state("model_chosen", "main:", detail, at));
+      const given = (model: string) => `main: its runs are given ${model}`;
+      await gate.write(() => notices.state("model_chosen", "mainly:", "mainly: its own", 1));
+      for (let run = 2; run <= 6; run++) {
+        await tell(run, given("a"));  // five runs of the same state
+      }
+      const unchanged = read();
+      await tell(7, given("b"));
+      const moved = read();
+      await tell(8, null);
+      const gone = read();
+      await tell(9, given("a"));
+      return { unchanged, moved, gone, back: read() };
+    });
+    expect(seen.unchanged).toEqual([{ seq: 2, at: 2, detail: "main: its runs are given a" },
+                                    { seq: 1, at: 1, detail: "mainly: its own" }]);
+    expect(seen.moved.map(({ at, detail }) => [at, detail]))
+      .toEqual([[7, "main: its runs are given b"], [1, "mainly: its own"]]);
+    expect(seen.gone.map(({ detail }) => detail)).toEqual(["mainly: its own"]);
+    expect(seen.back.map(({ at, detail }) => [at, detail]))
+      .toEqual([[9, "main: its runs are given a"], [1, "mainly: its own"]]);
+  });
+
   it("are read by the owner alone", async () => {
     const r = await rig();
     expect((await r.stub.noticeList(r.bind(null))).notices).toEqual([]);

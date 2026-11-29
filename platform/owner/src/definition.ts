@@ -80,15 +80,21 @@ export interface InstructionsDoorNeeds extends Pick<DoorUnits, "door"> {
   readonly files: Pick<Files, "stat" | "open" | "range">;
   readonly ledger: { natives(all: false): readonly { readonly agent: string }[] };
   readonly grants: { apps(): ConnectedApp[] };
-  readonly notices: Pick<Notices, "once">;
+  readonly notices: Pick<Notices, "state">;
 }
 
 /** The notice of an agent's instructions file that its connections cannot be told. */
 export const INSTRUCTIONS_UNSERVED = "instructions_unserved";
 
 /**
- * `entry`'s notice detail: why it is not told, and that its apps still have their tools. Its
- * version is in it, so each version that cannot be told is told once (`Notices.once`).
+ * The subject of `entry`'s notices: its path. A version is a state of it that never comes
+ * back, so each is told once, a newer one in an older one's place (`Notices.state`); a read
+ * that serves it tells nothing, since no connection's read writes (`instructionsRead`).
+ */
+const ofPath = (entry: Pick<Entry, "path">) => `${entry.path} (version `;
+
+/**
+ * `entry`'s notice detail: why it is not told, and that its apps still have their tools.
  */
 function unserved(entry: Pick<Entry, "path" | "version">, why: string): string {
   return `${entry.path} (version ${entry.version}) ${why}, so the AI apps you connected are ` +
@@ -102,8 +108,7 @@ const counted = (n: number) => n.toLocaleString("en-US");
 
 /**
  * The notice of `entry`, told as `text`, past the cuts of the apps the owner connected, or
- * null when it passes none: which apps cut it, by how much, and the fix. Its version is in
- * it, so each version is told once (`Notices.once`).
+ * null when it passes none: which apps cut it, by how much, and the fix.
  */
 function cutNotice(o: InstructionsDoorNeeds, entry: Pick<Entry, "path" | "version">,
                    text: string): string | null {
@@ -148,7 +153,7 @@ function instructionsPinned(o: InstructionsDoorNeeds, account: Account):
     : entry.size > DEFINITION_BYTES_MAX ? `passes the ${DEFINITION_BYTES_MAX} bytes it may hold`
     : null;
   if (why !== null) {
-    o.notices.once(INSTRUCTIONS_UNSERVED, unserved(entry, why), clock());
+    o.notices.state(INSTRUCTIONS_UNSERVED, ofPath(entry), unserved(entry, why), clock());
     return null;
   }
   return o.files.open(entry.path);
@@ -188,14 +193,14 @@ export const definitionDoors = Object.freeze({
         await o.door(() => {
           const notice = cutNotice(o, pinned.entry, text);
           if (notice !== null) {
-            o.notices.once(INSTRUCTIONS_CUT, notice, clock());
+            o.notices.state(INSTRUCTIONS_CUT, ofPath(pinned.entry), notice, clock());
           }
         });
       }
       return { instructions: text };
     }
-    await o.door(() => o.notices.once(INSTRUCTIONS_UNSERVED,
-                                      unserved(pinned.entry, "is not UTF-8 text"), clock()));
+    await o.door(() => o.notices.state(INSTRUCTIONS_UNSERVED, ofPath(pinned.entry),
+                                       unserved(pinned.entry, "is not UTF-8 text"), clock()));
     return { instructions: null };
   },
   /**

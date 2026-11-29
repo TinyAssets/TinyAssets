@@ -315,15 +315,16 @@ describe("the owner's agent definitions", () => {
       "first 4,096, dropping the last 525. Move detail from it into the skills it names until " +
       "it fits. Every app is still told it whole.";
     expect(await cuts()).toEqual([notice]);
-    // A new version past the cut is told again; one within it, never.
+    // A new version past the cut is told again, in the older one's place; one within it,
+    // never.
     const longer = await write(`${long}${"y".repeat(79)}`);
     expect(await told(CLAUDE)).toHaveLength(4700);
     expect(await cuts()).toEqual([notice.replace(`version ${version}`, `version ${longer}`)
-      .replace("4,621", "4,700").replace("525", "604"), notice]);
+      .replace("4,621", "4,700").replace("525", "604")]);
     // Characters, not bytes: 4,096 two-byte letters fit.
     await write("é".repeat(4096));
     expect(await told(CLAUDE)).toHaveLength(4096);
-    expect(await cuts()).toHaveLength(2);
+    expect(await cuts()).toHaveLength(1);
   });
 
   it("serve a connection the agent its grant names, main until the owner names another, and " +

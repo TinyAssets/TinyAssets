@@ -255,8 +255,12 @@ export interface RunHost {
   answer(answer: MailAnswer): void;
   /** In the unit, once a mail's run settled, however: its mail no longer held for it. */
   mailSettled(mail: string, agent: string): void;
-  /** In the unit: the owner's notice, kept one a type and detail (`Notices.once`). */
+  /** In the unit: the owner's notice of an event that recurs (`Notices.once`). */
   noticeOnce(type: string, detail: string): void;
+  /** In the unit: the same, with data beside it (`Notices.refused`). */
+  noticeBeside(type: string, detail: string, said: string): void;
+  /** In the unit: the owner's notice of a state `subject` is in, or null (`Notices.state`). */
+  noticeState(type: string, subject: string, detail: string | null): void;
   /** In the unit: a run settled lost or revoked, whose CLI the sandbox stops, once over. */
   stop(runs: readonly string[]): void;
 }
@@ -943,11 +947,11 @@ export class Runs {
       runId, sha256Hex(secret), ask.stamp === null ? null : JSON.stringify(ask.stamp),
       ask.origin === null ? null : JSON.stringify(ask.origin), JSON.stringify(scopes),
       chosen.connection, JSON.stringify(ask.connectors), now);
-    if (ask.file.model === null) {
-      this.#host.noticeOnce(MODEL_CHOSEN, `${ask.agent}: its runs are given ${chosen.model} on ` +
-        `${this.#sourceLabel(chosen.engine, chosen.connection)}, in ${
-          placeWords(chosen.place)}, ${CHOSEN_DETAIL}`);
-    }
+    // A state of the agent's, read at every run: told when its model, source or place moves.
+    this.#host.noticeState(MODEL_CHOSEN, `${ask.agent}:`, ask.file.model !== null ? null
+      : `${ask.agent}: its runs are given ${chosen.model} on ${
+        this.#sourceLabel(chosen.engine, chosen.connection)}, in ${placeWords(chosen.place)}, ${
+        CHOSEN_DETAIL}`);
     // An agent moved onto a subscription it did not run on before (a newly connected plan
     // takes every agent with no pin, at its next input) is announced, once while kept.
     const before = this.#sql.exec<{ source: string; credential: CredentialKind }>(
@@ -1257,28 +1261,32 @@ export class Runs {
   choose(ask: Pick<Ask, "agent" | "file" | "ranking" | "unattended" | "origin" | "tiers">,
          now: number): Source | Unplaced {
     const picked = this.#pick(ask, ask.tiers, now);
+    // Each a state read at every placement, told when it changes (`Notices.state`): why the
+    // agent's run waits, until one is placed; a model no entry ranks, while `auto` runs it;
+    // a preference no acceptable source meets, while it is unmet.
+    const waits = `${ask.agent} waits`;
     if ("code" in picked) {
       if (picked.code === PLACE_WAITING) {
-        this.#host.noticeOnce(PLACE_WAITING, picked.why);
+        this.#host.noticeState(PLACE_WAITING, waits, picked.why);
       }
       return picked;
     }
+    this.#host.noticeState(PLACE_WAITING, waits, null);
     const { unranked, ...chosen } = picked;
-    // A model the ranking does not rank is run only after every ranked one of its group, and
-    // the owner is told, once while the notice is kept; one the agent names is its own choice.
-    if (unranked !== null) {
-      this.#host.noticeOnce(MODEL_UNRANKED, `${unranked.model} (${
-        this.#sourceLabel(unranked.source, unranked.connection)}): ${UNRANKED_DETAIL}`);
+    // A model the ranking does not rank is run only after every ranked one of its group; one
+    // the agent names is its own choice, so only `auto`'s pick says whether it is ranked.
+    const label = `${chosen.model} (${this.#sourceLabel(chosen.engine, chosen.connection)}):`;
+    if (ask.file.model === null) {
+      this.#host.noticeState(MODEL_UNRANKED, label,
+                             unranked === null ? null : `${label} ${UNRANKED_DETAIL}`);
     }
     const { engine, model } = ask.file;
     const named = [engine === AUTO || engine === chosen.engine ? null : `engine ${engine}`,
                    model === null || model === chosen.model ? null : `model ${model}`]
       .filter((one) => one !== null);
-    if (named.length > 0) {
-      this.#host.noticeOnce(PREFERENCE_UNMET, `${ask.agent}: its agent.json names ${
-        named.join(" and ")}, which no source your policy allows can run now, so it runs ${
-        this.#onWhat(chosen)}`);
-    }
+    this.#host.noticeState(PREFERENCE_UNMET, `${ask.agent}:`, named.length === 0 ? null
+      : `${ask.agent}: its agent.json names ${named.join(" and ")}, which no source your ` +
+        `policy allows can run now, so it runs ${this.#onWhat(chosen)}`);
     return chosen;
   }
 
@@ -1714,12 +1722,13 @@ export class Runs {
     for (const frame of frames) {
       const notice = frame.seq > row.last_seq ? unnamedNotice(frame.event, row.agent) : null;
       if (notice !== null) {
-        this.#host.noticeOnce("sync_unnamed", notice);
+        this.#host.noticeState("sync_unnamed", `${row.agent}:`, notice);
       }
     }
     // A run tells the owner its first refusal, whatever its batches hold, keyed on its agent
     // and the code alone: at most four notices an agent while they are kept, however many
-    // runs, so a schedule refused each hour tells it once. Its files are the run's error.
+    // runs, so a schedule refused each hour is one notice, dated its newest refusal. Its files
+    // are the run's error.
     const refused = row.error !== null ? null : frames.filter((frame) => frame.seq > row.last_seq)
       .map((frame) => refusedOf(frame.event, record.cli, row.agent))
       .find((each) => each !== null) ?? null;
@@ -1743,8 +1752,13 @@ export class Runs {
     if (limit !== null && (row.code !== VENDOR_LIMIT || limit.reset !== null)) {
       this.#hold(row, limit.reset, now);
       if (row.code !== VENDOR_LIMIT) {
-        this.#host.noticeOnce(VENDOR_LIMIT, vendorNotice(row, record.display_name,
-                                                         limit.reset !== null));
+        const words = vendorNotice(row, record.display_name, limit.reset !== null);
+        if (limit.reset === null) {
+          this.#host.noticeOnce(VENDOR_LIMIT, words);
+        } else {
+          this.#host.noticeBeside(VENDOR_LIMIT, words,
+                                  new Date(limit.reset * 1000).toISOString());
+        }
       }
     }
     if (session !== null) {
@@ -2113,17 +2127,21 @@ export class Runs {
 /**
  * The owner's notice that the vendor's limit holds `row`'s schedules, in the object's own
  * words (the vendor's own are the run's error, from the untrusted sandbox): which agent,
- * which engine on which credential, and whether until a reset the vendor stated. The reset
- * itself is the VM's number, so it is each held schedule's next run (`#hold`), never the
- * notice's: one an agent, engine and credential, however many runs meet the limit.
+ * which engine on which credential, and whether the vendor stated its reset. The reset, a
+ * time the platform parsed from the VM's report (`limitOf`), is data beside the notice, never
+ * its words: one an agent, engine, credential and whether stated, however many runs meet it.
+ * Each says what `#hold` does: with a reset, no schedule fires before it, a repeating one at
+ * its first time after it; with none, the repeating ones stop until a run is served.
  */
 function vendorNotice(row: RunRow, engine: string, reset: boolean): string {
   const on = row.credential === "api_key" ? "its API key" : "its plan's sign-in";
   return `${row.agent}: ${engine} refused a run on ${on} for the vendor's own rate limit, ` +
-    `usage limit, quota or billing, so its scheduled runs wait ${reset
-      ? "until the vendor's reset, which each one shows as its next run"
-      : "until one of its runs is served again: once the limit or billing is cleared, run " +
-        "it yourself and they resume"}.`;
+    `usage limit, quota or billing. ${reset
+      ? "The vendor's reset is beside this notice: none of its scheduled runs starts before " +
+        "it, a repeating one next at its first time after it, and a run you start before it " +
+        "may be refused again."
+      : "Its repeating schedules wait until one of its runs is served again: once the limit " +
+        "or billing is cleared, run it yourself and they resume."}`;
 }
 
 /** A schedule row's stamp and origin, as the lane admits its run. */

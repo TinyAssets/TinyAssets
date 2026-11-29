@@ -201,7 +201,7 @@ export interface LauncherNeeds extends Pick<DoorUnits, "door" | "sync">,
   };
   readonly ledger: Pick<Ledger, "answer" | "hold" | "mailDue" | "mailFor" | "nextMail" | "post"
     | "release" | "roomOf" | "settled" | "taken" | "undeliverable">;
-  readonly notices: Pick<Notices, "add" | "once" | "refused">;
+  readonly notices: Pick<Notices, "add" | "once" | "refused" | "state">;
   readonly policy: {
     egressGeneration(): number;
     models(): SpendCaps;
@@ -332,6 +332,14 @@ export class Launcher implements RunHost {
 
   noticeOnce(type: string, detail: string): void {
     this.#o.notices.once(type, detail, clock());
+  }
+
+  noticeBeside(type: string, detail: string, said: string): void {
+    this.#o.notices.refused(type, detail, said, clock());
+  }
+
+  noticeState(type: string, subject: string, detail: string | null): void {
+    this.#o.notices.state(type, subject, detail, clock());
   }
 
   /** From a unit: each run's cancel sent to the sandbox once the unit is over (`stopAfter`). */
@@ -563,11 +571,13 @@ export class Launcher implements RunHost {
       if (admitted.existing) {
         return admitted.run;
       }
-      // Keyed on the agent and the reason, a closed set: never a name or host its file wrote.
-      for (const why of new Set(kept.dropped)) {
-        this.#o.notices.once("mcp_server_dropped", `${made.agent}: a server its ${
-          AGENT_FILES.mcp} names is left out of its runs: ${why}`, clock());
-      }
+      // A state of the agent's file against the egress policy, read at each run's start and
+      // told when it changes (`Notices.state`): the reasons, a closed set, never a name or
+      // host its file wrote.
+      const why = [...new Set(kept.dropped)].sort();
+      this.#o.notices.state("mcp_server_dropped", `${made.agent}:`, why.length === 0 ? null
+        : `${made.agent}: servers its ${AGENT_FILES.mcp} names are left out of its runs: ${
+          why.join("; ")}`, clock());
       // Only a run that starts now decides its definition's commands, so a run retried or
       // written waiting uses no yes. A command server is bound to no connector, so one left
       // out changes no grant.
@@ -1181,15 +1191,17 @@ export class Launcher implements RunHost {
   /**
    * In the admission's unit: `servers` and `hooks` less each command of them (a server started
    * by its command, a hook) the owner's rules hold for `run` (`decideCommand`, its door the
-   * definition's file, its request the entry), the owner told once for each file and refusal
-   * code, never the command its file wrote. A held one's card is filed and noticed by the
-   * decision, its request the card's; its yes resumes the run's conversation, whose next run's
-   * admission admits it once.
+   * definition's file, its request the entry). Which files' commands are left out, and by
+   * which refusal code, is a state of the agent's files against the owner's rules, read at
+   * each run's start and told when it changes (`Notices.state`), never the command its file
+   * wrote. A held one's card is filed and noticed by the decision, its request the card's;
+   * its yes resumes the run's conversation, whose next run's admission admits it once.
    */
   #ownCommands(run: DecidedRun, origin: Origin | null,
                servers: Readonly<Record<string, McpServer>>, hooks: AgentHooks["hooks"]):
       { servers: Readonly<Record<string, McpServer>>; hooks: AgentHooks["hooks"] } {
     const now = clock();
+    const left = new Set<string>();
     const runs = (door: string, request: object): boolean => {
       try {
         this.#o.actions.decideCommand(run, origin, { door, request }, now);
@@ -1199,19 +1211,22 @@ export class Launcher implements RunHost {
         if (refusal === null) {
           throw error;
         }
-        this.#o.notices.once("definition_command_dropped", `${run.agent}: a command its ${
-          door} starts is left out of its runs by your action rules (${refusal.code}). Its ` +
-          `file names it; one held waits for your answer ${WAITING_ON_HOME}.`, now);
+        left.add(`${door} (${refusal.code})`);
         return false;
       }
     };
-    return {
+    const kept = {
       servers: Object.freeze(Object.fromEntries(Object.entries(servers).filter(([name, server]) =>
         !("command" in server) || runs(AGENT_FILES.mcp, { server: name, ...server })))),
       hooks: Object.freeze(Object.fromEntries(Object.entries(hooks).map(([event, list]) =>
         [event, Object.freeze(list.filter((hook, at) => runs(AGENT_FILES.hooks,
           { hook: `${event}[${at}]`, ...hook })))]))) as AgentHooks["hooks"],
     };
+    this.#o.notices.state("definition_command_dropped", `${run.agent}:`, left.size === 0 ? null
+      : `${run.agent}: commands its files start are left out of its runs by your action ` +
+        `rules: ${[...left].sort().join(", ")}, each a file and its refusal code. Each file ` +
+        `names its own; one held waits for your answer ${WAITING_ON_HOME}.`, now);
+    return kept;
   }
 
   /**

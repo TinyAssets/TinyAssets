@@ -928,7 +928,6 @@ test("every card waiting on the owner is on Home, and its page, where a refusal,
        [["Apply", "policy/apply"], ["Decline", "policy/decline"]]],
     ]) {
       // Each card's page, the address its refusal or `approve_url` hands the asker.
-      await page.goto(`${ORIGIN}/app#home`);
       await page.goto(waitingPage(shown.card_id));
       await page.getByRole("heading", { name: "Waiting for your answer" }).waitFor();
       assert.equal(new URL(page.url()).hash, `#home/${shown.card_id}`);

@@ -358,10 +358,30 @@ describe("the vendor's limit (ADR-034 decision 7)", () => {
     const told = await notices(r);
     expect(told.map((notice) => notice.type)).toEqual(["vendor_limit"]);
     expect(told[0]!.detail).toContain("main: Claude refused a run on its plan's sign-in");
-    expect(told[0]!.detail).toContain("until the vendor's reset, which each one shows as its " +
-                                      "next run");
-    // The reset is the VM's number: each held schedule's next run, never the notice's words.
+    expect(told[0]!.detail).toContain("The vendor's reset is beside this notice: none of its " +
+                                      "scheduled runs starts before it, a repeating one next " +
+                                      "at its first time after it");
+    // The reset the platform parsed is data beside the words, never in them.
     expect(told[0]!.detail).not.toMatch(/[0-9]/);
+    expect(told[0]!.said).toBe(new Date(reset * 1000).toISOString());
+  });
+
+  it("tells the owner the vendor's reset beside its notice for a run no schedule started",
+     async () => {
+    const r = await gated();
+    const { start } = await ownerRun(r.stub, r.bind(), SIGNED_IN);
+    const reset = Math.floor(Date.now() / 1000) + 86_400;
+    await r.stub.runEvents(runnerBinding(r, start), { frames: [
+      { seq: 1, at: 1, event: { type: "rate_limit_event", session_id: "s", rate_limit_info: {
+        status: "rejected", resetsAt: reset, rateLimitType: "five_hour",
+        isUsingOverage: false } } },
+      { seq: 2, at: 2, event: { type: "result", is_error: true, result: "limit reached" } }],
+      end: { exit_code: 1 } });
+    expect(await r.sql("SELECT id FROM run_schedules")).toEqual([]);
+    const told = await notices(r);
+    expect(told.map(({ type, said }) => [type, said]))
+      .toEqual([["vendor_limit", new Date(reset * 1000).toISOString()]]);
+    expect(told[0]!.detail).toContain("a run you start before it may be refused again");
   });
 
   it("stops a cron where the vendor states no reset, until a run of the agent is served",
