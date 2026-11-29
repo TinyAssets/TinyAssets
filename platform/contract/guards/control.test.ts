@@ -230,9 +230,18 @@ describe("a kept copy", () => {
       .toEqual([null, null, kept.control]);
     const off = { ...kept, control: { ...kept.control, outside: "off", ordinary: "none",
                                       inbound: false } } as const;
-    // A served hooks gate that is off is a 503 to retry, never the 404 of a URL that is gone.
+    // A copy's hooks gate that is off is a 503 to retry, never the 404 of a URL that is gone.
     expect([gateClosed(off, "a", "outside"), gateClosed(off, "a", "owner"), inboundGate(off)])
       .toEqual([OUTSIDE_OFF, MAINTENANCE, "unavailable"]);
+    expect(inboundGate({ ...off, malformed: "record" })).toBe("unavailable");
+  });
+
+  it("closes the hooks gate a malformed record holds readable off, and retries one unread",
+     async () => {
+    const closed = JSON.stringify({ ...GATES, inbound: false, tiers: { free: 5 } });
+    expect(inboundGate(await readControl(store(closed), memory(COPY)))).toBe("off");
+    const unread = JSON.stringify({ ...GATES, inbound: "false", tiers: TIERS });
+    expect(inboundGate(await readControl(store(unread), memory(COPY)))).toBe("unavailable");
   });
 
   it("refuses each act that needs a fresh read, for a while, and none on any other read", () => {

@@ -295,6 +295,9 @@ function sandboxCeilings(runtime: unknown, concurrency: unknown,
                          renewal_window_s: window });
 }
 
+/** The hooks gate's part, as a malformed read names it unread (`inboundGate`). */
+const INBOUND = "inbound";
+
 /** The maintenance gate closed to all, as a gate that does not read is. */
 const ADMITS_NONE = Object.freeze({ ordinary: "none", canary: Object.freeze([]) } as const);
 
@@ -362,7 +365,7 @@ function partsOf(value: unknown, copy: Control | null): Served | null {
   const { ordinary, canary } = part("maintenance",
                                     () => maintenanceOf(value["ordinary"], value["canary"]),
                                     ADMITS_NONE);
-  const inbound = part("inbound", () => typeof value["inbound"] === "boolean"
+  const inbound = part(INBOUND, () => typeof value["inbound"] === "boolean"
     ? value["inbound"] : undefined, false);
   const tiers = part("tiers", () => value["tiers"] === undefined ? null
     : parseTiers(value["tiers"]), copy?.tiers ?? null);
@@ -571,15 +574,18 @@ export function closedToAll(control: Control): boolean {
 /**
  * The hooks gate (`/hooks/inbound`), before any route is read: the record read or served with
  * `inbound` on, by whose maintenance gate the event's owner is then held (`ordinaryClosed`);
- * `off` (the URL does not exist) only when a fresh read says so, the record missing or read
- * whole with `inbound` off; else `unavailable`, a `503` the sender retries: a served record's
- * closed gate may be a gate that did not read, or a copy, and an event retried after the mend
- * is not lost to a `404` that tells the sender the URL is gone.
+ * `off` (the URL does not exist) when the record says so: missing, or holding `inbound` off
+ * readable, whole or beside parts that did not read (a gate it holds readable applies, a close
+ * as much as an open); else `unavailable`, a `503` the sender retries: an `inbound` that did
+ * not read, or a copy (an outage, or a text that is no record) whose close may be stale, so an
+ * event retried after the mend is not lost to a `404` that tells the sender the URL is gone.
  */
 export function inboundGate(read: ControlRead): Control | "off" | "unavailable" {
   const control = gating(read);
-  return control?.inbound === true ? control
-    : read.kind === "missing" || read.kind === "read" ? "off" : "unavailable";
+  const readable = read.kind === "missing" || read.kind === "read"
+    || (read.kind === "kept" && Array.isArray(read.malformed)
+        && !read.malformed.includes(INBOUND));
+  return control?.inbound === true ? control : readable ? "off" : "unavailable";
 }
 
 /**

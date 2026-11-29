@@ -46,13 +46,17 @@ What the review's findings changed:
   page could not tell from a part's name), and the page says the copy's gates are served as they
   were, `outside` included, so a kill written in it closed nothing, and how to kill.
   `canary-clock.test.ts` tests it on a not-JSON text with a copy kept.
-- **A served hooks gate that is off answers `unavailable`** (`inboundGate`), never `not_found`,
-  which only a fresh read (missing, or read whole with `inbound` off) gives. CI on 0f0c29255
-  failed `doors-live.test.ts`'s "is 503 unread": a record holding only `outside` read `inbound`
-  closed (`false`), which the old `inboundGate` answered as `off`, a `404`. The test was right: a
-  sender told the URL is gone may drop the event or the hook, where a `503` is retried and lands
-  once the record is mended. The same holds for a copy served in an outage, so
+- **A hooks gate that did not read, or a copy's, answers `unavailable`** (`inboundGate`), never
+  `not_found`. CI on 0f0c29255 failed `doors-live.test.ts`'s "is 503 unread": a record holding
+  only `outside` read `inbound` closed (`false`), which the old `inboundGate` answered as `off`,
+  a `404`. The test was right: an `inbound` that did not read may be the operator's open
+  written with a typo, and a sender told the URL is gone may drop the event or the hook, where a
+  `503` is retried and lands once the record is mended. A copy served whole (an outage, or a
+  text that is no record) is likewise no word on the record as it stands, so
   `contract/guards/control.test.ts`'s kept copy with `inbound` off now expects `unavailable`.
+  An `inbound: false` the record holds readable is `off`, a `404`, whatever other part did not
+  read (review 6102149899): a gate the record holds readable applies, a close as much as an
+  open, and the mend of another part leaves it off, so a retry would only defer the `404`.
 
 ## Research on main 80d132eeb: what each reader did
 
@@ -171,7 +175,7 @@ that is no record: the founder chose the copy and the page (2026-11-29).
 - A text that is not JSON is served as each reader's copy, the copy kept, and paged as such
   with how to kill. Before, every gate closed and every copy went.
 - A `signins` that doesn't read switches every vendor sign-in off; `signins: false` is a record.
-- A served record's hooks gate that is off answers `503`, not `404`.
+- A hooks gate that did not read, or a copy's that is off, answers `503`, not `404`.
 - The owner's tiers and switches, and every reader's copy in an outage, are read a part at a
   time: a copy kept before a schema move serves its parts that still read.
 - The doors' clock fails its tick, and pages twice an hour, while the record is not read whole.
