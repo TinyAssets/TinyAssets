@@ -162,15 +162,18 @@ export const REPORT_RUN_BYTES = 22 + RUN_ID_CHARS + WHOLE_DIGITS + 1;
  * characters around an engine's id at its grammar's widest (`SOURCE_ID_CHARS`).
  */
 export const REPORT_SIGNIN_BYTES = 31 + SOURCE_ID_CHARS + 1;
+/** The widest engine `installed` lists, and its comma: its id quoted, at `SOURCE_ID_CHARS`. */
+export const REPORT_ENGINE_BYTES = 2 + SOURCE_ID_CHARS + 1;
 
 /**
- * The longest report body the doors read: `RUNS_CEILING` runs and `ENGINE_SIGNINS` sign-ins
- * at their widest, and the report's own fields around them (`{"epoch":,"capacity":,
- * "signins":[],"runs":[]}`, 45 characters, each number at its widest), so a report a device
- * may send (`deviceReportRequest`'s bounds) always fits, and raising either bound raises this.
+ * The longest report body the doors read: `RUNS_CEILING` runs, `ENGINE_SIGNINS` sign-ins and
+ * as many installed engines at their widest, and the report's own fields around them
+ * (`{"epoch":,"capacity":,"signins":[],"runs":[],"installed":[],"hooks":false}`, 74
+ * characters, each number at its widest), so a report a device may send
+ * (`deviceReportRequest`'s bounds) always fits, and raising any bound raises this.
  */
 export const DEVICE_REPORT_MAX = RUNS_CEILING * REPORT_RUN_BYTES
-  + ENGINE_SIGNINS * REPORT_SIGNIN_BYTES + 45 + 2 * WHOLE_DIGITS;
+  + ENGINE_SIGNINS * (REPORT_SIGNIN_BYTES + REPORT_ENGINE_BYTES) + 74 + 2 * WHOLE_DIGITS;
 
 /**
  * Asks the device for its report, sent at each attach after `attached`: `epoch` is the lease
@@ -210,11 +213,20 @@ export interface ReportedRun {
 /**
  * The device's report: the check's epoch it answers, how many runs it takes at once (its
  * owner's own setting on it), each engine's sign-in there whose record signs in (presence only,
- * never a credential: an engine it does not name is not signed in there), and its live runs.
+ * never a credential: an engine it does not name is not signed in there), its live runs, and
+ * what runs it can take: each engine whose CLI is installed there (one it does not name runs
+ * nothing there), and whether it carries a run's hooks (the agent's own, and the owner's rules
+ * on its tool calls). `choose` places at it only a run it can take (`owner/src/runs.ts`).
  */
 export interface DeviceReport {
   readonly epoch: number;
   readonly capacity: number;
   readonly signins: readonly { readonly engine: string; readonly signed_in: boolean }[];
   readonly runs: readonly ReportedRun[];
+  /**
+   * Optional only while the stage may serve doors from before them, which hand neither: the
+   * object reads each absent one failing safe (`owner/src/reports.ts`).
+   */
+  readonly installed?: readonly string[];
+  readonly hooks?: boolean;
 }

@@ -65,14 +65,17 @@ import { remove, removeEmpty, safeDirs, safePieces, safeRead, safeReadHead, safe
 import { heldSecret } from "./guards";
 import type { Layout } from "./layout";
 import { readJson, storeDir, withStore } from "./session";
-import { type SYNC_DOORS, SYNC_HEADER, type SyncDoor } from "../../../contract/src/egress";
+import type { Outbox } from "./frames";
+import type { Send } from "./send";
+import { type SYNC_DOORS, type SyncDoor } from "../../../contract/src/egress";
 import type { RelayedAnswer } from "../../../contract/src/owner";
 import { CLIENT_READ_ONLY, WORKSPACE } from "../../../contract/src/paths";
 import {
   CHUNK_BYTES, INLINE_BYTES, INTENT_ID_BYTES, MAX_LIST, MAX_SYNC_OPS, SYNC_BODY_MAX,
 } from "../../../contract/src/limits";
 import {
-  defaultSyncIgnore, ignoredBy, type Kind, LIST_BYTES, SYNC_IGNORE, type Unapplied,
+  AUTOMATON_STATES, defaultSyncIgnore, ignoredBy, type Kind, LIST_BYTES, SYNC_IGNORE,
+  type Unapplied,
 } from "../../../contract/src/sync-ignore";
 
 /** An upload's intent id, as the object makes it: `INTENT_ID_BYTES` as hex. */
@@ -288,16 +291,16 @@ type SyncAnswer<D extends SyncDoor> = RelayedAnswer<(typeof SYNC_DOORS)[D]>;
  * gone's `404`).
  */
 export class SyncClient {
-  constructor(readonly origin: string, readonly token: string, readonly firstMs: number,
+  constructor(readonly origin: string, readonly send: Send, readonly firstMs: number,
               readonly ceilingMs: number) {}
 
   async post<D extends SyncDoor>(door: D, body: unknown): Promise<SyncAnswer<D>> {
     for (let wait = this.firstMs; ; wait = Math.min(wait * 2, this.ceilingMs)) {
       let response: Response;
       try {
-        response = await fetch(`${this.origin}/sync/${door}`, {
+        response = await this.send(`${this.origin}/sync/${door}`, {
           method: "POST", body: JSON.stringify(body),
-          headers: { "content-type": "application/json", [SYNC_HEADER]: this.token } });
+          headers: { "content-type": "application/json" } });
       } catch {
         await new Promise((resolve) => setTimeout(resolve, wait));
         continue;
@@ -1544,4 +1547,72 @@ async function differs(place: Pick<Place, "local">, path: string, stat: Stats,
   }
   const read = await scanned(place.local, localOf(place, path), []);
   return read !== null && read.sha256 !== sent.sha256;
+}
+
+/** How long matching the sync-ignore list may take before the run's report says so. */
+const SLOW_MATCH_MS = 5_000;
+
+/** The paths an event names at most: past them, its count says how many more. */
+const EVENT_PATHS = 100;
+
+/**
+ * What a sync-out reported, to the run's events, as codes and facts (the app says them in
+ * words, `doors/app/view.js`): each refused file, a full storage's (and open uploads') by its
+ * code alone, the object's others in its own words, the sync agent's by its code; the one
+ * `ta.storage_full` with the object's whole message, once a sync, the only place an upgrade
+ * is offered, what did not fit kept at the place (`kept_in_sandbox`, the event's
+ * name at every place) and sent again by the next run;
+ * `ta.uploads_open` likewise, never an upgrade; what was skipped (changed or gone while the
+ * sync ran) once; the conflicts.
+ */
+export function reportSync(outbox: Outbox, report: SyncReport | null,
+                           startedAt: number): void {
+  const refused = report?.refused ?? [];
+  const walls = ["storage_full", "uploads_open"] as const;
+  const wall = (code: string) => walls.find((each) => each === code) ?? null;
+  for (const each of refused) {
+    outbox.push("reason" in each
+      ? { type: "ta.sync_refused", path: each.path, reason: wall(each.code) ?? each.reason }
+      : { type: "ta.sync_refused", path: each.path, code: each.code });
+  }
+  for (const code of walls) {
+    const these = refused.filter((each) => each.code === code && "reason" in each);
+    if (these.length > 0) {
+      outbox.push({ type: `ta.${code}`, message: (these[0] as { reason: string }).reason,
+                    files: these.length,
+                    kept_in_sandbox: these.slice(0, EVENT_PATHS).map((each) => each.path) });
+    }
+  }
+  const skipped = report?.skipped ?? [];
+  if (skipped.length > 0) {
+    outbox.push({ type: "ta.sync_skipped",
+                  files: skipped.length + (report?.skipped_unlisted ?? 0),
+                  skipped: skipped.slice(0, EVENT_PATHS) });
+  }
+  if ((report?.conflicts ?? []).length > 0) {
+    outbox.push({ type: "ta.sync_conflicts", paths: report!.conflicts });
+  }
+  // Lines past a ceiling are not applied, never in silence: which, how many, and why.
+  const unapplied = report?.unapplied ?? [];
+  const past = report?.list_bytes_past ?? 0;
+  if ((report?.unapplied_count ?? 0) > 0 || past > 0) {
+    outbox.push({ type: "ta.sync_ignore_unapplied", lines: unapplied,
+                  count: report?.unapplied_count ?? 0, list_bytes_past: past,
+                  automaton_states: AUTOMATON_STATES, list_bytes: LIST_BYTES });
+  }
+  // Names that are not UTF-8 never sync (a path is text at the owner's files): said, with
+  // their bytes escaped, never silently missed. Said at every sync-out, a count of none too,
+  // so the object's notice of the sandbox's names is let go once a sync finds none; with when
+  // the sync started on this machine's clock, since another run's at the same place can land
+  // first, and a refused batch is posted again. The object reads a sandbox's alone; a
+  // computer's is its run's events' (`untangle-2026-11/sync-unnamed-clear.md`).
+  if (report !== null) {
+    outbox.push({ type: "ta.sync_unnamed", paths: report.unnamed,
+                  count: report.unnamed_count, synced_at: startedAt });
+  }
+  // A slow list says so, so the owner sees why a sync took long: its pattern lines (`*`,
+  // `?`) cost the most. Said past `SLOW_MATCH_MS`, which refuses nothing.
+  if ((report?.match_ms ?? 0) >= SLOW_MATCH_MS) {
+    outbox.push({ type: "ta.sync_ignore_slow", match_ms: report!.match_ms });
+  }
 }

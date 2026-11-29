@@ -932,7 +932,7 @@
           "epoch": { "type": "integer" }, "capacity": { "type": "integer" },
           "signins": { "type": "array" }, "runs": { "type": "array" }
         },
-        "optional": {}
+        "optional": { "installed": { "type": "array" }, "hooks": { "type": "boolean" } }
       }
     },
     {

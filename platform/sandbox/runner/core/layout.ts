@@ -39,3 +39,15 @@ export interface Layout {
   /** The hook program of the runner of `digest`, which a run's hook files start. */
   readonly hookProgram: (digest: string) => string;
 }
+
+/**
+ * An engine's CLI as a place installs its record's pinned package under `root`, one folder
+ * an engine (`<root>/<id>`): an npm package's `bin` in its `node_modules/.bin`, any other's in
+ * its `bin`. The sandbox's template and the device's install both lay it out so.
+ */
+export function engineBin(root: string, record: Served): string {
+  const install = record.cli.install;
+  return install.manager === "npm"
+    ? `${root}/${record.id}/node_modules/.bin/${install.bin}`
+    : `${root}/${record.id}/bin/${install.bin}`;
+}

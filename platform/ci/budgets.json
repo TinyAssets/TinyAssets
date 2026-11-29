@@ -40,6 +40,11 @@
       "test": "desktop/guards/security.test.ts > the desktop app's sources turn no protection off, make no markup from text, and load only their own page",
       "measured": "Estimated before any CI run of the workspace, 2026-11-29: about 20 ms on the build host, set at 100; budgets.mjs replaces it with the next merge-group runs' reports"
     },
+    "desktop/runner": {
+      "slowest_ms": 500,
+      "test": "desktop/runner/device.test.ts > this computer's runner > stops a run at its cancel, its end posted",
+      "measured": "Estimated before any CI run of the project, 2026-11-29: about 320 ms on the build host, set at 500; budgets.mjs replaces it with the next merge-group runs' reports"
+    },
     "doors/guards": {
       "slowest_ms": 1858,
       "test": "doors/guards/binder.test.ts > binder guard finds the binder alone binding, in every Worker's source",

@@ -319,10 +319,11 @@ and code are its two callers' own.
   the report's doors route (`POST /device/report`, the device's key its bearer as `/device`
   takes it, a native client's only, its body bounded at the doors), so a device becomes a place
   only once its runs can post: `untangle/device-egress`. Done in `device-egress.md`.
-- [ ] The device shell answers `signin-check` with its report, launches from `launch`, stops
+- [x] The device shell answers `signin-check` with its report, launches from `launch`, stops
   from `cancel`, reattaches its link when its runner restarts and when its capacity or an
   engine's sign-in changes (a fresh check, since each check is answered once), and sets its
-  capacity: `untangle/device-shell`.
+  capacity: `untangle/device-shell`. Done in `device-shell.md`, but for the capacity's setting
+  in the app (owed there, `untangle/device-install`).
 
 ## Sources
 

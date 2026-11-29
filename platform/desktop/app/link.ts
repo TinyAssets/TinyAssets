@@ -89,6 +89,16 @@ export class Link extends EventEmitter<{ state: [LinkState]; frame: [Frame] }> {
     return this.#state;
   }
 
+  /**
+   * The link opened afresh, now: the object asks a fresh `signin-check` at the attach, which
+   * the device runner asks for when what it reports changed.
+   */
+  reattach(): void {
+    if (this.#state.kind !== "revoked") {
+      this.#reopen();
+    }
+  }
+
   /** The link closed for good, by this app. */
   close(): void {
     powerMonitor.off("resume", this.#woke);

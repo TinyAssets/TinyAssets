@@ -93,7 +93,7 @@ import {
 import type { CliSpec } from "../../sources/src/schema";
 
 import {
-  AGENT_DISABLED, type AgentFile, agentOfFile, AUTO,
+  AGENT_DISABLED, type AgentFile, agentOfFile, AUTO, carriesHooks,
 } from "../../contract/src/agent-definition";
 import type { PlacesPolicy } from "../../contract/src/policy-document";
 import { type Can, orderFor, placeCan, platformOrders } from "../../contract/src/placement";
@@ -300,6 +300,8 @@ export interface RunHost {
    * first.
    */
   devices(now: number): readonly DevicePlace[];
+  /** Whether the owner's rules name a tool `engine`'s CLI's hook matches (`hookTools`). */
+  ruled(engine: string): boolean;
   /** In the unit: the next lease epoch, from the one counter every lease takes (`files.ts`). */
   nextEpoch(): number;
 }
@@ -308,6 +310,9 @@ export interface RunHost {
 export interface DevicePlace {
   readonly device: string;
   readonly capacity: number;
+  /** The engines installed there, and whether it carries a run's hooks: what it takes. */
+  readonly installed: readonly string[];
+  readonly hooks: boolean;
 }
 
 /** Whether `place` is a device's (`device:<id>`), where a run's lease is its own. */
@@ -357,6 +362,8 @@ export interface Ask {
   readonly mail: { readonly message: string; readonly conversation: string } | null;
   /** The connectors its agent's MCP servers are bound to (`network.ts` `connectorsOf`). */
   readonly connectors: readonly string[];
+  /** Whether its agent's definition carries hooks (`hooks.json`), read with its file. */
+  readonly hooked: boolean;
 }
 
 /** An admitted run, as the object starts it. */
@@ -424,6 +431,12 @@ interface Spot {
   readonly signedIn: ReadonlyMap<string, number>;
   /** Whether `engine`'s sign-in there is known, reported in or out. */
   known(engine: string): boolean;
+  /**
+   * Whether the run asked can run on `engine` there: its CLI installed, and what the run
+   * carries (its hooks) carried there. Each place's own data: a device's report, and the
+   * sandbox, whose template installs every engine and carries every hook.
+   */
+  takes(engine: string): boolean;
 }
 
 /** The engines `reported` signed in, each with when its sign-in last changed. */
@@ -1262,7 +1275,8 @@ export class Runs {
    * A waiting run's admission as it was asked, its input kept: the lane admits it again
    * whole (`admit` with its id) when its turn comes. Null when it no longer waits. A read.
    */
-  waitingAsk(runId: string): Omit<Ask, "file" | "ranking" | "tiers" | "connectors"> | null {
+  waitingAsk(runId: string):
+      Omit<Ask, "file" | "ranking" | "tiers" | "connectors" | "hooked"> | null {
     const row = this.#sql.exec<RunRow & { prompt: string; origin: string | null }>(
       "SELECT r.*, i.prompt, i.origin FROM runs r JOIN run_inputs i ON i.run = r.id " +
         "WHERE r.id = ? AND r.state = 'waiting'", runId).toArray()[0];
@@ -1401,7 +1415,7 @@ export class Runs {
    * no entry ranks, of a preference no acceptable source meets, and of why a run waits.
    */
   choose(ask: Pick<Ask, "agent" | "file" | "ranking" | "unattended" | "origin" | "tiers"
-                   | "conversation">,
+                   | "conversation" | "hooked">,
          now: number): Source | Unplaced {
     const picked = this.#pick(ask, ask.tiers, now);
     // Each a state of the agent's runs of this kind (`runsOf`), read at every placement and
@@ -1436,11 +1450,11 @@ export class Runs {
    * unattended: `choose`'s pick, each its engine, model, source and place, or why it would
    * wait. A read: it tells nothing.
    */
-  preview(agent: string, file: AgentFile, ranking: Ranking, now: number):
+  preview(agent: string, file: AgentFile, ranking: Ranking, hooked: boolean, now: number):
       { attended: ModelPreview; unattended: ModelPreview } {
     const one = (unattended: boolean): ModelPreview => {
       const picked = this.#pick({ agent, file, ranking, unattended, origin: null,
-                                  conversation: null },
+                                  conversation: null, hooked },
                                 this.#host.tiers(), now);
       return "code" in picked ? { waits: picked.why }
         : { engine: picked.engine, model: picked.model,
@@ -1472,7 +1486,7 @@ export class Runs {
    * against (none kept: no room). A read.
    */
   #pick(ask: Pick<Ask, "agent" | "file" | "ranking" | "unattended" | "origin"
-                 | "conversation">,
+                 | "conversation" | "hooked">,
         tiers: Tiers | null, now: number): (Source & { readonly unranked: Candidate | null })
       | Unplaced {
     const { agent, file, unattended } = ask;
@@ -1499,10 +1513,12 @@ export class Runs {
       if (kind === "device" && fits(abilities.device)) {
         // A device's report names every engine whose record signs in, so an engine it does
         // not name is known not signed in there: each engine's sign-in there is known.
-        return devices.map(({ device, capacity }) => {
+        return devices.map(({ device, capacity, installed, hooks }) => {
           const place = devicePlace(device);
           return { place, kind: "device", room: this.#at(place) < capacity,
-                   signedIn: signedInOf(this.signins(place)), known: () => true };
+                   signedIn: signedInOf(this.signins(place)), known: () => true,
+                   takes: (engine) => installed.includes(engine)
+                     && (hooks || !(ask.hooked || this.#host.ruled(engine))) };
         });
       }
       if (kind !== "sandbox" || !fits(abilities.sandbox)) {
@@ -1516,6 +1532,7 @@ export class Runs {
         place: "sandbox", kind: "sandbox", room: this.#sandboxFor(authority, tiers, now),
         signedIn: signedInOf(reported),
         known: (engine) => reported.some((signin) => signin.engine === engine),
+        takes: () => true,
       }];
     });
     const pin = policy?.sources?.[agent] ?? null;
@@ -1524,12 +1541,13 @@ export class Runs {
     // subscription runs only that subscription.
     const metered = keyPin !== null || (pin === null && (policy?.metered?.fallback === true
       || (policy?.metered?.fallback_agents ?? []).includes(agent)));
-    const allows = (engine: string, credential: CredentialKind, place: EnginePlace): boolean => {
+    const allows = (engine: string, credential: CredentialKind, spot: Spot): boolean => {
       const cli = servedRecord(engine)?.cli;
       // A switched-off source's login is never used, even where it is signed in (review H1).
       return cli !== undefined && cli.credential.includes(credential)
         && (credential !== "vendor_login" || this.#signinOn(engine))
-        && (!unattended || cli.unattended[place][credential]?.allowed === true);
+        && (!unattended || cli.unattended[spot.kind][credential]?.allowed === true)
+        && spot.takes(engine);
     };
     // How far a source is from what the agent's file names: its engine, then its model.
     const unmet = (source: Source) =>
@@ -1549,7 +1567,7 @@ export class Runs {
     ].flatMap(([engine, since]) => {
       const record = servedRecord(engine);
       return signsIn(record) && (pin === null || (keyPin === null && pin.source === engine))
-        && allows(engine, "vendor_login", spot.kind)
+        && allows(engine, "vendor_login", spot)
         ? [{ engine, provider: planProvider(record), model: record.cli.login.model.id, since }]
         : [];
     }), ask.ranking).map((candidate) => ({
@@ -1567,7 +1585,7 @@ export class Runs {
       keyPin === null || key.connection === keyPin), [], ask.ranking).flatMap((candidate) => {
       const engines = [...(keyPin === null || file.engine === AUTO ? [] : [file.engine]),
                        ...sources.get(candidate.source)?.engines ?? []]
-        .filter((engine) => allows(engine, "api_key", spot.kind));
+        .filter((engine) => allows(engine, "api_key", spot));
       const engine = engines.includes(file.engine) ? file.engine : engines[0];
       return engine === undefined || (candidate.model !== file.model
         && !pickable(sources.get(candidate.source), candidate.model,
@@ -1929,10 +1947,16 @@ export class Runs {
     const refused = row.error !== null ? null : frames.filter((frame) => frame.seq > row.last_seq)
       .map((frame) => refusedOf(frame.event, record.cli, row.agent))
       .find((each) => each !== null) ?? null;
+    // A computer's refusal is its state changed after its report placed the run there (a
+    // hook it does not carry, an engine gone): its next report says so, and the next run of
+    // the agent goes where it can run.
     if (refused !== null) {
-      this.#host.noticeOnce(RUN_REFUSED, `${row.agent}: a run was refused before its engine ` +
-        `started (${refused.code}), as every run of it is until that changes. The run says ` +
-        "which file, why, and what to change.");
+      this.#host.noticeOnce(RUN_REFUSED, atDevice(row.place)
+        ? `${row.agent}: a run on your computer was refused before its engine started (${
+          refused.code}): the computer could not run it as its report said. The run says why.`
+        : `${row.agent}: a run was refused before its engine started (${refused.code}), as ` +
+          "every run of it is until that changes. The run says which file, why, and what to " +
+          "change.");
     }
     const limited = limit !== null || row.code === VENDOR_LIMIT;
     // The batch is this run's own heartbeat, as it renews the lease; an away run's, its device
@@ -2769,7 +2793,7 @@ export const runsDoors = Object.freeze({
     const read = await o.launcher.readAgent(agent);
     return o.door(() => {
       door.check();
-      return o.runs.preview(agent, read.file, read.ranking, clock());
+      return o.runs.preview(agent, read.file, read.ranking, carriesHooks(read.hooks), clock());
     });
   },
   /**

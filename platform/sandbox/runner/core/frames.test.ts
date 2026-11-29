@@ -2,13 +2,15 @@
  * A job's posts (`frames.ts` `Poster`), on the fake clock against a stubbed door: they are its
  * heartbeat, so once none is taken for a lease's TTL its job is refused, whether the owner's
  * object cannot be reached, answers busy, or the posts are held (a renewal never ended), and
- * a heartbeat taken within it keeps the job going however long it runs.
+ * a heartbeat taken within it keeps the job going however long it runs. A device's job never
+ * lapses: its run is `away` while its link is down, and its frames post at the reattach.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { LEASE_TTL_S } from "../../../contract/src/limits";
 
 import { HEARTBEAT_MS, Outbox, Poster } from "./frames";
+import { sendWith } from "./send";
 
 const TTL_MS = LEASE_TTL_S * 1000;
 
@@ -19,13 +21,13 @@ afterEach(() => {
 });
 
 /** A poster whose door answers by `door`, its refusals kept, its first heartbeat taken. */
-async function posting(door: { answer: () => Promise<Response> }) {
+async function posting(door: { answer: () => Promise<Response> }, lapses = true) {
   vi.useFakeTimers();
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   vi.stubGlobal("fetch", vi.fn(() => door.answer()));
   const refused: string[] = [];
-  const poster = new Poster("https://egress.test/events", "token", new Outbox(),
-                            (why) => refused.push(why));
+  const poster = new Poster("https://egress.test/events", sendWith({ "x-ta-runner": "token" }),
+                            new Outbox(), (why) => refused.push(why), lapses);
   const lapsed = { now: false };
   void poster.lapse.then(() => { lapsed.now = true; });
   await poster.tick();
@@ -89,5 +91,29 @@ describe("a job's posts", () => {
     await poster.tick();
     expect(refused).toEqual(["run_ended"]);
     expect(lapsed.now).toBe(false);
+  });
+
+  it("never lapse at a device, however long its link is down, and post what waited after",
+     async () => {
+    const door = { answer: taken as () => Promise<Response> };
+    const { poster, refused, lapsed } = await posting(door, false);
+    door.answer = async () => { throw new TypeError("fetch failed"); };
+    poster.outbox.push({ type: "ta.line", text: "while away" });
+    const finished = poster.finish(0).then(() => true);
+    await vi.advanceTimersByTimeAsync(3 * TTL_MS);
+    expect(poster.refused).toBeNull();
+    expect(lapsed.now).toBe(false);
+    door.answer = taken;
+    await vi.advanceTimersByTimeAsync(HEARTBEAT_MS);
+    expect(await finished).toBe(true);
+    expect(poster.outbox.pending).toBe(0);
+    expect(refused).toEqual([]);
+  });
+
+  it("put the place's credential on each post", async () => {
+    const { poster } = await posting({ answer: taken });
+    const call = vi.mocked(fetch).mock.calls[0]!;
+    expect(call[0]).toBe(poster.url);
+    expect((call[1]!.headers as Record<string, string>)["x-ta-runner"]).toBe("token");
   });
 });

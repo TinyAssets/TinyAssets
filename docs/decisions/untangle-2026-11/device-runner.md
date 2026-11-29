@@ -222,23 +222,29 @@ shell there and an owner check by the file's security descriptor: owed, its own 
 - [x] The commands down the link, each with its caller (`launch` from the admission, `cancel`
   from `agentCancel` and Stop, `signin-check` at attach), and `/device*` confirmed in
   `edge_kill.left` against them (§6): `untangle/device-run`. Done in `device-run.md`.
-- [ ] The device's layout (§5: the user's data folder by system, its real path once at start),
+- [x] The device's layout (§5: the user's data folder by system, its real path once at start),
   one home per vendor-signed-in engine (§2), a run's own home for a key-only one, and a run's
   own config files under its `{system}` folder where the home is shared (Claude Code's MCP file,
-  now `{home}/run/mcp.json`): `untangle/device-shell`.
-- [ ] Each record's hook and decide files by place (Claude Code `{system}/settings.json` by
+  now `{home}/run/mcp.json`): `untangle/device-shell`. Done in `device-shell.md`, but for the
+  run's own config files, moved by its split and owed there (`untangle/device-hooks`).
+- [x] Each record's hook and decide files by place (Claude Code `{system}/settings.json` by
   `--settings` at a device; Codex by `-c`, probed first on 0.166.0; pi as now) and the device's
-  hook program at its layout: `untangle/device-shell`.
-- [ ] pi's resume from another place by `--fork` (§1), as record data beside `resume_argv`,
-  taken when the conversation's last run was at another place: `untangle/device-shell`.
-- [ ] A run's sessions staged out by its session id (`resume_paths`) where its home is the
-  engine's, since that home holds every run's: `untangle/device-shell`.
-- [ ] The device's run sequence over the core: as the user, in the workspace folder, the
+  hook program at its layout: `untangle/device-shell`. Moved by `device-shell.md`'s split, and
+  owed there (`untangle/device-hooks`).
+- [x] pi's resume from another place by `--fork` (§1), as record data beside `resume_argv`,
+  taken when the conversation's last run was at another place: `untangle/device-shell`. Moved
+  by `device-shell.md`'s split, and owed there (`untangle/device-sync`).
+- [x] A run's sessions staged out by its session id (`resume_paths`) where its home is the
+  engine's, since that home holds every run's: `untangle/device-shell`. Moved by
+  `device-shell.md`'s split, and owed there (`untangle/device-sync`).
+- [x] The device's run sequence over the core: as the user, in the workspace folder, the
   outbox kept while away and flushed at reattach, the job never ended by a failed post while
   the socket is down; sign-in status reported (status only); the runner's bytes fetched by
   digest; each engine installed by the record's integrity; hosted in the desktop app's utility
   process; the app's words that the rule files are editable on this computer; basic steps with
-  neither code mode nor "always allow": `untangle/device-shell`.
+  neither code mode nor "always allow": `untangle/device-shell`. Done in `device-shell.md`, but
+  for the bytes by digest and the installs (owed there, `untangle/device-install`) and the
+  app's words (owed there, `untangle/device-hooks`).
 - [ ] Each engine's cross-place resume proved live, sandbox to device and back, with the
   founder's own sign-ins: `live:` the founder's first device run.
 - [ ] A Windows device (§7): `untangle/device-windows`.

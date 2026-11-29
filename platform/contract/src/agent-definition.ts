@@ -447,6 +447,11 @@ export function agentHooks(text: string): AgentHooks {
   return Object.freeze({ hooks: Object.freeze(hooks) as AgentHooks["hooks"] });
 }
 
+/** Whether `hooks` holds any hook: a run of it carries hooks, which not every place does. */
+export function carriesHooks(hooks: AgentHooks): boolean {
+  return Object.values(hooks.hooks).some((list) => list.length > 0);
+}
+
 function hook(entry: unknown, event: HookEvent, name: string, what: string): Hook {
   if (!keyed(entry, ["run"], ["match", "timeout_s"])) {
     refuse(name, `${what} is its run, and optionally match and timeout_s: a hook blocks or ` +

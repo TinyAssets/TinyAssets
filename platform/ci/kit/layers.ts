@@ -142,6 +142,25 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     may: ["platform/desktop/app/**", ...CONTRACT, ...NOT_TESTS],
   },
   {
+    // The device's runner, in the desktop app's utility process (`desktop/runner/main.ts`):
+    // the runner's core composed at the device's layout, as the sandbox's shell composes it at
+    // the sandbox's. It takes the app's frames by message, so never the app's own modules, and
+    // never the sandbox's shell (its root, users and envd commands); of the wire, only what
+    // the core may take.
+    name: "the device's runner",
+    files: ["platform/desktop/runner/**", ...NOT_TESTS],
+    may: ["platform/desktop/runner/**", "platform/sandbox/runner/core/**",
+          "platform/sandbox/runner/protocol.ts", ...CONTRACT, ...SOURCES, ...NOT_TESTS],
+    names: { "platform/sandbox/runner/protocol.ts": ["COMMAND_MS", "StartDoc"] },
+  },
+  {
+    // The device runner's bundle, by the workspace's esbuild, from its entry named by path.
+    name: "the desktop's build",
+    files: ["platform/desktop/build/**", ...NOT_TESTS],
+    may: ["platform/desktop/build/**", ...NOT_TESTS],
+    packages: ["esbuild", "node:crypto", "node:fs", "node:module", "node:path", "node:url"],
+  },
+  {
     // What every place a run runs on runs (`core/layout.ts`), as whatever user it gives: never
     // its shell (the sandbox's root, users, `lockDown` and envd commands), and of the wire
     // only the documents and verbs any place's runner reads, never the sandbox's root-only

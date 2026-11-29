@@ -10,11 +10,12 @@
  * text}`, so every `ta.…` event the doors and the object read is the runner's. A job's posts
  * (`Poster`) are its heartbeat: once none is taken for a lease's TTL, the job ends.
  */
-import { RUNNER_HEADER } from "../../../contract/src/egress";
 import { LEASE_TTL_S } from "../../../contract/src/limits";
 import {
   EVENT_FRAMES_MAX, EVENTS_BODY_MAX, FRAME_UNITS_MAX,
 } from "../../../contract/src/run-events";
+
+import type { Send } from "./send";
 
 /**
  * The runner's heartbeat: the lease's renewal cadence, a post at least every 20 s
@@ -148,7 +149,10 @@ export const FLUSH_MS = 250;
  * TTL after its last post). So once none was taken for `LEASE_TTL_S`, since it was made or
  * since the last that was, none ever will be: it is refused then as the object would refuse
  * it (`lapse`), whether the object answers or cannot be reached, and its job ends. A job
- * the object no longer hears never runs on, and its sandbox is not renewed for it.
+ * the object no longer hears never runs on, and its sandbox is not renewed for it. A device's
+ * job never lapses (`lapses` false): while its link is down its run is `away` at the object,
+ * kept unsettled however long, and its outbox posts at the reattach (ADR-040 decision 7); a
+ * run the object settled meanwhile refuses that post, which ends the job.
  */
 export class Poster {
   holding = false;
@@ -160,15 +164,20 @@ export class Poster {
   #refused: string | null = null;
   readonly #lapsed = Promise.withResolvers<void>();
   readonly url: string;
-  readonly token: string;
+  /** How its posts go, with the place's credential (`send.ts`). */
+  readonly send: Send;
   readonly outbox: Outbox;
   readonly onRefused: (why: string) => void;
+  /** Whether a lease's TTL with no post taken ends the job: a sandbox's, not a device's. */
+  readonly lapses: boolean;
 
-  constructor(url: string, token: string, outbox: Outbox, onRefused: (why: string) => void) {
+  constructor(url: string, send: Send, outbox: Outbox, onRefused: (why: string) => void,
+              lapses = true) {
     this.url = url;
-    this.token = token;
+    this.send = send;
     this.outbox = outbox;
     this.onRefused = onRefused;
+    this.lapses = lapses;
   }
 
   get refused(): string | null {
@@ -188,7 +197,7 @@ export class Poster {
 
   /** Whether it is refused: by the object, or by its lapse as of now (logged loudly). */
   #over(): boolean {
-    if (this.#refused === null
+    if (this.#refused === null && this.lapses
         && Date.now() - Math.max(this.#last, this.#made) >= LEASE_TTL_S * 1000) {
       this.#lapsed.resolve();
       const why = `heartbeat_lapsed: no post was taken in ${LEASE_TTL_S} s, so the owner's ` +
@@ -210,9 +219,8 @@ export class Poster {
     const last = end !== null && frames.length === this.outbox.pending;
     let response: Response;
     try {
-      response = await fetch(this.url, {
-        method: "POST",
-        headers: { "content-type": "application/json", [RUNNER_HEADER]: this.token },
+      response = await this.send(this.url, {
+        method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ frames, ...(last ? { end } : {}) }) });
     } catch {
       await new Promise((resolve) => setTimeout(resolve, this.#wait));
