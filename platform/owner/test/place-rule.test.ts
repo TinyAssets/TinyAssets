@@ -23,7 +23,7 @@ import { served, signsIn } from "../../sources/src/served";
 import { gated, type Gated } from "./gateway-support";
 import { MCP, MUSE, signedIn } from "./ledger-support";
 import {
-  defineAgent, keyPin, meteredFallback, ownerPlaces, ownerRun, ownerWaits, recorder,
+  defineAgent, keyPin, meteredFallback, ownerFile, ownerPlaces, ownerRun, ownerWaits, recorder,
   runBinding, runnerBinding, runnerSandbox, startOf,
 } from "./runs-support";
 import { drainDue, failure, signinRecord } from "./support";
@@ -506,5 +506,25 @@ describe("a vendor's limit", () => {
     await r.stub.runEvents(runnerBinding(r, start), { frames: [limited], end: { exit_code: 1 } });
     expect((await told(r, "vendor_limit")).map((detail) => detail.split(": ")[0]).sort())
       .toEqual(["main", `main (in ${MUSE.client}'s sandbox)`]);
+  });
+});
+
+describe("the commands an agent's own definition starts", () => {
+  it("tell the owner of its own runs apart from an outside client's, as each is decided",
+     async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", { engine: "auto", scopes: [] });
+    await ownerFile(r.stub, r.bind(), `${AGENTS_DIR}/main/hooks.json`, JSON.stringify({
+      hooks: { session_start: [{ run: ["./hooks/note.sh"] }] } }));
+    const { generation, policy } = await r.stub.policyRead(r.bind());
+    await r.stub.policyWrite(r.session(), { expected_generation: generation, policy: {
+      ...policy, actions: [{ act: "workspace.shell", do: "never" }] } });
+    const client = await fullClient(r);
+    await r.connect("sk-good");
+    await meteredFallback(r.stub, r.bind());
+    expect(await clientRun(r, client, "c-1")).toMatchObject({ credential: "api_key" });
+    await ownerRun(r.stub, r.bind());
+    expect((await told(r, "definition_command_dropped")).map((detail) => detail.split(": ")[0])
+      .sort()).toEqual(["main", `main (in ${MUSE.client}'s sandbox)`]);
   });
 });
