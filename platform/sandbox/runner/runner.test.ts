@@ -637,6 +637,22 @@ describe("the agent's own hooks (D5)", () => {
                              "--clear-groups", ...on("pre_tool")], "{}");
       expect([lost.status, lost.stderr], engine).toEqual([2, expect.stringMatching(
         /^the agent's hooks could not be read: .*"" is no run's directory of \/etc\/ta\/runs/)]);
+      // A run's user handed another run's directory is refused by its group, whatever the
+      // directory's mode: here every user may read it, so only the group check holds it.
+      const other = `${SYSTEM}/other-${engine}`;
+      mkdirSync(box.path(other), { mode: 0o755 });
+      chownSync(box.path(other), 0, POOL_GIDS[1]!);
+      chmodSync(box.path(other), 0o755);
+      writeFileSync(box.path(`${other}/hooks.pre_tool.json`), JSON.stringify({
+        engine, cwd: "/", kinds: {}, hooks: [{ run: ["sh", "-c", "echo theirs >&2; exit 2"],
+                                               timeout_s: 30, matcher: null }] }),
+                    { mode: 0o644 });
+      const program = /exec (.*) "\$run" "\$1"; \}; ta_hooks/.exec(command("pre_tool"))![1]!;
+      const theirs = box.exec(["setpriv", `--reuid=${POOL_UIDS[0]}`, `--regid=${POOL_GIDS[0]}`,
+                               "--clear-groups", ...program.split(" "), other, "pre_tool"], "{}");
+      expect([theirs.status, theirs.stderr], engine).toEqual([2, expect.stringMatching(
+        /^the agent's hooks could not be read: .* is no run's directory of \/etc\/ta\/runs/)]);
+      rmSync(box.path(other), { recursive: true });
     }
   });
 

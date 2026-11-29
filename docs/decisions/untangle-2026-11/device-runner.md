@@ -184,7 +184,11 @@ shell there and an owner check by the file's security descriptor: owed, its own 
   `dispatcherCommand`; `core/hooks.ts` `runDir`, `hooksCommand`): `hooks <run> <event>` and
   `hooks <run> check`. A run's own hook file names it; a file every run shares finds it by the
   shell's group, as before, and hands what it found. The dispatcher refuses anything but one
-  real folder directly under the place's run folders, its rule owner's.
+  real folder directly under the place's run folders, its rule owner's; and where the rule
+  owner is another user than the dispatcher's (the sandbox's root, each run's user its own
+  group), of the dispatcher's own group, so a run's user handed another run's folder is
+  refused whatever that folder's mode (review 6102670130). On a device the rule owner is the
+  dispatcher's own user, every run is the user's, and the group is not asked.
   - Removes: the dispatcher discovering its run by the process's group (`ownRun`,
     `process.getgid()`), which only the sandbox's users make true, so a device's runs, all one
     user's, could not find theirs; and `eventHooks`'s root literal, a hidden link to the
@@ -246,7 +250,9 @@ shell there and an owner check by the file's security descriptor: owed, its own 
   and parent checks, removed alone, fails it.
 - `runner.test.ts` (as root, `npm run test:root -w sandbox`): the shared files' command hands
   `"$run"`, Gemini's own file names `/s`, pi's argv ends in its folder, and a user with no
-  run's folder is refused by the handed check.
+  run's folder is refused by the handed check, and a pool user handed another run's folder,
+  its mode widened so every user may read it, is refused by the group check alone (removed,
+  the other run's hook runs and the test fails).
 - `ci/guards/isolation.test.ts`: a planted core module importing `STATE_DIR`, re-exporting
   `INBOX`, importing all of `protocol.ts` and typing by `import("../protocol")` is refused,
   each named; with the core's `names` removed, the planted case fails.

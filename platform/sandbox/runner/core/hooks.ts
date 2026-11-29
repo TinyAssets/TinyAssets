@@ -210,15 +210,20 @@ export function unrunnable(event: HookEvent, file: RunHooks,
 
 /**
  * The run's own directory the dispatcher was handed (`handed`): one directory of the place's
- * run directories, no link, its rule owner's; anything else (none found, several, another
- * folder) fails loudly.
+ * run directories, no link, its rule owner's, and, where the rule owner is another user than
+ * the dispatcher's (the sandbox's root, each run's user its own group), of the dispatcher's
+ * own group, so no run's user reads another run's hooks whatever the directory's mode. Where
+ * the rule owner is the dispatcher's own user (a device, every run the user's), the group
+ * tells no run apart and is not asked. Anything else (none found, several, another folder)
+ * fails loudly.
  */
 export function runDir(layout: Pick<Layout, "systems" | "ruleOwner">, handed: string):
     string {
   const path = handed === "" ? "" : resolve(handed);
   const stat = path === "" ? undefined : lstatSync(path, { throwIfNoEntry: false });
+  const byGroup = layout.ruleOwner !== process.getuid!();
   if (stat === undefined || dirname(path) !== layout.systems || !stat.isDirectory()
-      || stat.uid !== layout.ruleOwner) {
+      || stat.uid !== layout.ruleOwner || (byGroup && stat.gid !== process.getgid!())) {
     throw new Error(`${JSON.stringify(handed)} is no run's directory of ${layout.systems}`);
   }
   return path;
