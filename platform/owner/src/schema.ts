@@ -3279,6 +3279,14 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
       "NEW.revoked_at IS NOT NULL BEGIN DELETE FROM engine_signins WHERE place = 'device:' " +
       "|| OLD.key_id; END",
   ]),
+  // 41 (`files.ts` `syncReported`; `untangle-2026-11/sync-unnamed-clear.md`): a sandbox
+  // lease keeps when the newest sync report it applied started, on its VM's clock in ms, so
+  // an older report, landing late (another run's first, a refused batch posted again),
+  // changes nothing. One a lease, so bounded by the sandboxes; not exported, as the lease is.
+  Object.freeze([
+    "ALTER TABLE sandbox_leases ADD COLUMN unnamed_at INTEGER CHECK (unnamed_at IS NULL OR " +
+      "unnamed_at >= 0)",
+  ]),
 ]);
 
 /**
@@ -3358,6 +3366,17 @@ const RUNS_AWAY = "before a restore could bring a generation forward: migration 
   "hold";
 
 /**
+ * Why no generation from before migration 41 can be brought forward. A schema-40
+ * generation's exported lines are unchanged by it: it adds a column to `sandbox_leases`, which
+ * no generation holds. But migration 40's triggers on that table write `runs`, an exported
+ * table, and the migrations guard refuses a null entry for a migration that reaches one. Declared
+ * before the cutover, when no owner keeps a generation (`untangle-2026-11/sync-unnamed-clear.md`).
+ */
+const LEASE_SYNC_MARKED = "before a restore could bring a generation forward: migration 41 " +
+  "alters the sandbox leases, whose triggers write the runs, so it is held to a reason, " +
+  "though a schema-40 generation's lines are otherwise unchanged";
+
+/**
  * How a generation of an older schema is brought forward across each migration, one entry a
  * migration in `MIGRATIONS`' order (`restore.ts`; `untangle-2026-11/r-restore-schema.md`):
  * null where the migration changes no exported table (`export.ts` `exported`), so each line
@@ -3409,6 +3428,7 @@ export const FORWARD: readonly (string | null)[] = Object.freeze([
   RUNS_UNPLACED,  // 38
   NOTICES_SAID,  // 39
   RUNS_AWAY,  // 40
+  LEASE_SYNC_MARKED,  // 41
 ]);
 
 /**

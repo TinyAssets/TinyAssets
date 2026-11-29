@@ -281,6 +281,11 @@ export interface RunHost {
   answer(answer: MailAnswer): void;
   /** In the unit, once a mail's run settled, however: its mail no longer held for it. */
   mailSettled(mail: string, agent: string): void;
+  /**
+   * In the unit: whether a sync report of `lease`'s sandbox, its sync started `at` on its VM's
+   * clock, is newer than the last the lease applied; and if so, the lease marks it applied.
+   */
+  syncReported(lease: LiveLease, at: number): boolean;
   /** In the unit: the owner's notice of an event that recurs (`Notices.once`). */
   noticeOnce(type: string, detail: string): void;
   /** In the unit: the same, with data beside it (`Notices.refused`). */
@@ -750,20 +755,40 @@ function refusedOf(event: unknown, cli: CliSpec, agent: string):
 }
 
 /**
- * The owner's notice that `agent`'s sandbox holds files or folders whose names are not UTF-8,
- * which never sync (`ta.sync_unnamed`): null for any other event. The VM is untrusted (round
- * 8, R8-1), so nothing of the event but its type reaches it: its paths and count are the VM's,
- * and the run's events, which the app shows, keep them. The words are the object's and the
- * agent is the run's own row, so it is one notice an agent, dated at its latest finding.
+ * A sandbox's sync-out's report of its files or folders whose names are not UTF-8, which never
+ * sync (`ta.sync_unnamed`, zero included): how many, and when the sync started on its VM's
+ * clock (null from a runner that does not say, which never reports none), each a whole
+ * number; null for any other event, or a count of no such shape. The VM is untrusted (round
+ * 8, R8-1), so only whether the count is none or some reaches the owner's notice: the count
+ * and the paths are the VM's, and the run's events, which the app shows, keep them.
  */
-function unnamedNotice(event: unknown, agent: string): string | null {
-  if (typeof event !== "object" || event === null
-      || (event as Record<string, unknown>)["type"] !== "ta.sync_unnamed") {
+/**
+ * How far ahead of the object's clock a sandbox's VM may say its sync started. A start past
+ * it is no clock's, so it changes nothing: one report could otherwise set its lease's mark
+ * past every later one (`syncReported`). A sandbox's clock is its host's, set at its start, so
+ * it differs from the Worker's by little. One lease's TTL is the time the platform already
+ * lets a sandbox go unheard (`LEASE_TTL_S`), and so the skew it already allows a sandbox.
+ */
+const SYNC_AHEAD_MS = LEASE_TTL_S * 1000;
+
+function unnamedReport(event: unknown): { count: number; at: number | null } | null {
+  if (typeof event !== "object" || event === null) {
     return null;
   }
-  return `${agent}: as of this notice's date, a run found files or folders in its sandbox ` +
-    "whose names are not UTF-8, which do not sync to your files. That run names them in its " +
-    "events; rename them to sync them, and if you have since, this is past.";
+  const { type, count, synced_at: at } = event as Record<string, unknown>;
+  const whole = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 0;
+  return type === "ta.sync_unnamed" && whole(count)
+    ? { count, at: whole(at) ? at : null } : null;
+}
+
+/**
+ * The owner's notice of a sandbox whose files or folders have names that are not UTF-8: a
+ * state of the sandbox, the authority's own workspace, which every agent's run there syncs.
+ */
+function unnamedNotice(sandbox: string): string {
+  return `${sandbox} files or folders in it have names that are not UTF-8, which do not sync ` +
+    "to your files. The runs that find them name them in their events; rename them to sync " +
+    "them.";
 }
 
 /** `text` cut to at most `bytes` UTF-8 bytes on a character boundary, and whether it was. */
@@ -1899,11 +1924,21 @@ export class Runs {
     }
     const { last, result, resultCut, error, session, deferred, limit, relayed } =
       batch(row, record.cli, frames);
-    // An event, dated at each batch that finds such names: the VM reports no end to them.
-    const unnamed = frames.map((frame) => frame.seq > row.last_seq
-      ? unnamedNotice(frame.event, row.agent) : null).find((each) => each !== null);
-    if (unnamed !== undefined && unnamed !== null) {
-      this.#host.noticeOnce("sync_unnamed", unnamed);
+    // A state of the run's sandbox, which each sync-out reports, zero included
+    // (`unnamedReport`): some tells it, none lets it go, each only when newer by its sync's
+    // start than the last its sandbox's lease applied, as another run's sync there can land
+    // first and a refused batch is posted again (`syncReported`). A batch with no such report
+    // (a fenced or failed sync, a run on a computer of the owner's, whose place is no sandbox)
+    // leaves it as it is (Fact 8), as does an older runner's, which says no start: only some,
+    // which it tells; and one whose start is past the object's clock (`SYNC_AHEAD_MS`).
+    const report = row.place !== "sandbox" ? undefined : frames
+      .filter((frame) => frame.seq > row.last_seq).map((frame) => unnamedReport(frame.event))
+      .filter((each) => each !== null).at(-1);
+    if (report !== undefined && (report.at === null ? report.count > 0
+      : report.at <= now * 1000 + SYNC_AHEAD_MS && this.#host.syncReported(lease, report.at))) {
+      const sandbox = row.client === null ? "Your sandbox:" : `${row.client}'s sandbox:`;
+      this.#host.noticeState("sync_unnamed", sandbox,
+                             report.count === 0 ? null : unnamedNotice(sandbox));
     }
     // A run tells the owner its first refusal, whatever its batches hold, keyed on its agent
     // and the code alone: at most four notices an agent while they are kept, however many

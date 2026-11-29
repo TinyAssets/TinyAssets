@@ -156,8 +156,10 @@ export class DeviceRun {
           await serial.run("sync", async () => {
             const mirror = openMirror(this.#mirror());
             try {
+              const startedAt = Date.now();
               reportSync(this.outbox, await syncOut(client, place, mirror, this.start.lease,
-                                                    this.#atoms()) as SyncReport | null);
+                                                    this.#atoms()) as SyncReport | null,
+                         startedAt);
             } finally {
               mirror.close();
             }

@@ -2334,6 +2334,19 @@ export class Files {
     });
   }
 
+  /**
+   * In the caller's unit: whether the lease's sandbox's sync report whose sync started `at`
+   * (its VM's clock, ms) is newer than the last the lease applied, and if so, marks it the
+   * last (`unnamed_at`). Reports land as their runs' batches do, another run's first, a
+   * refused batch again, so an older one changes nothing. One mark a lease: a sandbox's, and
+   * only its runs' batches, under that lease, are taken.
+   */
+  syncReported(leaseId: string, epoch: number, at: number): boolean {
+    return this.#sql.exec("UPDATE sandbox_leases SET unnamed_at = ? WHERE lease_id = ? AND " +
+                            "epoch = ? AND (unnamed_at IS NULL OR unnamed_at < ?) RETURNING 1",
+                          at, leaseId, epoch, at).toArray().length > 0;
+  }
+
   /** Give the lease back; one already lost is no error, and changes nothing. */
   leaseRelease(leaseId: unknown, epoch: unknown): { released: boolean } {
     return this.#change(null, (now) => {

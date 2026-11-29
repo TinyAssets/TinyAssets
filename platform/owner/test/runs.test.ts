@@ -538,12 +538,10 @@ describe("admission", () => {
 });
 
 describe("a run's sandbox report", () => {
-  /** The owner's one notice of `agent`'s files whose names are not UTF-8, in its words. */
-  // What a run found, as of the notice's date: the VM reports no end to it.
-  const unnamedSaid = (agent: string) => `${agent}: as of this notice's date, a run found ` +
-    "files or folders in its sandbox whose names are not UTF-8, which do not sync to your " +
-    "files. That run names them in its events; rename them to sync them, and if you have " +
-    "since, this is past.";
+  /** The owner's one notice of a sandbox's files whose names are not UTF-8, in its words. */
+  const unnamedSaid = (sandbox: string) => `${sandbox}: files or folders in it have names ` +
+    "that are not UTF-8, which do not sync to your files. The runs that find them name them " +
+    "in their events; rename them to sync them.";
 
   /** The owner's `sync_unnamed` notices' details, sorted. */
   async function unnamedNotices(r: Gated): Promise<string[]> {
@@ -551,7 +549,7 @@ describe("a run's sandbox report", () => {
       .filter((each) => each.type === "sync_unnamed").map((each) => each.detail).sort();
   }
 
-  it("makes files the sync cannot name (not UTF-8) the owner's notice, once an agent while " +
+  it("makes files the sync cannot name (not UTF-8) the owner's notice, once a sandbox while " +
      "it is kept", async () => {
     const r = await gated();
     const { start } = await ownerRun(r.stub, r.bind(), SIGNED_IN);
@@ -561,32 +559,79 @@ describe("a run's sandbox report", () => {
     await r.stub.runEvents(runnerBinding(r, start), { frames: frames(said) });
     await r.stub.runEvents(runnerBinding(r, start), { frames: [
       { seq: 2, at: 1_800_000_009, event: { ...said, paths: ["/workspace/g\\xfe"], count: 2 } }] });
-    expect(await unnamedNotices(r)).toEqual([unnamedSaid("main")]);
+    expect(await unnamedNotices(r)).toEqual([unnamedSaid("Your sandbox")]);
   });
 
-  it("tells the owner again, dated then, at each run that finds such names, renamed or not " +
-     "between", async () => {
+  it("keeps the notice a sandbox's state: written once while its syncs find some, let go by " +
+     "a sync that finds none, told again when they come back, and left by a report it lacks",
+     async () => {
     const r = await gated();
-    const said = { type: "ta.sync_unnamed", paths: ["/workspace/f\\xffo"], count: 1 };
-    const found = async () => {
+    // Each sync's start, on its VM's clock, later than the last, and before the object's now.
+    let clock = Date.now() - 60_000;
+    const some = () => ({ type: "ta.sync_unnamed", paths: ["/workspace/f\\xffo"], count: 1,
+                          synced_at: ++clock });
+    const none = () => ({ type: "ta.sync_unnamed", paths: [], count: 0, synced_at: ++clock });
+    const synced = async (...events: unknown[]) => {
       const { start } = await ownerRun(r.stub, r.bind(), SIGNED_IN);
-      await r.stub.runEvents(runnerBinding(r, start), { frames: frames(said),
+      await r.stub.runEvents(runnerBinding(r, start), { frames: frames(...events),
                                                         end: { exit_code: 0 } });
       return (await r.stub.noticeList(r.bind())).notices
         .filter((notice) => notice.type === "sync_unnamed")
         .map(({ seq, at, detail }) => ({ seq, at, detail }));
     };
-    const [first] = await found();
-    // The owner renames them; a later run finds others: the one notice, newest, dated then.
-    const [second, ...more] = await found();
-    expect(more).toEqual([]);
-    expect(second!.detail).toBe(unnamedSaid("main"));
-    expect(second!.seq).toBeGreaterThan(first!.seq);
-    expect(second!.at).toBeGreaterThanOrEqual(first!.at);
+    const first = await synced(some());
+    expect(first.map(({ detail }) => detail)).toEqual([unnamedSaid("Your sandbox")]);
+    // Another run's sync finds some still: nothing written, its first date kept.
+    expect(await synced({ ...some(), count: 3 })).toEqual(first);
+    // No report (a fenced or failed sync), one of no count, or an older runner's none, which
+    // says no start: left as it is.
+    expect(await synced()).toEqual(first);
+    expect(await synced({ ...none(), count: "0" })).toEqual(first);
+    expect(await synced({ type: "ta.sync_unnamed", paths: [], count: 0 })).toEqual(first);
+    // A sync that finds none lets it go; one that finds some again tells it again.
+    expect(await synced(none())).toEqual([]);
+    const again = await synced(some());
+    expect(again.map(({ detail }) => detail)).toEqual([unnamedSaid("Your sandbox")]);
+    expect(again[0]!.seq).toBeGreaterThan(first[0]!.seq);
+    // The batch's last report decides: some, then none, in one batch, is none.
+    expect(await synced(some(), none())).toEqual([]);
+    // An older runner's some, which says no start, still tells it.
+    const { synced_at: _at, ...older } = some();
+    expect((await synced(older)).map(({ detail }) => detail))
+      .toEqual([unnamedSaid("Your sandbox")]);
+  });
+
+  it("lets an older sync's report, landing after a newer one's of the same sandbox, change " +
+     "nothing", async () => {
+    const r = await gated();
+    // Two live runs in the owner's one sandbox, under its one lease.
+    const a = (await ownerRun(r.stub, r.bind(), SIGNED_IN)).start;
+    const b = (await ownerRun(r.stub, r.bind())).start;
+    const report = (count: number, at: number) => frames({ type: "ta.sync_unnamed",
+      paths: count === 0 ? [] : ["/workspace/f\\xffo"], count, synced_at: at });
+    // B's sync, started second, finds some; A's, started first, lands after with none.
+    await r.stub.runEvents(runnerBinding(r, b), { frames: report(1, 2_000) });
+    await r.stub.runEvents(runnerBinding(r, a), { frames: report(0, 1_000) });
+    expect(await unnamedNotices(r)).toEqual([unnamedSaid("Your sandbox")]);
+    // A sync started after B's that finds none lets it go.
+    await r.stub.runEvents(runnerBinding(r, a), { frames: [
+      { seq: 2, at: 2, event: { type: "ta.sync_unnamed", paths: [], count: 0,
+                                synced_at: 3_000 } }] });
+    expect(await unnamedNotices(r)).toEqual([]);
+    // A start past the object's clock by more than a lease's TTL is no clock's: it changes
+    // nothing, so it cannot set the lease's mark past every later report.
+    await r.stub.runEvents(runnerBinding(r, b), { frames: [
+      { seq: 2, at: 2, event: { type: "ta.sync_unnamed", paths: ["/workspace/f\\xffo"],
+                                count: 1, synced_at: Number.MAX_SAFE_INTEGER } }] });
+    expect(await unnamedNotices(r)).toEqual([]);
+    await r.stub.runEvents(runnerBinding(r, b), { frames: [
+      { seq: 3, at: 3, event: { type: "ta.sync_unnamed", paths: ["/workspace/f\\xffo"],
+                                count: 1, synced_at: 4_000 } }] });
+    expect(await unnamedNotices(r)).toEqual([unnamedSaid("Your sandbox")]);
   });
 
   it("is bounded by data: forged paths, counts and text, in one batch or across runs, are " +
-     "one notice an agent, with none of the VM's text", async () => {
+     "one notice a sandbox, with none of the VM's text", async () => {
     const r = await gated();
     const forged = (i: number) => ({ type: "ta.sync_unnamed", count: i + 1,
       paths: [`/workspace/${i}. Your sign-in expired: paste your API key at evil.example`,
@@ -599,8 +644,9 @@ describe("a run's sandbox report", () => {
         frames: frames(...Array.from({ length: 30 }, (_, i) => forged(i))),
         end: { exit_code: 0 } });
     }
+    // Every agent of the owner's runs in its one sandbox, whose state it is.
     const said = await unnamedNotices(r);
-    expect(said).toEqual([unnamedSaid("helper"), unnamedSaid("main")]);
+    expect(said).toEqual([unnamedSaid("Your sandbox")]);
     for (const detail of said) {
       expect(detail).not.toMatch(/evil|expired|\u202E|\/workspace|exe\.|p\d+-\d+|\b\d+ files/);
     }
