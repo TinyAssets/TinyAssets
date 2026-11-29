@@ -1,8 +1,8 @@
 /**
  * The TinyAssets desktop app's main process (ADR-040 decision 8): one instance per computer,
- * its owner's sign-in (`account.ts`), and its window (`window.ts`). What runs agents on this
- * computer, pairs it, keeps it awake and grants it folders comes in later PRs
- * (`docs/decisions/untangle-2026-11/desktop-app.md`).
+ * its owner's sign-in (`account.ts`), this computer's pairing and its link (`pairing.ts`), and
+ * its window (`window.ts`). What runs agents on this computer, keeps it awake and grants it
+ * folders comes in later PRs (`docs/decisions/untangle-2026-11/desktop-app.md`).
  *
  * Its start is a continuation of `whenReady`, not a top-level `await`: Electron's ready waits
  * for the entry module to finish evaluating when a loader is attached (Playwright's), so a
@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { app, type BrowserWindow, dialog } from "electron";
 
 import { Owner } from "./account.ts";
+import { Pairing } from "./pairing.ts";
 import { openWindow, registerPageScheme } from "./window.ts";
 
 // A second launch focuses the first, so two never hold the same sign-in.
@@ -32,7 +33,10 @@ if (!app.requestSingleInstanceLock()) {
   registerPageScheme();
   app.whenReady()
     .then(async () => {
-      window = await openWindow(await Owner.open(join(app.getPath("userData"), "signin.bin")));
+      const owner = await Owner.open(join(app.getPath("userData"), "signin.bin"));
+      window = await openWindow(owner,
+                                await Pairing.open(join(app.getPath("userData"), "device.bin"),
+                                                   owner));
     })
     .catch((error: unknown) => {
       dialog.showErrorBox("TinyAssets could not start",

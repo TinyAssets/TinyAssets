@@ -9,7 +9,7 @@ import { DEVICE_SOCKET_URL, PAIR_STATES } from "../../contract/src/device";
 import { BINDING_HEADER } from "../../contract/src/socket-shape";
 import { randomHex } from "../../contract/src/ids";
 import { verifyToken } from "../../contract/src/routing-mac";
-import { DEVICE_REVOKED } from "../src/devices";
+import { DEVICE_REVOKED, NOT_DEVICE } from "../src/devices";
 import { rig, type Rig } from "./ledger-support";
 import { failure } from "./support";
 
@@ -50,12 +50,14 @@ describe("a device's revoke", () => {
     expect(await r.sql("SELECT id, state, code FROM runs ORDER BY id IN (?) DESC", here))
       .toEqual([{ id: here, state: "unknown", code: DEVICE_REVOKED },
                 { id: there, state: "running", code: null }]);
-    // The revoked key's socket is refused at once, before the directory forgets it.
+    // The revoked key's socket is refused at once, before the directory forgets it, by the
+    // code the doors say to the device in a close it forgets its key by.
     const upgrade = await r.stub.fetch(new Request(DEVICE_SOCKET_URL, { headers: {
       Upgrade: "websocket",
       [BINDING_HEADER]: JSON.stringify({ owner: r.owner, caller: r.owner, origin: null,
                                          device }) } }));
-    expect(upgrade.status).toBe(403);
+    expect([upgrade.status, await upgrade.json()])
+      .toEqual([403, { error: NOT_DEVICE, code: "device_revoked" }]);
     expect(await r.stub.deviceRevoke(r.bind(null), { device_id: device }))
       .toEqual({ device_id: device, revoked: false, runs: 0 });
   });

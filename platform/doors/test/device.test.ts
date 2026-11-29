@@ -3,12 +3,14 @@
  * by a device code the owner approves in the app, the device's key, its socket and presence,
  * and its revoke (`doors/src/device.ts`, `owner/src/devices.ts`).
  */
+import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import {
   DEVICE_CLOSE, LINK_PING, LINK_PONG, PAIR_STATES, USER_CODE_ALPHABET,
 } from "../../contract/src/device";
 import { until } from "../../ci/workerd";
+import { ORIGIN } from "../../contract/src/identity";
 import {
   appPost, call, OPEN, serveFirstPartyDocument, setControl, signInApp, url,
 } from "./support";
@@ -64,9 +66,18 @@ async function paired(app: App, name?: string) {
   return claimed.json<{ device_key: string; device_id: string; name: string }>();
 }
 
-function open(key: string): Promise<Response> {
+/** The device's socket opened with `key`, from `origin` if any (Chromium's is `null`). */
+function open(key: string, origin?: string): Promise<Response> {
   return call(new Request(url("/device"), {
-    headers: { Upgrade: "websocket", Authorization: `Bearer ${key}` } }));
+    headers: { Upgrade: "websocket", Authorization: `Bearer ${key}`,
+               ...origin === undefined ? {} : { Origin: origin } } }));
+}
+
+/** The close a socket the doors closed at once was given. */
+async function refused(response: Response): Promise<number> {
+  const socket = link(response);
+  await until(() => socket.closed() !== null, "the refused socket's close");
+  return socket.closed()!;
 }
 
 function link(response: Response) {
@@ -146,7 +157,10 @@ describe("a device's socket", () => {
      "and is replaced by the device's next", async () => {
     const app = await signInApp({ owner: owner() });
     const device = await paired(app);
-    expect((await open("ta_key_0000000000000000_" + "a".repeat(43))).status).toBe(401);
+    // A key the directory does not hold is told so in a close a WebSocket client can read,
+    // never `revoked`: the directory may only lag.
+    expect(await refused(await open("ta_key_0000000000000000_" + "a".repeat(43))))
+      .toBe(DEVICE_CLOSE.unknown[0]);
     const first = link(await open(device.device_key));
     await until(() => first.seen.length > 0, "the attached frame");
     expect(JSON.parse(first.seen[0]!)).toEqual({ v: 1, type: "attached",
@@ -155,7 +169,9 @@ describe("a device's socket", () => {
     first.ws.send(LINK_PING);
     await until(() => first.seen.includes(LINK_PONG), "the pong");
     expect((await devices(app)).devices[0]!.present).toBe(true);
-    const second = link(await open(device.device_key));
+    // A page's origin is refused; the `null` a native client's Chromium sends is not one.
+    expect((await open(device.device_key, ORIGIN)).status).toBe(403);
+    const second = link(await open(device.device_key, "null"));
     await until(() => first.closed() !== null, "the older socket's close");
     expect(first.closed()).toBe(DEVICE_CLOSE.replaced[0]);
     // Anything but its ping closes it.
@@ -164,18 +180,40 @@ describe("a device's socket", () => {
     expect(second.closed()).toBe(DEVICE_CLOSE.frame[0]);
   });
 
+  it("is closed unknown, never revoked, while the directory does not hold its key yet, and " +
+     "attaches once it does", async () => {
+    const app = await signInApp({ owner: owner() });
+    const device = await paired(app);
+    // KV's lag right after the claim, as a location the entry has not reached yet sees it.
+    const entry = `k:${device.device_id}`;
+    const held = await env.DIRECTORY.get(entry);
+    await env.DIRECTORY.delete(entry);
+    expect(await refused(await open(device.device_key))).toBe(DEVICE_CLOSE.unknown[0]);
+    await env.DIRECTORY.put(entry, held!);
+    const socket = link(await open(device.device_key));
+    await until(() => socket.seen.length > 0, "the attached frame");
+    expect(JSON.parse(socket.seen[0]!)).toMatchObject({ type: "attached",
+                                                        device_id: device.device_id });
+  });
+
   it("is closed by the device's revoke, after which its key opens nothing", async () => {
     const app = await signInApp({ owner: owner() });
     const device = await paired(app);
     const socket = link(await open(device.device_key));
     await until(() => socket.seen.length > 0, "the attached frame");
+    const held = await env.DIRECTORY.get(`k:${device.device_id}`);
     const revoked = await appPost("devices/revoke", app.access_token, null,
                                   { device_id: device.device_id });
     expect([revoked.status, await revoked.json()])
       .toEqual([200, { device_id: device.device_id, revoked: true, runs: 0 }]);
     await until(() => socket.closed() !== null, "the revoked socket's close");
     expect(socket.closed()).toBe(DEVICE_CLOSE.revoked[0]);
-    expect((await open(device.device_key)).status).toBe(401);
+    expect(await refused(await open(device.device_key))).toBe(DEVICE_CLOSE.unknown[0]);
+    // The object's own word, while the directory still holds the key (a delete not landed):
+    // its row is gone, so the close is `revoked`.
+    await env.DIRECTORY.put(`k:${device.device_id}`, held!);
+    expect(await refused(await open(device.device_key))).toBe(DEVICE_CLOSE.revoked[0]);
+    await env.DIRECTORY.delete(`k:${device.device_id}`);
     expect((await devices(app)).devices).toEqual([]);
     expect((await appPost("devices/revoke", app.access_token, null,
                           { device_id: device.device_id })).status).toBe(404);
