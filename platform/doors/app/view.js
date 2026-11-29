@@ -3,21 +3,19 @@
 // script sinks (Trusted Types with no policy), so no HTML string is ever parsed here.
 //
 // Safe by default (round 8, R8-1): the app's own words reach the page only as `w`'s literal
-// parts. Every other value drawn as text, a string or a number, whoever wrote it, is data:
-// in its own `bdi`, so it cannot reorder what is around it, with its format characters,
-// controls and line separators written out (`\u202e`), so none of them steers how it shows.
+// parts. Every other value drawn as text, a string or a number, whoever wrote it, is data,
+// and looks it: a framed chip (`bdi.data`, `app.css`) cut at `SHOWN`, its format characters,
+// controls and line separators written out. Its `bdi` isolates its direction only; the
+// chip is what marks it as not the app's words.
 
-/** The app's own words: made only by `w`, from a tagged template's literal parts. */
-class Words {
-  #text;
+/** The words `w` made: frozen records, known by this module alone. */
+const WORDS = new WeakSet();
 
-  constructor(text) {
-    this.#text = text;
-  }
-
-  get text() {
-    return this.#text;
-  }
+/** `text` as the app's own words (`w`'s parts, and `eventShown`'s words, in this module). */
+function own(text) {
+  const words = Object.freeze({ text });
+  WORDS.add(words);
+  return words;
 }
 
 /**
@@ -29,18 +27,24 @@ export function w(strings, ...values) {
   if (!Array.isArray(strings) || !Array.isArray(strings.raw)) {
     throw new TypeError("w is a template tag: w`...`");
   }
-  return strings.flatMap((part, at) => [...part === "" ? [] : [new Words(part)],
+  return strings.flatMap((part, at) => [...part === "" ? [] : [own(part)],
                                        ...at < values.length ? [values[at]] : []]);
 }
 
-/** Text drawn in an attribute a person reads, which no element can isolate. */
-const READ_ATTRIBUTES = Object.freeze(["placeholder", "title", "aria-label", "aria-description",
-                                       "alt", "label"]);
+/** Attributes that hold no text a person reads; every other attribute is drawn as text. */
+const NOT_TEXT = Object.freeze(["href", "type", "id", "rel", "target", "autocomplete",
+                                "spellcheck", "aria-current", "role", "for", "name", "src"]);
 
-/** An attribute's text: its words as they are, anything else with its format written out. */
-function attributeText(value) {
-  return [value].flat(Infinity).map((part) => part instanceof Words ? part.text
-    : inert(String(part), DATA_STEERING)).join("");
+/** First-strong isolate and its pop: Fluent's marks around a value no element can hold. */
+const FSI = String.fromCodePoint(0x2068);
+const PDI = String.fromCodePoint(0x2069);
+
+/** Text where no element can isolate (an attribute, an option): words as they are, data apart. */
+function plainText(value) {
+  return [value].flat(Infinity)
+    .filter((part) => part !== undefined && part !== null && part !== false && part !== "")
+    .map((part) => WORDS.has(part) ? part.text : `${FSI}${cutText(String(part))}${PDI}`)
+    .join("");
 }
 
 /** An element with its properties and children; `on<event>` props are listeners. */
@@ -58,28 +62,41 @@ export function h(tag, props = {}, ...children) {
       // An input's own content and state, which the owner edits: never the app's words.
       el[key] = value;
     } else {
-      el.setAttribute(key, value === true ? ""
-        : READ_ATTRIBUTES.includes(key) ? attributeText(value) : String(value));
+      el.setAttribute(key, value === true ? "" : NOT_TEXT.includes(key) ? String(value)
+        : plainText(value));
     }
   }
   append(el, children);
   return el;
 }
 
-/** A value drawn as data: in its own `bdi`, its format characters written out. */
+/** `text` with its format written out, cut at `SHOWN` with a `…`. */
+function cutText(text) {
+  const points = [...inert(text, DATA_STEERING)];
+  return points.length > SHOWN ? `${points.slice(0, SHOWN).join("")}…` : points.join("");
+}
+
+/** A value drawn as data: a chip of its own (`bdi.data`), cut, its format written out. */
 function data(value) {
   const bdi = document.createElement("bdi");
-  bdi.append(document.createTextNode(inert(String(value), DATA_STEERING)));
+  bdi.className = "data";
+  bdi.append(document.createTextNode(cutText(String(value))));
   return bdi;
 }
 
+/** Elements whose text is shown as plain text, never as elements (a select's option). */
+const PLAIN = Object.freeze(["OPTION", "TEXTAREA", "TITLE"]);
+
 function append(el, children) {
-  for (const child of children.flat(Infinity)) {
-    if (child === undefined || child === null || child === false) {
-      continue;
-    }
+  const kept = children.flat(Infinity)
+    .filter((child) => child !== undefined && child !== null && child !== false && child !== "");
+  if (PLAIN.includes(String(el.tagName).toUpperCase())) {
+    el.append(document.createTextNode(plainText(kept)));
+    return;
+  }
+  for (const child of kept) {
     el.append(child instanceof Node ? child
-      : child instanceof Words ? document.createTextNode(child.text) : data(child));
+      : WORDS.has(child) ? document.createTextNode(child.text) : data(child));
   }
 }
 
@@ -323,8 +340,8 @@ export function eventShown(event) {
   return came;
 }
 
-/** The most of the run's own text a line shows; the app's words are always shown whole. */
-const FACTS_SHOWN = 600;
+/** The most of any value or of a line's facts shown; the app's words are always shown whole. */
+const SHOWN = 600;
 
 /** Format characters (the bidi controls among them), controls and line separators. */
 const STEERING = /[\p{Cf}\p{Cc}\p{Zl}\p{Zp}]/gu;
@@ -342,13 +359,13 @@ function inert(text, steering = STEERING) {
 /**
  * Text the run or its VM wrote (a frame's facts, a run's error), as the app shows it after
  * its own words: each part in its own isolated, clipped element (`bdi.fact`, `app.css`),
- * every format character written out, all cut together at `FACTS_SHOWN`, a `…` ending the
+ * every format character written out, all cut together at `SHOWN`, a `…` ending the
  * last shown whenever any of it is left out. So nothing the VM wrote can reorder, restyle,
  * paint over or push out the app's words (round 8, R8-1).
  */
 export function factsShown(parts) {
   const all = parts.map((each) => [...inert(each)]);
-  let left = FACTS_SHOWN;
+  let left = SHOWN;
   const shown = [];
   for (const [at, part] of all.entries()) {
     const rest = part.length >= left;
@@ -373,6 +390,6 @@ export function frameLine(frame) {
     : [typeof facts === "string" ? facts : String(JSON.stringify(facts) ?? "")];
   // The words are `eventShown`'s own, from its closed tables and safe integers alone.
   return h("div", { class: "frame" }, h("b", {}, frame.kind ?? "event"),
-           words === null ? null : h("span", { class: "words" }, new Words(words)),
+           words === null ? null : h("span", { class: "words" }, own(words)),
            factsShown(parts));
 }

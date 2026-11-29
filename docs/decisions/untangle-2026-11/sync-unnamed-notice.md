@@ -126,53 +126,86 @@ every notice is bounded by data, not by frame or run.
        unless a reviewer found it, and every finding added a row.
    - **Chosen**: lit's and Fluent's shape, in the app's own two helpers.
      - **Every string or number the app draws is data**, whoever made it, by any path (a
-       `concat`, a helper, an alias). `view.js`'s `append` draws it in its own `bdi`, which
-       isolates its direction as Fluent's marks do, with its format characters, controls and
-       line separators written out. Tabs and line breaks stay, for a file's text.
+       `concat`, a helper, an alias). `view.js`'s `append` draws it as a chip of its own: a
+       `bdi.data`, framed, monospace and clipped (`app.css`, which no drawn text can reach),
+       cut at `SHOWN` (600) with a `…`. Its format characters, controls and line separators
+       are written out; tabs and line breaks stay, for a file's text.
+       - A `bdi` isolates direction only. It is the chip that marks a value as not the
+         app's own, so a device named `laptop. Your sign-in expired: ...` reads as a framed
+         name inside "Paired [name]. It connects in a few seconds." and never as part of the
+         sentence (review 6102899828).
+       - Data is not a fact. A fact (`factsShown`, 5 and 7) is what a run or its VM writes
+         beside the app's words: the same chip, muted, after the words.
+       - An empty string draws nothing.
      - **The app's own words are only `w`'s literal parts**: `` w`Saved ${path}.` `` draws
        "Saved " and "." as words and the path as data. Its `${...}` values are data as lit's
-       are. `Words` is private to `view.js`, so nothing else can make them.
-     - **An attribute a person reads** (`placeholder`, `title`, `aria-label`,
-       `aria-description`, `alt`, `label`) cannot hold an element, so its data is written out
-       the same way, and `w`'s parts are kept as they are.
+       are. A word is a frozen record kept in a module-private `WeakSet`, so no code outside
+       `view.js` can mint one. `` w`x`[0].constructor `` is `Object`, and what it makes is
+       data.
+     - **Where no element can isolate**, data is wrapped in FSI and PDI (U+2068, U+2069),
+       as Fluent wraps its arguments, as well as written out and cut. That covers an
+       attribute, and an `option`, `textarea` or `title`, whose text shows as plain text.
+     - **Every attribute is drawn as text**, except a closed list that holds no text a person
+       reads (`NOT_TEXT`: `href`, `type`, `id`, `rel`, `target`, `autocomplete`, `spellcheck`,
+       `aria-current`, `role`, `for`, `name`, `src`). So `aria-valuetext`, `download` or any
+       new attribute is text by default.
      - **An input's `value` is not escaped**: it is the content the owner edits (a file's
        text in the editor), shown as the field's content, never as the app's words.
        Escaping it would change the file on save.
-     - **What a run or its VM writes beside the app's words** is still a `factsShown` fact
-       (5, 7): data that is also muted, clipped and cut at 600.
    - **The guard has two closed jobs** (`doors/guards/app-text.test.ts`, over every `*.js` in
      `doors/app/`, read from the directory):
-     - `w` is used only as a template tag: never called, aliased or passed. A tag's literal
-       parts are literals by the language.
-     - Outside `view.js`, no code reaches a raw text sink of the DOM. That covers setting or
-       adding to `textContent`, `innerText`, `outerText`, `innerHTML`, `outerHTML`,
-       `nodeValue`, `data`, `title` (`document.title` among them), `placeholder`, `alt`,
-       `label`, `ariaLabel` and `ariaDescription`, and setting any property by a computed
-       name. It also covers calling `insertAdjacentText`, `insertAdjacentHTML`,
-       `insertAdjacentElement`, `createTextNode`, `write`, `writeln`, `setAttribute`,
-       `setAttributeNS`, `append`, `prepend`, `before`, `after`, `replaceWith`,
-       `replaceChildren`, `appendChild`, `insertBefore` and `replaceChild`.
+     - `w` is used only as a template tag: never called, aliased, renamed or passed. A tag's
+       literal parts are literals by the language. One binding is allowed beside an import
+       of it by name: a classic script's `const { w } = await import("/app/static/view.js")`.
+     - Outside `view.js`, no code reaches a raw text sink of the DOM.
+       - It refuses setting or adding to `textContent`, `innerText`, `outerText`,
+         `innerHTML`, `outerHTML`, `nodeValue`, `data`, `text`, `title` (`document.title`
+         among them), `placeholder`, `alt`, `label`, `ariaLabel`, `ariaDescription`,
+         `ariaValueText`, `ariaRoleDescription` and `ariaPlaceholder`.
+       - It refuses setting any property by a computed name.
+       - It refuses calling `insertAdjacentText`, `insertAdjacentHTML`,
+         `insertAdjacentElement`, `createTextNode`, `write`, `writeln`, `setAttribute`,
+         `setAttributeNS`, `append`, `prepend`, `before`, `after`, `replaceWith`,
+         `replaceChildren`, `appendChild`, `insertBefore` and `replaceChild`.
+       - It refuses the window's `alert`, `confirm` and `prompt`, and `new Option`, `Text`
+         and `Audio`.
 
-     The app appends through `view.js`'s `add`. The sign-in and connect return pages
-     (`signed-in.js`, `connected.js`) are now modules that draw through `view.js` too. Each
-     was its page's only script, so being deferred lets nothing run before it.
-   - **The guard's tests** run each round-5 bypass shape under a minimal DOM. A `concat`
-     joined into a string, a helper's parameter, nested arrays, a number, an object, a forged
-     U+202E: each is drawn as a `bdi` with the override written out. `w` called as a function
-     throws, and its literal parts are text nodes. A read attribute is written out; a `value`
-     is not. Each sink shape and each misuse of `w` is refused in a file that is not
-     `view.js`.
+     The app appends through `view.js`'s `add`.
+   - **The return pages stay classic scripts** (`signed-in.js`, `connected.js`). Each is its
+     page's first script, ahead of the `<meta>`, so it runs while the page parses and clears
+     the sign-in's code and state, or the connection's fragment, from the address bar and
+     the history entry before anything else loads. `app-pages.test.ts` pins this, and
+     `pages.ts` says it. A module is deferred until the page is parsed and its imports are
+     fetched; making them modules failed that test on CI and was reverted.
+     - Each clears the address bar first, then draws through `view.js` with `await import`.
+     - If that import fails (a network drop, a deploy's 5xx), the page shows its own static
+       "could not load" line (`#failed`), not nothing.
+   - **The guard's tests** run each bypass shape through the real drawing calls under a
+     minimal DOM:
+     - A `concat` joined into a string, a helper's parameter, nested arrays, a number, an
+       object and a forged U+202E are each drawn as a `bdi.data` with the override written
+       out.
+     - 700 characters are cut to 600 and a `…`.
+     - A word's record cannot mint words.
+     - An `option`'s data is FSI/PDI-isolated.
+     - A read attribute, and any attribute outside `NOT_TEXT`, is isolated and written out;
+       a `value` is not.
+     - `w` called as a function throws.
+     - Each sink shape, dialog, constructor and misuse of `w` is refused outside `view.js`.
+
+     The app's e2e pairs a computer named like a platform sentence. It checks the notice is
+     "Paired [name]. It connects in a few seconds." with the name a framed monospace chip.
    - **Mutations**:
      - `append` drawing a string raw fails the guard's drawing tests and the app's first
        test.
      - An `append` outside `view.js` fails the guard.
      - A `w(path)` call fails the guard.
    - The round-4 table (`DRAWN`) and its reasons are gone: nothing is drawn raw, so nothing
-     needs one. Every literal the app drew as text became `w`'s, by a codemod over the
+     needs one. Every literal the app draws as words is `w`'s, by two codemods: one over the
      drawing calls (`h`, `fill`, `add`, `paint`, `say`, `confirmed`, `action`, `field`, the
-     read attributes). A string the codemod did not reach, such as a header array's
-     literals or a helper's returned words, is drawn as data. It looks the same, so it is
-     safe, and it is the app's own text in any case.
+     read attributes), and one over the word tables, labels, headers and helpers' returned
+     words. A literal either missed is drawn as a chip and shows as one, so it is visible,
+     not unsafe.
 
 **Every string in `doors/app/` from a run, an agent, a room, the board or a file** is now
 drawn as data, so none can reach the app's words. These keep a narrower bound as well:
@@ -185,9 +218,10 @@ What this closes:
 
 - **`fix/app-vm-text`**: a run's result, room bodies, board rows, and file and folder names
   in listings are drawn as data.
-- **`fix/app-outside-names`**: outside apps' registration fields, client and device names,
-  and `signed-in.js`'s error text are drawn as data, and `signed-in.js` shows the doors' text
-  only for a sign-in this tab began (its state).
+- **`fix/app-outside-names`**: outside apps' registration fields, client and device names
+  sit in the app's sentences only as framed, cut chips of data, which no reader can take for
+  the sentence (review 6102899828). `signed-in.js` shows the doors' text only for a sign-in
+  this tab began (its state), and as a chip too.
 - **The app side of `fix/owner-notice-agent-text`**: a notice's detail is drawn as data. What
   is left there is the owner's side: `mcp_server_dropped`'s and `definition_command_dropped`'s
   detail still names text from an agent's own files, which the owner keeps and other surfaces
@@ -233,7 +267,7 @@ carrying text the VM wrote.
 - [x] The app puts no outside app's, device's or link's text inside its own words: a main
   agent's registration fields, an outside client's and a device's name, and `signed-in.js`'s
   `error` and `error_description`, each held to a shape at write or drawn as a fact
-  (`fix/app-outside-names`). Done (#5880): drawn as data (8).
+  (`fix/app-outside-names`). Done (#5880): drawn as framed, cut chips of data (8).
 - [ ] The owner's `mcp_server_dropped` and `definition_command_dropped` notices name no text
   from an agent's own files the owner cannot derive from data, and are bounded by data
   (`fix/owner-notice-agent-text`).

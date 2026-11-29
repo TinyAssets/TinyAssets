@@ -26,9 +26,9 @@ const who = document.getElementById("who");
 const notice = document.getElementById("notice");
 
 const SECTIONS = Object.freeze([
-  ["home", "Home"], ["agents", "Agents"], ["history", "Past runs"], ["rooms", "Rooms and board"],
-  ["sources", "Model sources"], ["apps", "Connected apps"], ["devices", "Your computers"],
-  ["keys", "API keys"], ["data", "Your data"],
+  ["home", w`Home`], ["agents", w`Agents`], ["history", w`Past runs`], ["rooms", w`Rooms and board`],
+  ["sources", w`Model sources`], ["apps", w`Connected apps`], ["devices", w`Your computers`],
+  ["keys", w`API keys`], ["data", w`Your data`],
 ]);
 
 /**
@@ -37,12 +37,12 @@ const SECTIONS = Object.freeze([
  * refusal is shown as it came. Each entry goes when its door lands.
  */
 const MISSING = Object.freeze({
-  export: "Exporting everything you hold is not here yet: its door is being built.",
+  export: w`Exporting everything you hold is not here yet: its door is being built.`,
 });
 
 /** What the Talk section holds: this tab's conversation; the rest is under Past runs. */
-const TALK_NOTE = "Only this tab's conversation is shown, and it is not kept across reloads: " +
-  "your past runs are under Past runs. Each engine's own transcript is kept in your files.";
+const TALK_NOTE = [w`Only this tab's conversation is shown, and it is not kept across reloads: `,
+  w`your past runs are under Past runs. Each engine's own transcript is kept in your files.`];
 
 /** The credential of a subscription, signed in where its engine runs (its record's switch). */
 const SIGNIN_CREDENTIAL = "vendor_login";
@@ -54,12 +54,12 @@ const SESSION_NEEDED = "interactive owner session required";
  * (`START_CODES`, `contract/src/sandbox.ts`). Any other code is shown as it came.
  */
 const NOT_STARTED = Object.freeze({
-  sandbox_waiting: "every sandbox TinyAssets may run is in use just now; one frees soon",
-  signin_required: "nothing is signed in to its engine inside the sandbox: sign in under " +
-    "Model sources",
-  sandbox_unconfigured: "TinyAssets cannot start sandboxes yet: its operator has not set " +
-    "them up, and nothing you change here fixes it",
-  sandbox_lost: "the sandbox it was to join had already gone: start it again",
+  sandbox_waiting: w`every sandbox TinyAssets may run is in use just now; one frees soon`,
+  signin_required: [w`nothing is signed in to its engine inside the sandbox: sign in under `,
+    w`Model sources`],
+  sandbox_unconfigured: [w`TinyAssets cannot start sandboxes yet: its operator has not set `,
+    w`them up, and nothing you change here fixes it`],
+  sandbox_lost: w`the sandbox it was to join had already gone: start it again`,
 });
 
 /**
@@ -67,8 +67,8 @@ const NOT_STARTED = Object.freeze({
  * `owner/src/runs.ts`): every one the plan runs at once is in use.
  */
 const TIER_WAIT = Object.freeze({
-  tier_sandboxes: "waiting for a free sandbox: every sandbox your plan runs at once is in " +
-    "use, and it starts as soon as one frees",
+  tier_sandboxes: [w`waiting for a free sandbox: every sandbox your plan runs at once is in `,
+    w`use, and it starts as soon as one frees`],
 });
 
 /** A code in plain words: a start code's or the tier's wait's, else the code as it came. */
@@ -218,7 +218,7 @@ async function home(arg = null) {
          cards.length === 0 ? h("p", { class: "muted" }, w`Nothing is waiting for your answer.`)
            : cards.map((card) => asking(card, names, () => home()))),
        h("section", {},
-         h("h2", {}, w`Your plan: ${account.tier === "paid" ? "Paid" : "Free"}`),
+         h("h2", {}, w`Your plan: ${account.tier === "paid" ? w`Paid` : w`Free`}`),
          mine === null
            ? h("p", { class: "message bad" }, [w`The plan numbers cannot be read right now, so `,
                w`no run can start until they can.`])
@@ -227,8 +227,8 @@ async function home(arg = null) {
          account.tiers === null ? null : h("div", { class: "scroll" }, h("table", {},
            h("thead", {}, h("tr", {}, h("th", {}, w`Plan`), h("th", {}, w`Sandboxes at once`),
                             h("th", {}, w`Storage`))),
-           h("tbody", {}, planLine("Free", account.tiers.free),
-             planLine("Paid", account.tiers.paid)))),
+           h("tbody", {}, planLine(w`Free`, account.tiers.free),
+             planLine(w`Paid`, account.tiers.paid)))),
          h("p", { class: "muted" }, [w`Every plan has the same app and the same security. Plans `,
            w`differ only in how many sandboxes run at once and how much you can store. Your `,
            w`own work shares one sandbox, and each app you let run your agents gets its own.`]),
@@ -246,7 +246,7 @@ async function home(arg = null) {
 /** What the asking app is called: its connected app's name, else "an app". */
 function appOf(client, names) {
   const app = names.clients.find((c) => c.client === client);
-  return app === undefined ? "an app" : appName(app, names.known);
+  return app === undefined ? w`an app` : appName(app, names.known);
 }
 
 /**
@@ -274,40 +274,40 @@ const KINDS = Object.freeze(/** @type {const} */ ([
       const client = names.clients.find((c) => c.client === card.client);
       const { delivery_method: delivery, recipe_id: recipe, command_center_id: space } =
         card.request;
-      return [`Gets its mail by: ${delivery}`, `Recipe: ${recipe ?? "none"}`, `Space: ${space}`,
-              `What its app may do: ${client === undefined ? "nothing now" : access(client)}`];
+      return [w`Gets its mail by: ${delivery}`, w`Recipe: ${recipe ?? w`none`}`, w`Space: ${space}`,
+              w`What its app may do: ${client === undefined ? "nothing now" : access(client)}`];
     },
-    note: () => "Applying gives this app its own mailbox and rooms with you.",
-    yes: answering("registrations/apply", "Apply",
-                   (agent) => `Applied: ${agent.display_name} has its mailbox and rooms.`),
-    no: answering("registrations/decline", "Decline",
-                  (_, card) => `Declined: ${card.request.display_name} is not registered.`) },
+    note: () => w`Applying gives this app its own mailbox and rooms with you.`,
+    yes: answering("registrations/apply", w`Apply`,
+                   (agent) => w`Applied: ${agent.display_name} has its mailbox and rooms.`),
+    no: answering("registrations/decline", w`Decline`,
+                  (_, card) => w`Declined: ${card.request.display_name} is not registered.`) },
   { list: "actions",
     title: (card) => card.says,
     asker: (card, names) => card.agent === null ? appOf(card.client, names)
       : card.client === null ? card.agent
-      : `${card.agent}, started by ${appOf(card.client, names)}`,
-    lines: (card) => [`Act: ${card.act}`, `At: ${card.door}`,
-                      card.conversation === null ? null : `In conversation: ${card.conversation}`,
+      : w`${card.agent}, started by ${appOf(card.client, names)}`,
+    lines: (card) => [w`Act: ${card.act}`, w`At: ${card.door}`,
+                      card.conversation === null ? null : w`In conversation: ${card.conversation}`,
                       h("pre", {}, card.request),
-                      card.cut ? "The call asks more than is shown here." : null],
+                      card.cut ? w`The call asks more than is shown here.` : null],
     note: (card) => card.conversation === null
-      ? "Allowing it lets this one call through, once, the next time its agent makes it."
-      : "Allowing it lets this one call through, once, and resumes its run.",
-    yes: answering("actions/approve", "Allow once", (answer) => answer.run === null
-      ? "Allowed once: its agent's next try of this call goes through."
-      : `Allowed once: its run resumes (${answer.run}).`),
-    no: answering("actions/refuse", "Deny", () => "Denied: the call is not made.") },
+      ? w`Allowing it lets this one call through, once, the next time its agent makes it.`
+      : w`Allowing it lets this one call through, once, and resumes its run.`,
+    yes: answering("actions/approve", w`Allow once`, (answer) => answer.run === null
+      ? w`Allowed once: its agent's next try of this call goes through.`
+      : w`Allowed once: its run resumes (${answer.run}).`),
+    no: answering("actions/refuse", w`Deny`, () => w`Denied: the call is not made.`) },
   { list: "policy/proposals",
-    title: () => "A change to your settings",
-    asker: (card, names) => card.client === null ? "your own agent" : appOf(card.client, names),
-    lines: (card) => [["Proposed: ", h("pre", {}, JSON.stringify(card.change, null, 2))]],
-    note: () => "Applying makes only these changes, once, to your settings as they stand: the " +
-      "settings it sets (null puts one back to its default, a limit off), the rules and hosts " +
-      "it adds or removes. Nothing else changes. One that no longer applies is refused, and " +
-      "waits for you to decline it.",
-    yes: answering("policy/apply", "Apply", () => "Applied: your settings have the changes."),
-    no: answering("policy/decline", "Decline", () => "Declined: your settings are unchanged.") },
+    title: () => w`A change to your settings`,
+    asker: (card, names) => card.client === null ? w`your own agent` : appOf(card.client, names),
+    lines: (card) => [[w`Proposed: `, h("pre", {}, JSON.stringify(card.change, null, 2))]],
+    note: () => [w`Applying makes only these changes, once, to your settings as they stand: the `,
+      w`settings it sets (null puts one back to its default, a limit off), the rules and hosts `,
+      w`it adds or removes. Nothing else changes. One that no longer applies is refused, and `,
+      w`waits for you to decline it.`],
+    yes: answering("policy/apply", w`Apply`, () => w`Applied: your settings have the changes.`),
+    no: answering("policy/decline", w`Decline`, () => w`Declined: your settings are unchanged.`) },
 ]));
 
 /** Every pending card of every kind, oldest first, each with its kind. */
@@ -350,9 +350,9 @@ function asking({ card, kind }, names, after) {
 }
 
 /** Why a card's page shows no card: nothing waits under its id any more. */
-const NOT_WAITING = "This is not waiting for your answer any more: it was answered, it was " +
-  "asked again since, or what it was asked under changed (the asking app's access, or your " +
-  "rules). If it is still wanted, its agent or app can ask again.";
+const NOT_WAITING = [w`This is not waiting for your answer any more: it was answered, it was `,
+  w`asked again since, or what it was asked under changed (the asking app's access, or your `,
+  w`rules). If it is still wanted, its agent or app can ask again.`];
 
 /** One card's page, where a refusal, an `approve_url` and a notice lead. */
 async function waitingOne(cardId) {
@@ -368,8 +368,17 @@ async function waitingOne(cardId) {
 
 /** A notice's words, each page of this app it names a link to that page. */
 function linked(text) {
-  return text.split(/(\s+)/).map((word) => word.startsWith(`${RESOURCE}#`)
-    ? h("a", { href: word }, word) : word);
+  const parts = [];
+  let words = "";
+  for (const word of text.split(/(\s+)/)) {
+    if (word.startsWith(`${RESOURCE}#`)) {
+      parts.push(words, h("a", { href: word }, word));
+      words = "";
+    } else {
+      words += word;
+    }
+  }
+  return [...parts, words];
 }
 
 // -- Agents ---------------------------------------------------------------------------
@@ -414,8 +423,8 @@ async function agents(arg) {
   const create = async () => {
     const chosen = name.value.trim();
     if (!AGENT_NAME.test(chosen)) {
-      throw new Error("An agent's name is lowercase letters, digits, - and _, starting " +
-                      "with a letter or digit.");
+      throw new Error([w`An agent's name is lowercase letters, digits, - and _, starting `,
+                      w`with a letter or digit.`]);
     }
     const file = { engine: engine.value,
                    scopes: checks.map((c) => c.firstChild).filter((c) => c.checked)
@@ -440,9 +449,9 @@ async function agents(arg) {
          h("p", { class: "muted" }, [w`An agent is a folder of files: its agent.json and its `,
            w`AGENTS.md. This writes both; you change them later as files.`]),
          field(w`Name`, name),
-         field(w`Engine`, engine, "What runs the agent: a provider's own app in your sandbox. " +
-           "Each run is given the strongest model it can run on what you connected, shown on " +
-           "the run's line; name a model in its agent.json to pin one."),
+         field(w`Engine`, engine, [w`What runs the agent: a provider's own app in your sandbox. `,
+           w`Each run is given the strongest model it can run on what you connected, shown on `,
+           w`the run's line; name a model in its agent.json to pin one.`]),
          h("div", { class: "field" }, h("span", {}, w`What its runs may do`),
            h("div", { class: "checks" }, checks)),
          action(w`Make the agent`, create, report)));
@@ -494,7 +503,7 @@ async function agent(name) {
     const run = talk.run;
     const why = run === null ? null : runWhy(run);
     fill(state, run === null ? w`` : [w`Run ${run.state}`,
-      w`${run.engine ? ` on ${run.engine}` : ""}${run.model ? ` (${run.model})` : ""}`],
+      w`${run.engine ? w` on ${run.engine}` : ""}${run.model ? w` (${run.model})` : ""}`],
          why === null ? null : [w`: `, why]);
     const live = run !== null && ["waiting", "queued", "running"].includes(run.state);
     fill(cancel, live ? action(w`Stop this run`, async () => {
@@ -511,7 +520,7 @@ async function agent(name) {
     talk.run = run;
     if (["succeeded", "failed", "unknown"].includes(run.state)
         && !["succeeded", "failed", "unknown"].includes(was)) {
-      talk.said.push(["agent", run.result ?? ["(", runWhy(run) ?? `the run ${run.state}`, ")"]]);
+      talk.said.push(["agent", run.result ?? [w`(`, runWhy(run) ?? w`the run ${run.state}`, w`)`]]);
       showSaid();
     }
     showRun();
@@ -587,8 +596,8 @@ async function agent(name) {
         return { attended: { refused: error.message }, unattended: { refused: error.message } };
       });
     // An outside client's run picks by its own sandbox's sign-ins: not these.
-    fill(model, modelLine("A run you start now", attended),
-         modelLine("A run on your schedule, now", unattended));
+    fill(model, modelLine(w`A run you start now`, attended),
+         modelLine(w`A run on your schedule, now`, unattended));
   };
   // A saved agent.json can change the model its runs are given.
   const shown = () => Promise.all([listFiles(), showModel()]);
@@ -773,7 +782,7 @@ async function rooms(arg = null) {
          h("h2", {}, w`Mail to you`),
          mail.length === 0 ? h("p", { class: "muted" }, w`No new mail.`)
            : h("ul", {}, mail.map((m) => h("li", {},
-             h("b", {}, m.room_id), w` ${m.body ?? "(too long to show here)"} `,
+             h("b", {}, m.room_id), w` ${m.body ?? w`(too long to show here)`} `,
              h("small", {}, w`from ${m.sender_id}, ${when(m.created_at)}`)))),
          mail.length === 0 ? null : action(w`Mark all read`, async () => {
            await call("tools/mailbox_ack", { through: mail.at(-1).seq });
@@ -805,10 +814,10 @@ let signinSocket = null;
 
 /** Why a sign-in was refused, in the words the platform's records give (`SIGNIN_REFUSALS`). */
 const SIGNIN_REFUSED = Object.freeze({
-  url: "it showed a link that is not the vendor's own sign-in page",
-  code: "it showed a code that is not the vendor's kind of code",
-  credential: "it showed something that looked like a credential",
-  state: "it reported something a sign-in never reports",
+  url: w`it showed a link that is not the vendor's own sign-in page`,
+  code: w`it showed a code that is not the vendor's kind of code`,
+  credential: w`it showed something that looked like a credential`,
+  state: w`it reported something a sign-in never reports`,
 });
 
 /** The states that end a sign-in. */
@@ -818,14 +827,14 @@ const SIGNIN_ENDS = Object.freeze(["signed_in", "signed_out", "failed", "cancell
 /** What the owner is told at a sign-in's end. */
 function signinEnded(record, event) {
   switch (event.state) {
-    case "signed_in": return `Signed in to ${record.display_name}.`;
-    case "signed_out": return `Signed out of ${record.display_name}.`;
-    case "cancelled": return "The sign-in was stopped.";
-    case "expired": return "The code expired; start again.";
-    case "refused": return `The sign-in was stopped: ${SIGNIN_REFUSED[event.reason]
-      ?? "it showed something TinyAssets does not pass on"}. TinyAssets never passes such ` +
-      "a thing on.";
-    default: return "The sign-in did not finish. Try again.";
+    case "signed_in": return w`Signed in to ${record.display_name}.`;
+    case "signed_out": return w`Signed out of ${record.display_name}.`;
+    case "cancelled": return w`The sign-in was stopped.`;
+    case "expired": return w`The code expired; start again.`;
+    case "refused": return [w`The sign-in was stopped: ${SIGNIN_REFUSED[event.reason]
+      ?? w`it showed something TinyAssets does not pass on`}. TinyAssets never passes such `,
+      w`a thing on.`];
+    default: return w`The sign-in did not finish. Try again.`;
   }
 }
 
@@ -974,7 +983,7 @@ async function sources(arg = null) {
          h("h2", {}, w`Connected`),
          shown.length === 0 ? h("p", { class: "muted" }, w`Nothing connected yet.`)
            : h("div", { class: "scroll" }, h("table", {},
-             h("thead", {}, h("tr", {}, ["Source", "State", "Models", "Since", ""].map((t) =>
+             h("thead", {}, h("tr", {}, [w`Source`, w`State`, w`Models`, w`Since`, ""].map((t) =>
                h("th", {}, t)))),
              h("tbody", {}, shown.map((c) => h("tr", {},
                h("td", {}, c.display_name),
@@ -1032,8 +1041,9 @@ function appName(client, known) {
 
 /** What a client's grant lets it do, in words: everything, or each scope. */
 function access(client) {
-  return client.mode === "full" ? "Everything"
-    : client.scopes.map((s) => `${s.capability} in ${s.universe} as ${s.agent}`).join("; ");
+  return client.mode === "full" ? w`Everything`
+    : client.scopes.map((s, at) => w`${at === 0 ? "" : w`; `}${s.capability} in ${s.universe} as ${
+      s.agent}`);
 }
 
 async function apps(arg = null) {
@@ -1106,7 +1116,7 @@ async function apps(arg = null) {
          h("h2", {}, w`Apps you connected`),
          outside.length === 0 ? h("p", { class: "muted" }, w`No app is connected.`)
            : h("div", { class: "scroll" }, h("table", {},
-             h("thead", {}, h("tr", {}, ["App", "Access", "Tools", "Agent", "Last used", ""]
+             h("thead", {}, h("tr", {}, [w`App`, w`Access`, w`Tools`, w`Agent`, w`Last used`, ""]
                .map((t) => h("th", {}, t)))),
              h("tbody", {}, outside.map((c) => {
                const profile = h("select", {},
@@ -1168,7 +1178,7 @@ async function keys(arg = null) {
          listed.length === 0 ? h("p", { class: "muted" }, w`No keys.`)
            : h("ul", {}, listed.map((c) => h("li", {}, h("b", {}, c.name), w` `,
              h("small", {}, w`Made ${when(c.first_seen)}; ${
-               c.mode === "full" ? "everything" : `${c.scopes.length} scopes`}`),
+               c.mode === "full" ? w`everything` : w`${c.scopes.length} scopes`}`),
              action(w`Turn off`, async () => {
                await call("grants/revoke", { client: c.client });
                say(w`Turned off ${c.name}.`);
@@ -1190,7 +1200,7 @@ async function keys(arg = null) {
 // -- Your computers -------------------------------------------------------------------
 
 /** A device's system, in plain words. */
-const SYSTEMS = Object.freeze({ macos: "macOS", windows: "Windows", linux: "Linux" });
+const SYSTEMS = Object.freeze({ macos: w`macOS`, windows: w`Windows`, linux: w`Linux` });
 
 /**
  * The owner's paired computers and the pairings waiting for an answer. A pairing is the
@@ -1284,7 +1294,7 @@ async function chain(box, messageId, after = 0) {
                                                         after });
   fill(box, h("h2", {}, w`The mail`),
        h("ul", {}, messages.map((m) => h("li", {},
-         h("b", {}, m.sender_id), w` ${m.body ?? "(too long to show here)"} `,
+         h("b", {}, m.sender_id), w` ${m.body ?? w`(too long to show here)`} `,
          m.truncated ? h("span", { class: "muted" }, w`(cut here) `) : null,
          h("small", {}, when(m.created_at))))),
        more ? action(w`Read on`, () => chain(box, messageId, messages.at(-1).seq), report,
@@ -1301,8 +1311,8 @@ async function history(arg) {
        h("section", {},
          runs.length === 0 ? h("p", { class: "muted" }, w`No runs yet.`)
            : h("div", { class: "scroll" }, h("table", {},
-             h("thead", {}, h("tr", {}, ["Agent", "State", "Engine", "Started", "Ended",
-                                         "Conversation", "Mail"].map((t) => h("th", {}, t)))),
+             h("thead", {}, h("tr", {}, [w`Agent`, w`State`, w`Engine`, w`Started`, w`Ended`,
+                                         w`Conversation`, w`Mail`].map((t) => h("th", {}, t)))),
              h("tbody", {}, runs.map((run) => h("tr", {},
                h("td", {}, h("a", { href: `#agents/${encodeURIComponent(run.agent)}` },
                              run.agent)),

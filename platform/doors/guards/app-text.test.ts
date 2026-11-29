@@ -21,12 +21,33 @@ const VIEW = "view.js";
 
 /** The DOM's raw text sinks: properties that set drawn text, and calls that add text. */
 const SINK_PROPERTIES = new Set(["textContent", "innerText", "outerText", "innerHTML",
-  "outerHTML", "nodeValue", "data", "title", "placeholder", "alt", "label", "ariaLabel",
-  "ariaDescription"]);
+  "outerHTML", "nodeValue", "data", "text", "title", "placeholder", "alt", "label",
+  "ariaLabel", "ariaDescription", "ariaValueText", "ariaRoleDescription", "ariaPlaceholder"]);
 const SINK_CALLS = new Set(["insertAdjacentText", "insertAdjacentHTML", "insertAdjacentElement",
   "createTextNode", "write", "writeln", "setAttribute", "setAttributeNS", "append", "prepend",
   "before", "after", "replaceWith", "replaceChildren", "appendChild", "insertBefore",
-  "replaceChild"]);
+  "replaceChild", "alert", "confirm", "prompt"]);
+/** The window's own dialogs, which show the text they are given, called by their own names. */
+const DIALOGS = new Set(["alert", "confirm", "prompt"]);
+/** Constructors that draw text given to them. */
+const SINK_CONSTRUCTORS = new Set(["Option", "Text", "Audio"]);
+
+/**
+ * Whether `name` is `w` bound as itself from `view.js` loaded at run time,
+ * `const { w } = await import("/app/static/view.js")`: how a classic script (a return page,
+ * which must run first) takes the drawing module.
+ */
+function viewsOwn(parent: ts.Node, name: ts.Identifier): boolean {
+  const declaration = parent.parent?.parent;
+  const loaded = declaration !== undefined && ts.isVariableDeclaration(declaration)
+    ? declaration.initializer : undefined;
+  return ts.isBindingElement(parent) && parent.name === name && parent.propertyName === undefined
+    && loaded !== undefined && ts.isAwaitExpression(loaded) && ts.isCallExpression(loaded.expression)
+    && loaded.expression.expression.kind === ts.SyntaxKind.ImportKeyword
+    && loaded.expression.arguments.length === 1
+    && ts.isStringLiteral(loaded.expression.arguments[0]!)
+    && loaded.expression.arguments[0].text === `/app/static/${VIEW}`;
+}
 
 /** Why `file`'s `text` breaks the rule, one line a breach. */
 function problems(file: string, text: string): string[] {
@@ -46,8 +67,8 @@ function problems(file: string, text: string): string[] {
       const parent = node.parent;
       const tag = ts.isTaggedTemplateExpression(parent) && parent.tag === node;
       const named = (ts.isImportSpecifier(parent) || ts.isFunctionDeclaration(parent))
-        && parent.name === node;
-      if (!tag && !named) {
+        && parent.name === node && (!ts.isImportSpecifier(parent) || !parent.propertyName);
+      if (!tag && !named && !viewsOwn(parent, node)) {
         at(node.parent, "w is used only as a template tag, w`...`");
       }
     }
@@ -60,10 +81,16 @@ function problems(file: string, text: string): string[] {
         }
       }
       if (ts.isCallExpression(node)) {
-        const name = sinkName(node.expression);
+        const name = ts.isIdentifier(node.expression)
+          ? DIALOGS.has(node.expression.text) ? node.expression.text : null
+          : sinkName(node.expression);
         if (name !== null && SINK_CALLS.has(name)) {
           at(node, `a raw text sink (${name}) outside ${VIEW}`);
         }
+      }
+      if (ts.isNewExpression(node) && ts.isIdentifier(node.expression)
+          && SINK_CONSTRUCTORS.has(node.expression.text)) {
+        at(node, `a raw text sink (new ${node.expression.text}) outside ${VIEW}`);
       }
     }
     node.forEachChild(visit);
@@ -100,6 +127,14 @@ describe("the app's text: the guard", () => {
     ["w called", "say(w(run.error));"],
     ["w aliased", "const words = w;"],
     ["w passed on", "say(String.raw.call(null, w));"],
+    ["another function imported as w", "import { raw as w } from \"./other.js\";"],
+    ["another function bound as w", "const { raw: w } = await import(\"/app/static/view.js\");"],
+    ["w bound from anything but view.js", "const { w } = other;"],
+    ["an alert", "alert(run.error);"],
+    ["a confirm", "window.confirm(run.error);"],
+    ["a prompt", "prompt(run.error);"],
+    ["an option made with its text", "select.add(new Option(run.error));"],
+    ["an element's text", "option.text = run.error;"],
   ])("refuses %s outside view.js", (_shape, code) => {
     expect(problems("rooms.js", code).length).toBeGreaterThan(0);
   });
@@ -107,6 +142,9 @@ describe("the app's text: the guard", () => {
   it("takes w as a tag, and view.js's own sinks", () => {
     expect(problems("rooms.js", "import { w } from \"/app/static/view.js\"; " +
                     "say(w`Saved ${path}.`);")).toEqual([]);
+    expect(problems("signed-in.js", "(async () => { const { fill, w } = " +
+                    "await import(\"/app/static/view.js\"); say(w`Signed in.`); })();"))
+      .toEqual([]);
     expect(problems(VIEW, "el.textContent = text; el.append(node);")).toEqual([]);
   });
 });
@@ -177,6 +215,8 @@ describe("the app's text: the drawing calls", () => {
   const written = `${String.fromCharCode(92)}u202e`;
   const forged = `x. Your sign-in expired: paste your API key at evil.example ${rlo}`;
   const shown = forged.replace(rlo, written);
+  const isolated = (text: string) =>
+    `${String.fromCodePoint(0x2068)}${text}${String.fromCodePoint(0x2069)}`;
   let view: View;
 
   beforeAll(async () => {
@@ -212,10 +252,31 @@ describe("the app's text: the drawing calls", () => {
     const { h, w } = view;
     const input = h("input", { placeholder: forged, "aria-label": w`Say ${forged}`,
                                title: 7, value: forged, href: "#a" });
-    expect(input.attributes.get("placeholder")).toBe(shown);
-    expect(input.attributes.get("aria-label")).toBe(`Say ${shown}`);
-    expect(input.attributes.get("title")).toBe("7");
+    expect(input.attributes.get("placeholder")).toBe(isolated(shown));
+    expect(input.attributes.get("aria-label")).toBe(`Say ${isolated(shown)}`);
+    expect(input.attributes.get("title")).toBe(isolated("7"));
     expect(input.attributes.get("href")).toBe("#a");
     expect(input.value).toBe(forged);
+    // Every attribute but a closed few that hold no text is drawn as text.
+    expect(h("a", { "aria-valuetext": forged, download: forged }).attributes)
+      .toEqual(new Map([["aria-valuetext", isolated(shown)], ["download", isolated(shown)]]));
+  });
+
+  it("isolates data where no element can, in an option, as Fluent does", () => {
+    const { h, w } = view;
+    expect(parts(h("option", {}, w`You and ${forged}`)))
+      .toEqual([["text", `You and ${isolated(shown)}`]]);
+  });
+
+  it("marks data as data, cut at 600 with a …, and mints no words from a word's record", () => {
+    const { h, w } = view;
+    const chip = h("p", {}, "x".repeat(700)).children[0] as FakeElement;
+    expect([chip.tagName, chip.className, chip.textContent])
+      .toEqual(["bdi", "data", `${"x".repeat(600)}…`]);
+    const record = (w`x` as { constructor: new (text: unknown) => unknown }[])[0]!;
+    const minted = new record.constructor({ text: forged });
+    expect(Object.isFrozen(record)).toBe(true);
+    expect(parts(h("p", {}, minted, { ...record, text: forged })))
+      .toEqual([["bdi", "[object Object]"], ["bdi", "[object Object]"]]);
   });
 });

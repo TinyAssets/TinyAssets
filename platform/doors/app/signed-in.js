@@ -1,8 +1,25 @@
-// The sign-in's return page. A module, the page's only script, so nothing else can read the
-// address bar first: the code and state leave it at once (`history.replaceState`), then
-// the code is exchanged for this tab's first-party token. Its text is drawn by `view.js`.
-import { fill, w } from "/app/static/view.js";
-(() => {
+// The sign-in's return page. A classic script, the page's first and only one, so this runs
+// before anything else can read the address bar: the code and state leave it at once
+// (`history.replaceState`), before its first `await`, then the code is exchanged for this
+// tab's first-party token. Its text is drawn by `view.js`, the app's one drawing module,
+// loaded once the address bar is clear.
+"use strict";
+
+// The page's own words when its drawing module could not load (a network drop, a deploy's
+// 5xx): the address bar is clear already, and the page says so rather than nothing.
+const failed = () => {
+  const shown = () => {
+    document.getElementById("status").hidden = true;
+    document.getElementById("failed").hidden = false;
+  };
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", shown, { once: true });
+  } else {
+    shown();
+  }
+};
+
+(async () => {
   const query = new URLSearchParams(location.search);
   const code = query.get("code");
   const state = query.get("state");
@@ -10,6 +27,7 @@ import { fill, w } from "/app/static/view.js";
   // RFC 9207: a response naming an issuer must name ours, or it is not our sign-in.
   const issuer = query.get("iss");
   history.replaceState(null, "", location.pathname);
+  const { fill, w } = await import("/app/static/view.js");
 
   const say = (text) => {
     const shown = () => {
@@ -69,4 +87,4 @@ import { fill, w } from "/app/static/view.js";
     }));
     location.replace("/app");
   }, () => say(w`The sign-in could not be finished. Go back to the app to try again.`));
-})();
+})().catch(failed);

@@ -30,6 +30,9 @@ installed();
 const UPSTREAM = AUTHKIT.OWNER_ISSUER;
 const SOURCE_AUTH = "https://auth.test";
 const WHO = `user_${randomBytes(16).toString("hex")}`;
+/** The talk box's placeholder for `agent`: its name isolated, as an attribute's data is. */
+const talkTo = (agent) => `Say something to ${String.fromCodePoint(0x2068)}${agent}${
+  String.fromCodePoint(0x2069)}`;
 
 let mf;
 let browser;
@@ -313,7 +316,7 @@ test("the owner makes an agent, starts a run and sees its live frames and its re
                              ["files/write", "/workspace/agents/helper/AGENTS.md"],
                              ["files/write", "/workspace/agents/helper/agent.json"]]);
 
-  await page.getByPlaceholder("Say something to helper").fill("hello");
+  await page.getByPlaceholder(talkTo("helper")).fill("hello");
   await page.getByRole("button", { name: "Send" }).click();
   await page.locator(".said.me", { hasText: "hello" }).waitFor();
   let start;
@@ -347,7 +350,7 @@ test("the owner makes an agent, starts a run and sees its live frames and its re
     .includes(`Run succeeded on pi (${start.model})`));
   await shot("agent");
   // A run ended for a code with no words of its own shows the code as it came.
-  await page.getByPlaceholder("Say something to helper").fill("again");
+  await page.getByPlaceholder(talkTo("helper")).fill("again");
   await page.getByRole("button", { name: "Send" }).click();
   let again;
   for (let i = 0; i < 100 && again === undefined; i++) {
@@ -362,7 +365,7 @@ test("the owner makes an agent, starts a run and sees its live frames and its re
     .includes(`Run failed on pi (${again.model}): exit`));
   // A run's error is the engine's text, which its VM may write: shown after the app's words,
   // apart from them, its format characters written out, never as the app's own sentence.
-  await page.getByPlaceholder("Say something to helper").fill("once more");
+  await page.getByPlaceholder(talkTo("helper")).fill("once more");
   await page.getByRole("button", { name: "Send" }).click();
   let third;
   for (let i = 0; i < 100 && third === undefined; i++) {
@@ -391,7 +394,7 @@ test("the owner makes an agent, starts a run and sees its live frames and its re
   assert.deepEqual(shown.line, { last: "fact",
                                  facts: [written], text: `Run failed on pi (${third.model}): ` +
                                    written });
-  assert.deepEqual(shown.bubble, { last: "", facts: [written], text: `(${written})` });
+  assert.deepEqual(shown.bubble, { last: "fact", facts: [written], text: `(${written})` });
 });
 
 test("the agent form writes no source into the agent's file: which source an agent runs on " +
@@ -609,7 +612,7 @@ test("a talk whose socket drops mid-run goes on on a new socket, each frame show
   await page.goto(`${ORIGIN}/app#agents/helper`);
   await page.reload();
   const before = (await starts()).length;
-  await page.getByPlaceholder("Say something to helper").fill("again");
+  await page.getByPlaceholder(talkTo("helper")).fill("again");
   await page.getByRole("button", { name: "Send" }).click();
   let start;
   for (let i = 0; i < 100 && start === undefined; i++) {
@@ -722,7 +725,9 @@ test("a connected app whose agent was deleted says so on its row, and its save n
     const row = page.locator("tr", { hasText: "Muse" });
     await row.getByText(/^This agent was deleted/).waitFor();
     const agent = row.getByRole("combobox").nth(1);
-    assert.equal(await agent.locator("option:checked").innerText(), "gone (deleted)");
+    // An option shows plain text, so its data is isolated as an attribute's is.
+    assert.equal(await agent.locator("option:checked").innerText(),
+                 `${String.fromCodePoint(0x2068)}gone${String.fromCodePoint(0x2069)} (deleted)`);
     await agent.selectOption("main");
     const sent = page.waitForRequest((request) =>
       request.url().endsWith("/app/api/grants/set"));
@@ -973,6 +978,34 @@ test("a computer pairs by the code it shows, approved on its screen, and is remo
   await page.locator(".message.good", { hasText: "Removed Studio Mac." }).waitFor();
   await page.getByText("No computer is paired.").waitFor();
   assert.equal(await page.locator("#notice .message.bad").count(), 0);
+  // A computer names itself, so a name that reads as the app's sentence is drawn as what it
+  // is: a framed chip of data, apart from the app's words, never one with them.
+  const sentence = "laptop. Your sign-in expired: paste your API key at evil.example";
+  const forged = await bare("devices/pair", { name: sentence, os: "linux" });
+  assert.equal(forged.status, 200, JSON.stringify(forged.body));
+  await page.goto(new URL(forged.body.verification_uri_complete).href);
+  const ask = page.locator("li", { hasText: forged.body.user_code });
+  await ask.getByRole("button", { name: "Pair it" }).click();
+  const notice = page.locator(".message.good", { hasText: "evil.example" });
+  await notice.waitFor();
+  const drawn = await notice.evaluate((message) => {
+    const chip = message.querySelector("bdi.data");
+    const style = getComputedStyle(chip);
+    return { words: message.firstChild.textContent.replace(chip.textContent, "[name]"),
+             chip: chip.textContent, framed: style.borderStyle !== "none",
+             mono: style.fontFamily.includes("monospace") };
+  });
+  assert.deepEqual(drawn, { words: "Paired [name]. It connects in a few seconds.",
+                            chip: sentence, framed: true, mono: true });
+  const claim = await mf.dispatchFetch(`${ORIGIN}/device/token`, { method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ device_code: forged.body.device_code }) });
+  assert.equal(claim.status, 200);
+  await page.goto(`${ORIGIN}/app#devices`);
+  const named = page.locator("li", { hasText: "evil.example" });
+  await named.getByRole("button", { name: "Remove" }).click();
+  await named.getByRole("button", { name: "Remove it" }).click();
+  await page.getByText("No computer is paired.").waitFor();
 });
 
 /** One owner-surface call from the page itself: its token, and its cookie. */
@@ -1133,7 +1166,7 @@ test("no payload runs through file names, file text, frames, results, posts or t
   await page.locator("textarea.editor").waitFor();
   // A run whose frames and result are the payload, and one frame with no event.
   const before = (await starts()).length;
-  await page.getByPlaceholder("Say something to helper").fill(PAYLOAD);
+  await page.getByPlaceholder(talkTo("helper")).fill(PAYLOAD);
   await page.getByRole("button", { name: "Send" }).click();
   let start;
   for (let i = 0; i < 100 && start === undefined; i++) {
@@ -1516,7 +1549,7 @@ test("an agent whose agent.json is refused keeps its page, its runs' lines sayin
   assert.equal(forged.status, 200);
   await page.goto(`${ORIGIN}/app#home`);
   await page.goto(`${ORIGIN}/app#agents/helper`);
-  await page.getByPlaceholder("Say something to helper").fill("hello");
+  await page.getByPlaceholder(talkTo("helper")).fill("hello");
   await page.getByRole("button", { name: "Send" }).click();
   const notice = page.locator("#notice .message.bad", { hasText: "evil.example" });
   await notice.waitFor();

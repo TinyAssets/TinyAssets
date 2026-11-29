@@ -1,13 +1,31 @@
 // A model source's connect return page (`/app/connected`). The callback handed it the code,
-// the state and the redirect URI in the URL fragment, which no server sees. A module, the
-// page's only script, so no other runs first: the fragment is read and cleared from the
-// address bar and the history entry at once (`history.replaceState`), then posted to
+// the state and the redirect URI in the URL fragment, which no server sees. A classic
+// script, the page's first and only one, so this runs before any other script: the
+// fragment is read and cleared from the address bar and the history entry at once
+// (`history.replaceState`), before its first `await`, then posted to
 // `connections/oauth/finish` in this tab's sign-in. The page loads nothing from another
-// origin and sends no referrer. Its text is drawn by `view.js`.
-import { fill, w } from "/app/static/view.js";
-(() => {
+// origin and sends no referrer. Its text is drawn by `view.js`, the app's one drawing
+// module, loaded once the address bar is clear.
+"use strict";
+
+// The page's own words when its drawing module could not load (a network drop, a deploy's
+// 5xx): the address bar is clear already, and the page says so rather than nothing.
+const failed = () => {
+  const shown = () => {
+    document.getElementById("status").hidden = true;
+    document.getElementById("failed").hidden = false;
+  };
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", shown, { once: true });
+  } else {
+    shown();
+  }
+};
+
+(async () => {
   const handed = new URLSearchParams(location.hash.slice(1));
   history.replaceState(null, "", location.pathname);
+  const { fill, w } = await import("/app/static/view.js");
 
   const say = (text, done) => {
     const shown = () => {
@@ -57,4 +75,4 @@ import { fill, w } from "/app/static/view.js";
     }
     say(w`Connected ${body.display_name ?? w`the source`}.`, true);
   }, () => say(w`The connection was not finished: the network failed.`, true));
-})();
+})().catch(failed);
