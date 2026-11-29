@@ -135,7 +135,9 @@ import type { Egress } from "./egress";
 import type { OwnerEnv } from "./env";
 import type { Files } from "./files";
 import type { Inbound } from "./inbound";
+import { clientGone } from "./grants";
 import type { Keys } from "./keys";
+import type { Notices } from "./notices";
 import type { Launcher } from "./launch";
 import type { DeviceLink, Devices } from "./devices";
 import type { Relay } from "./relay";
@@ -674,9 +676,10 @@ type Within = { readonly p: number; readonly n: number }
 const START = "{\"p\":0,\"n\":0}";
 
 /**
- * In the last unit: the fence, each by its own module. Every outside client is revoked with its
- * API key and its agent, as the owner's own revoke does, and every MCP grant before now is
- * fenced (`Grants.revokeAll`, `Keys.revoked`, `Ledger.removeKeyAgents`); every paired device is
+ * In the last unit: the fence, each by its own module. Every outside client is revoked as
+ * the owner's own revoke revokes one, its API key, its agent and its sandbox's notices with it
+ * (`clientGone`), and every MCP grant before now is fenced (`Grants.revokeAll`); no sandbox
+ * of a client's, nor its sign-ins, is kept in a generation, so nothing else of it is here; every paired device is
  * revoked, to pair again (`Devices.fenced`); every inbound binding is disabled at a new revision, so
  * no route the directory still holds for it reaches it (`Inbound.disableAll`); every connection
  * is marked failed, for its owner to connect again (`Connections.secretsLost`). Runs live at E
@@ -686,8 +689,7 @@ const START = "{\"p\":0,\"n\":0}";
  */
 function fence(o: RestoreDoorNeeds, now: number): void {
   for (const client of o.grants.revokeAll(now)) {
-    o.keys.revoked(client, now);
-    o.ledger.removeKeyAgents(client, now);
+    clientGone(o, client, now);
   }
   o.devices.fenced(now);
   o.inbound.disableAll(now);
@@ -1033,6 +1035,7 @@ export interface RestoreDoorNeeds extends Pick<DoorUnits, "door" | "quiet" | "sy
   readonly relay: Pick<Relay, "closeAll">;
   readonly link: Pick<DeviceLink, "closeAll">;
   readonly devices: Pick<Devices, "fenced">;
+  readonly notices: Pick<Notices, "forgetSandbox">;
 }
 
 /** The namespace and generation a restore door names, or `invalid`. */

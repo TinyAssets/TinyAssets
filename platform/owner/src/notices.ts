@@ -146,10 +146,10 @@ export class Notices {
   /**
    * In a revoke's unit: every notice of the outside client `client`'s sandbox let go, states
    * and events alike, since that sandbox has ended: a state of it is false now, and an event's
-   * advice there can no longer be followed; each run keeps its own record (`runs`). A notice
-   * names the sandbox by its subject, `<client>'s sandbox` (`runsOf`, `sync_unnamed`'s, the
-   * vendor's limit's, the sign-ins'), so the owner's own notices (`your sandbox`) and another
-   * client's never match. Writes only when there is one to let go.
+   * advice there can no longer be followed; each run keeps its own record (`runs`). Every
+   * notice of a client's sandbox names it by the subject `<client>'s sandbox`, so the owner's
+   * own notices (`your sandbox`) and another client's never match
+   * (`untangle-2026-11/revoked-sandbox-notices.md`). Writes only when there is one to let go.
    */
   forgetSandbox(client: string): void {
     if (!HEX64.test(client)) {
