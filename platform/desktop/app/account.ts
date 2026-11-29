@@ -43,6 +43,7 @@ export class Owner {
   #held: Held | null;
   #signing: Signing | null = null;
   #renewing: Promise<string> | null = null;
+  #signIns = 0;
 
   private constructor(kept: boolean, file: string, held: Held | null,
                       forgotten: string | null) {
@@ -76,12 +77,21 @@ export class Owner {
     return this.#signing !== null;
   }
 
+  /**
+   * How many sign-ins finished since the app started: a new one may be another account's, so
+   * what was known of the last one's account (`pairing.ts`) is read again.
+   */
+  get signIns(): number {
+    return this.#signIns;
+  }
+
   /** Sign in in the owner's browser; a sign-in already under way is the one waited on. */
   async signIn(): Promise<void> {
     if (this.#signing === null) {
       this.#signing = begin();
       try {
         await this.#hold(await this.#signing.done);
+        this.#signIns += 1;
       } finally {
         this.#signing = null;
       }

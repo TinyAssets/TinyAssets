@@ -15,15 +15,21 @@
  *   opened again after a capped exponential backoff with full jitter, so devices cut off at
  *   once do not come back at once; the backoff starts over at the first pong, the link's proof
  *   that it works, and the link opens afresh when the system wakes.
- * - **Revoked.** The doors close it `DEVICE_CLOSE.revoked` whenever the key opens nothing: at
- *   its revoke, and at any upgrade after (a client cannot read a refused handshake's status).
- *   Then the link stops for good, and its holder forgets the key.
+ * - **Revoked.** The owner's object closes it `DEVICE_CLOSE.revoked` when the device's row is
+ *   gone: at its revoke, and at any upgrade after while the directory still holds the key. The
+ *   doors close it `DEVICE_CLOSE.unknown` when their directory does not hold the key, which a
+ *   revoke leaves but so does KV's lag right after the claim: that is retried until
+ *   `KEY_SETTLED_S` past the claim, and is the key's end after it. Then the link stops for
+ *   good, and its holder forgets the key. (A client reads no refused handshake's status, so
+ *   each is said in a close.)
  */
 import { EventEmitter } from "node:events";
 
 import { net, powerMonitor } from "electron";
 
-import { DEVICE_CLOSE, DEVICE_PATH, LINK_PONG } from "../../contract/src/device.ts";
+import {
+  DEVICE_CLOSE, DEVICE_PATH, KEY_SETTLED_S, LINK_PONG,
+} from "../../contract/src/device.ts";
 import { ORIGIN } from "../../contract/src/identity.ts";
 
 /** A frame down the link. */
@@ -55,6 +61,8 @@ const URL_OF_LINK = (() => {
 
 export class Link extends EventEmitter<{ state: [LinkState]; frame: [Frame] }> {
   readonly #key: string;
+  /** When the doors' directory surely holds the key everywhere, in ms. */
+  readonly #settled: number;
   #state: LinkState = { kind: "connecting" };
   #socket: Socket | null = null;
   #retry: NodeJS.Timeout | null = null;
@@ -65,10 +73,14 @@ export class Link extends EventEmitter<{ state: [LinkState]; frame: [Frame] }> {
   #answered = true;
   readonly #woke = () => this.#reopen();
 
-  /** The link opened with the device's `key`; it keeps itself open until `close`. */
-  constructor(key: string) {
+  /**
+   * The link opened with the device's `key`, claimed at `claimedAt` (ms); it keeps itself open
+   * until `close`.
+   */
+  constructor(key: string, claimedAt: number) {
     super();
     this.#key = key;
+    this.#settled = claimedAt + KEY_SETTLED_S * 1000;
     powerMonitor.on("resume", this.#woke);
     this.#open();
   }
@@ -159,7 +171,8 @@ export class Link extends EventEmitter<{ state: [LinkState]; frame: [Frame] }> {
 
   #closed(code: number, reason: string): void {
     this.#drop();
-    if (code === DEVICE_CLOSE.revoked[0]) {
+    if (code === DEVICE_CLOSE.revoked[0]
+        || (code === DEVICE_CLOSE.unknown[0] && Date.now() >= this.#settled)) {
       this.close();
       this.#set({ kind: "revoked" });
       return;

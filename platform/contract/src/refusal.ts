@@ -97,6 +97,9 @@ export const REFUSALS = Object.freeze({
   file_index_full: Object.freeze({ status: 507 }),
   file_quota: REFUSED,
   file_share: REFUSED,
+  // A device key whose device row is gone (revoked, or fenced by a restore): the object's word
+  // that it opens nothing, which the device door says in its socket's close (`device.ts`).
+  device_revoked: QUIET_REFUSED,
   held_for_owner: REFUSED,
   install_proof_required: REFUSED,
   ledger_agents_full: REFUSED,

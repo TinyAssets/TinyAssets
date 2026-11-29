@@ -15,11 +15,13 @@
  *   key's is (`api-keys.ts`). A code that does not verify is `invalid_grant` (RFC 6749 §5.2).
  * - **The link.** `GET DEVICE_PATH`, a WebSocket upgrade whose bearer is the device's key,
  *   checked as an API key is (`verifiedKey`), forwarded by the binder to the object's
- *   `fetch` (`deviceSocketRequest`), whose answer is returned as it is. A key that opens
- *   nothing is answered by a socket closed at once `DEVICE_CLOSE.revoked`, as a live socket's
- *   revoke closes it: a WebSocket client reads no refused handshake's status (WHATWG's
- *   failure is a bare `1006`, Chromium's `net.WebSocket` too), so this is how the device
- *   learns to forget its key rather than retry it for ever.
+ *   `fetch` (`deviceSocketRequest`). A WebSocket client reads no refused handshake's status
+ *   (WHATWG's failure is a bare `1006`, Chromium's `net.WebSocket` too), so the two refusals
+ *   the device acts on are said in a socket closed at once (`closedSocket`): the object's
+ *   `device_revoked` (its row is gone, strongly consistent) as `DEVICE_CLOSE.revoked`, and a
+ *   key the directory does not hold as `DEVICE_CLOSE.unknown`, never "revoked": the directory
+ *   is KV, a routing hint that lags a claim, so the device retries it until `KEY_SETTLED_S`
+ *   past its claim. Any other answer is returned as it is.
  * - **Revoke** (`devices/revoke`): the object first (`deviceRevoke`: the row gone, its runs
  *   settled `unknown`, its socket closed), then the key's directory entry.
  *
@@ -119,12 +121,18 @@ async function socket(request: Request, env: DoorsEnv): Promise<Response> {
   }
   const key = await verifiedKey(env, request);
   if (key === null) {
-    return closedLink(DEVICE_CLOSE.revoked);
+    return closedSocket(DEVICE_CLOSE.unknown);
   }
   const bound = bindDevice(env, key.keyId, key.entry);
   try {
     await ownerRead(env, bound.binding.owner);
-    return await bound.stub.fetch(deviceSocketRequest(bound));
+    const answer = await bound.stub.fetch(deviceSocketRequest(bound));
+    if (answer.status === 101 || (answer.headers.get("Content-Type") ?? "")
+      .split(";")[0] !== "application/json") {
+      return answer;
+    }
+    const said = await answer.clone().json<{ code?: unknown }>();
+    return said.code === "device_revoked" ? closedSocket(DEVICE_CLOSE.revoked) : answer;
   } catch (error) {
     const refusal = refusalOf(error);
     if (refusal !== null) {
@@ -135,8 +143,8 @@ async function socket(request: Request, env: DoorsEnv): Promise<Response> {
   }
 }
 
-/** An upgrade answered by a socket the doors close at once, with `close`'s code and reason. */
-function closedLink([code, reason]: readonly [number, string]): Response {
+/** An upgrade answered by a socket closed at once, with `close`'s code and reason. */
+function closedSocket([code, reason]: readonly [number, string]): Response {
   const [client, server] = Object.values(new WebSocketPair()) as [WebSocket, WebSocket];
   server.accept();
   server.close(code, reason);

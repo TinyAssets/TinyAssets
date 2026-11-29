@@ -92,7 +92,7 @@ export async function openWindow(owner: Owner, pairing: Pairing): Promise<Browse
 
   const view = async (): Promise<View> => {
     const shown = failure;
-    const device = pairing.view;
+    const device = await pairing.view();
     if (owner.signingIn) {
       return { device, kind: "signing-in", kept: owner.kept };
     }

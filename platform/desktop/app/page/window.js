@@ -105,9 +105,10 @@ function computer({ device }, signedIn) {
         LINK[device.link.kind](device.link)),
       device.kept ? null : h("p", { class: "muted" }, "Your keychain has not kept this " +
         "pairing yet, so quitting the app now would unpair this computer."),
-      signedIn ? act("Unpair", () => window.tinyassets.unpair(), true)
-        : h("p", { class: "muted" }, "To unpair it, sign in, or remove it in TinyAssets " +
-          "under Your computers."));
+      !signedIn ? h("p", { class: "muted" }, "To unpair it, sign in, or remove it in " +
+          "TinyAssets under Your computers.")
+        : device.mine ? act("Unpair", () => window.tinyassets.unpair(), true)
+          : h("p", { class: "muted" }, "Checking that this computer is this account's."));
   }
   const said = device.said === null ? null : h("p", { class: "bad", role: "alert" }, device.said);
   if (!signedIn) {

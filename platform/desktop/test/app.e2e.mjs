@@ -34,7 +34,9 @@ import { fileURLToPath } from "node:url";
 import { _electron as electron } from "playwright";
 
 import { installed } from "../../ci/deps.ts";
-import { DEVICE_TOKEN_PATH } from "../../contract/src/device.ts";
+import { PLATFORM } from "../../ci/paths.ts";
+import { workerConfig } from "../../ci/workers.ts";
+import { DEVICE_TOKEN_PATH, KEY_SETTLED_S } from "../../contract/src/device.ts";
 import {
   APP_RESOURCE, DESKTOP_CLIENT, HOST, ORIGIN,
 } from "../../contract/src/identity.ts";
@@ -506,17 +508,35 @@ describe("on a computer with a keychain", () => {
     assert.equal(existsSync(device), false);
   });
 
-  test("a computer removed while the app was closed is forgotten at its next start",
-       { timeout: 60_000 }, async () => {
+  test("a key the doors' directory does not hold yet, right after its claim, is retried " +
+       "until it attaches; one removed while the app was closed is forgotten at its next " +
+       "start", { timeout: 90_000 }, async () => {
     await paired();
     await app.close();
     app = undefined;
+    // KV's lag right after the claim, as a location the entry has not reached yet sees it.
+    const directory = await mf.getKVNamespace("DIRECTORY",
+                                              workerConfig(join(PLATFORM, "doors")).name);
+    const { device_id: id } = keptDevice();
+    const entry = await directory.get(`k:${id}`);
+    await directory.delete(`k:${id}`);
+    await restart(port, keychain);
+    assert.match(await shown("Offline: device_key_unknown", page),
+                 new RegExp(`Paired as ${NAME}\\.`));
+    await directory.put(`k:${id}`, entry);
+    await shown("Online:", page);
+    await app.close();
+    app = undefined;
+    // Paired long enough ago that the directory surely holds its key everywhere.
+    const kept = keptDevice();
+    writeFileSync(device, `${SEAL}${JSON.stringify({ ...kept,
+      claimed_at: kept.claimed_at - KEY_SETTLED_S * 1000 })}`);
     await devicesScreen();
     const row = pairedList().locator("li", { hasText: NAME });
     await row.getByRole("button", { name: "Remove" }).click();
     await row.getByRole("button", { name: "Remove it" }).click();
     await tab.getByText("No computer is paired.").waitFor();
-    // The doors close the link of a key that opens nothing, which the app reads as removed.
+    // The doors' directory no longer holds the key, past its settling: the app forgets it.
     await restart(port, keychain);
     await shown("This computer was removed from your account", page);
     assert.equal(existsSync(device), false);
@@ -550,6 +570,54 @@ describe("on a computer with a keychain", () => {
     await page.getByRole("button", { name: "Sign out" }).click();
     await shown("Sign in to use TinyAssets", page);
     await devicesScreen();
+    await tab.getByText("No computer is paired.").waitFor();
+  });
+
+  test("a pairing whose sign-in ended without a sign-out is neither shown nor unpaired under " +
+       "another account that signs in, and is left for its own account to remove",
+       { timeout: 90_000 }, async () => {
+    await restart(port, keychain);
+    let opened = await nextOpened(app);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await tab.goto(await opened.url());
+    await landed();
+    await paired();
+    // The owner's sign-in ends without a sign-out here, as a sign-out elsewhere ends it: every
+    // read expired and its renewal no longer known.
+    await doorsAnswer(app, {
+      api: { status: 401, type: "application/json",
+             body: JSON.stringify({ error: "sign in required" }) },
+      token: { status: 400, type: "application/json",
+               body: JSON.stringify({ error: "invalid_grant" }) } });
+    await nextOpened(app);
+    await page.getByRole("button", { name: "Open TinyAssets" }).click();
+    assert.match(await shown("Sign in to use TinyAssets", page),
+                 new RegExp(`Paired as ${NAME}\\.[\\s\\S]*To unpair it, sign in`));
+    await doorsAnswer(app, {});
+
+    // Someone else signs in on this computer: the identity provider's session is theirs.
+    const other = `user_${randomBytes(16).toString("hex")}`;
+    await browser.evaluate(({ session }, who) => session.defaultSession.cookies.set({
+      url: "https://upstream.test/", name: "who", value: who, secure: true,
+      sameSite: "no_restriction" }), other);
+    try {
+      opened = await nextOpened(app);
+      await page.getByRole("button", { name: "Sign in" }).click();
+      await tab.goto(await opened.url());
+      await landed();
+      const main = await shown("This computer's pairing is not one of this account's", page);
+      assert.doesNotMatch(main, /Paired as|Unpair/);
+      assert.match(main, /Pair this computer/);
+      assert.equal(existsSync(device), false);
+    } finally {
+      await browser.evaluate(({ session }) =>
+        session.defaultSession.cookies.remove("https://upstream.test/", "who"));
+    }
+    // The first owner's computer is still theirs, for them to remove.
+    await devicesScreen();
+    const row = pairedList().locator("li", { hasText: NAME });
+    await row.getByRole("button", { name: "Remove" }).click();
+    await row.getByRole("button", { name: "Remove it" }).click();
     await tab.getByText("No computer is paired.").waitFor();
   });
 });

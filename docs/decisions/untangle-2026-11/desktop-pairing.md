@@ -43,8 +43,14 @@ accepts the upgrade and closes it with a code of its own. Discord's gateway: "40
 Authentication failed | The account token sent with your identify payload is incorrect. |
 false", reconnect `false`, against "4000 | Unknown error | ... Try reconnecting? | true" [D1].
 The doors' own device door already closes a live socket `4401 device_revoked` at its revoke
-(`DEVICE_CLOSE.revoked`), so a key that opens nothing at the upgrade is closed the same way:
-one rule, one code, for "this key opens nothing".
+(`DEVICE_CLOSE.revoked`). But "do not come back" may be said only by what knows, strongly
+consistent: the doors' directory is KV, "a routing hint only", with "KV's lag of up to 60 s"
+(`doors/src/directory.ts`), so a miss there right after the claim is no proof the key is dead
+(review 6102731936). So `4401` is the object's word alone: it refuses an upgrade whose
+device row is gone with the code `device_revoked`, which the doors say as `4401`; the doors
+say their own directory miss as `4404 device_key_unknown`, which the
+device retries until `KEY_SETTLED_S` (twice KV's 60 s) past its claim, and only then reads as
+the key's end (its entry deleted by a revoke or an erasure).
 
 ### 3. RFC 8628, the device's half [R1]
 
@@ -111,19 +117,37 @@ Nothing restarts on its own: the owner presses "Pair this computer" again.
 - **The link runs on the key alone**, signed in or not: the computer stays paired until the
   owner removes it, so a sign-in that lapses never stops what the computer runs. Signed out,
   the window says how to unpair (sign in, or "Remove" in the owner's app).
-- **Revoked means forgotten.** A `4401` close, at a live revoke or at any upgrade after, stops
-  the link for good, and the app forgets the key and says the computer was removed. Every
-  other close (`device_replaced`, `owner_suspended`, `owner_erased`, `socket_lost`,
-  `frame_refused`, a network `1006`) is opened again after the backoff: an erased owner's key
-  leaves the directory, so the next upgrade is a `4401` too, and a suspended one is refused
-  until it is lifted.
+- **Whose it is** (review 6102731936). A sign-in can end without a sign-out (a sign-out
+  elsewhere, a revoke in the owner's app), and someone else can then sign in on the same
+  computer. The pairing is shown as the signed-in account's, with its Unpair, only once that
+  account's own list of computers (`devices`, read from the owner's object, strongly
+  consistent) holds it: read once per sign-in (`Owner.signIns`), the kept one at the start
+  too. One the list does not hold was removed or is another account's; it cannot be revoked
+  under this account, so the app forgets it here and says that the account it belongs to
+  should remove it under Your computers. The token is opaque to the app, so the list is how
+  it learns the sign-in's account, and no doors answer gains an owner id for it.
+- **Revoked means forgotten.** A `4401` close (the object's word, at a live revoke or at an
+  upgrade whose row is gone), or a `4404` past `KEY_SETTLED_S` since the claim (the doors'
+  directory no longer holding the key), stops the link for good, and the app forgets the key
+  and says the computer was removed. Every other close (a `4404` before then,
+  `device_replaced`, `owner_suspended`, `owner_erased`, `socket_lost`, `frame_refused`, a
+  network `1006`) is opened again after the backoff: an erased owner's key leaves the
+  directory, so a later upgrade is a settled `4404`, and a suspended one is refused until it
+  is lifted. The claim's time is kept in the seal with the key.
+- **A poll that hangs** is aborted after `POLL_TIMEOUT_S` (30 s) and counts as §3.5's
+  connection timeout, doubling the interval, so the code's lapse is reached even then
+  (review 6102731936).
+- **A seal finishing after an Unpair** (a keychain prompt left open) puts the file back to
+  what is held now, so no forgotten key outlives its Unpair in the keychain (review
+  6102731936).
 - **Unpair revokes at the doors first** (`devices/revoke`, a `caller: owner` door the desktop
   app's first-party token opens), then forgets the key. Forgetting alone would leave a key that
   still opens the link if copied, a row the owner's app shows as paired, and, once PL5 places
   runs, runs still placed there; the revoke deletes the row and the key's directory entry and
   settles the device's live runs `unknown` (ADR-040 decision 7). A `404` (the owner removed it
-  already) forgets too; doors that cannot be reached leave it paired, and the window says so,
-  as a sign-out does.
+  already, under this same account: Unpair is offered only once the account's list holds it)
+  forgets too; doors that cannot be reached leave it paired, and the window says so, as a
+  sign-out does.
 - **Sign out unpairs first.** The pairing is enrolled by the sign-in (Claude's "Enrollment is
   only offered shortly after a full sign-in", `device-door.md` [A1]), so signing out of the
   app ends what it paired too: a computer left running the owner's agents after they signed
@@ -136,15 +160,20 @@ Nothing restarts on its own: the owner presses "Pair this computer" again.
   with no caller; PL5 adds what its commands need, with their caller. `Pairing.link` is the
   runner's way to it.
 
-### The doors' two changes (`doors/src/device.ts`)
+### The device door's changes (`doors/src/device.ts`, `owner/src/devices.ts`)
 
 - `/device` takes an `Origin` of `null` as no page's: Chromium's WebSocket always sends one,
   and no page's WebSocket can send the bearer key the door takes (a page sets no handshake
   header). Any other `Origin` is refused as before.
-- A key that opens nothing is answered by a socket the doors close at once, `4401
-  device_revoked`, instead of a `401`. The object's refusal of a device whose row is gone (the
-  revoke's moment between the row and the directory entry) still answers by status: the next
-  attempt after the backoff finds the entry gone and is closed `4401`.
+- A key the doors' directory does not hold is answered by a socket closed at once `4404
+  device_key_unknown` (`closedSocket`), instead of a `401`.
+- The owner's object refuses an upgrade whose device row is gone (revoked, or fenced by a
+  restore) with a code of its own, `device_revoked` (`contract/src/refusal.ts`, quiet `403`
+  as `refused` was), and its upgrade's refusals now carry their code beside their message;
+  the doors say that one as a socket closed at once `4401 device_revoked`: the strongly
+  consistent word that the key is dead, also when the directory's delete after a revoke has
+  not landed or failed. The doors are the one place a link's refusal becomes a close: the
+  contract names none of the runtime's I/O, and no module is both Workers'.
 
 ## Checked against the Direction
 
@@ -163,7 +192,14 @@ Nothing restarts on its own: the owner presses "Pair this computer" again.
   `pairing.ts` (new), `window.ts` (the view's `device`, the pair, cancel and unpair calls, sign
   out unpairing first), `main.ts`, `preload.cjs`, `page/window.js` and `window.css` ("This
   computer"), `guards/security.test.ts` (the `onDoors` address).
-- `platform/doors/src/device.ts`: the `null` origin, and `closedLink`.
+- `platform/doors/src/device.ts`: the `null` origin, `closedSocket`, the directory miss
+  closed `unknown` and the object's `device_revoked` closed `revoked`.
+  `platform/owner/src/owner-do.ts` and `devices.ts`: a gone row refused `device_revoked`, the
+  upgrade's refusal carrying its code. `platform/contract/src/device.ts`:
+  `DEVICE_CLOSE.unknown`, `KEY_SETTLED_S`; `refusal.ts`: `device_revoked`.
+- `platform/doors/test/e2e-doors.mjs`: the test identity provider signs in the owner its own
+  session cookie `who` names, else `WHO`, so a test can sign a second owner in on one
+  computer.
 
 ## How it was proved
 
@@ -175,19 +211,30 @@ Nothing restarts on its own: the owner presses "Pair this computer" again.
   "on now"; the app opening paired and online at its next start from the kept key; a removal
   in the owner's app closing the link and the app forgetting the key and saying so; a pairing
   the owner refuses, and one whose code lapsed (answered by the test), stopping with words; a
-  computer removed while the app was closed forgotten at its next start (the doors' `4401` at
-  the upgrade); Unpair leaving "No computer is paired." in the owner's app; an unreadable kept
-  pairing forgotten; a locked keychain's key held for the run, not written, and sign-out
-  unpairing the computer. 20 tests, 63 s on the build host.
-- `doors/test/device.test.ts`: a key that opens nothing, before pairing and after its revoke,
-  is closed `4401`; a page's `Origin` refused `403`; Chromium's `null` attaching.
+  key the doors' directory does not hold right after its claim shown offline and retried until
+  it attaches once the entry is there; a computer removed while the app was closed, past its
+  settling, forgotten at its next start; Unpair leaving "No computer is paired." in the owner's
+  app; an unreadable kept pairing forgotten; a locked keychain's key held for the run, not
+  written, and sign-out unpairing the computer; owner A's pairing, its sign-in ended without a
+  sign-out, neither shown nor unpaired when owner B signs in on the computer, forgotten there
+  with words, and still A's to remove. 21 tests, 72 s on the build host.
+- `doors/test/device.test.ts`: a key the directory does not hold, before pairing, after its
+  revoke, and right after its claim (its entry taken out), is closed `4404`, and attaches once
+  the entry is back; a page's `Origin` refused `403`; Chromium's `null` attaching.
+  After a revoke, the entry put back as a delete not landed would leave it, the object's
+  `device_revoked` is closed `4401`. `owner/test/devices.test.ts`: a revoked device's upgrade
+  refused `device_revoked` by the object.
 - Mutations, each failing its test: the `4401` close reopened rather than forgotten (the
   removal's, the removed-while-closed and the Unpair tests); `slow_down` adding nothing (the
   pairing's poll timing); the doors answering a refused key `401` again (the
   removed-while-closed test, and the doors' two socket tests); the doors refusing a `null`
   origin (every link test, and the doors' attach); Unpair forgetting without the revoke (the
   Unpair and sign-out tests); sign-out leaving the pairing; a refused seal counted kept (the
-  locked keychain's test).
+  locked keychain's test). Round 2's: the doors' directory miss said `revoked` (the
+  directory-lag desktop test, the doors' miss test); `unknown` forgotten at once, ignoring the
+  settling (the directory-lag desktop test); every account taken as the pairing's (the
+  two-owner test); the doors passing the object's `device_revoked` on as a status (the doors'
+  revoke test); the object refusing a gone row as plain `refused` (the owner test).
 
 ## Untangle check
 
@@ -201,13 +248,25 @@ Found and fixed:
 - The device door refused every `Origin`, so the platform's only native WebSocket client could
   not open it; and it answered a refused key `401`, which no WebSocket client reads (found by
   measurement, section 1). Both fixed in the door (above).
+- The owner app's end-to-end file-versions test counted its rows before the repaint ended
+  (`doors/test/app.e2e.mjs`, one red run here): it waits for the older row to leave.
 - The end-to-end test's stand-in browser was laid out 1x1 with no display (found by this
   PR's first click in it): it is held to its size.
 - #5876 review 6102198644's nit: `#hold` (once `#keep`) now says the next start renews from the
   last seal kept, and signs in again if the doors have since spent it.
+- Review 6102731936 (round 1): a directory miss, which KV's lag gives right after a claim, was
+  closed `4401` and the app forgot a key it had just been handed (now `4404`, retried until it
+  settles; `4401` is the object's alone); a pairing outlived the sign-in that made it, so
+  another account signing in saw it and its Unpair read the `404` as removed (now shown only
+  under an account whose list holds it, else forgotten with words); a seal finishing after an
+  Unpair wrote the key back (now put back to what is held); a hung poll never counted as a
+  connection timeout nor reached the lapse (now aborted after 30 s).
 
 Left, with reasons:
 
+- The poll's timeout and a seal finishing after an Unpair are not driven by a test: each needs
+  a fetch or a keychain that hangs on purpose, which neither the doors nor the stand-in
+  keychain do.
 - The ping's 30 s and the dead link's reopen are not driven by the end-to-end test: each needs
   30 to 60 s of real time per assertion, and the test's fake clock does not reach Electron's
   main process. The doors' side of presence is `device.test.ts`'s; a real computer's sleep and
