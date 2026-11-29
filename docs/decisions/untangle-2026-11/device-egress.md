@@ -222,6 +222,11 @@ report, place a run, watch it finish.
     run's token is refused at the sync doors.
 - `doors/test/device.test.ts`: the report through the doors, as `device-run.md`'s first draft
   proved it.
+- Mutations, each applied alone, each failing its test: the device's key never read at the
+  egress door; a sandbox's token beside a device's key taken; a revoked device's row not
+  checked; a device's run found by any secret, or at any device; a device's model call held to
+  a network generation; a device's sync fenced as a sandbox's alone; a device's run's secret
+  not needed at its event door; the report unrouted.
 
 ## Owed
 
