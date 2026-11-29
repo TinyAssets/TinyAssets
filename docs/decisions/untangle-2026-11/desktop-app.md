@@ -123,11 +123,15 @@ Electron 45.3.2 (2026-11-13) is the newest release at least two weeks old; 45.5.
   profile moved to a computer whose key differs, a file cut short) is removed and the app opens
   signed out, saying so; one whose seal `decryptStringAsync` says to renew (`shouldReEncrypt`,
   a rotated key [E5]) is sealed again at once. A keychain that refuses once (a denied prompt)
-  costs the owner one sign-in, never an app that cannot start.
+  costs the owner one sign-in, never an app that cannot start. Keeping is for the next start,
+  never this one: a seal the keychain refuses (locked, its prompt refused) or a write that fails
+  leaves the sign-in held in memory, sealed again at its next renewal (`account.ts` `#keep`).
 - **Renewal.** Only the token endpoint's `invalid_grant` means the doors no longer know the
   refresh token (RFC 6749 §5.2 [R2]: "invalid, expired, revoked"), so only it forgets the kept
   sign-in (`signin.ts` `SignInEnded`); every other refusal (a `5xx`, a `429`, the maintenance
-  gate's `503`) keeps it and the window shows the doors' words, as a network failure does.
+  gate's `503`) keeps it and the window shows the doors' words, as a network failure does. An
+  answer is read as JSON only when its media type says so (`signin.ts` `json`): an edge's HTML
+  `502` or `504` in the doors' place is shown by its status.
 - **The network.** Every request goes through `net.fetch`, Chromium's stack: "Automatic
   management of system proxy configuration, support of the wpad protocol and proxy pac
   configuration files" [E6], as the owner's browser has.
@@ -194,14 +198,17 @@ Electron 45.3.2 (2026-11-13) is the newest release at least two weeks old; 45.5.
   MCP token for either, and the desktop redirect on any port but no other host, path or
   scheme), the desktop app's end to end (with no keychain, and with one: an unreadable kept
   sign-in forgotten at launch, a kept one opening the app signed in, a rotated seal sealed
-  again, a transient refusal and the doors out of reach keeping it, a revoked one forgotten at
-  renewal) and its guards.
+  again, one the keychain refuses to seal again still opening signed in, a transient refusal,
+  an edge's HTML `502` at renewal or at a read, and the doors out of reach keeping it, a revoked
+  one forgotten at renewal) and its guards.
 - Mutations run: the loopback's state check removed fails the end-to-end test (a forged return
   is taken); the desktop client dropped from the first-party table fails the three doors tests;
   an unreadable kept sign-in thrown again at launch fails the keychain runs; every renewal
   failure forgetting the sign-in fails three; `shouldReEncrypt` ignored fails one; no
   `SignInEnded` fails the revoked one; the session opened for every first-party sign-in fails
-  the doors' desktop test and the end-to-end browser's cookie check.
+  the doors' desktop test and the end-to-end browser's cookie check. Round 2's: a failed seal
+  thrown again fails the locked keychain's test; the token answer or the read parsed as JSON
+  whatever its type fails the edge's `502`.
 
 ## Untangle check
 
@@ -228,6 +235,10 @@ Found and fixed:
 - The end-to-end test's stand-in browser ran on Electron's default profile, shared by every run
   on the host, so a cookie another run left was in its jar (found by this round's cookie
   check). It has a profile of its own.
+- Review round 2 (8b8d39d8): a re-seal the keychain refused threw out of `Owner.open`, so the
+  app could not start though the sign-in had opened, and an answer that was not JSON showed a
+  parser's words. Keeping is now never a condition of this start (`#keep`), and only a JSON
+  answer is read as one.
 
 Left, with reasons:
 

@@ -60,12 +60,21 @@ function page(response: ServerResponse, status: number, text: string): void {
   response.end(text);
 }
 
+/**
+ * The doors' answer as JSON, or null when it is not JSON: a page an edge in front of the doors
+ * gave in their place (an HTML `502` or `504`), whose words are its status alone.
+ */
+export async function json(answer: Response): Promise<Record<string, unknown> | null> {
+  const type = (answer.headers.get("Content-Type") ?? "").split(";")[0]!.trim().toLowerCase();
+  return type === "application/json" ? await answer.json() as Record<string, unknown> : null;
+}
+
 /** A token endpoint's answer, or why it refused, in the doors' own words. */
 async function tokens(form: Record<string, string>): Promise<Tokens> {
   const answer = await net.fetch(TOKEN_URL, {
     method: "POST", body: new URLSearchParams({ ...form, client_id: DESKTOP_CLIENT }),
     headers: { "Content-Type": "application/x-www-form-urlencoded" } });
-  const body = await answer.json() as Record<string, unknown>;
+  const body = await json(answer) ?? {};
   if (!answer.ok || typeof body["access_token"] !== "string"
       || typeof body["refresh_token"] !== "string") {
     const said = typeof body["error_description"] === "string" ? body["error_description"]

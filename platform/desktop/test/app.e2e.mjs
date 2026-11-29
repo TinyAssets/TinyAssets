@@ -4,8 +4,9 @@
 // talk to the doors' origin: their resolvers send our hosts to the local workerd
 // (`--host-resolver-rules`), and nothing else resolves but the loopback the app listens on.
 // The app's "open in the browser" is the one call the test takes over in its main process
-// (`shell.openExternal`), so the address it opens is handed to the stand-in browser; a renewal
-// refused for a while is the doors' answer the test gives in their place (`net.fetch`).
+// (`shell.openExternal`), so the address it opens is handed to the stand-in browser; the doors'
+// answers the test gives in their place (`net.fetch`) are a renewal refused for a while and an
+// edge's page.
 //
 // First a computer with no keychain (`--password-store=basic`, Chromium's fixed key, as on a
 // Linux desktop with no keyring): the app keeps no sign-in and says so. Then one with a
@@ -62,12 +63,32 @@ function switches(at) {
           `--host-resolver-rules=${local.join(", ")}, MAP * ~NOTFOUND, EXCLUDE 127.0.0.1`];
 }
 
-/** The desktop app on `userData`, its doors at `at`, `store` its keychain's switches. */
+/** The desktop app on `userData`, its doors at `at`, `store` its keychain's switches and env. */
 async function launch(userData, at, store) {
   const app = await electron.launch({
-    env: { ...ENV, KEYCHAIN_SEAL: SEAL, KEYCHAIN_ROTATED: ROTATED },
-    args: [...switches(at), ...store, `--user-data-dir=${userData}`, MAIN] });
+    env: { ...ENV, ...store.env },
+    args: [...switches(at), ...store.args, `--user-data-dir=${userData}`, MAIN] });
   return { app, page: await app.firstWindow() };
+}
+
+/**
+ * `app`'s requests to the doors answered by the test in their place: the owner surface's by
+ * `answers.api`, the token endpoint's by `answers.token`, each `{ status, type, body }`, and
+ * every other request, or every one when `answers` is empty, by the doors themselves.
+ */
+async function doorsAnswer(app, answers) {
+  await app.evaluate(({ net }, given) => {
+    globalThis.doorsFetch ??= net.fetch;
+    const real = globalThis.doorsFetch;
+    net.fetch = async (url, init) => {
+      const { pathname } = new URL(url);
+      const answer = pathname.startsWith("/app/api/") ? given.api
+        : pathname === "/oauth/token" ? given.token : undefined;
+      return answer === undefined ? real(url, init)
+        : new Response(answer.body, { status: answer.status,
+                                      headers: { "Content-Type": answer.type } });
+    };
+  }, answers);
 }
 
 /** A loopback port nothing listens on: the doors out of reach. */
@@ -107,7 +128,8 @@ async function shown(text, page) {
 before(async () => {
   mf = await startDoors(WHO);
   port = new URL(await mf.ready).port;
-  ({ app: desktop, page: window } = await launch(USER_DATA, port, ["--password-store=basic"]));
+  ({ app: desktop, page: window } = await launch(USER_DATA, port,
+                                                 { args: ["--password-store=basic"], env: {} }));
   browser = await electron.launch({ env: ENV,
                                     args: [...switches(port), `--user-data-dir=${BROWSER_DATA}`,
                                            join(HERE, "browser.cjs")] });
@@ -215,14 +237,17 @@ test("the window never leaves the app's own page", async () => {
 describe("on a computer with a keychain", () => {
   const kept = mkdtempSync(join(tmpdir(), "ta-desktop-kept-"));
   const file = join(kept, "signin.bin");
-  const keychain = ["-r", join(HERE, "keychain.cjs")];
+  const keychain = { args: ["-r", join(HERE, "keychain.cjs")],
+                     env: { KEYCHAIN_SEAL: SEAL, KEYCHAIN_ROTATED: ROTATED } };
+  /** A keychain that opens but refuses to seal: locked, or its prompt refused. */
+  const locked = { ...keychain, env: { ...keychain.env, KEYCHAIN_LOCKED: "1" } };
   let app;
   let page;
 
-  /** The app started again on the same computer, its doors at `at`. */
-  async function restart(at = port) {
+  /** The app started again on the same computer, its doors at `at`, with `store`. */
+  async function restart(at, store) {
     await app?.close();
-    ({ app, page } = await launch(kept, at, keychain));
+    ({ app, page } = await launch(kept, at, store));
   }
 
   before(async () => {
@@ -239,7 +264,7 @@ describe("on a computer with a keychain", () => {
        "saying so", async () => {
     // A seal cut short, as a crash mid-write or a reset keychain leaves it.
     writeFileSync(file, SEAL.slice(0, 5));
-    await restart();
+    await restart(port, keychain);
     const main = await shown("could not be read, so it was forgotten", page);
     assert.match(main, /Sign in to use TinyAssets/);
     assert.doesNotMatch(main, /no keychain/);
@@ -254,7 +279,7 @@ describe("on a computer with a keychain", () => {
     await landed();
     await shown("Your plan: Free", page);
     assert.match(readFileSync(file, "utf8"), new RegExp(`^${SEAL}.`));
-    await restart();
+    await restart(port, keychain);
     assert.doesNotMatch(await shown("Your plan: Free", page), /could not be read/);
   });
 
@@ -264,40 +289,46 @@ describe("on a computer with a keychain", () => {
     await app.close();
     app = undefined;
     writeFileSync(file, `${ROTATED}${token}`);
-    await restart(await closedPort());
+    await restart(await closedPort(), keychain);
     await shown("TinyAssets could not be reached", page);
     assert.equal(readFileSync(file, "utf8"), `${SEAL}${token}`);
   });
 
-  test("a renewal the doors refuse for a while leaves the sign-in kept, in the doors' words",
+  test("a kept sign-in whose seal the keychain refuses to renew still opens the app signed in",
        async () => {
-    await restart();
+    const token = readFileSync(file, "utf8").slice(SEAL.length);
+    await app.close();
+    app = undefined;
+    writeFileSync(file, `${ROTATED}${token}`);
+    await restart(await closedPort(), locked);
+    assert.match(await shown("TinyAssets could not be reached", page), /Sign out/);
+    assert.equal(readFileSync(file, "utf8"), `${ROTATED}${token}`);
+  });
+
+  test("a renewal the doors refuse for a while, or an edge's page in their place, leaves the " +
+       "sign-in kept, in the doors' words or the status", async () => {
+    await restart(port, keychain);
     await shown("Your plan: Free", page);
     const before = readFileSync(file, "utf8");
-    // Every read expired and every renewal refused, as in the doors' maintenance window.
-    await app.evaluate(({ net }) => {
-      const real = net.fetch;
-      globalThis.realFetch = real;
-      net.fetch = async (url, init) => {
-        const { pathname } = new URL(url);
-        return pathname.startsWith("/app/api/")
-          ? Response.json({ error: "sign in required" }, { status: 401 })
-          : pathname === "/oauth/token"
-            ? Response.json({ error: "temporarily_unavailable",
-                              error_description: "the doors are in maintenance" },
-                            { status: 503 })
-            : real(url, init);
-      };
-    });
-    await nextOpened(app);
-    await page.getByRole("button", { name: "Open TinyAssets" }).click();
-    const main = await shown("TinyAssets refused the sign-in: the doors are in maintenance.",
-                             page);
-    assert.match(main, /Sign out/);
-    assert.equal(readFileSync(file, "utf8"), before);
-    await app.evaluate(({ net }) => {
-      net.fetch = globalThis.realFetch;
-    });
+    const expired = { status: 401, type: "application/json",
+                      body: JSON.stringify({ error: "sign in required" }) };
+    const edge = { status: 502, type: "text/html; charset=utf-8", body: "<h1>Bad gateway</h1>" };
+    const maintenance = { status: 503, type: "application/json", body: JSON.stringify({
+      error: "temporarily_unavailable", error_description: "the doors are in maintenance" }) };
+    for (const [answers, words] of [
+      // Every read expired and every renewal refused, as in the doors' maintenance window.
+      [{ api: expired, token: maintenance },
+       "TinyAssets refused the sign-in: the doors are in maintenance."],
+      [{ api: expired, token: edge }, "TinyAssets refused the sign-in: status 502."],
+      [{ api: edge }, "TinyAssets answered: status 502."],
+    ]) {
+      await doorsAnswer(app, answers);
+      await nextOpened(app);
+      await page.getByRole("button", { name: "Open TinyAssets" }).click();
+      assert.match(await shown(words, page), /Sign out/);
+      assert.equal(readFileSync(file, "utf8"), before);
+    }
+    await doorsAnswer(app, {});
   });
 
   test("a kept sign-in the doors no longer know is forgotten at its renewal", async () => {
@@ -310,7 +341,7 @@ describe("on a computer with a keychain", () => {
     await app.close();
     app = undefined;
     writeFileSync(file, before);
-    await restart();
+    await restart(port, keychain);
     assert.match(await shown("TinyAssets refused the sign-in", page),
                  /Sign in to use TinyAssets/);
     assert.equal(existsSync(file), false);

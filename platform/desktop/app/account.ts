@@ -15,7 +15,7 @@ import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import { net, safeStorage } from "electron";
 
 import { APP_RESOURCE } from "../../contract/src/identity.ts";
-import { begin, renew, SignInEnded, type Signing, type Tokens } from "./signin.ts";
+import { begin, json, renew, SignInEnded, type Signing, type Tokens } from "./signin.ts";
 
 /** An answer of the owner surface that refused, in the doors' own words. */
 export class Refused extends Error {
@@ -148,13 +148,16 @@ export class Owner {
     if (answer === null || answer.status === 401) {
       answer = await this.#post(path, await this.#renewed(held));
     }
-    const body = await answer.json() as Record<string, unknown>;
+    const body = await json(answer);
     if (!answer.ok) {
       if (answer.status === 401) {
         await this.#forget();
       }
-      throw new Refused(answer.status, typeof body["error"] === "string" ? body["error"]
+      throw new Refused(answer.status, typeof body?.["error"] === "string" ? body["error"]
         : `status ${answer.status}`);
+    }
+    if (body === null) {
+      throw new Refused(answer.status, `status ${answer.status}, not the doors' JSON`);
     }
     return body as T;
   }
@@ -195,11 +198,21 @@ export class Owner {
     }
   }
 
-  /** The refresh token sealed by the keychain at `file`, replacing it whole. */
+  /**
+   * The refresh token sealed by the keychain at `file`, replacing it whole. Keeping is for the
+   * next start, never this one: a keychain that refuses now (locked, its prompt refused) or a
+   * write that fails leaves the sign-in held in memory, sealed again at its next renewal, and
+   * the next start without it asks for a sign-in.
+   */
   async #keep(refreshToken: string): Promise<void> {
     const next = `${this.#file}.next`;
-    await writeFile(next, await safeStorage.encryptStringAsync(refreshToken), { mode: 0o600 });
-    await rename(next, this.#file);
+    try {
+      await writeFile(next, await safeStorage.encryptStringAsync(refreshToken), { mode: 0o600 });
+      await rename(next, this.#file);
+    } catch (error) {
+      console.error(`the sign-in could not be kept: ${error instanceof Error ? error.message
+        : error}`);
+    }
   }
 
   async #forget(): Promise<void> {
