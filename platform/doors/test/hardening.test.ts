@@ -13,7 +13,7 @@ import { mcpClient } from "../src/binder";
 import { ACCESS_TOKEN_TTL_S, now, REFRESH_TOKEN_TTL_S } from "../src/config";
 import type { DoorsEnv } from "../src/env";
 import {
-  APP_RESOURCE, MCP_RESOURCE, ORIGIN, VERSION_HEADER, WEB_CLIENT, WEB_REDIRECT,
+  APP_RESOURCE, DESKTOP_CLIENT, MCP_RESOURCE, ORIGIN, VERSION_HEADER, WEB_CLIENT, WEB_REDIRECT,
 } from "../../contract/src/identity";
 import { ours } from "../src/authorize";
 import { authorizationServer } from "../src/oauth";
@@ -433,11 +433,14 @@ describe("the sign-in flow", () => {
 
   it("never gives a first-party client an MCP token", async () => {
     const { challenge } = await pkce();
-    const response = await call(new Request(authorizeUrl(
-      { clientId: WEB_CLIENT, redirectUri: WEB_REDIRECT }, challenge, MCP_RESOURCE),
-      { headers: { ...NAVIGATE } }));
-    expect(new URL(response.headers.get("Location")!).searchParams.get("error"))
-      .toBe("access_denied");
+    for (const [clientId, redirectUri] of [[WEB_CLIENT, WEB_REDIRECT],
+                                           [DESKTOP_CLIENT, "http://127.0.0.1:5555/signed-in"]]) {
+      const response = await call(new Request(authorizeUrl(
+        { clientId: clientId!, redirectUri: redirectUri! }, challenge, MCP_RESOURCE),
+        { headers: { ...NAVIGATE } }));
+      expect(new URL(response.headers.get("Location")!).searchParams.get("error"), clientId)
+        .toBe("access_denied");
+    }
   });
 
   it("cuts a grant's scopes to the catalogue", async () => {
@@ -456,12 +459,16 @@ describe("the sign-in flow", () => {
     expect(tokens.scope).toBe("offline_access");
   });
 
-  it("serves the first-party document with exactly its one redirect", async () => {
-    const response = await call(new Request(WEB_CLIENT));
-    expect(await response.json()).toEqual({
-      client_id: WEB_CLIENT, client_name: "TinyAssets", client_uri: ORIGIN,
-      redirect_uris: [WEB_REDIRECT], token_endpoint_auth_method: "none",
-      grant_types: ["authorization_code", "refresh_token"], response_types: ["code"] });
+  it("serves each first-party document with exactly its one redirect", async () => {
+    // The desktop app's is a loopback one, which the provider matches on any port.
+    for (const [client, redirect] of [[WEB_CLIENT, WEB_REDIRECT],
+                                      [DESKTOP_CLIENT, "http://127.0.0.1/signed-in"]]) {
+      const response = await call(new Request(client!));
+      expect(await response.json()).toEqual({
+        client_id: client, client_name: "TinyAssets", client_uri: ORIGIN,
+        redirect_uris: [redirect], token_endpoint_auth_method: "none",
+        grant_types: ["authorization_code", "refresh_token"], response_types: ["code"] });
+    }
   });
 });
 

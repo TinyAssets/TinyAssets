@@ -7,8 +7,9 @@
  * (`deploy/facts.ts`) and the plugins (`plugins/build.mjs`) read too: `zone`, ours and the
  * site's; `host`, the public origin's, the zone or one name under it; `routes`, the route
  * patterns the doors take on the host, each from the origin; the MCP door (`mcp`); where a
- * sign-in starts and where the upstream returns it (`signin`); the doors' own app's client
- * document, redirect and resource (`first_party`); where a model source's OAuth flow returns
+ * sign-in starts and where the upstream returns it (`signin`); the doors' own apps' client
+ * documents and redirects, the owner's web app's and the desktop app's, and their resource
+ * (`first_party`); where a model source's OAuth flow returns
  * (`connect_callback`) and the app's page that finishes it (`connected`); E2B's lifecycle
  * webhook (`hook`). The URLs the deploy kit reads too are the contract's
  * (`contract/src/identity.ts`), `ZONE` and `HOST` among them. The egress host, the sandbox's
@@ -16,7 +17,9 @@
  * `contract/src/egress.ts` `EGRESS_HOST`, which the sandbox template's runner is built from.
  */
 import identity from "../../contract/identity.json" with { type: "json" };
-import { ORIGIN, WEB_CLIENT } from "../../contract/src/identity";
+import {
+  DESKTOP_CLIENT, DESKTOP_REDIRECT, ORIGIN, WEB_CLIENT, WEB_REDIRECT,
+} from "../../contract/src/identity";
 
 import type { DoorsEnv } from "./env";
 
@@ -41,7 +44,7 @@ export const CONNECT_CALLBACK_PATH = `${identity.connect_callback}`;
 export const CONNECT_CALLBACK = `${ORIGIN}${CONNECT_CALLBACK_PATH}`;
 /** The owner app's pages (`pages.ts`): the app, the sign-in's return and a connect's end. */
 export const APP_PATH = `${identity.first_party.resource}`;
-export const SIGNED_IN_PATH = `${identity.first_party.redirect}`;
+export const SIGNED_IN_PATH = `${identity.first_party.clients.web.redirect}`;
 export const CONNECTED_PATH = `${identity.connected}`;
 /**
  * The owner app's page that finishes a connect: the callback hands it the code and
@@ -50,11 +53,17 @@ export const CONNECTED_PATH = `${identity.connected}`;
  */
 export const CONNECTED_PAGE = `${ORIGIN}${CONNECTED_PATH}`;
 /**
- * The first-party clients: the only clients a token for `APP_RESOURCE` is issued to or
- * accepted from. Each is a CIMD URL on our own origin, so the list needs no registry row
- * and no config value.
+ * The first-party clients, each its CIMD URL on our own origin and its one redirect: the
+ * owner's web app and the desktop app. They are the only clients a token for `APP_RESOURCE` is
+ * issued to or accepted from, so the list needs no registry row and no config value.
  */
-export const FIRST_PARTY_CLIENTS: readonly string[] = Object.freeze([WEB_CLIENT]);
+export const FIRST_PARTY_REDIRECTS: Readonly<Record<string, string>> = Object.freeze({
+  [WEB_CLIENT]: WEB_REDIRECT, [DESKTOP_CLIENT]: DESKTOP_REDIRECT });
+
+/** Whether `clientId` is a first-party client (`FIRST_PARTY_REDIRECTS`). */
+export function firstPartyClient(clientId: string): boolean {
+  return Object.hasOwn(FIRST_PARTY_REDIRECTS, clientId);
+}
 /** Scopes the authorization server grants. Authority is the owner object's grant rows. */
 export const SCOPES: readonly string[] = Object.freeze(["offline_access"]);
 

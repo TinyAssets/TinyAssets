@@ -1,0 +1,154 @@
+/**
+ * The app's one window: a page of this app's own (`page/`), never a remote one, so it runs
+ * only code shipped with the app. It is served from the app's own scheme (`app://page/`), not
+ * `file:`, whose pages may read any file the user can, and only the page folder's files are
+ * served there. It holds no Node, an isolated context and the OS sandbox, and reaches the main
+ * process only through the preload's few calls, each answered only to that window's own page.
+ * Nothing in it navigates or opens a window: the owner's TinyAssets app opens in the owner's
+ * browser, as the sign-in does. Every web permission is refused. (Electron's security
+ * checklist, https://www.electronjs.org/docs/latest/tutorial/security, items 3 to 18 as they
+ * apply to a local page; `guards/security.test.ts` holds the source to them.)
+ */
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+
+import {
+  app, BrowserWindow, ipcMain, type IpcMainInvokeEvent, net, protocol, session, shell,
+} from "electron";
+
+import { APP_RESOURCE } from "../../contract/src/identity.ts";
+import { Owner, Refused } from "./account.ts";
+import { SignInFailed } from "./signin.ts";
+
+const HERE = import.meta.dirname;
+const SCHEME = "app";
+const PAGE_URL = `${SCHEME}://page/index.html`;
+
+/** The app's own scheme, made a secure, standard one: called before the app is ready. */
+export function registerPageScheme(): void {
+  protocol.registerSchemesAsPrivileged([{ scheme: SCHEME,
+                                          privileges: { standard: true, secure: true } }]);
+}
+
+/** The page folder's files at `app://page/<name>`, and nothing else. */
+function servePage(): void {
+  protocol.handle(SCHEME, (request) => {
+    const url = new URL(request.url);
+    const name = url.pathname.slice(1);
+    if (url.host !== "page" || !/^[\w-]+\.(?:html|js|css)$/.test(name)) {
+      return new Response("not found", { status: 404 });
+    }
+    return net.fetch(pathToFileURL(join(HERE, "page", name)).href);
+  });
+}
+
+/** What the window shows, as its page reads it (`page/window.js`). */
+export type View =
+  | { readonly kind: "signed-out"; readonly kept: boolean; readonly said: string | null }
+  | { readonly kind: "signing-in"; readonly kept: boolean }
+  | { readonly kind: "signed-in"; readonly kept: boolean; readonly said: string | null;
+      readonly account: unknown; readonly runs: unknown };
+
+/** The words a failure is shown in: the doors' or the sign-in's own, else the network's. */
+function said(error: unknown): string {
+  if (error instanceof SignInFailed) {
+    return error.message;
+  }
+  if (error instanceof Refused) {
+    return `TinyAssets answered: ${error.message}.`;
+  }
+  return `TinyAssets could not be reached: ${error instanceof Error ? error.message : error}.`;
+}
+
+/** Every navigation and new window of every web contents refused, and every permission. */
+function lockDown(): void {
+  app.on("web-contents-created", (_event, contents) => {
+    contents.on("will-navigate", (event) => event.preventDefault());
+    contents.on("will-frame-navigate", (event) => event.preventDefault());
+    contents.on("will-redirect", (event) => event.preventDefault());
+    contents.on("will-attach-webview", (event) => event.preventDefault());
+    contents.setWindowOpenHandler(() => ({ action: "deny" }));
+  });
+  session.defaultSession.setPermissionRequestHandler((_contents, _permission, answer) =>
+    answer(false));
+  session.defaultSession.setPermissionCheckHandler(() => false);
+}
+
+export async function openWindow(owner: Owner): Promise<BrowserWindow> {
+  servePage();
+  lockDown();
+  const window = new BrowserWindow({
+    width: 900, height: 640, minWidth: 420, minHeight: 480, title: "TinyAssets",
+    autoHideMenuBar: true,
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true,
+                      preload: join(HERE, "preload.cjs") },
+  });
+  /** Why the owner's last act failed, shown until their next one begins. */
+  let failure: string | null = null;
+
+  const view = async (): Promise<View> => {
+    const shown = failure;
+    if (owner.signingIn) {
+      return { kind: "signing-in", kept: owner.kept };
+    }
+    if (owner.signedIn) {
+      try {
+        const [account, runs] = await Promise.all([owner.read("account"), owner.read("runs")]);
+        return { kind: "signed-in", kept: owner.kept, said: shown, account, runs };
+      } catch (error) {
+        if (!owner.signedIn) {
+          return { kind: "signed-out", kept: owner.kept, said: said(error) };
+        }
+        return { kind: "signed-in", kept: owner.kept, said: said(error), account: null,
+                 runs: null };
+      }
+    }
+    return { kind: "signed-out", kept: owner.kept, said: shown };
+  };
+  const changed = () => {
+    if (!window.isDestroyed()) {
+      window.webContents.send("desktop:changed");
+    }
+  };
+  /** A call from anything but this window's own page is refused. */
+  const ours = (event: IpcMainInvokeEvent): void => {
+    if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame
+        || event.senderFrame.url !== PAGE_URL) {
+      throw new Error("only the app's own page calls the app");
+    }
+  };
+
+  ipcMain.handle("desktop:view", async (event) => {
+    ours(event);
+    return await view();
+  });
+  ipcMain.handle("desktop:sign-in", (event) => {
+    ours(event);
+    failure = null;
+    owner.signIn().catch((error: unknown) => {
+      failure = said(error);
+    }).finally(changed);
+    changed();
+  });
+  ipcMain.handle("desktop:cancel", (event) => {
+    ours(event);
+    owner.cancel();
+  });
+  ipcMain.handle("desktop:sign-out", async (event) => {
+    ours(event);
+    failure = null;
+    try {
+      await owner.signOut();
+    } catch (error) {
+      failure = `You are still signed in. ${said(error)}`;
+    }
+    changed();
+  });
+  ipcMain.handle("desktop:open-app", async (event) => {
+    ours(event);
+    await shell.openExternal(APP_RESOURCE);
+  });
+
+  await window.loadURL(PAGE_URL);
+  return window;
+}

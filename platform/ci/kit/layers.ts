@@ -129,6 +129,13 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     packages: ["/app/static"],
   },
   {
+    // The desktop app, run by Electron: its main process and its window's own page. It reaches
+    // the doors only over the network, by the contract's public identity.
+    name: "the desktop app",
+    files: ["platform/desktop/app/**", ...NOT_TESTS],
+    may: ["platform/desktop/app/**", ...CONTRACT, ...NOT_TESTS],
+  },
+  {
     name: "the runner",
     files: ["platform/sandbox/runner/**", "!platform/sandbox/runner/{probes,route}.ts",
             ...NOT_TESTS],
@@ -233,8 +240,17 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     files: ["platform/<ws>/vitest.config.ts", "!platform/ci/*",
             "platform/sandbox/root-tests.mjs",
             "platform/<ws>/**/test/**", "platform/<ws>/**/*.test.*",
-            "platform/<ws>/memory/**", "!platform/<ws>/guards/**", "!platform/ci/**"],
+            "platform/<ws>/memory/**", "!platform/<ws>/guards/**", "!platform/ci/**",
+            "!platform/desktop/test/**"],
     may: TESTS_MAY,
+    inherits: true,
+  },
+  {
+    // The desktop app signs in at the real doors in its test, as the owner's web app's does:
+    // the doors in workerd are the doors' own harness.
+    name: "the desktop app's tests",
+    files: ["platform/desktop/test/**"],
+    may: [...TESTS_MAY, "platform/doors/test/e2e-doors.mjs"],
     inherits: true,
   },
   {

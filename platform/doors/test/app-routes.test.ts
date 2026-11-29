@@ -12,15 +12,17 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { until } from "../../ci/workerd";
 import { RUN_CAPABILITIES } from "../../contract/src/capabilities";
-import { waitingPage } from "../../contract/src/identity";
+import { APP_RESOURCE, DESKTOP_CLIENT, waitingPage } from "../../contract/src/identity";
+import { NAVIGATE } from "../../contract/src/navigation";
 import { NOT_AN_AGENT } from "../../contract/src/refusal";
 import { wakeKinds } from "../../contract/src/wake-records";
 import { mcpOrigin } from "../src/binder";
 import { bundledSources } from "../../sources/src/catalog";
 import { profileNames, toolNames } from "../../contract/src/doors";
 import {
-  answerOf, appPost, call, connect, doorsEnv, legacyTool, OPEN, OPEN_RECORD, ownDoor,
-  registerClient, serveFirstPartyDocument, setControl, signInApp, TIERS, type Tokens, url,
+  answerOf, appPost, authorizeUrl, call, connect, doorsEnv, Jar, legacyTool, OPEN, OPEN_RECORD,
+  ownDoor, pkce, refresh, registerClient, serveFirstPartyDocument, setControl, signInApp, TIERS,
+  tokenCall, type Tokens, upstreamReturns, url,
 } from "./support";
 
 function owner(): string {
@@ -101,6 +103,42 @@ describe("the owner app's account route", () => {
     const tokens = await connect(await registerClient(), { owner: who });
     expect(await answered(await appPost("account", tokens.access_token, null, {}), 403))
       .toEqual({ error: "an outside credential never reaches the owner's surface" });
+  });
+});
+
+describe("the desktop app's sign-in", () => {
+  it("is a first-party sign-in on a loopback port of its choosing, whose token reads the " +
+     "owner surface and renews, and whose sign-out ends that grant alone", async () => {
+    const who = owner();
+    const web = await signInApp({ owner: who });
+    const desktop = { clientId: DESKTOP_CLIENT, redirectUri: "http://127.0.0.1:49152/signed-in" };
+    const jar = new Jar();
+    const { verifier, challenge } = await pkce();
+    // No consent page: the desktop app is ours, so the sign-in goes straight upstream.
+    const started = jar.take(await call(new Request(
+      authorizeUrl(desktop, challenge, APP_RESOURCE, "desktop-state"), { headers: { ...NAVIGATE } })));
+    expect(started.status).toBe(302);
+    const back = await upstreamReturns(jar, started.headers.get("Location")!, { owner: who });
+    const returned = new URL(back.headers.get("Location")!);
+    expect(`${returned.origin}${returned.pathname}`).toBe("http://127.0.0.1:49152/signed-in");
+    expect(returned.searchParams.get("state")).toBe("desktop-state");
+    const tokens = await (await tokenCall({
+      grant_type: "authorization_code", code: returned.searchParams.get("code")!,
+      redirect_uri: desktop.redirectUri, client_id: DESKTOP_CLIENT, code_verifier: verifier,
+      resource: APP_RESOURCE })).json<Tokens>();
+    // A native app's request carries no Origin, so no session: reads only.
+    const account = await answered(await call(new Request(url("/app/api/account"), {
+      method: "POST", body: "{}",
+      headers: { "Content-Type": "application/json",
+                 Authorization: `Bearer ${tokens.access_token}` } })));
+    expect(account["tier"]).toBe("free");
+    const renewed = await (await refresh(desktop, tokens.refresh_token)).json<Tokens>();
+    expect((await appPost("account", renewed.access_token, null, {})).status).toBe(200);
+    expect((await appPost("session/close", renewed.access_token, null, {})).status).toBe(200);
+    expect((await appPost("account", renewed.access_token, null, {})).status).toBe(401);
+    expect((await refresh(desktop, renewed.refresh_token)).status).toBe(400);
+    // The owner's web app, signed in beside it, stays signed in.
+    expect((await appPost("account", web.access_token, null, {})).status).toBe(200);
   });
 });
 

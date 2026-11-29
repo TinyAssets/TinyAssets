@@ -14,7 +14,7 @@ import type { Refusal } from "../../contract/src/refusal";
 import { upstreamConfig } from "../../contract/src/signin";
 import { OPEN, OPEN_RECORD, writeControl } from "../../ci/fixtures";
 import { until } from "../../ci/workerd";
-import { now } from "../src/config";
+import { firstPartyClient, now } from "../src/config";
 import type { DoorsEnv } from "../src/env";
 import {
   APP_RESOURCE, MCP_RESOURCE, ORIGIN, WEB_CLIENT, WEB_REDIRECT,
@@ -268,15 +268,15 @@ export async function refresh(client: Client, refreshToken: string): Promise<Res
 }
 
 /**
- * Serve the first-party app's metadata document from the doors themselves when the
- * provider fetches it, as production does over the public internet.
+ * Serve the first-party clients' metadata documents from the doors themselves when the
+ * provider fetches one, as production does over the public internet.
  */
 export function serveFirstPartyDocument(): () => void {
   const real = globalThis.fetch;
   const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const request = new Request(input, init);
-    if (request.url === WEB_CLIENT) {
-      return call(new Request(WEB_CLIENT));
+    if (firstPartyClient(request.url)) {
+      return call(new Request(request.url));
     }
     return real(input, init);
   });

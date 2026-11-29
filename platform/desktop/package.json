@@ -1,0 +1,16 @@
+{
+  "name": "@tinyassets/desktop",
+  "private": true,
+  "type": "module",
+  "main": "app/main.ts",
+  "scripts": {
+    "test": "npm run test:guards && npm run test:app",
+    "test:guards": "vitest run --tags-filter=!large",
+    "test:app": "node --test --test-concurrency=1 test/app.e2e.mjs"
+  },
+  "devDependencies": {
+    "electron": "45.3.2",
+    "playwright": "1.63.0",
+    "vitest": "5.0.5"
+  }
+}
