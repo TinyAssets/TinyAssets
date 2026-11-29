@@ -129,9 +129,18 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     packages: ["/app/static"],
   },
   {
+    // What every place a run runs on runs (`core/layout.ts`), as whatever user it gives: never
+    // its shell (the sandbox's root, users, `lockDown` and envd commands), only the wire's
+    // documents and verbs, which any place's runner reads.
+    name: "the runner's core",
+    files: ["platform/sandbox/runner/core/**", ...NOT_TESTS],
+    may: ["platform/sandbox/runner/core/**", "platform/sandbox/runner/protocol.ts", ...CONTRACT,
+          ...SOURCES, ...NOT_TESTS],
+  },
+  {
     name: "the runner",
-    files: ["platform/sandbox/runner/**", "!platform/sandbox/runner/{probes,route}.ts",
-            ...NOT_TESTS],
+    files: ["platform/sandbox/runner/**", "!platform/sandbox/runner/core/**",
+            "!platform/sandbox/runner/{probes,route}.ts", ...NOT_TESTS],
     may: ["platform/sandbox/runner/**", "!platform/sandbox/runner/{probes,route}.ts",
           ...CONTRACT, ...SOURCES, ...NOT_TESTS],
   },

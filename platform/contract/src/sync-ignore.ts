@@ -1,6 +1,6 @@
 /**
  * The sandbox sync's ignore list, read by both sides: the runner's sync agent
- * (`sandbox/runner/sync.ts`), which keeps what it names in the sandbox, and the owner's
+ * (`sandbox/runner/core/sync.ts`), which keeps what it names in the sandbox, and the owner's
  * object, which tells the owner what each change to it holds back (`owner-do.ts`): both
  * read its lines (`ruleLines`, `LIST_BYTES`), so it is the contract's. Pure, so the
  * runner's bundle takes it whole.
@@ -58,7 +58,7 @@ export function defaultSyncIgnore(): readonly string[] {
  * the matcher's memory in the sync agent's heap. Each folder of the path last asked keeps the
  * path automaton's state, two 32-bit words for each 32 states, so at the deepest path (2,043
  * folders in `MAX_PATH_BYTES`) a state takes 511 bytes, in the room `LIST_BYTES` leaves
- * (`limits-audit.md`; `sandbox/runner/sync.test.ts` holds it there). Lines an index takes cost
+ * (`limits-audit.md`; `sandbox/runner/core/sync.test.ts` holds it there). Lines an index takes cost
  * none of it. A byte of text costs at most ⌈S/32⌉ word steps, which bounds nothing: a slow
  * match is said in the run's report, never refused.
  */

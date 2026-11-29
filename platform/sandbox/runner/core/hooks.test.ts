@@ -10,9 +10,9 @@ import { join } from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { agentHooks, type HookEvent } from "../../contract/src/agent-definition";
-import { served } from "../../sources/src/served";
-import type { Decide } from "../../sources/src/schema";
+import { agentHooks, type HookEvent } from "../../../contract/src/agent-definition";
+import { served } from "../../../sources/src/served";
+import type { Decide } from "../../../sources/src/schema";
 
 import { runHooks, type RunHooks } from "./engine";
 import { dispatch, unrunnable } from "./hooks";

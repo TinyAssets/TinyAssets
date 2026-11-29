@@ -49,5 +49,5 @@ export const OWN_OBJECTS = Object.freeze({ "sandbox/src/index.ts": OWN,
  * them.
  */
 export const OWED: readonly Owed[] = Object.freeze([
-  ...kernels("B7", "SHA-256", { "platform/sandbox/runner/sync.ts": 2 }),
+  ...kernels("B7", "SHA-256", { "platform/sandbox/runner/core/sync.ts": 2 }),
 ]);

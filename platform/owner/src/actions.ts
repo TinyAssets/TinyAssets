@@ -603,7 +603,7 @@ export const actionsDoors = Object.freeze({
                              (run, family, prompt) => o.runs.resume(run, family, prompt, now));
   },
   /**
-   * The decide door, which a run's CLI's hook asks (`sandbox/runner/decide.ts`, or the CLI
+   * The decide door, which a run's CLI's hook asks (`sandbox/runner/core/decide.ts`, or the CLI
    * itself for an `http` hook): with `check`, the patterns of the tool names its CLI's hook
    * matches for the owner's rules (none for an engine with no hook) and their generation; else
    * the tool call its hook saw, decided (`decideTool`). The helper reads a refusal as a door's;

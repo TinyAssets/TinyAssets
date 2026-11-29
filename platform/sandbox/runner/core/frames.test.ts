@@ -6,7 +6,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { LEASE_TTL_S } from "../../contract/src/limits";
+import { LEASE_TTL_S } from "../../../contract/src/limits";
 
 import { HEARTBEAT_MS, Outbox, Poster } from "./frames";
 

@@ -43,7 +43,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { remove, safeWrite } from "./fsafe";
+import { remove, safeWrite } from "./core/fsafe";
 
 /** The format this runner writes. */
 export const STATE_FORMAT = 2;

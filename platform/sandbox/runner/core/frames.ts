@@ -10,9 +10,11 @@
  * text}`, so every `ta.…` event the doors and the object read is the runner's. A job's posts
  * (`Poster`) are its heartbeat: once none is taken for a lease's TTL, the job ends.
  */
-import { RUNNER_HEADER } from "../../contract/src/egress";
-import { LEASE_TTL_S } from "../../contract/src/limits";
-import { EVENT_FRAMES_MAX, EVENTS_BODY_MAX, FRAME_UNITS_MAX } from "../../contract/src/run-events";
+import { RUNNER_HEADER } from "../../../contract/src/egress";
+import { LEASE_TTL_S } from "../../../contract/src/limits";
+import {
+  EVENT_FRAMES_MAX, EVENTS_BODY_MAX, FRAME_UNITS_MAX,
+} from "../../../contract/src/run-events";
 
 /**
  * The runner's heartbeat: the lease's renewal cadence, a post at least every 20 s

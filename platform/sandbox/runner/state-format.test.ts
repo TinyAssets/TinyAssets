@@ -27,7 +27,7 @@ import { ANSWERS, CARRY_FILE, COMMAND, EXIT, inboxCode, inboxDoc, incoming, INST
          STATE_DIR, WORKER_COMMANDS } from "./protocol";
 import { checkFormat, dropRunners, type FormatRule, formatStep, READS,
          STATE_FORMAT } from "./state-format";
-import { openMirror } from "./sync";
+import { openMirror } from "./core/sync";
 import { FORMATS, PROTOCOLS, sample, shapeProblems, type Format } from "./test/state-shape";
 
 /**
