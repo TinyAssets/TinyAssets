@@ -80,29 +80,70 @@ every notice is bounded by data, not by frame or run.
    sentence with a U+202E in it, and checks the line and the bubble show the words, then the
    error apart, the override written out.
 
-**The app's other VM-written text, searched 2026-11-29** (`doors/app/app.js`, every string
-the app draws that a run or its VM can write, directly or through the owner's files):
+6. **A run's model is a model id** (`contract/src/agent-definition.ts` `agentFile`, review
+   6102695165). A run on a pinned engine's vendor sign-in takes `agent.json`'s `model` as it
+   is (`runs.ts`, `file.model ?? record.cli.login.model.id`), and the file held it only to 1
+   to 256 printable characters, so a full grant's run could write a sentence, or
+   right-to-left text, that the app showed inside "Run waiting on claude (<model>)" and
+   `modelLine`. The file's `model` is now held to `MODEL_ID` (1 to 200 printable ASCII
+   characters, no space: `contract/src/model-record.ts`, the rule a connection's listing and
+   the gateway already hold every model id to), refused `agent_file_invalid` naming the field
+   otherwise. So every model the app shows is ASCII with no space wherever it is drawn: the
+   file's (this rule), a key's (its listing, `MODEL_ID`), a plan's (its record). No vendor id
+   seen fails it: Anthropic's, OpenAI's, Google's (`models/...`), OpenRouter's and
+   Fireworks' (`accounts/.../models/...`) ids have no space or non-ASCII character. A
+   space-free string can still spell words, but no space, sentence break or right-to-left
+   text: the same bound every key's model already has. An `agent.json` that held a model with
+   a space is refused until it is corrected, saying why; the stage's starter files name no
+   model.
 
-- **Inside the app's words: none left.** The run's error was the one (5 above); the run's
-  `code`, engine and model are the object's.
-- **Drawn as their own data, not inside the app's words, and not yet isolated:** a run's
-  result in its said bubble (the agent's reply, in its own block, which bidi cannot cross);
-  a room message's `body` and a board row's `collection`, `row_id` and `head` (an agent
-  writes them through its tools), each inline beside the app's small "from" or "by" words;
-  and file and folder names in the listings, file history and the save and remove
-  confirmations (`say(...)`), which the sync can bring from the VM. One fix covers them: a
-  shared drawing for VM-writable data (isolated, its format characters written out) used at
-  every such site. It is owed below, as its own change: it touches every listing in the app,
-  not this PR's events.
-- **Owner notices naming an agent's own files' text** (`launch.ts` `mcp_server_dropped`'s
-  server name and host, `definition_command_dropped`'s command): written by the owner or a
-  full-grant agent in `mcp.json` and `hooks.json`, so VM-writable under a full grant. Owed
-  below with their bound, as this PR's rule says (never a VM string the owner cannot derive
-  from data).
-- **Bounded by data already:** the sign-in's URL and code (`signins.ts`, held to the
-  record's `signinShape`: its pinned page and a device code), shown as a link and a `<code>`;
-  agent names (`AGENT_ID`, ASCII); a device's own name, drawn as "A computer calling itself"
-  its name in bold, from the device, not the VM.
+**Every string in `doors/app/` from a run, an agent, a room, the board or a file that the
+app interpolates into its own words** (searched 2026-11-29, every `${...}` and text child in
+`app.js`, `view.js`, `api.js`, `connected.js` and `signed-in.js`):
+
+| Where | String | Source | Bound |
+|---|---|---|---|
+| state line, said bubble (`runWhy`) | a run's `error` | the engine's error text, the VM's | drawn as a fact (5) |
+| state line, `modelLine` | a run's or preview's `engine` | a record id | closed set (`RECORD`) |
+| state line, `modelLine` | a run's or preview's `model` | the agent file, a key's listing, a plan's record | ASCII model id, held at write (6) |
+| state line, said bubble, history | a run's `state`, `code` | the object | closed sets |
+| `modelLine` | a preview's `refused` | the object's refusal, which can name an agent's file | drawn as a fact (this PR) |
+| `modelLine` | a preview's `source` | a connection's display name | the owner's own, or its vendor's at connect: not a run's |
+| file view | `Not shown here, <why>:` and the file's path | `why` the doors'; the path a file's, which the sync can bring | the path drawn as a fact (this PR) |
+| save and version confirmations (`say`, `confirmed`) | the file's path | a file's | drawn as a fact (this PR) |
+| `Files in <dir>` | the folder | a file's, or the hash | drawn as a fact (this PR) |
+| `You and <agent>`, `Delete <agent>` on the agent page, links | an agent id | `AGENT_ID`, ASCII | held at write |
+| history line `<when>: <op> by <writer>` | a version's `op`, `writer` | the object (a closed op, a principal id) | the object's |
+| board `by <writer>`, room `from <sender>` | a writer's, a sender's id | the object (principal ids) | the object's |
+| a held call's card (`Act:`, `At:`, `In conversation:`) | `act`, `door`, `conversation` | the object's held request (an act and door of its closed sets, its id) | the object's |
+| `Allowed once: its run resumes (<run>)` | a run id | the object | the object's |
+| sign-in panel | the vendor's URL host, the code | the runner's `ta.signin`, rebuilt from the record's `signinShape` (`signins.ts`) | held to the record |
+| apps screen, held registration cards (`Applied:`, `Declined:`, `Saved.`, `Turned off`, `Delete`, `Deleted`), and the card's `Gets its mail by:`, `Recipe:`, `Space:` | a main agent's `display_name`, `recipe_id`, `delivery_method`, `command_center_id` | an outside app's registration, applied by the owner | printable, any script: owed (`fix/app-outside-names`) |
+| apps and devices screens (`Disconnected`, `may connect again`, `Turned off`, `Paired`, `Refused`, `Remove`, `Removed`, `started by`) | an outside client's name, a device's name | the outside app, the device | printable, any script: owed (`fix/app-outside-names`) |
+| `signed-in.js` (`The sign-in was not finished (<error>)`, a reason sentence) | the redirect's `error` and `error_description` | the link's query, anyone's | owed (`fix/app-outside-names`) |
+
+None of the owed rows' strings is a run's or its VM's. Their writers are outside apps the
+owner connected, devices the owner pairs, and a link's query. Their fields are held only to
+printable text at write, so each needs its own research (Fact 14) to choose between holding
+it to a shape at write, as the model now is, and drawing it as a fact. They are on the apps,
+devices and sign-in screens, not the run surfaces this PR changes.
+
+**Drawn as their own data, beside the app's words but not isolated** (owed,
+`fix/app-vm-text`):
+
+- a run's result, in its own said bubble: the agent's reply, in its own block, which bidi
+  cannot cross;
+- a room message's `body` and a board row's `collection`, `row_id` and `head`, which an agent
+  writes through its tools, each inline beside the app's small "from" or "by" words;
+- file and folder names in the listings, which the sync can bring from the VM.
+
+One fix covers them all: one shared drawing (`factsShown`'s isolation without its cut) at
+every such site.
+
+**Owner notices naming an agent's own files' text** (`launch.ts` `mcp_server_dropped`'s
+server name and host, `definition_command_dropped`'s command): written in `mcp.json` and
+`hooks.json` by the owner or a full-grant agent, so VM-writable. Owed
+(`fix/owner-notice-agent-text`).
 
 **What a run's VM can put before the owner through `ta.sync_unnamed`, and its bound.**
 
@@ -136,8 +177,12 @@ carrying text the VM wrote.
   which can pass `NOTICES_KEPT`; accepted as above) (`fix/sync-unnamed-notice` if #5878
   merges first, else `untangle/record-instructions`). Done (#5880): #5878 merged first.
 - [ ] The app draws every VM-writable string it shows as its own data (a run's result, room
-  bodies, board rows, file and folder names in listings, history and confirmations) through
+  bodies, board rows, file and folder names in listings) through
   one isolating drawing, its format characters written out (`fix/app-vm-text`).
+- [ ] The app puts no outside app's, device's or link's text inside its own words: a main
+  agent's registration fields, an outside client's and a device's name, and `signed-in.js`'s
+  `error` and `error_description`, each held to a shape at write or drawn as a fact
+  (`fix/app-outside-names`).
 - [ ] The owner's `mcp_server_dropped` and `definition_command_dropped` notices name no text
   from an agent's own files the owner cannot derive from data, and are bounded by data
   (`fix/owner-notice-agent-text`).

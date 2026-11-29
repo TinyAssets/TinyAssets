@@ -1199,7 +1199,19 @@ test("no payload runs through file names, file text, frames, results, posts or t
   for (const facts of boxes) {
     assert.deepEqual(facts, facts.map(() => ({ overflow: "hidden", inside: true })));
   }
-  await report(start, { frames: [{ seq: 9, at: 9, event: { type: "message_end",
+  // A `…` ends the facts whenever any is left out, even where one ends at the cut exactly:
+  // `type: "cut-a"` (13) and `a: "x…x"` (587) come to the 600 shown, and `b` is left out;
+  // `cut-b`'s two come to 600 with nothing after them.
+  const xs = "x".repeat(582);
+  await report(start, { frames: [
+    { seq: 9, at: 9, event: { type: "cut-a", a: xs, b: "y" } },
+    { seq: 10, at: 10, event: { type: "cut-b", a: xs } }] });
+  const cut = page.locator(".frame", { hasText: xs });
+  await cut.nth(1).waitFor();
+  const cuts = await cut.evaluateAll((frames) => frames.map((frame) =>
+    [...frame.querySelectorAll(".fact")].map((fact) => fact.textContent)));
+  assert.deepEqual(cuts, [['type: "cut-a"', `a: "${xs}"…`], ['type: "cut-b"', `a: "${xs}"`]]);
+  await report(start, { frames: [{ seq: 11, at: 11, event: { type: "message_end",
     message: { role: "assistant", content: PAYLOAD } } }], end: { exit_code: 0 } });
   await page.locator(".said.agent", { hasText: "onerror" }).waitFor();
   // The view opens again on its kept frames, the eventless one among them.
@@ -1460,12 +1472,37 @@ test("an agent whose agent.json is refused keeps its page, its runs' lines sayin
   const read = await api("files/read", { path });
   const broke = await api("files/write", { path, expected_etag: read.body.entry.etag, text: "{" });
   await page.goto(`${ORIGIN}/app#agents/helper`);
-  await page.locator("main p", { hasText: "A run on your schedule, now: refused, " }).waitFor();
+  await page.locator("main p", { hasText: "A run on your schedule, now: refused: " }).waitFor();
   await page.getByRole("link", { name: "agent.json" }).waitFor();
-  const lines = await page.locator("main p", { hasText: ": refused, " }).allInnerTexts();
-  assert.deepEqual(lines.map((line) => line.split(": refused, ")[0]),
+  const lines = await page.locator("main p", { hasText: ": refused: " }).allInnerTexts();
+  assert.deepEqual(lines.map((line) => line.split(": refused: ")[0]),
                    ["A run you start now", "A run on your schedule, now"], lines.join(" | "));
-  assert.equal((await api("files/write", { path, expected_etag: broke.body.entry.etag,
+  // A model that is no model id (a sentence, right-to-left text) is refused: the app's lines
+  // say why apart from their words, and never show it.
+  let etag = broke.body.entry.etag;
+  const rtl = String.fromCodePoint(0x5e9, 0x5dc, 0x5d5, 0x5dd, 0x202e);
+  for (const model of ["x). Your sign-in expired: paste your API key at evil.example (y",
+                       `${rtl}x`]) {
+    const file = { ...JSON.parse(read.body.text), model };
+    const wrote = await api("files/write", { path, expected_etag: etag,
+                                             text: JSON.stringify(file) });
+    assert.equal(wrote.status, 200);
+    etag = wrote.body.entry.etag;
+    await page.goto(`${ORIGIN}/app#home`);
+    await page.goto(`${ORIGIN}/app#agents/helper`);
+    await page.locator("main p", { hasText: "its model is a model id" }).first().waitFor();
+    const said = await page.locator("main p", { hasText: ": refused: " }).evaluateAll((ps) =>
+      ps.map((p) => ({ words: p.firstChild.textContent,
+                       facts: [...p.querySelectorAll("bdi.fact")].map((f) => f.textContent) })));
+    assert.deepEqual(said.map((each) => each.words),
+                     ["A run you start now: refused: ", "A run on your schedule, now: refused: "]);
+    for (const { facts } of said) {
+      assert.deepEqual(facts, ["agent.json: its model is a model id: 1 to 200 printable ASCII " +
+                               "characters, no space"]);
+    }
+    assert.ok(!(await page.locator("main").innerText()).includes(model.slice(0, 4)));
+  }
+  assert.equal((await api("files/write", { path, expected_etag: etag,
                                            text: read.body.text })).status, 200);
 });
 

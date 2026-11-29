@@ -21,6 +21,7 @@
 import { isHookKind, type HookKind, TOOL_MATCHER } from "./acts.ts";
 import { RUN_CAPABILITIES, type RunCapability } from "./capabilities.ts";
 import { keyed, object, whole } from "./checks.ts";
+import { MODEL_ID } from "./model-record.ts";
 import { ABILITIES_DIR, AGENTS_DIR, SKILLS_DIR } from "./paths.ts";
 import { Refusal } from "./refusal.ts";
 import { AGENT_ID, CREDENTIAL_NAME, isPrintable } from "./text.ts";
@@ -185,9 +186,10 @@ export function agentFile(text: string): AgentFile {
   if (typeof engine !== "string" || !RECORD.test(engine)) {
     refuse(name, "its engine is a source record's id, or auto");
   }
-  if (model !== undefined && (typeof model !== "string" || model.length < 1
-                              || model.length > 256 || !isPrintable(model))) {
-    refuse(name, "its model is 1 to 256 printable characters");
+  // A model id as every vendor's listing names one (`MODEL_ID`): a run's model is shown in the
+  // owner's app inside its own words, and a full grant's runs may write this file.
+  if (model !== undefined && (typeof model !== "string" || !MODEL_ID.test(model))) {
+    refuse(name, "its model is a model id: 1 to 200 printable ASCII characters, no space");
   }
   if (!Array.isArray(scopes) || new Set(scopes).size !== scopes.length
       || !scopes.every((scope) => (RUN_CAPABILITIES as readonly unknown[]).includes(scope))) {

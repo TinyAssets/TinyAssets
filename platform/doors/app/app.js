@@ -449,7 +449,9 @@ async function agents(arg) {
 
 /** What `who`, a run of an agent, would be given now (`agent/model`): where, or why none. */
 function modelLine(who, preview) {
-  return h("p", { class: "muted" }, "refused" in preview ? `${who}: refused, ${preview.refused}`
+  // A refusal can name a file of the agent's (`agent_file_invalid`), so it is drawn apart.
+  return h("p", { class: "muted" }, "refused" in preview
+    ? [`${who}: refused: `, factsShown([preview.refused])]
     : `${who}: ${preview.engine} (${preview.model}) on ${preview.source}.`);
 }
 
@@ -630,7 +632,8 @@ async function edit(box, path, after, fresh = false) {
   if (!fresh) {
     const read = await call("files/read", { path });
     if (read.text === null) {
-      fill(box, h("p", { class: "muted" }, `${path} is not shown here: ${read.why}.`), kept);
+      fill(box, h("p", { class: "muted" }, `Not shown here, ${read.why}: `,
+                  factsShown([path])), kept);
       await versions(kept, path);
       return;
     }
@@ -648,7 +651,7 @@ async function edit(box, path, after, fresh = false) {
       throw new Error("The file changed since you opened it. Open it again to see the new text.");
     }
     etag = written.entry.etag;
-    say(`Saved ${path}.`);
+    say("Saved.", "good", factsShown([path]));
     await Promise.all([after(), versions(kept, path)]);
   }, report)), kept);
   if (!fresh) {
@@ -673,15 +676,16 @@ async function versions(box, path) {
                  "read or restored from this version again; another version with the same " +
                  "content keeps its own. This cannot be undone.", "Remove it", async () => {
                await call("files/redact", { path, version: c.version });
-               say(`Removed that version's content from ${path}.`);
+               say("Removed that version's content from the file:", "good", factsShown([path]));
                await again();
              }, report, { class: "danger" })))),
        next === null ? null : h("p", { class: "muted" }, "Older versions are not listed here."),
-       older.length === 0 ? null : confirmed("Remove older versions", `Remove every version ` +
-         `of ${path} but the current one, listed or not? This cannot be undone.`, "Remove them",
-       async () => {
+       older.length === 0 ? null : confirmed("Remove older versions", ["Remove every version " +
+         "of the file but the current one, listed or not? This cannot be undone. ",
+                                                                       factsShown([path])],
+       "Remove them", async () => {
          await call("files/purge", { path });
-         say(`Removed every older version of ${path}.`);
+         say("Removed every older version of the file:", "good", factsShown([path]));
          await again();
        }, report, { class: "danger" }));
 }
@@ -1254,7 +1258,7 @@ async function data(arg) {
            `in ${account.usage.entries} files and folders.`),
          h("p", { class: "muted" }, MISSING.export)),
        h("section", {},
-         h("h2", {}, `Files in ${dir}`),
+         h("h2", {}, "Files in ", factsShown([dir])),
          parent !== null && dir !== "/workspace"
            ? h("p", {}, h("a", { href: `#data/${encodeURIComponent(parent)}` }, "Up a folder")) : null,
          entries.length === 0 ? h("p", { class: "muted" }, "Empty.")

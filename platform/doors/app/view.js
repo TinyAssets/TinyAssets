@@ -283,18 +283,22 @@ function inert(text) {
 /**
  * Text the run or its VM wrote (a frame's facts, a run's error), as the app shows it after
  * its own words: each part in its own isolated, clipped element (`bdi.fact`, `app.css`),
- * every format character written out, all cut together at `FACTS_SHOWN`. So nothing the VM
- * wrote can reorder, restyle, paint over or push out the app's words (round 8, R8-1).
+ * every format character written out, all cut together at `FACTS_SHOWN`, a `…` ending the
+ * last shown whenever any of it is left out. So nothing the VM wrote can reorder, restyle,
+ * paint over or push out the app's words (round 8, R8-1).
  */
 export function factsShown(parts) {
+  const all = parts.map((each) => [...inert(each)]);
   let left = FACTS_SHOWN;
   const shown = [];
-  for (const part of parts.map((each) => [...inert(each)])) {
-    if (left <= 0) {
+  for (const [at, part] of all.entries()) {
+    const rest = part.length >= left;
+    const more = part.length > left || (rest && at < all.length - 1);
+    shown.push(h("bdi", { class: "fact" },
+                 `${part.slice(0, left).join("")}${more ? "…" : ""}`));
+    if (rest) {
       break;
     }
-    shown.push(h("bdi", { class: "fact" },
-                 part.length > left ? `${part.slice(0, left).join("")}…` : part.join("")));
     left -= part.length;
   }
   return shown;
