@@ -60,7 +60,7 @@ in the bytes they take, a message has one recipient (the key holds it), the mail
 are within the ledger's ceilings rather than reserved out of them, and a grant's scopes are
 counted in bytes.
 
-**The worst case that ships is 4,648,269,725.5 bytes, 46.48% of the 10 GB: 351.7 MB under
+**The worst case that ships is 4,646,047,435.5 bytes, 46.46% of the 10 GB: 354.0 MB under
 half** (the sum of every term and the runtime's rows, `owner/guards/limits-audit.test.ts`).
 The rooms as rows (`rooms`, `room_members`, and `archive_purges` by room; owner migration 19,
 `untangle-2026-11/shapes.md`) take 27.2 MB of it at `maxRooms`.
@@ -336,7 +336,8 @@ bound lets the oldest go, the asker's own at its share, so none is refused for r
 | `contract/src/limits.ts` `QUEUE_ROWS` | 256 | inputs waiting for their conversations | one more refused `run_inputs_full` until a run settles | technical ceiling | The 10 GB: each waits as a `runs` row beside its input. Share: what waits at once: inputs waiting for their conversation's live run, within `QUEUE_BYTES`. |
 | `contract/src/limits.ts` `QUEUE_BYTES` | 6 MiB | the waiting inputs' bytes | as above | technical ceiling | The 10 GB: guard term `run_inputs`. Share: what waits at once, 9.8 MB: what the guard left under the half when it was sized, with every raise then proposed applied (`contract/src/limits.ts`). |
 | `contract/src/limits.ts` `ENGINE_SIGNINS` | 64 | sign-ins kept, an engine's at each place it signs in at (the owner's sandbox, a device) | a report past it fails loudly | technical ceiling | Guard term `engine_signins`. Share: one a thing another bound counts: one row an engine record at each place, past every CLI record at the sandbox; a device's rows are counted with the devices (`untangle/device-door`). |
-| `contract/src/limits.ts` `SIGNIN_LIST_CHARS` | 256 characters | a client's sandbox's signed-in engines | a longer report refused | technical ceiling | Inside `sandbox_leases`. |
+| `contract/src/limits.ts` `CLIENT_SIGNINS` | 256 | outside clients' sandboxes' sign-ins kept, a client's engine each, past its lease and gone with its grant | a report past it fails loudly (`client_signins_full`) | technical ceiling | Guard term `client_signins`. Share: one a thing another bound counts: a few engines that sign in for each client whose own sandbox signed in. |
+| `contract/src/limits.ts` `SIGNIN_LIST_CHARS` | 256 characters | the platform's sandbox's signed-in engines, comma-joined | a longer report refused | technical ceiling | Inside `platform_signins`; a client's sandbox's sign-ins are `client_signins` rows since migration 38. |
 | `contract/src/limits.ts` `SIGNIN_URL_MAX` | 8,000 characters | the vendor's sign-in URL a sign-in shows | a longer one refused, the sign-in ended `refused` | technical ceiling | RFC 9110 section 4.1: senders and recipients support URIs of at least 8,000 octets. Inside `sandbox_signins`. |
 | `contract/src/limits.ts` `SIGNIN_CODE_MAX` | 16 characters | the device code a sign-in shows | a longer one refused, the sign-in ended `refused` | technical ceiling | RFC 8628 section 6.1 keeps device codes short (8 recommended); every record's shape is within 16. |
 | `contract/src/limits.ts` `RUN_CONNECTORS_CHARS` | 2,048 characters | a run grant's connectors, as JSON | never reached: a grant holds distinct ids of the owner's live connections, which `maxConnections` bounds (the owner-bound guard holds their JSON within it); past it the grant's write fails loudly | technical ceiling | Inside `run_grants` (migration 22). |

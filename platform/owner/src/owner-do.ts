@@ -138,7 +138,7 @@ import { type CloseKind, OWNERS_SOCKET, Relay, relayDoors, type SocketState } fr
 import { DeviceLink, Devices, devicesDoors, type DeviceState, NOT_DEVICE } from "./devices";
 import { Sockets } from "./sockets";
 import { LINK_PING, LINK_PONG } from "../../contract/src/device";
-import { agentsAt, placeRung, RUN_ENDED, Runs, runsDoors } from "./runs";
+import { agentsAt, placeHeldRung, placeRung, RUN_ENDED, Runs, runsDoors } from "./runs";
 import { PostGate } from "../../contract/src/run-events";
 import { TICKET_REFUSED } from "../../contract/src/socket-shape";
 import { Tickets } from "./tickets";
@@ -765,6 +765,8 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
         return;  // an erased owner: nothing is made here again
       }
       await write(() => migrate(storage, MIGRATIONS));
+      // This code may be a new deploy's, whose records and orders may place a held run now.
+      await write(() => placeHeldRung(storage.sql));
       // From here on, a unit that writes (not a quiet one) marks the owner changed for the
       // nightly manifest.
       this.#gate.onChange((sql) => {

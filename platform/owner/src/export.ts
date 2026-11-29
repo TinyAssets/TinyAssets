@@ -233,6 +233,8 @@ export const NOT_EXPORTED: Readonly<Record<string, string>> = Object.freeze({
   socket_tickets: "single-use socket ticket hashes",
   run_grants: "a live run's grant and its secret's hash",
   sandbox_leases: "the sandbox leases' token hashes",
+  client_signins: "an outside client's sandbox's sign-ins, presence only, which its runner " +
+    "reports again at its next run there",
   file_space: "the bucket namespace, the wrapped data key, and counters the triggers keep",
   file_intents: "uploads in flight, not yet a file",
   file_shares: "counters the schema's triggers derive",

@@ -380,8 +380,6 @@ export interface SandboxLease {
    * (`Launcher.reapply`). Null while it owes none.
    */
   readonly narrowed_at: number | null;
-  /** The engines its own runner last reported signed in inside it (a client's sandbox's). */
-  readonly signins: readonly string[];
 }
 
 /**
@@ -399,7 +397,7 @@ type LeaseRow = {
   egress_token: string; sync_token: string; runner_token: string;
   network_generation: number | null; network_pending: number | null;
   network_tried_at: number | null; network_tried_generation: number | null;
-  narrowed_at: number | null; signins: string;
+  narrowed_at: number | null;
 };
 
 function leaseOf(row: LeaseRow): SandboxLease {
@@ -409,8 +407,7 @@ function leaseOf(row: LeaseRow): SandboxLease {
            network_generation: row.network_generation, network_pending: row.network_pending,
            network_tried_at: row.network_tried_at,
            network_tried_generation: row.network_tried_generation,
-           narrowed_at: row.narrowed_at,
-           signins: row.signins === "" ? [] : row.signins.split(",") };
+           narrowed_at: row.narrowed_at };
 }
 
 /** A lease's row, and its tokens, are live while its renewal has not lapsed. */
@@ -2325,19 +2322,6 @@ export class Files {
       this.#endUploads(leaseId as string);
       return { released: true };
     });
-  }
-
-  /**
-   * In a unit: the engines signed in inside the live lease `leaseId`'s sandbox, as its own
-   * runner reports them; the ones signed in before. Dies with the lease: a login lives in its
-   * sandbox and is never copied to another.
-   */
-  leaseSignins(leaseId: string, engines: readonly string[]): string[] {
-    const before = this.#sql.exec<{ signins: string }>(
-      "SELECT signins FROM sandbox_leases WHERE lease_id = ?", leaseId).one().signins;
-    this.#sql.exec("UPDATE sandbox_leases SET signins = ? WHERE lease_id = ?",
-                   [...engines].sort().join(","), leaseId);
-    return before === "" ? [] : before.split(",");
   }
 
   /**

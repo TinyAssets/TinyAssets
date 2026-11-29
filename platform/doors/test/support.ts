@@ -445,10 +445,6 @@ export async function grantsOf(owner: string) {
 }
 
 /**
- * `owner`'s `main` agent defined as `file`, as its app writes it in its session, once the
- * owner's starter seed (its own `main` among it), which its sign-in began, has landed.
- */
-/**
  * The owner's own choice, in its app session, that a key runs any agent whenever no plan can
  * take its run (`places.metered.fallback`, ADR-040 decision 2): a key never runs unchosen.
  */
@@ -465,6 +461,10 @@ export async function letKeysRun(app: { access_token: string; session: string })
   }
 }
 
+/**
+ * `owner`'s `main` agent defined as `file`, as its app writes it in its session, once the
+ * owner's starter seed (its own `main` among it), which its sign-in began, has landed.
+ */
 export async function defineMain(owner: string, app: { access_token: string; session: string },
                                  file: Record<string, unknown>): Promise<void> {
   await until(async () => (await ownDoor(owner, "starterReceipts"))

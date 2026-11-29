@@ -3012,10 +3012,13 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
   // platform's line for room among E2B's sandboxes, which rings the owner (`sandboxRung`);
   // `place`, no place it may use can take it now, rung when what could place it changes
   // (`placeRung`). Made again as 36 made it, its triggers and indexes with it; each waiting
-  // row's choice is dropped, as it is chosen again at its turn. A run held for a place is rung
-  // by the schema itself, by every write that can change where a run may go: the owner's
-  // policy (its places table), a sign-in reported signed in at a place, a client's sandbox's
-  // sign-ins, a connection made active, and the control record kept (its sign-in switches),
+  // row's choice is dropped, as it is chosen again at its turn. An outside client's sandbox's
+  // sign-ins are kept past its lease (`client_signins`, one row a client and engine, as its
+  // runner last reported it, gone with the client's grant), as that sandbox keeps its logins,
+  // in place of its lease's list (`sandbox_leases.signins`, dropped). A run held for a place
+  // is rung by the schema itself, by every write that can change where a run may go: the
+  // owner's policy (its places table), a sign-in reported signed in in the owner's sandbox or
+  // a client's, a connection made active, and the control record kept (its sign-in switches),
   // so no module that writes one has to remember the runs. Exported, its lines change, so no
   // generation from before is brought forward (`RUNS_UNPLACED`).
   Object.freeze([
@@ -3108,8 +3111,18 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
       "1 BEGIN UPDATE runs SET held = NULL WHERE held = 'place'; END",
     "CREATE TRIGGER runs_rung_by_signin_again AFTER UPDATE OF signed_in ON engine_signins " +
       "WHEN NEW.signed_in = 1 AND OLD.signed_in = 0 BEGIN UPDATE runs SET held = NULL WHERE held = 'place'; END",
-    "CREATE TRIGGER runs_rung_by_lease_signins AFTER UPDATE OF signins ON sandbox_leases " +
-      "WHEN NEW.signins != OLD.signins BEGIN UPDATE runs SET held = NULL WHERE held = 'place'; END",
+    "CREATE TABLE client_signins (client TEXT NOT NULL CHECK (length(client) = 64), engine " +
+      "TEXT NOT NULL CHECK (length(engine) BETWEEN 1 AND 64), signed_in INTEGER NOT NULL " +
+      "CHECK (signed_in IN (0, 1)), checked_at REAL NOT NULL, changed_at REAL NOT NULL, " +
+      "PRIMARY KEY (client, engine)) WITHOUT ROWID",
+    "CREATE TRIGGER client_signins_full BEFORE INSERT ON client_signins WHEN (SELECT COUNT(*) " +
+      "FROM client_signins) >= 256 BEGIN SELECT RAISE(ABORT, 'client_signins_full: 256 " +
+      "sign-ins are known'); END",
+    "ALTER TABLE sandbox_leases DROP COLUMN signins",
+    "CREATE TRIGGER runs_rung_by_client_signin AFTER INSERT ON client_signins WHEN " +
+      "NEW.signed_in = 1 BEGIN UPDATE runs SET held = NULL WHERE held = 'place'; END",
+    "CREATE TRIGGER runs_rung_by_client_signin_again AFTER UPDATE OF signed_in ON " +
+      "client_signins WHEN NEW.signed_in = 1 AND OLD.signed_in = 0 BEGIN UPDATE runs SET held = NULL WHERE held = 'place'; END",
     "CREATE TRIGGER runs_rung_by_connection AFTER UPDATE OF status ON connections WHEN " +
       "NEW.status = 'active' AND OLD.status != 'active' BEGIN UPDATE runs SET held = NULL WHERE held = 'place'; END",
     "CREATE TRIGGER runs_rung_by_control AFTER INSERT ON control_kept " +

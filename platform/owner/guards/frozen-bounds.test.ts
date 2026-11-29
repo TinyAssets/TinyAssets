@@ -190,6 +190,8 @@ export const SPELLED: Readonly<Record<string, readonly Place[]>> = Object.freeze
                        (n) => ` inputs or ${n} bytes wait already`),
   ENGINE_SIGNINS: TRIGGER("engine_signins_full", (n) => `FROM engine_signins) >= ${n} BEGIN`,
                           (n) => `'engine_signins_full: ${n} sign-ins are known'`),
+  CLIENT_SIGNINS: TRIGGER("client_signins_full", (n) => `FROM client_signins) >= ${n} BEGIN`,
+                          (n) => `'client_signins_full: ${n} sign-ins are known'`),
   SIGNIN_LIST_CHARS: [...TABLE("sandbox_leases", (n) => `length(signins) <= ${n} `),
                       ...TABLE("platform_signins", (n) => `length(engines) <= ${n} `)],
   SIGNIN_URL_MAX: TABLE("sandbox_signins", (n) => `url IS NULL OR length(url) <= ${n})`),
@@ -250,7 +252,7 @@ export const SPELLED: Readonly<Record<string, readonly Place[]>> = Object.freeze
  * - 1000 the open model calls' bound, twice in migration 1's `model_reservations_open`, whose
  *   table migration 26 drops: frozen text, as a dropped table's other statements are.
  */
-const SHARED: Values = Object.freeze({ 16: 10, 35: 1, 36: 13, 64: 299, 256: 11, 1000: 6,
+const SHARED: Values = Object.freeze({ 16: 10, 35: 1, 36: 13, 64: 301, 256: 11, 1000: 6,
                                        1024: 7, 2048: 1, 4096: 356 });
 
 /**
@@ -478,7 +480,7 @@ describe("the owner's frozen bounds", () => {
       }
     }
     // Every place of every bound, the products of two counted with each.
-    expect(places).toBe(733);
+    expect(places).toBe(735);
   });
 
   it("see a bound changed without its SQL, a place more or less, or a number left over", () => {

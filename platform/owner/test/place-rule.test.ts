@@ -12,14 +12,17 @@ import { writeControl } from "../../ci/fixtures";
 import { CONTROL_KEY } from "../../contract/src/control";
 import { AGENTS_DIR } from "../../contract/src/paths";
 import { SANDBOX_NOT_LAST } from "../../contract/src/placement";
-import type { SandboxStart } from "../../contract/src/sandbox";
+import type { Binding } from "../../contract/src/binding";
+import { SANDBOX_WAITING, type SandboxStart } from "../../contract/src/sandbox";
 import { PLACE_WAITING, PREFERENCE_UNMET, type RunReceipt, SOURCE_MOVED } from "../src/runs";
 import { gated, type Gated } from "./gateway-support";
+import { MCP, MUSE, signedIn } from "./ledger-support";
 import {
   defineAgent, keyPin, meteredFallback, ownerPlaces, ownerRun, ownerWaits, recorder,
   runBinding, runnerBinding, runnerSandbox, startOf,
 } from "./runs-support";
 import { drainDue, failure, signinRecord } from "./support";
+import { OPEN_RECORD, scripted } from "./runs-support";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -59,6 +62,23 @@ async function lanePass(r: Gated): Promise<void> {
   await r.stub.fileMkdir(r.bind(), { path: `/workspace/d-${crypto.randomUUID()}`,
                                      expected_etag: null });
   await drainDue(r.stub);
+}
+
+/** Muse admitted on a full grant: an outside client of the owner's, its sandbox its own. */
+async function fullClient(r: Gated): Promise<Binding> {
+  const client = r.bind({ origin: MUSE, source: MCP, authenticated_at: signedIn() });
+  await r.stub.outsideAgents(client);
+  const { revision } = (await r.stub.grantList(r.bind())).clients
+    .find((entry) => entry.client === MUSE.client)!;
+  await r.stub.grantSet(r.session(), { client: MUSE.client, source: "mcp", mode: "full",
+                                       scopes: [], expected_revision: revision, name: "Muse" });
+  return client;
+}
+
+/** A run of the owner's `main` asked by the outside client `client`. */
+function clientRun(r: Gated, client: Binding, id: string): Promise<RunReceipt> {
+  return r.stub.agentSubmit({ ...client, control: OPEN_RECORD },
+                            { message: "hi", client_send_id: id });
 }
 
 /** `run` as it stands now. */
@@ -231,6 +251,88 @@ describe("the owner's metered choices", () => {
       await defineAgent(r.stub, r.bind(), name, { engine: "auto", scopes: [] });
       await ownerWaits(r.stub, r.bind(), name);
     }
+  });
+});
+
+describe("a run held waiting", () => {
+  it("settles held for a place or for the line when the owner cancels it, or when its " +
+     "client's grant is revoked", async () => {
+    const r = await gated();
+    await r.connect("sk-good");
+    // The plan signed in, its run ended: no sandbox is live.
+    const plan = await claudePlan(r);
+    await r.stub.runEvents(runnerBinding(r, plan), { frames: [], end: { exit_code: 0 } });
+    const held = async (run: RunReceipt) =>
+      (await r.sql("SELECT held FROM runs WHERE id = ?", run.run_id))[0]!["held"];
+    // Held for a place: work that needs the owner's own files.
+    await defineAgent(r.stub, r.bind(), "desk", { ...CLAUDE, needs: ["tinyassets", "local"] });
+    await defineAgent(r.stub, r.bind(), "queued", CLAUDE);
+    const place = await ownerWaits(r.stub, r.bind(), "desk");
+    expect(await held(place)).toBe("place");
+    // Held for the line: E2B had no room for its sandbox.
+    await scripted(r.stub, { answer: { started: false, code: SANDBOX_WAITING } });
+    const line = await r.stub.agentSubmit(r.bind(), { message: "x", client_send_id: "line-1",
+                                                      agent_id: "queued" });
+    expect(line).toMatchObject({ state: "waiting", code: SANDBOX_WAITING });
+    expect(await held(line)).toBe("line");
+    await scripted(r.stub, { answer: { started: true } });
+    for (const run of [place, line]) {
+      expect(await r.stub.agentCancel(r.bind(), { run_id: run.run_id }))
+        .toMatchObject({ state: "failed", code: "cancelled" });
+      expect(await held(run)).toBeNull();
+    }
+    // A client's run held for the line (on the owner's key, by its fallback) and one held for
+    // a place (its own sandbox's sign-ins not known, no key let): the revoke settles both.
+    await defineAgent(r.stub, r.bind(), "main", { engine: "auto", scopes: [] });
+    const client = await fullClient(r);
+    await meteredFallback(r.stub, r.bind());
+    await scripted(r.stub, { answer: { started: false, code: SANDBOX_WAITING } });
+    const clientLine = await clientRun(r, client, "c-line");
+    expect(await held(clientLine)).toBe("line");
+    await scripted(r.stub, { answer: { started: true } });
+    await ownerPlaces(r.stub, r.bind(), (places) => ({ ...places, metered: {} }));
+    const clientPlace = await clientRun(r, client, "c-place");
+    expect(await held(clientPlace)).toBe("place");
+    await r.stub.grantRevoke(r.bind(), { client: MUSE.client });
+    expect(await r.sql("SELECT state, code, held FROM runs WHERE client = ? ORDER BY seq",
+                       MUSE.client)).toEqual(Array(2).fill({ state: "failed", code: "revoked",
+                                                             held: null }));
+  });
+
+  it("runs an outside client's auto run on the sign-in its own sandbox reported, past that " +
+     "sandbox's lease, and says so when none is known there", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", { engine: "auto", scopes: [] });
+    const client = await fullClient(r);
+    // No sign-in of its sandbox known, and no key let: it waits, the owner told why and how a
+    // run can try one there.
+    const unknown = await clientRun(r, client, "c-0");
+    expect(unknown).toMatchObject({ state: "waiting", code: PLACE_WAITING });
+    expect((await told(r, PLACE_WAITING)).at(-1)).toBe(
+      `main waits for a place that can run it: no plan is known signed in inside ${
+        MUSE.client}'s sandbox (its runner reports them only while a run is there; an engine ` +
+      "its agent.json names is tried there, and its start checks it).");
+    await r.stub.agentCancel(r.bind(), { run_id: unknown.run_id });
+    // A run on the owner's key, by its fallback, opens the client's sandbox, whose runner
+    // reports the Claude login inside it; the run ends and the lease with it.
+    await r.connect("sk-good");
+    await meteredFallback(r.stub, r.bind());
+    const keyed = await clientRun(r, client, "c-1");
+    expect(keyed).toMatchObject({ credential: "api_key" });
+    const start = await startOf(r.stub, keyed.run_id);
+    await r.stub.signinReport(runnerSandbox(r, start), {
+      signins: [{ engine: "claude-code", signed_in: true }] });
+    await r.stub.runEvents(runnerBinding(r, start), { frames: [], end: { exit_code: 0 } });
+    expect(await r.sql("SELECT authority FROM sandbox_leases WHERE authority != 'owner'"))
+      .toEqual([]);
+    // With no key let and no lease live, its next run takes the sign-in its sandbox keeps.
+    await ownerPlaces(r.stub, r.bind(), (places) => ({ ...places, metered: {} }));
+    const planned = await clientRun(r, client, "c-2");
+    expect(planned).toMatchObject({ engine: "claude-code", credential: "vendor_login" });
+    expect((await startOf(r.stub, planned.run_id)).authority).toBe(MUSE.client);
+    // Gone with the client's grant.
+    await r.stub.grantRevoke(r.bind(), { client: MUSE.client });
+    expect(await r.sql("SELECT client FROM client_signins")).toEqual([]);
   });
 });
 

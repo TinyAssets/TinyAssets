@@ -42,13 +42,13 @@ import {
   ACTION_CARD_BYTES, ARGUMENTS_CHARS, AUTHORITY_CHARS, CHUNK_BYTES, COMMAND_CENTER_MAX,
   CONNECTION_BLOB_MAX, CONVERSATION_ID_CHARS, CONVERSATIONS_KEPT, CURSOR_CHARS,
   DOORBELL_BLOB_CHARS, EGRESS_JSON_MAX,
-  EGRESS_PATH_MAX, ENGINE_SIGNINS, ERROR_BYTES, IMAGE_MAX, INBOUND_ROUTE_MAX, INBOUND_SECRET_MAX,
+  CLIENT_SIGNINS, EGRESS_PATH_MAX, ENGINE_SIGNINS, ERROR_BYTES, IMAGE_MAX, INBOUND_ROUTE_MAX, INBOUND_SECRET_MAX,
   INPUT_BYTES, KEY_NAME_MAX, LOG_BYTES, LOG_ROW_BYTES, MANIFEST_PARTS, MAX_PATH_BYTES,
   MESSAGE_ID_CHARS, MODEL_RECORD_MAX, MODELS_JSON_MAX, NATIVE_ID_CHARS, NOTICE_DETAIL,
   PART_ENTRY, PLACE_BYTES, PLACE_CHARS,
   QUEUE_BYTES, QUEUE_ROWS, RESULT_BYTES, RUN_CONNECTORS_CHARS, RUN_ID_CHARS, SCHEDULE_ID_CHARS,
   SCHEDULES_KEPT,
-  SCOPES_JSON_MAX, SEGMENT_ENTRY, SIGNIN_CODE_MAX, SIGNIN_LIST_CHARS,
+  SCOPES_JSON_MAX, SEGMENT_ENTRY, SIGNIN_CODE_MAX,
   SIGNIN_URL_MAX, SOCKET_TICKETS, SPEND_KEPT, SUBSCRIPTIONS_PER_AGENT,
 } from "../../contract/src/limits";
 import {
@@ -593,11 +593,10 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
                        runs_waiting: key(NUMBER), runs_settled: key(NUMBER, NUMBER) } },
     // The sandbox leases: one an authority, opened only for a live run.
     sandbox_leases: { rows: RUNS_CEILING,
-                      bytes: ROW + 64 + 32 + 8 + 128 + 16 + 3 * 64 + 8 + SIGNIN_LIST_CHARS
-                        + 16 + 5 * NUMBER,
+                      bytes: ROW + 64 + 32 + 8 + 128 + 16 + 3 * 64 + 8 + 16 + 5 * NUMBER,
                       by: "RUNS_CEILING, each its authority, lease id, epoch, holder, " +
-                        "times, three token hashes, network generation, its sandbox's " +
-                        "own signed-in engines (visible ASCII), its readable set's digest, " +
+                        "times, three token hashes, network generation, its readable set's " +
+                        "digest, " +
                         "the re-apply out, its retry clock and generation, and the narrowing " +
                         "it owes and since when" },
     // The vendor's own sign-ins in progress: one a sandbox, each holding that sandbox's lease, so
@@ -621,6 +620,9 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
     // Each engine's sign-in as the runner reports it: presence, times and models, no secret.
     engine_signins: { rows: ENGINE_SIGNINS, bytes: ROW + 64 + PLACE_CHARS + 16,
                       by: "ENGINE_SIGNINS, each its engine and place (visible ASCII)" },
+    // Each outside client's sandbox's sign-in, as its runner reports it: presence and times.
+    client_signins: { rows: CLIENT_SIGNINS, bytes: ROW + 64 + 64 + 1 + 16,
+                      by: "CLIENT_SIGNINS, each its client and engine (visible ASCII)" },
     run_grants: { rows: RUNS_CEILING,
                   bytes: ROW + 4 * STAMP_CHARS + ORIGIN_CHARS + 512 + 128 + 64
                     + RUN_CONNECTORS_CHARS,

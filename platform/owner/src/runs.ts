@@ -190,8 +190,6 @@ export interface LiveLease {
   readonly lease_id: string;
   readonly epoch: number;
   readonly expires_at: number;
-  /** The engines its own runner reported signed in inside its sandbox. */
-  readonly signins?: readonly string[];
 }
 
 /** A lease the admission opened: its two tokens, for the start that configures the sandbox. */
@@ -667,15 +665,24 @@ export function runMeter(sql: OwnerStorage["sql"]): RunMeter {
 }
 
 /**
+ * In a unit: every run held for a place (`held` `place`) looked at again at the lane's next
+ * pass. The schema rings them itself on each write that can change where a run may go
+ * (migration 38's triggers); what is not a row rings here: an agent's `agent.json`
+ * (`placeRung`), and the object's start, whose code (a record's verdicts, the platform's
+ * orders) may be a new deploy's.
+ */
+export function placeHeldRung(sql: OwnerStorage["sql"]): void {
+  sql.exec("UPDATE runs SET held = NULL WHERE held = 'place'");
+}
+
+/**
  * The agents' own files' reaction (`FileReaction`, the files' table): an agent's `agent.json`
- * written or gone looks again at every run held for a place (`held` `place`), as what its
- * work `needs` may have changed. The schema rings them itself for every other write that can
- * change where a run may go (migration 38's triggers).
+ * written or gone rings every run held for a place, as what its work `needs` may have changed.
  */
 export function placeRung(storage: OwnerStorage): FileReaction {
   return (path) => {
     if (agentOfFile(path) !== null) {
-      storage.sql.exec("UPDATE runs SET held = NULL WHERE held = 'place'");
+      placeHeldRung(storage.sql);
     }
   };
 }
@@ -1277,18 +1284,14 @@ export class Runs {
         // (`untangle/place-unattended`).
         return [];
       }
-      // An outside client's sandbox's sign-ins are known while its lease lives, as its own
-      // runner reported them; the owner's own sandbox's, from each engine's last report.
-      const lease = client ? this.#host.lease(now, authority) : null;
-      const reported = client ? null : this.signins("sandbox");
+      // The sandbox's sign-ins, each engine's as that sandbox's own runner last reported it:
+      // the owner's own sandbox's, or an outside client's, never another's.
+      const reported = client ? this.clientSignins(authority) : this.signins("sandbox");
       return [{
         place: "sandbox", kind: "sandbox", room: this.#sandboxFor(authority, tiers, now),
-        signedIn: new Map(reported === null
-          ? (lease?.signins ?? []).map((engine) => [engine, 0] as const)
-          : reported.filter((signin) => signin.signed_in)
-            .map((signin) => [signin.engine, signin.changed_at] as const)),
-        known: (engine) => reported === null ? lease !== null
-          : reported.some((signin) => signin.engine === engine),
+        signedIn: new Map(reported.filter((signin) => signin.signed_in)
+          .map((signin) => [signin.engine, signin.changed_at] as const)),
+        known: (engine) => reported.some((signin) => signin.engine === engine),
       }];
     });
     const pin = policy?.sources?.[agent] ?? null;
@@ -1381,6 +1384,10 @@ export class Runs {
             `engine there${alone}`
           : pin !== null ? `the plan it is pinned to (${pin.source}) is not signed in there, or ` +
             `may not run there${alone}`
+          : client && !places.some((spot) => spot.signedIn.size > 0)
+            ? `no plan is known signed in inside ${authority}'s sandbox${alone} (its runner ` +
+              "reports them only while a run is there; an engine its agent.json names is tried " +
+              "there, and its start checks it)"
           : `no plan you connected runs it in the sandbox${alone}${metered
             ? ", nor a key you let it use (a key may list only models an agent names)" : ""}`
         : `no ${kind === "main_push" ? "" : "pull-only "}main agent of yours takes runs yet`);
@@ -1422,6 +1429,38 @@ export class Runs {
       .toArray()
       .map((row) => ({ engine: row.engine, signed_in: row.signed_in === 1,
                        checked_at: row.checked_at, changed_at: row.changed_at }));
+  }
+
+  /**
+   * Every engine's sign-in inside the outside client `client`'s own sandbox, as its runner
+   * last reported it: kept past its lease, as that sandbox keeps its logins, and gone with the
+   * client's grant (`endClient`). A login is never copied between sandboxes. A read.
+   */
+  clientSignins(client: string): SignIn[] {
+    return this.#sql.exec<{ engine: string; signed_in: number; checked_at: number;
+                            changed_at: number }>(
+      "SELECT engine, signed_in, checked_at, changed_at FROM client_signins WHERE client = ? " +
+        "ORDER BY engine", client)
+      .toArray()
+      .map((row) => ({ engine: row.engine, signed_in: row.signed_in === 1,
+                       checked_at: row.checked_at, changed_at: row.changed_at }));
+  }
+
+  /**
+   * In a unit: the report of `engine`'s sign-in inside `client`'s own sandbox (its record's
+   * `status_argv`, run there); whether it lapsed (was signed in, now is not).
+   */
+  reportClientSignin(client: string, engine: string, signedIn: boolean, now: number):
+      { lapsed: boolean } {
+    const before = this.#sql.exec<{ signed_in: number }>(
+      "SELECT signed_in FROM client_signins WHERE client = ? AND engine = ?", client, engine)
+      .toArray()[0];
+    this.#sql.exec("INSERT INTO client_signins (client, engine, signed_in, checked_at, " +
+                     "changed_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (client, engine) DO UPDATE " +
+                     "SET signed_in = excluded.signed_in, checked_at = excluded.checked_at, " +
+                     "changed_at = CASE WHEN signed_in = excluded.signed_in THEN changed_at " +
+                     "ELSE excluded.changed_at END", client, engine, signedIn ? 1 : 0, now, now);
+    return { lapsed: before?.signed_in === 1 && !signedIn };
   }
 
   /**
@@ -1524,8 +1563,9 @@ export class Runs {
                                      epoch: number | null; mail: string | null;
                                      agent: string }>(
       "UPDATE runs SET state = ?, code = CASE WHEN cancel_requested = 1 AND ? = 'failed' " +
-        "THEN 'cancelled' ELSE ? END, exit_code = ?, settled_at = ? WHERE id = ? " +
-        `AND ${UNSETTLED} RETURNING conversation, lease_id, epoch, mail, agent`, state, state,
+        "THEN 'cancelled' ELSE ? END, exit_code = ?, settled_at = ?, held = NULL WHERE " +
+        `id = ? AND ${UNSETTLED} RETURNING conversation, lease_id, epoch, mail, agent`, state,
+      state,
       code, exitCode, now, runId).toArray();
     if (settled.length === 0) {
       return false;
@@ -1691,6 +1731,7 @@ export class Runs {
       this.settle(row.id, "failed", "revoked", null, now);
     }
     this.#sql.exec("DELETE FROM run_schedules WHERE client = ?", client);
+    this.#sql.exec("DELETE FROM client_signins WHERE client = ?", client);
     return ended.filter((row) => row.state !== "waiting").map((row) => row.id);
   }
 

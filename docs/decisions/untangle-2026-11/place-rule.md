@@ -88,23 +88,49 @@ found before each mechanism was built (Fact 14), the design chosen from it, and 
    run that its turn still cannot place goes back to its hold, and the lane goes on.
 6. **Owner migration 38** remakes `runs`: `source`, `credential` and `place` are null together,
    only while a run waits or once one is settled from waiting; `held` (`line`, `place`)
-   replaces `sandbox_wait`; and seven triggers ring `place` holds on the writes above. The
-   agent's file rings through `placeRung`, the files' reaction. A restore of an older
+   replaces `sandbox_wait`, and every settle clears it in the same update (a run settled from
+   its hold is held by nothing: corrected after review 6102629477, whose cancel of a held run,
+   or a revoke of a client with one, failed the table's check); and its triggers ring `place`
+   holds on the writes above. An outside client's sandbox's sign-ins are kept past its lease
+   (`client_signins`, at most `CLIENT_SIGNINS`, gone with the client's grant) in place of the
+   lease row's list (`sandbox_leases.signins`, dropped), as that sandbox keeps its logins.
+   What is not a row rings in code (`placeHeldRung`): an agent's file (`placeRung`, the files'
+   reaction) and the object's start, whose code may be a new deploy's. A restore of an older
    generation is refused (`RUNS_UNPLACED`), before real data.
 7. **The receipt, the preview and the notices name the place.** A waiting receipt's credential
    and place are null and its engine is `auto`, the source its turn chooses: the doors' version
    before reads `engine` as a string (the deploy's handed guard), and `auto` is what it means
-   until then; the preview is
-   `{ engine, model, source, place }` or `{ waits }`; `model_chosen` names the place; an agent
+   until then; the preview is `{ engine, model, source, place }` or `{ waits }`; `model_chosen` names the place; an agent
    moved onto a subscription it did not run on before is announced once
    (`source_moved`: "Your research agent now runs on your claude-code plan, in your sandbox.").
 8. **The starter's steer per place** (version 13): a sandbox is the last place, so before work
-   that would open one the agent offers it without (their AI app's own agent, their computer,
-   the door's tools alone); their plans run before any key, which runs only by their choice;
+   that would open one the agent offers it without (their AI app's own agent, their computer
+   once it is paired to take runs, the door's tools alone); their plans run before any key, which runs only by their choice;
    where its runs go is their policy, which it asks for with `policy_propose`. The `schedule`
    skill's "When it cannot run" says `place_waiting`.
-9. **The owner app** says the place on its preview line, the wait in words
-   (`place_waiting`), and a dash for a waiting run's engine. The rest of the app is PL9's.
+9. **The owner app** says the place on its preview line and the wait in words
+   (`place_waiting`). The rest of the app is PL9's.
+10. **What holds a run for a place, and what rings it** (after review 6102629477, which found
+    a client's run with no ring that could ever change its answer). Every reason the rule gives
+    has a write that can change the answer, and that write rings the hold:
+    - No plan signed in at the owner's sandbox: a sign-in reported in there
+      (`engine_signins`, the hosted sign-in flow or a run's runner).
+    - No plan known signed in inside a client's sandbox: a sign-in reported in there
+      (`client_signins`), which its runner reports at any run of it, a run on a key the owner
+      lets it use, or a run of an engine its `agent.json` names, which is tried there; the
+      notice names both ways.
+    - A plan switched off: the control record the object keeps changing (and the lane is
+      synced for it).
+    - No key allowed, a key pin to a key not connected, a pin to a plan not signed in, places
+      or orders with none that fits: the owner's policy (the trigger on `owner_policy`), a
+      connection made active, or the sign-in rings above.
+    - Its work's `needs` no place it may use can meet: the agent's `agent.json` (`placeRung`)
+      or the policy.
+    - A record's verdict (unattended use at a place) or the platform's orders: a deploy, which
+      rings at the object's start.
+    - A device or a vendor's own agent as the only fitting place: none yet; their places
+      (`untangle/device-runner`, `untangle/place-unattended`) bring their rings.
+    A run held for the line (`line`) is rung by the platform's line (`sandboxRung`), as before.
 
 **Against the founder's direction (2026-11-28).** Subscriptions before keys, always: the
 ranking's groups and the rule's acceptability. A key runs only by the owner's stored choice:
@@ -119,15 +145,19 @@ sandbox-last check, with the main places' hand-off PL7's.
   reads as where the run will go, and for a device-only agent it would say the sandbox.
 - **Rings in each module that writes what places a run.** A hidden link every new writer
   would have to know of; the triggers sit in the migration beside the column they clear.
-- **Dropping the try of a named engine whose sign-in is not known.** A client's sandbox forgets
-  its sign-ins with its lease, so its plan runs would wait for a report that only a run makes.
+- **Dropping the try of a named engine whose sign-in is not known.** A sandbox's sign-ins are
+  known only once its runner reports them, so a client's first plan run would wait for a
+  report that only a run there makes.
+- **Trying every plan blind in a sandbox whose sign-ins are not known.** It opens a sandbox to
+  fail `signin_required` for each one that is not there, and a fresh owner on a key alone would
+  meet that failure where the rule tells them why the run waits and which key could take it.
 - **Main places that take a run now with no hand-off.** A run "placed" where nothing takes it.
 
 ## What the recorders show, and why each differs
 
-- **rpc, rv:** the export header's schema is 38 (migration 38, after #5877's 37); a waiting run's receipt has no
-  credential or place and its engine is `auto`; the preview's answer names the place, or why it
-  waits.
+- **rpc, rv:** the export header's schema is 38 (migration 38, after #5877's 37); a waiting
+  run's receipt has no credential or place and its engine is `auto`; the preview's answer names
+  the place, or why it waits. `client_signins` and the dropped lease list are not exported.
 - **rv:** runs that waited for a source with a key and no owner choice now wait
   (`place_waiting`); their notices and the starter's version 13.
 - **wire:** unchanged: no door's answer changes its shape, and no doors route is added.
