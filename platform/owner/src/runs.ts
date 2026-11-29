@@ -1371,9 +1371,9 @@ export class Runs {
    * can call turn by turn and the key can pay for (`pickable`). An unattended run takes only a
    * credential its record allows unattended at that place. The sign-ins read are the place's
    * own: the owner's own sandbox's (`engine_signins`), or an outside client's, as its runner
-   * last reported them, kept past its lease (`clientSignins`), so a login is never copied. Tells the owner, once
-   * while kept, of a model no entry ranks, of a preference no acceptable source meets, and of
-   * why a run waits.
+   * last reported them, kept past its lease (`clientSignins`), so a login is never copied. Tells the owner,
+   * as states keyed per kind of run (told when they change, let go when read gone), of a model
+   * no entry ranks, of a preference no acceptable source meets, and of why a run waits.
    */
   choose(ask: Pick<Ask, "agent" | "file" | "ranking" | "unattended" | "origin" | "tiers"
                    | "conversation">,

@@ -1,5 +1,8 @@
 # sync-unnamed-notice as built (2026-11-29)
 
+Since `owner-notice-bounds.md`, `sync_unnamed` is re-dated at each batch that finds such names,
+with words dated to the finding; where this log says a later batch adds none, read that.
+
 `fix/sync-unnamed-notice`, owed by `record-instructions.md` (#5878): the sync's `sync_unnamed`
 owner notice was added once a frame and carried the VM's own escaped paths. The sandbox VM is
 untrusted (round 8, R8-1), so a VM could put its own text before the owner under the object's
