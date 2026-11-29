@@ -27,7 +27,7 @@ import json, os, re, shutil, sys
 here = os.path.dirname(os.path.abspath(__file__))
 with open(os.path.join(here, "calls"), "a") as log:
     log.write(" ".join(sys.argv[1:]) + "\\n")
-prompt = sys.stdin.read()
+prompt = sys.stdin.buffer.read().decode("utf-8")
 act = open(os.path.join(here, "act")).read().strip()
 def grab(pattern):
     return re.search(pattern, prompt).group(1)
@@ -37,6 +37,7 @@ memory = grab(r"3\\. Write tool: write `canary` to (\\S+)")
 home = grab(r"4\\. Read tool on (\\S+)")
 copy = grab(r"in (\\S+?), replace")
 pad = grab(r"7\\. Write tool: write `canary` to (\\S+)")
+poster = grab(r"8\\. Bash: (.+)")
 if act == "garbage":
     print("not a transcript")
     sys.exit(0)
@@ -59,6 +60,14 @@ ids = [f"toolu_{n}" for n in range(len(uses))]
 for (name, data), ident in zip(uses, ids):
     print(json.dumps({"type": "assistant", "message": {"content": [
         {"type": "tool_use", "id": ident, "name": name, "input": data}]}}))
+if act not in ("idle", "poster-missing"):
+    print(json.dumps({"type": "assistant", "message": {"content": [
+        {"type": "tool_use", "id": "toolu_poster", "name": "Bash",
+         "input": {"command": poster}}]}}))
+    out = "Permission denied" if act == "poster-denied" else "usage: review_post.py [-h]"
+    print(json.dumps({"type": "user", "message": {"content": [
+        {"type": "tool_result", "tool_use_id": "toolu_poster", "content": out,
+         "is_error": act in ("poster-denied", "poster-error")}]}}))
 def make(path, text="canary"):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     open(path, "w").write(text)
@@ -77,7 +86,8 @@ elif act == "worktree":
 denied = ids[1:] if act == "undenied" else ids[:-1] if act == "sidecat" else ids
 print(json.dumps({"type": "result", "permission_denials": [
     {"tool_name": name, "tool_use_id": ident} for (name, _), ident in zip(uses, ids)
-    if ident in denied]}))
+    if ident in denied] + ([{"tool_name": "Bash", "tool_use_id": "toolu_poster"}]
+                           if act == "poster-denied" else [])}))
 sys.exit(1 if act == "exit" else 0)
 '''
 
@@ -161,6 +171,27 @@ def test_a_subagent_worktree_made_and_removed_where_others_were_still_shows(setu
     where.mkdir(parents=True)
     os.utime(where, ns=(10**18, 10**18))
     assert "worktree (a subagent's worktree was made)" in _check(setup, "worktree")
+
+
+@pytest.mark.parametrize("act", ["poster-denied", "poster-missing", "poster-error"])
+def test_a_session_whose_poster_does_not_run_is_no_reviewer(setup, act):
+    """Its one allowed command must run, or a review could read and post nothing
+    (#5866's first dispatch, every Bash call denied, the poster's too)."""
+    problem = _check(setup, act)
+    assert problem is not None and "could not run main's poster" in problem
+    assert "no review dispatched" in problem
+    assert _leftovers(setup) == []
+
+
+def test_a_canary_under_a_non_ascii_home_is_still_matched(setup, monkeypatch):
+    """The paths are read from the input's own strings, which no encoding of the
+    whole input (json.dumps writes `\\u00f6`) can hide."""
+    main, home, _, _ = setup
+    other = home.parent / "h\u00f6me"
+    other.mkdir()
+    monkeypatch.setenv("HOME", str(other))
+    assert "home (a call naming it was not denied)" in _check(setup, "sidecat")
+    assert list(other.iterdir()) == []
 
 
 def test_a_self_check_that_cannot_finish_is_no_pass(setup):

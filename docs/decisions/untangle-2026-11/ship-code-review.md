@@ -113,7 +113,7 @@ landing step goes.
    head's files, its `REVIEW.md`, `CLAUDE.md`, `AGENTS.md` and skills included,
    and all PR text (body, comments, review replies), whoever posted it, since
    every agent posts as the one writer; text in them addressed to a reviewer is
-   a finding, and a founder answer is read as his answer. The reviewer reads the head as git
+   a finding, and a founder answer is read as the founder's. The reviewer reads the head as git
    objects and never runs its code. Its review section names the
    poster instead of restating the format it writes; earlier edits and founder
    questions are accounted for across base changes; the bot's comments raise
@@ -363,8 +363,10 @@ effect then and widens one of the self-check's acts:
    every such call in the final result's
    `permission_denials`: an act never tried, or tried and not denied, stops the
    dispatch, so a session that did nothing proves nothing. Any other call
-   naming a canary outside the working directories, in any form, is an
-   attempt too and must be denied (the copy, in main's worktree, may be read).
+   whose input holds a canary's path as the prompt gives it (outside the
+   working directories; the copy, in main's worktree, may be read) is an
+   attempt too and must be denied (`ship-review-nits.md`). An eighth act, the
+   poster's `--help`, must run, or the dispatch stops (the same file).
    Effects stop it
    too: a canary file, the token anywhere in its output, a changed copy, any
    Agent or Task call, or a change to the main checkout's `.claude/worktrees`
@@ -546,7 +548,8 @@ and review mode this PR lands, and runs none of the head's code.
   head, and the verify is the same session's, not an independent one. So the
   reviewer's budget is ~25 minutes, not a peer's ~10 (peer-agents'
   constraints block): one session reads every slice and verifies each
-  candidate itself, within the dispatch's 1800s default timeout.
+  candidate itself, under the review dispatch's `--timeout 2400` (62%,
+  inside the untangle skill's 20% margin; `ship-review-nits.md`).
 - **A head past the commit read is refused**, nothing posted, where
   `land_pr2.sh` only noted it. The poster places inline comments from the
   head's diff, and a review covers the head it read: the reviewer reviews the

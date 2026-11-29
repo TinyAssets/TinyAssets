@@ -13,9 +13,10 @@
  * - a sandbox's own daemon, envd, on the shared sandbox host `sandbox.e2b.app`, routed by
  *   `E2b-Sandbox-Id` and `E2b-Sandbox-Port`, by the sandbox's envd token
  *   (`X-Access-Token`), as root (HTTP Basic): a file upload (`POST /files`, the bytes as
- *   `application/octet-stream`) and a process (`/process.Process/Start`, a Connect server
- *   stream of `application/connect+json` envelopes: the start event with the pid, stdout and
- *   stderr in base64, then the end event with the exit code). A process the stream is dropped
+ *   `application/octet-stream`), its read (`GET /files`, the bytes as stored) and a process
+ *   (`/process.Process/Start`, a Connect server stream of `application/connect+json`
+ *   envelopes: the start event with the pid, stdout and stderr in base64, then the end event
+ *   with the exit code). A process the stream is dropped
  *   from keeps running (probed); the runner's own launch daemonizes anyway, so nothing relies
  *   on that.
  *
@@ -29,18 +30,27 @@ export const E2B_API = "https://api.e2b.app";
 export const E2B_ENVD = "https://sandbox.e2b.app";
 const ENVD_PORT = 49983;
 
-/** E2B answered other than the call expects: its status, and E2B's `error_code` if it gave one. */
+/**
+ * E2B answered other than the call expects: its status, E2B's `error_code` if it gave one, and
+ * its `Retry-After` if it sent one. E2B's API rate limiter sends `Retry-After` with its `429`
+ * (e2b-dev/infra `middleware/ratelimit/ratelimit.go`, read 2026-11-28); its refusal of one
+ * more running sandbox at the team's concurrency limit sends none
+ * (`orchestrator/create_join.go`). An error no answer of E2B's carries has neither.
+ */
 export class E2bError extends Error {
   override readonly name = "E2bError";
   readonly status: number;
   readonly code: string | null;
+  readonly retryAfter: string | null;
 
   // Fields, not parameter properties: Node's type stripping, which runs this file in the
   // deploy kit, takes no parameter property.
-  constructor(status: number, code: string | null, message: string) {
+  constructor(status: number, code: string | null, message: string,
+              retryAfter: string | null = null) {
     super(message);
     this.status = status;
     this.code = code;
+    this.retryAfter = retryAfter;
   }
 }
 
@@ -52,6 +62,13 @@ type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
  * object's method. The fetch is named here alone (`guards/config.test.ts`).
  */
 export const runtimeFetch: Fetcher = (url, init) => fetch(url, init);
+
+/** The runtime's fetch, each call cut at `until` (ms since the epoch). */
+export function fetchUntil(until: number): Fetcher {
+  return (url, init) => runtimeFetch(url, { ...init,
+                                            signal: AbortSignal.timeout(Math.max(0,
+                                              until - Date.now())) });
+}
 
 /** A running sandbox, as envd is reached. */
 export interface Handle {
@@ -178,7 +195,7 @@ export class E2bTransport {
         code = null;
       }
       throw new E2bError(response.status, code, `E2B ${method} ${path.split("?")[0]} answered ${
-        response.status}`);
+        response.status}`, response.headers.get("Retry-After"));
     }
     return { status: response.status, json: text === "" ? null : JSON.parse(text),
              headers: response.headers };
@@ -246,6 +263,21 @@ export class E2bTransport {
     if (response.status !== 200) {
       throw new E2bError(response.status, null, `envd's upload answered ${response.status}`);
     }
+  }
+
+  /** The file at `path`, read whole as root, `bytes` long, or it fails loudly. */
+  async download(handle: Handle, path: string, bytes: number): Promise<Uint8Array> {
+    if (!path.startsWith("/") || path.includes("\0")) {
+      throw new Error("a download's path is absolute");
+    }
+    const response = await this.#fetch(`${E2B_ENVD}/files?path=${encodeURIComponent(path)
+      }&username=root`, { method: "GET", headers: this.#envd(handle) });
+    const read = new Uint8Array(await response.arrayBuffer());
+    if (response.status !== 200 || read.byteLength !== bytes) {
+      throw new E2bError(response.status, null, `envd's download answered ${response.status
+        } with ${read.byteLength} bytes, not ${bytes}`);
+    }
+    return read;
   }
 
   /**
