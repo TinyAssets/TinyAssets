@@ -122,6 +122,9 @@ ChatGPT, Claude Code and Gemini follow it at their next connection.
   session at their next connection, and Claude.ai chat still drops server instructions
   (anthropics/claude-ai-mcp#93), at the dark redeploy.
 
+`agent-definition-door.md`'s owed live check that Claude.ai's prompt picker shows `agent` waits
+on anthropics/claude-ai-mcp#333 as well: Claude.ai shows no custom connector's prompts [2].
+
 ## Sources
 
 All read 2026-11-29.
