@@ -67,19 +67,28 @@ function equal(a: string, b: string): boolean {
   return left.byteLength === right.byteLength && crypto.subtle.timingSafeEqual(left, right);
 }
 
-/** The owner's binding for the request's bearer key whose secret matches its entry, or null. */
-export async function presentedKey(env: DoorsEnv, request: Request):
-    Promise<Bound<AccountBinding> | null> {
+/**
+ * The request's bearer key whose secret matches its directory entry: its id and entry, or
+ * null. What the key opens is its owner's object's to say: an API key's grant (`/api`,
+ * `/mcp`), or a paired device's row (`device.ts`).
+ */
+export async function verifiedKey(env: DoorsEnv, request: Request):
+    Promise<{ keyId: string; entry: KeyEntry } | null> {
   const token = bearer(request);
   const parsed = token === null ? null : parseKey(token);
   if (parsed === null) {
     return null;
   }
   const entry = await readKey(env, parsed.keyId);
-  if (entry === null || !equal(entry.h, sha256Hex(parsed.secret))) {
-    return null;
-  }
-  return bindApiKey(env, parsed.keyId, entry);
+  return entry === null || !equal(entry.h, sha256Hex(parsed.secret)) ? null
+    : { keyId: parsed.keyId, entry };
+}
+
+/** The owner's binding for the request's bearer key whose secret matches its entry, or null. */
+export async function presentedKey(env: DoorsEnv, request: Request):
+    Promise<Bound<AccountBinding> | null> {
+  const key = await verifiedKey(env, request);
+  return key === null ? null : bindApiKey(env, key.keyId, key.entry);
 }
 
 function keyId(value: unknown): string {
@@ -90,7 +99,7 @@ function keyId(value: unknown): string {
 }
 
 /** The directory's entry for the owner's key, null when absent; another owner's is not found. */
-async function ownEntry(env: DoorsEnv, owner: string, id: string): Promise<KeyEntry | null> {
+export async function ownEntry(env: DoorsEnv, owner: string, id: string): Promise<KeyEntry | null> {
   const entry = await readKey(env, id);
   if (entry !== null && entry.o !== owner) {
     throw new Refusal("not_found", "API key not found");
@@ -127,11 +136,25 @@ export async function mintKey(env: DoorsEnv, { binding, stub }: Bound, request: 
            scopes: row.scopes };
 }
 
+/**
+ * The owner's API key `id`, its directory entry or null: refused not found unless the object
+ * holds it as one of its API keys, so a paired device's key (`device.ts`), which shares the
+ * directory's `k:` entries, is never revoked or deleted here.
+ */
+async function ownApiKey(env: DoorsEnv, { binding, stub }: Bound, id: string):
+    Promise<KeyEntry | null> {
+  const entry = await ownEntry(env, binding.owner, id);
+  if (!(await stub.keyList(binding)).keys.some((key) => key.key_id === id)) {
+    throw new Refusal("not_found", "API key not found");
+  }
+  return entry;
+}
+
 /** Revoke the owner's key: the object first, then the directory entry. */
 export async function revokeKey(env: DoorsEnv, { binding, stub }: Bound, request: unknown):
     Promise<{ key_id: string; revoked: boolean }> {
   const id = keyId((request as { key_id?: unknown } | null)?.key_id);
-  const entry = await ownEntry(env, binding.owner, id);
+  const entry = await ownApiKey(env, { binding, stub }, id);
   const done = await stub.grantRevoke(binding, { client: apiKeyOrigin(id).client });
   if (!done.revoked && entry === null) {
     throw new Refusal("not_found", "API key not found");
@@ -146,7 +169,7 @@ export async function revokeKey(env: DoorsEnv, { binding, stub }: Bound, request
 export async function deleteOwnKey(env: DoorsEnv, { binding, stub }: Bound, request: unknown):
     Promise<{ key_id: string; deleted: boolean }> {
   const id = keyId((request as { key_id?: unknown } | null)?.key_id);
-  const entry = await ownEntry(env, binding.owner, id);
+  const entry = await ownApiKey(env, { binding, stub }, id);
   const client = apiKeyOrigin(id).client;
   await stub.grantRevoke(binding, { client });
   if (entry !== null) {

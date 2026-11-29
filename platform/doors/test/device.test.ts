@@ -1,0 +1,216 @@
+/**
+ * A paired device's door, through the doors and the real owner Worker, in workerd: the pairing
+ * by a device code the owner approves in the app, the device's key, its socket and presence,
+ * and its revoke (`doors/src/device.ts`, `owner/src/devices.ts`).
+ */
+import { beforeEach, describe, expect, it } from "vitest";
+
+import {
+  DEVICE_CLOSE, LINK_PING, LINK_PONG, PAIR_STATES, USER_CODE_ALPHABET,
+} from "../../contract/src/device";
+import { until } from "../../ci/workerd";
+import {
+  appPost, call, OPEN, serveFirstPartyDocument, setControl, signInApp, url,
+} from "./support";
+
+function owner(): string {
+  return `user_${crypto.randomUUID().replace(/-/g, "")}`;
+}
+
+let restore: () => void = () => undefined;
+
+beforeEach(async () => {
+  await setControl(OPEN);
+  restore();
+  restore = serveFirstPartyDocument();
+});
+
+type App = Awaited<ReturnType<typeof signInApp>>;
+
+/** A pairing the desktop app asks for on the owner's token (no session rides it). */
+async function pair(app: App, name = "Studio Mac") {
+  const response = await appPost("devices/pair", app.access_token, null, { name, os: "macos" });
+  expect(response.status).toBe(200);
+  return response.json<{ device_code: string; user_code: string; verification_uri: string;
+                         verification_uri_complete: string; expires_in: number;
+                         interval: number }>();
+}
+
+function poll(code: unknown): Promise<Response> {
+  return call(new Request(url("/device/token"), {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ device_code: code }) }));
+}
+
+async function answer(app: App, userCode: string, approve: boolean): Promise<Response> {
+  return appPost("devices/answer", app.access_token, app.session,
+                 { user_code: userCode, approve });
+}
+
+async function devices(app: App) {
+  const response = await appPost("devices", app.access_token, null, {});
+  expect(response.status).toBe(200);
+  return response.json<{ devices: { device_id: string; name: string; os: string;
+                                    present: boolean }[];
+                         pairings: { user_code: string; name: string; os: string }[] }>();
+}
+
+/** A device paired end to end: its key, as its poll was answered once. */
+async function paired(app: App, name?: string) {
+  const asked = await pair(app, name);
+  expect((await answer(app, asked.user_code, true)).status).toBe(200);
+  const claimed = await poll(asked.device_code);
+  expect(claimed.status).toBe(200);
+  return claimed.json<{ device_key: string; device_id: string; name: string }>();
+}
+
+function open(key: string): Promise<Response> {
+  return call(new Request(url("/device"), {
+    headers: { Upgrade: "websocket", Authorization: `Bearer ${key}` } }));
+}
+
+function link(response: Response) {
+  expect(response.status).toBe(101);
+  const ws = response.webSocket!;
+  const seen: string[] = [];
+  let closed: number | null = null;
+  ws.accept();
+  ws.addEventListener("message", (event) => seen.push(String(event.data)));
+  ws.addEventListener("close", (event) => {
+    closed = event.code;
+  });
+  return { ws, seen, closed: () => closed };
+}
+
+describe("a device's pairing", () => {
+  it("answers RFC 8628's shape, waits for the owner, and slows a poll that comes too soon",
+     async () => {
+    const app = await signInApp({ owner: owner() });
+    const asked = await pair(app);
+    expect(asked.user_code).toMatch(new RegExp(`^[${USER_CODE_ALPHABET}]{4}-[${
+      USER_CODE_ALPHABET}]{4}$`));
+    expect(asked.verification_uri).toMatch(/\/app#devices$/);
+    expect(asked.verification_uri_complete).toBe(`${asked.verification_uri}/${asked.user_code}`);
+    // Its own lifetime, read off its expiry as the answer was made: 900 s, less a second ticked.
+    expect([900, 899]).toContain(asked.expires_in);
+    expect(asked.interval).toBe(5);
+    // The owner's app shows what the device named itself beside the code it shows.
+    expect((await devices(app)).pairings).toEqual([
+      expect.objectContaining({ user_code: asked.user_code, name: "Studio Mac", os: "macos" })]);
+    const first = await poll(asked.device_code);
+    expect([first.status, await first.json()]).toEqual([400, { error: PAIR_STATES.pending }]);
+    expect(await (await poll(asked.device_code)).json()).toEqual({ error: PAIR_STATES.slow });
+  });
+
+  it("is approved only in the owner's session, and its key is handed once", async () => {
+    const app = await signInApp({ owner: owner() });
+    const asked = await pair(app);
+    // The desktop app's own token carries no session: it cannot approve its own pairing.
+    const unsessioned = await appPost("devices/answer", app.access_token, null,
+                                      { user_code: asked.user_code, approve: true });
+    expect(unsessioned.status).toBe(403);
+    // The code as the owner types it: lower case, its dash left out.
+    expect((await answer(app, asked.user_code.replace("-", "").toLowerCase(), true)).status)
+      .toBe(200);
+    const claimed = await poll(asked.device_code);
+    expect(claimed.status).toBe(200);
+    const device = await claimed.json<{ device_key: string; device_id: string; name: string }>();
+    expect(device.device_key).toMatch(/^ta_key_[0-9a-f]{16}_[A-Za-z0-9_-]{43}$/);
+    expect(device.name).toBe("Studio Mac");
+    expect(await (await poll(asked.device_code)).json())
+      .toEqual({ error: PAIR_STATES.expired });
+    expect((await devices(app)).devices).toEqual([expect.objectContaining({
+      device_id: device.device_id, name: "Studio Mac", os: "macos", present: false })]);
+    // A device's key is no API key: `/api` refuses it.
+    const api = await call(new Request(url("/api/v1/files/stat"), {
+      method: "POST", headers: { Authorization: `Bearer ${device.device_key}`,
+                                 "Content-Type": "application/json" },
+      body: JSON.stringify({ path: "/workspace" }) }));
+    expect(api.status).not.toBe(200);
+  });
+
+  it("is denied by the owner, and refuses a code that is not one", async () => {
+    const app = await signInApp({ owner: owner() });
+    const asked = await pair(app);
+    expect((await answer(app, asked.user_code, false)).status).toBe(200);
+    expect(await (await poll(asked.device_code)).json()).toEqual({ error: PAIR_STATES.denied });
+    expect(await (await poll(asked.device_code)).json()).toEqual({ error: PAIR_STATES.expired });
+    expect(await (await poll(`${asked.device_code}x`)).json())
+      .toEqual({ error: "invalid_grant" });
+    expect((await answer(app, "BBBB-BBBB", true)).status).toBe(404);
+  });
+});
+
+describe("a device's socket", () => {
+  it("attaches by the device's key, keeps it present, pongs without a frame of the object's, " +
+     "and is replaced by the device's next", async () => {
+    const app = await signInApp({ owner: owner() });
+    const device = await paired(app);
+    expect((await open("ta_key_0000000000000000_" + "a".repeat(43))).status).toBe(401);
+    const first = link(await open(device.device_key));
+    await until(() => first.seen.length > 0, "the attached frame");
+    expect(JSON.parse(first.seen[0]!)).toEqual({ v: 1, type: "attached",
+                                                 device_id: device.device_id,
+                                                 name: "Studio Mac", ping: LINK_PING, ping_s: 30 });
+    first.ws.send(LINK_PING);
+    await until(() => first.seen.includes(LINK_PONG), "the pong");
+    expect((await devices(app)).devices[0]!.present).toBe(true);
+    const second = link(await open(device.device_key));
+    await until(() => first.closed() !== null, "the older socket's close");
+    expect(first.closed()).toBe(DEVICE_CLOSE.replaced[0]);
+    // Anything but its ping closes it.
+    second.ws.send(JSON.stringify({ v: 1, type: "hello" }));
+    await until(() => second.closed() !== null, "the refused frame's close");
+    expect(second.closed()).toBe(DEVICE_CLOSE.frame[0]);
+  });
+
+  it("is closed by the device's revoke, after which its key opens nothing", async () => {
+    const app = await signInApp({ owner: owner() });
+    const device = await paired(app);
+    const socket = link(await open(device.device_key));
+    await until(() => socket.seen.length > 0, "the attached frame");
+    const revoked = await appPost("devices/revoke", app.access_token, null,
+                                  { device_id: device.device_id });
+    expect([revoked.status, await revoked.json()])
+      .toEqual([200, { device_id: device.device_id, revoked: true, runs: 0 }]);
+    await until(() => socket.closed() !== null, "the revoked socket's close");
+    expect(socket.closed()).toBe(DEVICE_CLOSE.revoked[0]);
+    expect((await open(device.device_key)).status).toBe(401);
+    expect((await devices(app)).devices).toEqual([]);
+    expect((await appPost("devices/revoke", app.access_token, null,
+                          { device_id: device.device_id })).status).toBe(404);
+  });
+
+  it("and an API key's revoke each take their own kind of key alone, touching nothing of the " +
+     "other's", async () => {
+    const app = await signInApp({ owner: owner() });
+    const device = await paired(app);
+    const minted = await (await appPost("keys", app.access_token, app.session,
+                                        { name: "laptop", scopes: [] }))
+      .json<{ key: string; key_id: string }>();
+    // A device's revoke of the API key's id, and the API key's routes of the device's id.
+    expect((await appPost("devices/revoke", app.access_token, null,
+                          { device_id: minted.key_id })).status).toBe(404);
+    for (const route of ["keys/revoke", "keys/delete"]) {
+      expect((await appPost(route, app.access_token, app.session,
+                            { key_id: device.device_id })).status).toBe(404);
+    }
+    // Both keys still open what they open.
+    const keyed = await call(new Request(url("/api/tools/agents_list"), {
+      method: "POST", headers: { Authorization: `Bearer ${minted.key}`,
+                                 "Content-Type": "application/json" }, body: "{}" }));
+    expect(keyed.status).toBe(200);
+    const socket = link(await open(device.device_key));
+    await until(() => socket.seen.length > 0, "the attached frame");
+    expect((await devices(app)).devices[0]!.present).toBe(true);
+  });
+
+  it("is refused for another owner's key, which revokes nothing there", async () => {
+    const mine = await signInApp({ owner: owner() });
+    const theirs = await signInApp({ owner: owner() });
+    const device = await paired(theirs);
+    expect((await appPost("devices/revoke", mine.access_token, null,
+                          { device_id: device.device_id })).status).toBe(404);
+    expect((await devices(theirs)).devices).toHaveLength(1);
+  });
+});

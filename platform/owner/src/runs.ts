@@ -1584,6 +1584,21 @@ export class Runs {
   }
 
   /**
+   * In a unit: every live run at `place` settled `unknown` with `code`, never replayed: its
+   * place is gone (a device revoked, ADR-040 decision 7), so what it did is not known. Their
+   * ids.
+   */
+  endPlace(place: string, code: string, now: number): string[] {
+    const ended = this.#sql.exec<{ id: string }>(
+      `SELECT id FROM runs WHERE place = ? AND ${LIVE} ORDER BY seq`, place).toArray()
+      .map(({ id }) => id);
+    for (const run of ended) {
+      this.settle(run, "unknown", code, null, now);
+    }
+    return ended;
+  }
+
+  /**
    * In a unit: every live run under the lease `leaseId` settled `failed` with `code` at once,
    * its grant gone, so its runner's next post is refused and stops its CLI; the lease given
    * back with the last unless a sign-in holds it. Their ids, to stop in the sandbox.

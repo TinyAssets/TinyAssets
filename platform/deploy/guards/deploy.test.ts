@@ -2002,7 +2002,7 @@ describe("the route record", () => {
         expect(text).not.toContain(secret);
       }
       // The plan says how to hand it back, and the summary holds the record too.
-      expect(work.plan).toContain(`record the zone's ${table.length} routes and the handover's 10 ` +
+      expect(work.plan).toContain(`record the zone's ${table.length} routes and the handover's 11 ` +
         "changes, the egress domain (none) and E2B's lifecycle webhook as this " +
         `run's route record in ${NAMESPACES["CONTROL"]}, before any change: hand back with --mode ` +
         "handback --record <this run's id>; the webhook it records: disabled");
@@ -2337,7 +2337,7 @@ describe("a handback run", () => {
     expect(work.plan).toEqual([
       HELD,
       `the route record ${KEY}: the zone's ${before.length} routes as run 7001 read them at ${
-        NOW.toISOString()}, and the handover's 10 changes`,
+        NOW.toISOString()}, and the handover's 11 changes`,
       `once the handback reads back as the record has it, delete ${KEY} from ${
         NAMESPACES["CONTROL"]}: the handback ends the handover it records (each copied into ` +
       "this run's job summary first)",
@@ -2349,7 +2349,8 @@ describe("a handback run", () => {
       "tinyassets-mcp-proxy",
       ...["mcp*", "api*", "app*"].map((path) =>
         `move the route ${HOST}/${path} from ${DOORS} back to tinyassets-mcp-proxy`),
-      ...["hooks/inbound/*", "hooks/e2b/*", "authorize*", "oauth/*", ".well-known/oauth-*"].map(
+      ...["device*", "hooks/inbound/*", "hooks/e2b/*", "authorize*", "oauth/*",
+          ".well-known/oauth-*"].map(
         (path) => `delete ${DOORS}'s route ${HOST}/${path}, which the handover added`),
       `delete the DNS record(s) the custom domain made, AAAA ${EGRESS_HOST} (100::), where ` +
       "the detach leaves them",
@@ -2569,7 +2570,7 @@ describe("a handback run", () => {
                                { CLOUDFLARE_API_TOKEN: "cf-token" });
     expect(w.events.slice(from).filter((event) => CHANGE.test(event)
       || event.startsWith("node canary"))).toEqual([]);
-    expect(work.plan).toHaveLength(15);
+    expect(work.plan).toHaveLength(16);
     expect(work.plan[2]).toBe(`E2B lifecycle webhook ${E2B_HOOK.url}: checked by the apply job ` +
                               "before any change");
     expect(w.logs.at(-1)).toBe("\nNothing was changed.");
@@ -5430,8 +5431,8 @@ describe("the edge kill", () => {
     expect(OUTSIDE.expression).toBe(`lower(http.host) eq "tinyassets.io" and (${
       ["/mcp", "/api", "/hooks/inbound/"].map(starts).join(" or ")})`);
     expect(ALL.expression).toBe(`(lower(http.host) eq "tinyassets.io" and (${
-      ["/mcp", "/api", "/app", "/hooks/inbound/", "/hooks/e2b/", "/authorize", "/oauth/",
-       "/.well-known/oauth-"].map(starts).join(" or ")})) or lower(http.host) eq ` +
+      ["/mcp", "/api", "/app", "/device", "/hooks/inbound/", "/hooks/e2b/", "/authorize",
+       "/oauth/", "/.well-known/oauth-"].map(starts).join(" or ")})) or lower(http.host) eq ` +
       `"egress.tinyassets.io"`);
     // A stage host's rules are its own, in lower case.
     expect(edgeRules(["/mcp*"], "Stage.tinyassets.io", "egress.tinyassets.io",
@@ -6067,7 +6068,7 @@ const ROUTES_HELD = [
   ISSUED,
   `E2B's ready build of ${TEMPLATE}: present`,
   `the pair ${PAIR}'s standing checks in this E2B team: passed`,
-  `record the zone's ${LIVE.length} routes and the handover's 10 changes, the egress ` +
+  `record the zone's ${LIVE.length} routes and the handover's 11 changes, the egress ` +
   "domain (none) and E2B's lifecycle webhook as this run's route record in " +
   `${NAMESPACES["CONTROL"]}, before any change: hand back with --mode handback --record ` +
   "<this run's id>; the webhook it records: disabled",
@@ -6081,6 +6082,7 @@ const ROUTES_HELD = [
   ...WORKERS.flatMap((worker, at) => heldLines(worker, at + 1)),
   ...["mcp*", "api*", "app*"].map((path) =>
     `move the route ${HOST}/${path} from tinyassets-mcp-proxy to ${DOORS}`),
+  `add the route ${HOST}/device* for ${DOORS}`,
   `add the route ${HOST}/hooks/inbound/* for ${DOORS}`,
   `add the route ${HOST}/hooks/e2b/* for ${DOORS}`,
   `add the route ${HOST}/authorize* for ${DOORS}`,

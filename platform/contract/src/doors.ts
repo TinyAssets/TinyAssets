@@ -89,8 +89,12 @@ export function rpcReserved(): readonly string[] {
   return frozen(raw.reserved);
 }
 
-/** The doors that take no binding: the sandbox line's ring and E2B's billed events. */
-export const UNBOUND_DOORS: readonly string[] = Object.freeze(["sandboxBilled", "sandboxRung"]);
+/**
+ * The doors that take no binding: a device's pairing poll (its code checked by the object),
+ * the sandbox line's ring and E2B's billed events.
+ */
+export const UNBOUND_DOORS: readonly string[] = Object.freeze(["devicePairClaim", "sandboxBilled",
+                                                              "sandboxRung"]);
 
 /** A door's request: its fields, each a JSON Schema, and the words its refusal is given. */
 export interface Args {

@@ -1,0 +1,123 @@
+/**
+ * A paired device's door (ADR-040 decision 8; `docs/decisions/untangle-2026-11/device-door.md`):
+ * the pairing by a device code (RFC 8628's shape), the device's key, and the link, a
+ * hibernating WebSocket from the device to the owner's object through the doors. The doors,
+ * the owner's object, the owner's app and the device's runner all read it, so it is the
+ * contract's.
+ *
+ * - **Pairing.** The desktop app, signed in as the first-party `desktop` client, asks for a
+ *   pairing (`devicePair`): a device code (a `pair` routing-MAC token naming the owner, good
+ *   for `PAIR_S`), which only the device holds, and a user code (`USER_CODE_LENGTH` letters of
+ *   RFC 8628 §6.1's base-20 alphabet), which the device shows and the owner's app shows beside
+ *   the device's name and system. The owner approves or denies it in the app, in their own
+ *   session (`devicePairAnswer`). The device polls `DEVICE_TOKEN_PATH` with its device code at
+ *   `PAIR_INTERVAL_S`, and once approved is handed its device key once: an ADR-028 key
+ *   (`ta_key_<id>_<secret>`), whose object row is the device's.
+ * - **The link.** `GET DEVICE_PATH` upgraded, the device key its bearer. The object keeps one
+ *   socket a device (a newer one replaces it), answers `LINK_PING` with `LINK_PONG` without
+ *   waking (the runtime's auto-response), and counts the device present while its socket is
+ *   open and its last ping is within `LINK_PRESENT_S`. Frames down are `{v, type, ...}`;
+ *   the first is `attached`, the link's own parameters. Up, the device sends only pings:
+ *   its reports go over HTTPS.
+ */
+import { randomBytes } from "node:crypto";
+
+import { BINDING_HEADER } from "./socket-shape.ts";
+
+/** The device's socket door and its pairing's token door, on the doors' public host. */
+export const DEVICE_PATH = "/device";
+export const DEVICE_TOKEN_PATH = "/device/token";
+
+/** The upgrade the binder forwards to the owner's object (`owner/src/devices.ts`). */
+export const DEVICE_SOCKET_URL = "https://owner.internal/device";
+export const DEVICE_SHAPE_HEADERS: readonly string[] = Object.freeze(["upgrade",
+                                                                      BINDING_HEADER]);
+
+/** How long a pairing's codes are good: RFC 8628's `expires_in`, as GitHub's 900 s. */
+export const PAIR_S = 900;
+/** The least wait between a device's polls (RFC 8628 §3.2 `interval`, its default 5). */
+export const PAIR_INTERVAL_S = 5;
+/** What a poll sooner than its interval adds to it (RFC 8628 §3.5 `slow_down`). */
+export const SLOW_DOWN_S = 5;
+
+/** RFC 8628 §6.1: no vowels and no digits, case-insensitive, easy on a phone's keyboard. */
+export const USER_CODE_ALPHABET = "BCDFGHJKLMNPQRSTVWXZ";
+/** 20^8, about 34.5 bits (RFC 8628 §5.1), against a code tried only in the owner's session. */
+export const USER_CODE_LENGTH = 8;
+
+/** The systems a device may name, shown to the owner beside its name (RFC 8628 §5.4). */
+export const DEVICE_OSES: readonly string[] = Object.freeze(["macos", "windows", "linux"]);
+
+/**
+ * A device's poll's answers (RFC 8628 §3.5's error codes, and its success): what the token
+ * door answers the device, and what the owner's object answers the door.
+ */
+export const PAIR_STATES = Object.freeze({
+  pending: "authorization_pending",
+  slow: "slow_down",
+  denied: "access_denied",
+  expired: "expired_token",
+} as const);
+
+/** The link's frame version. */
+export const LINK_VERSION = 1;
+/** The device's keepalive, answered by the runtime without waking the object. */
+export const LINK_PING = "ping";
+export const LINK_PONG = "pong";
+/** How often a device pings. */
+export const LINK_PING_S = 30;
+/** A device is present while its socket is open and its last ping is this recent: 3 pings. */
+export const LINK_PRESENT_S = 3 * LINK_PING_S;
+
+/** The first frame down a device's socket: which device the key is, and how to keep it. */
+export interface AttachedFrame {
+  readonly v: typeof LINK_VERSION;
+  readonly type: "attached";
+  readonly device_id: string;
+  readonly name: string;
+  readonly ping: string;
+  readonly ping_s: number;
+}
+
+export type DeviceCloseKind = "revoked" | "replaced" | "erased" | "suspended" | "frame" | "lost";
+/** Why the object closed a device's socket: each a fixed code and reason. */
+export const DEVICE_CLOSE: Readonly<Record<DeviceCloseKind, readonly [number, string]>> =
+  Object.freeze({
+    frame: Object.freeze([4400, "frame_refused"] as const),
+    revoked: Object.freeze([4401, "device_revoked"] as const),
+    suspended: Object.freeze([4403, "owner_suspended"] as const),
+    replaced: Object.freeze([4409, "device_replaced"] as const),
+    erased: Object.freeze([4410, "owner_erased"] as const),
+    lost: Object.freeze([4500, "socket_lost"] as const),
+  });
+
+/** A fresh user code, uniform over the alphabet (each byte past the last whole 20 drawn again). */
+export function newUserCode(): string {
+  let code = "";
+  while (code.length < USER_CODE_LENGTH) {
+    for (const byte of randomBytes(USER_CODE_LENGTH)) {
+      if (byte < 240 && code.length < USER_CODE_LENGTH) {
+        code += USER_CODE_ALPHABET[byte % 20];
+      }
+    }
+  }
+  return code;
+}
+
+/**
+ * A user code as typed, or null: its letters upper-cased, and the dashes and spaces that
+ * group it dropped (RFC 8628 §6.1), exactly `USER_CODE_LENGTH` of the alphabet.
+ */
+export function userCodeOf(typed: unknown): string | null {
+  if (typeof typed !== "string" || typed.length > 32) {
+    return null;
+  }
+  const code = typed.toUpperCase().replace(/[\s-]/g, "");
+  return code.length === USER_CODE_LENGTH && [...code].every((c) => USER_CODE_ALPHABET.includes(c))
+    ? code : null;
+}
+
+/** A user code as shown: two groups of four (`WDJB-MJHT`). */
+export function shownUserCode(code: string): string {
+  return `${code.slice(0, 4)}-${code.slice(4)}`;
+}

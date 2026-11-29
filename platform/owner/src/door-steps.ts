@@ -73,6 +73,7 @@ export const CALLER_BINDINGS = Object.freeze({
   account: ACCOUNT, visitors: ACCOUNT, owner: ACCOUNT, session: ACCOUNT,
   reserved: RESERVED, erasure: RESERVED, import: IMPORT, discard: IMPORT,
   egress: EGRESS, runner: EGRESS, run: Object.freeze(["run"] as const),
+  device: Object.freeze(["device"] as const),
   sync: Object.freeze(["sync"] as const), reader: READER, changes: LEASER, lease: LEASER,
   inbound: Object.freeze(["inbound"] as const), none: Object.freeze(["none"] as const),
 } satisfies Readonly<Record<string, readonly BindingKind[]>>);

@@ -131,6 +131,16 @@ export interface DoorRows {
     { readonly module: "keys"; readonly caller: "session"; readonly gate: "synced" };
   readonly keyList:
     { readonly module: "keys"; readonly caller: "owner"; readonly gate: "door" };
+  readonly devicePair:
+    { readonly module: "devices"; readonly caller: "owner"; readonly gate: "door" };
+  readonly deviceList:
+    { readonly module: "devices"; readonly caller: "owner"; readonly gate: "door" };
+  readonly devicePairAnswer:
+    { readonly module: "devices"; readonly caller: "session"; readonly gate: "door" };
+  readonly devicePairClaim:
+    { readonly module: "devices"; readonly caller: "none"; readonly gate: "units" };
+  readonly deviceRevoke:
+    { readonly module: "devices"; readonly caller: "owner"; readonly gate: "units" };
   readonly ownerErase:
     { readonly module: "erasure"; readonly caller: "session"; readonly gate: "units" };
   readonly erasureBegin:
@@ -587,6 +597,15 @@ export interface DoorMethods<H> {
     Promise<AnswerIn<H, "grantForgetRevoked">>;
   keyMint(binding: Binding, request: RequestIn<H, "keyMint">): Promise<AnswerIn<H, "keyMint">>;
   keyList(binding: Binding): Promise<AnswerIn<H, "keyList">>;
+  devicePair(binding: Binding, request: RequestIn<H, "devicePair">):
+    Promise<AnswerIn<H, "devicePair">>;
+  deviceList(binding: Binding): Promise<AnswerIn<H, "deviceList">>;
+  devicePairAnswer(binding: Binding, request: RequestIn<H, "devicePairAnswer">):
+    Promise<AnswerIn<H, "devicePairAnswer">>;
+  devicePairClaim(request: RequestIn<H, "devicePairClaim">):
+    Promise<AnswerIn<H, "devicePairClaim">>;
+  deviceRevoke(binding: Binding, request: RequestIn<H, "deviceRevoke">):
+    Promise<AnswerIn<H, "deviceRevoke">>;
   ownerErase(binding: Binding, request: RequestIn<H, "ownerErase">):
     Promise<AnswerIn<H, "ownerErase">>;
   erasureBegin(binding: Binding, request: RequestIn<H, "erasureBegin">):

@@ -21,8 +21,8 @@
  *   which would add handlers the object never chose to its surface;
  * - has one `alarm`, the hand-off `await this.#lifecycle.alarm();`, and the owner app's
  *   sockets' reserved methods (slice R, salvaged from A6) only as the object's hand-offs
- *   (`RESERVED`): `fetch`, in `owner-do.ts` alone, the binder's upgrade attached by the
- *   relay and handed to Lifecycle's `fetch` (`relay.ts` refuses anything else), and each
+ *   (`RESERVED`): `fetch`, in `owner-do.ts` alone, the binder's upgrade attached by its
+ *   kind and handed to Lifecycle's `fetch` (`sockets.ts` refuses anything else), and each
  *   `webSocket*` handed to Lifecycle's method of the same name.
  * Lifecycle's own tables (`cf_agents_*`) are named by no source (the policy-boundary
  * guard). The guard is a tripwire for our own code's
@@ -71,7 +71,7 @@ const OWNER = () => closure("owner");
 const OBJECT = "owner/src/owner-do.ts";
 /** The sockets' reserved methods, each the one statement it may hold. */
 export const RESERVED: Readonly<Record<string, string>> = Object.freeze({
-  fetch: "return this.#relay.serve(request, (upgrade) => this.#lifecycle.fetch(upgrade));",
+  fetch: "return this.#sockets.serve(request, (upgrade) => this.#lifecycle.fetch(upgrade));",
   webSocketMessage: "await this.#lifecycle.webSocketMessage(ws, message);",
   webSocketClose: "await this.#lifecycle.webSocketClose(ws, code, reason, wasClean);",
   webSocketError: "await this.#lifecycle.webSocketError(ws, error);",
