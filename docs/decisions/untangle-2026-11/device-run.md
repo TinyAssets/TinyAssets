@@ -260,7 +260,13 @@ rule): `place_waiting`'s words for a device are fixed, and name no device.
 - `doors/test/device.test.ts`: the report through the doors by the device's key; a page's
   origin refused, a key the directory does not hold `401`, a stale check refused, a bound kept.
 - The owner's guards: migration 40's pin, its frozen bounds, the export's shape at 40, the
-  owner-bound worst case (`limits-audit.md`).
+  owner-bound worst case (`limits-audit.md`). The doors' answer-reads guard: the report's
+  answer is passed on to the device unread, so its row declares none.
+- Mutations, each applied alone, each failing `device-run.test.ts`: a device a place on its
+  presence alone; a report settling no unlisted run; a device's run settled `lost` in place of
+  `away`; Stop leaving an away run away; the owner's bound read nowhere; no warm computer
+  first; a device run's settle ringing no room (migration 40's trigger); a stale report taken;
+  a launch never sent; a revoke keeping the device's sign-ins.
 
 ## Untangle check
 
