@@ -5,7 +5,7 @@
 import {
   call, follow, randomText, Refused, RESOURCE, signIn, signOut, signedIn, whenSignedOut,
 } from "/app/static/api.js";
-import { action, bytes, confirmed, eventShown, field, fill, h, when } from "/app/static/view.js";
+import { action, bytes, confirmed, field, fill, frameLine, h, when } from "/app/static/view.js";
 
 /**
  * What the doors answer at an owner-surface path, as they type it (`call`).
@@ -469,13 +469,6 @@ function talkOf(name) {
                       listener: () => undefined });
   }
   return talks.get(name);
-}
-
-function frameLine(frame) {
-  const event = typeof frame.event === "string" ? frame.event
-    : String(JSON.stringify(eventShown(frame.event)) ?? "");
-  return h("div", { class: "frame" }, h("b", {}, frame.kind ?? "event"),
-           event.length > 600 ? `${event.slice(0, 600)}…` : event);
 }
 
 async function agent(name) {

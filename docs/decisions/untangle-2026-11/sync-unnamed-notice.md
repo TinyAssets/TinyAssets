@@ -25,7 +25,8 @@ every notice is bounded by data, not by frame or run.
   `MODEL_CHOSEN` (`runs.ts`) is already told once an agent this way; #5878's `run_refused`
   is keyed on the agent and a code of a closed set.
 - **Where the paths are the run's own.** The run's events are relayed whole, and the app
-  shows each (`doors/app/app.js` `frameLine`, through `view.js` `eventShown`). The app's
+  shows each (`frameLine`, in `doors/app/app.js` before this PR, through `view.js`
+  `eventShown`): the shown object's JSON as one text node, cut at 600. The app's
   words for `ta.sync_unnamed` put the paths inside its own sentence, unfiltered, and so did
   its words for `ta.refused` (the path, a credential helper's command, a variable's name) and
   `ta.scratch_cleared` (the agents' names): the same hole in the app, found here.
@@ -40,19 +41,33 @@ every notice is bounded by data, not by frame or run.
    `ta.sync_unnamed` frame of any shape tells it: the shape check bounded nothing, since the
    VM can post a frame of any shape, and the honest runner sends one only when a name is
    unnamed. `Runs`' host `notice` now says only `vendor_limit`, its one caller.
-2. **The paths stay the run's own data, beside the app's words, never inside them**
-   (`doors/app/view.js`). The app's `ta.sync_unnamed` words say the count and point at the
-   event's `paths`, each once and at most five (`UNNAMED_SHOWN`, as before), and never
-   embed them. One rule for every runner event the app words: `ta.refused` keeps its `code`,
-   `path`/`paths`, `helper` and `sets` as fields beside its `reason`, and
-   `ta.scratch_cleared` its `evicted` beside its `text`. The VM's numbers (`count`, `bytes`,
-   `max_bytes`, a disk's bytes) are read as safe integers, so they stay in the words.
+2. **The paths stay the run's own data, shown after the app's words and apart from them,
+   never inside them** (`doors/app/view.js`). `eventShown` gives each event the app's
+   `words` (null for an event it has none for) and its `facts`, the run's own data: the event
+   as it came, or what of it the words point at. The app's `ta.sync_unnamed` words say the
+   count and point at the event's `paths`, each once and at most five (`UNNAMED_SHOWN`, as
+   before), and never embed them; an event with no count of at least 1 or no path is shown as
+   it came. One rule for every runner event the app words: `ta.refused`'s `code`,
+   `path`/`paths`, `helper` and `sets`, `ta.scratch_cleared`'s `evicted`, `ta.sync_refused`'s
+   and `ta.sync_skipped`'s paths and `ta.cli_refused`'s `text` are facts. The VM's numbers
+   (`count`, `bytes`, `max_bytes`, a disk's bytes) are read as safe integers, so they stay in
+   the words.
+3. **How a line shows them** (`view.js` `frameLine`, the one place every frame's line is
+   drawn, so it holds for every event): its kind, then the app's words whole and first, then
+   each fact in its own `<bdi>` element, with every format character (the bidi controls among
+   them, `\p{Cf}`), control and line separator written out as text (`\u202e`), all the facts
+   cut together at `FACTS_SHOWN` (600) characters and the words never cut. Before, the line
+   was the shown object's JSON as one text node cut at 600, the VM's fields first: JSON does
+   not escape U+202E, so a forged override flipped the app's words after it, and one long
+   path filled the cut so none of the words showed (review 6102611401). `test/app.e2e.mjs`
+   checks what the owner is shown: a forged U+202E path and paths of over 600 characters leave
+   the words whole and first, the override written out, the facts cut.
 
 **What a run's VM can put before the owner through `ta.sync_unnamed`, and its bound.**
 
 | Input the VM controls | Where it can reach | Bound |
 |---|---|---|
-| `paths` | the run's events only, which the app shows as the event's `paths` field | never the notice; in the app each once, at most five, beside the words, never in them; the frame itself is the run's, within `FRAME_UNITS_MAX` |
+| `paths` | the run's events only, which the app shows as the event's `paths` fact | never the notice; in the app each once, at most five, after the words in their own isolated element, format characters written out, cut at `FACTS_SHOWN`, never in the words; the frame itself is the run's, within `FRAME_UNITS_MAX` |
 | `count` | the run's events only | never the notice; in the app a safe integer, else the event is shown as it came |
 | any other field (`message`, ...) | the run's events only, shown as it came only when the event is not of its shape | never the notice, never the app's words |
 | frames in a batch, batches in a run, their timing | the notice | told by `noticeOnce`: a retried frame (`seq <= last_seq`) is none, and the rest add none while one for the agent is kept |

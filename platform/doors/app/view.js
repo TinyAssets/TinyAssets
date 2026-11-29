@@ -98,11 +98,11 @@ export function confirmed(text, question, sure, act, report, props = {}) {
 
 // -- the runner's events, in words ----------------------------------------------------
 // The sandbox's runner sends its own events as codes and facts, never the words a person
-// reads: these are those words, so a wording change ships with the
-// app, not a runner. Each event is shown with its words in their place; any other event, or
-// one whose facts are not of their shape, as it came. The VM is untrusted (round 8, R8-1), so
-// the words are the app's alone: what it wrote (a path, a name, a command) stays in its own
-// field beside them, the run's own data, never inside them.
+// reads: these are those words, so a wording change ships with the app, not a runner. Any
+// other event, or one whose facts are not of their shape, is shown as it came. The VM is
+// untrusted (round 8, R8-1), so the words are the app's alone: what it wrote (a path, a name,
+// a command) is the run's own data, its facts, shown after the words and apart from them
+// (`frameLine`), never inside them.
 
 /** Why the sync agent skipped or refused a file, by its code. */
 const SKIPPED = Object.freeze({
@@ -178,76 +178,127 @@ function diskLowWords({ store_bytes, free_bytes, total_bytes }) {
     "the same on every plan.";
 }
 
-/** A runner's refusal of a run, its facts beside its words; null if not of its shape. */
-function refusedShown({ code, path, paths, helper, sets, bytes, max_bytes }) {
+/** A runner's refusal of a run, its words and its facts; null if not of its shape. */
+function refusedShown({ type, code, path, paths, helper, sets, bytes, max_bytes }) {
   if (code === "project_env_refused" && typeof path === "string" && typeof helper === "string") {
-    return { code, path, helper,
-             reason: "project_env_refused: the file at path names a credential helper" };
+    return { words: "project_env_refused: the file at path names a credential helper",
+             facts: { type, code, path, helper } };
   }
   if (code === "project_env_refused" && typeof path === "string" && typeof sets === "string") {
-    return { code, path, sets, reason: "project_env_refused: the file at path sets a variable " +
-      "(sets) a run's environment never takes from the agent's files" };
+    return { words: "project_env_refused: the file at path sets a variable (sets) a run's " +
+      "environment never takes from the agent's files", facts: { type, code, path, sets } };
   }
   if (code === "instructions_shadowed" && typeof path === "string") {
-    return { code, path, reason: "instructions_shadowed: the engine would read the file at " +
-      "path instead of the agent's AGENTS.md; move what it says into AGENTS.md and remove it" };
+    return { words: "instructions_shadowed: the engine would read the file at path instead of " +
+      "the agent's AGENTS.md; move what it says into AGENTS.md and remove it",
+             facts: { type, code, path } };
   }
   if (code === "engine_settings_refused" && typeof path === "string") {
-    return { code, path, reason: "engine_settings_refused: the file at path is the engine's " +
-      "own, which no run loads beside the agent's definition (agent.json, AGENTS.md, skills, " +
-      "mcp.json, hooks.json); move what it does there and remove it" };
+    return { words: "engine_settings_refused: the file at path is the engine's own, which no " +
+      "run loads beside the agent's definition (agent.json, AGENTS.md, skills, mcp.json, " +
+      "hooks.json); move what it does there and remove it", facts: { type, code, path } };
   }
   if (code === "instructions_too_large" && texts(paths) && whole(bytes) && whole(max_bytes)) {
-    return { code, paths, reason: `instructions_too_large: the files at paths hold ${
+    return { words: `instructions_too_large: the files at paths hold ${
       bytes.toLocaleString("en-US")} bytes of instructions, and the engine reads ${
-      max_bytes.toLocaleString("en-US")}; shorten them, or move detail into skills` };
+      max_bytes.toLocaleString("en-US")}; shorten them, or move detail into skills`,
+             facts: { type, code, paths } };
   }
   return null;
 }
 
-/** A runner's event as a person is shown it: its words in their place. */
+/**
+ * A runner's event as a person is shown it: the app's `words` for it (null for an event it
+ * has none for), and its `facts`, the run's own data: the event as it came, or what of it the
+ * words point at.
+ */
 export function eventShown(event) {
+  const came = { words: null, facts: event };
   if (typeof event !== "object" || event === null || Array.isArray(event)) {
-    return event;
+    return came;
   }
   const { type } = event;
   if (type === "ta.sync_ignore_unapplied") {
-    const message = unappliedWords(event);
-    return message === null ? event : { type, lines: event.lines, count: event.count,
-                                        list_bytes_past: event.list_bytes_past, message };
+    const words = unappliedWords(event);
+    return words === null ? came : { words, facts: { type, lines: event.lines,
+      count: event.count, list_bytes_past: event.list_bytes_past } };
   }
-  if (type === "ta.sync_unnamed" && whole(event.count) && texts(event.paths)) {
+  if (type === "ta.sync_unnamed" && whole(event.count) && event.count >= 1
+      && texts(event.paths) && event.paths.length >= 1) {
     const paths = [...new Set(event.paths)].slice(0, Math.min(UNNAMED_SHOWN, event.count));
-    return { type, paths, count: event.count, message: unnamedWords(event.count, paths.length) };
+    return { words: unnamedWords(event.count, paths.length),
+             facts: { type, count: event.count, paths } };
   }
   if (type === "ta.sync_ignore_slow" && whole(event.match_ms)) {
-    return { type, match_ms: event.match_ms, message: `Matching /workspace/.ta/sync-ignore took ${
-      Math.round(event.match_ms / 1000)} s of this sync; its lines with * or ? cost the most.` };
+    return { words: `Matching /workspace/.ta/sync-ignore took ${
+      Math.round(event.match_ms / 1000)} s of this sync; its lines with * or ? cost the most.`,
+             facts: { type, match_ms: event.match_ms } };
   }
   if (type === "ta.scratch_cleared") {
-    const text = scratchWords(event);
-    return text === null ? event : { type, evicted: event.evicted, text };
+    const words = scratchWords(event);
+    return words === null ? came : { words, facts: { type, evicted: event.evicted } };
   }
   if (type === "ta.disk_low") {
-    const text = diskLowWords(event);
-    return text === null ? event : { type, text };
+    const words = diskLowWords(event);
+    return words === null ? came : { words, facts: { type } };
   }
   if (type === "ta.refused") {
-    const shown = refusedShown(event);
-    return shown === null ? event : { type, ...shown };
+    return refusedShown(event) ?? came;
   }
   if (type === "ta.sync_refused" && Object.hasOwn(REFUSED, event.code)) {
-    return { type, path: event.path, reason: REFUSED[event.code] };
+    return { words: `Not synced: the file at path ${REFUSED[event.code]}.`,
+             facts: { type, path: event.path } };
   }
   if (type === "ta.sync_skipped" && Array.isArray(event.skipped)
       && event.skipped.every((each) => Object.hasOwn(SKIPPED, each?.code))) {
-    return { type, files: event.files,
-             skipped: event.skipped.map((each) => ({ path: each.path,
-                                                    reason: SKIPPED[each.code] })) };
+    const codes = [...new Set(event.skipped.map((each) => each.code))].sort();
+    return { words: `Not sent this sync, by the code beside each path: ${
+      codes.map((code) => `${code}, ${SKIPPED[code]}`).join("; ")}.`,
+             facts: { type, files: event.files, skipped: event.skipped
+               .map((each) => ({ path: each.path, code: each.code })) } };
   }
   if (type === "ta.cli_refused" && event.code === "runner_type") {
-    return { type, text: event.text,
-             reason: "a CLI's line may not carry the runner's own event type (ta.…)" };
+    return { words: "A CLI's line may not carry the runner's own event type (ta.…).",
+             facts: { type, text: event.text } };
   }
-  return event;
+  return came;
+}
+
+/** The most of a frame's facts a line shows; the app's words are always shown whole. */
+const FACTS_SHOWN = 600;
+
+/** Format characters (the bidi controls among them), controls and line separators. */
+const STEERING = /[\p{Cf}\p{Cc}\p{Zl}\p{Zp}]/gu;
+
+/** `text` with each code point that steers how text shows written out (`\u202e`), inert. */
+function inert(text) {
+  return text.replace(STEERING, (each) => {
+    const hex = each.codePointAt(0).toString(16);
+    return hex.length <= 4 ? `\\u${hex.padStart(4, "0")}` : `\\u{${hex}}`;
+  });
+}
+
+/**
+ * A run's frame as its line in the app: its kind, the app's words for its event whole and
+ * first, then each of the event's facts, the run's own data, in its own isolated element
+ * (`bdi`), every format character written out, cut together at `FACTS_SHOWN`. So nothing
+ * the VM wrote can reorder, restyle or push out the app's words (round 8, R8-1).
+ */
+export function frameLine(frame) {
+  const { words, facts } = eventShown(frame.event);
+  const parts = typeof facts === "object" && facts !== null && !Array.isArray(facts)
+    ? Object.entries(facts).map(([key, value]) => `${key}: ${String(JSON.stringify(value))}`)
+    : [typeof facts === "string" ? facts : String(JSON.stringify(facts) ?? "")];
+  let left = FACTS_SHOWN;
+  const shown = [];
+  for (const part of parts.map((each) => [...inert(each)])) {
+    if (left <= 0) {
+      break;
+    }
+    shown.push(h("bdi", { class: "fact" },
+                 part.length > left ? `${part.slice(0, left).join("")}…` : part.join("")));
+    left -= part.length;
+  }
+  return h("div", { class: "frame" }, h("b", {}, frame.kind ?? "event"),
+           words === null ? null : h("span", { class: "words" }, words), shown);
 }

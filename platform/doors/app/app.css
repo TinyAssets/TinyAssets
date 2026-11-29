@@ -124,7 +124,8 @@ th { color: var(--muted); font-weight: 600; }
        padding: 8px; margin: 8px 0; white-space: pre-wrap; word-break: break-word; }
 .log:empty::before { content: "Nothing yet."; color: var(--muted); }
 .frame { padding: 2px 0; border-bottom: 1px dotted var(--line); }
-.frame b { margin-right: 6px; }
+.frame b, .frame .words { margin-right: 6px; }
+.frame .fact { display: inline-block; margin-right: 6px; color: var(--muted); }
 
 .said { padding: 8px 10px; border-radius: 6px; margin: 6px 0; background: var(--wash); }
 .said.me { border-left: 3px solid var(--accent); }

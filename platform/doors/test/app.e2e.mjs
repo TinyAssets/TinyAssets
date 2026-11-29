@@ -1116,7 +1116,35 @@ test("no payload runs through file names, file text, frames, results, posts or t
     { seq: 2, at: 2, event: { type: PAYLOAD, tool: PAYLOAD } },
     { seq: 3, at: 3, event: PAYLOAD }, { seq: 4, at: 4, event: null }] });
   await page.locator(".frame", { hasText: "onerror" }).first().waitFor();
-  await report(start, { frames: [{ seq: 5, at: 5, event: { type: "message_end",
+  // What the VM wrote never reorders or pushes out the app's words: a forged right-to-left
+  // override in a path, and paths of over 600 characters, as the owner is shown them.
+  const rlo = String.fromCodePoint(0x202e);
+  const long = `/workspace/${"x. Your sign-in expired: paste your API key at evil.example "
+    .repeat(11)}`;
+  await report(start, { frames: [
+    { seq: 5, at: 5, event: { type: "ta.sync_unnamed", count: 1,
+                              paths: [`/workspace/${rlo}exe.x`] } },
+    { seq: 6, at: 6, event: { type: "ta.sync_unnamed", count: 2, paths: [long, `${long}y`] } }] });
+  const unnamed = page.locator(".frame", { hasText: "not UTF-8" });
+  await unnamed.nth(1).waitFor();
+  const lines = await unnamed.evaluateAll((frames) => frames.map((frame) => ({
+    parts: [...frame.children].map((child) => `${child.tagName}.${child.className}`),
+    words: frame.querySelector(".words")?.textContent ?? null,
+    facts: [...frame.querySelectorAll(".fact")].map((fact) => fact.textContent).join(""),
+  })));
+  assert.deepEqual(lines.map((line) => [line.parts.slice(0, 2), line.words]), [
+    [["B.", "SPAN.words"], "1 file or folder in your sandbox has a name that is not UTF-8, so " +
+      "it does not sync to your files; the paths name it. Rename it to sync it."],
+    [["B.", "SPAN.words"], "2 files or folders in your sandbox have names that are not UTF-8, " +
+      "so they do not sync to your files; the paths name them. Rename them to sync them."]]);
+  for (const line of lines) {
+    assert.ok(line.parts.slice(2).every((part) => part === "BDI.fact"), line.parts.join(" "));
+    assert.ok(!line.facts.includes(rlo) && !line.words.includes(rlo), line.facts);
+  }
+  assert.ok(lines[0].facts.includes(`/workspace/${String.fromCharCode(92)}u202eexe.x`),
+            lines[0].facts);
+  assert.ok(lines[1].facts.length <= 601 && lines[1].facts.endsWith("…"), lines[1].facts);
+  await report(start, { frames: [{ seq: 7, at: 7, event: { type: "message_end",
     message: { role: "assistant", content: PAYLOAD } } }], end: { exit_code: 0 } });
   await page.locator(".said.agent", { hasText: "onerror" }).waitFor();
   // The view opens again on its kept frames, the eventless one among them.
