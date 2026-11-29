@@ -21,7 +21,7 @@
  *
  * The device's doors read the maintenance gate as the owner app's socket does.
  */
-import { DEVICE_TOKEN_PATH, PAIR_S } from "../../contract/src/device";
+import { DEVICE_TOKEN_PATH } from "../../contract/src/device";
 import { HEX16 } from "../../contract/src/ids";
 import { sha256Hex } from "../../contract/src/digest";
 import { ORIGIN } from "../../contract/src/identity";
@@ -136,7 +136,8 @@ export async function pairDevice({ binding, stub }: Bound, request: unknown) {
   return { device_code: asked.device_code, user_code: asked.user_code,
            verification_uri: DEVICES_PAGE,
            verification_uri_complete: `${DEVICES_PAGE}/${encodeURIComponent(asked.user_code)}`,
-           expires_in: PAIR_S, interval: asked.interval };
+           expires_in: asked.expires_at - Math.floor(Date.now() / 1000),
+           interval: asked.interval };
 }
 
 /**

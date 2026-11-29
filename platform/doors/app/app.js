@@ -1197,7 +1197,6 @@ const SYSTEMS = Object.freeze({ macos: "macOS", windows: "Windows", linux: "Linu
 async function devices(arg = null) {
   const turn = turnOf("devices", arg);
   const { devices: paired, pairings } = await call("devices");
-  const asked = arg === null ? null : arg.toUpperCase();
   paint(turn,
        h("h1", {}, "Your computers"),
        h("p", { class: "muted" }, "A paired computer runs your agents with the apps and " +
@@ -1208,7 +1207,7 @@ async function devices(arg = null) {
          pairings.length === 0 ? h("p", { class: "muted" }, "No computer is asking to pair.")
            : h("ul", {}, pairings.map((p) => h("li", {},
              h("b", {}, p.name), ` (${SYSTEMS[p.os] ?? p.os}) shows the code `,
-             h("code", {}, p.user_code), p.user_code === asked ? " — the one you opened " : " ",
+             h("code", {}, p.user_code), p.user_code === arg ? " — the one you opened " : " ",
              h("small", {}, `asked ${when(p.created_at)}`), " ",
              action("Pair it", async () => {
                await call("devices/answer", { user_code: p.user_code, approve: true });

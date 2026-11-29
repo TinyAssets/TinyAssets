@@ -410,7 +410,6 @@ export interface DoorAnswers {
     readonly devices: readonly (string | number | boolean | object | null)[];
     readonly pairings: readonly (string | number | boolean | object | null)[];
   };
-  readonly devicePairAnswer: { readonly user_code: string; readonly approved: boolean };
   readonly devicePairClaim: {
     readonly state: string;
     readonly device_id?: string;

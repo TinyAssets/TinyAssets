@@ -904,10 +904,6 @@
         "refused": "invalid device request",
         "required": { "user_code": { "type": "string" }, "approve": { "type": "boolean" } },
         "optional": {}
-      },
-      "answer": {
-        "required": { "user_code": { "type": "string" }, "approved": { "type": "boolean" } },
-        "optional": {}
       }
     },
     {
