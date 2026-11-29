@@ -158,7 +158,7 @@ same.
 
 ## Owed
 
-- [ ] An owner's `AGENTS.md` past a main agent's recorded cut (Claude Code's 4,096
+- [x] An owner's `AGENTS.md` past a main agent's recorded cut (Claude Code's 4,096
   characters) tells the owner, as one past an engine's cut refuses the run
   (`untangle/record-instructions`).
 - [ ] live: the owner's edit of `AGENTS.md` steers a connected ChatGPT and a Claude Code cloud

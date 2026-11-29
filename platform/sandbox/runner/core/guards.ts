@@ -7,7 +7,8 @@
  *   `/workspace` holds a file the engine would read instead of the agent's instructions
  *   (`instructions.shadowed_by`) or as its own layers (`native.refuses`), or while the
  *   instructions there hold more than the engine reads (`instructions.max_bytes`), which it
- *   would cut unseen.
+ *   would cut or skip unseen. The owner reads the refusal as the run's error and is told
+ *   (`owner/src/runs.ts` `refusedOf`).
  * - **Project env files** (tasks, "Slice S verifies each engine record live"): a run's
  *   environment is the allow-list alone, but an agent can write the files a CLI loads
  *   variables or a credential helper from in its working directory (Claude's
@@ -24,17 +25,17 @@
  *   least `ATOM_MIN` characters; a file holding any is refused whole, whatever path it was
  *   written to.
  */
-import { dirname } from "node:path";
 
+import { definitionDirs, type RunRefusalCode } from "../../../contract/src/run-events";
 import { CREDENTIAL_NAME, forbids } from "../../../contract/src/text";
 import type { Definition } from "../../../sources/src/schema";
 
 /** Why a run is refused for what its engine would read beside its definition, or cut of it. */
 export type DefinitionRefusal =
-  | { readonly code: "instructions_shadowed" | "engine_settings_refused";
+  | { readonly code: Extract<RunRefusalCode, "instructions_shadowed" | "engine_settings_refused">;
       readonly path: string }
-  | { readonly code: "instructions_too_large"; readonly paths: readonly string[];
-      readonly bytes: number; readonly max_bytes: number };
+  | { readonly code: Extract<RunRefusalCode, "instructions_too_large">;
+      readonly paths: readonly string[]; readonly bytes: number; readonly max_bytes: number };
 
 /**
  * Why the run is refused, from what its cwd and each of its ancestors in the owner's files
@@ -45,11 +46,7 @@ export type DefinitionRefusal =
 export function definitionRefusal(definition: Definition, workspace: string, cwd: string,
                                   bytesOf: (path: string) => number | null):
     DefinitionRefusal | null {
-  const dirs = [cwd];
-  for (let dir = dirname(cwd); dir === workspace || dir.startsWith(`${workspace}/`);
-       dir = dirname(dir)) {
-    dirs.push(dir);
-  }
+  const dirs = definitionDirs(workspace, cwd);
   const { instructions, native } = definition;
   for (const [code, names] of [["instructions_shadowed", instructions.shadowed_by],
                                ["engine_settings_refused", native.refuses]] as const) {
@@ -146,7 +143,8 @@ export function projectEnvFile(relative: string): "dotenv" | "settings" | null {
 }
 
 /** Why a run is refused for its project files: the file, and the helper or name it sets. */
-export type ProjectEnvRefusal = { readonly code: "project_env_refused"; readonly path: string }
+export type ProjectEnvRefusal = { readonly code: Extract<RunRefusalCode, "project_env_refused">;
+                                  readonly path: string }
   & ({ readonly helper: string } | { readonly sets: string });
 
 /**

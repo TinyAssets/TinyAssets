@@ -11,7 +11,7 @@ import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { PLATFORM } from "../../ci/paths";
-import { appList } from "../../contract/src/apps";
+import { appList, cutsPassed } from "../../contract/src/apps";
 import { profileInstructions, toolTable } from "../../contract/src/doors";
 import { MCP_RESOURCE } from "../../contract/src/identity";
 import { AGENT_PROMPT } from "../../contract/src/agent-definition";
@@ -100,6 +100,13 @@ function served(): { where: string; text: string; trigger: boolean }[] {
 }
 
 describe("what the doors serve", () => {
+  it("tells the directory's instructions whole to every app: within each documented cut",
+     () => {
+    const text = (profileInstructions("directory") as { text: string }).text;
+    expect(appList().some((app) => app.cuts.length > 0)).toBe(true);
+    expect(cutsPassed(text, appList())).toEqual([]);
+  });
+
   it("gives each chat-act app the sentence the user sends: their own request, in their own " +
      "chat, so it may ask their agent to save the skill", () => {
     const says = appList().flatMap((app) => app.connect.say ?? []);

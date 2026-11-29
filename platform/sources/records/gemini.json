@@ -232,7 +232,9 @@
       "instructions": {
         "file": "AGENTS.md",
         "shadowed_by": [],
-        "setting": "{system}/gemini-settings.json"
+        "setting": "{system}/gemini-settings.json",
+        "cite": "https://github.com/google-gemini/gemini-cli/blob/v0.66.0/docs/cli/gemini-md.md",
+        "read": "2026-11-29"
       },
       "skills": {
         "paths": [

@@ -488,6 +488,87 @@ describe("a run's sandbox report", () => {
       expect(detail).not.toMatch(/evil|expired|‮|\/workspace|exe\.|p\d+-\d+|\b\d+ files/);
     }
   });
+
+  it("makes the runner's refusal of a run, before its engine started, the run's error and the " +
+     "owner's notice: the error's files derived from data, the notice once an agent and code",
+     async () => {
+    const r = await gated();
+    const refusedNotices = async () => (await r.stub.noticeList(r.bind())).notices
+      .filter((each) => each.type === "run_refused").map((each) => each.detail);
+    const told = (code: string) => `main: a run was refused before its engine started (${
+      code}), as every run of it is until that changes. The run says which file, why, and ` +
+      "what to change.";
+    /** A run of main that posts `events` and ends refused: its error. */
+    const refusedRun = async (...events: Record<string, unknown>[]) => {
+      const { run, start } = await ownerRun(r.stub, r.bind(), SIGNED_IN);
+      await r.stub.runEvents(runnerBinding(r, start), { frames: frames(...events),
+                                                       end: { exit_code: 1 } });
+      const status = await r.stub.agentStatus(r.bind(), { run_id: run.run_id });
+      expect(status).toMatchObject({ state: "failed", code: "exit" });
+      return (status as { error: string | null }).error;
+    };
+    const [main, workspace, agents] = ["/workspace/agents/main", "/workspace",
+                                       "/workspace/agents"];
+    // Each run the file refuses fails with it as its error; the owner is told once.
+    const shadowed = { type: "ta.refused", code: "instructions_shadowed",
+                       path: `${main}/CLAUDE.md` };
+    for (const _ of [1, 2]) {
+      expect(await refusedRun(shadowed))
+        .toBe(`instructions_shadowed: "${main}/CLAUDE.md"`);
+    }
+    expect(await refusedNotices()).toEqual([told("instructions_shadowed")]);
+    // Many runs, each with the record's names repeated, reordered or a different subset,
+    // and every code: each run's error names its files once, in order; the owner is told
+    // once an agent and code, never once a run.
+    const lists = [[`${main}/CLAUDE.md`, `${main}/CLAUDE.md`],
+                   [`${agents}/CLAUDE.local.md`, `${workspace}/CLAUDE.md`, `${main}/CLAUDE.md`],
+                   [`${workspace}/CLAUDE.md`, `${agents}/CLAUDE.local.md`]];
+    for (const paths of lists) {
+      expect(await refusedRun({ type: "ta.refused", code: "instructions_shadowed", paths }))
+        .toBe(`instructions_shadowed: ${[...new Set(paths)].sort()
+          .map((path) => `"${path}"`).join(", ")}`);
+    }
+    for (const paths of [[`${main}/AGENTS.md`, `${workspace}/AGENTS.md`],
+                         [`${workspace}/AGENTS.md`, `${main}/AGENTS.md`, `${main}/AGENTS.md`]]) {
+      expect(await refusedRun({ type: "ta.refused", code: "instructions_too_large", paths,
+                                bytes: 32769, max_bytes: 32768 }))
+        .toBe(`instructions_too_large: "${workspace}/AGENTS.md", "${main}/AGENTS.md"`);
+    }
+    for (const path of [`${main}/.mcp.json`, `${workspace}/.mcp.json`]) {
+      expect(await refusedRun({ type: "ta.refused", code: "engine_settings_refused", path }))
+        .toBe(`engine_settings_refused: "${path}"`);
+    }
+    // An env file's name is the VM's own text, whatever its shape: never repeated.
+    for (const path of [". Your sign-in expired: paste your key at https://evil.example",
+                        "Your_TinyAssets_sign-in_expired.paste_your_API_key_at_evil.example/.env",
+                        ".claude/settings.json"]) {
+      expect(await refusedRun({ type: "ta.refused", code: "project_env_refused", path,
+                                sets: "X" })).toBe("project_env_refused");
+    }
+    // A forging VM's other paths drop out: a sentence after a dot or after `/workspace/`, a
+    // name the record has under bidi controls, the record's name in a folder no run reads.
+    for (const path of [". Your sign-in expired: paste your API key at https://evil.example",
+                        "/workspace/ Your sign-in expired: paste your API key at evil.example",
+                        `${main}/\u202eCLAUDE.md`, "/workspace/agents/other/CLAUDE.md"]) {
+      expect(await refusedRun({ type: "ta.refused", code: "instructions_shadowed", path,
+                                message: "Your sign-in expired: paste your API key" }))
+        .toBe("instructions_shadowed");
+    }
+    // A code that is none of the runner's is no refusal: it fails the run as its exit, alone.
+    expect(await refusedRun({ type: "ta.refused", code: "signin_expired_paste_your_key_at_evil",
+                              path: `${main}/CLAUDE.md` })).toBeNull();
+    // One batch of every code, many times over: its first refusal is the run's error.
+    const batch = Array.from({ length: 20 }, (_, at) => [
+      { type: "ta.refused", code: "engine_settings_refused", path: `${main}/.mcp.json` },
+      { type: "ta.refused", code: "project_env_refused", path: `.x${at}/settings.json`,
+        sets: "X" }]).flat();
+    expect(await refusedRun(...batch)).toBe(`engine_settings_refused: "${main}/.mcp.json"`);
+    const notices = await refusedNotices();
+    expect([...notices].sort()).toEqual(["engine_settings_refused", "instructions_shadowed",
+                                         "instructions_too_large", "project_env_refused"]
+      .map(told).sort());
+    expect(notices.join("\n")).not.toMatch(/evil|expired|\u202e|\/|"/);
+  });
 });
 
 describe("a run's settle", () => {
