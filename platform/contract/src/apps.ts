@@ -19,6 +19,9 @@
  * - **Connect** (`connectUrl`): the public connect page's anchor for the app, which shows
  *   its current steps; agents hand the link, never copied steps. The page is built from this
  *   file in the site's cutover PR (`tasks.md`, the public `/connect` page).
+ * - **Cuts** (`cutsPassed`): where a vendor documents that one of its surfaces cuts a
+ *   server's MCP instructions, how many characters it keeps, from the vendor's page
+ *   (`record-instructions.md`).
  *
  * `checkedApps` holds the file to its shape, loudly, wherever it is read.
  */
@@ -38,6 +41,18 @@ export interface AppConnect {
   readonly code?: string;
 }
 
+/**
+ * A vendor's documented cut of a server's MCP instructions on one of its surfaces: it keeps
+ * the first `characters` (a JavaScript string's length, as the client's own code counts) and
+ * drops the rest, read from `cite` on `read`.
+ */
+export interface InstructionsCut {
+  readonly surface: string;
+  readonly characters: number;
+  readonly cite: string;
+  readonly read: string;
+}
+
 export interface App {
   readonly id: string;
   readonly name: string;
@@ -48,6 +63,8 @@ export interface App {
   readonly connect: AppConnect;
   readonly source: string;
   readonly checked: string;
+  /** Its surfaces' documented cuts of a server's instructions; none where none is. */
+  readonly cuts: readonly InstructionsCut[];
 }
 
 export interface Apps {
@@ -152,6 +169,40 @@ export function ownRedirect(app: App, uri: string): boolean {
     });
 }
 
+/** An app's cuts, each on one of its surfaces, once a surface, with its page and date. */
+function cutsOf(value: unknown, id: string, surfaces: readonly string[]):
+    readonly InstructionsCut[] {
+  if (value === undefined) {
+    return Object.freeze([]);
+  }
+  const what = `${id}.cuts`;
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new Error(`apps.json: ${what} is a list of at least one cut, or absent`);
+  }
+  const cuts = value.map((cut: unknown, at): InstructionsCut => {
+    if (!keyed(cut, ["surface", "characters", "cite", "read"])) {
+      throw new Error(`apps.json: ${what}[${at}] has exactly surface, characters, cite and read`);
+    }
+    const surface = text(cut["surface"], `${what}[${at}].surface`, 80);
+    if (!surfaces.includes(surface)) {
+      throw new Error(`apps.json: ${what}[${at}].surface is one of ${id}'s surfaces`);
+    }
+    const characters = cut["characters"];
+    if (typeof characters !== "number" || !Number.isSafeInteger(characters) || characters < 1) {
+      throw new Error(`apps.json: ${what}[${at}].characters is a whole number from 1`);
+    }
+    if (!DATE.test(text(cut["read"], `${what}[${at}].read`, 10))) {
+      throw new Error(`apps.json: ${what}[${at}].read is a YYYY-MM-DD date`);
+    }
+    return Object.freeze({ surface, characters, cite: https(cut["cite"], `${what}[${at}].cite`),
+                           read: cut["read"] as string });
+  });
+  if (new Set(cuts.map((cut) => cut.surface)).size !== cuts.length) {
+    throw new Error(`apps.json: ${what} names each surface once`);
+  }
+  return Object.freeze(cuts);
+}
+
 /** The file, held to its shape: each app's every field, ids, hosts and names distinct. */
 export function checkedApps(value: unknown = raw): Apps {
   if (!object(value) || !Array.isArray(value["apps"])) {
@@ -160,9 +211,9 @@ export function checkedApps(value: unknown = raw): Apps {
   const apps = (value["apps"] as unknown[]).map((app, at): App => {
     const where = `apps[${at}]`;
     if (!keyed(app, ["id", "name", "surfaces", "registration", "match", "connect", "source",
-                     "checked"])) {
+                     "checked"], ["cuts"])) {
       throw new Error(`apps.json: ${where} has exactly id, name, surfaces, registration, ` +
-                      "match, connect, source and checked");
+                      "match, connect, source and checked, and may have cuts");
     }
     const id = text(app["id"], `${where}.id`, 32);
     if (!ID.test(id)) {
@@ -191,9 +242,10 @@ export function checkedApps(value: unknown = raw): Apps {
     if (steps.length === 0) {
       throw new Error(`apps.json: ${id}.connect.steps names at least one step`);
     }
+    const surfaces = texts(app["surfaces"], `${id}.surfaces`);
     return Object.freeze({
       id, name: text(app["name"], `${id}.name`, 80),
-      surfaces: texts(app["surfaces"], `${id}.surfaces`),
+      surfaces,
       registration: app["registration"],
       match: Object.freeze({ hosts: texts(match["hosts"], `${id}.match.hosts`, HOST),
                              names: texts(match["names"], `${id}.match.names`, NAME),
@@ -208,6 +260,7 @@ export function checkedApps(value: unknown = raw): Apps {
           : { code: withDoor(text(connect["code"], `${id}.code`), false) }),
       }),
       source: sources, checked: app["checked"] as string,
+      cuts: cutsOf(app["cuts"], id, surfaces),
     });
   });
   const seen = (what: string, all: readonly string[]) => {
@@ -224,6 +277,16 @@ export function checkedApps(value: unknown = raw): Apps {
 /** The apps, as `apps.json` holds them, checked. */
 export function appList(): readonly App[] {
   return checkedApps().apps;
+}
+
+/**
+ * The cuts of `apps` that `text`, told as a server's instructions, passes: each with its app,
+ * and how many characters past the cut the text runs.
+ */
+export function cutsPassed(text: string, apps: readonly App[]):
+    readonly { readonly app: App; readonly cut: InstructionsCut; readonly past: number }[] {
+  return apps.flatMap((app) => app.cuts.filter((cut) => text.length > cut.characters)
+    .map((cut) => ({ app, cut, past: text.length - cut.characters })));
 }
 
 /** The public connect page's place for an app: its current steps. */

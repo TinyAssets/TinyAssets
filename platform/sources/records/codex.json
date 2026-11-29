@@ -248,7 +248,9 @@
         "shadowed_by": [
           "AGENTS.override.md"
         ],
-        "max_bytes": 32768
+        "max_bytes": 32768,
+        "cite": "https://learn.chatgpt.com/docs/agent-configuration/agents-md",
+        "read": "2026-11-29"
       },
       "skills": {
         "paths": [

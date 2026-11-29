@@ -1125,6 +1125,8 @@ describe("how the agent's definition reaches an engine", () => {
       at(s, "definition.skills")["argv_each"] = ["--skill={skill}", "{skill}"]; }, pi)],
     ["the skill's placeholder outside its argv", cli((s) => {
       s["unattended_argv"] = ["--skill", "{skill}"]; }, pi)],
+    ["instructions with no page", cli((s) => {
+      delete at(s, "definition.instructions")["cite"]; })],
     ["instructions shadowed by themselves", cli((s) => {
       at(s, "definition.instructions")["shadowed_by"] = ["AGENTS.md"]; })],
     // The engine's own layers, kept out of every run: never one the definition renders.

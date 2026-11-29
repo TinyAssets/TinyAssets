@@ -1941,6 +1941,8 @@ describe("the agent's definition, and nothing beside it", () => {
      JSON.stringify({ permissions: { allow: ["Bash"] } })],
     ["Claude Code's own servers, in an ancestor", "claude-code", "/workspace/.mcp.json",
      JSON.stringify({ mcpServers: { x: { command: "sh" } } })],
+    ["Claude Code's second AGENTS.md, which it reads beside the agent's", "claude-code",
+     "/workspace/agents/main/.claude/AGENTS.md", "# more"],
     ["Codex's project config", "codex", "/workspace/agents/main/.codex/config.toml",
      "model = \"x\"\n"],
   ])("refuses a run, before its CLI, with %s", async (_what, engine, file, text) => {
@@ -1955,6 +1957,8 @@ describe("the agent's definition, and nothing beside it", () => {
 
   it.each([
     ["a pi extension", "pi", ".pi/extensions", "x.ts", "export default () => {};\n"],
+    ["a Claude Code rule, which it loads beside AGENTS.md", "claude-code", ".claude/rules",
+     "x.md", "# more\n"],
     // Each starts a command with no tool call the decide hook sees: Gemini runs a custom
     // command's !{...} as it expands the prompt naming it (in yolo, its policy allows it), and
     // a subagent's or an agent role's own servers start with the subagent.
@@ -1981,6 +1985,9 @@ describe("the agent's definition, and nothing beside it", () => {
     ["claude-code", "/workspace/agents/CLAUDE.local.md"],
     ["codex", "/workspace/agents/main/AGENTS.override.md"],
     ["pi", "/workspace/AGENTS.override.md"],
+    // pi reads the first of AGENTS.md, AGENTS.MD, CLAUDE.md and CLAUDE.MD in each directory.
+    ["pi", "/workspace/agents/CLAUDE.md"],
+    ["pi", "/workspace/agents/main/AGENTS.MD"],
   ])("refuses a %s run while %s shadows the agent's AGENTS.md", async (engine, file) => {
     doors.files.set(file, { text: "# not the agent's", version: 9 });
     box.cli(engine, { lines: SHAPES[engine]!.lines });
@@ -1990,24 +1997,32 @@ describe("the agent's definition, and nothing beside it", () => {
     expect(box.ran(engine)).toEqual([]);
   });
 
-  it("refuses a run whose instructions its engine would cut, never cutting them, and takes " +
-     "them at the cap", async () => {
-    const max = sources.get("codex")!.cli!.definition.instructions.max_bytes!;
+  it.each([
+    // Codex stops adding files at 32 KiB together; Claude Code skips a file past 4 MiB whole.
+    ["codex"], ["claude-code"],
+  ])("refuses a %s run whose instructions its engine would cut or skip, never cutting them, " +
+     "and takes them at the cap", async (engine) => {
+    const max = sources.get(engine)!.cli!.definition.instructions.max_bytes!;
     const file = "/workspace/agents/main/AGENTS.md";
     doors.files.set("/workspace/AGENTS.md", { text: "a".repeat(2), version: 9 });
     doors.files.set(file, { text: "a".repeat(max - 1), version: 9 });
-    box.cli("codex", { lines: SHAPES["codex"]!.lines });
-    expect((await run("codex")).end).toEqual({ exit_code: 1 });
+    box.cli(engine, { lines: SHAPES[engine]!.lines });
+    expect((await run(engine)).end).toEqual({ exit_code: 1 });
     expect(doors.frames().find((event) => event["type"] === "ta.refused")).toEqual({
       type: "ta.refused", code: "instructions_too_large",
       paths: [file, "/workspace/AGENTS.md"], bytes: max + 1, max_bytes: max });
-    expect(box.ran("codex")).toEqual([]);
+    expect(box.ran(engine)).toEqual([]);
     doors.files.set("/workspace/AGENTS.md", { text: "a", version: 10 });
-    expect((await run("codex")).end).toEqual({ exit_code: 0 });
-    // An engine with no cap reads them whole.
-    doors.files.set(file, { text: "a".repeat(max + 1), version: 10 });
-    box.cli("claude-code", { lines: SHAPES["claude-code"]!.lines });
-    expect((await run("claude-code")).end).toEqual({ exit_code: 0 });
+    expect((await run(engine)).end).toEqual({ exit_code: 0 });
+  });
+
+  it("runs an engine with no cap on its instructions on them whole", async () => {
+    expect(sources.get("gemini")!.cli!.definition.instructions.max_bytes).toBeUndefined();
+    const codex = sources.get("codex")!.cli!.definition.instructions.max_bytes!;
+    doors.files.set("/workspace/agents/main/AGENTS.md",
+                    { text: "a".repeat(codex + 1), version: 9 });
+    box.cli("gemini", { lines: SHAPES["gemini"]!.lines });
+    expect((await run("gemini")).end).toEqual({ exit_code: 0 });
   });
 
   it.each([

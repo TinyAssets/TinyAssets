@@ -15,8 +15,11 @@
  * most main agents load unasked (`main-agent-definition.md`): the owner's own connector, its
  * agent's `AGENTS.md`. A file it cannot be told is told as none, and the owner told once a
  * version: its tools and every other door stay served, so a connected agent can write the fix.
+ * A file told that passes the documented cut of an app the owner connected (`apps.json`
+ * `cuts`, Claude Code's 4,096 characters) is told whole still, and the owner told once a
+ * version which apps cut it, by how much, and the fix (`record-instructions.md`).
  */
-import { actingAgent, may, servedProfile } from "./authority";
+import { actingAgent, type ConnectedApp, may, servedProfile } from "./authority";
 import { clock } from "./clock";
 import type { Account, Door, DoorUnits } from "./door";
 import type { Content, Entry, Files } from "./files";
@@ -25,6 +28,7 @@ import type { Notices } from "./notices";
 import {
   AGENT_FILES, agentPath, type ServedDefinition, type ServedSkill, skillUnion,
 } from "../../contract/src/agent-definition";
+import { appList, cutsPassed } from "../../contract/src/apps";
 import { profileInstructions } from "../../contract/src/doors";
 import { DEFINITION_BYTES_MAX, MAX_LIST } from "../../contract/src/limits";
 import { Refusal } from "../../contract/src/refusal";
@@ -70,11 +74,12 @@ const name = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 
 /**
  * What `instructionsRead` reaches: the owner's files, pinned in a unit, then their chunks; the
- * owner's live agents; and the owner's notices.
+ * owner's live agents; the AI apps the owner connected; and the owner's notices.
  */
 export interface InstructionsDoorNeeds extends Pick<DoorUnits, "door"> {
   readonly files: Pick<Files, "stat" | "open" | "range">;
   readonly ledger: { natives(all: false): readonly { readonly agent: string }[] };
+  readonly grants: { apps(): ConnectedApp[] };
   readonly notices: Pick<Notices, "once">;
 }
 
@@ -88,6 +93,32 @@ export const INSTRUCTIONS_UNSERVED = "instructions_unserved";
 function unserved(entry: Pick<Entry, "path" | "version">, why: string): string {
   return `${entry.path} (version ${entry.version}) ${why}, so the AI apps you connected are ` +
     "told none of it as their instructions until you fix it. Their tools still work.";
+}
+
+/** The notice of an agent's instructions file that an app the owner connected cuts. */
+export const INSTRUCTIONS_CUT = "instructions_cut";
+
+const counted = (n: number) => n.toLocaleString("en-US");
+
+/**
+ * The notice of `entry`, told as `text`, past the cuts of the apps the owner connected, or
+ * null when it passes none: which apps cut it, by how much, and the fix. Its version is in
+ * it, so each version is told once (`Notices.once`).
+ */
+function cutNotice(o: InstructionsDoorNeeds, entry: Pick<Entry, "path" | "version">,
+                   text: string): string | null {
+  const connected = new Set(o.grants.apps().filter((app) => app.connected)
+    .map((app) => app.id));
+  const passed = cutsPassed(text, appList().filter((app) => connected.has(app.id)));
+  if (passed.length === 0) {
+    return null;
+  }
+  return `${entry.path} (version ${entry.version}) is ${counted(text.length)} characters, ` +
+    "and an AI app you connected keeps less of a connector's instructions: " +
+    passed.map(({ app, cut, past }) => `${cut.surface} (${app.name}) keeps the first ${
+      counted(cut.characters)}, dropping the last ${counted(past)}`).join("; ") +
+    ". Move detail from it into the skills it names until it fits. Every app is still told " +
+    "it whole.";
 }
 
 /**
@@ -139,7 +170,8 @@ export const definitionDoors = Object.freeze({
   /**
    * What the caller's MCP door tells it when it connects (`profileInstructions`): the fixed
    * text, or the agent's file as stored, read as UTF-8, or null (`instructionsPinned`). A file
-   * that is not UTF-8 is null too, the owner told: a connection is never refused for it.
+   * that is not UTF-8 is null too, the owner told: a connection is never refused for it. A
+   * file past a connected app's cut is told whole, the owner told (`cutNotice`).
    */
   async instructionsRead(o: InstructionsDoorNeeds, door: Door<undefined>):
       Promise<{ readonly instructions: string | null }> {
@@ -151,6 +183,15 @@ export const definitionDoors = Object.freeze({
       o.files.range(pinned.chunks ?? [], 0, pinned.entry.size));
     const text = utf8OrNull(bytes);
     if (text !== null) {
+      // A unit only for a file past some app's cut, never one on every connection.
+      if (cutsPassed(text, appList()).length > 0) {
+        await o.door(() => {
+          const notice = cutNotice(o, pinned.entry, text);
+          if (notice !== null) {
+            o.notices.once(INSTRUCTIONS_CUT, notice, clock());
+          }
+        });
+      }
       return { instructions: text };
     }
     await o.door(() => o.notices.once(INSTRUCTIONS_UNSERVED,

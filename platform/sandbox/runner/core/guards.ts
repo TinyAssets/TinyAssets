@@ -7,7 +7,8 @@
  *   `/workspace` holds a file the engine would read instead of the agent's instructions
  *   (`instructions.shadowed_by`) or as its own layers (`native.refuses`), or while the
  *   instructions there hold more than the engine reads (`instructions.max_bytes`), which it
- *   would cut unseen.
+ *   would cut or skip unseen. The owner reads the refusal as the run's error and is told
+ *   (`owner/src/runs.ts` `refusedOf`).
  * - **Project env files** (tasks, "Slice S verifies each engine record live"): a run's
  *   environment is the allow-list alone, but an agent can write the files a CLI loads
  *   variables or a credential helper from in its working directory (Claude's

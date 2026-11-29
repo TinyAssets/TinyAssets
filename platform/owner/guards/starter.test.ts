@@ -13,12 +13,18 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { agentFile, agentHooks, agentMcp, HOOK_EVENTS } from "../../contract/src/agent-definition";
+import { appList } from "../../contract/src/apps";
 import { MAIN_AGENT } from "../src/authority";
 import { PLATFORM } from "../../ci/paths";
 
 const STARTER = join(PLATFORM, "starter");
-/** Claude Code's cut of a server's instructions, 4,096 characters, less a fifth: 3,276 bytes. */
-const STARTER_INSTRUCTIONS_BUDGET = Math.floor(4096 * 0.8);
+/**
+ * The least cut of a server's instructions any app documents (`apps.json` `cuts`, Claude
+ * Code's 4,096 characters), less a fifth (the untangle skill's margin), in bytes: a
+ * character is at least one byte and at least one UTF-16 unit.
+ */
+const STARTER_INSTRUCTIONS_BUDGET = Math.floor(
+  Math.min(...appList().flatMap((app) => app.cuts.map((cut) => cut.characters))) * 0.8);
 
 interface Bundled {
   readonly version: number;
@@ -186,8 +192,6 @@ describe("the starter package", () => {
   it("fits AGENTS.md, which the owner's own main agents are told as their MCP instructions, " +
      "to their cuts, with room for PL2's steer", () => {
     const agents = fileAt("/agents/main/AGENTS.md").text;
-    // Claude Code cuts a server's instructions at 4,096 characters (code.claude.com/docs/en/mcp,
-    // read 2026-11-29). The starter keeps a fifth of that free (the untangle skill's margin):
     // PL2's per-place steer lands within this budget (`main-agent-definition.md`).
     expect(Buffer.byteLength(agents)).toBeLessThanOrEqual(STARTER_INSTRUCTIONS_BUDGET);
     // ChatGPT asks for the key details in the first 512 characters

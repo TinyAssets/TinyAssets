@@ -142,6 +142,8 @@ export const QUEUE_FULL = `run_inputs_full: ${QUEUE_ROWS} inputs or ${QUEUE_BYTE
   "already; let a run settle first";
 /** An engine's sign-in lapsed: `auto` no longer picks it, and never falls back silently. */
 export const SIGNIN_LAPSED = "signin_lapsed: sign in to this engine again";
+/** The owner's notice of a run refused before its sandbox started, or its engine did. */
+export const RUN_REFUSED = "run_refused";
 export const UNATTENDED_REFUSED = "unattended_refused: no source of this agent may run " +
   "unattended on its record";
 export const NO_SOURCE = "no_source: no connected source can run this agent's engine";
@@ -544,6 +546,10 @@ function batch(row: RunRow, events: EngineEvents, frames: readonly PostedFrame[]
     if (read.error !== null && error === null) {
       error = cut(read.error, ERROR_BYTES).text;
     }
+    const refused = refusedOf(frame.event);
+    if (refused !== null && error === null) {
+      error = refused;
+    }
     // The engine retries the call it reported failed, so that call has not failed yet; the
     // object's own refusal of a session id is not the engine's to withdraw.
     if (read.retry && error !== SESSION_REFUSED) {
@@ -559,6 +565,37 @@ function batch(row: RunRow, events: EngineEvents, frames: readonly PostedFrame[]
                                  kind: read.kind, event: frame.event }));
   }
   return { last, result, resultCut, error, session, deferred, limit, relayed };
+}
+
+/** A runner's refusal's code (`ta.refused`, `sandbox/runner/core/guards.ts`). */
+const REFUSED_CODE = /^[a-z][a-z_]{0,63}$/;
+/**
+ * A file a runner's refusal names, as the owner repeats it, quoted: one of the owner's files,
+ * or an env file from the directory the scan read it in (`.env`, `.claude/settings.json`), with
+ * no control character.
+ */
+const REFUSED_PATH = /^(?:\/workspace\/|\.)[^\p{Cc}]{0,4095}$/u;
+
+/**
+ * A runner's refusal of a run before its CLI started (`ta.refused`: a file its engine would
+ * read beside its agent's definition or in place of its `AGENTS.md`, instructions past what
+ * the engine reads, an env file setting what the run never takes) as the run's error: its
+ * code and the files it names, never its other text (round 8, R8-1); null for any other
+ * event, or one not of that shape. The app says each in words (`doors/app/view.js`).
+ */
+function refusedOf(event: unknown): string | null {
+  if (typeof event !== "object" || event === null
+      || (event as Record<string, unknown>)["type"] !== "ta.refused") {
+    return null;
+  }
+  const { code, path, paths } = event as { code?: unknown; path?: unknown; paths?: unknown };
+  if (typeof code !== "string" || !REFUSED_CODE.test(code)) {
+    return null;
+  }
+  const named = [path, ...(Array.isArray(paths) ? paths : [])]
+    .filter((each): each is string => typeof each === "string" && REFUSED_PATH.test(each))
+    .map((each) => `"${each}"`);
+  return cut(named.length === 0 ? code : `${code}: ${named.join(", ")}`, ERROR_BYTES).text;
 }
 
 /** A path as the sync agent escapes one it cannot name: `/workspace/`, then printable ASCII. */
@@ -1513,9 +1550,17 @@ export class Runs {
     const { last, result, resultCut, error, session, deferred, limit, relayed } =
       batch(row, events, frames);
     for (const frame of frames) {
-      const notice = frame.seq > row.last_seq ? unnamedNotice(frame.event) : null;
+      const fresh = frame.seq > row.last_seq;
+      const notice = fresh ? unnamedNotice(frame.event) : null;
       if (notice !== null) {
         this.#host.notice("sync_unnamed", `${row.agent}: ${notice}`);
+      }
+      // Told once while it is kept: a schedule refused each hour for one file tells it once.
+      const refused = fresh ? refusedOf(frame.event) : null;
+      if (refused !== null) {
+        this.#host.noticeOnce(RUN_REFUSED, `${row.agent}: a run was refused before its engine ` +
+          `started (${refused}), as every run of it is until that changes. The run says why ` +
+          "and what to change.");
       }
     }
     const limited = limit !== null || row.code === VENDOR_LIMIT;

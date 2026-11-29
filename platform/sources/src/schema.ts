@@ -113,16 +113,22 @@ export interface Engine {
 /**
  * Where the agent's canonical `AGENTS.md` is read, and what would shadow it: a run is refused
  * while one of `shadowed_by` is in its cwd or an ancestor under `/workspace`, or while the
- * `file`s there hold more than `max_bytes` together, which the engine would cut.
+ * `file`s there hold more than `max_bytes` together, which the engine would cut or skip; from
+ * the vendor's page (`cite`, read on `read`).
  */
 export interface Instructions {
   readonly file: string;
-  /** Files that, when present, the engine reads instead. */
+  /**
+   * Instruction files the engine reads in place of `file`, or beside it where a directory has
+   * none (pi's `CLAUDE.md`): any of them, anywhere on the path, refuses the run.
+   */
   readonly shadowed_by: readonly string[];
   /** The engine's cap on the instructions it reads, whole bytes; absent, none. */
   readonly max_bytes?: number;
   /** The record's file whose template makes the engine read `file`. */
   readonly setting?: string;
+  readonly cite: string;
+  readonly read: string;
 }
 
 /**

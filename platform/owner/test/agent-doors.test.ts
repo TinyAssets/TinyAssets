@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Binding, Origin } from "../../contract/src/binding";
 import { profileInstructions } from "../../contract/src/doors";
-import { INSTRUCTIONS_UNSERVED } from "../src/definition";
+import { INSTRUCTIONS_CUT, INSTRUCTIONS_UNSERVED } from "../src/definition";
 import { OwnerDO } from "../src/owner-do";
 import { AGENTS_DIR, GOALS_DIR, within } from "../../contract/src/paths";
 import { AGENTS_OWNER_ONLY } from "../src/paths";
@@ -18,6 +18,8 @@ import { ALL_SCOPES } from "./runs-support";
 import { admittedOwner, failure, OPEN_RECORD } from "./support";
 
 const bytes = (text: string) => new TextEncoder().encode(text);
+/** A Claude client, apart from Muse's. */
+const CLAUDE_CLIENT: Origin = Object.freeze({ client: "c".repeat(64), family: "d".repeat(64) });
 
 /** An owner of its own, signed in; an outside client admitted by its first verified call. */
 async function rig() {
@@ -279,6 +281,49 @@ describe("the owner's agent definitions", () => {
     await r.stub.fileRemove(r.session(null), { path: `${work}/agent.json`, expected_etag: null,
                                                recursive: false });
     expect(await told()).toBeNull();
+  });
+
+  it("tell an AGENTS.md past a connected app's cut whole, and the owner once a version which " +
+     "apps cut it, by how much, and the fix", async () => {
+    const r = await ledgerRig();
+    const CHATGPT = r.bind(MUSE, { vendor: { id: "chatgpt", verified: true } });
+    const CLAUDE = r.bind(CLAUDE_CLIENT, { vendor: { id: "claude", verified: true } });
+    const told = async (binding: Binding) => (await r.stub.instructionsRead(binding)).instructions;
+    const cuts = async () => (await r.stub.noticeList(r.bind(null))).notices
+      .filter((notice) => notice.type === INSTRUCTIONS_CUT).map((notice) => notice.detail);
+    const instructions = `${AGENTS_DIR}/main/AGENTS.md`;
+    const write = async (content: string) => {
+      const etag = (await r.stub.fileStat(r.bind(null), { path: instructions })).entry!.etag;
+      await r.stub.fileWrite(r.session(null), { path: instructions, expected_etag: etag,
+                                                content });
+      return (await r.stub.fileStat(r.bind(null), { path: instructions })).entry!.version;
+    };
+    // The stage owner's own older copy: 4,621 characters.
+    const long = `# Mine\n\n${"Detail. ".repeat(576)}xxxxx`;
+    expect(long.length).toBe(4621);
+    const version = await write(long);
+    // ChatGPT documents no cut: told whole, the owner told nothing.
+    expect(await told(CHATGPT)).toBe(long);
+    expect(await cuts()).toEqual([]);
+    // Once Claude is connected, its Claude Code keeps 4,096 characters: told whole still, and
+    // the owner told once, however often an app connects.
+    expect(await told(CLAUDE)).toBe(long);
+    expect(await told(CLAUDE)).toBe(long);
+    expect(await told(CHATGPT)).toBe(long);
+    const notice = `${instructions} (version ${version}) is 4,621 characters, and an AI app ` +
+      "you connected keeps less of a connector's instructions: Claude Code (Claude) keeps the " +
+      "first 4,096, dropping the last 525. Move detail from it into the skills it names until " +
+      "it fits. Every app is still told it whole.";
+    expect(await cuts()).toEqual([notice]);
+    // A new version past the cut is told again; one within it, never.
+    const longer = await write(`${long}${"y".repeat(79)}`);
+    expect(await told(CLAUDE)).toHaveLength(4700);
+    expect(await cuts()).toEqual([notice.replace(`version ${version}`, `version ${longer}`)
+      .replace("4,621", "4,700").replace("525", "604"), notice]);
+    // Characters, not bytes: 4,096 two-byte letters fit.
+    await write("é".repeat(4096));
+    expect(await told(CLAUDE)).toHaveLength(4096);
+    expect(await cuts()).toHaveLength(2);
   });
 
   it("serve a connection the agent its grant names, main until the owner names another, and " +

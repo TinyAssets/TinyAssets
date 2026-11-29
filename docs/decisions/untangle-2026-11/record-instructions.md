@@ -1,0 +1,118 @@
+# record-instructions as built (2026-11-29)
+
+`untangle/record-instructions`, shortfall 3 of `founder-answers.md` and the line owed by
+`main-agent-definition.md`: each engine record's instruction fields are read, a run its engine
+would read beside or in place of the agent's `AGENTS.md`, or cut, is refused and the owner told;
+and the owner is told, once a version, when the `AGENTS.md` their own connector is told passes
+the cut of an app they connected. Found live on the stage (2026-11-29): the owner's own
+`/workspace/agents/main/AGENTS.md`, an older starter copy, is 4,621 characters, past Claude
+Code's 4,096, so a connected Claude Code was told a cut file and nobody knew. The owner's file is
+theirs; nothing here rewrites it.
+
+## Research (read 2026-11-29)
+
+What each engine reads as instructions, what reads in place of `AGENTS.md`, and where it cuts.
+The records' fields before this PR were D2's (`agent-definition.md`, 2026-11-21).
+
+| Engine | Read in place of, or beside, `AGENTS.md` | Its cut | Found |
+|---|---|---|---|
+| Claude Code (sandbox) | `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md` in the cwd or above: "Claude reads `AGENTS.md` only when you have no `CLAUDE.md`" [1]. Beside it: "every `AGENTS.md` and `.claude/AGENTS.md` in your working directory and the directories above it", and `.claude/rules/` files "keep loading alongside" [1] | "Claude gets the whole of each CLAUDE.md file that loads at launch, as long as the file is 4 MiB or smaller. Claude Code skips a file over 4 MiB and loads none of it" [1] | The shadows were recorded; `.claude/AGENTS.md`, `.claude/rules` and the 4 MiB skip were not |
+| Codex | `AGENTS.override.md`, then `AGENTS.md`, then `project_doc_fallback_filenames` (none set), one file a directory [2] | "stops adding files once the combined size reaches the limit", 32 KiB [2] | Recorded, uncited |
+| Gemini CLI | `context.fileName` (the record's setting makes it `AGENTS.md` alone); the files found are concatenated [3] | None documented [3]; none in `memoryDiscovery.js` of `@google/gemini-cli-core` 0.66.0 | Recorded |
+| pi | The first of `AGENTS.override.md`, `AGENTS.md`, `AGENTS.MD`, `CLAUDE.md`, `CLAUDE.MD` in each directory, from the cwd and its parents (`loadContextFileFromDir`, `dist/core/resource-loader.js` of 1.6.0) [4] | None: read whole | `AGENTS.MD`, `CLAUDE.md` and `CLAUDE.MD` were not recorded |
+
+What each main agent cuts of a server's MCP instructions (the channels themselves are
+`main-agent-definition.md`'s research):
+
+| Main agent | Its cut |
+|---|---|
+| Claude Code | "Claude Code cuts a tool description or server instructions that run past these default limits, and Claude sees only the text before the cut": server instructions, 4,096 characters; `CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH` moves it [5] |
+| ChatGPT, Codex | None documented: "Keep the most important details in the first 512 characters" is advice, not a cut [6] |
+| Gemini CLI | None: instructions are "appended to the system instructions" [7] |
+| Claude.ai, Grok, Muse, VS Code, Copilot | Load no server instructions (`main-agent-definition.md`) |
+
+## Decided
+
+1. **Every record's instruction fields are cited** (`sources/src/schema.ts` `Instructions`:
+   `cite`, `read`, required by the record check), as `native` and `hooks` were: a cap or a
+   shadow is a vendor's fact, so it carries its page (Fact 15).
+   - **Claude Code**: `max_bytes` 4,194,304 (its 4 MiB skip, which loses the file whole and
+     says nothing to the run); `native.refuses` gains `.claude/AGENTS.md` and `.claude/rules`,
+     instructions it loads beside the definition, which Fact 8 refuses like its settings.
+   - **pi**: `shadowed_by` gains `AGENTS.MD`, `CLAUDE.md` and `CLAUDE.MD`. pi reads one file a
+     directory, so where the agent's folder holds `AGENTS.md` its `CLAUDE.md` is unread, but an
+     ancestor's (`/workspace/agents/CLAUDE.md`) is read beside it. Refused wherever it is,
+     as Codex's per-directory `AGENTS.override.md` already was: it errs loud (D2's departure for
+     `max_bytes`), and the same folder refuses its `CLAUDE.md` on Claude Code anyway. The field's
+     doc says so: "in place of `file`, or beside it where a directory has none".
+   - **Claude Code's 4 MiB counts every copy together**, as Codex's does: its skip is a file's,
+     so two copies of 3 MiB refuse a run it would have read. No owner's instructions are near
+     it; refusing errs loud.
+2. **The runner's refusal tells the owner** (`owner/src/runs.ts` `refusedOf`). D2 refused the
+   run and the app said why in the run's own events, but the run's row said only `exit`, and an
+   unattended run (a schedule, a mail) told nobody. Now a `ta.refused` frame's code and the files
+   it names, quoted, are the run's `error` (`agentStatus`, a mail's run, the app's list), and
+   the owner's notice `run_refused` says it once while it is kept (`Notices.once`): a schedule
+   refused each hour by one `CLAUDE.md` tells it once. Only the code and paths shaped as the
+   owner's files or a scanned env file reach either, never the event's text (round 8, R8-1):
+   the VM is untrusted. One fix for every runner refusal of the run (`project_env_refused`
+   too), not one for the definition's codes. The notice names the run for the words: the app's
+   `eventShown` keeps the one copy of them. `run_refused` is one constant now (`RUN_REFUSED`),
+   the two launch refusals' literal before.
+3. **A main agent's cut is data** (`contract/apps.json` `cuts`: an app's surface, its
+   characters, the page and the date it was read; `apps.ts` `cutsPassed`). Claude Code's 4,096
+   is the one documented; the starter guard's budget and the directory text's guard read it
+   from there, so the number is in one place.
+4. **The owner is told when a connected app cuts their file** (`owner/src/definition.ts`
+   `cutNotice`, notice `instructions_cut`). When `instructionsRead` tells a connection a file
+   past any recorded cut, it reads which apps the owner connected (`Grants.apps`) and, for
+   those whose cut it passes, says once a version (the version in the detail) which surface
+   cuts it, by how many characters, and the fix: move detail into the skills the file names.
+   Measured as a JavaScript string's length, as the client's own code counts; a character is at
+   least one UTF-16 unit, so a file within by this count is within by any.
+   - **When**: at a connection, the one time the file is told and the text is in hand. The
+     check costs nothing more on a connection whose file passes no recorded cut; one past it
+     takes one more unit, for the connected apps and the notice.
+   - **Which apps**: the connected ones, by the vendor each grant's sign-in knew. Claude's app
+     covers Claude.ai (which drops instructions) and Claude Code (which cuts them); the grant
+     cannot tell them apart, so the notice names the surface that cuts, and the app.
+5. **A main agent's cut refuses nothing.** The main agent is the user's own engine, outside the
+   sandbox; the file is the owner's, and the other connected apps (ChatGPT, Gemini CLI) read it
+   whole. Refusing to tell it would leave them none, and refusing the connection is what review
+   6101909775 corrected: no agent could then write the fix. A run's engine is ours to start,
+   so there a cut refuses (Fact 8); a main agent's is not, so there the owner is told.
+
+**Against Direction 1 to 3.** One definition: the same `AGENTS.md` steers the sandbox's engines
+and the owner's main agents, and each place it would be read wrong or short is refused or told,
+never silently altered. Engine differences are data (the records, `apps.json`). The owner's file
+stays theirs: the fix is theirs to make, in their files.
+
+## Rejected
+
+- **Rewriting or trimming the owner's copy.** It is theirs; the starter's shorter version does
+  not replace it.
+- **Telling the owner of every app's cut whatever they connected.** A cut of an app they never
+  connected changes nothing they see.
+- **The words of each runner refusal in the owner too.** They would be a second copy of the
+  app's `eventShown`; the notice names the code and file and sends the owner to the run.
+
+## Owed
+
+- [ ] live: at the dark redeploy, the stage owner's connected Claude Code session is told their
+  4,621-character `AGENTS.md` whole, and the owner's notices hold one `instructions_cut` for
+  its version.
+
+## Sources
+
+All read 2026-11-29.
+
+1. https://code.claude.com/docs/en/memory: "AGENTS.md", "When Claude Code reads AGENTS.md",
+   "How it works" and "My CLAUDE.md is too large".
+2. https://learn.chatgpt.com/docs/agent-configuration/agents-md (from
+   developers.openai.com/codex/guides/agents-md).
+3. https://github.com/google-gemini/gemini-cli/blob/v0.66.0/docs/cli/gemini-md.md.
+4. https://unpkg.com/@earendil-works/pi-coding-agent@1.6.0/docs/configuration.md, and the
+   package's `dist/core/resource-loader.js`.
+5. https://code.claude.com/docs/en/mcp, "For MCP server authors".
+6. https://developers.openai.com/apps-sdk/build/mcp-server.
+7. https://github.com/google-gemini/gemini-cli/blob/main/docs/tools/mcp-server.md.
