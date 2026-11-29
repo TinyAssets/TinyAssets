@@ -273,10 +273,12 @@
           ".mcp.json",
           ".claude/agents",
           ".claude/AGENTS.md",
-          ".claude/rules"
+          ".claude/rules",
+          ".claude/commands",
+          ".claude/workflows"
         ],
-        "cite": "https://code.claude.com/docs/en/settings",
-        "read": "2026-11-22"
+        "cite": "https://code.claude.com/docs/en/claude-directory",
+        "read": "2026-11-29"
       },
       "hooks": {
         "events": {

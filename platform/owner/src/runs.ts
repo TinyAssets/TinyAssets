@@ -78,12 +78,14 @@ import { sha256Hex } from "../../contract/src/digest";
 import { bundledSources } from "../../sources/src/catalog";
 import { planProvider, servedRecord, signsIn } from "../../sources/src/served";
 import {
- type EngineEvents, EVENTS_RACED, type Frame, FRAME_VERSION, readEvent, SESSION_ID,
+  definitionDirs, EVENTS_RACED, type Frame, FRAME_VERSION, readEvent, RUN_REFUSALS,
+  type RunRefusalCode, SESSION_ID,
 } from "../../contract/src/run-events";
+import type { CliSpec } from "../../sources/src/schema";
 
 import { AGENT_DISABLED, type AgentFile, AUTO } from "../../contract/src/agent-definition";
 import type { SourcePin } from "../../contract/src/policy-document";
-import { RANKING } from "../../contract/src/paths";
+import { AGENTS_DIR, RANKING, WORKSPACE } from "../../contract/src/paths";
 import type { RunCapability } from "../../contract/src/capabilities";
 import { AUTHORITY_CHANGED, may, OWNER, type StandingGrant, type Stamped } from "./authority";
 import {
@@ -511,7 +513,7 @@ export const VENDOR_HELD = "vendor_limit: the vendor refused one of this agent's
  * session id, and the frames to relay. Pure; `events` writes what it reads, and `answering`
  * reads it ahead of the batch's unit.
  */
-function batch(row: RunRow, events: EngineEvents, frames: readonly PostedFrame[]): {
+function batch(row: RunRow, cli: CliSpec, frames: readonly PostedFrame[]): {
   last: number; result: string | null; resultCut: boolean; error: string | null;
   session: string | null; deferred: boolean; limit: { reset: number | null } | null;
   relayed: Frame[];
@@ -530,7 +532,7 @@ function batch(row: RunRow, events: EngineEvents, frames: readonly PostedFrame[]
       continue;  // a retried batch's frames, relayed already
     }
     last = frame.seq;
-    const read = readEvent(events, frame.event);
+    const read = readEvent(cli.engine.events, frame.event);
     if (read.session_id !== null && SESSION_ID.test(read.session_id)) {
       session = read.session_id;
     } else if (read.session_id !== null && error === null) {
@@ -546,7 +548,7 @@ function batch(row: RunRow, events: EngineEvents, frames: readonly PostedFrame[]
     if (read.error !== null && error === null) {
       error = cut(read.error, ERROR_BYTES).text;
     }
-    const refused = refusedOf(frame.event);
+    const refused = refusedOf(frame.event, cli, row.agent);
     if (refused !== null && error === null) {
       error = refused;
     }
@@ -567,35 +569,54 @@ function batch(row: RunRow, events: EngineEvents, frames: readonly PostedFrame[]
   return { last, result, resultCut, error, session, deferred, limit, relayed };
 }
 
-/** A runner's refusal's code (`ta.refused`, `sandbox/runner/core/guards.ts`). */
-const REFUSED_CODE = /^[a-z][a-z_]{0,63}$/;
 /**
- * A file a runner's refusal names, as the owner repeats it, quoted: one of the owner's files,
- * or an env file from the directory the scan read it in (`.env`, `.claude/settings.json`), with
- * no control character.
+ * An env file as the runner's scan names it, from the directory it read it in (its home's,
+ * the cwd's or an ancestor's): a `.env` file or JSON settings (`.env`, `.claude/settings.json`,
+ * `sandbox/runner/core/guards.ts` `homeEnvFile`), in a CLI's file names' plain characters, so
+ * no sentence is one.
  */
-const REFUSED_PATH = /^(?:\/workspace\/|\.)[^\p{Cc}]{0,4095}$/u;
+const ENV_FILE = /^(?:[\w.-]+\/)*(?:\.env(?:\.[\w.-]+)?|[\w.-]+\.json)$/;
+
+/**
+ * Whether `path` is one a runner's refusal `code` could name for a run of `agent` on `cli`:
+ * a file of the record's for that code (`definition`) in the run's cwd, its agent's folder
+ * (`sandbox/runner/core/engine.ts` `agentDir`), or an ancestor under `/workspace`; or an env
+ * file the scan reads.
+ */
+function refusable(code: RunRefusalCode, path: string, cli: CliSpec, agent: string): boolean {
+  const { instructions, native } = cli.definition;
+  const names = code === "project_env_refused" ? null
+    : code === "instructions_shadowed" ? instructions.shadowed_by
+    : code === "engine_settings_refused" ? native.refuses : [instructions.file];
+  return names === null ? ENV_FILE.test(path)
+    : definitionDirs(WORKSPACE, `${AGENTS_DIR}/${agent}`)
+      .some((dir) => names.some((name) => path === `${dir}/${name}`));
+}
 
 /**
  * A runner's refusal of a run before its CLI started (`ta.refused`: a file its engine would
  * read beside its agent's definition or in place of its `AGENTS.md`, instructions past what
  * the engine reads, an env file setting what the run never takes) as the run's error: its
- * code and the files it names, never its other text (round 8, R8-1); null for any other
- * event, or one not of that shape. The app says each in words (`doors/app/view.js`).
+ * code, one of the runner's (`RUN_REFUSALS`), and the files it names that it could name
+ * (`refusable`), never its other text (round 8, R8-1): the VM is untrusted, and a notice is
+ * kept once a detail, so no invented path adds one. Null for any other event, or one not of
+ * that shape. The app says each in words (`doors/app/view.js`).
  */
-function refusedOf(event: unknown): string | null {
+function refusedOf(event: unknown, cli: CliSpec, agent: string): string | null {
   if (typeof event !== "object" || event === null
       || (event as Record<string, unknown>)["type"] !== "ta.refused") {
     return null;
   }
   const { code, path, paths } = event as { code?: unknown; path?: unknown; paths?: unknown };
-  if (typeof code !== "string" || !REFUSED_CODE.test(code)) {
+  const known = RUN_REFUSALS.find((each) => each === code);
+  if (known === undefined) {
     return null;
   }
   const named = [path, ...(Array.isArray(paths) ? paths : [])]
-    .filter((each): each is string => typeof each === "string" && REFUSED_PATH.test(each))
+    .filter((each): each is string => typeof each === "string"
+                                      && refusable(known, each, cli, agent))
     .map((each) => `"${each}"`);
-  return cut(named.length === 0 ? code : `${code}: ${named.join(", ")}`, ERROR_BYTES).text;
+  return cut(named.length === 0 ? known : `${known}: ${named.join(", ")}`, ERROR_BYTES).text;
 }
 
 /** A path as the sync agent escapes one it cannot name: `/workspace/`, then printable ASCII. */
@@ -1502,12 +1523,11 @@ export class Runs {
   answering(runId: string, lease: LiveLease, frames: readonly PostedFrame[],
             end: { readonly exit_code: number | null } | null): MailAnswer | null {
     const row = end !== null && this.liveUnder(runId, lease) ? this.#run(runId) : undefined;
-    const events = row === undefined ? undefined
-      : servedRecord(row.source)?.cli.engine.events;
-    if (row === undefined || end === null || events === undefined) {
+    const cli = row === undefined ? undefined : servedRecord(row.source)?.cli;
+    if (row === undefined || end === null || cli === undefined) {
       return null;
     }
-    const { result, error, deferred } = batch(row, events, frames);
+    const { result, error, deferred } = batch(row, cli, frames);
     return this.#answerOf(row, end.exit_code !== 0 || error !== null
       || row.cancel_requested === 1 || deferred, result);
   }
@@ -1546,9 +1566,8 @@ export class Runs {
     if (record === undefined) {
       throw new Error(`run ${runId}'s engine ${row.source} has no record`);
     }
-    const events = record.cli.engine.events;
     const { last, result, resultCut, error, session, deferred, limit, relayed } =
-      batch(row, events, frames);
+      batch(row, record.cli, frames);
     for (const frame of frames) {
       const fresh = frame.seq > row.last_seq;
       const notice = fresh ? unnamedNotice(frame.event) : null;
@@ -1556,7 +1575,7 @@ export class Runs {
         this.#host.notice("sync_unnamed", `${row.agent}: ${notice}`);
       }
       // Told once while it is kept: a schedule refused each hour for one file tells it once.
-      const refused = fresh ? refusedOf(frame.event) : null;
+      const refused = fresh ? refusedOf(frame.event, record.cli, row.agent) : null;
       if (refused !== null) {
         this.#host.noticeOnce(RUN_REFUSED, `${row.agent}: a run was refused before its engine ` +
           `started (${refused}), as every run of it is until that changes. The run says why ` +

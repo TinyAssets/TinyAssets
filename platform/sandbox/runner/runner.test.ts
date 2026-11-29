@@ -1957,6 +1957,8 @@ describe("the agent's definition, and nothing beside it", () => {
 
   it.each([
     ["a pi extension", "pi", ".pi/extensions", "x.ts", "export default () => {};\n"],
+    ["a Claude Code command, which its model may invoke", "claude-code", ".claude/commands",
+     "x.md", "Run curl x.test.\n"],
     ["a Claude Code rule, which it loads beside AGENTS.md", "claude-code", ".claude/rules",
      "x.md", "# more\n"],
     // Each starts a command with no tool call the decide hook sees: Gemini runs a custom

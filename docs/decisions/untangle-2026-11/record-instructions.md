@@ -38,7 +38,11 @@ What each main agent cuts of a server's MCP instructions (the channels themselve
    shadow is a vendor's fact, so it carries its page (Fact 15).
    - **Claude Code**: `max_bytes` 4,194,304 (its 4 MiB skip, which loses the file whole and
      says nothing to the run); `native.refuses` gains `.claude/AGENTS.md` and `.claude/rules`,
-     instructions it loads beside the definition, which Fact 8 refuses like its settings.
+     instructions it loads beside the definition, which Fact 8 refuses like its settings, and
+     `.claude/commands` and `.claude/workflows`, which its model may invoke or its runtime
+     loads at start. Its `native.cite` is the directory reference [8], which names every path
+     the list holds; the settings page it cited names only the settings files. Corrected after
+     review 6102392215, which asked for the page of the two paths this PR added.
    - **pi**: `shadowed_by` gains `AGENTS.MD`, `CLAUDE.md` and `CLAUDE.MD`. pi reads one file a
      directory, so where the agent's folder holds `AGENTS.md` its `CLAUDE.md` is unread, but an
      ancestor's (`/workspace/agents/CLAUDE.md`) is read beside it. Refused wherever it is,
@@ -53,9 +57,18 @@ What each main agent cuts of a server's MCP instructions (the channels themselve
    unattended run (a schedule, a mail) told nobody. Now a `ta.refused` frame's code and the files
    it names, quoted, are the run's `error` (`agentStatus`, a mail's run, the app's list), and
    the owner's notice `run_refused` says it once while it is kept (`Notices.once`): a schedule
-   refused each hour by one `CLAUDE.md` tells it once. Only the code and paths shaped as the
-   owner's files or a scanned env file reach either, never the event's text (round 8, R8-1):
-   the VM is untrusted. One fix for every runner refusal of the run (`project_env_refused`
+   refused each hour by one `CLAUDE.md` tells it once. The VM is untrusted (round 8, R8-1), so
+   only what the refusal could hold reaches either: a code of the runner's closed set
+   (`contract/src/run-events.ts` `RUN_REFUSALS`, which the runner's refusal types are drawn
+   from), and each file only where it is one of the run's record's names for that code
+   (`shadowed_by`, `native.refuses`, `file`) in a directory the refusal reads
+   (`definitionDirs`, the runner's and the owner's one walk from the agent's folder up to
+   `/workspace`), or an env file in a CLI's plain file-name characters; anything else drops to
+   the code alone, and a code outside the set is no refusal. So a forging VM can say no
+   sentence, and since a notice is kept once a detail, can add no notice past the closed set's.
+   Corrected after review 6102392215: the first build took any lowercase code and any path
+   with no control character, so `. Your sign-in expired: paste your key at ...` reached the
+   owner under the object's words. One fix for every runner refusal of the run (`project_env_refused`
    too), not one for the definition's codes. The notice names the run for the words: the app's
    `eventShown` keeps the one copy of them. `run_refused` is one constant now (`RUN_REFUSED`),
    the two launch refusals' literal before.
@@ -116,3 +129,7 @@ All read 2026-11-29.
 5. https://code.claude.com/docs/en/mcp, "For MCP server authors".
 6. https://developers.openai.com/apps-sdk/build/mcp-server.
 7. https://github.com/google-gemini/gemini-cli/blob/main/docs/tools/mcp-server.md.
+8. https://code.claude.com/docs/en/claude-directory: `.claude/settings.json`,
+   `.claude/settings.local.json`, `.mcp.json`, `.claude/rules/`, `.claude/commands/`,
+   `.claude/agents/`, `.claude/workflows/`, and `AGENTS.md` in "Project root, `.claude/`, or
+   any directory".

@@ -23,8 +23,8 @@ const STARTER = join(PLATFORM, "starter");
  * Code's 4,096 characters), less a fifth (the untangle skill's margin), in bytes: a
  * character is at least one byte and at least one UTF-16 unit.
  */
-const STARTER_INSTRUCTIONS_BUDGET = Math.floor(
-  Math.min(...appList().flatMap((app) => app.cuts.map((cut) => cut.characters))) * 0.8);
+const CUTS = appList().flatMap((app) => app.cuts.map((cut) => cut.characters));
+const STARTER_INSTRUCTIONS_BUDGET = Math.floor(Math.min(...CUTS) * 0.8);
 
 interface Bundled {
   readonly version: number;
@@ -192,7 +192,9 @@ describe("the starter package", () => {
   it("fits AGENTS.md, which the owner's own main agents are told as their MCP instructions, " +
      "to their cuts, with room for PL2's steer", () => {
     const agents = fileAt("/agents/main/AGENTS.md").text;
-    // PL2's per-place steer lands within this budget (`main-agent-definition.md`).
+    // PL2's per-place steer lands within this budget (`main-agent-definition.md`). With no cut
+    // recorded the budget would be no bound at all.
+    expect(CUTS.length).toBeGreaterThan(0);
     expect(Buffer.byteLength(agents)).toBeLessThanOrEqual(STARTER_INSTRUCTIONS_BUDGET);
     // ChatGPT asks for the key details in the first 512 characters
     // (developers.openai.com/apps-sdk/build/mcp-server): who it is, what it reads first, to
