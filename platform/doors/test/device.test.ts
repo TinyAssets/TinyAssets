@@ -252,3 +252,33 @@ describe("a device's socket", () => {
     expect((await devices(theirs)).devices).toHaveLength(1);
   });
 });
+
+describe("a device's report", () => {
+  /** The device's report posted with `key`, from `origin` if any. */
+  function post(key: string, body: unknown, origin?: string): Promise<Response> {
+    return call(new Request(url("/device/report"), {
+      method: "POST", body: JSON.stringify(body),
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json",
+                 ...origin === undefined ? {} : { Origin: origin } } }));
+  }
+
+  it("answers its attach's signin-check by the device's key, never a page's, and is refused " +
+     "for a key the directory does not hold or a check gone", async () => {
+    const app = await signInApp({ owner: owner() });
+    const device = await paired(app);
+    const socket = link(await open(device.device_key));
+    await until(() => socket.seen.length > 1, "the signin-check frame");
+    const check = JSON.parse(socket.seen[1]!) as { type: string; epoch: number };
+    expect(check.type).toBe("signin-check");
+    const body = { epoch: check.epoch, capacity: 2, runs: [],
+                   signins: [{ engine: "claude-code", signed_in: true }] };
+    expect((await post(device.device_key, body, ORIGIN)).status).toBe(403);
+    expect((await post("ta_key_0000000000000000_" + "a".repeat(43), body)).status).toBe(401);
+    const answered = await post(device.device_key, body, "null");
+    expect([answered.status, await answered.json()])
+      .toEqual([200, { runs: 0, cancelled: 0 }]);
+    const stale = await post(device.device_key, { ...body, epoch: check.epoch - 1 });
+    expect([stale.status, (await stale.json<{ code: string }>()).code]).toEqual([403, "conflict"]);
+    expect((await post(device.device_key, { ...body, capacity: -1 })).status).toBe(400);
+  });
+});

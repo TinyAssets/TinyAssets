@@ -1564,8 +1564,7 @@ export class Runs {
     const why = kinds.map((kind) =>
       kind === "device" ? !fits(abilities.device)
         ? `your computer cannot do all its work needs (${needs})`
-        : devices.length === 0 ? "no computer of yours is on to take it (a paired computer " +
-          "takes runs while its TinyAssets app runs)"
+        : devices.length === 0 ? "no computer of yours is on to take it"
         : keyPin !== null ? `the key it is pinned to (${keyPin}) is not connected, or runs no ` +
           `engine on your computer${alone}`
         : pin !== null ? `the plan it is pinned to (${pin.source}) is not signed in on your ` +

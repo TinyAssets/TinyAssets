@@ -87,7 +87,7 @@ const AWAY_ENDED = Object.freeze({
     w`so what it did is not known`],
 });
 
-/** A code in plain words: a start code's, a wait's or an away run's end, else the code as it came. */
+/** A code in plain words: a start's, a wait's or an away run's end, else as it came. */
 function inWords(code) {
   return NOT_STARTED[code] ?? WAITS[code] ?? AWAY_ENDED[code] ?? code;
 }
