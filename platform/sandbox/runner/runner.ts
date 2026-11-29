@@ -95,7 +95,7 @@ import { CODE_LOADING_ENV, RUN_BASICS } from "../../sources/src/run-env";
 import type { Decide, Definition, DefinitionHooks } from "../../sources/src/schema";
 import { type Served, served, signsIn } from "../../sources/src/served";
 import { SIGNIN_REFUSALS, type SigninRefusal, signinShape } from "../../sources/src/signin";
-import { DECIDE_HEADER, decideDoor, RUNNER_HEADER } from "../../contract/src/egress";
+import { DECIDE_HEADER, decideDoor, RUNNER_HEADER, SYNC_HEADER } from "../../contract/src/egress";
 import { CHUNK_BYTES, SIGNIN_PASTE_MAX } from "../../contract/src/limits";
 import { AGENTS_DIR, WORKSPACE } from "../../contract/src/paths";
 import { FRAME_UNITS_MAX, readEvent } from "../../contract/src/run-events";
@@ -104,6 +104,7 @@ import { dispatcherArgv, type Invocation, invocation, isKept, keptPaths, shellWo
          resumePaths } from "./core/engine";
 import { DECIDE_ENV, DECIDE_MS, helperArgv, helperCommand, hookTools } from "./core/decide";
 import { FLUSH_MS, HEARTBEAT_MS, lineEvent, Outbox, Poster } from "./core/frames";
+import { sendWith } from "./core/send";
 import { remove, safeDirs, safePieces, safeRead, safeWrite, walkFiles } from "./core/fsafe";
 import { alive, holderLine, liveHolder, withLock } from "./core/pid-lock";
 import { ancestorEnvFile, definitionRefusal, envScanReach, homeEnvFile, projectEnvFile,
@@ -114,11 +115,11 @@ import { diskLow, type DiskLow, diskOf, keepReserve, letGoSessions, low, markUse
          scratchEnv, writeOrRelease } from "./scratch";
 import { credentialShaped, loginArgv, onTerminal, plain, type Prompt, prompted,
          statesHold } from "./core/login";
-import { AUTOMATON_STATES, LIST_BYTES } from "../../contract/src/sync-ignore";
 import {
   carryIn, carryOut, type Fetch, fetchSessions, type Held, heldOf, keepSeen, openMirror, SESSIONS,
   sessionsIn, sessionsOut, sessionsSeen, synced, stageSessions, stillHashed, storeSessions,
-  type StoreSession, SyncClient, SyncFenced, syncIn, syncOut, type SyncReport, tookSessions,
+  reportSync, type StoreSession, SyncClient, SyncFenced, syncIn, syncOut, type SyncReport,
+  tookSessions,
 } from "./core/sync";
 import { sha256Hex, sha256Stream } from "../../contract/src/digest";
 import { CARRY_FILE, CARRY_MAX_BYTES, type CarryAnswer, CODE_SUFFIX, type Command, COMMAND,
@@ -343,7 +344,8 @@ class Job {
   constructor(kind: JobKind, id: string, events: string, lease: LeaseFile, seq: number) {
     this.dir = jobDir(kind, id);
     this.outbox = new Outbox(seq);
-    this.poster = new Poster(events, lease.tokens.runner_token, this.outbox, () => this.stop());
+    this.poster = new Poster(events, sendWith({ [RUNNER_HEADER]: lease.tokens.runner_token }),
+                             this.outbox, () => this.stop());
     process.on("SIGTERM", () => this.stop());
   }
 
@@ -1352,7 +1354,8 @@ async function syncLocked(job: SyncJob | CarryJob): Promise<number> {
     return OK;
   }
   try {
-    const client = new SyncClient(job.origin, job.token, FLUSH_MS, HEARTBEAT_MS);
+    const client = new SyncClient(job.origin, sendWith({ [SYNC_HEADER]: job.token }), FLUSH_MS,
+                                  HEARTBEAT_MS);
     const place = { local: WORKSPACE, sessionsIn: sessionsIn(SANDBOX, job.run),
                     sessionsOut: sessionsOut(SANDBOX, job.run), authority: job.authority,
                     records: served() };
@@ -1399,68 +1402,6 @@ async function syncLocked(job: SyncJob | CarryJob): Promise<number> {
       return FENCED;
     }
     throw error;
-  }
-}
-
-/** How long matching the sync-ignore list may take before the run's report says so. */
-const SLOW_MATCH_MS = 5_000;
-
-/** The paths an event names at most: past them, its count says how many more. */
-const EVENT_PATHS = 100;
-
-/**
- * What a sync-out reported, to the run's events, as codes and facts (the app says them in
- * words, `doors/app/view.js`): each refused file, a full storage's (and open uploads') by its
- * code alone, the object's others in its own words, the sync agent's by its code; the one
- * `ta.storage_full` with the object's whole message, once a sync, the only place an upgrade
- * is offered, what did not fit kept in the sandbox and sent again by the next run;
- * `ta.uploads_open` likewise, never an upgrade; what was skipped (changed or gone while the
- * sync ran) once; the conflicts.
- */
-function reportSync(outbox: Outbox, report: SyncReport | null): void {
-  const refused = report?.refused ?? [];
-  const walls = ["storage_full", "uploads_open"] as const;
-  const wall = (code: string) => walls.find((each) => each === code) ?? null;
-  for (const each of refused) {
-    outbox.push("reason" in each
-      ? { type: "ta.sync_refused", path: each.path, reason: wall(each.code) ?? each.reason }
-      : { type: "ta.sync_refused", path: each.path, code: each.code });
-  }
-  for (const code of walls) {
-    const these = refused.filter((each) => each.code === code && "reason" in each);
-    if (these.length > 0) {
-      outbox.push({ type: `ta.${code}`, message: (these[0] as { reason: string }).reason,
-                    files: these.length,
-                    kept_in_sandbox: these.slice(0, EVENT_PATHS).map((each) => each.path) });
-    }
-  }
-  const skipped = report?.skipped ?? [];
-  if (skipped.length > 0) {
-    outbox.push({ type: "ta.sync_skipped",
-                  files: skipped.length + (report?.skipped_unlisted ?? 0),
-                  skipped: skipped.slice(0, EVENT_PATHS) });
-  }
-  if ((report?.conflicts ?? []).length > 0) {
-    outbox.push({ type: "ta.sync_conflicts", paths: report!.conflicts });
-  }
-  // Lines past a ceiling are not applied, never in silence: which, how many, and why.
-  const unapplied = report?.unapplied ?? [];
-  const past = report?.list_bytes_past ?? 0;
-  if ((report?.unapplied_count ?? 0) > 0 || past > 0) {
-    outbox.push({ type: "ta.sync_ignore_unapplied", lines: unapplied,
-                  count: report?.unapplied_count ?? 0, list_bytes_past: past,
-                  automaton_states: AUTOMATON_STATES, list_bytes: LIST_BYTES });
-  }
-  // Names that are not UTF-8 never sync (a path is text at the owner's files): said, with
-  // their bytes escaped, never silently missed; the object makes it the owner's notice.
-  if ((report?.unnamed_count ?? 0) > 0) {
-    outbox.push({ type: "ta.sync_unnamed", paths: report!.unnamed,
-                  count: report!.unnamed_count });
-  }
-  // A slow list says so, so the owner sees why a sync took long: its pattern lines (`*`,
-  // `?`) cost the most. Said past `SLOW_MATCH_MS`, which refuses nothing.
-  if ((report?.match_ms ?? 0) >= SLOW_MATCH_MS) {
-    outbox.push({ type: "ta.sync_ignore_slow", match_ms: report!.match_ms });
   }
 }
 

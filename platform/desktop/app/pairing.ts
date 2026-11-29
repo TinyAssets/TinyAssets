@@ -199,6 +199,14 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
     return { state: "unpaired", keychain: this.keychain, said: this.#said };
   }
 
+  /**
+   * The device's key, while this computer is paired: handed by message to the device runner
+   * alone (`runner-host.ts`), never to a window, an environment or an argument.
+   */
+  get key(): string | null {
+    return this.#paired?.device.device_key ?? null;
+  }
+
   /** The link, while this computer is paired: the device runner's way to its frames. */
   get link(): Link | null {
     return this.#paired?.link ?? null;

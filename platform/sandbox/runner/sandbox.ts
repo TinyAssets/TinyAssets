@@ -7,7 +7,7 @@
 import { WORKSPACE } from "../../contract/src/paths";
 import type { Served } from "../../sources/src/served";
 
-import type { Layout } from "./core/layout";
+import { engineBin, type Layout } from "./core/layout";
 import { hookProgram, STATE_DIR } from "./protocol";
 
 /** Where the template installs each engine's CLI (`template/image.ts`). */
@@ -26,10 +26,7 @@ export const SYNC_HOME = "/var/lib/ta-sync";
 
 /** The engine's CLI, where the template installed it. */
 export function binPath(record: Served): string {
-  const install = record.cli.install;
-  return install.manager === "npm"
-    ? `${ENGINE_ROOT}/${record.id}/node_modules/.bin/${install.bin}`
-    : `${ENGINE_ROOT}/${record.id}/bin/${install.bin}`;
+  return engineBin(ENGINE_ROOT, record);
 }
 
 export const SANDBOX: Layout = Object.freeze({

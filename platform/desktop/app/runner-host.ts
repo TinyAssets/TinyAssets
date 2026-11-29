@@ -1,0 +1,111 @@
+/**
+ * The device runner, hosted (`runner/main.ts`; `docs/decisions/untangle-2026-11/
+ * device-shell.md`): while this computer is paired, the runner runs in a utility process of
+ * the app's (Electron's `utilityProcess.fork`, a Node child the app's main process starts and
+ * stops), handed the device's key by message, so it is in no environment or argument of any
+ * process; the link's frames and state go down to it as they come, and its asks for a fresh
+ * link (`reattach`) come up. A runner that exits is started again after a capped backoff, and
+ * its start reattaches the link, since a fresh runner holds no run of the old one's.
+ *
+ * The runner's bytes are the built bundle at `bundle` (`build/runner.mjs`, from this tree, for
+ * a dev run); a release's are fetched by digest from the doors and checked
+ * (`untangle/device-install`). With none built, this computer runs no agents and never reports,
+ * so it is no place a run is sent to, and the app says why in its log.
+ */
+import { existsSync } from "node:fs";
+
+import { type UtilityProcess, utilityProcess } from "electron";
+
+import type { Frame, Link, LinkState } from "./link.ts";
+import type { Pairing } from "./pairing.ts";
+
+const FIRST_S = 1;
+const MOST_S = 60;
+
+export class RunnerHost {
+  readonly #pairing: Pairing;
+  readonly #bundle: string;
+  #child: UtilityProcess | null = null;
+  #link: Link | null = null;
+  #retry: NodeJS.Timeout | null = null;
+  #failures = 0;
+  readonly #frame = (frame: Frame) => this.#child?.postMessage({ type: "frame", frame });
+  readonly #state = (state: LinkState) =>
+    this.#child?.postMessage({ type: "link", up: state.kind === "online" });
+
+  /** The runner kept running while `pairing` is paired, from the bundle at `bundle`. */
+  constructor(pairing: Pairing, bundle: string) {
+    this.#pairing = pairing;
+    this.#bundle = bundle;
+    pairing.on("changed", () => this.#follow());
+    this.#follow();
+  }
+
+  /** The runner stopped for good, at the app's quit. */
+  stop(): void {
+    clearTimeout(this.#retry ?? undefined);
+    this.#pairing.removeAllListeners("changed");
+    this.#end();
+  }
+
+  /** The runner started while paired, and stopped once not (or once the link is another). */
+  #follow(): void {
+    const key = this.#pairing.key;
+    const link = this.#pairing.link;
+    if (key === null || link === null) {
+      this.#end();
+      return;
+    }
+    if (this.#child !== null && this.#link === link) {
+      return;
+    }
+    this.#end();
+    if (!existsSync(this.#bundle)) {
+      console.error(`this computer runs no agents: its runner is not built at ${this.#bundle} ` +
+                    "(`npm run build:runner -w desktop`)");
+      return;
+    }
+    const child = utilityProcess.fork(this.#bundle, [], {
+      serviceName: "TinyAssets runner", stdio: "inherit",
+      // The user's own environment, which the key is never in; each CLI's is its record's
+      // allow-list alone (`invocation`).
+      env: { ...process.env } });
+    this.#child = child;
+    this.#link = link;
+    child.postMessage({ type: "open", key });
+    child.postMessage({ type: "link", up: link.state.kind === "online" });
+    link.on("frame", this.#frame);
+    link.on("state", this.#state);
+    child.on("message", (message: { type?: unknown }) => {
+      if (message.type === "reattach" && this.#link === link) {
+        link.reattach();
+      } else if (message.type === "ready") {
+        this.#failures = 0;
+      }
+    });
+    child.once("exit", () => {
+      if (this.#child !== child) {
+        return;
+      }
+      this.#unhook();
+      this.#child = null;
+      this.#failures += 1;
+      const ceiling = Math.min(MOST_S, FIRST_S * 2 ** this.#failures);
+      this.#retry = setTimeout(() => this.#follow(), Math.random() * ceiling * 1000);
+    });
+  }
+
+  #unhook(): void {
+    this.#link?.off("frame", this.#frame);
+    this.#link?.off("state", this.#state);
+    this.#link = null;
+  }
+
+  #end(): void {
+    clearTimeout(this.#retry ?? undefined);
+    const child = this.#child;
+    this.#unhook();
+    this.#child = null;
+    child?.kill();
+  }
+}

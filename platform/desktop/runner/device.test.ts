@@ -1,0 +1,358 @@
+/**
+ * This computer's runner (`device.ts`, `run.ts`, `forwarder.ts`, `layout.ts`) in Node, against
+ * a fake of the doors (the egress host's run, sync and decide doors, and the report's) and a
+ * fake CLI at the record's install path: a `signin-check` answered once with the report; a
+ * `launch` run as the user in the agent's folder, every call carrying the device's key and the
+ * run's secret and none the sandbox's, the key in no CLI's environment, its CLI's doors the
+ * forwarder's; posts held while the link is down and sent at the reattach; `cancel`; a fresh
+ * link when the capacity is set; an engine not installed refused loudly; the forwarder's
+ * refusals; and the layout under the data folder's real path.
+ */
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync,
+         writeFileSync } from "node:fs";
+import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { LINK_VERSION } from "../../contract/src/device.ts";
+import {
+  DEVICE_HEADER, EGRESS_ORIGIN, RUN_HEADER, RUNNER_HEADER, runUrls, sandboxEnv, SYNC_HEADER,
+} from "../../contract/src/egress.ts";
+import { ORIGIN } from "../../contract/src/identity.ts";
+import { bundledSources } from "../../sources/src/catalog.ts";
+import { runEnv } from "../../sources/src/run-env.ts";
+import { served } from "../../sources/src/served.ts";
+import type { StartDoc } from "../../sandbox/runner/protocol.ts";
+
+import { DeviceRunner } from "./device.ts";
+import { callRun, Forwarder, relocated } from "./forwarder.ts";
+import { dataFolder, deviceLayout, type DeviceLayout, deviceSystem } from "./layout.ts";
+
+const KEY = `ta_key_${"a".repeat(16)}_${"k".repeat(43)}`;
+const RUN = `run_${"5".repeat(32)}`;
+const SECRET = "6".repeat(64);
+
+/** One call the fake doors took. */
+interface Took {
+  readonly path: string;
+  readonly headers: IncomingHttpHeaders;
+  readonly body: string;
+}
+
+let doors: Server;
+let origin = "";
+let took: Took[] = [];
+let root = "";
+let layout: DeviceLayout;
+/** The owner's files the fake sync door holds. */
+const FILES = new Map<string, { version: number; text: string | null }>();
+
+/** The doors' answer to one call. */
+function answer(path: string, body: string): { status: number; body: unknown } {
+  if (path === "/device/report" || path.endsWith("/events")) {
+    return { status: 200, body: {} };
+  }
+  if (path === "/decide") {
+    return { status: 200, body: { tools: [], generation: 1 } };
+  }
+  if (path.endsWith("/mcp")) {
+    return { status: 200, body: { mcp: true } };
+  }
+  const asked = JSON.parse(body) as Record<string, unknown>;
+  if (path === "/sync/changes") {
+    const after = asked["after"] as number;
+    const changes = [...FILES].filter(([, file]) => file.version > after)
+      .map(([at, file]) => ({ path: at, kind: file.text === null ? "dir" : "file",
+                              version: file.version }));
+    return { status: 200, body: { changes, reset: false,
+                                  cursor: Math.max(after, ...changes.map((c) => c.version)) } };
+  }
+  if (path === "/sync/read") {
+    const file = FILES.get(asked["path"] as string);
+    return file === undefined ? { status: 404, body: {} } : file.text === null
+      ? { status: 200, body: { entry: { version: file.version, mode: 0, kind: "dir" } } }
+      : { status: 200, body: { entry: { version: file.version, mode: 0, kind: "file" },
+                               inline: Buffer.from(file.text).toString("base64") } };
+  }
+  if (path === "/sync/commit") {
+    const ops = asked["ops"] as { path: string }[];
+    return { status: 200, body: { outcomes: ops.map((op) => ({
+      path: op.path, outcome: "committed", entry: { version: 100 } })) } };
+  }
+  return { status: 404, body: {} };
+}
+
+/** The app's network, in a test: the doors' and the egress host's origins are the fake's. */
+const fetchHere = (url: string, init: RequestInit) =>
+  fetch(url.replace(EGRESS_ORIGIN, origin).replace(ORIGIN, origin), init);
+
+beforeEach(async () => {
+  took = [];
+  FILES.clear();
+  for (const [at, text] of [["/workspace/agents", null], ["/workspace/agents/main", null],
+                            ["/workspace/agents/main/agent.json", "{}"]] as const) {
+    FILES.set(at, { version: FILES.size + 1, text });
+  }
+  doors = createServer((request, response) => {
+    const parts: Buffer[] = [];
+    request.on("data", (chunk: Buffer) => { parts.push(chunk); });
+    request.on("end", () => {
+      const path = new URL(request.url ?? "/", "http://x").pathname;
+      const body = Buffer.concat(parts).toString("utf8");
+      took.push({ path, headers: request.headers, body });
+      const got = answer(path, body);
+      response.writeHead(got.status, { "content-type": "application/json" });
+      response.end(JSON.stringify(got.body));
+    });
+  });
+  await new Promise<void>((resolve) => doors.listen(0, "127.0.0.1", resolve));
+  origin = `http://127.0.0.1:${(doors.address() as { port: number }).port}`;
+  root = mkdtempSync(join(tmpdir(), "ta-device-"));
+  layout = deviceLayout(join(root, "data"));
+});
+
+afterEach(async () => {
+  doors.closeAllConnections();
+  await new Promise((resolve) => doors.close(resolve));
+  rmSync(root, { recursive: true, force: true });
+});
+
+/** pi's start on a key (an OpenAI connection's), as the object launches it at a device. */
+function piStart(over: Partial<StartDoc> = {}): StartDoc {
+  const connection = `c${"3".repeat(24)}`;
+  const made = runEnv(bundledSources(), "pi", "api_key");
+  const keyed = sandboxEnv(
+    [{ connection, provider: "openai",
+       egress: { apis: [{ api: "x", base_url: "https://api.example/v1", meter: null }],
+                 endpoints: [] } }],
+    () => "4".repeat(32), { ...made, run: RUN, secret: SECRET, connection, api: "x" });
+  return { run: RUN, agent: "main", conversation: `cv_${"c".repeat(32)}`, engine: "pi",
+           credential: "api_key", model: "model-1", session_id: null, prompt: "hello",
+           unattended: true, authority: "owner", lease: { lease_id: "b".repeat(32), epoch: 7 },
+           config: { generation: 1, egress: { mode: "open", destinations: [] },
+                     env: { ...made.env, ...keyed }, inherit: ["PATH"] },
+           urls: runUrls(RUN, SECRET), mcp_servers: {}, hooks: {}, ...over };
+}
+
+/** pi installed here as a fake CLI that prints what it was run with, then `then`. */
+function installPi(then = ""): void {
+  const bin = layout.bin(served().get("pi")!);
+  mkdirSync(join(bin, ".."), { recursive: true });
+  writeFileSync(bin, `#!${process.execPath}
+const input = require("node:fs").readFileSync(0, "utf8");
+console.log(JSON.stringify({ type: "seen", cwd: process.cwd(), input, argv: process.argv,
+                             env: process.env }));
+${then}
+`);
+  chmodSync(bin, 0o755);
+}
+
+/** The runner, its asks for a fresh link counted. */
+async function runner(): Promise<{ device: DeviceRunner; reattached: () => number }> {
+  let reattached = 0;
+  const device = await DeviceRunner.open({ layout, key: KEY, fetch: fetchHere,
+                                           reattach: () => { reattached += 1; } });
+  return { device, reattached: () => reattached };
+}
+
+/** The frames the run's event door took, and its end. */
+function posted(): { frames: { event: Record<string, unknown> }[]; end: unknown } {
+  const posts = took.filter((call) => call.path === `/r/${RUN}/events`)
+    .map((call) => JSON.parse(call.body) as { frames: { event: Record<string, unknown> }[];
+                                              end?: unknown });
+  return { frames: posts.flatMap((post) => post.frames), end: posts.at(-1)?.end };
+}
+
+async function until(done: () => boolean, ms = 10_000): Promise<void> {
+  for (const deadline = Date.now() + ms; !done();) {
+    if (Date.now() > deadline) {
+      throw new Error("timed out");
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}
+
+const launch = (start: StartDoc) => ({ v: LINK_VERSION, type: "launch", start });
+
+describe("this computer's runner", () => {
+  it("answers a check once with its report: its capacity, sign-ins and live runs", async () => {
+    const { device } = await runner();
+    await device.frame({ v: LINK_VERSION, type: "signin-check", epoch: 3 });
+    const reports = took.filter((call) => call.path === "/device/report");
+    expect(reports).toHaveLength(1);
+    expect(reports[0]!.headers.authorization).toBe(`Bearer ${KEY}`);
+    const report = JSON.parse(reports[0]!.body) as Record<string, unknown>;
+    // No engine is installed here, so none is signed in here; each signing one is named.
+    const signing = [...served().values()].filter((rec) => rec.cli.login !== undefined);
+    expect(report).toEqual({ epoch: 3, capacity: 1000, runs: [],
+                             signins: signing.map((rec) => ({ engine: rec.id,
+                                                              signed_in: false })) });
+    await device.close();
+  });
+
+  it("runs a launch as the user in the agent's folder, by the device's key and the run's " +
+     "secret, the key in no CLI's environment", async () => {
+    installPi();
+    const { device } = await runner();
+    device.link(true);
+    await device.frame(launch(piStart()));
+    await until(() => posted().end !== undefined);
+    const { frames, end } = posted();
+    expect(end).toEqual({ exit_code: 0 });
+    const seen = frames.find((frame) => frame.event["type"] === "seen")!.event;
+    expect(seen["cwd"]).toBe(`${layout.workspace}/agents/main`);
+    expect(seen["input"]).toBe("hello");
+    expect(JSON.stringify(seen)).not.toContain(KEY);
+    // Its MCP door and model calls are the forwarder's, on loopback; none the egress host's.
+    expect(JSON.stringify(seen["env"])).not.toContain(EGRESS_ORIGIN);
+    expect(JSON.stringify(seen["env"])).toMatch(/http:\/\/127\.0\.0\.1:\d+\/r\//);
+    // The owner's files were synced in, and every call to the doors is the device's.
+    expect(readFileSync(`${layout.workspace}/agents/main/agent.json`, "utf8")).toBe("{}");
+    const calls = took.filter((call) => call.path !== "/decide");
+    expect(calls.map((call) => call.path)).toEqual(expect.arrayContaining(
+      ["/sync/changes", "/sync/read", `/r/${RUN}/events`]));
+    for (const call of calls) {
+      expect(call.headers[DEVICE_HEADER]).toBe(KEY);
+      expect(call.headers[RUN_HEADER]).toBe(SECRET);
+      expect(call.headers[RUNNER_HEADER]).toBeUndefined();
+      expect(call.headers[SYNC_HEADER]).toBeUndefined();
+    }
+    // The owner's rules were asked through the forwarder, which put the key on.
+    const decide = took.find((call) => call.path === "/decide")!;
+    expect(decide.headers[DEVICE_HEADER]).toBe(KEY);
+    expect(device.runs.size).toBe(0);
+    await device.close();
+  });
+
+  it("holds its posts while the link is down, and sends them once it is up", async () => {
+    installPi();
+    const { device } = await runner();
+    device.link(false);
+    await device.frame(launch(piStart()));
+    // Its CLI ran and wrote while away; nothing was posted.
+    await until(() => (device.runs.get(RUN)?.outbox.seq ?? 0) >= 1);
+    expect(took.filter((call) => call.path === `/r/${RUN}/events`)).toEqual([]);
+    await device.frame({ v: LINK_VERSION, type: "attached" });
+    await until(() => posted().end !== undefined);
+    expect(posted().end).toEqual({ exit_code: 0 });
+    await device.close();
+  });
+
+  it("stops a run at its cancel, its end posted", async () => {
+    installPi("setInterval(() => undefined, 1000);");
+    const { device } = await runner();
+    device.link(true);
+    await device.frame(launch(piStart()));
+    await until(() => posted().frames.some((frame) => frame.event["type"] === "seen"));
+    await device.frame({ v: LINK_VERSION, type: "cancel", run: RUN });
+    await until(() => posted().end !== undefined);
+    expect(posted().end).toEqual({ exit_code: 128 + 15 });
+    await device.close();
+  });
+
+  it("refuses a run whose engine is not installed here, loudly, before any sync", async () => {
+    const { device } = await runner();
+    device.link(true);
+    await device.frame(launch(piStart()));
+    await until(() => posted().end !== undefined);
+    expect(posted().frames.map((frame) => frame.event)).toContainEqual(expect.objectContaining(
+      { type: "ta.refused", code: "engine_not_installed" }));
+    expect(posted().end).toEqual({ exit_code: 1 });
+    expect(took.some((call) => call.path.startsWith("/sync/"))).toBe(false);
+    await device.close();
+  });
+
+  it("refuses a run that carries the agent's own hooks until the device carries them",
+     async () => {
+    installPi();
+    const { device } = await runner();
+    device.link(true);
+    await device.frame(launch(piStart({ hooks: { pre_tool: [{ run: ["true"] }] } })));
+    await until(() => posted().end !== undefined);
+    expect(posted().frames.map((frame) => frame.event)).toContainEqual(expect.objectContaining(
+      { type: "ta.refused", code: "device_hooks_owed" }));
+    await device.close();
+  });
+
+  it("asks for a fresh link when its capacity is set, and reports it", async () => {
+    const { device, reattached } = await runner();
+    device.capacity = 2;
+    expect(reattached()).toBe(1);
+    await device.frame({ v: LINK_VERSION, type: "signin-check", epoch: 4 });
+    const report = took.find((call) => call.path === "/device/report")!;
+    expect(JSON.parse(report.body)).toEqual(expect.objectContaining({ epoch: 4, capacity: 2 }));
+    await device.close();
+  });
+});
+
+describe("the forwarder", () => {
+  const live = new Set([RUN]);
+  const open = () => Forwarder.open(KEY, fetchHere, (run) => live.has(run));
+
+  it("sends a live run's call on with the device's key, whatever the caller set", async () => {
+    const forwarder = await open();
+    const answer = await fetch(`${forwarder.origin}/r/${RUN}/${SECRET}/mcp`, {
+      method: "POST", body: "{}", headers: { [DEVICE_HEADER]: "forged" } });
+    expect(answer.status).toBe(200);
+    expect(await answer.json()).toEqual({ mcp: true });
+    expect(took.at(-1)!.headers[DEVICE_HEADER]).toBe(KEY);
+    await forwarder.close();
+  });
+
+  it("refuses a page's call, a run not live here, and every door but a run's own",
+     async () => {
+    const forwarder = await open();
+    const status = async (path: string, headers: Record<string, string> = {}) =>
+      (await fetch(`${forwarder.origin}${path}`, { method: "POST", body: "{}", headers }))
+        .status;
+    expect(await status(`/r/${RUN}/${SECRET}/mcp`, { origin: "https://evil.example" }))
+      .toBe(403);
+    expect(await status(`/r/run_${"9".repeat(32)}/${SECRET}/mcp`)).toBe(404);
+    for (const path of [`/r/${RUN}/events`, "/sync/commit", "/device/report", "/signin",
+                        "/decide"]) {
+      expect(await status(path), path).toBe(404);
+    }
+    expect(took).toEqual([]);
+    await forwarder.close();
+  });
+
+  it("names the run of a decide call by its credential", () => {
+    expect(callRun("/decide", { "x-ta-decide": `${RUN}:${SECRET}` })).toBe(RUN);
+    expect(callRun("/decide", {})).toBeNull();
+  });
+
+  it("moves only a start's egress-host URLs to the loopback", () => {
+    const start = piStart({ mcp_servers: { own: { url: "https://mcp.example/x" },
+                                           cmd: { command: "x", args: [], env: {} } } });
+    const moved = relocated(start, "http://127.0.0.1:1");
+    expect(moved.urls.mcp).toBe(`http://127.0.0.1:1/r/${RUN}/${SECRET}/mcp`);
+    expect(moved.urls.events).toBe(start.urls.events);
+    expect(moved.mcp_servers).toEqual(start.mcp_servers);
+    expect(Object.values(moved.config.env).join()).not.toContain(EGRESS_ORIGIN);
+    expect(moved.prompt).toBe(start.prompt);
+  });
+});
+
+describe("the device's layout", () => {
+  it("is the user's data folder by system, a Windows computer refused", () => {
+    expect(dataFolder("darwin", {}, "/Users/u")).toBe(
+      "/Users/u/Library/Application Support/TinyAssets");
+    expect(dataFolder("linux", {}, "/home/u")).toBe("/home/u/.local/share/tinyassets");
+    expect(dataFolder("linux", { XDG_DATA_HOME: "/d" }, "/home/u")).toBe("/d/tinyassets");
+    expect(dataFolder("linux", { XDG_DATA_HOME: "rel" }, "/home/u")).toBe(
+      "/home/u/.local/share/tinyassets");
+    expect(() => deviceSystem("win32")).toThrow(/untangle\/device-windows/);
+  });
+
+  it("names every folder under the real path of its root, taken once", () => {
+    const real = join(root, "real");
+    mkdirSync(real);
+    symlinkSync(real, join(root, "linked"));
+    const linked = deviceLayout(join(root, "linked", "TinyAssets"));
+    expect(linked.root).toBe(`${realpathSync.native(real)}/TinyAssets`);
+    expect(linked.workspace.startsWith(linked.root)).toBe(true);
+    expect(linked.ruleOwner).toBe(process.getuid!());
+  });
+});
