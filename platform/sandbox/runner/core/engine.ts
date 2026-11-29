@@ -45,7 +45,7 @@
  */
 import { join, relative } from "node:path";
 
-import type { CliSpec, Mcp } from "../../../sources/src/schema";
+import type { CliSpec, DevicePlacement, Mcp } from "../../../sources/src/schema";
 import type { Served } from "../../../sources/src/served";
 import { type HookKind, toolPatterns, type ToolNames } from "../../../contract/src/acts";
 import {
@@ -55,6 +55,7 @@ import { object } from "../../../contract/src/checks";
 import { DECIDE_HEADER, decideDoor, egressDoor, envStem } from "../../../contract/src/egress";
 import { AGENTS_DIR, WORKSPACE } from "../../../contract/src/paths";
 import { SESSION_ID } from "../../../contract/src/run-events";
+import type { EnginePlace } from "../../../contract/src/sandbox";
 import { forbids } from "../../../contract/src/text";
 
 import { COMMAND, type DocHook, type DocMcpServer, type StartDoc } from "../protocol";
@@ -73,7 +74,7 @@ export function hooksFile(event: string): string {
  * Node's own warnings off.
  */
 export function dispatcherArgv(layout: Layout, digest: string): string[] {
-  return [process.execPath, "--no-warnings", layout.hookProgram(digest), COMMAND.hooks];
+  return [...layout.node, "--no-warnings", layout.hookProgram(digest), COMMAND.hooks];
 }
 
 /** `word` as one word of a shell's command line: bare where it may be, else single-quoted. */
@@ -317,7 +318,8 @@ export function invocation(record: Served, start: StartDoc,
                                                         readonly digest: string } }):
     Invocation {
   const cli = record.cli;
-  const decide = "unsupported" in cli.decide ? null : cli.decide;
+  const place = options.layout.place;
+  const decide = "unsupported" in cli.decide ? null : placed(cli.decide, place);
   const hooked = decide !== null && options.hook !== undefined && options.hook.tools.length > 0;
   if (!cli.credential.includes(start.credential)) {
     throw new Error(`engine ${record.id} does not run on ${start.credential}`);
@@ -329,11 +331,13 @@ export function invocation(record: Served, start: StartDoc,
   const servers = runServers(start, mcp.template?.includes("{run_secret}") === true
     ? start.urls.mcp_bare : start.urls.mcp);
   const values: Record<string, string> = {
-    bin: options.layout.bin(record), home, system, agent: start.agent,
+    bin: options.layout.bin(record), home, system, agent: start.agent, inline: INLINE_FILE,
     run_secret: runSecret(start.urls.mcp), model: start.model,
   };
-  if (mcp.file !== undefined) {
-    values["mcp_config"] = fill(mcp.file, values);
+  // At a device the MCP file is the run's own where the record says so (`device_file`).
+  const mcpFile = place === "device" ? mcp.device_file ?? mcp.file : mcp.file;
+  if (mcpFile !== undefined) {
+    values["mcp_config"] = fill(mcpFile, values);
   }
   if (start.session_id !== null) {
     values["sid"] = start.session_id;
@@ -368,13 +372,14 @@ export function invocation(record: Served, start: StartDoc,
   }
   // The agent's own hooks: the events the hook file carries (a shared file every one, the
   // run's own those the agent has a hook on).
-  const hooks = "unsupported" in cli.definition.hooks ? null : cli.definition.hooks;
+  const hooks = "unsupported" in cli.definition.hooks ? null
+    : placed(cli.definition.hooks, place);
   const used = (Object.keys(HOOK_EVENTS) as HookEvent[]).filter((event) =>
     (start.hooks[event] ?? []).length > 0);
   if (used.length > 0 && (hooks === null || options.hook === undefined)) {
     throw new Error(`engine ${record.id} runs no hooks of the agent's here`);
   }
-  const ownHooks = hooks?.file.startsWith("{system}/") === true;
+  const ownHooks = hooks !== null && ownFile(hooks.file);
   const carried = hooks === null || options.hook === undefined ? []
     : ownHooks ? used : Object.keys(HOOK_EVENTS) as HookEvent[];
   const resumed = start.session_id !== null;
@@ -395,8 +400,10 @@ export function invocation(record: Served, start: StartDoc,
     ...each(mcp.argv),
     ...servers.flatMap(([name]) => (mcp.argv_each ?? []).map((arg) =>
       argOf(arg, { ...values, name }))),
-    ...each(hooked ? decide!.argv ?? [] : []),
-    ...each(carried.length > 0 ? hooks!.argv ?? [] : []),
+    // A placement two specs share (their one inline settings) is given once.
+    ...[...new Set([...(hooked ? [decide!.argv ?? []] : []),
+                    ...(carried.length > 0 ? [hooks!.argv ?? []] : [])]
+      .map((args) => JSON.stringify(args)))].flatMap((args) => each(JSON.parse(args) as string[])),
     ...each("argv" in cli.no_update ? cli.no_update.argv ?? [] : []),
     ...base.slice(1).map((arg) => argOf(arg, promptValues)),
   ];
@@ -440,13 +447,13 @@ export function invocation(record: Served, start: StartDoc,
   for (const [path, template] of Object.entries(credential?.files ?? {})) {
     write(path, template);
   }
-  if (mcp.file !== undefined) {
+  if (mcpFile !== undefined) {
     put(values["mcp_config"]!, JSON.stringify(serversFile(mcp, servers)));
     if (mcp.template !== undefined) {
-      write(mcp.file, mcp.template);
+      write(mcpFile, mcp.template);
     }
   }
-  const own = decide?.file.startsWith("{system}/") === true;
+  const own = decide !== null && ownFile(decide.file);
   if (hooked && own) {
     write(decide!.file, decide!.template);
   }
@@ -464,13 +471,35 @@ export function invocation(record: Served, start: StartDoc,
   const shared = decide === null || own || options.hook === undefined ? null : {
     path: decide.file, text: sharedParts.length === 0 ? null
       : sharedParts.reduce((a, b) => joined(decide.file, a, b)) };
+  // An inline file's text is its argument, never a file (`DevicePlacement`).
+  const inline = files.get(INLINE_FILE);
+  files.delete(INLINE_FILE);
+  const args = argv.map((arg) => arg !== INLINE_FILE ? arg : inline ?? (() => {
+    throw new Error("an inline placement's argument has no file to carry");
+  })());
   for (const path of files.keys()) {
     if (!path.startsWith(`${home}/`) && !path.startsWith(`${system}/`)) {
       throw new Error("a record's files are under the run's home or its system directory");
     }
   }
-  return { argv, stdin: cli.engine.stdin === undefined ? null : prompt, env, cwd: agentDir,
-           files, resumed, shared };
+  return { argv: args, stdin: cli.engine.stdin === undefined ? null : prompt, env,
+           cwd: agentDir, files, resumed, shared };
+}
+
+/** The name an inline file's text is gathered under, never a path; `{inline}` in an argv. */
+const INLINE_FILE = "\u0000inline.json";
+
+/** A hook spec as `place` takes it: its device placement there, else as every place does. */
+function placed<Spec extends { readonly file: string; readonly argv?: readonly string[];
+                               readonly device?: DevicePlacement }>(spec: Spec,
+                                                                    place: EnginePlace): Spec {
+  return place === "device" && spec.device !== undefined
+    ? { ...spec, file: INLINE_FILE, argv: spec.device.argv } : spec;
+}
+
+/** Whether a placed hook file is the run's own: under its `{system}` folder, or inline. */
+function ownFile(file: string): boolean {
+  return file.startsWith("{system}/") || file === INLINE_FILE;
 }
 
 /** A record's `secret_paths` and `session_paths`, each from its home (`a/b`, `a/` a tree). */

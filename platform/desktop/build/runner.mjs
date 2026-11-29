@@ -19,7 +19,20 @@ const esbuild = require("esbuild");
 /** Where the app's host looks for the bundle (`app/main.ts`). */
 export const BUNDLE = join(here, "..", "out", "device-runner.mjs");
 
-/** The bundle in memory: its bytes and SHA-256. */
+/**
+ * The hook program (`runner/hook-entry.ts`), CommonJS, which Node starts without its ES module
+ * loader at each decided call and hook event: its text, which the runner carries.
+ */
+export async function buildHooks() {
+  const built = await esbuild.build({
+    entryPoints: [join(platform, "desktop/runner/hook-entry.ts")], bundle: true,
+    platform: "node", target: "node22", format: "cjs", legalComments: "none",
+    absWorkingDir: platform, logLevel: "warning", write: false, outfile: "hooks.cjs",
+  });
+  return Buffer.from(built.outputFiles[0].contents).toString("utf8");
+}
+
+/** The bundle in memory, its hook program built into it: its bytes and SHA-256. */
 export async function build() {
   const built = await esbuild.build({
     entryPoints: [join(platform, "desktop/runner/main.ts")],
@@ -30,6 +43,7 @@ export async function build() {
     external: ["electron"],
     banner: { js: "import { createRequire as __ta } from 'node:module'; " +
                   "const require = __ta(import.meta.url);" },
+    define: { TA_HOOK_PROGRAM: JSON.stringify(await buildHooks()) },
     legalComments: "none",
     absWorkingDir: platform,
     logLevel: "warning",

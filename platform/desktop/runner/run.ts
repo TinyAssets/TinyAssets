@@ -23,21 +23,30 @@
  *    id read from them.
  * 7. At its end, its files are synced out, what the sync reported said, and its end posted.
  */
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, lstatSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 
 import { FRAME_UNITS_MAX, type RunRefusalCode } from "../../contract/src/run-events.ts";
+import { sha256Hex } from "../../contract/src/digest.ts";
 import { EGRESS_ORIGIN, decideDoor } from "../../contract/src/egress.ts";
-import { type Served, served } from "../../sources/src/served.ts";
+import { CODE_LOADING_ENV } from "../../sources/src/run-env.ts";
+import { placesAt, type Served, served } from "../../sources/src/served.ts";
 import type { StartDoc } from "../../sandbox/runner/protocol.ts";
-import { hookTools } from "../../sandbox/runner/core/decide.ts";
-import { invocation, isKept, keptPaths } from "../../sandbox/runner/core/engine.ts";
+import {
+  type CheckAt, envFiles, hooksCheck, startCheck,
+} from "../../sandbox/runner/core/checks.ts";
+import { DECIDE_ENV, hookTools } from "../../sandbox/runner/core/decide.ts";
+import {
+  type Invocation, invocation, isKept, keptPaths,
+} from "../../sandbox/runner/core/engine.ts";
 import {
   FLUSH_MS, HEARTBEAT_MS, lineEvent, Outbox, Poster,
 } from "../../sandbox/runner/core/frames.ts";
 import { remove, safeDirs, safeRead, safeWrite } from "../../sandbox/runner/core/fsafe.ts";
-import { secretAtoms } from "../../sandbox/runner/core/guards.ts";
+import {
+  definitionRefusal, homeEnvFile, projectEnvRefusal, secretAtoms,
+} from "../../sandbox/runner/core/guards.ts";
 import { project, skillsOf } from "../../sandbox/runner/core/project.ts";
 import type { Send } from "../../sandbox/runner/core/send.ts";
 import {
@@ -49,11 +58,17 @@ import {
   syncOut, type SyncReport,
 } from "../../sandbox/runner/core/sync.ts";
 
+import { Fence } from "./fence.ts";
 import { relocated } from "./forwarder.ts";
 import { type DeviceLayout, engineHomeName } from "./layout.ts";
 import { engineHome } from "./signins.ts";
 
-/** Work that runs one at a time by its key (one sync here; one run in an engine's home). */
+/** Whether a start carries the agent's own hooks. */
+function ownHooks(start: Pick<StartDoc, "hooks">): boolean {
+  return Object.values(start.hooks).some((hooks) => hooks.length > 0);
+}
+
+/** Work that runs one at a time by its key (one sync here). */
 export class Serial {
   readonly #tails = new Map<string, Promise<unknown>>();
 
@@ -80,6 +95,14 @@ export interface RunPlace {
   /** Where its CLI calls its doors here (the forwarder's origin). */
   readonly doors: string;
   readonly serial: Serial;
+  /** The hook program's text (built into the runner's bundle) and its SHA-256. */
+  readonly program: HookProgram;
+}
+
+/** The hook program the runner carries (`hook-entry.ts`), and its digest, which names it. */
+export interface HookProgram {
+  readonly text: string;
+  readonly digest: string;
 }
 
 /** A run refused before its CLI ran, its reason already in its frames. */
@@ -135,13 +158,12 @@ export class DeviceRun {
       if (!existsSync(layout.bin(rec))) {
         this.#refuse("engine_not_installed");
       }
-      await this.#hooksRefused(rec);
+      const hook = await this.#hookOf(rec);
       await serial.run("sync", () => this.#syncIn(client, place, rec));
       synced = true;
-      const vendor = this.start.credential === "vendor_login";
-      exitCode = vendor
-        ? await serial.run(engineHomeName(rec), () => this.#runCli(rec, engineHome(layout, rec)))
-        : await this.#keyRun(rec);
+      exitCode = this.start.credential === "vendor_login"
+        ? await this.#runCli(rec, engineHome(layout, rec), hook)
+        : await this.#keyRun(rec, hook);
     } catch (error) {
       if (error instanceof SyncFenced) {
         this.outbox.push({ type: "ta.sync_fenced" });
@@ -181,17 +203,78 @@ export class DeviceRun {
     throw new RunRefused(code);
   }
 
-  /** A run with a hook to carry, refused until a device carries hooks (`device-hooks`). */
-  async #hooksRefused(rec: Served): Promise<void> {
-    if (Object.values(this.start.hooks).some((hooks) => hooks.length > 0)) {
+  /**
+   * The hook the run carries, or none: the tools the owner's rules name that its CLI's hook
+   * matches (the decide door's check), and the agent's own hooks. What it carries must be
+   * placed at a device by its record (`placesAt`), or it is refused: the object keeps such a
+   * run away (`runs.ts` `takes`), so this is only a race with a changed rule.
+   */
+  async #hookOf(rec: Served): Promise<{ tools: string[]; digest: string } | undefined> {
+    const decide = rec.cli.decide;
+    const own = ownHooks(this.start);
+    const door = decideDoor(relocated(this.start, this.#place.doors).urls.mcp);
+    const tools = "unsupported" in decide ? [] : (await hookTools(door.url, door.credential))
+      .tools;
+    if (!own && tools.length === 0) {
+      return undefined;
+    }
+    if ((tools.length > 0 && !placesAt(decide, "device"))
+        || (own && !placesAt(rec.cli.definition.hooks, "device"))) {
       this.#refuse("device_hooks_owed");
     }
-    if ("unsupported" in rec.cli.decide) {
+    return { tools, digest: this.#place.program.digest };
+  }
+
+  /**
+   * The hook program at its layout, its bytes the runner's own (`program`), written again
+   * whenever what stands there is not them: an agent's change to it never reaches a start.
+   */
+  #program(): string {
+    const { layout, program } = this.#place;
+    const path = layout.hookProgram(program.digest);
+    const there = safeRead(dirname(path), path);
+    if (there === null || sha256Hex(there) !== program.digest) {
+      safeDirs("/", dirname(path), 0o700);
+      safeWrite(dirname(path), path, new TextEncoder().encode(program.text), 0o600);
+    }
+    return path;
+  }
+
+  /**
+   * The checks a run's CLI passes before it starts, as the sandbox's (`core/checks.ts`,
+   * `guards.ts`): the env files it would load, its definition's folder, then its hooks' start
+   * checks, each run as the CLI will run it, in its own environment.
+   */
+  async #held(rec: Served, call: Invocation, home: string, system: string,
+              hook: { tools: string[]; digest: string } | undefined): Promise<void> {
+    const cli = rec.cli;
+    const hooked = hook !== undefined && hook.tools.length > 0;
+    const forbid = [...cli.per_credential?.[this.start.credential]?.forbid_env ?? [],
+                    ...(hooked ? [DECIDE_ENV, ...CODE_LOADING_ENV] : [])];
+    const found = envFiles(home, call.cwd, call.files);
+    const refused = projectEnvRefusal(found.home, forbid, homeEnvFile)
+      ?? projectEnvRefusal(found.project, forbid)
+      ?? projectEnvRefusal(found.above, forbid, () => "dotenv")
+      ?? definitionRefusal(cli.definition, this.#place.layout.workspace, call.cwd, (path) =>
+        lstatSync(path, { throwIfNoEntry: false })?.size ?? null);
+    if (refused !== null) {
+      this.outbox.push({ type: "ta.refused", ...refused });
+      throw new RunRefused(refused.code);
+    }
+    if (hook === undefined) {
       return;
     }
-    const door = decideDoor(relocated(this.start, this.#place.doors).urls.mcp);
-    if ((await hookTools(door.url, door.credential)).tools.length > 0) {
-      this.#refuse("device_hooks_owed");
+    if (call.shared !== null) {
+      this.#refuse("device_hooks_owed");  // a file every run would share: none at a device
+    }
+    const at: CheckAt = { layout: this.#place.layout, digest: hook.digest, as: (argv) => argv };
+    const decide = cli.decide;
+    if (hooked && !("unsupported" in decide)) {
+      await startCheck(at, call, decide,
+                       decideDoor(relocated(this.start, this.#place.doors).urls.mcp).url);
+    }
+    if (ownHooks(this.start) && !("unsupported" in cli.definition.hooks)) {
+      await hooksCheck(at, call, cli.definition.hooks, system);
     }
   }
 
@@ -219,27 +302,34 @@ export class DeviceRun {
   }
 
   /** A key run's own home, made fresh from the engine's store and kept back into it. */
-  async #keyRun(rec: Served): Promise<number> {
+  async #keyRun(rec: Served, hook: { tools: string[]; digest: string } | undefined):
+      Promise<number> {
     const { layout } = this.#place;
     const home = await makeHome(layout, this.start.run, rec, false, this.start.session_id);
     try {
-      return await this.#runCli(rec, home);
+      return await this.#runCli(rec, home, hook);
     } finally {
       await keepHome(layout, home, rec);
       dropHome(layout, home);
     }
   }
 
-  /** Its CLI, run in `home` as the record says, to its exit. */
-  async #runCli(rec: Served, home: string): Promise<number> {
+  /**
+   * Its CLI, run in `home` as the record says, to its exit, its rule files fenced while it
+   * runs (`Fence`): a change to them stops it, refused `rules_altered`.
+   */
+  async #runCli(rec: Served, home: string,
+                hook: { tools: string[]; digest: string } | undefined): Promise<number> {
     const { layout } = this.#place;
     if (this.#stopped) {
       return KILLED_BY_TERM;
     }
     const system = systemOf(layout, this.start.run);
     safeDirs("/", system, 0o700);
+    const program = hook === undefined ? null : this.#program();
     const call = invocation(rec, relocated(this.start, this.#place.doors), process.env, {
-      layout, home, system, skills: [...skillsOf(layout.workspace, this.start.agent).values()] });
+      layout, home, system, skills: [...skillsOf(layout.workspace, this.start.agent).values()],
+      ...(hook === undefined ? {} : { hook }) });
     if (!existsSync(join(call.cwd, "agent.json"))) {
       this.#refuse("agent_missing");
     }
@@ -247,6 +337,25 @@ export class DeviceRun {
       safeWrite(path.startsWith(`${home}/`) ? home : system, path,
                 new TextEncoder().encode(text), 0o600);
     }
+    await this.#held(rec, call, home, system, hook);
+    let altered = false;
+    const fence = new Fence([system, ...(program === null ? [] : [program])], () => {
+      altered = true;
+      this.cancel();
+    });
+    try {
+      const code = await this.#spawn(call, home);
+      if (altered || !fence.held()) {
+        this.#refuse("rules_altered");
+      }
+      return code;
+    } finally {
+      fence.close();
+    }
+  }
+
+  /** The CLI spawned by `call`, its lines its frames, to its exit. */
+  async #spawn(call: Invocation, home: string): Promise<number> {
     const cli = spawnBounded(call.argv, {
       cwd: call.cwd, env: { ...call.env, TMPDIR: join(home, "tmp") },
       stdio: [call.stdin === null ? "ignore" : "pipe", "pipe", "pipe"] },

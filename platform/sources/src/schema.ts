@@ -161,9 +161,20 @@ export interface Instructions {
  * - `cite`, `read`: the vendor's hooks page, and when it was read.
  * An engine with no root-owned layer has none (`unsupported`), as its `decide` has none.
  */
+/**
+ * Where a device's run takes a hook file every run of a place would otherwise share: `file`
+ * `{inline}`, its text put into `argv` where `{inline}` stands, never on disk, so nothing the
+ * agent writes changes it once the CLI started (`device-hooks.md` §3, §4).
+ */
+export interface DevicePlacement {
+  readonly file: "{inline}";
+  readonly argv: readonly string[];
+}
+
 export type DefinitionHooks =
   | { readonly events: Readonly<Record<HookEvent, string>>; readonly file: string;
       readonly template?: string; readonly each?: string; readonly argv?: readonly string[];
+      readonly device?: DevicePlacement;
       readonly runs: { readonly shell: readonly string[] } | { readonly exec: true };
       readonly fails: "open" | "closed"; readonly alterable?: string;
       readonly cite: string; readonly read: string }
@@ -225,6 +236,11 @@ export interface Definition {
 export interface Mcp {
   readonly servers: string;
   readonly file?: string;
+  /**
+   * Where a device's run takes the file instead: the run's own, under `{system}`, where every
+   * run of a vendor sign-in shares the engine's one home (`device-hooks.md` §6).
+   */
+  readonly device_file?: string;
   readonly template?: string;
   readonly flag?: string;
   readonly http: Readonly<Record<string, string>>;
@@ -364,6 +380,7 @@ export type HookRuns =
 
 export type Decide =
   | { readonly file: string; readonly template: string; readonly argv?: readonly string[];
+      readonly device?: DevicePlacement;
       readonly runs: HookRuns;
       readonly kinds: Readonly<Partial<Record<HookKind, readonly string[]>>>;
       readonly mcp: { readonly prefix: string; readonly join: string };

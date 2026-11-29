@@ -103,6 +103,10 @@ function computer({ device }, signedIn) {
       h("p", {}, `Paired as ${device.name}.`),
       h("p", { class: device.link.kind === "online" ? "good" : "muted" },
         LINK[device.link.kind](device.link)),
+      h("p", { class: "muted" }, "Your rules hold your agents' runs here too, but here they " +
+        "run as you: the rule and hook files they use are files on this computer, which you, " +
+        "and an agent you let edit files or run commands, can change. A run whose rule files " +
+        "change while it runs is stopped."),
       device.kept ? null : h("p", { class: "muted" }, "Your keychain has not kept this " +
         "pairing yet, so quitting the app now would unpair this computer."),
       !signedIn ? h("p", { class: "muted" }, "To unpair it, sign in, or remove it in " +

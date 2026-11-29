@@ -106,16 +106,62 @@ environment, whose `HOME` is the engine's home.
 
 ### 6. The one-at-a-time ceiling
 
-Claude Code's MCP file, which carries the run's own MCP door, moves under the run's own
-`{system}` folder at every place (`{system}/mcp.json`). Its other per-run file
+Claude Code's MCP file, which carries the run's own MCP door, is the run's own at a device
+(`mcp.device_file`, `{system}/mcp.json`); the sandbox keeps it in each run's own home, where a
+first draft that moved it for both places broke the sandbox's two-runs-at-once test, so the
+placement is by place, as the hooks' are. Its other per-run file
 (`{home}/.claude/settings.json`) is the same text for every run. So the engine's runs share its
-one home safely, and the ceiling of `device-shell.md` §5 goes.
+one home safely, and the ceiling of `device-shell.md` §5 goes (`Serial` keeps only the sync).
 
 ### 7. The definition's refusals
 
 The sandbox refuses a run whose env files (home, project, ancestors) set what the run never
 takes, or whose folder holds the engine's own layers (`envFiles`, `definitionHeld`). Both move
 into the core, and the device runs them before each start, as the sandbox does.
+
+## Decided and built, each fix above what it removes
+
+- **Hook specs placed by place** (`sources/src/schema.ts` `DevicePlacement`, `check.ts`
+  `placedAtDevice`; `core/engine.ts` `placed`; `Layout.place`): Claude Code's decide and
+  hooks specs at a device are its one inline `--settings`, given once. Its decide and hooks
+  templates say `"disableAllHooks": false`, which the flag's settings hold over the user's.
+  - Removes: a device run's hooks needing a root-owned file a device cannot have.
+- **How a hook starts Node** (`Layout.node`): the sandbox's Node; the device's app binary with
+  `ELECTRON_RUN_AS_NODE=1`.
+- **The device's hook program** (`desktop/runner/hook-entry.ts`, built into the runner by
+  `build/runner.mjs`), written by the runner and checked by its digest before each start; it
+  finds the runs' folder from its own path.
+- **The fence** (`desktop/runner/fence.ts`), `rules_altered` among `RUN_REFUSALS`, with the
+  app's words and the computer's notice words.
+- **The start checks and env files in the core** (`core/checks.ts`: `startCheck`,
+  `hooksCheck`, `envFiles`, by a `CheckAt` that says as whom), so the device runs them as the
+  sandbox does.
+  - Removes: those checks in the sandbox's shell alone.
+- **The report says `hooks: true`**, and `choose` reads, beside it, whether the engine's record
+  places what the run carries at a device (`placesAt`).
+  - Removes: the device refusing every hooked run (`device_hooks_owed` stays for the race).
+- **The app's words** (`app/page/window.js`): the rules hold here too, but as files on this
+  computer that the user, and an agent allowed to edit files or run commands, can change; a run
+  whose rule files change is stopped.
+
+## How it was proved
+
+- `desktop/runner/device.test.ts`: a pi run with the agent's hooks runs its dispatcher's start
+  check through the hook program, which it rewrote over an agent's change; Claude Code gets its
+  rules as one inline `--settings` (the decide hook to the forwarder, `disableAllHooks` false,
+  `--setting-sources user`) and its MCP file under its own folder; a run whose hooks' list the
+  CLI changes mid-run is stopped and refused `rules_altered`.
+- `owner/test/device-run.test.ts`: a run carrying the agent's hooks, or the owner's rules, goes
+  to a computer that carries hooks; a Codex run carrying either is kept off it.
+- `sources/guards/sources.test.ts`: a device placement that writes a file, one without
+  `{inline}`, and a hooks placement other than the decide hook's whose file it shares are each
+  refused.
+- Mutations, each killed: the placement ignored, `disableAllHooks` dropped, the fence never
+  firing, the program not rewritten over a change, the start checks skipped, the MCP file's
+  placement ignored, `placesAt` true everywhere, the agent's hooks' and the rules' placement each
+  dropped from `takes`, and the shared placement's check. Not killable here: `Layout.node`'s
+  `ELECTRON_RUN_AS_NODE`, which only Electron's binary needs; the founder's first device run
+  proves it (`live:` below).
 
 ## Owed
 
@@ -124,6 +170,8 @@ into the core, and the device runs them before each start, as the sandbox does.
 - [ ] An administrator's install for owners who want the rules held against the user too
   (managed settings, a root-owned engines folder), offered once by the app:
   `untangle/device-install`.
+- [ ] A hooked run on the founder's computer, its hooks started by the app's own binary as
+  Node: `live:` the founder's first device run.
 
 ## Sources
 

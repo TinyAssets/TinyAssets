@@ -307,6 +307,33 @@ describe("what a device takes, as its report says", () => {
       expect(run).toMatchObject({ place: "sandbox", engine: "claude-code" });
       expect(launched(link)).toEqual([]);
     });
+
+    it(`sends a run carrying ${why} to a computer that carries hooks, where its engine's ` +
+       "record places them", async () => {
+      const r = await gated();
+      await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+      await hook(r);
+      const device = await paired(r);
+      const link = await attach(r, device);
+      await report(r, device, link, { installed: [...served().keys()], hooks: true });
+      const run = await submit(r, "main");
+      expect(run).toMatchObject({ place: `device:${device}`, engine: "claude-code" });
+      await until(() => launched(link).includes(run.run_id), "the hooked run's launch");
+    });
+
+    it(`keeps a Codex run carrying ${why} off a computer, whose record places no hook there`,
+       async () => {
+      const r = await gated();
+      await defineAgent(r.stub, r.bind(), "main", { engine: "codex", scopes: [] });
+      await hook(r);
+      const device = await paired(r);
+      const link = await attach(r, device);
+      await report(r, device, link, { installed: [...served().keys()], hooks: true,
+                                      signins: [{ engine: "codex", signed_in: true }] });
+      const run = await submit(r, "main");
+      expect(run.place).not.toBe(`device:${device}`);
+      expect(launched(link)).toEqual([]);
+    });
   }
 
   it("sends a key run to the sandbox when its engine is not installed on the computer",

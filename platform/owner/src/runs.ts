@@ -85,7 +85,7 @@ import { CONVERSATION_ID, randomHex, RUN_ID, SCHEDULE_ID } from "../../contract/
 import { sha256Hex } from "../../contract/src/digest";
 
 import { bundledSources } from "../../sources/src/catalog";
-import { planProvider, servedRecord, signsIn } from "../../sources/src/served";
+import { placesAt, planProvider, servedRecord, signsIn } from "../../sources/src/served";
 import {
   definitionDirs, EVENTS_RACED, type Frame, FRAME_VERSION, readEvent, RUN_REFUSALS,
   type RunRefusalCode, SESSION_ID,
@@ -1482,6 +1482,15 @@ export class Runs {
       && ask.conversation !== null ? this.#sql.exec<{ place: string }>(
         "SELECT place FROM runs WHERE conversation = ? AND place IS NOT NULL ORDER BY seq DESC " +
           "LIMIT 1", ask.conversation).toArray()[0]?.place ?? null : null;
+    // Whether a device that carries hooks (`hooks`, its report's) carries what a run of
+    // `engine` carries: its agent's own hooks and the owner's rules on its tool calls, each as
+    // the engine's record places them at a device (`placesAt`).
+    const carriedAt = (engine: string, hooks: boolean): boolean => {
+      const cli = servedRecord(engine)?.cli;
+      return cli !== undefined
+        && (!ask.hooked || (hooks && placesAt(cli.definition.hooks, "device")))
+        && (!this.#host.ruled(engine) || (hooks && placesAt(cli.decide, "device")));
+    };
     const devices = [...this.#host.devices(now)].sort((a, b) =>
       Number(devicePlace(b.device) === warm) - Number(devicePlace(a.device) === warm));
     const places: Spot[] = kinds.flatMap((kind): Spot[] => {
@@ -1493,7 +1502,7 @@ export class Runs {
           return { place, kind: "device", room: this.#at(place) < capacity,
                    signedIn: signedInOf(this.signins(place)), known: () => true,
                    takes: (engine) => installed.includes(engine)
-                     && (hooks || !(ask.hooked || this.#host.ruled(engine))) };
+                     && carriedAt(engine, hooks) };
         });
       }
       if (kind !== "sandbox" || !fits(abilities.sandbox)) {

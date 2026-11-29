@@ -320,11 +320,13 @@ reattaches, so the next report says it.
 
 ## Owed
 
-- [ ] Each record's hook and decide files by place, the device's hook program reading its
+- [x] Each record's hook and decide files by place, the device's hook program reading its
   values from the runner, a run's own config files under its `{system}` folder where the home
   is shared (lifting the one-at-a-time ceiling), the env-file and definition refusals at the
   device, and the app's words that the rule files are editable here (§9.2):
-  `untangle/device-hooks`.
+  `untangle/device-hooks`. Done in `device-hooks.md`, but for Codex's
+  `-c` hooks (owed there, `untangle/device-codex-hooks`); the hook program's values are kept
+  in the CLI's arguments and memory, the rest fenced, rather than read from the runner.
 - [ ] Sessions staged out by session id where the home is the engine's, a cross-place resume's
   sessions fetched in, and pi's resume from another place by `--fork` (§9.3):
   `untangle/device-sync`.

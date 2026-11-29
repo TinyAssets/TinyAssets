@@ -5,6 +5,7 @@
  * `../runner.ts`; the device's, PL5) composes it and hands it one of these, so no core module
  * names a directory of its own. The sandbox's is `../sandbox.ts` `SANDBOX`.
  */
+import type { EnginePlace } from "../../../contract/src/sandbox";
 import type { Served } from "../../../sources/src/served";
 
 export interface Layout {
@@ -38,6 +39,13 @@ export interface Layout {
   readonly bin: (record: Served) => string;
   /** The hook program of the runner of `digest`, which a run's hook files start. */
   readonly hookProgram: (digest: string) => string;
+  /** The kind of place, by which a record's hook specs are placed (`DevicePlacement`). */
+  readonly place: EnginePlace;
+  /**
+   * How a hook starts Node for the hook program: the runner's own Node in the sandbox; on a
+   * device the desktop app's binary, which runs as Node only with `ELECTRON_RUN_AS_NODE`.
+   */
+  readonly node: readonly string[];
 }
 
 /**

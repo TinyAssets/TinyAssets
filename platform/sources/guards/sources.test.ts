@@ -1063,6 +1063,14 @@ describe("an engine's own pre-tool hook", () => {
   const codex = records.get("codex") as Json;
   it.each([
     ["no hook block at all", cli((s) => { delete s["decide"]; })],
+    ["a device placement that writes a file", cli((s) => {
+      at(s, "decide")["device"] = { file: "{system}/settings.json",
+                                    argv: ["--settings", "{inline}"] }; })],
+    ["a device placement whose argv carries no {inline}", cli((s) => {
+      at(s, "decide")["device"] = { file: "{inline}", argv: ["--settings", "x"] }; })],
+    ["a hooks device placement other than the decide hook's, whose file they share", cli((s) => {
+      ((s["definition"] as Json)["hooks"] as Json)["device"] = {
+        file: "{inline}", argv: ["--settings", "{inline}"] }; })],
     ["a file under the home, the agent's to edit", cli((s) => {
       at(s, "decide")["file"] = "{home}/.claude/settings.json"; })],
     ["a shared file outside /etc", cli((s) => {

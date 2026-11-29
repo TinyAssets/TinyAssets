@@ -519,7 +519,7 @@ describe("the agent's own hooks (D5)", () => {
                             timeout: 600, onFailure: onFailure(event) }] }]]));
     // With no owner hooks either: the file is shared, so another run's agent may have one.
     for (const hooks of [HOOKS, {}]) {
-      expect(managed([], hooks)).toEqual({ hooks: entries });
+      expect(managed([], hooks)).toEqual({ disableAllHooks: false, hooks: entries });
     }
     const hooked = managed(["Bash"]);
     expect(hooked.allowManagedHooksOnly).toBe(true);
@@ -728,7 +728,7 @@ describe("the CLI's own pre-tool hook (R5 P-hooks)", () => {
     const managed = JSON.parse(seen.dumps[MANAGED]!);
     const url = `${doors.origin}/decide`;
     expect(managed).toEqual({
-      allowManagedHooksOnly: true, strictPluginOnlyCustomization: ["hooks"],
+      disableAllHooks: false, allowManagedHooksOnly: true, strictPluginOnlyCustomization: ["hooks"],
       disableSkillShellExecution: true, allowedHttpHookUrls: [url], httpHookAllowedEnvVars: ["TA_DECIDE"],
       hooks: { ...dispatchers, PreToolUse: [{ matcher: "^(?:Bash|mcp__gmail__send_.*)$", hooks: [{
         type: "http", url, headers: { "x-ta-decide": "$TA_DECIDE" },
@@ -748,7 +748,7 @@ describe("the CLI's own pre-tool hook (R5 P-hooks)", () => {
     const { start } = await run("claude-code");
     const seen = box.ran("claude-code").at(-1)!;
     expect([JSON.parse(seen.dumps[MANAGED]!), seen.env["TA_DECIDE"]])
-      .toEqual([{ hooks: dispatchers }, credentialOf(start)]);
+      .toEqual([{ disableAllHooks: false, hooks: dispatchers }, credentialOf(start)]);
     expect(checks()).toHaveLength(1);
   });
 

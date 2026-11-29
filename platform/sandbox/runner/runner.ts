@@ -87,12 +87,12 @@ import { AUTHORITY, HEX64, RUN_ID, SIGNIN_ID } from "../../contract/src/ids";
 import { spawnSync } from "node:child_process";
 import { chmodSync, closeSync, existsSync, lchownSync, lstatSync, mkdirSync, mkdtempSync,
          openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { join, relative } from "node:path";
 import { createConnection, createServer, type Server } from "node:net";
 import { createInterface } from "node:readline";
 
 import { CODE_LOADING_ENV, RUN_BASICS } from "../../sources/src/run-env";
-import type { Decide, Definition, DefinitionHooks } from "../../sources/src/schema";
+import type { Definition } from "../../sources/src/schema";
 import { type Served, served, signsIn } from "../../sources/src/served";
 import { SIGNIN_REFUSALS, type SigninRefusal, signinShape } from "../../sources/src/signin";
 import { DECIDE_HEADER, decideDoor, RUNNER_HEADER, SYNC_HEADER } from "../../contract/src/egress";
@@ -100,15 +100,14 @@ import { CHUNK_BYTES, SIGNIN_PASTE_MAX } from "../../contract/src/limits";
 import { AGENTS_DIR, WORKSPACE } from "../../contract/src/paths";
 import { FRAME_UNITS_MAX, readEvent } from "../../contract/src/run-events";
 
-import { dispatcherArgv, type Invocation, invocation, isKept, keptPaths, shellWord,
-         resumePaths } from "./core/engine";
-import { DECIDE_ENV, DECIDE_MS, helperArgv, helperCommand, hookTools } from "./core/decide";
+import { type Invocation, invocation, isKept, keptPaths, resumePaths } from "./core/engine";
+import { DECIDE_ENV, hookTools } from "./core/decide";
 import { FLUSH_MS, HEARTBEAT_MS, lineEvent, Outbox, Poster } from "./core/frames";
 import { sendWith } from "./core/send";
+import { type CheckAt, envFiles, hooksCheck, startCheck } from "./core/checks";
 import { remove, safeDirs, safePieces, safeRead, safeWrite, walkFiles } from "./core/fsafe";
 import { alive, holderLine, liveHolder, withLock } from "./core/pid-lock";
-import { ancestorEnvFile, definitionRefusal, envScanReach, homeEnvFile, projectEnvFile,
-         projectEnvRefusal, secretAtoms } from "./core/guards";
+import { definitionRefusal, homeEnvFile, projectEnvRefusal, secretAtoms } from "./core/guards";
 import { project, skillsOf } from "./core/project";
 import { diskLow, type DiskLow, diskOf, keepReserve, letGoSessions, low, markUsed,
          pruneScratch, readIndex, RESERVE_BYTES, SCRATCH, scratchCleared, type ScratchCleared,
@@ -1427,42 +1426,6 @@ function definitionHeld(definition: Definition, cwd: string, outbox: Outbox): vo
   }
 }
 
-/**
- * The env files a CLI would load: its home's (but the run's own config files, `own`, which
- * root wrote), its cwd's, and each ancestor's of its cwd.
- */
-function envFiles(home: string, cwd: string, own: ReadonlyMap<string, string>):
-    { home: Map<string, string>; project: Map<string, string>; above: Map<string, string> } {
-  const read = (base: string, rel: string) => safeRead(base, join(base, rel))?.toString("utf8");
-  const out = { home: new Map<string, string>(), project: new Map<string, string>(),
-                above: new Map<string, string>() };
-  for (const rel of sortedWalk(home)) {
-    const text = homeEnvFile(rel) === null || own.has(join(home, rel)) ? undefined
-      : read(home, rel);
-    if (text !== undefined) {
-      out.home.set(rel, text);
-    }
-  }
-  const beyond = (rel: string) => !envScanReach(rel);
-  for (const rel of sortedWalk(cwd, beyond)) {
-    const text = projectEnvFile(rel) === null ? undefined : read(cwd, rel);
-    if (text !== undefined) {
-      out.project.set(rel, text);
-    }
-  }
-  for (let dir = dirname(cwd); ; dir = dirname(dir)) {
-    for (const rel of sortedWalk(dir, beyond)) {
-      const text = ancestorEnvFile(rel) === null ? undefined : read(dir, rel);
-      if (text !== undefined) {
-        out.above.set(`${dir}/${rel}`, text);
-      }
-    }
-    if (dir === dirname(dir)) {
-      break;
-    }
-  }
-  return out;
-}
 
 /**
  * A full disk: ext4 keeps root's own blocks (probed: root still wrote at 0 free), but a run's
@@ -1575,60 +1538,9 @@ async function writeShared(engine: string, shared: Invocation["shared"],
   });
 }
 
-/**
- * The hook's start check, the hook run as its CLI runs it (`runs`), in the CLI's own
- * environment: an `http` hook's post of the door's check, by the credential its header takes
- * from that environment; the helper's command line through the CLI's shell, as the run's
- * user; or the helper's argv as the record's own file starts it, with only what that file
- * hands it. Any failure fails the run loudly.
- */
-async function startCheck(as: { uid: number; gid: number }, call: Invocation,
-                          decide: Exclude<Decide, { unsupported: string }>, url: string):
-    Promise<void> {
-  const runs = decide.runs;
-  if ("http" in runs) {
-    await hookTools(url, call.env[DECIDE_ENV] ?? "").catch((error: unknown) => {
-      throw new Error(`the CLI's hook could not reach the owner's rules: ${String(error)}`);
-    });
-    return;
-  }
-  const argv = "shell" in runs
-    ? [...runs.shell, `${helperCommand(SANDBOX, ownDigest(), url)} check`]
-    : [...helperArgv(SANDBOX, ownDigest(), url), "check"];
-  const env = "shell" in runs ? { ...call.env }
-    : Object.fromEntries([DECIDE_ENV, "NODE_EXTRA_CA_CERTS"].flatMap((name) =>
-      call.env[name] === undefined ? [] : [[name, call.env[name]!]]));
-  await checkAs(as, argv, call.cwd, env, "the CLI's hook could not reach the owner's rules");
-}
-
-/**
- * The agent's hooks' start check (D5): the dispatcher's `check` run as its CLI runs the
- * dispatcher, past `dispatcherCommand`'s skip, which no `check` would pass
- * (`definition.hooks.runs`: through the CLI's shell, or by its argv as the record's own file
- * starts it), as the run's user, in the CLI's own environment, so a hook whose program is not
- * there, or a dispatcher that cannot read the run's hooks, fails the run loudly before its CLI.
- */
-async function hooksCheck(as: { uid: number; gid: number }, call: Invocation,
-                          hooks: Exclude<DefinitionHooks, { unsupported: string }>,
-                          system: string): Promise<void> {
-  const argv = [...dispatcherArgv(SANDBOX, ownDigest()), system, "check"];
-  await checkAs(as, "shell" in hooks.runs ? [...hooks.runs.shell, argv.map(shellWord).join(" ")]
-    : argv, call.cwd, { ...call.env }, "the agent's hooks cannot run");
-}
-
-/** `argv` run as the run's user, in `cwd` and `env`, bounded; any exit but 0 throws `what`. */
-async function checkAs(as: { uid: number; gid: number }, argv: readonly string[], cwd: string,
-                       env: Record<string, string>, what: string): Promise<void> {
-  const check = spawnBounded(asUser(as, [shared()], argv), {
-    cwd, env, stdio: ["ignore", "ignore", "pipe"] }, DECIDE_MS * 2);
-  let stderr = "";
-  check.child.stderr!.on("data", (data: Buffer) => {
-    stderr = (stderr + data.toString("utf8")).slice(-FRAME_UNITS_MAX);
-  });
-  const code = await check.exit;
-  if (code !== 0) {
-    throw new Error(`${what} (exit ${code}): ${stderr}`);
-  }
+/** Where a run's checks run in the sandbox: as its pool user `as`, by this runner's program. */
+function checkAt(as: { uid: number; gid: number }): CheckAt {
+  return { layout: SANDBOX, digest: ownDigest(), as: (argv) => asUser(as, [shared()], argv) };
 }
 
 async function runCommand(run: string, recovering: boolean): Promise<number> {
@@ -1750,11 +1662,11 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
         };
         held();
         if (hooked) {
-          await startCheck(as, call, decide!, door!.url);
+          await startCheck(checkAt(as), call, decide!, door!.url);
         }
         if (Object.values(start.hooks).some((hooks) => hooks.length > 0)
             && !("unsupported" in cli.definition.hooks)) {
-          await hooksCheck(as, call, cli.definition.hooks, system);
+          await hooksCheck(checkAt(as), call, cli.definition.hooks, system);
         }
         const events = cli.engine.events;
         for (let attempt = 0; ; attempt += 1) {

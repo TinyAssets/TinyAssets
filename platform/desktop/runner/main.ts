@@ -14,8 +14,13 @@
  */
 import { net } from "electron";
 
+import { sha256Hex } from "../../contract/src/digest.ts";
+
 import { DeviceRunner, type Frame } from "./device.ts";
 import { dataFolder, deviceLayout, deviceSystem } from "./layout.ts";
+
+/** The hook program built into this bundle (`build/runner.mjs`, from `hook-entry.ts`). */
+declare const TA_HOOK_PROGRAM: string;
 
 type Down =
   | { readonly type: "open"; readonly key: string }
@@ -56,6 +61,7 @@ port.on("message", (event: { data: Down }) => {
     layout: deviceLayout(dataFolder(deviceSystem(), process.env)), key: message.key,
     fetch: (url, init) => net.fetch(url, init),
     reattach: () => port.postMessage({ type: "reattach" }),
+    program: { text: TA_HOOK_PROGRAM, digest: sha256Hex(TA_HOOK_PROGRAM) },
   }).then((opened) => {
     runner = opened;
     for (const each of waiting.splice(0)) {

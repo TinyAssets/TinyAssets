@@ -101,7 +101,7 @@ export function matcherOf(tools: readonly string[]): string {
  * on stderr is the door's alone; the door its argument.
  */
 export function helperArgv(layout: Layout, digest: string, door: string): string[] {
-  return [process.execPath, "--no-warnings", layout.hookProgram(digest), COMMAND.decide, door];
+  return [...layout.node, "--no-warnings", layout.hookProgram(digest), COMMAND.decide, door];
 }
 
 /**

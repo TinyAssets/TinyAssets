@@ -29,7 +29,7 @@ import {
   type Engine, type UseVerdict,
   type Install, type Instructions, type LoginSpec, type Mcp, type OAuthSpec, type PerCredential,
   type Listing, type Router, type SourceRecord, SourceRecordError, type ToolFilter,
-  type Unattended,
+  type Unattended, type DevicePlacement,
 } from "./schema";
 import { type CredentialKind, ENGINE_PLACES } from "../../contract/src/sandbox";
 
@@ -176,7 +176,7 @@ const PLACEHOLDERS: readonly string[] = Object.freeze([
   "{mcp_config}", "{base_url}", "{tools}", "{tool}", "{run_secret}", "{system}",
   "{matcher}", "{decide}", "{decide_argv}", "{decide_url}", "{decide_header}", "{decide_env}",
   "{skill}", "{dispatcher}", "{dispatcher_argv}", "{hook_events}", "{event}", "{native}",
-  "{on_failure}",
+  "{on_failure}", "{inline}",
 ]);
 /** The placeholders only the hook's template takes (`cli.decide.template`). */
 const HOOK_PLACEHOLDERS: readonly string[] = Object.freeze([
@@ -1074,7 +1074,7 @@ function definitionHooks(check: ReturnType<typeof checker>, value: unknown, argv
     check.fail(`${what} is unsupported where cli.decide is: no root-owned layer holds them`);
   }
   const fields = check.keys(value, what, ["events", "file", "runs", "fails", "cite", "read"],
-                            ["template", "each", "argv", "alterable"]);
+                            ["template", "each", "argv", "alterable", "device"]);
   const events = check.keys(fields["events"], `${what}.events`, Object.keys(HOOK_EVENTS));
   const names = Object.values(events) as string[];
   if (!names.every((name) => typeof name === "string" && NATIVE_KEY.test(name))
@@ -1143,6 +1143,9 @@ function definitionHooks(check: ReturnType<typeof checker>, value: unknown, argv
     ...(text === undefined ? {} : { template: text }),
     ...(each === undefined ? {} : { each }),
     ...(loads === undefined ? {} : { argv: Object.freeze(loads) }),
+    ...placedAtDevice(check, fields["device"], what, String(file), argv,
+                      "unsupported" in decide || decide.file !== file ? null
+                        : decide.device ?? "none"),
     runs: Object.freeze(exec ? { exec: true as const }
       : { shell: Object.freeze([...(shell as string[])]) }),
     fails: fields["fails"] as "open" | "closed",
@@ -1164,8 +1167,15 @@ function mcpSpec(check: ReturnType<typeof checker>, value: unknown, argv: Argv,
                  declared: string[]): Mcp {
   const what = "cli.mcp";
   const fields = check.keys(value, what, ["servers", "http", "stdio", "argv", "trust"],
-                            ["file", "template", "flag", "names", "argv_each"]);
+                            ["file", "template", "flag", "names", "argv_each", "device_file"]);
   const servers = check.text(fields["servers"], DOTTED, `${what}.servers`);
+  const deviceFile = fields["device_file"];
+  if (deviceFile !== undefined && (fields["file"] === undefined || typeof deviceFile !== "string"
+      || !deviceFile.startsWith("{system}/") || runFilePath(deviceFile) === null
+      || !deviceFile.endsWith(".json"))) {
+    check.fail(`${what}.device_file is a .json file of the run's own under {system}, beside ` +
+               `${what}.file`);
+  }
   const entries = Object.fromEntries((["http", "stdio"] as const).map((transport) => {
     const entry = check.stringMap(fields[transport], `${what}.${transport}`, NATIVE_KEY, 16);
     const carried = Object.values(entry).filter((item) => item.includes("{"));
@@ -1222,6 +1232,7 @@ function mcpSpec(check: ReturnType<typeof checker>, value: unknown, argv: Argv,
   return Object.freeze({
     servers, ...entries,
     ...(fields["file"] === undefined ? {} : { file: fields["file"] as string }),
+    ...(deviceFile === undefined ? {} : { device_file: deviceFile as string }),
     ...(text === undefined ? {} : { template: text }),
     ...(fields["flag"] === undefined ? {} : { flag: fields["flag"] as string }),
     ...(names === undefined ? {} : { names }),
@@ -1257,7 +1268,7 @@ function decideSpec(check: ReturnType<typeof checker>, value: unknown, argv: Arg
   }
   const fields = check.keys(value, "cli.decide", ["file", "template", "runs", "kinds", "mcp",
                                                   "fails", "cite", "read"],
-                            ["argv", "alterable"]);
+                            ["argv", "alterable", "device"]);
   const runs = (object(fields["runs"]) ? fields["runs"] : {}) as Record<string, unknown>;
   const way = Object.keys(runs).length === 1 ? Object.keys(runs)[0] : undefined;
   const http = runs["http"];
@@ -1325,6 +1336,7 @@ function decideSpec(check: ReturnType<typeof checker>, value: unknown, argv: Arg
   check.text(fields["read"], DATE, "cli.decide.read");
   return Object.freeze({
     ...fields, ...(loads === undefined ? {} : { argv: Object.freeze(loads) }),
+    ...placedAtDevice(check, fields["device"], "cli.decide", String(file), argv, null),
     kinds: Object.freeze(Object.fromEntries(Object.entries(kinds as Record<string, string[]>)
       .map(([kind, names]) => [kind, Object.freeze([...names])]))),
     mcp: Object.freeze(mcp),
@@ -1332,6 +1344,39 @@ function decideSpec(check: ReturnType<typeof checker>, value: unknown, argv: Arg
       : way === "shell" ? { shell: Object.freeze([...(shell as string[])]) }
       : { exec: true }),
   }) as unknown as Decide;
+}
+
+/**
+ * A hook spec's device placement (`DevicePlacement`), or none: only for a file every run of a
+ * place shares (one under `{system}` is the run's own at every place), its text inline in its
+ * argv at `{inline}`, once; a hooks spec sharing the decide hook's file (`decide`, its
+ * placement or `"none"`; null where it shares none) shares its placement, or its having none.
+ */
+function placedAtDevice(check: ReturnType<typeof checker>, value: unknown, what: string,
+                        file: string, argv: Argv, decide: DevicePlacement | "none" | null):
+    { device?: DevicePlacement } {
+  if (value === undefined) {
+    if (decide !== null && decide !== "none") {
+      check.fail(`${what}.device is cli.decide.device, whose file it shares`);
+    }
+    return {};
+  }
+  if (decide === "none") {
+    check.fail(`${what}.device is cli.decide.device, whose file it shares: none`);
+  }
+  const fields = check.keys(value, `${what}.device`, ["file", "argv"]);
+  const loads = argv(fields["argv"], `${what}.device.argv`, 8);
+  if (fields["file"] !== "{inline}" || file.startsWith("{system}/")
+      || loads.filter((arg) => arg.includes("{inline}")).length !== 1
+      || loads.some((arg) => arg.includes("{inline}") && arg !== "{inline}")) {
+    check.fail(`${what}.device places a shared file inline: its file {inline}, its argv ` +
+               "carrying {inline} once, as a whole argument");
+  }
+  if (decide !== null && decide !== "none"
+      && JSON.stringify(decide.argv) !== JSON.stringify(loads)) {
+    check.fail(`${what}.device is cli.decide.device, whose file it shares`);
+  }
+  return { device: Object.freeze({ file: "{inline}" as const, argv: Object.freeze(loads) }) };
 }
 
 function toolFilter(check: ReturnType<typeof checker>, value: unknown, what: string,
