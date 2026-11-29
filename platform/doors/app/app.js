@@ -65,16 +65,16 @@ const NOT_STARTED = Object.freeze({
  * owner's plan runs at once is in use (`TIER_SANDBOXES`), or no place it may use can take it
  * now (`PLACE_WAITING`), and the owner's notices say why.
  */
-const TIER_WAIT = Object.freeze({
+const WAITS = Object.freeze({
   tier_sandboxes: "waiting for a free sandbox: every sandbox your plan runs at once is in " +
     "use, and it starts as soon as one frees",
   place_waiting: "waiting for a place that can run it on what you connected: your notices " +
     "say what it waits for, and which key could run it if you let one",
 });
 
-/** A code in plain words: a start code's or the tier's wait's, else the code as it came. */
+/** A code in plain words: a start code's or a wait's, else the code as it came. */
 function inWords(code) {
-  return NOT_STARTED[code] ?? TIER_WAIT[code] ?? code;
+  return NOT_STARTED[code] ?? WAITS[code] ?? code;
 }
 
 /**
