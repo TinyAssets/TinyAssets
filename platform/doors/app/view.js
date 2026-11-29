@@ -245,12 +245,14 @@ export function eventShown(event) {
   if (type === "ta.refused") {
     return refusedShown(event) ?? came;
   }
-  if (type === "ta.sync_refused" && Object.hasOwn(REFUSED, event.code)) {
+  if (type === "ta.sync_refused" && Object.hasOwn(REFUSED, event.code)
+      && typeof event.path === "string") {
     return { words: `Not synced: the file at path ${REFUSED[event.code]}.`,
              facts: { type, path: event.path } };
   }
-  if (type === "ta.sync_skipped" && Array.isArray(event.skipped)
-      && event.skipped.every((each) => Object.hasOwn(SKIPPED, each?.code))) {
+  if (type === "ta.sync_skipped" && whole(event.files) && Array.isArray(event.skipped)
+      && event.skipped.every((each) => Object.hasOwn(SKIPPED, each?.code)
+                                       && typeof each.path === "string")) {
     const codes = [...new Set(event.skipped.map((each) => each.code))].sort();
     return { words: `Not sent this sync, by the code beside each path: ${
       codes.map((code) => `${code}, ${SKIPPED[code]}`).join("; ")}.`,
@@ -264,7 +266,7 @@ export function eventShown(event) {
   return came;
 }
 
-/** The most of a frame's facts a line shows; the app's words are always shown whole. */
+/** The most of the run's own text a line shows; the app's words are always shown whole. */
 const FACTS_SHOWN = 600;
 
 /** Format characters (the bidi controls among them), controls and line separators. */
@@ -279,16 +281,12 @@ function inert(text) {
 }
 
 /**
- * A run's frame as its line in the app: its kind, the app's words for its event whole and
- * first, then each of the event's facts, the run's own data, in its own isolated element
- * (`bdi`), every format character written out, cut together at `FACTS_SHOWN`. So nothing
- * the VM wrote can reorder, restyle or push out the app's words (round 8, R8-1).
+ * Text the run or its VM wrote (a frame's facts, a run's error), as the app shows it after
+ * its own words: each part in its own isolated, clipped element (`bdi.fact`, `app.css`),
+ * every format character written out, all cut together at `FACTS_SHOWN`. So nothing the VM
+ * wrote can reorder, restyle, paint over or push out the app's words (round 8, R8-1).
  */
-export function frameLine(frame) {
-  const { words, facts } = eventShown(frame.event);
-  const parts = typeof facts === "object" && facts !== null && !Array.isArray(facts)
-    ? Object.entries(facts).map(([key, value]) => `${key}: ${String(JSON.stringify(value))}`)
-    : [typeof facts === "string" ? facts : String(JSON.stringify(facts) ?? "")];
+export function factsShown(parts) {
   let left = FACTS_SHOWN;
   const shown = [];
   for (const part of parts.map((each) => [...inert(each)])) {
@@ -299,6 +297,15 @@ export function frameLine(frame) {
                  part.length > left ? `${part.slice(0, left).join("")}…` : part.join("")));
     left -= part.length;
   }
+  return shown;
+}
+
+/** A run's frame as its line in the app: its kind, the app's words whole, then its facts. */
+export function frameLine(frame) {
+  const { words, facts } = eventShown(frame.event);
+  const parts = typeof facts === "object" && facts !== null && !Array.isArray(facts)
+    ? Object.entries(facts).map(([key, value]) => `${key}: ${String(JSON.stringify(value))}`)
+    : [typeof facts === "string" ? facts : String(JSON.stringify(facts) ?? "")];
   return h("div", { class: "frame" }, h("b", {}, frame.kind ?? "event"),
-           words === null ? null : h("span", { class: "words" }, words), shown);
+           words === null ? null : h("span", { class: "words" }, words), factsShown(parts));
 }

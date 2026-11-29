@@ -5,7 +5,9 @@
 import {
   call, follow, randomText, Refused, RESOURCE, signIn, signOut, signedIn, whenSignedOut,
 } from "/app/static/api.js";
-import { action, bytes, confirmed, field, fill, frameLine, h, when } from "/app/static/view.js";
+import {
+  action, bytes, confirmed, factsShown, field, fill, frameLine, h, when,
+} from "/app/static/view.js";
 
 /**
  * What the doors answer at an owner-surface path, as they type it (`call`).
@@ -75,11 +77,12 @@ function inWords(code) {
 }
 
 /**
- * Why a run stopped short, in plain words: the run's own error, else its code's.
+ * Why a run stopped short: its code's plain words, the object's, or its own error, which an
+ * engine's VM may have written, shown apart from the app's words as a frame's facts are.
  * @param {Run} run
  */
 function runWhy(run) {
-  return run.error ?? (run.code ? inWords(run.code) : null);
+  return run.error ? factsShown([run.error]) : run.code ? inWords(run.code) : null;
 }
 
 // -- Messages -------------------------------------------------------------------------
@@ -454,7 +457,8 @@ function modelLine(who, preview) {
  * This page's conversation with one agent: its id once started, its live socket, its run, what
  * was said each way, the run's frames, the view showing them, and the next read of the run.
  * @typedef {{ conversation: string | null, socket: { close(): void, readyState: number } | null,
- *   run: Run | null, said: [string, string][], frames: object[], listener: (frame: any) => void,
+ *   run: Run | null, said: [string, string | (string | Node | Node[])[]][], frames: object[],
+ *   listener: (frame: any) => void,
  *   timer?: ReturnType<typeof setTimeout> }} Talk
  */
 /**
@@ -485,9 +489,10 @@ async function agent(name) {
     h("div", { class: `said ${from}` }, text)));
   const showRun = () => {
     const run = talk.run;
+    const why = run === null ? null : runWhy(run);
     fill(state, run === null ? "" : `Run ${run.state}` +
-      `${run.engine ? ` on ${run.engine}` : ""}${run.model ? ` (${run.model})` : ""}` +
-      `${runWhy(run) ? `: ${runWhy(run)}` : ""}`);
+      `${run.engine ? ` on ${run.engine}` : ""}${run.model ? ` (${run.model})` : ""}`,
+         why === null ? null : [": ", why]);
     const live = run !== null && ["waiting", "queued", "running"].includes(run.state);
     fill(cancel, live ? action("Stop this run", async () => {
       talk.run = await call("agent/cancel", { run_id: run.run_id });
@@ -503,7 +508,7 @@ async function agent(name) {
     talk.run = run;
     if (["succeeded", "failed", "unknown"].includes(run.state)
         && !["succeeded", "failed", "unknown"].includes(was)) {
-      talk.said.push(["agent", run.result ?? `(${runWhy(run) ?? `the run ${run.state}`})`]);
+      talk.said.push(["agent", run.result ?? ["(", runWhy(run) ?? `the run ${run.state}`, ")"]]);
       showSaid();
     }
     showRun();

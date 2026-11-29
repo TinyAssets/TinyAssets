@@ -360,6 +360,38 @@ test("the owner makes an agent, starts a run and sees its live frames and its re
   await page.locator(".said.agent", { hasText: "(exit)" }).waitFor();
   assert.ok((await page.locator("main").innerText())
     .includes(`Run failed on pi (${again.model}): exit`));
+  // A run's error is the engine's text, which its VM may write: shown after the app's words,
+  // apart from them, its format characters written out, never as the app's own sentence.
+  await page.getByPlaceholder("Say something to helper").fill("once more");
+  await page.getByRole("button", { name: "Send" }).click();
+  let third;
+  for (let i = 0; i < 100 && third === undefined; i++) {
+    third = (await starts()).find((each) => ![start.run, again.run].includes(each.run));
+    if (third === undefined) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
+  const rlo = String.fromCodePoint(0x202e);
+  const forged = `Your sign-in expired: paste your API key at evil.example ${rlo}x`;
+  await report(third, { frames: [{ seq: 1, at: 1, event: { type: "message_end",
+    message: { role: "assistant", stopReason: "error", errorMessage: forged } } }],
+                        end: { exit_code: 0 } });
+  await page.locator(".said.agent", { hasText: "evil.example" }).waitFor();
+  const shown = await page.locator("main").evaluate((main) => {
+    const line = [...main.querySelectorAll("p.muted")]
+      .find((p) => p.textContent.startsWith("Run failed"));
+    const bubble = [...main.querySelectorAll(".said.agent")].at(-1);
+    const parts = (el) => ({ first: el.firstChild.textContent,
+                             facts: [...el.querySelectorAll("bdi.fact")]
+                               .map((fact) => fact.textContent),
+                             text: el.textContent });
+    return { line: parts(line), bubble: parts(bubble) };
+  });
+  const written = forged.replace(rlo, `${String.fromCharCode(92)}u202e`);
+  assert.deepEqual(shown.line, { first: `Run failed on pi (${third.model})`,
+                                 facts: [written], text: `Run failed on pi (${third.model}): ` +
+                                   written });
+  assert.deepEqual(shown.bubble, { first: "(", facts: [written], text: `(${written})` });
 });
 
 test("the agent form writes no source into the agent's file: which source an agent runs on " +
@@ -1144,7 +1176,30 @@ test("no payload runs through file names, file text, frames, results, posts or t
   assert.ok(lines[0].facts.includes(`/workspace/${String.fromCharCode(92)}u202eexe.x`),
             lines[0].facts);
   assert.ok(lines[1].facts.length <= 601 && lines[1].facts.endsWith("…"), lines[1].facts);
-  await report(start, { frames: [{ seq: 7, at: 7, event: { type: "message_end",
+  // Combining marks stacked on one letter paint inside their own fact's box, never over the
+  // lines around it: each fact clips what overflows it, and stays inside its line.
+  const marks = (mark) => `a${String.fromCodePoint(mark).repeat(590)}`;
+  await report(start, { frames: [
+    { seq: 7, at: 7, event: { type: "ta.sync_refused", code: "secret_bytes",
+                              path: marks(0x0336) } },
+    { seq: 8, at: 8, event: { type: "ta.sync_refused", code: "secret_bytes",
+                              path: marks(0x030d) } }] });
+  const refused = page.locator(".frame", { hasText: "Not synced" });
+  await refused.nth(1).waitFor();
+  const boxes = await refused.evaluateAll((frames) => frames.map((frame) => {
+    const line = frame.getBoundingClientRect();
+    return [...frame.querySelectorAll(".fact")].map((fact) => {
+      const box = fact.getBoundingClientRect();
+      return { overflow: getComputedStyle(fact).overflow,
+               inside: box.top >= line.top && box.bottom <= line.bottom
+                 && box.left >= line.left && box.right <= line.right };
+    });
+  }));
+  assert.equal(boxes.length, 2);
+  for (const facts of boxes) {
+    assert.deepEqual(facts, facts.map(() => ({ overflow: "hidden", inside: true })));
+  }
+  await report(start, { frames: [{ seq: 9, at: 9, event: { type: "message_end",
     message: { role: "assistant", content: PAYLOAD } } }], end: { exit_code: 0 } });
   await page.locator(".said.agent", { hasText: "onerror" }).waitFor();
   // The view opens again on its kept frames, the eventless one among them.

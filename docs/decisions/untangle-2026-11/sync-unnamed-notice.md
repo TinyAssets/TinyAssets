@@ -61,7 +61,48 @@ every notice is bounded by data, not by frame or run.
    not escape U+202E, so a forged override flipped the app's words after it, and one long
    path filled the cut so none of the words showed (review 6102611401). `test/app.e2e.mjs`
    checks what the owner is shown: a forged U+202E path and paths of over 600 characters leave
-   the words whole and first, the override written out, the facts cut.
+   the words whole and first, the override written out, the facts cut. Each fact also clips
+   what overflows its box (`app.css` `.fact`: `overflow: hidden`), so combining marks stacked
+   on one letter (U+0336, U+030D) paint inside it, never over the lines around (review
+   6102655392's nit); the app's test checks every fact's box stays inside its line.
+4. **An event's facts must be of their shape for its words** (review 6102655392's nit):
+   `ta.sync_refused` needs a string `path`, `ta.sync_skipped` a whole `files` and a string
+   `path` on each skipped file, as `ta.sync_unnamed` needs a count of at least 1 and a path;
+   anything else is shown as it came.
+5. **A run's error is drawn as a fact** (`app.js` `runWhy`, review 6102655392's pre-existing
+   finding, fixed here by Fact 17). The run's state line and its said bubble put the run's
+   `error` inside the app's sentence "Run failed on <engine> (<model>): <error>", and that
+   error can be the engine's text, which the VM writes (`runs.ts` `batch`, `read.error`, cut
+   at `ERROR_BYTES`). Now the app's words come whole and first, and the error follows as one
+   `factsShown` part (`view.js`, the same drawing as a frame's facts: its own clipped
+   `bdi.fact`, format characters written out, cut at `FACTS_SHOWN`). A code's plain words
+   (`inWords`) stay the app's. The app's test posts an engine error that reads as a platform
+   sentence with a U+202E in it, and checks the line and the bubble show the words, then the
+   error apart, the override written out.
+
+**The app's other VM-written text, searched 2026-11-29** (`doors/app/app.js`, every string
+the app draws that a run or its VM can write, directly or through the owner's files):
+
+- **Inside the app's words: none left.** The run's error was the one (5 above); the run's
+  `code`, engine and model are the object's.
+- **Drawn as their own data, not inside the app's words, and not yet isolated:** a run's
+  result in its said bubble (the agent's reply, in its own block, which bidi cannot cross);
+  a room message's `body` and a board row's `collection`, `row_id` and `head` (an agent
+  writes them through its tools), each inline beside the app's small "from" or "by" words;
+  and file and folder names in the listings, file history and the save and remove
+  confirmations (`say(...)`), which the sync can bring from the VM. One fix covers them: a
+  shared drawing for VM-writable data (isolated, its format characters written out) used at
+  every such site. It is owed below, as its own change: it touches every listing in the app,
+  not this PR's events.
+- **Owner notices naming an agent's own files' text** (`launch.ts` `mcp_server_dropped`'s
+  server name and host, `definition_command_dropped`'s command): written by the owner or a
+  full-grant agent in `mcp.json` and `hooks.json`, so VM-writable under a full grant. Owed
+  below with their bound, as this PR's rule says (never a VM string the owner cannot derive
+  from data).
+- **Bounded by data already:** the sign-in's URL and code (`signins.ts`, held to the
+  record's `signinShape`: its pinned page and a device code), shown as a link and a `<code>`;
+  agent names (`AGENT_ID`, ASCII); a device's own name, drawn as "A computer calling itself"
+  its name in bold, from the device, not the VM.
 
 **What a run's VM can put before the owner through `ta.sync_unnamed`, and its bound.**
 
@@ -94,3 +135,9 @@ carrying text the VM wrote.
   grant makes up to 1,000 agents, so `run_refused` is four for each agent the owner can see,
   which can pass `NOTICES_KEPT`; accepted as above) (`fix/sync-unnamed-notice` if #5878
   merges first, else `untangle/record-instructions`). Done (#5880): #5878 merged first.
+- [ ] The app draws every VM-writable string it shows as its own data (a run's result, room
+  bodies, board rows, file and folder names in listings, history and confirmations) through
+  one isolating drawing, its format characters written out (`fix/app-vm-text`).
+- [ ] The owner's `mcp_server_dropped` and `definition_command_dropped` notices name no text
+  from an agent's own files the owner cannot derive from data, and are bounded by data
+  (`fix/owner-notice-agent-text`).

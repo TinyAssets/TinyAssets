@@ -117,8 +117,16 @@ describe("the runner's events, in the app's words", () => {
                          { type: "ta.sync_unnamed", count: 3, paths: [] },
                          { type: "ta.scratch_cleared", evicted: "builder" },
                          { type: "ta.disk_low", store_bytes: "9" },
-                         { type: "ta.sync_skipped",
-                           skipped: [{ path: "/a", code: "toString" }] }]) {
+                         { type: "ta.sync_refused", code: "secret_bytes" },
+                         { type: "ta.sync_refused", code: "secret_bytes", path: ["/a"] },
+                         { type: "ta.sync_skipped", files: 1,
+                           skipped: [{ path: "/a", code: "toString" }] },
+                         { type: "ta.sync_skipped", files: 1, skipped: [{ code: "gone" }] },
+                         { type: "ta.sync_skipped", files: 1,
+                           skipped: [{ path: 7, code: "gone" }] },
+                         { type: "ta.sync_skipped", files: "1",
+                           skipped: [{ path: "/a", code: "gone" }] },
+                         { type: "ta.sync_skipped", skipped: [{ path: "/a", code: "gone" }] }]) {
       const shown = eventShown(event);
       expect(shown.words).toBeNull();
       expect(shown.facts).toBe(event);

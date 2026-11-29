@@ -125,7 +125,8 @@ th { color: var(--muted); font-weight: 600; }
 .log:empty::before { content: "Nothing yet."; color: var(--muted); }
 .frame { padding: 2px 0; border-bottom: 1px dotted var(--line); }
 .frame b, .frame .words { margin-right: 6px; }
-.frame .fact { display: inline-block; margin-right: 6px; color: var(--muted); }
+.fact { display: inline-block; max-width: 100%; overflow: hidden; vertical-align: bottom;
+        margin-right: 6px; color: var(--muted); }
 
 .said { padding: 8px 10px; border-radius: 6px; margin: 6px 0; background: var(--wash); }
 .said.me { border-left: 3px solid var(--accent); }
