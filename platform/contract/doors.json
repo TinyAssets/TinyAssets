@@ -933,10 +933,6 @@
           "signins": { "type": "array" }, "runs": { "type": "array" }
         },
         "optional": {}
-      },
-      "answer": {
-        "required": { "runs": { "type": "integer" }, "cancelled": { "type": "integer" } },
-        "optional": {}
       }
     },
     {

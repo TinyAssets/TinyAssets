@@ -19,7 +19,7 @@ import { DEVICE_REVOKED, REPORT_STALE } from "../src/devices";
 import { AWAY_BOUND, DEVICE_BUSY, DEVICE_LOST, type RunReceipt } from "../src/runs";
 import { gated, type Gated } from "./gateway-support";
 import { signedIn } from "./ledger-support";
-import { defineAgent, later, OPEN_RECORD, ownerPlaces, recorder } from "./runs-support";
+import { defineAgent, later, ownerPlaces, recorder } from "./runs-support";
 import { drainDue, failure } from "./support";
 
 afterEach(() => {
@@ -81,9 +81,13 @@ function report(r: Gated, device: string, link: Link,
     signins: [{ engine: "claude-code", signed_in: true }], ...extra });
 }
 
-/** A message to `agent` from the owner's app, in a new conversation or `conversation`. */
+/**
+ * A message to `agent` from the owner's app, in a new conversation or `conversation`, on the
+ * same control record every other call of the test hands (every sign-in switched on), so the
+ * record kept never changes and rings nothing of its own.
+ */
 function submit(r: Gated, agent: string, conversation?: string): Promise<RunReceipt> {
-  return r.stub.agentSubmit({ ...r.bind(), control: OPEN_RECORD }, {
+  return r.stub.agentSubmit(r.bind(), {
     message: "do the thing", client_send_id: `send-${randomHex(8)}`, agent_id: agent,
     ...conversation === undefined ? {} : { conversation_id: conversation } });
 }
@@ -138,7 +142,8 @@ describe("a paired device as a place", () => {
     const link = await attach(r, device);
     // Present but not reported: not a place.
     const waiting = await submit(r, "desk");
-    expect(waiting).toMatchObject({ state: "waiting", place: null });
+    expect(waiting).toMatchObject({ state: "waiting", place: null, code: "place_waiting" });
+    expect(launched(link)).toEqual([]);
     expect(await report(r, device, link)).toEqual({ runs: 0, cancelled: 0 });
     // Its arrival rang the run held for a place: the lane's pass places it at the device.
     await lanePass(r);
@@ -153,6 +158,10 @@ describe("a paired device as a place", () => {
     // Its sign-ins are its own place's.
     expect(await sqlIn(r.stub, "SELECT engine, place, signed_in FROM engine_signins"))
       .toEqual([{ engine: "claude-code", place: `device:${device}`, signed_in: 1 }]);
+    // Attached again, its sign-ins kept, it is no place until its report answers this check.
+    const again = await attach(r, device);
+    expect(await submit(r, "desk")).toMatchObject({ state: "waiting", code: "place_waiting" });
+    expect(launched(again)).toEqual([]);
   });
 
   it("refuses a report of a check no socket of it holds, and one past its bounds", async () => {
@@ -214,12 +223,16 @@ describe("a paired device as a place", () => {
       .toEqual([{ held: "room" }]);
     await lanePass(r);
     expect(launched(link)).not.toContain(second.run_id);
-    // The first ends (the owner stops it while away): its settle rings the second's room.
+    // The first ends (the owner stops it while away): its settle rings the second's room. The
+    // schema's own ring is read alone first, the settle written straight, since a door's call
+    // may keep a newer control record, which rings room as well.
     later();
     await lanePass(r);
     expect((await status(r, first)).state).toBe("away");
     expect(epoch).toBeGreaterThan(link.check);
-    await r.stub.agentCancel(r.bind(), { run_id: first.run_id });
+    await sqlIn(r.stub, "UPDATE runs SET held = 'room' WHERE id = ?", second.run_id);
+    await sqlIn(r.stub, "UPDATE runs SET state = 'unknown', settled_at = ? WHERE id = ?",
+                Date.now() / 1000, first.run_id);
     expect(await sqlIn(r.stub, "SELECT held FROM runs WHERE id = ?", second.run_id))
       .toEqual([{ held: null }]);
     await lanePass(r);
