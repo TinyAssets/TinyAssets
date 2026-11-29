@@ -9,17 +9,22 @@
  * one its grant names (`main` until the owner names another); the owner's, `main`. One that is
  * not a live agent of the owner's is refused (`no_agent`, `agent_retired`), never served as
  * another. The read is held to the caller's grant by its row's capability (`read_files`), as
- * every file read is, there as that agent.
+ * every file read is, there as that agent. The instructions a profile names
+ * (`instructionsPinned`) are read here too, for `toolProfile`: the agent's `AGENTS.md`, which
+ * the owner's own connector is told when it connects.
  */
-import type { Door, DoorUnits } from "./door";
+import { actingAgent, may } from "./authority";
+import type { Account, Door, DoorUnits } from "./door";
 import type { Content, Files } from "./files";
 import { DEFINITION_UNITS, ownerSlots } from "./holds";
 import {
   AGENT_FILES, agentPath, type ServedDefinition, type ServedSkill, skillUnion,
 } from "../../contract/src/agent-definition";
+import { type ProfileName, profileInstructions } from "../../contract/src/doors";
 import { DEFINITION_BYTES_MAX, MAX_LIST } from "../../contract/src/limits";
 import { Refusal } from "../../contract/src/refusal";
 import { slotted } from "../../contract/src/slots";
+import { utf8Text } from "../../contract/src/text";
 
 /** What `definitionRead` reaches: the owner's files, read in a unit, then their chunks. */
 export interface DefinitionDoorNeeds extends Pick<DoorUnits, "door"> {
@@ -57,6 +62,69 @@ function filesBelow(files: DefinitionDoorNeeds["files"], dir: string, prefix = "
 }
 
 const name = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+
+/**
+ * What the instructions a profile names reach: the owner's files, pinned, then their chunks,
+ * and the owner's live agents.
+ */
+export interface InstructionsNeeds {
+  readonly files: Pick<Files, "stat" | "open" | "openFile" | "range">;
+  readonly ledger: { natives(all: false): readonly { readonly agent: string }[] };
+}
+
+/** A caller's instructions as its unit pins them: a fixed text, a file's content, or none. */
+export type PinnedInstructions = { readonly text: string } | Content | null;
+
+/**
+ * The instructions `profile` names (`profileInstructions`), as `account`'s MCP door tells it
+ * when it connects, pinned: its fixed text; or that file of the agent it acts as (`actingAgent`),
+ * a live one, where its grant reads files outside any command center (`may`: the owner, a full
+ * grant); null when the file is absent, the agent is gone (its grant shows the owner
+ * `agent_live: false`) or the grant reads none there, so its tools are served still; or none.
+ * Past `DEFINITION_BYTES_MAX` refused, never cut.
+ */
+export function instructionsPinned(o: InstructionsNeeds, account: Account,
+                                   profile: ProfileName): PinnedInstructions {
+  const named = profileInstructions(profile);
+  if (named === null || "text" in named) {
+    return named;
+  }
+  const agent = actingAgent(account);
+  if (!may(account.grant, "read_files", { universe: null, agent })
+      || !o.ledger.natives(false).some((live) => live.agent === agent)) {
+    return null;
+  }
+  const content = o.files.openFile(agentPath(agent, named.file));
+  if ((content?.entry.size ?? 0) > DEFINITION_BYTES_MAX) {
+    throw new Refusal("result_too_large", DEFINITION_TOO_LARGE);
+  }
+  return content;
+}
+
+/**
+ * `pinned`'s text: a file's bytes as stored, read as UTF-8 (`instructions` are text), else
+ * refused naming the file, never served half-read.
+ */
+export async function instructionsText(o: InstructionsNeeds, pinned: PinnedInstructions):
+    Promise<string | null> {
+  if (pinned === null) {
+    return null;
+  }
+  if ("text" in pinned) {
+    return pinned.text;
+  }
+  const bytes = pinned.inline
+    ?? await o.files.range(pinned.chunks ?? [], 0, pinned.entry.size);
+  try {
+    return utf8Text(bytes, "keep");
+  } catch (error) {
+    if (!(error instanceof TypeError)) {
+      throw error;
+    }
+    throw new Refusal("agent_file_invalid",
+                      `${pinned.entry.path}: not UTF-8 text, which MCP instructions are`);
+  }
+}
 
 export const definitionDoors = Object.freeze({
   /**

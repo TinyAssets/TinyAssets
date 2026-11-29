@@ -1083,9 +1083,9 @@
       "answer": {
         "required": {
           "profile": { "type": "string" }, "tools": { "type": "array" },
-          "withheld": { "type": "array" }
+          "withheld": { "type": "array" }, "instructions": { "type": ["string", "null"] }
         },
-        "optional": {}
+        "optional": {}, "unread": ["profile"]
       }
     },
     {

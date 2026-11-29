@@ -41,6 +41,17 @@ export const AGENT_DISABLED = "agent_disabled: the agent is disabled in its agen
 /** The run's own TinyAssets door among an engine's MCP servers: no agent server takes it. */
 export const RUN_DOOR_SERVER = "tinyassets";
 
+/**
+ * The MCP prompt that carries the definition (`doors/src/definition.ts`): its name, title and
+ * description, platform text a user picks it by.
+ */
+export const AGENT_PROMPT = Object.freeze({
+  name: "agent",
+  title: "Agent definition",
+  description: "The user's TinyAssets agent: its AGENTS.md and SOUL.md, and a link to each of " +
+    "its skills.",
+});
+
 /** The path of `agent`'s definition file `name` (`AGENT_FILES`). */
 export function agentPath(agent: string, name: string): string {
   return `${AGENTS_DIR}/${agent}/${name}`;

@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { agentFile, agentHooks, agentMcp, HOOK_EVENTS } from "../../contract/src/agent-definition";
+import { INLINE_BYTES } from "../../contract/src/limits";
 import { MAIN_AGENT } from "../src/authority";
 import { PLATFORM } from "../../ci/paths";
 
@@ -159,6 +160,11 @@ describe("the starter package", () => {
   it("is portable: AGENTS.md plain and small, each skill an Agent Skills folder", () => {
     const agents = fileAt("/agents/main/AGENTS.md").text;
     expect(Buffer.byteLength(agents)).toBeLessThan(32 * 1024);
+    // It is the owner's own main agent's MCP instructions too, read whole by each that loads
+    // them: Claude Code cuts a server's at 4,096 characters (code.claude.com/docs/en/mcp, read
+    // 2026-11-29), and a file this small is stored inline, so the door's read of it on each
+    // call reads no bucket (`owner/src/definition.ts`).
+    expect(Buffer.byteLength(agents)).toBeLessThanOrEqual(INLINE_BYTES);
     expect(agents.split("\n").length).toBeLessThan(200);
     expect(agents.startsWith("---")).toBe(false);
     expect(agents.split("\n").filter((line) => /^\s*@\S/.test(line))).toEqual([]);

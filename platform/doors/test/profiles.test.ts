@@ -22,9 +22,8 @@ import { LEGACY_WAIT_MS } from "../src/mcp";
 import { apiKeyOrigin } from "../../contract/src/binding";
 import type { Binding } from "../../contract/src/binding";
 import { mcpOrigin } from "../src/binder";
-import { profileNames } from "../../contract/src/doors";
+import { profileInstructions, profileNames } from "../../contract/src/doors";
 import { APP_RESOURCE } from "../../contract/src/identity";
-import { INSTRUCTIONS } from "../src/instructions";
 import {
   answerOf, appPost, call, connect, doorsEnv, grantsOf, legacyPost, OPEN, OPEN_RECORD, ownDoor,
   registerClient, serveFirstPartyDocument, setControl, signInApp, type Tokens, url,
@@ -132,8 +131,9 @@ describe("the MCP door's tool profiles", () => {
     await client.close();
   });
 
-  it("tells each client its profile's instructions, the agent prompt named to the owner's " +
-     "own connector alone, and serves each the agent's definition", async () => {
+  it("tells each client the instructions its profile names: the owner's own connector its " +
+     "agent's AGENTS.md as the owner last wrote it, a directory's client the listing's text; " +
+     "and serves each the agent's definition", async () => {
     const o = await signedIn();
     const listedClient = await registerClient("Listed");
     const listedTokens = await connect(listedClient, { owner: o.who });
@@ -141,10 +141,26 @@ describe("the MCP door's tool profiles", () => {
     await listed(listedTokens);  // its grant's row, made by its first call
     await o.profile((await mcpOrigin(listedClient.clientId, listedClient.redirectUri)).client,
                     "directory");
-    for (const [tokens, profile] of [[customTokens, "custom"],
-                                     [listedTokens, "directory"]] as const) {
+    const path = "/workspace/agents/main/AGENTS.md";
+    const seeded = await (await appPost("files/read", o.app.access_token, null, { path }))
+      .json() as { text: string; entry: { etag: string } };
+    expect(seeded.text).toContain("# Your agent instructions");
+    const told = async (tokens: Tokens) => {
       const client = await mcpClient(tokens);
-      expect(client.getInstructions()).toBe(INSTRUCTIONS[profile]);
+      const instructions = client.getInstructions();
+      await client.close();
+      return instructions;
+    };
+    expect(await told(customTokens)).toBe(seeded.text);
+    // The owner's edit is what the next connection is told; a directory's text stays its own.
+    const mine = "# My agent\n\nAnswer in one line. Ünïcode stays.\n";
+    expect((await appPost("files/write", o.app.access_token, o.app.session, {
+      path, expected_etag: seeded.entry.etag, text: mine })).status).toBe(200);
+    expect(await told(customTokens)).toBe(mine);
+    expect(await told(listedTokens)).toBe(
+      (profileInstructions("directory") as { text: string }).text);
+    for (const tokens of [customTokens, listedTokens]) {
+      const client = await mcpClient(tokens);
       expect((await client.getPrompt({ name: "agent" })).messages[0]!.content).toMatchObject({
         type: "resource", resource: { uri: "tinyassets://agent/main/AGENTS.md" } });
       await client.close();

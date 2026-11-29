@@ -7,10 +7,11 @@
  * two revisions can never serve different tools. GET and DELETE from an older client
  * get `405`. No session is kept anywhere.
  *
- * Each profile is told its own `instructions` (`INSTRUCTIONS`): a run's engine where its
- * working files go, an outside client's agent the shared brain's rules. Beside the tools, the
- * caller's agent definition is served as resources, the `agent` prompt and the Skills
- * extension (`definition.ts`).
+ * Each caller is told the `instructions` its profile names, as the object answers them with its
+ * tools (`toolProfile`): the owner's own connector, its agent's own `AGENTS.md`; a directory's
+ * client, the listing's fixed text; a run's engine, none, since it reads its definition as its
+ * own instruction file. Beside the tools, the caller's agent definition is served as
+ * resources, the `agent` prompt and the Skills extension (`definition.ts`).
  *
  * Every tool is a row of the owner's door table calling its door with the binder's binding
  * (`tools.ts`), and a request is served only the tools of its caller's profile, which the
@@ -41,9 +42,8 @@ import { MCP_BODY_MAX } from "../../contract/src/limits";
 import type { DoorsEnv } from "./env";
 import { serveEvents } from "./events";
 import { serveDefinition } from "./definition";
-import { INSTRUCTIONS } from "./instructions";
 import { answered, asJson, asTool } from "./refused";
-import { type ProfileName, type Tool, toolsNamed } from "../../contract/src/doors";
+import { type Tool, toolsNamed } from "../../contract/src/doors";
 import { callDoor } from "./tools";
 
 const SERVER_INFO = Object.freeze({ name: "tinyassets", version: "1.0.0" });
@@ -115,8 +115,9 @@ async function called(bound: Bound, tool: Tool, args: unknown, left: AbortSignal
  * MCP Events (`events.ts`), whose callbacks reach the gateway through `env`.
  */
 function server(bound: Bound, tools: readonly Tool[], env: DoorsEnv,
-                instructions: string): McpServer {
-  const mcp = new McpServer({ ...SERVER_INFO }, { capabilities: { tools: {} }, instructions });
+                instructions: string | null): McpServer {
+  const mcp = new McpServer({ ...SERVER_INFO }, {
+    capabilities: { tools: {} }, ...instructions === null ? {} : { instructions } });
   for (const tool of tools) {
     mcp.registerTool(tool.name, {
       title: tool.title,
@@ -137,21 +138,22 @@ function server(bound: Bound, tools: readonly Tool[], env: DoorsEnv,
 }
 
 /**
- * The profile and tools the object serves this caller (`toolProfile`: its grant or its run),
- * and the tools its profile holds that the owner's policy withholds (`code` while code mode
- * is off): never listed here.
+ * What the object serves this caller by its profile (`toolProfile`: its grant's or its run's):
+ * its tools, the tools its profile holds that the owner's policy withholds (`code` while code
+ * mode is off), never listed here, and the instructions its profile names.
  */
-export async function profileOf(bound: Bound):
-    Promise<{ profile: ProfileName; tools: readonly Tool[]; withheld: readonly Tool[] }> {
-  const { profile, tools, withheld } = await bound.stub.toolProfile(bound.binding);
-  return { profile, tools: toolsNamed(tools), withheld: toolsNamed(withheld) };
+export async function profileOf(bound: Bound): Promise<{
+  tools: readonly Tool[]; withheld: readonly Tool[]; instructions: string | null;
+}> {
+  const { tools, withheld, instructions } = await bound.stub.toolProfile(bound.binding);
+  return { tools: toolsNamed(tools), withheld: toolsNamed(withheld), instructions };
 }
 
 /** An MCP request, or the object's refusal of the caller as JSON, with its reason. */
 export function serveMcp(request: Request, bound: Bound, env: DoorsEnv): Promise<Response> {
   return answered(asJson, async () => {
     const got = await profileOf(bound);
-    return createMcpHandler(() => server(bound, got.tools, env, INSTRUCTIONS[got.profile]), {
+    return createMcpHandler(() => server(bound, got.tools, env, got.instructions), {
       legacy: "stateless", responseMode: "auto", maxRequestBodySize: MCP_BODY_MAX,
     }).fetch(request);
   });

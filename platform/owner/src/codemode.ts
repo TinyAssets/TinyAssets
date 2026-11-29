@@ -32,9 +32,10 @@ import {
 } from "../../contract/src/codemode";
 import { PAGE_BYTES } from "./bodies";
 import { UPLOAD_LARGER } from "./files";
+import { type InstructionsNeeds, instructionsPinned, instructionsText } from "./definition";
 
 import { type CodemodeRemote, RemoteCodemodeSandbox } from "@earendil-works/pi-codemode/portable";
-import type { Account, Call, Door, DoorUnits, Leaving, ObjectReads } from "./door";
+import type { Account, Door, DoorUnits, Leaving, ObjectReads } from "./door";
 import type { Binding } from "../../contract/src/binding";
 import type { Gate } from "../../contract/src/control";
 import type { ProfileName } from "../../contract/src/doors";
@@ -306,7 +307,7 @@ async function runScript(parts: ScriptParts): Promise<CodeResult> {
  * and each tool's own door, called as any call of it is.
  */
 export interface CodemodeDoorNeeds extends Pick<DoorUnits, "door">,
-  Pick<ObjectReads, "control" | "accountAt" | "invoke"> {
+  Pick<ObjectReads, "control" | "accountAt" | "invoke">, InstructionsNeeds {
   readonly env: Pick<OwnerEnv, "CODEMODE_VM">;
   readonly policy: { codemode(): boolean; customTools(): readonly string[] };
 }
@@ -414,10 +415,17 @@ export const codemodeDoors = Object.freeze({
                                                       () => control.refusal(gate, owner)) });
   },
   /**
-   * The tools this caller is served (the doors list and call no others), and `code` withheld
-   * while the owner's policy has code mode off (`profile`).
+   * What this caller is served: its tools (the doors list and call no others), `code` withheld
+   * while the owner's policy has code mode off (`profile`), and the instructions its profile
+   * names (`instructionsPinned`), which its MCP door tells it when it connects.
    */
-  toolProfile(o: CodemodeDoorNeeds, { account }: Call<undefined>): Served {
-    return profile(o, account);
+  async toolProfile(o: CodemodeDoorNeeds, door: Door<undefined>):
+      Promise<Served & { readonly instructions: string | null }> {
+    const { served, pinned } = await o.door(() => {
+      const { account } = door.check();
+      const served = profile(o, account);
+      return { served, pinned: instructionsPinned(o, account, served.profile) };
+    });
+    return { ...served, instructions: await instructionsText(o, pinned) };
   },
 });

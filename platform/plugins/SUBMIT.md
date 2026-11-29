@@ -32,11 +32,12 @@ from the starter's skills and `platform/contract/identity.json`. Don't edit them
 - **Example prompts:** take them from the manifest's `defaultPrompt`. Put "Set me up on
   TinyAssets" first.
 - **The review reads the MCP `instructions` and tool descriptions** (OpenAI: "scanned and
-  reviewed"). They sit in `platform/doors/src/instructions.ts`, whose onboarding steps come from
-  the starter's onboarding skill (its steps' bold leads, written into
-  `platform/doors/onboarding.json` by `build.mjs`), and `platform/contract/doors.json`. Check them
+  reviewed"). A listing's are the directory profile's fixed text
+  (`platform/contract/profiles.json`, `directory.instructions`), and the tools' are in
+  `platform/contract/doors.json`; onboarding is the plugin's `onboardingSkill`. Check them
   against the plugin guidelines on the day: no "always", no broad triggering, and nothing
-  that redirects the conversation.
+  that redirects the conversation. A grant must name the `directory` profile before the
+  listing goes live: the `custom` profile tells a client the owner's own `AGENTS.md`.
 - **The tool annotations** are explicit on every tool. `file_append` is
   `destructiveHint: false` because it only adds.
 - **The directory profile** (`contract/profiles.json`, `directory`) leaves out `code`, the generic

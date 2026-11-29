@@ -49,6 +49,9 @@ instructions.
    `custom`, the owner's own connector, adds one sentence naming the `agent` prompt, after the
    first 512 characters (the coordinator's call). The prompt's name, title and description are
    platform text there too, so the served-text guard holds them.
+   Corrected 2026-11-29: `custom` is told its agent's own `AGENTS.md`, `directory` a fixed
+   text naming no starter path, and a run none; each profile names its instructions in
+   `profiles.json`, and `instructions.ts` is gone (`main-agent-definition.md`).
 
 ## Departures from the research
 
@@ -73,4 +76,4 @@ instructions.
 ## Owed
 
 - [x] A registration names the owner's agent its connection is, and `definitionRead` reads it, so a connected main agent's definition is the agent it registered, else `main` (the coordinator's call; `untangle/registered-agent`). Done there: the connection's grant names it (`registered-agent.md`).
-- [ ] Claude.ai's prompt picker shows `agent`, and one Skills-extension client (VS Code, in the matrix) lists the skills (live: at the dark redeploy).
+- [ ] Claude.ai's prompt picker shows `agent`, and one Skills-extension client (VS Code, in the matrix) lists the skills (live: at the dark redeploy). Corrected 2026-11-29: Claude.ai shows no custom connector's prompts (anthropics/claude-ai-mcp#333), so its half waits on that issue (`main-agent-definition.md`).

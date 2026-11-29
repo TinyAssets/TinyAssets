@@ -34,7 +34,6 @@
 import type { ServedSkill } from "./agent-definition.ts";
 import type { Binding } from "./binding.ts";
 import type { TierName } from "./control.ts";
-import type { ProfileName } from "./doors.ts";
 import type { Outcome } from "./egress.ts";
 import type { CheckPart } from "./import-message.ts";
 import type { Metering, MeterOutcome } from "./gateway.ts";
@@ -427,8 +426,8 @@ export interface DoorTypes {
     readonly answer: { readonly keys: readonly string[]; readonly routes: readonly string[] };
   };
   readonly toolProfile: {
-    readonly answer: { readonly profile: ProfileName; readonly tools: readonly string[];
-                       readonly withheld: readonly string[] };
+    readonly answer: { readonly tools: readonly string[]; readonly withheld: readonly string[];
+                       readonly instructions: string | null };
   };
   readonly definitionRead: { readonly answer: { readonly skills: readonly ServedSkill[] } };
   readonly wakeEvents: {

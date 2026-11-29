@@ -444,9 +444,9 @@ export interface DoorAnswers {
   readonly admissionSet: { readonly state: string };
   readonly ownerState: { readonly state: string };
   readonly toolProfile: {
-    readonly profile: string;
     readonly tools: readonly (string | number | boolean | object | null)[];
     readonly withheld: readonly (string | number | boolean | object | null)[];
+    readonly instructions: string | null;
   };
   readonly definitionRead: {
     readonly agent: string;
@@ -524,6 +524,7 @@ export interface UnreadAnswers {
   readonly fileList: { readonly next: string | null };
   readonly agentSubmit: { readonly result: string | null };
   readonly agentCancel: { readonly result?: string | null } & object;
+  readonly toolProfile: { readonly profile: string };
   readonly fileRead: {
     readonly chunks?: readonly (string | number | boolean | object | null)[];
   } & object;
