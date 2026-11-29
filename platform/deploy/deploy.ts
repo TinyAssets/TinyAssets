@@ -2247,9 +2247,37 @@ async function putOrStop({ cloudflare, account }: Pick<Values, "cloudflare" | "a
 }
 
 /**
- * The control record, written closed only when the API answered there is none. One there that
- * no reader takes (`controlOf`: an operator's bad write, or a key the readers no longer hold)
- * stops the run loudly, since every gate reads it closed until `control --replace` mends it.
+ * How long the control record just written is read back for, and how often. KV is eventually
+ * consistent: a read is served from a location's cache, which keeps a value for `cacheTtl`, 60 s
+ * by default (a REST read sets none), and a write can take "up to 60 seconds or more" to show
+ * where the value before it was read (Cloudflare's how-kv-works and read-key-value-pairs pages,
+ * 2026-04-21 and 2026-11-24). The control mode's PUT answered 200, and its read at once answered
+ * the record the job had read just before it (run 46222263597, 2026-11-28). Twice the cache's
+ * 60 s, for the "or more".
+ */
+const KV_READ_BACK: Bound = Object.freeze({ ms: 120_000, everyMs: 5_000 });
+
+/**
+ * The control record `text` written (`putOrStop`), then read (`reread`, `KV_READ_BACK`) until KV
+ * answers it byte for byte, so what this run reads of it after (the canary's `--closed`) is it.
+ * Past the bound a loud stop that says the write landed, so it is read before it is made again.
+ */
+async function controlWritten(run: Run, got: Pick<Values, "cloudflare" | "account">,
+                              namespace: string, text: string): Promise<void> {
+  await putOrStop(got, namespace, CONTROL_KEY, text);
+  await reread(run, KV_READ_BACK, () => got.cloudflare.text(got.account, namespace, CONTROL_KEY),
+               (back) => back === text, (back) =>
+                 `the control record read back is not the one written ${KV_READ_BACK.ms / 1000
+                 } s after Cloudflare answered its PUT 200, so the write landed: KV answers ${
+                 back ?? "none"}, a write since or a copy KV still serves. Run the plan again, ` +
+                 "which reads the record as KV then holds it, before writing it again");
+}
+
+/**
+ * The control record, written closed only when the API answered there is none, and read back
+ * (`controlWritten`), since the canary after the run reads it. One there that no reader takes
+ * (`controlOf`: an operator's bad write, or a key the readers no longer hold) stops the run
+ * loudly, since every gate reads it closed until `control --replace` mends it.
  */
 const control = step<"cloudflare" | "account" | "ids">(async ({ run, say }, got) => {
   const id = got.ids["CONTROL"];
@@ -2259,7 +2287,7 @@ const control = step<"cloudflare" | "account" | "ids">(async ({ run, say }, got)
     say("write the control record closed (outside off, canary none, inbound off, the " +
         "founder's tier numbers, the sandbox's at E2B Hobby's): the API answered there is none");
     if (run.apply) {
-      await putOrStop(got, id!, CONTROL_KEY, JSON.stringify(DARK_CONTROL));
+      await controlWritten(run, got, id!, JSON.stringify(DARK_CONTROL));
     }
   } else if (controlOf(held) === null) {
     throw new Error(`the control record is one no reader takes: ${held}; every gate reads it ` +
@@ -2406,7 +2434,7 @@ const KEPT_PREFIX = "deploy:control:";
  * record in its place, which a missing or malformed live record needs; the result is written
  * only when `controlOf`, every reader's parser, takes it and it differs. Before the write
  * the live record is kept under the run's id (a re-run attempt keeps what its first kept);
- * after it, the record is read back and held to what was written.
+ * after it, the record is read back until it is the one written (`controlWritten`).
  */
 const controlEdit = step<"cloudflare" | "account">(async ({ run, say }, got) => {
   const title = NAMESPACES["CONTROL"]!;
@@ -2453,11 +2481,7 @@ const controlEdit = step<"cloudflare" | "account">(async ({ run, say }, got) => 
       && await got.cloudflare.text(got.account, namespace, kept) === undefined) {
     await putOrStop(got, namespace, kept, held);
   }
-  await putOrStop(got, namespace, CONTROL_KEY, text);
-  const back = await got.cloudflare.text(got.account, namespace, CONTROL_KEY);
-  if (back !== text) {
-    throw new Error(`the control record read back is not the one written: ${back ?? "none"}`);
-  }
+  await controlWritten(run, got, namespace, text);
   say("read the control record back: it is the one written");
 });
 
