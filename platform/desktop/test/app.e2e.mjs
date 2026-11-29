@@ -12,16 +12,21 @@
 // Linux desktop with no keyring): the app keeps no sign-in and says so. Then one with a
 // keychain (`keychain.cjs`, loaded before the app's entry, since no CI runner has one): the
 // sign-in kept across restarts, and forgotten only when it cannot be read or the doors no
-// longer know it. Electron runs with no display (`--ozone-platform=headless`) and without
-// Chromium's OS sandbox (`--no-sandbox`), which a CI runner's user namespaces and a root user
-// refuse; the window's own renderer sandbox (`sandbox: true`) is unchanged.
+// longer know it; then this computer paired, the owner approving it in their own app in the
+// stand-in browser, its key kept, its link to the doors' `/device` open and present, and
+// removed from either end. The test answers in the doors' place only a poll's `slow_down`
+// and a lapsed code, each once. Electron runs with no display (`--ozone-platform=headless`)
+// and without Chromium's OS sandbox (`--no-sandbox`), which a CI runner's user namespaces and
+// a root user refuse; the window's own renderer sandbox (`sandbox: true`) is unchanged.
 //
 // Run: `npm run test:app` in platform/desktop. Electron fetches its binary at its first launch.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync,
+} from "node:fs";
 import { createServer } from "node:net";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -29,9 +34,13 @@ import { fileURLToPath } from "node:url";
 import { _electron as electron } from "playwright";
 
 import { installed } from "../../ci/deps.ts";
+import { PLATFORM } from "../../ci/paths.ts";
+import { workerConfig } from "../../ci/workers.ts";
+import { DEVICE_TOKEN_PATH, KEY_SETTLED_S } from "../../contract/src/device.ts";
 import {
   APP_RESOURCE, DESKTOP_CLIENT, HOST, ORIGIN,
 } from "../../contract/src/identity.ts";
+import { KEY_NAME_MAX } from "../../contract/src/limits.ts";
 import { HAND_OFF_HOSTS, startDoors } from "../../doors/test/e2e-doors.mjs";
 
 installed();
@@ -73,22 +82,24 @@ async function launch(userData, at, store) {
 
 /**
  * `app`'s requests to the doors answered by the test in their place: the owner surface's by
- * `answers.api`, the token endpoint's by `answers.token`, each `{ status, type, body }`, and
- * every other request, or every one when `answers` is empty, by the doors themselves.
+ * `answers.api`, the token endpoint's by `answers.token`, the pairing's poll by `answers.poll`,
+ * each `{ status, type, body }`, and every other request, or every one when `answers` is
+ * empty, by the doors themselves.
  */
 async function doorsAnswer(app, answers) {
-  await app.evaluate(({ net }, given) => {
+  await app.evaluate(({ net }, [given, poll]) => {
     globalThis.doorsFetch ??= net.fetch;
     const real = globalThis.doorsFetch;
     net.fetch = async (url, init) => {
       const { pathname } = new URL(url);
       const answer = pathname.startsWith("/app/api/") ? given.api
-        : pathname === "/oauth/token" ? given.token : undefined;
+        : pathname === "/oauth/token" ? given.token
+          : pathname === poll ? given.poll : undefined;
       return answer === undefined ? real(url, init)
         : new Response(answer.body, { status: answer.status,
                                       headers: { "Content-Type": answer.type } });
     };
-  }, answers);
+  }, [answers, DEVICE_TOKEN_PATH]);
 }
 
 /** A loopback port nothing listens on: the doors out of reach. */
@@ -345,5 +356,268 @@ describe("on a computer with a keychain", () => {
     assert.match(await shown("TinyAssets refused the sign-in", page),
                  /Sign in to use TinyAssets/);
     assert.equal(existsSync(file), false);
+  });
+
+  // -- Pairing this computer ---------------------------------------------------------------
+
+  /** This computer's name, as the app gives it to the doors. */
+  const NAME = hostname().slice(0, KEY_NAME_MAX);
+  const device = join(kept, "device.bin");
+  /** The owner's own app in their browser, its devices screen's paired list. */
+  const pairedList = () => tab.locator("section", { has: tab.getByRole("heading",
+                                                                        { name: "Paired" }) });
+
+  /** The device key kept in the keychain's seal (`keychain.cjs`), and the seal. */
+  function keptDevice() {
+    const sealed = readFileSync(device, "utf8");
+    assert.ok(sealed.startsWith(SEAL), "the pairing is sealed by the keychain");
+    return JSON.parse(sealed.slice(SEAL.length));
+  }
+
+  /** Every file under `dir` but `except`, each one's bytes as text. */
+  function filesBut(dir, except) {
+    return readdirSync(dir, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile() && join(entry.parentPath, entry.name) !== except)
+      .map((entry) => readFileSync(join(entry.parentPath, entry.name), "latin1"));
+  }
+
+  /** The owner's devices screen, fresh, in their browser. */
+  async function devicesScreen() {
+    await tab.goto("about:blank");
+    await tab.goto(`${ORIGIN}/app#devices`);
+    await tab.getByRole("heading", { name: "Your computers" }).waitFor();
+  }
+
+  /**
+   * "Pair this computer" pressed in the window: the address the app opened in the owner's
+   * browser, and the code the window shows, which that address carries.
+   */
+  async function askToPair() {
+    const opened = await nextOpened(app);
+    await page.getByRole("button", { name: "Pair this computer" }).click();
+    const asked = new URL(await opened.url());
+    const shownCode = (await shown("Approve this computer in TinyAssets", page))
+      .match(/shows the code ([A-Z]{4}-[A-Z]{4})/)[1];
+    return { asked, code: shownCode };
+  }
+
+  /** The owner's answer to the pairing at `asked`, given in their own app. */
+  async function answer(asked, code, button) {
+    await tab.goto("about:blank");
+    await tab.goto(asked.href);
+    const row = tab.locator("li", { hasText: code });
+    await row.getByText(/^This is the code from the link you opened/).waitFor();
+    assert.match(await row.innerText(), new RegExp(`calling itself ${NAME} \\(`));
+    await row.getByRole("button", { name: button }).click();
+  }
+
+  /** The doors' poll answered `slow_down` once in their place, each poll's time recorded. */
+  async function slowedOnce() {
+    await app.evaluate(({ net }, path) => {
+      globalThis.doorsFetch ??= net.fetch;
+      const real = globalThis.doorsFetch;
+      globalThis.polls = [];
+      net.fetch = async (url, init) => {
+        if (new URL(url).pathname !== path) {
+          return real(url, init);
+        }
+        globalThis.polls.push(Date.now());
+        return globalThis.polls.length === 1
+          ? Response.json({ error: "slow_down" }, { status: 400 }) : real(url, init);
+      };
+    }, DEVICE_TOKEN_PATH);
+    return { polls: () => app.evaluate(() => globalThis.polls) };
+  }
+
+  /** This computer paired end to end, the owner approving it in their own app. */
+  async function paired() {
+    const { asked, code } = await askToPair();
+    await answer(asked, code, "Pair it");
+    await shown("Online:", page);
+  }
+
+  test("the computer pairs by the code it shows, approved in the owner's app, polling as " +
+       "the doors ask; its key kept only in the keychain, its link attached and present",
+       { timeout: 120_000 }, async () => {
+    await restart(port, keychain);
+    const opened = await nextOpened(app);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await tab.goto(await opened.url());
+    await landed();
+    await shown("Pair this computer", page);
+    // The owner, signed in to their own app in their browser, as they approve a pairing.
+    await tab.goto(`${ORIGIN}/app`);
+    await tab.getByRole("button", { name: "Sign in" }).click();
+    await tab.getByRole("link", { name: "Your computers" }).waitFor();
+
+    const poll = await slowedOnce();
+    const askedAt = Date.now();
+    const { asked, code } = await askToPair();
+    assert.equal(`${asked.origin}${asked.pathname}${asked.hash}`,
+                 `${APP_RESOURCE}#devices/${code}`);
+    assert.match(await page.locator("main").innerText(),
+                 new RegExp(`go to ${APP_RESOURCE}#devices and approve`));
+    await answer(asked, code, "Pair it");
+    await tab.locator(".message.good", { hasText: `Paired ${NAME}.` }).waitFor();
+    const main = await shown("Online:", page);
+    assert.match(main, new RegExp(`Paired as ${NAME}\\.`));
+    // RFC 8628 §3.5: the first poll waits its interval, and a `slow_down` adds 5 s to it.
+    const [first, second] = await poll.polls();
+    assert.ok(first - askedAt >= 5_000, `the first poll waited ${first - askedAt} ms`);
+    assert.ok(second - first >= 10_000, `the poll after slow_down waited ${second - first} ms`);
+    await doorsAnswer(app, {});
+
+    // The key is in the keychain's seal, and in no other file of the app's.
+    const { device_key: key } = keptDevice();
+    assert.match(key, /^ta_key_[0-9a-f]{16}_/);
+    assert.equal(filesBut(kept, device).some((text) => text.includes(key)), false);
+    // The owner's app sees it on now: its socket open and attached.
+    await devicesScreen();
+    await pairedList().locator("li", { hasText: NAME }).getByText("on now").waitFor();
+  });
+
+  test("the app opens paired at its next start, from its kept key alone", async () => {
+    await restart(port, keychain);
+    assert.match(await shown("Online:", page), new RegExp(`Paired as ${NAME}\\.`));
+    await devicesScreen();
+    assert.equal(await pairedList().locator("li").count(), 1);
+  });
+
+  test("a removal in the owner's app closes the link, and the app forgets the key and says " +
+       "so", async () => {
+    await devicesScreen();
+    const row = pairedList().locator("li", { hasText: NAME });
+    await row.getByRole("button", { name: "Remove" }).click();
+    await row.getByRole("button", { name: "Remove it" }).click();
+    assert.match(await shown("This computer was removed from your account", page),
+                 /Pair this computer/);
+    assert.equal(existsSync(device), false);
+  });
+
+  test("a pairing the owner refuses, or whose code lapses, stops and says so",
+       { timeout: 60_000 }, async () => {
+    let { asked, code } = await askToPair();
+    await answer(asked, code, "Not mine");
+    await shown("The pairing was refused in TinyAssets.", page);
+    await doorsAnswer(app, { poll: { status: 400, type: "application/json",
+                                     body: JSON.stringify({ error: "expired_token" }) } });
+    ({ asked, code } = await askToPair());
+    assert.match(await shown("The code lapsed before it was approved.", page),
+                 /Pair this computer/);
+    await doorsAnswer(app, {});
+    assert.equal(existsSync(device), false);
+  });
+
+  test("a key the doors' directory does not hold yet, right after its claim, is retried " +
+       "until it attaches; one removed while the app was closed is forgotten at its next " +
+       "start", { timeout: 90_000 }, async () => {
+    await paired();
+    await app.close();
+    app = undefined;
+    // KV's lag right after the claim, as a location the entry has not reached yet sees it.
+    const directory = await mf.getKVNamespace("DIRECTORY",
+                                              workerConfig(join(PLATFORM, "doors")).name);
+    const { device_id: id } = keptDevice();
+    const entry = await directory.get(`k:${id}`);
+    await directory.delete(`k:${id}`);
+    await restart(port, keychain);
+    assert.match(await shown("Offline: device_key_unknown", page),
+                 new RegExp(`Paired as ${NAME}\\.`));
+    await directory.put(`k:${id}`, entry);
+    await shown("Online:", page);
+    await app.close();
+    app = undefined;
+    // Paired long enough ago that the directory surely holds its key everywhere.
+    const kept = keptDevice();
+    writeFileSync(device, `${SEAL}${JSON.stringify({ ...kept,
+      claimed_at: kept.claimed_at - KEY_SETTLED_S * 1000 })}`);
+    await devicesScreen();
+    const row = pairedList().locator("li", { hasText: NAME });
+    await row.getByRole("button", { name: "Remove" }).click();
+    await row.getByRole("button", { name: "Remove it" }).click();
+    await tab.getByText("No computer is paired.").waitFor();
+    // The doors' directory no longer holds the key, past its settling: the app forgets it.
+    await restart(port, keychain);
+    await shown("This computer was removed from your account", page);
+    assert.equal(existsSync(device), false);
+  });
+
+  test("Unpair removes the computer at the doors, then forgets its key", { timeout: 60_000 },
+       async () => {
+    await paired();
+    await page.getByRole("button", { name: "Unpair" }).click();
+    await shown("Pair this computer", page);
+    assert.equal(existsSync(device), false);
+    await devicesScreen();
+    await tab.getByText("No computer is paired.").waitFor();
+  });
+
+  test("a kept pairing the keychain cannot open is forgotten, and the app says so",
+       async () => {
+    writeFileSync(device, SEAL.slice(0, 5));
+    await restart(port, keychain);
+    assert.match(await shown("The pairing kept on this computer could not be read", page),
+                 /Pair this computer/);
+    assert.equal(existsSync(device), false);
+  });
+
+  test("a key the keychain refuses to seal is held for this run alone, and signing out " +
+       "unpairs the computer", { timeout: 60_000 }, async () => {
+    await restart(port, locked);
+    await paired();
+    assert.match(await page.locator("main").innerText(), /has not kept this pairing yet/);
+    assert.equal(existsSync(device), false);
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await shown("Sign in to use TinyAssets", page);
+    await devicesScreen();
+    await tab.getByText("No computer is paired.").waitFor();
+  });
+
+  test("a pairing whose sign-in ended without a sign-out is neither shown nor unpaired under " +
+       "another account that signs in, and is left for its own account to remove",
+       { timeout: 90_000 }, async () => {
+    await restart(port, keychain);
+    let opened = await nextOpened(app);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await tab.goto(await opened.url());
+    await landed();
+    await paired();
+    // The owner's sign-in ends without a sign-out here, as a sign-out elsewhere ends it: every
+    // read expired and its renewal no longer known.
+    await doorsAnswer(app, {
+      api: { status: 401, type: "application/json",
+             body: JSON.stringify({ error: "sign in required" }) },
+      token: { status: 400, type: "application/json",
+               body: JSON.stringify({ error: "invalid_grant" }) } });
+    await nextOpened(app);
+    await page.getByRole("button", { name: "Open TinyAssets" }).click();
+    assert.match(await shown("Sign in to use TinyAssets", page),
+                 new RegExp(`Paired as ${NAME}\\.[\\s\\S]*To unpair it, sign in`));
+    await doorsAnswer(app, {});
+
+    // Someone else signs in on this computer: the identity provider's session is theirs.
+    const other = `user_${randomBytes(16).toString("hex")}`;
+    await browser.evaluate(({ session }, who) => session.defaultSession.cookies.set({
+      url: "https://upstream.test/", name: "who", value: who, secure: true,
+      sameSite: "no_restriction" }), other);
+    try {
+      opened = await nextOpened(app);
+      await page.getByRole("button", { name: "Sign in" }).click();
+      await tab.goto(await opened.url());
+      await landed();
+      const main = await shown("This computer's pairing is not one of this account's", page);
+      assert.doesNotMatch(main, /Paired as|Unpair/);
+      assert.match(main, /Pair this computer/);
+      assert.equal(existsSync(device), false);
+    } finally {
+      await browser.evaluate(({ session }) =>
+        session.defaultSession.cookies.remove("https://upstream.test/", "who"));
+    }
+    // The first owner's computer is still theirs, for them to remove.
+    await devicesScreen();
+    const row = pairedList().locator("li", { hasText: NAME });
+    await row.getByRole("button", { name: "Remove" }).click();
+    await row.getByRole("button", { name: "Remove it" }).click();
+    await tab.getByText("No computer is paired.").waitFor();
   });
 });

@@ -804,6 +804,8 @@ test("a run that mail started shows its mail, and a file's older versions are re
   await page.getByRole("button", { name: "Remove them", exact: true }).click();
   await page.locator(".message.good", { hasText: "Removed every older version" }).waitFor();
   await page.getByRole("button", { name: "Remove older versions" }).waitFor({ state: "detached" });
+  // The older row's leaving is waited on: a count read at once raced the repaint (2, once).
+  await kept.nth(1).waitFor({ state: "detached" });
   assert.equal(await kept.count(), 1);
   assert.equal(await page.locator("textarea.editor").inputValue(), "key=<rotated>");
 });

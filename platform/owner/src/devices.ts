@@ -321,7 +321,12 @@ export class DeviceLink implements SocketKind {
     return [tag((state as DeviceState).device)];
   }
 
-  /** The object's `fetch` for a device's upgrade: attached, then handed to Lifecycle. */
+  /**
+   * The object's `fetch` for a device's upgrade: attached, then handed to Lifecycle. A refusal
+   * is answered with its code beside its message: `device_revoked`, a device whose row is gone
+   * (revoked, or fenced by a restore), is this object's strongly consistent word that its key
+   * is dead, which the doors say to the device in a close (`doors/src/device.ts`).
+   */
   async serve(request: Request, accept: (upgrade: Request) => Promise<Response>):
       Promise<Response> {
     try {
@@ -329,7 +334,8 @@ export class DeviceLink implements SocketKind {
       return await this.#sockets.accept(request, "device", state, accept);
     } catch (error) {
       if (error instanceof Refusal) {
-        return Response.json({ error: error.message }, { status: error.status });
+        return Response.json({ error: error.message, code: error.code },
+                             { status: error.status });
       }
       console.error("a device socket's upgrade failed");  // no ids, no error text
       return Response.json({ error: SOCKET_FAILED }, { status: 500 });

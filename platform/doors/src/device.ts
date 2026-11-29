@@ -15,13 +15,19 @@
  *   key's is (`api-keys.ts`). A code that does not verify is `invalid_grant` (RFC 6749 §5.2).
  * - **The link.** `GET DEVICE_PATH`, a WebSocket upgrade whose bearer is the device's key,
  *   checked as an API key is (`verifiedKey`), forwarded by the binder to the object's
- *   `fetch` (`deviceSocketRequest`), whose answer is returned as it is.
+ *   `fetch` (`deviceSocketRequest`). A WebSocket client reads no refused handshake's status
+ *   (WHATWG's failure is a bare `1006`, Chromium's `net.WebSocket` too), so the two refusals
+ *   the device acts on are said in a socket closed at once (`closedSocket`): the object's
+ *   `device_revoked` (its row is gone, strongly consistent) as `DEVICE_CLOSE.revoked`, and a
+ *   key the directory does not hold as `DEVICE_CLOSE.unknown`, never "revoked": the directory
+ *   is KV, a routing hint that lags a claim, so the device retries it until `KEY_SETTLED_S`
+ *   past its claim. Any other answer is returned as it is.
  * - **Revoke** (`devices/revoke`): the object first (`deviceRevoke`: the row gone, its runs
  *   settled `unknown`, its socket closed), then the key's directory entry.
  *
  * The device's doors read the maintenance gate as the owner app's socket does.
  */
-import { DEVICE_TOKEN_PATH } from "../../contract/src/device";
+import { DEVICE_CLOSE, DEVICE_TOKEN_PATH } from "../../contract/src/device";
 import { HEX16 } from "../../contract/src/ids";
 import { sha256Hex } from "../../contract/src/digest";
 import { ORIGIN } from "../../contract/src/identity";
@@ -106,17 +112,27 @@ async function socket(request: Request, env: DoorsEnv): Promise<Response> {
   if ((request.headers.get("Upgrade") ?? "").toLowerCase() !== "websocket") {
     return Response.json({ error: "the device door takes a WebSocket upgrade" }, { status: 426 });
   }
-  if (request.headers.get("Origin") !== null) {
+  // A native client's own socket, never a page's: Chromium's WebSocket, which the desktop app
+  // opens (`net.WebSocket`), always sends an `Origin`, `null` when it is given none, and no
+  // page's WebSocket can send the bearer key this door takes.
+  const origin = request.headers.get("Origin");
+  if (origin !== null && origin !== "null") {
     return Response.json({ error: "origin not allowed" }, { status: 403 });
   }
   const key = await verifiedKey(env, request);
   if (key === null) {
-    return Response.json({ error: "a paired device's key required" }, { status: 401 });
+    return closedSocket(DEVICE_CLOSE.unknown);
   }
   const bound = bindDevice(env, key.keyId, key.entry);
   try {
     await ownerRead(env, bound.binding.owner);
-    return await bound.stub.fetch(deviceSocketRequest(bound));
+    const answer = await bound.stub.fetch(deviceSocketRequest(bound));
+    if (answer.status === 101 || (answer.headers.get("Content-Type") ?? "")
+      .split(";")[0] !== "application/json") {
+      return answer;
+    }
+    const said = await answer.clone().json<{ code?: unknown }>();
+    return said.code === "device_revoked" ? closedSocket(DEVICE_CLOSE.revoked) : answer;
   } catch (error) {
     const refusal = refusalOf(error);
     if (refusal !== null) {
@@ -125,6 +141,14 @@ async function socket(request: Request, env: DoorsEnv): Promise<Response> {
     console.error("a device socket's upgrade failed past the doors");  // no ids, no text
     return Response.json({ error: SOCKET_FAILED }, { status: 500 });
   }
+}
+
+/** An upgrade answered by a socket closed at once, with `close`'s code and reason. */
+function closedSocket([code, reason]: readonly [number, string]): Response {
+  const [client, server] = Object.values(new WebSocketPair()) as [WebSocket, WebSocket];
+  server.accept();
+  server.close(code, reason);
+  return new Response(null, { status: 101, webSocket: client });
 }
 
 // -- The owner app's routes ---------------------------------------------------------------

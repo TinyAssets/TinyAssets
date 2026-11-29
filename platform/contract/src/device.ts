@@ -59,6 +59,13 @@ export const PAIR_STATES = Object.freeze({
   expired: "expired_token",
 } as const);
 
+/**
+ * How long after its claim a device's key may still be missing from the doors' directory at
+ * some location: twice KV's propagation of up to 60 s (`doors/src/directory.ts`). Past it, an
+ * `unknown` close means the key's entry was deleted (a revoke, an erasure).
+ */
+export const KEY_SETTLED_S = 2 * 60;
+
 /** The link's frame version. */
 export const LINK_VERSION = 1;
 /** The device's keepalive, answered by the runtime without waking the object. */
@@ -79,12 +86,20 @@ export interface AttachedFrame {
   readonly ping_s: number;
 }
 
-export type DeviceCloseKind = "revoked" | "replaced" | "erased" | "suspended" | "frame" | "lost";
-/** Why the object closed a device's socket: each a fixed code and reason. */
+export type DeviceCloseKind =
+  "revoked" | "unknown" | "replaced" | "erased" | "suspended" | "frame" | "lost";
+/**
+ * Why a device's socket was closed, each a fixed code and reason: by the object, or at the
+ * upgrade, since a WebSocket client reads no refused handshake's status. `revoked` is said
+ * only by the object, strongly consistent: the device's row is gone, so its key opens
+ * nothing. `unknown` is the doors' directory not holding the key, which a revoke leaves but
+ * so does KV's lag after a claim (`KEY_SETTLED_S`).
+ */
 export const DEVICE_CLOSE: Readonly<Record<DeviceCloseKind, readonly [number, string]>> =
   Object.freeze({
     frame: Object.freeze([4400, "frame_refused"] as const),
     revoked: Object.freeze([4401, "device_revoked"] as const),
+    unknown: Object.freeze([4404, "device_key_unknown"] as const),
     suspended: Object.freeze([4403, "owner_suspended"] as const),
     replaced: Object.freeze([4409, "device_replaced"] as const),
     erased: Object.freeze([4410, "owner_erased"] as const),

@@ -6,6 +6,7 @@
   --wash: #f4f5f8;
   --accent: #2f5bd3;
   --bad: #b3261e;
+  --good: #1e6b34;
   color-scheme: light dark;
 }
 
@@ -18,6 +19,7 @@
     --wash: #1f2229;
     --accent: #8aa8ff;
     --bad: #ff8a80;
+    --good: #7fd48f;
   }
 }
 
@@ -49,6 +51,7 @@ h2 { font-size: 1.1rem; margin: 0 0 8px; }
 
 .muted { color: var(--muted); }
 .bad { color: var(--bad); }
+.good { color: var(--good); }
 
 button {
   font: inherit;

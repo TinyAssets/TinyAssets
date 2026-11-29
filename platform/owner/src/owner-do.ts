@@ -1595,7 +1595,7 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
     const { binding: given } = this.#bind(binding, "device", row);
     const name = this.#devices.named(given.device);
     if (name === null) {
-      throw new Refusal("refused", NOT_DEVICE);
+      throw new Refusal("device_revoked", NOT_DEVICE);
     }
     return { given, name };
   }
