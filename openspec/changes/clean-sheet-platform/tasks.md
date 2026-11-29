@@ -839,7 +839,8 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     the egress-host doors admitting a device key plus the run's secret under it; the commands
     down the link, each with its caller; the owner's rules on the device, editable there, as
     the app says (`untangle/device-runner`, the research and the core's hook half; then
-    `untangle/device-run` and `untangle/device-shell`, as `device-runner.md` splits it).
+    `untangle/device-run`, `untangle/device-egress` and `untangle/device-shell`, as
+    `device-runner.md` and `device-run.md` split it).
   - [ ] PL6, the desktop app before the cutover (founder, 2026-11-28): the Electron app
     (`platform/desktop/`) hosts the runner, Morphy-like; its sign-in through the platform's auth
     session (Step 19's desktop shell twin, list3 P33, moves here; done with the shell and its

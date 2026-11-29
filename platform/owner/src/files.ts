@@ -2194,8 +2194,8 @@ export class Files {
           `(${LIVE_LEASE}) RETURNING lease_id`, authority, now).toArray()) {
         this.#endUploads(gone.lease_id);
       }
-      const row = this.#sql.exec<{ epoch: number; seq: number }>(
-        "UPDATE file_space SET epoch = epoch + 1 RETURNING epoch, seq").one();
+      const row = { epoch: this.nextEpoch(),
+                    seq: this.#sql.exec<{ seq: number }>("SELECT seq FROM file_space").one().seq };
       const leaseId = randomHex(16);
       this.#sql.exec(
         "INSERT INTO sandbox_leases (authority, lease_id, epoch, holder, lease_expires, " +
@@ -2206,6 +2206,15 @@ export class Files {
       return { lease_id: leaseId, epoch: row.epoch, expires_at: now + LEASE_TTL_S,
                base: row.seq };
     });
+  }
+
+  /**
+   * In a unit: the next lease epoch, the fencing number every lease takes from this one
+   * counter: a sandbox's lease (`leaseAcquire`) and a device's run's own (`runs.ts`).
+   */
+  nextEpoch(): number {
+    return this.#sql.exec<{ epoch: number }>(
+      "UPDATE file_space SET epoch = epoch + 1 RETURNING epoch").one().epoch;
   }
 
   /** `authority`'s live lease, or null. A read. */

@@ -1,7 +1,8 @@
 /**
  * The runner's posts, held exactly before anything reads them: a run's events (its frames
  * numbered from 1 and rising, and an optional end: `runEvents`, and a sign-in's frames,
- * `signinEvents`) and its sandbox's engines' sign-in reports (`signinReport`).
+ * `signinEvents`), its sandbox's engines' sign-in reports (`signinReport`), and a device's
+ * report (`deviceReport`).
  */
 import { ENGINE_SIGNINS } from "../../contract/src/limits";
 import { EVENT_FRAMES_MAX, eventsBounded, FRAME_UNITS_MAX } from "../../contract/src/run-events";
@@ -9,6 +10,10 @@ import type { PostedFrame } from "./runs";
 import { Refusal } from "../../contract/src/refusal";
 import { servedRecord, signsIn } from "../../sources/src/served";
 import { fields } from "../../contract/src/doors";
+import { RUNS_CEILING } from "../../contract/src/control";
+import { whole } from "../../contract/src/checks";
+import type { DeviceReport } from "../../contract/src/device";
+import { RUN_ID } from "../../contract/src/ids";
 
 /** The runner's report, exactly: frames numbered from 1 and rising, and an optional end. */
 export function eventsRequest(r: Record<string, unknown>): {
@@ -62,4 +67,35 @@ export function signinRequest(r: Record<string, unknown>):
     }
     return { engine, signed_in: f["signed_in"] };
   });
+}
+
+/**
+ * A device's report (`deviceReport`), exactly, each part bounded by data
+ * (`untangle-2026-11/device-run.md`): the check's lease epoch it answers; how many runs it
+ * takes at once, at most `RUNS_CEILING`; its engines' sign-ins as `signinRequest` holds them,
+ * or none (a device with no engine signed in names none); and its live runs, at most
+ * `RUNS_CEILING`, each a run id and the whole epoch it was launched under, each run once.
+ */
+export function deviceReportRequest(r: Record<string, unknown>): DeviceReport {
+  const { epoch, capacity, signins, runs } = r;
+  if (!whole(epoch, 0) || !whole(capacity, 0, RUNS_CEILING)) {
+    throw new Refusal("invalid", "a device's report names its check's epoch and its capacity, " +
+                      `0 to ${RUNS_CEILING} runs`);
+  }
+  if (!Array.isArray(signins) || !Array.isArray(runs) || runs.length > RUNS_CEILING) {
+    throw new Refusal("invalid", "a device's report lists its sign-ins and at most " +
+                      `${RUNS_CEILING} runs`);
+  }
+  const seen = new Set<string>();
+  const held = runs.map((entry) => {
+    const f = fields(entry, ["run_id", "epoch"], [], "invalid device report");
+    if (typeof f["run_id"] !== "string" || !RUN_ID.test(f["run_id"]) || !whole(f["epoch"], 0)
+        || seen.has(f["run_id"])) {
+      throw new Refusal("invalid", "a device's report names each run once, by its id and epoch");
+    }
+    seen.add(f["run_id"]);
+    return { run_id: f["run_id"], epoch: f["epoch"] };
+  });
+  return { epoch, capacity,
+           signins: signins.length === 0 ? [] : signinRequest({ signins }), runs: held };
 }

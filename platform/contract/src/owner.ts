@@ -495,6 +495,7 @@ export interface DoorTypes {
   readonly runDecide: { readonly handed: true };
   readonly signinEvents: { readonly loose: [request: SigninEventsRequest] };
   readonly signinReport: { readonly handed: true };
+  readonly deviceReport: { readonly handed: true };
   readonly fileChanges: { readonly handed: true };
   readonly fileList: { readonly handed: true };
   readonly fileReadChunks: {

@@ -341,6 +341,9 @@ export interface SourcePin {
  *   subscription by its engine's record, or a key by its source and connection.
  * - `metered`: `fallback`, a key acceptable for every agent when no subscription can take
  *   its run, and `fallback_agents`, for those agents alone; both off by default (Fact 15).
+ * - `away_s`: the owner's own bound on a run away at a sleeping computer (ADR-040 decision 7),
+ *   the seconds past its last heartbeat after which it is settled `unknown`; off by default
+ *   (Fact 15), so a run waits for its computer however long it sleeps.
  *
  * A list of places is of distinct kinds (`placement.ts` `checkPlaces`), at least one, and
  * holds the sandbox, if at all, last: the sandbox is the last place in every order (ADR-040
@@ -358,6 +361,7 @@ export interface PlacesPolicy {
   readonly sources?: { readonly [agent: string]: SourcePin };
   readonly metered?: { readonly fallback?: boolean;
                        readonly fallback_agents?: readonly string[] };
+  readonly away_s?: number;
 }
 
 /** An object whose keys are agent names, each value checked by `each`. */
@@ -370,10 +374,13 @@ function byAgent(value: unknown, each: (entry: unknown) => boolean): boolean {
 function checkPlacesTable(places: unknown): void {
   const invalid = (what: string) => new Refusal("invalid", `invalid places policy: ${what}`);
   if (!object(places) || !Object.keys(places).every((key) =>
-    ["order", "agents", "default_places", "sources", "metered"].includes(key))) {
-    throw invalid("order, agents, default_places, sources and metered");
+    ["order", "agents", "default_places", "sources", "metered", "away_s"].includes(key))) {
+    throw invalid("order, agents, default_places, sources, metered and away_s");
   }
-  const { order, agents, default_places: defaults, sources, metered } = places;
+  const { order, agents, default_places: defaults, sources, metered, away_s: away } = places;
+  if (away !== undefined && (!Number.isSafeInteger(away) || (away as number) < 1)) {
+    throw invalid("away_s is a whole number of seconds, at least 1");
+  }
   if (order !== undefined) {
     if (!object(order) || !Object.entries(order).every(([key, value]) =>
       key === "warm_first" ? typeof value === "boolean"

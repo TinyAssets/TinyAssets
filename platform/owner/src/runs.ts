@@ -27,12 +27,16 @@
  *    among those. A sandbox can take it with room (ADR-040 decision 6): its authority's live
  *    one, which it joins and which counts nothing new, or one more of the owner's tier's
  *    simultaneous sandboxes, from the numbers the control record holds and the owner's own
- *    tier (`admission.ts`). For an unattended run (a schedule's, a mail's) only a credential
- *    its record allows unattended at that place. No place able to take it now is never a
- *    refusal: the run is written `waiting`, unplaced, for a sandbox to free
- *    (`TIER_SANDBOXES`, `nextWaiting`) or held until what could place it changes
- *    (`PLACE_WAITING`, rung by migration 38's triggers and `placeRung`), and the owner is
- *    told why and which key could take it;
+ *    tier (`admission.ts`). A paired device is a place once present and reported at its
+ *    attach (`devices.ts`), with room while its live runs are fewer than its report's
+ *    capacity, its sign-ins its own report's, the conversation's warm one first
+ *    (`warm_first`); its run's lease is its own row's. For an unattended run (a schedule's, a
+ *    mail's) only a credential its record allows unattended at that place. No place able to
+ *    take it now is never a refusal: the run is written `waiting`, unplaced, held for room
+ *    at a place that would take it (`TIER_SANDBOXES`, `DEVICE_BUSY`, rung by migration 40's
+ *    triggers and a device's arrival) or until what could place it changes (`PLACE_WAITING`,
+ *    rung by migration 38's triggers and `placeRung`), and the owner is told why and which
+ *    key could take it;
  * 7. every run is given its model (the agent's on its own engine's plan or a key that lists
  *    it, else its source's strongest by the same ranking), never its engine's own default;
  * 8. the owner's own limits hold (`OWNER_LIMIT`): an API-key run's source and the owner's
@@ -58,7 +62,9 @@
  * no error event, `failed` otherwise (a cancelled run's is `cancelled`, whatever failed it
  * after the cancel; a revoked or changed client grant's `revoked`, at once), `unknown` when
  * the runner was lost (its lease lapsed, its own heartbeat lapsed, or a start whose answer
- * never came). Unknown is never
+ * never came). A device's run whose heartbeat lapsed is `away` instead, unsettled, and is
+ * settled `unknown` only by its device's report without it, a revoke, a Stop, or the owner's
+ * own bound on away (ADR-040 decision 7; `lost`, `deviceReported`). Unknown is never
  * replayed. The run grant goes with it (a cancel revokes it at once), and the lease when no
  * live run holds it any more; every settle prunes the receipts to `RUNS_KEPT`.
  * There is no platform deadline: a run's lease's tokens live while its heartbeat renews it
@@ -90,7 +96,7 @@ import {
   AGENT_DISABLED, type AgentFile, agentOfFile, AUTO,
 } from "../../contract/src/agent-definition";
 import type { PlacesPolicy } from "../../contract/src/policy-document";
-import { type Can, orderFor, placeCan } from "../../contract/src/placement";
+import { type Can, orderFor, placeCan, platformOrders } from "../../contract/src/placement";
 import { AGENTS_DIR, RANKING, WORKSPACE } from "../../contract/src/paths";
 import type { RunCapability } from "../../contract/src/capabilities";
 import { AUTHORITY_CHANGED, may, OWNER, type StandingGrant, type Stamped } from "./authority";
@@ -117,6 +123,7 @@ import type { Notices } from "./notices";
 import type { Relay } from "./relay";
 import type { Binding, Origin } from "../../contract/src/binding";
 import type { Bodies, Placed } from "./bodies";
+import type { ReportedRun } from "../../contract/src/device";
 import { clock } from "./clock";
 import { fittedRun } from "./pages";
 import { placedAs } from "./bodies";
@@ -152,6 +159,19 @@ export const PLACE_WAITING = "place_waiting";
 /** The tier's wait's code (`TIER_SANDBOXES`). */
 const TIER_SANDBOXES_CODE = "tier_sandboxes";
 /**
+ * Why a run waits: a computer of the owner's would take it, but runs as many runs as its
+ * owner lets it at once (its report's `capacity`). Held for room as the tier's wait is.
+ */
+export const DEVICE_BUSY = "device_busy";
+/**
+ * Why a device's run settled `unknown` (ADR-040 decision 7): its device's report at an attach
+ * did not hold it (`device_lost`), or it was away past the owner's own bound
+ * (`places.away_s`, `away_bound`). A revoke's is `devices.ts` `DEVICE_REVOKED`; a Stop's,
+ * `cancelled`.
+ */
+export const DEVICE_LOST = "device_lost";
+export const AWAY_BOUND = "away_bound";
+/**
  * The notice of a run whose agent's file names an engine or a model no source the owner's
  * policy makes acceptable can run now: it runs on the strongest acceptable one.
  */
@@ -177,7 +197,13 @@ export const NO_SCHEDULE = "no_schedule: no such schedule of the caller's";
 /** A scheduled run's whole answer when it has nothing to tell its owner: nothing is posted. */
 export const NO_REPLY = "NO_REPLY";
 
-export type RunState = "waiting" | "queued" | "running" | "succeeded" | "failed" | "unknown";
+/**
+ * A run's state. `away` is a device's run whose heartbeat lapsed (its device asleep, or its
+ * link down): live and unsettled, its grant kept, until its device comes back with it or
+ * without it, is revoked, or the owner stops it (ADR-040 decision 7).
+ */
+export type RunState = "waiting" | "queued" | "running" | "away" | "succeeded" | "failed"
+  | "unknown";
 type Initiator = "owner" | "client" | "schedule" | "mail";
 
 /** The owner's own spending caps, in µ$, as the model policy leaves them. */
@@ -264,7 +290,38 @@ export interface RunHost {
   noticeOnce(type: string, detail: string): void;
   /** In the unit: a run settled lost or revoked, whose CLI the sandbox stops, once over. */
   stop(runs: readonly string[]): void;
+  /**
+   * The owner's devices that are places now (`devices.ts` `DeviceLink.places`): present, and
+   * reported at their current attach, each with the runs it takes at once; latest attached
+   * first.
+   */
+  devices(now: number): readonly DevicePlace[];
+  /** In the unit: the next lease epoch, from the one counter every lease takes (`files.ts`). */
+  nextEpoch(): number;
 }
+
+/** A device that is a place now, and how many runs it takes at once (its report's). */
+export interface DevicePlace {
+  readonly device: string;
+  readonly capacity: number;
+}
+
+/** Whether `place` is a device's (`device:<id>`), where a run's lease is its own. */
+export function atDevice(place: string | null): boolean {
+  return deviceOf(place) !== null;
+}
+
+/** The device whose place `place` is, or null for another place or none. */
+export function deviceOf(place: string | null): string | null {
+  return place !== null && place.startsWith(DEVICE_PLACE) ? place.slice(DEVICE_PLACE.length)
+    : null;
+}
+
+/** A device's place, as a run's `place` holds it. */
+export function devicePlace(device: string): string {
+  return `${DEVICE_PLACE}${device}`;
+}
+const DEVICE_PLACE = "device:";
 
 /** An engine's sign-in, as the runner last reported it: presence only, never a credential. */
 export interface SignIn {
@@ -337,8 +394,18 @@ interface Source {
 
 /** Why no place can take a run now (`choose`): its waiting code, and the owner's words. */
 export interface Unplaced {
-  readonly code: typeof TIER_SANDBOXES_CODE | typeof PLACE_WAITING;
+  readonly code: typeof TIER_SANDBOXES_CODE | typeof DEVICE_BUSY | typeof PLACE_WAITING;
   readonly why: string;
+}
+
+/**
+ * What holds a waiting run until a ring: `room`, a place that would take it is full (rung by
+ * a sandbox lease's row going, a device's run settling or a device arriving, the tier's
+ * numbers or the owner's tier changing: migration 40's triggers and `placeHeldRung`); `place`,
+ * no place it may use can take it (migration 38's rings).
+ */
+function heldFor(code: Unplaced["code"]): "room" | "place" {
+  return code === PLACE_WAITING ? "place" : "room";
 }
 
 /** A place a run may be offered to now (`choose`), and the engines signed in there. */
@@ -355,9 +422,15 @@ interface Spot {
   known(engine: string): boolean;
 }
 
-/** A place in the owner's words. */
+/** The engines `reported` signed in, each with when its sign-in last changed. */
+function signedInOf(reported: readonly SignIn[]): ReadonlyMap<string, number> {
+  return new Map(reported.filter((signin) => signin.signed_in)
+    .map((signin) => [signin.engine, signin.changed_at] as const));
+}
+
+/** A place in the owner's words: never a device's name, which the device chose. */
 function placeWords(place: string): string {
-  return place === "sandbox" ? "your sandbox" : place.startsWith("device:") ? "your computer"
+  return place === "sandbox" ? "your sandbox" : atDevice(place) ? "your computer"
     : place.slice("main:".length);
 }
 
@@ -486,7 +559,7 @@ type RunRow = {
   requests: number; tokens: number; cost: number; last_seq: number; result: string | null;
   result_cut: number; error: string | null; code: string | null; exit_code: number | null;
   created_at: number; started_at: number | null; settled_at: number | null;
-  sandbox_ms: number | null; held: "line" | "place" | null;
+  sandbox_ms: number | null; held: "line" | "place" | "room" | null;
 };
 
 type GrantRow = {
@@ -502,7 +575,10 @@ type ScheduleRow = {
   origin: string | null; last_run: string | null; last_error: string | null;
 };
 
-const LIVE = "state IN ('queued', 'running')";
+/** A run not settled and placed: queued, running, or a device's away. */
+const LIVE = "state IN ('queued', 'running', 'away')";
+/** A live run whose heartbeat is still read: every live one but an away one. */
+const BEATING = "state IN ('queued', 'running')";
 /** A live run's grant row, with its agent, its conversation and the lease it runs under. */
 const GRANTS = "SELECT g.*, r.agent, r.conversation, r.lease_id, r.epoch FROM run_grants g " +
   "JOIN runs r ON r.id = g.run";
@@ -680,15 +756,21 @@ export function cut(text: string, bytes: number): { text: string; cut: boolean }
   return { text: new TextDecoder().decode(encoded.subarray(0, end)), cut: true };
 }
 
+/**
+ * A run the sandbox meter counts: one in a sandbox, or one that never ran. A device's ran in
+ * no sandbox, so no span of the owner's sandbox is its time.
+ */
+const SANDBOXED = "(place IS NULL OR place = 'sandbox')";
+
 /** The runs' side of the sandbox meter (`sandbox-time.ts`), over the object's storage. */
 export function runMeter(sql: OwnerStorage["sql"]): RunMeter {
   return {
     unmetered: () => sql.exec("SELECT 1 FROM runs WHERE settled_at IS NOT NULL AND " +
-                                "sandbox_ms IS NULL LIMIT 1").toArray().length > 0,
+                                `sandbox_ms IS NULL AND ${SANDBOXED} LIMIT 1`).toArray().length > 0,
     settledBy: (readAt) => sql.exec<{ id: string; client: string | null;
                                       started_at: number | null; settled_at: number }>(
       "SELECT id, client, started_at, settled_at FROM runs WHERE settled_at IS NOT NULL " +
-        "AND sandbox_ms IS NULL AND settled_at * 1000 <= ?", readAt).toArray()
+        `AND sandbox_ms IS NULL AND ${SANDBOXED} AND settled_at * 1000 <= ?`, readAt).toArray()
       .map((run) => ({ id: run.id, authority: authorityOf(run.client === null ? null
                                                             : { client: run.client }),
                        started_at: run.started_at, settled_at: run.settled_at })),
@@ -697,7 +779,7 @@ export function runMeter(sql: OwnerStorage["sql"]): RunMeter {
     },
     oldestUnmetered: () => sql.exec<{ at: number | null }>(
       "SELECT MIN(started_at) AS at FROM runs WHERE sandbox_ms IS NULL AND " +
-        "started_at IS NOT NULL").one().at,
+        `started_at IS NOT NULL AND ${SANDBOXED}`).one().at,
   };
 }
 
@@ -810,6 +892,12 @@ export class Runs {
       || (tiers !== null && this.#host.leases(now).length < tiers[this.#host.tier()].sandboxes);
   }
 
+  /** How many runs are live at `place` (a device's away ones among them). A read. */
+  #at(place: string): number {
+    return this.#sql.exec<{ n: number }>(
+      `SELECT COUNT(*) AS n FROM runs WHERE place = ? AND ${LIVE}`, place).one().n;
+  }
+
   /**
    * Whether `engine`'s vendor sign-in is switched on by the control record the object keeps
    * (`switchedOn`, none with no record kept): a run never uses a switched-off source's vendor
@@ -875,14 +963,11 @@ export class Runs {
     const chosen = this.choose(ask, now);
     if ("code" in chosen) {
       // Never refused for want of a place: the run waits, in its conversation (made now for a
-      // new one, on the engine its agent names until a run is placed), for a sandbox to free
-      // (`nextWaiting`) or for what could place it to change (`placeRung`).
-      if (waiting !== null && chosen.code === TIER_SANDBOXES_CODE) {
-        throw new Refusal("tier_sandboxes", TIER_SANDBOXES);  // not its turn yet: it keeps waiting
-      }
+      // new one, on the engine its agent names until a run is placed), held for room or for
+      // what could place it to change (`heldFor`); a waiting run's turn holds it again.
       if (waiting !== null) {
-        this.#sql.exec("UPDATE runs SET held = 'place', code = ? WHERE id = ?", chosen.code,
-                       waiting);
+        this.#sql.exec("UPDATE runs SET held = ?, code = ? WHERE id = ?", heldFor(chosen.code),
+                       chosen.code, waiting);
         return { existing: true, run: waiting, conversation: conversation!.id };
       }
       return this.#wait(ask, conversation?.id ?? this.#newConversation(ask, ask.file.engine, now),
@@ -897,10 +982,13 @@ export class Runs {
     // nothing.
     const config = prepare({ run: runId, engine: chosen.engine, credential: chosen.credential,
                              connection: chosen.connection, model: chosen.model, secret });
-    // Written from here: nothing above refused.
-    const live = this.#host.lease(now, authority);
-    const opened = live === null ? this.#host.openLease(now, authority) : null;
-    const lease = opened?.lease ?? live!;
+    // Written from here: nothing above refused. A device's run's lease is its own (its row's
+    // id and epoch, renewed by its heartbeat); a sandbox's run joins its authority's.
+    const device = atDevice(chosen.place);
+    const live = device ? null : this.#host.lease(now, authority);
+    const opened = device || live !== null ? null : this.#host.openLease(now, authority);
+    const lease = device ? { lease_id: randomHex(16), epoch: this.#host.nextEpoch() }
+      : opened?.lease ?? live!;
     let conversationId: string;
     let session: string | null = null;
     if (conversation === null) {
@@ -975,9 +1063,9 @@ export class Runs {
    * In a unit: a run of `ask` written `waiting` in its conversation, behind the live run and
    * any that wait already, its input kept (`run_inputs`, refused past `QUEUE_ROWS` or
    * `QUEUE_BYTES`), not placed: its source and place are chosen when its turn comes. `code`
-   * says why it waits beyond its conversation, if it does, as the owner's app shows it: for a
-   * sandbox to free (`tier_sandboxes`), or held until what could place it changes
-   * (`place_waiting`).
+   * says why it waits beyond its conversation, if it does, as the owner's app shows it: held
+   * for room at a place that would take it (`tier_sandboxes`, `device_busy`), or until what
+   * could place it changes (`place_waiting`).
    */
   #wait(ask: Ask, conversation: string, now: number, code: Unplaced["code"] | null): Retried {
     // A mail's run keeps only its mail's reference (its `mail`): its input is read again
@@ -987,7 +1075,7 @@ export class Runs {
       client: ask.origin?.client ?? null,
       stamp: ask.stamp === null ? null : JSON.stringify(ask.stamp), request: ask.request,
       unattended: ask.unattended ? 1 : 0, mail: ask.mail?.message ?? null, code,
-      held: code === PLACE_WAITING ? "place" : null,
+      held: code === null ? null : heldFor(code),
     }, ask.mail === null ? ask.prompt : "",
                                 ask.origin === null ? null : JSON.stringify(ask.origin), now);
     return { existing: true, run: runId, conversation };
@@ -1047,24 +1135,20 @@ export class Runs {
 
   /**
    * The waiting run whose turn it is, oldest first: the first waiting in a conversation with
-   * no live run that has a sandbox now (its authority's live one, or room for one more of the
-   * tier's, `#sandboxFor`; none while no tier numbers are kept), and not one held until a ring
-   * (`held`: the platform's line's, or a change of what could place it). A read; null for none.
+   * no live run, and not one held until a ring (`held`: the platform's line's, room at a place
+   * that would take it, or a change of what could place it); none while no tier numbers are
+   * kept, which a sandbox's room is counted against. A turn that still finds no room holds the
+   * run again (`admit`), so no pass offers one run twice between rings. A read; null for none.
    */
-  nextWaiting(now: number): RunRow | null {
-    const tiers = this.#host.tiers();
-    if (tiers === null) {
+  nextWaiting(_now: number): RunRow | null {
+    if (this.#host.tiers() === null) {
       return null;
     }
-    const leases = this.#host.leases(now);
-    const room = leases.length < tiers[this.#host.tier()].sandboxes;
     return this.#sql.exec<RunRow>(
       "SELECT w.* FROM runs w WHERE w.state = 'waiting' AND NOT EXISTS (SELECT 1 FROM runs r " +
         `WHERE r.conversation = w.conversation AND r.${LIVE}) AND NOT EXISTS (SELECT 1 FROM ` +
         "runs e WHERE e.conversation = w.conversation AND e.state = 'waiting' " +
-        "AND e.seq < w.seq) AND w.held IS NULL AND (? = 1 OR coalesce(w.client, ?) IN " +
-        "(SELECT value FROM json_each(?))) ORDER BY w.seq LIMIT 1", room ? 1 : 0, OWNER,
-      JSON.stringify(leases.map((lease) => lease.authority))).toArray()[0] ?? null;
+        "AND e.seq < w.seq) AND w.held IS NULL ORDER BY w.seq LIMIT 1").toArray()[0] ?? null;
   }
 
   /**
@@ -1076,9 +1160,28 @@ export class Runs {
    * waiting to start (`code` `sandbox_waiting`). False when it was no longer queued.
    */
   waitForSandbox(runId: string, prompt: string): boolean {
+    return this.#unplace(runId, prompt, "line", SANDBOX_WAITING);
+  }
+
+  /**
+   * In a unit: a device's run whose launch could not go down its link (its socket gone since
+   * the rule placed it) put back to `waiting`, unplaced, as `waitForSandbox` puts one back, and
+   * placed again at the lane's next pass: it never started, so it is not away. False when it
+   * was no longer queued.
+   */
+  launchUnsent(runId: string, prompt: string): boolean {
+    return this.#unplace(runId, prompt, null, null);
+  }
+
+  /**
+   * In a unit: a queued run that never started made `waiting` again, unplaced, held by `held`
+   * with `code`: its input kept again, its grant revoked and a sandbox's lease given back as a
+   * settle would. False when it was no longer queued.
+   */
+  #unplace(runId: string, prompt: string, held: "line" | null, code: string | null): boolean {
     const row = this.#sql.exec<{ conversation: string; lease_id: string | null;
-                                 epoch: number | null; client: string | null }>(
-      "SELECT conversation, lease_id, epoch, client FROM runs WHERE id = ? AND state = 'queued'",
+                                 epoch: number | null; place: string | null }>(
+      "SELECT conversation, lease_id, epoch, place FROM runs WHERE id = ? AND state = 'queued'",
       runId).toArray()[0];
     if (row === undefined) {
       return false;
@@ -1086,15 +1189,14 @@ export class Runs {
     const origin = this.#sql.exec<{ origin: string | null }>(
       "SELECT origin FROM run_grants WHERE run = ?", runId).toArray()[0]?.origin ?? null;
     this.#sql.exec("UPDATE runs SET state = 'waiting', lease_id = NULL, epoch = NULL, " +
-                     "beat_at = NULL, held = 'line', code = ? WHERE id = ?",
-                   SANDBOX_WAITING, runId);
+                     "beat_at = NULL, held = ?, code = ? WHERE id = ?", held, code, runId);
     // Waiting, it is not placed (a run's place changes only while it waits).
     this.#sql.exec("UPDATE runs SET source = NULL, credential = NULL, place = NULL, " +
                      "model = NULL WHERE id = ?", runId);
     this.#sql.exec("INSERT INTO run_inputs (run, prompt, bytes, origin) VALUES (?, ?, ?, ?)",
                    runId, prompt, utf8Bytes(prompt), origin);
     this.#sql.exec("DELETE FROM run_grants WHERE run = ?", runId);
-    if (row.lease_id !== null && !this.holds(row.lease_id)) {
+    if (row.lease_id !== null && !atDevice(row.place) && !this.holds(row.lease_id)) {
       this.#host.releaseLease(row.lease_id, row.epoch!);
     }
     return true;
@@ -1259,7 +1361,8 @@ export class Runs {
    * while kept, of a model no entry ranks, of a preference no acceptable source meets, and of
    * why a run waits.
    */
-  choose(ask: Pick<Ask, "agent" | "file" | "ranking" | "unattended" | "origin" | "tiers">,
+  choose(ask: Pick<Ask, "agent" | "file" | "ranking" | "unattended" | "origin" | "tiers"
+                   | "conversation">,
          now: number): Source | Unplaced {
     const picked = this.#pick(ask, ask.tiers, now);
     if ("code" in picked) {
@@ -1295,7 +1398,8 @@ export class Runs {
   preview(agent: string, file: AgentFile, ranking: Ranking, now: number):
       { attended: ModelPreview; unattended: ModelPreview } {
     const one = (unattended: boolean): ModelPreview => {
-      const picked = this.#pick({ agent, file, ranking, unattended, origin: null },
+      const picked = this.#pick({ agent, file, ranking, unattended, origin: null,
+                                  conversation: null },
                                 this.#host.tiers(), now);
       return "code" in picked ? { waits: picked.why }
         : { engine: picked.engine, model: picked.model,
@@ -1326,7 +1430,8 @@ export class Runs {
    * why no place can take the run now. `tiers` are the numbers its sandbox's room is counted
    * against (none kept: no room). A read.
    */
-  #pick(ask: Pick<Ask, "agent" | "file" | "ranking" | "unattended" | "origin">,
+  #pick(ask: Pick<Ask, "agent" | "file" | "ranking" | "unattended" | "origin"
+                 | "conversation">,
         tiers: Tiers | null, now: number): (Source & { readonly unranked: Candidate | null })
       | Unplaced {
     const { agent, file, unattended } = ask;
@@ -1341,11 +1446,26 @@ export class Runs {
     // the owner's own authority), each a place of that kind that can do what its work needs.
     const kinds = orderFor(policy, agent, unattended ? "unattended" : "attended")
       .filter((kind) => !client || kind === "sandbox");
+    // The devices, the conversation's warm one first when the order says so (ADR-040
+    // decision 3, `warm_first`): the place of its last placed run.
+    const warm = (policy?.order?.warm_first ?? platformOrders().warm_first)
+      && ask.conversation !== null ? this.#sql.exec<{ place: string }>(
+        "SELECT place FROM runs WHERE conversation = ? AND place IS NOT NULL ORDER BY seq DESC " +
+          "LIMIT 1", ask.conversation).toArray()[0]?.place ?? null : null;
+    const devices = [...this.#host.devices(now)].sort((a, b) =>
+      Number(devicePlace(b.device) === warm) - Number(devicePlace(a.device) === warm));
     const places: Spot[] = kinds.flatMap((kind): Spot[] => {
+      if (kind === "device" && fits(abilities.device)) {
+        // A device's report names every engine whose record signs in, so an engine it does
+        // not name is known not signed in there: each engine's sign-in there is known.
+        return devices.map(({ device, capacity }) => {
+          const place = devicePlace(device);
+          return { place, kind: "device", room: this.#at(place) < capacity,
+                   signedIn: signedInOf(this.signins(place)), known: () => true };
+        });
+      }
       if (kind !== "sandbox" || !fits(abilities.sandbox)) {
-        // No run can live at a paired device yet (its lease and commands are
-        // `untangle/device-runner`'s), and no vendor's own agent takes one yet
-        // (`untangle/place-unattended`).
+        // No vendor's own agent takes a run yet (`untangle/place-unattended`).
         return [];
       }
       // The sandbox's sign-ins, each engine's as that sandbox's own runner last reported it:
@@ -1353,8 +1473,7 @@ export class Runs {
       const reported = client ? this.clientSignins(authority) : this.signins("sandbox");
       return [{
         place: "sandbox", kind: "sandbox", room: this.#sandboxFor(authority, tiers, now),
-        signedIn: new Map(reported.filter((signin) => signin.signed_in)
-          .map((signin) => [signin.engine, signin.changed_at] as const)),
+        signedIn: signedInOf(reported),
         known: (engine) => reported.some((signin) => signin.engine === engine),
       }];
     });
@@ -1418,14 +1537,14 @@ export class Runs {
     });
     // The first place that can run an acceptable source; one that would, but has no room for
     // it now, makes the run wait for a sandbox.
-    let roomless = false;
+    let roomless: Spot | null = null;
     const first = (at: (spot: Spot) => (Source & { unranked: Candidate | null })[]) => {
       for (const spot of places) {
         const [best] = at(spot).sort((a, b) => unmet(a) - unmet(b));
         if (best !== undefined && spot.room) {
           return best;
         }
-        roomless ||= best !== undefined;
+        roomless ??= best === undefined ? null : spot;
       }
       return null;
     };
@@ -1433,15 +1552,25 @@ export class Runs {
     if (placed !== null) {
       return placed;
     }
-    if (roomless) {
-      return { code: TIER_SANDBOXES_CODE, why: TIER_SANDBOXES };
+    if (roomless !== null) {
+      return (roomless as Spot).kind === "device"
+        ? { code: DEVICE_BUSY, why: `${agent} waits for your computer: it runs as many runs at ` +
+            "once as you let it, and this one starts there as soon as one ends" }
+        : { code: TIER_SANDBOXES_CODE, why: TIER_SANDBOXES };
     }
     // Why no place can take it, place by place, and the offer of a key that could.
     const alone = unattended ? " unattended" : "";
     const needs = file.needs.join(", ");
     const why = kinds.map((kind) =>
-      kind === "device" ? fits(abilities.device) ? "no computer of yours is paired to take it"
-        : `your computer cannot do all its work needs (${needs})`
+      kind === "device" ? !fits(abilities.device)
+        ? `your computer cannot do all its work needs (${needs})`
+        : devices.length === 0 ? "no computer of yours is on to take it"
+        : keyPin !== null ? `the key it is pinned to (${keyPin}) is not connected, or runs no ` +
+          `engine on your computer${alone}`
+        : pin !== null ? `the plan it is pinned to (${pin.source}) is not signed in on your ` +
+          `computer, or may not run there${alone}`
+        : `no plan signed in on your computer runs it${alone}${metered
+          ? ", nor a key you let it use" : ""}`
         : kind === "sandbox" ? !fits(abilities.sandbox)
           ? `the sandbox cannot do all its work needs (${needs})`
           : keyPin !== null ? `the key it is pinned to (${keyPin}) is not connected, or runs no ` +
@@ -1485,8 +1614,8 @@ export class Runs {
 
   // -- SIGN-INS: each engine's, as the runner reports it --------------------------------
 
-  /** Every engine's sign-in at `place` as last reported. A read. */
-  signins(place: EnginePlace): SignIn[] {
+  /** Every engine's sign-in at `place` (`sandbox`, or a device's) as last reported. A read. */
+  signins(place: string): SignIn[] {
     return this.#sql.exec<{ engine: string; signed_in: number; checked_at: number;
                             changed_at: number }>(
       "SELECT engine, signed_in, checked_at, changed_at FROM engine_signins WHERE place = ? " +
@@ -1538,7 +1667,7 @@ export class Runs {
    * In a unit: the report of `engine`'s sign-in at `place` (its record's `status_argv`, run
    * there); whether it lapsed (was signed in, now is not).
    */
-  reportSignin(engine: string, place: EnginePlace, signedIn: boolean, now: number):
+  reportSignin(engine: string, place: string, signedIn: boolean, now: number):
       { lapsed: boolean } {
     const before = this.#sql.exec<{ signed_in: number }>(
       "SELECT signed_in FROM engine_signins WHERE engine = ? AND place = ?", engine, place)
@@ -1550,6 +1679,21 @@ export class Runs {
                      "signed_in = excluded.signed_in THEN changed_at ELSE excluded.changed_at " +
                      "END", engine, place, signedIn ? 1 : 0, now, now);
     return { lapsed: before?.signed_in === 1 && !signedIn };
+  }
+
+  /**
+   * In a unit: a device's report of its sign-ins, whole: each engine it names as it says, and
+   * every other engine's row there gone, since an engine it does not name is not signed in on
+   * it. Its rows go with its device's row (migration 40).
+   */
+  reportDeviceSignins(device: string, reports: readonly { engine: string; signed_in: boolean }[],
+                      now: number): void {
+    const place = devicePlace(device);
+    this.#sql.exec("DELETE FROM engine_signins WHERE place = ? AND engine NOT IN (SELECT value " +
+                     "FROM json_each(?))", place, JSON.stringify(reports.map((r) => r.engine)));
+    for (const report of reports) {
+      this.reportSignin(report.engine, place, report.signed_in, now);
+    }
   }
 
   /**
@@ -1632,10 +1776,11 @@ export class Runs {
          exitCode: number | null, now: number): boolean {
     const settled = this.#sql.exec<{ conversation: string; lease_id: string | null;
                                      epoch: number | null; mail: string | null;
-                                     agent: string }>(
+                                     agent: string; place: string | null }>(
       "UPDATE runs SET state = ?, code = CASE WHEN cancel_requested = 1 AND ? = 'failed' " +
         "THEN 'cancelled' ELSE ? END, exit_code = ?, settled_at = ?, held = NULL WHERE " +
-        `id = ? AND ${UNSETTLED} RETURNING conversation, lease_id, epoch, mail, agent`, state,
+        `id = ? AND ${UNSETTLED} RETURNING conversation, lease_id, epoch, mail, agent, place`,
+      state,
       state,
       code, exitCode, now, runId).toArray();
     if (settled.length === 0) {
@@ -1650,7 +1795,9 @@ export class Runs {
     this.#sql.exec("UPDATE conversations SET last_at = ? WHERE id = ?", now,
                    lease.conversation);
     this.#host.ended(runId);
-    if (lease.lease_id !== null && !this.holds(lease.lease_id)) {
+    // A device's run's lease is its own row's, gone with its settle; a sandbox's is given back
+    // with its last run.
+    if (lease.lease_id !== null && !atDevice(lease.place) && !this.holds(lease.lease_id)) {
       this.#host.releaseLease(lease.lease_id, lease.epoch!);
     }
     this.#prune();
@@ -1709,7 +1856,9 @@ export class Runs {
     if (row === undefined) {
       throw new Refusal("run_ended", RUN_ENDED);
     }
-    this.#host.renewLease(lease.lease_id, lease.epoch);
+    if (!atDevice(row.place)) {
+      this.#host.renewLease(lease.lease_id, lease.epoch);
+    }
     const record = servedRecord(row.source!);
     if (record === undefined) {
       throw new Error(`run ${runId}'s engine ${row.source} has no record`);
@@ -1734,10 +1883,12 @@ export class Runs {
         "which file, why, and what to change.");
     }
     const limited = limit !== null || row.code === VENDOR_LIMIT;
-    // The batch is this run's own heartbeat, as it renews the lease.
+    // The batch is this run's own heartbeat, as it renews the lease; an away run's, its device
+    // back under its lease (its outbox's frames, ADR-040 decision 7).
     this.#sql.exec("UPDATE runs SET last_seq = ?, result = ?, result_cut = ?, error = ?, " +
                      "code = ?, " +
-                     "state = CASE WHEN state = 'queued' THEN 'running' ELSE state END, " +
+                     "state = CASE WHEN state IN ('queued', 'away') THEN 'running' ELSE " +
+                     "state END, " +
                      "started_at = coalesce(started_at, ?), beat_at = ? WHERE id = ?",
                    last, result, resultCut ? 1 : 0, error,
                    deferred ? TOOL_DEFERRED : limited ? VENDOR_LIMIT : row.code,
@@ -1783,6 +1934,13 @@ export class Runs {
     if (this.#sql.exec("SELECT 1 FROM runs WHERE id = ? AND state = 'waiting'", runId)
           .toArray().length === 1) {
       this.settle(runId, "failed", "cancelled", null, now);
+      return null;
+    }
+    // An away run's device cannot be told now: the owner's Stop settles it `unknown` at once,
+    // never replayed (ADR-040 decision 7), and its device's next report is answered its cancel.
+    if (this.#sql.exec("SELECT 1 FROM runs WHERE id = ? AND state = 'away'", runId).toArray()
+          .length === 1) {
+      this.settle(runId, "unknown", "cancelled", null, now);
       return null;
     }
     const live = this.#sql.exec<{ run: string }>(
@@ -1931,22 +2089,46 @@ export class Runs {
 
   /**
    * In a unit: the live runs whose runner was lost settled `unknown`, never replayed: each
-   * whose lease is gone (no heartbeat of the sandbox's within the lease's life), and each
-   * whose own heartbeat lapsed (no report of its own within `LEASE_TTL_S`, while other runs
-   * keep the lease) or whose grant a cancel revoked and whose runner never ended it; then the
-   * lapsed leases' rows gone. It reads the runs' own rows, never their grants, so a run
-   * whose grant is gone is still found. The ones' ids, to stop in the sandbox.
+   * sandbox run whose lease is gone (no heartbeat of the sandbox's within the lease's life),
+   * and each whose own heartbeat lapsed (no report of its own within `LEASE_TTL_S`, while other
+   * runs keep the lease) or whose grant a cancel revoked and whose runner never ended it; then
+   * the lapsed leases' rows gone. A device's run whose heartbeat lapsed is not lost but `away`
+   * (ADR-040 decision 7): it goes on when its device comes back with it, and is settled only by
+   * its device's report without it, a revoke, a Stop, or the owner's own bound on away
+   * (`places.away_s`, off by default), past which it is settled `unknown` (`away_bound`). It
+   * reads the runs' own rows, never their grants, so a run whose grant is gone is still found.
+   * The lost sandbox runs' ids, to stop in the sandbox.
    */
   lost(now: number): string[] {
     const leases = new Set(this.#host.leases(now)
       .map((lease) => `${lease.lease_id}/${lease.epoch}`));
-    const lost = this.#sql.exec<{ run: string; lease_id: string; epoch: number;
-                                  beat_at: number }>(
-      `SELECT id AS run, lease_id, epoch, beat_at FROM runs WHERE ${LIVE} ORDER BY seq`)
-      .toArray().filter((row) => !leases.has(`${row.lease_id}/${row.epoch}`)
-                       || row.beat_at + LEASE_TTL_S <= now);
+    const beating = this.#sql.exec<{ run: string; lease_id: string; epoch: number;
+                                     beat_at: number; place: string; cancel_requested: number }>(
+      "SELECT id AS run, lease_id, epoch, beat_at, place, cancel_requested FROM runs WHERE " +
+        `${BEATING} ORDER BY seq`).toArray();
+    const lost = beating.filter((row) => !atDevice(row.place)
+      && (!leases.has(`${row.lease_id}/${row.epoch}`) || row.beat_at + LEASE_TTL_S <= now));
     for (const row of lost) {
       this.settle(row.run, "unknown", "lost", null, now);
+    }
+    // A device's run the owner stopped, whose runner never ended it: settled as a Stop of an
+    // away one is (`cancel`), since its device cannot post its end with its grant gone.
+    for (const row of beating) {
+      if (atDevice(row.place) && row.beat_at + LEASE_TTL_S <= now) {
+        if (row.cancel_requested === 1) {
+          this.settle(row.run, "unknown", "cancelled", null, now);
+        } else {
+          this.#sql.exec("UPDATE runs SET state = 'away' WHERE id = ?", row.run);
+        }
+      }
+    }
+    const bound = this.#host.places()?.away_s;
+    if (bound !== undefined) {
+      for (const { id } of this.#sql.exec<{ id: string }>(
+        "SELECT id FROM runs WHERE state = 'away' AND beat_at + ? <= ? ORDER BY seq", bound,
+        now).toArray()) {
+        this.settle(id, "unknown", AWAY_BOUND, null, now);
+      }
     }
     this.#host.leasesLapsed(now);
     const stopped = lost.map(({ run }) => run);
@@ -1954,6 +2136,48 @@ export class Runs {
       this.#host.stop(stopped);
     }
     return stopped;
+  }
+
+  /**
+   * In the unit of a device's report (`deviceReport`), the answer to its attach's check at
+   * lease epoch `checked`: each of its live runs launched at or before that epoch that it holds
+   * under the epoch it was launched with goes on (`running`, its heartbeat renewed), and each it
+   * does not is settled `unknown` (`device_lost`), never replayed: the device came back without
+   * it (ADR-040 decision 7). A run launched after the check is not judged: the report may not
+   * hold it yet. A run the owner stopped is never renewed by it, so it settles once its
+   * heartbeat lapses (`lost`). Its arrival as a place rings every run held for a place or for
+   * room. The runs it holds that the object holds live there no longer, or stopped, to cancel
+   * down its link.
+   */
+  deviceReported(device: string, checked: number, held: readonly ReportedRun[], now: number):
+      string[] {
+    const place = devicePlace(device);
+    const kept = new Map(held.map((run) => [run.run_id, run.epoch]));
+    const live = this.#sql.exec<{ id: string; epoch: number; cancel_requested: number }>(
+      `SELECT id, epoch, cancel_requested FROM runs WHERE place = ? AND ${LIVE} ORDER BY seq`,
+      place).toArray();
+    for (const run of live) {
+      if (run.cancel_requested === 1 && kept.get(run.id) === run.epoch) {
+        continue;  // stopped: told again below, never renewed, settled once its heartbeat lapses
+      }
+      if (kept.get(run.id) === run.epoch) {
+        this.#sql.exec("UPDATE runs SET state = CASE WHEN state = 'away' THEN 'running' ELSE " +
+                         "state END, beat_at = ? WHERE id = ?", now, run.id);
+      } else if (run.epoch <= checked) {
+        this.settle(run.id, "unknown", run.cancel_requested === 1 ? "cancelled" : DEVICE_LOST,
+                    null, now);
+      }
+    }
+    // Its arrival as a place may place what waits for a place or for room (ADR-040 decision 3).
+    this.#sql.exec("UPDATE runs SET held = NULL WHERE held IN ('place', 'room')");
+    const standing = new Set(live.filter((run) => kept.get(run.id) === run.epoch
+      && run.cancel_requested === 0).map((run) => run.id));
+    return held.map((run) => run.run_id).filter((run) => !standing.has(run));
+  }
+
+  /** Where `runId` runs (its `place`), or null while it waits or for no row. A read. */
+  placeOf(runId: string): string | null {
+    return this.#run(runId)?.place ?? null;
   }
 
   // -- THE RUNS LANE: schedules ---------------------------------------------------------
@@ -2012,9 +2236,11 @@ export class Runs {
 
   /**
    * When the lane next has work: the earliest due schedule, only while the owner is
-   * admitted (`require_work`: a suspended owner's schedules wait), a waiting run's turn, and
-   * each live run's lease expiry or own heartbeat's lapse (a lost runner is settled then).
-   * Null for none: with no run live and none due, the lane is disarmed. A read.
+   * admitted (`require_work`: a suspended owner's schedules wait), a waiting run's turn, each
+   * live lease's expiry while a run is held for room (a lapsed lease's row going rings it),
+   * each live run's lease expiry or own heartbeat's lapse (a lost runner is settled then, a
+   * device's run goes away), and each away run's end by the owner's own bound, when set. Null
+   * for none: with no run live and none due, the lane is disarmed. A read.
    */
   next(now: number, admitted: boolean): number | null {
     const due = !admitted ? null : this.#sql.exec<{ at: number | null }>(
@@ -2023,18 +2249,28 @@ export class Runs {
     const live = this.#host.leases(now);
     if (admitted && this.nextWaiting(now) !== null) {
       times.push(now);  // a waiting run's turn has come
-    } else if (admitted && this.#sql.exec("SELECT 1 FROM runs WHERE state = 'waiting' AND " +
-                                            "held IS NULL LIMIT 1").toArray().length > 0) {
-      // A run waiting for a sandbox may start once any lease lapses, a sign-in's among them.
+    } else if (admitted && this.#sql.exec("SELECT 1 FROM runs WHERE held = 'room' LIMIT 1")
+                 .toArray().length > 0) {
+      // A run held for room may start once any lease lapses, a sign-in's among them.
       times.push(...live.map((lease) => Math.max(now, lease.expires_at)));
     }
     // A live run is looked at again when its lease or its own heartbeat would lapse.
     const leases = new Map(live
       .map((lease) => [`${lease.lease_id}/${lease.epoch}`, lease.expires_at]));
-    for (const row of this.#sql.exec<{ lease_id: string; epoch: number; beat_at: number }>(
-      `SELECT lease_id, epoch, beat_at FROM runs WHERE ${LIVE}`).toArray()) {
-      const expires = leases.get(`${row.lease_id}/${row.epoch}`) ?? now;
+    for (const row of this.#sql.exec<{ lease_id: string; epoch: number; beat_at: number;
+                                       place: string }>(
+      `SELECT lease_id, epoch, beat_at, place FROM runs WHERE ${BEATING}`).toArray()) {
+      const expires = atDevice(row.place) ? Infinity
+        : leases.get(`${row.lease_id}/${row.epoch}`) ?? now;
       times.push(Math.max(now, Math.min(expires, row.beat_at + LEASE_TTL_S)));
+    }
+    const bound = this.#host.places()?.away_s;
+    if (bound !== undefined) {
+      const away = this.#sql.exec<{ at: number | null }>(
+        "SELECT MIN(beat_at) AS at FROM runs WHERE state = 'away'").one().at;
+      if (away !== null) {
+        times.push(Math.max(now, away + bound));
+      }
     }
     return times.length === 0 ? null : Math.min(...times);
   }

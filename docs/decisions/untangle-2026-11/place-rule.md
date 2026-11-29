@@ -193,12 +193,13 @@ their check living in the policy document; the ranking's `place`; the starter's 
   by the unattended orders, its reply the run's result, an unread delivery offered on at its
   `due`, each wake record's `can` beside it, after the #106037 probe for Claude's scheduled
   tasks (`untangle/place-unattended`).
-- [ ] A paired, present device is a place the rule enumerates, its sign-ins its own, and its
+- [x] A paired, present device is a place the rule enumerates, its sign-ins its own, and its
   arrival rings the held runs, once a run can live at one: #5877 (PL4) paired devices and their
-  presence, and a device run's lease and commands are PL5's (`untangle/device-runner`).
+  presence, and a device run's lease and commands are PL5's (`untangle/device-runner`). Done in
+  `device-run.md` (`untangle/device-run`).
 - [ ] "Move to…" one run, and the app's offer, pin and fallback switch written to the owner's
   policy (`untangle/place-app`).
 - [ ] A subscription at its vendor's limit: the next run goes to another subscription or waits,
   never a key by default (`untangle/vendor-limit-stop`).
-- [ ] `warm_first` is read once a kind holds more than one place for a run
-  (`untangle/device-runner`).
+- [x] `warm_first` is read once a kind holds more than one place for a run
+  (`untangle/device-runner`). Done in `device-run.md` (`untangle/device-run`).

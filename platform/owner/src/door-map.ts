@@ -141,6 +141,8 @@ export interface DoorRows {
     { readonly module: "devices"; readonly caller: "none"; readonly gate: "units" };
   readonly deviceRevoke:
     { readonly module: "devices"; readonly caller: "owner"; readonly gate: "units" };
+  readonly deviceReport:
+    { readonly module: "devices"; readonly caller: "device"; readonly gate: "units" };
   readonly ownerErase:
     { readonly module: "erasure"; readonly caller: "session"; readonly gate: "units" };
   readonly erasureBegin:
@@ -606,6 +608,8 @@ export interface DoorMethods<H> {
     Promise<AnswerIn<H, "devicePairClaim">>;
   deviceRevoke(binding: Binding, request: RequestIn<H, "deviceRevoke">):
     Promise<AnswerIn<H, "deviceRevoke">>;
+  deviceReport(binding: Binding, request: RequestIn<H, "deviceReport">):
+    Promise<AnswerIn<H, "deviceReport">>;
   ownerErase(binding: Binding, request: RequestIn<H, "ownerErase">):
     Promise<AnswerIn<H, "ownerErase">>;
   erasureBegin(binding: Binding, request: RequestIn<H, "erasureBegin">):
