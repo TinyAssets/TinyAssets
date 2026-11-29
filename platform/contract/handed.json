@@ -13,6 +13,8 @@
                       "optional": ["secret", "runner"] },
     "sync_token": { "from": "doors", "to": "owner", "required": ["kind", "token", "egress"],
                     "optional": [] },
+    "device_token": { "from": "doors", "to": "owner",
+                      "required": ["kind", "device", "token", "secret"], "optional": [] },
     "run": { "from": "doors", "to": "owner",
              "required": ["owner", "caller", "origin", "sandbox", "run"], "optional": [] },
     "device": { "from": "doors", "to": "owner",

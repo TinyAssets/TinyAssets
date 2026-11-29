@@ -176,6 +176,9 @@ export const REFUSALS = Object.freeze({
   // refused takes `invalid`, `refused` or `not_found`.
   runner_token_missing: Object.freeze({ status: 401 }),
   run_secret_missing: Object.freeze({ status: 401 }),
+  // A device's run's call whose key (`x-ta-device`) the doors' directory does not hold, or
+  // that carries a sandbox's egress token beside it.
+  device_key_unknown: Object.freeze({ status: 401 }),
   sync_token_missing: Object.freeze({ status: 401 }),
   sync_token_unknown: Object.freeze({ status: 401 }),
   sync_token_expired: Object.freeze({ status: 401 }),
@@ -314,7 +317,8 @@ export const EGRESS_CODES = Object.freeze([
   "egress_network_stale", "egress_connection_refused", "egress_endpoint_refused",
   "egress_unmetered", "egress_length_required", "egress_rate", "egress_spend_refused",
   "egress_unknown_model", "egress_unpriced_option", "egress_too_large",
-  "runner_token_missing", "run_secret_missing", "sync_token_missing", "sync_token_unknown",
+  "runner_token_missing", "run_secret_missing", "device_key_unknown", "sync_token_missing",
+  "sync_token_unknown",
   "sync_token_expired", "not_found", "method_not_allowed", "events_too_large",
   "egress_gateway_failed", "egress_deadline", "egress_aborted", "egress_ended", "unavailable",
 ] as const satisfies readonly RefusalCode[]);

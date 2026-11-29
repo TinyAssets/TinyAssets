@@ -110,7 +110,7 @@ import {
 } from "../../contract/src/sync-ignore";
 import type { Backups } from "./backup";
 import type { Collections } from "./collections";
-import type { Account, Call, Door, DoorUnits, ObjectReads } from "./door";
+import type { Account, Call, Door, DoorUnits, ObjectReads, Readable } from "./door";
 import type { Notices } from "./notices";
 import type { Binding } from "../../contract/src/binding";
 import type { Edited, EditRefusal } from "./edit";
@@ -2295,6 +2295,24 @@ export class Files {
     });
   }
 
+  /**
+   * The lease a sync request names, held to exactly its caller's own: `held`, the lease its
+   * sync binding resolved in this unit (a sandbox's, or a device's run's own, `owner-do.ts`
+   * `#syncer`), at the id and epoch the request names, else refused as `#fenced` refuses; so
+   * no caller syncs under another live lease, a sandbox's or a device's run's. With no caller's
+   * lease (the owner itself at the commit door), the live sandbox lease the request names.
+   */
+  #syncLease(leaseId: unknown, epoch: unknown, held: Readable | null, now: number):
+      Pick<LeaseRow, "authority" | "epoch"> {
+    if (held === null) {
+      return this.#fenced(leaseId, epoch, now);
+    }
+    if (leaseId !== held.lease || epoch !== held.epoch) {
+      throw new Refusal("sync_fenced", "sync_fenced: the sync lease was lost; this sync is fenced");
+    }
+    return held;
+  }
+
   /** The live lease these name, or refused: a stale epoch or lease id is fenced. */
   #fenced(leaseId: unknown, epoch: unknown, now: number): LeaseRow {
     const row = typeof leaseId !== "string" ? undefined : this.#sql.exec<LeaseRow>(
@@ -2378,9 +2396,9 @@ export class Files {
    * The sync agent's upload, begun as its live lease's writer and named by that lease, so
    * the lease's end lets it go (`#endUploads`).
    */
-  syncBegin(leaseId: unknown, epoch: unknown, size: unknown, chunks: unknown):
-      { intent_id: string; missing: string[]; expires_at: number } {
-    const writer = this.syncWriter(leaseId, epoch);
+  syncBegin(leaseId: unknown, epoch: unknown, size: unknown, chunks: unknown,
+            held: Readable | null): { intent_id: string; missing: string[]; expires_at: number } {
+    const writer = this.syncWriter(leaseId, epoch, held);
     return this.begin(size, chunks, writer, [], false, leaseId as string);
   }
 
@@ -2389,8 +2407,8 @@ export class Files {
    * epoch), the lease fenced as a commit fences it: what a sync upload begins as, so its
    * commit may take it. A read.
    */
-  syncWriter(leaseId: unknown, epoch: unknown): string {
-    const lease = this.#fenced(leaseId, epoch, clock());
+  syncWriter(leaseId: unknown, epoch: unknown, held: Readable | null): string {
+    const lease = this.#syncLease(leaseId, epoch, held, clock());
     return lease.authority !== OWNER ? scopeOf(lease.authority)
       : `lease:${lease.epoch}`;
   }
@@ -2409,7 +2427,7 @@ export class Files {
    * conflict name (`conflictName`). A directory is removed only once empty (the scan
    * removes its contents first), so a sync never deletes what the API wrote below it.
    */
-  syncCommit(request: { lease_id: unknown; epoch: unknown; ops: unknown },
+  syncCommit(request: { lease_id: unknown; epoch: unknown; ops: unknown }, held: Readable | null,
              fullGrant: (client: string) => boolean = () => false):
       { outcomes: SyncOutcome[] } {
     const ops = request.ops;
@@ -2419,16 +2437,19 @@ export class Files {
     return this.#change(null, (now) => {
       this.#heldBack = heldBackOf(ops);
       try {
-        return this.#syncOps(ops, request, fullGrant, now);
+        return this.#syncOps(ops, request, held, fullGrant, now);
       } finally {
         this.#heldBack = null;
       }
     }, true);
   }
 
-  #syncOps(ops: unknown[], request: { lease_id: unknown; epoch: unknown },
+  #syncOps(ops: unknown[], request: { lease_id: unknown; epoch: unknown }, held: Readable | null,
            fullGrant: (client: string) => boolean, now: number): { outcomes: SyncOutcome[] } {
-    const { epoch, authority } = this.#fenced(request.lease_id, request.epoch, now);
+    // A caller's own lease (`held`) was checked live by its sync binding in this same
+    // synchronous unit (`#syncer`), so this only compares the request's lease with it; only the
+    // owner's commit (no `held`) reads the lease's row here, at the moment it lands.
+    const { epoch, authority } = this.#syncLease(request.lease_id, request.epoch, held, now);
     // A client's sandbox writes as that client, into the owner's agent trees only while
     // its grant is full, the default; a narrowed one's never (the founder's rule).
     const client = authority !== OWNER;
@@ -3954,26 +3975,28 @@ export const filesDoors = Object.freeze({
     return { ...changes, reset: changes.reset || moved,
              changes: changes.changes.filter((change) => test(change.path)) };
   },
-  fileSyncCommit(o: FilesDoorNeeds, { r }: Call<SyncCommitRequest>): { outcomes: SyncOutcome[] } {
+  fileSyncCommit(o: FilesDoorNeeds, { r, readable }: Call<SyncCommitRequest>):
+      { outcomes: SyncOutcome[] } {
     return o.files.syncCommit({ lease_id: r["lease_id"], epoch: r["epoch"], ops: r["ops"] },
-                              (authority) => o.grants.full(authority));
+                              readable, (authority) => o.grants.full(authority));
   },
   /**
    * The sync agent's upload of a file past one inline write (`INLINE_BYTES`), through the
    * files plane's own upload: begun as the lease's own writer, so its
    * sync commit (`intent_id`) takes it, fenced by the live lease.
    */
-  fileSyncUploadBegin(o: FilesDoorNeeds, { r }: Call<SyncUploadBeginRequest>):
+  fileSyncUploadBegin(o: FilesDoorNeeds, { r, readable }: Call<SyncUploadBeginRequest>):
       { intent_id: string; missing: string[]; expires_at: number } {
-    return o.files.syncBegin(r["lease_id"], r["epoch"], r["size"], r["chunks"]);
+    return o.files.syncBegin(r["lease_id"], r["epoch"], r["size"], r["chunks"], readable);
   },
   /** The sync agent's chunk bytes for its own upload, at most two chunks a call. */
   async fileSyncUploadChunks(o: FilesDoorNeeds, door: Door<SyncUploadChunksRequest>):
       Promise<{ created: number }> {
     const r = await o.door(() => {
-      const { r: fields } = door.check();
-      if (o.files.intentWriter(fields["intent_id"])
-          !== o.files.syncWriter(fields["lease_id"], fields["epoch"])) {
+      const { r: fields, readable } = door.check();
+      // Fenced by its caller's own lease first, as every sync door is, then held to its own.
+      const writer = o.files.syncWriter(fields["lease_id"], fields["epoch"], readable);
+      if (o.files.intentWriter(fields["intent_id"]) !== writer) {
         throw new Refusal("sync_fenced", SYNC_FENCED);
       }
       return fields;
@@ -3985,8 +4008,9 @@ export const filesDoors = Object.freeze({
    * now rather than holding the owner's storage until it expires; fenced by the live lease,
    * and only the lease's own upload. One already gone is no error.
    */
-  fileSyncUploadAbort(o: FilesDoorNeeds, { r }: Call<SyncUploadAbortRequest>): { aborted: boolean } {
-    const writer = o.files.syncWriter(r["lease_id"], r["epoch"]);
+  fileSyncUploadAbort(o: FilesDoorNeeds, { r, readable }: Call<SyncUploadAbortRequest>):
+      { aborted: boolean } {
+    const writer = o.files.syncWriter(r["lease_id"], r["epoch"], readable);
     let owner: string | null;
     try {
       owner = o.files.intentWriter(r["intent_id"]);

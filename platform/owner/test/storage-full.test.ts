@@ -182,7 +182,7 @@ describe("open uploads, apart from what is stored", () => {
     const lease = await inFiles(r.stub, (files, unit) =>
       unit(() => files.leaseAcquire("owner", "sandbox-1", TOKENS, 1)));
     await inFiles(r.stub, (files, unit) => unit(() =>
-      files.syncBegin(lease.lease_id, lease.epoch, 8_000, ["ef".repeat(32)])));
+      files.syncBegin(lease.lease_id, lease.epoch, 8_000, ["ef".repeat(32)], null)));
     expect(await open(r)).toBe(1);
     await inFiles(r.stub, (files, unit) =>
       unit(() => files.leaseRelease(lease.lease_id, lease.epoch)));
@@ -197,7 +197,7 @@ describe("open uploads, apart from what is stored", () => {
       const lease = await inFiles(r.stub, (files, unit) =>
         unit(() => files.leaseAcquire("owner", `sandbox-${n}`, n === 1 ? TOKENS : OTHER, 1)));
       await inFiles(r.stub, (files, unit) => unit(() =>
-        files.syncBegin(lease.lease_id, lease.epoch, 8_000, [`a${n}`.repeat(32)])));
+        files.syncBegin(lease.lease_id, lease.epoch, 8_000, [`a${n}`.repeat(32)], null)));
       later();  // the sandbox died
       if (take === "lapsed") {
         await inFiles(r.stub, (files, unit) =>
@@ -219,10 +219,10 @@ describe("open uploads, apart from what is stored", () => {
       unit(() => files.begin(8_000, ["a3".repeat(32)], `client:${CLIENT}`)));
     const lease = await inFiles(r.stub, (files, unit) =>
       unit(() => files.leaseAcquire(CLIENT, "sandbox-1", TOKENS, 1)));
-    expect(await inFiles(r.stub, (files) => files.syncWriter(lease.lease_id, lease.epoch)))
+    expect(await inFiles(r.stub, (files) => files.syncWriter(lease.lease_id, lease.epoch, null)))
       .toBe(`client:${CLIENT}`);
     await inFiles(r.stub, (files, unit) => unit(() =>
-      files.syncBegin(lease.lease_id, lease.epoch, 8_000, ["a4".repeat(32)])));
+      files.syncBegin(lease.lease_id, lease.epoch, 8_000, ["a4".repeat(32)], null)));
     expect(await open(r)).toBe(2);
     await inFiles(r.stub, (files, unit) =>
       unit(() => files.leaseRelease(lease.lease_id, lease.epoch)));

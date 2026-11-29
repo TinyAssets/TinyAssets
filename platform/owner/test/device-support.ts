@@ -1,0 +1,124 @@
+/**
+ * A paired device as the owner's object sees it (`devices.ts`, `runs.ts`): paired, its socket
+ * attached through the binder's upgrade, its report, and runs placed and launched at it. The
+ * device-run tests' and the device egress tests' one fixture.
+ */
+import { env } from "cloudflare:workers";
+import { expect } from "vitest";
+
+import { until } from "../../ci/workerd";
+import { DEVICE_SOCKET_URL, type DeviceReport } from "../../contract/src/device";
+import { randomHex } from "../../contract/src/ids";
+import { verifyToken } from "../../contract/src/routing-mac";
+import { BINDING_HEADER } from "../../contract/src/socket-shape";
+import type { Binding } from "../../contract/src/binding";
+import type { RunReceipt } from "../src/runs";
+import type { Gated } from "./gateway-support";
+import { signedIn } from "./ledger-support";
+import { drainDue } from "./support";
+
+/** An agent on Claude Code, which a plan signed in on the owner's computer runs. */
+export const CLAUDE = Object.freeze({ engine: "claude-code", scopes: [] });
+
+/** A frame down a device's socket, as the device reads it. */
+export type Frame = { readonly type: string } & Record<string, unknown>;
+
+/** A device's socket, as its link holds it: the frames down it, in order. */
+export interface Link {
+  readonly ws: WebSocket;
+  readonly frames: Frame[];
+  /** The lease epoch its attach's `signin-check` named. */
+  readonly check: number;
+}
+
+/** A device paired in the object: asked, approved in the owner's session, claimed. */
+export async function paired(r: Gated, name = "Desk"): Promise<string> {
+  const asked = await r.stub.devicePair(r.bind(), { name, os: "linux" });
+  const code = verifyToken(env.ROUTING_KEYRING, "pair", asked.device_code)!.hash;
+  const key = randomHex(8);
+  await r.stub.devicePairAnswer(r.bind({ session: (await r.stub.sessionOpen(
+    r.bind({ authenticated_at: signedIn() }))).session }),
+                                { user_code: asked.user_code, approve: true });
+  expect(await r.stub.devicePairClaim({ code, key_id: key }))
+    .toMatchObject({ state: "paired", device_id: key });
+  return key;
+}
+
+/** The device's key's binding, as the binder makes it. */
+export function keyed(r: Gated, device: string): Binding {
+  const { owner } = r.bind();
+  return { owner, caller: owner, origin: null, device };
+}
+
+/** The device's socket attached, through the binder's upgrade, its first two frames read. */
+export async function attach(r: Gated, device: string): Promise<Link> {
+  const response = await r.stub.fetch(new Request(DEVICE_SOCKET_URL, { headers: {
+    Upgrade: "websocket", [BINDING_HEADER]: JSON.stringify(keyed(r, device)) } }));
+  expect(response.status).toBe(101);
+  const ws = response.webSocket!;
+  const frames: Frame[] = [];
+  ws.accept();
+  ws.addEventListener("message", (event) => frames.push(JSON.parse(String(event.data))));
+  await until(() => frames.length >= 2, "the attached and signin-check frames");
+  expect(frames.map((frame) => frame.type)).toEqual(["attached", "signin-check"]);
+  return { ws, frames, check: frames[1]!["epoch"] as number };
+}
+
+/** The device's report of its attach's check: Claude Code signed in, and `runs` it holds. */
+export function report(r: Gated, device: string, link: Link,
+                extra: Partial<DeviceReport> = {}) {
+  return r.stub.deviceReport(keyed(r, device), {
+    epoch: link.check, capacity: 4, runs: [],
+    signins: [{ engine: "claude-code", signed_in: true }], ...extra });
+}
+
+/**
+ * A message to `agent` from the owner's app, in a new conversation or `conversation`, on the
+ * same control record every other call of the test hands (every sign-in switched on), so the
+ * record kept never changes and rings nothing of its own.
+ */
+export function submit(r: Gated, agent: string, conversation?: string): Promise<RunReceipt> {
+  return r.stub.agentSubmit(r.bind(), {
+    message: "do the thing", client_send_id: `send-${randomHex(8)}`, agent_id: agent,
+    ...conversation === undefined ? {} : { conversation_id: conversation } });
+}
+
+/** `run` as it stands now. */
+export async function status(r: Gated, run: RunReceipt): Promise<RunReceipt> {
+  return await r.stub.agentStatus(r.bind(), { run_id: run.run_id }) as RunReceipt;
+}
+
+/** A door that changes the lane's rows, then the lane's due jobs run. */
+export async function lanePass(r: Gated): Promise<void> {
+  await r.stub.fileMkdir(r.bind(), { path: `/workspace/d-${crypto.randomUUID()}`,
+                                     expected_etag: null });
+  await drainDue(r.stub);
+}
+
+/** The launch frames down `link`, by run. */
+export function launched(link: Link): string[] {
+  return link.frames.filter((frame) => frame.type === "launch")
+    .map((frame) => (frame["start"] as { run: string }).run);
+}
+
+/** The cancel frames down `link`, by run. */
+export function cancelled(link: Link): string[] {
+  return link.frames.filter((frame) => frame.type === "cancel")
+    .map((frame) => frame["run"] as string);
+}
+
+/** A run of `agent` placed at `device`, launched down `link`: its receipt and its epoch. */
+export async function placedAt(r: Gated, device: string, link: Link, agent = "main",
+                        conversation?: string): Promise<{ run: RunReceipt; epoch: number }> {
+  const run = await submit(r, agent, conversation);
+  expect(run).toMatchObject({ place: `device:${device}`, credential: "vendor_login",
+                              engine: "claude-code" });
+  await until(() => launched(link).includes(run.run_id), "the launch frame");
+  const start = link.frames.find((frame) => frame.type === "launch"
+    && (frame["start"] as { run: string }).run === run.run_id)!["start"] as
+    { lease: { lease_id: string; epoch: number }; authority: string; tokens?: unknown };
+  expect(start.authority).toBe("owner");
+  expect(start.tokens).toBeUndefined();
+  return { run, epoch: start.lease.epoch };
+}
+

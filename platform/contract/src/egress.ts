@@ -154,6 +154,12 @@ export function withGeneration<N extends { readonly rules: object }>(network: N,
  * file's `headers`); the path carries it otherwise. Never forwarded (`x-ta-*`).
  */
 export const RUN_HEADER = "x-ta-run";
+/**
+ * A paired device's key on its run's calls to the egress host (`device-egress.md`), which the
+ * device's runner adds on the way out: never `Authorization`, which a model call's placeholder
+ * key holds. Beside it the run's own secret, in the path or `RUN_HEADER`.
+ */
+export const DEVICE_HEADER = "x-ta-device";
 /** The runner's own secret, beside the egress token, on its event and sign-in posts. */
 export const RUNNER_HEADER = "x-ta-runner";
 /**

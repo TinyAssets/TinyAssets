@@ -51,7 +51,14 @@ export interface Account {
  * owner's sandbox, `*` for all of the owner's files), and the test of a path.
  */
 export interface Readable {
+  /**
+   * The caller's own lease, as its sync binding resolved it in this unit: its id, its epoch
+   * and whose it is. The files plane fences every sync request by exactly this lease
+   * (`files.ts` `#syncLease`), never by any live lease the request names.
+   */
   readonly lease: string;
+  readonly epoch: number;
+  readonly authority: string;
   readonly scope: string | null;
   readonly test: (path: string) => boolean;
 }
@@ -67,7 +74,11 @@ export interface Bound {
   readonly binding: Binding | undefined;
   readonly account: Account;
   readonly readable: Readable | null;
-  readonly lease: SandboxLease | null;
+  /**
+   * The lease a runner's or a run's door is under: a sandbox's, or a device's run's own
+   * (`runs.ts` `deviceLease`), what both have.
+   */
+  readonly lease: Pick<SandboxLease, "authority" | "lease_id" | "epoch" | "expires_at"> | null;
   readonly route: InboundRow | null;
   readonly erased: boolean;
 }
