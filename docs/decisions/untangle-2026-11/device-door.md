@@ -123,6 +123,14 @@ information beside the code.
   no device. A revoke deletes the row first, so the key opens nothing at once, then the
   directory entry. The owner's key ids (`Keys.ids`) are both kinds', so an erasure and a
   restore's fence delete a device's entry as an API key's.
+  - Each kind's revoke takes its own kind alone (review 6102366468): since both share the
+    directory's `k:` entries, `devices/revoke` deletes an entry only once the object revoked a
+    device of that id, and `keys/revoke` and `keys/delete` only an id the object holds as one
+    of its API keys (`keyList`). Any other id is not found and nothing of it is touched.
+  - A restore's fence revokes every device (`Devices.fenced`, its `revoked_at`), since the
+    doors then delete their keys from the directory with the API keys'. The row is kept, so
+    "Your computers" says it must pair again rather than show a dead computer as paired; the
+    owner's remove deletes it.
   - Answers: a device credential with its own format, store and check beside the API key's
     would be a copy of each (hidden links).
 - **The binding kind `device`** (`contract/src/binding.ts`): the owner's own account and the
@@ -162,6 +170,15 @@ information beside the code.
   answers as before, and a paired device's absence only makes it not present.
 - **Fact 11:** the doors' routes gain `/device*` (`identity.json`), the device's socket and its
   pairing's poll on the public host.
+- **The edge kill leaves `/device*` up** (`deploy/platform.json` `edge_kill.left`). Its `outside`
+  list is the doors whose callers are outside the owner, the ones the control record's
+  `outside=off` and `inbound=false` close. A paired computer is the owner's own: its key binds
+  the owner's own account, never an outside client, and its doors pass the owner's maintenance
+  gate (`ownerRead`), as the app's socket does, never the outside gate. Its poll is the owner's
+  own desktop app finishing a pairing the owner approved in session. So it is left up with
+  `/app*`, and the edge kill's `all` rule still closes it with every other route. A compromised
+  device key is revoked by the owner, at once (its row first); a kill of outside callers does
+  not need to cut the owner off their own computers.
 
 ## What moved to PL5, and why
 

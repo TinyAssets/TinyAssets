@@ -136,11 +136,25 @@ export async function mintKey(env: DoorsEnv, { binding, stub }: Bound, request: 
            scopes: row.scopes };
 }
 
+/**
+ * The owner's API key `id`, its directory entry or null: refused not found unless the object
+ * holds it as one of its API keys, so a paired device's key (`device.ts`), which shares the
+ * directory's `k:` entries, is never revoked or deleted here.
+ */
+async function ownApiKey(env: DoorsEnv, { binding, stub }: Bound, id: string):
+    Promise<KeyEntry | null> {
+  const entry = await ownEntry(env, binding.owner, id);
+  if (!(await stub.keyList(binding)).keys.some((key) => key.key_id === id)) {
+    throw new Refusal("not_found", "API key not found");
+  }
+  return entry;
+}
+
 /** Revoke the owner's key: the object first, then the directory entry. */
 export async function revokeKey(env: DoorsEnv, { binding, stub }: Bound, request: unknown):
     Promise<{ key_id: string; revoked: boolean }> {
   const id = keyId((request as { key_id?: unknown } | null)?.key_id);
-  const entry = await ownEntry(env, binding.owner, id);
+  const entry = await ownApiKey(env, { binding, stub }, id);
   const done = await stub.grantRevoke(binding, { client: apiKeyOrigin(id).client });
   if (!done.revoked && entry === null) {
     throw new Refusal("not_found", "API key not found");
@@ -155,7 +169,7 @@ export async function revokeKey(env: DoorsEnv, { binding, stub }: Bound, request
 export async function deleteOwnKey(env: DoorsEnv, { binding, stub }: Bound, request: unknown):
     Promise<{ key_id: string; deleted: boolean }> {
   const id = keyId((request as { key_id?: unknown } | null)?.key_id);
-  const entry = await ownEntry(env, binding.owner, id);
+  const entry = await ownApiKey(env, { binding, stub }, id);
   const client = apiKeyOrigin(id).client;
   await stub.grantRevoke(binding, { client });
   if (entry !== null) {

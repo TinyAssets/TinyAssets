@@ -59,6 +59,8 @@ export interface Device {
   readonly os: string;
   readonly paired_at: number;
   readonly seen_at: number | null;
+  /** When a restore's fence revoked it: its key is gone, and it must pair again. */
+  readonly revoked_at: number | null;
   readonly present: boolean;
 }
 
@@ -231,23 +233,36 @@ export class Devices {
   list(present: (device: string) => boolean): Device[] {
     return this.#storage.sql.exec<Omit<Device, "device_id" | "present"> & { key_id: string }
       & Record<string, SqlStorageValue>>(
-      "SELECT key_id, name, os, paired_at, seen_at FROM devices " +
+      "SELECT key_id, name, os, paired_at, seen_at, revoked_at FROM devices " +
         "ORDER BY paired_at DESC, key_id").toArray()
       .map((row) => ({ device_id: row.key_id, name: row.name, os: row.os,
                        paired_at: row.paired_at, seen_at: row.seen_at,
-                       present: present(row.key_id) }));
+                       revoked_at: row.revoked_at,
+                       present: row.revoked_at === null && present(row.key_id) }));
   }
 
-  /** The device `id` as its row stands, or null once revoked (or never paired). A read. */
+  /** The device `id`'s name while it stands, or null once revoked (or never paired). A read. */
   named(id: string): string | null {
     return this.#storage.sql.exec<{ name: string }>(
-      "SELECT name FROM devices WHERE key_id = ?", id).toArray()[0]?.name ?? null;
+      "SELECT name FROM devices WHERE key_id = ? AND revoked_at IS NULL", id).toArray()[0]
+      ?.name ?? null;
+  }
+
+  /**
+   * In a restore's fence: every device revoked, its row kept for the owner to see, since the
+   * doors delete its key from the directory (`Keys.ids`): each must pair again. The owner's
+   * revoke then removes its row.
+   */
+  fenced(now: number): void {
+    this.#storage.sql.exec("UPDATE devices SET revoked_at = ? WHERE revoked_at IS NULL",
+                           Math.floor(now));
   }
 
   /** In a unit: the device seen, at most once a `SEEN_INTERVAL_S`. */
   seen(id: string, now: number): void {
     this.#storage.sql.exec(
-      "UPDATE devices SET seen_at = ? WHERE key_id = ? AND (seen_at IS NULL OR seen_at <= ?)",
+      "UPDATE devices SET seen_at = ? WHERE key_id = ? AND revoked_at IS NULL AND " +
+        "(seen_at IS NULL OR seen_at <= ?)",
       Math.floor(now), id, Math.floor(now) - SEEN_INTERVAL_S);
   }
 

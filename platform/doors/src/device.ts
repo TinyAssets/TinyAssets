@@ -142,14 +142,16 @@ export async function pairDevice({ binding, stub }: Bound, request: unknown) {
 
 /**
  * A device revoked: the object first, so its key opens nothing at once, then the key's
- * directory entry. Another owner's key is not found, and nothing of it is touched.
+ * directory entry, only once the object held the id as one of its devices: an API key's id,
+ * which shares the directory's `k:` entries, is not found here, and another owner's key too,
+ * nothing of either touched.
  */
 export async function revokeDevice(env: DoorsEnv, { binding, stub }: Bound, request: unknown) {
   const id = (request as { device_id?: unknown } | null)?.device_id;
   const entry = typeof id === "string" && HEX16.test(id)
     ? await ownEntry(env, binding.owner, id) : null;
   const done = await stub.deviceRevoke(binding, { device_id: id as string });
-  if (!done.revoked && entry === null) {
+  if (!done.revoked) {
     throw new Refusal("not_found", "no paired device has this id");
   }
   if (entry !== null) {

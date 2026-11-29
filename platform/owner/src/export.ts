@@ -206,8 +206,9 @@ export function exported(): Readonly<Record<string, ExportTable>> {
     // hash) and its inbound bindings.
     owner_keys: t("key_id client name created_at last_used_at revoked_at", "key_id"),
     // The owner's paired devices: each its key's id (never its secret: the directory holds its
-    // hash), the name and system it paired as, and when it was paired and last seen.
-    devices: t("key_id name os paired_at seen_at", "key_id"),
+    // hash), the name and system it paired as, when it was paired and last seen, and when a
+    // restore's fence revoked it.
+    devices: t("key_id name os paired_at seen_at revoked_at", "key_id"),
     inbound_bindings: t("binding_id kind agent enabled revision profile failures tripped created_at changed_at", "binding_id",
                         { route: "the directory's route: a capability URL's token hash, a " +
                                  "credential's hash, never exported",

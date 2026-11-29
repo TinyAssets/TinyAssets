@@ -91,7 +91,9 @@ describe("a device's pairing", () => {
       USER_CODE_ALPHABET}]{4}$`));
     expect(asked.verification_uri).toMatch(/\/app#devices$/);
     expect(asked.verification_uri_complete).toBe(`${asked.verification_uri}/${asked.user_code}`);
-    expect([asked.expires_in, asked.interval]).toEqual([900, 5]);
+    // Its own lifetime, read off its expiry as the answer was made: 900 s, less a second ticked.
+    expect([900, 899]).toContain(asked.expires_in);
+    expect(asked.interval).toBe(5);
     // The owner's app shows what the device named itself beside the code it shows.
     expect((await devices(app)).pairings).toEqual([
       expect.objectContaining({ user_code: asked.user_code, name: "Studio Mac", os: "macos" })]);
@@ -177,6 +179,30 @@ describe("a device's socket", () => {
     expect((await devices(app)).devices).toEqual([]);
     expect((await appPost("devices/revoke", app.access_token, null,
                           { device_id: device.device_id })).status).toBe(404);
+  });
+
+  it("and an API key's revoke each take their own kind of key alone, touching nothing of the " +
+     "other's", async () => {
+    const app = await signInApp({ owner: owner() });
+    const device = await paired(app);
+    const minted = await (await appPost("keys", app.access_token, app.session,
+                                        { name: "laptop", scopes: [] }))
+      .json<{ key: string; key_id: string }>();
+    // A device's revoke of the API key's id, and the API key's routes of the device's id.
+    expect((await appPost("devices/revoke", app.access_token, null,
+                          { device_id: minted.key_id })).status).toBe(404);
+    for (const route of ["keys/revoke", "keys/delete"]) {
+      expect((await appPost(route, app.access_token, app.session,
+                            { key_id: device.device_id })).status).toBe(404);
+    }
+    // Both keys still open what they open.
+    const keyed = await call(new Request(url("/api/tools/agents_list"), {
+      method: "POST", headers: { Authorization: `Bearer ${minted.key}`,
+                                 "Content-Type": "application/json" }, body: "{}" }));
+    expect(keyed.status).toBe(200);
+    const socket = link(await open(device.device_key));
+    await until(() => socket.seen.length > 0, "the attached frame");
+    expect((await devices(app)).devices[0]!.present).toBe(true);
   });
 
   it("is refused for another owner's key, which revokes nothing there", async () => {

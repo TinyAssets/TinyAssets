@@ -1206,8 +1206,11 @@ async function devices(arg = null) {
          h("h2", {}, "Waiting for you"),
          pairings.length === 0 ? h("p", { class: "muted" }, "No computer is asking to pair.")
            : h("ul", {}, pairings.map((p) => h("li", {},
-             h("b", {}, p.name), ` (${SYSTEMS[p.os] ?? p.os}) shows the code `,
-             h("code", {}, p.user_code), p.user_code === arg ? " — the one you opened " : " ",
+             p.user_code === arg
+               ? h("p", { class: "message good" }, "This is the code from the link you opened. " +
+                   "Pair it only if the computer in front of you shows it.") : null,
+             "A computer calling itself ", h("b", {}, p.name), ` (${SYSTEMS[p.os] ?? p.os}) ` +
+               "shows the code ", h("code", {}, p.user_code), " ",
              h("small", {}, `asked ${when(p.created_at)}`), " ",
              action("Pair it", async () => {
                await call("devices/answer", { user_code: p.user_code, approve: true });
@@ -1224,8 +1227,10 @@ async function devices(arg = null) {
          paired.length === 0 ? h("p", { class: "muted" }, "No computer is paired.")
            : h("ul", {}, paired.map((d) => h("li", {},
              h("b", {}, d.name), ` (${SYSTEMS[d.os] ?? d.os}) `,
-             h("small", {}, d.present ? "on now"
-               : d.seen_at === null ? "not seen yet" : `last seen ${when(d.seen_at)}`), " ",
+             h("small", {}, d.revoked_at !== null
+               ? "must pair again: your account was restored, which signed it out"
+               : d.present ? "on now"
+                 : d.seen_at === null ? "not seen yet" : `last seen ${when(d.seen_at)}`), " ",
              confirmed("Remove", `Remove ${d.name}? What it is running now stops, and it ` +
                          "must pair again to come back.", "Remove it", async () => {
                await call("devices/revoke", { device_id: d.device_id });

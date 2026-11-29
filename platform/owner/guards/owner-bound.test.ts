@@ -708,8 +708,8 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
                 indexes: { sqlite_autoindex_owner_keys_1: key(16),
                            sqlite_autoindex_owner_keys_2: key(64) } },
     // The paired devices: each its key's id, name, system and times.
-    devices: { rows: MAX_DEVICES, bytes: ROW + 16 + 4 * KEY_NAME_MAX + 7 + 2 * 9,
-               by: "MAX_DEVICES, each its key's id, name, system and times" },
+    devices: { rows: MAX_DEVICES, bytes: ROW + 16 + 4 * KEY_NAME_MAX + 7 + 3 * 9,
+               by: "MAX_DEVICES, each its key's id, name, system and three times" },
     // The pairings in flight: each its code's hash, user code, name, system, answer and times.
     device_pairings: { rows: MAX_PAIRINGS,
                        bytes: ROW + 64 + 8 + 4 * KEY_NAME_MAX + 7 + 8 + 4 * 9,

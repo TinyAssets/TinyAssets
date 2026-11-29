@@ -924,8 +924,9 @@ test("a computer pairs by the code it shows, approved on its screen, and is remo
   // The link the desktop app opens: the owner's devices screen, its code picked out.
   await page.goto(new URL(asked.body.verification_uri_complete).href);
   const row = page.locator("li", { hasText: asked.body.user_code });
-  await row.getByText("the one you opened").waitFor();
-  assert.match(await row.innerText(), /Studio Mac \(macOS\) shows the code/);
+  await row.getByText(/^This is the code from the link you opened/).waitFor();
+  assert.match(await row.innerText(),
+               /A computer calling itself Studio Mac \(macOS\) shows the code/);
   await shot("devices-pairing");
   await row.getByRole("button", { name: "Pair it" }).click();
   await page.locator(".message.good", { hasText: "Paired Studio Mac." }).waitFor();
