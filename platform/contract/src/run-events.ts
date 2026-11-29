@@ -243,3 +243,26 @@ export function readEvent(events: EngineEvents, event: unknown): Read {
     retry: first(events.retry, event) !== undefined,
   };
 }
+
+/**
+ * The runner's refusals of a run before its CLI starts, the codes of its `ta.refused` frame
+ * (`sandbox/runner/core/guards.ts`): the object repeats a frame's code only when it is one of
+ * these (`owner/src/runs.ts`), since the VM is untrusted.
+ */
+export const RUN_REFUSALS = Object.freeze(["instructions_shadowed", "engine_settings_refused",
+                                           "instructions_too_large",
+                                           "project_env_refused"] as const);
+export type RunRefusalCode = (typeof RUN_REFUSALS)[number];
+
+/**
+ * The directories whose files a run's definition refusal reads: its cwd, then each ancestor
+ * up to `workspace`, the nearest first.
+ */
+export function definitionDirs(workspace: string, cwd: string): string[] {
+  const dirs = [cwd];
+  for (let dir = cwd.slice(0, cwd.lastIndexOf("/")); dir === workspace
+       || dir.startsWith(`${workspace}/`); dir = dir.slice(0, dir.lastIndexOf("/"))) {
+    dirs.push(dir);
+  }
+  return dirs;
+}

@@ -903,7 +903,7 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     allowlist, each engine researched first (`untangle/agent-mcp`); and the connector credential
     path that needs no host of ours, researched from E2B's per-host header transforms (the
     cutover's bar; `untangle/connector-credentials`).
-  - [ ] The record's instruction fields read: a shadow instruction file, or an `AGENTS.md` past an
+  - [x] The record's instruction fields read: a shadow instruction file, or an `AGENTS.md` past an
     engine's cut, refuses the run and tells the owner (shortfall 3;
     `untangle/record-instructions`).
   - [x] 4. The ranking shipped as data that an owner file overrides; every subscription before
