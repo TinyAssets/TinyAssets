@@ -68,14 +68,20 @@ count goes from none to some, let go when a report says none.
      nothing.
    - The mark is bounded by data: one row per sandbox, its lease's. Only the runs under that
      lease can post (`liveUnder`), so a new lease starts the mark afresh with nothing older to
-     land.
+     land. Its value is bounded too (review 6104833392's nit): a start later than the object's
+     clock by more than `SYNC_AHEAD_MS` changes nothing, so no one report can set the mark past
+     every later one. That is one lease's TTL (60 s, `LEASE_TTL_S`), the time the platform
+     already lets a sandbox go unheard. A sandbox's clock is its host's, set at its start.
    - The VM's clock is untrusted. It orders only that VM's own reports of its own files, which
      it could hide anyway.
    - **Rejected: the lease's fenced commit sequence.** The report does not carry the commit
      version its sync made, and a sync that commits nothing (no change) has none.
-   - Migration 41 alters `sandbox_leases`, which migration 40's triggers reach `runs` from. So no
-     generation from before it is brought forward (`LEASE_SYNC_MARKED`), declared before the
-     cutover, when no owner keeps a generation, as 36 to 40 were.
+   - Migration 41 adds a column to `sandbox_leases`, which no generation holds, so a
+     schema-40 generation's exported lines are unchanged by it. But migration 40's triggers on
+     that table write `runs`, an exported table, and the migrations guard refuses a null
+     forward entry for a migration that reaches one. So it is held to a reason
+     (`LEASE_SYNC_MARKED`), declared before the cutover, when no owner keeps a generation, as 36
+     to 40 were.
    - An older runner's report says no start. Its some still tells the notice, and its none,
      which it never sends, would change nothing.
 
@@ -104,6 +110,11 @@ zero: the notice is told but never let go, as it was an event before.
 - `doors/guards/app-words.test.ts`: a count of none is said in words.
 
 ## Owed
+
+- [ ] A computer's run's `sync_unnamed`: its own subject, the device, never `Your sandbox:`,
+  once a device's run syncs and reports a count (#5888's decision file owes the device sync).
+  Today a run whose place is no sandbox reports none and its batch is read for none
+  (`untangle/device-sync`).
 
 - [ ] A revoked client's sandbox's state notices are let go with its grant: `sync_unnamed`
   (`<client>'s sandbox:`), and the client-keyed placement states (`runsOf`'s `, in <client>'s

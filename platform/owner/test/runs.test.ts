@@ -566,8 +566,8 @@ describe("a run's sandbox report", () => {
      "a sync that finds none, told again when they come back, and left by a report it lacks",
      async () => {
     const r = await gated();
-    // Each sync's start, on its VM's clock, later than the last.
-    let clock = 1_800_000_000_000;
+    // Each sync's start, on its VM's clock, later than the last, and before the object's now.
+    let clock = Date.now() - 60_000;
     const some = () => ({ type: "ta.sync_unnamed", paths: ["/workspace/f\\xffo"], count: 1,
                           synced_at: ++clock });
     const none = () => ({ type: "ta.sync_unnamed", paths: [], count: 0, synced_at: ++clock });
@@ -618,6 +618,16 @@ describe("a run's sandbox report", () => {
       { seq: 2, at: 2, event: { type: "ta.sync_unnamed", paths: [], count: 0,
                                 synced_at: 3_000 } }] });
     expect(await unnamedNotices(r)).toEqual([]);
+    // A start past the object's clock by more than a lease's TTL is no clock's: it changes
+    // nothing, so it cannot set the lease's mark past every later report.
+    await r.stub.runEvents(runnerBinding(r, b), { frames: [
+      { seq: 2, at: 2, event: { type: "ta.sync_unnamed", paths: ["/workspace/f\\xffo"],
+                                count: 1, synced_at: Number.MAX_SAFE_INTEGER } }] });
+    expect(await unnamedNotices(r)).toEqual([]);
+    await r.stub.runEvents(runnerBinding(r, b), { frames: [
+      { seq: 3, at: 3, event: { type: "ta.sync_unnamed", paths: ["/workspace/f\\xffo"],
+                                count: 1, synced_at: 4_000 } }] });
+    expect(await unnamedNotices(r)).toEqual([unnamedSaid("Your sandbox")]);
   });
 
   it("is bounded by data: forged paths, counts and text, in one batch or across runs, are " +

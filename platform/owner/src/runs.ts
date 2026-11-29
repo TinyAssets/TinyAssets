@@ -749,6 +749,15 @@ function refusedOf(event: unknown, cli: CliSpec, agent: string):
  * 8, R8-1), so only whether the count is none or some reaches the owner's notice: the count
  * and the paths are the VM's, and the run's events, which the app shows, keep them.
  */
+/**
+ * How far ahead of the object's clock a sandbox's VM may say its sync started. A start past
+ * it is no clock's, so it changes nothing: one report could otherwise set its lease's mark
+ * past every later one (`syncReported`). A sandbox's clock is its host's, set at its start, so
+ * it differs from the Worker's by little. One lease's TTL is the time the platform already
+ * lets a sandbox go unheard (`LEASE_TTL_S`), and so the skew it already allows a sandbox.
+ */
+const SYNC_AHEAD_MS = LEASE_TTL_S * 1000;
+
 function unnamedReport(event: unknown): { count: number; at: number | null } | null {
   if (typeof event !== "object" || event === null) {
     return null;
@@ -1903,12 +1912,12 @@ export class Runs {
     // first and a refused batch is posted again (`syncReported`). A batch with no such report
     // (a fenced or failed sync, a run on a computer of the owner's, whose place is no sandbox)
     // leaves it as it is (Fact 8), as does an older runner's, which says no start: only some,
-    // which it tells.
+    // which it tells; and one whose start is past the object's clock (`SYNC_AHEAD_MS`).
     const report = row.place !== "sandbox" ? undefined : frames
       .filter((frame) => frame.seq > row.last_seq).map((frame) => unnamedReport(frame.event))
       .filter((each) => each !== null).at(-1);
     if (report !== undefined && (report.at === null ? report.count > 0
-      : this.#host.syncReported(lease, report.at))) {
+      : report.at <= now * 1000 + SYNC_AHEAD_MS && this.#host.syncReported(lease, report.at))) {
       const sandbox = row.client === null ? "Your sandbox:" : `${row.client}'s sandbox:`;
       this.#host.noticeState("sync_unnamed", sandbox,
                              report.count === 0 ? null : unnamedNotice(sandbox));

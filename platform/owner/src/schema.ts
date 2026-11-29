@@ -3366,12 +3366,15 @@ const RUNS_AWAY = "before a restore could bring a generation forward: migration 
   "hold";
 
 /**
- * Why no generation from before migration 41 can be brought forward: it alters
- * `sandbox_leases`, from which migration 40's triggers reach `runs`. Declared before the
- * cutover, when no owner keeps a generation (`untangle-2026-11/sync-unnamed-clear.md`).
+ * Why no generation from before migration 41 can be brought forward. A schema-40
+ * generation's exported lines are unchanged by it: it adds a column to `sandbox_leases`, which
+ * no generation holds. But migration 40's triggers on that table write `runs`, an exported
+ * table, and the migrations guard refuses a null entry for a migration that reaches one. Declared
+ * before the cutover, when no owner keeps a generation (`untangle-2026-11/sync-unnamed-clear.md`).
  */
 const LEASE_SYNC_MARKED = "before a restore could bring a generation forward: migration 41 " +
-  "alters the sandbox leases, whose triggers reach the runs";
+  "alters the sandbox leases, whose triggers write the runs, so it is held to a reason, " +
+  "though a schema-40 generation's lines are otherwise unchanged";
 
 /**
  * How a generation of an older schema is brought forward across each migration, one entry a
