@@ -8,6 +8,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 
 import type { Binding, Origin } from "../../contract/src/binding";
+import { profileInstructions } from "../../contract/src/doors";
+import { INSTRUCTIONS_UNSERVED } from "../src/definition";
 import { OwnerDO } from "../src/owner-do";
 import { AGENTS_DIR, GOALS_DIR, within } from "../../contract/src/paths";
 import { AGENTS_OWNER_ONLY } from "../src/paths";
@@ -206,6 +208,77 @@ describe("the owner's agent definitions", () => {
                                                   message: `${path} is not a file` });
       await r.stub.fileRemove(r.session(null), { path, expected_etag: null, recursive: true });
     }
+  });
+
+  it("tell a connection the instructions its profile names: its agent's AGENTS.md as stored, " +
+     "a directory's fixed text, none where its grant reads no files outside a center or its " +
+     "agent is gone; and none of a file it cannot be told, the owner told once a version, its " +
+     "tools served still", async () => {
+    const r = await ledgerRig();
+    await r.register(MUSE);
+    const told = async (binding: Binding = r.bind(MUSE)) =>
+      (await r.stub.instructionsRead(binding)).instructions;
+    const unserved = async () => (await r.stub.noticeList(r.bind(null))).notices
+      .filter((notice) => notice.type === INSTRUCTIONS_UNSERVED).map((notice) => notice.detail);
+    const instructions = `${AGENTS_DIR}/main/AGENTS.md`;
+    const write = async (path: string, content: string | Uint8Array) => {
+      const etag = (await r.stub.fileStat(r.bind(null), { path })).entry?.etag ?? "";
+      await r.stub.fileWrite(r.session(null), { path, expected_etag: etag, content });
+    };
+    // The owner's own text, byte for byte, to the connection and to the owner alike.
+    await write(instructions, "\uFEFF# Mine\n\nBe brief. Ünïcode stays.\n");
+    expect(await told()).toBe("\uFEFF# Mine\n\nBe brief. Ünïcode stays.\n");
+    expect(await told(r.bind(null))).toBe(await told());
+    // Bytes that are not UTF-8 are told as none, never half-read, and the owner told once a
+    // version, naming the file; the connection's tools and calls are served still.
+    await write(instructions, new Uint8Array([0x23, 0x20, 0xff]));
+    expect(await told()).toBeNull();
+    expect(await told()).toBeNull();
+    const version = (await r.stub.fileStat(r.bind(null), { path: instructions })).entry!.version;
+    expect(await unserved()).toEqual([`${instructions} (version ${version}) is not UTF-8 ` +
+      "text, so the AI apps you connected are told none of it as their instructions until " +
+      "you fix it. Their tools still work."]);
+    expect((await r.stub.toolProfile(r.bind(MUSE))).tools).toContain("file_write");
+    // A connected agent writes the fix, and the next connection is told it.
+    await write(instructions, "Fixed.");
+    expect(await told()).toBe("Fixed.");
+    // A folder where the file goes is told as none too, the owner told.
+    await r.stub.fileRemove(r.session(null), { path: instructions, expected_etag: null,
+                                               recursive: false });
+    expect(await told()).toBeNull();
+    expect(await unserved()).toHaveLength(1);
+    await r.stub.fileMkdir(r.session(null), { path: instructions, expected_etag: null });
+    expect(await told()).toBeNull();
+    expect((await unserved())[0]).toMatch(/^\S+AGENTS\.md \(version \d+\) is not a file, /);
+    await r.stub.fileRemove(r.session(null), { path: instructions, expected_etag: null,
+                                               recursive: true });
+    await write(instructions, "Be brief.");
+    const row = async () => (await r.stub.grantList(r.bind(null))).clients
+      .find((client) => client.client === MUSE.client)!;
+    const set = async (fields: object) => {
+      const was = await row();
+      await r.stub.grantSet(r.session(null), { client: MUSE.client, source: "mcp",
+        mode: was.mode, scopes: was.scopes as never, expected_revision: was.revision,
+        name: "", ...fields });
+    };
+    // A directory's client: the listing's fixed text.
+    await set({ profile: "directory" });
+    expect(await told()).toBe((profileInstructions("directory") as { text: string }).text);
+    // A grant scoped to a command center reads no agent's files outside it: none, tools still.
+    await set({ profile: "custom", mode: "scoped",
+                scopes: [{ universe: "alpha", agent: "main", capability: "read_files" }] });
+    expect(await told()).toBeNull();
+    expect((await r.stub.toolProfile(r.bind(MUSE))).tools).toContain("file_read");
+    // An agent that is gone tells none, while its folder's AGENTS.md is still there.
+    const work = `${AGENTS_DIR}/work`;
+    await r.stub.fileMkdir(r.session(null), { path: work, expected_etag: null });
+    await write(`${work}/agent.json`, JSON.stringify({ engine: "auto" }));
+    await write(`${work}/AGENTS.md`, "Work.");
+    await set({ mode: "full", scopes: [], agent: "work" });
+    expect(await told()).toBe("Work.");
+    await r.stub.fileRemove(r.session(null), { path: `${work}/agent.json`, expected_etag: null,
+                                               recursive: false });
+    expect(await told()).toBeNull();
   });
 
   it("serve a connection the agent its grant names, main until the owner names another, and " +

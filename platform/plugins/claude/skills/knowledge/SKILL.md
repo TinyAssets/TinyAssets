@@ -1,8 +1,8 @@
 ---
 name: knowledge
-description: Keep and use your owner's knowledge base in /workspace/knowledge, an Open Knowledge Format (OKF) wiki of markdown pages. Use it to remember anything beyond the owner's profile, to answer from what is already known, to file a source or a good answer, and to tidy the base.
+description: Keep and use your owner's knowledge base in /workspace/knowledge, an Open Knowledge Format (OKF) wiki of markdown pages. Use it to remember anything beyond the owner's profile, to answer from what is already known, to file a source or a good answer, to name a file anywhere in /workspace, and to tidy the base.
 metadata:
-  ta-starter: "knowledge@1"
+  ta-starter: "knowledge@2"
   okf-version: "0.2"
 ---
 
@@ -25,6 +25,11 @@ pinned to the commit its first line names. Read it only for detail the core does
   root `index.md` stays short: point to directory indexes rather than list everything.
 - Anywhere in `/workspace`: a directory you make gets an `index.md` and a line in its
   parent's index, up to `/workspace/index.md`, so every agent finds it by reading down.
+- Anywhere in `/workspace`, a name you give a file or directory has no control character,
+  none of `\ : * ? " < > |`, no space or dot at its end, and is no device name such as `CON`
+  or `NUL`: your owner's files reach their Windows computers too, and the sync keeps such a
+  file out of them, each sync, until it is renamed. For a time in a name, write
+  `2026-11-28T10-00`.
 - A derived map (a summary of a project, a list made from other files) is kept small, carries
   `generated: { by: <agent>/<engine>, at: <time> }` in its frontmatter, and may be rewritten
   from its sources at any time; the sources stay the truth. Large derived output (graphs,

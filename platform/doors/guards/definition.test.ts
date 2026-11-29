@@ -1,7 +1,9 @@
 /**
- * The agent's definition as the doors serve it (research §4.3): the MCP instructions tell an
- * outside client's agent the brain's rules first, and they and the starter's text name only
- * the door table's tools (`contract/guards/tools.test.ts` holds the table).
+ * The agent's definition as the doors serve it (`main-agent-definition.md`): each profile names
+ * its MCP instructions (the owner's connector its agent's `AGENTS.md`, a directory's client a
+ * fixed text that names no path of the starter's, a run's engine none), and they and the
+ * starter's text name only the door table's tools (`contract/guards/tools.test.ts` holds the
+ * table).
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -9,31 +11,25 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { PLATFORM } from "../../ci/paths";
+import { AGENT_FILES } from "../../contract/src/agent-definition";
 import {
-  CLIENT_PROFILES, profileNames, toolNames, toolTable,
+  profileInstructions, profileNames, toolNames, toolTable,
 } from "../../contract/src/doors";
-import { AGENT_PROMPT, CLIENT_KEY, INSTRUCTIONS } from "../src/instructions";
+
+/** The directory profile's fixed text. */
+const LISTED = (profileInstructions("directory") as { text: string }).text;
 
 describe("the MCP instructions", () => {
-  it("tells an outside client's agent the brain's rules in its first 512 characters, a " +
-     "run's engine its working files, and only the owner's own connector the agent prompt",
-     () => {
-    expect(CLIENT_KEY.length).toBeLessThanOrEqual(512);
-    for (const profile of CLIENT_PROFILES) {
-      expect(INSTRUCTIONS[profile].startsWith(CLIENT_KEY)).toBe(true);
-      expect(INSTRUCTIONS[profile]).not.toBe(INSTRUCTIONS.run);
-    }
-    // A directory's text names no prompt: its rules refuse text that pulls instructions in.
-    expect(INSTRUCTIONS.custom).toContain(`${AGENT_PROMPT.name} prompt`);
-    expect(INSTRUCTIONS.directory).not.toContain("prompt");
-    // Each rule in the key part: goals, look first, save, claim.
-    for (const named of ["/workspace/goals/index.md", "search", "fetch", "/workspace/index.md",
-                         "file_append", "file_edit", "collection_write"]) {
-      expect(CLIENT_KEY).toContain(named);
-    }
-    for (const profile of CLIENT_PROFILES) {
-      expect(profileNames(profile)).toEqual(expect.arrayContaining(
-        ["search", "fetch", "file_append", "file_edit", "collection_write", "agents_list"]));
+  it("tell the owner's own connector its agent's AGENTS.md, a directory's client a fixed " +
+     "text in OpenAI's 512 characters naming no path, and a run's engine none", () => {
+    expect(profileInstructions("custom")).toEqual({ file: AGENT_FILES.instructions });
+    expect(profileInstructions("run")).toBeNull();
+    expect(LISTED.length).toBeLessThanOrEqual(512);
+    // A directory's text pulls in no instructions (Anthropic's 2F) and restates no starter path.
+    expect(LISTED).not.toMatch(/prompt|\/workspace|AGENTS\.md|skill/);
+    for (const named of ["search", "fetch", "file_append", "file_edit", "collection_write"]) {
+      expect(LISTED).toContain(named);
+      expect(profileNames("directory")).toContain(named);
     }
   });
 });
@@ -60,7 +56,7 @@ function toolFields(): string[] {
 /**
  * The agent's one definition, as every engine reads it: the starter's files (the plugins
  * carry its skills byte for byte, as `npm run generate` writes them) but the vendored OKF
- * spec, which is upstream's words, and the MCP instructions.
+ * spec, which is upstream's words, and the directory's MCP instructions.
  */
 describe("the agent's definition", () => {
   const starter = JSON.parse(readFileSync(join(PLATFORM, "starter", "starter.json"), "utf8")) as
@@ -68,8 +64,7 @@ describe("the agent's definition", () => {
   const texts: [string, string][] = [
     ...starter.files.filter((file) => file.path !== starter.okf.vendored)
       .map((file): [string, string] => [file.path, file.text]),
-    ...Object.entries(INSTRUCTIONS).map(([profile, text]): [string, string] =>
-      [`INSTRUCTIONS.${profile}`, text])];
+    ["the directory's instructions", LISTED]];
 
   it("names only the door table's tools", () => {
     for (const [where, text] of texts) {

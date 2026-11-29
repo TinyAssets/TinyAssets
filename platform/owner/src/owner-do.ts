@@ -87,8 +87,8 @@
  * changed for it since its cursor in one read, held to its grant; `codeRun` is code mode at
  * the MCP door, one script calling the caller's other tools (`codemode.ts`), refused unless
  * the owner's policy has `codemode.on` and the caller's profile holds `code`; and
- * `toolProfile` answers the doors which tools a caller is served (`contract/profiles.json`:
- * its grant's profile, or a run's).
+ * `toolProfile` answers the doors which tools a caller is served (`contract/profiles.json`: its
+ * grant's profile, or a run's), and `instructionsRead` what it is told when it connects.
  *
  * Erasing the owner (`erasure.ts`, `erase.ts`; the owner's door `ownerErase`, or the
  * platform's `erasureBegin`): once it marks the owner, every door refuses
@@ -923,7 +923,8 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
   /**
    * A door's call: its handler handed the object's parts and, by its row's gate, the call
    * checked in one unit of that gate, or the door, which its handler checks in each unit it
-   * makes. A row that takes no request is handed none, whatever came.
+   * makes. A row that takes no request is handed none, and a field sent to it is refused
+   * (`requestFor`, in `#call`).
    */
   #leased(row: OwnerRow, binding: unknown, request: unknown, handler: Handled,
           stop?: unknown): Promise<unknown> {

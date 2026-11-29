@@ -285,6 +285,14 @@ export function actingAgent(account: Pick<Account, "run" | "grant">): string {
 }
 
 /**
+ * The tool profile `account` is served (`contract/profiles.json`): a run's, `run`; an outside
+ * client's, the one its grant names; the owner's, `custom`.
+ */
+export function servedProfile(account: Pick<Account, "run" | "grant">): ProfileName {
+  return account.run !== null ? "run" : account.grant?.profile ?? "custom";
+}
+
+/**
  * Whose files scope a door's rows count in (ADR-035): the owner's, an outside client's
  * (`client:<id>`), or a visiting owner's own, `client:` and its principal's hash, so a
  * visitor is held to the owner's `client_share` as a client is.

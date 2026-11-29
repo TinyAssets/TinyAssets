@@ -7,8 +7,11 @@
  * two revisions can never serve different tools. GET and DELETE from an older client
  * get `405`. No session is kept anywhere.
  *
- * Each profile is told its own `instructions` (`INSTRUCTIONS`): a run's engine where its
- * working files go, an outside client's agent the shared brain's rules. Beside the tools, the
+ * Each caller is told the `instructions` its profile names, as the object answers them
+ * (`instructionsRead`): the owner's own connector, its agent's own `AGENTS.md`; a directory's
+ * client, the listing's fixed text; a run's engine, none, since it reads its definition as its
+ * own instruction file. They are read only for a request whose answer carries them
+ * (`INSTRUCTED`), beside the tools' read; a tool call reads none. Beside the tools, the
  * caller's agent definition is served as resources, the `agent` prompt and the Skills
  * extension (`definition.ts`).
  *
@@ -36,14 +39,14 @@ import {
 
 import { resultText } from "./answers";
 import type { Bound } from "./binder";
+import { boundedText } from "./kit";
 import { MCP_BODY_MAX } from "../../contract/src/limits";
 
 import type { DoorsEnv } from "./env";
 import { serveEvents } from "./events";
 import { serveDefinition } from "./definition";
-import { INSTRUCTIONS } from "./instructions";
 import { answered, asJson, asTool } from "./refused";
-import { type ProfileName, type Tool, toolsNamed } from "../../contract/src/doors";
+import { type Tool, toolsNamed } from "../../contract/src/doors";
 import { callDoor } from "./tools";
 
 const SERVER_INFO = Object.freeze({ name: "tinyassets", version: "1.0.0" });
@@ -115,8 +118,9 @@ async function called(bound: Bound, tool: Tool, args: unknown, left: AbortSignal
  * MCP Events (`events.ts`), whose callbacks reach the gateway through `env`.
  */
 function server(bound: Bound, tools: readonly Tool[], env: DoorsEnv,
-                instructions: string): McpServer {
-  const mcp = new McpServer({ ...SERVER_INFO }, { capabilities: { tools: {} }, instructions });
+                instructions: string | null): McpServer {
+  const mcp = new McpServer({ ...SERVER_INFO }, {
+    capabilities: { tools: {} }, ...instructions === null ? {} : { instructions } });
   for (const tool of tools) {
     mcp.registerTool(tool.name, {
       title: tool.title,
@@ -137,21 +141,51 @@ function server(bound: Bound, tools: readonly Tool[], env: DoorsEnv,
 }
 
 /**
- * The profile and tools the object serves this caller (`toolProfile`: its grant or its run),
- * and the tools its profile holds that the owner's policy withholds (`code` while code mode
- * is off): never listed here.
+ * What the object serves this caller by its profile (`toolProfile`: its grant's or its run's):
+ * its tools, and the tools its profile holds that the owner's policy withholds (`code` while
+ * code mode is off), never listed here.
  */
 export async function profileOf(bound: Bound):
-    Promise<{ profile: ProfileName; tools: readonly Tool[]; withheld: readonly Tool[] }> {
-  const { profile, tools, withheld } = await bound.stub.toolProfile(bound.binding);
-  return { profile, tools: toolsNamed(tools), withheld: toolsNamed(withheld) };
+    Promise<{ tools: readonly Tool[]; withheld: readonly Tool[] }> {
+  const { tools, withheld } = await bound.stub.toolProfile(bound.binding);
+  return { tools: toolsNamed(tools), withheld: toolsNamed(withheld) };
+}
+
+/**
+ * The methods whose answer carries the server's `instructions`: 2025-11-25's `initialize` and
+ * 2026-07-28's `server/discover` (the specification's `InitializeResult`, `DiscoverResult`).
+ */
+const INSTRUCTED: readonly unknown[] = Object.freeze(["initialize", "server/discover"]);
+
+/**
+ * Whether `request` is one `INSTRUCTED` names, by the JSON-RPC message its body holds (every
+ * revision's method is there), read from a copy, so the SDK reads the body as sent. A body
+ * that is no message, or past `MCP_BODY_MAX`, asks none: the SDK answers it its own error.
+ */
+async function instructed(request: Request): Promise<boolean> {
+  const text = request.method === "POST" ? await boundedText(request.clone(), MCP_BODY_MAX)
+    : null;
+  try {
+    const message: unknown = JSON.parse(text ?? "null");
+    return typeof message === "object" && message !== null
+      && INSTRUCTED.includes((message as { method?: unknown }).method);
+  } catch {
+    return false;
+  }
+}
+
+/** What `request`'s caller is told as its `instructions`: read only where `INSTRUCTED`. */
+async function instructionsOf(request: Request, bound: Bound): Promise<string | null> {
+  return await instructed(request)
+    ? (await bound.stub.instructionsRead(bound.binding)).instructions : null;
 }
 
 /** An MCP request, or the object's refusal of the caller as JSON, with its reason. */
 export function serveMcp(request: Request, bound: Bound, env: DoorsEnv): Promise<Response> {
   return answered(asJson, async () => {
-    const got = await profileOf(bound);
-    return createMcpHandler(() => server(bound, got.tools, env, INSTRUCTIONS[got.profile]), {
+    const [got, instructions] = await Promise.all([profileOf(bound),
+                                                   instructionsOf(request, bound)]);
+    return createMcpHandler(() => server(bound, got.tools, env, instructions), {
       legacy: "stateless", responseMode: "auto", maxRequestBodySize: MCP_BODY_MAX,
     }).fetch(request);
   });

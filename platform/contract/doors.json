@@ -1085,7 +1085,13 @@
           "profile": { "type": "string" }, "tools": { "type": "array" },
           "withheld": { "type": "array" }
         },
-        "optional": {}
+        "optional": {}, "unread": ["profile"]
+      }
+    },
+    {
+      "door": "instructionsRead", "class": "read", "capability": null, "args": "none",
+      "answer": {
+        "required": { "instructions": { "type": ["string", "null"] } }, "optional": {}
       }
     },
     {
