@@ -43,7 +43,7 @@ count goes from none to some, let go when a report says none.
 1. **The runner reports the count at every sync-out, zero included** (`reportSync`): the event
    `ta.sync_unnamed` with `count` and `paths`, as before, and with `count: 0, paths: []` when the
    sync found none. It uses one event type, so the count's one home is the sync's report. The
-   app words a zero count too (`view.js`: "This sync found no file or folder name it could not
+   app words a zero count too (`view.js`: "This sync found no file or folder name that cannot
    sync."), so a run's events read it rather than show raw facts.
 2. **The owner's notice is a state of the sandbox** (`runs.ts` `events`, `Notices.state`). Its
    subject is the run's sandbox (`row.client`): `Your sandbox:` or `<client>'s sandbox:`. Only
@@ -56,6 +56,28 @@ count goes from none to some, let go when a report says none.
    whole number, leaves the notice as it is. That covers an older runner, which never sends
    zero, a fenced or failed sync, and a computer's run. The count is the VM's number, read only
    as none or some, and never shown in the notice.
+
+4. **An older report changes nothing (rule (c), review 6104651444's Important).** A report
+   is applied when its batch lands, not when its sync ran. Runs share one sandbox, and the
+   outbox posts a refused batch again. So A's sync finding none, landing after B's later sync
+   found some, would let a true notice go.
+   - The runner now says when each sync started, on the VM's clock in ms (`synced_at`). All
+     the runs of one sandbox share that VM.
+   - The sandbox's lease keeps the newest start it applied (`sandbox_leases.unnamed_at`,
+     owner migration 41; `Files.syncReported`). A report whose sync started no later changes
+     nothing.
+   - The mark is bounded by data: one row per sandbox, its lease's. Only the runs under that
+     lease can post (`liveUnder`), so a new lease starts the mark afresh with nothing older to
+     land.
+   - The VM's clock is untrusted. It orders only that VM's own reports of its own files, which
+     it could hide anyway.
+   - **Rejected: the lease's fenced commit sequence.** The report does not carry the commit
+     version its sync made, and a sync that commits nothing (no change) has none.
+   - Migration 41 alters `sandbox_leases`, which migration 40's triggers reach `runs` from. So no
+     generation from before it is brought forward (`LEASE_SYNC_MARKED`), declared before the
+     cutover, when no owner keeps a generation, as 36 to 40 were.
+   - An older runner's report says no start. Its some still tells the notice, and its none,
+     which it never sends, would change nothing.
 
 **Its bound.** One notice per sandbox: at most clients + 1 while kept. It is written only when a
 sandbox's count goes from none to some, or back.
@@ -70,6 +92,8 @@ zero: the notice is told but never let go, as it was an event before.
 ## Tests and mutations
 
 - `owner/test/runs.test.ts`:
+  - Two live runs in one sandbox: B's later sync's some, then A's earlier none, leave the
+    notice; a sync started after B's that finds none lets it go.
   - One sandbox's state is written once while its syncs find some, keeping its first date. It is
     left as it is by a batch with no report, or with a count of no shape, let go by a count of
     zero, and told again when names come back. A batch's last report decides it.
@@ -78,6 +102,15 @@ zero: the notice is told but never let go, as it was an event before.
   - The run after a rename reports `count: 0, paths: []`.
   - The CLI's forged `ta.sync_unnamed` is still never posted; the runner's own zero is.
 - `doors/guards/app-words.test.ts`: a count of none is said in words.
+
+## Owed
+
+- [ ] A revoked client's sandbox's state notices are let go with its grant: `sync_unnamed`
+  (`<client>'s sandbox:`), and the client-keyed placement states (`runsOf`'s `, in <client>'s
+  sandbox`), `definition_command_dropped`'s and `vendor_limit`'s. No call lets them go
+  cleanly today: `Notices` keeps no kind, so a revoke cannot tell a client's states from its
+  events without a list of state types beside the types' callers. Found here (review
+  6104651444's nit) (`fix/revoked-sandbox-notices`).
 
 ## Rejected
 

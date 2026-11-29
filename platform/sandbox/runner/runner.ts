@@ -1417,7 +1417,7 @@ const EVENT_PATHS = 100;
  * `ta.uploads_open` likewise, never an upgrade; what was skipped (changed or gone while the
  * sync ran) once; the conflicts.
  */
-function reportSync(outbox: Outbox, report: SyncReport | null): void {
+function reportSync(outbox: Outbox, report: SyncReport | null, startedAt: number): void {
   const refused = report?.refused ?? [];
   const walls = ["storage_full", "uploads_open"] as const;
   const wall = (code: string) => walls.find((each) => each === code) ?? null;
@@ -1453,10 +1453,12 @@ function reportSync(outbox: Outbox, report: SyncReport | null): void {
   }
   // Names that are not UTF-8 never sync (a path is text at the owner's files): said, with
   // their bytes escaped, never silently missed. Said at every sync-out, a count of none too,
-  // so the object's notice of the sandbox's names is let go once a sync finds none.
+  // so the object's notice of the sandbox's names is let go once a sync finds none; with when
+  // the sync started on this VM's clock, since another run's in the same sandbox can land
+  // first, and a refused batch is posted again.
   if (report !== null) {
     outbox.push({ type: "ta.sync_unnamed", paths: report.unnamed,
-                  count: report.unnamed_count });
+                  count: report.unnamed_count, synced_at: startedAt });
   }
   // A slow list says so, so the owner sees why a sync took long: its pattern lines (`*`,
   // `?`) cost the most. Said past `SLOW_MATCH_MS`, which refuses nothing.
@@ -1898,12 +1900,13 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
         for (const path of refused) {
           outbox.push({ type: "ta.sync_refused", path, code: "secret_bytes" });
         }
+        const startedAt = Date.now();
         const done = await syncAgent(job("out", secrets), work.poster.lapse);
         remove(sessionsOut(SANDBOX, run));
         if (done.code === FENCED) {
           outbox.push({ type: "ta.sync_fenced" });
         } else {
-          reportSync(outbox, done.report as SyncReport | null);
+          reportSync(outbox, done.report as SyncReport | null, startedAt);
         }
       }
     } catch (error) {

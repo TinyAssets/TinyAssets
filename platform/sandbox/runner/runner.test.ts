@@ -196,7 +196,8 @@ describe("a CLI's line shaped as the runner's own event", () => {
     const posted = doors.frames();
     // The runner's own: its sync-out's count of names it could not sync, none here.
     expect(posted.filter((frame) => frame["type"] === type))
-      .toEqual(type === "ta.sync_unnamed" ? [{ type, paths: [], count: 0 }] : []);
+      .toEqual(type === "ta.sync_unnamed"
+        ? [{ type, paths: [], count: 0, synced_at: expect.any(Number) }] : []);
     expect(posted.filter((frame) => frame["type"] === "ta.cli_refused"))
       .toEqual([expect.objectContaining({ text: JSON.stringify(forged) })]);
   });
@@ -2263,8 +2264,11 @@ describe("the sync", () => {
                               Buffer.from([0x62, 0xfe])]), box.path("/workspace/agents/main/b"));
     box.cli("codex", { lines: SHAPES["codex"]!.lines });
     await run("codex");
-    expect(doors.frames().filter((frame) => frame["type"] === "ta.sync_unnamed").at(-1))
-      .toEqual({ type: "ta.sync_unnamed", paths: [], count: 0 });
+    const after = doors.frames().filter((frame) => frame["type"] === "ta.sync_unnamed");
+    expect(after.at(-1)).toEqual({ type: "ta.sync_unnamed", paths: [], count: 0,
+                                   synced_at: expect.any(Number) });
+    // Each said with its sync's start on the VM's clock, so the object orders them.
+    expect(after.at(-1)!["synced_at"]).toBeGreaterThan(said["synced_at"] as number);
     expect(said["message"]).toBeUndefined();  // the app's words, from the count and paths
     expect(doors.ops().map((op) => op.path)).toContain("/workspace/agents/main/fine.md");
   });

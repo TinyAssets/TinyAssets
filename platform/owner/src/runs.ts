@@ -281,6 +281,11 @@ export interface RunHost {
   answer(answer: MailAnswer): void;
   /** In the unit, once a mail's run settled, however: its mail no longer held for it. */
   mailSettled(mail: string, agent: string): void;
+  /**
+   * In the unit: whether a sync report of `lease`'s sandbox, its sync started `at` on its VM's
+   * clock, is newer than the last the lease applied; and if so, the lease marks it applied.
+   */
+  syncReported(lease: LiveLease, at: number): boolean;
   /** In the unit: the owner's notice of an event that recurs (`Notices.once`). */
   noticeOnce(type: string, detail: string): void;
   /** In the unit: the same, with data beside it (`Notices.refused`). */
@@ -737,19 +742,21 @@ function refusedOf(event: unknown, cli: CliSpec, agent: string):
 }
 
 /**
- * How many files or folders whose names are not UTF-8, which never sync, a sandbox's sync-out
- * counted (`ta.sync_unnamed`, the runner's report of each, zero included): a whole number, or
- * null for any other event or a count of no such shape. The VM is untrusted (round 8, R8-1),
- * so only whether the count is none or some reaches the owner's notice: the count and the
- * paths are the VM's, and the run's events, which the app shows, keep them.
+ * A sandbox's sync-out's report of its files or folders whose names are not UTF-8, which never
+ * sync (`ta.sync_unnamed`, zero included): how many, and when the sync started on its VM's
+ * clock (null from a runner that does not say, which never reports none), each a whole
+ * number; null for any other event, or a count of no such shape. The VM is untrusted (round
+ * 8, R8-1), so only whether the count is none or some reaches the owner's notice: the count
+ * and the paths are the VM's, and the run's events, which the app shows, keep them.
  */
-function unnamedCount(event: unknown): number | null {
+function unnamedReport(event: unknown): { count: number; at: number | null } | null {
   if (typeof event !== "object" || event === null) {
     return null;
   }
-  const { type, count } = event as Record<string, unknown>;
-  return type === "ta.sync_unnamed" && Number.isSafeInteger(count) && (count as number) >= 0
-    ? count as number : null;
+  const { type, count, synced_at: at } = event as Record<string, unknown>;
+  const whole = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 0;
+  return type === "ta.sync_unnamed" && whole(count)
+    ? { count, at: whole(at) ? at : null } : null;
 }
 
 /**
@@ -1891,16 +1898,20 @@ export class Runs {
     const { last, result, resultCut, error, session, deferred, limit, relayed } =
       batch(row, record.cli, frames);
     // A state of the run's sandbox, which each sync-out reports, zero included
-    // (`unnamedCount`): some tells it, none lets it go. A batch with no such report (an older
-    // runner, a fenced or failed sync, a run on a computer of the owner's, whose place is no
-    // sandbox) leaves it as it is (Fact 8).
-    const counted = row.place !== "sandbox" ? undefined : frames
-      .filter((frame) => frame.seq > row.last_seq).map((frame) => unnamedCount(frame.event))
+    // (`unnamedReport`): some tells it, none lets it go, each only when newer by its sync's
+    // start than the last its sandbox's lease applied, as another run's sync there can land
+    // first and a refused batch is posted again (`syncReported`). A batch with no such report
+    // (a fenced or failed sync, a run on a computer of the owner's, whose place is no sandbox)
+    // leaves it as it is (Fact 8), as does an older runner's, which says no start: only some,
+    // which it tells.
+    const report = row.place !== "sandbox" ? undefined : frames
+      .filter((frame) => frame.seq > row.last_seq).map((frame) => unnamedReport(frame.event))
       .filter((each) => each !== null).at(-1);
-    if (counted !== undefined) {
+    if (report !== undefined && (report.at === null ? report.count > 0
+      : this.#host.syncReported(lease, report.at))) {
       const sandbox = row.client === null ? "Your sandbox:" : `${row.client}'s sandbox:`;
       this.#host.noticeState("sync_unnamed", sandbox,
-                             counted === 0 ? null : unnamedNotice(sandbox));
+                             report.count === 0 ? null : unnamedNotice(sandbox));
     }
     // A run tells the owner its first refusal, whatever its batches hold, keyed on its agent
     // and the code alone: at most four notices an agent while they are kept, however many

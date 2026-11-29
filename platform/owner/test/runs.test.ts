@@ -566,8 +566,11 @@ describe("a run's sandbox report", () => {
      "a sync that finds none, told again when they come back, and left by a report it lacks",
      async () => {
     const r = await gated();
-    const some = { type: "ta.sync_unnamed", paths: ["/workspace/f\\xffo"], count: 1 };
-    const none = { type: "ta.sync_unnamed", paths: [], count: 0 };
+    // Each sync's start, on its VM's clock, later than the last.
+    let clock = 1_800_000_000_000;
+    const some = () => ({ type: "ta.sync_unnamed", paths: ["/workspace/f\\xffo"], count: 1,
+                          synced_at: ++clock });
+    const none = () => ({ type: "ta.sync_unnamed", paths: [], count: 0, synced_at: ++clock });
     const synced = async (...events: unknown[]) => {
       const { start } = await ownerRun(r.stub, r.bind(), SIGNED_IN);
       await r.stub.runEvents(runnerBinding(r, start), { frames: frames(...events),
@@ -576,20 +579,45 @@ describe("a run's sandbox report", () => {
         .filter((notice) => notice.type === "sync_unnamed")
         .map(({ seq, at, detail }) => ({ seq, at, detail }));
     };
-    const first = await synced(some);
+    const first = await synced(some());
     expect(first.map(({ detail }) => detail)).toEqual([unnamedSaid("Your sandbox")]);
     // Another run's sync finds some still: nothing written, its first date kept.
-    expect(await synced({ ...some, count: 3 })).toEqual(first);
-    // No report (an older runner, a fenced or failed sync), or one of no count: left as it is.
+    expect(await synced({ ...some(), count: 3 })).toEqual(first);
+    // No report (a fenced or failed sync), one of no count, or an older runner's none, which
+    // says no start: left as it is.
     expect(await synced()).toEqual(first);
-    expect(await synced({ type: "ta.sync_unnamed", paths: [], count: "0" })).toEqual(first);
+    expect(await synced({ ...none(), count: "0" })).toEqual(first);
+    expect(await synced({ type: "ta.sync_unnamed", paths: [], count: 0 })).toEqual(first);
     // A sync that finds none lets it go; one that finds some again tells it again.
-    expect(await synced(none)).toEqual([]);
-    const again = await synced(some);
+    expect(await synced(none())).toEqual([]);
+    const again = await synced(some());
     expect(again.map(({ detail }) => detail)).toEqual([unnamedSaid("Your sandbox")]);
     expect(again[0]!.seq).toBeGreaterThan(first[0]!.seq);
     // The batch's last report decides: some, then none, in one batch, is none.
-    expect(await synced(some, none)).toEqual([]);
+    expect(await synced(some(), none())).toEqual([]);
+    // An older runner's some, which says no start, still tells it.
+    const { synced_at: _at, ...older } = some();
+    expect((await synced(older)).map(({ detail }) => detail))
+      .toEqual([unnamedSaid("Your sandbox")]);
+  });
+
+  it("lets an older sync's report, landing after a newer one's of the same sandbox, change " +
+     "nothing", async () => {
+    const r = await gated();
+    // Two live runs in the owner's one sandbox, under its one lease.
+    const a = (await ownerRun(r.stub, r.bind(), SIGNED_IN)).start;
+    const b = (await ownerRun(r.stub, r.bind())).start;
+    const report = (count: number, at: number) => frames({ type: "ta.sync_unnamed",
+      paths: count === 0 ? [] : ["/workspace/f\\xffo"], count, synced_at: at });
+    // B's sync, started second, finds some; A's, started first, lands after with none.
+    await r.stub.runEvents(runnerBinding(r, b), { frames: report(1, 2_000) });
+    await r.stub.runEvents(runnerBinding(r, a), { frames: report(0, 1_000) });
+    expect(await unnamedNotices(r)).toEqual([unnamedSaid("Your sandbox")]);
+    // A sync started after B's that finds none lets it go.
+    await r.stub.runEvents(runnerBinding(r, a), { frames: [
+      { seq: 2, at: 2, event: { type: "ta.sync_unnamed", paths: [], count: 0,
+                                synced_at: 3_000 } }] });
+    expect(await unnamedNotices(r)).toEqual([]);
   });
 
   it("is bounded by data: forged paths, counts and text, in one batch or across runs, are " +
