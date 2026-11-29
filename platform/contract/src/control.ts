@@ -8,11 +8,15 @@
  * (`deploy/deploy.ts`). Each reads it here, by this module's key, parse and gates, and
  * nowhere else.
  *
- * **When it can't be read** (the founder's rule, 2026-11-21): a reader serves the last copy it
- * read well formed, of any age, kept by the keeper it hands (`ControlKeeper`), and refuses only
- * the acts that need the record fresh (`FRESH_ONLY`). A record that reads but is not well
- * formed (a bad write, a typo in a kill flip) never uses the copy: it closes every gate, as
- * a kill flip with a typo must.
+ * **When it can't be read, or reads malformed** (the founder's rule, 2026-11-21 and
+ * 2026-11-29): a reader serves its last good copy, of any age, kept by the keeper it hands
+ * (`ControlKeeper`), and refuses only the acts that need the record fresh (`FRESH_ONLY`). A
+ * malformed record is read a part at a time (`servedOf`): each gate it holds readable applies,
+ * a close as much as an open, and each gate it does not reads closed, so a kill flip beside a
+ * bad part takes effect and no stale open copy stands in for a gate the operator wrote; each
+ * other part it does not hold readable is the copy's. A text that is no record at all (not
+ * JSON) holds no gate to read, so the copy serves whole, as in an outage. Every such read is
+ * logged, and the doors' clock pages the founder (`doors/src/control.ts` `controlWatch`).
  *
  * It holds:
  * - **the gates:** `outside`, the outside kill switch; `ordinary`, the maintenance gate (all
@@ -22,9 +26,10 @@
  * - **each source's vendor sign-in switch** (`signins`);
  * - **the sandbox's platform numbers**.
  *
- * Every field but the gates is optional, and a record any part of which is malformed is
- * malformed whole: never a guess, and never a key dropped unread. A flip reaches every
- * location within KV's 60 s; no revoke depends on it.
+ * Every field but the gates is optional. A record any part of which is malformed, or that
+ * holds a key no reader knows, is never read fresh (`read`): the kit writes only a record
+ * read whole (`controlOf`), and a reader names each part it could not read. A flip reaches
+ * every location within KV's 60 s; no revoke depends on it.
  */
 
 import { keyed, object, whole } from "./checks.ts";
@@ -127,15 +132,17 @@ export interface Control {
 }
 
 /**
- * The record as read: there and well formed, with the text it was read from; kept (the
- * namespace could not be read, and the reader's keeper held the copy last read well formed,
- * first read at `read_at`, ms); missing;
- * malformed (an operator's bad write: not JSON, too long, or out of shape); or unreadable (an
- * outage, with no copy kept). The gates tell them apart; the last three are reported.
+ * The record as read: there and read whole, with the text it was read from; kept (served not
+ * fresh: the namespace could not be read, `malformed` null, or the record read malformed,
+ * `malformed` naming each part it did not hold readable; the record served first read at
+ * `read_at`, ms); missing; malformed (a text that is no record, not JSON or too long, and no
+ * copy kept); or unreadable (an outage, with no copy kept). The gates tell them apart; all but
+ * the first two are logged, and `kept` too.
  */
 export type ControlRead =
   | { readonly kind: "read"; readonly control: Control; readonly text: string }
-  | { readonly kind: "kept"; readonly control: Control; readonly read_at: number }
+  | { readonly kind: "kept"; readonly control: Control; readonly read_at: number;
+      readonly malformed: readonly string[] | null }
   | { readonly kind: "missing" }
   | { readonly kind: "malformed" }
   | { readonly kind: "unreadable" };
@@ -158,8 +165,10 @@ export interface Kept {
 }
 
 /**
- * Where a reader keeps its last good copy of the record, which `readControl` writes at every
- * well-formed read and reads only when the namespace can't be read. Each reader hands its own:
+ * Where a reader keeps its last good copy of the record: the record it last served, which
+ * `readControl` writes at every read that finds one (a malformed record's as served, its
+ * readable gates in it) and reads when the namespace can't be read or the record reads
+ * malformed. Each reader hands its own:
  * the doors the isolate's memory and the location's cache (`doors/src/control.ts`), the
  * owner's and the sandbox's objects their own SQLite (`SqlKeeper`). Neither shares KV's
  * backend, as R2 or a second namespace would.
@@ -168,9 +177,8 @@ export interface ControlKeeper {
   /** The copy kept, or null when none is. */
   kept(): Kept | null | Promise<Kept | null>;
   /**
-   * `text`, read well formed at `at`, kept: written only when it is not the copy kept. Null, a
-   * read that found no record or a malformed one, drops the copy, so the gates that read closed
-   * stay closed through an outage after it (a kill flip with a typo).
+   * `text`, a record read whole or served at `at`, kept: written only when it is not the copy
+   * kept. Null, a read that found no record, drops the copy.
    */
   keep(text: string | null, at: number): void | Promise<void>;
 }
@@ -208,11 +216,12 @@ export class SqlKeeper implements ControlKeeper {
 }
 
 /**
- * The acts a kept copy never admits, each by the words its refusal names it in: each opens
- * something that outlasts the outage, on a record that may have changed since the copy (a
- * switch just turned off), so it waits for the record read fresh. Writing the record's own
- * numbers into lasting state is the other such act: a read that is not fresh hands none
- * (`freshRecord`), so no reader rewrites what it keeps. Everything else runs on the copy.
+ * The acts a record served not fresh (`kept`) never admits, each by the words its refusal
+ * names it in: each opens something that outlasts the outage or the bad write, on a record
+ * that may have changed since the copy, or in a part the bad write left unread (a switch just
+ * turned off), so it waits for the record read whole. Writing the record's own numbers into
+ * another reader's lasting state is the other such act: a read that is not fresh hands none
+ * (`freshRecord`). Everything else runs on the record served.
  */
 export const FRESH_ONLY = Object.freeze({
   /** An outside client's new authorization (`doors/src/authorize.ts`). */
@@ -239,14 +248,18 @@ export function requireFresh(read: ControlRead, act: FreshAct): void {
   }
 }
 
-const SANDBOX_KEYS: readonly string[] = Object.freeze([
-  "sandbox_runtime_ceiling_s", "sandbox_concurrency_ceiling", "sandbox_renewal_window_s"]);
-/** The record's keys: the gates always; the rest optional. */
-const CONTROL_KEYS: readonly string[] = Object.freeze(["canary", "inbound", "ordinary",
-                                                       "outside"]);
-const CONTROL_OPTIONAL: readonly string[] = Object.freeze([
-  "tiers", "sandbox_runtime_ceiling_s", "sandbox_concurrency_ceiling",
-  "sandbox_renewal_window_s", "signins"]);
+/** The record's key for each of the sandbox's numbers, which it holds all or none of. */
+const SANDBOX_KEYS = Object.freeze({
+  runtime_ceiling_s: "sandbox_runtime_ceiling_s",
+  concurrency_ceiling: "sandbox_concurrency_ceiling",
+  renewal_window_s: "sandbox_renewal_window_s",
+} as const satisfies Record<keyof SandboxCeilings, string>);
+/**
+ * Every key the record may hold but the sandbox's numbers': the gates', which it always holds,
+ * and the optional rest.
+ */
+const KEYS: readonly string[] = Object.freeze(["canary", "inbound", "ordinary", "outside",
+                                               "tiers", "signins"]);
 
 /** The tier numbers exactly, or `invalid`. */
 export function parseTiers(value: unknown): Tiers {
@@ -268,8 +281,8 @@ export function parseTiers(value: unknown): Tiers {
 }
 
 /** The sandbox's three numbers checked: positive whole numbers, the window under the ceiling. */
-export function sandboxCeilings(runtime: unknown, concurrency: unknown,
-                                window: unknown): SandboxCeilings {
+function sandboxCeilings(runtime: unknown, concurrency: unknown,
+                         window: unknown): SandboxCeilings {
   if (!whole(runtime, 1) || !whole(concurrency, 1) || !whole(window, 1) || window >= runtime) {
     throw new Error("the sandbox numbers are positive whole numbers, the renewal window " +
                     "shorter than the runtime ceiling");
@@ -278,57 +291,143 @@ export function sandboxCeilings(runtime: unknown, concurrency: unknown,
                          renewal_window_s: window });
 }
 
+/** The maintenance gate closed to all, as a gate that does not read is. */
+const ADMITS_NONE = Object.freeze({ ordinary: "none", canary: Object.freeze([]) } as const);
+
+/** The record a text serves (`servedOf`), and each part it did not hold readable. */
+export interface Served {
+  readonly control: Control;
+  /** Empty when the record read whole; else each part, or unknown key, that did not read. */
+  readonly unread: readonly string[];
+}
+
+/** The maintenance gate, `ordinary` with its `canary` owners, or undefined when it doesn't read. */
+function maintenanceOf(ordinary: unknown, canary: unknown):
+    Pick<Control, "ordinary" | "canary"> | undefined {
+  return (ordinary === "all" || ordinary === "canary" || ordinary === "none")
+      && Array.isArray(canary) && canary.length <= MAX_CANARY
+    ? { ordinary, canary: Object.freeze(canary.map(principal)) } : undefined;
+}
+
+/** The sandbox's numbers: none when the record holds none of the three, undefined if some. */
+function sandboxOf(value: Record<string, unknown>): SandboxCeilings | null | undefined {
+  const { runtime_ceiling_s: runtime, concurrency_ceiling: concurrency,
+          renewal_window_s: window } = SANDBOX_KEYS;
+  const parts = [value[runtime], value[concurrency], value[window]];
+  return parts.every((part) => part === undefined) ? null
+    : parts.every((part) => part !== undefined) ? sandboxCeilings(parts[0], parts[1], parts[2])
+    : undefined;
+}
+
+/** Each source's sign-in switch by its id, none when the record names none. */
+function signinsOf(signins: unknown): Readonly<Record<string, boolean>> | null | undefined {
+  return signins === undefined ? null
+    : object(signins) && Object.entries(signins).every(([id, on]) => SOURCE_ID.test(id)
+                                                        && typeof on === "boolean")
+    ? Object.freeze({ ...(signins as Record<string, boolean>) }) : undefined;
+}
+
+/**
+ * The record `value` serves, each part read on its own (`servedOf`), or null when it is no
+ * record (not a JSON object).
+ */
+function partsOf(value: unknown, copy: Control | null): Served | null {
+  if (!object(value)) {
+    return null;
+  }
+  const sandboxKeys: readonly string[] = Object.values(SANDBOX_KEYS);
+  const unread = Object.keys(value)
+    .filter((key) => !KEYS.includes(key) && !sandboxKeys.includes(key))
+    .map((key) => `key ${JSON.stringify(key.slice(0, 64))}`);
+  /** The part `read` gives, or `otherwise` when it gives none or throws, the part named unread. */
+  const part = <T>(name: string, read: () => T | undefined, otherwise: T): T => {
+    let got: T | undefined;
+    try {
+      got = read();
+    } catch {
+      got = undefined;
+    }
+    if (got === undefined) {
+      unread.push(name);
+      return otherwise;
+    }
+    return got;
+  };
+  const outside = part("outside", () => value["outside"] === "on" || value["outside"] === "off"
+    ? value["outside"] : undefined, "off" as const);
+  const { ordinary, canary } = part("maintenance",
+                                    () => maintenanceOf(value["ordinary"], value["canary"]),
+                                    ADMITS_NONE);
+  const inbound = part("inbound", () => typeof value["inbound"] === "boolean"
+    ? value["inbound"] : undefined, false);
+  const tiers = part("tiers", () => value["tiers"] === undefined ? null
+    : parseTiers(value["tiers"]), copy?.tiers ?? null);
+  const sandbox = part("sandbox", () => sandboxOf(value), copy?.sandbox ?? null);
+  const signins = part("signins", () => signinsOf(value["signins"]), copy?.signins ?? null);
+  return { control: { outside, ordinary, canary, inbound, tiers, sandbox, signins },
+           unread: Object.freeze(unread) };
+}
+
 /** The record parsed exactly, or null when it is anything else. */
 export function parseControl(value: unknown): Control | null {
-  if (!keyed(value, CONTROL_KEYS, CONTROL_OPTIONAL)) {
-    return null;
-  }
-  const { outside, ordinary, canary, inbound, tiers, signins } = value;
-  if (signins !== undefined && (!object(signins) || !Object.entries(signins).every(([id, on]) =>
-                                  SOURCE_ID.test(id) && typeof on === "boolean"))) {
-    return null;
-  }
-  const sandbox = SANDBOX_KEYS.map((key) => value[key]);
-  if ((outside !== "on" && outside !== "off")
-      || (ordinary !== "all" && ordinary !== "canary" && ordinary !== "none")
-      || typeof inbound !== "boolean" || !Array.isArray(canary) || canary.length > MAX_CANARY
-      || !(sandbox.every((part) => part === undefined)
-           || sandbox.every((part) => part !== undefined))) {
-    return null;
+  const served = partsOf(value, null);
+  return served !== null && served.unread.length === 0 ? served.control : null;
+}
+
+/** The value `text` holds, or undefined when it is longer than `CONTROL_TEXT_MAX` or not JSON. */
+function valueOf(text: string): unknown {
+  if (new TextEncoder().encode(text).byteLength > CONTROL_TEXT_MAX) {
+    return undefined;
   }
   try {
-    return { outside, ordinary, inbound, canary: Object.freeze(canary.map(principal)),
-             tiers: tiers === undefined ? null : parseTiers(tiers),
-             signins: signins === undefined ? null
-               : Object.freeze({ ...(signins as Record<string, boolean>) }),
-             sandbox: sandbox[0] === undefined ? null
-               : sandboxCeilings(sandbox[0], sandbox[1], sandbox[2]) };
+    return JSON.parse(text) as unknown;
   } catch {
-    return null;
+    return undefined;
   }
 }
 
 /**
  * The record from its text, parsed exactly, or null when it is anything else: longer than
- * `CONTROL_TEXT_MAX`, not JSON, or out of shape. Every reader's parser, and the kit's.
+ * `CONTROL_TEXT_MAX`, not JSON, or out of shape. The kit's parser (it writes only a record
+ * read whole) and the binding's.
  */
 export function controlOf(text: string): Control | null {
-  if (new TextEncoder().encode(text).byteLength > CONTROL_TEXT_MAX) {
-    return null;
-  }
-  let value: unknown;
-  try {
-    value = JSON.parse(text);
-  } catch {
-    return null;
-  }
-  return parseControl(value);
+  return parseControl(valueOf(text));
 }
 
 /**
- * The record from its namespace, as read, each well-formed read's text kept in `keeper` and a
- * missing or malformed one dropping it; when the namespace throws, the copy `keeper` holds. Never throws: an outage with no copy
- * is `unreadable`. A keeper that fails is reported and is no copy: a good read stays good.
+ * The record `text` serves, each part read on its own, with the parts it did not hold
+ * readable (none when it reads whole, as `controlOf`); null when it is no record at all:
+ * longer than `CONTROL_TEXT_MAX`, not JSON, or not an object. Every reader's parser.
+ * - **A gate** that does not read as one of its values reads closed: `outside` off, the
+ *   maintenance gate (`ordinary` and its `canary`) admitting none, `inbound` off. So a close
+ *   written beside a bad part always takes effect, and a stale open copy never stands in for
+ *   a gate the operator wrote (Fact 8: a gate that can't be read is never taken as open).
+ * - **Any other part** (the tiers, the sandbox's numbers, the sign-in switches) that does not
+ *   read is `copy`'s, the reader's last good copy (none with none kept): a schema move or a
+ *   typo in one part leaves the rest as they were.
+ * - **A key no reader knows** is named unread and otherwise left.
+ */
+export function servedOf(text: string, copy: Control | null): Served | null {
+  return partsOf(valueOf(text), copy);
+}
+
+/** The record's text for `control`, as `controlOf` reads it back: what a served read keeps. */
+function recordText(control: Control): string {
+  const { outside, ordinary, canary, inbound, tiers, sandbox, signins } = control;
+  return JSON.stringify({
+    outside, ordinary, canary, inbound, ...tiers === null ? {} : { tiers },
+    ...sandbox === null ? {} : Object.fromEntries(Object.entries(SANDBOX_KEYS).map(
+      ([field, key]) => [key, sandbox[field as keyof SandboxCeilings]])),
+    ...signins === null ? {} : { signins } });
+}
+
+/**
+ * The record from its namespace, as read: read whole, its text kept in `keeper`; missing,
+ * the copy dropped; malformed, served a part at a time over the copy (`servedOf`), the record
+ * served kept; a text that is no record, or a namespace that throws, the copy `keeper` holds.
+ * Never throws: with no copy, `malformed` or `unreadable`. A keeper that fails is reported and
+ * is no copy: a good read stays good.
  */
 export async function readControl(store: ControlStore,
                                   keeper: ControlKeeper): Promise<ControlRead> {
@@ -336,41 +435,79 @@ export async function readControl(store: ControlStore,
   try {
     text = await store.get(CONTROL_KEY, { type: "text" });
   } catch (error) {
-    return kept(keeper, error);
+    return copyServed(keeper, { error });
   }
-  const control = text === null ? null : controlOf(text);
-  if (text !== null && control === null) {
-    console.error("the control record is malformed: every gate is closed until it is fixed");
+  if (text === null) {
+    await keep(keeper, null);
+    return { kind: "missing" };
   }
+  const fresh = servedOf(text, null);
+  if (fresh === null) {
+    return copyServed(keeper, null);
+  }
+  if (fresh.unread.length === 0) {
+    await keep(keeper, text);
+    return { kind: "read", control: fresh.control, text };
+  }
+  const copy = await copyOf(keeper);
+  const { control, unread } = servedOf(text, copy?.control ?? null)!;
+  const served = recordText(control);
+  const at = Date.now();
+  await keep(keeper, served);
+  console.error(`the control record is malformed (${unread.join(", ")} unread): its readable ` +
+                "gates apply and its unread gates are closed, its other unread parts " +
+                `${copy === null ? "none, with no copy kept"
+                  : `the copy's, first read at ${new Date(copy.read_at).toISOString()}`}; the ` +
+                "acts that need it fresh are refused until it is mended");
+  return { kind: "kept", control, read_at: copy?.text === served ? copy.read_at : at,
+           malformed: unread };
+}
+
+/** `text` kept in `keeper` (null drops its copy), a keeper that fails reported. */
+async function keep(keeper: ControlKeeper, text: string | null): Promise<void> {
   try {
-    await keeper.keep(control === null ? null : text, Date.now());
+    await keeper.keep(text, Date.now());
   } catch (error) {
     console.error("the control record's last good copy could not be kept", error);
   }
-  return text === null ? { kind: "missing" }
-    : control !== null ? { kind: "read", control, text } : { kind: "malformed" };
 }
 
-/** The read an outage gives: the copy `keeper` holds, or `unreadable`. */
-async function kept(keeper: ControlKeeper, outage: unknown): Promise<ControlRead> {
+/** The copy `keeper` holds and the record it serves, or null with none (or a keeper failing). */
+async function copyOf(keeper: ControlKeeper): Promise<(Kept & { control: Control }) | null> {
   let copy: Kept | null = null;
   try {
     copy = await keeper.kept();
   } catch (error) {
     console.error("the control record's last good copy could not be read", error);
   }
-  const control = copy === null ? null : controlOf(copy.text);
-  if (copy === null || control === null) {
-    console.error("the control record is unreadable and no copy is kept: every gate is closed",
-                  outage);
-    return { kind: "unreadable" };
-  }
-  console.error(`the control record is unreadable: served from the copy first read at ${
-    new Date(copy.read_at).toISOString()}; the acts that need it fresh are refused`, outage);
-  return { kind: "kept", control, read_at: copy.read_at };
+  const control = copy === null ? null : servedOf(copy.text, null)?.control ?? null;
+  return copy === null || control === null ? null : { ...copy, control };
 }
 
-/** The record a read gives the gates: as read, or as kept; null when it gives none. */
+/** What a malformed read names when its text is no record at all. */
+const NO_RECORD = "the record (not a JSON object, or too long)";
+
+/**
+ * The read when the namespace throws (`outage`) or holds a text that is no record (null): the
+ * copy `keeper` holds, served whole, or with none `unreadable` or `malformed`.
+ */
+async function copyServed(keeper: ControlKeeper,
+                          outage: { readonly error: unknown } | null): Promise<ControlRead> {
+  const copy = await copyOf(keeper);
+  const what = outage === null ? `malformed (${NO_RECORD})` : "unreadable";
+  const cause = outage === null ? [] : [outage.error];
+  if (copy === null) {
+    console.error(`the control record is ${what} and no copy is kept: every gate is closed`,
+                  ...cause);
+    return { kind: outage === null ? "malformed" : "unreadable" };
+  }
+  console.error(`the control record is ${what}: served from the copy first read at ${
+    new Date(copy.read_at).toISOString()}; the acts that need it fresh are refused`, ...cause);
+  return { kind: "kept", control: copy.control, read_at: copy.read_at,
+           malformed: outage === null ? [NO_RECORD] : null };
+}
+
+/** The record a read gives the gates: as read, or as served (`kept`); null when it gives none. */
 export function gating(read: ControlRead): Control | null {
   return read.kind === "read" || read.kind === "kept" ? read.control : null;
 }
@@ -396,8 +533,9 @@ export type Gate = "outside" | "owner";
  * Why the record refuses `owner`'s call at `gate` (its refusal's message, the contract's
  * `unavailable`), or null when it admits it.
  * - **outside** (an MCP tool call, an `/api` call, an MCP authorization): only a record read
- *   well formed or kept, with `outside` on, then the maintenance gate. Missing, malformed or
- *   unreadable refuses it: the kill switch is off unless it is provably on.
+ *   whole or served (`kept`), with `outside` on, then the maintenance gate. Missing, or
+ *   malformed or unreadable with no copy, refuses it: the kill switch is off unless it is
+ *   provably on.
  * - **owner** (`/app/api/*`, the owner's sign-in, a run's or the owner's code-mode call): the
  *   maintenance gate alone. With no record at all it is open, so a fresh deployment's owner
  *   can reach their account; a record that is malformed or unreadable with no copy closes it,
@@ -426,8 +564,8 @@ export function closedToAll(control: Control): boolean {
 
 /**
  * The hooks gate (`/hooks/inbound`), before any route is read: `unavailable` when the record
- * is malformed or unreadable, `off` when it is missing or its `inbound` is off, else the
- * record read or kept, by whose maintenance gate the event's owner is then held
+ * is malformed or unreadable with no copy, `off` when it is missing or its `inbound` is off,
+ * else the record read or served, by whose maintenance gate the event's owner is then held
  * (`ordinaryClosed`).
  */
 export function inboundGate(read: ControlRead): Control | "off" | "unavailable" {
@@ -439,11 +577,10 @@ export function inboundGate(read: ControlRead): Control | "off" | "unavailable" 
 /**
  * The record a read hands the owner's object to keep as its one copy (`Binding.control`, its
  * `SqlKeeper`), which its tier numbers and sign-in switches are read from: the text when it
- * read well formed; null when it found none or a malformed one (the object then drops its
- * copy, refuses every run for want of numbers and starts no sign-in); none (`undefined`) when
- * it was not read fresh, so the object keeps its own (`FRESH_ONLY`).
+ * read whole; null when it found none (the object then drops its copy, refuses every run for
+ * want of numbers and starts no sign-in); none (`undefined`) when it was not read fresh,
+ * malformed included, so the object keeps its own (`FRESH_ONLY`).
  */
 export function freshRecord(read: ControlRead): string | null | undefined {
-  return read.kind === "kept" || read.kind === "unreadable" ? undefined
-    : read.kind === "read" ? read.text : null;
+  return read.kind === "read" ? read.text : read.kind === "missing" ? null : undefined;
 }

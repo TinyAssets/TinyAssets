@@ -9,22 +9,15 @@
  *   the doors hold before then reaches nothing.
  * - **The dispatch answered `204`:** done.
  * - **Any other answer, or none** (GitHub down, the token expired or revoked): the failure is
- *   logged and the tick fails, so the Worker's own logs hold it. On the ticks of each hour's
- *   first ten minutes and of its second half's (`:00` and `:30` at this schedule) the founder
- *   is paged directly, when the pager's keys are set: GitHub can open no issue then, and a
- *   page every tick would wake the founder six times an hour for one dead token. The page
- *   is the doors' one way to the pager (`pager.ts`).
+ *   logged and the tick fails, so the Worker's own logs hold it, and the founder is paged
+ *   directly on the clock's paging ticks (`pager.ts` `failTick`): GitHub can open no issue
+ *   then.
  */
 import { DISPATCH, dispatchRequest } from "../../contract/src/canary";
 
 import { namedSecret } from "./config";
 import type { DoorsEnv } from "./env";
-import { pageFounder } from "./pager";
-
-/** Whether the tick at `scheduledTime` pages a failed dispatch: twice an hour. */
-function pages(scheduledTime: number): boolean {
-  return new Date(scheduledTime).getUTCMinutes() % 30 < 10;
-}
+import { failTick } from "./pager";
 
 export async function canaryClock(env: DoorsEnv, scheduledTime: number): Promise<void> {
   const token = namedSecret(env, DISPATCH.token);
@@ -42,14 +35,8 @@ export async function canaryClock(env: DoorsEnv, scheduledTime: number): Promise
   } catch (error) {
     failed = `the dispatch of ${DISPATCH.workflow} reached no answer: ${(error as Error).message}`;
   }
-  if (pages(scheduledTime)) {
-    const paged = await pageFounder(env, {
-      title: "TinyAssets: the platform canary is not running", urgent: false,
-      message: `${failed}. No canary run checks the platform until it is fixed: a 401 or 403 ` +
-               `is the token (renew ${DISPATCH.token}), anything else GitHub.` });
-    if (typeof paged === "object") {
-      failed += `; the page failed too (${paged.failed})`;
-    }
-  }
-  throw new Error(failed);
+  return failTick(env, scheduledTime, failed, {
+    title: "TinyAssets: the platform canary is not running", urgent: false,
+    message: `${failed}. No canary run checks the platform until it is fixed: a 401 or 403 ` +
+             `is the token (renew ${DISPATCH.token}), anything else GitHub.` });
 }

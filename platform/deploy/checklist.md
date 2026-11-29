@@ -541,10 +541,21 @@ It never counts as "absent".
   KV itself, never through the doors, so `outside=off`, the kill switch, works when they
   don't. A missing or malformed record is shown as it is; `replace` gives the whole record.
   **A kill flipped while KV is down reaches no kept copy.** While KV can't be read, each reader
-  serves the copy it last read well formed (the doors' per-location cache, the owner's and the
+  serves the copy it last served (the doors' per-location cache, the owner's and the
   sandbox's objects' own row), `outside=on` included, until KV answers again; the mode's own
   read and write go to KV, so they fail too. The kill that needs no KV is the edge kill,
   next; mode `handback` reads its route record from KV too.
+  **A record no reader takes whole** (written outside this mode: the dashboard's KV editor,
+  wrangler, another Worker; or one whose shape a deploy moved) is read a part at a time: each
+  gate it holds readable applies, so a kill flip beside a typo still kills; a gate it holds
+  unreadable is closed; each other part is each reader's copy's. A text that is not JSON holds
+  no gate to read, so each reader serves its copy whole, as in an outage: kill with this mode
+  or the edge kill, never by hand. Either way new authorizations, first sign-ins, new API keys
+  and vendor sign-ins wait, and the doors' clock fails its ticks and pages you twice an hour,
+  until `replace` mends it. **A change to the record's shape** writes the record in its new
+  shape first (`replace`, from the tree that moves it), then deploys: meanwhile the readers
+  before it serve their copies' moved part, and the deploy's plan stops on a record its
+  readers would not take whole.
 - **The edge kill: mode `edge`, or a rule's switch in the dashboard.** Two WAF custom rules on
   the zone, each a Block, which Cloudflare runs before any Worker, so they stop requests while
   the doors, KV, the Durable Objects and GitHub are all down. `TinyAssets kill: outside`
