@@ -88,6 +88,7 @@ import { policyDigest } from "../../contract/src/policy-document";
 import type { Policy } from "./policy";
 import { agentId, codePoints, utf8Bytes } from "../../contract/src/text";
 import { type Call, type LiveSession, type ObjectReads, proven } from "./door";
+import { clientGone } from "./client-gone";
 import type { Keys } from "./keys";
 import type { Notices } from "./notices";
 import type { Launcher } from "./launch";
@@ -650,24 +651,6 @@ export interface GrantsDoorNeeds extends Pick<ObjectReads, "storage"> {
   readonly notices: Pick<Notices, "forgetSandbox">;
 }
 
-/** What `clientGone` reaches: the keys, the ledger's key agents, the notices. */
-export interface ClientGoneNeeds {
-  readonly keys: Pick<Keys, "revoked">;
-  readonly ledger: { removeKeyAgents(client: string, now: number): unknown };
-  readonly notices: Pick<Notices, "forgetSandbox">;
-}
-
-/**
- * In the caller's unit: what goes with an outside client wherever it is revoked, the owner's
- * revoke (`revokedWith`) and a restore's fence (`restore.ts` `fence`) alike: the key it is,
- * revoked, with that key's agent, and every notice of its sandbox, which has ended
- * (`Notices.forgetSandbox`). Each caller adds only what is its own.
- */
-export function clientGone(o: ClientGoneNeeds, client: string, now: number): void {
-  o.keys.revoked(client, Math.floor(now));
-  o.ledger.removeKeyAgents(client, now);
-  o.notices.forgetSandbox(client);
-}
 
 /**
  * A grant change ends what its client set going: its agents' open wakes and

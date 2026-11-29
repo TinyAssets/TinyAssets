@@ -135,7 +135,7 @@ import type { Egress } from "./egress";
 import type { OwnerEnv } from "./env";
 import type { Files } from "./files";
 import type { Inbound } from "./inbound";
-import { clientGone } from "./grants";
+import { clientGone } from "./client-gone";
 import type { Keys } from "./keys";
 import type { Notices } from "./notices";
 import type { Launcher } from "./launch";
