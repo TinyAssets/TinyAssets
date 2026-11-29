@@ -202,9 +202,11 @@ run's secret". Both need a run live at a device, which only PL5 makes:
 - [ ] The commands down the link (launch, cancel, the sign-in check), each with its caller
   (`untangle/device-runner`).
 
-- [ ] The desktop app's side of the pairing: it asks on its first-party token, opens
+- [x] The desktop app's side of the pairing: it asks on its first-party token, opens
   `verification_uri_complete`, polls at `interval`, keeps the device key in the app's keychain
-  (`safeStorage`) and its socket with a 30 s ping (`untangle/desktop-pairing`).
+  (`safeStorage`) and its socket with a 30 s ping (`untangle/desktop-pairing`). Done in
+  `desktop-pairing.md`, which also has `/device` close a refused key's socket `4401` and take
+  Chromium's `null` origin.
 
 ## How it was proved
 

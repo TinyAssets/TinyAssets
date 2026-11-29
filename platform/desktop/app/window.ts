@@ -17,7 +17,8 @@ import {
 } from "electron";
 
 import { APP_RESOURCE } from "../../contract/src/identity.ts";
-import { Owner, Refused } from "./account.ts";
+import { type Owner, Refused } from "./account.ts";
+import { type Pairing, PairingFailed, type PairingView } from "./pairing.ts";
 import { SignInFailed } from "./signin.ts";
 
 const HERE = import.meta.dirname;
@@ -42,16 +43,16 @@ function servePage(): void {
   });
 }
 
-/** What the window shows, as its page reads it (`page/window.js`). */
-export type View =
+/** What the window shows, as its page reads it (`page/window.js`): this computer's pairing too. */
+export type View = { readonly device: PairingView } & (
   | { readonly kind: "signed-out"; readonly kept: boolean; readonly said: string | null }
   | { readonly kind: "signing-in"; readonly kept: boolean }
   | { readonly kind: "signed-in"; readonly kept: boolean; readonly said: string | null;
-      readonly account: unknown; readonly runs: unknown };
+      readonly account: unknown; readonly runs: unknown });
 
 /** The words a failure is shown in: the doors' or the sign-in's own, else the network's. */
 function said(error: unknown): string {
-  if (error instanceof SignInFailed) {
+  if (error instanceof SignInFailed || error instanceof PairingFailed) {
     return error.message;
   }
   if (error instanceof Refused) {
@@ -74,7 +75,7 @@ function lockDown(): void {
   session.defaultSession.setPermissionCheckHandler(() => false);
 }
 
-export async function openWindow(owner: Owner): Promise<BrowserWindow> {
+export async function openWindow(owner: Owner, pairing: Pairing): Promise<BrowserWindow> {
   servePage();
   lockDown();
   const window = new BrowserWindow({
@@ -91,28 +92,30 @@ export async function openWindow(owner: Owner): Promise<BrowserWindow> {
 
   const view = async (): Promise<View> => {
     const shown = failure;
+    const device = pairing.view;
     if (owner.signingIn) {
-      return { kind: "signing-in", kept: owner.kept };
+      return { device, kind: "signing-in", kept: owner.kept };
     }
     if (owner.signedIn) {
       try {
         const [account, runs] = await Promise.all([owner.read("account"), owner.read("runs")]);
-        return { kind: "signed-in", kept: owner.kept, said: shown, account, runs };
+        return { device, kind: "signed-in", kept: owner.kept, said: shown, account, runs };
       } catch (error) {
         if (!owner.signedIn) {
-          return { kind: "signed-out", kept: owner.kept, said: said(error) };
+          return { device, kind: "signed-out", kept: owner.kept, said: said(error) };
         }
-        return { kind: "signed-in", kept: owner.kept, said: said(error), account: null,
+        return { device, kind: "signed-in", kept: owner.kept, said: said(error), account: null,
                  runs: null };
       }
     }
-    return { kind: "signed-out", kept: owner.kept, said: shown };
+    return { device, kind: "signed-out", kept: owner.kept, said: shown };
   };
   const changed = () => {
     if (!window.isDestroyed()) {
       window.webContents.send("desktop:changed");
     }
   };
+  pairing.on("changed", changed);
   /** A call from anything but this window's own page is refused. */
   const ours = (event: IpcMainInvokeEvent): void => {
     if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame
@@ -137,13 +140,36 @@ export async function openWindow(owner: Owner): Promise<BrowserWindow> {
     ours(event);
     owner.cancel();
   });
+  // Signing out unpairs this computer first: what the sign-in paired leaves with it.
   ipcMain.handle("desktop:sign-out", async (event) => {
     ours(event);
     failure = null;
     try {
+      await pairing.unpair();
       await owner.signOut();
     } catch (error) {
       failure = `You are still signed in. ${said(error)}`;
+    }
+    changed();
+  });
+  ipcMain.handle("desktop:pair", (event) => {
+    ours(event);
+    failure = null;
+    pairing.pair().catch((error: unknown) => {
+      failure = said(error);
+    }).finally(changed);
+  });
+  ipcMain.handle("desktop:cancel-pairing", (event) => {
+    ours(event);
+    pairing.cancel();
+  });
+  ipcMain.handle("desktop:unpair", async (event) => {
+    ours(event);
+    failure = null;
+    try {
+      await pairing.unpair();
+    } catch (error) {
+      failure = `This computer is still paired. ${said(error)}`;
     }
     changed();
   });

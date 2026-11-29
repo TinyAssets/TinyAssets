@@ -5,5 +5,7 @@
 const { app, BrowserWindow } = require("electron");
 
 app.whenReady().then(() => {
-  new BrowserWindow({ width: 800, height: 600 }).loadURL("about:blank");
+  // Held to its size: with no display, a window is laid out at the headless screen's, 1x1.
+  new BrowserWindow({ width: 800, height: 600, minWidth: 800, minHeight: 600 })
+    .loadURL("about:blank");
 });
