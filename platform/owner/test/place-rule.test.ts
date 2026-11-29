@@ -175,11 +175,22 @@ describe("the owner's metered choices", () => {
     expect(await settle("fallback")).toMatchObject({ credential: "api_key" });
     expect(await settle("pinned")).toMatchObject({ credential: "api_key" });
     await claudePlan(r);
+    // Its unattended runs are a kind of their own (`#pick` decides each apart): their first,
+    // on the plan, moved from no run of theirs, so it tells nothing.
+    await r.stub.agentRun(r.bind(), { agent: "fallback", input: "brief", cron: "0 7 * * *" });
+    await r.sql("UPDATE run_schedules SET next_at = ?", Date.now() / 1000 - 1);
+    await r.stub.fileMkdir(r.bind(), { path: `/workspace/d-${crypto.randomUUID()}`,
+                                       expected_etag: null });
+    await drainDue(r.stub);
+    const scheduled = await startOf(r.stub, (await recorder(r.stub)).starts.at(-1)!.run);
+    expect(scheduled).toMatchObject({ agent: "fallback", engine: "claude-code" });
+    await r.stub.runEvents(runnerBinding(r, scheduled), { frames: [], end: { exit_code: 0 } });
+    expect(await told(r, SOURCE_MOVED)).toEqual([]);
     expect(await settle("fallback")).toMatchObject({ engine: "claude-code",
                                                      credential: "vendor_login" });
     expect(await settle("pinned")).toMatchObject({ credential: "api_key" });
     expect(await told(r, SOURCE_MOVED)).toEqual([
-      "Your fallback agent now runs on your claude-code plan, in your sandbox."]);
+      "fallback (attended): its runs now run on your claude-code plan, in your sandbox."]);
     // Told once while kept, not at every run.
     await settle("fallback");
     expect(await told(r, SOURCE_MOVED)).toHaveLength(1);
@@ -473,5 +484,27 @@ describe("the owner's places", () => {
     await lanePass(r);
     expect((await recorder(r.stub)).starts.filter((one) => one.agent === "desk"))
       .toHaveLength(1);
+  });
+});
+
+describe("a vendor's limit", () => {
+  it("tells an outside client's sandbox's apart from the owner's own, as each is held",
+     async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", { engine: "auto", scopes: [] });
+    const client = await fullClient(r);
+    await r.connect("sk-good");
+    await meteredFallback(r.stub, r.bind());
+    // Claude Code's own report of the vendor's rate limit (`sources.test.ts`), no reset.
+    const limited = { seq: 1, at: 1, event: { type: "assistant", message: { content: [] },
+                                              error: "rate_limit" } };
+    const theirs = await clientRun(r, client, "c-1");
+    expect(theirs).toMatchObject({ engine: "claude-code", credential: "api_key" });
+    await r.stub.runEvents(runnerBinding(r, await startOf(r.stub, theirs.run_id)),
+                           { frames: [limited], end: { exit_code: 1 } });
+    const { start } = await ownerRun(r.stub, r.bind());
+    await r.stub.runEvents(runnerBinding(r, start), { frames: [limited], end: { exit_code: 1 } });
+    expect((await told(r, "vendor_limit")).map((detail) => detail.split(": ")[0]).sort())
+      .toEqual(["main", `main (in ${MUSE.client}'s sandbox)`]);
   });
 });

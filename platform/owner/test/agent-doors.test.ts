@@ -15,7 +15,7 @@ import { AGENTS_DIR, GOALS_DIR, within } from "../../contract/src/paths";
 import { AGENTS_OWNER_ONLY } from "../src/paths";
 import { MCP, MUSE, rig as ledgerRig, signedIn } from "./ledger-support";
 import { ALL_SCOPES } from "./runs-support";
-import { admittedOwner, failure, OPEN_RECORD } from "./support";
+import { admittedOwner, failure, gateFor, OPEN_RECORD, spaceOf } from "./support";
 
 const bytes = (text: string) => new TextEncoder().encode(text);
 /** A Claude client, apart from Muse's. */
@@ -326,6 +326,56 @@ describe("the owner's agent definitions", () => {
     // Characters, not bytes: 4,096 two-byte letters fit.
     await write("é".repeat(4096));
     expect(await told(CLAUDE)).toHaveLength(4096);
+    expect(await cuts()).toEqual([]);
+  });
+
+  it("tell the owner nothing of a version a write replaced while its read was out, and let " +
+     "a version's notice go at the write or removal of its file", async () => {
+    const r = await ledgerRig();
+    const CLAUDE = r.bind(CLAUDE_CLIENT, { vendor: { id: "claude", verified: true } });
+    const told = async () => (await r.stub.instructionsRead(CLAUDE)).instructions;
+    const cuts = async () => (await r.stub.noticeList(r.bind(null))).notices
+      .filter((notice) => notice.type === INSTRUCTIONS_CUT).map((notice) => notice.detail);
+    const instructions = `${AGENTS_DIR}/main/AGENTS.md`;
+    const write = async (content: string) => {
+      const etag = (await r.stub.fileStat(r.bind(null), { path: instructions })).entry!.etag;
+      await r.stub.fileWrite(r.session(null), { path: instructions, expected_etag: etag,
+                                                content });
+    };
+    // Past Claude Code's cut, and past an inline file, so its read leaves the unit.
+    await write(`# Mine\n\n${"Detail. ".repeat(600)}`);
+    expect(await told()).toHaveLength(4808);
+    expect(await cuts()).toHaveLength(1);
+    // A write of the file lets its version's notice go, before any read of the new one.
+    await write(`# Mine\n\n${"Detail. ".repeat(601)}`);
+    expect(await cuts()).toEqual([]);
+    // A read held at the files plane while a write lands: its late unit tells nothing.
+    const files = gateFor(env.FILES_GATE, await spaceOf(r.stub));
+    await files.arm("getChunks", { hold: "before" });
+    const reading = told();
+    try {
+      await files.held("getChunks");
+      await write("Short now.");
+    } finally {
+      await files.release("getChunks");
+    }
+    expect(await reading).toHaveLength(4816);
+    expect(await cuts()).toEqual([]);
+    // The file removed, as with its agent's: a version's notice goes with it.
+    await write(`# Mine\n\n${"Detail. ".repeat(600)}`);
+    expect(await told()).toHaveLength(4808);
+    expect(await cuts()).toHaveLength(1);
+    await r.stub.fileRemove(r.session(null), { path: instructions, expected_etag: null,
+                                               recursive: false });
+    expect(await cuts()).toEqual([]);
+    // Claude disconnected: no app the owner connected cuts it, so the next read lets it go.
+    await r.stub.fileWrite(r.session(null), { path: instructions, expected_etag: "",
+                                              content: `# Mine\n\n${"Detail. ".repeat(600)}` });
+    expect(await told()).toHaveLength(4808);
+    expect(await cuts()).toHaveLength(1);
+    await r.stub.grantRevoke(r.bind(null), { client: CLAUDE_CLIENT.client });
+    const CHATGPT = r.bind(MUSE, { vendor: { id: "chatgpt", verified: true } });
+    expect((await r.stub.instructionsRead(CHATGPT)).instructions).toHaveLength(4808);
     expect(await cuts()).toEqual([]);
   });
 

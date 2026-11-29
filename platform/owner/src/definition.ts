@@ -22,13 +22,14 @@
 import { actingAgent, type ConnectedApp, may, servedProfile } from "./authority";
 import { clock } from "./clock";
 import type { Account, Door, DoorUnits } from "./door";
-import type { Content, Entry, Files } from "./files";
+import type { Content, Entry, FileReaction, Files } from "./files";
 import { DEFINITION_UNITS, ownerSlots } from "./holds";
 import type { Notices } from "./notices";
 import {
   AGENT_FILES, agentPath, type ServedDefinition, type ServedSkill, skillUnion,
 } from "../../contract/src/agent-definition";
 import { appList, cutsPassed } from "../../contract/src/apps";
+import { AGENTS_DIR } from "../../contract/src/paths";
 import { profileInstructions } from "../../contract/src/doors";
 import { DEFINITION_BYTES_MAX, MAX_LIST } from "../../contract/src/limits";
 import { Refusal } from "../../contract/src/refusal";
@@ -90,7 +91,9 @@ export const INSTRUCTIONS_UNSERVED = "instructions_unserved";
  * The subject of `entry`'s notices: its path. A version is a state of it that never comes
  * back, so each is told once, a newer one in an older one's place (`Notices.state`), and each
  * read of the file lets go of a notice of any other version, or of a file gone
- * (`instructionsPinned`): a newer version still unserved or cut is told again at its read.
+ * (`instructionsPinned`), as does each write or removal of it (`instructionsReaction`): a
+ * newer version still unserved or cut is told again at its read. A late unit tells nothing of
+ * a version no longer the file's (`stillThe`).
  */
 const ofPath = (entry: Pick<Entry, "path">) => `${entry.path} (version `;
 
@@ -171,6 +174,33 @@ function instructionsPinned(o: InstructionsDoorNeeds, account: Account):
   return o.files.open(entry.path);
 }
 
+/**
+ * In a unit after the read: whether `entry` is still its path's version, so a read that
+ * crossed a newer write tells nothing of the version it read.
+ */
+function stillThe(o: InstructionsDoorNeeds, entry: Pick<Entry, "path" | "version">): boolean {
+  return o.files.stat(entry.path)?.version === entry.version;
+}
+
+/**
+ * The files' reaction (`FileReaction`): an agent's definition file written or removed (the
+ * agent's own removal among it) lets go of its instructions' notices, of a version it no
+ * longer is.
+ */
+export function instructionsReaction(notices: Pick<Notices, "state">): FileReaction {
+  return (path, _present, now) => {
+    const [agent, file, ...below] = path.startsWith(`${AGENTS_DIR}/`)
+      ? path.slice(AGENTS_DIR.length + 1).split("/") : [];
+    // A definition file, the only ones a profile can name (`profileInstructions`).
+    if (agent !== undefined && file !== undefined && below.length === 0
+        && (Object.values(AGENT_FILES) as string[]).includes(file)) {
+      for (const type of INSTRUCTIONS_NOTICES) {
+        notices.state(type, ofPath({ path }), null, now);
+      }
+    }
+  };
+}
+
 /** `bytes` as UTF-8 text, a BOM kept (instructions are served as stored); null when not UTF-8. */
 function utf8OrNull(bytes: Uint8Array): string | null {
   try {
@@ -200,19 +230,24 @@ export const definitionDoors = Object.freeze({
       o.files.range(pinned.chunks ?? [], 0, pinned.entry.size));
     const text = utf8OrNull(bytes);
     if (text !== null) {
-      // A unit only for a file past some app's cut, never one on every connection.
+      // A unit only for a file past some app's cut, never one on every connection; no app
+      // the owner connected cutting it lets its notice go.
       if (cutsPassed(text, appList()).length > 0) {
         await o.door(() => {
-          const notice = cutNotice(o, pinned.entry, text);
-          if (notice !== null) {
-            o.notices.state(INSTRUCTIONS_CUT, ofPath(pinned.entry), notice, clock());
+          if (stillThe(o, pinned.entry)) {
+            o.notices.state(INSTRUCTIONS_CUT, ofPath(pinned.entry),
+                            cutNotice(o, pinned.entry, text), clock());
           }
         });
       }
       return { instructions: text };
     }
-    await o.door(() => o.notices.state(INSTRUCTIONS_UNSERVED, ofPath(pinned.entry),
-                                       unserved(pinned.entry, "is not UTF-8 text"), clock()));
+    await o.door(() => {
+      if (stillThe(o, pinned.entry)) {
+        o.notices.state(INSTRUCTIONS_UNSERVED, ofPath(pinned.entry),
+                        unserved(pinned.entry, "is not UTF-8 text"), clock());
+      }
+    });
     return { instructions: null };
   },
   /**

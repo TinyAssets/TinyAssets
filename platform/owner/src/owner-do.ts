@@ -156,7 +156,7 @@ import {
 import { type OwnerStorage, WriteGate } from "./gate";
 import { Grants, grantsDoors } from "./grants";
 import { codemodeDoors } from "./codemode";
-import { definitionDoors } from "./definition";
+import { definitionDoors, instructionsReaction } from "./definition";
 import {
   actorOf, Ledger, ledgerDoors, registrant, RUN_NO_MAILBOX,
 } from "./ledger";
@@ -375,6 +375,7 @@ export function ownerStores(units: Units, env: OwnerEnv, id: DurableObjectId) {
     ledger.agentFiles,
     policy.agentFiles,
     placeRung(storage),
+    instructionsReaction(notices),
     syncIgnoreReaction({ policy, notices, grants, files,
                          agentsAt: (epoch, most) => agentsAt(storage, epoch, most) }),
   ]);

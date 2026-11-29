@@ -73,10 +73,10 @@ need a delete on every way a card ends, in three modules: a hidden link each.
      two change-log lines, once an event, each of which already writes its own unit.
    - **A state that holds** (`Notices.state`): the model an agent's runs are given, a model
      no entry ranks, a preference unmet, why a run waits, servers or commands left out of an
-     agent's runs, files the sandbox cannot sync, a version of the instructions an app cuts, a
-     connection's listing. Each is read where it is decided, often at every run, so a repeat
-     is no news. One notice is kept a type and subject (the agent, the model, the path, the
-     connection, a prefix of the detail): the same state again writes nothing and keeps its
+     agent's runs, a version of the instructions an app cuts, a connection's listing. Each is
+     read where it is decided, often at every run, so a repeat is no news. One notice is kept a
+     type and subject (the agent's runs of a kind, the path, the connection, a prefix of the
+     detail): the same state again writes nothing and keeps its
      first date; another state takes its place, newest; and a state read gone lets its notice
      go, so it is told again when it comes back (PagerDuty's resolve, Android's `cancel`). Its
      writes are bounded by the state's changes, not by the runs that read it. The clear is
@@ -93,30 +93,38 @@ need a delete on every way a card ends, in three modules: a hidden link each.
      that moves A to B and back to A keeps A's first notice, dated before B's, so Home reads B
      as the newer: a subject's one row is what says which state holds.
 
-   **Every keyed notice, its kind, and what bounds its writes.**
+   **Every keyed notice against the three rules** (review 6104188768's sweep):
+   - **(a) Subject:** the full key of what decides it, matched to the code that decides it.
+   - **(b) Words:** true for how its kind dates. A state keeps its first date; an event is dated at its latest occurrence.
+   - **(c) Late units:** no late unit tells a superseded value over a current one.
 
-   | Notice (`owner/src/`) | Kind | Subject or key | A write when |
-   |---|---|---|---|
-   | `model_chosen` (`runs.ts` `open`) | state | the agent's runs of a kind (`runsOf`) | its model, source or place moves, or its agent.json names a model (gone) |
-   | `preference_unmet` (`runs.ts` `choose`) | state | the agent's runs of a kind | what it names and what it runs on move, or the preference is met (gone) |
-   | `model_unranked` (`choose`) | state | the agent's runs of a kind, the model in its words | `auto` gives it another unranked model, or a ranked one, or its agent names its own (gone) |
-   | `place_waiting` (`choose`) | state | the agent's runs of a kind | why its run waits moves, or a run is placed (gone) |
-   | `sync_unnamed` (`runs.ts` `events`) | state | the agent | first reported; the VM never reports its end, so it is let go only by the ring, and its words say what a run found, as of its date (owed below) |
-   | `mcp_server_dropped` (`launch.ts` `#admit`) | state | the agent | the reasons, joined, move, or a run starts with none left out (gone) |
-   | `definition_command_dropped` (`#ownCommands`) | state | the agent | the files and codes, joined, move, or a run starts with none left out (gone) |
-   | `instructions_unserved`, `instructions_cut` (`definition.ts`) | state | the file's path | a new version is unserved or cut; each read lets go of another version's notice, or of a file gone (`Notices.outdated`), in the unit it already had |
-   | `connection_listing_unmatched`, `connection_models_limit` (`connections.ts`) | state | the connection | the read's outcome moves; a failed read says neither |
-   | `run_refused` (runner's, `runs.ts`; the lane's, `launch.ts`), `mail_refused`, `mail_reply_refused` | event | agent, code | each refusal |
-   | `vendor_limit` (`runs.ts`) | event | agent, engine, credential | a run's first batch meeting the limit, and a later batch stating the reset |
-   | `source_moved` (`runs.ts`) | event | agent, plan, place | a run on a plan its last placed run was not on (`before`) |
-   | `signin_required` (`launch.ts`), `signin_lapsed` (`signins.ts`), `signin_unchecked` (`runs.ts`) | event | agent, engine, sandbox | a start refused for it, a lapse reported (only a change), a sign-in let go at the object's start |
-   | `action_request`, `policy_proposal`, `agent_registration`, `held_request_evicted` | event | asker, act | a card filed, a card let go |
-   | `agent_gone` (`policy.ts`), `sync_ignore_changed` (`files.ts`) | event | agent, clauses; writer, clauses | the agent goes; the list is written |
-   | `egress_overspent` (`egress.ts`) | event | connection | a model call billed past its hold |
+   | Notice (`owner/src/`) | Kind | (a) Subject, and what decides it | (b) Words, as dated | (c) Late units | A write when |
+   |---|---|---|---|---|---|
+   | `model_chosen` (`runs.ts` `open`) | state | the agent's runs of a kind (`runsOf`: agent, attended or unattended, an outside client's sandbox), as `#pick` takes `unattended` and `origin`. Its other inputs are the agent's file and the owner's ranking and policy, which move the state when they change. A conversation's `warm_first` only orders the owner's computers, each worded "your computer" (`placeWords`) | "its runs are given ...": true while it holds | told in `open`'s own unit, with the pick | its model, source or place moves, or its agent.json names a model (gone) |
+   | `preference_unmet` (`choose`) | state | the same | "its agent.json names ..., so it runs ...": true while it holds | `choose`'s unit | what it names and what it runs on move, or the preference is met (gone) |
+   | `model_unranked` (`choose`) | state | the same, the model in its words | "its runs are given <model> ...: no entry ranks it": true while it holds | `choose`'s unit | `auto` gives it another unranked model, or a ranked one, or its agent names its own (gone) |
+   | `place_waiting` (`choose`) | state | the same | "waits for a place that can run it: ...": true while no place can. Round 3 left it standing on a wait for room (a computer busy, the tier's sandboxes), where a place exists; such a wait now lets it go (round 4, the sweep) | `choose`'s unit | why its run waits moves, a run is placed, or it waits only for room (gone) |
+   | `source_moved` (`open`) | event | the agent's runs of a kind and the plan. Round 3 read `before` from the agent's last run of any kind, so an attended plan run after an unattended key run told it at every flip. It now reads the last run of the same kind (round 4, the sweep) | "its runs now run on your <plan> plan": dated at the move | `open`'s unit | a run on a plan the last run of its kind was not on |
+   | `mcp_server_dropped` (`launch.ts` `#admit`) | state | the agent: `agentServers` reads its `mcp.json` and the owner's egress policy, for every kind and sandbox | "servers ... are left out of its runs: <reasons>": true while it holds | the admission's unit, the run's own read | the reasons move, or a run starts with none left out (gone) |
+   | `definition_command_dropped` (`#ownCommands`) | state | the agent and an outside client's sandbox, as `ruleOn` holds a rule to its client. Round 3 keyed it on the agent alone (round 4, the sweep) | "commands its files start are left out ...": true while it holds | the admission's unit | the files and codes move, or a run starts with none left out (gone) |
+   | `instructions_unserved`, `instructions_cut` (`definition.ts`) | state | the file's path and version. The cut also depends on the apps the owner connected, which its words name | "<path> (version N) ...": true of that version, and let go once the path is another version, at its read (`outdated`) or its write or removal (`instructionsReaction`, round 4). A cut that no connected app makes any more is let go at the read (round 4) | a read whose unit comes after a newer write tells nothing (`stillThe`, round 4) | a new version is unserved or cut, or the read finds it fits (gone) |
+   | `connection_listing_unmatched`, `connection_models_limit` (`connections.ts`) | state | the connection, whose models read decides it | "its vendor lists it none ...": true while it holds | `#modelsRead` applies its own read in its unit | the read's outcome moves; a failed read says neither |
+   | `sync_unnamed` (`runs.ts` `events`) | event (round 4) | the agent, the run's own row | "as of this notice's date, a run found ...; if you have since, this is past": dated at the latest finding batch | the batch's unit | each batch that finds such names |
+   | `vendor_limit` (`runs.ts` `events`) | event | the agent, its sandbox, engine and credential: `#hold` holds a sandbox's schedules. Round 3 keyed it without the sandbox, so a client's limit with no reset took the owner's reset's place (round 4) | "Where the vendor stated its reset, it is beside this notice ...": dated at the latest batch that met or stated it | the batch's unit | a run's first batch meeting the limit, and a later batch stating the reset |
+   | `run_refused` (runner's, `runs.ts`; the lane's, `launch.ts`), `mail_refused`, `mail_reply_refused` | event | agent, code: each refusal is the run's, mail's or reply's own | "was refused ... (<code>)": dated at the newest refusal | each refusal's own unit | each refusal |
+   | `signin_required` (`launch.ts`), `signin_lapsed` (`signins.ts`), `signin_unchecked` (`runs.ts`) | event | agent, engine, sandbox; engine, sandbox; engine: each as its start, report or object start decides | "sign in ...": dated at the latest refusal, lapse or let-go | each in the unit of its answer, report or start | a start refused for it, a lapse reported (only a change), a sign-in let go at the object's start |
+   | `action_request`, `policy_proposal`, `agent_registration`, `held_request_evicted` | event | asker, act; asker; none; asker | "asks to ...": dated at the newest card | the filing's unit | a card filed, a card let go |
+   | `agent_gone` (`policy.ts`), `sync_ignore_changed` (`files.ts`) | event | agent, clauses; writer, clauses | dated at the latest going or write | the write's unit | the agent goes; the list is written |
+   | `egress_overspent` (`egress.ts`) | event | the connection | dated at the latest bill | the settle's unit | a model call billed past its hold |
 
    A state is read only at its own decision (a run's open or placement, its start, a read of
    the instructions, a connection's models read), each a read when nothing moved: as `once`
    read before.
+
+   **Left, by rule (a):** an instructions notice for a file that no profile names any more.
+   Profiles are the platform's (`profiles.json`, a grant's profile), not a write of the
+   owner's, so nothing in the object marks the switch. The notice stays true of its version and
+   its file, and it goes at that file's next write or removal, or by the ring.
 
    **A run's placement states are kept per kind of run** (review 6103942433's Important 1 and
    nit). `choose` decides an agent's attended and unattended runs apart, and an outside
@@ -134,11 +142,14 @@ need a delete on every way a card ends, in three modules: a hidden link each.
    version still unserved or cut is told again at its read, and one that fits leaves none
    (`agent-doors.test.ts`).
 
-   **`sync_unnamed` says what a run found, as of its date.** The VM reports names that are not
-   UTF-8 and never their end, so its notice is not let go but by the ring. Its words are past
-   tense: `<agent>: as of this notice's date, a run found files or folders in its sandbox whose
-   names are not UTF-8, ... and if you have since, this is past.` Owed below: the sync's own
-   report of how many it found, zero included, would let it go.
+   **`sync_unnamed` is the event its words describe** (review 6104188768's Important). Round
+   3 kept it a state, with past-tense words dated at its first finding. So names found on day
+   1, renamed on day 2, then others found on day 3 wrote nothing, and the notice read as past.
+   It is now an event (`once`), dated at each batch that finds such names: `<agent>: as of
+   this notice's date, a run found files or folders in its sandbox whose names are not UTF-8,
+   ... and if you have since, this is past.` That is one write a finding batch.
+   `runs.test.ts` finds them at two runs and reads one notice, at the second. Owed below: the
+   sync's own report of how many names it found, zero included, would make it a state.
 2. **The seven are keyed on data**, each an event (`once`):
    - `action_request`: `<agent or "an outside agent"> asks to <act>: allow or deny it under
      Waiting for you, on Home`. It is keyed on the asker and a closed act (`ACTS`). The door left
@@ -155,9 +166,10 @@ need a delete on every way a card ends, in three modules: a hidden link each.
      refusal's words. With no notice naming an app page, the app's `linked` (which made a
      notice's app links into links) had nothing to link, so it is gone, and `app.e2e.mjs`
      opens each card's page at the address its asker is handed.
-   - `vendor_limit`: one notice an agent, engine record and credential kind. Its words say
-     what `#hold` does (review 6103679726's Important 2: round 1's said each schedule showed
-     the reset as its next run, but a cron next runs at its first time after it, and a run no
+   - `vendor_limit`: one notice an agent, its sandbox, engine record and credential kind
+     (round 4: `#hold` holds a sandbox's schedules). Its words say what `#hold` does
+     (review 6103679726's Important 2: round 1's said each schedule showed the reset as its
+     next run, but a cron next runs at its first time after it, and a run no
      schedule started has none): `Where the vendor stated its reset, it is beside this notice:
      none of its scheduled runs starts before it, a repeating one next at its first time after
      it. Where it stated none, its repeating schedules wait until one of its runs is served
@@ -193,7 +205,7 @@ writes that tell it; the ring (`NOTICES_KEPT`) still bounds the whole.
 | `action_request` | asker (an agent, or "an outside agent"), act | (agents + 1) × acts |
 | `policy_proposal` | the proposer's kind | 2 |
 | `agent_registration` | none | 1 |
-| `vendor_limit` | agent, engine record, credential kind | agents × engines × 2 |
+| `vendor_limit` | agent, its sandbox (the owner's or a client's), engine record, credential kind | agents × (clients + 1) × engines × 2 |
 | `signin_required` | agent, engine record, sandbox (the owner's or a client's) | agents × engines × (clients + 1) |
 | `signin_lapsed` | engine record, sandbox | engines × (clients + 1) |
 | `agent_gone` | agent, closed clauses, the owner's place names | agents × the owner's own policies |
@@ -211,9 +223,9 @@ writes that tell it; the ring (`NOTICES_KEPT`) still bounds the whole.
 
 ## Owed
 
-- [ ] `sync_unnamed` is let go when a sync finds every name UTF-8: the runner's sync report
-  says how many names it could not sync, zero included, so the owner's object reads the
-  state's end (`fix/sync-unnamed-clear`).
+- [ ] `sync_unnamed` becomes a state, let go when a sync finds every name UTF-8: the
+  runner's sync report says how many names it could not sync, zero included, so the owner's
+  object reads the state's end (`fix/sync-unnamed-clear`).
 
 ## Rejected
 

@@ -564,6 +564,27 @@ describe("a run's sandbox report", () => {
     expect(await unnamedNotices(r)).toEqual([unnamedSaid("main")]);
   });
 
+  it("tells the owner again, dated then, at each run that finds such names, renamed or not " +
+     "between", async () => {
+    const r = await gated();
+    const said = { type: "ta.sync_unnamed", paths: ["/workspace/f\\xffo"], count: 1 };
+    const found = async () => {
+      const { start } = await ownerRun(r.stub, r.bind(), SIGNED_IN);
+      await r.stub.runEvents(runnerBinding(r, start), { frames: frames(said),
+                                                        end: { exit_code: 0 } });
+      return (await r.stub.noticeList(r.bind())).notices
+        .filter((notice) => notice.type === "sync_unnamed")
+        .map(({ seq, at, detail }) => ({ seq, at, detail }));
+    };
+    const [first] = await found();
+    // The owner renames them; a later run finds others: the one notice, newest, dated then.
+    const [second, ...more] = await found();
+    expect(more).toEqual([]);
+    expect(second!.detail).toBe(unnamedSaid("main"));
+    expect(second!.seq).toBeGreaterThan(first!.seq);
+    expect(second!.at).toBeGreaterThanOrEqual(first!.at);
+  });
+
   it("is bounded by data: forged paths, counts and text, in one batch or across runs, are " +
      "one notice an agent, with none of the VM's text", async () => {
     const r = await gated();

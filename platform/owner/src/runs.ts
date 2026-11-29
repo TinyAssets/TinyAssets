@@ -741,7 +741,7 @@ function refusedOf(event: unknown, cli: CliSpec, agent: string):
  * which never sync (`ta.sync_unnamed`): null for any other event. The VM is untrusted (round
  * 8, R8-1), so nothing of the event but its type reaches it: its paths and count are the VM's,
  * and the run's events, which the app shows, keep them. The words are the object's and the
- * agent is the run's own row, so the notice is told once an agent while it is kept.
+ * agent is the run's own row, so it is one notice an agent, dated at its latest finding.
  */
 function unnamedNotice(event: unknown, agent: string): string | null {
   if (typeof event !== "object" || event === null
@@ -1053,15 +1053,17 @@ export class Runs {
       : `${as} its runs are given ${chosen.model} on ${
         this.#sourceLabel(chosen.engine, chosen.connection)}, in ${placeWords(chosen.place)}, ${
         CHOSEN_DETAIL}`);
-    // An agent moved onto a subscription it did not run on before (a newly connected plan
-    // takes every agent with no pin, at its next input) is announced, once while kept.
+    // The agent's runs of this kind moved onto a subscription their last placed run was not
+    // on (a newly connected plan takes every agent with no pin, at its next input): an event,
+    // read against the last run of the same kind, as `#pick` decides each kind apart.
     const before = this.#sql.exec<{ source: string; credential: CredentialKind }>(
-      "SELECT source, credential FROM runs WHERE agent = ? AND place IS NOT NULL AND id != ? " +
-        "ORDER BY seq DESC LIMIT 1", ask.agent, runId).toArray()[0];
+      "SELECT source, credential FROM runs WHERE agent = ? AND unattended = ? AND client IS ? " +
+        "AND place IS NOT NULL AND id != ? ORDER BY seq DESC LIMIT 1", ask.agent,
+      ask.unattended ? 1 : 0, ask.origin?.client ?? null, runId).toArray()[0];
     if (chosen.credential === "vendor_login" && before !== undefined
         && (before.source !== chosen.engine || before.credential !== "vendor_login")) {
-      this.#host.noticeOnce(SOURCE_MOVED, `Your ${ask.agent} agent now runs on your ${
-        chosen.engine} plan, in ${placeWords(chosen.place)}.`);
+      this.#host.noticeOnce(SOURCE_MOVED, `${as} its runs now run on your ${chosen.engine} ` +
+        `plan, in ${placeWords(chosen.place)}.`);
     }
     this.#prune();
     return { run: runId, conversation: conversationId, existing: false, engine: chosen.engine,
@@ -1383,9 +1385,9 @@ export class Runs {
     // agent names its own; a preference no acceptable source meets, while it is unmet.
     const as = runsOf(ask);
     if ("code" in picked) {
-      if (picked.code === PLACE_WAITING) {
-        this.#host.noticeState(PLACE_WAITING, as, `${as} ${picked.why}`);
-      }
+      // A wait for room (its computer busy, the tier's sandboxes in use) has a place.
+      this.#host.noticeState(PLACE_WAITING, as,
+                             picked.code === PLACE_WAITING ? `${as} ${picked.why}` : null);
       return picked;
     }
     this.#host.noticeState(PLACE_WAITING, as, null);
@@ -1879,11 +1881,11 @@ export class Runs {
     }
     const { last, result, resultCut, error, session, deferred, limit, relayed } =
       batch(row, record.cli, frames);
-    for (const frame of frames) {
-      const notice = frame.seq > row.last_seq ? unnamedNotice(frame.event, row.agent) : null;
-      if (notice !== null) {
-        this.#host.noticeState("sync_unnamed", `${row.agent}:`, notice);
-      }
+    // An event, dated at each batch that finds such names: the VM reports no end to them.
+    const unnamed = frames.map((frame) => frame.seq > row.last_seq
+      ? unnamedNotice(frame.event, row.agent) : null).find((each) => each !== null);
+    if (unnamed !== undefined && unnamed !== null) {
+      this.#host.noticeOnce("sync_unnamed", unnamed);
     }
     // A run tells the owner its first refusal, whatever its batches hold, keyed on its agent
     // and the code alone: at most four notices an agent while they are kept, however many
@@ -2375,11 +2377,13 @@ export class Runs {
  * before it, a repeating one at its first time after it; with none, the repeating ones stop
  * until a run is served. The reset, a time the platform parsed from the VM's report
  * (`resetAt`), is data beside the notice once a batch states it, never its words: one notice
- * an agent, engine and credential, however many runs and batches meet the limit.
+ * an agent, sandbox, engine and credential (`#hold` holds an agent's schedules a sandbox),
+ * however many runs and batches meet the limit.
  */
 function vendorNotice(row: RunRow, engine: string): string {
   const on = row.credential === "api_key" ? "its API key" : "its plan's sign-in";
-  return `${row.agent}: ${engine} refused a run on ${on} for the vendor's own rate limit, ` +
+  return `${row.agent}${row.client === null ? "" : ` (in ${row.client}'s sandbox)`}: ${
+    engine} refused a run on ${on} for the vendor's own rate limit, ` +
     "usage limit, quota or billing. Where the vendor stated its reset, it is beside this " +
     "notice: none of its scheduled runs starts before it, a repeating one next at its first " +
     "time after it. Where it stated none, its repeating schedules wait until one of its runs " +

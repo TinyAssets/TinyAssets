@@ -1262,8 +1262,11 @@ export class Launcher implements RunHost {
         [event, Object.freeze(list.filter((hook, at) => runs(AGENT_FILES.hooks,
           { hook: `${event}[${at}]`, ...hook })))]))) as AgentHooks["hooks"],
     };
-    this.#o.notices.state("definition_command_dropped", `${run.agent}:`, left.size === 0 ? null
-      : `${run.agent}: commands its files start are left out of its runs by your action ` +
+    // A state of the agent's files against the rules for whose run it is, as the rules name
+    // an outside client apart (`ruleOn`).
+    const of = `${run.agent}${origin === null ? "" : ` (in ${origin.client}'s sandbox)`}:`;
+    this.#o.notices.state("definition_command_dropped", of, left.size === 0 ? null
+      : `${of} commands its files start are left out of its runs by your action ` +
         `rules: ${[...left].sort().join(", ")}, each a file and its refusal code. Each file ` +
         `names its own; one held waits for your answer ${WAITING_ON_HOME}.`, now);
     return kept;
