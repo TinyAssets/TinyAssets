@@ -16,6 +16,7 @@ import {
 import { AGENT_DISABLED, AGENT_FILES, agentPath } from "../../contract/src/agent-definition";
 import { AGENT_CHANGED } from "../src/launch";
 import { INLINE_BYTES } from "../../contract/src/limits";
+import { SAID_BESIDE } from "../src/notices";
 import { SIGNIN_REQUIRED } from "../../contract/src/sandbox";
 import { NO_CONVERSATION, RUN_ENDED, RUNS_KEPT } from "../src/runs";
 import { AGENTS_OWNER_ONLY } from "../src/paths";
@@ -615,7 +616,7 @@ describe("a client's schedule", () => {
     expect(await r.sql("SELECT last_error FROM run_schedules WHERE trigger = 'cron'"))
       .toEqual([{ last_error: AGENT_DISABLED }]);
     expect(await notices(r)).toContain("main: a scheduled run was refused before it started " +
-                                       "(agent_disabled); its schedule's last error says why.");
+                                       `(agent_disabled); ${SAID_BESIDE}.`);
     expect(await r.sql("SELECT COUNT(*) AS n FROM conversations")).toEqual(before);
   });
 });

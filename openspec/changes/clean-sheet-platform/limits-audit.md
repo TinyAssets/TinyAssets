@@ -60,7 +60,7 @@ in the bytes they take, a message has one recipient (the key holds it), the mail
 are within the ledger's ceilings rather than reserved out of them, and a grant's scopes are
 counted in bytes.
 
-**The worst case that ships is 4,648,269,725.5 bytes, 46.48% of the 10 GB: 351.7 MB under
+**The worst case that ships is 4,652,365,725.5 bytes, 46.52% of the 10 GB: 347.6 MB under
 half** (the sum of every term and the runtime's rows, `owner/guards/limits-audit.test.ts`).
 The rooms as rows (`rooms`, `room_members`, and `archive_purges` by room; owner migration 19,
 `untangle-2026-11/shapes.md`) take 27.2 MB of it at `maxRooms`.
@@ -324,8 +324,8 @@ bound lets the oldest go, the asker's own at its share, so none is refused for r
 | `owner/src/file-search.ts` `SEARCH_QUERY_BYTES` | 1 MiB | a `search` query | a longer query refused | technical ceiling | The isolate's 128 MB: a query's word set takes about 15 bytes of heap a query byte (measured: 16 MiB, 2,643,546 words, 252 MB; 1 MiB, 182,760 words), so 1 MiB takes about 15 MB, inside the room `EGRESS_BODY_MAX`'s derivation leaves (about 44 MB). |
 | `owner/src/file-search.ts` `READ_DEFAULT_BYTES` | 64 KiB | a `file_read` window when none is asked | none: `max_bytes` asks up to a chunk | default | A size a model's context takes; the call may ask more. |
 | `owner/src/owner-do.ts` `file_read` and `fetch` window | 4 MiB | text one call answers | `next_offset` reads on | technical ceiling | One chunk, the files plane's own unit (`CHUNK_BYTES`), so one call holds at most one chunk in the object. |
-| `owner/src/notices.ts` `NOTICES_KEPT` | 1,000 | owner notices kept | the oldest let go | technical ceiling | The 10 GB: guard term `owner_notices`. Share: the newest kept, 5.6 MB: the owner's notices are read newest first, each telling of a record kept elsewhere (a held card, a run's receipt, a file); a thousand is past what one owner reads back. |
-| `contract/src/limits.ts` `NOTICE_DETAIL` | 1,024 characters | a notice's detail | a longer detail cut | technical ceiling | Inside `owner_notices`; the full error stays in its source. |
+| `owner/src/notices.ts` `NOTICES_KEPT` | 1,000 | owner notices kept | the oldest let go | technical ceiling | The 10 GB: guard term `owner_notices`. Share: the newest kept, 9.7 MB (a detail, and for a refusal's notice the refusal's own words beside it, owner migration 38): the owner's notices are read newest first, each telling of a record kept elsewhere (a held card, a run's receipt, a file); a thousand is past what one owner reads back. |
+| `contract/src/limits.ts` `NOTICE_DETAIL` | 1,024 characters | a notice's detail, and a refusal's notice's `said` | a longer one cut | technical ceiling | Inside `owner_notices`; the full error stays in its source. |
 | `owner/src/runs.ts` `RUNS_KEPT` | 2,000 | settled runs kept as receipts | an older run's status is gone (its transcript and any delivered mail reply stay) | technical ceiling | The 10 GB: guard term `runs`, 90.4 MB with the live and waiting runs. One reader acts on a receipt: `Runs.resume` reads a held run's authority and conversation when the owner approves its call; with the receipt gone the approval still admits one retry, but the conversation does not resume (R5, `r5-resume-hooks.md` item 3). Share: the newest kept: settled receipts read newest first, and by `Runs.resume`. |
 | `contract/src/limits.ts` `RESULT_BYTES` | 16 KiB | a run's result on its receipt | a longer result kept cut, `result_cut` | technical ceiling | Inside `runs`. The whole result is in the engine's transcript, in the owner's files. |
 | `contract/src/limits.ts` `ERROR_BYTES` | 1 KiB | a run's first error on its receipt | a longer error kept cut | technical ceiling | As above. |

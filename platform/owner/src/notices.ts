@@ -1,8 +1,10 @@
 /**
  * The owner's notices: what the owner's work reports that no call fails with, kept in the
  * owner's own object for the owner to read (`OwnerDO.noticeList`), each `add` site naming its
- * type. A notice is a type and a short detail cut to `NOTICE_DETAIL` characters. Only the
- * newest `NOTICES_KEPT` stay, so a
+ * type. A notice is a type and a short detail cut to `NOTICE_DETAIL` characters, the
+ * platform's own words, and for a refusal (`refused`) the refusal's own words beside it
+ * (`said`), cut the same: data the owner is shown apart from the words, since a refusal can
+ * quote an agent's own files. Only the newest `NOTICES_KEPT` stay, so a
  * report that repeats can never grow the owner's storage. Each is added in one unit of the
  * object's write gate.
  */
@@ -13,9 +15,12 @@ import type { Call } from "./door";
 /** The newest notices kept; an older one goes as a new one comes. */
 export const NOTICES_KEPT = 1000;
 
+/** Text cut to what a notice's text column holds. */
+const cut = (text: string) => [...text].slice(0, NOTICE_DETAIL).join("");
+
 /** A notice's type and detail as kept: each cut to what its column holds. */
 function kept(type: string, detail: string): [string, string] {
-  return [type.slice(0, 64), [...detail].slice(0, NOTICE_DETAIL).join("")];
+  return [type.slice(0, 64), cut(detail)];
 }
 
 export interface Notice {
@@ -23,7 +28,12 @@ export interface Notice {
   readonly at: number;
   readonly type: string;
   readonly detail: string;
+  /** The newest refusal's own words, for a refusal's notice (`refused`); else null. */
+  readonly said: string | null;
 }
+
+/** What a refusal's notice says of its `said`, so each such notice points at it alike. */
+export const SAID_BESIDE = "the newest refusal's own words are beside this notice";
 
 export class Notices {
   readonly #storage: OwnerStorage;
@@ -34,10 +44,14 @@ export class Notices {
 
   /** Keep one notice, and drop what falls past the newest `NOTICES_KEPT`. */
   add(type: string, detail: string, at: number): void {
+    this.#insert(type, detail, null, at);
+  }
+
+  #insert(type: string, detail: string, said: string | null, at: number): void {
     const sql = this.#storage.sql;
     this.#storage.transactionSync(() => {
-      sql.exec("INSERT INTO owner_notices (at, type, detail) VALUES (?, ?, ?)", at,
-               ...kept(type, detail));
+      sql.exec("INSERT INTO owner_notices (at, type, detail, said) VALUES (?, ?, ?, ?)", at,
+               ...kept(type, detail), said === null ? null : cut(said));
       sql.exec("DELETE FROM owner_notices WHERE seq <= " +
                  "(SELECT seq FROM owner_notices ORDER BY seq DESC LIMIT 1 OFFSET ?)",
                NOTICES_KEPT);
@@ -56,10 +70,26 @@ export class Notices {
     }
   }
 
+  /**
+   * Keep one notice of a refusal that holds, as `once` does, its detail the platform's words
+   * and closed data (an agent, a code), so it is bounded by them; and `said`, the refusal's
+   * own words, beside it as data: the newest refusal's, so the owner reads why the latest
+   * was refused, which limit or which file and field.
+   */
+  refused(type: string, detail: string, said: string, at: number): void {
+    const [cutType, cutDetail] = kept(type, detail);
+    const sql = this.#storage.sql;
+    if (sql.exec("UPDATE owner_notices SET said = ? WHERE type = ? AND detail = ? RETURNING seq",
+                 cut(said), cutType, cutDetail).toArray().length === 0) {
+      this.#insert(type, detail, said, at);
+    }
+  }
+
   /** Every kept notice, newest first. */
   list(): Notice[] {
-    return this.#storage.sql.exec<{ seq: number; at: number; type: string; detail: string }>(
-      "SELECT seq, at, type, detail FROM owner_notices ORDER BY seq DESC").toArray();
+    return this.#storage.sql.exec<{ seq: number; at: number; type: string; detail: string;
+                                    said: string | null }>(
+      "SELECT seq, at, type, detail, said FROM owner_notices ORDER BY seq DESC").toArray();
   }
 }
 

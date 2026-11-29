@@ -19,7 +19,9 @@ import {
 } from "../src/ledger";
 import { nativeId } from "../../contract/src/binding";
 import type { Binding } from "../../contract/src/binding";
-import { mailConversation, type RunReceipt } from "../src/runs";
+import { mailConversation, type RunReceipt, UNATTENDED_REFUSED } from "../src/runs";
+import { AUTHORITY_CHANGED } from "../src/authority";
+import { SAID_BESIDE as BESIDE } from "../src/notices";
 import { gated, type Gated } from "./gateway-support";
 import { MCP, MUSE, registerOn, rig, signedIn, dm } from "./ledger-support";
 import {
@@ -129,6 +131,15 @@ async function newest(r: Gated): Promise<SandboxStart> {
 const notices = async (r: Gated) =>
   (await r.stub.noticeList(r.bind())).notices.map((notice) => notice.detail);
 
+/** The owner's notices of `type`, each its words and the refusal's own beside them. */
+const refusals = async (r: Gated, type: string) =>
+  (await r.stub.noticeList(r.bind())).notices.filter((notice) => notice.type === type)
+    .map(({ detail, said }) => ({ detail, said }));
+
+/** A mail to `agent` refused with `code`, as the owner is told it. */
+const mailRefused = (agent: string, code: string) => `${agent}: mail to it was not ` +
+  `delivered, since the run it would start was refused (${code}); ${BESIDE}.`;
+
 /** Muse, admitted, its grant set by the owner, and its pull agent registered in `alpha`. */
 async function muse(r: Gated, grant: { mode: "full" | "scoped";
                                        scopes: { universe: string; agent: string;
@@ -191,8 +202,9 @@ describe("an agent's identity", () => {
     expect(await starts(r)).toHaveLength(2);
     // That run's result answers as a retired agent: refused, noticed, the settle stands.
     expect(await end(r, lateRun, "too late")).toMatchObject({ settled: "succeeded" });
-    expect(await notices(r)).toContain("main: a run's reply was not posted (agent_retired); " +
-                                       "the run keeps its result.");
+    expect(await refusals(r, "mail_reply_refused")).toEqual([{
+      detail: `main: a run's reply was not posted (agent_retired); ${BESIDE}, and the run ` +
+        "keeps its result.", said: AGENT_RETIRED }]);
     // An outside caller sees the live agents only; the owner sees the retired one too.
     const { client } = await muse(r, { mode: "full", scopes: [] });
     expect((await r.stub.outsideAgents(client)).owner_agents).toEqual([]);
@@ -586,10 +598,12 @@ describe("mail to an agent", () => {
     expect(await starts(r)).toEqual([]);
     expect(await r.sql("SELECT failed_reason FROM ledger_recipients WHERE state = 'failed'"))
       .toEqual(Array(3).fill({ failed_reason: "agent_file_invalid" }));
-    const told = (await r.stub.noticeList(r.bind())).notices
-      .filter((notice) => notice.type === "mail_refused").map((notice) => notice.detail);
-    expect(told).toEqual(["main: mail to it was not delivered, since the run it would start " +
-                          "was refused (agent_file_invalid)."]);
+    // One notice, none of the file's text in its words; the refusal's own words beside it.
+    const told = await refusals(r, "mail_refused");
+    expect(told.map(({ detail }) => detail)).toEqual([mailRefused("main",
+                                                                  "agent_file_invalid")]);
+    expect(told[0]!.said).toMatch(/^mcp\.json: server "Your sign-in expired\./);
+    expect(told[0]!.said).toContain(rlo);
   });
 
   it("from a revoked sender starts nothing", async () => {
@@ -609,8 +623,8 @@ describe("mail to an agent", () => {
     expect(await r.sql("SELECT state, unacked, failed_reason FROM ledger_recipients WHERE " +
                        "message_id = ?", posted.message_id))
       .toEqual([{ state: "failed", unacked: 0, failed_reason: "authority_changed" }]);
-    expect(await notices(r)).toContain("main: mail to it was not delivered, since the run it " +
-                                       "would start was refused (authority_changed).");
+    expect(await refusals(r, "mail_refused")).toEqual([{
+      detail: mailRefused("main", "authority_changed"), said: AUTHORITY_CHANGED }]);
     // Nothing is left for the lane.
     expect(await r.sql("SELECT id FROM cf_agents_jobs WHERE id = 'owner-schedule/runs'"))
       .toEqual([]);
@@ -702,8 +716,8 @@ describe("attendance", () => {
       client_message_id: "q", body: "a question", parent_id: null });
     await drainDue(r.stub);
     expect((await starts(r)).length).toBe(3);
-    expect(await notices(r)).toContain("coder: mail to it was not delivered, since the run it " +
-                                       "would start was refused (unattended_refused).");
+    expect(await refusals(r, "mail_refused")).toContainEqual({
+      detail: mailRefused("coder", "unattended_refused"), said: UNATTENDED_REFUSED });
     expect(await r.sql("SELECT state FROM ledger_recipients WHERE message_id = ?",
                        asked.message_id)).toEqual([{ state: "failed" }]);
   });
@@ -906,8 +920,8 @@ describe("agents mailing each other", () => {
     await end(r, a2, "returned");
     await drainDue(r.stub);
     expect((await newest(r)).run).toBe(a2.run);
-    expect(await notices(r)).toContain("a1: mail to it was not delivered, since the run it " +
-                                       "would start was refused (owner_limit).");
+    expect(await refusals(r, "mail_refused")).toContainEqual({
+      detail: mailRefused("a1", "owner_limit"), said: "owner_limit: daily_cost is spent" });
     expect(await r.sql("SELECT r.state FROM ledger_recipients r JOIN ledger_messages m " +
                          "ON m.message_id = r.message_id WHERE m.room_id = ? AND " +
                          "m.sender_id = ?", room, ids[1]!.agent_id))

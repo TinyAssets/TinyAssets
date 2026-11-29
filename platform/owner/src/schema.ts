@@ -3004,6 +3004,24 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
       "INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', 'gone', 'table', 'devices', 'key', json_array(OLD.key_id)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168; " +
       "UPDATE log_capture SET capturing = 0, overflow = 1 WHERE capturing = 1 AND (bytes >= 71303168 OR (SELECT line FROM change_log WHERE seq = log_capture.last) = '{\"t\":\"wide\"}'); END",
   ]),
+  // 38 (`notices.ts`; `untangle-2026-11/owner-notice-agent-text.md`): a refusal's notice
+  // keeps the newest refusal's own words beside it as data (`said`), never inside the
+  // notice's words, which are the platform's: a run's, a schedule's or a mail's refusal
+  // can quote the agent's own files. Cut to a notice's characters, as `detail` is. Its
+  // capture triggers are made again with the column.
+  Object.freeze([
+    "DROP TRIGGER owner_notices_logged_insert",
+    "DROP TRIGGER owner_notices_logged_update",
+    "ALTER TABLE owner_notices ADD COLUMN said TEXT CHECK (said IS NULL OR " +
+      "length(said) <= 1024)",
+    "CREATE TRIGGER owner_notices_logged_insert AFTER INSERT ON owner_notices WHEN (SELECT capturing FROM log_capture) = 1 BEGIN " +
+      "INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', 'row', 'table', 'owner_notices', 'row', json_object('seq', NEW.seq, 'at', NEW.at, 'type', NEW.type, 'detail', NEW.detail, 'said', NEW.said)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168; " +
+      "UPDATE log_capture SET capturing = 0, overflow = 1 WHERE capturing = 1 AND (bytes >= 71303168 OR (SELECT line FROM change_log WHERE seq = log_capture.last) = '{\"t\":\"wide\"}'); END",
+    "CREATE TRIGGER owner_notices_logged_update AFTER UPDATE ON owner_notices WHEN (SELECT capturing FROM log_capture) = 1 BEGIN " +
+      "INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', 'gone', 'table', 'owner_notices', 'key', json_array(OLD.seq)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168 AND NOT (OLD.seq IS NEW.seq); " +
+      "INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', 'row', 'table', 'owner_notices', 'row', json_object('seq', NEW.seq, 'at', NEW.at, 'type', NEW.type, 'detail', NEW.detail, 'said', NEW.said)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168; " +
+      "UPDATE log_capture SET capturing = 0, overflow = 1 WHERE capturing = 1 AND (bytes >= 71303168 OR (SELECT line FROM change_log WHERE seq = log_capture.last) = '{\"t\":\"wide\"}'); END",
+  ]),
 ]);
 
 /**
@@ -3071,6 +3089,13 @@ const PLACES_KEYED = "before a restore could bring a generation forward: migrati
  * declares a form that brings each line forward alone, built in its own PR; declaring one refused
  * after the cutover strands every owner's kept generations, which is the founder's call.
  */
+/**
+ * Why no generation from before migration 38 can be brought forward. Declared before the
+ * cutover, when no owner keeps a generation (`untangle-2026-11/owner-notice-agent-text.md`).
+ */
+const NOTICES_SAID = "before a restore could bring a generation forward: migration 38 adds " +
+  "a refusal's own words beside its notice, which a generation's notice lines do not hold";
+
 export const FORWARD: readonly (string | null)[] = Object.freeze([
   UNREPLAYABLE,  // 1
   UNREPLAYABLE,  // 2
@@ -3109,6 +3134,7 @@ export const FORWARD: readonly (string | null)[] = Object.freeze([
   null,  // 35
   PLACES_KEYED,  // 36
   null,  // 37
+  NOTICES_SAID,  // 38
 ]);
 
 /**

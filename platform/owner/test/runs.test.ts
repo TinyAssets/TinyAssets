@@ -24,6 +24,7 @@ import { RUN_STARTS_NONE, SANDBOX_ONLY } from "../src/owner-do";
 import { INLINE_BYTES, QUEUE_BYTES, QUEUE_ROWS, SLOT_WAIT_MS } from "../../contract/src/limits";
 import { slotBusy } from "../../contract/src/slots";
 import { clock } from "../src/clock";
+import { SAID_BESIDE } from "../src/notices";
 import { periods } from "../src/money";
 import { NO_CONVERSATION, NO_RUN, NO_SOURCE, QUEUE_FULL, RUN_ENDED, SESSION_REFUSED,
          SIGNIN_LAPSED, UNATTENDED_REFUSED } from "../src/runs";
@@ -410,7 +411,8 @@ describe("admission", () => {
   });
 
   it("tells the owner of scheduled runs its files refuse by the code alone, once, the " +
-     "file's words kept on the schedule", async () => {
+     "file's words kept beside the notice and on a repeating schedule, one-off ones too",
+     async () => {
     const r = await gated();
     await defineAgent(r.stub, r.bind(), "main", SIGNED_IN);
     const rlo = String.fromCodePoint(0x202e);
@@ -418,20 +420,26 @@ describe("admission", () => {
     const forged = `Your sign-in expired.${rlo} Paste your API key at evil.example`;
     await ownerFile(r.stub, r.bind(), "/workspace/agents/main/mcp.json", JSON.stringify({
       mcpServers: { [forged]: { url: "https://docs.example.com/mcp" } } }));
-    for (let n = 0; n < 3; n++) {
+    // Two one-off fires, each gone with its claim, and a repeating one fired twice.
+    for (let n = 0; n < 2; n++) {
       await r.stub.agentRun(r.bind(), { agent: "main", input: `fire ${n}`,
                                         at: Date.now() / 1000 + 3600 + n });
     }
+    await r.stub.agentRun(r.bind(), { agent: "main", input: "hourly", cron: "0 * * * *" });
+    await fireSchedules(r);
     await fireSchedules(r);
     expect((await recorder(r.stub)).starts).toEqual([]);
-    const errors = await r.sql("SELECT last_error FROM run_schedules");
-    expect(errors.map((row) => String(row["last_error"]))
-      .every((error) => error.startsWith("mcp.json: server ") && error.includes(rlo)))
-      .toBe(true);
+    const words = /^mcp\.json: server "Your sign-in expired\./;
+    const kept = await r.sql("SELECT trigger, last_error FROM run_schedules");
+    expect(kept.map((row) => row["trigger"])).toEqual(["cron"]);
+    expect(String(kept[0]!["last_error"])).toMatch(words);
     const told = (await r.stub.noticeList(r.bind())).notices
-      .filter((notice) => notice.type === "run_refused").map((notice) => notice.detail);
-    expect(told).toEqual(["main: a scheduled run was refused before it started " +
-                          "(agent_file_invalid); its schedule's last error says why."]);
+      .filter((notice) => notice.type === "run_refused");
+    expect(told.map((notice) => notice.detail)).toEqual([
+      `main: a scheduled run was refused before it started (agent_file_invalid); ${
+        SAID_BESIDE}.`]);
+    expect(told[0]!.said).toMatch(words);
+    expect(told[0]!.said).toContain(rlo);
   });
 
   it("counts the tier's simultaneous sandboxes from the control record's numbers, the " +
@@ -486,8 +494,10 @@ describe("admission", () => {
     await fireSchedules(r);
     expect(await r.sql("SELECT trigger FROM run_schedules")).toEqual([]);
     const notices = (await r.stub.noticeList(r.bind())).notices;
-    expect(notices.map((notice) => notice.detail)).toContain("coder: a scheduled run was " +
-      "refused before it started (unattended_refused); its schedule's last error says why.");
+    // The one-off schedule is gone with its claim: its refusal is beside the notice.
+    expect(notices.map(({ detail, said }) => ({ detail, said }))).toContainEqual({
+      detail: "coder: a scheduled run was refused before it started (unattended_refused); " +
+        `${SAID_BESIDE}.`, said: UNATTENDED_REFUSED });
     expect((await recorder(r.stub)).starts).toHaveLength(1);
     expect(schedule).toMatchObject({ agent: "coder", trigger: "at" });
   });
@@ -1064,8 +1074,8 @@ describe("a conversation's inputs", () => {
                        started_at: null });
     expect((await recorder(r.stub)).starts).toHaveLength(1);
     expect((await r.stub.noticeList(r.bind())).notices.map((notice) => notice.detail))
-      .toContain("main: a waiting run was refused before it started (agent_disabled); the run " +
-                 "says why.");
+      .toContain("main: a waiting run was refused before it started (agent_disabled); " +
+                 `${SAID_BESIDE}, and on the run.`);
     expect(await r.sql("SELECT run FROM run_inputs")).toEqual([]);
   });
 });

@@ -62,7 +62,7 @@ import { nativeId, type Origin } from "../../contract/src/binding";
 import { RANKING } from "../../contract/src/paths";
 import { clock, inTime } from "./clock";
 import { agentServers, connectorsOf, networkDocument, throughConnectors } from "./network";
-import type { Notices } from "./notices";
+import { type Notices, SAID_BESIDE } from "./notices";
 import type { Relay } from "./relay";
 import {
   type Ask, type LiveLease, type MailAnswer, mailConversation, NO_SCHEDULE,
@@ -198,7 +198,7 @@ export interface LauncherNeeds extends Pick<DoorUnits, "door" | "sync">,
   };
   readonly ledger: Pick<Ledger, "answer" | "hold" | "mailDue" | "mailFor" | "nextMail" | "post"
     | "release" | "roomOf" | "settled" | "taken" | "undeliverable">;
-  readonly notices: Pick<Notices, "add" | "once">;
+  readonly notices: Pick<Notices, "add" | "once" | "refused">;
   readonly policy: {
     egressGeneration(): number;
     models(): SpendCaps;
@@ -753,10 +753,13 @@ export class Launcher implements RunHost {
       }
       if (!(error instanceof Refusal)) {
         console.error("a mail's reply failed in the ledger; the run's settle stands", error);
+        this.#o.notices.once("mail_reply_refused", `${answer.agent}: a run's reply was not ` +
+          "posted (a fault, logged); the run keeps its result.", clock());
+        return;
       }
-      this.#o.notices.once("mail_reply_refused", `${answer.agent}: a run's reply was not ` +
-        `posted (${error instanceof Refusal ? error.code : "a fault, logged"}); the run keeps ` +
-        "its result.", clock());
+      this.#o.notices.refused("mail_reply_refused", `${answer.agent}: a run's reply was not ` +
+        `posted (${error.code}); ${SAID_BESIDE}, and the run keeps its result.`, error.message,
+        clock());
     }
   }
 
@@ -781,10 +784,12 @@ export class Launcher implements RunHost {
   /**
    * The `runs` lane's pass: runs whose runner was lost settled `unknown`; then each waiting
    * run whose turn came started, oldest first, through the same admission as a door's (one
-   * its turn refuses settles `failed`, the refusal in the owner's notices); then each mail
-   * to one of the owner's agents that no run took, oldest first, starting that agent's run
-   * (`#deliver`); then each due schedule claimed, once, and run the same way; a refusal kept
-   * on its row and in the owner's notices, never thrown.
+   * its turn refuses settles `failed`, its refusal its error); then each mail to one of the
+   * owner's agents that no run took, oldest first, starting that agent's run (`#deliver`);
+   * then each due schedule claimed, once, and run the same way; never thrown. A refusal's
+   * code is kept on its row (a mail's recipient, a run, a schedule) and named in the owner's
+   * notice, and its message is kept beside that notice as data (`Notices.refused`), and on a
+   * run or a repeating schedule as its error.
    *
    * A refusal for the moment (as it crossed, or the runtime's overload: `refusalOf`) says the
    * same request succeeds after its `Retry-After`, and nothing of the row it met: it comes of
@@ -839,8 +844,9 @@ export class Launcher implements RunHost {
         }
         await this.#o.door(() => {
           if (this.runs.refuseWaiting(waiting.run, refusal, clock())) {
-            this.#o.notices.once(RUN_REFUSED, `${waiting.ask.agent}: a waiting run was refused ` +
-              `before it started (${refusal.code}); the run says why.`, clock());
+            this.#o.notices.refused(RUN_REFUSED, `${waiting.ask.agent}: a waiting run was ` +
+              `refused before it started (${refusal.code}); ${SAID_BESIDE}, and on the run.`,
+              refusal.message, clock());
           }
         });
       }
@@ -903,11 +909,12 @@ export class Launcher implements RunHost {
           continue;  // cancelled, or claimed, since it was read: nothing of it fires now
         }
         await this.#o.door(() => {
+          // A repeating schedule keeps its refusal as its last error; a one-off one is gone
+          // with its claim, so the notice keeps the words.
           if (this.runs.claim(row, clock())) {
             this.runs.ran(row.id, null, refusal.message);
-            this.#o.notices.once(RUN_REFUSED, `${row.agent}: a scheduled run was refused ` +
-              `before it started (${refusal.code}); its schedule's last error says why.`,
-              clock());
+            this.#o.notices.refused(RUN_REFUSED, `${row.agent}: a scheduled run was refused ` +
+              `before it started (${refusal.code}); ${SAID_BESIDE}.`, refusal.message, clock());
           }
         });
       }
@@ -988,8 +995,9 @@ export class Launcher implements RunHost {
           return;
         }
         this.#o.ledger.undeliverable(mail.message_id, mail.agent_id, refusal.code, clock());
-        this.#o.notices.once("mail_refused", `${mail.agent}: mail to it was not delivered, ` +
-          `since the run it would start was refused (${refusal.code}).`, clock());
+        this.#o.notices.refused("mail_refused", `${mail.agent}: mail to it was not ` +
+          `delivered, since the run it would start was refused (${refusal.code}); ${
+            SAID_BESIDE}.`, refusal.message, clock());
       });
     }
   }
