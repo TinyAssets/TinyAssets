@@ -2252,8 +2252,8 @@ async function putOrStop({ cloudflare, account }: Pick<Values, "cloudflare" | "a
  * by default (a REST read sets none), and a write can take "up to 60 seconds or more" to show
  * where the value before it was read (Cloudflare's how-kv-works and read-key-value-pairs pages,
  * 2026-04-21 and 2026-11-24). The control mode's PUT answered 200, and its read at once answered
- * the record the job had read just before it (run 46222263597, 2026-11-28). Twice the cache's
- * 60 s, for the "or more".
+ * the record before it, which the plan and apply jobs had each just read (run 46222263597).
+ * Twice the cache's 60 s, for the "or more".
  */
 const KV_READ_BACK: Bound = Object.freeze({ ms: 120_000, everyMs: 5_000 });
 
