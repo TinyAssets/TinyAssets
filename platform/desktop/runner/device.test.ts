@@ -176,6 +176,15 @@ async function until(done: () => boolean, ms = 10_000): Promise<void> {
 
 const launch = (start: StartDoc) => ({ v: LINK_VERSION, type: "launch", start });
 
+/**
+ * The runner closed, and every run it held ended, its end posted: no call of a test's run
+ * reaches the next test's doors.
+ */
+async function closed(device: DeviceRunner): Promise<void> {
+  await device.close();
+  await until(() => device.runs.size === 0);
+}
+
 describe("this computer's runner", () => {
   it("answers a check once with its report: its capacity, sign-ins and live runs", async () => {
     const { device } = await runner();
@@ -195,7 +204,7 @@ describe("this computer's runner", () => {
     await device.frame({ v: LINK_VERSION, type: "signin-check", epoch: 4 });
     const next = took.filter((call) => call.path === "/device/report").at(-1)!;
     expect(JSON.parse(next.body)).toMatchObject({ epoch: 4, installed: ["pi"] });
-    await device.close();
+    await closed(device);
   });
 
   it("runs no launch whose start is not a run's it may run", async () => {
@@ -206,12 +215,20 @@ describe("this computer's runner", () => {
     for (const bad of [null, { ...start, run: "run_x" }, { ...start, authority: "a".repeat(64) },
                        { ...start, engine: "nope" }, { ...start, lease: { lease_id: "l" } },
                        { ...start, urls: { ...start.urls, mcp: "https://elsewhere.example/r" } },
-                       { ...start, config: { ...start.config, env: { A: 1 } } }]) {
+                       { ...start, config: { ...start.config, env: { A: 1 } } },
+                       { ...start, agent: "../x" }, { ...start, conversation: "../x" },
+                       { ...start, mcp_servers: { own: { url: 1 } } },
+                       { ...start, mcp_servers: { own: { command: "x", args: [1], env: {} } } },
+                       { ...start, mcp_servers: { own: { url: "https://x", command: "x" } } }]) {
       await device.frame({ v: LINK_VERSION, type: "launch", start: bad });
     }
     expect(device.runs.size).toBe(0);
     expect(took).toEqual([]);
-    await device.close();
+    // A start with each of its own servers' two shapes is one it runs.
+    await device.frame({ v: LINK_VERSION, type: "launch", start: { ...start, mcp_servers: {
+      own: { url: "https://mcp.example/x" }, cmd: { command: "x", args: ["a"], env: {} } } } });
+    expect(device.runs.size).toBe(1);
+    await closed(device);
   });
 
   it("runs a launch as the user in the agent's folder, by the device's key and the run's " +
@@ -245,7 +262,7 @@ describe("this computer's runner", () => {
     const decide = took.find((call) => call.path === "/decide")!;
     expect(decide.headers[DEVICE_HEADER]).toBe(KEY);
     expect(device.runs.size).toBe(0);
-    await device.close();
+    await closed(device);
   });
 
   it("holds its posts while the link is down, and sends them once it is up", async () => {
@@ -259,7 +276,7 @@ describe("this computer's runner", () => {
     await device.frame({ v: LINK_VERSION, type: "attached" });
     await until(() => posted().end !== undefined);
     expect(posted().end).toEqual({ exit_code: 0 });
-    await device.close();
+    await closed(device);
   });
 
   it("stops a run at its cancel, its end posted", async () => {
@@ -271,7 +288,7 @@ describe("this computer's runner", () => {
     await device.frame({ v: LINK_VERSION, type: "cancel", run: RUN });
     await until(() => posted().end !== undefined);
     expect(posted().end).toEqual({ exit_code: 128 + 15 });
-    await device.close();
+    await closed(device);
   });
 
   it("refuses a run whose engine is not installed here, loudly, before any sync", async () => {
@@ -283,7 +300,7 @@ describe("this computer's runner", () => {
       { type: "ta.refused", code: "engine_not_installed" }));
     expect(posted().end).toEqual({ exit_code: 1 });
     expect(took.some((call) => call.path.startsWith("/sync/"))).toBe(false);
-    await device.close();
+    await closed(device);
   });
 
   it("refuses a run that carries the agent's own hooks until the device carries them",
@@ -295,7 +312,7 @@ describe("this computer's runner", () => {
     await until(() => posted().end !== undefined);
     expect(posted().frames.map((frame) => frame.event)).toContainEqual(expect.objectContaining(
       { type: "ta.refused", code: "device_hooks_owed" }));
-    await device.close();
+    await closed(device);
   });
 
   it("asks for a fresh link when its capacity is set, and reports it", async () => {
@@ -305,7 +322,7 @@ describe("this computer's runner", () => {
     await device.frame({ v: LINK_VERSION, type: "signin-check", epoch: 4 });
     const report = took.find((call) => call.path === "/device/report")!;
     expect(JSON.parse(report.body)).toEqual(expect.objectContaining({ epoch: 4, capacity: 2 }));
-    await device.close();
+    await closed(device);
   });
 });
 

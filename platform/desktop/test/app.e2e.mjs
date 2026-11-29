@@ -29,7 +29,6 @@ import { createServer } from "node:net";
 import { hostname, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
-import { setTimeout } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 import { _electron as electron } from "playwright";
@@ -75,6 +74,27 @@ function switches(at) {
 
 /** What the apps launched have written to their output, the device runner's among it. */
 let said = "";
+/** Each wait on what the apps say, told at each write. */
+const hearing = new Set();
+
+/** Resolves once what the apps said matches `pattern`; rejects past `ms`, a liveness bound. */
+function hear(pattern, ms) {
+  return new Promise((resolve, reject) => {
+    const check = () => {
+      if (pattern.test(said)) {
+        hearing.delete(check);
+        clearTimeout(bound);
+        resolve();
+      }
+    };
+    const bound = setTimeout(() => {
+      hearing.delete(check);
+      reject(new Error(`the apps never said ${pattern}; they said: ${said}`));
+    }, ms);
+    hearing.add(check);
+    check();
+  });
+}
 
 /**
  * The desktop app on `userData`, its doors at `at`, `store` its keychain's switches and env;
@@ -86,7 +106,12 @@ async function launch(userData, at, store) {
     env: { ...ENV, ...store.env, XDG_DATA_HOME: join(userData, "data") },
     args: [...switches(at), ...store.args, `--user-data-dir=${userData}`, MAIN] });
   for (const stream of [app.process().stdout, app.process().stderr]) {
-    stream?.on("data", (chunk) => { said += String(chunk); });
+    stream?.on("data", (chunk) => {
+      said += String(chunk);
+      for (const check of [...hearing]) {
+        check();
+      }
+    });
   }
   return { app, page: await app.firstWindow() };
 }
@@ -487,10 +512,7 @@ describe("on a computer with a keychain", () => {
     await pairedList().locator("li", { hasText: NAME }).getByText("on now").waitFor();
     // Its runner, the built bundle in the app's utility process, answered the attach's check
     // with its report, through the app's own network, and the doors took it.
-    for (const deadline = Date.now() + 30_000; !/answered its check \d+/.test(said);) {
-      assert.ok(Date.now() < deadline, `no report of the runner's; the apps said: ${said}`);
-      await setTimeout(250);
-    }
+    await hear(/answered its check \d+/, 30_000);
     assert.equal(said.includes("could not start"), false);
   });
 
