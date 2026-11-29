@@ -369,11 +369,16 @@ describe("a run held waiting", () => {
     await r.stub.noticeList(r.bind());
     expect(await r.sql("SELECT engine FROM engine_signins")).toEqual([{ engine: "claude-code" }]);
     expect(await r.sql("SELECT engine FROM client_signins")).toEqual([{ engine: "claude-code" }]);
-    // The owner is told once of its own, and again of nothing at the next start.
+    // The owner is told once of its own, and again of nothing at the next start, even when that
+    // start lets go of the same engine's sign-in again.
     const unchecked = ["pi: this version of TinyAssets no longer runs it on a sign-in, so its " +
       "sign-in is no longer counted; check your sign-ins under Model sources"];
     expect(await told(r, "signin_unchecked")).toEqual(unchecked);
+    await r.sql("INSERT INTO engine_signins (engine, place, signed_in, checked_at, changed_at) " +
+                "VALUES ('pi', 'sandbox', 1, 1, 1)");
     await evictDurableObject(r.stub);
+    await r.stub.noticeList(r.bind());
+    expect(await r.sql("SELECT engine FROM engine_signins")).toEqual([{ engine: "claude-code" }]);
     expect(await told(r, "signin_unchecked")).toEqual(unchecked);
   });
 
