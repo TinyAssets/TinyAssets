@@ -39,9 +39,10 @@
  *   (asked of the decide door first, its file written, then its start check, the hook run as
  *   the CLI runs it: one that fails fails the run, so a hook that fails open never starts
  *   broken), the agent's own hooks' dispatcher where its agent has a hook (its start check
- *   the same way, `hooks check`), the CLI as that user from the record, its events framed and posted (a batch
- *   at least every `HEARTBEAT_MS`); at its end every process of the user killed, the kept
- *   paths back into the store, the files synced out, the user given back, then the end.
+ *   the same way, `hooks check`), the CLI as that user from the record, its events framed
+ *   and posted (a batch at least every `HEARTBEAT_MS`); at its end every process of the user
+ *   killed, the kept paths back into the store, the files synced out, the user given back,
+ *   then the end.
  * - `cancel <run>`: SIGTERM to the CLI, a kill after `KILL_GRACE_MS`; 3 when not live.
  * - `status <run>`: 0 while its runner runs, else 3.
  * - `state`: the live runs, whether every CLI is quiet, and the protocol (`StateAnswer`).
@@ -99,7 +100,7 @@ import { CHUNK_BYTES, SIGNIN_PASTE_MAX } from "../../contract/src/limits";
 import { AGENTS_DIR, WORKSPACE } from "../../contract/src/paths";
 import { FRAME_UNITS_MAX, readEvent } from "../../contract/src/run-events";
 
-import { dispatcherArgv, type Invocation, invocation, isKept, keptPaths,
+import { dispatcherArgv, type Invocation, invocation, isKept, keptPaths, shellWord,
          resumePaths } from "./core/engine";
 import { DECIDE_ENV, DECIDE_MS, helperArgv, helperCommand, hookTools } from "./core/decide";
 import { FLUSH_MS, HEARTBEAT_MS, lineEvent, Outbox, Poster } from "./core/frames";
@@ -120,10 +121,10 @@ import {
   type StoreSession, SyncClient, SyncFenced, syncIn, syncOut, type SyncReport, tookSessions,
 } from "./core/sync";
 import { sha256Hex, sha256Stream } from "../../contract/src/digest";
-import { CARRY_FILE, CARRY_MAX_BYTES, type CarryAnswer, CODE_SUFFIX, type Command, COMMAND, COMMAND_MS, EXIT,
-         type HookCommand, hookProgram, inboxCode, inboxDoc, JOB_FILES, type JobKind, JOBS,
-         INBOX, LEASE_FILE, type LeaseFile, PROTOCOL, type QuietAnswer, RUNNERS,
-         type SigninDoc, type StartDoc, type StateAnswer, STATE_DIR } from "./protocol";
+import { CARRY_FILE, CARRY_MAX_BYTES, type CarryAnswer, CODE_SUFFIX, type Command, COMMAND,
+         COMMAND_MS, EXIT, type HookCommand, hookProgram, inboxCode, inboxDoc, JOB_FILES,
+         type JobKind, JOBS, INBOX, LEASE_FILE, type LeaseFile, PROTOCOL, type QuietAnswer,
+         RUNNERS, type SigninDoc, type StartDoc, type StateAnswer, STATE_DIR } from "./protocol";
 import { type Bounded, dropHome, engineEnv, generationsDir, homeOf, keepHome, KILLED_BY_TERM,
          locksDir, nextGeneration, readJson, record, sortedWalk, spawnBounded, storeDir,
          systemOf, withStore } from "./core/session";
@@ -410,10 +411,10 @@ class Job {
  * The files a resume of `session` reads, in its engine's store before its home is made: the
  * sync agent fetches those the store lacks or holds stale (`fetchSessions`), each moved from
  * the sync agent's directory of this run's (`in/<run>`) into the store, which keeps no second
- * copy; one the owner's files no longer hold leaves the store. A store copy holding changes of its own is never replaced: the
- * resume reads it, and the run's staging sends it. The sync agent then moves the mirror's
- * rows of what the store took, and only those (`tookSessions`): a copy a run kept meanwhile
- * is sent against the base it was made on.
+ * copy; one the owner's files no longer hold leaves the store. A store copy holding changes of
+ * its own is never replaced: the resume reads it, and the run's staging sends it. The sync
+ * agent then moves the mirror's rows of what the store took, and only those (`tookSessions`):
+ * a copy a run kept meanwhile is sent against the base it was made on.
  */
 async function storeResume(rec: Served, run: string, authority: string, session: string | null,
                            sync: (job: Pick<SyncJob, "direction" | "have" | "took">) =>
@@ -1007,7 +1008,8 @@ async function carryOutCommand(authority: string, withinArg: string): Promise<nu
     // Each entry by its path in the state directory, NUL-ended, as `tar` reads a list: the two
     // directories, each file of theirs the carry holds, and the workspace's entries.
     const state = [...CARRIED.map((dir) => relative(STATE, dir)),
-                   ...files.map((path) => relative(STATE, path)), relative(STATE, CARRY_WORKSPACE)];
+                   ...files.map((path) => relative(STATE, path)),
+                   relative(STATE, CARRY_WORKSPACE)];
     safeWrite(STATE, list, new TextEncoder().encode(state.map((each) => `${each}\0`).join("")),
               0o600);
     tarUntil(["-c", "-f", CARRY_FILE, "-C", STATE, "--no-recursion", "--null", "-T", list],
@@ -1666,11 +1668,11 @@ async function startCheck(as: { uid: number; gid: number }, call: Invocation,
  * there, or a dispatcher that cannot read the run's hooks, fails the run loudly before its CLI.
  */
 async function hooksCheck(as: { uid: number; gid: number }, call: Invocation,
-                          hooks: Exclude<DefinitionHooks, { unsupported: string }>):
-    Promise<void> {
-  const argv = [...dispatcherArgv(SANDBOX, ownDigest()), "check"];
-  await checkAs(as, "shell" in hooks.runs ? [...hooks.runs.shell, argv.join(" ")] : argv,
-                call.cwd, { ...call.env }, "the agent's hooks cannot run");
+                          hooks: Exclude<DefinitionHooks, { unsupported: string }>,
+                          system: string): Promise<void> {
+  const argv = [...dispatcherArgv(SANDBOX, ownDigest()), system, "check"];
+  await checkAs(as, "shell" in hooks.runs ? [...hooks.runs.shell, argv.map(shellWord).join(" ")]
+    : argv, call.cwd, { ...call.env }, "the agent's hooks cannot run");
 }
 
 /** `argv` run as the run's user, in `cwd` and `env`, bounded; any exit but 0 throws `what`. */
@@ -1811,7 +1813,7 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
         }
         if (Object.values(start.hooks).some((hooks) => hooks.length > 0)
             && !("unsupported" in cli.definition.hooks)) {
-          await hooksCheck(as, call, cli.definition.hooks);
+          await hooksCheck(as, call, cli.definition.hooks, system);
         }
         const events = cli.engine.events;
         for (let attempt = 0; ; attempt += 1) {

@@ -92,12 +92,15 @@ the user's own computer, as the user, in a workspace folder, would run it unchan
 
 ## Left, for PL5
 
-- [ ] The hooks' dispatcher finds its run as the one folder under `layout.systems` of its
+- [x] The hooks' dispatcher finds its run as the one folder under `layout.systems` of its
   shell's group (`core/engine.ts` `dispatcherCommand`, `core/hooks.ts` `ownRun`): on a device
   every run is the same user's, so PL5 decides how a hook finds its run there, with the
-  owner's rules editable on the device as ADR-040 decision 8 says (`untangle/device-runner`).
+  owner's rules editable on the device as ADR-040 decision 8 says (`untangle/device-runner`:
+  the dispatcher is handed its run's folder, its rule owner the layout's; the device's hook
+  files and hook program are owed in `device-runner.md`).
 - [ ] The core makes its folders by `safeDirs("/", …)`, which refuses a link on the path; a
-  device's layout names real paths (macOS's `/var` is a link) (`untangle/device-runner`).
+  device's layout names real paths (macOS's `/var` is a link) (`untangle/device-shell`, as
+  `device-runner.md` §5 decides).
 
 ## #5857's nits, in the code moved
 

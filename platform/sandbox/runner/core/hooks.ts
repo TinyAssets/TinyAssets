@@ -1,15 +1,18 @@
 /**
  * The agent's own hooks' dispatcher (D5, `agent_definition_research.md` §4.2): the hook
- * program's `hooks <event>` (`../hook-entry.ts`), which a run's CLI runs as the run's user from
- * the root-owned hook file its record names (`definition.hooks`, in the layer its decide hook
- * is in), on each event that file carries, through a shell's check that starts it only where
- * the run has hooks on the event (`engine.ts` `dispatcherCommand`). It knows its run by its
- * user: the one system directory root made for a run of its group (`withRunUser`, `ownRun`),
- * so it reads no variable the agent could set. There it reads the run's own hooks on the event (`hooksFile`, rendered at the
- * start from the agent's `hooks.json`, `runHooks`; none there, none on it), runs
- * each hook the event's call matches, in parallel, as the same user, in the agent's directory,
- * with the event as JSON on stdin (`HookInput`), and answers in the one shape every engine here
- * reads (`definition.hooks`):
+ * program's `hooks <run> <event>` (`../hook-entry.ts`), which a run's CLI runs as the run's
+ * user from the hook file its record names (`definition.hooks`, in the layer its decide hook
+ * is in), on each event that file carries. It is handed its run's directory, never a variable
+ * the agent could set: a run's own hook file names it, and a file every run shares finds it
+ * by the shell's group before it starts the dispatcher, only where the run has hooks on the
+ * event (`engine.ts` `dispatcherCommand`). The directory is one of the place's run
+ * directories (`Layout.systems`), its rule owner's (`Layout.ruleOwner`: root in the sandbox,
+ * where no run's user may write it; the user on a device, where the agent may, as ADR-040
+ * decision 8 allows and the app says). There it reads the run's own hooks on the event
+ * (`hooksFile`, rendered at the start from the agent's `hooks.json`, `runHooks`; none there,
+ * none on it), runs each hook the event's call matches, in parallel, as the same user, in the
+ * agent's directory, with the event as JSON on stdin (`HookInput`), and answers in the one
+ * shape every engine here reads (`definition.hooks`):
  * - **block** (`pre_tool`, `prompt`): exit 2, each reason on stderr after its hook's label. A
  *   hook blocks by exit 2 (its stderr the reason) or by `{"block": "<reason>"}`; one that fails
  *   (cannot start, past its timeout, another exit, an answer that is no JSON object) blocks
@@ -26,13 +29,14 @@
  * `hooks check` is its start check: the run's file found and read, and each hook's program
  * found and executable, as the run's user, in the CLI's environment.
  */
-import { accessSync, constants, lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { delimiter, join, resolve } from "node:path";
+import { accessSync, constants, lstatSync, readFileSync, statSync } from "node:fs";
+import { delimiter, dirname, join, resolve } from "node:path";
 
 import type { HookKind } from "../../../contract/src/acts";
 import { HOOK_EVENTS, type HookEvent, isHookEvent } from "../../../contract/src/agent-definition";
 
 import { hooksFile, type RunHook, type RunHooks } from "./engine";
+import type { Layout } from "./layout";
 import { spawnBounded } from "./session";
 
 /**
@@ -205,40 +209,45 @@ export function unrunnable(event: HookEvent, file: RunHooks,
 }
 
 /**
- * The run's own directory: the one directory under `system` root owns that is of this
- * process's group (a run's system directory, `withRunUser`); any other finding fails loudly.
+ * The run's own directory the dispatcher was handed (`handed`): one directory of the place's
+ * run directories, no link, its rule owner's; anything else (none found, several, another
+ * folder) fails loudly.
  */
-export function ownRun(system: string, gid: number): string {
-  const dirs = readdirSync(system).map((name) => join(system, name)).filter((path) => {
-    const stat = lstatSync(path);
-    return stat.isDirectory() && stat.uid === 0 && stat.gid === gid;
-  });
-  if (dirs.length !== 1) {
-    throw new Error(`no one run's directory is this user's (${dirs.length} are)`);
+export function runDir(layout: Pick<Layout, "systems" | "ruleOwner">, handed: string):
+    string {
+  const path = handed === "" ? "" : resolve(handed);
+  const stat = path === "" ? undefined : lstatSync(path, { throwIfNoEntry: false });
+  if (stat === undefined || dirname(path) !== layout.systems || !stat.isDirectory()
+      || stat.uid !== layout.ruleOwner) {
+    throw new Error(`${JSON.stringify(handed)} is no run's directory of ${layout.systems}`);
   }
-  return dirs[0]!;
+  return path;
 }
 
-/** The run's own hooks on `event`, in its directory `run`, root's file; null, it has none. */
-export function eventHooks(run: string, event: HookEvent): RunHooks | null {
+/** The run's own hooks on `event`, in its directory `run`, the rule owner's; null, none. */
+export function eventHooks(run: string, event: HookEvent, owner: number): RunHooks | null {
   const path = join(run, hooksFile(event));
   const stat = lstatSync(path, { throwIfNoEntry: false });
   if (stat === undefined) {
     return null;
   }
-  if (!stat.isFile() || stat.uid !== 0) {
-    throw new Error(`${path} is not root's file`);
+  if (!stat.isFile() || stat.uid !== owner) {
+    throw new Error(`${path} is not the rule owner's file`);
   }
   return JSON.parse(readFileSync(path, "utf8")) as RunHooks;
 }
 
-/** The command: `hooks <event>` (the engine's input on `stdin`) or `hooks check`. */
-export async function hooksCommand(args: readonly string[], system: string,
+/**
+ * The command, at `layout`: `hooks <run> <event>` (the engine's input on `stdin`) or
+ * `hooks <run> check`.
+ */
+export async function hooksCommand(args: readonly string[],
+                                   layout: Pick<Layout, "systems" | "ruleOwner">,
                                    env: Readonly<Record<string, string | undefined>>,
                                    stdin: AsyncIterable<Buffer | string>,
                                    out: { write(text: string): unknown },
                                    err: { write(text: string): unknown }): Promise<number> {
-  const [event, ...rest] = args;
+  const [handed = "", event, ...rest] = args;
   const fail = (reason: string, code: number) => {
     err.write(`${reason}\n`);
     return code;
@@ -249,8 +258,8 @@ export async function hooksCommand(args: readonly string[], system: string,
   const events = event === "check" ? Object.keys(HOOK_EVENTS) as HookEvent[] : [event];
   let files: [HookEvent, RunHooks | null][];
   try {
-    const run = ownRun(system, process.getgid!());
-    files = events.map((each) => [each, eventHooks(run, each)]);
+    const run = runDir(layout, handed);
+    files = events.map((each) => [each, eventHooks(run, each, layout.ruleOwner)]);
   } catch (error) {
     return fail(`the agent's hooks could not be read: ${String(error)}`,
                 event !== "check" && HOOK_EVENTS[event].block ? BLOCK : FAILED);

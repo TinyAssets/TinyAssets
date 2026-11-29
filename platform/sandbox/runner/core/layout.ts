@@ -22,10 +22,16 @@ export interface Layout {
   readonly homes: string;
   /**
    * Where each run's own folder is made, for the files its CLI takes only from there
-   * (`{system}`, `session.ts` `systemOf`); the agent's hooks' dispatcher finds its run's among
-   * them (`engine.ts` `dispatcherCommand`).
+   * (`{system}`, `session.ts` `systemOf`); the agent's hooks' dispatcher is handed its run's
+   * (`engine.ts` `dispatcherCommand`, `hooks.ts` `runDir`).
    */
   readonly systems: string;
+  /**
+   * Whose a run's rule files are (its folder under `systems`, its hooks' files, a shared rule
+   * file), by uid: root in the sandbox, so no run's user may change them; on a device the
+   * user, whose agent may (ADR-040 decision 8). The dispatcher reads no other's.
+   */
+  readonly ruleOwner: number;
   /** The sync agent's own folder: the sessions a resume fetches in and a run stages out. */
   readonly sync: string;
   /** The engine's CLI, as this place has it. */

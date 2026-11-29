@@ -198,9 +198,10 @@ run's secret". Both need a run live at a device, which only PL5 makes:
   and its first frame; PL5 adds each command with its caller.
 
 - [ ] A device run's lease and the egress-host doors under the device's key plus the run's
-  secret: its MCP door, model calls, events and sync (`untangle/device-runner`).
+  secret: its MCP door, model calls, events and sync (`untangle/device-run`, as
+  `device-runner.md` §6 decides).
 - [ ] The commands down the link (launch, cancel, the sign-in check), each with its caller
-  (`untangle/device-runner`).
+  (`untangle/device-run`).
 
 - [ ] The desktop app's side of the pairing: it asks on its first-party token, opens
   `verification_uri_complete`, polls at `interval`, keeps the device key in the app's keychain
