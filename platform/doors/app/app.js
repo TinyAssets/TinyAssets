@@ -119,7 +119,10 @@ function paint(turn, ...children) {
   fill(main, ...children);
 }
 
-/** A failure, in plain words; a change that needs a fresh sign-in offers one. */
+/**
+ * A failure: the app's words, then its message as a fact, since a refusal can quote what an
+ * agent's own files hold (`agent_file_invalid`); a change that needs a fresh sign-in offers one.
+ */
 function report(error) {
   if (error === STALE) {
     return;
@@ -129,11 +132,9 @@ function report(error) {
         h("button", { type: "button", onclick: () => signIn() }, "Sign in again"));
     return;
   }
-  if (error instanceof Refused && error.status === 503) {
-    say(`TinyAssets is down for maintenance right now: ${error.message}`, "bad");
-    return;
-  }
-  say(error instanceof Error ? error.message : String(error), "bad");
+  say(error instanceof Refused && error.status === 503
+    ? "TinyAssets is down for maintenance right now:" : "That did not go through:", "bad",
+      factsShown([error instanceof Error ? error.message : String(error)]));
 }
 
 // -- Routing --------------------------------------------------------------------------
@@ -641,7 +642,8 @@ async function edit(box, path, after, fresh = false) {
     text = read.text;
   }
   const area = h("textarea", { class: "editor", value: text, spellcheck: "false" });
-  fill(box, h("h2", {}, path), area, h("div", { class: "row" }, action("Save", async () => {
+  const heading = h("h2", {}, factsShown([path]));
+  fill(box, heading, area, h("div", { class: "row" }, action("Save", async () => {
     const parent = path.slice(0, path.lastIndexOf("/"));
     if (etag === "") {
       await ensureDirs(parent);

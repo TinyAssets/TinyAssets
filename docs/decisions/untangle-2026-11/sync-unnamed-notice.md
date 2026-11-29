@@ -97,12 +97,48 @@ every notice is bounded by data, not by frame or run.
    a space is refused until it is corrected, saying why; the stage's starter files name no
    model.
 
+7. **A refusal's message is drawn as a fact** (`app.js` `report`, review 6102770839). Every
+   failure a door answers reaches `report`, which showed its message as one span of the
+   app's words. An `agent_file_invalid` quotes the agent's own files (`agentMcp`'s
+   `server "<name>"`, `agentHooks`' event), and `JSON.stringify` escapes neither letters nor
+   U+202E, so a forged `mcp.json` server name reached the app's words when the owner pressed
+   Send. Now the app's words ("That did not go through:", or the maintenance sentence on a
+   503) come whole and first, and the message follows as one fact. The refused-agent app test
+   forges that server name and presses Send.
+8. **A guard holds it** (`doors/guards/app-text.test.ts`). The four variants above were found
+   by hand, so the guard parses every file of `doors/app/` with TypeScript's parser and finds
+   each value a drawing call takes as text: `h`'s and `fill`'s children; `say`'s text and
+   extras; `confirmed`'s, `action`'s and `field`'s words; `append`; `textContent`;
+   `placeholder`, `title`, `aria-label` and `alt`; and every `${...}` of every template.
+   A literal needs no reason, nor a template or sum of literals, a branch of one, an element,
+   or what `factsShown` or `frameLine` draw. Any other value must be in the guard's one table
+   (`DRAWN`), by file, function and source text, under one of its named reasons (`WHY`):
+   - not drawn (a URL, a request);
+   - a helper's own parameter, checked at its calls;
+   - an element;
+   - a fact;
+   - a number or date;
+   - a closed set;
+   - an object-made id;
+   - a model id;
+   - record data;
+   - the owner's own;
+   - the doors' own words;
+   - one of the three owed branches.
+
+   A table entry the files no longer hold fails as stale. Reverting `report` fails the guard
+   and the app test, and a new `say(path)` fails the guard.
+
 **Every string in `doors/app/` from a run, an agent, a room, the board or a file that the
 app interpolates into its own words** (searched 2026-11-29, every `${...}` and text child in
-`app.js`, `view.js`, `api.js`, `connected.js` and `signed-in.js`):
+`app.js`, `view.js`, `api.js`, `connected.js` and `signed-in.js`). The guard (8) now holds
+this table's rows, each as a `DRAWN` entry, so a row added in code without a reason fails CI:
 
 | Where | String | Source | Bound |
 |---|---|---|---|
+| every failure's notice (`report`) | a refusal's or an error's `message` | the doors' and the app's, which can quote an agent's files | drawn as a fact (7) |
+| file editor's heading | the file's path | a file's | drawn as a fact (this PR) |
+| Home's notices (`linked`) | a notice's `detail` | the object's notices, two of which name an agent file's text | the object's words; those two owed (`fix/owner-notice-agent-text`) |
 | state line, said bubble (`runWhy`) | a run's `error` | the engine's error text, the VM's | drawn as a fact (5) |
 | state line, `modelLine` | a run's or preview's `engine` | a record id | closed set (`RECORD`) |
 | state line, `modelLine` | a run's or preview's `model` | the agent file, a key's listing, a plan's record | ASCII model id, held at write (6) |

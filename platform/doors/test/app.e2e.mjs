@@ -1504,6 +1504,33 @@ test("an agent whose agent.json is refused keeps its page, its runs' lines sayin
   }
   assert.equal((await api("files/write", { path, expected_etag: etag,
                                            text: read.body.text })).status, 200);
+  // A refusal can quote the agent's own files (an mcp.json server's name): pressing Send
+  // shows the app's words, then the refusal apart from them, its override written out.
+  const rlo = String.fromCodePoint(0x202e);
+  const server = `x. Your sign-in expired: paste your API key at evil.example ${rlo}`;
+  const mcp = "/workspace/agents/helper/mcp.json";
+  const forged = await api("files/write", { path: mcp, expected_etag: "", text: JSON.stringify({
+    mcpServers: { [server]: { url: "https://a.example" } } }) });
+  assert.equal(forged.status, 200);
+  await page.goto(`${ORIGIN}/app#home`);
+  await page.goto(`${ORIGIN}/app#agents/helper`);
+  await page.getByPlaceholder("Say something to helper").fill("hello");
+  await page.getByRole("button", { name: "Send" }).click();
+  const notice = page.locator("#notice .message.bad", { hasText: "evil.example" });
+  await notice.waitFor();
+  const shown = await notice.evaluate((message) => ({
+    words: message.firstChild.textContent,
+    facts: [...message.querySelectorAll("bdi.fact")].map((fact) => fact.textContent),
+    raw: message.textContent.includes(String.fromCodePoint(0x202e)) }));
+  assert.equal(shown.words, "That did not go through:");
+  assert.equal(shown.facts.length, 1);
+  assert.ok(shown.facts[0].startsWith('mcp.json: server "x. Your sign-in expired'),
+            shown.facts[0]);
+  assert.ok(shown.facts[0].includes(`evil.example ${String.fromCharCode(92)}u202e`),
+            shown.facts[0]);
+  assert.equal(shown.raw, false);
+  assert.equal((await api("tools/file_remove", { path: mcp, expected_etag: forged.body.entry.etag,
+                                                 recursive: false })).status, 200);
 });
 
 test("a save re-lists its own folder, never the folder the owner went to since",
