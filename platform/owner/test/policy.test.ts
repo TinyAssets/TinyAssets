@@ -299,8 +299,8 @@ describe("an agent's proposal", () => {
       .toEqual(["refused", "a proposal is already held for this card"]);
     expect((await r.table("owner_notices")).filter((row) => row["type"] === "policy_proposal")
       .map((row) => row["detail"])).toEqual([
-      `An app you connected asks to change your settings: apply or decline it at ${
-        waitingPage("card-1")}`]);
+      "An app you connected asks to change your settings: apply or decline it under Waiting " +
+        "for you, on Home"]);
     const [shown, ...more] = await cards(r);
     expect([shown, more]).toEqual([{ card_id: "card-1", digest: filed.request_digest,
                                      filed_at: expect.any(Number), client: MUSE.client,

@@ -18,9 +18,10 @@
  *   it. Neither a card nor a yes has a life of its own (Fact 15): each waits as a held
  *   approval waits in its conversation on Claude, ChatGPT or an agents SDK's run state.
  * - **The owner answers a card on its app's page** (`waitingPage`), which the refusal hands
- *   the agent to give its user and the `action_request` notice names: the app lists the
- *   pending cards (`list`) with every other card waiting on the owner. A yes is a widening,
- *   in the owner's session; a no deletes a card and widens nothing, so it needs none.
+ *   the agent to give its user, and on Home, which the `action_request` notice names (one an
+ *   asker and act, never a card): the app lists the pending cards (`list`) with every other
+ *   card waiting on the owner. A yes is a widening, in the owner's session; a no deletes a
+ *   card and widens nothing, so it needs none.
  * - **A run's CLI's own tool calls are decided too** (R5 P-hooks): its pre-tool hook, where its
  *   engine's record has one (`schema.ts` `Decide`), asks the decide door of each call it
  *   matches (`runDecide`). A call is each act whose hook kinds name the tool (`acts.json`) or
@@ -70,7 +71,7 @@ import type { Decide } from "../../sources/src/schema";
 import { clock } from "./clock";
 import { type Account, type Call, type LiveSession, proven } from "./door";
 import type { OwnerStorage } from "./gate";
-import type { Notices } from "./notices";
+import { type Notices, WAITING_ON_HOME } from "./notices";
 import type { DoorRequests } from "../../contract/src/requests";
 
 /**
@@ -456,9 +457,11 @@ export class Actions {
                policyDigest(card), call, canonical(card), actor.client, generation, now,
                actor.run?.id ?? null, actor.run?.family ?? null);
       receipt("held", cardId);
-      this.#notices.add("action_request", `${actor.agent ?? "an outside agent"} asks to ` +
-                        `${act} at ${asked.door}: allow or deny it at ${waitingPage(cardId)}`,
-                        now);
+      // Keyed on the asker and the act, a closed list: the door may be a tool's name the
+      // run's CLI hook reported (`decideTool`), which an agent's mcp.json names, so it is the
+      // card's, drawn as data.
+      this.#notices.once("action_request", `${actor.agent ?? "an outside agent"} asks to ` +
+                         `${act}: allow or deny it ${WAITING_ON_HOME}`, now);
       return cardId;
     });
     if (held !== null) {

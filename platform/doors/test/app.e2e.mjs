@@ -871,7 +871,6 @@ test("every card waiting on the owner is on Home, and its page, where a refusal,
                      filed_at: 1_700_000_200,
                      change: { add: { egress: { destinations: [{ host: "github.com",
                                                                  port: 443 }] } } } };
-  const pages = [card, held, proposal].map((each) => waitingPage(each.card_id));
   // A refusal's notice: its words the platform's, the refusal's own beside them, which can
   // quote an agent's file (a forged server name, with a right-to-left override).
   const rlo = String.fromCodePoint(0x202e);
@@ -883,13 +882,15 @@ test("every card waiting on the owner is on Home, and its page, where a refusal,
     ["**/app/api/grants", { clients: [client] }],
     ["**/app/api/notices", { notices: [
       { seq: 1, at: card.filed_at, type: "agent_registration",
-        detail: `An app you connected asks to register an agent: approve or decline it at ${
-          pages[0]}`, said: null },
+        detail: "An app you connected asks to register an agent: approve or decline it under " +
+          "Waiting for you, on Home", said: null },
       { seq: 2, at: held.filed_at, type: "action_request",
-        detail: `main asks to workspace.files at fileMkdir: allow or deny it at ${pages[1]}`,
+        detail: "main asks to workspace.files: allow or deny it under Waiting for " +
+          "you, on Home",
         said: null },
       { seq: 3, at: proposal.filed_at, type: "policy_proposal",
-        detail: `Your agent asks to change your settings: apply or decline it at ${pages[2]}`,
+        detail: "Your agent asks to change your settings: apply or decline it under Waiting " +
+          "for you, on Home",
         said: null },
       { seq: 4, at: proposal.filed_at, type: "mail_refused",
         detail: "main: mail to it was not delivered, since the run it would start was refused " +
@@ -926,10 +927,8 @@ test("every card waiting on the owner is on Home, and its page, where a refusal,
                   "waits for you to decline it"],
        [["Apply", "policy/apply"], ["Decline", "policy/decline"]]],
     ]) {
-      // Each notice on Home links to its card's page.
-      await page.goto(`${ORIGIN}/app#home`);
-      const at = waitingPage(shown.card_id);
-      await page.getByRole("link", { name: at }).click();
+      // Each card's page, the address its refusal or `approve_url` hands the asker.
+      await page.goto(waitingPage(shown.card_id));
       await page.getByRole("heading", { name: "Waiting for your answer" }).waitFor();
       assert.equal(new URL(page.url()).hash, `#home/${shown.card_id}`);
       const one = page.locator(".card");

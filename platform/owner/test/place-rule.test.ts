@@ -23,7 +23,7 @@ import { served, signsIn } from "../../sources/src/served";
 import { gated, type Gated } from "./gateway-support";
 import { MCP, MUSE, signedIn } from "./ledger-support";
 import {
-  defineAgent, keyPin, meteredFallback, ownerPlaces, ownerRun, ownerWaits, recorder,
+  defineAgent, keyPin, meteredFallback, ownerFile, ownerPlaces, ownerRun, ownerWaits, recorder,
   runBinding, runnerBinding, runnerSandbox, startOf,
 } from "./runs-support";
 import { drainDue, failure, signinRecord } from "./support";
@@ -102,8 +102,9 @@ describe("every subscription before any metered source", () => {
     expect(run).toMatchObject({ engine: "claude-code", credential: "vendor_login",
                                 model: PLAN_MODEL, place: "sandbox" });
     expect(await told(r, PREFERENCE_UNMET)).toEqual([
-      "piper: its agent.json names engine pi, which no source your policy allows can run " +
-      `now, so it runs claude-code (${PLAN_MODEL}) on claude-code's sign-in, in your sandbox`]);
+      "piper (attended): its agent.json names engine pi, which no source your policy allows " +
+      `can run now, so it runs claude-code (${PLAN_MODEL}) on claude-code's sign-in, in your ` +
+      "sandbox"]);
     // The plan lapses: now no plan can, so the owner's fallback lets the key take it.
     await claudeSignin(r, plan, false);
     expect((await ownerRun(r.stub, r.bind(), undefined, "piper")).run)
@@ -120,9 +121,9 @@ describe("every subscription before any metered source", () => {
     const waiting = await ownerWaits(r.stub, r.bind(), "keyish");
     expect(waiting).toMatchObject({ engine: "auto", place: null, code: PLACE_WAITING });
     expect(await told(r, PLACE_WAITING)).toEqual([
-      "keyish waits for a place that can run it: no main agent of yours takes runs yet; no " +
-      "computer of yours is on to take it; no plan you connected runs it in the sandbox" +
-      " (a sign-in check under Model sources finds one signed in there). " +
+      "keyish (attended): keyish waits for a place that can run it: no main agent of yours " +
+      "takes runs yet; no computer of yours is on to take it; no plan you connected runs it " +
+      "in the sandbox (a sign-in check under Model sources finds one signed in there). " +
       `Your Key (${key}) key could run it: let it whenever no plan can ` +
       "(places.metered.fallback_agents), or pin it to this agent (places.sources)."]);
     // The owner's plan signed in rings it: the lane's next pass runs it on the plan.
@@ -174,11 +175,22 @@ describe("the owner's metered choices", () => {
     expect(await settle("fallback")).toMatchObject({ credential: "api_key" });
     expect(await settle("pinned")).toMatchObject({ credential: "api_key" });
     await claudePlan(r);
+    // Its unattended runs are a kind of their own (`#pick` decides each apart): their first,
+    // on the plan, moved from no run of theirs, so it tells nothing.
+    await r.stub.agentRun(r.bind(), { agent: "fallback", input: "brief", cron: "0 7 * * *" });
+    await r.sql("UPDATE run_schedules SET next_at = ?", Date.now() / 1000 - 1);
+    await r.stub.fileMkdir(r.bind(), { path: `/workspace/d-${crypto.randomUUID()}`,
+                                       expected_etag: null });
+    await drainDue(r.stub);
+    const scheduled = await startOf(r.stub, (await recorder(r.stub)).starts.at(-1)!.run);
+    expect(scheduled).toMatchObject({ agent: "fallback", engine: "claude-code" });
+    await r.stub.runEvents(runnerBinding(r, scheduled), { frames: [], end: { exit_code: 0 } });
+    expect(await told(r, SOURCE_MOVED)).toEqual([]);
     expect(await settle("fallback")).toMatchObject({ engine: "claude-code",
                                                      credential: "vendor_login" });
     expect(await settle("pinned")).toMatchObject({ credential: "api_key" });
     expect(await told(r, SOURCE_MOVED)).toEqual([
-      "Your fallback agent now runs on your claude-code plan, in your sandbox."]);
+      "fallback (attended): its runs now run on your claude-code plan, in your sandbox."]);
     // Told once while kept, not at every run.
     await settle("fallback");
     expect(await told(r, SOURCE_MOVED)).toHaveLength(1);
@@ -315,7 +327,8 @@ describe("a run held waiting", () => {
     const unknown = await clientRun(r, client, "c-0");
     expect(unknown).toMatchObject({ state: "waiting", code: PLACE_WAITING });
     expect((await told(r, PLACE_WAITING)).at(-1)).toBe(
-      `main waits for a place that can run it: no plan is known signed in inside ${
+      `main (attended, in ${MUSE.client}'s sandbox): main waits for a place that can run ` +
+      `it: no plan is known signed in inside ${
         MUSE.client}'s sandbox (its runner reports them only while a run is there; an engine ` +
       "its agent.json names is tried there, and its start checks it).");
     await r.stub.agentCancel(r.bind(), { run_id: unknown.run_id });
@@ -416,8 +429,8 @@ describe("the owner's places", () => {
     await defineAgent(r.stub, r.bind(), "local", CLAUDE);
     await ownerWaits(r.stub, r.bind(), "local");
     expect(await told(r, PLACE_WAITING)).toEqual([
-      "local waits for a place that can run it: no main agent of yours takes runs yet; no " +
-      "computer of yours is on to take it."]);
+      "local (attended): local waits for a place that can run it: no main agent of yours " +
+      "takes runs yet; no computer of yours is on to take it."]);
     // Its own places the owner names stand the same way, and the preview says it waits.
     expect(await r.stub.agentModel(r.bind(), { agent_id: "local" })).toMatchObject({
       attended: { waits: expect.stringContaining("no computer of yours is on") } });
@@ -452,7 +465,8 @@ describe("the owner's places", () => {
     await ownerWaits(r.stub, r.bind(), "local");
     expect((await recorder(r.stub)).starts.filter((one) => one.agent === "local")).toEqual([]);
     expect(await told(r, PLACE_WAITING)).toEqual([
-      "local waits for a place that can run it: no computer of yours is on to take it."]);
+      "local (attended): local waits for a place that can run it: no computer of yours is on " +
+      "to take it."]);
   });
 
   it("holds work that needs the owner's own files for their computer, never the sandbox",
@@ -462,13 +476,55 @@ describe("the owner's places", () => {
     await defineAgent(r.stub, r.bind(), "desk", { ...CLAUDE, needs: ["tinyassets", "local"] });
     await ownerWaits(r.stub, r.bind(), "desk");
     expect(await told(r, PLACE_WAITING)).toEqual([
-      "desk waits for a place that can run it: no main agent of yours takes runs yet; no " +
-      "computer of yours is on to take it; the sandbox cannot do all its work needs " +
+      "desk (attended): desk waits for a place that can run it: no main agent of yours takes " +
+      "runs yet; no computer of yours is on to take it; the sandbox cannot do all its work needs " +
       "(tinyassets, local)."]);
     // Its needs written back: the file's change rings it, and the lane places it now.
     await defineAgent(r.stub, r.bind(), "desk", CLAUDE);
     await lanePass(r);
     expect((await recorder(r.stub)).starts.filter((one) => one.agent === "desk"))
       .toHaveLength(1);
+  });
+});
+
+describe("a vendor's limit", () => {
+  it("tells an outside client's sandbox's apart from the owner's own, as each is held",
+     async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", { engine: "auto", scopes: [] });
+    const client = await fullClient(r);
+    await r.connect("sk-good");
+    await meteredFallback(r.stub, r.bind());
+    // Claude Code's own report of the vendor's rate limit (`sources.test.ts`), no reset.
+    const limited = { seq: 1, at: 1, event: { type: "assistant", message: { content: [] },
+                                              error: "rate_limit" } };
+    const theirs = await clientRun(r, client, "c-1");
+    expect(theirs).toMatchObject({ engine: "claude-code", credential: "api_key" });
+    await r.stub.runEvents(runnerBinding(r, await startOf(r.stub, theirs.run_id)),
+                           { frames: [limited], end: { exit_code: 1 } });
+    const { start } = await ownerRun(r.stub, r.bind());
+    await r.stub.runEvents(runnerBinding(r, start), { frames: [limited], end: { exit_code: 1 } });
+    expect((await told(r, "vendor_limit")).map((detail) => detail.split(": ")[0]).sort())
+      .toEqual(["main", `main (in ${MUSE.client}'s sandbox)`]);
+  });
+});
+
+describe("the commands an agent's own definition starts", () => {
+  it("tell the owner of its own runs apart from an outside client's, as each is decided",
+     async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", { engine: "auto", scopes: [] });
+    await ownerFile(r.stub, r.bind(), `${AGENTS_DIR}/main/hooks.json`, JSON.stringify({
+      hooks: { session_start: [{ run: ["./hooks/note.sh"] }] } }));
+    const { generation, policy } = await r.stub.policyRead(r.bind());
+    await r.stub.policyWrite(r.session(), { expected_generation: generation, policy: {
+      ...policy, actions: [{ act: "workspace.shell", do: "never" }] } });
+    const client = await fullClient(r);
+    await r.connect("sk-good");
+    await meteredFallback(r.stub, r.bind());
+    expect(await clientRun(r, client, "c-1")).toMatchObject({ credential: "api_key" });
+    await ownerRun(r.stub, r.bind());
+    expect((await told(r, "definition_command_dropped")).map((detail) => detail.split(": ")[0])
+      .sort()).toEqual(["main", `main (in ${MUSE.client}'s sandbox)`]);
   });
 });

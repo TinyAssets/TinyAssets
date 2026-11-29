@@ -12,7 +12,6 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { verifyToken } from "../../contract/src/routing-mac";
 import { egressTokenOf } from "../../contract/src/egress";
-import { waitingPage } from "../../contract/src/identity";
 import { bundledSources } from "../../sources/src/catalog";
 import { runEnv } from "../../sources/src/run-env";
 import { servedRecord } from "../../sources/src/served";
@@ -238,7 +237,7 @@ describe("admission", () => {
     const told = (await r.stub.noticeList(r.bind())).notices
       .filter((notice) => notice.type === "mcp_server_dropped");
     expect(told.map((notice) => notice.detail)).toEqual([
-      "main: a server its mcp.json names is left out of its runs: its host is not on your " +
+      "main: servers its mcp.json names are left out of its runs: its host is not on your " +
       "egress allowlist"]);
   });
 
@@ -260,7 +259,7 @@ describe("admission", () => {
     await ownerRun(r.stub, r.bind());
     const told = (await r.stub.noticeList(r.bind())).notices
       .filter((notice) => notice.type === "mcp_server_dropped").map((notice) => notice.detail);
-    expect(told).toEqual(["main: a server its mcp.json names is left out of its runs: its " +
+    expect(told).toEqual(["main: servers its mcp.json names are left out of its runs: its " +
                           "host is not on your egress allowlist"]);
     expect(told.join(" ")).not.toMatch(/sign-in|evil|paste/i);
   });
@@ -307,10 +306,11 @@ describe("admission", () => {
       return { r, ruled, told };
     }
 
-    /** The owner's notice of `main`'s commands in `file` left out with `code`. */
-    const dropped = (file: string, code: string) => `main: a command its ${file} starts is ` +
-      `left out of its runs by your action rules (${code}). Its file names it; one held waits ` +
-      "for your answer at the card its own notice links.";
+    /** The owner's notice of `main`'s commands in both its files left out with `code`. */
+    const dropped = (code: string) => "main: commands its files start are left out of its " +
+      `runs by your action rules: hooks.json (${code}), mcp.json (${code}), each a file and ` +
+      "its refusal code. Each file names its own; one held waits for your answer under " +
+      "Waiting for you, on Home.";
 
     it("tells the owner of each file and code, never the command its file wrote, however " +
        "many commands, names and runs", async () => {
@@ -329,8 +329,7 @@ describe("admission", () => {
         expect([start.mcp_servers, Object.values(start.hooks).flat()]).toEqual([{}, []]);
       }
       const notices = await told("definition_command_dropped");
-      expect(notices.sort()).toEqual(
-        ["hooks.json", "mcp.json"].map((file) => dropped(file, "action_never")));
+      expect(notices).toEqual([dropped("action_never")]);
       expect(notices.join(" ")).not.toMatch(/expired|evil|uvx|key-/i);
       expect(notices.join(" ")).not.toContain(rlo);
     });
@@ -349,11 +348,15 @@ describe("admission", () => {
         expect(start.mcp_servers).toEqual({ docs });
         expect(Object.values(start.hooks).flat()).toEqual([]);
       }
-      expect((await told("definition_command_dropped")).sort()).toEqual(
-        ["hooks.json", "mcp.json"].map((file) => dropped(file, "action_never")));
+      expect(await told("definition_command_dropped")).toEqual([dropped("action_never")]);
       expect((await r.stub.policyReceipts(r.bind())).actions.map((receipt) =>
         [receipt.act, receipt.outcome, receipt.agent]))
         .toEqual(Array(6).fill(["workspace.shell", "denied", "main"]));
+      // A state of its files against the rules: a run that leaves none out lets it go.
+      await ruled([]);
+      expect(Object.keys((await ownerRun(r.stub, r.bind())).start.mcp_servers).sort())
+        .toEqual(["docs", "local"]);
+      expect(await told("definition_command_dropped")).toEqual([]);
     });
 
     it("holds each one an ask rule names for the owner's yes, which resumes its conversation " +
@@ -363,13 +366,14 @@ describe("admission", () => {
       const { run, start } = await ownerRun(r.stub, r.bind());
       expect([start.mcp_servers, start.hooks.pre_tool, start.hooks.session_start])
         .toEqual([{ docs }, [], []]);
-      expect((await told("definition_command_dropped")).sort()).toEqual(
-        ["hooks.json", "mcp.json"].map((file) => dropped(file, "held_for_owner")));
-      // Each held one is its own card, and the card's notice links it.
+      expect(await told("definition_command_dropped")).toEqual([dropped("held_for_owner")]);
+      // Each held one is its own card, and its notice is one an asker and act: three cards,
+      // one notice.
       const { cards } = await r.stub.actionRequests(r.bind());
-      expect((await told("action_request")).sort()).toEqual(cards.map((each) =>
-        `main asks to workspace.shell at ${each.door}: allow or deny it at ${
-          waitingPage(each.card_id)}`).sort());
+      expect(cards.map((each) => each.door).sort())
+        .toEqual(["hooks.json", "hooks.json", "mcp.json"]);
+      expect(await told("action_request")).toEqual(["main asks to workspace.shell: allow or " +
+                                                    "deny it under Waiting for you, on Home"]);
       const shown = cards.find((each) => each.request.includes("pre_tool"))!;
       const card = shown.card_id;
       expect(shown).toMatchObject({
@@ -503,9 +507,10 @@ describe("admission", () => {
     const notices = (await r.stub.noticeList(r.bind())).notices;
     expect(notices.filter((notice) => notice.type === PLACE_WAITING)
       .map((notice) => notice.detail)).toEqual([
-      "coder waits for a place that can run it: no main agent of yours takes runs yet; no " +
-      "pull-only main agent of yours takes runs yet; no computer of yours is on to take " +
-      "it; no plan you connected runs it in the sandbox unattended (a sign-in check under Model sources finds one signed in there)."]);
+      "coder (unattended): coder waits for a place that can run it: no main agent of yours " +
+      "takes runs yet; no pull-only main agent of yours takes runs yet; no computer of yours " +
+      "is on to take it; no plan you connected runs it in the sandbox unattended (a sign-in " +
+      "check under Model sources finds one signed in there)."]);
     expect((await recorder(r.stub)).starts).toHaveLength(1);
     expect(schedule).toMatchObject({ agent: "coder", trigger: "at" });
   });
@@ -534,9 +539,11 @@ describe("admission", () => {
 
 describe("a run's sandbox report", () => {
   /** The owner's one notice of `agent`'s files whose names are not UTF-8, in its words. */
-  const unnamedSaid = (agent: string) => `${agent}: files or folders in its sandbox have ` +
-    "names that are not UTF-8, so they do not sync to your files. The run that found them " +
-    "names them in its events; rename them to sync them.";
+  // What a run found, as of the notice's date: the VM reports no end to it.
+  const unnamedSaid = (agent: string) => `${agent}: as of this notice's date, a run found ` +
+    "files or folders in its sandbox whose names are not UTF-8, which do not sync to your " +
+    "files. That run names them in its events; rename them to sync them, and if you have " +
+    "since, this is past.";
 
   /** The owner's `sync_unnamed` notices' details, sorted. */
   async function unnamedNotices(r: Gated): Promise<string[]> {
@@ -555,6 +562,27 @@ describe("a run's sandbox report", () => {
     await r.stub.runEvents(runnerBinding(r, start), { frames: [
       { seq: 2, at: 1_800_000_009, event: { ...said, paths: ["/workspace/g\\xfe"], count: 2 } }] });
     expect(await unnamedNotices(r)).toEqual([unnamedSaid("main")]);
+  });
+
+  it("tells the owner again, dated then, at each run that finds such names, renamed or not " +
+     "between", async () => {
+    const r = await gated();
+    const said = { type: "ta.sync_unnamed", paths: ["/workspace/f\\xffo"], count: 1 };
+    const found = async () => {
+      const { start } = await ownerRun(r.stub, r.bind(), SIGNED_IN);
+      await r.stub.runEvents(runnerBinding(r, start), { frames: frames(said),
+                                                        end: { exit_code: 0 } });
+      return (await r.stub.noticeList(r.bind())).notices
+        .filter((notice) => notice.type === "sync_unnamed")
+        .map(({ seq, at, detail }) => ({ seq, at, detail }));
+    };
+    const [first] = await found();
+    // The owner renames them; a later run finds others: the one notice, newest, dated then.
+    const [second, ...more] = await found();
+    expect(more).toEqual([]);
+    expect(second!.detail).toBe(unnamedSaid("main"));
+    expect(second!.seq).toBeGreaterThan(first!.seq);
+    expect(second!.at).toBeGreaterThanOrEqual(first!.at);
   });
 
   it("is bounded by data: forged paths, counts and text, in one batch or across runs, are " +
@@ -1212,8 +1240,9 @@ describe("auto and the owner's sign-ins", () => {
     expect(await helper()).toMatchObject(plan);
     expect((await r.stub.noticeList(r.bind())).notices
       .filter((notice) => notice.type === "model_unranked").map((notice) => notice.detail))
-      .toEqual([`${PLAN_MODEL} (claude-code's sign-in): no entry of the model ranking ranks ` +
-                `it, so it ranked below every ranked model; rank it in ${RANKING}`]);
+      .toEqual([`helper (attended): its runs are given ${PLAN_MODEL} (claude-code's ` +
+                "sign-in): no entry of the model ranking ranks it, so it ranked below every " +
+                `ranked model; rank it in ${RANKING}`]);
     // A file that is no ranking refuses the run, never a silent fall back to the platform's.
     for (const [text, message] of [
       ["{\"version\": 1}", `${RANKING}: a model ranking holds only version 2`],
@@ -1225,12 +1254,16 @@ describe("auto and the owner's sign-ins", () => {
       expect(await failure(() => helper()))
         .toMatchObject({ code: "invalid", message: expect.stringContaining(message) });
     }
-    // Removed: the platform's ranking again.
+    // Removed: the platform's ranking again, which ranks the plan's model, so `auto`'s next
+    // pick lets the unranked notice go.
     await ownerFile(r.stub, r.bind(), RANKING, null);
     expect(await helper()).toMatchObject(plan);
+    expect((await r.stub.noticeList(r.bind())).notices
+      .filter((notice) => notice.type === "model_unranked")).toEqual([]);
     // A model an `auto` agent names is a preference among the acceptable sources: the plan
     // runs its own model when no plan offers the one named, a key's among them, and the
-    // owner is told; one the plan offers runs on it.
+    // owner is told, the newest preference in the older one's place; one the plan offers
+    // runs on it.
     for (const model of ["claude-sonnet-5-5", "gpt-5.1-codex"]) {
       await defineAgent(r.stub, r.bind(), "preferring", { ...AUTO_AGENT, model });
       expect((await ownerRun(r.stub, r.bind(), undefined, "preferring")).run)
@@ -1238,10 +1271,10 @@ describe("auto and the owner's sign-ins", () => {
     }
     expect((await r.stub.noticeList(r.bind())).notices
       .filter((notice) => notice.type === PREFERENCE_UNMET).map((notice) => notice.detail)
-      .reverse()).toEqual(["claude-sonnet-5-5", "gpt-5.1-codex"].map((model) =>
-      `preferring: its agent.json names model ${model}, which no source your policy allows ` +
-      `can run now, so it runs claude-code (${PLAN_MODEL}) on claude-code's sign-in, in your ` +
-      "sandbox"));
+      .reverse()).toEqual(["gpt-5.1-codex"].map((model) =>
+      `preferring (attended): its agent.json names model ${model}, which no source your ` +
+      `policy allows can run now, so it runs claude-code (${PLAN_MODEL}) on claude-code's ` +
+      "sign-in, in your sandbox"));
     expect((await ownerRun(r.stub, r.bind(), { ...AUTO_AGENT, model: PLAN_MODEL }, "pinned"))
       .run).toMatchObject(plan);
   });
@@ -1318,19 +1351,21 @@ describe("auto and the owner's sign-ins", () => {
     expect((await s.stub.noticeList(s.bind())).notices
       .filter((notice) => notice.type === PLACE_WAITING).map((notice) => notice.detail)
       .reverse()).toEqual([
-      "helper waits for a place that can run it: no main agent of yours takes runs yet; no " +
-      "computer of yours is on to take it; no plan you connected runs it in the sandbox" +
+      "helper (attended): helper waits for a place that can run it: no main agent of yours " +
+      "takes runs yet; no computer of yours is on to take it; no plan you connected runs it " +
+      "in the sandbox" +
       " (a sign-in check under Model sources finds one signed in there), " +
       "nor a key you let it use (a key may list only models an agent names).",
-      "named waits for a place that can run it: no main agent of yours takes runs yet; no " +
-      `computer of yours is on to take it; the key it is pinned to (${only}) is not ` +
+      "named (attended): named waits for a place that can run it: no main agent of yours " +
+      "takes runs yet; no computer of yours is on to take it; the key it is pinned to " +
+      `(${only}) is not ` +
       "connected, or runs no engine there."]);
     expect((await ownerRun(s.stub, s.bind(), { ...named, model: BATCH }, "named")).run)
       .toMatchObject({ engine: "pi", credential: "api_key", model: BATCH });
   });
 
-  it("tells the owner, once for each agent and model, of a run given a model its agent does " +
-     "not name, with the remedy", async () => {
+  it("tells the owner, once for each agent while its model holds, of a run given a model its " +
+     "agent does not name, with the remedy", async () => {
     const [base] = await catalog(OPENAI);
     const r = await gated();
     // Each key's models, as its setup check and the gateway's catalog list them.
@@ -1344,12 +1379,19 @@ describe("auto and the owner's sign-ins", () => {
     const told = async () => (await r.stub.noticeList(r.bind())).notices
       .filter((notice) => notice.type === "model_chosen").map((notice) => notice.detail)
       .reverse();
-    const words = (model: string, name: string, connection: string) => "engine: its runs are " +
+    const words = (model: string, name: string, connection: string) => "engine (attended): " +
+      "its runs are " +
       `given ${model} on ${name} (${connection}), in your sandbox, chosen for it because its ` +
       "agent.json names no model; name a model in agent.json to pin one";
     const engine = { engine: "pi", scopes: [] };
+    const chosen = async () => (await r.stub.noticeList(r.bind())).notices
+      .filter((notice) => notice.type === "model_chosen").map(({ seq, at }) => ({ seq, at }));
+    await ownerRun(r.stub, r.bind(), engine, "engine");
+    const first = await chosen();
+    // Its state unchanged across runs: nothing written, the first time kept.
     await ownerRun(r.stub, r.bind(), engine, "engine");
     await ownerRun(r.stub, r.bind(), engine, "engine");
+    expect(await chosen()).toEqual(first);
     expect(await told()).toEqual([words("gpt-5.1-codex", "Weaker", weaker)]);
     // An agent that names its model is not told, nor is a run refused once its model is
     // chosen (a stronger key's, over the owner's cap).
@@ -1364,11 +1406,11 @@ describe("auto and the owner's sign-ins", () => {
     expect((await failure(() => ownerRun(r.stub, r.bind(), engine, "engine"))).message)
       .toBe("owner_limit: daily_cost is spent");
     expect(await told()).toEqual([words("gpt-5.1-codex", "Weaker", weaker)]);
-    // Its runs given another model, the stronger key's: the owner told again.
+    // Its runs given another model, the stronger key's: the owner told again, in the place of
+    // the state it left.
     await r.sql("DELETE FROM model_spend");
     await ownerRun(r.stub, r.bind(), engine, "engine");
-    expect(await told()).toEqual([words("gpt-5.1-codex", "Weaker", weaker),
-                                  words("~anthropic/claude-fable-latest", "Stronger", stronger)]);
+    expect(await told()).toEqual([words("~anthropic/claude-fable-latest", "Stronger", stronger)]);
   });
 
   it("shows the owner which model its agent's next run is given, attended and unattended, " +
@@ -1413,8 +1455,9 @@ describe("auto and the owner's sign-ins", () => {
       .toMatchObject({ engine: "pi", model: "gpt-5.1-codex" });
     expect((await notices()).filter((notice) => notice.type === "model_unranked")
       .map((notice) => notice.detail))
-      .toEqual([`gpt-5.1-codex (Weaker (${key})): no entry of the model ranking ranks it, so ` +
-                `it ranked below every ranked model; rank it in ${RANKING}`]);
+      .toEqual([`engine (attended): its runs are given gpt-5.1-codex (Weaker (${key})): no ` +
+                "entry of the model ranking ranks it, so it ranked below every ranked model; " +
+                `rank it in ${RANKING}`]);
     expect((await failure(() => preview("nobody"))).message).toBe(AGENT_UNDEFINED);
     // The owner's alone: an outside client is refused.
     const client = r.bind({ origin: MUSE, source: MCP, authenticated_at: signedIn() });

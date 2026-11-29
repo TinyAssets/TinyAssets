@@ -242,7 +242,7 @@ describe("an outside client's agent registration", () => {
     expect((await r.table("owner_notices")).filter((row) => row["type"] ===
       "agent_registration").map((row) => row["detail"])).toEqual([
       `An app or API key of yours asks to register an agent, for a mailbox and rooms: ` +
-      `approve or decline it at ${page}`]);
+      "approve or decline it under Waiting for you, on Home"]);
   });
 
   it("is declined by the owner only as shown, and then neither applies nor holds its row",

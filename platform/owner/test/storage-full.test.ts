@@ -269,8 +269,10 @@ describe("the sync's ignore list", () => {
     const detail = await changed();
     expect(detail).toContain("by a run in your sandbox:");
     expect(detail).toContain("Its new lines may hold back files you keep");
-    expect(detail).toContain("its lines hold back 6 files you keep (2 with changes in the " +
-                             "sandbox)");
+    // The sandbox's counts are not the notice's: it says there are some, and with changes.
+    expect(detail).toContain("its lines hold back files you keep, some with changes in the " +
+                             "sandbox:");
+    expect(detail).not.toMatch(/[0-9]/);
     const [receipt] = (await r.stub.policyReceipts(r.bind(null))).receipts
       .filter((each) => each.rule === "sync_ignore");
     expect(receipt!.decision).toBe("a run in your sandbox");

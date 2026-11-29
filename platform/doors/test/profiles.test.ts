@@ -178,7 +178,8 @@ describe("the MCP door's tool profiles", () => {
       name: "laptop", scopes: [] })).json<{ key: string }>();
     const path = "/workspace/agents/main/AGENTS.md";
     const unserved = async () => (await ownDoor(o.who, "noticeList")).notices
-      .filter((notice) => notice.type === "instructions_unserved").length;
+      .filter((notice) => notice.type === "instructions_unserved")
+      .map((notice) => notice.detail.match(/version [0-9]+/)?.[0]);
     await until(async () => (await ownDoor(o.who, "starterReceipts")).version > 0,
                 "the starter's seed");
     let etag = (await (await appPost("files/read", o.app.access_token, null, { path }))
@@ -187,7 +188,8 @@ describe("the MCP door's tool profiles", () => {
                  new TextEncoder().encode("x".repeat(DEFINITION_BYTES_MAX + 1))];
     for (const [index, content] of bad.entries()) {
       const written = await o.stub.fileWrite(o.session, { path, expected_etag: etag, content });
-      etag = (written as { entry: { etag: string } }).entry.etag;
+      const { entry } = written as { entry: { etag: string; version: number } };
+      etag = entry.etag;
       for (let again = 0; again < 2; again++) {
         // A 2026-07-28 client: told none at its discover; its tools listed and called, which
         // read no instructions.
@@ -213,7 +215,8 @@ describe("the MCP door's tool profiles", () => {
         expect(api.status).toBe(200);
         expect(await crossed(o.who, "instructionsRead")).toEqual([]);
       }
-      expect(await unserved()).toBe(index + 1);
+      // Told once a version, however many connections read it, a newer in an older's place.
+      expect(await unserved()).toEqual([`version ${entry.version}`]);
     }
   });
 

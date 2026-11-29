@@ -1,5 +1,8 @@
 # chosen-model-notice as built (2026-11-23)
 
+Since `owner-notice-bounds.md`, `model_chosen` is a state (`noticeState`) keyed per kind of run
+(`runsOf`), told when it changes; where this log says `noticeOnce`, read that.
+
 `untangle/chosen-model-notice`, owed by #5842's review (`run-names-model.md`, "What changes
 for a run"). Directions 4 and 3, Facts 8 and 15.
 

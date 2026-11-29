@@ -21,10 +21,10 @@
  * - An agent's proposal names only what it changes (`edited`), checked when filed onto the
  *   default policy, so its refusal depends on it alone, and is receipted and held for the owner as a card (its
  *   `request_id`, or one minted when it names none), which the owner answers on its app's page
- *   (`waitingPage`): the proposal's answer names it, and so does the `policy_proposal`
- *   notice. The owner reads the pending cards (`list`), applies one at most once in its
- *   session (`apply`), made onto the policy as it stands then, or declines it (`decline`), a
- *   narrowing that needs no session. A held card never changes; a full pending set lets the
+ *   (`waitingPage`): the proposal's answer names it, and the `policy_proposal` notice
+ *   names Home, where every card waits. The owner reads the pending cards (`list`), applies
+ *   one at most once in its session (`apply`), made onto the policy as it stands then, or
+ *   declines it (`decline`), a narrowing that needs no session. A held card never changes; a full pending set lets the
  *   oldest go.
  * - A refused owner-session call leaves a `refusal` receipt with the digest of what was
  *   asked, never the session proof, written after the refused change rolled back.
@@ -108,7 +108,7 @@ import type { FileReaction, Files } from "./files";
 import { narrows } from "./network";
 import { clock } from "./clock";
 import { OWNER } from "./authority";
-import type { Notices } from "./notices";
+import { type Notices, WAITING_ON_HOME } from "./notices";
 
 /**
  * The files settings a document leaves in force: its own, and the defaults for the rest;
@@ -259,9 +259,9 @@ function expected(value: unknown): number {
 
 export class Policy {
   readonly #storage: OwnerStorage;
-  readonly #notices: Pick<Notices, "add" | "once">;
+  readonly #notices: Pick<Notices, "once">;
 
-  constructor(storage: OwnerStorage, notices: Pick<Notices, "add" | "once">) {
+  constructor(storage: OwnerStorage, notices: Pick<Notices, "once">) {
     this.#storage = storage;
     this.#notices = notices;
   }
@@ -440,8 +440,8 @@ export class Policy {
       if (went.length + stays.length > 0) {
         const gone = went.length === 0 ? "" : `: ${went.join(" and ")} went with it`;
         const staying = stays.map((each) => ` ${each[0]!.toUpperCase()}${each.slice(1)}.`).join("");
-        this.#notices.add("agent_gone", `Your ${agent} agent is gone (deleted or renamed ` +
-                          `away)${gone}.${staying}`, now);
+        this.#notices.once("agent_gone", `Your ${agent} agent is gone (deleted or renamed ` +
+                           `away)${gone}.${staying}`, now);
       }
     });
   }
@@ -621,9 +621,9 @@ export class Policy {
         sql.exec("INSERT INTO policy_proposals (request_id, digest, document, at, proposer) " +
                    "VALUES (?, ?, ?, ?, ?)", card, digest, canonical(change), now,
                  proposer);
-        this.#notices.add("policy_proposal", `${proposer === OWNER ? "Your agent" : "An app " +
-                          "you connected"} asks to change your settings: apply or decline ` +
-                          `it at ${waitingPage(card)}`, now);
+        this.#notices.once("policy_proposal", `${proposer === OWNER ? "Your agent" : "An app " +
+                           "you connected"} asks to change your settings: apply or decline ` +
+                           `it ${WAITING_ON_HOME}`, now);
       }
       this.receipt("proposal", { request_digest: digest, rule: "owner_policy",
                                  decision: "ask", outcome: "requested" }, now);
