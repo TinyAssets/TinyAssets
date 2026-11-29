@@ -1750,12 +1750,13 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
         for (const path of refused) {
           outbox.push({ type: "ta.sync_refused", path, code: "secret_bytes" });
         }
+        const startedAt = Date.now();
         const done = await syncAgent(job("out", secrets), work.poster.lapse);
         remove(sessionsOut(SANDBOX, run));
         if (done.code === FENCED) {
           outbox.push({ type: "ta.sync_fenced" });
         } else {
-          reportSync(outbox, done.report as SyncReport | null);
+          reportSync(outbox, done.report as SyncReport | null, startedAt);
         }
       }
     } catch (error) {

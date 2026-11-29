@@ -31,6 +31,10 @@ describe("the runner's events, in the app's words", () => {
       .toEqual({ facts: { type: "ta.sync_unnamed", paths: ["/workspace/b\\xfe"], count: 1 },
                  words: "1 file or folder in your sandbox has a name that is not UTF-8, so " +
                    "it does not sync to your files; the paths name it. Rename it to sync it." });
+    // Each sync-out's count, none too: said in words, never shown as raw facts.
+    expect(eventShown({ type: "ta.sync_unnamed", paths: [], count: 0 }))
+      .toEqual({ facts: { type: "ta.sync_unnamed", count: 0 },
+                 words: "This sync found no file or folder name that cannot sync." });
     expect(eventShown({ type: "ta.sync_ignore_slow", match_ms: 6400 }))
       .toEqual({ facts: { type: "ta.sync_ignore_slow", match_ms: 6400 },
                  words: "Matching /workspace/.ta/sync-ignore took 6 s of this sync; its lines " +

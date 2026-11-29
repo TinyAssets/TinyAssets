@@ -205,7 +205,7 @@ export interface LauncherNeeds extends Pick<DoorUnits, "door" | "sync">,
   readonly egress: Pick<Egress, "end" | "spent">;
   readonly files: Pick<Files, "held" | "leaseAcquire" | "leaseRelease" | "leaseRenew"
     | "leasesLapsed" | "liveLeases" | "networkAnswered" | "networkSent" | "nextEpoch"
-    | "openFile" | "range" | "sandboxLease" | "stat">;
+    | "openFile" | "range" | "sandboxLease" | "stat" | "syncReported">;
   readonly grants: {
     standing(client: unknown, generation: unknown, authenticatedAt: number | null):
         StandingGrant;
@@ -344,6 +344,10 @@ export class Launcher implements RunHost {
 
   mailSettled(mail: string, agent: string): void {
     this.#o.ledger.settled(mail, agent);
+  }
+
+  syncReported(lease: LiveLease, at: number): boolean {
+    return this.#o.files.syncReported(lease.lease_id, lease.epoch, at);
   }
 
   noticeOnce(type: string, detail: string): void {

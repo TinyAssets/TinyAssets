@@ -1565,7 +1565,8 @@ const EVENT_PATHS = 100;
  * `ta.uploads_open` likewise, never an upgrade; what was skipped (changed or gone while the
  * sync ran) once; the conflicts.
  */
-export function reportSync(outbox: Outbox, report: SyncReport | null): void {
+export function reportSync(outbox: Outbox, report: SyncReport | null,
+                           startedAt: number): void {
   const refused = report?.refused ?? [];
   const walls = ["storage_full", "uploads_open"] as const;
   const wall = (code: string) => walls.find((each) => each === code) ?? null;
@@ -1600,10 +1601,14 @@ export function reportSync(outbox: Outbox, report: SyncReport | null): void {
                   automaton_states: AUTOMATON_STATES, list_bytes: LIST_BYTES });
   }
   // Names that are not UTF-8 never sync (a path is text at the owner's files): said, with
-  // their bytes escaped, never silently missed; the object makes it the owner's notice.
-  if ((report?.unnamed_count ?? 0) > 0) {
-    outbox.push({ type: "ta.sync_unnamed", paths: report!.unnamed,
-                  count: report!.unnamed_count });
+  // their bytes escaped, never silently missed. Said at every sync-out, a count of none too,
+  // so the object's notice of the sandbox's names is let go once a sync finds none; with when
+  // the sync started on this machine's clock, since another run's at the same place can land
+  // first, and a refused batch is posted again. The object reads a sandbox's alone; a
+  // computer's is its run's events' (`untangle-2026-11/sync-unnamed-clear.md`).
+  if (report !== null) {
+    outbox.push({ type: "ta.sync_unnamed", paths: report.unnamed,
+                  count: report.unnamed_count, synced_at: startedAt });
   }
   // A slow list says so, so the owner sees why a sync took long: its pattern lines (`*`,
   // `?`) cost the most. Said past `SLOW_MATCH_MS`, which refuses nothing.
