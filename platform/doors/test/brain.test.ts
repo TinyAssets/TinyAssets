@@ -1,15 +1,15 @@
 /**
- * The shared brain at the doors, in workerd: an outside client's agent is told
- * the brain's rules; each client's vendor is recorded at sign-in (a CIMD host verified, a
- * registered name unverified); dynamic registration only for a vendor with no CIMD, behind
- * `DCR_ENABLED`; and the local proof of one brain: two MCP clients of one owner, a fact one
- * writes found by the other's `search`, and a race on one claim key leaving one claim.
+ * The shared brain at the doors, in workerd: an outside client's agent is told its agent's
+ * own AGENTS.md, the brain's rules among them; each client's vendor is recorded at sign-in (a
+ * CIMD host verified, a registered name unverified); dynamic registration only for a vendor
+ * with no CIMD, behind `DCR_ENABLED`; and the local proof of one brain: two MCP clients of one
+ * owner, a fact one writes found by the other's `search`, and a race on one claim key leaving
+ * one claim.
  */
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ORIGIN } from "../../contract/src/identity";
 
-import { INSTRUCTIONS } from "../src/instructions";
 import { mcpOrigin } from "../src/binder";
 import type { DoorsEnv } from "../src/env";
 import {
@@ -62,9 +62,12 @@ beforeEach(async () => {
 });
 
 describe("an outside client's agent", () => {
-  it("is told the brain's rules when it connects, and a run its working files", async () => {
+  it("is told its agent's own AGENTS.md when it connects, the brain's rules among them",
+     async () => {
     const client = await mcpClient(await connect(await registerClient(), { owner: owner() }));
-    expect(client.getInstructions()).toBe(INSTRUCTIONS.custom);
+    const told = client.getInstructions()!;
+    expect(told).toContain("/workspace/goals/index.md");
+    expect(told).toContain("the `shared-brain` skill");
     await client.close();
   });
 });

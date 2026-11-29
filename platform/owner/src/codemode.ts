@@ -30,6 +30,7 @@ import { sha256Hex } from "../../contract/src/digest";
 import {
   CLOUDFLARE_POLLS_PER_S, CODEMODE_INTERRUPT_BUDGET, CODEMODE_MEMORY_BYTES,
 } from "../../contract/src/codemode";
+import { servedProfile } from "./authority";
 import { PAGE_BYTES } from "./bodies";
 import { UPLOAD_LARGER } from "./files";
 
@@ -318,8 +319,7 @@ export interface CodemodeDoorNeeds extends Pick<DoorUnits, "door">,
  * `withheld`: never listed, and a call of it answered by its door's refusal, which says why.
  */
 function profile(o: CodemodeDoorNeeds, account: Account): Served {
-  const profile: ProfileName = account.run !== null ? "run"
-    : account.grant?.profile ?? "custom";
+  const profile = servedProfile(account);
   const names = profile === "custom" ? o.policy.customTools() : profileNames(profile);
   const off = !o.policy.codemode() && names.includes(codeTool());
   return { profile, tools: off ? names.filter((n) => n !== codeTool()) : names,

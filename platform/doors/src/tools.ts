@@ -21,8 +21,9 @@ export type DoorName = keyof OwnerDoors & string;
 /**
  * Call the door named `door` on the bound object, its row read first (an unknown name is a
  * bug). The arguments go as the door's request, which the object checks field by field; a
- * door that takes none gets none, and a field sent to it is refused (`requestFor`). Its answer is the contract's for that door (`DoorAnswer`):
- * an object the doors pass on, for a name only the table knows.
+ * door that takes none gets none, and a field sent to it is refused (`requestFor`).
+ * Its answer is the contract's for that door (`DoorAnswer`): an object the doors pass on,
+ * for a name only the table knows.
  *
  * `left` is the caller's leaving: aborted once it stops waiting for this call. A door whose
  * work runs while its caller waits (its row's `stop`: `code`'s script) is handed a stop after

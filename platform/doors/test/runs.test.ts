@@ -16,7 +16,6 @@ import {
   RUNNER_HEADER, SANDBOX_HEADER,
 } from "../../contract/src/egress";
 import { SOCKET_VERSION, TICKET_REFUSED } from "../../contract/src/socket-shape";
-import { INSTRUCTIONS } from "../src/instructions";
 import { profileNames } from "../../contract/src/doors";
 import { EVENT_FRAMES_MAX } from "../../contract/src/run-events";
 import { secretOf, until } from "../../ci/workerd";
@@ -225,8 +224,8 @@ describe("a run's own doors on the egress host", () => {
     // Exactly the run profile, but code: code mode is off by default.
     expect(tools.map((tool) => tool.name))
       .toEqual(profileNames("run").filter((name) => name !== "code"));
-    // The engine is told where working files go: its scratch, never the owner's storage.
-    expect(client.getInstructions()).toBe(INSTRUCTIONS.run);
+    // The engine reads its agent's AGENTS.md as its own instruction file: the door tells none.
+    expect(client.getInstructions()).toBeUndefined();
     expect(structured(await client.callTool({ name: "file_stat",
                                               arguments: { path: "/workspace" } })))
       .toMatchObject({ entry: { kind: "dir" } });
