@@ -90,6 +90,11 @@ describe("the import layers", () => {
       "platform/sandbox/runner/probe.ts": 'import { plan } from "./probes";\nimport "./route";' },
      ["platform/sandbox/runner/probe.ts imports platform/sandbox/runner/probes.ts",
       "platform/sandbox/runner/probe.ts imports platform/sandbox/runner/route.ts"]],
+    ["the runner's core reaching its sandbox shell", {
+      "platform/sandbox/runner/core/probe.ts":
+        'import { take } from "../users";\nimport { SANDBOX } from "../sandbox";' },
+     ["platform/sandbox/runner/core/probe.ts imports platform/sandbox/runner/users.ts",
+      "platform/sandbox/runner/core/probe.ts imports platform/sandbox/runner/sandbox.ts"]],
     ["a test reaching another Worker's source", {
       "platform/doors/test/probe.test.ts": 'import { x } from "../../owner/src/ledger";' },
      ["platform/doors/test/probe.test.ts imports platform/owner/src/ledger.ts"]],
@@ -377,6 +382,8 @@ describe("the import layers", () => {
     ["the probes the route probe, the runner its own modules, the template both", {
       "platform/sandbox/runner/probes.ts": 'import { reply } from "./route";',
       "platform/sandbox/runner/probe.ts": 'import { LOADER } from "./protocol";',
+      "platform/sandbox/runner/core/probe.ts":
+        'import type { StartDoc } from "../protocol";\nimport { remove } from "./fsafe";',
       "platform/sandbox/template/probe.ts": 'import type { Plan } from "../runner/probes";' }],
     ["the deploy kit the pair, its paths and a Worker's own data, and its tests the same", {
       "platform/deploy/probe.ts": [

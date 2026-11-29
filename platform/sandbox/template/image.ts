@@ -10,7 +10,7 @@
  * the shared workspace (root:ta 2775); the runner's loader (`ta-runner`, root's, 0700) and
  * the empty directory it installs runners into; and the root-only state directory, its
  * `incoming` the loader's uploads. The names and paths are the runner's own (`protocol.ts`,
- * `users.ts`, `engine.ts`), so the image and the runner name each once; the runner's tests
+ * `users.ts`, `sandbox.ts`), so the image and the runner name each once; the runner's tests
  * build their sandboxes' layout from this spec too (`runner/test/layout.ts`).
  *
  * The image holds no runner: the sandbox Worker ships it and names it by its digest. The
@@ -36,9 +36,9 @@ import { sha256Hex } from "../../contract/src/digest";
 import { canonical } from "../../contract/src/canonical";
 import { npmInstalled, served } from "../../sources/src/served";
 import { WORKSPACE } from "../../contract/src/paths";
-import { binPath, ENGINE_ROOT } from "../runner/engine";
 import { INBOX, INCOMING, LOADER, RUNNERS, STATE_DIR } from "../runner/protocol";
-import { E2B_USER, POOL_PREFIX, SHARED_GROUP, SYNC_HOME, SYNC_USER } from "../runner/users";
+import { binPath, ENGINE_ROOT, SYNC_HOME } from "../runner/sandbox";
+import { E2B_USER, POOL_PREFIX, SHARED_GROUP, SYNC_USER } from "../runner/users";
 
 const TEMPLATE = dirname(fileURLToPath(import.meta.url));
 const PLATFORM = join(TEMPLATE, "..", "..");

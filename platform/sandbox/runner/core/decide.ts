@@ -1,6 +1,6 @@
 /**
  * The hook helper (R5 P-hooks; d3 §N3, `r5_research.md` §5.3): the hook program's
- * `decide <door>` (`hook-entry.ts`), which a run's CLI's own pre-tool hook runs, as the run's
+ * `decide <door>` (`../hook-entry.ts`), which a run's CLI's own pre-tool hook runs, as the run's
  * user, on each tool call it matches (the record's `decide` block, `sources/src/schema.ts`),
  * where the CLI runs a command rather than posting the call itself. It reads the call as
  * every CLI hands its hook one (`tool_name`, `tool_input`, on stdin), asks the runs' decide
@@ -15,10 +15,12 @@
  * refused the same way, so the hook itself never lets a call through. `decide <door> check`
  * asks which tools the hook matches instead and prints them: the runner's start check.
  */
-import { DECIDE_HEADER, decideCredential, egressDoor } from "../../contract/src/egress";
-import type { RelayedAnswer } from "../../contract/src/owner";
+import { DECIDE_HEADER, decideCredential, egressDoor } from "../../../contract/src/egress";
+import type { RelayedAnswer } from "../../../contract/src/owner";
 
-import { COMMAND, hookProgram } from "./protocol";
+import { COMMAND } from "../protocol";
+
+import type { Layout } from "./layout";
 
 /** The variable a run's CLI's environment carries its decide credential in. */
 export const DECIDE_ENV = "TA_DECIDE";
@@ -94,21 +96,21 @@ export function matcherOf(tools: readonly string[]): string {
 }
 
 /**
- * The helper's argv: the hook program of the runner of `digest`, by the Node the loader runs
- * the runner with (this process's), Node's own warnings off, so the reason a refusal writes
+ * The helper's argv: the hook program of the runner of `digest` at `layout`, by the Node the
+ * runner runs on (this process's), Node's own warnings off, so the reason a refusal writes
  * on stderr is the door's alone; the door its argument.
  */
-export function helperArgv(digest: string, door: string): string[] {
-  return [process.execPath, "--no-warnings", hookProgram(digest), COMMAND.decide, door];
+export function helperArgv(layout: Layout, digest: string, door: string): string[] {
+  return [process.execPath, "--no-warnings", layout.hookProgram(digest), COMMAND.decide, door];
 }
 
 /**
  * The helper's command line, as a CLI's hook runs it through a shell: through `env -i`, so
  * Node starts with nothing of the CLI's environment but its CA and the run's credential.
  */
-export function helperCommand(digest: string, door: string): string {
+export function helperCommand(layout: Layout, digest: string, door: string): string {
   return ["/usr/bin/env", "-i", "NODE_EXTRA_CA_CERTS=\"$NODE_EXTRA_CA_CERTS\"",
-          `${DECIDE_ENV}="$${DECIDE_ENV}"`, ...helperArgv(digest, door)].join(" ");
+          `${DECIDE_ENV}="$${DECIDE_ENV}"`, ...helperArgv(layout, digest, door)].join(" ");
 }
 
 /** The command: `decide <door>` (a hook's call on `stdin`) or `decide <door> check`. */

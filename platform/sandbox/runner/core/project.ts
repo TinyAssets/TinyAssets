@@ -10,8 +10,8 @@
 import { existsSync, lstatSync, readdirSync, symlinkSync, unlinkSync } from "node:fs";
 import { join, relative } from "node:path";
 
-import { skillUnion } from "../../contract/src/agent-definition";
-import { AGENTS_DIR, WORKSPACE } from "../../contract/src/paths";
+import { skillUnion } from "../../../contract/src/agent-definition";
+import { AGENTS_DIR, WORKSPACE } from "../../../contract/src/paths";
 
 import { safeDirs } from "./fsafe";
 

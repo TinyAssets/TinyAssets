@@ -7,8 +7,14 @@
  * and its on-disk format and the rule that keeps a rollback one deploy deep are
  * `state-format.ts`'s. A run and a sign-in are each a job (`Job`).
  *
+ * It is the sandbox's shell over the runner's core (`core/`: the invocation, the projection,
+ * the sync, the frames and the session store, which name no place of their own,
+ * `core/layout.ts`): root, the template's users (`users.ts`, `run-user.ts`), `lockDown` and
+ * the envd commands below are the sandbox's, and it hands the core the sandbox's layout
+ * (`sandbox.ts` `SANDBOX`).
+ *
  * Root never follows a path another user controls: every file it writes or reads in a tree
- * another user can write goes through `fsafe.ts` (no link followed, owner and mode set on
+ * another user can write goes through `core/fsafe.ts` (no link followed, owner and mode set on
  * the descriptor), the sync agent runs as its own user (`ta-sync`), and each run as a user of
  * its own from the template's pool (`users.ts`), its own home and its own root-owned system
  * directory made fresh for it.
@@ -57,10 +63,10 @@
  *   the move went no further.
  * - `sync` (internal, as `ta-sync`, its job on stdin): the sync agent and the projection.
  * - `decide` and `hooks` (internal, as a run's user, by its CLI's hook file): the hook helper
- *   (`decide.ts`) and the agent's own hooks' dispatcher (`hooks.ts`), taken by the hook
+ *   (`core/decide.ts`) and the agent's own hooks' dispatcher (`core/hooks.ts`), taken by the hook
  *   program built into these bytes (`hook-entry.ts`), not here: each run's start writes it
  *   beside the runner (`writeHookProgram`), and checks each as its CLI runs it.
- * - `login-launch <id>`: the vendor's own sign-in (`login.ts`), its document
+ * - `login-launch <id>`: the vendor's own sign-in (`core/login.ts`), its document
  *   the Worker put in the root-only inbox, started detached (`login-run <id>`): the record's
  *   login as a user of its own, its home made from the engine's store, the URL or code the
  *   record's patterns find and its pinned page admits relayed (`ta.signin` frames on the
@@ -93,45 +99,47 @@ import { CHUNK_BYTES, SIGNIN_PASTE_MAX } from "../../contract/src/limits";
 import { AGENTS_DIR, WORKSPACE } from "../../contract/src/paths";
 import { FRAME_UNITS_MAX, readEvent } from "../../contract/src/run-events";
 
-import { binPath, dispatcherArgv, HOMES, type Invocation, invocation, isKept,
-         keptPaths, resumePaths } from "./engine";
-import { DECIDE_ENV, DECIDE_MS, helperArgv, helperCommand, hookTools } from "./decide";
-import { FLUSH_MS, HEARTBEAT_MS, lineEvent, Outbox, Poster } from "./frames";
-import { remove, safeDirs, safePieces, safeRead, safeWrite, walkFiles } from "./fsafe";
-import { alive, holderLine, liveHolder, withLock } from "./pid-lock";
+import { dispatcherArgv, type Invocation, invocation, isKept, keptPaths,
+         resumePaths } from "./core/engine";
+import { DECIDE_ENV, DECIDE_MS, helperArgv, helperCommand, hookTools } from "./core/decide";
+import { FLUSH_MS, HEARTBEAT_MS, lineEvent, Outbox, Poster } from "./core/frames";
+import { remove, safeDirs, safePieces, safeRead, safeWrite, walkFiles } from "./core/fsafe";
+import { alive, holderLine, liveHolder, withLock } from "./core/pid-lock";
 import { ancestorEnvFile, definitionRefusal, envScanReach, homeEnvFile, projectEnvFile,
-         projectEnvRefusal, secretAtoms } from "./guards";
-import { project, skillsOf } from "./project";
+         projectEnvRefusal, secretAtoms } from "./core/guards";
+import { project, skillsOf } from "./core/project";
 import { diskLow, type DiskLow, diskOf, keepReserve, letGoSessions, low, markUsed,
          pruneScratch, readIndex, RESERVE_BYTES, SCRATCH, scratchCleared, type ScratchCleared,
          scratchEnv, writeOrRelease } from "./scratch";
 import { credentialShaped, loginArgv, onTerminal, plain, type Prompt, prompted,
-         statesHold } from "./login";
+         statesHold } from "./core/login";
 import { AUTOMATON_STATES, LIST_BYTES } from "../../contract/src/sync-ignore";
 import {
   carryIn, carryOut, type Fetch, fetchSessions, type Held, heldOf, keepSeen, openMirror, SESSIONS,
-  SESSIONS_SEEN, synced,
-  stageSessions, stillHashed, storeSessions, type StoreSession, SyncClient, SyncFenced, syncIn,
-  syncOut, type SyncReport, tookSessions,
-} from "./sync";
+  sessionsIn, sessionsOut, sessionsSeen, synced, stageSessions, stillHashed, storeSessions,
+  type StoreSession, SyncClient, SyncFenced, syncIn, syncOut, type SyncReport, tookSessions,
+} from "./core/sync";
 import { sha256Hex, sha256Stream } from "../../contract/src/digest";
 import { CARRY_FILE, CARRY_MAX_BYTES, type CarryAnswer, CODE_SUFFIX, type Command, COMMAND, COMMAND_MS, EXIT,
          type HookCommand, hookProgram, inboxCode, inboxDoc, JOB_FILES, type JobKind, JOBS,
          INBOX, LEASE_FILE, type LeaseFile, PROTOCOL, type QuietAnswer, RUNNERS,
          type SigninDoc, type StartDoc, type StateAnswer, STATE_DIR } from "./protocol";
-import { type Bounded, dropHome, engineEnv, GENERATIONS, homeOf, keepHome, KILLED_BY_TERM,
-         loginFiles, nextGeneration, readJson, record, shared, sortedWalk, spawnBounded, STORE,
-         systemOf, withRunUser, withStore } from "./session";
+import { type Bounded, dropHome, engineEnv, generationsDir, homeOf, keepHome, KILLED_BY_TERM,
+         locksDir, nextGeneration, readJson, record, sortedWalk, spawnBounded, storeDir,
+         systemOf, withStore } from "./core/session";
+import { loginFiles, withRunUser } from "./run-user";
+import { binPath, SANDBOX, SYNC_HOME } from "./sandbox";
 import { checkFormat, dropRunners } from "./state-format";
-import { asUser, E2B_USER, group, killAll, POOL_PREFIX, SHARED_GROUP, SYNC_HOME, SYNC_USER, user,
+import { asUser, E2B_USER, group, killAll, POOL_PREFIX, shared, SHARED_GROUP, SYNC_USER, user,
          users } from "./users";
 
 const STATE = STATE_DIR;
+const STORE = storeDir(SANDBOX);
 /** Each agent's stamp of its scratch's last use (`scratch.ts`), and the runner's reserve. */
 const SCRATCH_INDEX = `${STATE}/scratch-used`;
 const RESERVE = `${STATE}/reserve`;
 /** What the runner keeps that is a cache alone, discarded when its format changes. */
-const CACHES: readonly string[] = Object.freeze([SESSIONS_SEEN]);
+const CACHES: readonly string[] = Object.freeze([sessionsSeen(SANDBOX)]);
 
 const OK = EXIT.ok;
 const NO = EXIT.no;
@@ -420,7 +428,7 @@ async function storeResume(rec: Served, run: string, authority: string, session:
   // after this is one it sees this run resume. The sync agent fetches over no copy holding
   // changes of its own (`fetchSessions`), and what it fetched goes in only where the store
   // still holds the copy hashed: a newer one a run kept meanwhile stays, to be sent.
-  const hashed = await withStore(rec, () => {
+  const hashed = await withStore(SANDBOX, rec, () => {
     const found = new Map<string, { sha256: string; size: number; mtime_ms: number }>();
     for (const rel of existsSync(store) ? sortedWalk(store) : []) {
       const bytes = isKept(resumed, rel) ? safeRead(store, join(store, rel)) : null;
@@ -450,9 +458,9 @@ async function storeResume(rec: Served, run: string, authority: string, session:
   const { fetched, cursor } = await answered({ direction: "fetch", have: Object.fromEntries(
     [...hashed].map(([rel, each]) => [`${prefix}${rel}`, each.sha256])) }) as
     { fetched: Fetch[]; cursor: number };
-  const staged = `${SYNC_HOME}/in/${run}/${rec.id}`;
+  const staged = `${sessionsIn(SANDBOX, run)}/${rec.id}`;
   const took: Fetch[] = [];
-  await withStore(rec, () => {
+  await withStore(SANDBOX, rec, () => {
     for (const each of fetched) {
       const rel = each.path.slice(prefix.length);
       if (!each.path.startsWith(prefix) || !isKept(resumed, rel) || !still(rel)) {
@@ -470,7 +478,7 @@ async function storeResume(rec: Served, run: string, authority: string, session:
         took.push(each);
       }
     }
-    remove(`${SYNC_HOME}/in/${run}`);
+    remove(sessionsIn(SANDBOX, run));
   });
   if (took.length > 0) {
     await answered({ direction: "took", took: { fetched: took, cursor } });
@@ -624,8 +632,8 @@ function lockSudo(): void {
  * every user's own entries, none another's), and device, socket and pipe nodes and links
  * (a node is no file root runs or reads as code; a link's own mode means nothing).
  */
-const WRITABLE: readonly string[] = Object.freeze(["/proc", "/sys", WORKSPACE, HOMES,
-                                                   "/var/lib/ta-sync", SCRATCH]);
+const WRITABLE: readonly string[] = Object.freeze(["/proc", "/sys", WORKSPACE, SANDBOX.homes,
+                                                   SYNC_HOME, SCRATCH]);
 /**
  * Every path another user may write made root's alone, then checked: anything left fails
  * `prepare` loudly. E2B's base image boots with root's own programs world-writable
@@ -707,15 +715,15 @@ function adopt(): number {
  * which only this sandbox holds) and their generations, less every session copy the owner's
  * files hold as it is (`synced`), which a resume fetches from them where the store lacks it
  * (`fetchSessions`). The sync's part is its session rows and what of the workspace no sync can
- * hold (`sync.ts` `carryOut`); the workspace's files are the owner's files', synced in.
+ * hold (`core/sync.ts` `carryOut`); the workspace's files are the owner's files', synced in.
  * Nothing else of the disk lives in this sandbox alone: the jobs' states are read only while a
  * job lives, the caches and the agents' scratch are caches, and every other file is the
  * owner's or the image's.
  */
-const CARRIED = Object.freeze([STORE, GENERATIONS]);
+const CARRIED = Object.freeze([STORE, generationsDir(SANDBOX)]);
 
 /**
- * A carry-out under way, as its pid, this boot's id (the lock's form, `pid-lock.ts`) and its
+ * A carry-out under way, as its pid, this boot's id (the lock's form, `core/pid-lock.ts`) and its
  * process's start, so `carry-drop` and `prepare` stop one its Worker gave up on, even past a
  * pause, and never another that took its pid since.
  */
@@ -845,6 +853,18 @@ function ownersNotHeld(archive: string, until: number): string | null {
   return null;
 }
 
+/**
+ * A carry of `bytes` past the cap refused, its largest parts named first, so its owner knows
+ * what to remove: nothing is carried.
+ */
+function tooLarge(bytes: number, parts: readonly { name: string; size: number }[]): number {
+  const largest = [...parts].sort((a, b) => b.size - a.size).slice(0, 3)
+    .map((each) => `${each.name} (${each.size} bytes)`).join(", ");
+  process.stderr.write(`ta-runner: the carry is ${bytes} bytes, past ${CARRY_MAX_BYTES}; its ` +
+                       `largest: ${largest}: nothing is carried\n`);
+  return NO;
+}
+
 /** A workspace path's bytes as a person reads it, a name not UTF-8 escaped. */
 function shown(at: Buffer): string {
   return JSON.stringify(at.toString("latin1"));
@@ -912,9 +932,11 @@ function treeNotCarried(at: Buffer, owners: ReturnType<typeof carriedOwners>): s
  * - those entries (`CARRY_WORKSPACE`), packed by root with their owner and mode.
  * Every process a run left behind is stopped first (every run user's, as `take` stops a run
  * user's before a run), so nothing of a run's writes in the workspace while it is walked and
- * packed; the sync agent's own are ordered by its lock, and make no link on a carried path. Refused (3), packing
- * nothing and naming why, while a job lives, the workspace holds what sync-out would send, or
- * an entry no sync holds cannot be carried as it is (`notCarried`). Every step stops within
+ * packed; the sync agent's own are ordered by its lock, and make no link on a carried path.
+ * Refused (3), packing nothing and naming why, while a job lives, the workspace holds what
+ * sync-out would send, an entry no sync holds cannot be carried as it is (`notCarried`), or
+ * what it would pack is past `CARRY_MAX_BYTES` on disk, its largest named (`tooLarge`; an
+ * archive its headers take past it is refused the same, once packed). Every step stops within
  * `ms`, on this process's own clock, and a carry that does not end by then leaves no archive.
  * Nothing else changes, so a move that goes no further leaves the sandbox as it was
  * (`carry-drop`, or its next `prepare`, stops it and drops an archive).
@@ -938,8 +960,8 @@ async function carryOutCommand(authority: string, withinArg: string): Promise<nu
   safeWrite(STATE, CARRY_PID, new TextEncoder().encode(holderLine()), 0o600);
   const list = `${STATE}/carry.list`;
   try {
-    const { sessions, seen } = storeSessions(authority);
-    keepSeen(seen);  // what it hashed kept, so a try cut short hashes no copy twice
+    const { sessions, seen } = storeSessions(SANDBOX, authority);
+    keepSeen(SANDBOX, seen);  // what it hashed kept, so a try cut short hashes no copy twice
     const { report } = await syncAgent({ direction: "carry-out", authority,
                                          paths: sessions.map((each) => each.path) },
                                        atUntil(until));
@@ -961,19 +983,31 @@ async function carryOutCommand(authority: string, withinArg: string): Promise<nu
         return NO;
       }
     }
+    const known = (report["known"] ?? {}) as Record<string, Held>;
+    const held = new Set(sessions.filter((each) => synced(each, known[each.path]))
+      .map((each) => `${STORE}/${each.rec.id}/${each.rel}`));
+    // Each file of the two directories the carry holds.
+    const files = CARRIED.flatMap((dir) => [...walkFiles(dir)].map((rel) => join(dir, rel)))
+      .filter((path) => !held.has(path));
+    // What it packs, each by its bytes on disk (`lstat` alone), summed before anything is
+    // packed: one past the cap is refused at once, never packed until its budget ends.
+    const parts = [...files.map((path) => ({ name: path, size: lstatSync(path).size })),
+                   ...splitList(entries).map((rel) => {
+                     const at = Buffer.concat([Buffer.from(`${WORKSPACE}/`), rel]);
+                     return { name: shown(at), size: treeBytes(at) };
+                   })];
+    const sum = parts.reduce((total, each) => total + each.size, 0);
+    if (sum > CARRY_MAX_BYTES) {
+      return tooLarge(sum, parts);
+    }
     safeWrite(STATE, CARRY_ENTRIES, entries, 0o600);
     // Owners by name, as each template numbers its own (`carry-in` holds them to its own).
     tarUntil(["-c", "-f", CARRY_WORKSPACE, "-C", WORKSPACE, "--null", "-T", CARRY_ENTRIES], until,
              "packed");
-    const known = (report["known"] ?? {}) as Record<string, Held>;
-    const held = new Set(sessions.filter((each) => synced(each, known[each.path]))
-      .map((each) => `${STORE}/${each.rec.id}/${each.rel}`));
     // Each entry by its path in the state directory, NUL-ended, as `tar` reads a list: the two
     // directories, each file of theirs the carry holds, and the workspace's entries.
     const state = [...CARRIED.map((dir) => relative(STATE, dir)),
-                   ...CARRIED.flatMap((dir) => [...walkFiles(dir)].map((rel) => join(dir, rel))
-                     .filter((path) => !held.has(path)).map((path) => relative(STATE, path))),
-                   relative(STATE, CARRY_WORKSPACE)];
+                   ...files.map((path) => relative(STATE, path)), relative(STATE, CARRY_WORKSPACE)];
     safeWrite(STATE, list, new TextEncoder().encode(state.map((each) => `${each}\0`).join("")),
               0o600);
     tarUntil(["-c", "-f", CARRY_FILE, "-C", STATE, "--no-recursion", "--null", "-T", list],
@@ -981,21 +1015,11 @@ async function carryOutCommand(authority: string, withinArg: string): Promise<nu
     tarUntil(["-r", "-f", CARRY_FILE, "-C", SYNC_HOME, relative(SYNC_HOME, SYNC_CARRY)], until,
              "packed");
     chmodSync(CARRY_FILE, 0o600);
+    // Its parts' headers and the sync's own carry can take the archive past the cap still.
     const bytes = lstatSync(CARRY_FILE).size;
     if (bytes > CARRY_MAX_BYTES) {
-      // Named, the largest first, so its owner knows what to remove.
-      const largest = [...CARRIED.flatMap((dir) => [...walkFiles(dir)].map((rel) => join(dir, rel))
-        .filter((path) => !held.has(path)).map((path) => ({ name: path,
-                                                          size: lstatSync(path).size }))),
-                       ...splitList(entries).map((rel) => ({
-                         name: shown(Buffer.concat([Buffer.from(`${WORKSPACE}/`), rel])),
-                         size: treeBytes(Buffer.concat([Buffer.from(`${WORKSPACE}/`), rel])) }))]
-        .sort((a, b) => b.size - a.size).slice(0, 3)
-        .map((each) => `${each.name} (${each.size} bytes)`).join(", ");
-      process.stderr.write(`ta-runner: the carry is ${bytes} bytes, past ${CARRY_MAX_BYTES}; its ` +
-                           `largest: ${largest}: nothing is carried\n`);
       remove(CARRY_FILE);
-      return NO;
+      return tooLarge(bytes, parts);
     }
     const packed = { bytes, sha256: await fileSha(CARRY_FILE) };
     if (performance.now() >= until) {
@@ -1063,7 +1087,9 @@ function childrenOf(pid: number): number[] {
  * owner and mode (`--same-owner`, as packed and checked, `notCarried`), into a workspace that
  * holds nothing else yet, so no member is written through a link. Refused, changing nothing, in
  * a sandbox that already holds a store or a generation (or a mirror, `carryIn`): a carry goes
- * into a new sandbox only. The archive and what was unpacked go whatever follows.
+ * into a new sandbox only; and so, before any folder is made, a carry whose entries' owners
+ * this template does not hold by name (`ownersNotHeld`). The archive and what was unpacked go
+ * whatever follows.
  */
 async function carryInCommand(sha: string, withinArg: string): Promise<number> {
   if (!HEX64.test(sha)) {
@@ -1089,15 +1115,15 @@ async function carryInCommand(sha: string, withinArg: string): Promise<number> {
     }
     ownTree(workspace, user(SYNC_USER));
     ownTree(packedWorkspace, { uid: 0, gid: 0 });
+    const foreign = ownersNotHeld(packedWorkspace, until);
+    if (foreign !== null) {
+      throw new Error(`the carry is refused: ${foreign}`);
+    }
     const folders = JSON.parse(readFileSync(join(workspace, "dirs.json"), "utf8")) as string[];
     const sync = user(SYNC_USER);
     for (const rel of folders) {
       safeDirs(WORKSPACE, join(WORKSPACE, rel), 0o2775,
                { uid: sync.uid, gid: group(SHARED_GROUP) });
-    }
-    const foreign = ownersNotHeld(packedWorkspace, until);
-    if (foreign !== null) {
-      throw new Error(`the carry is refused: ${foreign}`);
     }
     tarUntil(["-x", "-f", packedWorkspace, "-C", WORKSPACE, "--same-owner",
               "--same-permissions", "--no-overwrite-dir"], until, "put back");
@@ -1186,10 +1212,10 @@ async function recover(): Promise<number> {
       // The rebooted run's home: its kept paths into the store first (its processes died
       // with the boot), so its session resumes from where it was.
       const start = readJson<StartDoc>(`${jobDir("run", run)}/${JOB_FILES.start}`);
-      const home = `${HOMES}/${run}`;
+      const home = homeOf(SANDBOX, run);
       if (existsSync(home)) {
-        await keepHome(home, record(start.engine));
-        dropHome(home);
+        await keepHome(SANDBOX, home, record(start.engine));
+        dropHome(SANDBOX, home);
       }
       startJob("run", run, [RECOVERING]);
     }
@@ -1225,12 +1251,15 @@ interface SyncJob {
 
 /**
  * A template move's part of the workspace, by the sync agent under its lock, with no lease
- * (nothing lives): `carry-out` writes it into its own `carry` directory (`sync.ts`
+ * (nothing lives): `carry-out` writes it into its own `carry` directory (`core/sync.ts`
  * `carryOut`), `carry-in` puts the one found there in place (`carryIn`).
  */
 type CarryJob = { readonly direction: "carry-out"; readonly authority: string;
                   readonly paths: readonly string[] }
   | { readonly direction: "carry-in" };
+
+/** Each agent's projection's links as last made, `<agent>.json` after this. */
+const PROJECTED = "projection-";
 
 /** The sync agent's mirror, and a move's carry in its own directory. */
 const SYNC_MIRROR = `${SYNC_HOME}/mirror.db`;
@@ -1310,7 +1339,7 @@ async function syncLocked(job: SyncJob | CarryJob): Promise<number> {
     const mirror = openMirror(SYNC_MIRROR);
     try {
       // The projection's own links, which the next sync-in makes again, never carried.
-      const made = new Set(readdirSync(SYNC_HOME).filter((name) => name.startsWith("projection-"))
+      const made = new Set(readdirSync(SYNC_HOME).filter((name) => name.startsWith(PROJECTED))
         .flatMap((name) => readJson<string[]>(join(SYNC_HOME, name))));
       const carried = await carryOut({ local: WORKSPACE, authority: job.authority }, mirror,
                                      SYNC_CARRY, made);
@@ -1322,9 +1351,8 @@ async function syncLocked(job: SyncJob | CarryJob): Promise<number> {
   }
   try {
     const client = new SyncClient(job.origin, job.token, FLUSH_MS, HEARTBEAT_MS);
-    // Each run's own `in` and `out`: a run's import lets go only what its own fetch put there.
-    const place = { local: WORKSPACE, sessionsIn: `${SYNC_HOME}/in/${job.run}`,
-                    sessionsOut: `${SYNC_HOME}/out/${job.run}`, authority: job.authority,
+    const place = { local: WORKSPACE, sessionsIn: sessionsIn(SANDBOX, job.run),
+                    sessionsOut: sessionsOut(SANDBOX, job.run), authority: job.authority,
                     records: served() };
     // The mirror is a database on disk, written as each change lands (`openMirror`): a sync
     // cut short keeps what it sent.
@@ -1337,7 +1365,7 @@ async function syncLocked(job: SyncJob | CarryJob): Promise<number> {
       }
       if (job.direction === "in") {
         await syncIn(client, place, mirror);
-        const projected = `${SYNC_HOME}/projection-${job.agent}.json`;
+        const projected = `${SYNC_HOME}/${PROJECTED}${job.agent}.json`;
         const previous = existsSync(projected) ? readJson<string[]>(projected) : [];
         const made = project(WORKSPACE, job.agent, record(job.engine).cli.definition.skills.paths,
                              previous);
@@ -1448,7 +1476,7 @@ class RunRefused extends Error {
  * itself (the sync carries none, so the owner's files are measured whole).
  */
 function definitionHeld(definition: Definition, cwd: string, outbox: Outbox): void {
-  const refusal = definitionRefusal(definition, cwd, (path) =>
+  const refusal = definitionRefusal(definition, SANDBOX.workspace, cwd, (path) =>
     lstatSync(path, { throwIfNoEntry: false })?.size ?? null);
   if (refusal !== null) {
     outbox.push({ type: "ta.refused", ...refusal });
@@ -1549,8 +1577,8 @@ async function sessionsRoom(start: StartDoc, run: string,
   if (!low(diskOf(STATE))) {
     return null;
   }
-  const { sessions, seen } = storeSessions(start.authority);
-  keepSeen(seen);
+  const { sessions, seen } = storeSessions(SANDBOX, start.authority);
+  keepSeen(SANDBOX, seen);
   const held = sessions.length === 0 ? {} : await known(sessions.map((each) => each.path));
   const local = (session: StoreSession) => join(STORE, session.rec.id, session.rel);
   const freed = await withStores([...served().values()], () => {
@@ -1568,7 +1596,7 @@ async function sessionsRoom(start: StartDoc, run: string,
 /** `act` holding every store's lock in `recs`, each taken in their order. */
 async function withStores<T>(recs: readonly Served[], act: () => T): Promise<T> {
   return recs.length === 0 ? act()
-    : await withStore(recs[0]!, async () => await withStores(recs.slice(1), act));
+    : await withStore(SANDBOX, recs[0]!, async () => await withStores(recs.slice(1), act));
 }
 
 /** Each shared hook file's policy generation, as the start that last wrote it asked it. */
@@ -1585,7 +1613,7 @@ async function writeShared(engine: string, shared: Invocation["shared"],
   if (shared === null) {
     return;
   }
-  const locks = `${STATE}/locks`;
+  const locks = locksDir(SANDBOX);
   safeDirs("/", locks, 0o700);
   await withLock(`${locks}/hooks.lock`, COMMAND_MS, () => new Error(
     `the shared hook files stayed locked past ${COMMAND_MS} ms`), () => {
@@ -1622,8 +1650,8 @@ async function startCheck(as: { uid: number; gid: number }, call: Invocation,
     return;
   }
   const argv = "shell" in runs
-    ? [...runs.shell, `${helperCommand(ownDigest(), url)} check`]
-    : [...helperArgv(ownDigest(), url), "check"];
+    ? [...runs.shell, `${helperCommand(SANDBOX, ownDigest(), url)} check`]
+    : [...helperArgv(SANDBOX, ownDigest(), url), "check"];
   const env = "shell" in runs ? { ...call.env }
     : Object.fromEntries([DECIDE_ENV, "NODE_EXTRA_CA_CERTS"].flatMap((name) =>
       call.env[name] === undefined ? [] : [[name, call.env[name]!]]));
@@ -1640,7 +1668,7 @@ async function startCheck(as: { uid: number; gid: number }, call: Invocation,
 async function hooksCheck(as: { uid: number; gid: number }, call: Invocation,
                           hooks: Exclude<DefinitionHooks, { unsupported: string }>):
     Promise<void> {
-  const argv = [...dispatcherArgv(ownDigest()), "check"];
+  const argv = [...dispatcherArgv(SANDBOX, ownDigest()), "check"];
   await checkAs(as, "shell" in hooks.runs ? [...hooks.runs.shell, argv.join(" ")] : argv,
                 call.cwd, { ...call.env }, "the agent's hooks cannot run");
 }
@@ -1737,8 +1765,8 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
     await storeResume(rec, run, start.authority, start.session_id, (part) =>
       syncAgent({ ...job(part.direction), session: start.session_id!, ...part },
                 work.poster.lapse));
-    const home = homeOf(run);
-    const system = systemOf(run);
+    const home = homeOf(SANDBOX, run);
+    const system = systemOf(SANDBOX, run);
     // The tools the owner's rules name that the CLI's own hook matches, asked first: its
     // file is written only for those.
     const decide = "unsupported" in cli.decide ? null : cli.decide;
@@ -1749,7 +1777,8 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
     const skills = [...skillsOf(WORKSPACE, start.agent).values()];
     writeHookProgram();
     let call = invocation(rec, start, process.env, {
-      home, system, skills, ...hook, ...(recovering ? { prompt: CONTINUE_PROMPT } : {}) });
+      layout: SANDBOX, home, system, skills, ...hook,
+      ...(recovering ? { prompt: CONTINUE_PROMPT } : {}) });
     await writeShared(rec.id, call.shared, asked?.generation ?? 0);
     if (recovering && !call.resumed) {
       throw new RunRefused("recover_unresumable: the run's session is unknown, so the " +
@@ -1839,7 +1868,7 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
           }
           await killAll(as);
           call = invocation(rec, { ...start, session_id: state.session_id }, process.env, {
-            home, system, prompt: CONTINUE_PROMPT, skills, ...hook });
+            layout: SANDBOX, home, system, prompt: CONTINUE_PROMPT, skills, ...hook });
           if (!call.resumed) {
             break;
           }
@@ -1862,12 +1891,12 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
       roomForEnd();
       if (synced) {
         const secrets = atoms();
-        const refused = await stageSessions(start.authority, run, secrets, known);
+        const refused = await stageSessions(SANDBOX, start.authority, run, secrets, known);
         for (const path of refused) {
           outbox.push({ type: "ta.sync_refused", path, code: "secret_bytes" });
         }
         const done = await syncAgent(job("out", secrets), work.poster.lapse);
-        remove(`${SYNC_HOME}/out/${run}`);
+        remove(sessionsOut(SANDBOX, run));
         if (done.code === FENCED) {
           outbox.push({ type: "ta.sync_fenced" });
         } else {
@@ -1978,7 +2007,7 @@ async function loginRun(id: string): Promise<number> {
     if (doc.mode === "out") {
       // The store's generation moved on first, so no run live now writes its secret back
       // afterwards; and each such run stopped, so none keeps using the login signed out.
-      await withStore(rec, () => nextGeneration(rec));
+      await withStore(SANDBOX, rec, () => nextGeneration(SANDBOX, rec));
       for (const { id: run } of liveRuns()) {
         if (readJson<StartDoc>(`${jobDir("run", run)}/${JOB_FILES.start}`).engine === rec.id) {
           cancelJob("run", run);
@@ -1997,7 +2026,7 @@ async function loginRun(id: string): Promise<number> {
       }
       // Its secrets gone from the store: no later run's home carries the sign-in.
       const store = `${STORE}/${rec.id}`;
-      await withStore(rec, () => {
+      await withStore(SANDBOX, rec, () => {
         for (const rel of existsSync(store) ? sortedWalk(store) : []) {
           if (isKept(keptPaths(rec).secrets, rel)) {
             remove(join(store, rel));
@@ -2087,7 +2116,7 @@ async function loginRun(id: string): Promise<number> {
         const stopped = reason !== null || (work.cancelled() && !complete)
           || (expired && !complete);
         if (!stopped && (exit === 0 || complete)) {
-          await keepHome(home, rec, true);
+          await keepHome(SANDBOX, home, rec, true);
         }
         return reason !== null ? "refused"
           : work.cancelled() && !complete ? "cancelled"

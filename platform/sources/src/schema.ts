@@ -127,7 +127,7 @@ export interface Instructions {
 
 /**
  * How the agent's own hooks (`hooks.json`) reach the engine: through the runner's dispatcher
- * (`sandbox/runner/hooks.ts`, `<runner> hooks <event>`), which the engine runs from a file in
+ * (`sandbox/runner/core/hooks.ts`, `<runner> hooks <event>`), which the engine runs from a file in
  * the root-owned layer its `decide` hook is in, and which runs each of the agent's hooks the
  * event's call matches from the run's own file of the event's (`{system}/hooks.<event>.json`,
  * there only where its agent has hooks on it). The dispatcher answers in the
@@ -326,7 +326,7 @@ export interface LoginSpec {
  * - `http`: the CLI posts the call to the door itself, no process started, and the door answers
  *   in the CLI's own words: an empty object lets it be, `deny` (a JSON template, `{reason}`
  *   the door's) refuses it.
- * - `shell`: the CLI runs the hook helper's command line (`sandbox/runner/decide.ts`) through
+ * - `shell`: the CLI runs the hook helper's command line (`sandbox/runner/core/decide.ts`) through
  *   this shell and its arguments, which the runner's start check runs it through as well.
  * - `exec`: the record's own file starts the helper by its argv, with no shell.
  * The helper reads the call as every CLI here hands it (`tool_name`, `tool_input`) and

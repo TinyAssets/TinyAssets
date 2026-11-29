@@ -3064,6 +3064,15 @@ describe("the rollout record and mode rollback", () => {
     }
   });
 
+  it("reads the control record a first dark run writes back until KV answers it, so its " +
+     "canary reads it closed", async () => {
+    const w = world();
+    lagging(w, 2);
+    await runMode(w, "dark", ["--yes"]);
+    expect(w.events.filter((event) => /^(sleep|node canary.ts)/.test(event))).toEqual(
+      ["sleep 5000", "sleep 5000", "node canary.ts --closed"]);
+  });
+
   it("plans with the token alone and changes nothing without --yes", async () => {
     const w = world({ held: true });
     await runMode(w, "dark", ["--yes"], RUN);
@@ -4552,11 +4561,29 @@ describe("the operator path's modes", () => {
       .not.toContain("the record then admits no owner: closed to all");
   });
 
-  it("control stops loudly when the record read back is not the one written", async () => {
+  it("control reads the record back until KV answers the one written (run 46222263597)",
+     async () => {
     const w = world({ held: true });
-    w.inert.add("kv");
+    lagging(w, 3);
+    const work = await runMode(w, "control", ["--yes", "--set", EDITS]);
+    expect(work.plan.at(-1)).toBe("read the control record back: it is the one written");
+    expect(live(w)).toEqual(OPENED);
+    expect(w.events.filter((event) => event.startsWith("sleep "))).toEqual(
+      Array(3).fill("sleep 5000"));
+  });
+
+  it("control stops loudly, saying the write landed, when the record never reads back as " +
+     "written", async () => {
+    const w = world({ held: true });
+    lagging(w, Number.POSITIVE_INFINITY);
     await expect(runMode(w, "control", ["--yes", "--set", "outside=on"])).rejects.toThrow(
-      `the control record read back is not the one written: ${JSON.stringify(DARK)}`);
+      "the control record read back is not the one written 120 s after Cloudflare answered " +
+      `its PUT 200, so the write landed: KV answers ${JSON.stringify(DARK)}, a write since or ` +
+      "a copy KV still serves. Run the plan again");
+    // Written once, read back every 5 s for 120 s: never written again.
+    expect(writes(w).filter(writesControl)).toHaveLength(1);
+    expect(w.events.filter((event) => event.startsWith("sleep "))).toEqual(
+      Array(24).fill("sleep 5000"));
   });
 
   it("control holds the read-back to the bytes written, not to a record they parse alike",
@@ -4573,7 +4600,7 @@ describe("the operator path's modes", () => {
       return answer;
     } };
     await expect(runMode({ ...w, io }, "control", ["--yes", "--set", "outside=on"]))
-      .rejects.toThrow("the control record read back is not the one written: {\n");
+      .rejects.toThrow("so the write landed: KV answers {\n");
   });
 
   it("control refuses an account no dark run made, and edits out of grammar", async () => {
@@ -5906,6 +5933,37 @@ function zoneApi(start: readonly Route[], fail?: string) {
     return ok({});
   };
   return Object.assign(call, { calls, table, before });
+}
+
+/**
+ * `w`'s KV answering, for the next `reads` reads of the control record after each write of it,
+ * the record it held before that write (none: KV's 404), as a location's cache serves its copy
+ * until it expires (Cloudflare's how-kv-works); and each of the run's sleeps logged.
+ */
+function lagging(w: ReturnType<typeof world>, reads: number): void {
+  const { fetch, sleep } = w.io;
+  const at = new RegExp(`/namespaces/([^/]+)/values/${encodeURIComponent(CONTROL_KEY)}$`);
+  let before: string | undefined;
+  let left = 0;
+  Object.assign(w.io, {
+    fetch: async (url: string, init?: RequestInit) => {
+      const namespace = at.exec(url)?.[1];
+      if (namespace !== undefined && init?.method === "PUT") {
+        before = w.kv.get(`${namespace}/${CONTROL_KEY}`);
+        left = reads;
+      } else if (namespace !== undefined && left > 0) {
+        left -= 1;
+        return before === undefined
+          ? Response.json({ success: false, errors: [{ code: 10009 }] }, { status: 404 })
+          : new Response(before, { status: 200 });
+      }
+      return fetch(url, init);
+    },
+    sleep: async (ms: number) => {
+      w.events.push(`sleep ${ms}`);
+      await sleep(ms);
+    },
+  });
 }
 
 /** A write of a KV value, as the control record's is: the event the kit's KV puts log. */

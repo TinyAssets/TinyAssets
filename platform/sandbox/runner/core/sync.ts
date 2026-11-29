@@ -48,33 +48,32 @@
  *   sandbox and offered again by the next sync; an upload given up is aborted at once. A
  *   client's sandbox never offers a path in the owner's own trees. A file holding a secret's
  *   bytes (`guards.ts`) is refused here and reported, never sent. The agents' scratch
- *   (`/scratch`, `scratch.ts`) is outside `/workspace`, so never synced.
+ *   (`/scratch`, `../scratch.ts`) is outside `/workspace`, so never synced.
  */
-import { sha256Hex } from "../../contract/src/digest";
+import { sha256Hex } from "../../../contract/src/digest";
 import { createHash } from "node:crypto";
 import { accessSync, constants, existsSync, lstatSync, mkdirSync, renameSync,
          type Stats } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import { type Served, served } from "../../sources/src/served";
+import { type Served, served } from "../../../sources/src/served";
 
 import { isKept, keptPaths } from "./engine";
 import { remove, removeEmpty, safeDirs, safePieces, safeRead, safeReadHead, safeStream,
          safeWrite, walkFiles, walkTree } from "./fsafe";
 import { heldSecret } from "./guards";
-import { STATE_DIR } from "./protocol";
-import { readJson, STORE, withStore } from "./session";
-import { SYNC_HOME } from "./users";
-import { type SYNC_DOORS, SYNC_HEADER, type SyncDoor } from "../../contract/src/egress";
-import type { RelayedAnswer } from "../../contract/src/owner";
-import { CLIENT_READ_ONLY, WORKSPACE } from "../../contract/src/paths";
+import type { Layout } from "./layout";
+import { readJson, storeDir, withStore } from "./session";
+import { type SYNC_DOORS, SYNC_HEADER, type SyncDoor } from "../../../contract/src/egress";
+import type { RelayedAnswer } from "../../../contract/src/owner";
+import { CLIENT_READ_ONLY, WORKSPACE } from "../../../contract/src/paths";
 import {
   CHUNK_BYTES, INLINE_BYTES, INTENT_ID_BYTES, MAX_LIST, MAX_SYNC_OPS, SYNC_BODY_MAX,
-} from "../../contract/src/limits";
+} from "../../../contract/src/limits";
 import {
   defaultSyncIgnore, ignoredBy, type Kind, LIST_BYTES, SYNC_IGNORE, type Unapplied,
-} from "../../contract/src/sync-ignore";
+} from "../../../contract/src/sync-ignore";
 
 /** An upload's intent id, as the object makes it: `INTENT_ID_BYTES` as hex. */
 const INTENT_ID_CHARS = 2 * INTENT_ID_BYTES;
@@ -87,8 +86,24 @@ export const SESSIONS = `${WORKSPACE}/.sessions`;
 /** The mirror's rows a page of a removal scan or a reset reads at once. */
 const PAGE = 1000;
 
+/**
+ * A run's own sessions, in the sync agent's folder: those its resume fetches in
+ * (`fetchSessions`), for the runner to put in the store, and those staged out at its end
+ * (`stageSessions`), for its sync-out to send. Each run its own: a run's import lets go only
+ * what its own fetch put there.
+ */
+export function sessionsIn(layout: Layout, run: string): string {
+  return `${layout.sync}/in/${run}`;
+}
+
+export function sessionsOut(layout: Layout, run: string): string {
+  return `${layout.sync}/out/${run}`;
+}
+
 /** The engines' sessions as last hashed, so an unchanged one is not read again a run. */
-export const SESSIONS_SEEN = `${STATE_DIR}/sessions-seen.json`;
+export function sessionsSeen(layout: Layout): string {
+  return `${layout.state}/sessions-seen.json`;
+}
 
 /** A session in an engine's store as last hashed: its identity, and a secret refusal's. */
 interface SeenSession {
@@ -99,10 +114,11 @@ interface SeenSession {
   readonly refused?: string;
 }
 
-/** The engines' sessions as last hashed (`SESSIONS_SEEN`), or none. */
-function readSeen(): Record<string, SeenSession> {
+/** The engines' sessions as last hashed (`sessionsSeen`), or none. */
+function readSeen(layout: Layout): Record<string, SeenSession> {
+  const seen = sessionsSeen(layout);
   try {
-    return existsSync(SESSIONS_SEEN) ? readJson<Record<string, SeenSession>>(SESSIONS_SEEN) : {};
+    return existsSync(seen) ? readJson<Record<string, SeenSession>>(seen) : {};
   } catch {
     return {};  // unreadable: every session is hashed again, nothing skipped
   }
@@ -124,15 +140,15 @@ export interface StoreSession {
 /**
  * Every engine's session in its store (`authority`'s paths in the owner's files), each hash
  * read again only when its size or change time moved since it was last hashed (or that time
- * was too recent to trust, `RACY_MS`), and the hashes to keep (`SESSIONS_SEEN`, `keepSeen`).
+ * was too recent to trust, `RACY_MS`), and the hashes to keep (`sessionsSeen`, `keepSeen`).
  */
-export function storeSessions(authority: string):
+export function storeSessions(layout: Layout, authority: string):
     { sessions: StoreSession[]; seen: Record<string, SeenSession> } {
-  const seen = readSeen();
+  const seen = readSeen(layout);
   const next: Record<string, SeenSession> = {};
   const sessions: StoreSession[] = [];
   for (const each of served().values()) {
-    const store = `${STORE}/${each.id}`;
+    const store = `${storeDir(layout)}/${each.id}`;
     for (const rel of walkFiles(store)) {
       if (!isKept(keptPaths(each).sessions, rel)) {
         continue;
@@ -168,8 +184,9 @@ export function stillHashed(local: string, session: Pick<StoreSession, "size" | 
 }
 
 /** The sessions' hashes kept, so the next read of the store hashes only what moved. */
-export function keepSeen(seen: Record<string, SeenSession>): void {
-  safeWrite(STATE_DIR, SESSIONS_SEEN, new TextEncoder().encode(JSON.stringify(seen)), 0o600);
+export function keepSeen(layout: Layout, seen: Record<string, SeenSession>): void {
+  safeWrite(layout.state, sessionsSeen(layout), new TextEncoder().encode(JSON.stringify(seen)),
+            0o600);
 }
 
 /** What the mirror holds of a path for the root runner (`known`): its hash, and its mark. */
@@ -177,7 +194,7 @@ export type Held = Pick<Known, "sha256" | "unread"> | null;
 
 /**
  * Whether the owner's files hold a store's session copy as it is (the mirror's row its hash):
- * one a staging never sends (`stageSessions`), and a move never carries (`runner.ts`
+ * one a staging never sends (`stageSessions`), and a move never carries (`../runner.ts`
  * `carry-out`), since a resume fetches it from the owner's files where the store lacks it.
  */
 export function synced(session: Pick<StoreSession, "digest">, row: Held | undefined): boolean {
@@ -205,21 +222,21 @@ export function heldOf(mirror: Mirror, paths: readonly string[]): Record<string,
  * `{home}/<path>`) once, until it or the secrets change.
  */
 export async function stageSessions(
-  authority: string, run: string, secrets: readonly string[],
+  layout: Layout, authority: string, run: string, secrets: readonly string[],
   known: (paths: readonly string[]) => Promise<Record<string, Held>>,
 ): Promise<string[]> {
-  const out = `${SYNC_HOME}/out/${run}`;
+  const out = sessionsOut(layout, run);
   remove(out);
   const against = sha256Hex(new TextEncoder().encode(JSON.stringify([...secrets].sort())));
-  const { sessions, seen } = storeSessions(authority);
+  const { sessions, seen } = storeSessions(layout, authority);
   const held = sessions.length === 0 ? {} : await known(sessions.map((each) => each.path));
   const refused: string[] = [];
   for (const session of sessions) {
-    const store = `${STORE}/${session.rec.id}`;
+    const store = `${storeDir(layout)}/${session.rec.id}`;
     const row = held[session.path];
     if (synced(session, row)) {
       if (row?.unread === true) {
-        await withStore(session.rec, () => {
+        await withStore(layout, session.rec, () => {
           if (stillHashed(join(store, session.rel), session)) {
             remove(join(store, session.rel));
           }
@@ -239,10 +256,10 @@ export async function stageSessions(
       seen[session.path] = { ...seen[session.path]!, refused: against };
       continue;
     }
-    safeWrite(SYNC_HOME, join(out, session.rec.id, session.rel), bytes, 0o644, undefined,
+    safeWrite(layout.sync, join(out, session.rec.id, session.rel), bytes, 0o644, undefined,
               0o755);
   }
-  keepSeen(seen);
+  keepSeen(layout, seen);
   return refused;
 }
 
@@ -927,7 +944,7 @@ function trusted(mtime: number, at: number): number {
 }
 /**
  * The coarsest change-time tick a filesystem keeps (FAT's two seconds), in ms: a change time
- * newer than this is not trusted (here and in `runner.ts`).
+ * newer than this is not trusted (here and in `../runner.ts`).
  */
 export const RACY_MS = 2_000;
 const RACY = -1;
@@ -1401,7 +1418,7 @@ export async function syncOut(client: SyncClient, place: Place, mirror: Mirror,
 }
 
 /**
- * A template move's part of the sync's state (`runner.ts` `carry-out`), written into `dir` (the
+ * A template move's part of the sync's state (`../runner.ts` `carry-out`), written into `dir` (the
  * sync agent's own), and refused (false, its caller dropping `dir`) while the workspace holds
  * anything sync-out would send or remove, by sync-out's own rules: a file it would offer
  * (`differs`, against its row: a file with no row or another identity) or a row it would remove

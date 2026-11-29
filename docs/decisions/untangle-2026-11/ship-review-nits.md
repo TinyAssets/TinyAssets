@@ -36,7 +36,8 @@ flags, one session per variant, each told to run one command:
 1. **The writers file lives at `<main>/.review-writers.json`**, in main's
    worktree: a working directory the reviewer reads and cannot write (its only
    write rule is `<review>`), so it can neither be refused nor edited. The
-   peer-agents skill's dispatch line and `review_dir_problem`'s docstring say so.
+   peer-agents skill's dispatch line says so, and the dispatcher refuses a brief
+   that names any other (`review_writers_problem`, `review-nits-2.md`).
 2. **The self-check proves the poster runs.** Its eighth act is the poster's
    `--help` by main's absolute path, which must appear as an exact call, not
    denied, with a result that is no error and prints the poster's usage

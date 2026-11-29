@@ -42,16 +42,18 @@ import { runEnv } from "../../sources/src/run-env";
 import { engineHosts, type Served, served, signsIn } from "../../sources/src/served";
 import { SIGNIN_REFUSALS, signinShape } from "../../sources/src/signin";
 
-import { binPath, invocation, isKept, keptPaths } from "./engine";
-import { lineEvent } from "./frames";
-import { remove, safeDirs, safeWrite } from "./fsafe";
-import { loginArgv, onTerminal, plain, type Prompt, prompted } from "./login";
-import { skillsOf } from "./project";
+import { invocation, isKept, keptPaths } from "./core/engine";
+import { lineEvent } from "./core/frames";
+import { remove, safeDirs, safeWrite } from "./core/fsafe";
+import { loginArgv, onTerminal, plain, type Prompt, prompted } from "./core/login";
+import { skillsOf } from "./core/project";
+import { engineEnv, homeOf, record, sortedWalk, spawnBounded, storeDir,
+         systemOf } from "./core/session";
 import { COMMAND_MS, EXIT, RUNNERS, type StartDoc, STATE_DIR } from "./protocol";
 import { type Captured, outsideConnects, reply, routeVerdict } from "./route";
-import { engineEnv, giveTree, homeOf, loginFiles, record, shared, sortedWalk,
-         spawnBounded, STORE, systemOf, withRunUser } from "./session";
-import { asUser } from "./users";
+import { giveTree, loginFiles, withRunUser } from "./run-user";
+import { binPath, SANDBOX } from "./sandbox";
+import { asUser, shared } from "./users";
 
 /**
  * The digest of the runner built beside this bundle: `build/bundle.mjs` defines it, and
@@ -340,7 +342,7 @@ async function probeRoute(rec: Served, provider: string, api: string, model: str
     mcp_servers: {}, hooks: {} };
   // A fake sign-in in each of the store's secret paths: if any of it reaches a request, a
   // key run's home carried the sign-in.
-  const store = `${STORE}/${rec.id}`;
+  const store = `${storeDir(SANDBOX)}/${rec.id}`;
   // What the store held before the probe: only what the probe adds (its fake sign-in, its
   // turns' sessions) goes at its end.
   const had = new Set(existsSync(store) ? sortedWalk(store) : []);
@@ -364,11 +366,11 @@ async function probeRoute(rec: Served, provider: string, api: string, model: str
   /** One turn, as one run runs: its own user and home, then its home kept and dropped. */
   const turn = async (start: StartDoc, resumed: boolean,
                       extra: readonly string[]): Promise<ProbeTurn> => {
-    const home = homeOf(name);
-    const system = systemOf(name);
+    const home = homeOf(SANDBOX, name);
+    const system = systemOf(SANDBOX, name);
     const trace = `${STATE}/route-${name}.trace`;
     const call = invocation(rec, start, process.env, {
-      home, system, skills: [...skillsOf(WORKSPACE, start.agent).values()] });
+      layout: SANDBOX, home, system, skills: [...skillsOf(WORKSPACE, start.agent).values()] });
     if (call.resumed !== resumed) {
       throw new Error(resumed ? "the second turn does not resume the first"
         : "the first turn resumes nothing");
