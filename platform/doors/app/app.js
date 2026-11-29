@@ -25,8 +25,8 @@ const notice = document.getElementById("notice");
 
 const SECTIONS = Object.freeze([
   ["home", "Home"], ["agents", "Agents"], ["history", "Past runs"], ["rooms", "Rooms and board"],
-  ["sources", "Model sources"], ["apps", "Connected apps"], ["keys", "API keys"],
-  ["data", "Your data"],
+  ["sources", "Model sources"], ["apps", "Connected apps"], ["devices", "Your computers"],
+  ["keys", "API keys"], ["data", "Your data"],
 ]);
 
 /**
@@ -1183,6 +1183,58 @@ async function keys(arg = null) {
          minted));
 }
 
+// -- Your computers -------------------------------------------------------------------
+
+/** A device's system, in plain words. */
+const SYSTEMS = Object.freeze({ macos: "macOS", windows: "Windows", linux: "Linux" });
+
+/**
+ * The owner's paired computers and the pairings waiting for an answer. A pairing is the
+ * desktop app's, and its code is shown here beside what it named itself, so the owner pairs
+ * only the computer in front of them (RFC 8628 §5.4). `arg` is the code the desktop app's link
+ * carries, which picks its pairing out.
+ */
+async function devices(arg = null) {
+  const turn = turnOf("devices", arg);
+  const { devices: paired, pairings } = await call("devices");
+  const asked = arg === null ? null : arg.toUpperCase();
+  paint(turn,
+       h("h1", {}, "Your computers"),
+       h("p", { class: "muted" }, "A paired computer runs your agents with the apps and " +
+         "sign-ins on it, while it is on. On your computer, your rule files are editable by " +
+         "you and by what runs there. Everything else works with none paired."),
+       h("section", {},
+         h("h2", {}, "Waiting for you"),
+         pairings.length === 0 ? h("p", { class: "muted" }, "No computer is asking to pair.")
+           : h("ul", {}, pairings.map((p) => h("li", {},
+             h("b", {}, p.name), ` (${SYSTEMS[p.os] ?? p.os}) shows the code `,
+             h("code", {}, p.user_code), p.user_code === asked ? " — the one you opened " : " ",
+             h("small", {}, `asked ${when(p.created_at)}`), " ",
+             action("Pair it", async () => {
+               await call("devices/answer", { user_code: p.user_code, approve: true });
+               say(`Paired ${p.name}. It connects in a few seconds.`);
+               await devices();
+             }, report),
+             action("Not mine", async () => {
+               await call("devices/answer", { user_code: p.user_code, approve: false });
+               say(`Refused ${p.name}.`);
+               await devices();
+             }, report, { class: "danger" }))))),
+       h("section", {},
+         h("h2", {}, "Paired"),
+         paired.length === 0 ? h("p", { class: "muted" }, "No computer is paired.")
+           : h("ul", {}, paired.map((d) => h("li", {},
+             h("b", {}, d.name), ` (${SYSTEMS[d.os] ?? d.os}) `,
+             h("small", {}, d.present ? "on now"
+               : d.seen_at === null ? "not seen yet" : `last seen ${when(d.seen_at)}`), " ",
+             confirmed("Remove", `Remove ${d.name}? What it is running now stops, and it ` +
+                         "must pair again to come back.", "Remove it", async () => {
+               await call("devices/revoke", { device_id: d.device_id });
+               say(`Removed ${d.name}.`);
+               await devices();
+             }, report, { class: "danger" }))))));
+}
+
 // -- Your data ------------------------------------------------------------------------
 
 async function data(arg) {
@@ -1257,7 +1309,8 @@ async function history(arg) {
          mail));
 }
 
-const SCREENS = Object.freeze({ home, agents, history, rooms, sources, apps, keys, data });
+const SCREENS = Object.freeze({ home, agents, history, rooms, sources, apps, devices, keys,
+                                data });
 
 whenSignedOut(() => render());
 window.addEventListener("hashchange", () => render());

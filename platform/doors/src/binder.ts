@@ -31,6 +31,7 @@ import type { OwnerDoors } from "../../contract/src/owner-doors";
 import {
   BINDING_HEADER, CONVERSATION_HEADER, SOCKET_URL, TICKET_HEADER,
 } from "../../contract/src/socket-shape";
+import { DEVICE_SOCKET_URL } from "../../contract/src/device";
 import { principal } from "../../contract/src/text";
 
 import type { Vendor } from "../../contract/src/apps";
@@ -198,6 +199,41 @@ export function bindApiKey(env: DoorsEnv, keyId: string, entry: KeyEntry):
     owner: entry.o, caller: entry.o, origin: apiKeyOrigin(keyId),
     source: { kind: "api_key", ref: keyId }, authenticated_at: entry.c,
   });
+}
+
+/**
+ * A paired device's key whose secret matched its directory entry (`device.ts`): the entry's
+ * owner, on its own account, and the device the key is, whose row the object checks stands.
+ */
+export function bindDevice(env: DoorsEnv, keyId: string, entry: KeyEntry): Bound {
+  return bound(env, "device", { owner: entry.o, caller: entry.o, origin: null, device: keyId });
+}
+
+/**
+ * A device's socket upgrade, as the binder forwards it to the bound object's `fetch`
+ * (`owner/src/devices.ts`): a fresh request it builds itself, so no header the device sent
+ * survives the hop.
+ */
+export function deviceSocketRequest({ binding }: Bound): Request {
+  const headers = new Headers({ Upgrade: "websocket" });
+  headers.set(BINDING_HEADER, JSON.stringify(binding));
+  return new Request(DEVICE_SOCKET_URL, { headers });
+}
+
+/**
+ * A device's pairing code, as its poll presents it (`device.ts`): a routing-MAC token of the
+ * `pair` kind, verified here before any object is reached; the owner's object it names, and
+ * its secret's hash, which only the object can check against its pairing's row. Null for
+ * anything else, and for one past its time.
+ */
+export function pairCode(env: DoorsEnv, code: unknown):
+    { stub: DurableObjectStub<OwnerDoors>; owner: string; hash: string } | "expired" | null {
+  const parsed = verifyToken(env.ROUTING_KEYRING, "pair", code);
+  if (parsed === null || parsed.expires === LEASE_LIVED) {
+    return null;
+  }
+  return parsed.expires <= Date.now() / 1000 ? "expired"
+    : { stub: ownerObject(env, parsed.owner), owner: parsed.owner, hash: parsed.hash };
 }
 
 /**

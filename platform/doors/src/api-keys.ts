@@ -67,19 +67,28 @@ function equal(a: string, b: string): boolean {
   return left.byteLength === right.byteLength && crypto.subtle.timingSafeEqual(left, right);
 }
 
-/** The owner's binding for the request's bearer key whose secret matches its entry, or null. */
-export async function presentedKey(env: DoorsEnv, request: Request):
-    Promise<Bound<AccountBinding> | null> {
+/**
+ * The request's bearer key whose secret matches its directory entry: its id and entry, or
+ * null. What the key opens is its owner's object's to say: an API key's grant (`/api`,
+ * `/mcp`), or a paired device's row (`device.ts`).
+ */
+export async function verifiedKey(env: DoorsEnv, request: Request):
+    Promise<{ keyId: string; entry: KeyEntry } | null> {
   const token = bearer(request);
   const parsed = token === null ? null : parseKey(token);
   if (parsed === null) {
     return null;
   }
   const entry = await readKey(env, parsed.keyId);
-  if (entry === null || !equal(entry.h, sha256Hex(parsed.secret))) {
-    return null;
-  }
-  return bindApiKey(env, parsed.keyId, entry);
+  return entry === null || !equal(entry.h, sha256Hex(parsed.secret)) ? null
+    : { keyId: parsed.keyId, entry };
+}
+
+/** The owner's binding for the request's bearer key whose secret matches its entry, or null. */
+export async function presentedKey(env: DoorsEnv, request: Request):
+    Promise<Bound<AccountBinding> | null> {
+  const key = await verifiedKey(env, request);
+  return key === null ? null : bindApiKey(env, key.keyId, key.entry);
 }
 
 function keyId(value: unknown): string {
@@ -90,7 +99,7 @@ function keyId(value: unknown): string {
 }
 
 /** The directory's entry for the owner's key, null when absent; another owner's is not found. */
-async function ownEntry(env: DoorsEnv, owner: string, id: string): Promise<KeyEntry | null> {
+export async function ownEntry(env: DoorsEnv, owner: string, id: string): Promise<KeyEntry | null> {
   const entry = await readKey(env, id);
   if (entry !== null && entry.o !== owner) {
     throw new Refusal("not_found", "API key not found");

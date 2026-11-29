@@ -83,9 +83,13 @@ export class Keys {
         "ORDER BY created_at DESC, key_id").toArray().map((row) => ({ ...row }));
   }
 
-  /** The key ids the directory may hold for this owner: every row's. */
+  /**
+   * The key ids the directory may hold for this owner: every API key's row's, and every paired
+   * device's, whose key is one of ADR-028's keys too (`devices.ts`).
+   */
   ids(): string[] {
-    return this.#storage.sql.exec<{ key_id: string }>("SELECT key_id FROM owner_keys")
+    return this.#storage.sql.exec<{ key_id: string }>(
+      "SELECT key_id FROM owner_keys UNION ALL SELECT key_id FROM devices")
       .toArray().map((row) => row.key_id);
   }
 

@@ -1,8 +1,8 @@
 {
   "zone": "tinyassets.io",
   "host": "stage.tinyassets.io",
-  "routes": ["/mcp*", "/api*", "/app*", "/hooks/inbound/*", "/hooks/e2b/*", "/authorize*",
-             "/oauth/*", "/.well-known/oauth-*"],
+  "routes": ["/mcp*", "/api*", "/app*", "/device*", "/hooks/inbound/*", "/hooks/e2b/*",
+             "/authorize*", "/oauth/*", "/.well-known/oauth-*"],
   "mcp": "/mcp",
   "signin": { "authorize": "/authorize", "callback": "/oauth/upstream/callback" },
   "first_party": { "client": "/oauth/clients/web.json", "redirect": "/app/signed-in",

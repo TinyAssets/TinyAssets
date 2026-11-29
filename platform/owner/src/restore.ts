@@ -137,6 +137,7 @@ import type { Files } from "./files";
 import type { Inbound } from "./inbound";
 import type { Keys } from "./keys";
 import type { Launcher } from "./launch";
+import type { DeviceLink } from "./devices";
 import type { Relay } from "./relay";
 import { addNames, emptyFilter, filterOf, mayHold } from "./names-filter";
 import { MIGRATIONS, unforwardable } from "./schema";
@@ -213,6 +214,7 @@ export function loadOrder(): readonly Load[] {
     { table: "run_schedules" },
     { table: "conversations" },
     { table: "owner_keys" },
+    { table: "devices" },
     { table: "inbound_bindings" },
   ].map((load) => Object.freeze(load)));
 }
@@ -1026,6 +1028,7 @@ export interface RestoreDoorNeeds extends Pick<DoorUnits, "door" | "quiet" | "sy
   readonly launcher: Pick<Launcher, "endAll">;
   readonly ledger: { restored(): void; removeKeyAgents(client: string, now: number): unknown };
   readonly relay: Pick<Relay, "closeAll">;
+  readonly link: Pick<DeviceLink, "closeAll">;
 }
 
 /** The namespace and generation a restore door names, or `invalid`. */
@@ -1226,6 +1229,7 @@ export const restoreDoors = Object.freeze({
       });
     if (began) {
       o.relay.closeAll("lost");  // a socket opened again is refused until the restore is done
+      o.link.closeAll("lost");
     }
     if (held.step !== "pinned") {
       return o.door(() => holdOf(o, held));

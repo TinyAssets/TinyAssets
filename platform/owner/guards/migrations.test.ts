@@ -91,8 +91,8 @@ describe("no REPLACE against an exported table (review L5-2)", () => {
  * it is of. A shape is one schema's: changed with no migration, two generations of one schema
  * would read two ways. Pinned again, with its count, at each new migration.
  */
-const EXPORT_SHAPE = { schema: 36, sha256:
-  "b4324ebfde23dc180ca27401446f308f4fa8a2307a8150ee0e19b7afafefe2e4" };
+const EXPORT_SHAPE = { schema: 37, sha256:
+  "5d3411e0d1bf1c68b5d1390ec9f6473d10dcc31fa6a81fdead1e693345a7c568" };
 
 describe("every migration says how a generation from before it is brought forward", () => {
   it("one entry a migration, null only where its text names no exported table, nor reaches " +
@@ -117,9 +117,15 @@ describe("every migration says how a generation from before it is brought forwar
       }
       return seen;
     };
+    // A table a migration makes for the first time has no line in a generation from before it,
+    // so making it changes no line that generation holds.
+    const makes = (migration: readonly string[], table: string) =>
+      migration.some((sql) => sql.startsWith(`CREATE TABLE ${table} (`));
     const named = MIGRATIONS.flatMap((migration, at) => FORWARD[at] !== null ? []
       : [...reached(tables.filter((table) => migration.some((sql) =>
-          new RegExp(`\\b${table}\\b`).test(sql))))].filter((table) => exportedTables.has(table))
+          new RegExp(`\\b${table}\\b`).test(sql))))].filter((table) => exportedTables.has(table)
+          && !(makes(migration, table)
+               && !MIGRATIONS.slice(0, at).some((before) => makes(before, table))))
         .map((table) => `migration ${at + 1} names or reaches ${table}`));
     expect(named).toEqual([]);
   });

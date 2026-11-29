@@ -51,10 +51,11 @@ export const LEASE_LIVED = 0;
 /** The Worker secret both Workers hold. */
 export const ROUTING_KEYRING = "ROUTING_KEYRING";
 /**
- * What a token is for: E2B's transform on the egress door, the in-VM sync agent, or the owner
- * app's socket ticket (`contract/src/socket-shape.ts`), which the doors verify before any object.
+ * What a token is for: E2B's transform on the egress door, the in-VM sync agent, the owner
+ * app's socket ticket (`contract/src/socket-shape.ts`), or a device's pairing code
+ * (`contract/src/device.ts`), which the doors verify before any object.
  */
-export type TokenKind = "egress" | "sync" | "socket";
+export type TokenKind = "egress" | "sync" | "socket" | "pair";
 
 /** A token's parts; its kid is one only when the ring holds it (`verifyToken`). */
 const TOKEN =
@@ -90,7 +91,7 @@ export function mintToken(keyring: unknown, kind: TokenKind, owner: string, expi
     { readonly token: string; readonly hash: string } {
   const ring = routingRing(keyring);
   if (!Number.isSafeInteger(expires) || !/^(0|[1-9][0-9]{9,10})$/.test(String(expires))
-      || (expires === LEASE_LIVED && kind === "socket")) {
+      || (expires === LEASE_LIVED && (kind === "socket" || kind === "pair"))) {
     throw new Error("a sandbox token's expiry is whole Unix seconds, or its lease's");
   }
   const routing = Buffer.from(principal(owner), "utf8").toString("base64url");

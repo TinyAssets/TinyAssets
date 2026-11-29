@@ -205,6 +205,9 @@ export function exported(): Readonly<Record<string, ExportTable>> {
     // The doors' records: the owner's API keys (never a secret: the directory holds its
     // hash) and its inbound bindings.
     owner_keys: t("key_id client name created_at last_used_at revoked_at", "key_id"),
+    // The owner's paired devices: each its key's id (never its secret: the directory holds its
+    // hash), the name and system it paired as, and when it was paired and last seen.
+    devices: t("key_id name os paired_at seen_at", "key_id"),
     inbound_bindings: t("binding_id kind agent enabled revision profile failures tripped created_at changed_at", "binding_id",
                         { route: "the directory's route: a capability URL's token hash, a " +
                                  "credential's hash, never exported",
@@ -223,6 +226,8 @@ export const NOT_EXPORTED: Readonly<Record<string, string>> = Object.freeze({
   connection_model_reads: "when each connection's models are read next: the lane's, and a " +
     "restored connection is connected again",
   connection_flows: "an OAuth connect in flight: its PKCE verifier and state",
+  device_pairings: "a device's pairing in flight: its device code's hash, gone in 15 minutes, " +
+    "and a restored owner pairs its devices again",
   owner_sessions: "the owner's session hashes",
   socket_tickets: "single-use socket ticket hashes",
   run_grants: "a live run's grant and its secret's hash",

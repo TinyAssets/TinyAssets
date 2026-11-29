@@ -123,6 +123,11 @@ export interface Binding {
    * props, `apps.ts`): recorded on its grant's row, never a request field.
    */
   readonly vendor?: Vendor | null;
+  /**
+   * A paired device's key, as the binder verified it (`doors/src/device.ts`): the key's id,
+   * which is the device's (`owner/src/devices.ts`). Only the device's own socket takes it.
+   */
+  readonly device?: string;
 }
 
 // -- The kinds ----------------------------------------------------------------------------
@@ -132,7 +137,7 @@ export interface Binding {
 // of the kind it presents (`bindingKind`), once it holds that its row's caller takes that kind
 // (`owner/src/door-steps.ts`), so a field the binder sends and the parser lacks is a type
 // error. A parser takes the fields its shapes list (`handed.json`) and refuses anything
-// else as `invalid`. The two doors that take no binding (`UNBOUND_DOORS`, `doors.ts`) take the
+// else as `invalid`. The doors that take no binding (`UNBOUND_DOORS`, `doors.ts`) take the
 // kind `none`.
 
 /**
@@ -156,6 +161,9 @@ export type SyncBinding = TokenBinding<"sync">;
 export type RunBinding = Pick<Binding, "owner" | "caller"> & {
   readonly origin: null; readonly sandbox: Extract<SandboxToken, { kind: "egress" }>;
   readonly run: string };
+/** A paired device's key: the owner's own account, and the device the key is. */
+export type DeviceBinding = Pick<Binding, "owner" | "caller"> & {
+  readonly origin: null; readonly device: string };
 /** An inbound event's route, at its binding's revision, and the control record as read. */
 export type InboundBinding = Pick<Binding, "owner" | "caller" | "control"> & {
   readonly origin: null; readonly inbound: NonNullable<Binding["inbound"]> };
@@ -329,6 +337,15 @@ export function runBinding(value: unknown): RunBinding {
     : invalid(kind);
 }
 
+/** A device binding (`DeviceBinding`), or `invalid`. */
+export function deviceBinding(value: unknown): DeviceBinding {
+  const kind = "device";
+  const given = fields(value, kind, "device");
+  const owner = own(given, kind);
+  return Object.freeze({ owner, caller: owner, origin: null,
+                         device: hex(given["device"], HEX16, kind) });
+}
+
 /** An inbound binding (`InboundBinding`), or `invalid`. */
 export function inboundBinding(value: unknown): InboundBinding {
   const kind = "inbound";
@@ -373,6 +390,7 @@ export const BINDING_PARSERS = Object.freeze({
   egress: egressBinding,
   sync: syncBinding,
   run: runBinding,
+  device: deviceBinding,
   inbound: inboundBinding,
   reserved: reservedBinding,
   import: importBinding,
@@ -384,9 +402,9 @@ export type BindingOf<K extends BindingKind> = ReturnType<(typeof BINDING_PARSER
 /**
  * The kind `value` presents, by the field that kind alone carries: the one parser it must
  * pass. Nothing (or no object) is `none`; an import's bundle is `import`; the platform's
- * reserved caller otherwise `reserved`; then an inbound route, a run, a sandbox's token by its
- * own kind, a session; anything else is an account. Whether its fields are that kind's is
- * its parser's to say.
+ * reserved caller otherwise `reserved`; then an inbound route, a run, a device's key, a
+ * sandbox's token by its own kind, a session; anything else is an account. Whether its
+ * fields are that kind's is its parser's to say.
  */
 export function bindingKind(value: unknown): BindingKind {
   if (!object(value)) {
@@ -397,6 +415,7 @@ export function bindingKind(value: unknown): BindingKind {
     : value["caller"] === PLATFORM_CALLER ? "reserved"
       : "inbound" in value ? "inbound"
         : "run" in value ? "run"
+          : "device" in value ? "device"
           : "sandbox" in value ? object(sandbox) && sandbox["kind"] === "sync" ? "sync" : "egress"
             : "session" in value ? "session" : "account";
 }

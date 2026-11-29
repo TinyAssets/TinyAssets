@@ -3,13 +3,13 @@
  * `engines-replan.md` §2.2): the socket ticket, the binder's upgrade path, the ticket's grant
  * and expiry binding and sign-out ending sockets.
  *
- * The transport is the Agents SDK's `WebSockets` capability (`agents/websockets`), on the
- * object's own `new Lifecycle(this)` beside the schedule, still without Lifecycle's
- * `installHandlers`: the object forwards `fetch` and the three `webSocket*` reserved
- * methods to Lifecycle's methods of the same names, and a Workers RPC cannot carry a socket,
- * so the upgrade is the stub's `fetch`, the object's one non-RPC entry. The capability
- * speaks no Agents protocol here (`protocol: false`): every frame is ours. This class is a
- * Lifecycle capability of its own too, for one job: closing sockets as their tokens expire.
+ * The transport is the object's sockets (`sockets.ts`), the Agents SDK's `WebSockets`
+ * capability on the object's own `new Lifecycle(this)` beside the schedule, still without
+ * Lifecycle's `installHandlers`: the object forwards `fetch` and the three `webSocket*`
+ * reserved methods to Lifecycle's methods of the same names, and a Workers RPC cannot carry a
+ * socket, so the upgrade is the stub's `fetch`, the object's one non-RPC entry. An app socket
+ * is the sockets' `app` kind, which this class is. It is a Lifecycle capability of its own
+ * too, for one job: closing sockets as their tokens expire.
  *
  * **The credential** is a socket ticket: `POST /app/api/agent/socket-ticket` behind every
  * first-party token check, which the object mints for one of the owner's conversations,
@@ -45,7 +45,6 @@
 import {
   LifecycleCapability, type LifecycleJobContext, type LifecycleJobOutcome,
 } from "agents/lifecycle";
-import { type WebSocketHandlers, WebSockets } from "agents/websockets";
 
 import { Refusal } from "../../contract/src/refusal";
 import type { Sharer } from "../../contract/src/slots";
@@ -63,8 +62,7 @@ import type { Signins } from "./signins";
 import { Tickets } from "./tickets";
 import { clock, clockMs } from "./clock";
 import { mintToken } from "../../contract/src/routing-mac";
-
-type Connection = Parameters<NonNullable<WebSocketHandlers["onConnect"]>>[0];
+import { type Connection, NOT_BINDER_SHAPE, type SocketKind, type Sockets } from "./sockets";
 
 const RELAY = "ta-relay";
 const EXPIRY_JOB = "socket-expiry";
@@ -87,7 +85,6 @@ export const SIGNED_OUT_KEPT = 64;
 /** How long a told sign-out is held, for the attaches it raced, in ms. */
 const ENDED_HELD_MS = 60_000;
 
-export const NOT_BINDER_SHAPE = "only the binder's upgrade reaches the object's socket door";
 const SOCKETS_FULL = "sockets_full: the owner has as many app sockets open as it may";
 export const OWNERS_SOCKET = "an app socket is the owner's own";
 
@@ -158,33 +155,34 @@ interface Tail {
   units: number;
 }
 
-export class Relay extends LifecycleCapability {
-  /** The Lifecycle capability the object installs beside this one: the transport. */
-  readonly capability: WebSockets;
+export class Relay extends LifecycleCapability implements SocketKind {
+  readonly url = SOCKET_URL;
   readonly #parts: RelayParts;
+  readonly #sockets: Sockets;
   /** Each live run's tail, on the instance only. */
   readonly #tails = new Map<string, Tail>();
   #tailUnits = 0;
-  /** The attachments of upgrades being accepted, by their request. */
-  readonly #accepting = new WeakMap<Request, SocketState>();
   #pending = 0;
   /** Grants whose sign-out was told, and when. */
   readonly #signedOut = new Map<string, number>();
 
-  constructor(parts: RelayParts) {
+  constructor(parts: RelayParts, sockets: Sockets) {
     super(RELAY);
     this.#parts = parts;
-    this.capability = new WebSockets({
-      protocol: false,
-      getConnectionTags: (_connection, { request }) => {
-        const state = this.#accepting.get(request);
-        return state === undefined ? [] : [tag(state.conversation)];
-      },
-      handlers: {
-        onConnect: (connection, { request }) => this.#connected(connection, request),
-        onMessage: (connection, message) => this.#message(connection, message),
-      },
-    });
+    this.#sockets = sockets;
+  }
+
+  tags(state: object): readonly string[] {
+    return [tag((state as SocketState).conversation)];
+  }
+
+  connected(connection: Connection): Promise<void> {
+    return this.#connected(connection);
+  }
+
+  message(connection: Connection, message: string | ArrayBuffer | ArrayBufferView):
+      Promise<void> {
+    return this.#message(connection, message);
   }
 
   // -- the expiry job ------------------------------------------------------------------
@@ -219,32 +217,26 @@ export class Relay extends LifecycleCapability {
     try {
       const shape = socketShape(request);
       state = await this.#parts.admit(shape.binding, shape.conversation, shape.ticket);
-      if ([...this.capability.getConnections()].length + this.#pending >= OWNER_SOCKETS) {
+      if (this.open() + this.#pending >= OWNER_SOCKETS) {
         throw new Refusal("sockets_full", SOCKETS_FULL);
       }
     } catch (error) {
       return refusedUpgrade(error);
     }
     this.#pending++;
-    this.#accepting.set(request, state);
     try {
-      return await accept(request);
+      return await this.#sockets.accept(request, "app", state, accept);
     } catch (error) {
       return refusedUpgrade(error);
     } finally {
-      this.#accepting.delete(request);
       this.#pending--;
     }
   }
 
   /** An accepted socket: its attachment kept, the expiry job set, the live tails sent. */
-  async #connected(connection: Connection, request: Request): Promise<void> {
-    const state = this.#accepting.get(request);
+  async #connected(connection: Connection): Promise<void> {
+    const state = connection.state as SocketState;
     try {
-      if (state === undefined) {
-        throw new Error("an app socket is accepted only as the object's door attached it");
-      }
-      connection.setState(state);
       if (this.#signedOut.has(state.grant)) {
         this.#close(connection, "signedOut");
         return;
@@ -379,7 +371,7 @@ export class Relay extends LifecycleCapability {
   }
 
   #select(which: (state: SocketState) => boolean, tagged?: string): Connection[] {
-    return [...this.capability.getConnections(tagged)].filter((connection) => {
+    return this.#sockets.connections("app", tagged).filter((connection) => {
       const state = connection.state as SocketState | null;
       return state !== null && typeof state === "object" && which(state);
     });
@@ -412,9 +404,9 @@ export class Relay extends LifecycleCapability {
     }
   }
 
-  /** The sockets open now. */
+  /** The app sockets open now. */
   open(): number {
-    return [...this.capability.getConnections()].length;
+    return this.#sockets.connections("app").length;
   }
 }
 

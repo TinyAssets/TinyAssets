@@ -876,6 +876,59 @@
       "answer": { "required": { "keys": { "type": "array" } }, "optional": {} }
     },
     {
+      "door": "devicePair", "class": "work", "capability": null,
+      "args": {
+        "refused": "invalid device request",
+        "required": { "name": { "type": "string" }, "os": { "type": "string" } },
+        "optional": {}
+      },
+      "answer": {
+        "required": {
+          "device_code": { "type": "string" }, "user_code": { "type": "string" },
+          "expires_at": { "type": "integer" }, "interval": { "type": "integer" }
+        },
+        "optional": {}
+      }
+    },
+    {
+      "door": "deviceList", "class": "read", "capability": null, "args": "none",
+      "answer": {
+        "required": { "devices": { "type": "array" }, "pairings": { "type": "array" } },
+        "optional": {}
+      }
+    },
+    {
+      "door": "devicePairAnswer", "class": "work", "act": { "name": "access.grant" },
+      "capability": null,
+      "args": {
+        "refused": "invalid device request",
+        "required": { "user_code": { "type": "string" }, "approve": { "type": "boolean" } },
+        "optional": {}
+      },
+      "answer": {
+        "required": { "user_code": { "type": "string" }, "approved": { "type": "boolean" } },
+        "optional": {}
+      }
+    },
+    {
+      "door": "devicePairClaim", "class": null, "capability": null, "args": "loose",
+      "answer": {
+        "required": { "state": { "type": "string" } },
+        "optional": { "device_id": { "type": "string" }, "name": { "type": "string" } }
+      }
+    },
+    {
+      "door": "deviceRevoke", "class": "reduce", "capability": null,
+      "args": {
+        "refused": "invalid device request", "required": { "device_id": { "type": "string" } },
+        "optional": {}
+      },
+      "answer": {
+        "required": { "device_id": { "type": "string" }, "revoked": { "type": "boolean" } },
+        "optional": {}
+      }
+    },
+    {
       "door": "ownerErase", "class": "reduce", "capability": null,
       "args": {
         "refused": "invalid policy request", "required": { "confirm": { "type": "string" } },

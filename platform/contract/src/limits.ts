@@ -131,6 +131,18 @@ export const SLOT_WAIT_MS = 10_000;
  */
 export const MAX_KEYS = 1_000;
 
+/**
+ * The devices an owner has paired at once (`owner/src/devices.ts`): a technical ceiling of the
+ * owner's object, whose rows the owner-bound guard counts and whose one socket a device the
+ * isolate holds; a person's computers are a handful. Past it a pairing is refused, naming it.
+ */
+export const MAX_DEVICES = 100;
+/**
+ * The pairings in flight at once, each gone at its `PAIR_S`: a technical ceiling of the same
+ * object's rows. Past it a new pairing is refused until one ends.
+ */
+export const MAX_PAIRINGS = 16;
+
 /** Chunks one upload intent may hold: a 40 GiB file, policy's highest `max_file_bytes`. */
 export const MAX_INTENT_CHUNKS = 10_000;
 
