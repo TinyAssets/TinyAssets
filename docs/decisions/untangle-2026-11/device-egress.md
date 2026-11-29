@@ -219,8 +219,14 @@ report, place a run, watch it finish.
 
 ## What the recorders show
 
-- **rpc, rv:** unchanged. No door is added, and the object's answers to a sandbox's calls are
-  the same.
+- **rpc:** unchanged. No door is added.
+- **rv:** the sync doors fence by the caller's own lease in the files plane (§4a), after the
+  request's fields are read. A sandbox's malformed sync request (a field missing, extra or of
+  the wrong type, a body not an object) is now refused `invalid` where the bind step fenced
+  it, and a call with no request at all is `invalid` where it threw a `TypeError`. A
+  well-formed request under another lease is `sync_fenced` as before, and the chunks door
+  fences before it reads the upload, as the others do. The owner's own commit answers as
+  before.
 - **wire:** a doors route is served (`/device/report`), and the egress doors take a device's
   key.
 

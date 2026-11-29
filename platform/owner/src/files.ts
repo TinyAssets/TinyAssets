@@ -2430,9 +2430,6 @@ export class Files {
   syncCommit(request: { lease_id: unknown; epoch: unknown; ops: unknown }, held: Readable | null,
              fullGrant: (client: string) => boolean = () => false):
       { outcomes: SyncOutcome[] } {
-    // Fenced first, as its caller's binding was: a commit under another lease is told so
-    // whatever it holds. Fenced again inside its change, at the moment it lands.
-    this.#syncLease(request.lease_id, request.epoch, held, clock());
     const ops = request.ops;
     if (!Array.isArray(ops) || ops.length === 0 || ops.length > MAX_SYNC_OPS) {
       throw new Refusal("invalid", `a sync commit holds 1 to ${MAX_SYNC_OPS} ops`);
@@ -2449,6 +2446,9 @@ export class Files {
 
   #syncOps(ops: unknown[], request: { lease_id: unknown; epoch: unknown }, held: Readable | null,
            fullGrant: (client: string) => boolean, now: number): { outcomes: SyncOutcome[] } {
+    // A caller's own lease (`held`) was checked live by its sync binding in this same
+    // synchronous unit (`#syncer`), so this only compares the request's lease with it; only the
+    // owner's commit (no `held`) reads the lease's row here, at the moment it lands.
     const { epoch, authority } = this.#syncLease(request.lease_id, request.epoch, held, now);
     // A client's sandbox writes as that client, into the owner's agent trees only while
     // its grant is full, the default; a narrowed one's never (the founder's rule).
@@ -3992,8 +3992,9 @@ export const filesDoors = Object.freeze({
       Promise<{ created: number }> {
     const r = await o.door(() => {
       const { r: fields, readable } = door.check();
-      if (o.files.intentWriter(fields["intent_id"])
-          !== o.files.syncWriter(fields["lease_id"], fields["epoch"], readable)) {
+      // Fenced by its caller's own lease first, as every sync door is, then held to its own.
+      const writer = o.files.syncWriter(fields["lease_id"], fields["epoch"], readable);
+      if (o.files.intentWriter(fields["intent_id"]) !== writer) {
         throw new Refusal("sync_fenced", SYNC_FENCED);
       }
       return fields;

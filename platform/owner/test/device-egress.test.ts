@@ -169,9 +169,17 @@ describe("a device's run's sync", () => {
                                       second.run.run_id) as { lease_id: string; epoch: number }[];
     for (const named of [secondLease!,
                          { lease_id: sandbox.lease_id, epoch: sandbox.epoch }]) {
-      expect((await failure(() => r.stub.fileSyncCommit(synced, { ...named, ops: [
-        { op: "mkdir", path: "/workspace/as-another", base: null }] }))).message)
-        .toBe(SYNC_FENCED);
+      for (const call of [
+        () => r.stub.fileSyncCommit(synced, { ...named, ops: [
+          { op: "mkdir", path: "/workspace/as-another", base: null }] }),
+        // An upload begun or let go under another lease, as its writer: fenced the same way.
+        () => r.stub.fileSyncUploadBegin(synced, { ...named, size: 8_000,
+                                                   chunks: ["ef".repeat(32)] }),
+        () => r.stub.fileSyncUploadChunks(synced, { ...named, intent_id: "a".repeat(32),
+                                                    chunks: [] }),
+        () => r.stub.fileSyncUploadAbort(synced, { ...named, intent_id: "a".repeat(32) })]) {
+        expect((await failure(call)).message).toBe(SYNC_FENCED);
+      }
     }
     // A device's run's token (`device`) at the sync doors is refused: each kind reaches its own.
     expect((await failure(() => r.stub.fileChanges(asToken(r, token("device", device, secret)),
