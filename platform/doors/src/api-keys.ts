@@ -72,9 +72,18 @@ function equal(a: string, b: string): boolean {
  * null. What the key opens is its owner's object's to say: an API key's grant (`/api`,
  * `/mcp`), or a paired device's row (`device.ts`).
  */
-export async function verifiedKey(env: DoorsEnv, request: Request):
+export function verifiedKey(env: DoorsEnv, request: Request):
     Promise<{ keyId: string; entry: KeyEntry } | null> {
-  const token = bearer(request);
+  return verifiedOf(env, bearer(request));
+}
+
+/**
+ * The key `token` (as presented, or none) whose secret matches its directory entry: its id
+ * and entry, or null. A device's run's calls present the device's key in their own header
+ * (`DEVICE_HEADER`), since `Authorization` is the model call's own (`egress.ts`).
+ */
+export async function verifiedOf(env: DoorsEnv, token: string | null):
+    Promise<{ keyId: string; entry: KeyEntry } | null> {
   const parsed = token === null ? null : parseKey(token);
   if (parsed === null) {
     return null;

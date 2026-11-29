@@ -410,6 +410,14 @@ function leaseOf(row: LeaseRow): SandboxLease {
            narrowed_at: row.narrowed_at };
 }
 
+/**
+ * The live lease of a device's run that a sync names, by its id and epoch, or null: the
+ * runs' rows hold it (a device's run's lease is its own row's), and the object hands the
+ * read in (`runs.ts` `deviceRunLease`), so this plane names no runs table.
+ */
+export type DeviceLease = (leaseId: unknown, epoch: unknown) =>
+  { readonly authority: string; readonly epoch: number } | null;
+
 /** A lease's row, and its tokens, are live while its renewal has not lapsed. */
 const LIVE_LEASE = "lease_expires > ?";
 
@@ -624,6 +632,8 @@ export class Files {
    * `protectsSince`): garbage let go since may be one's, so it is kept.
    */
   readonly #protectsSince: () => number | null;
+  /** The live lease of a device's run, by its id and epoch (`runs.ts` `deviceRunLease`). */
+  readonly #deviceLease: DeviceLease;
   /** The object's write gate: the units the methods that cross to `FILES` write through. */
   readonly #write: Write;
   /**
@@ -659,8 +669,9 @@ export class Files {
 
   constructor(storage: OwnerStorage, store: ChunkStore, limits: () => FileLimits,
               write: Write, full: Full, reactions: () => readonly FileReaction[],
-              protectsSince: () => number | null) {
+              protectsSince: () => number | null, deviceLease: DeviceLease) {
     this.#storage = storage;
+    this.#deviceLease = deviceLease;
     this.#protectsSince = protectsSince;
     this.#store = store;
     this.#limits = limits;
@@ -2295,6 +2306,16 @@ export class Files {
     });
   }
 
+  /**
+   * The live lease a sync names, or refused as `#fenced` refuses: a sandbox's, or a device's
+   * run's own (`deviceLease`), the owner's, under which a device's run syncs the owner's
+   * workspace as the owner's own sandbox does (`lease:<epoch>`).
+   */
+  #syncFenced(leaseId: unknown, epoch: unknown, now: number):
+      Pick<LeaseRow, "authority" | "epoch"> {
+    return this.#deviceLease(leaseId, epoch) ?? this.#fenced(leaseId, epoch, now);
+  }
+
   /** The live lease these name, or refused: a stale epoch or lease id is fenced. */
   #fenced(leaseId: unknown, epoch: unknown, now: number): LeaseRow {
     const row = typeof leaseId !== "string" ? undefined : this.#sql.exec<LeaseRow>(
@@ -2390,7 +2411,7 @@ export class Files {
    * commit may take it. A read.
    */
   syncWriter(leaseId: unknown, epoch: unknown): string {
-    const lease = this.#fenced(leaseId, epoch, clock());
+    const lease = this.#syncFenced(leaseId, epoch, clock());
     return lease.authority !== OWNER ? scopeOf(lease.authority)
       : `lease:${lease.epoch}`;
   }
@@ -2428,7 +2449,7 @@ export class Files {
 
   #syncOps(ops: unknown[], request: { lease_id: unknown; epoch: unknown },
            fullGrant: (client: string) => boolean, now: number): { outcomes: SyncOutcome[] } {
-    const { epoch, authority } = this.#fenced(request.lease_id, request.epoch, now);
+    const { epoch, authority } = this.#syncFenced(request.lease_id, request.epoch, now);
     // A client's sandbox writes as that client, into the owner's agent trees only while
     // its grant is full, the default; a narrowed one's never (the founder's rule).
     const client = authority !== OWNER;

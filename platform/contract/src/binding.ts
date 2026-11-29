@@ -50,7 +50,26 @@ export type SandboxToken =
    * set beside it: the sync token alone, taken out of the VM, reaches
    * nothing, since only a call from inside the sandbox carries its own lease's egress token.
    */
-  | { readonly kind: "sync"; readonly token: string; readonly egress: string };
+  | { readonly kind: "sync"; readonly token: string; readonly egress: string }
+  /**
+   * A paired device's run's call (`device-egress.md`): the device the doors verified its key
+   * as (`x-ta-device`), the SHA-256 of that key's secret, and the SHA-256 of the run's own
+   * secret it presented, which every such call carries: the key alone reaches nothing a run
+   * can. `device` at the egress, run and decide doors; `device_sync` at the sync doors, the
+   * run being the one whose grant holds the secret.
+   */
+  | DeviceToken<"device"> | DeviceToken<"device_sync">;
+
+/** A device's run's token (`SandboxToken`), of kind `K`. */
+interface DeviceToken<K extends "device" | "device_sync"> {
+  readonly kind: K;
+  readonly device: string;
+  readonly token: string;
+  readonly secret: string;
+}
+
+/** The token kinds a paired device's run presents (`SandboxToken`). */
+export const DEVICE_TOKENS = Object.freeze(["device", "device_sync"] as const);
 
 /**
  * Whose object this is, who is asking and through what: set by the binder from a
@@ -153,13 +172,13 @@ export type SessionBinding = AccountBinding & { readonly session: string };
 /** A sandbox's token of kind `T` at its own doors. */
 type TokenBinding<T extends SandboxToken["kind"]> = Pick<Binding, "owner" | "caller"> & {
   readonly origin: null; readonly sandbox: Extract<SandboxToken, { kind: T }> };
-/** The egress token at its own doors (the egress doors', the runner's). */
-export type EgressBinding = TokenBinding<"egress">;
-/** The sync agent's token, beside its lease's egress token, at the sync doors. */
-export type SyncBinding = TokenBinding<"sync">;
-/** A run's call on the egress host: the egress token, and the run its path names. */
+/** The egress token, or a device's run's, at its own doors (the egress doors', the runner's). */
+export type EgressBinding = TokenBinding<"egress" | "device">;
+/** The sync agent's token beside its lease's egress token, or a device's run's, at the sync doors. */
+export type SyncBinding = TokenBinding<"sync" | "device_sync">;
+/** A run's call on the egress host: the egress token or a device's, and the run its path names. */
 export type RunBinding = Pick<Binding, "owner" | "caller"> & {
-  readonly origin: null; readonly sandbox: Extract<SandboxToken, { kind: "egress" }>;
+  readonly origin: null; readonly sandbox: Extract<SandboxToken, { kind: "egress" | "device" }>;
   readonly run: string };
 /** A paired device's key: the owner's own account, and the device the key is. */
 export type DeviceBinding = Pick<Binding, "owner" | "caller"> & {
@@ -278,6 +297,15 @@ export function sessionBinding(value: unknown): SessionBinding {
  */
 function sandboxToken(value: unknown): SandboxToken {
   const kind = "sandbox";
+  if (object(value) && "device" in value) {
+    const given = fields(value, kind, "device_token");
+    return given["kind"] === "device" || given["kind"] === "device_sync"
+      ? Object.freeze({ kind: given["kind"] as "device" | "device_sync",
+                        device: hex(given["device"], HEX16, kind),
+                        token: hex(given["token"], HEX64, kind),
+                        secret: hex(given["secret"], HEX64, kind) })
+      : invalid(kind);
+  }
   if (object(value) && "egress" in value) {
     const given = fields(value, kind, "sync_token");
     return given["kind"] === "sync"
@@ -303,13 +331,14 @@ export function noBinding(value: unknown): undefined {
   return value === undefined ? undefined : invalid("none");
 }
 
-/** A sandbox's token binding of `token`'s kind, or `invalid`. */
-function tokenBinding<T extends SandboxToken["kind"]>(value: unknown, token: T): TokenBinding<T> {
+/** A sandbox's token binding of one of `tokens`' kinds, or `invalid`. */
+function tokenBinding<T extends SandboxToken["kind"]>(value: unknown, ...tokens: T[]):
+    TokenBinding<T> {
   const kind = "sandbox";
   const given = fields(value, kind, "sandbox");
   const owner = own(given, kind);
   const sandbox = sandboxToken(given["sandbox"]);
-  return sandbox.kind === token
+  return (tokens as string[]).includes(sandbox.kind)
     ? Object.freeze({ owner, caller: owner, origin: null,
                       sandbox: sandbox as Extract<SandboxToken, { kind: T }> })
     : invalid(kind);
@@ -317,12 +346,12 @@ function tokenBinding<T extends SandboxToken["kind"]>(value: unknown, token: T):
 
 /** An egress binding (`EgressBinding`), or `invalid`. */
 export function egressBinding(value: unknown): EgressBinding {
-  return tokenBinding(value, "egress");
+  return tokenBinding(value, "egress", "device");
 }
 
 /** A sync binding (`SyncBinding`), or `invalid`. */
 export function syncBinding(value: unknown): SyncBinding {
-  return tokenBinding(value, "sync");
+  return tokenBinding(value, "sync", "device_sync");
 }
 
 /** A run binding (`RunBinding`), or `invalid`. */
@@ -331,8 +360,9 @@ export function runBinding(value: unknown): RunBinding {
   const given = fields(value, kind, "run");
   const owner = own(given, kind);
   const sandbox = sandboxToken(given["sandbox"]);
-  return sandbox.kind === "egress"
-    ? Object.freeze({ owner, caller: owner, origin: null, sandbox,
+  return sandbox.kind === "egress" || sandbox.kind === "device"
+    ? Object.freeze({ owner, caller: owner, origin: null,
+                      sandbox: sandbox as RunBinding["sandbox"],
                       run: hex(given["run"], RUN_ID, kind) })
     : invalid(kind);
 }
@@ -416,7 +446,8 @@ export function bindingKind(value: unknown): BindingKind {
       : "inbound" in value ? "inbound"
         : "run" in value ? "run"
           : "device" in value ? "device"
-          : "sandbox" in value ? object(sandbox) && sandbox["kind"] === "sync" ? "sync" : "egress"
+          : "sandbox" in value ? object(sandbox) && (sandbox["kind"] === "sync"
+            || sandbox["kind"] === "device_sync") ? "sync" : "egress"
             : "session" in value ? "session" : "account";
 }
 

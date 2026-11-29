@@ -138,7 +138,9 @@ import { type CloseKind, OWNERS_SOCKET, Relay, relayDoors, type SocketState } fr
 import { DeviceLink, Devices, devicesDoors, type DeviceState, NOT_DEVICE } from "./devices";
 import { Sockets } from "./sockets";
 import { LINK_PING, LINK_PONG } from "../../contract/src/device";
-import { agentsAt, objectStarted, placeRung, RUN_ENDED, Runs, runsDoors } from "./runs";
+import {
+  agentsAt, deviceRunLease, objectStarted, placeRung, RUN_ENDED, Runs, runsDoors,
+} from "./runs";
 import { PostGate } from "../../contract/src/run-events";
 import { TICKET_REFUSED } from "../../contract/src/socket-shape";
 import { Tickets } from "./tickets";
@@ -353,7 +355,9 @@ export function ownerStores(units: Units, env: OwnerEnv, id: DurableObjectId) {
     // notice.
     () => reactions,
     // Garbage a generation kept names is never collected early.
-    () => backups.protectsSince(clock()));
+    () => backups.protectsSince(clock()),
+    // A device's run's sync is fenced by its run's own lease, the runs' rows'.
+    (leaseId, epoch) => deviceRunLease(storage.sql, leaseId, epoch));
   const bodies = new Bodies(files, storage, write);
   // An outside writer's share of the collections is the owner's own `client_share`.
   const collections = new Collections(storage, bodies.adopt,
@@ -595,6 +599,7 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
     this.#connections = new Connections(storage, write, env.GATEWAY, owner, this.#notices);
     this.#egress = new Egress(storage, {
       lease: (token, now) => this.#files.leaseByToken("egress", token, now),
+      deviceLease: (sandbox, run) => this.#deviceLease(sandbox, run),
       runConnections: (run, secret, lease) => this.#runs.grantFor(run, secret, lease) ?? undefined,
       reaches: (url) => serverUnreached(new URL(url), this.#policy.read().document.egress)
         === null,
@@ -889,7 +894,7 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
    */
   #runAccount(binding: RunBinding): Account {
     const { owner, caller, sandbox } = binding;
-    const lease = this.#egress.lease(sandbox, clock());
+    const lease = this.#egress.lease(sandbox, binding.run, clock());
     // The run's own secret, as its path carried it: a run id alone authorizes nothing.
     const grant = lease === null ? null : this.#runs.grantFor(binding.run, sandbox.secret, lease);
     if (grant === null) {
@@ -1464,13 +1469,23 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
   /**
    * A sync door's caller by the sync token: the live lease's own, and when `request` names a
    * lease, that lease at its epoch; else refused, as a lost lease's sync is fenced. What it
-   * reads and writes is held to `capability` as the lease's authority holds it.
+   * reads and writes is held to `capability` as the lease's authority holds it. A device's
+   * run's sync (`device_sync`) is its run's own lease's, the owner's (`#deviceLease`), held to
+   * the lease it names the same way.
    */
   #syncer(binding: SyncBinding, door: DoorClass, capability: RunCapability,
           request: { lease_id?: unknown; epoch?: unknown } | null): Bound {
     const readable = (held: Readable): Bound =>
       ({ ...bound(binding, unaccounted(binding.owner, binding.caller)), readable: held });
     const { sandbox } = binding;
+    if (sandbox.kind === "device_sync") {
+      const run = this.#deviceLease(sandbox, null);
+      if (run === null || (request !== null && (request.lease_id !== run.lease_id
+                                                || request.epoch !== run.epoch))) {
+        throw new Refusal("sync_fenced", SYNC_FENCED);
+      }
+      return readable({ lease: run.lease_id, scope: null, test: () => true });
+    }
     const lease = this.#files.leaseByToken("sync", sandbox.token, clock());
     // The call came from inside the lease's own sandbox: E2B's transform set that lease's
     // egress token beside the sync token.
@@ -1531,11 +1546,31 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
    * secret (`x-ta-runner`), which only the runner holds: its events and its sign-in reports.
    * Null otherwise.
    */
-  #runner(binding: EgressBinding | RunBinding): SandboxLease | null {
+  #runner(binding: EgressBinding | RunBinding): Bound["lease"] {
     const { sandbox } = binding;
-    const lease = this.#egress.lease(sandbox, clock());
+    if (sandbox.kind === "device") {
+      // One user runs a device's runner and its CLIs: its run's own secret is its runner's, so
+      // a device's runner posts only for the run its path names (never a sign-in's door).
+      return "run" in binding ? this.#deviceLease(sandbox, binding.run) : null;
+    }
+    const lease = this.#files.leaseByToken("egress", sandbox.token, clock());
     return lease !== null && sandbox.runner !== undefined
       && sandbox.runner === lease.runner_token ? lease : null;
+  }
+
+  /**
+   * The lease of a device's run's call (`device-egress.md`): the run (`run`, or with none the
+   * one whose grant holds the token's secret) live at the device the token names, under its
+   * own lease; null for none. The device's row must stand, strongly consistent: the doors'
+   * directory may still hold a revoked key for up to a minute, and a revoke deletes the row
+   * first, so its key reaches nothing at once (`device_revoked`).
+   */
+  #deviceLease(sandbox: { readonly device: string; readonly secret: string },
+               run: string | null): Bound["lease"] {
+    if (this.#devices.named(sandbox.device) === null) {
+      throw new Refusal("device_revoked", NOT_DEVICE);
+    }
+    return this.#runs.deviceLease(sandbox.device, run, sandbox.secret);
   }
 
   /**

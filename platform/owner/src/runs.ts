@@ -317,6 +317,21 @@ export function deviceOf(place: string | null): string | null {
     : null;
 }
 
+/**
+ * The live lease of a device's run with the lease `leaseId` at `epoch`, as the files plane
+ * fences a device's sync commit by it (`Files`, its `deviceLease`): the owner's authority, or
+ * null for none. A run's lease is its own row's; it lives while its run is live (an away one
+ * too, whose outbox's posts are taken when its device comes back). A read.
+ */
+export function deviceRunLease(sql: OwnerStorage["sql"], leaseId: unknown, epoch: unknown):
+    { authority: string; epoch: number } | null {
+  return typeof leaseId !== "string" || typeof epoch !== "number" ? null
+    : sql.exec<{ epoch: number }>(
+      `SELECT epoch FROM runs WHERE lease_id = ? AND epoch = ? AND place GLOB 'device:?*' AND ` +
+        LIVE, leaseId, epoch).toArray().map((row) => ({ authority: OWNER, epoch: row.epoch }))[0]
+      ?? null;
+}
+
 /** A device's place, as a run's `place` holds it. */
 export function devicePlace(device: string): string {
   return `${DEVICE_PLACE}${device}`;
@@ -2173,6 +2188,24 @@ export class Runs {
     const standing = new Set(live.filter((run) => kept.get(run.id) === run.epoch
       && run.cancel_requested === 0).map((run) => run.id));
     return held.map((run) => run.run_id).filter((run) => !standing.has(run));
+  }
+
+  /**
+   * The lease of the live run at the device `device` (`runId`, or with no id the one whose
+   * grant holds the secret hashed `secret`) whose grant holds that secret, as a device's call
+   * resolves it (`device-egress.md`): its row's own lease, the owner's authority, expiring a
+   * lease's life past its last heartbeat. Null for none: the secret alone reaches nothing at
+   * another place, nor the device's key alone any run. A read.
+   */
+  deviceLease(device: string, runId: string | null, secret: string):
+      LiveLease | null {
+    const row = this.#sql.exec<{ lease_id: string; epoch: number; beat_at: number }>(
+      "SELECT r.lease_id, r.epoch, r.beat_at FROM runs r JOIN run_grants g ON g.run = r.id " +
+        `WHERE r.place = ? AND r.${LIVE} AND g.secret = ? AND (? IS NULL OR r.id = ?)`,
+      devicePlace(device), secret, runId, runId).toArray()[0];
+    return row === undefined ? null
+      : { authority: OWNER, lease_id: row.lease_id, epoch: row.epoch,
+          expires_at: row.beat_at + LEASE_TTL_S };
   }
 
   /** Where `runId` runs (its `place`), or null while it waits or for no row. A read. */

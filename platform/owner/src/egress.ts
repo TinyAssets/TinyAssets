@@ -93,6 +93,12 @@ import {
 
 import type { OwnerStorage } from "./gate";
 import type { SandboxLease } from "./files";
+
+/** The lease a call is under: a sandbox's, or a device's run's own; what both have. */
+export type CallLease = Pick<SandboxLease, "authority" | "lease_id" | "epoch" | "expires_at">;
+
+/** The token kinds whose calls are admitted here: a sandbox's egress token, a device's run's. */
+const CALLS: readonly SandboxToken["kind"][] = Object.freeze(["egress", "device"]);
 import { costMicros, keptFrom, largestFitting, periods, priced, SETTLED_WITHIN_S } from "./money";
 import { EGRESS_BEAT_S, type Outcome, OUTCOMES } from "../../contract/src/egress";
 import { meteredCost, type MeterOutcome, MODEL_NAME } from "../../contract/src/gateway";
@@ -251,11 +257,19 @@ interface EgressDeps {
   /** The live lease whose egress token's hash is `token`, or null. */
   readonly lease: (token: string, now: number) => SandboxLease | null;
   /**
+   * The lease of `run` live at the device the token names, its grant holding the token's
+   * secret, while the device's row stands (`owner-do.ts` `#deviceLease`); refused
+   * `device_revoked` once it does not.
+   */
+  readonly deviceLease: (sandbox: { readonly device: string; readonly secret: string },
+                         run: string) =>
+    CallLease | null;
+  /**
    * The connections of `run`'s grant, when `run` is live under the lease, its grant standing
    * and `secret` the hash of its own secret (`undefined` otherwise): its model connection
    * (null for a run on the vendor's own sign-in) and its connectors.
    */
-  readonly runConnections: (run: string, secret: string | undefined, lease: SandboxLease) =>
+  readonly runConnections: (run: string, secret: string | undefined, lease: CallLease) =>
     { readonly connection: string | null; readonly connectors: readonly string[] } | undefined;
   /**
    * Whether the owner's egress policy, as it stands, lets the sandbox reach the server at
@@ -400,11 +414,13 @@ export class Egress {
   }
 
   /**
-   * The live lease the egress token names, or null: a lease whose egress token's hash is
-   * the one presented. Read before anything else an open does (an OAuth refresh among it).
+   * The live lease a call of `run` is under, or null: a sandbox's lease whose egress token's
+   * hash is the one presented, or the device's run's own (`deviceLease`). Read before anything
+   * else an open does (an OAuth refresh among it).
    */
-  lease(sandbox: SandboxToken, now: number): SandboxLease | null {
-    return sandbox.kind === "egress" ? this.#deps.lease(sandbox.token, now) : null;
+  lease(sandbox: SandboxToken, run: string, now: number): CallLease | null {
+    return sandbox.kind === "egress" ? this.#deps.lease(sandbox.token, now)
+      : sandbox.kind === "device" ? this.#deps.deviceLease(sandbox, run) : null;
   }
 
   /**
@@ -414,12 +430,12 @@ export class Egress {
   open(sandbox: SandboxToken, request: EgressRequest, now: number):
       EgressOpened | EgressRefusal {
     this.#recover(now);
-    const lease = this.lease(sandbox, now);
+    const lease = this.lease(sandbox, request.run, now);
     const generation = this.#deps.generation();
     const refuse = (code: EgressCode): EgressRefusal =>
       ({ ok: false, code, receipt: this.#record(sandbox, request, lease, generation, now,
                                                 { code }) });
-    if (lease === null || sandbox.kind !== "egress") {
+    if (lease === null || (sandbox.kind !== "egress" && sandbox.kind !== "device")) {
       return refuse("egress_lease_closed");
     }
     // A run calls only on the connections its own grant holds, never another simultaneous
@@ -432,11 +448,18 @@ export class Egress {
     if (granted.connection !== request.connection && !connector) {
       return refuse("egress_run_connection");
     }
-    if (sandbox.generation !== generation) {
-      return refuse("egress_policy_stale");
-    }
-    if (lease.network_generation !== generation && lease.network_pending !== generation) {
-      return refuse("egress_network_stale");
+    // The network a sandbox's call went out through is the one E2B applied under the policy's
+    // generation; a device's network is its user's own machine's (ADR-040 decision 8), which
+    // TinyAssets applies nothing to, so there is no generation to hold it to. What a call
+    // reaches is held below, call by call, for both.
+    if (sandbox.kind === "egress") {
+      if (sandbox.generation !== generation) {
+        return refuse("egress_policy_stale");
+      }
+      const network = lease as SandboxLease;
+      if (network.network_generation !== generation && network.network_pending !== generation) {
+        return refuse("egress_network_stale");
+      }
     }
     const credential = this.#deps.credential(request.connection, now * 1000);
     const connection = this.#deps.connection(request.connection);
@@ -496,7 +519,7 @@ export class Egress {
                                     request.reservation).toArray()[0];
     const live = this.#live.get(request.reservation);
     if (row === undefined || row.state !== "open" || row.charge !== null
-        || sandbox.kind !== "egress" || row.token !== sandbox.token
+        || !CALLS.includes(sandbox.kind) || row.token !== sandbox.token
         || live === undefined || !live.reserving) {
       throw new Refusal("invalid", "invalid egress reserve: no admitted call awaits its charge");
     }
@@ -638,7 +661,7 @@ export class Egress {
     this.#recover(now);
     const row = this.#sql.exec<Row>("SELECT * FROM egress_reservations WHERE id = ?",
                                     request.reservation).toArray()[0];
-    if (row === undefined || row.state !== "open" || sandbox.kind !== "egress"
+    if (row === undefined || row.state !== "open" || !CALLS.includes(sandbox.kind)
         || row.token !== sandbox.token || row.version === null) {
       return { settled: false };
     }
@@ -721,7 +744,7 @@ export class Egress {
     return this.#sql.exec<{ n: number }>(statement, ...params).one().n;
   }
 
-  #record(sandbox: SandboxToken, request: EgressRequest, lease: SandboxLease | null,
+  #record(sandbox: SandboxToken, request: EgressRequest, lease: CallLease | null,
           generation: number, now: number,
           fields: { code?: EgressCode; version?: number }): string {
     const id = randomHex(16);
@@ -758,7 +781,7 @@ export class Egress {
    * the egress token that opened it; false for one settled, lost or another token's.
    */
   beat(sandbox: SandboxToken, reservation: unknown, now: number): boolean {
-    if (typeof reservation !== "string" || sandbox.kind !== "egress") {
+    if (typeof reservation !== "string" || !CALLS.includes(sandbox.kind)) {
       return false;
     }
     return this.#sql.exec("UPDATE egress_reservations SET beat_at = ? WHERE id = ? AND " +
@@ -834,7 +857,7 @@ export const egressDoors = Object.freeze({
     const { r, live } = await o.door(() => {
       const { sandbox } = door.check().binding;
       const checked = egressRequest(door.request);
-      const lease = o.egress.lease(sandbox, clock());
+      const lease = o.egress.lease(sandbox, checked.run, clock());
       // Only the live lease's own run connection is ever refreshed for it.
       return { r: checked, live: lease !== null
         && o.runs.grantFor(checked.run, sandbox.secret, lease)?.connection

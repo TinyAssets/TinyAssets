@@ -49,9 +49,9 @@ import {
   type MeterOutcome, outcomeOf, type Reservation,
 } from "../../contract/src/gateway";
 import {
-  DECIDE_HEADER, decideCredential, EGRESS_BEAT_S, EGRESS_ORIGIN, egressDoor, GENERATION_HEADER,
-  generationIn, type Outcome, RESEALED_HEADER, RUN_HEADER, RUNNER_HEADER, SANDBOX_HEADER,
-  SYNC_DOORS, SYNC_HEADER, type SyncDoor,
+  DECIDE_HEADER, decideCredential, DEVICE_HEADER, EGRESS_BEAT_S, EGRESS_ORIGIN, egressDoor,
+  GENERATION_HEADER, generationIn, type Outcome, RESEALED_HEADER, RUN_HEADER, RUNNER_HEADER,
+  SANDBOX_HEADER, SYNC_DOORS, SYNC_HEADER, type SyncDoor,
 } from "../../contract/src/egress";
 import { HEX64 } from "../../contract/src/ids";
 import type { JsonBody, SettleSent } from "../../contract/src/owner";
@@ -59,7 +59,11 @@ import { EGRESS_BODY_MAX, EGRESS_DEADLINE_S, SYNC_BODY_MAX } from "../../contrac
 import { EVENTS_BODY_MAX, eventsBounded } from "../../contract/src/run-events";
 import { type EgressCode, faultOf, Refusal, refusalOf } from "../../contract/src/refusal";
 
-import { type Bound, bindRun, bindSandbox, bindSync, type Presented, rebound } from "./binder";
+import {
+  type Bound, bindDeviceCall, bindDeviceRun, bindDeviceSync, bindRun, bindSandbox, bindSync,
+  deviceToken, type Presented, rebound,
+} from "./binder";
+import { verifiedOf } from "./api-keys";
 import type { DoorsEnv } from "./env";
 import { ownerRead } from "./control";
 import { answer, jsonObject } from "./kit";
@@ -151,6 +155,60 @@ async function sandboxToken(request: Request, env: DoorsEnv): Promise<Sandbox> {
   return { owner: parsed.owner, hash: parsed.hash, generation };
 }
 
+/**
+ * Who a call on the egress host comes from: a sandbox, by the egress token E2B's transform
+ * set (`sandboxToken`), or a paired device's run, by the device's key its runner adds
+ * (`DEVICE_HEADER`, `device-egress.md`), verified against the doors' directory as `/device`
+ * verifies it, then the maintenance gate. A call carrying both is no device's: a sandbox's
+ * transform sets its token on every call out of it, and a device has none. The object then
+ * holds a device's call to the device's row standing and to the run its secret is, at that
+ * device (`owner-do.ts` `#deviceLease`).
+ */
+type Caller =
+  | { readonly kind: "sandbox"; readonly sandbox: Sandbox }
+  | { readonly kind: "device"; readonly owner: string; readonly device: string;
+      readonly hash: string };
+
+async function callerOf(request: Request, env: DoorsEnv): Promise<Caller> {
+  const key = request.headers.get(DEVICE_HEADER);
+  if (key === null) {
+    return { kind: "sandbox", sandbox: await sandboxToken(request, env) };
+  }
+  if (request.headers.get(SANDBOX_HEADER) !== null) {
+    throw refused("device_key_unknown");
+  }
+  const verified = await verifiedOf(env, key);
+  if (verified === null) {
+    throw refused("device_key_unknown");
+  }
+  await ownerRead(env, verified.entry.o);
+  return { kind: "device", owner: verified.entry.o, device: verified.keyId,
+           hash: verified.entry.h };
+}
+
+/** A device's run's own secret, as its call presents it (path, else `RUN_HEADER`), or refused. */
+function deviceSecret(request: Request, inPath: string | undefined): string {
+  const secret = secretOf(request, inPath);
+  if (secret === undefined) {
+    throw refused("run_secret_missing");
+  }
+  return secret;
+}
+
+/**
+ * A run's door's binding for `caller` (its MCP door, its event door, decide): a sandbox's
+ * egress token with what the call `presented` (the run's secret, or the runner's), or a
+ * device's token with the run's own secret, which a device's runner presents for both.
+ */
+function runBound(env: DoorsEnv, caller: Caller, run: string, presented: Presented,
+                  secret: () => string): Bound {
+  return caller.kind === "sandbox"
+    ? bindRun(env, caller.sandbox.owner, caller.sandbox.hash, caller.sandbox.generation, run,
+              presented)
+    : bindDeviceRun(env, caller.owner, deviceToken("device", caller.device, caller.hash,
+                                                   secret()), run);
+}
+
 /** The runner's secret its call presents, or the refusal: none, or not 64 hex. */
 function runnerOf(request: Request): Presented {
   const runner = request.headers.get(RUNNER_HEADER);
@@ -227,9 +285,8 @@ async function serveRunMcp(request: Request, env: DoorsEnv, run: string, secret:
   if (request.headers.get("Origin") !== null) {
     throw refused("not_found");
   }
-  const sandbox = await sandboxToken(request, env);
-  return serveMcp(request, bindRun(env, sandbox.owner, sandbox.hash, sandbox.generation, run,
-                                   { secret }), env);
+  const caller = await callerOf(request, env);
+  return serveMcp(request, runBound(env, caller, run, { secret }, () => secret), env);
 }
 
 /**
@@ -245,11 +302,9 @@ function serveDecide(request: Request, env: DoorsEnv): Promise<Response> {
   if (named === null) {
     throw refused("run_secret_missing");
   }
-  return sandboxDoor(request, EGRESS_BODY_MAX, async () => {
-    const sandbox = await sandboxToken(request, env);
-    return bindRun(env, sandbox.owner, sandbox.hash, sandbox.generation, named.run,
-                   { secret: named.secret });
-  }, async ({ binding, stub }, body) => {
+  return sandboxDoor(request, EGRESS_BODY_MAX, async () =>
+    runBound(env, await callerOf(request, env), named.run, { secret: named.secret },
+             () => named.secret), async ({ binding, stub }, body) => {
     const answer = await stub.runDecide(binding, body);
     return "hook" in answer ? answer.hook : answer;
   });
@@ -265,11 +320,22 @@ function serveDecide(request: Request, env: DoorsEnv): Promise<Response> {
  */
 function serveEvents(request: Request, env: DoorsEnv,
                      door: { run: string } | { signin: string }): Promise<Response> {
-  return sandboxDoor(request, EVENTS_BODY_MAX, () => runnerBound(request, env,
-    (sandbox, presented) => "run" in door
+  return sandboxDoor(request, EVENTS_BODY_MAX, async () => {
+    const caller = await callerOf(request, env);
+    if (caller.kind === "device") {
+      // A device's runner posts its run's events by the run's own secret; a sign-in's
+      // frames are a sandbox's alone (a device reports its sign-ins, `/device/report`).
+      if (!("run" in door)) {
+        throw refused("not_found");
+      }
+      return runBound(env, caller, door.run, {}, () => deviceSecret(request, undefined));
+    }
+    const { sandbox } = caller;
+    const presented = runnerOf(request);
+    return "run" in door
       ? bindRun(env, sandbox.owner, sandbox.hash, sandbox.generation, door.run, presented)
-      : bindSandbox(env, sandbox.owner, sandbox.hash, sandbox.generation, presented)),
-  async ({ binding, stub }, body) => {
+      : bindSandbox(env, sandbox.owner, sandbox.hash, sandbox.generation, presented);
+  }, async ({ binding, stub }, body) => {
     const frames = framesOf(body);
     return "run" in door ? stub.runEvents(binding, frames)
       : stub.signinEvents(binding, { id: door.signin, frames: frames["frames"],
@@ -311,8 +377,20 @@ function decoded(items: unknown, field: string): unknown {
         [key, key === field ? bytesOf(value) : value])));
 }
 
-/** The sync token, then the egress token of the same owner's sandbox, bound as the syncer. */
+/**
+ * The sync token, then the egress token of the same owner's sandbox, bound as the syncer; or
+ * a device's run's, by the device's key and the run's own secret (`RUN_HEADER`).
+ */
 async function syncBound(request: Request, env: DoorsEnv): Promise<Bound> {
+  if (request.headers.get(DEVICE_HEADER) !== null) {
+    const caller = await callerOf(request, env);
+    if (caller.kind !== "device") {
+      throw refused("device_key_unknown");
+    }
+    return bindDeviceSync(env, caller.owner, deviceToken("device_sync", caller.device,
+                                                         caller.hash,
+                                                         deviceSecret(request, undefined)));
+  }
   const token = request.headers.get(SYNC_HEADER);
   if (token === null || token === "") {
     throw refused("sync_token_missing");
@@ -414,10 +492,13 @@ async function egress(request: Request, env: DoorsEnv, ctx: ExecutionContext,
     case undefined:
       throw refused("not_found");
   }
-  const verified = await sandboxToken(request, env);
+  const caller = await callerOf(request, env);
   const secret = secretOf(request, door.secret);
-  const bound = bindSandbox(env, verified.owner, verified.hash, verified.generation,
-                            secret === undefined ? {} : { secret });
+  const bound = caller.kind === "device"
+    ? bindDeviceCall(env, caller.owner, deviceToken("device", caller.device, caller.hash,
+                                                    deviceSecret(request, door.secret)))
+    : bindSandbox(env, caller.sandbox.owner, caller.sandbox.hash, caller.sandbox.generation,
+                  secret === undefined ? {} : { secret });
   const { binding, stub } = bound;
   const { run, connection } = door;
   const path = `${door.path}${url.search}`;

@@ -67,7 +67,11 @@ export interface Bound {
   readonly binding: Binding | undefined;
   readonly account: Account;
   readonly readable: Readable | null;
-  readonly lease: SandboxLease | null;
+  /**
+   * The lease a runner's or a run's door is under: a sandbox's, or a device's run's own
+   * (`runs.ts` `deviceLease`), what both have.
+   */
+  readonly lease: Pick<SandboxLease, "authority" | "lease_id" | "epoch" | "expires_at"> | null;
   readonly route: InboundRow | null;
   readonly erased: boolean;
 }
