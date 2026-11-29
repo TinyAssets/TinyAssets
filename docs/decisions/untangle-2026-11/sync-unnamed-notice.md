@@ -74,8 +74,8 @@ carrying text the VM wrote.
 
 ## Owed
 
-- [ ] #5878's `record-instructions.md`, whichever lands second: tick its owed `sync_unnamed`
+- [x] #5878's `record-instructions.md`, whichever lands second: tick its owed `sync_unnamed`
   line, and correct its VM-input table's agent row as review 6102536928's nit asks (a full
   grant makes up to 1,000 agents, so `run_refused` is four for each agent the owner can see,
   which can pass `NOTICES_KEPT`; accepted as above) (`fix/sync-unnamed-notice` if #5878
-  merges first, else `untangle/record-instructions`).
+  merges first, else `untangle/record-instructions`). Done (#5880): #5878 merged first.
