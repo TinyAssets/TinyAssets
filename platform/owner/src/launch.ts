@@ -67,7 +67,7 @@ import type { Notices } from "./notices";
 import type { Relay } from "./relay";
 import {
   type Ask, type LiveLease, type MailAnswer, mailConversation, NO_SCHEDULE,
-  type OpenedTokens, type RunHost, type RunReceipt, Runs, scheduleAuthority,
+  type OpenedTokens, type RunHost, type RunReceipt, RUN_REFUSED, Runs, scheduleAuthority,
   type SpendCaps,
 } from "./runs";
 import type { Usable } from "./auto";
@@ -839,7 +839,7 @@ export class Launcher implements RunHost {
         const reason = refusal.message;
         await this.#o.door(() => {
           if (this.runs.refuseWaiting(waiting.run, refusal, clock())) {
-            this.#o.notices.add("run_refused", `${waiting.ask.agent}: ${reason}`, clock());
+            this.#o.notices.add(RUN_REFUSED, `${waiting.ask.agent}: ${reason}`, clock());
           }
         });
       }
@@ -905,7 +905,7 @@ export class Launcher implements RunHost {
         await this.#o.door(() => {
           if (this.runs.claim(row, clock())) {
             this.runs.ran(row.id, null, reason);
-            this.#o.notices.add("run_refused", `${row.agent}: ${reason}`, clock());
+            this.#o.notices.add(RUN_REFUSED, `${row.agent}: ${reason}`, clock());
           }
         });
       }

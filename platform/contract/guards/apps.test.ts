@@ -27,6 +27,7 @@ describe("apps.json", () => {
 
   it("refuses a file out of shape, loudly", () => {
     const one = raw.apps[0]!;
+    const cut = one.cuts![0]!;
     for (const [what, apps] of [
       ["a missing field", [{ ...one, source: undefined }]],
       ["an extra field", [{ ...one, extra: 1 }]],
@@ -37,6 +38,11 @@ describe("apps.json", () => {
       ["a host twice", [one, { ...one, id: "again", match: { hosts: one.match.hosts,
                                                              names: ["Other"] } }]],
       ["a bad date", [{ ...one, checked: "yesterday" }]],
+      ["a cut on a surface not its own", [{ ...one, cuts: [{ ...cut, surface: "ChatGPT" }] }]],
+      ["a cut of no characters", [{ ...one, cuts: [{ ...cut, characters: 0 }] }]],
+      ["a cut with no page", [{ ...one, cuts: [{ ...cut, cite: undefined }] }]],
+      ["a surface cut twice", [{ ...one, cuts: [cut, cut] }]],
+      ["an empty list of cuts", [{ ...one, cuts: [] }]],
     ] as const) {
       expect(() => checkedApps({ ...raw, apps }), what).toThrow(/^apps\.json: /);
     }
