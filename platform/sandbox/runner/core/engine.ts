@@ -34,7 +34,10 @@
  *   and the dispatcher's entries in the hook file (`{dispatcher}` its command line, each
  *   event's entry its own), after the decide hook's: a file every run shares carries every
  *   event, a run's own the events the agent has hooks on (and is loaded by the record's argv),
- *   none without one.
+ *   none without one. The dispatcher is handed its run's directory: a run's own file names it
+ *   (`{dispatcher}`, and `{dispatcher_argv}` for a file that starts it by its argv), and a
+ *   file every run shares, which names no run, finds it by the shell's group
+ *   (`dispatcherCommand`), which only the sandbox's users tell apart.
  * - A file every run of the engine shares (under `/etc`) is the runner's to write, as
  *   `shared`, the decide hook's part and the dispatcher's joined, so the latest run's start
  *   leaves the owner's latest rules there; null text when it holds neither, null for a call
@@ -65,30 +68,44 @@ export function hooksFile(event: string): string {
 }
 
 /**
- * The dispatcher's argv before its event, as a hook file names it: the hook program of the
- * runner of `digest` at `layout`, by the Node the runner runs on, Node's own warnings off.
+ * The dispatcher's argv before its run's directory and its event, as a hook file names it:
+ * the hook program of the runner of `digest` at `layout`, by the Node the runner runs on,
+ * Node's own warnings off.
  */
 export function dispatcherArgv(layout: Layout, digest: string): string[] {
   return [process.execPath, "--no-warnings", layout.hookProgram(digest), COMMAND.hooks];
 }
 
+/** `word` as one word of a shell's command line: bare where it may be, else single-quoted. */
+export function shellWord(word: string): string {
+  return /^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`;
+}
+
+/** The dispatcher's argv and command line before its event in a run's own hook file. */
+function ownDispatcher(layout: Layout, digest: string, system: string):
+    { dispatcher: string; dispatcher_argv: string } {
+  const argv = [...dispatcherArgv(layout, digest), system];
+  return { dispatcher: argv.map(shellWord).join(" "), dispatcher_argv: JSON.stringify(argv) };
+}
+
 /**
- * The dispatcher's command line before its event, as a shell runs it from a hook file (`sh`
- * and `bash` alike, by their builtins alone): where the one run directory of the shell's
- * group (`[ -G ]`, the run the dispatcher finds, `hooks.ts` `ownRun`; only root makes one in
- * the sandbox, its `systems` being root's alone to write) holds no file of the event's hooks
- * (`hooksFile`, the whole of the run's written before its CLI starts), it exits 0 at once, no
- * decision, having started nothing;
- * anywhere else (that file there, or no one such directory) it starts the dispatcher, which
- * reads that file or fails loudly. So a file every run shares carries every event, and a run
- * starts a dispatcher only on the events its own agent has hooks on.
+ * The dispatcher's command line before its event in a file every run shares, as a shell runs
+ * it (`sh` and `bash` alike, by their builtins alone): it finds the run's directory as the one
+ * of `layout.systems` of the shell's group (`[ -G ]`; in the sandbox only root makes one, its
+ * `systems` being root's alone to write, and each run's user is its own group's). Where that
+ * directory holds no file of the event's hooks (`hooksFile`, the whole of the run's written
+ * before its CLI starts), it exits 0 at once, no decision, having started nothing; anywhere
+ * else (that file there, or no one such directory) it starts the dispatcher, handed what it
+ * found (nothing, or `/` for several), which reads that file or fails loudly. So a file every
+ * run shares carries every event, and a run starts a dispatcher only on the events its own
+ * agent has hooks on.
  */
 export function dispatcherCommand(layout: Layout, digest: string): string {
   return `ta_hooks() { run=; for dir in ${layout.systems}/*/; do if [ -G "$dir" ]; then ` +
     `if [ -z "$run" ]; then run=$dir; else run=/; fi; fi; done; ` +
     `if [ -n "$run" ] && [ "$run" != / ] && [ -x "$run" ] && ` +
     `[ ! -e "$run"${hooksFile("$1")} ]; then exit 0; fi; ` +
-    `exec ${dispatcherArgv(layout, digest).join(" ")} "$1"; }; ta_hooks`;
+    `exec ${dispatcherArgv(layout, digest).map(shellWord).join(" ")} "$run" "$1"; }; ta_hooks`;
 }
 
 /** One hook, as the run's file holds it: its argv, its timeout, the calls it matches. */
@@ -394,9 +411,9 @@ export function invocation(record: Served, start: StartDoc,
     decide: helperCommand(options.layout, options.hook.digest, door.url),
     decide_argv: JSON.stringify(helperArgv(options.layout, options.hook.digest, door.url)) };
   const dispatchValues = options.hook === undefined ? hookValues : {
-    ...hookValues, dispatcher: dispatcherCommand(options.layout, options.hook.digest),
-    dispatcher_argv: JSON.stringify(dispatcherArgv(options.layout, options.hook.digest)),
-    hook_events: JSON.stringify(used) };
+    ...hookValues, hook_events: JSON.stringify(used),
+    ...(ownHooks ? ownDispatcher(options.layout, options.hook.digest, system)
+      : { dispatcher: dispatcherCommand(options.layout, options.hook.digest) }) };
   // The files: the record's, the credential's, the MCP servers and their file's template,
   // then the run's own hook, then the dispatcher's entries; one file's parts joined in that
   // order (`joined`).

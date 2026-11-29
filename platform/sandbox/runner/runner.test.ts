@@ -34,7 +34,7 @@ import { sha256Hex } from "../../contract/src/digest";
 import { AGENTS_DIR } from "../../contract/src/paths";
 
 import { DECIDE_ENV } from "./core/decide";
-import { dispatcherCommand, fill, invocation } from "./core/engine";
+import { dispatcherArgv, dispatcherCommand, fill, invocation } from "./core/engine";
 import { dispatch } from "./core/hooks";
 import { HEARTBEAT_MS, lineEvent } from "./core/frames";
 import { fromSchema, outsideConnects, reply, routeVerdict, underPrefix } from "./route";
@@ -61,7 +61,8 @@ const onFailure = (event: string) => ["pre_tool", "prompt"].includes(event) ? "b
   : "continue";
 /** The agent's hooks' dispatcher's command line on `event`, as a hook file names it. */
 const dispatcherLine = (event: string) => expect.stringMatching(new RegExp(
-  `^ta_hooks\\(\\) .* --no-warnings ${RUNNERS}/[0-9a-f]{64}/hooks\\.cjs hooks "\\$1"; \\}; ` +
+  `^ta_hooks\\(\\) .* --no-warnings ${RUNNERS}/[0-9a-f]{64}/hooks\\.cjs hooks "\\$run" ` +
+  `"\\$1"; \\}; ` +
   `ta_hooks ${event}$`));
 
 /** Each record's own event shapes: a session id, a tool call, the final text, usage. */
@@ -477,6 +478,9 @@ describe("the agent's own hooks (D5)", () => {
     invocation(served().get(engine)!, pureStart(engine, { hooks }), {}, {
       layout: SANDBOX, home: "/h", system: "/s", skills: [], hook: { tools, digest: DIGEST } });
   const dispatcher = (event: string) => `${dispatcherCommand(SANDBOX, DIGEST)} ${event}`;
+  /** The dispatcher's command line on `event` in a run's own file: it names the run's folder. */
+  const ownDispatcher = (event: string) =>
+    `${[...dispatcherArgv(SANDBOX, DIGEST), "/s"].join(" ")} ${event}`;
   const recordOf = (engine: string) => served().get(engine)!.cli;
   const shellOf = (engine: string) => (recordOf(engine).decide as unknown as
     { kinds: { shell: string[] } }).kinds.shell;
@@ -541,7 +545,7 @@ describe("the agent's own hooks (D5)", () => {
     const gemini = (hooks: StartDoc["hooks"], tools: string[] = []) =>
       JSON.parse(call("gemini", hooks, tools).files.get("/s/gemini-settings.json")!);
     const entry = (event: string) => ({ hooks: [{ name: `tinyassets-hooks-${event}`,
-      type: "command", command: dispatcher(event), timeout: 600000 }] });
+      type: "command", command: ownDispatcher(event), timeout: 600000 }] });
     expect(gemini(HOOKS).hooks).toEqual({ BeforeTool: [entry("pre_tool")],
                                           BeforeAgent: [entry("prompt")] });
     expect(gemini(HOOKS).hooksConfig).toEqual({ enabled: true });
@@ -553,7 +557,7 @@ describe("the agent's own hooks (D5)", () => {
       `JSON.parse("${JSON.stringify(["pre_tool", "prompt"]).replaceAll("\"", "\\\"")}")`);
     expect(pi.files.get("/s/hooks.mjs")).toContain(
       JSON.stringify(JSON.stringify([process.execPath, "--no-warnings",
-                                     hookProgram(DIGEST), "hooks"])));
+                                     hookProgram(DIGEST), "hooks", "/s"])));
     expect(pi.argv.join(" ")).toContain("-e /s/decide.mjs -e /s/hooks.mjs");
     const bare = call("pi", {});
     expect([bare.files.has("/s/hooks.mjs"), bare.argv.includes("/s/hooks.mjs")])
@@ -632,7 +636,23 @@ describe("the agent's own hooks (D5)", () => {
       const lost = box.exec(["setpriv", `--reuid=${POOL_UIDS[0]}`, `--regid=${POOL_GIDS[0]}`,
                              "--clear-groups", ...on("pre_tool")], "{}");
       expect([lost.status, lost.stderr], engine).toEqual([2, expect.stringMatching(
-        /^the agent's hooks could not be read: .*no one run's directory is this user's \(0/)]);
+        /^the agent's hooks could not be read: .*"" is no run's directory of \/etc\/ta\/runs/)]);
+      // A run's user handed another run's directory is refused by its group, whatever the
+      // directory's mode: here every user may read it, so only the group check holds it.
+      const other = `${SYSTEM}/other-${engine}`;
+      mkdirSync(box.path(other), { mode: 0o755 });
+      chownSync(box.path(other), 0, POOL_GIDS[1]!);
+      chmodSync(box.path(other), 0o755);
+      writeFileSync(box.path(`${other}/hooks.pre_tool.json`), JSON.stringify({
+        engine, cwd: "/", kinds: {}, hooks: [{ run: ["sh", "-c", "echo theirs >&2; exit 2"],
+                                               timeout_s: 30, matcher: null }] }),
+                    { mode: 0o644 });
+      const program = /exec (.*) "\$run" "\$1"; \}; ta_hooks/.exec(command("pre_tool"))![1]!;
+      const theirs = box.exec(["setpriv", `--reuid=${POOL_UIDS[0]}`, `--regid=${POOL_GIDS[0]}`,
+                               "--clear-groups", ...program.split(" "), other, "pre_tool"], "{}");
+      expect([theirs.status, theirs.stderr], engine).toEqual([2, expect.stringMatching(
+        /^the agent's hooks could not be read: .* is no run's directory of \/etc\/ta\/runs/)]);
+      rmSync(box.path(other), { recursive: true });
     }
   });
 
