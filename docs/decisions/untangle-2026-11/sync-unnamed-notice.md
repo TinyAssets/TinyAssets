@@ -112,7 +112,7 @@ app interpolates into its own words** (searched 2026-11-29, every `${...}` and t
 | file view | `Not shown here, <why>:` and the file's path | `why` the doors'; the path a file's, which the sync can bring | the path drawn as a fact (this PR) |
 | save and version confirmations (`say`, `confirmed`) | the file's path | a file's | drawn as a fact (this PR) |
 | `Files in <dir>` | the folder | a file's, or the hash | drawn as a fact (this PR) |
-| `You and <agent>`, `Delete <agent>` on the agent page, links | an agent id | `AGENT_ID`, ASCII | held at write |
+| `You and <agent>`, the agents list and its links, the history's agent | an agent id | `AGENT_ID`, ASCII | held at write |
 | history line `<when>: <op> by <writer>` | a version's `op`, `writer` | the object (a closed op, a principal id) | the object's |
 | board `by <writer>`, room `from <sender>` | a writer's, a sender's id | the object (principal ids) | the object's |
 | a held call's card (`Act:`, `At:`, `In conversation:`) | `act`, `door`, `conversation` | the object's held request (an act and door of its closed sets, its id) | the object's |
