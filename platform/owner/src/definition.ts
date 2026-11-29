@@ -106,7 +106,7 @@ function unserved(entry: Pick<Entry, "path" | "version">, why: string): string {
 export const INSTRUCTIONS_CUT = "instructions_cut";
 
 /** The notices of the instructions file, each a state of its path. */
-const INSTRUCTIONS_NOTICES = [INSTRUCTIONS_UNSERVED, INSTRUCTIONS_CUT] as const;
+const INSTRUCTIONS_NOTICES = Object.freeze([INSTRUCTIONS_UNSERVED, INSTRUCTIONS_CUT] as const);
 
 const counted = (n: number) => n.toLocaleString("en-US");
 
