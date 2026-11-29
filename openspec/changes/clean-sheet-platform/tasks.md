@@ -920,8 +920,8 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     cap in Worker and runner source to `limits-audit.md` (`untangle/limits-guard`).
   - [x] 12. A run past the tier's sandboxes or E2B's ceiling waits with a clear message. Merged
     into PL1 (`untangle/place-shapes`, done: `place-shapes.md`).
-  - [ ] 13. An unreadable control record served from the last good copy, only the writes that
-    need a fresh one refused (`untangle/control-last-good`).
+  - [x] 13. An unreadable control record served from the last good copy, only the writes that
+    need a fresh one refused (`untangle/control-last-good`, done: `control-last-good.md`).
   - [x] 14. A Cloudflare-side kill switch beside the GitHub one (`untangle/kill-switch-cloudflare`,
     done: `kill-switch-cloudflare.md`; its stage toggle is owed live there).
   - [ ] 15. Gradual deploys: a percentage, the canary the promote gate, and a rollback mode but

@@ -548,7 +548,7 @@ describe("the per-source switch, in the owner's object", () => {
 
   it("switches every sign-in off while the object keeps no record, and says so", async () => {
     const r = await gated();
-    // The doors found none (a missing or malformed record): the object drops its copy, and
+    // The doors found no record: the object drops its copy, and
     // Claude Code, which its record's verdict allows, is no more on than any other.
     const none = r.bind({ control: null });
     for (const engine of ["claude-code", "codex"]) {
@@ -644,15 +644,29 @@ describe("the runs lane's own read of the switches", () => {
       .toEqual([["claude-code", "vendor_login"]]);
   });
 
-  it("fails closed: a control record the lane reads malformed starts nothing, its copy and " +
-     "the tier numbers in it dropped", async () => {
+  it("runs on the object's copy when the lane reads a text that is no record, and on a " +
+     "malformed record's switches, one that doesn't read off", async () => {
     const r = await gated();
     await defineAgent(r.stub, r.bind(), "main", { engine: "claude-code", scopes: [] });
+    const copy = await r.sql("SELECT text FROM control_kept");
     await writeControl(env.CONTROL, "{not json");
-    expect(await laneRuns(r, "main")).toEqual([]);
-    expect(await r.sql("SELECT text FROM control_kept")).toEqual([]);
+    expect((await laneRuns(r, "main")).map((start) => [start.engine, start.credential]))
+      .toEqual([["claude-code", "vendor_login"]]);
+    expect(await r.sql("SELECT text FROM control_kept")).toEqual(copy);
+    // Its tiers no longer read (a schema move, or a typo), its switch off does: no run.
+    await writeControl(env.CONTROL, { ...OPEN, tiers: { free: 5 },
+                                      signins: { "claude-code": false } });
+    expect(await laneRuns(r, "main")).toHaveLength(1);
     expect((await r.stub.noticeList(r.bind())).notices.map((notice) => notice.detail))
-      .toContainEqual(expect.stringContaining("tier_unread"));
+      .toContainEqual(expect.stringContaining("signin_off"));
+    // Switched back on, then off with a typo: the switch doesn't read, so it is off, never the
+    // copy's on, though Claude Code's record's verdict allows it.
+    await writeControl(env.CONTROL, { ...OPEN, signins: { "claude-code": true } });
+    expect(await laneRuns(r, "main")).toHaveLength(2);
+    await writeControl(env.CONTROL, { ...OPEN, signins: { "claude-code": "off" } });
+    expect(await laneRuns(r, "main")).toHaveLength(2);
+    expect(JSON.parse((await r.sql("SELECT text FROM control_kept"))[0]!.text as string))
+      .toMatchObject({ signins: false });
   });
 });
 

@@ -267,14 +267,14 @@ Lifecycle SHALL own the object's single physical alarm, which the lanes' jobs an
 - **THEN** it fails, since the object defines no `fetch`
 
 ### Requirement: Only the wakes lane claims and settles wakes
-Wakes SHALL be rows on the object's one schedule, the `wakes` lane. No RPC method SHALL claim, mark or settle one; the lane's pass SHALL, in process, with the doorbell the object constructs (`Doorbell`, `wakes.ts`). Each pass SHALL first recover lapsed claims by their own index, then, when rows are due, ask the kill switch once (the control record in `CONTROL`, by the doors' `outsideOpen`, bounded at `LANE_CALL_MS`) and claim nothing on closed, a failure or no answer, holding its job `WAKE_RETRY_S` without touching a row; then claim due open rows. The lane SHALL have a job for open rows only while the owner is admitted.
+Wakes SHALL be rows on the object's one schedule, the `wakes` lane. No RPC method SHALL claim, mark or settle one; the lane's pass SHALL, in process, with the doorbell the object constructs (`Doorbell`, `wakes.ts`). Each pass SHALL first recover lapsed claims by their own index, then, when rows are due, ask the kill switch once (the control record in `CONTROL`, read by the object as the doors read it, `ControlGate`, bounded at `LANE_CALL_MS`) and claim nothing on closed, a failure or no answer, holding its job `WAKE_RETRY_S` without touching a row; then claim due open rows. The lane SHALL have a job for open rows only while the owner is admitted.
 
 #### Scenario: A lapsed claim behind due wakes
 - **WHEN** a claim's lease has lapsed behind more due open wakes than one pass takes, and the kill switch is closed
 - **THEN** one pass recovers it, as `unknown` if it was marked, claims none of the rest, and holds the lane's job a retry out
 
 #### Scenario: The kill switch is closed
-- **WHEN** the control record in `CONTROL` is missing, malformed, unreadable with no copy kept, `outside` off, or its maintenance gate leaves the owner out
+- **WHEN** the control record in `CONTROL` is missing, holds `outside` unreadable, is no record or unreadable with no copy kept, holds or serves `outside` off, or its maintenance gate leaves the owner out
 - **THEN** the switch reads closed, no wake is claimed, and the lane's job waits `WAKE_RETRY_S`, never a busy loop
 
 ### Requirement: Each vendor's wake is a record, sent by one doorbell
@@ -1236,7 +1236,7 @@ Each sandbox's runner SHALL report its own sandbox's engines' sign-ins (its reco
 - **THEN** `auto` is refused `signin_lapsed` and the key is not taken in its place
 
 ### Requirement: The tier's numbers are the control record's, the owner's tier the platform's
-The tier numbers SHALL come only from the platform control record, which the binder hands whole, as read fresh, in the binding of every door; the object SHALL keep one copy of the record (`control_kept`, written only when it changes), from each binding that hands it and each read of its own, and read the numbers from it for the runs its own lane starts, its files byte quota (`max_bytes`, the tier's storage, or the owner's own lower figure) and its egress rate, and refuse a run, or a change that adds file bytes, with none (`tier_unread`), never a number of its own. When the record holds no numbers, or the binder found none or a malformed one (`null`), the object SHALL keep no numbers and refuse. The owner's tier SHALL be its own admission row's, set only by the platform's reserved caller (`tierSet`), never by a client, a request or the owner. The owner alone SHALL read it (`tierRead`), for its app.
+The tier numbers SHALL come only from the platform control record, which the binder hands whole, as read fresh, in the binding of every door; the object SHALL keep one copy of the record (`control_kept`, written only when it changes), from each binding that hands it and each read of its own, and read the numbers from it for the runs its own lane starts, its files byte quota (`max_bytes`, the tier's storage, or the owner's own lower figure) and its egress rate, and refuse a run, or a change that adds file bytes, with none (`tier_unread`), never a number of its own. When the record holds no numbers, or the binder found none (`null`), the object SHALL keep no numbers and refuse; a binding whose record the binder could not read whole (an outage, or a malformed record) SHALL hand none, and the object keeps its own. The owner's tier SHALL be its own admission row's, set only by the platform's reserved caller (`tierSet`), never by a client, a request or the owner. The owner alone SHALL read it (`tierRead`), for its app.
 
 #### Scenario: A client names a tier
 - **WHEN** the owner or a client calls `tierSet`

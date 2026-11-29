@@ -71,7 +71,7 @@ import type { OwnerStorage } from "./gate";
 import { holdingStep, refuseRestoring } from "./restore";
 import { ADMISSION_TABLE } from "./schema";
 import {
-  controlOf, SqlKeeper, TIER_NAMES, type TierName, type Tiers,
+  servedOf, SqlKeeper, TIER_NAMES, type TierName, type Tiers,
 } from "../../contract/src/control";
 import {
   type AdmissionRequest, type OwnerStateAnswer, SUSPENSIONS, type TierRequest,
@@ -195,7 +195,7 @@ export class OwnerAdmission {
    */
   tiers(): Tiers | null {
     const kept = new SqlKeeper(this.#storage.sql).kept();
-    return kept === null ? null : controlOf(kept.text)?.tiers ?? null;
+    return kept === null ? null : servedOf(kept.text, null)?.control.tiers ?? null;
   }
 
   /** The kept tier numbers, refused when there are none: no run is admitted without them. */

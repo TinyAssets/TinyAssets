@@ -374,10 +374,17 @@ describe("the placement rule, held to the owner's own limits", () => {
     const { control: _handed, ...unread } = as(name);
     expect((await write(unread)).message).toBe(TIER_UNREAD);
     expect(await kept()).toEqual([{ text: openRecord() }]);
-    // A record the binder found missing or malformed drops the copy.
+    // A record the binder found missing drops the copy.
     await stub.collectionGet({ ...as(name), control: null }, { collection: "board", row_id: "r" });
     expect(await kept()).toEqual([]);
     expect((await write(unread)).message).toBe(TIER_UNREAD);
+    // A copy kept before a schema move serves the parts that still read: its tiers, though its
+    // switches no longer do (`servedOf`).
+    await sqlIn(stub, "INSERT INTO control_kept (only, text, read_at) VALUES (1, ?, 1)",
+                JSON.stringify({ ...JSON.parse(OPEN_RECORD), signins: ["claude-code"] }));
+    await expect(stub.collectionWrite(unread, { collection: "board", row_id: "s", body: "{}",
+                                                expected_etag: "", private: false }))
+      .resolves.toBeDefined();
   });
 
   it("acked placed mail is never let go at the tier's storage: the post is refused " +

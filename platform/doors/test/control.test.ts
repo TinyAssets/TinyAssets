@@ -1,8 +1,9 @@
 /**
  * The platform gates at the doors (research §7; checklist 11): the outside kill switch,
- * fail-closed, and the maintenance gate, which a record that is there but malformed also
- * closes. A record that can't be read is served from the doors' kept copy, which admits what
- * it admits and refuses only the acts that need a fresh read (`FRESH_ONLY`).
+ * fail-closed, and the maintenance gate. A malformed record's gates are read on their own,
+ * each one it holds unreadable closed; a record that can't be read, or a text that is no
+ * record, is served from the doors' kept copy, which admits what it admits; either way only
+ * the acts that need a fresh read are refused (`FRESH_ONLY`).
  */
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -54,11 +55,11 @@ const record = (value: unknown): (() => Promise<DoorsEnv>) => async () => {
   return doorsEnv;
 };
 
-const MALFORMED: State = ["malformed", record({ ...OPEN, outside: true })];
-const NOT_JSON: State = ["not JSON", async () => {
-  await writeControl(env.CONTROL, "{outside");
-  return doorsEnv;
-}];
+/** Its outside gate unreadable, so closed; its maintenance gate readable, and open. */
+const MALFORMED: State = ["malformed outside", record({ ...OPEN, outside: true })];
+/** A kill flip beside a typo in another part: the kill applies. */
+const KILLED_TYPO: State = ["switched off beside a typo",
+  record({ ...OPEN, outside: "off", tiers: { free: 5 } })];
 const MISSING: State = ["missing", record(null)];
 
 let restore: () => void = () => undefined;
@@ -136,7 +137,7 @@ describe("the control record", () => {
 });
 
 describe.each([
-  [...MISSING, OUTSIDE_OFF], [...MALFORMED, OUTSIDE_OFF], [...NOT_JSON, OUTSIDE_OFF],
+  [...MISSING, OUTSIDE_OFF], [...MALFORMED, OUTSIDE_OFF], [...KILLED_TYPO, OUTSIDE_OFF],
   ["switched off", record({ ...OPEN, outside: "off" }), OUTSIDE_OFF],
   // Outside access on, but the maintenance gate admitting no owner: that is the reason.
   ["in maintenance", record({ ...OPEN, ordinary: "none" }), MAINTENANCE],
@@ -165,9 +166,10 @@ describe.each([
 });
 
 describe.each([
-  [MISSING, true], [MALFORMED, false], [NOT_JSON, false],
+  [MISSING, true],
   [["switched off", record({ ...OPEN, outside: "off" })] as State, true],
   [["in maintenance", record({ ...OPEN, ordinary: "none" })] as State, false],
+  [["in maintenance, unreadable", record({ ...OPEN, ordinary: "most" })] as State, false],
 ] as const)("the owner gate, with the record %s", ([_what, state], open) => {
   it(`${open ? "admits" : "refuses"} the owner's surface`, async () => {
     const app = await signInApp({ owner: owner() });
@@ -296,11 +298,19 @@ describe("the record unreadable, served from the doors' kept copy", () => {
       .toEqual([503, "60", { error: staleRefusal("signin").message }]);
   });
 
-  it("drops the copy at a read of a malformed record: an outage after it stays closed",
-     async () => {
+  it("serves the copy for a text that is no record, as for an outage", async () => {
     const { key } = await mintKeyFor(owner());
     expect((await api(key)).status).toBe(200);
     await writeControl(env.CONTROL, "{outside");
+    expect((await api(key)).status).toBe(200);
+    await expect(authorizeMcp(await registerClient(), { owner: owner() }))
+      .rejects.toThrow("temporarily_unavailable");
+  });
+
+  it("keeps a malformed record's close through an outage after it", async () => {
+    const { key } = await mintKeyFor(owner());
+    expect((await api(key)).status).toBe(200);
+    await KILLED_TYPO[1]();
     expect((await api(key)).status).toBe(503);
     expect((await api(key, unreadable())).status).toBe(503);
   });
@@ -316,5 +326,36 @@ describe("the record unreadable, served from the doors' kept copy", () => {
     expect(await offered(unreadable())).toEqual([]);
     await writeControl(env.CONTROL, null);
     expect(await offered()).toEqual([]);
+  });
+});
+
+describe("a malformed record whose gates read, as after a schema move (place-shapes)", () => {
+  // Tiers that count runs, as the stage's record held: the gates read, the tiers don't.
+  const MOVED = { ...OPEN, tiers: { free: { runs: 5, storage_bytes: 1 },
+                                    paid: { runs: 10, storage_bytes: 1 } } };
+
+  it("admits the outside calls and the owner's surface its gates admit", async () => {
+    const alice = owner();
+    const tokens = await connect(await registerClient(), { owner: alice });
+    const app = await signInApp({ owner: owner() });
+    await setControl(MOVED);
+    expect((await listTools(tokens.access_token)).status).toBe(200);
+    expect((await ownerPost("session/extend", app, {}, doorsEnv)).status).toBe(200);
+  });
+
+  it("refuses the acts that need it fresh: a first sign-in, a new API key, a vendor sign-in",
+     async () => {
+    const app = await signInApp({ owner: owner() });
+    await setControl(MOVED);
+    const first = await appCallback({ owner: owner() });
+    expect(new URL(first.back.headers.get("Location")!).searchParams.get("error"))
+      .toBe("temporarily_unavailable");
+    expect(await refusedFor(await ownerPost("keys", app, {
+      name: "test", scopes: [{ universe: "cc", agent: "main", capability: "read_graph" }] },
+                                            doorsEnv)))
+      .toEqual([503, "60", { error: staleRefusal("key").message }]);
+    expect(await refusedFor(await ownerPost("signin/start", app, { engine: "codex" },
+                                            doorsEnv)))
+      .toEqual([503, "60", { error: staleRefusal("signin").message }]);
   });
 });
