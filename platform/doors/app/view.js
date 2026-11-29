@@ -1,6 +1,47 @@
-// The owner app's DOM helpers. Every node is built with createElement and text nodes: the
-// page's CSP closes the DOM's script sinks (Trusted Types with no policy), so no HTML string
-// is ever parsed here.
+// The owner app's DOM helpers, the one place the app draws text (`guards/app-text.test.ts`).
+// Every node is built with createElement and text nodes: the page's CSP closes the DOM's
+// script sinks (Trusted Types with no policy), so no HTML string is ever parsed here.
+//
+// Safe by default (round 8, R8-1): the app's own words reach the page only as `w`'s literal
+// parts. Every other value drawn as text, a string or a number, whoever wrote it, is data:
+// in its own `bdi`, so it cannot reorder what is around it, with its format characters,
+// controls and line separators written out (`\u202e`), so none of them steers how it shows.
+
+/** The app's own words: made only by `w`, from a tagged template's literal parts. */
+class Words {
+  #text;
+
+  constructor(text) {
+    this.#text = text;
+  }
+
+  get text() {
+    return this.#text;
+  }
+}
+
+/**
+ * The app's own words, as a tagged template, `` w`Saved.` ``: its literal parts are the words,
+ * and each `${...}` is drawn as data (or as the element or words it is). The only way the app's
+ * words reach the page; the guard holds every use of it to a tag.
+ */
+export function w(strings, ...values) {
+  if (!Array.isArray(strings) || !Array.isArray(strings.raw)) {
+    throw new TypeError("w is a template tag: w`...`");
+  }
+  return strings.flatMap((part, at) => [...part === "" ? [] : [new Words(part)],
+                                       ...at < values.length ? [values[at]] : []]);
+}
+
+/** Text drawn in an attribute a person reads, which no element can isolate. */
+const READ_ATTRIBUTES = Object.freeze(["placeholder", "title", "aria-label", "aria-description",
+                                       "alt", "label"]);
+
+/** An attribute's text: its words as they are, anything else with its format written out. */
+function attributeText(value) {
+  return [value].flat(Infinity).map((part) => part instanceof Words ? part.text
+    : inert(String(part), DATA_STEERING)).join("");
+}
 
 /** An element with its properties and children; `on<event>` props are listeners. */
 export function h(tag, props = {}, ...children) {
@@ -14,13 +55,22 @@ export function h(tag, props = {}, ...children) {
     } else if (key === "class") {
       el.className = value;
     } else if (["value", "checked", "disabled", "selected"].includes(key)) {
+      // An input's own content and state, which the owner edits: never the app's words.
       el[key] = value;
     } else {
-      el.setAttribute(key, value === true ? "" : String(value));
+      el.setAttribute(key, value === true ? ""
+        : READ_ATTRIBUTES.includes(key) ? attributeText(value) : String(value));
     }
   }
   append(el, children);
   return el;
+}
+
+/** A value drawn as data: in its own `bdi`, its format characters written out. */
+function data(value) {
+  const bdi = document.createElement("bdi");
+  bdi.append(document.createTextNode(inert(String(value), DATA_STEERING)));
+  return bdi;
 }
 
 function append(el, children) {
@@ -28,8 +78,15 @@ function append(el, children) {
     if (child === undefined || child === null || child === false) {
       continue;
     }
-    el.append(child instanceof Node ? child : String(child));
+    el.append(child instanceof Node ? child
+      : child instanceof Words ? document.createTextNode(child.text) : data(child));
   }
+}
+
+/** Append `children` to `el`, drawn as `h` draws them. */
+export function add(el, ...children) {
+  append(el, children);
+  return el;
 }
 
 /** Replace `el`'s children. */
@@ -271,10 +328,12 @@ const FACTS_SHOWN = 600;
 
 /** Format characters (the bidi controls among them), controls and line separators. */
 const STEERING = /[\p{Cf}\p{Cc}\p{Zl}\p{Zp}]/gu;
+/** As `STEERING`, but a tab and a line break, which data such as a file's text keeps. */
+const DATA_STEERING = /[\p{Cf}\p{Zl}\p{Zp}]|(?![\t\n])\p{Cc}/gu;
 
-/** `text` with each code point that steers how text shows written out (`\u202e`), inert. */
-function inert(text) {
-  return text.replace(STEERING, (each) => {
+/** `text` with each code point `steering` matches written out as its escape, inert. */
+function inert(text, steering = STEERING) {
+  return text.replace(steering, (each) => {
     const hex = each.codePointAt(0).toString(16);
     return hex.length <= 4 ? `\\u${hex.padStart(4, "0")}` : `\\u{${hex}}`;
   });
@@ -294,8 +353,10 @@ export function factsShown(parts) {
   for (const [at, part] of all.entries()) {
     const rest = part.length >= left;
     const more = part.length > left || (rest && at < all.length - 1);
-    shown.push(h("bdi", { class: "fact" },
-                 `${part.slice(0, left).join("")}${more ? "…" : ""}`));
+    const fact = document.createElement("bdi");
+    fact.className = "fact";
+    fact.append(document.createTextNode(`${part.slice(0, left).join("")}${more ? "…" : ""}`));
+    shown.push(fact);
     if (rest) {
       break;
     }
@@ -310,6 +371,8 @@ export function frameLine(frame) {
   const parts = typeof facts === "object" && facts !== null && !Array.isArray(facts)
     ? Object.entries(facts).map(([key, value]) => `${key}: ${String(JSON.stringify(value))}`)
     : [typeof facts === "string" ? facts : String(JSON.stringify(facts) ?? "")];
+  // The words are `eventShown`'s own, from its closed tables and safe integers alone.
   return h("div", { class: "frame" }, h("b", {}, frame.kind ?? "event"),
-           words === null ? null : h("span", { class: "words" }, words), factsShown(parts));
+           words === null ? null : h("span", { class: "words" }, new Words(words)),
+           factsShown(parts));
 }

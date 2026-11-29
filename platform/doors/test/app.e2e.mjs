@@ -381,17 +381,17 @@ test("the owner makes an agent, starts a run and sees its live frames and its re
     const line = [...main.querySelectorAll("p.muted")]
       .find((p) => p.textContent.startsWith("Run failed"));
     const bubble = [...main.querySelectorAll(".said.agent")].at(-1);
-    const parts = (el) => ({ first: el.firstChild.textContent,
+    const parts = (el) => ({ last: el.lastElementChild.className,
                              facts: [...el.querySelectorAll("bdi.fact")]
                                .map((fact) => fact.textContent),
                              text: el.textContent });
     return { line: parts(line), bubble: parts(bubble) };
   });
   const written = forged.replace(rlo, `${String.fromCharCode(92)}u202e`);
-  assert.deepEqual(shown.line, { first: `Run failed on pi (${third.model})`,
+  assert.deepEqual(shown.line, { last: "fact",
                                  facts: [written], text: `Run failed on pi (${third.model}): ` +
                                    written });
-  assert.deepEqual(shown.bubble, { first: "(", facts: [written], text: `(${written})` });
+  assert.deepEqual(shown.bubble, { last: "", facts: [written], text: `(${written})` });
 });
 
 test("the agent form writes no source into the agent's file: which source an agent runs on " +
@@ -1492,11 +1492,13 @@ test("an agent whose agent.json is refused keeps its page, its runs' lines sayin
     await page.goto(`${ORIGIN}/app#agents/helper`);
     await page.locator("main p", { hasText: "its model is a model id" }).first().waitFor();
     const said = await page.locator("main p", { hasText: ": refused: " }).evaluateAll((ps) =>
-      ps.map((p) => ({ words: p.firstChild.textContent,
+      ps.map((p) => ({ words: p.textContent.slice(0, p.textContent.indexOf(": refused: ") + 11),
+                       last: p.lastElementChild.className,
                        facts: [...p.querySelectorAll("bdi.fact")].map((f) => f.textContent) })));
     assert.deepEqual(said.map((each) => each.words),
                      ["A run you start now: refused: ", "A run on your schedule, now: refused: "]);
-    for (const { facts } of said) {
+    for (const { facts, last } of said) {
+      assert.equal(last, "fact");
       assert.deepEqual(facts, ["agent.json: its model is a model id: 1 to 200 printable ASCII " +
                                "characters, no space"]);
     }

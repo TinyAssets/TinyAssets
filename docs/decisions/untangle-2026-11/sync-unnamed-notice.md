@@ -105,81 +105,93 @@ every notice is bounded by data, not by frame or run.
    Send. Now the app's words ("That did not go through:", or the maintenance sentence on a
    503) come whole and first, and the message follows as one fact. The refused-agent app test
    forges that server name and presses Send.
-8. **A guard holds it** (`doors/guards/app-text.test.ts`). The four variants above were found
-   by hand, so the guard parses every file of `doors/app/` with TypeScript's parser and finds
-   each value a drawing call takes as text: `h`'s and `fill`'s children; `say`'s text and
-   extras; `confirmed`'s, `action`'s and `field`'s words; `append`; `textContent`;
-   `placeholder`, `title`, `aria-label` and `alt`; and every `${...}` of every template.
-   A literal needs no reason, nor a template or sum of literals, a branch of one, an element,
-   or what `factsShown` or `frameLine` draw. Any other value must be in the guard's one table
-   (`DRAWN`), by file, function and source text, under one of its named reasons (`WHY`):
-   - not drawn (a URL, a request);
-   - a helper's own parameter, checked at its calls;
-   - an element;
-   - a fact;
-   - a number or date;
-   - a closed set;
-   - an object-made id;
-   - a model id;
-   - record data;
-   - the owner's own;
-   - the doors' own words;
-   - one of the three owed branches.
+8. **The app draws text safe by default** (`doors/app/view.js`, review 6102827297). Rounds 1
+   to 5 each found one more place the VM's text reached the app's words: frames, the run's
+   error, the run's model, a refusal's message. Then round 5 found four ways past the
+   allow-list guard built in round 4: a `concat`, helpers it did not follow, a mislabelled
+   entry, and a fixed file list. Patching one rule five times is a bad shape (Fact 14), so it
+   was researched again and reshaped.
+   - **Research** (read 2026-11-29).
+     - Trusted Types makes the DOM's HTML sinks refuse a plain string; only a policy's
+       output passes.
+     - lit's `html` tagged template treats each `${...}` as text, never markup. Only
+       `unsafeHTML`, named for what it does, opts out.
+     - React draws every string child as a text node by default; `dangerouslySetInnerHTML`
+       is the named exception.
+     - i18n systems (ICU MessageFormat, Fluent) keep a product's words in message keys. The
+       values are arguments, and Fluent isolates each with FSI/PDI marks so a value's
+       direction cannot reorder the message.
+     - All four make the safe path the default one: a value is data unless something marked
+       and searchable says otherwise. The allow-list did the opposite. Every value was trusted
+       unless a reviewer found it, and every finding added a row.
+   - **Chosen**: lit's and Fluent's shape, in the app's own two helpers.
+     - **Every string or number the app draws is data**, whoever made it, by any path (a
+       `concat`, a helper, an alias). `view.js`'s `append` draws it in its own `bdi`, which
+       isolates its direction as Fluent's marks do, with its format characters, controls and
+       line separators written out. Tabs and line breaks stay, for a file's text.
+     - **The app's own words are only `w`'s literal parts**: `` w`Saved ${path}.` `` draws
+       "Saved " and "." as words and the path as data. Its `${...}` values are data as lit's
+       are. `Words` is private to `view.js`, so nothing else can make them.
+     - **An attribute a person reads** (`placeholder`, `title`, `aria-label`,
+       `aria-description`, `alt`, `label`) cannot hold an element, so its data is written out
+       the same way, and `w`'s parts are kept as they are.
+     - **An input's `value` is not escaped**: it is the content the owner edits (a file's
+       text in the editor), shown as the field's content, never as the app's words.
+       Escaping it would change the file on save.
+     - **What a run or its VM writes beside the app's words** is still a `factsShown` fact
+       (5, 7): data that is also muted, clipped and cut at 600.
+   - **The guard has two closed jobs** (`doors/guards/app-text.test.ts`, over every `*.js` in
+     `doors/app/`, read from the directory):
+     - `w` is used only as a template tag: never called, aliased or passed. A tag's literal
+       parts are literals by the language.
+     - Outside `view.js`, no code reaches a raw text sink of the DOM. That covers setting or
+       adding to `textContent`, `innerText`, `outerText`, `innerHTML`, `outerHTML`,
+       `nodeValue`, `data`, `title` (`document.title` among them), `placeholder`, `alt`,
+       `label`, `ariaLabel` and `ariaDescription`, and setting any property by a computed
+       name. It also covers calling `insertAdjacentText`, `insertAdjacentHTML`,
+       `insertAdjacentElement`, `createTextNode`, `write`, `writeln`, `setAttribute`,
+       `setAttributeNS`, `append`, `prepend`, `before`, `after`, `replaceWith`,
+       `replaceChildren`, `appendChild`, `insertBefore` and `replaceChild`.
 
-   A table entry the files no longer hold fails as stale. Reverting `report` fails the guard
-   and the app test, and a new `say(path)` fails the guard.
+     The app appends through `view.js`'s `add`. The sign-in and connect return pages
+     (`signed-in.js`, `connected.js`) are now modules that draw through `view.js` too. Each
+     was its page's only script, so being deferred lets nothing run before it.
+   - **The guard's tests** run each round-5 bypass shape under a minimal DOM. A `concat`
+     joined into a string, a helper's parameter, nested arrays, a number, an object, a forged
+     U+202E: each is drawn as a `bdi` with the override written out. `w` called as a function
+     throws, and its literal parts are text nodes. A read attribute is written out; a `value`
+     is not. Each sink shape and each misuse of `w` is refused in a file that is not
+     `view.js`.
+   - **Mutations**:
+     - `append` drawing a string raw fails the guard's drawing tests and the app's first
+       test.
+     - An `append` outside `view.js` fails the guard.
+     - A `w(path)` call fails the guard.
+   - The round-4 table (`DRAWN`) and its reasons are gone: nothing is drawn raw, so nothing
+     needs one. Every literal the app drew as text became `w`'s, by a codemod over the
+     drawing calls (`h`, `fill`, `add`, `paint`, `say`, `confirmed`, `action`, `field`, the
+     read attributes). A string the codemod did not reach, such as a header array's
+     literals or a helper's returned words, is drawn as data. It looks the same, so it is
+     safe, and it is the app's own text in any case.
 
-**Every string in `doors/app/` from a run, an agent, a room, the board or a file that the
-app interpolates into its own words** (searched 2026-11-29, every `${...}` and text child in
-`app.js`, `view.js`, `api.js`, `connected.js` and `signed-in.js`). The guard (8) now holds
-this table's rows, each as a `DRAWN` entry, so a row added in code without a reason fails CI:
+**Every string in `doors/app/` from a run, an agent, a room, the board or a file** is now
+drawn as data, so none can reach the app's words. These keep a narrower bound as well:
 
-| Where | String | Source | Bound |
-|---|---|---|---|
-| every failure's notice (`report`) | a refusal's or an error's `message` | the doors' and the app's, which can quote an agent's files | drawn as a fact (7) |
-| file editor's heading | the file's path | a file's | drawn as a fact (this PR) |
-| Home's notices (`linked`) | a notice's `detail` | the object's notices, two of which name an agent file's text | the object's words; those two owed (`fix/owner-notice-agent-text`) |
-| state line, said bubble (`runWhy`) | a run's `error` | the engine's error text, the VM's | drawn as a fact (5) |
-| state line, `modelLine` | a run's or preview's `engine` | a record id | closed set (`RECORD`) |
-| state line, `modelLine` | a run's or preview's `model` | the agent file, a key's listing, a plan's record | ASCII model id, held at write (6) |
-| state line, said bubble, history | a run's `state`, `code` | the object | closed sets |
-| `modelLine` | a preview's `refused` | the object's refusal, which can name an agent's file | drawn as a fact (this PR) |
-| `modelLine` | a preview's `source` | a connection's display name | the owner's own, or its vendor's at connect: not a run's |
-| file view | `Not shown here, <why>:` and the file's path | `why` the doors'; the path a file's, which the sync can bring | the path drawn as a fact (this PR) |
-| save and version confirmations (`say`, `confirmed`) | the file's path | a file's | drawn as a fact (this PR) |
-| `Files in <dir>` | the folder | a file's, or the hash | drawn as a fact (this PR) |
-| `You and <agent>`, the agents list and its links, the history's agent | an agent id | `AGENT_ID`, ASCII | held at write |
-| history line `<when>: <op> by <writer>` | a version's `op`, `writer` | the object (a closed op, a principal id) | the object's |
-| board `by <writer>`, room `from <sender>` | a writer's, a sender's id | the object (principal ids) | the object's |
-| a held call's card (`Act:`, `At:`, `In conversation:`) | `act`, `door`, `conversation` | the object's held request (an act and door of its closed sets, its id) | the object's |
-| `Allowed once: its run resumes (<run>)` | a run id | the object | the object's |
-| sign-in panel | the vendor's URL host, the code | the runner's `ta.signin`, rebuilt from the record's `signinShape` (`signins.ts`) | held to the record |
-| apps screen, held registration cards (`Applied:`, `Declined:`, `Saved.`, `Turned off`, `Delete`, `Deleted`), and the card's `Gets its mail by:`, `Recipe:`, `Space:` | a main agent's `display_name`, `recipe_id`, `delivery_method`, `command_center_id` | an outside app's registration, applied by the owner | printable, any script: owed (`fix/app-outside-names`) |
-| apps and devices screens (`Disconnected`, `may connect again`, `Turned off`, `Paired`, `Refused`, `Remove`, `Removed`, `started by`) | an outside client's name, a device's name | the outside app, the device | printable, any script: owed (`fix/app-outside-names`) |
-| `signed-in.js` (`The sign-in was not finished (<error>)`, a reason sentence) | the redirect's `error` and `error_description` | the link's query, anyone's | owed (`fix/app-outside-names`) |
+- A run's or a frame's text beside the words (the run's `error`, a refusal's message, a
+  frame's facts, `modelLine`'s refusal, the file view's paths) is a fact (5, 7).
+- A run's model is a model id (6).
 
-None of the owed rows' strings is a run's or its VM's. Their writers are outside apps the
-owner connected, devices the owner pairs, and a link's query. Their fields are held only to
-printable text at write, so each needs its own research (Fact 14) to choose between holding
-it to a shape at write, as the model now is, and drawing it as a fact. They are on the apps,
-devices and sign-in screens, not the run surfaces this PR changes.
+What this closes:
 
-**Drawn as their own data, beside the app's words but not isolated** (owed,
-`fix/app-vm-text`):
-
-- a run's result, in its own said bubble: the agent's reply, in its own block, which bidi
-  cannot cross;
-- a room message's `body` and a board row's `collection`, `row_id` and `head`, which an agent
-  writes through its tools, each inline beside the app's small "from" or "by" words;
-- file and folder names in the listings, which the sync can bring from the VM.
-
-One fix covers them all: one shared drawing (`factsShown`'s isolation without its cut) at
-every such site.
-
-**Owner notices naming an agent's own files' text** (`launch.ts` `mcp_server_dropped`'s
-server name and host, `definition_command_dropped`'s command): written in `mcp.json` and
-`hooks.json` by the owner or a full-grant agent, so VM-writable. Owed
-(`fix/owner-notice-agent-text`).
+- **`fix/app-vm-text`**: a run's result, room bodies, board rows, and file and folder names
+  in listings are drawn as data.
+- **`fix/app-outside-names`**: outside apps' registration fields, client and device names,
+  and `signed-in.js`'s error text are drawn as data, and `signed-in.js` shows the doors' text
+  only for a sign-in this tab began (its state).
+- **The app side of `fix/owner-notice-agent-text`**: a notice's detail is drawn as data. What
+  is left there is the owner's side: `mcp_server_dropped`'s and `definition_command_dropped`'s
+  detail still names text from an agent's own files, which the owner keeps and other surfaces
+  (a main agent's `inbox_digest`) may show. That stays owed.
 
 **What a run's VM can put before the owner through `ta.sync_unnamed`, and its bound.**
 
@@ -197,6 +209,9 @@ carrying text the VM wrote.
 
 ## Rejected
 
+- **An allow-list of the values the app may draw** (round 4's `DRAWN` table). It trusted
+  every value unless a row was missing, so each new value, helper or alias was a hole a
+  reviewer had to find (review 6102827297 found four). Safe by default needs no list.
 - **Keeping a filtered path in the notice.** Any path pattern the VM can match carries its
   sentence (#5878's review 6102467494 found the same of env paths), and a path is not derived
   from data the owner holds: the sync's names are the VM's.
@@ -212,13 +227,13 @@ carrying text the VM wrote.
   grant makes up to 1,000 agents, so `run_refused` is four for each agent the owner can see,
   which can pass `NOTICES_KEPT`; accepted as above) (`fix/sync-unnamed-notice` if #5878
   merges first, else `untangle/record-instructions`). Done (#5880): #5878 merged first.
-- [ ] The app draws every VM-writable string it shows as its own data (a run's result, room
+- [x] The app draws every VM-writable string it shows as its own data (a run's result, room
   bodies, board rows, file and folder names in listings) through
-  one isolating drawing, its format characters written out (`fix/app-vm-text`).
-- [ ] The app puts no outside app's, device's or link's text inside its own words: a main
+  one isolating drawing, its format characters written out (`fix/app-vm-text`). Done (#5880): every string the app draws is data (8).
+- [x] The app puts no outside app's, device's or link's text inside its own words: a main
   agent's registration fields, an outside client's and a device's name, and `signed-in.js`'s
   `error` and `error_description`, each held to a shape at write or drawn as a fact
-  (`fix/app-outside-names`).
+  (`fix/app-outside-names`). Done (#5880): drawn as data (8).
 - [ ] The owner's `mcp_server_dropped` and `definition_command_dropped` notices name no text
   from an agent's own files the owner cannot derive from data, and are bounded by data
   (`fix/owner-notice-agent-text`).
