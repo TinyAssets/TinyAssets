@@ -3,8 +3,10 @@
  * accepted by the owner's object (`inboundAccept`, `owner/src/inbound.ts`).
  *
  * Order, before any object is reached:
- * 1. The `inbound` gate of the platform's control record (`CONTROL`): off or missing, the
- *    door does not exist (`404`); malformed or unreadable, `503`.
+ * 1. The `inbound` gate of the platform's control record (`CONTROL`, `inboundGate`): `inbound`
+ *    off and readable (in a whole record, or beside parts that did not read) or no record, the
+ *    door does not exist (`404`); an `inbound` that did not read, an outage, or a text that is
+ *    no record, `503`.
  * 2. `POST`, one path segment, and a body within the platform's one request ceiling
  *    (`EGRESS_BODY_MAX`); the `Cookie` header is gone before this sees it (`doors.ts`).
  * 3. The two shapes:

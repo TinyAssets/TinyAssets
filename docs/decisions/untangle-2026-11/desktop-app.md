@@ -262,8 +262,9 @@ Left, with reasons:
 
 ## Owed
 
-- [ ] Pairing this computer: the device code approved in the owner's app, the device key kept in
+- [x] Pairing this computer: the device code approved in the owner's app, the device key kept in
   the app's keychain, presence on the hibernating socket (`untangle/device-door`, PL4).
+  The doors' and the object's half; the app's own is owed in `device-door.md`.
 - [ ] The runner hosted by the app: the device shell over PL3's core in an Electron utility
   process, launching the user's own signed-in CLIs; the words that the owner's rule files are
   editable on this computer; basic steps needing neither code mode nor "always allow"

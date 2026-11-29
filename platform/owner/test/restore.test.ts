@@ -51,11 +51,13 @@ const filled = (size: number, seed: number) =>
 
 /**
  * Every table the fence changes (`restore.ts` `fence`): the outside clients and their keys
- * revoked (with the policy receipts each revoke writes), the inbound bindings disabled, the
- * connections marked failed.
+ * revoked (with the policy receipts each revoke writes), the paired devices revoked, the
+ * inbound bindings disabled, the connections marked failed.
  */
-const FENCED = ["outside_clients", "owner_keys", "policy_receipts", "inbound_bindings",
-                "connections"];
+const FENCED = ["outside_clients", "owner_keys", "devices", "policy_receipts",
+                "inbound_bindings", "connections"];
+/** The paired device the production-shaped owner holds. */
+const DEVICE = "fedcba9876543210";
 
 /** The counters the triggers keep, which the export leaves out: each table whole. */
 const COUNTERS = ["file_shares", "file_scope_contents", "file_scope_chunks", "collection_usage",
@@ -128,6 +130,8 @@ async function shaped(o: Owner): Promise<void> {
   await sql("DELETE FROM egress_reservations WHERE id = ?", "1".repeat(32));
   await sql("INSERT INTO owner_keys (key_id, client, name, created_at) VALUES (?, ?, 'k', 1)",
             "0123456789abcdef", MUSE.client);
+  await sql("INSERT INTO devices (key_id, name, os, paired_at, seen_at) VALUES (?, 'Desk', " +
+            "'linux', 1, 2)", DEVICE);
   await sql("INSERT INTO inbound_bindings (binding_id, kind, agent, enabled, revision, route, " +
             "created_at, changed_at) VALUES (?, 'capability', 'main', 1, 1, ?, 1, 1)",
             "b".repeat(32), "r".repeat(64));
@@ -261,10 +265,15 @@ describe("a restore", () => {
     const answers = await stepped(stub, o.name);
     const done = answers.at(-1)!;
     expect(done).toMatchObject({ step: "done", gen: gen.gen, state: "admitted", reasons: [],
-                                 keys: ["0123456789abcdef"] });
+                                 keys: ["0123456789abcdef", DEVICE] });
     // Once done, the operator's admit is answered: the owner as the restore left it.
     expect(await stub.admissionSet(platform(o.name), { admit: true }))
       .toEqual({ state: "admitted", reasons: [] });
+    // Its device's key gone from the directory, the device is listed to pair again, never as
+    // paired and healthy.
+    expect((await stub.deviceList(o.bind())).devices).toEqual([{
+      device_id: DEVICE, name: "Desk", os: "linux", paired_at: 1, seen_at: 2,
+      revoked_at: expect.any(Number), present: false }]);
     // The generation it read is this object's newest: none restorable is told from here on.
     expect(await sqlIn(stub, "SELECT lost FROM owner_backup_state")).toEqual([{ lost: 0 }]);
     expect(await rowsOf(stub, FENCED)).toBe(rows);

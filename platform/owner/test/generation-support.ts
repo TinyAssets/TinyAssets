@@ -278,7 +278,9 @@ const TABLES = "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT
  * (`readPage`) under a header of that schema; and a log that schema's own triggers capture (a
  * notice changed, two written and one of them gone), shipped as one segment
  * (`ChangeLog.segment`). Its id, the namespace, and the owner's rows at its E but `except`'s.
- * The object is left at that schema, its alarm gone: a test loses it next.
+ * An exported table a later migration first made is there empty, its rows not put back, as
+ * the export reads every table this code exports: a generation of that schema holds no line
+ * of it, as this one holds none. The object is left at that schema, its alarm gone: a test loses it next.
  */
 export function writtenAt(stub: DurableObjectStub<OwnerDO>, name: string, schema: number,
                           except: readonly string[] = []):
@@ -291,17 +293,24 @@ export function writtenAt(stub: DurableObjectStub<OwnerDO>, name: string, schema
     const tables = Object.keys(exported());
     const rows = Object.fromEntries(tables.map((table) => [table, sql.exec<Record<string,
       SqlStorageValue>>(`SELECT * FROM ${table}`).toArray()]));
+    const made = new Map(sql.exec<{ name: string; sql: string }>(
+      "SELECT name, sql FROM sqlite_master WHERE type = 'table'").toArray()
+      .map((table) => [table.name, table.sql]));
     for (const { name: table } of sql.exec<{ name: string }>(TABLES).toArray()) {
       sql.exec(`DROP TABLE "${table}"`);
     }
     migrate(state.storage, MIGRATIONS.slice(0, schema));
+    const there = new Set(sql.exec<{ name: string }>(TABLES).toArray().map((table) => table.name));
+    for (const table of tables.filter((each) => !there.has(each))) {
+      sql.exec(made.get(table)!);
+    }
     // Put back with that schema's triggers off, so nothing they keep counts a row twice.
     const triggers = sql.exec<{ name: string; sql: string }>(
       "SELECT name, sql FROM sqlite_master WHERE type = 'trigger'").toArray();
     for (const trigger of triggers) {
       sql.exec(`DROP TRIGGER ${trigger.name}`);
     }
-    for (const table of tables) {
+    for (const table of tables.filter((each) => there.has(each))) {
       sql.exec(`DELETE FROM ${table}`);
       for (const row of rows[table]!) {
         const columns = Object.keys(row);

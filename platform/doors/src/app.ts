@@ -35,6 +35,7 @@ import type { DoorAnswer, JsonBody } from "../../contract/src/owner";
 import type { ToolDoors } from "../../contract/src/requests";
 import { ownerRead } from "./control";
 import { deleteOwnKey, looksLikeKey, mintKey, revokeKey } from "./api-keys";
+import { pairDevice, revokeDevice } from "./device";
 import { CONNECT_ROUTES, DOORBELL_VERSION, sealDoorbell } from "./connect";
 import { eraseOwner } from "./erase";
 import { streamUpload } from "./file-bytes";
@@ -403,6 +404,10 @@ function routes() {
     ...Object.fromEntries(Object.entries(HOOK_ROUTES).map(([path, hook]) =>
       [path, { serve: ({ env, owner, body }: Served) => hook(env, owner, body) }])),
     "keys/revoke": { serve: ({ env, owner, body }) => revokeKey(env, owner, body) },
+    "devices": { door: "deviceList", body: "empty" },
+    "devices/pair": { serve: ({ owner, body }) => pairDevice(owner, body) },
+    "devices/answer": { door: "devicePairAnswer" },
+    "devices/revoke": { serve: ({ env, owner, body }) => revokeDevice(env, owner, body) },
     "keys/delete": { serve: ({ env, owner, body }) => deleteOwnKey(env, owner, body) },
     "grants/revoke": { serve: ({ env, owner, body }) => revokeClient(env, owner, body["client"]) },
     "session/extend": { serve: async ({ owner: { binding, stub } }) => {
