@@ -17,6 +17,8 @@ import { MAIN_AGENT } from "../src/authority";
 import { PLATFORM } from "../../ci/paths";
 
 const STARTER = join(PLATFORM, "starter");
+/** Claude Code's cut of a server's instructions, 4,096 characters, less a fifth: 3,276 bytes. */
+const STARTER_INSTRUCTIONS_BUDGET = Math.floor(4096 * 0.8);
 
 interface Bundled {
   readonly version: number;
@@ -179,6 +181,24 @@ describe("the starter package", () => {
     }
     expect(fileAt("/scratch/SKILL.md").text).toContain("$TA_SCRATCH");
     expect(fileAt("/scratch/SKILL.md").text).toContain("/scratch/");
+  });
+
+  it("fits AGENTS.md, which the owner's own main agents are told as their MCP instructions, " +
+     "to their cuts, with room for PL2's steer", () => {
+    const agents = fileAt("/agents/main/AGENTS.md").text;
+    // Claude Code cuts a server's instructions at 4,096 characters (code.claude.com/docs/en/mcp,
+    // read 2026-11-29). The starter keeps a fifth of that free (the untangle skill's margin):
+    // PL2's per-place steer lands within this budget (`main-agent-definition.md`).
+    expect(Buffer.byteLength(agents)).toBeLessThanOrEqual(STARTER_INSTRUCTIONS_BUDGET);
+    // ChatGPT asks for the key details in the first 512 characters
+    // (developers.openai.com/apps-sdk/build/mcp-server): who it is, what it reads first, to
+    // look there before asking, to claim an act first, and the onboarding check.
+    const first = agents.slice(0, 512);
+    for (const named of ["`SOUL.md`", "`/workspace/USER.md`", "`/workspace/index.md`",
+                         "`/workspace/goals/index.md`", "`shared-brain`", "claim it on the board",
+                         "`Onboarded:`", "`onboarding` skill"]) {
+      expect(first).toContain(named);
+    }
   });
 
   it("never lets a file it didn't seed get a credential asked for: a README is data", () => {

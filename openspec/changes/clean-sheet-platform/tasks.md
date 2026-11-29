@@ -885,10 +885,10 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     (`untangle/manifest-content`, #5725); then its keeps of `ideas/`, `output/`, `templates/`
     and the untangle logs become deletes, and `contract/src/ids.ts` `REHEARSAL_OWNER` an edit
     (call 18; `untangle/manifest-history`).
-  - [ ] 1. The door serves the owner's `AGENTS.md` and skills to the user's own main agent as
+  - [x] 1. The door serves the owner's `AGENTS.md` and skills to the user's own main agent as
     MCP prompts and resources, in place of the fixed client text and the starter paths it
     restates, and each profile names its instructions; research first, which main agents load
-    them (`untangle/main-agent-definition`).
+    them (`untangle/main-agent-definition`, done: `main-agent-definition.md`).
   - [ ] 2. One hook definition in the agent's files, rendered into each engine's format from its
     record, under R5's root-owned hooks (`untangle/agent-hooks`).
   - [x] 3. The agent's own MCP servers merged beside TinyAssets' door, held to the egress

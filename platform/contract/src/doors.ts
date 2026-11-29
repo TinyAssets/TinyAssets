@@ -58,12 +58,14 @@
  * owner's own choice (its policy's `tools.custom`, or every tool), which every grant on the
  * MCP door and every API key names; `directory`, what a public connector directory allows;
  * `run`, a run's own MCP door: the tools but `converse` (work between agents is mail, ADR-034
- * decision 11) and the mailbox tools, since a run's mail is its input.
+ * decision 11) and the mailbox tools, since a run's mail is its input. Each also names the
+ * `instructions` its callers are told (`profileInstructions`).
  */
 import raw from "../doors.json" with { type: "json" };
 import profiles from "../profiles.json" with { type: "json" };
 
 import { actNamed, type Condition, isCondition } from "./acts.ts";
+import { AGENT_FILES } from "./agent-definition.ts";
 import { RUN_CAPABILITIES, type RunCapability } from "./capabilities.ts";
 import { among, frozen, keyed, object } from "./checks.ts";
 import { cursorInvalid, Refusal } from "./refusal.ts";
@@ -549,6 +551,30 @@ export const DEFAULT_PROFILE: ProfileName = "custom";
 /** A profile's tool names, as its data lists them (`custom`: the default of the owner's choice). */
 export function profileNames(name: ProfileName): readonly string[] {
   return Object.freeze([...profiles[name].tools]);
+}
+
+/**
+ * What a profile's callers are told when they connect, the MCP `instructions`, as its data
+ * names them: a file of the agent the caller acts as (`file`, its name in the agent's directory,
+ * which the data names by its `AGENT_FILES` key), a fixed `text`, or none (`null`).
+ */
+export type ProfileInstructions =
+  | { readonly file: string } | { readonly text: string } | null;
+
+/** `name`'s instructions, as `profiles.json` names them; anything else is a broken table. */
+export function profileInstructions(name: ProfileName): ProfileInstructions {
+  const named: { readonly about: string; readonly agent?: string; readonly text?: string } =
+    profiles[name].instructions;
+  if (named.agent !== undefined && Object.hasOwn(AGENT_FILES, named.agent)) {
+    return Object.freeze({ file: AGENT_FILES[named.agent as keyof typeof AGENT_FILES] });
+  }
+  if (named.agent === undefined && named.text !== undefined) {
+    return Object.freeze({ text: named.text });
+  }
+  if (named.agent === undefined) {
+    return null;
+  }
+  throw new Error(`profiles.json: ${name}'s instructions name no file of an agent's`);
 }
 
 /** The doors that do the act named `name`. */

@@ -114,12 +114,20 @@ A profile SHALL be data (`contract/profiles.json`) listing table tools in the ta
 - **WHEN** a revoked client sends `tools/list`
 - **THEN** it is answered `403` "outside client revoked"
 
-### Requirement: An outside client's agent is told the shared brain's rules
-`/mcp` SHALL serve the `custom` and `directory` profiles fixed MCP `instructions` (`CLIENT_INSTRUCTIONS`), and a run's door its own (`RUN_INSTRUCTIONS`). The client text's first 512 characters SHALL hold the brain's rules: the user's goals index read before acting, look here first (`search`, then `fetch`; `/workspace/index.md`) before asking, save what the user says (`file_append` adds, `file_edit` corrects), and claim an act with a new board row before taking it. It SHALL then say how to onboard a user new to TinyAssets (no `Onboarded` date and no time zone in `/workspace/USER.md`), in the starter's onboarding skill's own steps (each step's bold lead, which `platform/plugins/build.mjs` writes into `platform/doors/onboarding.json`, so the skill is their one text), and to offer, once, an assistant `agents_list` shows not connected, recording the offer or the no in `USER.md`. It SHALL name only the table's tools, never another vendor's, never "always", SHALL say nothing of the cutover's import (the importer's `README.md` alone explains the move), and SHALL ask no agent to save to its own memory or install anything.
+### Requirement: Each profile names the instructions its callers are told
+`/mcp` SHALL tell each caller the MCP `instructions` its profile names (`contract/profiles.json`, `instructions`), as the owner object answers them (`instructionsRead`), read only for a request whose answer carries them (`initialize`, `server/discover`): the `custom` profile, the `AGENTS.md` of the agent the caller acts as, its bytes as stored, where its grant reads files outside any command center (the owner and a full grant), and none where the file is absent; the `directory` profile, its fixed text, which names only the table's tools and no path of the starter's, never another vendor's tool, never "always", says nothing of the cutover's import (the importer's `README.md` alone explains the move), and asks no agent to save to its own memory or install anything; a run's door, none, since its engine reads its agent's `AGENTS.md` as its own instruction file. An `AGENTS.md` that cannot be told (not UTF-8, past `DEFINITION_BYTES_MAX`, or a folder) SHALL be told as none, never cut or half-read, and the owner told once a version (the notice `instructions_unserved`); no tool, call or `/api` request SHALL be refused for it. A tool call and the `/api` door SHALL read no instructions.
 
-#### Scenario: A client connects
-- **WHEN** an outside client's MCP session initializes
-- **THEN** its `instructions` are `CLIENT_INSTRUCTIONS`, whose first 511 characters are the brain's rules
+#### Scenario: The owner's own main agent connects
+- **WHEN** an outside client with a full grant on the `custom` profile connects
+- **THEN** its `instructions` are its agent's `AGENTS.md`, and an edit of that file is what its next connection is told
+
+#### Scenario: The owner's AGENTS.md is not UTF-8
+- **WHEN** the owner's own main agent connects, lists its tools and calls one, and an API key calls `/api`
+- **THEN** it is told no `instructions`, its tools are listed and its call and the `/api` call answered, and the owner has one notice of that version of the file
+
+#### Scenario: A run's engine connects
+- **WHEN** a run's engine connects to its own door
+- **THEN** it is told no `instructions`
 
 ### Requirement: An outside agent writes back what it learns
 `/mcp` SHALL serve every profile three file writers over the owner's file doors, each held to `write_files` and to the agent-trees rule: `file_append` (text added after a file's bytes, the file made when absent; it never changes a byte already there, so `destructiveHint: false`; it writes at the etag it read and reads again on a conflict, so two appends never lose each other, and a chunked file keeps its whole chunks), `file_write` (a whole file's text at its etag, or `""` to create it only where absent; the object SHALL refuse an outside client's or a run's write with no etag, so no agent replaces a file it did not read; `file_remove`, `file_rename` and `file_restore` SHALL likewise take a string etag from them) and `file_edit` (the one exact occurrence of `old_text` replaced at the file's etag; none, or more than one, refused with how many), both destructive. `file_append` SHALL refuse a JSON, TOML or YAML file (an append breaks what it means); a file that stays small SHALL be read and written in one unit, never retried; a larger one SHALL recheck the agent trees on each try and stop with `file_busy` after `APPEND_TRIES` lost tries. `fetch`'s metadata SHALL carry the file's etag. `search`, `fetch` and `file_read` SHALL each say when to use them (what the user or their other agents already saved), and `collection_write` that a new row is a claim. File reads, listings and writes, and `agents_list`, SHALL wait for a new owner's starter seed, after the caller's authority is checked.

@@ -17,7 +17,8 @@
  * The read is made only when one of these methods is asked, once a request: a tool call reads
  * nothing more. It is held to the caller's grant (`read_files`) by its door, as every file read
  * is. Every byte is served as stored (Fact 9), text when it is UTF-8; nothing is run. The
- * `instructions` stay the platform's (`instructions.ts`).
+ * owner's own connector is also told the agent's `AGENTS.md` as its `instructions`, the one
+ * channel most main agents load unasked (`profiles.json`, `mcp.ts`).
  */
 import {
   type GetPromptResult, type McpServer, type Resource, ResourceNotFoundError, ResourceTemplate,
@@ -26,12 +27,13 @@ import {
   type Skill, SkillCatalogError, type SkillReadResult, SkillsExtension, skillEntry,
 } from "@modelcontextprotocol/server/ext/skills";
 
-import { AGENT_FILES, type ServedDefinition } from "../../contract/src/agent-definition";
+import {
+  AGENT_FILES, AGENT_PROMPT, type ServedDefinition,
+} from "../../contract/src/agent-definition";
 import { sha256Hex } from "../../contract/src/digest";
 import { utf8Decoder } from "../../contract/src/text";
 
 import type { Bound } from "./binder";
-import { AGENT_PROMPT } from "./instructions";
 import { answered, asRequest } from "./refused";
 
 const MARKDOWN = "text/markdown";
