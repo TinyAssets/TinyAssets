@@ -3145,6 +3145,7 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
       "INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', 'gone', 'table', 'owner_notices', 'key', json_array(OLD.seq)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168 AND NOT (OLD.seq IS NEW.seq); " +
       "INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', 'row', 'table', 'owner_notices', 'row', json_object('seq', NEW.seq, 'at', NEW.at, 'type', NEW.type, 'detail', NEW.detail, 'said', NEW.said)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168; " +
       "UPDATE log_capture SET capturing = 0, overflow = 1 WHERE capturing = 1 AND (bytes >= 71303168 OR (SELECT line FROM change_log WHERE seq = log_capture.last) = '{\"t\":\"wide\"}'); END",
+  ]),
   // 40 (`runs.ts`, `devices.ts`; `untangle-2026-11/device-run.md`, ADR-040 decision 7): a
   // device's run whose heartbeat lapsed is `away`, live and unsettled (its conversation busy,
   // its grant kept, counted among the live runs), never settled twice, and only at a device;
@@ -3347,6 +3348,9 @@ const RUNS_UNPLACED = "before a restore could bring a generation forward: migrat
  */
 const NOTICES_SAID = "before a restore could bring a generation forward: migration 39 adds " +
   "a refusal's own words beside its notice, which a generation's notice lines do not hold";
+
+/**
+ * Why no generation from before migration 40 can be brought forward. Declared before the
  * cutover, when no owner keeps a generation (`untangle-2026-11/device-run.md`).
  */
 const RUNS_AWAY = "before a restore could bring a generation forward: migration 40 remakes " +
