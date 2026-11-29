@@ -1233,9 +1233,12 @@ describe("auto and the owner's sign-ins", () => {
       expect(await failure(() => helper()))
         .toMatchObject({ code: "invalid", message: expect.stringContaining(message) });
     }
-    // Removed: the platform's ranking again.
+    // Removed: the platform's ranking again, which ranks the plan's model, so `auto`'s next
+    // pick lets the unranked notice go.
     await ownerFile(r.stub, r.bind(), RANKING, null);
     expect(await helper()).toMatchObject(plan);
+    expect((await r.stub.noticeList(r.bind())).notices
+      .filter((notice) => notice.type === "model_unranked")).toEqual([]);
     // A model an `auto` agent names is a preference among the acceptable sources: the plan
     // runs its own model when no plan offers the one named, a key's among them, and the
     // owner is told, the newest preference in the older one's place; one the plan offers
