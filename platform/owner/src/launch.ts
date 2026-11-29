@@ -212,7 +212,7 @@ export interface LauncherNeeds extends Pick<DoorUnits, "door" | "sync">,
   };
   readonly ledger: Pick<Ledger, "answer" | "hold" | "mailDue" | "mailFor" | "nextMail" | "post"
     | "release" | "roomOf" | "settled" | "taken" | "undeliverable">;
-  readonly notices: Pick<Notices, "add" | "once" | "refused" | "state">;
+  readonly notices: Pick<Notices, "add" | "forgetSandbox" | "once" | "refused" | "state">;
   readonly policy: {
     egressGeneration(): number;
     models(): SpendCaps;
@@ -427,6 +427,8 @@ export class Launcher implements RunHost {
    */
   clientRevoked(client: string): void {
     this.runs.clientRevoked(client);
+    // Its sandbox has ended: every notice of it goes, before the revoke's own is told.
+    this.#o.notices.forgetSandbox(client);
     const signins = this.#o.signins.list().filter((one) => one.authority === client);
     for (const row of signins) {
       this.#o.signins.end(row.id);

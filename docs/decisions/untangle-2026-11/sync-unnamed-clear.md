@@ -11,8 +11,10 @@ count goes from none to some, let go when a report says none.
   the sandbox's workspace and counts every file or folder whose name is not UTF-8
   (`walkFiles`' `unnamed` callback). Its report always holds the count, zero included
   (`SyncReport.unnamed_count`), and the first `LISTED` paths, escaped.
-- **Where it was dropped.** The runner (`runner/runner.ts` `reportSync`) turns the report into
-  the run's events, and it pushed `ta.sync_unnamed` only when the count was above zero. So a
+- **Where it was dropped.** The runner (`reportSync`, the runner core's since #5888,
+  `runner/core/sync.ts`, called by the sandbox's runner and a computer's `DeviceRun.run`)
+  turns the report into the run's events, and it pushed `ta.sync_unnamed` only when the count
+  was above zero. So a
   sync that found none said nothing, and the owner's object (`runs.ts` `events`) could not tell
   "none now" from "no report".
 - **When a report comes.** Once a run, at its sync-out, after its CLI ends (`runner.ts`: `if
@@ -40,16 +42,19 @@ count goes from none to some, let go when a report says none.
 
 ## Decided
 
-1. **The runner reports the count at every sync-out, zero included** (`reportSync`): the event
+1. **The runner reports the count at every sync-out, zero included** (the core's `reportSync`,
+   so a computer's run reports it too): the event
    `ta.sync_unnamed` with `count` and `paths`, as before, and with `count: 0, paths: []` when the
    sync found none. It uses one event type, so the count's one home is the sync's report. The
    app words a zero count too (`view.js`: "This sync found no file or folder name that cannot
    sync."), so a run's events read it rather than show raw facts.
 2. **The owner's notice is a state of the sandbox** (`runs.ts` `events`, `Notices.state`). Its
    subject is the run's sandbox (`row.client`): `Your sandbox:` or `<client>'s sandbox:`. Only
-   a run whose place is the sandbox reads a report: a computer's run syncs its own folder, has
-   no sandbox and sends none today. The batch's last well-formed count decides it: one or more tells it, kept from the first such report, and
-   zero lets it go. Its words are true while it holds: `<sandbox>: files or folders in it have
+   a run whose place is the sandbox reads a report: a computer's run syncs its own folder and
+   has no sandbox, so the report it sends (the core's `reportSync`) is left out of the notice
+   until it has its own subject (owed below). The batch's last well-formed count decides it:
+   one or more tells it, kept from the first such report, and zero lets it go. Its words are
+   true while it holds: `<sandbox>: files or folders in it have
    names that are not UTF-8, which do not sync to your files. The runs that find them name them
    in their events; rename them to sync them.`
 3. **Absence is no news (Fact 8).** A batch with no such event, or one whose count is not a
@@ -111,17 +116,18 @@ zero: the notice is told but never let go, as it was an event before.
 
 ## Owed
 
-- [ ] A computer's run's `sync_unnamed`: its own subject, the device, never `Your sandbox:`,
-  once a device's run syncs and reports a count (#5888's decision file owes the device sync).
-  Today a run whose place is no sandbox reports none and its batch is read for none
-  (`untangle/device-sync`).
+- [ ] A computer's run's `sync_unnamed`: its own subject, the device, never `Your sandbox:`. A
+  device's run reports `ta.sync_unnamed` today (the core's `reportSync`, called by
+  `DeviceRun.run`), and the object leaves it out of the notice (`row.place !== "sandbox"`), so
+  the device's own subject is all that is left to add (`untangle/device-sync`).
 
-- [ ] A revoked client's sandbox's state notices are let go with its grant: `sync_unnamed`
+- [x] A revoked client's sandbox's state notices are let go with its grant: `sync_unnamed`
   (`<client>'s sandbox:`), and the client-keyed placement states (`runsOf`'s `, in <client>'s
   sandbox`), `definition_command_dropped`'s and `vendor_limit`'s. No call lets them go
   cleanly today: `Notices` keeps no kind, so a revoke cannot tell a client's states from its
   events without a list of state types beside the types' callers. Found here (review
-  6104651444's nit) (`fix/revoked-sandbox-notices`).
+  6104651444's nit) (`fix/revoked-sandbox-notices`). Done there
+  (`revoked-sandbox-notices.md`): every notice of that sandbox, states and events alike.
 
 ## Rejected
 
