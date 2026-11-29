@@ -22,7 +22,10 @@
  */
 import { randomBytes } from "node:crypto";
 
+import { RUNS_CEILING } from "./control.ts";
+import { ENGINE_SIGNINS, RUN_ID_CHARS } from "./limits.ts";
 import { BINDING_HEADER } from "./socket-shape.ts";
+import { SOURCE_ID_CHARS } from "./text.ts";
 
 /** The device's socket door and its pairing's token door, on the doors' public host. */
 export const DEVICE_PATH = "/device";
@@ -140,11 +143,34 @@ export function shownUserCode(code: string): string {
 // -- The commands down the link, and the device's report up (`untangle-2026-11/device-run.md`)
 
 /**
- * The device's report, the answer to a `signin-check`, is the owner door `deviceReport`
- * (caller `device`). What a device reports goes up over HTTPS (ADR-040 decision 8), never its
- * link. Its doors route (`/device/report`) comes with the egress-host doors that let a device's
- * run post (`untangle/device-egress`), so no device becomes a place before its runs can.
+ * The device's report, the answer to a `signin-check`: `POST` here, on the doors' public host,
+ * the device's key its bearer, as `DEVICE_PATH` takes it. Up the link go only pings (ADR-040
+ * decision 8: what a device reports goes over HTTPS).
  */
+export const DEVICE_REPORT_PATH = "/device/report";
+/** The digits of the widest whole number a report names (`Number.MAX_SAFE_INTEGER`). */
+const WHOLE_DIGITS = 16;
+
+/**
+ * The widest run a report lists, and the comma after it: `{"run_id":"","epoch":}`'s 22
+ * characters around its id at `RUN_ID_CHARS` (`run_` and 32 hex, `RUN_ID`) and the widest
+ * whole epoch. The contract's guard holds each part to `JSON.stringify` and the grammars.
+ */
+export const REPORT_RUN_BYTES = 22 + RUN_ID_CHARS + WHOLE_DIGITS + 1;
+/**
+ * The widest sign-in a report lists, and its comma: `{"engine":"","signed_in":false}`'s 31
+ * characters around an engine's id at its grammar's widest (`SOURCE_ID_CHARS`).
+ */
+export const REPORT_SIGNIN_BYTES = 31 + SOURCE_ID_CHARS + 1;
+
+/**
+ * The longest report body the doors read: `RUNS_CEILING` runs and `ENGINE_SIGNINS` sign-ins
+ * at their widest, and the report's own fields around them (`{"epoch":,"capacity":,
+ * "signins":[],"runs":[]}`, 45 characters, each number at its widest), so a report a device
+ * may send (`deviceReportRequest`'s bounds) always fits, and raising either bound raises this.
+ */
+export const DEVICE_REPORT_MAX = RUNS_CEILING * REPORT_RUN_BYTES
+  + ENGINE_SIGNINS * REPORT_SIGNIN_BYTES + 45 + 2 * WHOLE_DIGITS;
 
 /**
  * Asks the device for its report, sent at each attach after `attached`: `epoch` is the lease

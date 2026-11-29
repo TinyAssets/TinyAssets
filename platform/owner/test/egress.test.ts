@@ -656,7 +656,8 @@ describe("the sync token", () => {
       .toMatchObject({ outcomes: [{ path: "/workspace/d", outcome: "committed" }] });
     for (const call of [
       () => r.stub.fileSyncCommit(lease.synced(), { lease_id: lease.lease_id,
-                                                    epoch: lease.epoch + 1, ops: [] }),
+                                                    epoch: lease.epoch + 1, ops: [
+        { op: "mkdir", path: "/workspace/late", base: null }] }),
       () => r.stub.fileSyncCommit(lease.synced("f".repeat(64)), { ...held(lease), ops: [] }),
       () => r.stub.fileChanges(lease.synced(lease.egress), { after: 0, limit: 10 })]) {
       expect((await failure(call)).message).toBe(SYNC_FENCED);

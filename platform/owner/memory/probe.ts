@@ -681,6 +681,7 @@ export class LegOwner extends OwnerDO {
                            expires_at: Number.MAX_SAFE_INTEGER, network_generation: 1,
                            network_pending: null, network_tried_at: null,
                            network_tried_generation: null, narrowed_at: null, signins: [] }),
+      deviceLease: () => null,
       runConnections: () => ({ connection: null, connectors: [LEG_CONNECTOR] }),
       reaches: () => true,
       runUsage: () => ({ requests: 0, tokens: 0, cost: 0 }),

@@ -352,7 +352,7 @@ describe("an outside client's share", () => {
         files.mkdir(`${W}/f`, { expected: null, writer: `client:${DOT.client}` });
         files.syncCommit({ lease_id: lease.lease_id, epoch: lease.epoch, ops: [
           { op: "write", path: `${W}/e/a.txt`, base: null, inline: text("sandbox") },
-        ] });
+        ] }, null);
         files.remove(`${W}/e/b.bin`, { expected: null, writer: CLIENT });
         files.purge(`${W}/e/b.bin`);
       });

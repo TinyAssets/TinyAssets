@@ -2175,6 +2175,24 @@ export class Runs {
     return held.map((run) => run.run_id).filter((run) => !standing.has(run));
   }
 
+  /**
+   * The lease of the live run at the device `device` (`runId`, or with no id the one whose
+   * grant holds the secret hashed `secret`) whose grant holds that secret, as a device's call
+   * resolves it (`device-egress.md`): its row's own lease, the owner's authority, expiring a
+   * lease's life past its last heartbeat. Null for none: the secret alone reaches nothing at
+   * another place, nor the device's key alone any run. A read.
+   */
+  deviceLease(device: string, runId: string | null, secret: string):
+      LiveLease | null {
+    const row = this.#sql.exec<{ lease_id: string; epoch: number; beat_at: number }>(
+      "SELECT r.lease_id, r.epoch, r.beat_at FROM runs r JOIN run_grants g ON g.run = r.id " +
+        `WHERE r.place = ? AND r.${LIVE} AND g.secret = ? AND (? IS NULL OR r.id = ?)`,
+      devicePlace(device), secret, runId, runId).toArray()[0];
+    return row === undefined ? null
+      : { authority: OWNER, lease_id: row.lease_id, epoch: row.epoch,
+          expires_at: row.beat_at + LEASE_TTL_S };
+  }
+
   /** Where `runId` runs (its `place`), or null while it waits or for no row. A read. */
   placeOf(runId: string): string | null {
     return this.#run(runId)?.place ?? null;

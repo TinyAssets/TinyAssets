@@ -293,6 +293,37 @@ export interface Presented {
 }
 
 /**
+ * A paired device's run's token (`device-egress.md`): the device the doors verified its key
+ * as, the SHA-256 of that key's secret (its directory entry's), and the SHA-256 of the run's
+ * own secret it presented, which every such call carries: the key alone reaches nothing a run
+ * can. `device` at the egress, run and decide doors; `device_sync` at the sync doors.
+ */
+export function deviceToken<K extends "device" | "device_sync">(
+  kind: K, device: string, keyHash: string, secret: string): Extract<SandboxToken, { kind: K }> {
+  return { kind, device, token: keyHash, secret: sha256Hex(secret) } as
+    Extract<SandboxToken, { kind: K }>;
+}
+
+/** A paired device's run's call at the egress doors (its model calls), by its token. */
+export function bindDeviceCall(env: DoorsEnv, owner: string,
+                               token: Extract<SandboxToken, { kind: "device" }>): Bound {
+  return bound(env, "egress", { owner, caller: owner, origin: null, sandbox: token });
+}
+
+/** A paired device's run's sync, by its token: the sync doors alone take it. */
+export function bindDeviceSync(env: DoorsEnv, owner: string,
+                               token: Extract<SandboxToken, { kind: "device_sync" }>): Bound {
+  return bound(env, "sync", { owner, caller: owner, origin: null, sandbox: token });
+}
+
+/** A paired device's run's call at its run's doors (MCP, events, decide), by its token. */
+export function bindDeviceRun(env: DoorsEnv, owner: string,
+                              token: Extract<SandboxToken, { kind: "device" }>,
+                              run: string): Bound {
+  return bound(env, "run", { owner, caller: owner, origin: null, sandbox: token, run });
+}
+
+/**
  * A run's call on the egress host (its MCP door, its event door): the egress token's
  * binding, as `bindSandbox`'s, with the run its path names and the secret it presented.
  * The object resolves the live lease, the run under it and its grant (by the run's secret)

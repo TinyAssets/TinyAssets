@@ -6,8 +6,9 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { RUNS_CEILING } from "../../contract/src/control";
 import {
-  DEVICE_CLOSE, LINK_PING, LINK_PONG, PAIR_STATES, USER_CODE_ALPHABET,
+  DEVICE_CLOSE, DEVICE_REPORT_MAX, LINK_PING, LINK_PONG, PAIR_STATES, USER_CODE_ALPHABET,
 } from "../../contract/src/device";
 import { until } from "../../ci/workerd";
 import { ORIGIN } from "../../contract/src/identity";
@@ -250,5 +251,59 @@ describe("a device's socket", () => {
     expect((await appPost("devices/revoke", mine.access_token, null,
                           { device_id: device.device_id })).status).toBe(404);
     expect((await devices(theirs)).devices).toHaveLength(1);
+  });
+});
+
+describe("a device's report", () => {
+  /** The device's report posted with `key`, from `origin` if any. */
+  function post(key: string, body: unknown, origin?: string): Promise<Response> {
+    return call(new Request(url("/device/report"), {
+      method: "POST", body: JSON.stringify(body),
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json",
+                 ...origin === undefined ? {} : { Origin: origin } } }));
+  }
+
+  it("answers its attach's signin-check by the device's key, never a page's, and is refused " +
+     "for a key the directory does not hold or a check gone", async () => {
+    const app = await signInApp({ owner: owner() });
+    const device = await paired(app);
+    const socket = link(await open(device.device_key));
+    await until(() => socket.seen.length > 1, "the signin-check frame");
+    const check = JSON.parse(socket.seen[1]!) as { type: string; epoch: number };
+    expect(check.type).toBe("signin-check");
+    const body = { epoch: check.epoch, capacity: 2, runs: [],
+                   signins: [{ engine: "claude-code", signed_in: true }] };
+    expect((await post(device.device_key, body, ORIGIN)).status).toBe(403);
+    expect((await post("ta_key_0000000000000000_" + "a".repeat(43), body)).status).toBe(401);
+    const answered = await post(device.device_key, body, "null");
+    expect([answered.status, await answered.json()])
+      .toEqual([200, { runs: 0, cancelled: 0 }]);
+    const stale = await post(device.device_key, { ...body, epoch: check.epoch - 1 });
+    expect([stale.status, (await stale.json<{ code: string }>()).code]).toEqual([403, "conflict"]);
+    expect((await post(device.device_key, { ...body, capacity: -1 })).status).toBe(400);
+  });
+
+  it("takes a report at every bound's ceiling through the doors' cap, and one byte past the " +
+     "cap is too large", async () => {
+    const app = await signInApp({ owner: owner() });
+    const device = await paired(app);
+    const socket = link(await open(device.device_key));
+    await until(() => socket.seen.length > 1, "the signin-check frame");
+    const check = JSON.parse(socket.seen[1]!) as { epoch: number };
+    // Every run at its widest, none the object holds, so each is answered its cancel.
+    const runs = Array.from({ length: RUNS_CEILING }, (_, n) =>
+      ({ run_id: `run_${n.toString(16).padStart(32, "0")}`, epoch: Number.MAX_SAFE_INTEGER }));
+    const body = { epoch: check.epoch, capacity: RUNS_CEILING, runs,
+                   signins: [{ engine: "claude-code", signed_in: true }] };
+    expect(new TextEncoder().encode(JSON.stringify(body)).byteLength)
+      .toBeLessThanOrEqual(DEVICE_REPORT_MAX);
+    const answered = await post(device.device_key, body);
+    expect([answered.status, await answered.json()])
+      .toEqual([200, { runs: 0, cancelled: RUNS_CEILING }]);
+    const past = await call(new Request(url("/device/report"), {
+      method: "POST", body: " ".repeat(DEVICE_REPORT_MAX + 1),
+      headers: { Authorization: `Bearer ${device.device_key}`,
+                 "Content-Type": "application/json" } }));
+    expect(past.status).toBe(413);
   });
 });
