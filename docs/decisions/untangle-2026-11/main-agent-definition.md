@@ -111,7 +111,7 @@ What this shows:
    Corrected after review 6101909775: the first build read the file in `toolProfile`, on
    every MCP request and every `/api` call, so a file past `INLINE_BYTES` read the bucket on
    each tool call.
-4. **The starter's `AGENTS.md` fits every cut with room (version 12).** It is 2,664 bytes,
+4. **The starter's `AGENTS.md` fits every cut with room (version 12).** It is 2,687 bytes,
    against a budget of 3,276: Claude Code's cut of 4,096 characters less the fifth the untangle
    skill keeps free. The starter guard holds the budget, and that its first 512 characters,
    ChatGPT's, hold what a connected main agent needs first: who it is (`SOUL.md`), what it
@@ -120,7 +120,7 @@ What this shows:
    detail moved into the skills it points to: the Windows file-name rule to `knowledge`, the
    rules for messaging the owner unasked to `goals`. "Where you run" covers a main agent,
    which reaches `/workspace` through the `tinyassets` tools.
-   - **PL2's steer fits in the 612 bytes left under the budget.** PL2 (`untangle/place-rule`)
+   - **PL2's steer fits in the 589 bytes left under the budget.** PL2 (`untangle/place-rule`)
      adds the per-place steer of ADR-040 decision 5 as lines of this file; if it needs more,
      it moves more detail into a skill the file names, and the guard fails before any copy
      reaches a cut.
