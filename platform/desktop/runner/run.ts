@@ -341,7 +341,15 @@ export class DeviceRun {
     }
     await this.#held(rec, call, home, system, hook);
     let altered = false;
-    const fence = new Fence([system, ...(program === null ? [] : [program])], () => {
+    // The engine's own files its CLI would load hooks, skills or settings from, as its
+    // record's device placements name them (`DevicePlacement.fence`).
+    const home_ = (path: string) => path.replaceAll("{home}", home);
+    const homeFiles = hook === undefined ? [] : [...new Set([rec.cli.decide,
+                                                             rec.cli.definition.hooks]
+      .flatMap((spec) => "unsupported" in spec || spec.device === undefined ? []
+        : spec.device.fence.map(home_)))];
+    const fence = new Fence([system, ...(program === null ? [] : [program]), ...homeFiles],
+                            () => {
       altered = true;
       this.cancel();
     });

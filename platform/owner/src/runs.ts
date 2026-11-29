@@ -81,6 +81,7 @@
  * taken, or a live run's lease expiry while runs are live, never a poll: with none the lane
  * has no job.
  */
+import type { HookKind } from "../../contract/src/acts";
 import { CONVERSATION_ID, randomHex, RUN_ID, SCHEDULE_ID } from "../../contract/src/ids";
 import { sha256Hex } from "../../contract/src/digest";
 
@@ -300,8 +301,8 @@ export interface RunHost {
    * first.
    */
   devices(now: number): readonly DevicePlace[];
-  /** Whether the owner's rules name a tool `engine`'s CLI's hook matches (`hookTools`). */
-  ruled(engine: string): boolean;
+  /** The kinds of the owner's rules on a tool `engine`'s CLI's hook matches; none, not ruled. */
+  ruledKinds(engine: string): readonly HookKind[];
   /** In the unit: the next lease epoch, from the one counter every lease takes (`files.ts`). */
   nextEpoch(): number;
 }
@@ -1514,7 +1515,8 @@ export class Runs {
       const cli = servedRecord(engine)?.cli;
       return cli !== undefined
         && (!ask.hooked || (hooks && placesAt(cli.definition.hooks, "device")))
-        && (!this.#host.ruled(engine) || (hooks && placesAt(cli.decide, "device")));
+        && (this.#host.ruledKinds(engine).length === 0
+          || (hooks && placesAt(cli.decide, "device", this.#host.ruledKinds(engine))));
     };
     const devices = [...this.#host.devices(now)].sort((a, b) =>
       Number(devicePlace(b.device) === warm) - Number(devicePlace(a.device) === warm));

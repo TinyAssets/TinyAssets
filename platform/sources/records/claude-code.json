@@ -294,13 +294,22 @@
         "device": {
           "file": "{inline}",
           "argv": [
-            "--setting-sources",
-            "user",
+            "--setting-sources=",
             "--settings",
             "{inline}"
+          ],
+          "holds": [
+            "file_write"
+          ],
+          "fence": [
+            "{home}/.claude/settings.json",
+            "{home}/.claude/skills",
+            "{home}/.claude/agents",
+            "{home}/.claude/commands",
+            "{home}/.claude/plugins"
           ]
         },
-        "template": "{\"disableAllHooks\": false}",
+        "template": "{\"disableAllHooks\": false, \"cleanupPeriodDays\": 100000000}",
         "each": "{\"hooks\": {\"{native}\": [{\"hooks\": [{\"type\": \"command\", \"command\": \"{dispatcher} {event}\", \"shell\": \"bash\", \"timeout\": 600, \"onFailure\": \"{on_failure}\"}]}]}}",
         "runs": {
           "shell": [
@@ -340,13 +349,22 @@
       "device": {
         "file": "{inline}",
         "argv": [
-          "--setting-sources",
-          "user",
+          "--setting-sources=",
           "--settings",
           "{inline}"
+        ],
+        "holds": [
+          "file_write"
+        ],
+        "fence": [
+          "{home}/.claude/settings.json",
+          "{home}/.claude/skills",
+          "{home}/.claude/agents",
+          "{home}/.claude/commands",
+          "{home}/.claude/plugins"
         ]
       },
-      "template": "{\"disableAllHooks\": false, \"allowManagedHooksOnly\": true, \"strictPluginOnlyCustomization\": [\"hooks\"], \"disableSkillShellExecution\": true, \"allowedHttpHookUrls\": [\"{decide_url}\"], \"httpHookAllowedEnvVars\": [\"{decide_env}\"], \"hooks\": {\"PreToolUse\": [{\"matcher\": \"{matcher}\", \"hooks\": [{\"type\": \"http\", \"url\": \"{decide_url}\", \"headers\": {\"{decide_header}\": \"${decide_env}\"}, \"allowedEnvVars\": [\"{decide_env}\"], \"timeout\": 60, \"onFailure\": \"block\"}]}]}}",
+      "template": "{\"disableAllHooks\": false, \"cleanupPeriodDays\": 100000000, \"allowManagedHooksOnly\": true, \"strictPluginOnlyCustomization\": [\"hooks\"], \"disableSkillShellExecution\": true, \"allowedHttpHookUrls\": [\"{decide_url}\"], \"httpHookAllowedEnvVars\": [\"{decide_env}\"], \"hooks\": {\"PreToolUse\": [{\"matcher\": \"{matcher}\", \"hooks\": [{\"type\": \"http\", \"url\": \"{decide_url}\", \"headers\": {\"{decide_header}\": \"${decide_env}\"}, \"allowedEnvVars\": [\"{decide_env}\"], \"timeout\": 60, \"onFailure\": \"block\"}]}]}}",
       "argv": [
         "--setting-sources",
         "user"

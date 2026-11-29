@@ -1070,7 +1070,8 @@ describe("an engine's own pre-tool hook", () => {
       at(s, "decide")["device"] = { file: "{inline}", argv: ["--settings", "x"] }; })],
     ["a hooks device placement other than the decide hook's, whose file they share", cli((s) => {
       ((s["definition"] as Json)["hooks"] as Json)["device"] = {
-        file: "{inline}", argv: ["--settings", "{inline}"] }; })],
+        file: "{inline}", argv: ["--settings", "{inline}"], holds: ["file_write"],
+        fence: ["{home}/.claude/settings.json"] }; })],
     ["a file under the home, the agent's to edit", cli((s) => {
       at(s, "decide")["file"] = "{home}/.claude/settings.json"; })],
     ["a shared file outside /etc", cli((s) => {

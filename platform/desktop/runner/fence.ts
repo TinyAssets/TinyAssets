@@ -1,13 +1,15 @@
 /**
  * The fence on a run's rule files at a device (`device-hooks.md` §3): every value the decide
  * hook reads is in the CLI's own arguments or memory, but the agent's own hooks' lists (read by
- * the dispatcher at each event), pi's extensions and the hook program are files the agent, as
- * the user, could change. So before the CLI starts, each file under the fenced paths is hashed;
+ * the dispatcher at each event), pi's extensions, the hook program, and the files in the
+ * engine's home its CLI loads hooks, skills or settings from (the record's `fence`) are files
+ * the agent, as the user, could change. So before the CLI starts, each file under the fenced paths is hashed;
  * then they are watched, and at any change hashed again; a change from what the CLI started
  * with calls `altered` once, and the run is stopped and refused (`rules_altered`).
  */
 import { createHash } from "node:crypto";
 import { type FSWatcher, readFileSync, statSync, watch } from "node:fs";
+import { dirname } from "node:path";
 
 import { sortedWalk } from "../../sandbox/runner/core/session.ts";
 
@@ -43,8 +45,14 @@ export class Fence {
     this.#paths = paths;
     this.#held = digests(paths);
     this.#altered = altered;
+    // A path not there yet is watched by its folder, so its making is a change too.
     for (const path of paths) {
-      const watcher = watch(path, { recursive: statSync(path).isDirectory() },
+      const stat = statSync(path, { throwIfNoEntry: false });
+      const at = stat === undefined ? dirname(path) : path;
+      if (statSync(at, { throwIfNoEntry: false }) === undefined) {
+        continue;  // neither there: the last check, at the CLI's exit, still reads it
+      }
+      const watcher = watch(at, { recursive: stat?.isDirectory() === true },
                             () => this.#check());
       watcher.on("error", () => this.#tell());
       this.#watchers.push(watcher);

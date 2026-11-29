@@ -5,7 +5,7 @@
  * (`catalog.ts`). Its gateway part is the gateway's own check (`contract/src/egress-scope.ts`),
  * and `sealedSource` is what the doors hand the gateway to seal.
  */
-import { isHookKind } from "../../contract/src/acts";
+import { type HookKind, isHookKind } from "../../contract/src/acts";
 import {
   HOOK_EVENTS, type HookEvent, RUN_DOOR_SERVER,
 } from "../../contract/src/agent-definition";
@@ -201,6 +201,13 @@ const RUNS_CARRY = Object.freeze({
 const PROMPT_ARG = /^--[A-Za-z0-9][A-Za-z0-9-]*=\{prompt\}$/;
 /** The one shape `{name}` takes, for the same reason: an agent's server may be named `-y`. */
 const NAME_ARG = /^--[A-Za-z0-9][A-Za-z0-9-]*=\{name\}$/;
+/**
+ * The empty values that load less rather than turn an engine to nothing, each allowed by its
+ * source: Claude Code 2.1.309 reads an empty `--setting-sources` as no settings file at all
+ * (`if(e==="")return[]` in its parser), so a device's run loads no user, project or local
+ * file the agent could write (`device-hooks.md` §2).
+ */
+const NARROWING_ARGS: readonly string[] = Object.freeze(["--setting-sources="]);
 /** A value that turns a setting off: nothing, bare quotes, or an empty list or map. */
 const EMPTY_VALUE = /^\s*(?:""|''|\[\s*\]|\{\s*\})?\s*$/;
 /** An empty list or map anywhere in a text (`tools.core: []`, `mcp_servers={}`). */
@@ -351,7 +358,7 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
   const argvs: [string, string[]][] = [];
   const argv = (item: unknown, what: string, max = 64): string[] => {
     const list = check.strings(item, what, ARG, max);
-    for (const arg of list) {
+    for (const arg of list.filter((each) => !NARROWING_ARGS.includes(each))) {
       // An engine is never configured to nothing: no empty argument (`--tools ""`), no
       // option set to an empty value (`--tools=`), and no empty list or map
       // (`mcp_servers={}`), which would turn its tools or its servers off (ADR-033 D2).
@@ -1364,8 +1371,17 @@ function placedAtDevice(check: ReturnType<typeof checker>, value: unknown, what:
   if (decide === "none") {
     check.fail(`${what}.device is cli.decide.device, whose file it shares: none`);
   }
-  const fields = check.keys(value, `${what}.device`, ["file", "argv"]);
+  const fields = check.keys(value, `${what}.device`, ["file", "argv", "holds", "fence"]);
   const loads = argv(fields["argv"], `${what}.device.argv`, 8);
+  const holds = fields["holds"];
+  if (!Array.isArray(holds) || !holds.every((kind) => isHookKind(kind))
+      || new Set(holds).size !== holds.length) {
+    check.fail(`${what}.device.holds lists distinct kinds of acts.json`);
+  }
+  const fence = check.strings(fields["fence"], `${what}.device.fence`, ARG, 16);
+  if (fence.some((path) => !path.startsWith("{home}/") || runFilePath(path) === null)) {
+    check.fail(`${what}.device.fence names paths under {home}`);
+  }
   if (fields["file"] !== "{inline}" || file.startsWith("{system}/")
       || loads.filter((arg) => arg.includes("{inline}")).length !== 1
       || loads.some((arg) => arg.includes("{inline}") && arg !== "{inline}")) {
@@ -1373,10 +1389,13 @@ function placedAtDevice(check: ReturnType<typeof checker>, value: unknown, what:
                "carrying {inline} once, as a whole argument");
   }
   if (decide !== null && decide !== "none"
-      && JSON.stringify(decide.argv) !== JSON.stringify(loads)) {
+      && JSON.stringify([decide.argv, decide.holds, decide.fence])
+        !== JSON.stringify([loads, holds, fence])) {
     check.fail(`${what}.device is cli.decide.device, whose file it shares`);
   }
-  return { device: Object.freeze({ file: "{inline}" as const, argv: Object.freeze(loads) }) };
+  return { device: Object.freeze({ file: "{inline}" as const, argv: Object.freeze(loads),
+                                   holds: Object.freeze([...holds as HookKind[]]),
+                                   fence: Object.freeze(fence) }) };
 }
 
 function toolFilter(check: ReturnType<typeof checker>, value: unknown, what: string,

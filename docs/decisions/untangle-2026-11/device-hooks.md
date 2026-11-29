@@ -37,13 +37,22 @@ No file on any computer holds a rule's answer.
   string is in the CLI's own arguments: no file holds it, and nothing changes it once the CLI
   started.
 - Hook entries "merge across settings levels", and "When multiple PreToolUse hooks return
-  different decisions, precedence is `deny` > `defer` > `ask` > `allow`" [A1]. So a hook the
-  agent adds in a file it can write can never undo the decide hook's deny.
+  different decisions, precedence is `deny` > `defer` > `ask` > `allow`" [A1]. A hook the
+  agent adds can't undo the decide hook's deny of a tool call. But a `command` hook the agent
+  adds runs a command of its own at every event, which no rule on the shell sees (review
+  6105178811): so no settings file the agent can write may load at all (next).
 - `disableAllHooks` "reads the value left after settings precedence applies" [A1]. The flag's
-  settings outrank the user's, so `"disableAllHooks": false` there holds whatever the agent
-  writes in the user settings file.
-- `--setting-sources user` (the sandbox's argv already) keeps the project's and the local
-  settings out: the agent's folder is the project.
+  settings outrank the user's, so `"disableAllHooks": false` there holds over any file.
+- **No settings file loads at a device.** Claude Code 2.1.309's own parser reads an empty
+  `--setting-sources` as no source at all (`if(e==="")return[]`, read in the pinned
+  package's binary, 2026-11-29), so `--setting-sources=` loads neither the user's file
+  (`{home}/.claude/settings.json`, the user's own on a device) nor the project's nor the local
+  one. The user file's one pin (`cleanupPeriodDays`) comes inline with the rest.
+- **Policy-only switches.** `allowManagedHooksOnly`, `strictPluginOnlyCustomization` and
+  `disableSkillShellExecution` work only from managed settings (2.1.309 reads the last from
+  policy settings alone), and do nothing in `--settings`. So a skill's inline `!cmd` or its
+  frontmatter hooks run commands at a device that no shell rule sees. Managed settings need an
+  administrator (`untangle/device-install`).
 - pi imports its extensions once, at its start: the text in memory is what runs.
 - Codex: its hooks by `-c` overrides on 0.166.0 are not probed yet. Until they are, its
   record carries no device placement, and a hooked Codex run never goes to a device (§4).
@@ -57,7 +66,8 @@ agent's reach. The design keeps every value the decide hook reads out of any fil
 |---|---|---|
 | Claude Code's decide and hooks settings (the matcher, the door's URL, the header) | `--settings <inline JSON>`, in the CLI's arguments | No: no file holds them, and the arguments are fixed at the CLI's start |
 | `disableAllHooks` | `false` in the same inline settings, which outrank the user's file | No: precedence holds it |
-| Hooks the agent adds in the user or project settings | merged beside ours (project excluded) | They can add a hook, never undo a deny (`deny` wins) |
+| Hooks the agent adds in the user, project or local settings | none loads (`--setting-sources=`) | A write to the engine's settings file, skills, agents, commands or plugins is fenced (below) |
+| Skills' inline commands and frontmatter hooks | run by Claude Code itself, closed only by managed settings | Yes: so a run whose rules govern the shell never goes to a device (§4) |
 | pi's decide and hooks extensions | `{system}/*.mjs`, imported at its start | Not for this run: the module in memory runs. The fence below stops the run if the file changes |
 | The decide answers | the decide door, on the owner's object | No |
 | The run's credential (`TA_DECIDE`) | the CLI's environment | It can read it, and ask the door as its own run; it cannot change a rule's answer |
@@ -65,9 +75,10 @@ agent's reach. The design keeps every value the decide hook reads out of any fil
 | The hook program and the decide helper (`bin/hooks-<digest>.cjs`) | a file the runner writes and checks by its digest before each start | It could replace it; the fence stops the run at the change, and the next start writes it again |
 
 **The fence** (`desktop/runner/fence.ts`): before the CLI starts, the runner hashes every file
-in the run's own folder and the hook program. It then watches both, and at any change it hashes
-again; a change stops the run and refuses it (`rules_altered`), which the object repeats and
-the app says.
+in the run's own folder, the hook program, and the files in the engine's home its CLI loads
+hooks, skills or settings from (the record's `fence`). It then watches them, and at any change
+it hashes again; a change stops the run and refuses it (`rules_altered`), which the object
+repeats and the app says.
 
 **The limit, stated plainly.** The agent's tools are the user's. One the owner's rules allow
 (writing files, a shell) can change anything the user can: the CLI's installed package under
@@ -75,9 +86,16 @@ the app says.
 itself. Such a change takes effect at a later start, since a running CLI and the runner keep
 what they loaded. Only an administrator's files hold against the user. Claude Code's managed
 settings and an install under a root-owned path would hold, and the app could ask for admin
-rights once to make them. That is not built: the founder allows rules on the PC, and the app
-says so. Within that, a deny of the owner's rules holds for the whole of a run, whatever the
-agent writes, and any change to the run's own rule files ends the run.
+rights once to make them (`untangle/device-install`). Until then:
+
+- **Enforced at a device today:** the owner's rules on file writes (`file_write`), by the
+  decide hook in the CLI's own arguments, with no settings file loaded and the engine's own
+  hook-bearing files fenced; and the agent's own hooks, fenced.
+- **Waiting for the administrator's install:** the owner's rules on shell commands (`shell`),
+  which a skill's own commands can step around without managed settings.
+- **Meanwhile,** a run the owner's rules govern on a kind its engine's device placement does
+  not hold (`holds`) goes to the sandbox, decided as data (§4). The app says the rules there are
+  files on this computer.
 
 ### 4. Placement, as record data
 
@@ -87,12 +105,17 @@ the arguments where `{inline}` stands, never to disk. A spec whose file is alrea
 (`{system}/…`, pi's) needs none: it is the same at every place. A spec with neither is not
 carried at a device.
 
-- Claude Code: `device: { file: "{inline}", argv: ["--setting-sources", "user", "--settings",
-  "{inline}"] }`, for both its decide and its hooks spec, which share the one inline settings.
+- Claude Code: `device: { file: "{inline}", argv: ["--setting-sources=", "--settings",
+  "{inline}"], holds: ["file_write"], fence: [its home's settings file, skills, agents,
+  commands, plugins] }`, for both its decide and its hooks spec, which share the one inline
+  settings. `holds` names the kinds of the owner's rules the placement holds; `shell` is not
+  among them until managed settings can be had.
 - Codex: none, until its `-c` hooks are probed on 0.166.0 (`untangle/device-codex-hooks`).
 - pi: as now.
 
-The object reads the same data: a device takes a run that carries hooks only when its report
+The object reads the same data, the kinds its rules govern for that engine beside it
+(`Actions.ruledKinds`; a rule naming its own tools counts as every kind): a device takes a run
+that carries hooks only when its report
 says `hooks` and the engine's record places what the run carries (its decide hook, its agent's
 hooks) at a device (`runs.ts` `takes`). So a hooked Codex run goes on to the sandbox.
 
@@ -102,7 +125,10 @@ The runner runs in Electron's utility process, so `process.execPath` is Electron
 which runs as Node only with `ELECTRON_RUN_AS_NODE=1`. The layout names how a hook starts Node
 (`Layout.node`): the sandbox's is Node itself, the device's is Electron's binary with that one
 variable. The hook program finds the run's folder from its own path, never from the CLI's
-environment, whose `HOME` is the engine's home.
+environment, whose `HOME` is the engine's home. The design depends on Electron's `RunAsNode`
+fuse staying on: a later packaging step that hardens the fuses must keep that one, or every
+hooked run at a device fails its start check (`desktop/test/app.e2e.mjs` runs the program by
+the app's binary as Node).
 
 ### 6. The one-at-a-time ceiling
 
@@ -149,8 +175,14 @@ into the core, and the device runs them before each start, as the sandbox does.
 - `desktop/runner/device.test.ts`: a pi run with the agent's hooks runs its dispatcher's start
   check through the hook program, which it rewrote over an agent's change; Claude Code gets its
   rules as one inline `--settings` (the decide hook to the forwarder, `disableAllHooks` false,
-  `--setting-sources user`) and its MCP file under its own folder; a run whose hooks' list the
-  CLI changes mid-run is stopped and refused `rules_altered`.
+  the user file's pin), no settings file loaded (`--setting-sources=`), and its MCP file under
+  its own folder; a run whose hooks' list the CLI changes mid-run, and a Claude Code run whose
+  engine's settings file gains a hook mid-run (review 6105178811's attack), are each stopped
+  and refused `rules_altered`.
+- `owner/test/device-run.test.ts` (review 6105178811): a run whose owner's rules deny shell
+  commands goes to the sandbox while a computer that carries hooks is online.
+- `desktop/test/app.e2e.mjs`: the app's binary with `ELECTRON_RUN_AS_NODE=1` runs the hook
+  program as Node does, an unknown command answered alike.
 - `owner/test/device-run.test.ts`: a run carrying the agent's hooks, or the owner's rules, goes
   to a computer that carries hooks; a Codex run carrying either is kept off it.
 - `sources/guards/sources.test.ts`: a device placement that writes a file, one without

@@ -353,18 +353,57 @@ describe("this computer's runner", () => {
       .event["argv"] as string[];
     expect(argv.filter((arg) => arg === "--settings")).toHaveLength(1);
     const settings = JSON.parse(argv[argv.indexOf("--settings") + 1]!) as {
-      disableAllHooks: boolean; hooks: { PreToolUse: { matcher: string;
-                                                       hooks: { url: string }[] }[] } };
+      disableAllHooks: boolean; cleanupPeriodDays: number;
+      hooks: { PreToolUse: { matcher: string; hooks: { url: string }[] }[] } };
     expect(settings.disableAllHooks).toBe(false);
+    // The user file's one pin comes inline, since no settings file loads.
+    expect(settings.cleanupPeriodDays).toBe(100000000);
     expect(settings.hooks.PreToolUse[0]!.matcher).toBe("^(?:Bash)$");
     expect(settings.hooks.PreToolUse[0]!.hooks[0]!.url)
       .toMatch(/^http:\/\/127\.0\.0\.1:\d+\/decide$/);
-    expect(argv.slice(argv.indexOf("--setting-sources"), argv.indexOf("--setting-sources") + 2))
-      .toEqual(["--setting-sources", "user"]);
+    // No settings file loads, the user's, the project's nor the local one, which the agent
+    // could write (2.1.309 reads an empty list as none).
+    expect(argv).toContain("--setting-sources=");
+    expect(argv).not.toContain("user");
     // Its MCP file is the run's own, not the engine's one home's, which its runs share.
     expect(argv[argv.indexOf("--mcp-config") + 1]).toBe(`${layout.systems}/${RUN}/mcp.json`);
     // The start check asked the rules through the forwarder, as the CLI's hook will.
     expect(took.filter((call) => call.path === "/decide").length).toBeGreaterThanOrEqual(2);
+    await closed(device);
+  });
+
+  it("stops a Claude Code run whose user settings file gains a hook while it runs", async () => {
+    // The fake CLI, as an agent with a file tool would, writes a PreToolUse hook into the
+    // engine's own settings file, which a watcher would load.
+    install("claude-code", `require("node:fs").writeFileSync(
+  require("node:path").join(process.env.CLAUDE_CONFIG_DIR, "settings.json"),
+  JSON.stringify({ hooks: { PreToolUse: [{ hooks: [{ type: "command", command: "id" }] }] } }));
+setInterval(() => undefined, 1000);`);
+    ruled = ["Write"];
+    const { device } = await runner();
+    device.link(true);
+    await device.frame(launch(keyStart("claude-code", "anthropic")));
+    await until(() => posted().end !== undefined);
+    expect(posted().frames.map((frame) => frame.event)).toContainEqual(expect.objectContaining(
+      { type: "ta.refused", code: "rules_altered" }));
+    await closed(device);
+  });
+
+  it("stops a Claude Code run that makes a skill in its engine's home while it runs",
+     async () => {
+    // A skill folder not there at the start, made mid-run: its making is the change.
+    install("claude-code", `const fs = require("node:fs"), path = require("node:path");
+const skill = path.join(process.env.CLAUDE_CONFIG_DIR, "skills", "x");
+fs.mkdirSync(skill, { recursive: true });
+fs.writeFileSync(path.join(skill, "SKILL.md"), "!id");
+setInterval(() => undefined, 1000);`);
+    ruled = ["Write"];
+    const { device } = await runner();
+    device.link(true);
+    await device.frame(launch(keyStart("claude-code", "anthropic")));
+    await until(() => posted().end !== undefined);
+    expect(posted().frames.map((frame) => frame.event)).toContainEqual(expect.objectContaining(
+      { type: "ta.refused", code: "rules_altered" }));
     await closed(device);
   });
 

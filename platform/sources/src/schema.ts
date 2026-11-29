@@ -169,6 +169,18 @@ export interface Instructions {
 export interface DevicePlacement {
   readonly file: "{inline}";
   readonly argv: readonly string[];
+  /**
+   * The kinds of the owner's rules a device's run holds by it (`acts.json` `kinds`): a kind
+   * the CLI also runs by a way only managed settings close (Claude Code's skill shell
+   * execution, `disableSkillShellExecution`) is not among them, so a run ruled on it never
+   * goes to a device (`placesAt`).
+   */
+  readonly holds: readonly HookKind[];
+  /**
+   * The files in the engine's home the CLI loads hooks, skills or settings from, which the
+   * device's fence watches with the run's own (`desktop/runner/fence.ts`).
+   */
+  readonly fence: readonly string[];
 }
 
 export type DefinitionHooks =

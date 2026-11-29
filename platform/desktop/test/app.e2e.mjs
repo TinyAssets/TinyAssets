@@ -31,6 +31,9 @@ import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { spawnSync } from "node:child_process";
+
+import electronBinary from "electron";
 import { _electron as electron } from "playwright";
 
 import { installed } from "../../ci/deps.ts";
@@ -42,6 +45,7 @@ import {
 } from "../../contract/src/identity.ts";
 import { KEY_NAME_MAX } from "../../contract/src/limits.ts";
 import { HAND_OFF_HOSTS, startDoors } from "../../doors/test/e2e-doors.mjs";
+import { buildHooks } from "../build/runner.mjs";
 
 installed();
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -271,6 +275,22 @@ test("a sign-in refused in the browser says why, in the doors' words, and one ca
 
 // Last of this window's: Playwright then waits on the page's refused navigation, so the URL
 // is read from the app's own main process.
+test("the app's binary runs the device's hook program as Node does (ELECTRON_RUN_AS_NODE)",
+     async () => {
+  // A run's hooks start the hook program by the desktop app's own binary as Node
+  // (`runner/layout.ts` `node`): what Electron answers is what Node answers, an unknown
+  // command refused by its usage exit.
+  const program = join(USER_DATA, "hooks.cjs");
+  writeFileSync(program, await buildHooks());
+  const run = (binary, env) => spawnSync(binary, ["--no-warnings", program, "no-such-command"],
+                                         { env: { ...ENV, ...env }, encoding: "utf8" });
+  const node = run(process.execPath, {});
+  const app = run(electronBinary, { ELECTRON_RUN_AS_NODE: "1" });
+  assert.match(node.stderr, /ta-device: no hook command no-such-command/);
+  assert.notEqual(node.status, 0);
+  assert.deepEqual([app.status, app.stderr], [node.status, node.stderr]);
+});
+
 test("the window never leaves the app's own page", async () => {
   const page = window.url();
   await window.evaluate(() => {
@@ -499,6 +519,7 @@ describe("on a computer with a keychain", () => {
     assert.match(main, new RegExp(`Paired as ${NAME}\\.`));
     // The app says the rules here are files on this computer, which its agents may change.
     assert.match(main, /the rule and hook files they use are files on this computer/);
+    assert.match(main, /Rules on shell commands can't be held here yet, so runs they govern go/);
     // RFC 8628 §3.5: the first poll waits its interval, and a `slow_down` adds 5 s to it.
     const [first, second] = await poll.polls();
     assert.ok(first - askedAt >= 5_000, `the first poll waited ${first - askedAt} ms`);

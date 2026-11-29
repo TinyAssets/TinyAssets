@@ -28,6 +28,7 @@
  * It reaches the owner's other modules only through what the object hands it once
  * (`LauncherNeeds`), each read or write in the unit it is called in.
  */
+import type { HookKind } from "../../contract/src/acts";
 import { randomHex } from "../../contract/src/ids";
 import { sha256Hex } from "../../contract/src/digest";
 import { utf8Bytes, utf8Decoder } from "../../contract/src/text";
@@ -189,7 +190,7 @@ export interface LauncherNeeds extends Pick<DoorUnits, "door" | "sync">,
   readonly actions: {
     decideCommand(run: DecidedRun, origin: Origin | null,
                   asked: { readonly door: string; readonly request: unknown }, now: number): void;
-    hooked(engine: string): boolean;
+    ruledKinds(engine: string): readonly HookKind[];
   };
   readonly admission: {
     numbers(): Tiers;
@@ -366,8 +367,8 @@ export class Launcher implements RunHost {
     return this.#o.link.places(now);
   }
 
-  ruled(engine: string): boolean {
-    return this.#o.actions.hooked(engine);
+  ruledKinds(engine: string): readonly HookKind[] {
+    return this.#o.actions.ruledKinds(engine);
   }
 
   nextEpoch(): number {
