@@ -176,6 +176,11 @@ writes that tell it; the ring (`NOTICES_KEPT`) still bounds the whole.
 
 ## Also here
 
+- #5885 (`device-run.md`), merged first, added no owner notice. Its waits for a computer
+  (`device_busy`) are a run's code, never noticed, as `tier_sandboxes` is. Its `vendor_limit`
+  line called `RunHost.notice`; after the merge it is this PR's (`noticeOnce`, or
+  `noticeBeside` with the reset), and `RunHost.notice` is gone.
+
 - Corrected the shared logs: `action-answers.md` 6, `policy-answers.md` 4, and
   `owner-notice-agent-text.md` 2 and 5, its owed line ticked.
 
