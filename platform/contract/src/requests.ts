@@ -446,8 +446,8 @@ export interface DoorAnswers {
   readonly toolProfile: {
     readonly tools: readonly (string | number | boolean | object | null)[];
     readonly withheld: readonly (string | number | boolean | object | null)[];
-    readonly instructions: string | null;
   };
+  readonly instructionsRead: { readonly instructions: string | null };
   readonly definitionRead: {
     readonly agent: string;
     readonly instructions: Uint8Array | null;

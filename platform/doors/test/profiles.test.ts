@@ -24,9 +24,11 @@ import type { Binding } from "../../contract/src/binding";
 import { mcpOrigin } from "../src/binder";
 import { profileInstructions, profileNames } from "../../contract/src/doors";
 import { APP_RESOURCE } from "../../contract/src/identity";
+import { DEFINITION_BYTES_MAX } from "../../contract/src/limits";
 import {
-  answerOf, appPost, call, connect, doorsEnv, grantsOf, legacyPost, OPEN, OPEN_RECORD, ownDoor,
-  registerClient, serveFirstPartyDocument, setControl, signInApp, type Tokens, url,
+  answerOf, appPost, call, connect, crossed, doorsEnv, grantsOf, legacyPost, OPEN, OPEN_RECORD,
+  ownDoor, registerClient, rpcBody, serveFirstPartyDocument, setControl, signInApp, type Tokens,
+  unseen, url,
 } from "./support";
 
 function owner(): string {
@@ -75,7 +77,7 @@ async function signedIn() {
   const own: Binding = { owner: who, caller: who, origin: null };
   const session: Binding = { ...own, session: app.session };
   return {
-    who, app, stub, own,
+    who, app, stub, own, session,
     policy: async (codemode: boolean, custom?: string[]) => {
       const { generation, policy } = await ownDoor(who, "policyRead");
       const { tools: _tools, ...rest } = policy;
@@ -164,6 +166,54 @@ describe("the MCP door's tool profiles", () => {
       expect((await client.getPrompt({ name: "agent" })).messages[0]!.content).toMatchObject({
         type: "resource", resource: { uri: "tinyassets://agent/main/AGENTS.md" } });
       await client.close();
+    }
+  });
+
+  it("tells a connection none of an AGENTS.md it cannot be told (not UTF-8, past " +
+     "DEFINITION_BYTES_MAX), the owner told once a version, and serves every other door still: " +
+     "its tools, a tool call, the /api door", async () => {
+    const o = await signedIn();
+    const tokens = await connect(await registerClient("Custom"), { owner: o.who });
+    const { key } = await (await appPost("keys", o.app.access_token, o.app.session, {
+      name: "laptop", scopes: [] })).json<{ key: string }>();
+    const path = "/workspace/agents/main/AGENTS.md";
+    const unserved = async () => (await ownDoor(o.who, "noticeList")).notices
+      .filter((notice) => notice.type === "instructions_unserved").length;
+    await until(async () => (await ownDoor(o.who, "starterReceipts")).version > 0,
+                "the starter's seed");
+    let etag = (await (await appPost("files/read", o.app.access_token, null, { path }))
+      .json<{ entry: { etag: string } }>()).entry.etag;
+    const bad = [new Uint8Array([0x23, 0x20, 0xff, 0xfe]),
+                 new TextEncoder().encode("x".repeat(DEFINITION_BYTES_MAX + 1))];
+    for (const [index, content] of bad.entries()) {
+      const written = await o.stub.fileWrite(o.session, { path, expected_etag: etag, content });
+      etag = (written as { entry: { etag: string } }).entry.etag;
+      for (let again = 0; again < 2; again++) {
+        // A 2026-07-28 client: told none at its discover; its tools listed and called, which
+        // read no instructions.
+        await unseen(o.who);
+        const client = await mcpClient(tokens);
+        expect(client.getInstructions()).toBeUndefined();
+        expect((await client.listTools()).tools.length).toBeGreaterThan(0);
+        expect((await client.callTool({ name: "agents_list", arguments: {} })).isError)
+          .toBeFalsy();
+        await client.close();
+        expect(await crossed(o.who, "instructionsRead")).toHaveLength(1);
+        // A 2025-11-25 client: its initialize answered, with no instructions.
+        const init = await rpcBody(await legacyPost(tokens.access_token, {
+          jsonrpc: "2.0", id: 0, method: "initialize", params: { protocolVersion: "2025-11-25",
+            capabilities: {}, clientInfo: { name: "t", version: "1" } } }));
+        expect(init["result"]).toMatchObject({ protocolVersion: "2025-11-25" });
+        expect(init["result"]).not.toHaveProperty("instructions");
+        // The /api door reads no instructions at all.
+        await unseen(o.who);
+        const api = await call(new Request(url("/api/tools/agents_list"), {
+          method: "POST", body: "{}",
+          headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" } }));
+        expect(api.status).toBe(200);
+        expect(await crossed(o.who, "instructionsRead")).toEqual([]);
+      }
+      expect(await unserved()).toBe(index + 1);
     }
   });
 

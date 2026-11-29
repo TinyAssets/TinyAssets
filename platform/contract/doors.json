@@ -1083,9 +1083,15 @@
       "answer": {
         "required": {
           "profile": { "type": "string" }, "tools": { "type": "array" },
-          "withheld": { "type": "array" }, "instructions": { "type": ["string", "null"] }
+          "withheld": { "type": "array" }
         },
         "optional": {}, "unread": ["profile"]
+      }
+    },
+    {
+      "door": "instructionsRead", "class": "read", "capability": null, "args": "none",
+      "answer": {
+        "required": { "instructions": { "type": ["string", "null"] } }, "optional": {}
       }
     },
     {

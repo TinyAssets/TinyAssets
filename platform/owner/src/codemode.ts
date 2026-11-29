@@ -30,12 +30,12 @@ import { sha256Hex } from "../../contract/src/digest";
 import {
   CLOUDFLARE_POLLS_PER_S, CODEMODE_INTERRUPT_BUDGET, CODEMODE_MEMORY_BYTES,
 } from "../../contract/src/codemode";
+import { servedProfile } from "./authority";
 import { PAGE_BYTES } from "./bodies";
 import { UPLOAD_LARGER } from "./files";
-import { type InstructionsNeeds, instructionsPinned, instructionsText } from "./definition";
 
 import { type CodemodeRemote, RemoteCodemodeSandbox } from "@earendil-works/pi-codemode/portable";
-import type { Account, Door, DoorUnits, Leaving, ObjectReads } from "./door";
+import type { Account, Call, Door, DoorUnits, Leaving, ObjectReads } from "./door";
 import type { Binding } from "../../contract/src/binding";
 import type { Gate } from "../../contract/src/control";
 import type { ProfileName } from "../../contract/src/doors";
@@ -307,7 +307,7 @@ async function runScript(parts: ScriptParts): Promise<CodeResult> {
  * and each tool's own door, called as any call of it is.
  */
 export interface CodemodeDoorNeeds extends Pick<DoorUnits, "door">,
-  Pick<ObjectReads, "control" | "accountAt" | "invoke">, InstructionsNeeds {
+  Pick<ObjectReads, "control" | "accountAt" | "invoke"> {
   readonly env: Pick<OwnerEnv, "CODEMODE_VM">;
   readonly policy: { codemode(): boolean; customTools(): readonly string[] };
 }
@@ -319,8 +319,7 @@ export interface CodemodeDoorNeeds extends Pick<DoorUnits, "door">,
  * `withheld`: never listed, and a call of it answered by its door's refusal, which says why.
  */
 function profile(o: CodemodeDoorNeeds, account: Account): Served {
-  const profile: ProfileName = account.run !== null ? "run"
-    : account.grant?.profile ?? "custom";
+  const profile = servedProfile(account);
   const names = profile === "custom" ? o.policy.customTools() : profileNames(profile);
   const off = !o.policy.codemode() && names.includes(codeTool());
   return { profile, tools: off ? names.filter((n) => n !== codeTool()) : names,
@@ -415,17 +414,10 @@ export const codemodeDoors = Object.freeze({
                                                       () => control.refusal(gate, owner)) });
   },
   /**
-   * What this caller is served: its tools (the doors list and call no others), `code` withheld
-   * while the owner's policy has code mode off (`profile`), and the instructions its profile
-   * names (`instructionsPinned`), which its MCP door tells it when it connects.
+   * The tools this caller is served (the doors list and call no others), and `code` withheld
+   * while the owner's policy has code mode off (`profile`).
    */
-  async toolProfile(o: CodemodeDoorNeeds, door: Door<undefined>):
-      Promise<Served & { readonly instructions: string | null }> {
-    const { served, pinned } = await o.door(() => {
-      const { account } = door.check();
-      const served = profile(o, account);
-      return { served, pinned: instructionsPinned(o, account, served.profile) };
-    });
-    return { ...served, instructions: await instructionsText(o, pinned) };
+  toolProfile(o: CodemodeDoorNeeds, { account }: Call<undefined>): Served {
+    return profile(o, account);
   },
 });

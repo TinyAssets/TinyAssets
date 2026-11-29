@@ -1,8 +1,8 @@
 ---
 name: goals
-description: Keep your owner's goals in /workspace/goals - the outcomes they want, shared by all of their agents in every app - and work toward them. Use before acting for your owner, when a request serves a larger outcome, when work toward one is done or blocked, and in a scheduled pass.
+description: Keep your owner's goals in /workspace/goals - the outcomes they want, shared by all of their agents in every app - and work toward them. Use before acting for your owner, when a request serves a larger outcome, when work toward one is done or blocked, before messaging your owner unasked, and in a scheduled pass.
 metadata:
-  ta-starter: "goals@1"
+  ta-starter: "goals@2"
 ---
 
 # Goals
@@ -71,6 +71,16 @@ arrives; other agents work on a goal when your owner or mail asks them.
 - Always ask first before spending money or doing anything that cannot be undone, whatever
   Agreed says.
 - Never invent progress or busy work, or change a goal to make work.
+
+## Messaging your owner unasked
+Only when it is worth it:
+- when asked-for work is done, a goal looks reached, a decision or approval blocks progress,
+  something cannot wait, or they asked to be told;
+- with everything pending in one message; the rest waits for their brief or stays in the
+  goal's Now;
+- never "nothing new", and never again about the same thing before they answer.
+Their own words in `/workspace/USER.md` ("Messaging me unasked") come first: more, less,
+none, or not at certain times. Reminders, briefs and passes are the `schedule` skill's.
 
 ## Ending one
 - When Done when looks met, tell your owner with the evidence; only they say it is done.

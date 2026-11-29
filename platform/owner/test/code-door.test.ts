@@ -128,11 +128,11 @@ describe("the code door", () => {
     for (const caller of [r.bind(null), r.bind(MUSE)]) {
       expect((await failure(() => ran(r, caller, { script: "return 1;" }))).message)
         .toBe(CODE_MODE_OFF);
-      expect(await r.stub.toolProfile(caller)).toMatchObject(off);
+      expect(await r.stub.toolProfile(caller)).toEqual(off);
     }
     await setPolicy(r, true);
     expect(await r.stub.toolProfile(r.bind(MUSE)))
-      .toMatchObject({ profile: "custom", tools: profileNames("custom"), withheld: [] });
+      .toEqual({ profile: "custom", tools: profileNames("custom"), withheld: [] });
     expect(await ran(r, r.bind(MUSE), { script: "return 1;" }))
       .toMatchObject({ ok: true, value: 1 });
     await setPolicy(r, false);
@@ -145,7 +145,7 @@ describe("the code door", () => {
     await r.stub.outsideAgents(r.bind(MUSE));
     await profiled(r, MUSE, "directory");
     expect(await r.stub.toolProfile(r.bind(MUSE)))
-      .toMatchObject({ profile: "directory", tools: profileNames("directory"), withheld: [] });
+      .toEqual({ profile: "directory", tools: profileNames("directory"), withheld: [] });
     expect((await failure(() => ran(r, r.bind(MUSE), { script: "return 1;" })))
       .message).toBe(CODE_NOT_SERVED);
     // Code mode off withholds nothing it does not hold: turning it on would not serve it.

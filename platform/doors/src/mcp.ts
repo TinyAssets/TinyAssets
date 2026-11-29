@@ -7,11 +7,13 @@
  * two revisions can never serve different tools. GET and DELETE from an older client
  * get `405`. No session is kept anywhere.
  *
- * Each caller is told the `instructions` its profile names, as the object answers them with its
- * tools (`toolProfile`): the owner's own connector, its agent's own `AGENTS.md`; a directory's
+ * Each caller is told the `instructions` its profile names, as the object answers them
+ * (`instructionsRead`): the owner's own connector, its agent's own `AGENTS.md`; a directory's
  * client, the listing's fixed text; a run's engine, none, since it reads its definition as its
- * own instruction file. Beside the tools, the caller's agent definition is served as
- * resources, the `agent` prompt and the Skills extension (`definition.ts`).
+ * own instruction file. They are read only for a request whose answer carries them
+ * (`INSTRUCTED`), beside the tools' read; a tool call reads none. Beside the tools, the
+ * caller's agent definition is served as resources, the `agent` prompt and the Skills
+ * extension (`definition.ts`).
  *
  * Every tool is a row of the owner's door table calling its door with the binder's binding
  * (`tools.ts`), and a request is served only the tools of its caller's profile, which the
@@ -37,6 +39,7 @@ import {
 
 import { resultText } from "./answers";
 import type { Bound } from "./binder";
+import { boundedText } from "./kit";
 import { MCP_BODY_MAX } from "../../contract/src/limits";
 
 import type { DoorsEnv } from "./env";
@@ -139,21 +142,50 @@ function server(bound: Bound, tools: readonly Tool[], env: DoorsEnv,
 
 /**
  * What the object serves this caller by its profile (`toolProfile`: its grant's or its run's):
- * its tools, the tools its profile holds that the owner's policy withholds (`code` while code
- * mode is off), never listed here, and the instructions its profile names.
+ * its tools, and the tools its profile holds that the owner's policy withholds (`code` while
+ * code mode is off), never listed here.
  */
-export async function profileOf(bound: Bound): Promise<{
-  tools: readonly Tool[]; withheld: readonly Tool[]; instructions: string | null;
-}> {
-  const { tools, withheld, instructions } = await bound.stub.toolProfile(bound.binding);
-  return { tools: toolsNamed(tools), withheld: toolsNamed(withheld), instructions };
+export async function profileOf(bound: Bound):
+    Promise<{ tools: readonly Tool[]; withheld: readonly Tool[] }> {
+  const { tools, withheld } = await bound.stub.toolProfile(bound.binding);
+  return { tools: toolsNamed(tools), withheld: toolsNamed(withheld) };
+}
+
+/**
+ * The methods whose answer carries the server's `instructions`: 2025-11-25's `initialize` and
+ * 2026-07-28's `server/discover` (the specification's `InitializeResult`, `DiscoverResult`).
+ */
+const INSTRUCTED: readonly unknown[] = Object.freeze(["initialize", "server/discover"]);
+
+/**
+ * Whether `request` is one `INSTRUCTED` names, by the JSON-RPC message its body holds (every
+ * revision's method is there), read from a copy, so the SDK reads the body as sent. A body
+ * that is no message, or past `MCP_BODY_MAX`, asks none: the SDK answers it its own error.
+ */
+async function instructed(request: Request): Promise<boolean> {
+  const text = request.method === "POST" ? await boundedText(request.clone(), MCP_BODY_MAX)
+    : null;
+  try {
+    const message: unknown = JSON.parse(text ?? "null");
+    return typeof message === "object" && message !== null
+      && INSTRUCTED.includes((message as { method?: unknown }).method);
+  } catch {
+    return false;
+  }
+}
+
+/** What `request`'s caller is told as its `instructions`: read only where `INSTRUCTED`. */
+async function instructionsOf(request: Request, bound: Bound): Promise<string | null> {
+  return await instructed(request)
+    ? (await bound.stub.instructionsRead(bound.binding)).instructions : null;
 }
 
 /** An MCP request, or the object's refusal of the caller as JSON, with its reason. */
 export function serveMcp(request: Request, bound: Bound, env: DoorsEnv): Promise<Response> {
   return answered(asJson, async () => {
-    const got = await profileOf(bound);
-    return createMcpHandler(() => server(bound, got.tools, env, got.instructions), {
+    const [got, instructions] = await Promise.all([profileOf(bound),
+                                                   instructionsOf(request, bound)]);
+    return createMcpHandler(() => server(bound, got.tools, env, instructions), {
       legacy: "stateless", responseMode: "auto", maxRequestBodySize: MCP_BODY_MAX,
     }).fetch(request);
   });

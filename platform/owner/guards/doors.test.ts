@@ -113,7 +113,8 @@ const DEFERRED: Readonly<Record<string, string>> = Object.freeze({
 });
 /** Outside-callable doors the doors call themselves, never a tool, and why. */
 const DOORS_ONLY: Readonly<Record<string, string>> = Object.freeze({
-  toolProfile: "the MCP and API doors' read of the tools and instructions the caller is served",
+  toolProfile: "the MCP and API doors' read of which tools the caller is served",
+  instructionsRead: "the MCP door's instructions, told when a caller connects, never a tool",
   definitionRead: "the MCP door's resources, agent prompt and Skills extension, never a tool",
   fileUploadTarget: "the file door's bytes: the binder's read of an upload's plan (slice L)",
   fileUploadStored: "the file door's bytes: the binder's report of the chunks it stored",

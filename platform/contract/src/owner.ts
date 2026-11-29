@@ -426,8 +426,7 @@ export interface DoorTypes {
     readonly answer: { readonly keys: readonly string[]; readonly routes: readonly string[] };
   };
   readonly toolProfile: {
-    readonly answer: { readonly tools: readonly string[]; readonly withheld: readonly string[];
-                       readonly instructions: string | null };
+    readonly answer: { readonly tools: readonly string[]; readonly withheld: readonly string[] };
   };
   readonly definitionRead: { readonly answer: { readonly skills: readonly ServedSkill[] } };
   readonly wakeEvents: {

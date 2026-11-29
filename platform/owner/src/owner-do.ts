@@ -87,8 +87,8 @@
  * changed for it since its cursor in one read, held to its grant; `codeRun` is code mode at
  * the MCP door, one script calling the caller's other tools (`codemode.ts`), refused unless
  * the owner's policy has `codemode.on` and the caller's profile holds `code`; and
- * `toolProfile` answers the doors which tools a caller is served and the instructions it is
- * told (`contract/profiles.json`: its grant's profile, or a run's).
+ * `toolProfile` answers the doors which tools a caller is served (`contract/profiles.json`: its
+ * grant's profile, or a run's), and `instructionsRead` what it is told when it connects.
  *
  * Erasing the owner (`erasure.ts`, `erase.ts`; the owner's door `ownerErase`, or the
  * platform's `erasureBegin`): once it marks the owner, every door refuses

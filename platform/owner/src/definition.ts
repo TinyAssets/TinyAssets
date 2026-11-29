@@ -9,18 +9,23 @@
  * one its grant names (`main` until the owner names another); the owner's, `main`. One that is
  * not a live agent of the owner's is refused (`no_agent`, `agent_retired`), never served as
  * another. The read is held to the caller's grant by its row's capability (`read_files`), as
- * every file read is, there as that agent. The instructions a profile names
- * (`instructionsPinned`) are read here too, for `toolProfile`: the agent's `AGENTS.md`, which
- * the owner's own connector is told when it connects.
+ * every file read is, there as that agent.
+ *
+ * `instructionsRead` is what a connection is told as its MCP `instructions`, the one channel
+ * most main agents load unasked (`main-agent-definition.md`): the owner's own connector, its
+ * agent's `AGENTS.md`. A file it cannot be told is told as none, and the owner told once a
+ * version: its tools and every other door stay served, so a connected agent can write the fix.
  */
-import { actingAgent, may } from "./authority";
+import { actingAgent, may, servedProfile } from "./authority";
+import { clock } from "./clock";
 import type { Account, Door, DoorUnits } from "./door";
-import type { Content, Files } from "./files";
+import type { Content, Entry, Files } from "./files";
 import { DEFINITION_UNITS, ownerSlots } from "./holds";
+import type { Notices } from "./notices";
 import {
   AGENT_FILES, agentPath, type ServedDefinition, type ServedSkill, skillUnion,
 } from "../../contract/src/agent-definition";
-import { type ProfileName, profileInstructions } from "../../contract/src/doors";
+import { profileInstructions } from "../../contract/src/doors";
 import { DEFINITION_BYTES_MAX, MAX_LIST } from "../../contract/src/limits";
 import { Refusal } from "../../contract/src/refusal";
 import { slotted } from "../../contract/src/slots";
@@ -64,28 +69,38 @@ function filesBelow(files: DefinitionDoorNeeds["files"], dir: string, prefix = "
 const name = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 
 /**
- * What the instructions a profile names reach: the owner's files, pinned, then their chunks,
- * and the owner's live agents.
+ * What `instructionsRead` reaches: the owner's files, pinned in a unit, then their chunks; the
+ * owner's live agents; and the owner's notices.
  */
-export interface InstructionsNeeds {
-  readonly files: Pick<Files, "stat" | "open" | "openFile" | "range">;
+export interface InstructionsDoorNeeds extends Pick<DoorUnits, "door"> {
+  readonly files: Pick<Files, "stat" | "open" | "range">;
   readonly ledger: { natives(all: false): readonly { readonly agent: string }[] };
+  readonly notices: Pick<Notices, "once">;
 }
 
-/** A caller's instructions as its unit pins them: a fixed text, a file's content, or none. */
-export type PinnedInstructions = { readonly text: string } | Content | null;
+/** The notice of an agent's instructions file that its connections cannot be told. */
+export const INSTRUCTIONS_UNSERVED = "instructions_unserved";
 
 /**
- * The instructions `profile` names (`profileInstructions`), as `account`'s MCP door tells it
- * when it connects, pinned: its fixed text; or that file of the agent it acts as (`actingAgent`),
- * a live one, where its grant reads files outside any command center (`may`: the owner, a full
- * grant); null when the file is absent, the agent is gone (its grant shows the owner
- * `agent_live: false`) or the grant reads none there, so its tools are served still; or none.
- * Past `DEFINITION_BYTES_MAX` refused, never cut.
+ * `entry`'s notice detail: why it is not told, and that its apps still have their tools. Its
+ * version is in it, so each version that cannot be told is told once (`Notices.once`).
  */
-export function instructionsPinned(o: InstructionsNeeds, account: Account,
-                                   profile: ProfileName): PinnedInstructions {
-  const named = profileInstructions(profile);
+function unserved(entry: Pick<Entry, "path" | "version">, why: string): string {
+  return `${entry.path} (version ${entry.version}) ${why}, so the AI apps you connected are ` +
+    "told none of it as their instructions until you fix it. Their tools still work.";
+}
+
+/**
+ * The instructions `account`'s profile names (`profileInstructions`), pinned in a unit: its
+ * fixed text; or that file of the agent it acts as (`actingAgent`), a live one, where its
+ * grant reads files outside any command center (`may`: the owner, a full grant). Null when
+ * the profile names none, the grant reads none there, the agent is gone (its grant shows the
+ * owner `agent_live: false`) or the file is absent; and null, the owner told, when it is a
+ * folder or past `DEFINITION_BYTES_MAX`: never cut, and never a refusal of the connection.
+ */
+function instructionsPinned(o: InstructionsDoorNeeds, account: Account):
+    { readonly text: string } | Content | null {
+  const named = profileInstructions(servedProfile(account));
   if (named === null || "text" in named) {
     return named;
   }
@@ -94,39 +109,54 @@ export function instructionsPinned(o: InstructionsNeeds, account: Account,
       || !o.ledger.natives(false).some((live) => live.agent === agent)) {
     return null;
   }
-  const content = o.files.openFile(agentPath(agent, named.file));
-  if ((content?.entry.size ?? 0) > DEFINITION_BYTES_MAX) {
-    throw new Refusal("result_too_large", DEFINITION_TOO_LARGE);
-  }
-  return content;
-}
-
-/**
- * `pinned`'s text: a file's bytes as stored, read as UTF-8 (`instructions` are text), else
- * refused naming the file, never served half-read.
- */
-export async function instructionsText(o: InstructionsNeeds, pinned: PinnedInstructions):
-    Promise<string | null> {
-  if (pinned === null) {
+  const entry = o.files.stat(agentPath(agent, named.file));
+  if (entry === null) {
     return null;
   }
-  if ("text" in pinned) {
-    return pinned.text;
+  const why = entry.kind !== "file" ? "is not a file"
+    : entry.size > DEFINITION_BYTES_MAX ? `passes the ${DEFINITION_BYTES_MAX} bytes it may hold`
+    : null;
+  if (why !== null) {
+    o.notices.once(INSTRUCTIONS_UNSERVED, unserved(entry, why), clock());
+    return null;
   }
-  const bytes = pinned.inline
-    ?? await o.files.range(pinned.chunks ?? [], 0, pinned.entry.size);
+  return o.files.open(entry.path);
+}
+
+/** `bytes` as UTF-8 text, a BOM kept (instructions are served as stored); null when not UTF-8. */
+function utf8OrNull(bytes: Uint8Array): string | null {
   try {
     return utf8Text(bytes, "keep");
   } catch (error) {
-    if (!(error instanceof TypeError)) {
-      throw error;
+    if (error instanceof TypeError) {
+      return null;
     }
-    throw new Refusal("agent_file_invalid",
-                      `${pinned.entry.path}: not UTF-8 text, which MCP instructions are`);
+    throw error;
   }
 }
 
 export const definitionDoors = Object.freeze({
+  /**
+   * What the caller's MCP door tells it when it connects (`profileInstructions`): the fixed
+   * text, or the agent's file as stored, read as UTF-8, or null (`instructionsPinned`). A file
+   * that is not UTF-8 is null too, the owner told: a connection is never refused for it.
+   */
+  async instructionsRead(o: InstructionsDoorNeeds, door: Door<undefined>):
+      Promise<{ readonly instructions: string | null }> {
+    const pinned = await o.door(() => instructionsPinned(o, door.check().account));
+    if (pinned === null || "text" in pinned) {
+      return { instructions: pinned?.text ?? null };
+    }
+    const bytes = pinned.inline ?? await slotted(ownerSlots(), DEFINITION_UNITS, () =>
+      o.files.range(pinned.chunks ?? [], 0, pinned.entry.size));
+    const text = utf8OrNull(bytes);
+    if (text !== null) {
+      return { instructions: text };
+    }
+    await o.door(() => o.notices.once(INSTRUCTIONS_UNSERVED,
+                                      unserved(pinned.entry, "is not UTF-8 text"), clock()));
+    return { instructions: null };
+  },
   /**
    * The definition of the agent the caller acts as, a live one: its instructions and soul,
    * null when absent (a folder there refused, `Files.openFile`), and its skills' files, bytes
