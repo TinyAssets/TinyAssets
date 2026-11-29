@@ -215,9 +215,10 @@ shell there and an owner check by the file's security descriptor: owed, its own 
 - [x] A device run's lease and epoch, `away` (a run state, its migration the next after
   main's), settled `unknown` only on an attach without it, a revoke or Stop, and the owner's
   bound on it off by default: `untangle/device-run`. Done in `device-run.md`.
-- [ ] The egress-host doors (MCP, model calls, events, sync) admitting the device's key plus
+- [x] The egress-host doors (MCP, model calls, events, sync) admitting the device's key plus
   the run's secret, the object resolving the run at `device:<id>` under its lease:
-  `untangle/device-egress` (split from `untangle/device-run`, `device-run.md`).
+  `untangle/device-run`. Moved by `device-run.md`'s split, and owed there
+  (`untangle/device-egress`).
 - [x] The commands down the link, each with its caller (`launch` from the admission, `cancel`
   from `agentCancel` and Stop, `signin-check` at attach), and `/device*` confirmed in
   `edge_kill.left` against them (§6): `untangle/device-run`. Done in `device-run.md`.
