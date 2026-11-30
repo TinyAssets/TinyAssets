@@ -44,11 +44,22 @@ const binary = process.argv[2] ?? pinned();
 
 const sse = (events) => events.map(([name, data]) =>
   `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`).join("");
+/** The fake decide door's state, a trial's own: whether it denies, and how often it was asked. */
+const decide = { deny: false, asked: 0, bash: false };
+
 const server = createServer((request, response) => {
   let body = "";
   request.on("data", (chunk) => { body += chunk; });
   request.on("end", () => {
     const url = request.url ?? "";
+    // The decide door: each ask counted, answered as the trial says (the record's deny, or
+    // nothing, which lets the call be).
+    if (url.startsWith("/decide")) {
+      decide.asked += 1;
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(decide.deny ? cli.decide.runs.http.deny.replace("{reason}", "probe") : "{}");
+      return;
+    }
     if (url.includes("count_tokens")) {
       response.writeHead(200, { "content-type": "application/json" });
       response.end(JSON.stringify({ input_tokens: 1 }));
@@ -72,6 +83,25 @@ const server = createServer((request, response) => {
       response.writeHead(200, { "content-type": "application/json" });
       response.end(JSON.stringify({ ...message, content: [{ type: "text", text: "OK" }],
                                     stop_reason: "end_turn", stop_sequence: null, usage }));
+      return;
+    }
+    const answered = JSON.stringify(asked.messages ?? []).includes("tool_result");
+    if (decide.bash && !answered) {
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      response.end(sse([
+        ["message_start", { type: "message_start", message: { ...message, content: [],
+                                                              stop_reason: null,
+                                                              stop_sequence: null, usage } }],
+        ["content_block_start", { type: "content_block_start", index: 0, content_block: {
+          type: "tool_use", id: "toolu_probe", name: "Bash", input: {} } }],
+        ["content_block_delta", { type: "content_block_delta", index: 0, delta: {
+          type: "input_json_delta", partial_json: JSON.stringify({
+            command: `touch ${decide.mark}`, description: "probe" }) } }],
+        ["content_block_stop", { type: "content_block_stop", index: 0 }],
+        ["message_delta", { type: "message_delta",
+                            delta: { stop_reason: "tool_use", stop_sequence: null },
+                            usage: { output_tokens: 1 } }],
+        ["message_stop", { type: "message_stop" }]]));
       return;
     }
     response.writeHead(200, { "content-type": "text/event-stream" });
@@ -155,7 +185,57 @@ const TRIALS = [
    { hook: false, shell: false, plugin: false }],
 ];
 
+/**
+ * One run whose model calls Bash once, with the placement's own decide hook (the record's
+ * template, its door the fake's) in `--settings`, as a device's run passes it, and `managed`
+ * as its parent tier: whether the hook was asked, and whether the command ran.
+ */
+async function decideTrial(managed, deny) {
+  const root = mkdtempSync(join(tmpdir(), "ta-policy-decide-"));
+  const config = join(root, "config");
+  const work = join(root, "work");
+  mkdirSync(config, { recursive: true });
+  mkdirSync(work);
+  Object.assign(decide, { deny, asked: 0, bash: true, mark: join(work, "bash-ran") });
+  const settings = cli.decide.template.replaceAll("{matcher}", "^(?:Bash)$")
+    .replaceAll("{decide_url}", `${origin}/decide`).replaceAll("{decide_header}", "x-ta-decide")
+    .replaceAll("{decide_env}", "TA_DECIDE");
+  const args = ["-p", "--output-format", "json", "--model", "claude-sonnet-4-5",
+                "--setting-sources=", "--settings", settings, "--allowedTools=Bash(touch:*)",
+                ...managed === null ? [] : ["--managed-settings", JSON.stringify(managed)],
+                "run the command"];
+  const status = await new Promise((resolve) => {
+    const child = spawn(binary, args, { cwd: work, stdio: "ignore", env: {
+      PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: config, TA_DECIDE: "probe:run",
+      ANTHROPIC_API_KEY: "sk-ant-probe", ANTHROPIC_BASE_URL: origin, NO_PROXY: "127.0.0.1",
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_AUTOUPDATER: "1" } });
+    const bound = setTimeout(() => child.kill("SIGTERM"), 60_000);
+    child.on("close", (code) => { clearTimeout(bound); resolve(code); });
+  });
+  const ran = { status, asked: decide.asked > 0, bash: existsSync(decide.mark) };
+  decide.bash = false;
+  rmSync(root, { recursive: true, force: true });
+  return ran;
+}
+
+/** Each decide trial: its parent tier, the door's answer, and what must follow. */
+const DECIDES = [
+  ["the decide hook lets a Bash call be, no tier: the command runs", null, false,
+   { asked: true, bash: true }],
+  ["the decide hook denies a Bash call, no tier", null, true, { asked: true, bash: false }],
+  ["the decide hook lets it be under the record's whole tier: still asked, the command runs",
+   POLICY.settings, false, { asked: true, bash: true }],
+  ["the decide hook denies it under the record's whole tier", POLICY.settings, true,
+   { asked: true, bash: false }],
+];
+
 let held = true;
+for (const [name, managed, deny, expected] of DECIDES) {
+  const ran = await decideTrial(managed, deny);
+  const ok = ran.status === 0 && ran.asked === expected.asked && ran.bash === expected.bash;
+  held &&= ok;
+  console.log(JSON.stringify({ trial: name, ok, ran, expected }));
+}
 for (const [name, managed, expected] of TRIALS) {
   const ran = await trial(managed);
   const ok = ran.status === 0 && ran.hook === expected.hook && ran.shell === expected.shell
