@@ -10,7 +10,10 @@ install is needed then move it up", 2026-11-30, issuecomment-7271528469), carved
   writes the hook program and checks its digest) under a root-owned path, so no agent's shell
   changes them for a later start (review 6108431487).
 
-This file starts with the research (Fact 14). The build follows it in this PR.
+This file starts with the research (Fact 14). The build follows it in this PR. As built, the
+tier carries `disableSkillShellExecution` alone (`allowManagedHooksOnly` dropped, §8), its
+`policy.holds` is empty until `untangle/device-shell-hold` lands, and the root-owned files
+are `untangle/device-root-install`'s.
 
 ## Research (Fact 14), every source read 2026-11-30
 
@@ -121,16 +124,18 @@ holding no `shell` rules, which fails safe either way.
 ### 7. Built
 
 - **The placement's policy tier is record data** (`DevicePlacement.policy`): Claude Code's
-  `--managed-settings` with `allowManagedHooksOnly` and `disableSkillShellExecution`, which
-  holds `shell`; each system's admin sources by path; the key by which a source merges; and
-  its source. The runner adds the flag with its settings to the placement's argv
-  (`core/engine.ts` `placed`), so no device run of it starts without them.
-- **`strictPluginOnlyCustomization` is left out.** With `allowManagedHooksOnly` set, the probe
-  can't tell it apart (a user's hook and a plugin's are each stopped by the other already), so
-  it would be surplus.
-- **The probe judges the record's own settings** and each switch alone. A plugin's own hook
-  tells `allowManagedHooksOnly` apart, and a skill's command tells `disableSkillShellExecution`
-  apart. Dropping either from the record fails it.
+  `--managed-settings` with `disableSkillShellExecution`; each system's admin sources by path;
+  the key by which a source merges; and its source. Its `policy.holds` is empty until
+  `untangle/device-shell-hold` lands, so it narrows and claims no rule. The runner adds the flag
+  with its settings to the placement's argv (`core/engine.ts` `placed`), so no device run of
+  it starts without them.
+- **`allowManagedHooksOnly` and `strictPluginOnlyCustomization` are left out.** Under the first
+  our own decide hook is never asked (§8). The second is not needed, since the device's argv
+  already loads no settings file, and whether it keeps our own hook is not probed.
+- **The probe judges the record's own settings and argv.** A skill's command tells
+  `disableSkillShellExecution` apart, and dropping it from the record fails the probe. Its
+  decide and frontmatter trials run under the record's device argv, `{inline}` filled and the
+  policy flag added as `placed` does, so a change to that argv is what the probe proves.
 - **The report's `parent_tier`** names the engines whose tier holds on the machine
   (`desktop/runner/signins.ts` `policyTier`). An admin source there, unless it says merge, or
   one that can't be read, leaves an engine out. Absent, none: older doors, or a device that
@@ -168,7 +173,8 @@ aside, but no rule is claimed by it. They are owed with the tier's `shell`.
 1. **Probe the parent tier first.** If `--managed-settings` holds the three switches at 2.1.309,
    the policy-only switches need no admin install and change nothing outside TinyAssets. The
    device placement takes them inline, and `holds` takes `shell` wherever no admin source of
-   the machine's own overrides the parent tier.
+   the machine's own overrides the parent tier. (As built, §8: the tier holds no kind until
+   every source is shown closed, `untangle/device-shell-hold`.)
 2. **The admin install then covers only the root-owned files:** the engines, the hooks' Node,
    and the app's own files with the runner, so §3's across-runs limit closes.
 3. **Only if the probe fails** is there a founder choice:
@@ -191,8 +197,9 @@ aside, but no rule is claimed by it. They are owed with the tier's `shell`.
 - [x] The device placement's parent tier as record data (`--managed-settings` with the
   switches, citing §6), `shell` held by it, and the device's admin-source check in its report
   (any managed file, drop-in or MDM profile, unless it says `parentSettingsBehavior: "merge"`,
-  means no `shell` held there): `untangle/device-managed-settings`. Built here (§7), with the
-  tier's `holds` empty until the line above is done (§8).
+  means no `shell` held there): `untangle/device-managed-settings`. Built here (§7) with
+  `disableSkillShellExecution` alone, `allowManagedHooksOnly` dropped, and the tier's
+  `policy.holds` empty until `untangle/device-shell-hold` lands (§8).
 - [x] The policy probe wired into the template's checks, so every bump of the record's pinned
   version proves it again: `untangle/device-managed-settings`. Wired into `test:app -w
   desktop` instead, which CI runs: it fetches the record's pinned CLI and judges the record's

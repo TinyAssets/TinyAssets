@@ -114,9 +114,11 @@ carried at a device.
 - Claude Code: `device: { file: "{inline}", argv: ["--setting-sources=", "--settings",
   "{inline}"], holds: ["file_write"], fence: [its home's settings file, skills, agents,
   commands, plugins] }`, for both its decide and its hooks spec, which share the one inline
-  settings. `holds` names the kinds of the owner's rules the placement holds; its `policy`
-  (Claude Code's `--managed-settings`) holds `shell` besides, where the device reports the
-  tier holds (`device-managed-settings.md`).
+  settings. `holds` names the kinds of the owner's rules the placement holds. Its `policy`
+  (Claude Code's `--managed-settings` with `disableSkillShellExecution`) holds no kind yet:
+  `policy.holds` is empty until `untangle/device-shell-hold` lands, and `allowManagedHooksOnly`
+  was dropped, since under it our own decide hook is never asked (`device-managed-settings.md`
+  §8).
 - Codex: none, until its `-c` hooks are probed on 0.166.0 (`untangle/device-codex-hooks`).
 - pi: as now.
 
@@ -224,8 +226,10 @@ into the core, and the device runs them before each start, as the sandbox does.
   placement's `holds` takes `shell` too; and the engines (each CLI under `engines/`) and the
   Node the hooks run on installed under a root-owned path, so no agent's shell changes them
   for a later start (§3's limit): `untangle/device-managed-settings`, the next device lane,
-  ahead of `untangle/device-sync`. Done in `device-managed-settings.md` (#5892) for the policy
-  switches and `shell`, held by the per-process policy tier with no admin install; the
+  ahead of `untangle/device-sync`. Done otherwise than planned in `device-managed-settings.md`
+  (#5892): the per-process policy tier needs no admin install and carries
+  `disableSkillShellExecution` alone, `allowManagedHooksOnly` dropped (§8 there); it holds no
+  `shell` yet (`policy.holds` is empty until `untangle/device-shell-hold` lands); the
   root-owned files are owed on the next line.
 - [ ] The engines (each CLI under `engines/`), the Node the hooks run on, and the desktop app's
   own files (its runner among them, which writes the hook program and checks its digest)

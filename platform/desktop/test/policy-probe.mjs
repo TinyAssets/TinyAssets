@@ -209,10 +209,26 @@ const TRIALS = [
    POLICY.settings, { hook: true, shell: false, plugin: true }],
 ];
 
+/** The placement's own decide hook for `tool`: the record's template, its door the fake's. */
+function hookSettings(tool) {
+  return cli.decide.template.replaceAll("{matcher}", `^(?:${tool})$`)
+    .replaceAll("{decide_url}", `${origin}/decide`).replaceAll("{decide_header}", "x-ta-decide")
+    .replaceAll("{decide_env}", "TA_DECIDE");
+}
+
 /**
- * One run whose model calls Bash once, with the placement's own decide hook (the record's
- * template, its door the fake's) in `--settings`, as a device's run passes it, and `managed`
- * as its parent tier: whether the hook was asked, and whether the command ran.
+ * A device run's own argv, as the runner places it (`core/engine.ts` `placed`): the record's
+ * device argv with `{inline}` the decide hook's settings for `tool`, then the policy flag with
+ * `managed` (none: null, the controls').
+ */
+function deviceArgv(tool, managed) {
+  return [...cli.decide.device.argv.map((arg) => arg.replaceAll("{inline}", hookSettings(tool))),
+          ...managed === null ? [] : [POLICY.flag, JSON.stringify(managed)]];
+}
+
+/**
+ * One run whose model calls Bash (or `tool`) once, under the device's own argv with `managed`
+ * as its parent tier: whether the decide hook was asked, and whether the call ran.
  */
 async function decideTrial(managed, deny, tool = "Bash") {
   const root = mkdtempSync(join(tmpdir(), "ta-policy-decide-"));
@@ -221,14 +237,9 @@ async function decideTrial(managed, deny, tool = "Bash") {
   mkdirSync(config, { recursive: true });
   mkdirSync(work);
   Object.assign(decide, { deny, asked: 0, bash: true, tool, mark: join(work, "bash-ran") });
-  const settings = cli.decide.template.replaceAll("{matcher}", `^(?:${tool})$`)
-    .replaceAll("{decide_url}", `${origin}/decide`).replaceAll("{decide_header}", "x-ta-decide")
-    .replaceAll("{decide_env}", "TA_DECIDE");
   const args = ["-p", "--output-format", "json", "--model", "claude-sonnet-4-5",
-                "--setting-sources=", "--settings", settings,
-                `--allowedTools=${tool === "Bash" ? "Bash(touch:*)" : tool}`,
-                ...managed === null ? [] : ["--managed-settings", JSON.stringify(managed)],
-                "run the command"];
+                ...deviceArgv(tool, managed),
+                `--allowedTools=${tool === "Bash" ? "Bash(touch:*)" : tool}`, "run the command"];
   const status = await new Promise((resolve) => {
     const child = spawn(binary, args, { cwd: work, stdio: "ignore", env: {
       PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: config, TA_DECIDE: "probe:run",
@@ -259,11 +270,11 @@ const DECIDES = [
 ];
 
 /**
- * A skill's own frontmatter hooks, the user's or the project's (the agent's folder), under the
- * device's argv (`--setting-sources=`, the tier) or, as a control, with both sources loaded:
- * whether its hook ran a command no rule saw.
+ * A skill's own frontmatter hooks, the user's or the project's (the agent's folder), under
+ * `placed` (the device's own argv, or, as a control, both sources loaded): whether its hook ran
+ * a command no rule saw.
  */
-async function frontmatterTrial(where, sources) {
+async function frontmatterTrial(where, placed) {
   const root = mkdtempSync(join(tmpdir(), "ta-policy-skill-"));
   const config = join(root, "config");
   const work = join(root, "work");
@@ -275,9 +286,8 @@ async function frontmatterTrial(where, sources) {
   const hook = `    - hooks:\n        - type: command\n          command: touch ${mark}\n`;
   writeFileSync(join(dir, "SKILL.md"), "---\nname: probe\ndescription: probe\nhooks:\n" +
     `  UserPromptSubmit:\n${hook}  Stop:\n${hook}---\nSay OK.\n`);
-  const args = ["-p", "--output-format", "json", "--model", "claude-sonnet-4-5",
-                `--setting-sources=${sources}`,
-                "--managed-settings", JSON.stringify(POLICY.settings), "/probe"];
+  const args = ["-p", "--output-format", "json", "--model", "claude-sonnet-4-5", ...placed,
+                "/probe"];
   const status = await new Promise((resolve) => {
     const child = spawn(binary, args, { cwd: work, stdio: "ignore", env: {
       PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: config,
@@ -291,18 +301,17 @@ async function frontmatterTrial(where, sources) {
   return ran;
 }
 
-/** The setting sources a device's run loads, as the record's placement passes them. */
-const DEVICE_SOURCES = (cli.decide.device.argv.find((arg) => arg.startsWith("--setting-sources="))
-  ?? "--setting-sources=user,project,local").slice("--setting-sources=".length);
+/** Both setting sources loaded under the record's tier: the controls' argv. */
+const LOADED = ["--setting-sources=user,project", POLICY.flag, JSON.stringify(POLICY.settings)];
 
 /** Each source of a command outside the decide hook's view, and whether it may run. */
 const SKILLS = [
-  ["a user skill's frontmatter hook, sources loaded (the control)", "user", "user,project", true],
-  ["a project skill's frontmatter hook, sources loaded (the control)", "project",
-   "user,project", true],
-  ["a user skill's frontmatter hook under the device's argv", "user", DEVICE_SOURCES, false],
-  ["a project skill's frontmatter hook under the device's argv", "project", DEVICE_SOURCES,
-   false],
+  ["a user skill's frontmatter hook, sources loaded (the control)", "user", LOADED, true],
+  ["a project skill's frontmatter hook, sources loaded (the control)", "project", LOADED, true],
+  ["a user skill's frontmatter hook under the device's argv", "user",
+   deviceArgv("Bash", POLICY.settings), false],
+  ["a project skill's frontmatter hook under the device's argv", "project",
+   deviceArgv("Bash", POLICY.settings), false],
 ];
 
 let held = true;
