@@ -546,19 +546,24 @@ describe("the fence", () => {
   });
 
   it("fails loudly when a folder's watch cannot be added, so no run starts half watched",
-     () => {
+     async () => {
     const skills = join(root, "skills");
     mkdirSync(join(skills, "x"), { recursive: true });
-    const added: string[] = [];
+    const added: ReturnType<typeof watch>[] = [];
+    const closed: boolean[] = [];
     // The system's limit reached at the second folder (`max_user_watches`).
     const watchOf = (folder: string, listener: () => void) => {
       if (added.length === 1) {
         throw new Error("ENOSPC: System limit for number of file watchers reached");
       }
-      added.push(folder);
-      return watch(folder, listener);
+      const one = watch(folder, listener);
+      one.on("close", () => closed.push(true));
+      added.push(one);
+      return one;
     };
     expect(() => new Fence([skills], () => undefined, watchOf)).toThrow(/ENOSPC/);
+    // The watch added before the refusal is let go with it.
+    await until(() => closed.length === 1);
   });
 
   it("tells of a change when a watch fails later, its error", async () => {

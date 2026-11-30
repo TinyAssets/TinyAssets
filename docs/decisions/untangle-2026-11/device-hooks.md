@@ -214,8 +214,10 @@ into the core, and the device runs them before each start, as the sandbox does.
   settings on the device, root-owned so no agent of the user's writes them, asked for once by
   the app with the system's own prompt, so `allowManagedHooksOnly`,
   `disableSkillShellExecution` and `strictPluginOnlyCustomization` hold there, and the device
-  placement's `holds` takes `shell` too: `untangle/device-managed-settings`, the next device
-  lane, ahead of `untangle/device-sync`.
+  placement's `holds` takes `shell` too; and the engines (each CLI under `engines/`) and the
+  Node the hooks run on installed under a root-owned path, so no agent's shell changes them
+  for a later start (§3's limit): `untangle/device-managed-settings`, the next device lane,
+  ahead of `untangle/device-sync`.
 
   The founder, 2026-11-30, on #5890 (issuecomment-7271528469): "If admin install is needed then
   move it up".

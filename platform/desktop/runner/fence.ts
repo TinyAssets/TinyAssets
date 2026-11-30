@@ -99,12 +99,17 @@ export class Fence {
         under(path);
       }
     }
-    for (const folder of folders) {
-      if (!this.#watchers.has(folder)) {
-        const watcher = this.#watchOf(folder, () => this.#check());
-        watcher.on("error", () => this.#tell());
-        this.#watchers.set(folder, watcher);
+    try {
+      for (const folder of folders) {
+        if (!this.#watchers.has(folder)) {
+          const watcher = this.#watchOf(folder, () => this.#check());
+          watcher.on("error", () => this.#tell());
+          this.#watchers.set(folder, watcher);
+        }
       }
+    } catch (error) {
+      this.close();  // the watches added before it let go: none outlives the refused start
+      throw error;
     }
   }
 
