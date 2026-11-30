@@ -206,9 +206,19 @@ into the core, and the device runs them before each start, as the sandbox does.
 
 - [ ] Codex's hooks at a device by `-c`, probed on 0.166.0, then its record's device
   placement: `untangle/device-codex-hooks`.
-- [ ] An administrator's install for owners who want the rules held against the user too
+- [x] An administrator's install for owners who want the rules held against the user too
   (managed settings, a root-owned engines folder), offered once by the app:
-  `untangle/device-install`.
+  `untangle/device-install`. Moved by the founder's answer below, and owed on the next line
+  (`untangle/device-managed-settings`).
+- [ ] The administrator's install, carved out of `untangle/device-install`: managed policy
+  settings on the device, root-owned so no agent of the user's writes them, asked for once by
+  the app with the system's own prompt, so `allowManagedHooksOnly`,
+  `disableSkillShellExecution` and `strictPluginOnlyCustomization` hold there, and the device
+  placement's `holds` takes `shell` too: `untangle/device-managed-settings`, the next device
+  lane, ahead of `untangle/device-sync`.
+
+  The founder, 2026-11-30, on #5890 (issuecomment-7271528469): "If admin install is needed then
+  move it up".
 - [ ] A hooked run on the founder's computer, its hooks started by the app's own binary as
   Node: `live:` the founder's first device run.
 

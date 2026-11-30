@@ -49,36 +49,61 @@ function digests(paths: readonly string[]): string {
   return JSON.stringify(found);
 }
 
+/** How a folder is watched: `fs.watch`'s shape, each change calling `listener`. */
+export type Watch = (folder: string, listener: () => void) => FSWatcher;
+
 export class Fence {
   readonly #paths: readonly string[];
   readonly #held: string;
   readonly #watchers = new Map<string, FSWatcher>();
   #altered: (() => void) | null;
 
-  /** The files under `paths` as they stand now, held; `altered` told once they change. */
-  constructor(paths: readonly string[], altered: () => void) {
+  readonly #watchOf: Watch;
+
+  /**
+   * The files under `paths` as they stand now, held; `altered` told once they change. Each
+   * watch is added by `watchOf` (the runtime's `fs.watch`), and one that cannot be added
+   * throws here, so no run starts with a folder unwatched.
+   */
+  constructor(paths: readonly string[], altered: () => void, watchOf: Watch = watch) {
     this.#paths = paths;
     this.#held = digests(paths);
     this.#altered = altered;
+    this.#watchOf = watchOf;
     this.#watch();
   }
 
   /**
-   * Each fenced path watched where a change to it shows: a file, and a path not there yet, by
-   * its folder (a watch on a file is on its inode, which a rename over it leaves blind); a
-   * folder whole, recursively.
+   * Each fenced path watched where a change to it shows, every watch its own folder's, never
+   * recursive: a file, and a path not there yet, by its folder (a watch on a file is on its
+   * inode, which a rename over it leaves blind); a folder by itself and each folder under it.
+   * A recursive watch adds its folders' watches where no failure of one is its own, so one
+   * past the system's limit could go unwatched in silence; here each fails loudly, a throw
+   * or its `error`, which stops the run.
    */
   #watch(): void {
-    for (const path of this.#paths) {
-      const folder = statSync(path, { throwIfNoEntry: false })?.isDirectory() === true;
-      for (const [at, recursive] of [[dirname(path), false], ...folder ? [[path, true]] : []] as
-          [string, boolean][]) {
-        if (this.#watchers.has(at) || statSync(at, { throwIfNoEntry: false }) === undefined) {
-          continue;  // watched already, or not there: the check at the CLI's exit reads it
+    const folders = new Set<string>();
+    const under = (folder: string) => {
+      folders.add(folder);
+      for (const entry of readdirSync(folder, { withFileTypes: true })) {
+        if (entry.isDirectory()) {
+          under(join(folder, entry.name));
         }
-        const watcher = watch(at, { recursive }, () => this.#check());
+      }
+    };
+    for (const path of this.#paths) {
+      if (statSync(dirname(path), { throwIfNoEntry: false })?.isDirectory() === true) {
+        folders.add(dirname(path));
+      }
+      if (lstatSync(path, { throwIfNoEntry: false })?.isDirectory() === true) {
+        under(path);
+      }
+    }
+    for (const folder of folders) {
+      if (!this.#watchers.has(folder)) {
+        const watcher = this.#watchOf(folder, () => this.#check());
         watcher.on("error", () => this.#tell());
-        this.#watchers.set(at, watcher);
+        this.#watchers.set(folder, watcher);
       }
     }
   }
@@ -100,8 +125,8 @@ export class Fence {
     if (this.#altered === null) {
       return;
     }
-    // A fenced path made since is a change itself (`absent` to `dir`), so no folder made
-    // after the start needs a watch of its own.
+    // A fenced path or folder made since is a change itself (`absent` or a new `dir`), so no
+    // folder made after the start needs a watch of its own.
     if (digests(this.#paths) !== this.#held) {
       this.#tell();
     }

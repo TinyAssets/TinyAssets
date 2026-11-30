@@ -524,8 +524,7 @@ describe("the fence", () => {
     writeFileSync(join(root, "same"), "the program");
     renameSync(join(root, "same"), file);
     await seen;
-    await new Promise((resolve) => setImmediate(resolve));
-    expect(told.now).toBe(false);
+    expect(fence.held()).toBe(true);
     writeFileSync(join(root, "other"), "another program");
     renameSync(join(root, "other"), file);
     await until(() => told.now);
@@ -544,6 +543,38 @@ describe("the fence", () => {
     writeFileSync(join(skills, "x", "SKILL.md"), "!id");
     await until(() => written.told.now);
     written.fence.close();
+  });
+
+  it("fails loudly when a folder's watch cannot be added, so no run starts half watched",
+     () => {
+    const skills = join(root, "skills");
+    mkdirSync(join(skills, "x"), { recursive: true });
+    const added: string[] = [];
+    // The system's limit reached at the second folder (`max_user_watches`).
+    const watchOf = (folder: string, listener: () => void) => {
+      if (added.length === 1) {
+        throw new Error("ENOSPC: System limit for number of file watchers reached");
+      }
+      added.push(folder);
+      return watch(folder, listener);
+    };
+    expect(() => new Fence([skills], () => undefined, watchOf)).toThrow(/ENOSPC/);
+  });
+
+  it("tells of a change when a watch fails later, its error", async () => {
+    const skills = join(root, "skills");
+    mkdirSync(skills);
+    const watchers: ReturnType<typeof watch>[] = [];
+    const watchOf = (folder: string, listener: () => void) => {
+      const one = watch(folder, listener);
+      watchers.push(one);
+      return one;
+    };
+    const told = { now: false };
+    const fence = new Fence([skills], () => { told.now = true; }, watchOf);
+    watchers[0]!.emit("error", new Error("the watch was lost"));
+    expect(told.now).toBe(true);
+    fence.close();
   });
 
   it("sees a fenced path that was not there made, a folder or a file", async () => {
