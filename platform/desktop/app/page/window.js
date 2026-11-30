@@ -105,9 +105,10 @@ function computer({ device }, signedIn) {
         LINK[device.link.kind](device.link)),
       h("p", { class: "muted" }, "Your agents run here as you: the rule and hook files they " +
         "use are files on this computer, which you, and an agent you let edit files or run " +
-        "commands, can change. Here your rules hold on file writes, and a run whose rule " +
-        "files change while it runs is stopped. Rules on shell commands can't be held here " +
-        "yet, so runs they govern go to your sandbox. So do runs with any rules or hooks " +
+        "commands, can change. Here your rules hold on file writes and shell commands, and a " +
+        "run whose rule files change while it runs is stopped. A shell rule is decided by the " +
+        "command line alone, so allowing a command allows whatever its arguments or " +
+        "configuration then start. Runs with any rules or hooks go to your sandbox instead " +
         "where a Claude Code policy of this computer's own, or a Team or Enterprise plan's, " +
         "could switch them off."),
       device.kept ? null : h("p", { class: "muted" }, "Your keychain has not kept this " +

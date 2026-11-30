@@ -23,6 +23,7 @@ import {
 import { CREDENTIAL_NAME, forbids, SOURCE_ID } from "../../contract/src/text";
 
 import { CODE_LOADING_ENV, RUN_BASICS } from "./run-env";
+import { runFiles } from "./run-files";
 import {
   type ApiKeyEnv, type CliSpec, type ConnectMethod, type Credit, type Decide, type Definition,
   type DefinitionHooks, type DefinitionNative, type DefinitionSkills,
@@ -780,7 +781,7 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
   for (const kind of ["registry", "login", "provider"] as const) {
     check.strings(hosts[kind], `cli.hosts.${kind}`, HOST, 16);
   }
-  return Object.freeze({
+  const spec = Object.freeze({
     install,
     credential: Object.freeze(credential),
     ...(login === undefined ? {} : { login }),
@@ -804,6 +805,22 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
     resume_paths: Object.freeze(resumes),
     hosts: Object.freeze(hosts as unknown as CliSpec["hosts"]),
   }) as CliSpec;
+  // A file a device's run writes into the engine's home at every start is one the run could
+  // change before the CLI reads it again: the device's fence watches each (`device-hooks.md`
+  // §3), so what the record writes is what the run's CLI reads. The files are the writer's
+  // own list (`runFiles`), for every credential the record runs on.
+  const fence = "unsupported" in decide ? undefined : decide.device?.fence;
+  for (const kind of fence === undefined ? [] : spec.credential) {
+    for (const file of runFiles(spec, "device", kind)) {
+      if (file.path.startsWith("{home}/")
+          && !fence!.some((watched) => file.path === watched
+                                     || file.path.startsWith(`${watched}/`))) {
+        check.fail(`cli.decide.device.fence watches no ${file.path}, which ${file.what} ` +
+                   "writes");
+      }
+    }
+  }
+  return spec;
 }
 
 /** Whether a path is relative to the agent's directory, with no `.` or `..` segment. */
@@ -1494,20 +1511,22 @@ function decideSpec(check: ReturnType<typeof checker>, value: unknown, argv: Arg
 /**
  * A hook spec's device placement (`DevicePlacement`), or none: only for a file every run of a
  * place shares (one under `{system}` is the run's own at every place), its text inline in its
- * argv at `{inline}`, once; a hooks spec sharing the decide hook's file (`decide`, its
- * placement or `"none"`; null where it shares none) shares its placement, or its having none.
+ * argv at `{inline}`, once. A hooks spec sharing the decide hook's file (`decide`, its
+ * placement or `"none"`; null where it shares none) names no placement of its own: it takes
+ * the decide hook's, policy tier and all, so the record holds the one block both name.
  */
 function placedAtDevice(check: ReturnType<typeof checker>, value: unknown, what: string,
                         file: string, argv: Argv, decide: DevicePlacement | "none" | null):
     { device?: DevicePlacement } {
-  if (value === undefined) {
-    if (decide !== null && decide !== "none") {
-      check.fail(`${what}.device is cli.decide.device, whose file it shares`);
+  if (decide !== null) {
+    if (value !== undefined) {
+      check.fail(`${what}.device is cli.decide.device, whose file it shares: the record ` +
+                 "names it once, there");
     }
-    return {};
+    return decide === "none" ? {} : { device: decide };
   }
-  if (decide === "none") {
-    check.fail(`${what}.device is cli.decide.device, whose file it shares: none`);
+  if (value === undefined) {
+    return {};
   }
   const fields = check.keys(value, `${what}.device`, ["file", "argv", "holds", "fence"],
                             ["policy"]);
@@ -1528,11 +1547,6 @@ function placedAtDevice(check: ReturnType<typeof checker>, value: unknown, what:
       || loads.some((arg) => arg.includes("{inline}") && arg !== "{inline}")) {
     check.fail(`${what}.device places a shared file inline: its file {inline}, its argv ` +
                "carrying {inline} once, as a whole argument");
-  }
-  if (decide !== null && decide !== "none"
-      && JSON.stringify([decide.argv, decide.holds, decide.fence, decide.policy ?? null])
-        !== JSON.stringify([loads, holds, fence, policy ?? null])) {
-    check.fail(`${what}.device is cli.decide.device, whose file it shares`);
   }
   return { device: Object.freeze({ file: "{inline}" as const, argv: Object.freeze(loads),
                                    holds: Object.freeze([...holds as HookKind[]]),

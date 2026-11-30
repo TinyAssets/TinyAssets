@@ -1081,19 +1081,13 @@ describe("an engine's own pre-tool hook", () => {
     // A run's sources are narrowed by cli.definition.native.sources alone: a placement that
     // narrows them again, in either form, is refused.
     ["a device placement narrowing its sources by an empty option", cli((s) => {
-      for (const spec of [at(s, "decide"), at(s, "definition.hooks")]) {
-        (spec["device"] as Json)["argv"] = ["--setting-sources=", "--settings", "{inline}"]; }
-    })],
+      at(s, "decide.device")["argv"] = ["--setting-sources=", "--settings", "{inline}"]; })],
     ["a device placement narrowing its sources by the option's other form", cli((s) => {
-      for (const spec of [at(s, "decide"), at(s, "definition.hooks")]) {
-        (spec["device"] as Json)["argv"] = ["--setting-sources", "user", "--settings", "{inline}"];
-      }
+      at(s, "decide.device")["argv"] = ["--setting-sources", "user", "--settings", "{inline}"];
     })],
     ["a device placement still citing a narrowing of its own", cli((s) => {
-      for (const spec of [at(s, "decide"), at(s, "definition.hooks")]) {
-        (spec["device"] as Json)["narrows"] = [{ arg: "--setting-sources=", why: "a reason here",
-                                                 cite: "https://example.com", read: "2026-11-30" }];
-      }
+      at(s, "decide.device")["narrows"] = [{ arg: "--setting-sources=", why: "a reason here",
+                                             cite: "https://example.com", read: "2026-11-30" }];
     })],
     ["a device placement whose argv carries no {inline}", cli((s) => {
       at(s, "decide")["device"] = { file: "{inline}", argv: ["--settings", "x"] }; })],
@@ -1101,6 +1095,20 @@ describe("an engine's own pre-tool hook", () => {
       ((s["definition"] as Json)["hooks"] as Json)["device"] = {
         file: "{inline}", argv: ["--settings", "{inline}"], holds: ["file_write"],
         fence: ["{home}/.claude/settings.json"] }; })],
+    // The two specs share one file, so the record names their placement, policy tier and
+    // all, once: a second copy, even the same, is refused.
+    ["a device fence missing a file the record writes at every start", cli((s) => {
+      at(s, "decide.device")["fence"] = (at(s, "decide.device")["fence"] as string[])
+        .filter((path) => path !== "{home}/.gitconfig"); })],
+    ["a device fence missing a file a credential's run writes at every start", cli((s) => {
+      // Valid JSON, and not empty (an empty map is refused on its own): the fence is its fault.
+      at(s, "per_credential.vendor_login")["files"] = {
+        "{home}/.claude/other.json": "{\"cleanupPeriodDays\": 1}" }; })],
+    ["a device fence missing the MCP file a device's run writes into the home", cli((s) => {
+      delete at(s, "mcp")["device_file"]; })],
+    ["a hooks device placement copying the decide hook's, whose file they share", cli((s) => {
+      ((s["definition"] as Json)["hooks"] as Json)["device"] =
+        structuredClone(at(s, "decide")["device"]); })],
     ["a file under the home, the agent's to edit", cli((s) => {
       at(s, "decide")["file"] = "{home}/.claude/settings.json"; })],
     ["a shared file outside /etc", cli((s) => {
@@ -1161,8 +1169,18 @@ describe("how the agent's definition reaches an engine", () => {
   it("keeps every engine's whole, as its file holds it", () => {
     for (const id of ["claude-code", "codex", "gemini", "pi"]) {
       const file = records.get(id) as Json;
-      expect(sourceRecord(file).cli!.definition).toEqual(at(file, "cli.definition"));
+      // A hooks spec sharing the decide hook's file takes its device placement, which the file
+      // names once, on the decide hook.
+      const definition = structuredClone(at(file, "cli.definition"));
+      const hooks = definition["hooks"] as Json;
+      const decide = at(file, "cli.decide");
+      if (hooks["file"] === decide["file"] && decide["device"] !== undefined) {
+        hooks["device"] = decide["device"];
+      }
+      expect(sourceRecord(file).cli!.definition).toEqual(definition);
     }
+    expect(at(records.get("claude-code") as Json, "cli.definition.hooks")["device"])
+      .toBeUndefined();
   });
 
   it.each([
@@ -1391,15 +1409,15 @@ describe("a record that does not fit", () => {
 describe("a device placement's rule kinds", () => {
   const decide = sourceRecord(records.get("claude-code")).cli!.decide;
   const without = sourceRecord(cli((s) => {
-    for (const spec of [at(s, "decide"), at(s, "definition.hooks")]) {
-      delete (spec["device"] as Json)["policy"];
-    }
+    delete at(s, "decide.device")["policy"];
   })).cli!.decide;
 
-  it("holds no shell rules at a device until every way round the decide hook is closed", () => {
+  it("holds shell rules at a device only where its tier is reported held", () => {
+    // Every way round the decide hook is shown closed under the device's argv and its tier
+    // (`device-shell-hold.md`), so the tier holds `shell`.
     expect(placesAt(decide, "device", ["file_write"], true)).toBe(true);
-    // Its tier holds no kind yet: an agent's or a plugin's own hooks are not shown closed.
-    expect(placesAt(decide, "device", ["shell"], true)).toBe(false);
+    expect(placesAt(decide, "device", ["shell"], true)).toBe(true);
+    expect(placesAt(decide, "device", ["shell", "file_write"], true)).toBe(true);
     // The tier set aside there (a policy source of the machine's own), or none in the record.
     expect(placesAt(decide, "device", ["shell"], false)).toBe(false);
     expect(placesAt(without, "device", ["shell"], true)).toBe(false);
@@ -1422,9 +1440,7 @@ describe("a device placement's rule kinds", () => {
 
   it("holds its tier's kinds only where the device reports the tier holds", () => {
     const tiered = sourceRecord(cli((s) => {
-      for (const spec of [at(s, "decide"), at(s, "definition.hooks")]) {
-        ((spec["device"] as Json)["policy"] as Json)["holds"] = ["shell"];
-      }
+      at(s, "decide.device.policy")["holds"] = ["shell"];
     })).cli!.decide;
     expect(placesAt(tiered, "device", ["shell"], true)).toBe(true);
     expect(placesAt(tiered, "device", ["shell"], false)).toBe(false);

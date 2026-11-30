@@ -67,7 +67,7 @@ agent's reach. The design keeps every value the decide hook reads out of any fil
 | Claude Code's decide and hooks settings (the matcher, the door's URL, the header) | `--settings <inline JSON>`, in the CLI's arguments | No: no file holds them, and the arguments are fixed at the CLI's start |
 | `disableAllHooks` | `false` in the same inline settings, which outrank the user's file | No: precedence holds it |
 | Hooks the agent adds in the user, project or local settings | none loads (`--setting-sources=`) | A write to the engine's settings file, skills, agents, commands or plugins is fenced (below) |
-| Skills' inline commands and frontmatter hooks | run by Claude Code itself, closed only by managed settings | Yes: so a run whose rules govern the shell never goes to a device (§4) |
+| Skills' inline commands and frontmatter hooks | run by Claude Code itself: closed by the device's narrowed sources, `disableSkillShellExecution` and `disableBundledSkills` with the prompt pad, and the runner's refusal of a skill naming `hooks` (`device-shell-hold.md`) | No: so a run whose rules govern the shell may go to a device where its tier holds (§4) |
 | pi's decide and hooks extensions | `{system}/*.mjs`, imported at its start | Not for this run: the module in memory runs. The fence below stops the run if the file changes |
 | The decide answers | the decide door, on the owner's object | No |
 | The run's credential (`TA_DECIDE`) | the CLI's environment | It can read it, and ask the door as its own run; it cannot change a rule's answer |
@@ -91,11 +91,12 @@ rights once to make them (`untangle/device-managed-settings`, next). Until then:
 - **Enforced at a device today:** the owner's rules on file writes (`file_write`), by the
   decide hook in the CLI's own arguments, with no settings file loaded and the engine's own
   hook-bearing files fenced; and the agent's own hooks, fenced.
-- **The owner's rules on shell commands** (`shell`) don't hold at a device yet. Claude Code's
-  per-process policy tier (`--managed-settings`) closes a skill's inline commands, and the
-  device's argv closes the settings and skills' hooks. But an agent's own definition hooks
-  and a plugin's are not yet shown closed (`device-managed-settings.md` §8), so shell-ruled
-  runs stay on the sandbox.
+- **The owner's rules on shell commands** (`shell`) hold at a device where its policy tier
+  holds. Every way round the decide hook is shown closed under the device's argv, each with a
+  control: agent and subagent definitions, installed plugins, user and project skills and
+  commands, bundled skills, the agent's own plugin skills, and the settings sources
+  (`device-shell-hold.md`). So the tier's `holds` takes `shell`, and a shell-ruled run goes to
+  a device whose report says the tier holds there, on a sign-in it covers.
 - **Still waiting for the administrator's install:** the engines, the hooks' Node and the
   app's own files under a root-owned path, so no agent's shell changes them for a later start
   (`untangle/device-root-install`).
@@ -114,12 +115,14 @@ carried at a device.
 - Claude Code: `device: { file: "{inline}", argv: ["--setting-sources=", "--settings",
   "{inline}"], holds: ["file_write"], fence: [its home's settings file, skills, agents,
   commands, plugins] }`, for both its decide and its hooks spec, which share the one inline
-  settings. `holds` names the kinds of the owner's rules the placement holds. Its `policy`
-  (Claude Code's `--managed-settings` with `disableSkillShellExecution`) holds no kind yet:
-  `policy.holds` is empty until `untangle/device-shell-hold` lands, and `allowManagedHooksOnly`
-  was dropped, since under it our own decide hook is never asked (`device-managed-settings.md`
-  §8). Where the device doesn't report that tier held (`parent_tier`), the placement holds no
-  kind at all, `file_write` and the agent's own hooks included, since an admin source or a
+  settings: the record names it once, on the decide hook, and the hooks spec takes it. `holds`
+  names the kinds of the owner's rules the placement holds. Its `policy` (Claude Code's
+  `--managed-settings` with `disableSkillShellExecution`) holds `shell`
+  (`device-shell-hold.md`, every source shown closed), and `allowManagedHooksOnly` was
+  dropped, since under it our own decide hook is never asked (`device-managed-settings.md`
+  §8). The device's narrowing is `definition.native.sources` (#5896), no longer this argv.
+  Where the device doesn't report that tier held (`parent_tier`), the placement holds no kind
+  at all, `file_write` and the agent's own hooks included, since an admin source or a
   server-managed policy there can turn the hook off (`device-managed-settings.md` §9).
 - Codex: none, until its `-c` hooks are probed on 0.166.0 (`untangle/device-codex-hooks`).
 - pi: as now.
@@ -236,6 +239,8 @@ into the core, and the device runs them before each start, as the sandbox does.
   `disableSkillShellExecution` alone, `allowManagedHooksOnly` dropped (§8 there); it holds no
   `shell` yet (`policy.holds` is empty until `untangle/device-shell-hold` lands); the
   root-owned files are owed on the next line.
+  `untangle/device-shell-hold` has landed: the tier's `holds` takes `shell`
+  (`device-shell-hold.md`).
 - [ ] The engines (each CLI under `engines/`), the Node the hooks run on, and the desktop app's
   own files (its runner among them, which writes the hook program and checks its digest)
   installed under a root-owned path by one OS prompt, so no agent's shell changes them for a

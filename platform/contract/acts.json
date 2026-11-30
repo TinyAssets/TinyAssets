@@ -10,7 +10,7 @@
   },
   "unseen": {
     "main_agent": "the user's own main agent's own tools and other connectors, which never reach us",
-    "sandbox_programs": "programs the agent writes and runs in its sandbox, which the hook does not see"
+    "sandbox_programs": "programs the agent writes and runs, where it runs, which the hook does not see"
   },
   "acts": {
     "people.message": {
@@ -54,7 +54,7 @@
       "unseen": []
     },
     "workspace.shell": {
-      "says": "Running a shell command in the sandbox, its network included.",
+      "says": "Running a shell command where the agent runs, its network included. A shell rule is decided by the command line alone, so allowing a command allows whatever its arguments or configuration then start.",
       "hook": ["shell"],
       "unseen": ["main_agent", "sandbox_programs"]
     },

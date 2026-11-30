@@ -180,16 +180,16 @@ export interface Instructions {
 /**
  * Where a device's run takes a hook file every run of a place would otherwise share: `file`
  * `{inline}`, its text put into `argv` where `{inline}` stands, never on disk, so nothing the
- * agent writes changes it once the CLI started (`device-hooks.md` §3, §4).
+ * agent writes changes it once the CLI started (`device-hooks.md` §3, §4). A record names it
+ * once per file: a hooks spec sharing the decide hook's file takes the decide hook's.
  */
 export interface DevicePlacement {
   readonly file: "{inline}";
   readonly argv: readonly string[];
   /**
    * The kinds of the owner's rules a device's run holds by it (`acts.json` `kinds`): a kind
-   * the CLI also runs by a way only managed settings close (Claude Code's skill shell
-   * execution, `disableSkillShellExecution`) is not among them, so a run ruled on it never
-   * goes to a device (`placesAt`).
+   * the CLI also runs by a way only its policy tier closes (Claude Code's `shell`) is the
+   * tier's (`policy.holds`), held only where the device reports the tier holds (`placesAt`).
    */
   readonly holds: readonly HookKind[];
   /**

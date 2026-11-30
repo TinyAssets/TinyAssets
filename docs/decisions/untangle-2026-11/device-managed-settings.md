@@ -12,8 +12,8 @@ install is needed then move it up", 2026-11-30, issuecomment-7271528469), carved
 
 This file starts with the research (Fact 14). The build follows it in this PR. As built, the
 tier carries `disableSkillShellExecution` alone (`allowManagedHooksOnly` dropped, §8), its
-`policy.holds` is empty until `untangle/device-shell-hold` lands, and the root-owned files
-are `untangle/device-root-install`'s.
+`policy.holds` takes `shell` since `untangle/device-shell-hold` (every source shown closed,
+`device-shell-hold.md`), and the root-owned files are `untangle/device-root-install`'s.
 
 ## Research (Fact 14), every source read 2026-11-30
 
@@ -125,8 +125,8 @@ holding no `shell` rules, which fails safe either way.
 
 - **The placement's policy tier is record data** (`DevicePlacement.policy`): Claude Code's
   `--managed-settings` with `disableSkillShellExecution`; each system's admin sources by path;
-  the key by which a source merges; and its source. Its `policy.holds` is empty until
-  `untangle/device-shell-hold` lands, so it narrows and claims no rule. The runner adds the flag
+  the key by which a source merges; and its source. Its `policy.holds` takes `shell` since
+  `untangle/device-shell-hold` (`device-shell-hold.md`). The runner adds the flag
   with its settings to the placement's argv (`core/engine.ts` `placed`), so no device run of
   it starts without them.
 - **`allowManagedHooksOnly` and `strictPluginOnlyCustomization` are left out.** Under the first
@@ -163,6 +163,8 @@ engine home's hook-bearing files (the fence), an MCP server added mid-run
 hook sees). **Not yet shown closed:** an agent's or subagent's own definition hooks, and an
 installed plugin's hooks. So the tier holds no kind yet (`policy.holds` is empty), shell-ruled
 runs stay on the sandbox, and the tier's switch stays as a narrowing.
+`untangle/device-shell-hold` has since shown both closed, with every other source, under the
+device's argv (`device-shell-hold.md`), and the tier's `holds` takes `shell`.
 
 Server-managed settings (review 6108976614, Important 2) are not settled. With the tier
 holding no kind they can open nothing: on such a machine the tier's narrowing may be set
@@ -252,8 +254,9 @@ Fixed:
 1. **Probe the parent tier first.** If `--managed-settings` holds the three switches at 2.1.309,
    the policy-only switches need no admin install and change nothing outside TinyAssets. The
    device placement takes them inline, and `holds` takes `shell` wherever no admin source of
-   the machine's own overrides the parent tier. (As built, §8: the tier holds no kind until
-   every source is shown closed, `untangle/device-shell-hold`.)
+   the machine's own overrides the parent tier. (As built, §8: the tier held no kind until
+   every source was shown closed; `untangle/device-shell-hold` showed it, and it holds
+   `shell`.)
 2. **The admin install then covers only the root-owned files:** the engines, the hooks' Node,
    and the app's own files with the runner, so §3's across-runs limit closes.
 3. **Only if the probe fails** is there a founder choice:
@@ -268,11 +271,14 @@ Fixed:
 - [x] The `--managed-settings` probe on 2.1.309 (each switch, outside an SDK launch), then the
   device placement's parent tier and `holds` with `shell`: `untangle/device-managed-settings`.
   The probe is done and holds (§6); the placement follows on the next line.
-- [ ] An agent's and a subagent's definition hooks and an installed plugin's hooks probed under
+- [x] An agent's and a subagent's definition hooks and an installed plugin's hooks probed under
   the device's argv, each with the fence entry it needs (`agents`, `plugins`); server-managed
   settings settled against [M1] and the binary (detected, or failing safe); and `shell` added
   to the tier's `holds` only if every source is closed. It comes before
   `untangle/device-root-install`: `untangle/device-shell-hold`.
+  Every source is shown closed under the device's argv, each with a control
+  (`device-shell-hold.md`, the build); server-managed settings fail safe on the sign-in
+  (#5894, `policy.signin`); and the tier's `holds` takes `shell`.
 - [x] The device placement's parent tier as record data (`--managed-settings` with the
   switches, citing §6), `shell` held by it, and the device's admin-source check in its report
   (any managed file, drop-in or MDM profile, unless it says `parentSettingsBehavior: "merge"`,
