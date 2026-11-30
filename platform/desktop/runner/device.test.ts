@@ -158,11 +158,18 @@ function installPi(then = ""): void {
   install("pi", then);
 }
 
-/** `engine` installed here as a fake CLI that prints what it was run with, then `then`. */
-function install(engine: string, then = ""): void {
+/**
+ * `engine` installed here as a fake CLI that prints what it was run with, then `then`; its
+ * login status check answers as `claude auth status` does for a claude.ai login on `plan`.
+ */
+function install(engine: string, then = "", plan = "pro"): void {
   const bin = layout.bin(served().get(engine)!);
   mkdirSync(join(bin, ".."), { recursive: true });
   writeFileSync(bin, `#!${process.execPath}
+if (process.argv[2] === "auth" && process.argv[3] === "status") {
+  console.log(JSON.stringify({ loggedIn: true, authMethod: "claude.ai", subscriptionType: "${plan}" }));
+  process.exit(0);
+}
 const input = require("node:fs").readFileSync(0, "utf8");
 console.log(JSON.stringify({ type: "seen", cwd: process.cwd(), input, argv: process.argv,
                              env: process.env }));
@@ -218,9 +225,9 @@ describe("this computer's runner", () => {
     // No engine is installed here, so none is signed in here; each signing one is named, and
     // it carries the runs' hooks.
     const signing = [...served().values()].filter((rec) => rec.cli.login !== undefined);
-    // No policy source of this machine's own sets Claude Code's policy tier aside.
+    // Claude Code isn't installed here, so its sign-in can't be read: its tier isn't held.
     expect(report).toEqual({ epoch: 3, capacity: 1000, runs: [], installed: [], hooks: true,
-                             parent_tier: ["claude-code"],
+                             parent_tier: [],
                              signins: signing.map((rec) => ({ engine: rec.id,
                                                               signed_in: false })) });
     // An engine installed is reported installed, at the next check.
@@ -380,6 +387,21 @@ describe("this computer's runner", () => {
     expect(took.filter((call) => call.path === "/decide").length).toBeGreaterThanOrEqual(2);
     await closed(device);
   });
+
+  it("refuses a ruled Claude Code run where a server-managed policy may reach its sign-in",
+     async () => {
+       // A Team sign-in may draw a server-managed policy, which can turn the run's hook off.
+       install("claude-code", "", "team");
+       ruled = ["Write"];
+       const { device } = await runner();
+       device.link(true);
+       await device.frame(launch(keyStart("claude-code", "anthropic")));
+       await until(() => posted().end !== undefined);
+       expect(posted().frames.map((frame) => frame.event)).toContainEqual(
+         expect.objectContaining({ type: "ta.refused", code: "device_hooks_owed" }));
+       expect(posted().frames.some((frame) => frame.event["type"] === "seen")).toBe(false);
+       await closed(device);
+     });
 
   it("stops a Claude Code run whose user settings file gains a hook while it runs", async () => {
     // The fake CLI, as an agent with a file tool would, writes a PreToolUse hook into the
@@ -601,19 +623,39 @@ describe("the fence", () => {
 describe("the policy tier's report", () => {
   const MANAGED = "/etc/claude-code/managed-settings.json";
   const at = (found: Record<string, string | "folder">) => (path: string) => found[path] ?? null;
+  // The status check's answer, as `claude auth status` gives it for a claude.ai login.
+  const PRO = { loggedIn: true, authMethod: "claude.ai", subscriptionType: "pro" };
+  const signedAs = (status: Record<string, unknown> | null) => () => Promise.resolve(status);
+  const tier = (system: "linux" | "darwin", found: Record<string, string | "folder">,
+                status: Record<string, unknown> | null = PRO) =>
+    policyTier(system, {} as DeviceLayout, at(found), signedAs(status));
 
-  it("holds where no policy source of the machine's own sets it aside", () => {
-    expect(policyTier("linux", at({}))).toEqual(["claude-code"]);
+  it("holds where no policy source of the machine's own sets it aside", async () => {
+    expect(await tier("linux", {})).toEqual(["claude-code"]);
   });
 
-  it("holds beside a source that says it merges, and nowhere else: fail safe", () => {
-    expect(policyTier("linux", at({ [MANAGED]: JSON.stringify(
-      { parentSettingsBehavior: "merge" }) }))).toEqual(["claude-code"]);
+  it("holds beside a source that says it merges, and nowhere else: fail safe", async () => {
+    expect(await tier("linux", { [MANAGED]: JSON.stringify(
+      { parentSettingsBehavior: "merge" }) })).toEqual(["claude-code"]);
     for (const found of [{ [MANAGED]: "{}" }, { [MANAGED]: "" }, { [MANAGED]: "not json" },
-                         { "/etc/claude-code/managed-settings.d": "folder" as const }]) {
-      expect(policyTier("linux", at(found)), JSON.stringify(found)).toEqual([]);
+                         { "/etc/claude-code/managed-settings.d": "folder" as const },
+                         { "/etc/claude-code/.claude": "folder" as const }]) {
+      expect(await tier("linux", found), JSON.stringify(found)).toEqual([]);
     }
-    expect(policyTier("darwin", at({
-      "/Library/Managed Preferences/com.anthropic.claudecode.plist": "<plist/>" }))).toEqual([]);
+    for (const path of ["/Library/Managed Preferences/com.anthropic.claudecode.plist",
+                        "/Library/Application Support/ClaudeCode/.claude"]) {
+      expect(await tier("darwin", { [path]: "folder" }), path).toEqual([]);
+    }
+  });
+
+  it("holds only for a sign-in no server-managed policy reaches: fail safe", async () => {
+    expect(await tier("linux", {}, { ...PRO, subscriptionType: "max" })).toEqual(["claude-code"]);
+    for (const status of [{ ...PRO, subscriptionType: "team" },
+                          { ...PRO, subscriptionType: "enterprise" },
+                          { ...PRO, subscriptionType: null }, { loggedIn: true },
+                          { ...PRO, subscriptionType: ["pro"] },
+                          { ...PRO, apiKeySource: "ANTHROPIC_API_KEY" }, null]) {
+      expect(await tier("linux", {}, status), JSON.stringify(status)).toEqual([]);
+    }
   });
 });

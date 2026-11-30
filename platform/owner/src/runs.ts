@@ -1516,7 +1516,8 @@ export class Runs {
     const carriedAt = (engine: string, hooks: boolean, tier: readonly string[]): boolean => {
       const cli = servedRecord(engine)?.cli;
       return cli !== undefined
-        && (!ask.hooked || (hooks && placesAt(cli.definition.hooks, "device")))
+        && (!ask.hooked
+          || (hooks && placesAt(cli.definition.hooks, "device", [], tier.includes(engine))))
         && (this.#host.ruledKinds(engine).length === 0
           || (hooks && placesAt(cli.decide, "device", this.#host.ruledKinds(engine),
                                 tier.includes(engine))));

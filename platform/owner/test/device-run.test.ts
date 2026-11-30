@@ -73,6 +73,12 @@ describe("a paired device as a place", () => {
       .toContain("engines that sign in");
     expect((await failure(() => report(r, device, second, {
       runs: [{ run_id: "run_x", epoch: 1 }] }))).message).toContain("each run once");
+    // A malformed parent tier is refused whole, never read as naming an engine.
+    for (const parent_tier of ["claude-code", [1], ["no-such-engine"],
+                               ["claude-code", "claude-code"]]) {
+      expect((await failure(() => report(r, device, second, { parent_tier } as never))).message,
+             JSON.stringify(parent_tier)).toMatch(/parent_tier|each engine installed there once/);
+    }
     expect(await report(r, device, second)).toEqual({ runs: 0, cancelled: 0 });
     // Each check is answered once: a device posting its report again rings nothing again.
     expect((await failure(() => report(r, device, second))).message).toBe(REPORT_STALE);
@@ -319,6 +325,28 @@ describe("what a device takes, as its report says", () => {
       const run = await submit(r, "main");
       expect(run).toMatchObject({ place: `device:${device}`, engine: "claude-code" });
       await until(() => launched(link).includes(run.run_id), "the hooked run's launch");
+    });
+
+    it(`sends a run carrying ${why} to the sandbox from a computer that doesn't report its ` +
+       "engine's policy tier held there", async () => {
+      // An admin source there, or a server-managed policy its sign-in may draw, can turn the
+      // run's hook off (`device-managed-settings.md` §9); a report that leaves it out holds none.
+      const r = await gated();
+      await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+      await defineAgent(r.stub, r.bind(), "plain", CLAUDE);
+      await hook(r);
+      const device = await paired(r);
+      const link = await attach(r, device);
+      await report(r, device, link, { installed: [...served().keys()], hooks: true,
+                                      parent_tier: [] });
+      expect(await submit(r, "main")).toMatchObject({ place: "sandbox", engine: "claude-code" });
+      expect(launched(link)).toEqual([]);
+      if (why === "the agent's own hooks") {
+        // A run carrying neither keeps its computer.
+        const plain = await submit(r, "plain");
+        expect(plain).toMatchObject({ place: `device:${device}` });
+        await until(() => launched(link).includes(plain.run_id), "the plain run's launch");
+      }
     });
 
     it(`keeps a Codex run carrying ${why} off a computer, whose record places no hook there`,

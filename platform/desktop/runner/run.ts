@@ -60,8 +60,8 @@ import {
 
 import { Fence } from "./fence.ts";
 import { relocated } from "./forwarder.ts";
-import { type DeviceLayout, engineHomeName } from "./layout.ts";
-import { engineHome } from "./signins.ts";
+import { type DeviceLayout, deviceSystem, engineHomeName } from "./layout.ts";
+import { engineHome, policyTier } from "./signins.ts";
 
 /** Whether a start carries the agent's own hooks. */
 function ownHooks(start: Pick<StartDoc, "hooks">): boolean {
@@ -220,8 +220,10 @@ export class DeviceRun {
     if (!own && tools.length === 0) {
       return undefined;
     }
-    if ((tools.length > 0 && !placesAt(decide, "device"))
-        || (own && !placesAt(rec.cli.definition.hooks, "device"))) {
+    // Its tier read again here, at the start: a policy source added since the report counts.
+    const tier = (await policyTier(deviceSystem(), this.#place.layout)).includes(rec.id);
+    if ((tools.length > 0 && !placesAt(decide, "device", [], tier))
+        || (own && !placesAt(rec.cli.definition.hooks, "device", [], tier))) {
       this.#refuse("device_hooks_owed");
     }
     return { tools, digest: this.#place.program.digest };

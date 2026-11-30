@@ -82,8 +82,10 @@ export function engineHosts(engine: string): string[] {
  * Whether a run at a place of `place` carries what `spec` hooks (a record's decide hook, or its
  * agent's hooks) and holds the owner's rules of `kinds` by it: a sandbox every supported one;
  * a device one whose file is the run's own (`{system}/…`), or that the record places there
- * holding each of those kinds (`device`, `device-hooks.md` §4), its policy tier's among them
- * only where that device reports the tier holds (`policyTier`, `device-managed-settings.md`).
+ * holding each of those kinds (`device`, `device-hooks.md` §4). A placement with a policy tier
+ * holds nothing, `holds` included, where that device doesn't report the tier held
+ * (`policyTier`): an admin source there, or a server-managed one its sign-in may draw, can
+ * turn the placement's hook off (`device-managed-settings.md` §9).
  */
 export function placesAt(spec: Decide | DefinitionHooks, place: "device" | "sandbox",
                          kinds: readonly HookKind[] = [], policyTier = false): boolean {
@@ -94,7 +96,9 @@ export function placesAt(spec: Decide | DefinitionHooks, place: "device" | "sand
     return true;
   }
   const device = spec.device;
-  const holds = [...device?.holds ?? [],
-                 ...policyTier ? device?.policy?.holds ?? [] : []];
-  return device !== undefined && kinds.every((kind) => holds.includes(kind));
+  if (device === undefined || (device.policy !== undefined && !policyTier)) {
+    return false;
+  }
+  const holds = [...device.holds, ...device.policy?.holds ?? []];
+  return kinds.every((kind) => holds.includes(kind));
 }

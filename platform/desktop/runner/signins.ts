@@ -9,6 +9,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
+import type { DevicePlacement } from "../../sources/src/schema.ts";
 import { type Served, served, signsIn } from "../../sources/src/served.ts";
 import { COMMAND_MS } from "../../sandbox/runner/protocol.ts";
 import { safeDirs, safeRead } from "../../sandbox/runner/core/fsafe.ts";
@@ -40,30 +41,45 @@ export async function signedIn(layout: DeviceLayout, rec: Served): Promise<boole
   if (login === undefined || !existsSync(layout.bin(rec))) {
     return false;
   }
-  const home = engineHome(layout, rec);
   if (login.status_argv === undefined) {
+    const home = engineHome(layout, rec);
     return statesHold(login, (path) => {
       const rel = path.replace(/^\{home\}\//, "");
       return safeRead(home, join(home, rel))?.toString("utf8") ?? null;
     });
   }
-  const check = spawnBounded(login.status_argv.map((arg) =>
+  const status = await loginStatus(layout, rec);
+  const equals = login.status_equals;
+  return status !== null && (equals === undefined
+    || Object.entries(equals).every(([key, value]) => status[key] === value));
+}
+
+/**
+ * What `rec`'s login status check (`status_argv`) answers here, as a JSON object; none when its
+ * CLI isn't installed, it has no such check, the check fails, or its answer isn't an object.
+ * Only the fields a record names are read from it (`status_equals`, `policy.signin`).
+ */
+async function loginStatus(layout: DeviceLayout,
+                           rec: Served): Promise<Record<string, unknown> | null> {
+  const argv = rec.cli.login?.status_argv;
+  if (argv === undefined || !existsSync(layout.bin(rec))) {
+    return null;
+  }
+  const home = engineHome(layout, rec);
+  const check = spawnBounded(argv.map((arg) =>
     arg.replaceAll("{bin}", layout.bin(rec)).replaceAll("{home}", home)), {
     env: engineEnv(rec, home), cwd: home, stdio: ["ignore", "pipe", "ignore"] }, COMMAND_MS);
   const out: Buffer[] = [];
   check.child.stdout!.on("data", (chunk: Buffer) => { out.push(chunk); });
   if (await check.exit !== 0) {
-    return false;
-  }
-  const equals = login.status_equals;
-  if (equals === undefined) {
-    return true;
+    return null;
   }
   try {
-    const status = JSON.parse(Buffer.concat(out).toString("utf8")) as Record<string, unknown>;
-    return Object.entries(equals).every(([key, value]) => status[key] === value);
+    const status: unknown = JSON.parse(Buffer.concat(out).toString("utf8"));
+    return typeof status === "object" && status !== null && !Array.isArray(status)
+      ? status as Record<string, unknown> : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -73,21 +89,43 @@ export function installed(layout: DeviceLayout): string[] {
 }
 
 /**
- * Each engine whose policy tier holds here (`DevicePlacement.policy`): its record names a
- * tier, and no policy source of the machine's own (`admin_sources`, by `system`) sets it
- * aside. A source that says it merges (`merge`, a JSON file's own key) leaves the tier; any
- * other source there, or one that can't be read, sets it aside: a device that can't tell holds
- * none (`device-managed-settings.md` §3).
+ * Each engine whose policy tier holds here (`DevicePlacement.policy`), and so whose device
+ * placement holds at all (`placesAt`): its record names a tier; no policy source of the
+ * machine's own (`admin_sources`, by `system`) sets it aside; and its sign-in here, by the
+ * record's own status check, is one no server-managed policy reaches (`policy.signin`).
+ * A source that says it merges (`merge`, a JSON file's own key) leaves the tier; any other
+ * source there, or one that can't be read, sets it aside, as does a sign-in whose plan is
+ * another, unknown, or names a key: a device that can't tell holds none
+ * (`device-managed-settings.md` §3, `device-managed-settings.md` §9).
  */
-export function policyTier(system: DeviceSystem,
-                           there: (path: string) => string | "folder" | null = sourceAt):
-    string[] {
-  return [...served().values()].filter((rec) => {
+export async function policyTier(
+  system: DeviceSystem, layout: DeviceLayout,
+  there: (path: string) => string | "folder" | null = sourceAt,
+  status: (rec: Served) => Promise<Record<string, unknown> | null> =
+    (rec) => loginStatus(layout, rec)): Promise<string[]> {
+  const held: string[] = [];
+  for (const rec of served().values()) {
     const decide = rec.cli.decide;
     const policy = "unsupported" in decide ? undefined : decide.device?.policy;
-    if (policy === undefined) {
-      return false;
+    if (policy !== undefined && noAdminSource(policy, system, there)
+        && unreached(policy.signin, await status(rec))) {
+      held.push(rec.id);
     }
+  }
+  return held;
+}
+
+/** Whether a sign-in's status is one no server-managed policy reaches (`policy.signin`). */
+function unreached(signin: NonNullable<DevicePlacement["policy"]>["signin"],
+                   status: Record<string, unknown> | null): boolean {
+  const plan = status?.[signin.key];
+  return status !== null && typeof plan === "string" && signin.plans.includes(plan)
+    && signin.absent.every((key) => status[key] === undefined || status[key] === null);
+}
+
+/** Whether no policy source of the machine's own sets `policy`'s tier aside on `system`. */
+function noAdminSource(policy: NonNullable<DevicePlacement["policy"]>, system: DeviceSystem,
+                       there: (path: string) => string | "folder" | null): boolean {
     return policy.admin_sources[system].every((path) => {
       const found = there(path);
       if (found === null) {
@@ -100,7 +138,6 @@ export function policyTier(system: DeviceSystem,
         return false;
       }
     });
-  }).map((rec) => rec.id);
 }
 
 /** What stands at `path`: nothing, a folder, or a file's text ("" when it can't be read). */

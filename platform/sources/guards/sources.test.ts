@@ -1328,13 +1328,27 @@ describe("a device placement's rule kinds", () => {
   })).cli!.decide;
 
   it("holds no shell rules at a device until every way round the decide hook is closed", () => {
-    expect(placesAt(decide, "device", ["file_write"])).toBe(true);
+    expect(placesAt(decide, "device", ["file_write"], true)).toBe(true);
     // Its tier holds no kind yet: an agent's or a plugin's own hooks are not shown closed.
     expect(placesAt(decide, "device", ["shell"], true)).toBe(false);
     // The tier set aside there (a policy source of the machine's own), or none in the record.
     expect(placesAt(decide, "device", ["shell"], false)).toBe(false);
     expect(placesAt(without, "device", ["shell"], true)).toBe(false);
     expect(placesAt(without, "device", ["file_write"], true)).toBe(true);
+  });
+
+  it("holds no kind, file writes and the agent's own hooks included, where the device doesn't " +
+     "report its tier held", () => {
+    // An admin source there, or a server-managed one its sign-in may draw, can turn the
+    // placement's hook off (`allowManagedHooksOnly`, a lock any admin source sets).
+    const hooks = sourceRecord(records.get("claude-code")).cli!.definition.hooks;
+    expect(placesAt(decide, "device", ["file_write"], false)).toBe(false);
+    expect(placesAt(decide, "device", [], false)).toBe(false);
+    expect(placesAt(hooks, "device", [], false)).toBe(false);
+    expect(placesAt(hooks, "device", [], true)).toBe(true);
+    // A sandbox, and a placement with no tier, are as before.
+    expect(placesAt(decide, "sandbox", ["file_write"], false)).toBe(true);
+    expect(placesAt(without, "device", ["file_write"], false)).toBe(true);
   });
 
   it("holds its tier's kinds only where the device reports the tier holds", () => {

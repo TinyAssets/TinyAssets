@@ -168,6 +168,42 @@ Server-managed settings (review 6108976614, Important 2) are not settled. With t
 holding no kind they can open nothing: on such a machine the tier's narrowing may be set
 aside, but no rule is claimed by it. They are owed with the tier's `shell`.
 
+### 9. The placement's own hook fails open beside the tier (`fix/device-parent-tier`)
+
+§8's last paragraph missed a case. An admin source can turn our decide hook off, not just set
+the tier aside: `allowManagedHooksOnly` is a lock that "a `true` in any admin source" turns
+on ([M1], Keys read from every admin source), and under it our hook in `--settings` is never
+asked (§8). A managed `disableAllHooks: true` does the same. Yet the placement's own
+`holds: ["file_write"]` was read without `parent_tier`. So on a machine with an admin source,
+or on a sign-in that draws a server-managed policy, a device took file-write-ruled and hooked
+runs whose rules might not hold.
+
+Server-managed settings are such a source: "By default, Claude Code ignores parent settings
+whenever an admin source is present: server-managed settings, an MDM or OS-level policy, or a
+managed settings file" ([M1], Let an embedding host add policy). They are fetched at startup
+and hourly, so they can land mid-run, and only for an eligible sign-in ([M2], Platform
+availability): a Team or Enterprise claude.ai login, a `CLAUDE_CODE_OAUTH_TOKEN`, a directly
+configured API key, or a `user_oauth` profile. In 2.1.309's binary, a claude.ai login on
+another plan is `ineligibleReason: "unsupported_subscription"` (`Se`), and the cache
+(`{config}/remote-settings.json`) is read only while eligible (`USn`). A device can't tell
+what an organization's server holds, so it fails safe on what its sign-in says.
+
+Fixed:
+
+- `policyTier` names an engine only where no admin source of the machine's own sets its tier
+  aside **and** its sign-in, by the record's own status check (`claude auth status`), is one
+  no server-managed policy reaches: the record's `policy.signin`, `subscriptionType` `pro` or
+  `max` and no `apiKeySource`. A Team, Enterprise or unknown plan, a key, a failed check or a
+  malformed answer leaves it out.
+- `admin_sources` gains the managed directory's own `.claude` (`/etc/claude-code/.claude`,
+  `/Library/Application Support/ClaudeCode/.claude`). The binary loads its skills, agents and
+  commands as policy, outside the decide hook.
+- A placement with a tier holds nothing, `file_write` and the agent's own hooks included,
+  where its device doesn't report the tier held (`placesAt`). A hooked run goes on to the
+  sandbox. An unhooked one keeps its device. The runner reads its tier again at a run's start
+  and refuses a hooked run where it doesn't hold (`device_hooks_owed`).
+- The owner reads an absent `parent_tier` as none, and refuses a malformed one whole.
+
 ## The design this points to, and the founder's choice if it comes to that
 
 1. **Probe the parent tier first.** If `--managed-settings` holds the three switches at 2.1.309,
@@ -212,6 +248,8 @@ aside, but no rule is claimed by it. They are owed with the tier's `shell`.
 ## Sources
 
 - [M1] Claude Code, deploy managed settings: https://code.claude.com/docs/en/managed-settings
+- [M2] Claude Code, server-managed settings:
+  https://code.claude.com/docs/en/server-managed-settings (read 2026-11-30)
 - The pinned package's binary, `@anthropic-ai/claude-code-linux-x64@2.1.309`
   (https://www.npmjs.com/package/@anthropic-ai/claude-code-linux-x64/v/2.1.309), read for its
   `--managed-settings` and policy-tier handling.

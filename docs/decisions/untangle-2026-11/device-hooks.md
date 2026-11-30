@@ -118,7 +118,9 @@ carried at a device.
   (Claude Code's `--managed-settings` with `disableSkillShellExecution`) holds no kind yet:
   `policy.holds` is empty until `untangle/device-shell-hold` lands, and `allowManagedHooksOnly`
   was dropped, since under it our own decide hook is never asked (`device-managed-settings.md`
-  §8).
+  §8). Where the device doesn't report that tier held (`parent_tier`), the placement holds no
+  kind at all, `file_write` and the agent's own hooks included, since an admin source or a
+  server-managed policy there can turn the hook off (`device-managed-settings.md` §9).
 - Codex: none, until its `-c` hooks are probed on 0.166.0 (`untangle/device-codex-hooks`).
 - pi: as now.
 
