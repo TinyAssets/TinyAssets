@@ -808,10 +808,15 @@ describe("cancel and release", () => {
     expect(await releasing()).toBe(0);
     expect(await stub(who).release({ lease_id: second.lease_id })).toEqual({ paused: false });
     expect(await releasing()).toBe(1);
-    // Its job ended: the look pauses it (or the runtime's own run of it did already).
+    // Its job ended: a look pauses it. That look may be the runtime's own, since the release
+    // armed it at once: running already when the test forces the alarm (which then finds none
+    // to run), and maybe having read the job still live, so backing off to its retry. So the
+    // pause is waited for, whichever look takes it.
     await e2b("/script", { state: { live: 0, quiet: true } });
     await runDurableObjectAlarm(stub(who));
-    const pauses = (await seen()).calls.filter((call) => call.path.endsWith("/pause"));
+    const pauses = (await seenOnce((state) => state.calls.some((call) =>
+      call.path.endsWith("/pause")), "the release's pause"))
+      .calls.filter((call) => call.path.endsWith("/pause"));
     expect(pauses).toHaveLength(1);
     expect(pauses[0]!.body).toEqual({ memory: true });
     expect((await seen()).sandboxes[0]!.state).toBe("paused");
