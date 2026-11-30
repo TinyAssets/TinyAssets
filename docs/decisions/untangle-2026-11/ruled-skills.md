@@ -144,11 +144,13 @@ Only Claude Code's record needs the plugin.
 3. **Refusal at projection, only for what the probe showed matters.** A skill's `SKILL.md`
    frontmatter is read by a strict, minimal parser:
    - The parser takes top-level `key: value` lines and their indented blocks.
-   - A key is read unquoted or quoted, with surrounding spaces dropped, matched
-     case-sensitively.
+   - A key is read only plain (unquoted), with the spaces before its colon dropped, matched
+     case-sensitively. A quoted top-level key, which a skill's frontmatter has no need for, is
+     refused, not read (review round 2): the CLI merges a quoted `<<` as it does a plain one
+     (probed), so a quoted key's spelling is never a reading to chase.
    - A frontmatter with a top-level key in `refuses`, or one the parser can't read, refuses the
-     run (`skill_refused`, naming the skill's `SKILL.md`). That covers flow mappings at the top,
-     complex keys, anchors, aliases, merge keys, tags, and escapes inside a key.
+     run (`skill_refused`, naming the skill's `SKILL.md`). That covers quoted keys, merge keys
+     (`<<`, plain or quoted), flow mappings at the top, complex keys, anchors, aliases and tags.
    - It fails closed on structure (review round 1). The CLI splits frontmatter with
      `^---\s*\n([\s\S]*?)---`, closing at the first `---` anywhere, so its block is never
      longer than the reader's, and parses it with `Bun.YAML.parse`, retrying with leading tabs
@@ -165,6 +167,9 @@ Only Claude Code's record needs the plugin.
      | a `%YAML` or `%TAG` directive | closes at the `---` a directive needs | refused |
      | an explicit `? ` key, a flow mapping or sequence at the root | YAML reads it at the root | refused |
      | CRLF, a byte-order mark | the CLI strips the mark; YAML reads CRLF as a break | read |
+     | a merge key whose value holds `hooks`: plain `<<`, quoted `"<<"`, or `'<<'` naming an anchored map | merges it into the root and runs its hooks, every spelling (probed) | refused |
+     | a quoted key (`"hooks"`, `'hooks'`, `"name"`) | reads it as the plain key | refused |
+     | `hooks` under another key (`metadata:`), the merge rows' control | runs no hook (probed) | kept |
 
      The probe's hooks controls show the CLI's own reading of the rows marked probed
      (`pluginTrial`), and `plugin.test.ts` the reader's of every row.

@@ -4,9 +4,12 @@
  * hooks, in any spelling the engine's YAML reads as that key, or that this reading can't
  * place, refused by name.
  */
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -20,8 +23,7 @@ const skill = (front: string) => `---\nname: s\n${front}---\nDo the thing.\n`;
 
 describe("a skill's frontmatter", () => {
   it.each([
-    ["hooks:\n  Stop: []\n"], ["\"hooks\":\n  Stop: []\n"], ["'hooks':\n  Stop: []\n"],
-    ["hooks :\n  Stop: []\n"], ["hooks: {}\n"],
+    ["hooks:\n  Stop: []\n"], ["hooks :\n  Stop: []\n"], ["hooks\t: []\n"], ["hooks: {}\n"],
   ])("is refused for naming hooks, as the engine reads the key: %j", (front) => {
     expect(frontmatterRefusal(skill(front), REFUSES)).toMatch(/names hooks/);
     expect(frontmatterRefusal(`\uFEFF${skill(front)}`, REFUSES)).toMatch(/names hooks/);
@@ -47,6 +49,11 @@ describe("a skill's frontmatter", () => {
   it.each([
     ["{hooks: {Stop: []}}\n"], ["? hooks\n: []\n"], ["<<: *base\n"], ["&a hooks: []\n"],
     ["!!str hooks: []\n"], ["\"\\x68ooks\": []\n"], ["- hooks\n"],
+    // Quoted keys, which a skill never needs, and a merge key however spelled: the review's
+    // two inputs, a merge key whose value YAML may merge into the root, and quoted hooks.
+    ["\"<<\": {hooks: {Stop: [{hooks: [{type: command, command: touch /tmp/x}]}]}}\n"],
+    ["base: &b {hooks: {Stop: []}}\n'<<': *b\n"], ["<<: {hooks: []}\n"],
+    ["\"hooks\":\n  Stop: []\n"], ["'hooks':\n  Stop: []\n"], ["\"name\": s\n"],
     // A document end, a document start with text after it, and directives: what follows
     // them YAML may read as another document, or the same one.
     ["...\nhooks: []\n"], ["--- hooks: []\n"], ["%YAML 1.2\n"], ["%TAG ! tag:x,2026:\n"],
@@ -75,6 +82,21 @@ describe("a skill's frontmatter", () => {
     expect(frontmatterRefusal("--- \t\nname: s\n---\n", REFUSES)).toBeNull();
     // A close the engine reads that this reading doesn't is never closed here: refused.
     expect(frontmatterRefusal("---\nname: s\n  ---\n", REFUSES)).toMatch(/never closed/);
+  });
+});
+
+describe("every shipped skill", () => {
+  // The platform's own skills, the starter's an agent is given and its connector plugins':
+  // none quotes a key or names hooks, so the strict reading refuses none of them.
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
+  const shipped = ["starter/workspace", "plugins"].flatMap((dir) =>
+    readdirSync(join(root, dir), { recursive: true, encoding: "utf8" })
+      .filter((path) => path.endsWith("SKILL.md")).map((path) => join(dir, path)));
+  it("is a list of the platform's skills", () => {
+    expect(shipped.length).toBeGreaterThan(10);
+  });
+  it.each(shipped)("passes the reading: %s", (path) => {
+    expect(frontmatterRefusal(readFileSync(join(root, path), "utf8"), REFUSES)).toBeNull();
   });
 });
 

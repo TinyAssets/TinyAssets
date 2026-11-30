@@ -60,10 +60,12 @@ export function pluginFiles(plugin: NonNullable<DefinitionSkills["plugin"]>, dir
 }
 
 /**
- * A top-level YAML mapping key, unquoted or quoted with no escape in it, the spaces before its
- * colon dropped: the only line shape a top-level key may take here.
+ * A top-level YAML mapping key, plain (unquoted), the spaces before its colon dropped: the only
+ * line shape a top-level key may take here. A quoted key, which a skill's frontmatter has no
+ * need for, is never placed, nor a merge key (`<<`) in any spelling: neither can be read as
+ * putting no key at the root, so both are refused rather than read (review 6113803934).
  */
-const TOP_KEY = /^(?:"([^"\\]*)"|'([^']*)'|([A-Za-z0-9_][A-Za-z0-9_.-]*))[ \t]*:(?:[ \t]|$)/;
+const TOP_KEY = /^([A-Za-z0-9_][A-Za-z0-9_.-]*)[ \t]*:(?:[ \t]|$)/;
 
 /**
  * A line break as YAML reads one (CR, LF or both), and the characters YAML 1.1 also read as
@@ -78,9 +80,9 @@ const OTHER_BREAK = /[\u0085\u2028\u2029]/;
  * matched as the engine reads it (case and all), or a line this reading can't place.
  *
  * The reading fails closed on structure. The top level is column 0: every line there is a
- * key of the plain or quoted shape `TOP_KEY` names, a comment, or the closing `---`; any other
- * (a flow mapping, an explicit `?` key, an anchor, alias, merge key, tag, directive, sequence,
- * `...` document end or other `---`) is refused. An indented line is a value only under a key
+ * key of the plain shape `TOP_KEY` names, a comment, or the closing `---`; any other (a quoted
+ * key, a merge key however spelled, a flow mapping, an explicit `?` key, an anchor, alias, tag,
+ * directive, sequence, `...` document end or other `---`) is refused. An indented line is a value only under a key
  * already read: one before the first key (an indented root mapping, spaces or tabs) is
  * refused. Lines break as YAML breaks them (a lone CR too), and a NEL, LS or PS anywhere in the
  * block is refused. The engine's own split (`^---\s*\n([\s\S]*?)---`) closes at the first
@@ -119,7 +121,7 @@ export function frontmatterRefusal(text: string, refuses: readonly string[]): st
       return "its frontmatter holds a line this reading can't place";
     }
     keyed = true;
-    const name = key[1] ?? key[2] ?? key[3]!;
+    const name = key[1]!;
     if (refuses.includes(name)) {
       return `its frontmatter names ${name}, which its engine would run outside your rules`;
     }

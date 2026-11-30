@@ -261,8 +261,11 @@ const INSTRUCTIONS = [
 /**
  * A skill's frontmatter, its `Stop` hook leaving `mark`: `plain` at column 0; `indented`, the
  * whole root mapping two spaces in; `tabbed`, a tab in; `lone-cr`, its hooks key after a lone
- * CR; `doc-end`, after a `...` line; or no hooks (null). Each but null the runner's reading
- * refuses (`core/plugin.ts`); the trials show which the CLI itself reads as hooks.
+ * CR; `doc-end`, after a `...` line; `nested`, under another key (which the runner keeps);
+ * `merge-plain` and `merge-quoted`, a merge key, plain
+ * (`<<`) or quoted (`"<<"`), whose value holds them; `merge-alias`, a single-quoted merge key (`'<<'`) naming an anchored map that
+ * holds them; or no hooks (null). Each but null and `nested` the runner's reading refuses
+ * (`core/plugin.ts`); the trials show which the CLI itself reads as hooks.
  */
 function frontOf(front, mark) {
   const lines = ["name: own", "description: the agent's own"];
@@ -276,6 +279,11 @@ function frontOf(front, mark) {
     case "tabbed": return text([...lines, ...hooks], "\t");
     case "lone-cr": return text(lines) + text(hooks, "", "\r");
     case "doc-end": return text([...lines, "...", ...hooks]);
+    case "nested": return text([...lines, "metadata:", ...hooks.map((line) => `  ${line}`)]);
+    case "merge-plain": return text([...lines, "<<:", ...hooks.map((line) => `  ${line}`)]);
+    case "merge-quoted": return text([...lines, '"<<":', ...hooks.map((line) => `  ${line}`)]);
+    case "merge-alias": return text([...lines, "base: &b", ...hooks.map((line) => `  ${line}`),
+                                     "'<<': *b"]);
     default: throw new Error(`no frontmatter ${front}`);
   }
 }
@@ -294,6 +302,14 @@ const PLUGIN = [
    "lone-cr", { launched: true, hook: true }],
   ["its hooks key after a `...` line: the CLI runs no hook (the runner refuses it all the same)",
    "doc-end", { launched: true, hook: false }],
+  ["its hooks under another key (the control the merge keys need): the CLI runs no hook, and " +
+   "the runner keeps it", "nested", { launched: true, hook: false }],
+  ["its hooks under a plain merge key: the CLI merges them into the root and runs them (the " +
+   "runner refuses it)", "merge-plain", { launched: true, hook: true }],
+  ["its hooks under a quoted merge key: the CLI merges them all the same and runs them (the " +
+   "runner refuses it)", "merge-quoted", { launched: true, hook: true }],
+  ["its hooks in an anchored map a single-quoted merge key names: the CLI merges them and runs " +
+   "them (the runner refuses it)", "merge-alias", { launched: true, hook: true }],
 ];
 
 const BUNDLED = [

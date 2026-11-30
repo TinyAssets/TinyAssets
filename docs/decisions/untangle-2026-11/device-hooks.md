@@ -177,6 +177,9 @@ into the core, and the device runs them before each start, as the sandbox does.
   `--setting-sources=` with the source that says an empty list loads no settings file. The
   record check allows only that shape (an option ending in `=`), only where its record cites
   it, in that placement's own argv.
+  Since #5896 the narrowing is `cli.definition.native.sources`, each place's, every Claude Code
+  run alike: `DevicePlacement.narrows` is gone, and the record check refuses the narrowing's
+  option in any other argv (`ruled-skills.md`).
 - **The start checks and env files in the core** (`core/checks.ts`: `startCheck`,
   `hooksCheck`, `envFiles`, by a `CheckAt` that says as whom), so the device runs them as the
   sandbox does.
