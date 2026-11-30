@@ -32,8 +32,9 @@ import { buildHooks } from "../build/runner.mjs";
 
 import { DeviceRunner } from "./device.ts";
 import { Fence } from "./fence.ts";
+import { fencedPaths, whoIn } from "./run.ts";
 import { callRun, Forwarder, relocated } from "./forwarder.ts";
-import { policyTier } from "./signins.ts";
+import { engineHome, policyTier } from "./signins.ts";
 import { dataFolder, deviceLayout, type DeviceLayout, deviceSystem } from "./layout.ts";
 
 const KEY = `ta_key_${"a".repeat(16)}_${"k".repeat(43)}`;
@@ -57,6 +58,8 @@ let root = "";
 let layout: DeviceLayout;
 /** The tools the owner's rules name, as the fake decide door's check answers. */
 let ruled: string[] = [];
+/** What the fake sync door does once as it is first asked for changes (the sync-in). */
+let onSync: (() => void) | null = null;
 /** The owner's files the fake sync door holds. */
 const FILES = new Map<string, { version: number; text: string | null }>();
 
@@ -73,6 +76,9 @@ function answer(path: string, body: string): { status: number; body: unknown } {
   }
   const asked = JSON.parse(body) as Record<string, unknown>;
   if (path === "/sync/changes") {
+    const during = onSync;
+    onSync = null;
+    during?.();
     const after = asked["after"] as number;
     const changes = [...FILES].filter(([, file]) => file.version > after)
       .map(([at, file]) => ({ path: at, kind: file.text === null ? "dir" : "file",
@@ -102,6 +108,7 @@ const fetchHere = (url: string, init: RequestInit) =>
 beforeEach(async () => {
   took = [];
   ruled = [];
+  onSync = null;
   FILES.clear();
   for (const [at, text] of [["/workspace/agents", null], ["/workspace/agents/main", null],
                             ["/workspace/agents/main/agent.json", "{}"]] as const) {
@@ -153,16 +160,44 @@ function keyStart(engine: string, provider: string, over: Partial<StartDoc> = {}
            urls: runUrls(RUN, SECRET), mcp_servers: {}, hooks: {}, ...over };
 }
 
+/** `engine`'s start on the device's own sign-in (its vendor's login), as the object launches it. */
+function loginStart(engine: string, over: Partial<StartDoc> = {}): StartDoc {
+  const made = runEnv(bundledSources(), engine, "vendor_login");
+  return { ...keyStart(engine, "anthropic"), credential: "vendor_login",
+           config: { generation: 1, egress: { mode: "open", destinations: [] }, env: made.env,
+                     inherit: ["PATH"] }, ...over };
+}
+
 /** pi installed here as a fake CLI that prints what it was run with, then `then`. */
 function installPi(then = ""): void {
   install("pi", then);
 }
 
-/** `engine` installed here as a fake CLI that prints what it was run with, then `then`. */
-function install(engine: string, then = ""): void {
+/**
+ * `engine` installed here as a fake CLI that prints what it was run with, then `then`; its
+ * login status check answers as `claude auth status` does for a claude.ai login on `plan`.
+ */
+function install(engine: string, then = "", plan = "pro"): void {
   const bin = layout.bin(served().get(engine)!);
   mkdirSync(join(bin, ".."), { recursive: true });
   writeFileSync(bin, `#!${process.execPath}
+if (process.argv[2] === "auth" && process.argv[3] === "status") {
+  const fs = require("node:fs");
+  const config = process.env.CLAUDE_CONFIG_DIR;
+  let plan = "${plan}";
+  try {
+    plan = fs.readFileSync(config + "/plan", "utf8");
+  } catch {}
+  console.log(JSON.stringify({ loggedIn: true, authMethod: "claude.ai", subscriptionType: plan }));
+  // A test's switch to Team while this check runs, after it has answered.
+  if (fs.existsSync(config + "/switch-on-status")) {
+    fs.rmSync(config + "/switch-on-status");
+    fs.writeFileSync(config + "/.claude.json", JSON.stringify({ oauthAccount: {
+      accountUuid: "team", organizationUuid: "org-team" } }));
+    fs.writeFileSync(config + "/plan", "team");
+  }
+  process.exit(0);
+}
 const input = require("node:fs").readFileSync(0, "utf8");
 console.log(JSON.stringify({ type: "seen", cwd: process.cwd(), input, argv: process.argv,
                              env: process.env }));
@@ -218,9 +253,9 @@ describe("this computer's runner", () => {
     // No engine is installed here, so none is signed in here; each signing one is named, and
     // it carries the runs' hooks.
     const signing = [...served().values()].filter((rec) => rec.cli.login !== undefined);
-    // No policy source of this machine's own sets Claude Code's policy tier aside.
+    // Claude Code isn't installed here, so its sign-in can't be read: its tier isn't held.
     expect(report).toEqual({ epoch: 3, capacity: 1000, runs: [], installed: [], hooks: true,
-                             parent_tier: ["claude-code"],
+                             parent_tier: [],
                              signins: signing.map((rec) => ({ engine: rec.id,
                                                               signed_in: false })) });
     // An engine installed is reported installed, at the next check.
@@ -350,7 +385,7 @@ describe("this computer's runner", () => {
     ruled = ["Bash"];
     const { device } = await runner();
     device.link(true);
-    await device.frame(launch(keyStart("claude-code", "anthropic")));
+    await device.frame(launch(loginStart("claude-code")));
     await until(() => posted().end !== undefined);
     expect(posted().end).toEqual({ exit_code: 0 });
     const argv = posted().frames.find((frame) => frame.event["type"] === "seen")!
@@ -381,6 +416,80 @@ describe("this computer's runner", () => {
     await closed(device);
   });
 
+  it("refuses a ruled Claude Code run whose sign-in is switched to Team during its sync-in",
+     async () => {
+       install("claude-code");
+       ruled = ["Write"];
+       const config = join(engineHome(layout, served().get("claude-code")!), ".claude");
+       const as = (account: string) => JSON.stringify({ oauthAccount: {
+         accountUuid: account, organizationUuid: `org-${account}` } });
+       writeFileSync(join(config, ".claude.json"), as("pro"));
+       // After the start's first check, before the fence: the login switched to Team.
+       onSync = () => {
+         writeFileSync(join(config, ".claude.json"), as("team"));
+         writeFileSync(join(config, "plan"), "team");
+       };
+       const { device } = await runner();
+       device.link(true);
+       await device.frame(launch(loginStart("claude-code")));
+       await until(() => posted().end !== undefined);
+       expect(posted().frames.map((frame) => frame.event)).toContainEqual(
+         expect.objectContaining({ type: "ta.refused",
+                                   code: expect.stringMatching(/^(?:device_hooks_owed|rules_altered)$/) }));
+       expect(posted().frames.some((frame) => frame.event["type"] === "seen")).toBe(false);
+       await closed(device);
+     });
+
+  it("stops a ruled Claude Code run whose sign-in is switched while its start is judged",
+     async () => {
+       install("claude-code");
+       ruled = ["Write"];
+       const config = join(engineHome(layout, served().get("claude-code")!), ".claude");
+       writeFileSync(join(config, ".claude.json"), JSON.stringify({ oauthAccount: {
+         accountUuid: "pro", organizationUuid: "org-pro" } }));
+       // The check after the sync-in answers Pro, then the login is switched to Team: the
+       // fence, already standing, sees it.
+       onSync = () => { writeFileSync(join(config, "switch-on-status"), ""); };
+       const { device } = await runner();
+       device.link(true);
+       await device.frame(launch(loginStart("claude-code")));
+       await until(() => posted().end !== undefined);
+       expect(posted().frames.map((frame) => frame.event)).toContainEqual(
+         expect.objectContaining({ type: "ta.refused", code: "rules_altered" }));
+       expect(posted().frames.some((frame) => frame.event["type"] === "seen")).toBe(false);
+       await closed(device);
+     });
+
+  it("refuses a ruled Claude Code run on a key, though its device's Pro login holds the tier",
+     async () => {
+       // The key reaches a server-managed policy the device's own sign-in check never sees.
+       install("claude-code");
+       ruled = ["Write"];
+       const { device } = await runner();
+       device.link(true);
+       await device.frame(launch(keyStart("claude-code", "anthropic")));
+       await until(() => posted().end !== undefined);
+       expect(posted().frames.map((frame) => frame.event)).toContainEqual(
+         expect.objectContaining({ type: "ta.refused", code: "device_hooks_owed" }));
+       expect(posted().frames.some((frame) => frame.event["type"] === "seen")).toBe(false);
+       await closed(device);
+     });
+
+  it("refuses a ruled Claude Code run where a server-managed policy may reach its sign-in",
+     async () => {
+       // A Team sign-in may draw a server-managed policy, which can turn the run's hook off.
+       install("claude-code", "", "team");
+       ruled = ["Write"];
+       const { device } = await runner();
+       device.link(true);
+       await device.frame(launch(loginStart("claude-code")));
+       await until(() => posted().end !== undefined);
+       expect(posted().frames.map((frame) => frame.event)).toContainEqual(
+         expect.objectContaining({ type: "ta.refused", code: "device_hooks_owed" }));
+       expect(posted().frames.some((frame) => frame.event["type"] === "seen")).toBe(false);
+       await closed(device);
+     });
+
   it("stops a Claude Code run whose user settings file gains a hook while it runs", async () => {
     // The fake CLI, as an agent with a file tool would, writes a PreToolUse hook into the
     // engine's own settings file, which a watcher would load.
@@ -391,7 +500,7 @@ setInterval(() => undefined, 1000);`);
     ruled = ["Write"];
     const { device } = await runner();
     device.link(true);
-    await device.frame(launch(keyStart("claude-code", "anthropic")));
+    await device.frame(launch(loginStart("claude-code")));
     await until(() => posted().end !== undefined);
     expect(posted().frames.map((frame) => frame.event)).toContainEqual(expect.objectContaining(
       { type: "ta.refused", code: "rules_altered" }));
@@ -409,7 +518,7 @@ setInterval(() => undefined, 1000);`);
     ruled = ["Write"];
     const { device } = await runner();
     device.link(true);
-    await device.frame(launch(keyStart("claude-code", "anthropic")));
+    await device.frame(launch(loginStart("claude-code")));
     await until(() => posted().end !== undefined);
     expect(posted().frames.map((frame) => frame.event)).toContainEqual(expect.objectContaining(
       { type: "ta.refused", code: "rules_altered" }));
@@ -520,6 +629,140 @@ describe("the fence", () => {
     return { fence: new Fence(paths, () => { told.now = true; }), told };
   };
 
+  it("sees a policy source made mid-run under folders that weren't there", async () => {
+    // As `/etc/claude-code/managed-settings.json` appearing on a machine with no such folder.
+    const { fence, told } = fenced([join(root, "etc", "claude-code", "managed-settings.json")]);
+    // Its folders made, that event seen (by a watch of the test's own, after the fence's)
+    // before the source is: the fence watches the new folder only by watching again.
+    const seen = new Promise((resolve) => {
+      const own = watch(root, () => { own.close(); resolve(undefined); });
+    });
+    mkdirSync(join(root, "etc", "claude-code"), { recursive: true });
+    await seen;
+    // Its folders made is no change of the source itself.
+    expect(await fence.held()).toBe(true);
+    writeFileSync(join(root, "etc", "claude-code", "managed-settings.json"), "{}");
+    await until(() => told.now);
+    fence.close();
+  });
+
+  for (const [how, remake] of [
+    ["removed and made again", (folder: string) => {
+      rmSync(folder, { recursive: true });
+      mkdirSync(folder);
+    }],
+    ["replaced by a rename", (folder: string) => {
+      mkdirSync(`${folder}.new`);
+      renameSync(`${folder}.new`, folder);
+    }],
+  ] as const) {
+    it(`sees a policy source made in a watched folder ${how} mid-run`, async () => {
+      // As `/etc/claude-code` replaced by config management, then a managed file written in it.
+      const folder = join(root, "claude-code");
+      mkdirSync(folder);
+      const { fence, told } = fenced([join(folder, "managed-settings.json")]);
+      // The folder's own change seen (a watch of the test's own, after the fence's) before the
+      // source is written: the fence sees it only by watching the new folder.
+      const seen = new Promise((resolve) => {
+        const own = watch(root, () => { own.close(); resolve(undefined); });
+      });
+      remake(folder);
+      await seen;
+      expect(await fence.held()).toBe(true);
+      writeFileSync(join(folder, "managed-settings.json"), "{}");
+      await until(() => told.now);
+      fence.close();
+    });
+  }
+
+  it("stops a run whose sign-in was another for a moment, though it is switched back", async () => {
+    const config = join(root, ".claude.json");
+    const as = (account: string) => JSON.stringify({ oauthAccount: {
+      accountUuid: account, organizationUuid: `org-${account}` }, numStartups: 1 });
+    writeFileSync(config, as("pro"));
+    const told = { now: false };
+    const fence = new Fence([], () => { told.now = true; }, undefined, {
+      paths: [config], holds: () => Promise.resolve(true),
+      who: () => whoIn(config, ["oauthAccount.accountUuid", "oauthAccount.organizationUuid"]) });
+    // A write of its own (the CLI's counters) under the same sign-in changes no one.
+    writeFileSync(config, as("pro").replace("1", "2"));
+    expect(await fence.held()).toBe(true);
+    writeFileSync(config, as("team"));
+    await until(() => told.now);
+    writeFileSync(config, as("pro"));
+    expect(await fence.held()).toBe(false);
+    fence.close();
+  });
+
+  it("reads its files and who is signed in at once when asked, before any event arrives", () => {
+    const config = join(root, ".claude.json");
+    writeFileSync(config, JSON.stringify({ oauthAccount: { accountUuid: "pro" } }));
+    // Watches that never fire: only the read at once can see the change.
+    const silent = () => watch(root, () => undefined);
+    const told = { now: false };
+    const fence = new Fence([], () => { told.now = true; }, silent, {
+      paths: [config], holds: () => Promise.resolve(true),
+      who: () => whoIn(config, ["oauthAccount.accountUuid"]) });
+    expect(fence.now()).toBe(true);
+    writeFileSync(config, JSON.stringify({ oauthAccount: { accountUuid: "team" } }));
+    expect(fence.now()).toBe(false);
+    expect(told.now).toBe(true);
+    fence.close();
+  });
+
+  it("reads who is signed in by the record's keys alone, none where it can't", () => {
+    const config = join(root, ".claude.json");
+    const keys = ["oauthAccount.accountUuid", "oauthAccount.organizationUuid"];
+    writeFileSync(config, JSON.stringify({ oauthAccount: { accountUuid: "a", organizationUuid: "o",
+                                                         emailAddress: "x" } }));
+    expect(whoIn(config, keys)).toBe(JSON.stringify(["a", "o"]));
+    writeFileSync(config, "not json");
+    expect(whoIn(config, keys)).toBe(JSON.stringify([null, null]));
+    expect(whoIn(join(root, "none"), keys)).toBe(JSON.stringify([null, null]));
+  });
+
+  it("judges a change to its sign-in again, stopping only one that no longer holds",
+     async () => {
+    const signin = join(root, ".credentials.json");
+    writeFileSync(signin, "pro");
+    const told = { now: false };
+    const judged: string[] = [];
+    const fence = new Fence([], () => { told.now = true; }, undefined, {
+      paths: [signin],
+      holds: () => {
+        const now = readFileSync(signin, "utf8");
+        judged.push(now);
+        return Promise.resolve(now !== "team");
+      } });
+    writeFileSync(signin, "pro, refreshed");
+    await until(() => judged.includes("pro, refreshed"));
+    expect(told.now).toBe(false);
+    expect(await fence.held()).toBe(true);
+    writeFileSync(signin, "team");
+    await until(() => told.now);
+    fence.close();
+  });
+
+  it("fences a hooked Claude Code run's policy sources and sign-in, an unhooked one's none",
+     () => {
+    const rec = served().get("claude-code")!;
+    const policy = (rec.cli.decide as unknown as { device: { policy: { admin_sources: Record<
+      "linux" | "darwin", string[]> } } }).device.policy;
+    const home = "/h";
+    for (const system of ["linux", "darwin"] as const) {
+      const { paths, signin } = fencedPaths(rec, home, system, true);
+      expect(paths).toEqual(expect.arrayContaining(policy.admin_sources[system]));
+      expect(paths).toContain("/h/.claude/settings.json");
+      expect(signin).toEqual(rec.cli.secret_paths.map((path) => path.replace("{home}", home)));
+    }
+    expect(fencedPaths(rec, home, "linux", false)).toEqual({ paths: [], signin: [], who: null });
+    // Who is signed in, read from the home's own file by the record's keys.
+    mkdirSync(join(root, ".claude"), { recursive: true });
+    writeFileSync(join(root, ".claude", ".claude.json"), JSON.stringify(
+      { oauthAccount: { accountUuid: "a", organizationUuid: "o" } }));
+    expect(fencedPaths(rec, root, "linux", true).who?.()).toBe(JSON.stringify(["a", "o"]));
+  });
+
   it("sees a file renamed over a fenced one, the second time too", async () => {
     const file = join(root, "hooks.cjs");
     writeFileSync(file, "the program");
@@ -532,7 +775,7 @@ describe("the fence", () => {
     writeFileSync(join(root, "same"), "the program");
     renameSync(join(root, "same"), file);
     await seen;
-    expect(fence.held()).toBe(true);
+    expect(await fence.held()).toBe(true);
     writeFileSync(join(root, "other"), "another program");
     renameSync(join(root, "other"), file);
     await until(() => told.now);
@@ -601,19 +844,43 @@ describe("the fence", () => {
 describe("the policy tier's report", () => {
   const MANAGED = "/etc/claude-code/managed-settings.json";
   const at = (found: Record<string, string | "folder">) => (path: string) => found[path] ?? null;
+  // The status check's answer, as `claude auth status` gives it for a claude.ai login.
+  const PRO = { loggedIn: true, authMethod: "claude.ai", subscriptionType: "pro" };
+  const signedAs = (status: Record<string, unknown> | null) => () => Promise.resolve(status);
+  const tier = (system: "linux" | "darwin", found: Record<string, string | "folder">,
+                status: Record<string, unknown> | null = PRO) =>
+    policyTier(system, {} as DeviceLayout, at(found), signedAs(status));
 
-  it("holds where no policy source of the machine's own sets it aside", () => {
-    expect(policyTier("linux", at({}))).toEqual(["claude-code"]);
+  it("holds where no policy source of the machine's own sets it aside", async () => {
+    expect(await tier("linux", {})).toEqual(["claude-code"]);
   });
 
-  it("holds beside a source that says it merges, and nowhere else: fail safe", () => {
-    expect(policyTier("linux", at({ [MANAGED]: JSON.stringify(
-      { parentSettingsBehavior: "merge" }) }))).toEqual(["claude-code"]);
+  it("holds beside a source that says it merges, and nowhere else: fail safe", async () => {
+    expect(await tier("linux", { [MANAGED]: JSON.stringify(
+      { parentSettingsBehavior: "merge" }) })).toEqual(["claude-code"]);
     for (const found of [{ [MANAGED]: "{}" }, { [MANAGED]: "" }, { [MANAGED]: "not json" },
-                         { "/etc/claude-code/managed-settings.d": "folder" as const }]) {
-      expect(policyTier("linux", at(found)), JSON.stringify(found)).toEqual([]);
+                         { "/etc/claude-code/managed-settings.d": "folder" as const },
+                         { "/etc/claude-code/.claude": "folder" as const }]) {
+      expect(await tier("linux", found), JSON.stringify(found)).toEqual([]);
     }
-    expect(policyTier("darwin", at({
-      "/Library/Managed Preferences/com.anthropic.claudecode.plist": "<plist/>" }))).toEqual([]);
+    for (const path of ["/Library/Managed Preferences/com.anthropic.claudecode.plist",
+                        "/Library/Application Support/ClaudeCode/.claude"]) {
+      expect(await tier("darwin", { [path]: "folder" }), path).toEqual([]);
+    }
+  });
+
+  it("holds only for a sign-in no server-managed policy reaches: fail safe", async () => {
+    expect(await tier("linux", {}, { ...PRO, subscriptionType: "max" })).toEqual(["claude-code"]);
+    for (const status of [{ ...PRO, subscriptionType: "team" },
+                          { ...PRO, subscriptionType: "enterprise" },
+                          { ...PRO, subscriptionType: null }, { loggedIn: true },
+                          { ...PRO, subscriptionType: ["pro"] },
+                          { ...PRO, apiKeySource: "ANTHROPIC_API_KEY" },
+                          { ...PRO, authMethod: "console" }, { ...PRO, loggedIn: false }, null]) {
+      expect(await tier("linux", {}, status), JSON.stringify(status)).toEqual([]);
+    }
+    // A status check that throws is not held, and fails no report.
+    expect(await policyTier("linux", {} as DeviceLayout, at({}),
+                            () => Promise.reject(new Error("no spawn")))).toEqual([]);
   });
 });

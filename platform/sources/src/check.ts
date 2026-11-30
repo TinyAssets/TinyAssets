@@ -1432,7 +1432,7 @@ function placedAtDevice(check: ReturnType<typeof checker>, value: unknown, what:
 function devicePolicy(check: ReturnType<typeof checker>, value: unknown, what: string,
                       argv: readonly string[]): NonNullable<DevicePlacement["policy"]> {
   const fields = check.keys(value, what, ["flag", "settings", "holds", "admin_sources",
-                                          "merge", "why", "cite", "read"]);
+                                          "merge", "signin", "why", "cite", "read"]);
   const flag = check.text(fields["flag"], /^--[a-z][a-z0-9-]*$/, `${what}.flag`);
   if (argv.some((arg) => arg === flag || arg.startsWith(`${flag}=`))) {
     check.fail(`${what}.flag is the runner's to add, never in the placement's argv`);
@@ -1458,6 +1458,32 @@ function devicePolicy(check: ReturnType<typeof checker>, value: unknown, what: s
   const merge = check.keys(fields["merge"], `${what}.merge`, ["key", "value"]);
   check.text(merge["key"], DOTTED, `${what}.merge.key`);
   check.text(merge["value"], REASON, `${what}.merge.value`);
+  const signin = check.keys(fields["signin"], `${what}.signin`,
+                            ["credentials", "key", "plans", "absent", "who", "why", "cite",
+                             "read"]);
+  const covered = check.strings(signin["credentials"], `${what}.signin.credentials`,
+                                /^vendor_login$/, 1) as CredentialKind[];
+  if (covered.length === 0) {
+    check.fail(`${what}.signin.credentials names the device's own sign-in, the one it covers`);
+  }
+  check.text(signin["key"], DOTTED, `${what}.signin.key`);
+  const plans = check.strings(signin["plans"], `${what}.signin.plans`, DOTTED, 8);
+  const absent = check.strings(signin["absent"], `${what}.signin.absent`, DOTTED, 8);
+  if (plans.length === 0) {
+    check.fail(`${what}.signin.plans names the plans no server policy reaches`);
+  }
+  const who = check.keys(signin["who"], `${what}.signin.who`, ["file", "keys"]);
+  const whoFile = who["file"];
+  if (typeof whoFile !== "string" || !whoFile.startsWith("{home}/") || whoFile.includes("..")) {
+    check.fail(`${what}.signin.who.file is a file under {home}`);
+  }
+  const whoKeys = check.strings(who["keys"], `${what}.signin.who.keys`, DOTTED, 8);
+  if (whoKeys.length === 0) {
+    check.fail(`${what}.signin.who.keys names who is signed in`);
+  }
+  check.text(signin["why"], REASON, `${what}.signin.why`);
+  check.https(signin["cite"], `${what}.signin.cite`);
+  check.text(signin["read"], DATE, `${what}.signin.read`);
   check.text(fields["why"], REASON, `${what}.why`);
   check.https(fields["cite"], `${what}.cite`);
   check.text(fields["read"], DATE, `${what}.read`);
@@ -1465,6 +1491,13 @@ function devicePolicy(check: ReturnType<typeof checker>, value: unknown, what: s
     flag, settings: Object.freeze({ ...settings as Record<string, unknown> }),
     holds: Object.freeze([...holds as HookKind[]]), admin_sources: Object.freeze(paths),
     merge: Object.freeze({ key: merge["key"] as string, value: merge["value"] as string }),
+    signin: Object.freeze({ credentials: Object.freeze([...covered]),
+                            key: signin["key"] as string, plans: Object.freeze([...plans]),
+                            absent: Object.freeze([...absent]),
+                            who: Object.freeze({ file: whoFile as string,
+                                                 keys: Object.freeze([...whoKeys]) }),
+                            why: signin["why"] as string,
+                            cite: signin["cite"] as string, read: signin["read"] as string }),
     why: fields["why"] as string, cite: fields["cite"] as string, read: fields["read"] as string,
   });
 }

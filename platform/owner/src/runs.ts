@@ -86,7 +86,9 @@ import { CONVERSATION_ID, randomHex, RUN_ID, SCHEDULE_ID } from "../../contract/
 import { sha256Hex } from "../../contract/src/digest";
 
 import { bundledSources } from "../../sources/src/catalog";
-import { placesAt, planProvider, servedRecord, signsIn } from "../../sources/src/served";
+import {
+  placesAt, planProvider, servedRecord, signsIn, tierCovers,
+} from "../../sources/src/served";
 import {
   definitionDirs, EVENTS_RACED, type Frame, FRAME_VERSION, readEvent, RUN_REFUSALS,
   type RunRefusalCode, SESSION_ID,
@@ -439,7 +441,7 @@ interface Spot {
    * carries (its hooks) carried there. Each place's own data: a device's report, and the
    * sandbox, whose template installs every engine and carries every hook.
    */
-  takes(engine: string): boolean;
+  takes(engine: string, credential: CredentialKind): boolean;
 }
 
 /** The engines `reported` signed in, each with when its sign-in last changed. */
@@ -1513,13 +1515,17 @@ export class Runs {
     // Whether a device that carries hooks (`hooks`, its report's) carries what a run of
     // `engine` carries: its agent's own hooks and the owner's rules on its tool calls, each as
     // the engine's record places them at a device (`placesAt`).
-    const carriedAt = (engine: string, hooks: boolean, tier: readonly string[]): boolean => {
+    // The device's tier counts only for a run on a sign-in it covers (`tierCovers`).
+    const carriedAt = (engine: string, credential: CredentialKind, hooks: boolean,
+                       tier: readonly string[]): boolean => {
       const cli = servedRecord(engine)?.cli;
+      const reported = tier.includes(engine);
       return cli !== undefined
-        && (!ask.hooked || (hooks && placesAt(cli.definition.hooks, "device")))
+        && (!ask.hooked || (hooks && placesAt(cli.definition.hooks, "device", [],
+          tierCovers(cli.definition.hooks, credential, reported))))
         && (this.#host.ruledKinds(engine).length === 0
           || (hooks && placesAt(cli.decide, "device", this.#host.ruledKinds(engine),
-                                tier.includes(engine))));
+                                tierCovers(cli.decide, credential, reported))));
     };
     const devices = [...this.#host.devices(now)].sort((a, b) =>
       Number(devicePlace(b.device) === warm) - Number(devicePlace(a.device) === warm));
@@ -1531,8 +1537,8 @@ export class Runs {
           const place = devicePlace(device);
           return { place, kind: "device", room: this.#at(place) < capacity,
                    signedIn: signedInOf(this.signins(place)), known: () => true,
-                   takes: (engine) => installed.includes(engine)
-                     && carriedAt(engine, hooks, parent_tier) };
+                   takes: (engine, credential) => installed.includes(engine)
+                     && carriedAt(engine, credential, hooks, parent_tier) };
         });
       }
       if (kind !== "sandbox" || !fits(abilities.sandbox)) {
@@ -1561,7 +1567,7 @@ export class Runs {
       return cli !== undefined && cli.credential.includes(credential)
         && (credential !== "vendor_login" || this.#signinOn(engine))
         && (!unattended || cli.unattended[spot.kind][credential]?.allowed === true)
-        && spot.takes(engine);
+        && spot.takes(engine, credential);
     };
     // How far a source is from what the agent's file names: its engine, then its model.
     const unmet = (source: Source) =>

@@ -190,8 +190,10 @@ export interface DevicePlacement {
   /**
    * The engine's own policy tier for one process, handed by its flag (Claude Code's
    * `--managed-settings`, the SDK's parent tier), and the rule kinds it holds besides `holds`.
-   * A machine with a policy source of its own (`admin_sources`, by system) sets that tier
-   * aside, so there those kinds are not held; each probed (`desktop/test/policy-probe.mjs`).
+   * An admin source of the machine's own (`admin_sources`, by system), or one its sign-in
+   * may draw from a server (`signin`), sets that tier aside and may turn the placement's hook
+   * off, so where the device can't report the tier held, the placement holds no kind at all
+   * (`placesAt`); each probed (`desktop/test/policy-probe.mjs`).
    */
   readonly policy?: {
     readonly flag: string;
@@ -199,6 +201,22 @@ export interface DevicePlacement {
     readonly holds: readonly HookKind[];
     readonly admin_sources: Readonly<Record<"darwin" | "linux", readonly string[]>>;
     readonly merge: { readonly key: string; readonly value: string };
+    /**
+     * The runs and sign-ins no server-managed policy can reach: a run on one of `credentials`
+     * (the device's own sign-in, never a key), whose sign-in there, by the record's own login
+     * status check (`login.status_argv`), matches its `status_equals`, names one of `plans` by
+     * `key`, and names none of `absent`. Any other run, answer, or none, holds nothing there.
+     */
+    readonly signin: { readonly credentials: readonly CredentialKind[];
+                       readonly key: string; readonly plans: readonly string[];
+                       readonly absent: readonly string[];
+                       /**
+                        * Who is signed in, read at once from the engine's own file (`file`,
+                        * under `{home}`, its dotted `keys`) at each change a run sees: another
+                        * account or organization, even for a moment, stops a run (`Recheck`).
+                        */
+                       readonly who: { readonly file: string; readonly keys: readonly string[] };
+                       readonly why: string; readonly cite: string; readonly read: string };
     readonly why: string;
     readonly cite: string;
     readonly read: string;
