@@ -52,7 +52,7 @@ No file on any computer holds a rule's answer.
   `disableSkillShellExecution` work only from managed settings (2.1.309 reads the last from
   policy settings alone), and do nothing in `--settings`. So a skill's inline `!cmd` or its
   frontmatter hooks run commands at a device that no shell rule sees. Managed settings need an
-  administrator (`untangle/device-install`).
+  administrator (`untangle/device-managed-settings`).
 - pi imports its extensions once, at its start: the text in memory is what runs.
 - Codex: its hooks by `-c` overrides on 0.166.0 are not probed yet. Until they are, its
   record carries no device placement, and a hooked Codex run never goes to a device (§4).
@@ -86,7 +86,7 @@ repeats and the app says.
 itself. Such a change takes effect at a later start, since a running CLI and the runner keep
 what they loaded. Only an administrator's files hold against the user. Claude Code's managed
 settings and an install under a root-owned path would hold, and the app could ask for admin
-rights once to make them (`untangle/device-install`). Until then:
+rights once to make them (`untangle/device-managed-settings`, next). Until then:
 
 - **Enforced at a device today:** the owner's rules on file writes (`file_write`), by the
   decide hook in the CLI's own arguments, with no settings file loaded and the engine's own
