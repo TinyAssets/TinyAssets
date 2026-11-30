@@ -10,6 +10,7 @@
  * which the app's Chromium would apply (owed with the macOS slice, where the helper meets it
  * first).
  */
+import { readFileSync } from "node:fs";
 import { Socket } from "node:net";
 
 import { sha256Hex } from "../../contract/src/digest.ts";
@@ -21,6 +22,24 @@ import { type Down, KEY_STAND_IN, lines, relayedFetch, type Up } from "./relay.t
 /** The hook program built into this bundle (`build/runner.mjs`, from `hook-entry.ts`). */
 declare const TA_HOOK_PROGRAM: string;
 
+/**
+ * Whether `fd` closes at every exec, so no program this runner starts (an engine, the agent's
+ * shell) holds it: Linux's `O_CLOEXEC`, read from the fd's own flags. The helper's spawn sets
+ * no such flag and Node has no `fcntl`, so the runner checks it rather than trusts it.
+ */
+function closesOnExec(fd: number): boolean {
+  if (process.platform !== "linux") {
+    return false;  // macOS's check is slice 2's (`device-root-install.md`)
+  }
+  const flags = /^flags:\s*([0-7]+)$/m.exec(readFileSync(`/proc/self/fdinfo/${fd}`, "utf8"))?.[1];
+  return flags !== undefined && (Number.parseInt(flags, 8) & 0o2000000) !== 0;
+}
+
+if (!closesOnExec(3)) {
+  console.error("this computer's runner holds its pipe to the helper open across exec, so a " +
+                "program it starts could speak for the device: it does not start");
+  process.exit(1);
+}
 const pipe = new Socket({ fd: 3, readable: true, writable: true });
 const up = (message: Up) => pipe.write(`${JSON.stringify(message)}\n`);
 const relay = relayedFetch(up);

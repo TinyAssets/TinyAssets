@@ -1,10 +1,11 @@
 /**
  * The pipe between the protected install's helper and the runner it starts (fd 3, the
- * runner's alone: no program the runner starts inherits it), one JSON object a line
- * (`docs/decisions/untangle-2026-11/device-root-install.md` §7). The helper holds the device's
- * key and its link; the runner holds neither. Each of the runner's calls to the doors goes up
- * the pipe with `KEY_STAND_IN` where the key goes, and the helper sends it on with the key put
- * in, to the doors' origins alone, so no process of the user's ever reads the key.
+ * runner's alone: it closes at every exec, which the runner checks at its start, `helped.ts`),
+ * one JSON object a line (`docs/decisions/untangle-2026-11/device-root-install.md` §7). The
+ * helper holds the device's key and its link; the runner holds neither. Each of the runner's
+ * calls to the doors goes up the pipe with `KEY_STAND_IN` where the key goes, and the helper
+ * sends it on with the key put in, only if it is one of the device's own calls (`helper.ts`
+ * `deviceCall`), so no process of the user's ever reads the key.
  *
  * - down: `open` first, then the link's `frame`s and `link` states, and each call's answer
  *   (`head`, its body's `chunk`s, `end`; or `fail`);

@@ -50,6 +50,11 @@ export interface DeviceStore {
   link(device: Device): LinkView;
   /** Where the protected install stands, as the device's report will say it. */
   install(): InstallState;
+  /**
+   * Whether this computer takes runs at all: the app's own runner always does, its runs with no
+   * rules or hooks; the helper's only from a proven install (`helper.ts` `#start`).
+   */
+  runsHere(): boolean;
 }
 
 /** The keychain's store: the app keeps the key and holds the link. */
@@ -86,6 +91,10 @@ export class KeychainStore implements DeviceStore {
 
   install(): InstallState {
     return "missing";
+  }
+
+  runsHere(): boolean {
+    return true;
   }
 }
 
@@ -197,6 +206,10 @@ export class HelperStore implements DeviceStore {
 
   install(): InstallState {
     return this.#said?.install.state ?? "missing";
+  }
+
+  runsHere(): boolean {
+    return this.install() === "proven";
   }
 
   /** The link's state as the helper last said it, read afresh. */

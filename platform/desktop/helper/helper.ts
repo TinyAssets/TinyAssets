@@ -5,14 +5,14 @@
  * - **It holds each user's device key**, in a root-only file under its state folder
  *   (`<state>/users/<uid>/device.json`, 0600 in a 0700 folder), and handed to no process of
  *   the user's: not the app, not the runner.
- * - **It starts each user's runner from the install**, as that user, its install's state
- *   proven at that start (`install/proof.ts`), and holds that runner's link: the link's frames
- *   go down their pipe (`runner/relay.ts`), and each of the runner's calls comes up it and goes
- *   on with the key put in, to the doors' origins alone. So only a runner the helper started
- *   speaks for the device.
+ * - **It starts each user's runner from the install**, as that user, only once the install is
+ *   proven at that start (`install/proof.ts`): an install that is missing, tampered or
+ *   unprotected starts no runner and makes no call with the key, so a process of the user's
+ *   can't speak for the device through it. It holds that runner's link: the link's frames go
+ *   down their pipe (`runner/relay.ts`), and each of the runner's calls comes up it and goes on
+ *   with the key put in, only if it is one of the device's own calls (`deviceCall`).
  * - **It vouches for the report**: the install's state in it is the helper's own proof, and a
- *   report from an install not proven names no tier, whatever its runner sent, so the device
- *   holds no rule kind there (`device-root-install.md` §6).
+ *   report names no tier unless that proof is `proven` (`device-root-install.md` §6).
  * - **It serves each user at a socket of that user's alone**, `<run>/<uid>.sock`, owned by the
  *   user, 0600, in a root-owned folder the user can't write: its peer is that user (or root),
  *   and no one can stand in for it. Nothing it answers holds the key, and nothing a client
@@ -33,7 +33,7 @@ import { createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
 
 import { DEVICE_REPORT_PATH, type InstallState } from "../../contract/src/device.ts";
-import { EGRESS_ORIGIN } from "../../contract/src/egress.ts";
+import { EGRESS_ORIGIN, egressDoor } from "../../contract/src/egress.ts";
 import { ORIGIN } from "../../contract/src/identity.ts";
 import { type Served, served } from "../../sources/src/served.ts";
 import { engineBin } from "../../sandbox/runner/core/layout.ts";
@@ -116,6 +116,30 @@ export function passwdAccount(uid: number): Account | null {
     }
   }
   return null;
+}
+
+/**
+ * Which of the device's own calls `method` to `url` is, or null for any other: its report
+ * (`POST` to the doors' `DEVICE_REPORT_PATH`, with no query), or a call at one of the egress
+ * host's run doors (`egressDoor`), whose query is the engine's own (the model door's
+ * `?beta=true`). Read from the parsed URL, so no spelling of another path passes (a port is
+ * its origin's); a fragment or a user is refused.
+ */
+export function deviceCall(method: string, url: string): "report" | "door" | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  if (parsed.hash !== "" || parsed.username !== "" || parsed.password !== "") {
+    return null;
+  }
+  if (parsed.origin === ORIGIN) {
+    return method === "POST" && parsed.pathname === DEVICE_REPORT_PATH && parsed.search === ""
+      && !url.includes("?") ? "report" : null;
+  }
+  return parsed.origin === EGRESS_ORIGIN && egressDoor(parsed.pathname) !== null ? "door" : null;
 }
 
 /**
@@ -257,10 +281,11 @@ export class Helper {
         this.#stop(user);
         rmSync(this.#deviceFile(uid), { force: true });
         return { ok: true };
-      case "run":
+      case "run": {
         user.session = socket;
-        this.#start(user);
-        return { ok: true };
+        const why = this.#start(user);
+        return why === null ? { ok: true } : { ok: false, said: why };
+      }
       case "reattach":
         user.deviceLink?.reattach();
         return { ok: true };
@@ -295,12 +320,19 @@ export class Helper {
    * its install's state proven now and said to it, and its link opened by the helper once it
    * is ready for the link's frames.
    */
-  #start(user: User): void {
+  #start(user: User): string | null {
     const held = this.held(user.account.uid);
-    if (held === null || user.runner !== null) {
-      return;
+    if (held === null) {
+      return "this computer is not paired";
     }
-    const install: InstallState = this.prove().state;
+    if (user.runner !== null) {
+      return null;
+    }
+    const proof = this.prove();
+    if (proof.state !== "proven") {
+      return `the protected install is ${proof.state}: ${proof.why}`;
+    }
+    const install: InstallState = proof.state;
     const { uid, gid, home, name } = user.account;
     const runner = spawn(join(this.#o.root, PROVEN.runtime),
                          [join(this.#o.root, PROVEN.runner)], {
@@ -337,27 +369,35 @@ export class Helper {
         this.#stop(user);
       }
     });
+    return null;
   }
 
   /**
-   * One of the runner's calls sent on, to the doors' origins alone, the key put in where the
-   * runner put `KEY_STAND_IN`, and the report vouched for: its install the helper's proof at
-   * the runner's start, and no tier from an install not proven. Its answer streamed down.
+   * One of the runner's calls sent on if it is one of the device's own (`deviceCall`), the key
+   * put in where the runner put `KEY_STAND_IN`, and the report vouched for: its install the
+   * helper's proof at the runner's start. Its answer streamed down; a redirect is not followed.
    */
   async #send(call: Call, key: string, install: InstallState,
               down: (message: Down) => void): Promise<void> {
     try {
-      if (![ORIGIN, EGRESS_ORIGIN].some((origin) => call.url.startsWith(`${origin}/`))) {
-        throw new Error(`the helper sends a runner's calls to the doors alone, not ${call.url}`);
+      const kind = deviceCall(call.method, call.url);
+      if (kind === null) {
+        throw new Error(`the helper sends only the device's own calls, not ${call.method} ` +
+                        call.url);
       }
       const headers = Object.fromEntries(Object.entries(call.headers)
         .map(([name, value]) => [name, value.split(KEY_STAND_IN).join(key)]));
       let body = call.body === null ? null : Buffer.from(call.body, "base64");
-      if (call.url === `${ORIGIN}${DEVICE_REPORT_PATH}` && body !== null) {
-        body = Buffer.from(JSON.stringify(vouched(JSON.parse(body.toString("utf8")), install)));
+      if (kind === "report") {
+        const report: unknown = JSON.parse(body?.toString("utf8") ?? "null");
+        if (typeof report !== "object" || report === null || Array.isArray(report)) {
+          throw new Error("a device's report is a JSON object");
+        }
+        body = Buffer.from(JSON.stringify(vouched(report as Record<string, unknown>, install)));
       }
+      // Never followed: a redirect would carry the key's header wherever it led.
       const answer = await (this.#o.fetch ?? fetch)(call.url, {
-        method: call.method, headers, redirect: call.redirect, ...body === null ? {} : { body } });
+        method: call.method, headers, redirect: "manual", ...body === null ? {} : { body } });
       down({ type: "head", id: call.id, status: answer.status,
              headers: [...answer.headers.entries()] });
       if (answer.body !== null) {

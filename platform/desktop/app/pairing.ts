@@ -84,7 +84,9 @@ export type PairingView =
       /** Whether the account signed in is known to have this computer: its Unpair is shown. */
       readonly mine: boolean;
       /** Where its protected install stands (`InstallState`): only `proven` holds rules. */
-      readonly install: InstallState };
+      readonly install: InstallState;
+      /** Whether it takes runs at all (`DeviceStore` `runsHere`). */
+      readonly runs: boolean };
 
 /** The systems the doors name (`DEVICE_OSES`), by Node's name for them. */
 const SYSTEMS: Readonly<Record<string, string>> = Object.freeze({
@@ -175,7 +177,7 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
       const { device, link, sealed: kept, mine } = this.#paired;
       return { state: "paired", name: device.name, kept, link: link.state,
                mine: mine !== null && mine === this.#owner.signIns,
-               install: this.#store.install() };
+               install: this.#store.install(), runs: this.#store.runsHere() };
     }
     if (this.#asked !== null) {
       return { state: "pairing", user_code: this.#asked.user_code,

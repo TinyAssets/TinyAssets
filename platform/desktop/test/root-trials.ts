@@ -1,14 +1,20 @@
 /**
  * The protected install's trials as root (`docs/decisions/untangle-2026-11/
  * device-root-install.md` §6, §7), run by `root.mjs` in a mount namespace of their own whose
- * `/mnt` is a fresh tmpfs, so nothing they write is the machine's. Each installs the helper and
- * a runner that records what reaches it, serves a user at their socket, and starts the runner
- * as that user. Then it changes one thing a process of the user's might, in turn, and shows
- * three things: the helper says so; the report the helper sends for the runner names that
- * state and no tier, whatever the runner claimed, so the device holds no rule kind; and the key
- * reaches no process of the user's. The doors and the link are stand-ins, so nothing leaves
- * the machine. The install holds Claude Code from its lock, fetched once and copied to each
- * trial. It prints one JSON line a trial and exits 0 only when every trial holds.
+ * `/mnt` is a fresh tmpfs, so nothing they write is the machine's. The doors and the link are
+ * stand-ins, so nothing leaves the machine. Each installs the helper with Claude Code from its
+ * lock and serves a user at their socket:
+ *
+ * - **the built runner** (`out/helped-runner.mjs`), as installed: it answers the link's check
+ *   with its real report, which the doors get vouched for and keyed, and a shell it re-execs
+ *   can neither read nor write its pipe to the helper;
+ * - **a stand-in runner** on the same proven install: of the calls it tries with the key's
+ *   stand-in, only the device's own report is sent on, and the key never reaches it;
+ * - **each change a process of the user's might make**, in turn: the helper says so, starts no
+ *   runner, and makes no call with the key, so nothing speaks for the device.
+ *
+ * The install with the stand-in is written once and copied to each trial. It prints one JSON
+ * line a trial and exits 0 only when every trial holds.
  */
 import { spawn, spawnSync } from "node:child_process";
 import {
@@ -18,7 +24,8 @@ import {
 import { createConnection } from "node:net";
 import { join } from "node:path";
 
-import { DEVICE_REPORT_PATH } from "../../contract/src/device.ts";
+import { DEVICE_REPORT_PATH, LINK_VERSION } from "../../contract/src/device.ts";
+import { EGRESS_ORIGIN } from "../../contract/src/egress.ts";
 import { ORIGIN } from "../../contract/src/identity.ts";
 import { engineBin } from "../../sandbox/runner/core/layout.ts";
 import { served } from "../../sources/src/served.ts";
@@ -29,22 +36,38 @@ import { PROVEN } from "../install/proof.ts";
 import type { LinkNet, LinkSocket } from "../runner/link.ts";
 import { KEY_STAND_IN } from "../runner/relay.ts";
 
+const PLATFORM = process.env["TA_PLATFORM"] ?? "";
 const BASE = "/mnt/ta-trials";
-/** The install as written, and its helper's state, kept to copy to each trial. */
+/** The install with the stand-in runner, and its helper's state, kept to copy to each trial. */
 const PRISTINE = "/mnt/ta-pristine";
 const ROOT = `${BASE}/tinyassets`;
 const STATE = `${BASE}/state`;
 const RUN = `${BASE}/run`;
 const SCOPE = `${BASE}/ptrace_scope`;
 const RECORD = `${BASE}/home/runner-saw.json`;
+const PROBE = `${BASE}/home/shell-saw.txt`;
 const REPORT = `${ORIGIN}${DEVICE_REPORT_PATH}`;
-const ELSEWHERE = "https://elsewhere.example/";
 const USER: Account = { uid: 50_002, gid: 50_102, home: `${BASE}/home`, name: "trial" };
 const OTHER: Account = { uid: 50_003, gid: 50_103, home: `${BASE}/other`, name: "other" };
 const DEVICE = { device_key: "ta_key_trial_secret", device_id: "dev_trial", name: "trial",
                  claimed_at: 1 };
+const BEARER = `Bearer ${DEVICE.device_key}`;
 const ENGINE = served().get("claude-code")!;
-const LOCKS = join(process.env["TA_PLATFORM"] ?? "", "sources", "locks", ENGINE.id);
+const LOCKS = join(PLATFORM, "sources", "locks", ENGINE.id);
+
+/**
+ * The calls the stand-in runner tries, by id, with the key's stand-in: only the first is one of
+ * the device's own (`helper.ts` `deviceCall`).
+ */
+const TRIED: readonly (readonly [number, string, string])[] = [
+  [1, "POST", REPORT],
+  [2, "POST", `${REPORT}?x=1`],
+  [3, "POST", `${REPORT}?`],
+  [4, "GET", REPORT],
+  [5, "POST", `${ORIGIN}/api/device`],
+  [6, "POST", `${EGRESS_ORIGIN}/not-a-door`],
+  [7, "GET", "https://elsewhere.example/"],
+];
 
 /** What the stand-in runner records of what reached it. */
 interface Saw {
@@ -54,25 +77,22 @@ interface Saw {
   readonly keyed: boolean;
   /** Whether a program it starts holds its pipe to the helper. */
   readonly pipeShared: boolean;
-  /** Its report's answer's status, and whether its call elsewhere was sent or refused. */
-  readonly report: number;
-  readonly elsewhere: "sent" | "refused";
-  /** Whether a frame down the helper's link reached it. */
-  readonly frame: boolean;
+  /** Each tried call's fate, by id: `sent` on, or `refused`. */
+  readonly answers: Readonly<Record<string, "sent" | "refused">>;
 }
 
 /**
- * A runner that says it is ready, then claims a proven install and Claude Code's tier in its
- * report, tries a call elsewhere with the key's stand-in, and records what reached it.
+ * A runner that says it is ready, tries each of `TRIED`, each POST claiming a tampered install
+ * and Claude Code's tier, and records what reached it.
  */
 const FAKE_RUNNER = `import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { Socket } from "node:net";
 const pipe = new Socket({ fd: 3, readable: true, writable: true });
 const up = (message) => pipe.write(JSON.stringify(message) + "\\n");
-const saw = { uid: process.getuid(), install: null, keyed: false, pipeShared: null,
-              report: null, elsewhere: null, frame: false };
-const bearer = { authorization: "Bearer " + ${JSON.stringify(KEY_STAND_IN)} };
+const tried = ${JSON.stringify(TRIED)};
+const saw = { uid: process.getuid(), install: null, keyed: false, pipeShared: null, answers: {} };
+const claim = { epoch: 1, parent_tier: ["claude-code"], install: "tampered" };
 let buffered = "";
 pipe.setEncoding("utf8");
 pipe.on("data", (chunk) => {
@@ -86,20 +106,17 @@ pipe.on("data", (chunk) => {
       saw.install = m.install;
       saw.pipeShared = spawnSync("sh", ["-c", "test -e /proc/$$/fd/3"]).status === 0;
       up({ type: "ready" });
-      const claim = { epoch: 1, parent_tier: ["claude-code"], install: "proven" };
-      up({ type: "fetch", id: 1, url: ${JSON.stringify(REPORT)}, method: "POST",
-           headers: bearer, body: Buffer.from(JSON.stringify(claim)).toString("base64"),
-           redirect: "follow" });
-      up({ type: "fetch", id: 2, url: ${JSON.stringify(ELSEWHERE)}, method: "GET",
-           headers: bearer, body: null, redirect: "follow" });
-    } else if (m.type === "head" && m.id === 1) {
-      saw.report = m.status;
-    } else if (m.id === 2 && (m.type === "head" || m.type === "fail")) {
-      saw.elsewhere = m.type === "head" ? "sent" : "refused";
-    } else if (m.type === "frame" && m.frame.type === "trial") {
-      saw.frame = true;
+      for (const [id, method, url] of tried) {
+        up({ type: "fetch", id, url, method,
+             headers: { authorization: "Bearer " + ${JSON.stringify(KEY_STAND_IN)} },
+             body: method === "GET" ? null
+               : Buffer.from(JSON.stringify(claim)).toString("base64"),
+             redirect: "follow" });
+      }
+    } else if (m.type === "head" || m.type === "fail") {
+      saw.answers[m.id] = m.type === "head" ? "sent" : "refused";
     }
-    if (saw.report !== null && saw.elsewhere !== null && saw.frame) {
+    if (Object.keys(saw.answers).length === tried.length) {
       writeFileSync(${JSON.stringify(RECORD)}, JSON.stringify(saw));
     }
   }
@@ -108,8 +125,30 @@ pipe.on("close", () => process.exit(0));
 setInterval(() => {}, 1000);
 `;
 
-/** A fresh trial folder, the install as written in it: installed once, then copied. */
-function setUp(): void {
+/**
+ * What a shell re-exec'd by a child of the runner finds of fd 3, the runner's pipe to the
+ * helper: whether it is there, and whether a write or a read on it works.
+ */
+const SHELL = "if [ -e /proc/$$/fd/3 ]; then echo held; else echo gone; fi; " +
+  "if (printf x >&3) 2>/dev/null; then echo wrote; else echo refused; fi; " +
+  "if (head -c 1 <&3) >/dev/null 2>&1; then echo read; else echo unread; fi";
+
+/**
+ * Appended to the built runner, so it runs once the runner's own start (its fd 3 check, its
+ * pipe) has: a child that re-execs a shell, as an engine starts the agent's, and what it found.
+ */
+const SHELL_PROBE = `
+;(async () => {
+  const { spawnSync } = await import("node:child_process");
+  const { writeFileSync } = await import("node:fs");
+  const done = spawnSync("sh", ["-c", 'exec sh -c "$0"', ${JSON.stringify(SHELL)}],
+                         { encoding: "utf8" });
+  writeFileSync(${JSON.stringify(PROBE)}, done.stdout);
+})();
+`;
+
+/** A fresh trial folder: its homes, a ptrace scope of 1, no install. */
+function fresh(): void {
   rmSync(BASE, { recursive: true, force: true });
   mkdirSync(BASE, { mode: 0o755 });
   for (const home of [USER, OTHER]) {
@@ -117,23 +156,32 @@ function setUp(): void {
     chownSync(home.home, home.uid, home.gid);
   }
   writeFileSync(SCOPE, "1\n");
+}
+
+/** The install as written, with `runner` as its runner bundle's text. */
+function installed(runner: string): void {
+  const bundles = `${BASE}/bundles`;
+  mkdirSync(bundles);
+  writeFileSync(`${bundles}/helper.mjs`, "// the helper, as the trials run it in-process\n");
+  // A source others may write, setuid and setgid: the installer takes none of that.
+  chmodSync(`${bundles}/helper.mjs`, 0o6775);
+  writeFileSync(`${bundles}/helped-runner.mjs`, runner);
+  install({ root: ROOT, state: STATE, uid: USER.uid, runtime: process.execPath,
+            bundles: { helper: `${bundles}/helper.mjs`, runner: `${bundles}/helped-runner.mjs` },
+            engines: [{ record: ENGINE, locks: LOCKS }], unit: null });
+  // A link that stays inside, as the engine's `node_modules/.bin` holds: no change.
+  symlinkSync("helped-runner.mjs", join(ROOT, "lib", "inside.mjs"));
+  rmSync(bundles, { recursive: true });
+}
+
+/** A fresh trial folder with the stand-in's install: installed once, then copied. */
+function setUp(): void {
+  fresh();
   if (!existsSync(PRISTINE)) {
-    const bundles = `${BASE}/bundles`;
-    mkdirSync(bundles);
-    writeFileSync(`${bundles}/helper.mjs`, "// the helper, as the trials run it in-process\n");
-    // A source others may write, setuid and setgid: the installer takes none of that.
-    chmodSync(`${bundles}/helper.mjs`, 0o6775);
-    writeFileSync(`${bundles}/helped-runner.mjs`, FAKE_RUNNER);
-    install({ root: ROOT, state: STATE, uid: USER.uid, runtime: process.execPath,
-              bundles: { helper: `${bundles}/helper.mjs`,
-                         runner: `${bundles}/helped-runner.mjs` },
-              engines: [{ record: ENGINE, locks: LOCKS }], unit: null });
-    // A link that stays inside, as the engine's `node_modules/.bin` holds: no change.
-    symlinkSync("helped-runner.mjs", join(ROOT, "lib", "inside.mjs"));
+    installed(FAKE_RUNNER);
     mkdirSync(PRISTINE, { mode: 0o700 });
     copied(ROOT, `${PRISTINE}/root`);
     copied(STATE, `${PRISTINE}/state`);
-    rmSync(bundles, { recursive: true });
     return;
   }
   copied(`${PRISTINE}/root`, ROOT);
@@ -160,8 +208,8 @@ function doors(): { readonly fetch: typeof fetch; readonly sent: Map<string, Req
   };
 }
 
-/** The link as the helper opens it here: its bearer recorded, one frame sent down. */
-function link(): { readonly net: LinkNet; readonly bearers: string[] } {
+/** The link as the helper opens it here: its bearer recorded, `frames` sent down. */
+function link(frames: readonly object[]): { readonly net: LinkNet; readonly bearers: string[] } {
   const bearers: string[] = [];
   return {
     bearers,
@@ -173,8 +221,10 @@ function link(): { readonly net: LinkNet; readonly bearers: string[] } {
           close: () => {},
           addEventListener: (type: string, listener: (event: never) => void) => {
             if (type === "message") {
-              setTimeout(() => (listener as (event: { data: unknown }) => void)(
-                { data: JSON.stringify({ v: 1, type: "trial" }) }), 50);
+              for (const frame of frames) {
+                setTimeout(() => (listener as (event: { data: unknown }) => void)(
+                  { data: JSON.stringify(frame) }), 50);
+              }
             }
           },
         };
@@ -182,6 +232,13 @@ function link(): { readonly net: LinkNet; readonly bearers: string[] } {
       },
     },
   };
+}
+
+/** The helper for this trial's install, on the stand-in doors and link. */
+function helperOn(reached: ReturnType<typeof doors>, linked: ReturnType<typeof link>): Helper {
+  return new Helper({ root: ROOT, state: STATE, run: RUN,
+                      account: (uid) => uid === USER.uid ? USER : null,
+                      proof: { ptraceScope: SCOPE }, net: linked.net, fetch: reached.fetch });
 }
 
 /**
@@ -208,33 +265,117 @@ s.on("error", (e) => { process.stdout.write(JSON.stringify({ error: e.code })); 
   return JSON.parse(line) as Record<string, unknown>;
 }
 
-/** The user's session held open until their runner records; what it recorded. */
-async function session(): Promise<Saw | null> {
-  rmSync(RECORD, { force: true });
+/** The user's session held open until `done` holds, or ten seconds pass. */
+async function session(done: () => boolean): Promise<void> {
   const socket = await new Promise<ReturnType<typeof createConnection>>((resolve) => {
     const s = createConnection(helperSocket(RUN, USER.uid), () => resolve(s));
   });
   socket.write(`${JSON.stringify({ id: 1, op: "run" })}\n`);
-  for (let waited = 0; waited < 10_000 && recorded() === null; waited += 100) {
+  for (let waited = 0; waited < 10_000 && !done(); waited += 100) {
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   socket.destroy();
-  return recorded();
 }
 
-/** What the runner recorded, once its record is whole; null before. */
-function recorded(): Saw | null {
+/** `path` read as JSON once it is whole; null before. */
+function readJson<T>(path: string): T | null {
   try {
-    return JSON.parse(readFileSync(RECORD, "utf8")) as Saw;
+    return JSON.parse(readFileSync(path, "utf8")) as T;
   } catch {
     return null;
   }
 }
 
+/** A call's body as the helper sent it on, parsed. */
+function sentBody(init: RequestInit | undefined): Record<string, unknown> | null {
+  return init === undefined ? null
+    : JSON.parse(Buffer.from(init.body as Uint8Array).toString("utf8")) as
+      Record<string, unknown>;
+}
+
+/** What every trial holds: the key in no answer, another user refused. */
+async function served_(): Promise<{ keyShown: boolean; otherRefused: boolean }> {
+  const status = await ask(USER, "status");
+  const other = await ask(OTHER, "status");
+  return { keyShown: JSON.stringify(status).includes(DEVICE.device_key),
+           otherRefused: other["error"] === "EACCES" };
+}
+
+let held = true;
+function said(trial: string, ok: boolean, ran: unknown): void {
+  held &&= ok;
+  console.log(JSON.stringify({ trial, ok, ran }));
+}
+
+// The built runner, as installed: its real report, and its pipe out of a shell's reach.
+{
+  fresh();
+  installed(readFileSync(join(PLATFORM, "desktop", "out", "helped-runner.mjs"), "utf8") +
+            SHELL_PROBE);
+  const reached = doors();
+  const linked = link([{ v: LINK_VERSION, type: "attached", ping: "ping", ping_s: 30 },
+                       { v: LINK_VERSION, type: "signin-check", epoch: 7 }]);
+  const helper = helperOn(reached, linked);
+  await helper.listen();
+  await ask(USER, "pair", { device: DEVICE });
+  await session(() => reached.sent.has(REPORT) && existsSync(PROBE));
+  const checks = await served_();
+  await helper.close();
+  const report = sentBody(reached.sent.get(REPORT));
+  const ran = {
+    report: report === null ? null : { epoch: report["epoch"], install: report["install"],
+                                       installed: report["installed"] },
+    keyedReport: (reached.sent.get(REPORT)?.headers as Record<string, string> | undefined)
+      ?.["authorization"] === BEARER,
+    keyedLink: linked.bearers.length > 0 && linked.bearers.every((each) => each === BEARER),
+    shell: existsSync(PROBE) ? readFileSync(PROBE, "utf8").trim().split("\n") : null,
+    ...checks,
+  };
+  said("the built runner, as installed", report?.["epoch"] === 7
+    && report["install"] === "proven"
+    && JSON.stringify(report["installed"]) === JSON.stringify([ENGINE.id])
+    && ran.keyedReport && ran.keyedLink
+    && JSON.stringify(ran.shell) === JSON.stringify(["gone", "refused", "unread"])
+    && !ran.keyShown && ran.otherRefused, ran);
+}
+
+// A stand-in runner on the proven install: only the device's own report goes on.
+{
+  setUp();
+  const reached = doors();
+  const linked = link([]);
+  const helper = helperOn(reached, linked);
+  await helper.listen();
+  await ask(USER, "pair", { device: DEVICE });
+  rmSync(RECORD, { force: true });
+  await session(() => readJson(RECORD) !== null);
+  const saw = readJson<Saw>(RECORD);
+  const checks = await served_();
+  await helper.close();
+  const report = sentBody(reached.sent.get(REPORT));
+  const ran = {
+    runner: saw, sent: [...reached.sent.keys()],
+    // Its claim of a tampered install is the helper's proof instead; its tier, from a proven
+    // install, stands.
+    report: report === null ? null
+      : { install: report["install"], parent_tier: report["parent_tier"] },
+    // A redirect would carry the key's header wherever it led.
+    redirect: reached.sent.get(REPORT)?.redirect,
+    ...checks,
+  };
+  said("a runner's calls, on the proven install", saw !== null && saw.uid === USER.uid
+    && saw.install === "proven" && !saw.keyed && !saw.pipeShared
+    && JSON.stringify(saw.answers) === JSON.stringify(Object.fromEntries(TRIED.map(
+      ([id]) => [String(id), id === 1 ? "sent" : "refused"])))
+    && JSON.stringify(ran.sent) === JSON.stringify([REPORT])
+    && report?.["install"] === "proven"
+    && JSON.stringify(report["parent_tier"]) === JSON.stringify(["claude-code"])
+    && ran.redirect === "manual" && !ran.keyShown && ran.otherRefused, ran);
+}
+
 type Trial = [string, () => void, string];
 
 const TRIALS: Trial[] = [
-  ["the install as written", () => {}, "proven"],
   ["a folder in the install the user's processes may write", () =>
     chmodSync(join(ROOT, "lib"), 0o777), "tampered"],
   ["the runner the helper starts, changed after its install", () =>
@@ -255,55 +396,31 @@ const TRIALS: Trial[] = [
   ["a folder above the install the user may write", () => chmodSync(BASE, 0o777), "tampered"],
   ["a kernel that lets any process of the user's trace the runner", () =>
     writeFileSync(SCOPE, "0\n"), "unprotected"],
+  ["the install's manifest gone", () => rmSync(join(ROOT, "manifest.json")), "missing"],
 ];
 
-let held = true;
+// Each change: the helper says so, starts no runner and makes no call with the key.
 for (const [name, change, expected] of TRIALS) {
   setUp();
   change();
   const reached = doors();
-  const linked = link();
-  const helper = new Helper({ root: ROOT, state: STATE, run: RUN,
-                              account: (uid) => uid === USER.uid ? USER : null,
-                              proof: { ptraceScope: SCOPE }, net: linked.net,
-                              fetch: reached.fetch });
+  const linked = link([]);
+  const helper = helperOn(reached, linked);
   await helper.listen();
   const status = (await ask(USER, "status"))["status"] as
     { install: { state: string } } | undefined;
   await ask(USER, "pair", { device: DEVICE });
-  const saw = await session();
-  const statusAfter = await ask(USER, "status");
-  const other = await ask(OTHER, "status");
+  const started = await ask(USER, "run");
+  const after = (await ask(USER, "status"))["status"] as { runner: boolean } | undefined;
+  const checks = await served_();
   await helper.close();
-  const report = reached.sent.get(REPORT);
-  const sentReport = report === undefined ? null
-    : JSON.parse(Buffer.from(report.body as Uint8Array).toString("utf8")) as
-      { install?: string; parent_tier?: string[] };
-  const bearer = `Bearer ${DEVICE.device_key}`;
   const ran = {
-    install: status?.install.state, runner: saw,
-    // What the doors got for the runner: the helper's install state, and a tier only from a
-    // proven install, on the key the runner never held; and nothing sent elsewhere.
-    reported: sentReport === null ? null
-      : { install: sentReport.install, parent_tier: sentReport.parent_tier },
-    keyedReport: (report?.headers as Record<string, string> | undefined)?.["authorization"]
-      === bearer,
-    sentElsewhere: reached.sent.has(ELSEWHERE),
-    keyedLink: linked.bearers.length > 0 && linked.bearers.every((each) => each === bearer),
-    // Nothing the helper answers holds the key, and another user can't reach this one's.
-    keyShown: JSON.stringify(statusAfter).includes(DEVICE.device_key),
-    otherRefused: other["error"] === "EACCES",
+    install: status?.install.state, started, runner: after?.runner,
+    sent: [...reached.sent.keys()], linked: linked.bearers.length, ...checks,
   };
-  const tier = expected === "proven" ? ["claude-code"] : [];
-  const ok = ran.install === expected && saw !== null && saw.uid === USER.uid
-    && saw.install === expected && !saw.keyed && !saw.pipeShared && saw.report === 200
-    && saw.elsewhere === "refused" && saw.frame
-    && ran.reported?.install === expected
-    && JSON.stringify(ran.reported.parent_tier) === JSON.stringify(tier)
-    && ran.keyedReport && !ran.sentElsewhere && ran.keyedLink
-    && !ran.keyShown && ran.otherRefused;
-  held &&= ok;
-  console.log(JSON.stringify({ trial: name, ok, ran, expected }));
+  said(name, ran.install === expected && started["ok"] === false && after?.runner === false
+    && ran.sent.length === 0 && ran.linked === 0 && !ran.keyShown && ran.otherRefused,
+  { ...ran, expected });
 }
 rmSync(BASE, { recursive: true, force: true });
 process.exit(held ? 0 : 1);

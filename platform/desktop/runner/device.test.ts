@@ -37,6 +37,7 @@ import { callRun, Forwarder, relocated } from "./forwarder.ts";
 import { engineHome, policyTier } from "./signins.ts";
 import { dataFolder, deviceLayout, type DeviceLayout, deviceSystem } from "./layout.ts";
 import { type Call, KEY_STAND_IN, relayedFetch, type Up } from "./relay.ts";
+import { deviceCall } from "../helper/helper.ts";
 
 const KEY = `ta_key_${"a".repeat(16)}_${"k".repeat(43)}`;
 /** The hook program the runner carries, built as its bundle builds it. */
@@ -1003,5 +1004,29 @@ describe("the runner's calls by the protected install's helper", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     relay.down({ type: "fail", id: (sent[2] as Call).id, said: "not the doors" });
     await expect(refused).rejects.toThrow("not the doors");
+  });
+});
+
+describe("the device's own calls, as the protected install's helper reads them", () => {
+  it("are its report, by POST with no query, and the egress host's run doors, by the parsed URL",
+     () => {
+    const report = `${ORIGIN}/device/report`;
+    const run = `run_${"a".repeat(32)}`;
+    expect([
+      deviceCall("POST", report),
+      deviceCall("POST", `${EGRESS_ORIGIN}/sync/changes`),
+      // The model door's own query is the engine's.
+      deviceCall("POST", `${EGRESS_ORIGIN}/r/${run}/events?beta=true`),
+    ]).toEqual(["report", "door", "door"]);
+    for (const [method, url] of [
+      ["POST", `${report}?x=1`], ["POST", `${report}?`], ["POST", `${report}#x`],
+      ["GET", report], ["POST", `${ORIGIN}/device/report/`], ["POST", `${ORIGIN}/api/x`],
+      ["POST", `${ORIGIN}/device/x/../report`.replace("/x/..", "/%2e%2e")],
+      ["POST", `${EGRESS_ORIGIN}/not-a-door`], ["POST", `${EGRESS_ORIGIN}:8443/sync/changes`],
+      ["POST", report.replace("https://", "https://user@")],
+      ["POST", "https://elsewhere.example/device/report"], ["POST", "not a url"],
+    ]) {
+      expect(deviceCall(method!, url!), `${method} ${url}`).toBeNull();
+    }
   });
 });

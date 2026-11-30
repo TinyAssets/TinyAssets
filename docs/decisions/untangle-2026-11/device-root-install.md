@@ -311,26 +311,34 @@ device holds.
   `declined`/`approval`: Linux has no daemon to approve, and a decline leaves no install
   (`missing`).
 - **The helper** (`helper/`, `tinyassets-helper.service`) keeps each user's key root-only. It
-  proves the install at each runner start, starts the runner as the user, and holds the link
-  itself. The runner holds neither key nor link (`runner/relay.ts`):
-  - the runner's doors calls come up its own pipe with a stand-in, and the helper puts the key
-    in, to the doors' origins alone;
-  - the helper vouches for the report: the install state is its own proof, and the report names
-    no tier unless that state is `proven`;
+  proves the install at each runner start, and starts the runner as the user only from a
+  `proven` install: from any other, no runner starts and no call carries the key. It holds the
+  link itself. The runner holds neither key nor link (`runner/relay.ts`):
+  - the runner's pipe to the helper closes at every exec, which the runner checks at its start;
+  - the runner's doors calls come up that pipe with a stand-in, and the helper puts the key in
+    only for the device's own calls, read from the parsed URL: its report (`POST`, no query)
+    and the egress host's run doors. It follows no redirect;
+  - the helper vouches for the report: the install state is its own proof;
   - the owner's object holds the same rule again (`owner/src/reports.ts`), and a report that
     names no state counts as `missing`.
 - **The client check** is the kernel's, by uid: each user's socket is theirs, 0600, in a folder
   only root writes. §7's check of the client's executable waits for Electron's own files in
   the install. Until then, nothing a client asks reads the key or speaks for the device.
-- **Shown in CI's root tier** (`desktop/test/root.mjs`, in the desktop app's leg): Claude Code
-  is installed from its lock, then each tamper is tried in turn, and each fails safe, with no
-  tier in the report the doors get:
-  - a user-writable folder in the install or above it;
-  - a changed runner, or a changed engine entry;
-  - a file the user owns, or one that is setuid;
-  - the install swapped for a copy the user owns;
-  - a link out of the install;
-  - ptrace scope 0.
+- **Shown in CI's root tier** (`desktop/test/root.mjs`, in the desktop app's leg), with Claude
+  Code installed from its lock:
+  - **the built runner** answers the link's check with its real report, which the doors get
+    vouched for and keyed; a shell re-exec'd by its child can neither read nor write its pipe;
+  - **a stand-in runner** on the proven install tries seven calls with the key's stand-in, and
+    only the device's own report goes on: not its path with a query, another method, another
+    path on either host, or another origin;
+  - **each tamper**, tried in turn, starts no runner and makes no call with the key:
+    - a user-writable folder in the install or above it;
+    - a changed runner, or a changed engine entry;
+    - a file the user owns, or one that is setuid;
+    - the install swapped for a copy the user owns;
+    - a link out of the install;
+    - ptrace scope 0;
+    - the manifest gone.
 
   In every trial, the key reaches no process of the user's, and another user's connection is
   refused.

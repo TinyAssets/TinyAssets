@@ -126,9 +126,14 @@ function computer({ device }, signedIn) {
           "arguments or configuration then start. Runs with any rules or hooks go to your " +
           "sandbox instead where a Claude Code policy of this computer's own, or a Team or " +
           "Enterprise plan's, could switch them off.")
-        : [h("p", { class: "muted" }, `Your rules aren't held on this computer: ${
-             UNPROTECTED[device.install] ?? UNPROTECTED.missing} So runs with rules or ` +
-           "hooks go to your sandbox, and runs with neither still run here."),
+        : [device.runs
+             ? h("p", { class: "muted" }, `Your rules aren't held on this computer: ${
+                 UNPROTECTED[device.install] ?? UNPROTECTED.missing} So runs with rules or ` +
+               "hooks go to your sandbox, and runs with neither still run here.")
+             // The protected copy's helper starts no runner from a copy it can't prove.
+             : h("p", { class: "muted" }, `This computer takes no runs now: ${
+                 UNPROTECTED[device.install] ?? UNPROTECTED.missing} So your runs go to your ` +
+               "sandbox."),
            device.installable
              ? act("Install the protected copy", () => window.tinyassets.install()) : null],
       device.kept ? null : h("p", { class: "muted" }, "Your keychain has not kept this " +
