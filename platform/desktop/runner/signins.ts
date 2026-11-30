@@ -35,8 +35,31 @@ export function engineHome(layout: DeviceLayout, rec: Served): string {
   return home;
 }
 
+/** Each engine's login status here, by its record's own check (`loginStatus`). */
+export type Statuses = (rec: Served) => Promise<Record<string, unknown> | null>;
+
+/** `layout`'s login statuses, each engine's check run once however often it is asked. */
+export function statusesOnce(layout: DeviceLayout): Statuses {
+  const asked = new Map<string, Promise<Record<string, unknown> | null>>();
+  return (rec) => {
+    let status = asked.get(rec.id);
+    if (status === undefined) {
+      status = loginStatus(layout, rec);
+      asked.set(rec.id, status);
+    }
+    return status;
+  };
+}
+
+/** Whether `status` matches the record's own `status_equals` (none: any answer does). */
+function statusMatches(rec: Served, status: Record<string, unknown>): boolean {
+  return Object.entries(rec.cli.login?.status_equals ?? {})
+    .every(([key, value]) => status[key] === value);
+}
+
 /** Whether `rec`'s CLI here says it is signed in, by its record's own check. */
-export async function signedIn(layout: DeviceLayout, rec: Served): Promise<boolean> {
+export async function signedIn(layout: DeviceLayout, rec: Served,
+                               status: Statuses = statusesOnce(layout)): Promise<boolean> {
   const login = rec.cli.login;
   if (login === undefined || !existsSync(layout.bin(rec))) {
     return false;
@@ -48,10 +71,8 @@ export async function signedIn(layout: DeviceLayout, rec: Served): Promise<boole
       return safeRead(home, join(home, rel))?.toString("utf8") ?? null;
     });
   }
-  const status = await loginStatus(layout, rec);
-  const equals = login.status_equals;
-  return status !== null && (equals === undefined
-    || Object.entries(equals).every(([key, value]) => status[key] === value));
+  const answer = await status(rec);
+  return answer !== null && statusMatches(rec, answer);
 }
 
 /**
@@ -94,21 +115,30 @@ export function installed(layout: DeviceLayout): string[] {
  * machine's own (`admin_sources`, by `system`) sets it aside; and its sign-in here, by the
  * record's own status check, is one no server-managed policy reaches (`policy.signin`).
  * A source that says it merges (`merge`, a JSON file's own key) leaves the tier; any other
- * source there, or one that can't be read, sets it aside, as does a sign-in whose plan is
- * another, unknown, or names a key: a device that can't tell holds none
- * (`device-managed-settings.md` §3, `device-managed-settings.md` §9).
+ * source there, or one that can't be read, sets it aside, as does a sign-in that doesn't match
+ * the record's `status_equals`, whose plan is another or unknown, or that names a key, and a
+ * status check that throws: a device that can't tell holds none
+ * (`device-managed-settings.md` §3, `device-managed-settings.md` §9). It covers only runs on
+ * the sign-ins `policy.signin.credentials` names (`tierCovers`).
  */
 export async function policyTier(
   system: DeviceSystem, layout: DeviceLayout,
   there: (path: string) => string | "folder" | null = sourceAt,
-  status: (rec: Served) => Promise<Record<string, unknown> | null> =
-    (rec) => loginStatus(layout, rec)): Promise<string[]> {
+  status: Statuses = statusesOnce(layout)): Promise<string[]> {
   const held: string[] = [];
   for (const rec of served().values()) {
     const decide = rec.cli.decide;
     const policy = "unsupported" in decide ? undefined : decide.device?.policy;
-    if (policy !== undefined && noAdminSource(policy, system, there)
-        && unreached(policy.signin, await status(rec))) {
+    if (policy === undefined || !noAdminSource(policy, system, there)) {
+      continue;
+    }
+    let answer: Record<string, unknown> | null = null;
+    try {
+      answer = await status(rec);
+    } catch (error) {
+      console.error(`the ${rec.id} sign-in check failed here: its tier is not held`, error);
+    }
+    if (answer !== null && statusMatches(rec, answer) && unreached(policy.signin, answer)) {
       held.push(rec.id);
     }
   }
@@ -117,9 +147,9 @@ export async function policyTier(
 
 /** Whether a sign-in's status is one no server-managed policy reaches (`policy.signin`). */
 function unreached(signin: NonNullable<DevicePlacement["policy"]>["signin"],
-                   status: Record<string, unknown> | null): boolean {
-  const plan = status?.[signin.key];
-  return status !== null && typeof plan === "string" && signin.plans.includes(plan)
+                   status: Record<string, unknown>): boolean {
+  const plan = status[signin.key];
+  return typeof plan === "string" && signin.plans.includes(plan)
     && signin.absent.every((key) => status[key] === undefined || status[key] === null);
 }
 
@@ -157,12 +187,13 @@ function sourceAt(path: string): string | "folder" | null {
 }
 
 /** Every signing engine's sign-in here, in the records' order; a check that fails is out. */
-export async function signins(layout: DeviceLayout): Promise<Signin[]> {
+export async function signins(layout: DeviceLayout,
+                              status: Statuses = statusesOnce(layout)): Promise<Signin[]> {
   const found: Signin[] = [];
   for (const rec of [...served().values()].filter(signsIn)) {
     let signed = false;
     try {
-      signed = await signedIn(layout, rec);
+      signed = await signedIn(layout, rec, status);
     } catch (error) {
       console.error(`the ${rec.id} sign-in check failed here`, error);
     }

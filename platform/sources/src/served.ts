@@ -8,6 +8,7 @@
  */
 import { bundledSources } from "./catalog";
 import type { HookKind } from "../../contract/src/acts";
+import type { CredentialKind } from "../../contract/src/sandbox";
 import type {
   CliSpec, Decide, DefinitionHooks, Install, LoginSpec, SourceRecord,
 } from "./schema";
@@ -87,6 +88,18 @@ export function engineHosts(engine: string): string[] {
  * (`policyTier`): an admin source there, or a server-managed one its sign-in may draw, can
  * turn the placement's hook off (`device-managed-settings.md` §9).
  */
+/**
+ * Whether a device's reported policy tier (`reported`, its report's `parent_tier` naming the
+ * engine) covers a run on `credential`: only the sign-ins the record's `policy.signin` names,
+ * since a key reaches a server-managed policy the device's own sign-in check never sees
+ * (`device-managed-settings.md` §9).
+ */
+export function tierCovers(spec: Decide | DefinitionHooks, credential: CredentialKind,
+                           reported: boolean): boolean {
+  return reported && !("unsupported" in spec)
+    && (spec.device?.policy?.signin.credentials.includes(credential) ?? false);
+}
+
 export function placesAt(spec: Decide | DefinitionHooks, place: "device" | "sandbox",
                          kinds: readonly HookKind[] = [], policyTier = false): boolean {
   if ("unsupported" in spec) {

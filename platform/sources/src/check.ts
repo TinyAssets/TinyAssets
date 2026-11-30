@@ -1459,7 +1459,12 @@ function devicePolicy(check: ReturnType<typeof checker>, value: unknown, what: s
   check.text(merge["key"], DOTTED, `${what}.merge.key`);
   check.text(merge["value"], REASON, `${what}.merge.value`);
   const signin = check.keys(fields["signin"], `${what}.signin`,
-                            ["key", "plans", "absent", "why", "cite", "read"]);
+                            ["credentials", "key", "plans", "absent", "why", "cite", "read"]);
+  const covered = check.strings(signin["credentials"], `${what}.signin.credentials`,
+                                /^vendor_login$/, 1) as CredentialKind[];
+  if (covered.length === 0) {
+    check.fail(`${what}.signin.credentials names the device's own sign-in, the one it covers`);
+  }
   check.text(signin["key"], DOTTED, `${what}.signin.key`);
   const plans = check.strings(signin["plans"], `${what}.signin.plans`, DOTTED, 8);
   const absent = check.strings(signin["absent"], `${what}.signin.absent`, DOTTED, 8);
@@ -1476,7 +1481,8 @@ function devicePolicy(check: ReturnType<typeof checker>, value: unknown, what: s
     flag, settings: Object.freeze({ ...settings as Record<string, unknown> }),
     holds: Object.freeze([...holds as HookKind[]]), admin_sources: Object.freeze(paths),
     merge: Object.freeze({ key: merge["key"] as string, value: merge["value"] as string }),
-    signin: Object.freeze({ key: signin["key"] as string, plans: Object.freeze([...plans]),
+    signin: Object.freeze({ credentials: Object.freeze([...covered]),
+                            key: signin["key"] as string, plans: Object.freeze([...plans]),
                             absent: Object.freeze([...absent]), why: signin["why"] as string,
                             cite: signin["cite"] as string, read: signin["read"] as string }),
     why: fields["why"] as string, cite: fields["cite"] as string, read: fields["read"] as string,

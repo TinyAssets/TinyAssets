@@ -202,11 +202,13 @@ export interface DevicePlacement {
     readonly admin_sources: Readonly<Record<"darwin" | "linux", readonly string[]>>;
     readonly merge: { readonly key: string; readonly value: string };
     /**
-     * The sign-ins no server-managed policy can reach, by the record's own login status check
-     * (`login.status_argv`): its `key` names one of `plans`, and it names none of `absent`. Any
-     * other answer, or none, holds nothing there.
+     * The runs and sign-ins no server-managed policy can reach: a run on one of `credentials`
+     * (the device's own sign-in, never a key), whose sign-in there, by the record's own login
+     * status check (`login.status_argv`), matches its `status_equals`, names one of `plans` by
+     * `key`, and names none of `absent`. Any other run, answer, or none, holds nothing there.
      */
-    readonly signin: { readonly key: string; readonly plans: readonly string[];
+    readonly signin: { readonly credentials: readonly CredentialKind[];
+                       readonly key: string; readonly plans: readonly string[];
                        readonly absent: readonly string[]; readonly why: string;
                        readonly cite: string; readonly read: string };
     readonly why: string;

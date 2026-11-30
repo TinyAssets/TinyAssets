@@ -192,9 +192,16 @@ Fixed:
 
 - `policyTier` names an engine only where no admin source of the machine's own sets its tier
   aside **and** its sign-in, by the record's own status check (`claude auth status`), is one
-  no server-managed policy reaches: the record's `policy.signin`, `subscriptionType` `pro` or
-  `max` and no `apiKeySource`. A Team, Enterprise or unknown plan, a key, a failed check or a
-  malformed answer leaves it out.
+  no server-managed policy reaches: the record's `policy.signin`. The status must match the
+  record's `status_equals` (`authMethod: "claude.ai"`), name `subscriptionType` `pro` or
+  `max`, and name no `apiKeySource`. A Team, Enterprise or unknown plan, another auth method,
+  a key, a failed or throwing check, or a malformed answer leaves it out. Each report runs
+  the check once, for the sign-in and the tier alike.
+- The tier covers only a run on the sign-ins `policy.signin.credentials` names
+  (`vendor_login`), since a key run signs in with the key, which [M2] lists as eligible and
+  the device's own status check never sees (review 6110019295). A key run with rules or the
+  agent's own hooks goes on to the sandbox. Both the owner (`carriedAt`, `tierCovers`) and
+  the runner's start check it.
 - `admin_sources` gains the managed directory's own `.claude` (`/etc/claude-code/.claude`,
   `/Library/Application Support/ClaudeCode/.claude`). The binary loads its skills, agents and
   commands as policy, outside the decide hook.
@@ -204,6 +211,22 @@ Fixed:
   and refuses a hooked run where it doesn't hold (`device_hooks_owed`).
 - The owner reads an absent `parent_tier` as none, and refuses a malformed one whole.
 
+**A run already going when the tier stops holding** (review 6110019295) is stopped:
+
+- **Server-managed settings can't land mid-run for a covered run.** It runs on a `claude.ai`
+  Pro or Max login, which is never eligible. The fetch, at startup and at the hourly poll
+  ([M2], Fetch and caching behavior), happens only for an eligible session (`Se`). The cache
+  is read only while eligible (`USn`).
+- **What could change mid-run is the machine's own policy sources and the sign-in itself:**
+  - Each `admin_sources` path, the managed `.claude` among them, joins a hooked run's fence
+    (`fencedPaths`). A path whose folder isn't there yet is watched from the nearest folder
+    above it, as a missing fenced file already was from its own folder. Each change watches
+    again, so a folder made since is watched in turn. A watch that can't be added stops the
+    run.
+  - The sign-in's files (the record's `secret_paths`) are fenced too. They change in a run's
+    ordinary course, at a token's refresh, so each change is judged again by the same check
+    (`Recheck`): the run stops only when its tier no longer covers it, for a switched login
+    or plan, or when the check throws.
 ## The design this points to, and the founder's choice if it comes to that
 
 1. **Probe the parent tier first.** If `--managed-settings` holds the three switches at 2.1.309,

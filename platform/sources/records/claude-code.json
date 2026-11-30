@@ -333,6 +333,9 @@
               "value": "merge"
             },
             "signin": {
+              "credentials": [
+                "vendor_login"
+              ],
               "key": "subscriptionType",
               "plans": [
                 "pro",
@@ -341,7 +344,7 @@
               "absent": [
                 "apiKeySource"
               ],
-              "why": "server-managed settings are an admin source above this tier, so under the default first-wins it is dropped, and they may arrive mid-run; Claude Code 2.1.309 fetches them only for an eligible sign-in, and a claude.ai login on another plan than team or enterprise with no API key is not (Se: ineligibleReason unsupported_subscription; its cache is read only when eligible, USn), so claude auth status's subscriptionType and apiKeySource tell; a Team, Enterprise or unknown plan, or a key, holds nothing",
+              "why": "server-managed settings are an admin source above this tier, dropping it under first-wins; 2.1.309 fetches them, at start and hourly, only for an eligible sign-in, and a claude.ai login on a plan other than team or enterprise with no API key is not one (Se: unsupported_subscription; the cache is read only when eligible, USn), so a run on the device's own claude.ai pro or max login draws none, at its start or mid-run; a key run, another plan, an unknown one or another auth method holds nothing",
               "cite": "https://code.claude.com/docs/en/server-managed-settings",
               "read": "2026-11-30"
             },
@@ -436,6 +439,9 @@
             "value": "merge"
           },
           "signin": {
+            "credentials": [
+              "vendor_login"
+            ],
             "key": "subscriptionType",
             "plans": [
               "pro",
@@ -444,7 +450,7 @@
             "absent": [
               "apiKeySource"
             ],
-            "why": "server-managed settings are an admin source above this tier, so under the default first-wins it is dropped, and they may arrive mid-run; Claude Code 2.1.309 fetches them only for an eligible sign-in, and a claude.ai login on another plan than team or enterprise with no API key is not (Se: ineligibleReason unsupported_subscription; its cache is read only when eligible, USn), so claude auth status's subscriptionType and apiKeySource tell; a Team, Enterprise or unknown plan, or a key, holds nothing",
+            "why": "server-managed settings are an admin source above this tier, dropping it under first-wins; 2.1.309 fetches them, at start and hourly, only for an eligible sign-in, and a claude.ai login on a plan other than team or enterprise with no API key is not one (Se: unsupported_subscription; the cache is read only when eligible, USn), so a run on the device's own claude.ai pro or max login draws none, at its start or mid-run; a key run, another plan, an unknown one or another auth method holds nothing",
             "cite": "https://code.claude.com/docs/en/server-managed-settings",
             "read": "2026-11-30"
           },

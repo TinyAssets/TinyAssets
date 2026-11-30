@@ -31,7 +31,8 @@ import { FRAME_UNITS_MAX, type RunRefusalCode } from "../../contract/src/run-eve
 import { sha256Hex } from "../../contract/src/digest.ts";
 import { EGRESS_ORIGIN, decideDoor } from "../../contract/src/egress.ts";
 import { CODE_LOADING_ENV } from "../../sources/src/run-env.ts";
-import { placesAt, type Served, served } from "../../sources/src/served.ts";
+import type { Decide, DefinitionHooks } from "../../sources/src/schema.ts";
+import { placesAt, type Served, served, tierCovers } from "../../sources/src/served.ts";
 import type { StartDoc } from "../../sandbox/runner/protocol.ts";
 import {
   type CheckAt, envFiles, hooksCheck, startCheck,
@@ -60,7 +61,7 @@ import {
 
 import { Fence } from "./fence.ts";
 import { relocated } from "./forwarder.ts";
-import { type DeviceLayout, deviceSystem, engineHomeName } from "./layout.ts";
+import { type DeviceLayout, type DeviceSystem, deviceSystem, engineHomeName } from "./layout.ts";
 import { engineHome, policyTier } from "./signins.ts";
 
 /** Whether a start carries the agent's own hooks. */
@@ -220,10 +221,11 @@ export class DeviceRun {
     if (!own && tools.length === 0) {
       return undefined;
     }
-    // Its tier read again here, at the start: a policy source added since the report counts.
-    const tier = (await policyTier(deviceSystem(), this.#place.layout)).includes(rec.id);
-    if ((tools.length > 0 && !placesAt(decide, "device", [], tier))
-        || (own && !placesAt(rec.cli.definition.hooks, "device", [], tier))) {
+    // Its tier read again here, at the start, for this run's own credential: a policy source
+    // added since the report counts, and a key run is never covered (`tierCovers`).
+    if ((tools.length > 0 && !placesAt(decide, "device", [], await this.#covered(decide, rec)))
+        || (own && !placesAt(rec.cli.definition.hooks, "device", [],
+                             await this.#covered(rec.cli.definition.hooks, rec)))) {
       this.#refuse("device_hooks_owed");
     }
     return { tools, digest: this.#place.program.digest };
@@ -318,9 +320,17 @@ export class DeviceRun {
     }
   }
 
+  /** Whether `spec`'s device tier holds here now for this run's credential (`tierCovers`). */
+  async #covered(spec: Decide | DefinitionHooks, rec: Served): Promise<boolean> {
+    const reported = (await policyTier(deviceSystem(), this.#place.layout)).includes(rec.id);
+    return tierCovers(spec, this.start.credential, reported);
+  }
+
   /**
    * Its CLI, run in `home` as the record says, to its exit, its rule files fenced while it
-   * runs (`Fence`): a change to them stops it, refused `rules_altered`.
+   * runs (`Fence`): a change to them stops it, refused `rules_altered`. So are the policy
+   * sources its tier depends on: a machine's own appearing, or its sign-in changing to one the
+   * tier no longer covers (judged again at each change, `Recheck`).
    */
   async #runCli(rec: Served, home: string,
                 hook: { tools: string[]; digest: string } | undefined): Promise<number> {
@@ -343,21 +353,18 @@ export class DeviceRun {
     }
     await this.#held(rec, call, home, system, hook);
     let altered = false;
-    // The engine's own files its CLI would load hooks, skills or settings from, as its
-    // record's device placements name them (`DevicePlacement.fence`).
-    const home_ = (path: string) => path.replaceAll("{home}", home);
-    const homeFiles = hook === undefined ? [] : [...new Set([rec.cli.decide,
-                                                             rec.cli.definition.hooks]
-      .flatMap((spec) => "unsupported" in spec || spec.device === undefined ? []
-        : spec.device.fence.map(home_)))];
-    const fence = new Fence([system, ...(program === null ? [] : [program]), ...homeFiles],
+    const fenced = fencedPaths(rec, home, deviceSystem(), hook !== undefined);
+    const fence = new Fence([system, ...(program === null ? [] : [program]), ...fenced.paths],
                             () => {
       altered = true;
       this.cancel();
-    });
+    }, undefined, fenced.signin.length === 0 ? null : {
+      paths: fenced.signin,
+      holds: async () => (await this.#covered(rec.cli.decide, rec))
+        && await this.#covered(rec.cli.definition.hooks, rec) });
     try {
       const code = await this.#spawn(call, home);
-      if (altered || !fence.held()) {
+      if (altered || !await fence.held()) {
         this.#refuse("rules_altered");
       }
       return code;
@@ -419,4 +426,27 @@ export class DeviceRun {
     }
     return found;
   }
+}
+
+/**
+ * What a hooked run of `rec` fences besides its own files (`paths`): the engine home's files
+ * its CLI would load hooks, skills or settings from (`DevicePlacement.fence`), and each policy
+ * source of the machine's own its tier depends on (`admin_sources`, by `system`), so one that
+ * appears stops it; and its sign-in's files (`secret_paths`, `signin`), each change to which is
+ * judged again. An unhooked run fences none of them.
+ */
+export function fencedPaths(rec: Served, home: string, system: DeviceSystem,
+                            hooked: boolean): { paths: string[]; signin: string[] } {
+  const placements = [rec.cli.decide, rec.cli.definition.hooks].flatMap((spec) =>
+    "unsupported" in spec || spec.device === undefined ? [] : [spec.device]);
+  if (!hooked || placements.length === 0) {
+    return { paths: [], signin: [] };
+  }
+  const home_ = (path: string) => path.replaceAll("{home}", home);
+  const tiered = placements.some((device) => device.policy !== undefined);
+  return {
+    paths: [...new Set(placements.flatMap((device) => [
+      ...device.fence.map(home_), ...device.policy?.admin_sources[system] ?? []]))],
+    signin: tiered ? rec.cli.secret_paths.map(home_) : [],
+  };
 }

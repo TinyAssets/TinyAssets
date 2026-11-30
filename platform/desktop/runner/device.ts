@@ -34,7 +34,7 @@ import { type Fetch, Forwarder } from "./forwarder.ts";
 import { type DeviceLayout, deviceSystem } from "./layout.ts";
 import { DeviceRun, type HookProgram, runSecret, Serial } from "./run.ts";
 import { launchStart } from "./start.ts";
-import { installed, policyTier, type Signin, signins } from "./signins.ts";
+import { installed, policyTier, type Signin, signins, statusesOnce } from "./signins.ts";
 
 /** A frame down the link, as the app's link hands it (`app/link.ts` `Frame`). */
 export interface Frame {
@@ -162,7 +162,9 @@ export class DeviceRunner {
   /** A check's report, sent until taken or refused, while it is the latest check. */
   async #answer(epoch: number): Promise<void> {
     this.#check = epoch;
-    const found = await signins(this.#o.layout);
+    // Each engine's status check run once, read by its sign-in and by its policy tier.
+    const status = statusesOnce(this.#o.layout);
+    const found = await signins(this.#o.layout, status);
     const runs: ReportedRun[] = [...this.#runs.values()].map((run) =>
       ({ run_id: run.start.run, epoch: run.start.lease.epoch }));
     // What it takes: the engines installed here, and the runs' hooks, each as its record
@@ -171,7 +173,8 @@ export class DeviceRunner {
     const report: DeviceReport = { epoch, capacity: this.#capacity, signins: found, runs,
                                    installed: here, hooks: true,
                                    parent_tier: await policyTier(deviceSystem(),
-                                                                 this.#o.layout) };
+                                                                 this.#o.layout, undefined,
+                                                                 status) };
     for (let wait = HEARTBEAT_MS / 20; this.#check === epoch; wait = Math.min(wait * 2,
                                                                                 HEARTBEAT_MS)) {
       let status: number;

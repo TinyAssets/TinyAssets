@@ -6,7 +6,9 @@
  * the agent, as the user, could change. So before the CLI starts, what stands at each fenced
  * path is held (each file's hash, each folder's being there); then they are watched, and at
  * any change read again; a change from what the CLI started with calls `altered` once, and
- * the run is stopped and refused (`rules_altered`).
+ * the run is stopped and refused (`rules_altered`). Some files change in the run's ordinary
+ * course, as its sign-in's do at a token's refresh (`Recheck`): a change to them is judged
+ * again (`holds`), and only one that no longer holds calls `altered`.
  */
 import { createHash } from "node:crypto";
 import {
@@ -52,6 +54,25 @@ function digests(paths: readonly string[]): string {
 /** How a folder is watched: `fs.watch`'s shape, each change calling `listener`. */
 export type Watch = (folder: string, listener: () => void) => FSWatcher;
 
+/**
+ * Files whose change is judged again rather than refused at once: `holds` asked after each
+ * change to them, and the run stopped only when it answers no, or throws.
+ */
+export interface Recheck {
+  readonly paths: readonly string[];
+  readonly holds: () => Promise<boolean>;
+}
+
+/** The nearest folder at or above `path`'s own folder that stands now, to watch it from. */
+function standing(path: string): string {
+  let folder = dirname(path);
+  while (statSync(folder, { throwIfNoEntry: false })?.isDirectory() !== true
+         && dirname(folder) !== folder) {
+    folder = dirname(folder);
+  }
+  return folder;
+}
+
 export class Fence {
   readonly #paths: readonly string[];
   readonly #held: string;
@@ -59,17 +80,25 @@ export class Fence {
   #altered: (() => void) | null;
 
   readonly #watchOf: Watch;
+  readonly #recheck: Recheck | null;
+  #rechecked: string;
+  #judging: Promise<void> | null = null;
+  #again = false;
 
   /**
    * The files under `paths` as they stand now, held; `altered` told once they change. Each
    * watch is added by `watchOf` (the runtime's `fs.watch`), and one that cannot be added
-   * throws here, so no run starts with a folder unwatched.
+   * throws here, so no run starts with a folder unwatched. `recheck`'s files are watched the
+   * same way, each change to them judged again.
    */
-  constructor(paths: readonly string[], altered: () => void, watchOf: Watch = watch) {
+  constructor(paths: readonly string[], altered: () => void, watchOf: Watch = watch,
+              recheck: Recheck | null = null) {
     this.#paths = paths;
     this.#held = digests(paths);
     this.#altered = altered;
     this.#watchOf = watchOf;
+    this.#recheck = recheck;
+    this.#rechecked = digests(recheck?.paths ?? []);
     this.#watch();
   }
 
@@ -77,6 +106,8 @@ export class Fence {
    * Each fenced path watched where a change to it shows, every watch its own folder's, never
    * recursive: a file, and a path not there yet, by its folder (a watch on a file is on its
    * inode, which a rename over it leaves blind); a folder by itself and each folder under it.
+   * A path whose folder isn't there yet is watched from the nearest folder above it that is,
+   * and each change watches again, so a folder made there since is watched in its turn.
    * A recursive watch adds its folders' watches where no failure of one is its own, so one
    * past the system's limit could go unwatched in silence; here each fails loudly, a throw
    * or its `error`, which stops the run.
@@ -91,10 +122,8 @@ export class Fence {
         }
       }
     };
-    for (const path of this.#paths) {
-      if (statSync(dirname(path), { throwIfNoEntry: false })?.isDirectory() === true) {
-        folders.add(dirname(path));
-      }
+    for (const path of [...this.#paths, ...this.#recheck?.paths ?? []]) {
+      folders.add(standing(path));
       if (lstatSync(path, { throwIfNoEntry: false })?.isDirectory() === true) {
         under(path);
       }
@@ -102,7 +131,7 @@ export class Fence {
     try {
       for (const folder of folders) {
         if (!this.#watchers.has(folder)) {
-          const watcher = this.#watchOf(folder, () => this.#check());
+          const watcher = this.#watchOf(folder, () => this.#changed());
           watcher.on("error", () => this.#tell());
           this.#watchers.set(folder, watcher);
         }
@@ -113,9 +142,24 @@ export class Fence {
     }
   }
 
-  /** Whether the files stand as held now (the last check, at the CLI's exit). */
-  held(): boolean {
+  /** A change seen: the folders made since watched, then the files read again. */
+  #changed(): void {
+    if (this.#altered === null) {
+      return;
+    }
+    try {
+      this.#watch();
+    } catch {
+      this.#tell();  // a folder made since that can't be watched stops the run
+      return;
+    }
     this.#check();
+  }
+
+  /** Whether the files stand as held now (the last check, at the CLI's exit). */
+  async held(): Promise<boolean> {
+    this.#check();
+    await this.#judging;
     return this.#altered !== null;
   }
 
@@ -134,7 +178,34 @@ export class Fence {
     // folder made after the start needs a watch of its own.
     if (digests(this.#paths) !== this.#held) {
       this.#tell();
+      return;
     }
+    if (this.#recheck !== null && digests(this.#recheck.paths) !== this.#rechecked) {
+      if (this.#judging !== null) {
+        this.#again = true;
+      } else {
+        this.#judging = this.#judge().finally(() => { this.#judging = null; });
+      }
+    }
+  }
+
+  /** `recheck`'s files judged again, one judgement at a time, a change during it judged next. */
+  async #judge(): Promise<void> {
+    do {
+      this.#again = false;
+      const now = digests(this.#recheck!.paths);
+      let holds = false;
+      try {
+        holds = await this.#recheck!.holds();
+      } catch {
+        holds = false;
+      }
+      if (!holds) {
+        this.#tell();
+        return;
+      }
+      this.#rechecked = now;
+    } while (this.#again && this.#altered !== null);
   }
 
   #tell(): void {

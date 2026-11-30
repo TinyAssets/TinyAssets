@@ -19,7 +19,7 @@ import {
 } from "./device-support";
 import { gated, type Gated } from "./gateway-support";
 import {
-  defineAgent, later, meteredFallback, ownerFile, ownerPlaces, recorder,
+  defineAgent, keyPin, later, meteredFallback, ownerFile, ownerPlaces, pinSource, recorder,
 } from "./runs-support";
 import { failure } from "./support";
 
@@ -363,6 +363,28 @@ describe("what a device takes, as its report says", () => {
       expect(launched(link)).toEqual([]);
     });
   }
+
+  it("sends a ruled Claude Code run on a key to the sandbox, though the computer's tier holds " +
+     "for its own sign-in: a key draws a policy the tier never covers", async () => {
+    const r = await gated();
+    const key = await r.connect("sk-good");
+    await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+    await pinSource(r.stub, r.bind(), "main", keyPin(key));
+    const device = await paired(r);
+    const link = await attach(r, device);
+    // Its own sign-in is not on, so a run there is a key run; its tier is reported held.
+    await report(r, device, link, { signins: [{ engine: "claude-code", signed_in: false }],
+                                    installed: ["claude-code"], parent_tier: ["claude-code"] });
+    const plain = await submit(r, "main");
+    expect(plain).toMatchObject({ place: `device:${device}`, engine: "claude-code",
+                                  credential: "api_key" });
+    const { generation, policy } = await r.stub.policyRead(r.bind());
+    await r.stub.policyWrite(r.session(), { expected_generation: generation, policy: {
+      ...policy, actions: [{ act: "workspace.files", do: "never" }] } });
+    expect(await submit(r, "main")).toMatchObject({ place: "sandbox", engine: "claude-code",
+                                                     credential: "api_key" });
+    expect(launched(link)).toEqual([plain.run_id]);
+  });
 
   it("sends a key run to the sandbox when its engine is not installed on the computer",
      async () => {
