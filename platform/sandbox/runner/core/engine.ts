@@ -43,6 +43,7 @@
  *   leaves the owner's latest rules there; null text when it holds neither, null for a call
  *   given no hook.
  */
+import { lstatSync } from "node:fs";
 import { join, relative } from "node:path";
 
 import type { CliSpec, DevicePlacement, Engine, Mcp } from "../../../sources/src/schema";
@@ -400,6 +401,11 @@ export function invocation(record: Served, start: StartDoc,
     ...each(cli.engine.model_argv),
     ...each(start.unattended ? cli.unattended_argv : []),
     ...each(cli.definition.native.argv ?? []),
+    // The engine's own sources, narrowed alike on every run at its place: the definition
+    // reaches it by argv alone (`ruled-skills.md`).
+    ...each(cli.definition.native.sources?.[place] ?? []),
+    // Its instructions, the agent's file verbatim, where it has one.
+    ...instructionsArgv(cli, agentDir),
     ...options.skills.flatMap((skill) => (cli.definition.skills.argv_each ?? [])
       .map((arg) => argOf(arg, { ...values, skill }))),
     ...each(cli.definition.skills.plugin?.argv ?? []),
@@ -506,6 +512,21 @@ export function invocation(record: Served, start: StartDoc,
 export function asText(prompt: string, commands: Engine["commands"]): string {
   return commands !== undefined && prompt.startsWith(commands.lead)
     ? `${commands.pad}${prompt}` : prompt;
+}
+
+/**
+ * The arguments that hand the engine the agent's instructions file itself
+ * (`Instructions.argv`, `{instructions}` its path in the agent's directory), read by the
+ * engine as it stands: no import in it followed. None where the record hands them no other
+ * way, or the agent has no such regular file.
+ */
+function instructionsArgv(cli: CliSpec, agentDir: string): string[] {
+  const { argv, file } = cli.definition.instructions;
+  const path = join(agentDir, file);
+  if (argv === undefined || lstatSync(path, { throwIfNoEntry: false })?.isFile() !== true) {
+    return [];
+  }
+  return argv.map((arg) => arg.replaceAll("{instructions}", path));
 }
 
 /** The name an inline file's text is gathered under, never a path; `{inline}` in an argv. */

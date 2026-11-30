@@ -2133,6 +2133,11 @@ describe("the projection", () => {
     await doors.ended_(25_000, start.run);
     const seen = box.ran("claude-code").at(-1)!;
     expect(seen.argv.join(" ")).toContain(`--plugin-dir ${plugin}`);
+    // An unruled run too narrows its sources as the sandbox does, and is handed the agent's
+    // AGENTS.md by its argv, the file itself: no project source of the engine's reads it.
+    expect(seen.argv.join(" ")).toContain("--setting-sources user");
+    expect(seen.argv.join(" ")).toContain(
+      "--append-system-prompt-file /workspace/agents/main/AGENTS.md");
     expect(seen.dumps[`${plugin}/skills/mine/SKILL.md`]).toBe("agent's own");
     expect(seen.dumps[`${plugin}/skills/both/SKILL.md`]).toBe("agent's both");
     expect(seen.dumps[`${plugin}/skills/shared/SKILL.md`]).toBe("shared");

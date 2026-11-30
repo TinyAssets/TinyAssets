@@ -176,7 +176,7 @@ const PLACEHOLDERS: readonly string[] = Object.freeze([
   "{mcp_config}", "{base_url}", "{tools}", "{tool}", "{run_secret}", "{system}",
   "{matcher}", "{decide}", "{decide_argv}", "{decide_url}", "{decide_header}", "{decide_env}",
   "{skill}", "{dispatcher}", "{dispatcher_argv}", "{hook_events}", "{event}", "{native}",
-  "{on_failure}", "{inline}",
+  "{on_failure}", "{inline}", "{instructions}",
 ]);
 /** The placeholders only the hook's template takes (`cli.decide.template`). */
 const HOOK_PLACEHOLDERS: readonly string[] = Object.freeze([
@@ -699,6 +699,10 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
       if (found === "{name}" && what !== "cli.mcp.argv_each") {
         check.fail(`${what} uses {name}, which only cli.mcp.argv_each carries`);
       }
+      if (found === "{instructions}" && what !== "cli.definition.instructions.argv") {
+        check.fail(`${what} uses {instructions}, which only cli.definition.instructions.argv ` +
+                   "carries");
+      }
       if (found === "{skill}" && what !== "cli.definition.skills.argv_each") {
         check.fail(`${what} uses {skill}, which only cli.definition.skills.argv_each carries`);
       }
@@ -986,10 +990,28 @@ function engineSpec(check: ReturnType<typeof checker>, value: unknown, argv: Arg
   });
 }
 
-function instructionsSpec(check: ReturnType<typeof checker>, value: unknown): Instructions {
+function instructionsSpec(check: ReturnType<typeof checker>, value: unknown,
+                          argv: Argv): Instructions {
   const what = "cli.definition.instructions";
   const fields = check.keys(value, what, ["file", "shadowed_by", "cite", "read"],
-                           ["max_bytes", "setting"]);
+                           ["max_bytes", "setting", "limit", "argv"]);
+  if (fields["argv"] !== undefined) {
+    const loads = argv(fields["argv"], `${what}.argv`, 4);
+    if (loads.join(" ").split("{instructions}").length !== 2) {
+      check.fail(`${what}.argv carries {instructions}, the file's path, once`);
+    }
+    fields["argv"] = Object.freeze(loads);
+  }
+  if (fields["limit"] !== undefined) {
+    const limit = check.keys(fields["limit"], `${what}.limit`, ["why", "cite", "read"]);
+    if (fields["max_bytes"] === undefined) {
+      check.fail(`${what}.limit cites a max_bytes`);
+    }
+    check.text(limit["why"], REASON, `${what}.limit.why`);
+    check.https(limit["cite"], `${what}.limit.cite`);
+    check.text(limit["read"], DATE, `${what}.limit.read`);
+    fields["limit"] = Object.freeze({ ...limit });
+  }
   const names = check.strings(fields["shadowed_by"], `${what}.shadowed_by`, /^.{1,256}$/su, 8);
   if (typeof fields["file"] !== "string" || !relative(fields["file"])
       || !names.every(relative) || names.includes(fields["file"])) {
@@ -1028,7 +1050,7 @@ function definitionSpec(check: ReturnType<typeof checker>, value: unknown, argv:
                         decide: Decide): Definition {
   const fields = check.keys(value, "cli.definition", ["instructions", "skills", "native",
                                                       "hooks"]);
-  const instructions = instructionsSpec(check, fields["instructions"]);
+  const instructions = instructionsSpec(check, fields["instructions"], argv);
   const skills = definitionSkills(check, fields["skills"], argv);
   return Object.freeze({
     instructions, skills,
@@ -1094,10 +1116,34 @@ function skillsPlugin(check: ReturnType<typeof checker>, value: unknown,
                          cite: fields["cite"] as string, read: fields["read"] as string });
 }
 
+/**
+ * `cli.definition.native.sources`: each place's narrowed setting sources, the device's empty
+ * value (`--option=`) cited by the field's own source, as a placement's `narrows` are.
+ */
+function nativeSources(check: ReturnType<typeof checker>, value: unknown,
+                       argv: Argv): NonNullable<DefinitionNative["sources"]> {
+  const what = "cli.definition.native.sources";
+  const fields = check.keys(value, what, ["sandbox", "device", "why", "cite", "read"]);
+  const narrowing = (list: unknown) => Array.isArray(list)
+    ? list.filter((arg): arg is string => typeof arg === "string" && NARROWING_ARG.test(arg))
+    : [];
+  const sandbox = argv(fields["sandbox"], `${what}.sandbox`, 4, narrowing(fields["sandbox"]));
+  const device = argv(fields["device"], `${what}.device`, 4, narrowing(fields["device"]));
+  if (sandbox.length === 0 || device.length === 0) {
+    check.fail(`${what} narrows the engine's sources at each place`);
+  }
+  check.text(fields["why"], REASON, `${what}.why`);
+  check.https(fields["cite"], `${what}.cite`);
+  check.text(fields["read"], DATE, `${what}.read`);
+  return Object.freeze({ sandbox: Object.freeze(sandbox), device: Object.freeze(device),
+                         why: fields["why"] as string, cite: fields["cite"] as string,
+                         read: fields["read"] as string });
+}
+
 function definitionNative(check: ReturnType<typeof checker>, value: unknown, argv: Argv,
                           rendered: readonly string[]): DefinitionNative {
   const what = "cli.definition.native";
-  const fields = check.keys(value, what, ["refuses", "cite", "read"], ["argv"]);
+  const fields = check.keys(value, what, ["refuses", "cite", "read"], ["argv", "sources"]);
   const refuses = check.strings(fields["refuses"], `${what}.refuses`, /^.{1,256}$/su, 16);
   if (refuses.length === 0 || !refuses.every(relative) || new Set(refuses).size !== refuses.length
       || refuses.some((path) => rendered.some((own) =>
@@ -1108,10 +1154,13 @@ function definitionNative(check: ReturnType<typeof checker>, value: unknown, arg
   }
   const loads = fields["argv"] === undefined ? undefined
     : argv(fields["argv"], `${what}.argv`, 8);
+  const sources = fields["sources"] === undefined ? undefined
+    : nativeSources(check, fields["sources"], argv);
   check.https(fields["cite"], `${what}.cite`);
   check.text(fields["read"], DATE, `${what}.read`);
   return Object.freeze({
     refuses: Object.freeze(refuses), ...(loads === undefined ? {} : { argv: Object.freeze(loads) }),
+    ...(sources === undefined ? {} : { sources }),
     cite: fields["cite"] as string, read: fields["read"] as string,
   });
 }

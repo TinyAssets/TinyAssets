@@ -274,8 +274,9 @@ function refusedShown({ type, code, path, paths, helper, sets, bytes, max_bytes 
   }
   if (code === "instructions_too_large" && texts(paths) && whole(bytes) && whole(max_bytes)) {
     return { words: `instructions_too_large: the files at paths hold ${
-      bytes.toLocaleString("en-US")} bytes of instructions, and the engine reads ${
-      max_bytes.toLocaleString("en-US")}; shorten them, or move detail into skills`,
+      bytes.toLocaleString("en-US")} bytes of instructions, and a run hands its engine ${
+      max_bytes.toLocaleString("en-US")} at most (its record's limit, under the engine's or ` +
+      "its model's own); shorten them, or move detail into skills",
              facts: { type, code, paths } };
   }
   // A computer's, when what it takes changed after its report placed the run there.

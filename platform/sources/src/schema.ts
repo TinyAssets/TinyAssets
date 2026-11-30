@@ -133,6 +133,14 @@ export interface Instructions {
   readonly shadowed_by: readonly string[];
   /** The engine's cap on the instructions it reads, whole bytes; absent, none. */
   readonly max_bytes?: number;
+  /** Where `max_bytes` comes from, when it is the model's (its context window), not the CLI's. */
+  readonly limit?: { readonly why: string; readonly cite: string; readonly read: string };
+  /**
+   * The arguments that hand the engine `file` itself, every run alike (`{instructions}`, its
+   * path in the agent's directory, verbatim, no import followed), where no project source of
+   * the engine's reads it (`DefinitionNative.sources`); none while the agent has no such file.
+   */
+  readonly argv?: readonly string[];
   /** The record's file whose template makes the engine read `file`. */
   readonly setting?: string;
   readonly cite: string;
@@ -272,6 +280,13 @@ export interface DefinitionSkills {
 export interface DefinitionNative {
   readonly refuses: readonly string[];
   readonly argv?: readonly string[];
+  /**
+   * The engine's own setting sources, narrowed alike on every run at each place (`sandbox`,
+   * `device`), so no project source of the engine's loads anything, and the definition reaches
+   * it by argv alone (`ruled-skills.md`); with the source that says so.
+   */
+  readonly sources?: { readonly sandbox: readonly string[]; readonly device: readonly string[];
+                       readonly why: string; readonly cite: string; readonly read: string };
   readonly cite: string;
   readonly read: string;
 }

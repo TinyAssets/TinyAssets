@@ -3,7 +3,8 @@
  * layout's run user (a pool user, by `asUser`, as the sandbox runs it), never root: the
  * record's decide template written at the record's own path (`decide.file`,
  * `/etc/claude-code/managed-settings.json`, in a test sandbox's own overlay of /etc, never the
- * host's), under the sandbox's own argv (`decide.argv`, `--setting-sources user`) and the
+ * host's), under the sandbox's own sources (`native.sources.sandbox`, `--setting-sources
+ * user`, every run's) and the
  * agent's skills as the run's own plugin (`definition.skills.plugin`, in a root-owned folder
  * like the run's `{system}`), against the policy probe's fake Messages API and decide door
  * (`claude-fake.mjs`, whose fetch checks the CLI's bytes against the lockfile's integrity).
@@ -59,8 +60,9 @@ async function skillUnderManaged(skill: string, without: string[]):
   const binary = binaryOf();
   const box = new Box([{ from: dirname(binary), at: AT }]);
   try {
-    const c = cli as { decide: { file: string; argv: string[] };
-                       definition: { skills: { plugin: { argv: string[] } } } };
+    const c = cli as { decide: { file: string };
+                       definition: { skills: { plugin: { argv: string[] } };
+                                     native: { sources: { sandbox: string[] } } } };
     box.write(c.decide.file, template("Bash", without));
     box.write(`${PLUGIN}/.claude-plugin/plugin.json`,
               JSON.stringify({ name: "main", version: "1.0.0" }));
@@ -80,7 +82,7 @@ async function skillUnderManaged(skill: string, without: string[]):
     ].join(" && ")]);
     expect(made.status, made.stderr).toBe(0);
     Object.assign(decide as Record<string, unknown>, { skill, asked: 0, result: undefined });
-    const argv = [...c.decide.argv,
+    const argv = [...c.definition.native.sources.sandbox,
                   ...c.definition.skills.plugin.argv.map((arg) =>
                     arg.replace("{system}/skills-plugin", PLUGIN))]
       .map((arg) => `'${arg}'`).join(" ");

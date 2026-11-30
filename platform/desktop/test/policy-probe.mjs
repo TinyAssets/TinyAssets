@@ -99,9 +99,21 @@ function hookSettings(tool, without = []) {
  * `managed` (none: null, the controls').
  */
 function deviceArgv(tool, managed, without = []) {
-  return [...cli.decide.device.argv.map((arg) =>
-    arg.replaceAll("{inline}", hookSettings(tool, without))),
+  return [...cli.definition.native.sources.device.map((arg) => arg.replaceAll("{home}", HOME)),
+          ...cli.decide.device.argv.map((arg) =>
+            arg.replaceAll("{inline}", hookSettings(tool, without))),
           ...managed === null ? [] : [POLICY.flag, JSON.stringify(managed)]];
+}
+
+/**
+ * The engine home the device's narrowed sources name (`{home}`), its user file the record's
+ * own (`cli.files`), as a device's run writes it.
+ */
+const HOME = mkdtempSync(join(tmpdir(), "ta-policy-home-"));
+for (const [path, text] of Object.entries(cli.files ?? {})) {
+  const at = path.replaceAll("{home}", HOME);
+  mkdirSync(join(at, ".."), { recursive: true });
+  writeFileSync(at, text);
 }
 
 /**
@@ -194,6 +206,58 @@ async function pluginTrial(withHooks) {
   rmSync(root, { recursive: true, force: true });
   return ran;
 }
+
+/**
+ * The agent's `AGENTS.md`, its one instruction `ANSWER-WITH: PINEAPPLE`, in the run's cwd:
+ * `handed` under the device's argv with the record's instructions argv (`{instructions}` its
+ * path), as every run hands it; `cwd` under the device's argv without it (the control); or
+ * `memory`, sources loaded and not handed, where the CLI reads it as project memory into the
+ * messages. The answer the run ends with: the fake model follows an instruction only from its
+ * system prompt (`answerOf`), so `memory` shows the trial tells the two places apart.
+ */
+async function instructionsTrial(how) {
+  const root = mkdtempSync(join(tmpdir(), "ta-policy-instructions-"));
+  const config = join(root, "config");
+  const work = join(root, "work");
+  mkdirSync(config, { recursive: true });
+  mkdirSync(work);
+  const file = join(work, cli.definition.instructions.file);
+  writeFileSync(file, "# The agent\n\nANSWER-WITH: PINEAPPLE\n");
+  const argv = how === "memory" ? LOADED : [
+    ...deviceArgv("Bash", POLICY.settings),
+    ...how === "handed" ? cli.definition.instructions.argv.map((arg) =>
+      arg.replaceAll("{instructions}", file)) : []];
+  let out = "";
+  const status = await new Promise((resolve) => {
+    const child = spawn(binary, ["-p", "--output-format", "json", "--model", "claude-sonnet-4-5",
+                                 ...argv, "hello"], { cwd: work, stdio: ["ignore", "pipe", "ignore"],
+                                                       env: {
+      PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: config, TA_DECIDE: "probe:run",
+      ANTHROPIC_API_KEY: "sk-ant-probe", ANTHROPIC_BASE_URL: origin, NO_PROXY: "127.0.0.1",
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_AUTOUPDATER: "1" } });
+    child.stdout.on("data", (chunk) => { out += chunk; });
+    const bound = setTimeout(() => child.kill("SIGTERM"), 60_000);
+    child.on("close", (code) => { clearTimeout(bound); resolve(code); });
+  });
+  let answer = null;
+  try {
+    answer = JSON.parse(out.trim().split("\n").at(-1)).result ?? null;
+  } catch {
+    answer = null;
+  }
+  rmSync(root, { recursive: true, force: true });
+  return { status, answer };
+}
+
+/** Each instructions trial: how the file reaches the run, and the answer. */
+const INSTRUCTIONS = [
+  ["the agent's AGENTS.md handed by the record's argv: its instruction followed", "handed",
+   "PINEAPPLE"],
+  ["the same file in the cwd, not handed (the control): the narrowed run never reads it",
+   "cwd", "OK"],
+  ["the same file as project memory, sources loaded (the control): in the messages, not the " +
+   "system prompt, so not followed", "memory", "OK"],
+];
 
 /** Each plugin trial: whether its skill's frontmatter names hooks, and what must follow. */
 const PLUGIN = [
@@ -306,6 +370,12 @@ const SKILLS = [
 ];
 
 let held = true;
+for (const [name, how, answer] of INSTRUCTIONS) {
+  const ran = await instructionsTrial(how);
+  const ok = ran.status === 0 && ran.answer === answer;
+  held &&= ok;
+  console.log(JSON.stringify({ trial: name, ok, ran, expected: { answer } }));
+}
 for (const [name, withHooks, expected] of PLUGIN) {
   const ran = await pluginTrial(withHooks);
   const ok = ran.status === 0 && ran.launched === expected.launched && ran.hook === expected.hook;

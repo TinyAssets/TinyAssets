@@ -8,9 +8,9 @@ runner puts both where a project source reads them: the skills in the agent fold
 source: the sandbox passes `--setting-sources user`, and a device passes `--setting-sources=`.
 
 So the definition reaches Claude Code by argv on every run, ruled or not (the coordinator's
-call): one path, one set of names, never loaded twice. The skills go by `--plugin-dir`, which
-is built (the design below). `AGENTS.md` goes by `--append-system-prompt-file`, with every
-run's sources narrowed alike (§7-§9, a design for the coordinator before it is built).
+call): one path, one set of names, never loaded twice. The skills go by `--plugin-dir`, and
+`AGENTS.md` by `--append-system-prompt-file`, with every run's sources narrowed alike. Both are
+built (the designs below and after §9).
 
 This file is the research (Fact 14) and the design chosen from it.
 
@@ -165,7 +165,7 @@ Only Claude Code's record needs the plugin.
      agent's skill callable under the managed template. `managed.test.ts` runs as that user
      now, and its comment says so.
 
-## Research, the instructions (Fact 14), for the coordinator before they are built
+## Research, the instructions (Fact 14)
 
 ### 7. `AGENTS.md` doesn't load under a ruled argv
 
@@ -212,21 +212,44 @@ Every one of these is either refused already at a run's start (`definition.nativ
 and now the plugin and the instructions. So an unruled run narrowed the same way loses nothing
 the definition carries.
 
-### The design proposed for the instructions
+### The design: the instructions (built, the coordinator's approval)
 
-- Every Claude Code run, ruled or not, narrows its sources the same way, by record data: the
-  argv the ruled runs pass today (`--setting-sources user` in the sandbox, `=` at a device).
-  No project memory or project skill loads anywhere, and nothing loads twice.
-- `AGENTS.md` goes by `--append-system-prompt-file` (record data in `definition.instructions`).
-  Its shadowing and size checks stay as they are.
-- `agent-definition.md`'s B1 line is ticked with this answer and the PR.
+- **Every Claude Code run narrows its sources the way its place does**, ruled or not, as record
+  data (`definition.native.sources`): `--setting-sources user` in the sandbox, whose user file
+  is root's, and `--setting-sources=` at a device. A device's narrowing also hands the user
+  file's one pin (`cleanupPeriodDays`) by `--settings {home}/.claude/settings.json`. A hooked
+  run's inline settings come later in its argv, and the CLI takes the last `--settings` whole
+  (probed), so the hooked run's own settings stand. The device placements no longer carry the
+  narrowing, and the sandbox's decide hook no argv.
+- **`AGENTS.md` goes by `--append-system-prompt-file`** (`definition.instructions.argv`,
+  `{instructions}` its path in the agent's folder), verbatim, never with an import resolved.
+  An agent with no such file is handed none. Its shadowing check stays as it is.
+- **Weight**, probed: the policy probe's fake model follows an instruction only from its system
+  prompt. With the agent's `AGENTS.md` handed by the record's argv, the run answers as the file
+  says. With the same file in the cwd but not handed (the control), the narrowed run answers
+  as if it had none. With sources loaded (the second control), the CLI reads the same file as
+  project memory into the messages, and the run answers as if it had none: the trial tells
+  the system prompt from the messages.
+- **Size:**
+  - The CLI caps nothing: 3 MB went whole.
+  - The binding limit is the model's context window: 1M tokens on every current Claude
+    model, "roughly ... 2.5M Unicode characters" (models overview). The Messages API's own
+    request cap, 128 MB, is far above it.
+  - So `max_bytes` drops from 4 MiB to 1 MiB, cited in the record's `instructions.limit`: a
+    byte a character at most, under the window with room for the run's own turns.
+  - Above it, a run is refused loudly (`instructions_too_large`), and the app's words name
+    the limit as the record's, under the engine's or its model's own.
+- **Owners are told plainly.** The starter's `index.md` says a run reads the agent's
+  `AGENTS.md` only, as written, with no `@` import followed and no other `AGENTS.md` or
+  `CLAUDE.md` read. No shipped agent file uses an import or relies on a nested file: the one
+  `@` in the starter is a SQL parameter in a reference.
+- **B1:** `agent-definition.md`'s B1 line is ticked with this answer, with a sentence after it.
 
 ## Owed
 
-The build stays on `sandbox-bundled-skills.md`'s open line (`untangle/ruled-skills`), both
-parts: the skills, built here, and the instructions, once the coordinator has read §7-§9. Once
-both land, the build ticks that line, #5893's `untangle/device-skills` line (which this lane
-subsumes), and `agent-definition.md`'s B1.
+Both parts are built here. They tick `sandbox-bundled-skills.md`'s `untangle/ruled-skills` line
+and `agent-definition.md`'s B1. #5893's `untangle/device-skills` line, which this lane
+subsumes, is ticked when #5893 rebases on it: that line isn't on main yet.
 
 ## Sources
 
