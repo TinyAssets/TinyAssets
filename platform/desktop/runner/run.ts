@@ -24,7 +24,7 @@
  * 7. At its end, its files are synced out, what the sync reported said, and its end posted.
  */
 import { existsSync, lstatSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { createInterface } from "node:readline";
 
 import { FRAME_UNITS_MAX, type RunRefusalCode } from "../../contract/src/run-events.ts";
@@ -41,6 +41,8 @@ import { DECIDE_ENV, hookTools } from "../../sandbox/runner/core/decide.ts";
 import {
   type Invocation, invocation, isKept, keptPaths,
 } from "../../sandbox/runner/core/engine.ts";
+import { SkillRefused } from "../../sandbox/runner/core/plugin.ts";
+import { WORKSPACE } from "../../contract/src/paths.ts";
 import {
   FLUSH_MS, HEARTBEAT_MS, lineEvent, Outbox, Poster,
 } from "../../sandbox/runner/core/frames.ts";
@@ -323,6 +325,24 @@ export class DeviceRun {
     }
   }
 
+  /**
+   * The run's invocation (`invocation`); a skill of the agent's that the projection refuses
+   * refuses the run, naming the skill's `SKILL.md` by its `/workspace` path (`skill_refused`).
+   */
+  #invoked(make: () => Invocation): Invocation {
+    try {
+      return make();
+    } catch (error) {
+      if (error instanceof SkillRefused) {
+        this.outbox.push({ type: "ta.refused", code: "skill_refused",
+                           path: join(WORKSPACE, relative(this.#place.layout.workspace,
+                                                          error.path)) });
+        throw new RunRefused("skill_refused");
+      }
+      throw error;
+    }
+  }
+
   /** Whether `rec`'s device tier holds here now (`policyTier`), its status checked once. */
   async #tier(rec: Served): Promise<boolean> {
     return (await policyTier(deviceSystem(), this.#place.layout)).includes(rec.id);
@@ -343,15 +363,23 @@ export class DeviceRun {
     const system = systemOf(layout, this.start.run);
     safeDirs("/", system, 0o700);
     const program = hook === undefined ? null : this.#program();
-    const call = invocation(rec, relocated(this.start, this.#place.doors), process.env, {
+    const call = this.#invoked(() => invocation(rec, relocated(this.start, this.#place.doors),
+                                                process.env, {
       layout, home, system, skills: [...skillsOf(layout.workspace, this.start.agent).values()],
-      ...(hook === undefined ? {} : { hook }) });
+      ...(hook === undefined ? {} : { hook }) }));
     if (!existsSync(join(call.cwd, "agent.json"))) {
       this.#refuse("agent_missing");
     }
     for (const [path, text] of call.files) {
       safeWrite(path.startsWith(`${home}/`) ? home : system, path,
                 new TextEncoder().encode(text), 0o600);
+    }
+    // The skills' copies, the run's own plugin, in its `{system}`, which the fence holds.
+    for (const [path, bytes] of call.copies) {
+      if (!path.startsWith(`${system}/`)) {
+        throw new Error("a run's skill copies are under its system directory alone");
+      }
+      safeWrite(system, path, bytes, 0o600);
     }
     await this.#held(rec, call, home, system, hook);
     let altered = false;

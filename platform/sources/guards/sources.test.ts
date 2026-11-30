@@ -1078,12 +1078,22 @@ describe("an engine's own pre-tool hook", () => {
     ["a device placement that writes a file", cli((s) => {
       at(s, "decide")["device"] = { file: "{system}/settings.json",
                                     argv: ["--settings", "{inline}"] }; })],
-    ["a device placement's empty option its record does not cite as narrowing", cli((s) => {
-      delete (at(s, "decide")["device"] as Json)["narrows"];
-      delete ((at(s, "definition.hooks")["device"]) as Json)["narrows"]; })],
-    ["a narrowing cited for an argument of another shape", cli((s) => {
+    // A run's sources are narrowed by cli.definition.native.sources alone: a placement that
+    // narrows them again, in either form, is refused.
+    ["a device placement narrowing its sources by an empty option", cli((s) => {
       for (const spec of [at(s, "decide"), at(s, "definition.hooks")]) {
-        ((spec["device"] as Json)["narrows"] as Json[])[0]!["arg"] = "--setting-sources"; }
+        (spec["device"] as Json)["argv"] = ["--setting-sources=", "--settings", "{inline}"]; }
+    })],
+    ["a device placement narrowing its sources by the option's other form", cli((s) => {
+      for (const spec of [at(s, "decide"), at(s, "definition.hooks")]) {
+        (spec["device"] as Json)["argv"] = ["--setting-sources", "user", "--settings", "{inline}"];
+      }
+    })],
+    ["a device placement still citing a narrowing of its own", cli((s) => {
+      for (const spec of [at(s, "decide"), at(s, "definition.hooks")]) {
+        (spec["device"] as Json)["narrows"] = [{ arg: "--setting-sources=", why: "a reason here",
+                                                 cite: "https://example.com", read: "2026-11-30" }];
+      }
     })],
     ["a device placement whose argv carries no {inline}", cli((s) => {
       at(s, "decide")["device"] = { file: "{inline}", argv: ["--settings", "x"] }; })],
@@ -1139,6 +1149,15 @@ describe("an engine's own pre-tool hook", () => {
 });
 
 describe("how the agent's definition reaches an engine", () => {
+  it("caps Claude Code's instructions under its model's context window, the limit cited", () => {
+    // 1M tokens, about 2.5M characters (the models overview): the instructions a run hands
+    // are at most a byte a character, under it with room for the run's own turns.
+    const instructions = sourceRecord(claude).cli!.definition.instructions;
+    expect(instructions.max_bytes!).toBeLessThan(2_500_000);
+    expect(instructions.limit?.cite).toBe(
+      "https://platform.claude.com/docs/en/about-claude/models/overview");
+  });
+
   it("keeps every engine's whole, as its file holds it", () => {
     for (const id of ["claude-code", "codex", "gemini", "pi"]) {
       const file = records.get(id) as Json;
@@ -1150,7 +1169,46 @@ describe("how the agent's definition reaches an engine", () => {
     ["skills outside the agent's directory", cli((s) => {
       at(s, "definition.skills")["paths"] = ["/etc/skills"]; })],
     ["skills that climb out", cli((s) => { at(s, "definition.skills")["paths"] = ["../skills"]; })],
-    ["no skills folder", cli((s) => { at(s, "definition.skills")["paths"] = []; })],
+    ["no skills folder", cli((s) => {
+      at(s, "definition.skills")["paths"] = []; delete at(s, "definition.skills")["plugin"]; })],
+    // The plugin of the run's own: the one path, in the run's own folder, the agent's.
+    ["a plugin beside a skills folder", cli((s) => {
+      at(s, "definition.skills")["paths"] = [".claude/skills"]; })],
+    ["a plugin outside the run's own folder", cli((s) => {
+      at(s, "definition.skills.plugin")["dir"] = "{home}/plugin";
+      at(s, "definition.skills.plugin")["argv"] = ["--plugin-dir", "{home}/plugin"]; })],
+    ["a plugin that climbs out", cli((s) => {
+      at(s, "definition.skills.plugin")["dir"] = "{system}/../plugin"; })],
+    ["a plugin its argv never hands", cli((s) => {
+      at(s, "definition.skills.plugin")["argv"] = ["--plugin-dir", "{system}/other"]; })],
+    ["a plugin named other than the agent", cli((s) => {
+      at(s, "definition.skills.plugin")["name"] = "skills"; })],
+    ["a plugin refusing nothing", cli((s) => {
+      at(s, "definition.skills.plugin")["refuses"] = []; })],
+    ["a plugin with no page", cli((s) => { delete at(s, "definition.skills.plugin")["cite"]; })],
+    // Every run's sources, narrowed at each place, the one place an empty option is cited.
+    ["sources a place leaves as they are", cli((s) => {
+      at(s, "definition.native.sources")["device"] = []; })],
+    ["a source set to a bare empty value", cli((s) => {
+      at(s, "definition.native.sources")["sandbox"] = ["--setting-sources", ""]; })],
+    ["sources with no page", cli((s) => { delete at(s, "definition.native.sources")["cite"]; })],
+    ["sources each place narrows by another option", cli((s) => {
+      at(s, "definition.native.sources")["sandbox"] = ["--setting-scope", "user"]; })],
+    ["sources narrowed again by the engine's own argv", cli((s) => {
+      s["unattended_argv"] = [...s["unattended_argv"] as string[], "--setting-sources=user"]; })],
+    ["sources narrowed again by the instructions' argv", cli((s) => {
+      at(s, "definition.instructions")["argv"] = ["--setting-sources", "user",
+                                                  "--append-system-prompt-file", "{instructions}"];
+    })],
+    // The instructions handed by argv: the file's path once, its limit cited.
+    ["instructions handed by an argv without their path", cli((s) => {
+      at(s, "definition.instructions")["argv"] = ["--append-system-prompt-file"]; })],
+    ["instructions' path outside their argv", cli((s) => {
+      s["unattended_argv"] = ["--append-system-prompt-file", "{instructions}"]; })],
+    ["a limit with no page", cli((s) => {
+      delete at(s, "definition.instructions.limit")["cite"]; })],
+    ["a limit with no size", cli((s) => {
+      delete at(s, "definition.instructions")["max_bytes"]; })],
     ["skills by an argv without the skill", cli((s) => {
       at(s, "definition.skills")["argv_each"] = ["--skill"]; }, pi)],
     ["skills by an argv carrying the skill twice", cli((s) => {

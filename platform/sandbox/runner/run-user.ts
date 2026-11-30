@@ -42,7 +42,11 @@ function configOwned(rec: Served, home: string, system: string,
     .map((path) => path.replaceAll("{home}", home).replace(/\/+$/, ""));
   for (const file of files) {
     if (file.startsWith(`${system}/`)) {
+      // Root's, the run user's group's to read, every folder down to it too.
       lchownSync(file, 0, as.gid);
+      for (let dir = dirname(file); dir.startsWith(`${system}/`); dir = dirname(dir)) {
+        lchownSync(dir, 0, as.gid);
+      }
       continue;
     }
     lchownSync(file, 0, 0);
@@ -87,7 +91,9 @@ export async function withRunUser<T>(rec: Served, name: string,
                                      opts: { readonly signedIn: boolean;
                                              readonly resumes: string | null;
                                              readonly keeps: boolean;
-                                             readonly files?: ReadonlyMap<string, string> },
+                                             readonly files?: ReadonlyMap<string, string>;
+                                             /** Bytes for the run's `{system}` alone. */
+                                             readonly copies?: ReadonlyMap<string, Uint8Array> },
                                      act: (session: RunSession) => Promise<T>): Promise<T> {
   const as = await take(SANDBOX.state);
   const system = systemOf(SANDBOX, name);
@@ -112,8 +118,17 @@ export async function withRunUser<T>(rec: Served, name: string,
       safeWrite(inSystem ? system : home, path, new TextEncoder().encode(text),
                 inSystem ? 0o640 : 0o644, undefined, inSystem ? 0o750 : 0o755);
     }
+    // The skills' copies, the run's own plugin, in its root-owned `{system}` alone: its user
+    // reads them, and never writes them (`core/plugin.ts`).
+    const copies = opts.copies ?? new Map<string, Uint8Array>();
+    for (const [path, bytes] of copies) {
+      if (!path.startsWith(`${system}/`)) {
+        throw new Error("a run's skill copies are under its system directory alone");
+      }
+      safeWrite(system, path, bytes, 0o640, undefined, 0o750);
+    }
     giveTree(home, as);
-    configOwned(rec, home, system, files.keys(), as);
+    configOwned(rec, home, system, [...files.keys(), ...copies.keys()], as);
     return await act({ as, home, system });
   } finally {
     try {

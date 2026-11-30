@@ -85,6 +85,7 @@ export const server = createServer((request, response) => {
       response.end("{}");
       return;
     }
+    decide.seen?.push(body);  // a trial's own record of what the model was asked
     let asked = {};
     try {
       asked = JSON.parse(body);
@@ -149,7 +150,7 @@ export const server = createServer((request, response) => {
       ["content_block_start", { type: "content_block_start", index: 0,
                                 content_block: { type: "text", text: "" } }],
       ["content_block_delta", { type: "content_block_delta", index: 0,
-                                delta: { type: "text_delta", text: "OK" } }],
+                                delta: { type: "text_delta", text: answerOf(asked) } }],
       ["content_block_stop", { type: "content_block_stop", index: 0 }],
       ["message_delta", { type: "message_delta",
                           delta: { stop_reason: "end_turn", stop_sequence: null },
@@ -173,4 +174,14 @@ export function template(tool, without = []) {
     delete settings[key];
   }
   return JSON.stringify(settings);
+}
+
+/**
+ * The fake model's answer: "OK", or, as a model would follow an instruction its system prompt
+ * gives it, the word an `ANSWER-WITH: <WORD>` line there names. Only the system prompt counts,
+ * never the messages (where project memory lands), so a trial tells the two apart.
+ */
+export function answerOf(asked) {
+  const system = JSON.stringify(asked.system ?? "");
+  return /ANSWER-WITH: ([A-Z]+)/.exec(system)?.[1] ?? "OK";
 }

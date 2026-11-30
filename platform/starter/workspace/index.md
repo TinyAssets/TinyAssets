@@ -5,5 +5,5 @@
 
 # Agents
 
-* [Agents](/workspace/agents/) - each of the owner's agents: its AGENTS.md, agent.json and persona (SOUL.md)
+* [Agents](/workspace/agents/) - each of the owner's agents: its AGENTS.md (the one instructions file a run reads, as written: no `@` import in it is followed, and no other AGENTS.md or CLAUDE.md is read), agent.json and persona (SOUL.md)
 * [Shared skills](/workspace/.agents/skills/) - the skills every agent of the owner's has

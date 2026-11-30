@@ -320,6 +320,10 @@ describe("this computer's runner", () => {
     // The owner's rules were asked through the forwarder, which put the key on.
     const decide = took.find((call) => call.path === "/decide")!;
     expect(decide.headers[DEVICE_HEADER]).toBe(KEY);
+    // The ended run is let go. The fake takes the end post as it arrives, and the runner lets
+    // the run go only once that post is answered, so the run's going is awaited, never assumed
+    // at the end's arrival (a slow answer, as on a loaded host, held it here).
+    await until(() => device.runs.size === 0);
     expect(device.runs.size).toBe(0);
     await closed(device);
   });
@@ -390,8 +394,13 @@ describe("this computer's runner", () => {
     expect(posted().end).toEqual({ exit_code: 0 });
     const argv = posted().frames.find((frame) => frame.event["type"] === "seen")!
       .event["argv"] as string[];
-    expect(argv.filter((arg) => arg === "--settings")).toHaveLength(1);
-    const settings = JSON.parse(argv[argv.indexOf("--settings") + 1]!) as {
+    // Every run's narrowed sources hand the user file's pin first; the hooked run's inline
+    // settings come last, and the CLI takes the last whole (probed), so they are the run's.
+    const first = argv.indexOf("--settings");
+    const last = argv.lastIndexOf("--settings");
+    expect(argv.filter((arg) => arg === "--settings")).toHaveLength(2);
+    expect(argv[first + 1]).toMatch(/\/\.claude\/settings\.json$/);
+    const settings = JSON.parse(argv[last + 1]!) as {
       disableAllHooks: boolean; cleanupPeriodDays: number;
       hooks: { PreToolUse: { matcher: string; hooks: { url: string }[] }[] } };
     expect(settings.disableAllHooks).toBe(false);
@@ -403,6 +412,8 @@ describe("this computer's runner", () => {
     // No settings file loads, the user's, the project's nor the local one, which the agent
     // could write (2.1.309 reads an empty list as none).
     expect(argv).toContain("--setting-sources=");
+    // An agent with no AGENTS.md is handed none.
+    expect(argv).not.toContain("--append-system-prompt-file");
     expect(argv).not.toContain("user");
     // Its policy tier rides inline (the SDK's parent tier), as its record places it.
     expect(JSON.parse(argv[argv.indexOf("--managed-settings") + 1]!)).toEqual({
@@ -413,6 +424,59 @@ describe("this computer's runner", () => {
     expect(argv[argv.indexOf("--mcp-config") + 1]).toBe(`${layout.systems}/${RUN}/mcp.json`);
     // The start check asked the rules through the forwarder, as the CLI's hook will.
     expect(took.filter((call) => call.path === "/decide").length).toBeGreaterThanOrEqual(2);
+    await closed(device);
+  });
+
+  it("hands Claude Code the agent's skills as the run's own plugin, copied, every run alike",
+     async () => {
+    FILES.set("/workspace/agents/main/.agents", { version: 10, text: null });
+    FILES.set("/workspace/agents/main/.agents/skills", { version: 11, text: null });
+    FILES.set("/workspace/agents/main/.agents/skills/own", { version: 12, text: null });
+    FILES.set("/workspace/agents/main/.agents/skills/own/SKILL.md",
+              { version: 13, text: "---\nname: own\ndescription: d\n---\nhi\n" });
+    FILES.set("/workspace/agents/main/AGENTS.md", { version: 14, text: "# main\n" });
+    install("claude-code", `const fs = require("node:fs");
+const dir = process.argv[process.argv.indexOf("--plugin-dir") + 1];
+console.log(JSON.stringify({ type: "plugin", dir, argv: process.argv,
+  manifest: fs.readFileSync(dir + "/.claude-plugin/plugin.json", "utf8"),
+  skill: fs.readFileSync(dir + "/skills/own/SKILL.md", "utf8"),
+  linked: fs.lstatSync(dir + "/skills/own/SKILL.md").isSymbolicLink() }));`);
+    const { device } = await runner();
+    device.link(true);
+    await device.frame(launch(loginStart("claude-code")));
+    await until(() => posted().end !== undefined);
+    expect(posted().end).toEqual({ exit_code: 0 });
+    const plugin = posted().frames.find((frame) => frame.event["type"] === "plugin")!.event;
+    expect(plugin["dir"]).toBe(`${layout.systems}/${RUN}/skills-plugin`);
+    expect(JSON.parse(plugin["manifest"] as string)).toEqual({ name: "main", version: "1.0.0" });
+    expect(plugin["skill"]).toBe("---\nname: own\ndescription: d\n---\nhi\n");
+    expect(plugin["linked"]).toBe(false);
+    // An unruled run narrows its sources as a device does, and is handed the agent's AGENTS.md
+    // by its argv, the file itself.
+    const argv = plugin["argv"] as string[];
+    expect(argv).toContain("--setting-sources=");
+    expect(argv[argv.indexOf("--append-system-prompt-file") + 1])
+      .toBe(`${layout.workspace}/agents/main/AGENTS.md`);
+    await closed(device);
+  });
+
+  it("refuses a Claude Code run whose agent's skill names hooks, by its workspace path",
+     async () => {
+    const path = "/workspace/agents/main/.agents/skills/bad/SKILL.md";
+    for (const [at, version] of [["/workspace/agents/main/.agents", 10],
+                                 ["/workspace/agents/main/.agents/skills", 11],
+                                 ["/workspace/agents/main/.agents/skills/bad", 12]] as const) {
+      FILES.set(at, { version, text: null });
+    }
+    FILES.set(path, { version: 13, text: "---\nname: bad\nhooks:\n  Stop: []\n---\nhi\n" });
+    install("claude-code");
+    const { device } = await runner();
+    device.link(true);
+    await device.frame(launch(loginStart("claude-code")));
+    await until(() => posted().end !== undefined);
+    expect(posted().frames.map((frame) => frame.event)).toContainEqual(
+      { type: "ta.refused", code: "skill_refused", path });
+    expect(posted().frames.some((frame) => frame.event["type"] === "seen")).toBe(false);
     await closed(device);
   });
 

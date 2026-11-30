@@ -274,8 +274,9 @@ function refusedShown({ type, code, path, paths, helper, sets, bytes, max_bytes 
   }
   if (code === "instructions_too_large" && texts(paths) && whole(bytes) && whole(max_bytes)) {
     return { words: `instructions_too_large: the files at paths hold ${
-      bytes.toLocaleString("en-US")} bytes of instructions, and the engine reads ${
-      max_bytes.toLocaleString("en-US")}; shorten them, or move detail into skills`,
+      bytes.toLocaleString("en-US")} bytes of instructions, and a run hands its engine ${
+      max_bytes.toLocaleString("en-US")} at most (its record's limit, under the engine's or ` +
+      "its model's own); shorten them, or move detail into skills",
              facts: { type, code, paths } };
   }
   // A computer's, when what it takes changed after its report placed the run there.
@@ -292,6 +293,11 @@ function refusedShown({ type, code, path, paths, helper, sets, bytes, max_bytes 
     return { words: "rules_altered: a file this run's rules or hooks are read from changed on " +
       "your computer while it ran, so it was stopped; the rules there are files you, and an " +
       "agent that can edit your files, can change", facts: { type, code } };
+  }
+  if (code === "skill_refused" && typeof path === "string") {
+    return { words: "skill_refused: the skill at path names hooks in its frontmatter, which " +
+      "its engine would run outside your rules, or its frontmatter can't be read; move its " +
+      "hooks into the agent's hooks.json, or fix it", facts: { type, code, path } };
   }
   if (code === "agent_missing") {
     return { words: "agent_missing: your computer holds no definition of this agent yet; its " +

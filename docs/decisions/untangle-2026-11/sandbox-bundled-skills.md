@@ -113,7 +113,7 @@ inline commands still closed, is owed below.
 
 ## Owed
 
-- [ ] The agent's own skills loaded by Claude Code in a ruled run, sandbox and device, with
+- [x] The agent's own skills loaded by Claude Code in a ruled run, sandbox and device, with
   their inline commands still closed: `untangle/ruled-skills`.
 
 ## Sources

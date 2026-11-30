@@ -355,6 +355,10 @@ export class Launcher implements RunHost {
     this.#o.notices.once(type, detail, clock());
   }
 
+  held(path: string): boolean {
+    return this.#o.files.stat(path)?.kind === "file";
+  }
+
   noticeBeside(type: string, detail: string, said: string): void {
     this.#o.notices.refused(type, detail, said, clock());
   }

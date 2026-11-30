@@ -377,7 +377,8 @@ async function probeRoute(rec: Served, provider: string, api: string, model: str
     }
     try {
       return await withRunUser(rec, name, { signedIn: false, resumes: start.session_id,
-                                            keeps: true, files: call.files }, async ({ as }) => {
+                                            keeps: true, files: call.files,
+                                            copies: call.copies }, async ({ as }) => {
         const carried = [...sortedWalk(home)].filter((rel) =>
           isKept(keptPaths(rec).secrets, rel));
         if (carried.length > 0) {
