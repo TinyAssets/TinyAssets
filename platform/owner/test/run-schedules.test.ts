@@ -56,7 +56,7 @@ describe("a run's own schedules (the founder, 2026-11-03)", () => {
     // Its file readers are held to its grant, as any caller's (no sync token's check).
     expect((await r.stub.fileList(binding, { dir: "/workspace", limit: 10 })).entries
       .map((entry) => entry.path)).toContain("/workspace/agents");
-    expect((await r.stub.fileSearch(binding, { query: "claude" })).results.map((hit) => hit.id))
+    expect((await r.stub.fileSearch(binding, { query: "scopes" })).results.map((hit) => hit.id))
       .toEqual(["/workspace/agents/main/agent.json"]);
     // It still never converses: work between agents is mail.
     expect((await failure(() => r.stub.agentSubmit(binding, {

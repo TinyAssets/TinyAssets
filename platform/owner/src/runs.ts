@@ -662,7 +662,7 @@ export const VENDOR_HELD = "vendor_limit: the vendor refused one of this agent's
  * reads it ahead of the batch's unit.
  */
 function batch(row: RunRow, cli: CliSpec, frames: readonly PostedFrame[],
-               held: (path: string) => boolean = () => false): {
+               held: (path: string) => boolean): {
   last: number; result: string | null; resultCut: boolean; error: string | null;
   session: string | null; deferred: boolean; limit: { reset: number | null } | null;
   relayed: Frame[];
@@ -763,7 +763,7 @@ function skillOf(path: string, agent: string): string | null {
  * says each in words (`doors/app/view.js`).
  */
 function refusedOf(event: unknown, cli: CliSpec, agent: string,
-                   held: (path: string) => boolean = () => false):
+                   held: (path: string) => boolean):
     { readonly code: RunRefusalCode; readonly error: string; readonly skill: string | null }
       | null {
   if (typeof event !== "object" || event === null

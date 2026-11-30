@@ -203,8 +203,9 @@ const PROMPT_ARG = /^--[A-Za-z0-9][A-Za-z0-9-]*=\{prompt\}$/;
 const NAME_ARG = /^--[A-Za-z0-9][A-Za-z0-9-]*=\{name\}$/;
 /**
  * The one shape an empty value may take where it loads less rather than turns an engine to
- * nothing: an option ending in `=`, which the record's device placement cites as narrowing
- * (`DevicePlacement.narrows`, each with its source), and only in that placement's argv.
+ * nothing: an option ending in `=`, and only in `cli.definition.native.sources`, each place's
+ * narrowed sources, which its own source cites; any other argv holding one is refused as an
+ * empty value.
  */
 const NARROWING_ARG = /^--[a-z][a-z0-9-]*=$/;
 /** A value that turns a setting off: nothing, bare quotes, or an empty list or map. */
@@ -762,6 +763,19 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
     }
   }
 
+  // A run's sources are narrowed in one place: no other argv passes the narrowing's option.
+  const sources = definition.native.sources;
+  const narrowing = sources === undefined ? []
+    : narrowingOptions(sources.sandbox, sources.device);
+  for (const [what, list] of argvs) {
+    const again = what.startsWith("cli.definition.native.sources.") ? undefined
+      : list.find((arg) => narrowing.includes(optionOf(arg) ?? ""));
+    if (again !== undefined) {
+      check.fail(`${what} holds ${JSON.stringify(again)}: a run's sources are narrowed by ` +
+                 "cli.definition.native.sources alone");
+    }
+  }
+
   const hosts = check.keys(fields["hosts"], "cli.hosts", ["registry", "login", "provider"]);
   for (const kind of ["registry", "login", "provider"] as const) {
     check.strings(hosts[kind], `cli.hosts.${kind}`, HOST, 16);
@@ -1118,7 +1132,9 @@ function skillsPlugin(check: ReturnType<typeof checker>, value: unknown,
 
 /**
  * `cli.definition.native.sources`: each place's narrowed setting sources, the device's empty
- * value (`--option=`) cited by the field's own source, as a placement's `narrows` are.
+ * value (`--option=`) cited by the field's own source. The option both places pass is the
+ * narrowing, which no other argv of the record may pass (`cliSpec`), so a run's sources are
+ * narrowed in one place.
  */
 function nativeSources(check: ReturnType<typeof checker>, value: unknown,
                        argv: Argv): NonNullable<DefinitionNative["sources"]> {
@@ -1129,8 +1145,8 @@ function nativeSources(check: ReturnType<typeof checker>, value: unknown,
     : [];
   const sandbox = argv(fields["sandbox"], `${what}.sandbox`, 4, narrowing(fields["sandbox"]));
   const device = argv(fields["device"], `${what}.device`, 4, narrowing(fields["device"]));
-  if (sandbox.length === 0 || device.length === 0) {
-    check.fail(`${what} narrows the engine's sources at each place`);
+  if (narrowingOptions(sandbox, device).length === 0) {
+    check.fail(`${what} narrows the engine's sources at each place, by one option both pass`);
   }
   check.text(fields["why"], REASON, `${what}.why`);
   check.https(fields["cite"], `${what}.cite`);
@@ -1138,6 +1154,18 @@ function nativeSources(check: ReturnType<typeof checker>, value: unknown,
   return Object.freeze({ sandbox: Object.freeze(sandbox), device: Object.freeze(device),
                          why: fields["why"] as string, cite: fields["cite"] as string,
                          read: fields["read"] as string });
+}
+
+/** An argument's option (`--a=b`'s `--a`), or null for a value. */
+const optionOf = (arg: string): string | null =>
+  arg.startsWith("-") ? arg.split("=")[0]! : null;
+
+/** The options each place's sources both pass: the narrowing. */
+function narrowingOptions(sandbox: readonly string[], device: readonly string[]): string[] {
+  const options = (list: readonly string[]) =>
+    new Set(list.map(optionOf).filter((option) => option !== null));
+  const theirs = options(device);
+  return [...options(sandbox)].filter((option) => theirs.has(option!)) as string[];
 }
 
 function definitionNative(check: ReturnType<typeof checker>, value: unknown, argv: Argv,
@@ -1482,25 +1510,8 @@ function placedAtDevice(check: ReturnType<typeof checker>, value: unknown, what:
     check.fail(`${what}.device is cli.decide.device, whose file it shares: none`);
   }
   const fields = check.keys(value, `${what}.device`, ["file", "argv", "holds", "fence"],
-                            ["narrows", "policy"]);
-  const narrows = fields["narrows"] === undefined ? [] : fields["narrows"];
-  if (!Array.isArray(narrows) || narrows.length > 4) {
-    check.fail(`${what}.device.narrows lists at most 4 narrowing arguments`);
-  }
-  const cited = (narrows as unknown[]).map((entry, at) => {
-    const one = check.keys(entry, `${what}.device.narrows[${at}]`,
-                           ["arg", "why", "cite", "read"]);
-    check.text(one["arg"], NARROWING_ARG, `${what}.device.narrows[${at}].arg`);
-    check.text(one["why"], REASON, `${what}.device.narrows[${at}].why`);
-    check.https(one["cite"], `${what}.device.narrows[${at}].cite`);
-    check.text(one["read"], DATE, `${what}.device.narrows[${at}].read`);
-    return Object.freeze({ arg: one["arg"] as string, why: one["why"] as string,
-                           cite: one["cite"] as string, read: one["read"] as string });
-  });
-  const loads = argv(fields["argv"], `${what}.device.argv`, 8, cited.map((one) => one.arg));
-  if (cited.some((one) => !loads.includes(one.arg))) {
-    check.fail(`${what}.device.narrows names only arguments of its own argv`);
-  }
+                            ["policy"]);
+  const loads = argv(fields["argv"], `${what}.device.argv`, 8);
   const policy = fields["policy"] === undefined ? undefined
     : devicePolicy(check, fields["policy"], `${what}.device.policy`, loads);
   const holds = fields["holds"];
@@ -1519,15 +1530,13 @@ function placedAtDevice(check: ReturnType<typeof checker>, value: unknown, what:
                "carrying {inline} once, as a whole argument");
   }
   if (decide !== null && decide !== "none"
-      && JSON.stringify([decide.argv, decide.holds, decide.fence, decide.narrows ?? [],
-                         decide.policy ?? null])
-        !== JSON.stringify([loads, holds, fence, cited, policy ?? null])) {
+      && JSON.stringify([decide.argv, decide.holds, decide.fence, decide.policy ?? null])
+        !== JSON.stringify([loads, holds, fence, policy ?? null])) {
     check.fail(`${what}.device is cli.decide.device, whose file it shares`);
   }
   return { device: Object.freeze({ file: "{inline}" as const, argv: Object.freeze(loads),
                                    holds: Object.freeze([...holds as HookKind[]]),
                                    fence: Object.freeze(fence),
-                                   ...(cited.length === 0 ? {} : { narrows: Object.freeze(cited) }),
                                    ...(policy === undefined ? {} : { policy }),
                                  }) };
 }

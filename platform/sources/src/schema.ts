@@ -198,12 +198,6 @@ export interface DevicePlacement {
    */
   readonly fence: readonly string[];
   /**
-   * Its arguments that end empty (`--option=`) to load less, never to turn the engine to
-   * nothing, each with the source that says so, which the record check holds it to.
-   */
-  readonly narrows?: readonly { readonly arg: string; readonly why: string;
-                                readonly cite: string; readonly read: string }[];
-  /**
    * The engine's own policy tier for one process, handed by its flag (Claude Code's
    * `--managed-settings`, the SDK's parent tier), and the rule kinds it holds besides `holds`.
    * An admin source of the machine's own (`admin_sources`, by system), or one its sign-in

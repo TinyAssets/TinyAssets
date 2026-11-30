@@ -66,34 +66,59 @@ export function pluginFiles(plugin: NonNullable<DefinitionSkills["plugin"]>, dir
 const TOP_KEY = /^(?:"([^"\\]*)"|'([^']*)'|([A-Za-z0-9_][A-Za-z0-9_.-]*))[ \t]*:(?:[ \t]|$)/;
 
 /**
+ * A line break as YAML reads one (CR, LF or both), and the characters YAML 1.1 also read as
+ * one (NEL, LS, PS), which this reading never places.
+ */
+const BREAK = /\r\n|\r|\n/;
+const OTHER_BREAK = /[\u0085\u2028\u2029]/;
+
+/**
  * Why `text` (a `SKILL.md`) is refused, or null: its frontmatter (a leading `---` block, a
  * byte-order mark and blank lines before it ignored) holds a top-level key of `refuses`,
- * matched as the engine reads it (case and all), or a line this reading can't place: a flow
- * mapping, a complex key, an anchor, alias, merge key or tag at the top, or an unclosed block.
- * Lines indented under a key, comments and blank lines are its values', never keys.
+ * matched as the engine reads it (case and all), or a line this reading can't place.
+ *
+ * The reading fails closed on structure. The top level is column 0: every line there is a
+ * key of the plain or quoted shape `TOP_KEY` names, a comment, or the closing `---`; any other
+ * (a flow mapping, an explicit `?` key, an anchor, alias, merge key, tag, directive, sequence,
+ * `...` document end or other `---`) is refused. An indented line is a value only under a key
+ * already read: one before the first key (an indented root mapping, spaces or tabs) is
+ * refused. Lines break as YAML breaks them (a lone CR too), and a NEL, LS or PS anywhere in the
+ * block is refused. The engine's own split (`^---\s*\n([\s\S]*?)---`) closes at the first
+ * `---` anywhere, so its block is never longer than this one: what it reads, this reads.
  */
 export function frontmatterRefusal(text: string, refuses: readonly string[]): string | null {
-  const lines = text.replace(/^﻿/, "").split(/\r?\n/);
+  const lines = text.replace(/^\uFEFF/, "").split(BREAK);
   let at = 0;
   while (at < lines.length && lines[at]!.trim() === "") {
     at += 1;
   }
-  if (at >= lines.length || lines[at]!.trimEnd() !== "---") {
+  if (at >= lines.length || !/^---[ \t]*$/.test(lines[at]!)) {
     return lines[at]?.trimStart().startsWith("---") === true
       ? "its frontmatter's opening line can't be read" : null;
   }
+  let keyed = false;
   for (at += 1; at < lines.length; at += 1) {
     const line = lines[at]!;
-    if (line.trimEnd() === "---" || line.trimEnd() === "...") {
+    if (OTHER_BREAK.test(line)) {
+      return "its frontmatter holds a line this reading can't place";
+    }
+    if (/^---[ \t]*$/.test(line)) {
       return null;
     }
-    if (line.trim() === "" || /^[ \t]/.test(line) || line.startsWith("#")) {
+    if (/^[ \t]*(?:#|$)/.test(line)) {
+      continue;  // blank, or a comment: YAML's own blanks (space, tab) alone
+    }
+    if (/^[ \t]/.test(line)) {
+      if (!keyed) {
+        return "its frontmatter holds a line this reading can't place";
+      }
       continue;
     }
     const key = TOP_KEY.exec(line);
     if (key === null) {
       return "its frontmatter holds a line this reading can't place";
     }
+    keyed = true;
     const name = key[1] ?? key[2] ?? key[3]!;
     if (refuses.includes(name)) {
       return `its frontmatter names ${name}, which its engine would run outside your rules`;

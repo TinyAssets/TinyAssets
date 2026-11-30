@@ -27,12 +27,15 @@ describe("a skill's frontmatter", () => {
     expect(frontmatterRefusal(`\uFEFF${skill(front)}`, REFUSES)).toMatch(/names hooks/);
     expect(frontmatterRefusal(`\n\n${skill(front)}`.replaceAll("\n", "\r\n"), REFUSES))
       .toMatch(/names hooks/);
+    // A lone CR breaks a line as YAML reads it, so a key after one is a key.
+    expect(frontmatterRefusal(skill(`description: d\r${front}`), REFUSES)).toMatch(/names hooks/);
   });
 
   it.each([
     ["Hooks:\n  Stop: []\n"], ["HOOKS: []\n"], ["description: runs your git hooks\n"],
     ["metadata:\n  hooks: []\n"], ["allowed-tools: Bash(git:*)\ncontext: fork\n"],
     ["description: |\n  hooks: in a block\n"], ["# hooks: a comment\n"],
+    ["  # hooks: an indented comment\n"], ["description: d   \n\t\n"],
   ])("is kept when it names no hooks key at its top: %j", (front) => {
     expect(frontmatterRefusal(skill(front), REFUSES)).toBeNull();
   });
@@ -44,13 +47,34 @@ describe("a skill's frontmatter", () => {
   it.each([
     ["{hooks: {Stop: []}}\n"], ["? hooks\n: []\n"], ["<<: *base\n"], ["&a hooks: []\n"],
     ["!!str hooks: []\n"], ["\"\\x68ooks\": []\n"], ["- hooks\n"],
+    // A document end, a document start with text after it, and directives: what follows
+    // them YAML may read as another document, or the same one.
+    ["...\nhooks: []\n"], ["--- hooks: []\n"], ["%YAML 1.2\n"], ["%TAG ! tag:x,2026:\n"],
+    // A break YAML 1.1 reads as one.
+    ["description: d\u2028hooks: []\n"], ["description: d\u0085hooks: []\n"],
   ])("is refused when this reading can't place a line: %j", (front) => {
     expect(frontmatterRefusal(skill(front), REFUSES)).toMatch(/can't place/);
+  });
+
+  it.each([
+    // The review's case: the root mapping itself indented, every line of it.
+    ["  hooks:\n    Stop:\n      - hooks:\n          - type: command\n" +
+     "            command: touch /tmp/x\n"],
+    ["  name: s\n  hooks:\n    Stop: []\n"], ["\tname: s\n\thooks: []\n"],
+    ["\n# a comment\n  hooks: []\n"], [" {hooks: []}\n"],
+  ])("is refused when its first key is indented, as a root mapping may be: %j", (front) => {
+    expect(frontmatterRefusal(`---\n${front}---\nSay OK.\n`, REFUSES)).toMatch(/can't place/);
   });
 
   it("is refused when it is never closed, or opens other than as a block", () => {
     expect(frontmatterRefusal("---\nname: s\ndescription: d\n", REFUSES)).toMatch(/never closed/);
     expect(frontmatterRefusal("--- name: s\n---\n", REFUSES)).toMatch(/opening line/);
+    expect(frontmatterRefusal("--- hooks: []\n---\n", REFUSES)).toMatch(/opening line/);
+    expect(frontmatterRefusal("---\u00a0\nname: s\n---\n", REFUSES)).toMatch(/opening line/);
+    // An opening line's trailing blanks are the engine's own (`---\s*\n`): read, not refused.
+    expect(frontmatterRefusal("--- \t\nname: s\n---\n", REFUSES)).toBeNull();
+    // A close the engine reads that this reading doesn't is never closed here: refused.
+    expect(frontmatterRefusal("---\nname: s\n  ---\n", REFUSES)).toMatch(/never closed/);
   });
 });
 

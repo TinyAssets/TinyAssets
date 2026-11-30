@@ -85,6 +85,7 @@ export const server = createServer((request, response) => {
       response.end("{}");
       return;
     }
+    decide.seen?.push(body);  // a trial's own record of what the model was asked
     let asked = {};
     try {
       asked = JSON.parse(body);

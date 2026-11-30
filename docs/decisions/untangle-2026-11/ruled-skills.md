@@ -149,6 +149,25 @@ Only Claude Code's record needs the plugin.
    - A frontmatter with a top-level key in `refuses`, or one the parser can't read, refuses the
      run (`skill_refused`, naming the skill's `SKILL.md`). That covers flow mappings at the top,
      complex keys, anchors, aliases, merge keys, tags, and escapes inside a key.
+   - It fails closed on structure (review round 1). The CLI splits frontmatter with
+     `^---\s*\n([\s\S]*?)---`, closing at the first `---` anywhere, so its block is never
+     longer than the reader's, and parses it with `Bun.YAML.parse`, retrying with leading tabs
+     made spaces if that fails. Each YAML feature that could put a key at the root, and how the
+     reader takes it:
+
+     | Feature | The CLI (2.1.309) | The reader |
+     |---|---|---|
+     | the root mapping indented, by spaces or a tab | reads its `hooks` and runs them (probed) | refused: an indented line before the first key |
+     | a key after a lone CR | reads it as a key and runs its hooks (probed) | breaks the line there, reads the key |
+     | a key after a NEL, LS or PS (YAML 1.1 breaks) | not probed | refused |
+     | a `...` document end, a key after it | runs no hook (probed) | refused |
+     | `---` with text after it, opening or inside | opening: no frontmatter; inside: closes there | refused |
+     | a `%YAML` or `%TAG` directive | closes at the `---` a directive needs | refused |
+     | an explicit `? ` key, a flow mapping or sequence at the root | YAML reads it at the root | refused |
+     | CRLF, a byte-order mark | the CLI strips the mark; YAML reads CRLF as a break | read |
+
+     The probe's hooks controls show the CLI's own reading of the rows marked probed
+     (`pluginTrial`), and `plugin.test.ts` the reader's of every row.
 
    Loud, never a silent drop (Fact 8). Every other key stays. The owner is told through the
    run-refused notice which skill and why. The skill is named only when the owner's own files
@@ -196,16 +215,21 @@ load.
 ### 9. What each argv loads from the project, and what an unruled run would lose
 
 The probe planted markers in the project's own files:
-- `CLAUDE.md` and `.claude/rules/r.md`;
-- `.claude/agents/pa.md` and `.claude/commands/pcmd.md`;
-- `.claude/settings.json`, with a `SessionStart` hook and an `env`;
+- `CLAUDE.md`, `CLAUDE.local.md` and `.claude/rules/probe.md`;
+- `.claude/agents/`, `.claude/commands/`, `.claude/skills/` and `.claude/output-styles/`;
+- `.claude/settings.json` and `.claude/settings.local.json`, each with a `SessionStart` hook
+  (the local one also selecting the output style);
 - `.mcp.json`, with a server.
 
 | Argv | What loaded |
 |---|---|
-| default sources | all of them: the hook ran, the MCP server started, and the markers reached the model |
-| the device's argv | none |
-| `--setting-sources user` | none |
+| project and local sources | all of them: both hooks ran, the MCP server started, and every marker reached the model |
+| a device's narrowed sources | none |
+| the sandbox's narrowed sources | none |
+
+The policy probe re-proves this table at every pin (`sourcesTrial`), with each place's sources
+taken from the record. `AGENTS.md` is not in it: the CLI reads it only where no `CLAUDE.md` is,
+so the instructions trials carry it (`memory`, `cwd`).
 
 Every one of these is either refused already at a run's start (`definition.native.refuses`,
 `instructions.shadowed_by`) or passed by argv: `--settings`, `--mcp-config`, the agent's hooks,
@@ -218,18 +242,20 @@ the definition carries.
   data (`definition.native.sources`): `--setting-sources user` in the sandbox, whose user file
   is root's, and `--setting-sources=` at a device. A device's narrowing also hands the user
   file's one pin (`cleanupPeriodDays`) by `--settings {home}/.claude/settings.json`. A hooked
-  run's inline settings come later in its argv, and the CLI takes the last `--settings` whole
-  (probed), so the hooked run's own settings stand. The device placements no longer carry the
+  run's inline settings come later in its argv, and the CLI takes the last `--settings` whole,
+  so the hooked run's own settings stand. Probed: a `SessionStart` hook planted in the user
+  file runs under the sources' argv alone (the control), and not once the hooked run's inline
+  settings follow, even without the switches that stop a user's hook by themselves. The device placements no longer carry the
   narrowing, and the sandbox's decide hook no argv.
 - **`AGENTS.md` goes by `--append-system-prompt-file`** (`definition.instructions.argv`,
   `{instructions}` its path in the agent's folder), verbatim, never with an import resolved.
   An agent with no such file is handed none. Its shadowing check stays as it is.
-- **Weight**, probed: the policy probe's fake model follows an instruction only from its system
-  prompt. With the agent's `AGENTS.md` handed by the record's argv, the run answers as the file
-  says. With the same file in the cwd but not handed (the control), the narrowed run answers
-  as if it had none. With sources loaded (the second control), the CLI reads the same file as
-  project memory into the messages, and the run answers as if it had none: the trial tells
-  the system prompt from the messages.
+- **Where it lands**, probed: the policy probe's fake model answers with a word only when its
+  system prompt names it (`answerOf`), so the trials show where the CLI puts the text, not how
+  a real model weighs it (that stays argued, §8). Handed by the record's argv, the agent's
+  `AGENTS.md` lands in the system prompt. The same file in the cwd but not handed (the
+  control) lands nowhere under narrowed sources. With sources loaded (the second control), the
+  CLI reads it as project memory, and it lands in the messages, not the system prompt.
 - **Size:**
   - The CLI caps nothing: 3 MB went whole.
   - The binding limit is the model's context window: 1M tokens on every current Claude
