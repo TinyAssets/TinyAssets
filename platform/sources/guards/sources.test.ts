@@ -1100,6 +1100,8 @@ describe("an engine's own pre-tool hook", () => {
     ["a device fence missing a file the record writes at every start", cli((s) => {
       at(s, "decide.device")["fence"] = (at(s, "decide.device")["fence"] as string[])
         .filter((path) => path !== "{home}/.gitconfig"); })],
+    ["a device fence missing a file a credential's run writes at every start", cli((s) => {
+      at(s, "per_credential.vendor_login")["files"] = { "{home}/.claude/other.json": "# x" }; })],
     ["a hooks device placement copying the decide hook's, whose file they share", cli((s) => {
       ((s["definition"] as Json)["hooks"] as Json)["device"] =
         structuredClone(at(s, "decide")["device"]); })],

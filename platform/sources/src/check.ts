@@ -503,11 +503,19 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
   // A file the record writes into the engine's home at every start is one a device's run could
   // change before the CLI reads it again: the device's fence watches each (`device-hooks.md`
   // §3), so what the record writes is what the run's CLI reads.
+  // `cli.files`, and each credential's own (`per_credential.<kind>.files`), which a run of
+  // that credential writes beside them.
   const fence = "unsupported" in decide ? undefined : decide.device?.fence;
-  for (const path of Object.keys(files ?? {}).filter((each) => each.startsWith("{home}/"))) {
-    if (fence !== undefined
-        && !fence.some((watched) => path === watched || path.startsWith(`${watched}/`))) {
-      check.fail(`cli.decide.device.fence watches no ${path}, which cli.files writes`);
+  type Written = [string, Readonly<Record<string, string>> | undefined];
+  const written: Written[] = [["cli.files", files],
+    ...Object.entries(perCredential ?? {}).map(([kind, part]): Written =>
+      [`cli.per_credential.${kind}.files`, (part as PerCredential | undefined)?.files])];
+  for (const [what, map] of written) {
+    for (const path of Object.keys(map ?? {}).filter((each) => each.startsWith("{home}/"))) {
+      if (fence !== undefined
+          && !fence.some((watched) => path === watched || path.startsWith(`${watched}/`))) {
+        check.fail(`cli.decide.device.fence watches no ${path}, which ${what} writes`);
+      }
     }
   }
 
