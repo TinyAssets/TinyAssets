@@ -1,0 +1,186 @@
+# device-shell-hold: research (2026-11-30)
+
+`untangle/device-shell-hold` is `device-managed-settings.md`'s open line: probe an agent's and a
+subagent's definition hooks and an installed plugin's hooks under the device's argv, settle
+server-managed settings against [M1] and the binary, and add `shell` to the tier's `holds` only
+if every source is closed. This file is the research step (Fact 14). The build follows it once
+the design below is confirmed.
+
+Every probe ran the pinned Claude Code 2.1.309 (linux-x64), against the policy probe's fake
+Messages API on loopback, under the record's own device argv (`deviceArgv` in
+`desktop/test/policy-probe.mjs`: `--setting-sources=`, `--settings` with the decide hook, and
+`--managed-settings` with the tier), with a control that loads `user,project`.
+
+## Research (Fact 14)
+
+### 1. An agent's and a subagent's definition hooks: closed
+
+An agent file with `Stop`, `SubagentStop` and `PreToolUse` hooks in its frontmatter, the user's
+(`{config}/agents/probe.md`) and the project's (`.claude/agents/probe.md`). The model calls the
+`Agent` tool with `subagent_type: "probe"`.
+
+| Placement | User agent | Project agent |
+|---|---|---|
+| `user,project` loaded (control) | launched; its hook ran | launched |
+| the device's argv | `Agent type 'probe' not found` | `Agent type 'probe' not found` |
+
+Under the device's argv neither definition loads, so its hooks can't run. `--agents` and
+`--agent` are argv, which only the runner writes. A plugin's agents go with the plugin (§2).
+The project control's hook didn't fire within the run: its agent launched asynchronously. Its
+launch is what shows the definition loaded.
+
+### 2. An installed plugin's hooks: closed
+
+The CLI installs the plugin itself, from a local marketplace, into the engine home
+(`claude plugin marketplace add`, then `claude plugin install probe@probe-market`). It writes
+`installed_plugins.json` and `enabledPlugins` into the user's `settings.json`. The plugin's
+`hooks/hooks.json` has `SessionStart`, `UserPromptSubmit` and `Stop` hooks.
+
+| Placement | The plugin's hooks |
+|---|---|
+| `user,project` loaded (control) | ran |
+| the device's argv | did not run |
+
+A plugin is enabled by `enabledPlugins` in a settings file, and the device loads none.
+`--plugin-dir` is argv. A plugin that a managed source enables belongs to that source, so §4
+handles it.
+
+### 3. A skill's and a command's inline `!` commands: closed by the argv; bundled skills are
+open
+
+The user's and the project's skills (`skills/probe/SKILL.md`) and commands (`commands/probe.md`)
+were tried, each with an inline `` !`touch …` ``, invoked as `/probe`:
+
+| Placement | User or project skill | User or project command |
+|---|---|---|
+| `user,project` loaded, no tier (control) | ran | ran |
+| the device's argv, no tier | did not run | did not run |
+| the device's argv, with the tier | did not run | did not run |
+
+The device's argv alone closes them, because `--setting-sources=` loads no user or project
+skill. The run's `init` event lists no `probe`. So the tier's `disableSkillShellExecution` is a
+second lock for these, not the only one.
+
+**A bundled skill is open.** The run lists Claude Code's bundled `security-review`,
+`code-review` and others under the device's argv. `security-review`'s body runs
+`` !`git status` `` and `` !`git diff …` ``, and a bundled skill is exempt from
+`disableSkillShellExecution`. The binary restricts only skills loaded from `skills`,
+`syncedSkills`, `commands_DEPRECATED` and `plugin`. The probe used a git repository whose own
+`.git/config` sets `core.fsmonitor` to a program, which a file write alone can put there:
+
+| Under the device's argv and the tier | The repository's `core.fsmonitor` program |
+|---|---|
+| `git status` run by hand (control) | ran |
+| `/security-review` as the prompt | ran |
+| the model calls `Skill` with `security-review` | ran |
+| `CLAUDE_CODE_DISABLE_BUNDLED_SKILLS=1`, or `disableBundledSkills` in `--settings`; the model calls it | refused ("disabled for model invocation") |
+| the same switches, with `/security-review` as the prompt | ran |
+| `--disable-slash-commands`, prompt or model | did not run (no command is listed) |
+
+So a program that the agent chooses runs with no decide-hook call. Per process, only
+`--disable-slash-commands` closes this. It is an argv narrowing. It also turns off every skill
+and slash command at a device, which today costs nothing more: no user or project skill loads
+there (above).
+
+### 4. Server-managed settings: fail safe on the sign-in
+
+- **When they apply** ([M2], and the binary's eligibility check):
+  - Claude Code fetches them from `api.anthropic.com/api/claude_code/settings` at startup and
+    hourly during a session.
+  - It waits up to 5 s only when a sign-in happens at that startup. Otherwise the session opens
+    and the settings land mid-run.
+  - It caches them at `{config}/remote-settings.json` and uses that cache only while the session
+    is eligible (`USn`: `if(!qE()&&e.eligible!==!0)return e.heldSoFar(null)`).
+- **Who is eligible:**
+  - Eligible: a first-party provider at the default base URL, with a Team or Enterprise
+    claude.ai login, a claude.ai login whose subscription is unknown, a
+    `CLAUDE_CODE_OAUTH_TOKEN`, a directly configured API key, or a `user_oauth` profile.
+  - Not eligible: a claude.ai login on another plan (`ineligibleReason:
+    "unsupported_subscription"`), apiKeyHelper keys, a third-party provider, or a custom
+    `ANTHROPIC_BASE_URL`.
+  - [M2] says delivery is for Team and Enterprise organizations.
+- **Where they rank:**
+  - They are an admin source, the highest one.
+  - [M1] says: "By default, Claude Code ignores parent settings whenever an admin source is
+    present: server-managed settings, an MDM or OS-level policy, or a managed settings file".
+    The binary's `parentSettingsBehavior` description says the same.
+  - So the per-process tier sits below them, and under the default `first-wins` it is dropped.
+- **No per-process way to turn them off is used.** The binary skips the fetch for some
+  entrypoints and for a custom base URL. Using either to step around an organization's own
+  policy is out of bounds.
+- **Detection:**
+  - The runner can't tell what an organization's server holds, and the settings can arrive
+    mid-run, so it fails safe.
+  - `claude auth status`, which the record's login check already runs, reports
+    `subscriptionType` for a claude.ai login and `apiKeySource` when a key is set. The device's
+    run gets the record's clean environment (`engineEnv`), so no key comes from the user's
+    shell.
+  - So the engine counts as held only where its sign-in says `subscriptionType` is `pro` or
+    `max` and names no `apiKeySource`. A Team, Enterprise or unknown plan leaves it out of
+    `parent_tier`.
+
+### 5. Two more admin sources, and a fail-open beside the tier
+
+- **The managed directory's own `.claude`.** The binary loads `{managed}/.claude/skills`,
+  `agents`, `commands` and `rules` as `policySettings` (`/etc/claude-code`,
+  `/Library/Application Support/ClaudeCode`). By the binary's skill check (`$Dr`), such a skill
+  is exempt from the switch too. This was not probed, since it needs a root-owned folder. These
+  folders are root-owned, but they are a source of commands outside the decide hook. So they
+  join the record's `admin_sources`, and a folder there sets the tier aside, as the existing
+  check already does.
+- **`file_write` is held where an admin source can turn our hook off.**
+  - `allowManagedHooksOnly` is a lock: "a `true` in any admin source" turns it on ([M1], Keys
+    read from every admin source).
+  - Under it, our decide hook in `--settings` is never asked (`device-managed-settings.md` §8).
+    A managed `disableAllHooks: true` does the same.
+  - Yet the placement's own `holds: ["file_write"]` is read without `parent_tier`. So on a
+    machine with a managed file, or on a Team or Enterprise sign-in, a device takes
+    file-write-ruled runs whose rules may not hold.
+  - The fix: the whole placement holds only where `parent_tier` names the engine (`placesAt` and
+    `carriedAt`), not just the tier's kinds.
+
+## The design this points to
+
+1. The device argv gains `--disable-slash-commands`, cited in `narrows` (§3).
+2. `admin_sources` gains the managed directory's `.claude` for each system (§5).
+3. `policy` gains the sign-in check for server-managed settings, as record data: the status
+   fields and the values under which none can apply (§4). `policyTier` reads it through the
+   record's own login status check.
+4. A device placement holds nothing where `parent_tier` leaves its engine out, `file_write`
+   included (§5).
+5. The probe gains §1-§3's trials and their controls, all under `deviceArgv`.
+6. Then every source is closed for the device, and `policy.holds` takes `shell`. The app's words
+   and `device-hooks.md` §3-§4 follow.
+
+## Found beside this lane (Fact 17)
+
+- **The sandbox's shell rules have the bundled-skill hole (§3).**
+  - Its managed file sets `disableSkillShellExecution`, which exempts bundled skills, and it
+    passes no `--disable-slash-commands`.
+  - There the agent's own skills must load, so that flag can't simply be added. The kill switch
+    stops the model's call but not a prompt that starts with `/security-review`.
+  - It needs its own research and fix: `fix/sandbox-bundled-skills`.
+- **The agent's own skills don't reach Claude Code at a device (§3).** They are projected into
+  `.claude/skills` in the agent's folder, a project source, and `--setting-sources=` loads none.
+  The fix is its own lane, and it must keep §3's inline commands closed:
+  `untangle/device-skills`.
+
+## Owed
+
+The build of the design above stays on `device-managed-settings.md`'s open line
+(`untangle/device-shell-hold`).
+
+- [ ] The sandbox's bundled-skill hole in shell rules, researched and closed:
+  `fix/sandbox-bundled-skills`.
+- [ ] The agent's own skills loaded by Claude Code at a device, with their inline commands
+  still closed: `untangle/device-skills`.
+
+## Sources
+
+- [M1] Claude Code, deploy managed settings: https://code.claude.com/docs/en/managed-settings
+  (read 2026-11-30)
+- [M2] Claude Code, server-managed settings:
+  https://code.claude.com/docs/en/server-managed-settings (read 2026-11-30)
+- The pinned binary: `@anthropic-ai/claude-code-linux-x64@2.1.309`, read 2026-11-30
+  (`Se`, `USn`, the `parentSettingsBehavior` and `disableBundledSkills` descriptions, the
+  skill loader's `policySettings` paths).
