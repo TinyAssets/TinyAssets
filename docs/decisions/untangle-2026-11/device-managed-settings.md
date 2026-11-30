@@ -92,6 +92,32 @@ Nothing changes from `device-hooks.md` as merged:
   install is needed for it);
 - the across-runs limit stays as `device-hooks.md` §3 states it, and the app says so.
 
+### 6. The probe, run 2026-11-30 on the pinned 2.1.309 (linux-x64)
+
+`platform/desktop/test/policy-probe.mjs` runs the real CLI, outside any SDK launch, against a
+fake Messages API on loopback. Each trial has a user settings file with `disableAllHooks:
+false` and `SessionStart` and `UserPromptSubmit` command hooks, a user skill whose body runs
+an inline `!` command, and `--setting-sources user`, so the user's file does load. Each hook
+and command leaves a mark.
+
+| `--managed-settings` | The user's hooks | The skill's inline command |
+|---|---|---|
+| none | ran | ran |
+| `allowManagedHooksOnly: true` | did not run | ran |
+| `disableSkillShellExecution: true` | ran | did not run |
+| `strictPluginOnlyCustomization: ["hooks"]` | did not run | ran |
+| all three | did not run | did not run |
+
+So the parent tier holds each switch with no admin install, even against a user settings file
+that says otherwise. The probe is a script with an exit code, to run on every bump of the
+record's pinned version (owed: wired into the template's checks, below).
+
+Not probed here: a machine with an admin source of its own. Writing
+`/etc/claude-code/managed-settings.json` on this host would change the host's own Claude Code,
+and the session's guard refused it. The docs say the parent tier is ignored there unless that
+source sets `parentSettingsBehavior: "merge"`. So the device's check treats any admin source as
+holding no `shell` rules, which fails safe either way.
+
 ## The design this points to, and the founder's choice if it comes to that
 
 1. **Probe the parent tier first.** If `--managed-settings` holds the three switches at 2.1.309,
@@ -109,8 +135,15 @@ Nothing changes from `device-hooks.md` as merged:
 
 ## Owed
 
-- [ ] The `--managed-settings` probe on 2.1.309 (each switch, outside an SDK launch), then the
+- [x] The `--managed-settings` probe on 2.1.309 (each switch, outside an SDK launch), then the
   device placement's parent tier and `holds` with `shell`: `untangle/device-managed-settings`.
+  The probe is done and holds (§6); the placement follows on the next line.
+- [ ] The device placement's parent tier as record data (`--managed-settings` with the three
+  switches, citing §6), `shell` held by it, and the device's admin-source check in its report
+  (any managed file, drop-in or MDM profile, unless it says `parentSettingsBehavior: "merge"`,
+  means no `shell` held there): `untangle/device-managed-settings`.
+- [ ] The policy probe wired into the template's checks, so every bump of the record's pinned
+  version proves it again: `untangle/device-managed-settings`.
 - [ ] The root-owned install of the engines, the hooks' Node and the app's own files (the
   runner among them), by one OS prompt, and what the app says when it is declined:
   `untangle/device-managed-settings`.
