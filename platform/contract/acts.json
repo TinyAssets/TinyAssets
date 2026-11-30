@@ -54,7 +54,7 @@
       "unseen": []
     },
     "workspace.shell": {
-      "says": "Running a shell command in the sandbox, its network included.",
+      "says": "Running a shell command where the agent runs, its network included. A shell rule is decided by the command line alone, so allowing a command allows whatever its arguments or configuration then start.",
       "hook": ["shell"],
       "unseen": ["main_agent", "sandbox_programs"]
     },

@@ -439,7 +439,7 @@
           "{home}/.claude/plugins"
         ]
       },
-      "template": "{\"disableAllHooks\": false, \"cleanupPeriodDays\": 100000000, \"allowManagedHooksOnly\": true, \"strictPluginOnlyCustomization\": [\"hooks\"], \"disableSkillShellExecution\": true, \"disableBundledSkills\": true, \"includeGitInstructions\": false, \"permissions\": {\"deny\": [\"EnterWorktree\", \"ExitWorktree\"]}, \"allowedHttpHookUrls\": [\"{decide_url}\"], \"httpHookAllowedEnvVars\": [\"{decide_env}\"], \"hooks\": {\"PreToolUse\": [{\"matcher\": \"{matcher}\", \"hooks\": [{\"type\": \"http\", \"url\": \"{decide_url}\", \"headers\": {\"{decide_header}\": \"${decide_env}\"}, \"allowedEnvVars\": [\"{decide_env}\"], \"timeout\": 60, \"onFailure\": \"block\"}]}]}}",
+      "template": "{\"disableAllHooks\": false, \"cleanupPeriodDays\": 100000000, \"allowManagedHooksOnly\": true, \"strictPluginOnlyCustomization\": [\"hooks\"], \"disableSkillShellExecution\": true, \"disableBundledSkills\": true, \"includeGitInstructions\": false, \"worktree\": {\"baseRef\": \"head\"}, \"allowedHttpHookUrls\": [\"{decide_url}\"], \"httpHookAllowedEnvVars\": [\"{decide_env}\"], \"hooks\": {\"PreToolUse\": [{\"matcher\": \"{matcher}\", \"hooks\": [{\"type\": \"http\", \"url\": \"{decide_url}\", \"headers\": {\"{decide_header}\": \"${decide_env}\"}, \"allowedEnvVars\": [\"{decide_env}\"], \"timeout\": 60, \"onFailure\": \"block\"}]}]}}",
       "runs": {
         "http": {
           "deny": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"{reason}\"}}"

@@ -146,8 +146,10 @@ describe("what the owner is told", () => {
   it("lists in the README each rule that came across in the act's words, and what did not", () => {
     const lines = readmeLines(carried(old([rule("workspace.shell", "hand_off", { agent: "w" })],
                                           { egress: { mode: "ask", destinations: [] } })), true);
-    expect(lines).toContain("- Leave to you: Running a shell command in the sandbox, its network " +
-                            "included. (agent `w` only)");
+    expect(lines).toContain("- Leave to you: Running a shell command where the agent runs, " +
+                            "its network included. A shell rule is decided by the command " +
+                            "line alone, so allowing a command allows whatever its arguments " +
+                            "or configuration then start. (agent `w` only)");
     expect(lines).toContain("- Ask you first: A message to another person or party.");
     expect(lines).toContain("`policy.json` is your old rule list, unchanged.");
     expect(lines.join("\n")).toContain("It is now your list alone");

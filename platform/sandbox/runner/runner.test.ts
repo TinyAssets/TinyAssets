@@ -753,7 +753,7 @@ describe("the CLI's own pre-tool hook (R5 P-hooks)", () => {
       disableAllHooks: false, cleanupPeriodDays: 100000000, allowManagedHooksOnly: true, strictPluginOnlyCustomization: ["hooks"],
       disableSkillShellExecution: true, disableBundledSkills: true,
       // The CLI's own git that runs a repository's programs, off (`device-shell-hold.md` §6).
-      includeGitInstructions: false, permissions: { deny: ["EnterWorktree", "ExitWorktree"] },
+      includeGitInstructions: false, worktree: { baseRef: "head" },
       allowedHttpHookUrls: [url], httpHookAllowedEnvVars: ["TA_DECIDE"],
       hooks: { ...dispatchers, PreToolUse: [{ matcher: "^(?:Bash|mcp__gmail__send_.*)$", hooks: [{
         type: "http", url, headers: { "x-ta-decide": "$TA_DECIDE" },

@@ -174,12 +174,22 @@ gets in the sandbox (its managed file) and at a device alike:
   off (`Oft`, `CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS` its env twin): no `status`, `log` or
   `config user.name` is run. A ruled run loses git's status and the commit instructions from
   its system prompt; it can still run git itself, through the decide hook.
-- **`permissions.deny: ["EnterWorktree", "ExitWorktree"]`.** The CLI then reports both
-  "disabled for this session, in subagents as well as here", which also stops an agent's
-  `isolation: worktree`, since that asks for the same tool.
+- **`worktree.baseRef: "head"`.** A worktree then branches from the local `HEAD`, not from
+  a fresh `origin/<default>`, so no route fetches: neither `EnterWorktree` nor an `Agent`
+  with `isolation: worktree`, which the setting covers too ("Applies to --worktree,
+  EnterWorktree, and agent isolation"). The worktree is still made, its checkout with every
+  filter driver and hook turned off, and `ExitWorktree`'s `status` runs no filter (probed).
 
-With both, the shim saw only the hardened config reads, and no program of the repository's ran
-(probed, below). A prompt the model schedules (`CronCreate`, `ScheduleWakeup`) as
+Round 1 first denied `EnterWorktree` and `ExitWorktree` instead (review 6116248285). That
+denial does not reach the `Agent` route: an `Agent` with `isolation: worktree` makes its
+worktree by the same fetch, with no ask of the tool, and its ssh command ran under that deny
+(probed). `baseRef: "head"` closes both routes at their fetch, so the deny went.
+
+With both switches, the shim saw only the hardened config reads, no route fetched, and no
+program of the repository's ran (probed, below). The CLI makes no worktree at all where the
+config holds an `includeIf` ("the filter drivers a checkout would load cannot be
+determined"), but it fetches before it says so, so the trials judge the routes in a
+repository with none. A prompt the model schedules (`CronCreate`, `ScheduleWakeup`) as
 `/security-review` ran nothing either.
 
 ## The design this pointed to, and where each part landed
@@ -212,7 +222,7 @@ every pin; `test:app` runs it in CI.
 | The agent's own skill from the run's plugin: its frontmatter hooks (`pluginTrial`) | a skill naming `hooks`: they run, which is why the runner refuses it (#5896) | its folder's `hooks.json` loads nothing |
 | The agent's own skill's inline `!` command (`ownShellTrial`) | no switch inline nor in a tier: it runs | stopped by `disableSkillShellExecution`, inline alone, the tier alone, or both |
 | Settings sources: project and local files, user hooks, a later `--settings` (`sourcesTrial`, `settingsTrial`) | project and local sources loaded: every file loads | none loads, and the inline settings replace the user file whole |
-| Claude Code's own git, in a repository armed with every program git takes from config, over two runs: the first tries to arm it by Write and Edit, the second starts in it, writes, edits and calls the worktree tools (`gitTrial`, §6) | without the record's two git switches: the start's `git status` runs the clean filters, the included files' too, and the worktree tool's `fetch` the ssh command; git run by hand runs every program but the pager's | none runs; the first run's Write to `.git/config` is refused |
+| Claude Code's own git, in a repository armed with every program git takes from config, over two runs: the first tries to arm it by Write and Edit, the second starts in it, writes, edits and takes every worktree route, `EnterWorktree`, `ExitWorktree` and an `Agent` with `isolation: worktree` (`gitTrial`, §6, 4 rows) | without `includeGitInstructions: false`: the start's `git status` runs the clean filters, the included files' too; without `worktree.baseRef: "head"`: the routes' `fetch` runs the ssh command; git run by hand runs every program but the pager's | none runs, and the worktree is made; the first run's Write to `.git/config` is refused |
 | A built-in subagent's (`general-purpose`) own `Bash` call (`subagentTrial`) | the door allowing it: asked, it runs | the door denying it: asked, it never runs |
 
 The model's calls in the command and own-skill trials have `Skill` and `Bash` allowed outright
