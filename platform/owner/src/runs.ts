@@ -314,6 +314,8 @@ export interface DevicePlace {
   /** The engines installed there, and whether it carries a run's hooks: what it takes. */
   readonly installed: readonly string[];
   readonly hooks: boolean;
+  /** The engines whose policy tier holds there (`placesAt`'s `policyTier`). */
+  readonly parent_tier: readonly string[];
 }
 
 /** Whether `place` is a device's (`device:<id>`), where a run's lease is its own. */
@@ -1511,12 +1513,13 @@ export class Runs {
     // Whether a device that carries hooks (`hooks`, its report's) carries what a run of
     // `engine` carries: its agent's own hooks and the owner's rules on its tool calls, each as
     // the engine's record places them at a device (`placesAt`).
-    const carriedAt = (engine: string, hooks: boolean): boolean => {
+    const carriedAt = (engine: string, hooks: boolean, tier: readonly string[]): boolean => {
       const cli = servedRecord(engine)?.cli;
       return cli !== undefined
         && (!ask.hooked || (hooks && placesAt(cli.definition.hooks, "device")))
         && (this.#host.ruledKinds(engine).length === 0
-          || (hooks && placesAt(cli.decide, "device", this.#host.ruledKinds(engine))));
+          || (hooks && placesAt(cli.decide, "device", this.#host.ruledKinds(engine),
+                                tier.includes(engine))));
     };
     const devices = [...this.#host.devices(now)].sort((a, b) =>
       Number(devicePlace(b.device) === warm) - Number(devicePlace(a.device) === warm));
@@ -1524,12 +1527,12 @@ export class Runs {
       if (kind === "device" && fits(abilities.device)) {
         // A device's report names every engine whose record signs in, so an engine it does
         // not name is known not signed in there: each engine's sign-in there is known.
-        return devices.map(({ device, capacity, installed, hooks }) => {
+        return devices.map(({ device, capacity, installed, hooks, parent_tier }) => {
           const place = devicePlace(device);
           return { place, kind: "device", room: this.#at(place) < capacity,
                    signedIn: signedInOf(this.signins(place)), known: () => true,
                    takes: (engine) => installed.includes(engine)
-                     && carriedAt(engine, hooks) };
+                     && carriedAt(engine, hooks, parent_tier) };
         });
       }
       if (kind !== "sandbox" || !fits(abilities.sandbox)) {

@@ -46,14 +46,15 @@ describe("the device report's byte bound", () => {
         ({ run_id: `run_${"f".repeat(RUN_ID_CHARS - 4)}`, epoch: Number.MAX_SAFE_INTEGER })),
       installed: Array.from({ length: ENGINE_SIGNINS }, () => "e".repeat(SOURCE_ID_CHARS)),
       hooks: false,
+      parent_tier: Array.from({ length: ENGINE_SIGNINS }, () => "e".repeat(SOURCE_ID_CHARS)),
     };
     // Every field at its widest, capacity among them: the bound is tight at its ceiling, but
     // for the comma each array's last entry does not take.
     expect(new TextEncoder().encode(JSON.stringify(
-      { ...report, capacity: Number.MAX_SAFE_INTEGER })).byteLength).toBe(DEVICE_REPORT_MAX - 3);
+      { ...report, capacity: Number.MAX_SAFE_INTEGER })).byteLength).toBe(DEVICE_REPORT_MAX - 4);
     expect(new TextEncoder().encode(JSON.stringify(report)).byteLength)
       .toBeLessThanOrEqual(DEVICE_REPORT_MAX);
     expect(DEVICE_REPORT_MAX).toBeGreaterThanOrEqual(RUNS_CEILING * REPORT_RUN_BYTES
-      + ENGINE_SIGNINS * (REPORT_SIGNIN_BYTES + REPORT_ENGINE_BYTES));
+      + ENGINE_SIGNINS * (REPORT_SIGNIN_BYTES + 2 * REPORT_ENGINE_BYTES));
   });
 });

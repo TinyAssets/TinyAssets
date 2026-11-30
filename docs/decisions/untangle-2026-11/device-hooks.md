@@ -91,11 +91,17 @@ rights once to make them (`untangle/device-managed-settings`, next). Until then:
 - **Enforced at a device today:** the owner's rules on file writes (`file_write`), by the
   decide hook in the CLI's own arguments, with no settings file loaded and the engine's own
   hook-bearing files fenced; and the agent's own hooks, fenced.
-- **Waiting for the administrator's install:** the owner's rules on shell commands (`shell`),
-  which a skill's own commands can step around without managed settings.
-- **Meanwhile,** a run the owner's rules govern on a kind its engine's device placement does
-  not hold (`holds`) goes to the sandbox, decided as data (§4). The app says the rules there are
-  files on this computer.
+- **The owner's rules on shell commands** (`shell`) don't hold at a device yet. Claude Code's
+  per-process policy tier (`--managed-settings`) closes a skill's inline commands, and the
+  device's argv closes the settings and skills' hooks. But an agent's own definition hooks
+  and a plugin's are not yet shown closed (`device-managed-settings.md` §8), so shell-ruled
+  runs stay on the sandbox.
+- **Still waiting for the administrator's install:** the engines, the hooks' Node and the
+  app's own files under a root-owned path, so no agent's shell changes them for a later start
+  (`untangle/device-root-install`).
+- A run the owner's rules govern on a kind its engine's device placement does not hold there
+  (`holds`, and its policy tier's where it holds) goes to the sandbox, decided as data (§4).
+  The app says the rules there are files on this computer.
 
 ### 4. Placement, as record data
 
@@ -108,8 +114,11 @@ carried at a device.
 - Claude Code: `device: { file: "{inline}", argv: ["--setting-sources=", "--settings",
   "{inline}"], holds: ["file_write"], fence: [its home's settings file, skills, agents,
   commands, plugins] }`, for both its decide and its hooks spec, which share the one inline
-  settings. `holds` names the kinds of the owner's rules the placement holds; `shell` is not
-  among them until managed settings can be had.
+  settings. `holds` names the kinds of the owner's rules the placement holds. Its `policy`
+  (Claude Code's `--managed-settings` with `disableSkillShellExecution`) holds no kind yet:
+  `policy.holds` is empty until `untangle/device-shell-hold` lands, and `allowManagedHooksOnly`
+  was dropped, since under it our own decide hook is never asked (`device-managed-settings.md`
+  §8).
 - Codex: none, until its `-c` hooks are probed on 0.166.0 (`untangle/device-codex-hooks`).
 - pi: as now.
 
@@ -210,14 +219,22 @@ into the core, and the device runs them before each start, as the sandbox does.
   (managed settings, a root-owned engines folder), offered once by the app:
   `untangle/device-install`. Moved by the founder's answer below, and owed on the next line
   (`untangle/device-managed-settings`).
-- [ ] The administrator's install, carved out of `untangle/device-install`: managed policy
+- [x] The administrator's install, carved out of `untangle/device-install`: managed policy
   settings on the device, root-owned so no agent of the user's writes them, asked for once by
   the app with the system's own prompt, so `allowManagedHooksOnly`,
   `disableSkillShellExecution` and `strictPluginOnlyCustomization` hold there, and the device
   placement's `holds` takes `shell` too; and the engines (each CLI under `engines/`) and the
   Node the hooks run on installed under a root-owned path, so no agent's shell changes them
   for a later start (§3's limit): `untangle/device-managed-settings`, the next device lane,
-  ahead of `untangle/device-sync`.
+  ahead of `untangle/device-sync`. Done otherwise than planned in `device-managed-settings.md`
+  (#5892): the per-process policy tier needs no admin install and carries
+  `disableSkillShellExecution` alone, `allowManagedHooksOnly` dropped (§8 there); it holds no
+  `shell` yet (`policy.holds` is empty until `untangle/device-shell-hold` lands); the
+  root-owned files are owed on the next line.
+- [ ] The engines (each CLI under `engines/`), the Node the hooks run on, and the desktop app's
+  own files (its runner among them, which writes the hook program and checks its digest)
+  installed under a root-owned path by one OS prompt, so no agent's shell changes them for a
+  later start (§3's limit): `untangle/device-root-install`.
 
   The founder, 2026-11-30, on #5890 (issuecomment-7271528469): "If admin install is needed then
   move it up".

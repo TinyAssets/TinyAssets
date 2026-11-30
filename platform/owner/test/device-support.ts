@@ -74,7 +74,7 @@ export function report(r: Gated, device: string, link: Link,
   return r.stub.deviceReport(keyed(r, device), {
     epoch: link.check, capacity: 4, runs: [],
     signins: [{ engine: "claude-code", signed_in: true }],
-    installed: [...served().keys()], hooks: true, ...extra });
+    installed: [...served().keys()], hooks: true, parent_tier: [...served().keys()], ...extra });
 }
 
 /**

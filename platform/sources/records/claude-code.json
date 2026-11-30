@@ -309,6 +309,31 @@
           "holds": [
             "file_write"
           ],
+          "policy": {
+            "flag": "--managed-settings",
+            "settings": {
+              "disableSkillShellExecution": true
+            },
+            "holds": [],
+            "admin_sources": {
+              "darwin": [
+                "/Library/Application Support/ClaudeCode/managed-settings.json",
+                "/Library/Application Support/ClaudeCode/managed-settings.d",
+                "/Library/Managed Preferences/com.anthropic.claudecode.plist"
+              ],
+              "linux": [
+                "/etc/claude-code/managed-settings.json",
+                "/etc/claude-code/managed-settings.d"
+              ]
+            },
+            "merge": {
+              "key": "parentSettingsBehavior",
+              "value": "merge"
+            },
+            "why": "probed on 2.1.309 by desktop/test/policy-probe.mjs: each switch holds per process from the parent tier, outside an SDK launch, over a user settings file that says otherwise; an admin source sets the tier aside unless it says merge",
+            "cite": "https://code.claude.com/docs/en/managed-settings",
+            "read": "2026-11-30"
+          },
           "fence": [
             "{home}/.claude/settings.json",
             "{home}/.claude/skills",
@@ -372,6 +397,31 @@
         "holds": [
           "file_write"
         ],
+        "policy": {
+          "flag": "--managed-settings",
+          "settings": {
+            "disableSkillShellExecution": true
+          },
+          "holds": [],
+          "admin_sources": {
+            "darwin": [
+              "/Library/Application Support/ClaudeCode/managed-settings.json",
+              "/Library/Application Support/ClaudeCode/managed-settings.d",
+              "/Library/Managed Preferences/com.anthropic.claudecode.plist"
+            ],
+            "linux": [
+              "/etc/claude-code/managed-settings.json",
+              "/etc/claude-code/managed-settings.d"
+            ]
+          },
+          "merge": {
+            "key": "parentSettingsBehavior",
+            "value": "merge"
+          },
+          "why": "probed on 2.1.309 by desktop/test/policy-probe.mjs: each switch holds per process from the parent tier, outside an SDK launch, over a user settings file that says otherwise; an admin source sets the tier aside unless it says merge",
+          "cite": "https://code.claude.com/docs/en/managed-settings",
+          "read": "2026-11-30"
+        },
         "fence": [
           "{home}/.claude/settings.json",
           "{home}/.claude/skills",

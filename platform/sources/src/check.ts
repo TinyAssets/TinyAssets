@@ -1373,7 +1373,7 @@ function placedAtDevice(check: ReturnType<typeof checker>, value: unknown, what:
     check.fail(`${what}.device is cli.decide.device, whose file it shares: none`);
   }
   const fields = check.keys(value, `${what}.device`, ["file", "argv", "holds", "fence"],
-                            ["narrows"]);
+                            ["narrows", "policy"]);
   const narrows = fields["narrows"] === undefined ? [] : fields["narrows"];
   if (!Array.isArray(narrows) || narrows.length > 4) {
     check.fail(`${what}.device.narrows lists at most 4 narrowing arguments`);
@@ -1392,6 +1392,8 @@ function placedAtDevice(check: ReturnType<typeof checker>, value: unknown, what:
   if (cited.some((one) => !loads.includes(one.arg))) {
     check.fail(`${what}.device.narrows names only arguments of its own argv`);
   }
+  const policy = fields["policy"] === undefined ? undefined
+    : devicePolicy(check, fields["policy"], `${what}.device.policy`, loads);
   const holds = fields["holds"];
   if (!Array.isArray(holds) || !holds.every((kind) => isHookKind(kind))
       || new Set(holds).size !== holds.length) {
@@ -1408,15 +1410,63 @@ function placedAtDevice(check: ReturnType<typeof checker>, value: unknown, what:
                "carrying {inline} once, as a whole argument");
   }
   if (decide !== null && decide !== "none"
-      && JSON.stringify([decide.argv, decide.holds, decide.fence, decide.narrows ?? []])
-        !== JSON.stringify([loads, holds, fence, cited])) {
+      && JSON.stringify([decide.argv, decide.holds, decide.fence, decide.narrows ?? [],
+                         decide.policy ?? null])
+        !== JSON.stringify([loads, holds, fence, cited, policy ?? null])) {
     check.fail(`${what}.device is cli.decide.device, whose file it shares`);
   }
   return { device: Object.freeze({ file: "{inline}" as const, argv: Object.freeze(loads),
                                    holds: Object.freeze([...holds as HookKind[]]),
                                    fence: Object.freeze(fence),
-                                   ...(cited.length === 0 ? {} : { narrows: Object.freeze(cited) })
+                                   ...(cited.length === 0 ? {} : { narrows: Object.freeze(cited) }),
+                                   ...(policy === undefined ? {} : { policy }),
                                  }) };
+}
+
+/**
+ * A device placement's policy tier (`DevicePlacement.policy`): a flag of the engine's own, not
+ * in the placement's argv (the runner adds it with its settings), a settings object, the kinds
+ * it holds, each system's policy sources by absolute path, the key and value by which such a
+ * source lets the tier merge, and its source.
+ */
+function devicePolicy(check: ReturnType<typeof checker>, value: unknown, what: string,
+                      argv: readonly string[]): NonNullable<DevicePlacement["policy"]> {
+  const fields = check.keys(value, what, ["flag", "settings", "holds", "admin_sources",
+                                          "merge", "why", "cite", "read"]);
+  const flag = check.text(fields["flag"], /^--[a-z][a-z0-9-]*$/, `${what}.flag`);
+  if (argv.some((arg) => arg === flag || arg.startsWith(`${flag}=`))) {
+    check.fail(`${what}.flag is the runner's to add, never in the placement's argv`);
+  }
+  const settings = fields["settings"];
+  if (!object(settings) || Object.keys(settings).length === 0) {
+    check.fail(`${what}.settings is a settings object, not empty`);
+  }
+  const holds = fields["holds"];
+  if (!Array.isArray(holds) || !holds.every((kind) => isHookKind(kind))
+      || new Set(holds).size !== holds.length) {
+    check.fail(`${what}.holds lists distinct kinds of acts.json`);
+  }
+  const sources = check.keys(fields["admin_sources"], `${what}.admin_sources`,
+                             ["darwin", "linux"]);
+  const paths = Object.fromEntries((["darwin", "linux"] as const).map((system) => {
+    const list = check.strings(sources[system], `${what}.admin_sources.${system}`, ARG, 8);
+    if (list.length === 0 || list.some((path) => !path.startsWith("/") || path.includes(".."))) {
+      check.fail(`${what}.admin_sources.${system} names absolute paths`);
+    }
+    return [system, Object.freeze(list)];
+  })) as Record<"darwin" | "linux", readonly string[]>;
+  const merge = check.keys(fields["merge"], `${what}.merge`, ["key", "value"]);
+  check.text(merge["key"], DOTTED, `${what}.merge.key`);
+  check.text(merge["value"], REASON, `${what}.merge.value`);
+  check.text(fields["why"], REASON, `${what}.why`);
+  check.https(fields["cite"], `${what}.cite`);
+  check.text(fields["read"], DATE, `${what}.read`);
+  return Object.freeze({
+    flag, settings: Object.freeze({ ...settings as Record<string, unknown> }),
+    holds: Object.freeze([...holds as HookKind[]]), admin_sources: Object.freeze(paths),
+    merge: Object.freeze({ key: merge["key"] as string, value: merge["value"] as string }),
+    why: fields["why"] as string, cite: fields["cite"] as string, read: fields["read"] as string,
+  });
 }
 
 function toolFilter(check: ReturnType<typeof checker>, value: unknown, what: string,

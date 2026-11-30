@@ -396,17 +396,23 @@ describe("what a device takes, as its report says", () => {
     expect(launched(link)).toEqual([]);
   });
 
-  it("keeps a run whose owner's rules deny shell commands off a computer, which can't hold " +
-     "them without managed settings", async () => {
-    const r = await gated();
-    await defineAgent(r.stub, r.bind(), "main", CLAUDE);
-    const { generation, policy } = await r.stub.policyRead(r.bind());
-    await r.stub.policyWrite(r.session(), { expected_generation: generation, policy: {
-      ...policy, actions: [{ act: "workspace.shell", do: "never" }] } });
-    const device = await paired(r);
-    const link = await attach(r, device);
-    await report(r, device, link, { installed: [...served().keys()], hooks: true });
-    expect(await submit(r, "main")).toMatchObject({ place: "sandbox", engine: "claude-code" });
-    expect(launched(link)).toEqual([]);
-  });
+  for (const [where, tier, place] of [
+    ["to the sandbox, though the computer's policy tier holds there (it holds no shell yet)",
+     ["claude-code"], "sandbox"],
+    ["to the sandbox, off a computer whose own policy source sets the tier aside", [], "sandbox"],
+  ] as const) {
+    it(`sends a run whose owner's rules deny shell commands ${where}`, async () => {
+      const r = await gated();
+      await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+      const { generation, policy } = await r.stub.policyRead(r.bind());
+      await r.stub.policyWrite(r.session(), { expected_generation: generation, policy: {
+        ...policy, actions: [{ act: "workspace.shell", do: "never" }] } });
+      const device = await paired(r);
+      const link = await attach(r, device);
+      await report(r, device, link, { installed: [...served().keys()], hooks: true,
+                                      parent_tier: tier });
+      expect(await submit(r, "main")).toMatchObject({ place, engine: "claude-code" });
+      expect(launched(link)).toEqual([]);
+    });
+  }
 });

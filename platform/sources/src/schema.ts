@@ -187,6 +187,22 @@ export interface DevicePlacement {
    */
   readonly narrows?: readonly { readonly arg: string; readonly why: string;
                                 readonly cite: string; readonly read: string }[];
+  /**
+   * The engine's own policy tier for one process, handed by its flag (Claude Code's
+   * `--managed-settings`, the SDK's parent tier), and the rule kinds it holds besides `holds`.
+   * A machine with a policy source of its own (`admin_sources`, by system) sets that tier
+   * aside, so there those kinds are not held; each probed (`desktop/test/policy-probe.mjs`).
+   */
+  readonly policy?: {
+    readonly flag: string;
+    readonly settings: Readonly<Record<string, unknown>>;
+    readonly holds: readonly HookKind[];
+    readonly admin_sources: Readonly<Record<"darwin" | "linux", readonly string[]>>;
+    readonly merge: { readonly key: string; readonly value: string };
+    readonly why: string;
+    readonly cite: string;
+    readonly read: string;
+  };
 }
 
 export type DefinitionHooks =
