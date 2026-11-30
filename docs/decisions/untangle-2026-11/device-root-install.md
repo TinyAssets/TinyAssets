@@ -298,13 +298,20 @@ device holds.
 
 ## Slice 1, as built (Linux)
 
-- **The install** (`platform/desktop/install/`): `/opt/tinyassets` holds this Node
-  (`runtime/node`), the helper and the helped runner (`lib/`), and each engine from its lock
-  (`engines/`, `npm ci` after `lock_sha256`). Every path is root's, with no group or other
-  write and no setuid or setgid bit, and `manifest.json` pins each file. The app offers it by
-  `pkexec`, then restarts. Electron's own files are not in it yet: no run starts them.
+- **The install** (`platform/desktop/install/`). `/opt/tinyassets` holds:
+  - its Node (`runtime/node`): the official release pinned by SHA-256 in `install/runtime.ts`,
+    fetched from nodejs.org and checked, so a desktop with no Node of its own installs too.
+    Its npm installs the engines. `--runtime` names another, as the trials did before;
+  - the helper and the helped runner (`lib/`);
+  - each engine from its lock (`engines/`, `npm ci` after `lock_sha256`).
+
+  Every path is root's, with no group or other write and no setuid or setgid bit, and
+  `manifest.json` pins each file. The app offers it by `pkexec`, then restarts. Electron's own
+  files are not in it yet: no run starts them.
   - **A departure the review found:** the installer takes its payload from the user's app
-    copy, against §10. §13 is the design that replaces it.
+    copy, against §10. That includes the bundles, the records and locks, and the Node pin
+    itself. So a proven install is only as sound as this app's files were when it was
+    installed, and the window says so. §13 is the design that replaces it.
 - **The proof** (`install/proof.ts`) is §6's checks plus two:
   - a link's file is pinned where it leads (an engine's entry is a link in its
     `node_modules/.bin`);
@@ -463,7 +470,9 @@ macOS dev path, and needs no repo hosting.
   the root-owned public key. An agent that tampered with the user's app copy changes nothing
   the helper reads: the app can only ask the helper to update, never hand it a file or a
   path. A tampered install itself (only root can write it) is repaired by a fresh download.
-- **The runtime** is the release's Node, so no system Node is needed and `--runtime` goes.
+- **The runtime** is the release's Node. Slice 1 already fetches a pinned Node, so no system
+  Node is needed (`install/runtime.ts`). §13 moves that pin from this app's files into the
+  signed release, and `--runtime` goes.
 - **The secret:** one Ed25519 signing key, made once, stored as `TA_RELEASE_SIGNING_KEY` in
   the `production` environment, with its public half committed beside the installer. This is
   a founder ask: making it is free, but it is a secret, so the founder makes and stores it

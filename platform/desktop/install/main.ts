@@ -7,8 +7,11 @@
  *
  * The user it registers is the one who asked: `PKEXEC_UID` or `SUDO_UID`, or `--uid`. The
  * bundles are this build's own (`out/`), the engines' locks this tree's (`sources/locks/`).
+ * The runtime is `--runtime`'s, or the Node release pinned in `runtime.ts`, fetched and checked,
+ * so a desktop with no Node of its own installs too. All of it is this app's own files, so the
+ * install is only as sound as they were when it ran, until the signed release
+ * (`device-root-install.md` §13).
  */
-import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,6 +21,7 @@ import { served } from "../../sources/src/served.ts";
 import { HELPER_STATE } from "../helper/paths.ts";
 import { install } from "./install.ts";
 import { INSTALL_ROOT } from "./proof.ts";
+import { fetchedNode } from "./runtime.ts";
 
 const args = process.argv.slice(2);
 const flag = (name: string): string | undefined => {
@@ -35,15 +39,17 @@ if (!Number.isInteger(uid) || uid <= 0) {
   process.exit(1);
 }
 const out = dirname(fileURLToPath(import.meta.url));
-const runtime = flag("--runtime")
-  ?? spawnSync("sh", ["-c", "command -v node"], { encoding: "utf8" }).stdout.trim();
-if (runtime === "" || !existsSync(runtime)) {
-  console.error("no Node to install as the runtime: say one with --runtime");
+const named = flag("--runtime");
+if (named !== undefined && !existsSync(named)) {
+  console.error(`no Node at ${named} to install as the runtime`);
   process.exit(1);
 }
+const node = named === undefined ? await fetchedNode() : undefined;
+const runtime = named ?? join(node!, "bin", "node");
 const locks = join(out, "..", "..", "sources", "locks");
 install({
   root: INSTALL_ROOT.linux, state: HELPER_STATE, uid, runtime,
+  ...node === undefined ? {} : { node },
   bundles: { helper: join(out, "helper.mjs"), runner: join(out, "helped-runner.mjs") },
   engines: [...served().values()]
     .filter((record) => record.cli?.install.manager === "npm"

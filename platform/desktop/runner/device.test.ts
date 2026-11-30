@@ -38,6 +38,7 @@ import { engineHome, policyTier } from "./signins.ts";
 import { dataFolder, deviceLayout, type DeviceLayout, deviceSystem } from "./layout.ts";
 import { type Call, KEY_STAND_IN, relayedFetch, type Up } from "./relay.ts";
 import { deviceCall } from "../helper/helper.ts";
+import { NODE_RELEASE, nodeTarball, pinnedBytes } from "../install/runtime.ts";
 
 const KEY = `ta_key_${"a".repeat(16)}_${"k".repeat(43)}`;
 /** The hook program the runner carries, built as its bundle builds it. */
@@ -1028,5 +1029,14 @@ describe("the device's own calls, as the protected install's helper reads them",
     ]) {
       expect(deviceCall(method!, url!), `${method} ${url}`).toBeNull();
     }
+  });
+});
+
+describe("the protected install's own Node, where the desktop has none", () => {
+  it("is the release pinned for this machine, refused by any other digest", () => {
+    expect(nodeTarball("x64")).toBe(`node-${NODE_RELEASE.version}-linux-x64.tar.xz`);
+    expect(() => nodeTarball("ia32")).toThrow(/no Node release is pinned for ia32/);
+    expect(() => pinnedBytes(new TextEncoder().encode("not node"), "x64"))
+      .toThrow(/is not the Node release pinned here/);
   });
 });

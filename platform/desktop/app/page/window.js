@@ -119,8 +119,10 @@ function computer({ device }, signedIn) {
       device.install === "proven"
         ? h("p", { class: "muted" }, "Your agents run here as you: the rule and hook files " +
           "they use are files on this computer, which you, and an agent you let edit files or " +
-          "run commands, can change. TinyAssets' own copy here is protected, so no agent " +
-          "changes what a later run starts from. Here your rules hold on file writes and shell " +
+          "run commands, can change. TinyAssets' own copy here is protected: no agent changes " +
+          "it once it is installed. It was installed from this app's own files, so it is only " +
+          "as sound as they were when you installed it, until TinyAssets installs from its " +
+          "signed releases instead. Here your rules hold on file writes and shell " +
           "commands, and a run whose rule files change while it runs is stopped. A shell rule " +
           "is decided by the command line alone, so allowing a command allows whatever its " +
           "arguments or configuration then start. Runs with any rules or hooks go to your " +

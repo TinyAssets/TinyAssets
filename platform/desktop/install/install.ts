@@ -36,6 +36,11 @@ export interface InstallOptions {
   readonly uid: number;
   /** The Node to install as the runtime: a standalone binary. */
   readonly runtime: string;
+  /**
+   * A Node release's folder (`bin/node`, `lib/node_modules/npm`) whose npm installs the
+   * engines (`runtime.ts` `fetchedNode`); the PATH's npm when absent.
+   */
+  readonly node?: string;
   /** The built helper and runner bundles (`build/runner.mjs`). */
   readonly bundles: { readonly helper: string; readonly runner: string };
   /** The engines to install, each from its record's own lock folder. */
@@ -87,8 +92,8 @@ function owned(dir: string, owner: number): void {
   }
 }
 
-/** One engine installed under `into` from its record's lock, or why not. */
-function installEngine(into: string, record: Served, locks: string): void {
+/** One engine installed under `into` from its record's lock, by `node`'s npm, or why not. */
+function installEngine(into: string, record: Served, locks: string, node?: string): void {
   const install = record.cli!.install;
   if (install.manager !== "npm") {
     throw new Error(`${record.id} is not an npm package, which this installer installs`);
@@ -101,9 +106,15 @@ function installEngine(into: string, record: Served, locks: string): void {
   mkdirSync(home, { recursive: true, mode: 0o755 });
   copyFileSync(join(locks, "package.json"), join(home, "package.json"));
   copyFileSync(join(locks, "package-lock.json"), join(home, "package-lock.json"));
-  const done = spawnSync("npm", ["ci", "--omit=dev", "--no-audit", "--no-fund",
-                                 ...install.lifecycle_scripts === true ? [] : ["--ignore-scripts"]],
-                         { cwd: home, stdio: "inherit" });
+  const ci = ["ci", "--omit=dev", "--no-audit", "--no-fund",
+              ...install.lifecycle_scripts === true ? [] : ["--ignore-scripts"]];
+  // The release's own npm, its `node` first on PATH for the lock's scripts.
+  const done = node === undefined ? spawnSync("npm", ci, { cwd: home, stdio: "inherit" })
+    : spawnSync(join(node, "bin", "node"),
+                [join(node, "lib", "node_modules", "npm", "bin", "npm-cli.js"), ...ci],
+                { cwd: home, stdio: "inherit",
+                  env: { ...process.env,
+                         PATH: `${join(node, "bin")}:${process.env["PATH"] ?? ""}` } });
   if (done.status !== 0 || !existsSync(engineBin(into, record))) {
     throw new Error(`${record.id} could not be installed from its lock`);
   }
@@ -125,7 +136,7 @@ export function install(o: InstallOptions): void {
   copyFileSync(o.bundles.helper, join(next, PROVEN.helper));
   copyFileSync(o.bundles.runner, join(next, PROVEN.runner));
   for (const { record, locks } of o.engines) {
-    installEngine(join(next, "engines"), record, locks);
+    installEngine(join(next, "engines"), record, locks, o.node);
   }
   const manifest: Manifest = { version: 1, files: Object.fromEntries(
     filesUnder(next).map((rel) => [rel, fileDigest(join(next, rel))])) };

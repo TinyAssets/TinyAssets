@@ -13,7 +13,9 @@
  * - **each change a process of the user's might make**, in turn: the helper says so, starts no
  *   runner, and makes no call with the key, so nothing speaks for the device.
  *
- * The install with the stand-in is written once and copied to each trial. It prints one JSON
+ * Each install's Node is the pinned release (`install/runtime.ts`), fetched and checked as a
+ * desktop with no Node of its own gets it, whose npm installs the engine. The install with the
+ * stand-in is written once and copied to each trial. It prints one JSON
  * line a trial and exits 0 only when every trial holds.
  */
 import { spawn, spawnSync } from "node:child_process";
@@ -33,6 +35,7 @@ import { type Account, Helper } from "../helper/helper.ts";
 import { helperSocket } from "../helper/paths.ts";
 import { install } from "../install/install.ts";
 import { PROVEN } from "../install/proof.ts";
+import { fetchedNode } from "../install/runtime.ts";
 import type { LinkNet, LinkSocket } from "../runner/link.ts";
 import { KEY_STAND_IN } from "../runner/relay.ts";
 
@@ -54,6 +57,8 @@ const DEVICE = { device_key: "ta_key_trial_secret", device_id: "dev_trial", name
 const BEARER = `Bearer ${DEVICE.device_key}`;
 const ENGINE = served().get("claude-code")!;
 const LOCKS = join(PLATFORM, "sources", "locks", ENGINE.id);
+/** The pinned Node release, as a desktop with none of its own gets it: the runtime and npm. */
+const NODE = await fetchedNode();
 
 /**
  * The calls the stand-in runner tries, by id, with the key's stand-in: only the first is one of
@@ -166,7 +171,8 @@ function installed(runner: string): void {
   // A source others may write, setuid and setgid: the installer takes none of that.
   chmodSync(`${bundles}/helper.mjs`, 0o6775);
   writeFileSync(`${bundles}/helped-runner.mjs`, runner);
-  install({ root: ROOT, state: STATE, uid: USER.uid, runtime: process.execPath,
+  install({ root: ROOT, state: STATE, uid: USER.uid, runtime: join(NODE, "bin", "node"),
+            node: NODE,
             bundles: { helper: `${bundles}/helper.mjs`, runner: `${bundles}/helped-runner.mjs` },
             engines: [{ record: ENGINE, locks: LOCKS }], unit: null });
   // A link that stays inside, as the engine's `node_modules/.bin` holds: no change.
