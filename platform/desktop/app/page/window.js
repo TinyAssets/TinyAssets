@@ -87,6 +87,19 @@ const LINK = Object.freeze({
   offline: (link) => `Offline: ${link.said}. Trying again shortly.`,
 });
 
+/**
+ * Why this computer's rules aren't held, by its install's state (`InstallState`): only a
+ * proven protected copy holds them (`device-root-install.md` §9).
+ */
+const UNPROTECTED = Object.freeze({
+  missing: "it has no protected copy of TinyAssets, which an administrator's password " +
+    "installs once.",
+  tampered: "TinyAssets' protected copy here was changed after it was installed. Install it " +
+    "again.",
+  unprotected: "this computer lets any of your programs reach into TinyAssets' runner " +
+    "(its kernel's ptrace scope is 0), so an agent could change what it does.",
+});
+
 /** This computer's pairing: paired, being paired, or not, and the owner's acts on it. */
 function computer({ device }, signedIn) {
   const title = h("h2", {}, "This computer");
@@ -103,14 +116,28 @@ function computer({ device }, signedIn) {
       h("p", {}, `Paired as ${device.name}.`),
       h("p", { class: device.link.kind === "online" ? "good" : "muted" },
         LINK[device.link.kind](device.link)),
-      h("p", { class: "muted" }, "Your agents run here as you: the rule and hook files they " +
-        "use are files on this computer, which you, and an agent you let edit files or run " +
-        "commands, can change. Here your rules hold on file writes and shell commands, and a " +
-        "run whose rule files change while it runs is stopped. A shell rule is decided by the " +
-        "command line alone, so allowing a command allows whatever its arguments or " +
-        "configuration then start. Runs with any rules or hooks go to your sandbox instead " +
-        "where a Claude Code policy of this computer's own, or a Team or Enterprise plan's, " +
-        "could switch them off."),
+      device.install === "proven"
+        ? h("p", { class: "muted" }, "Your agents run here as you: the rule and hook files " +
+          "they use are files on this computer, which you, and an agent you let edit files or " +
+          "run commands, can change. TinyAssets' own copy here is protected: no agent changes " +
+          "it once it is installed. It was installed from this app's own files, so it is only " +
+          "as sound as they were when you installed it, until TinyAssets installs from its " +
+          "signed releases instead. Here your rules hold on file writes and shell " +
+          "commands, and a run whose rule files change while it runs is stopped. A shell rule " +
+          "is decided by the command line alone, so allowing a command allows whatever its " +
+          "arguments or configuration then start. Runs with any rules or hooks go to your " +
+          "sandbox instead where a Claude Code policy of this computer's own, or a Team or " +
+          "Enterprise plan's, could switch them off.")
+        : [device.runs
+             ? h("p", { class: "muted" }, `Your rules aren't held on this computer: ${
+                 UNPROTECTED[device.install] ?? UNPROTECTED.missing} So runs with rules or ` +
+               "hooks go to your sandbox, and runs with neither still run here.")
+             // The protected copy's helper starts no runner from a copy it can't prove.
+             : h("p", { class: "muted" }, `This computer takes no runs now: ${
+                 UNPROTECTED[device.install] ?? UNPROTECTED.missing} So your runs go to your ` +
+               "sandbox."),
+           device.installable
+             ? act("Install the protected copy", () => window.tinyassets.install()) : null],
       device.kept ? null : h("p", { class: "muted" }, "Your keychain has not kept this " +
         "pairing yet, so quitting the app now would unpair this computer."),
       !signedIn ? h("p", { class: "muted" }, "To unpair it, sign in, or remove it in " +

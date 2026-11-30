@@ -1,12 +1,16 @@
-// The device runner's bundle (`runner/main.ts`), for the desktop app's utility process
-// (`app/runner-host.ts`): one ES module for Electron's Node, built with the workspace's own
-// esbuild (wrangler's), as the sandbox's runner is (`sandbox/build/bundle.mjs`), Electron
-// left to the process that loads it. A dev run builds it from this tree; a release fetches the
-// bundle by its digest from the doors (`untangle/device-install`).
+// The device's bundles, each one ES module built with the workspace's own esbuild (wrangler's),
+// as the sandbox's runner is (`sandbox/build/bundle.mjs`):
+// - `device-runner.mjs` (`runner/main.ts`), the app's own runner in its utility process
+//   (`app/runner-host.ts`), Electron left to the process that loads it;
+// - `helped-runner.mjs` (`runner/helped.ts`), the runner the protected install's helper starts;
+// - `helper.mjs` (`helper/main.ts`), the helper itself, and `installer.mjs`
+//   (`install/main.ts`), which installs them (`device-root-install.md`), beside its entry
+//   `installer.sh` (`install/installer.sh`, copied as it is), which starts it clean.
+// A dev run builds them from this tree; a release ships them in its signed install.
 //
-//   node desktop/build/runner.mjs   writes desktop/out/device-runner.mjs, and says its SHA-256
+//   node desktop/build/runner.mjs   writes each into desktop/out/, and says its SHA-256
 import { createHash } from "node:crypto";
-import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -18,6 +22,14 @@ const esbuild = require("esbuild");
 
 /** Where the app's host looks for the bundle (`app/main.ts`). */
 export const BUNDLE = join(here, "..", "out", "device-runner.mjs");
+
+/** Each bundle by its entry: its file in `out/`. */
+export const BUNDLES = Object.freeze({
+  "desktop/runner/main.ts": "device-runner.mjs",
+  "desktop/runner/helped.ts": "helped-runner.mjs",
+  "desktop/helper/main.ts": "helper.mjs",
+  "desktop/install/main.ts": "installer.mjs",
+});
 
 /**
  * The hook program (`runner/hook-entry.ts`), CommonJS, which Node starts without its ES module
@@ -32,10 +44,10 @@ export async function buildHooks() {
   return Buffer.from(built.outputFiles[0].contents).toString("utf8");
 }
 
-/** The bundle in memory, its hook program built into it: its bytes and SHA-256. */
-export async function build() {
+/** A bundle in memory (`entry`'s), its hook program built into it: its bytes and SHA-256. */
+export async function build(entry = "desktop/runner/main.ts") {
   const built = await esbuild.build({
-    entryPoints: [join(platform, "desktop/runner/main.ts")],
+    entryPoints: [join(platform, entry)],
     bundle: true,
     platform: "node",
     target: "node22",
@@ -48,7 +60,7 @@ export async function build() {
     absWorkingDir: platform,
     logLevel: "warning",
     write: false,
-    outfile: BUNDLE,
+    outfile: join(dirname(BUNDLE), BUNDLES[entry]),
   });
   const bytes = Buffer.from(built.outputFiles[0].contents);
   return { bytes, sha: createHash("sha256").update(bytes).digest("hex") };
@@ -56,8 +68,12 @@ export async function build() {
 
 if (process.argv[1] !== undefined
     && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
-  const { bytes, sha } = await build();
   mkdirSync(dirname(BUNDLE), { recursive: true });
-  writeFileSync(BUNDLE, bytes);
-  console.log(`${BUNDLE} ${sha}`);
+  for (const [entry, file] of Object.entries(BUNDLES)) {
+    const { bytes, sha } = await build(entry);
+    const out = join(dirname(BUNDLE), file);
+    writeFileSync(out, bytes);
+    console.log(`${out} ${sha}`);
+  }
+  copyFileSync(join(here, "..", "install", "installer.sh"), join(dirname(BUNDLE), "installer.sh"));
 }

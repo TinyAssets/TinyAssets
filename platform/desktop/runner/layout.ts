@@ -67,12 +67,13 @@ export interface DeviceLayout extends Layout {
 
 /**
  * The layout under `folder`, made (0700, the user's alone) and its real path taken once, so
- * every folder the core makes is under a path with no link.
+ * every folder the core makes is under a path with no link. Its engines are under it, or, for
+ * the protected install's runner, under the install (`engines`, root-owned).
  */
-export function deviceLayout(folder: string): DeviceLayout {
+export function deviceLayout(folder: string, engines_?: string): DeviceLayout {
   mkdirSync(folder, { recursive: true, mode: 0o700 });
   const root = realpathSync.native(folder);
-  const engines = `${root}/engines`;
+  const engines = engines_ ?? `${root}/engines`;
   return Object.freeze({
     root, engines,
     workspace: `${root}/workspace`, state: `${root}/state`, homes: `${root}/homes`,

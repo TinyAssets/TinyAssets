@@ -24,7 +24,8 @@
  */
 import {
   type AttachedFrame, type CancelFrame, DEVICE_CLOSE, DEVICE_OSES, DEVICE_SHAPE_HEADERS,
-  DEVICE_SOCKET_URL, type DeviceCloseKind, type DeviceReport, type LaunchFrame, LINK_PING,
+  DEVICE_SOCKET_URL, type DeviceCloseKind, type DeviceReport, type InstallState,
+  type LaunchFrame, LINK_PING,
   LINK_PING_S, LINK_PRESENT_S, LINK_VERSION, newUserCode, PAIR_INTERVAL_S, PAIR_S, PAIR_STATES,
   shownUserCode, type SigninCheckFrame, SLOW_DOWN_S, userCodeOf,
 } from "../../contract/src/device";
@@ -64,6 +65,11 @@ export interface Device {
   /** When a restore's fence revoked it: its key is gone, and it must pair again. */
   readonly revoked_at: number | null;
   readonly present: boolean;
+  /**
+   * Where its protected install stands, as its report at this attach said: null while it is
+   * not present, or has not reported since it attached.
+   */
+  readonly install: InstallState | null;
 }
 
 /** A pairing in flight as the owner is shown it, to answer. */
@@ -99,6 +105,8 @@ export interface DeviceState {
   readonly hooks: boolean;
   /** The engines whose policy tier holds there, as its report said (none until then). */
   readonly parent_tier: readonly string[];
+  /** Where its protected install stands, as its report said (null until then). */
+  readonly install?: InstallState | null;
 }
 
 interface PairingRow {
@@ -243,8 +251,12 @@ export class Devices {
     return this.#storage.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM devices").one().n;
   }
 
-  /** The owner's devices, newest first, each present by `present`. A read. */
-  list(present: (device: string) => boolean): Device[] {
+  /**
+   * The owner's devices, newest first, each present by `present`, its install as `install`
+   * says. A read.
+   */
+  list(present: (device: string) => boolean,
+       install: (device: string) => InstallState | null): Device[] {
     return this.#storage.sql.exec<Omit<Device, "device_id" | "present"> & { key_id: string }
       & Record<string, SqlStorageValue>>(
       "SELECT key_id, name, os, paired_at, seen_at, revoked_at FROM devices " +
@@ -252,7 +264,9 @@ export class Devices {
       .map((row) => ({ device_id: row.key_id, name: row.name, os: row.os,
                        paired_at: row.paired_at, seen_at: row.seen_at,
                        revoked_at: row.revoked_at,
-                       present: row.revoked_at === null && present(row.key_id) }));
+                       present: row.revoked_at === null && present(row.key_id),
+                       install: row.revoked_at === null && present(row.key_id)
+                         ? install(row.key_id) : null }));
   }
 
   /** The device `id`'s name while it stands, or null once revoked (or never paired). A read. */
@@ -406,7 +420,8 @@ export class DeviceLink implements SocketKind {
    * already): the report is stale, and the next check's comes.
    */
   reported(device: string, epoch: number,
-           takes: Pick<DeviceState, "capacity" | "installed" | "hooks" | "parent_tier">):
+           takes: Pick<DeviceState, "capacity" | "installed" | "hooks" | "parent_tier"
+             | "install">):
       boolean {
     const held = this.#sockets.connections("device", tag(device)).filter((connection) => {
       const state = connection.state as DeviceState | null;
@@ -415,7 +430,7 @@ export class DeviceLink implements SocketKind {
     for (const connection of held) {
       connection.setState({ ...connection.state as DeviceState, capacity: takes.capacity,
                             installed: takes.installed, hooks: takes.hooks,
-                            parent_tier: takes.parent_tier });
+                            parent_tier: takes.parent_tier, install: takes.install });
     }
     return held.length > 0;
   }
@@ -424,6 +439,17 @@ export class DeviceLink implements SocketKind {
   message(connection: Connection): Promise<void> {
     close(connection, "frame");
     return Promise.resolve();
+  }
+
+  /** Where `device`'s protected install stands, as its latest report said; null if unsaid. */
+  install(device: string): InstallState | null {
+    for (const connection of this.#sockets.connections("device", tag(device))) {
+      const said = (connection.state as DeviceState | null)?.install;
+      if (said !== undefined && said !== null) {
+        return said;
+      }
+    }
+    return null;
   }
 
   /** Whether `device` is present: its socket open, and its last ping within its window. */
@@ -494,7 +520,7 @@ export interface DevicesDoorNeeds extends Pick<DoorUnits, "door" | "sync">,
                                           Pick<ObjectReads, "owner" | "gone"> {
   readonly env: Pick<OwnerEnv, "ROUTING_KEYRING">;
   readonly devices: Devices;
-  readonly link: Pick<DeviceLink, "present" | "close" | "command" | "reported">;
+  readonly link: Pick<DeviceLink, "present" | "close" | "command" | "reported" | "install">;
   readonly runs: Pick<Runs, "endPlace" | "deviceReported" | "reportDeviceSignins">;
 }
 
@@ -527,7 +553,8 @@ export const devicesDoors = Object.freeze({
   deviceList(o: DevicesDoorNeeds, _call: Call<undefined>):
       { devices: Device[]; pairings: Pairing[] } {
     const now = clock();
-    return { devices: o.devices.list((device) => o.link.present(device, now)),
+    return { devices: o.devices.list((device) => o.link.present(device, now),
+                                     (device) => o.link.install(device)),
              pairings: o.devices.pairings(now) };
   },
   /** The owner's answer to a pairing, in its own session: approved, or denied. */

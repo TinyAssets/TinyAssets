@@ -100,6 +100,10 @@ rights once to make them (`untangle/device-managed-settings`, next). Until then:
 - **Still waiting for the administrator's install:** the engines, the hooks' Node and the
   app's own files under a root-owned path, so no agent's shell changes them for a later start
   (`untangle/device-root-install`).
+  On Linux the engines, the hooks' Node and the runner are there now (`device-root-install.md`,
+  slice 1), installed from the app's own files, so only as sound as those were at the install
+  until the signed release (its §13). A device whose protected install is not proven names no
+  tier, so its ruled and hooked runs go to the sandbox.
 - A run the owner's rules govern on a kind its engine's device placement does not hold there
   (`holds`, and its policy tier's where it holds) goes to the sandbox, decided as data (§4).
   The app says the rules there are files on this computer.
@@ -245,6 +249,12 @@ into the core, and the device runs them before each start, as the sandbox does.
   own files (its runner among them, which writes the hook program and checks its digest)
   installed under a root-owned path by one OS prompt, so no agent's shell changes them for a
   later start (§3's limit): `untangle/device-root-install`.
+
+  Slice 1 has landed Linux's install of the engines, the hooks' Node and the runner, with the
+  fail-safe for every system: no proven install names no tier (`device-root-install.md`,
+  "Slice 1, as built"). It installs from the app's own files, so a proven install is only as
+  sound as they were at the install, until `untangle/device-release-manifest` (§13). Still owed here: macOS (slice 2), Windows (with
+  `untangle/device-windows`), and Electron's own files in the install.
 
   The founder, 2026-11-30, on #5890 (issuecomment-7271528469): "If admin install is needed then
   move it up".

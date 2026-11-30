@@ -19,6 +19,7 @@ import {
 import { APP_RESOURCE } from "../../contract/src/identity.ts";
 import { type Owner, Refused } from "./account.ts";
 import { type Pairing, PairingFailed, type PairingView } from "./pairing.ts";
+import { installable, installProtected } from "./install.ts";
 import { SignInFailed } from "./signin.ts";
 
 const HERE = import.meta.dirname;
@@ -92,7 +93,9 @@ export async function openWindow(owner: Owner, pairing: Pairing): Promise<Browse
 
   const view = async (): Promise<View> => {
     const shown = failure;
-    const device = await pairing.view();
+    const paired = await pairing.view();
+    const device = paired.state === "paired" ? { ...paired, installable: installable() }
+      : paired;
     if (owner.signingIn) {
       return { device, kind: "signing-in", kept: owner.kept };
     }
@@ -172,6 +175,16 @@ export async function openWindow(owner: Owner, pairing: Pairing): Promise<Browse
       failure = `This computer is still paired. ${said(error)}`;
     }
     changed();
+  });
+  ipcMain.handle("desktop:install", async (event) => {
+    ours(event);
+    failure = null;
+    try {
+      await installProtected();
+    } catch (error) {
+      failure = `The protected copy was not installed. ${said(error)}`;
+      changed();
+    }
   });
   ipcMain.handle("desktop:open-app", async (event) => {
     ours(event);

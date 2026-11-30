@@ -136,10 +136,26 @@ export const LAYERS: readonly Layer[] = Object.freeze([
   },
   {
     // The desktop app, run by Electron: its main process and its window's own page. It reaches
-    // the doors only over the network, by the contract's public identity.
+    // the doors only over the network, by the contract's public identity, on the link the
+    // device's runner holds under the helper too (on Chromium's network here), and the helper
+    // only at its socket.
     name: "the desktop app",
     files: ["platform/desktop/app/**", ...NOT_TESTS],
-    may: ["platform/desktop/app/**", ...CONTRACT, ...NOT_TESTS],
+    may: ["platform/desktop/app/**", "platform/desktop/runner/link.ts",
+          "platform/desktop/helper/paths.ts", ...CONTRACT, ...NOT_TESTS],
+  },
+  {
+    // The device's protected install and its helper, run as root from the install
+    // (`device-root-install.md`): the install's proof, its installer, and the helper that keeps
+    // the device key, starts the runner as its user, and holds its link and its pipe (the
+    // runner's `link.ts` and `relay.ts`). Of the runner's core, only where an engine's entry
+    // sits in a layout.
+    name: "the device's install and helper",
+    files: ["platform/desktop/install/**", "platform/desktop/helper/**", ...NOT_TESTS],
+    may: ["platform/desktop/install/**", "platform/desktop/helper/**",
+          "platform/desktop/runner/link.ts", "platform/desktop/runner/relay.ts",
+          "platform/sandbox/runner/core/layout.ts", ...CONTRACT, ...SOURCES, ...NOT_TESTS],
+    names: { "platform/sandbox/runner/core/layout.ts": ["engineBin"] },
   },
   {
     // The device's runner, in the desktop app's utility process (`desktop/runner/main.ts`):

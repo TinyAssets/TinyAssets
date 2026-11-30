@@ -8,15 +8,15 @@
  * link when the capacity is set; an engine not installed refused loudly; the forwarder's
  * refusals; and the layout under the data folder's real path.
  */
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync,
-         symlinkSync, watch, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync,
+         rmSync, symlinkSync, watch, writeFileSync } from "node:fs";
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { LINK_VERSION } from "../../contract/src/device.ts";
+import { type InstallState, LINK_VERSION } from "../../contract/src/device.ts";
 import {
   DEVICE_HEADER, EGRESS_ORIGIN, RUN_HEADER, RUNNER_HEADER, runUrls, sandboxEnv, SYNC_HEADER,
 } from "../../contract/src/egress.ts";
@@ -36,6 +36,9 @@ import { fencedPaths, whoIn } from "./run.ts";
 import { callRun, Forwarder, relocated } from "./forwarder.ts";
 import { engineHome, policyTier } from "./signins.ts";
 import { dataFolder, deviceLayout, type DeviceLayout, deviceSystem } from "./layout.ts";
+import { type Call, KEY_STAND_IN, relayedFetch, type Up } from "./relay.ts";
+import { deviceCall } from "../helper/helper.ts";
+import { NODE_RELEASE, nodeTarball, pinnedBytes, withFetchedNode } from "../install/runtime.ts";
 
 const KEY = `ta_key_${"a".repeat(16)}_${"k".repeat(43)}`;
 /** The hook program the runner carries, built as its bundle builds it. */
@@ -206,11 +209,15 @@ ${then}
   chmodSync(bin, 0o755);
 }
 
-/** The runner, its asks for a fresh link counted. */
-async function runner(): Promise<{ device: DeviceRunner; reattached: () => number }> {
+/**
+ * The runner, its asks for a fresh link counted, started from an install its host proved
+ * (`install`, `proven` unless a test says otherwise).
+ */
+async function runner(install: InstallState = "proven"):
+    Promise<{ device: DeviceRunner; reattached: () => number }> {
   let reattached = 0;
   const device = await DeviceRunner.open({ layout, key: KEY, fetch: fetchHere, program: PROGRAM,
-                                           reattach: () => { reattached += 1; } });
+                                           reattach: () => { reattached += 1; }, install });
   return { device, reattached: () => reattached };
 }
 
@@ -243,6 +250,23 @@ async function closed(device: DeviceRunner): Promise<void> {
 }
 
 describe("this computer's runner", () => {
+  it.each(["missing", "tampered", "unprotected"] as const)(
+    "names no engine's tier from an install that is %s, so it holds no rule kind",
+    async (state) => {
+      // Claude Code signed in on a Pro plan, no admin source here: its tier would hold.
+      install("claude-code");
+      const proven = await runner("proven");
+      await proven.device.frame({ v: LINK_VERSION, type: "signin-check", epoch: 1 });
+      expect(JSON.parse(took.filter((call) => call.path === "/device/report").at(-1)!.body))
+        .toMatchObject({ parent_tier: ["claude-code"], install: "proven" });
+      await closed(proven.device);
+      const unproven = await runner(state);
+      await unproven.device.frame({ v: LINK_VERSION, type: "signin-check", epoch: 2 });
+      expect(JSON.parse(took.filter((call) => call.path === "/device/report").at(-1)!.body))
+        .toMatchObject({ parent_tier: [], install: state });
+      await closed(unproven.device);
+    });
+
   it("answers a check once with its report: its capacity, sign-ins and live runs", async () => {
     const { device } = await runner();
     await device.frame({ v: LINK_VERSION, type: "signin-check", epoch: 3 });
@@ -255,7 +279,7 @@ describe("this computer's runner", () => {
     const signing = [...served().values()].filter((rec) => rec.cli.login !== undefined);
     // Claude Code isn't installed here, so its sign-in can't be read: its tier isn't held.
     expect(report).toEqual({ epoch: 3, capacity: 1000, runs: [], installed: [], hooks: true,
-                             parent_tier: [],
+                             parent_tier: [], install: "proven",
                              signins: signing.map((rec) => ({ engine: rec.id,
                                                               signed_in: false })) });
     // An engine installed is reported installed, at the next check.
@@ -946,5 +970,91 @@ describe("the policy tier's report", () => {
     // A status check that throws is not held, and fails no report.
     expect(await policyTier("linux", {} as DeviceLayout, at({}),
                             () => Promise.reject(new Error("no spawn")))).toEqual([]);
+  });
+});
+
+describe("the runner's calls by the protected install's helper", () => {
+  it("go up the pipe whole, with the key's stand-in, and read their answer as it comes",
+     async () => {
+    const sent: Up[] = [];
+    const relay = relayedFetch((message) => sent.push(message));
+    const asked = relay.fetch(`${ORIGIN}/device/report`, {
+      method: "POST", body: JSON.stringify({ epoch: 1 }),
+      headers: { authorization: `Bearer ${KEY_STAND_IN}` } });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const call = sent[0] as Call;
+    expect(call).toMatchObject({ type: "fetch", url: `${ORIGIN}/device/report`, method: "POST",
+                                 headers: { authorization: `Bearer ${KEY_STAND_IN}` },
+                                 redirect: "follow" });
+    expect(Buffer.from(call.body!, "base64").toString("utf8")).toBe('{"epoch":1}');
+    relay.down({ type: "head", id: call.id, status: 200, headers: [["x-said", "yes"]] });
+    const answer = await asked;
+    expect([answer.status, answer.headers.get("x-said")]).toEqual([200, "yes"]);
+    relay.down({ type: "chunk", id: call.id, data: Buffer.from("ab").toString("base64") });
+    relay.down({ type: "chunk", id: call.id, data: Buffer.from("c").toString("base64") });
+    relay.down({ type: "end", id: call.id });
+    expect(await answer.text()).toBe("abc");
+
+    // A call with no body has none, nor has an answer whose status has none; a refusal fails.
+    const empty = relay.fetch(`${ORIGIN}/x`, { method: "GET" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect((sent[1] as Call).body).toBeNull();
+    relay.down({ type: "head", id: (sent[1] as Call).id, status: 204, headers: [] });
+    expect((await empty).body).toBeNull();
+    const refused = relay.fetch("https://elsewhere.example/", { method: "GET" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    relay.down({ type: "fail", id: (sent[2] as Call).id, said: "not the doors" });
+    await expect(refused).rejects.toThrow("not the doors");
+  });
+});
+
+describe("the device's own calls, as the protected install's helper reads them", () => {
+  it("are its report, by POST with no query, and the egress host's run doors, by the parsed URL",
+     () => {
+    const report = `${ORIGIN}/device/report`;
+    const run = `run_${"a".repeat(32)}`;
+    expect([
+      deviceCall("POST", report),
+      deviceCall("POST", `${EGRESS_ORIGIN}/sync/changes`),
+      // The model door's own query is the engine's.
+      deviceCall("POST", `${EGRESS_ORIGIN}/r/${run}/events?beta=true`),
+    ]).toEqual(["report", "door", "door"]);
+    for (const [method, url] of [
+      ["POST", `${report}?x=1`], ["POST", `${report}?`], ["POST", `${report}#x`],
+      ["GET", report], ["POST", `${ORIGIN}/device/report/`], ["POST", `${ORIGIN}/api/x`],
+      ["POST", `${ORIGIN}/device/x/../report`.replace("/x/..", "/%2e%2e")],
+      ["POST", `${EGRESS_ORIGIN}/not-a-door`], ["POST", `${EGRESS_ORIGIN}:8443/sync/changes`],
+      ["POST", report.replace("https://", "https://user@")],
+      ["POST", "https://elsewhere.example/device/report"], ["POST", "not a url"],
+    ]) {
+      expect(deviceCall(method!, url!), `${method} ${url}`).toBeNull();
+    }
+  });
+});
+
+describe("the protected install's own Node, where the desktop has none", () => {
+  it("is the release pinned for this machine, refused by any other digest", () => {
+    expect(nodeTarball("x64")).toBe(`node-${NODE_RELEASE.version}-linux-x64.tar.xz`);
+    expect(() => nodeTarball("ia32")).toThrow(/no Node release is pinned for ia32/);
+    expect(() => pinnedBytes(new TextEncoder().encode("not node"), "x64"))
+      .toThrow(/is not the Node release pinned here/);
+  });
+
+  it("is fetched only under a folder root alone writes, never one another may", async () => {
+    // The system's temporary folder: writable by every user (or a user's own), so unfit. The
+    // root trials show it made, used and gone under a fit one (`test/root-trials.ts`).
+    const parent = join(mkdtempSync(join(tmpdir(), "ta-node-unfit-")), "fetch");
+    let asked = false;
+    const get = () => {
+      asked = true;
+      return Promise.resolve(new Response("not node"));
+    };
+    try {
+      await expect(withFetchedNode(parent, () => "used", get))
+        .rejects.toThrow(/fetched only where root alone writes/);
+      expect([asked, readdirSync(parent)]).toEqual([false, []]);
+    } finally {
+      rmSync(join(parent, ".."), { recursive: true, force: true });
+    }
   });
 });

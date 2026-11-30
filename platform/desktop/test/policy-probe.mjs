@@ -117,6 +117,8 @@ function deviceArgv(tool, managed, without = []) {
  * own (`cli.files`), as a device's run writes it.
  */
 const HOME = mkdtempSync(join(tmpdir(), "ta-policy-home-"));
+// Gone when the probe ends, however it ends.
+process.on("exit", () => rmSync(HOME, { recursive: true, force: true }));
 for (const [path, text] of Object.entries(cli.files ?? {})) {
   const at = path.replaceAll("{home}", HOME);
   mkdirSync(join(at, ".."), { recursive: true });

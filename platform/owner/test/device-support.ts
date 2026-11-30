@@ -67,14 +67,19 @@ export async function attach(r: Gated, device: string): Promise<Link> {
 
 /**
  * The device's report of its attach's check: Claude Code signed in, every engine installed
- * and hooks carried (a device that takes any run), and `runs` it holds.
+ * and hooks carried, from a proven protected install (a device that takes any run), and
+ * `runs` it holds.
  */
 export function report(r: Gated, device: string, link: Link,
-                extra: Partial<DeviceReport> = {}) {
-  return r.stub.deviceReport(keyed(r, device), {
+                extra: Partial<DeviceReport> = {}, before = false) {
+  const body = {
     epoch: link.check, capacity: 4, runs: [],
     signins: [{ engine: "claude-code", signed_in: true }],
-    installed: [...served().keys()], hooks: true, parent_tier: [...served().keys()], ...extra });
+    installed: [...served().keys()], hooks: true, parent_tier: [...served().keys()],
+    install: "proven" as const, ...extra };
+  // A runner from before the protected install names none.
+  const { install: _, ...bare } = body;
+  return r.stub.deviceReport(keyed(r, device), before ? bare : body);
 }
 
 /**

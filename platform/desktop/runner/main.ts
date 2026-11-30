@@ -62,6 +62,9 @@ port.on("message", (event: { data: Down }) => {
     fetch: (url, init) => net.fetch(url, init),
     reattach: () => port.postMessage({ type: "reattach" }),
     program: { text: TA_HOOK_PROGRAM, digest: sha256Hex(TA_HOOK_PROGRAM) },
+    // The app's own runner is no protected install's: its device holds no rule kind
+    // (`device-root-install.md` §9); the helper's runner is `helped.ts`.
+    install: "missing",
   }).then((opened) => {
     runner = opened;
     for (const each of waiting.splice(0)) {

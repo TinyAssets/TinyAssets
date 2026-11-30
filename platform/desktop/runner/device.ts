@@ -22,7 +22,7 @@
  */
 import { RUNS_CEILING } from "../../contract/src/control.ts";
 import {
-  DEVICE_REPORT_PATH, type DeviceReport, LINK_VERSION, type ReportedRun,
+  DEVICE_REPORT_PATH, type DeviceReport, type InstallState, LINK_VERSION, type ReportedRun,
 } from "../../contract/src/device.ts";
 import { DEVICE_HEADER, RUN_HEADER } from "../../contract/src/egress.ts";
 import { ORIGIN } from "../../contract/src/identity.ts";
@@ -55,6 +55,11 @@ export interface DeviceOptions {
   readonly capacity?: number;
   /** The hook program it carries, which its runs' hooks start (`hook-entry.ts`). */
   readonly program: HookProgram;
+  /**
+   * Where the protected install stands, as its host proved it before this start
+   * (`install/proof.ts`): only `proven` names any engine's tier (`device-root-install.md` §6).
+   */
+  readonly install: InstallState;
 }
 
 export class DeviceRunner {
@@ -170,11 +175,14 @@ export class DeviceRunner {
     // What it takes: the engines installed here, and the runs' hooks, each as its record
     // places them at a device (`device-hooks.md`), which `choose` reads beside this.
     const here = installed(this.#o.layout);
+    // A runner its host could not prove started from the protected install names no tier,
+    // so the device holds no rule kind (`device-root-install.md` §6).
     const report: DeviceReport = { epoch, capacity: this.#capacity, signins: found, runs,
                                    installed: here, hooks: true,
-                                   parent_tier: await policyTier(deviceSystem(),
-                                                                 this.#o.layout, undefined,
-                                                                 status) };
+                                   parent_tier: this.#o.install !== "proven" ? []
+                                     : await policyTier(deviceSystem(), this.#o.layout,
+                                                        undefined, status),
+                                   install: this.#o.install };
     for (let wait = HEARTBEAT_MS / 20; this.#check === epoch; wait = Math.min(wait * 2,
                                                                                 HEARTBEAT_MS)) {
       let status: number;

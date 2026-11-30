@@ -12,7 +12,7 @@ import { servedRecord, signsIn } from "../../sources/src/served";
 import { fields } from "../../contract/src/doors";
 import { RUNS_CEILING } from "../../contract/src/control";
 import { whole } from "../../contract/src/checks";
-import type { DeviceReport } from "../../contract/src/device";
+import { type DeviceReport, INSTALL_STATES, type InstallState } from "../../contract/src/device";
 import { RUN_ID } from "../../contract/src/ids";
 
 /** The runner's report, exactly: frames numbered from 1 and rising, and an optional end. */
@@ -107,6 +107,12 @@ export function deviceReportRequest(r: Record<string, unknown>): Required<Device
     .map((each) => each.engine);
   const hooks = r["hooks"] ?? false;
   const parentTier = r["parent_tier"] ?? [];  // absent: none, as the doors before hand it
+  // Absent: none, as a runner from before the protected install sends it.
+  const install = r["install"] ?? "missing";
+  if (typeof install !== "string" || !(INSTALL_STATES as readonly string[]).includes(install)) {
+    throw new Refusal("invalid", "a device's report says where its protected install stands, " +
+                      `one of ${INSTALL_STATES.join(", ")}`);
+  }
   if (!Array.isArray(installed) || installed.length > ENGINE_SIGNINS
       || installed.some((engine, at) => typeof engine !== "string"
         || servedRecord(engine)?.cli === undefined || installed.indexOf(engine) !== at)
@@ -114,9 +120,12 @@ export function deviceReportRequest(r: Record<string, unknown>): Required<Device
     throw new Refusal("invalid", "a device's report names each engine installed there once, " +
                       "each a CLI record's, and whether it carries a run's hooks");
   }
+  // A device whose protected install is not proven holds no rule kind, whatever it says of
+  // its tier (`device-root-install.md` §6): the object fails safe on its own.
   return { epoch, capacity, signins: given, runs: held,
            installed: [...installed as string[]].sort(), hooks,
-           parent_tier: [...parentTier as string[]].sort() };
+           parent_tier: install === "proven" ? [...parentTier as string[]].sort() : [],
+           install: install as InstallState };
 }
 
 /** Whether `value` names engines, each a served CLI record's, once, at most `ENGINE_SIGNINS`. */

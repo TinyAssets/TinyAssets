@@ -169,12 +169,23 @@ export const REPORT_ENGINE_BYTES = 2 + SOURCE_ID_CHARS + 1;
  * The longest report body the doors read: `RUNS_CEILING` runs, `ENGINE_SIGNINS` sign-ins and
  * as many engines installed and as many with their policy tier at their widest, and the
  * report's own fields around them (`{"epoch":,"capacity":,"signins":[],"runs":[],
- * "installed":[],"hooks":false,"parent_tier":[]}`, 91 characters, each number at its widest),
- * so a report a device may send
+ * "installed":[],"hooks":false,"parent_tier":[],"install":"unprotected"}`, 115 characters,
+ * each number at its widest), so a report a device may send
  * (`deviceReportRequest`'s bounds) always fits, and raising any bound raises this.
  */
 export const DEVICE_REPORT_MAX = RUNS_CEILING * REPORT_RUN_BYTES
-  + ENGINE_SIGNINS * (REPORT_SIGNIN_BYTES + 2 * REPORT_ENGINE_BYTES) + 91 + 2 * WHOLE_DIGITS;
+  + ENGINE_SIGNINS * (REPORT_SIGNIN_BYTES + 2 * REPORT_ENGINE_BYTES) + 115 + 2 * WHOLE_DIGITS;
+
+/**
+ * Where the device's protected install stands (`device-root-install.md` §6): `proven`, the
+ * root-owned copy its helper started this runner from, checked at this start; `missing`, none
+ * (declined, or not installed yet, or a runner the app started itself); `tampered`, a copy a
+ * process of the user's could have changed; `unprotected`, a copy whose runner other processes
+ * of the user's could read (Linux's ptrace scope). Only `proven` holds any rule kind there.
+ */
+export const INSTALL_STATES = Object.freeze(
+  ["proven", "missing", "tampered", "unprotected"] as const);
+export type InstallState = (typeof INSTALL_STATES)[number];
 
 /**
  * Asks the device for its report, sent at each attach after `attached`: `epoch` is the lease
@@ -237,4 +248,9 @@ export interface DeviceReport {
    * a device that can't tell holds none.
    */
   readonly parent_tier?: readonly string[];
+  /**
+   * Where its protected install stands (`InstallState`). Absent, `missing`: a runner from
+   * before it holds no rule kind there, whatever its `parent_tier` says.
+   */
+  readonly install?: InstallState;
 }
