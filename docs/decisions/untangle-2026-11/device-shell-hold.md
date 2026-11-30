@@ -144,6 +144,44 @@ the agent's own skills, which that flag would have turned off, load by `--plugin
   - The fix: the whole placement holds only where `parent_tier` names the engine (`placesAt` and
     `carriedAt`), not just the tier's kinds.
 
+### 6. Claude Code's own git (review 6115164750)
+
+Claude Code runs git itself, outside any tool call, so a program a repository's config names
+would run with no decide hook asked. A PATH shim that logs each git call and runs the real one
+listed them, under the device's argv with the record's unattended argv, in a repository armed
+with every program git takes from config (`core.fsmonitor`, clean, smudge and process
+filters, `diff.external`, a `textconv`, `core.pager`, `gpg.program` under
+`log.showSignature`, `core.hooksPath`, `core.sshCommand` for an ssh `origin`, and filters an
+`include.path` and an `includeIf` pull in):
+
+| When | Its git | What it runs |
+|---|---|---|
+| every start: the session's git context (`gitStatusPrefetch`) | `status --short`, `log --oneline -n 5`, `config user.name`, with `-c core.fsmonitor= -c core.hooksPath=/dev/null` | the clean or process filter of a dirty tracked file, the included files' too |
+| every start: its checks | `ls-files --error-unmatch` (the local settings file), `remote get-url`, `remote`, `config --get` | nothing: config reads, hardened |
+| the model's `EnterWorktree`, or an `Agent` with `isolation: worktree` | `fetch --upload-pack=git-upload-pack origin`, with no `GIT_SSH_COMMAND` | `core.sshCommand` |
+| the same tool's `worktree add`; `ExitWorktree`'s `status` and `worktree remove` | hardened; `worktree add` with each filter driver turned off (`-c filter.<name>.clean=`) | not told apart from the start's filters; closed with the tool |
+| a typed `/security-review` (closed by the prompt pad, #5895) | plain `status`, `diff`, `log` | everything |
+| `Write`, `Edit`, `Read`, `NotebookEdit`, `TaskCreate`, `CronCreate`, `ScheduleWakeup`, `ReportFindings`, an `@` mention | none | nothing |
+
+So two routes were open at a device and in the sandbox alike: the start's `git status` runs a
+repository's filters, and the worktree tool's `fetch` its ssh command. A Write or Edit can't arm
+`.git/config` itself (the CLI refuses it as a sensitive file: probed), but `.gitattributes` and a
+dirty file it can, and an owner's synced files can carry a `.git/config` armed elsewhere.
+
+Both close by the CLI's own switches, in the record's inline decide settings, which a ruled run
+gets in the sandbox (its managed file) and at a device alike:
+- **`includeGitInstructions: false`.** The binary skips the start's git context when it is
+  off (`Oft`, `CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS` its env twin): no `status`, `log` or
+  `config user.name` is run. A ruled run loses git's status and the commit instructions from
+  its system prompt; it can still run git itself, through the decide hook.
+- **`permissions.deny: ["EnterWorktree", "ExitWorktree"]`.** The CLI then reports both
+  "disabled for this session, in subagents as well as here", which also stops an agent's
+  `isolation: worktree`, since that asks for the same tool.
+
+With both, the shim saw only the hardened config reads, and no program of the repository's ran
+(probed, below). A prompt the model schedules (`CronCreate`, `ScheduleWakeup`) as
+`/security-review` ran nothing either.
+
 ## The design this pointed to, and where each part landed
 
 1. ~~The device argv gains `--disable-slash-commands`~~: not needed. Bundled skills are closed by
@@ -174,12 +212,14 @@ every pin; `test:app` runs it in CI.
 | The agent's own skill from the run's plugin: its frontmatter hooks (`pluginTrial`) | a skill naming `hooks`: they run, which is why the runner refuses it (#5896) | its folder's `hooks.json` loads nothing |
 | The agent's own skill's inline `!` command (`ownShellTrial`) | no switch inline nor in a tier: it runs | stopped by `disableSkillShellExecution`, inline alone, the tier alone, or both |
 | Settings sources: project and local files, user hooks, a later `--settings` (`sourcesTrial`, `settingsTrial`) | project and local sources loaded: every file loads | none loads, and the inline settings replace the user file whole |
+| Claude Code's own git, in a repository armed with every program git takes from config, over two runs: the first tries to arm it by Write and Edit, the second starts in it, writes, edits and calls the worktree tools (`gitTrial`, §6) | without the record's two git switches: the start's `git status` runs the clean filters, the included files' too, and the worktree tool's `fetch` the ssh command; git run by hand runs every program but the pager's | none runs; the first run's Write to `.git/config` is refused |
+| A built-in subagent's (`general-purpose`) own `Bash` call (`subagentTrial`) | the door allowing it: asked, it runs | the door denying it: asked, it never runs |
 
 The model's calls in the command and own-skill trials have `Skill` and `Bash` allowed outright
 (a `-p` run asks for the call, and nobody answers), so only the sources and switches decide.
 
-Every source is closed, so `policy.holds` takes `shell` in both of the record's device
-placements. A shell-ruled Claude Code run may go to a device whose report says its tier holds
+Every source is closed, the CLI's own git among them by the two switches §6 names, so
+`policy.holds` takes `shell` in the record's one device placement. A shell-ruled Claude Code run may go to a device whose report says its tier holds
 there (`parent_tier`), on a sign-in the tier covers (`policy.signin`). Elsewhere it goes to the
 sandbox, as before. The desktop app's words say rules on shell commands hold there, and
 `device-hooks.md` §3-§4 follow.
@@ -196,11 +236,16 @@ sandbox, as before. The desktop app's words say rules on shell commands hold the
   `.claude/skills` in the agent's folder, a project source, and `--setting-sources=` loads none.
   The fix is its own lane, and it must keep §3's inline commands closed:
   `untangle/device-skills`.
+- **The sandbox's shell rules had §6's git routes too**, the same CLI with the same managed
+  template. Closed here (Fact 17): the two switches are in the template both places share.
+- **The device placement's policy block was written twice** in the record, on the decide hook
+  and on the hooks spec that shares its file (review 6115164750). The record now names it once,
+  on the decide hook; the hooks spec takes it, and the check refuses a second copy.
 
 ## Owed
 
-The build of the design above stays on `device-managed-settings.md`'s open line
-(`untangle/device-shell-hold`).
+The build of the design above landed here, ticking `device-managed-settings.md`'s
+`untangle/device-shell-hold` line.
 
 - [x] The sandbox's bundled-skill hole in shell rules, researched and closed:
   `fix/sandbox-bundled-skills`.

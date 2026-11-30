@@ -5,7 +5,7 @@
 // they judge are fetched and checked one way (the lockfile's integrity) and the model behaves
 // one way. `decide` is the fake's state, a trial's own: whether the door denies, how often it
 // was asked, and whether the model calls Bash (or `tool`), the `Agent` tool (`agent`, the
-// subagent type) or `skill`.
+// subagent type), `skill`, or a queue of calls (`calls`).
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync } from "node:fs";
@@ -68,12 +68,16 @@ export const server = createServer((request, response) => {
   request.on("data", (chunk) => { body += chunk; });
   request.on("end", () => {
     const url = request.url ?? "";
-    // The decide door: each ask counted, answered as the trial says (the record's deny, or
-    // nothing, which lets the call be).
+    // The decide door: each ask counted, answered as the trial says (the record's deny; its
+    // shape saying allow, `allow`, which no permission prompt follows; or nothing, which
+    // leaves the call to the session's own permissions).
     if (url.startsWith("/decide")) {
       decide.asked += 1;
+      const deny = cli.decide.runs.http.deny.replace("{reason}", "probe");
       response.writeHead(200, { "content-type": "application/json" });
-      response.end(decide.deny ? cli.decide.runs.http.deny.replace("{reason}", "probe") : "{}");
+      response.end(decide.deny ? deny
+        : decide.allow ? deny.replace('"permissionDecision": "deny"', '"permissionDecision": "allow"')
+          : "{}");
       return;
     }
     if (url.includes("count_tokens")) {
@@ -134,6 +138,12 @@ export const server = createServer((request, response) => {
     }
     if ((decide.skill !== undefined || decide.agent !== undefined) && answered) {
       decide.result = JSON.stringify(asked.messages).match(/tool_result.{0,400}/)?.[0];
+    }
+    // A trial's queue of calls (`[name, input]`), one a request, in order, then text.
+    if (decide.calls !== undefined && decide.calls.length > 0) {
+      const [name, input] = decide.calls.shift();
+      call(`toolu_${decide.calls.length}`, name, input);
+      return;
     }
     if (decide.bash && !answered) {
       call("toolu_probe", decide.tool, decide.tool === "Bash"

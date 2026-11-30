@@ -115,12 +115,14 @@ carried at a device.
 - Claude Code: `device: { file: "{inline}", argv: ["--setting-sources=", "--settings",
   "{inline}"], holds: ["file_write"], fence: [its home's settings file, skills, agents,
   commands, plugins] }`, for both its decide and its hooks spec, which share the one inline
-  settings. `holds` names the kinds of the owner's rules the placement holds. Its `policy`
-  (Claude Code's `--managed-settings` with `disableSkillShellExecution`) holds `shell`
+  settings: the record names it once, on the decide hook, and the hooks spec takes it. `holds`
+  names the kinds of the owner's rules the placement holds. Its `policy` (Claude Code's
+  `--managed-settings` with `disableSkillShellExecution`) holds `shell`
   (`device-shell-hold.md`, every source shown closed), and `allowManagedHooksOnly` was
   dropped, since under it our own decide hook is never asked (`device-managed-settings.md`
-  §8). The device's narrowing is `definition.native.sources` (#5896), no longer this argv. Where the device doesn't report that tier held (`parent_tier`), the placement holds no
-  kind at all, `file_write` and the agent's own hooks included, since an admin source or a
+  §8). The device's narrowing is `definition.native.sources` (#5896), no longer this argv.
+  Where the device doesn't report that tier held (`parent_tier`), the placement holds no kind
+  at all, `file_write` and the agent's own hooks included, since an admin source or a
   server-managed policy there can turn the hook off (`device-managed-settings.md` §9).
 - Codex: none, until its `-c` hooks are probed on 0.166.0 (`untangle/device-codex-hooks`).
 - pi: as now.

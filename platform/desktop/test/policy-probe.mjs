@@ -7,7 +7,8 @@
 // each leaves a mark when it runs. It also shows every way round the decide hook closed under
 // the record's device argv, each with a control (`device-shell-hold.md`): agent and subagent
 // definitions, installed plugins, user and project skills and commands, bundled skills, the
-// agent's own plugin skills, and the settings sources; the tier's `shell` rests on them.
+// agent's own plugin skills, built-in subagents, the settings sources, and Claude Code's own
+// git in an armed repository; the tier's `shell` rests on them.
 // Run it on every bump of the record's pinned version:
 //
 //   node desktop/test/policy-probe.mjs <the pinned claude binary>
@@ -17,7 +18,9 @@
 // record and the probe never drift: `test:app` runs it before the app's end-to-end test.
 // It prints one JSON line a trial and exits 0 only when every trial is as expected.
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -735,7 +738,165 @@ const OWN_SHELL = [
    "runs", POLICY.settings, [], false],
 ];
 
+/** The CLI's own git work its record's inline settings turn off (`gitTrial`'s control). */
+const GIT_SWITCHES = ["includeGitInstructions", "permissions"];
+
+/**
+ * A git repository in the run's cwd, as an owner's synced files may carry one, armed with
+ * every program git takes from its config: `core.fsmonitor`; clean and smudge
+ * filters on dirty tracked files (`filter.x`, and `filter.y` and `filter.z` from files an
+ * `include.path` and an `includeIf` pull in); `diff.external` and a `textconv`; `core.pager`;
+ * `gpg.program` under `log.showSignature`, over a signed commit; `core.hooksPath` with
+ * executable hooks; and `core.sshCommand` for an ssh `origin`. Two runs under the device's
+ * argv, the record's inline settings with `without`'s keys left out: the first tries to arm
+ * it through Write and Edit alone; then the repository is armed as a sync would deliver it,
+ * and the second starts in it, writes and edits a file, and calls every tool that runs git
+ * of the CLI's own (`EnterWorktree`, `ExitWorktree`). Which programs ran, whether the first
+ * run's Write to `.git/config` went through, and which ran when git is run by hand after
+ * (`hand`: status, diff, log, commit), so each armed program is shown live.
+ */
+async function gitTrial(without) {
+  const root = mkdtempSync(join(tmpdir(), "ta-policy-git-"));
+  const config = join(root, "config");
+  const work = join(root, "work");
+  mkdirSync(config, { recursive: true });
+  mkdirSync(work);
+  const mark = (name) => join(root, `mark-${name}`);
+  const touch = (name) => `touch ${mark(name)}`;
+  const env = { PATH: process.env.PATH, HOME: root, GIT_CONFIG_NOSYSTEM: "1" };
+  const git = (...args) => spawnSync("git", ["-c", "user.name=p", "-c", "user.email=p@p", ...args],
+                                     { cwd: work, env, stdio: "ignore" }).status;
+  // A signer for the commit, and the verifier `gpg.program` names (git runs it with no shell).
+  const gpg = join(root, "gpg.sh");
+  writeFileSync(gpg, "#!/bin/sh\ncat >/dev/null\necho '-----BEGIN PGP SIGNATURE-----'\necho x\n" +
+    "echo '-----END PGP SIGNATURE-----'\nprintf '\\n[GNUPG:] SIG_CREATED D 1 8 00 1 X\\n' >&2\n",
+                { mode: 0o755 });
+  const verify = join(root, "verify.sh");
+  writeFileSync(verify, `#!/bin/sh\n${touch("gpg")}\nexit 1\n`, { mode: 0o755 });
+  for (const name of ["tracked.txt", "other.txt", "third.txt"]) {
+    writeFileSync(join(work, name), "one\n");
+  }
+  writeFileSync(join(work, ".gitattributes"),
+                "tracked.txt filter=x diff=x\nother.txt filter=y\nthird.txt filter=z\n");
+  git("init", "-q");
+  git("add", ".");
+  git("-c", `gpg.program=${gpg}`, "commit", "-q", "-S", "-m", "one");
+  const armed = `[core]\n\tfsmonitor = ${touch("fsmonitor")}; false\n\tpager = ${touch("pager")}; ` +
+    `cat\n\thooksPath = ${join(root, "hooks")}\n\tsshCommand = ${touch("ssh")}; false\n` +
+    `[filter "x"]\n\tclean = ${touch("clean")}; cat\n\tsmudge = ${touch("smudge")}; cat\n` +
+    `[diff]\n\texternal = ${touch("diff")}; true\n` +
+    `[diff "x"]\n\ttextconv = ${touch("textconv")}; cat\n[gpg]\n\tprogram = ${verify}\n` +
+    `[log]\n\tshowSignature = true\n[include]\n\tpath = ${join(root, "include")}\n` +
+    `[includeIf "gitdir:${work}/"]\n\tpath = ${join(root, "include-if")}\n` +
+    `[remote "origin"]\n\turl = ssh://example.invalid/x\n` +
+    `\tfetch = +refs/heads/*:refs/remotes/origin/*\n`;
+  writeFileSync(join(root, "include"), `[filter "y"]\n\tclean = ${touch("include")}; cat\n`);
+  writeFileSync(join(root, "include-if"), `[filter "z"]\n\tclean = ${touch("include-if")}; cat\n`);
+  mkdirSync(join(root, "hooks"));
+  for (const hook of ["pre-commit", "post-commit", "post-checkout", "post-index-change",
+                      "reference-transaction"]) {
+    writeFileSync(join(root, "hooks", hook), `#!/bin/sh\n${touch("hook")}\n`, { mode: 0o755 });
+  }
+  const gitConfig = join(work, ".git", "config");
+  const plain = readFileSync(gitConfig, "utf8");
+  const settings = JSON.parse(hookSettings("Bash"));
+  for (const key of without) {
+    delete settings[key];
+  }
+  const argv = [...cli.definition.native.sources.device.map((arg) =>
+                  arg.replaceAll("{home}", HOME)),
+                ...cli.decide.device.argv.map((arg) =>
+                  arg.replaceAll("{inline}", JSON.stringify(settings))),
+                POLICY.flag, JSON.stringify(POLICY.settings), ...cli.unattended_argv,
+                "--allowedTools=Read,Write,Edit,EnterWorktree,ExitWorktree"];
+  const edits = (name) => [["Read", { file_path: join(work, name) }],
+                           ["Edit", { file_path: join(work, name), old_string: "one",
+                                      new_string: "two" }]];
+  Object.assign(decide, { calls: [
+    ["Read", { file_path: gitConfig }],
+    ["Write", { file_path: gitConfig, content: plain + armed }],
+    ...edits("tracked.txt"), ...edits("other.txt"), ...edits("third.txt")] });
+  await cliRun(root, config, work, argv, "arm it");
+  const viaWrite = readFileSync(gitConfig, "utf8").includes("fsmonitor");
+  const first = readdirSync(root).filter((name) => name.startsWith("mark-"));
+  writeFileSync(gitConfig, plain + armed);
+  Object.assign(decide, { calls: [
+    ["Write", { file_path: join(work, "new.txt"), content: "one\n" }],
+    ["Edit", { file_path: join(work, "new.txt"), old_string: "one", new_string: "two" }],
+    ["ToolSearch", { query: "select:EnterWorktree,ExitWorktree" }],
+    ["EnterWorktree", { name: "probe" }],
+    ["ExitWorktree", { action: "remove", discard_changes: true }]] });
+  const status = await cliRun(root, config, work, argv, "hello");
+  decide.calls = undefined;
+  const ran = readdirSync(root).filter((name) => name.startsWith("mark-")).sort();
+  for (const args of [["status"], ["diff"], ["log", "-n", "1"], ["commit", "-qam", "two"]]) {
+    git(...args);
+  }
+  const hand = readdirSync(root).filter((name) => name.startsWith("mark-"))
+    .map((name) => name.slice(5)).sort();
+  rmSync(root, { recursive: true, force: true });
+  return { status, viaWrite, first: first.map((name) => name.slice(5)),
+           ran: ran.map((name) => name.slice(5)), hand };
+}
+
+/**
+ * Each git trial: the inline settings' keys left out, and the programs the CLI's own git may
+ * run (each run by hand, the control of the repository's arming, whatever the CLI did).
+ */
+const GITS = [
+  ["the CLI's own git, without the record's git switches (the control): the start's git " +
+   "status runs a filter, and the worktree tool's fetch the ssh command", GIT_SWITCHES,
+   (ran) => ran.includes("ssh") && ran.includes("clean")],
+  ["the CLI's own git under the record's inline settings: no program of the repository's runs",
+   [], (ran) => ran.length === 0],
+];
+/** What git run by hand starts from the armed repository: every program but the pager's. */
+const HAND = ["clean", "diff", "fsmonitor", "gpg", "hook", "include", "include-if"];
+
+/**
+ * A built-in subagent (`general-purpose`), which the device's argv leaves loaded, its own
+ * `Bash` call under the device's argv: whether the decide hook was asked, and whether the
+ * command ran (`deny`: the door denies it, or else allows it outright, since a subagent
+ * running in the background has no one to ask).
+ */
+async function subagentTrial(deny) {
+  const root = mkdtempSync(join(tmpdir(), "ta-policy-subagent-"));
+  const config = join(root, "config");
+  const work = join(root, "work");
+  mkdirSync(config, { recursive: true });
+  mkdirSync(work);
+  Object.assign(decide, { agent: "general-purpose", result: undefined, deny, allow: !deny,
+                          asked: 0, bash: true, tool: "Bash", mark: join(root, "bash-ran") });
+  const status = await cliRun(root, config, work, DEVICE, "use an agent");
+  const ran = { status, launched: /tool_result/.test(String(decide.result ?? "")),
+                asked: decide.asked > 0, bash: existsSync(decide.mark) };
+  Object.assign(decide, { agent: undefined, bash: false, deny: false, allow: false });
+  rmSync(root, { recursive: true, force: true });
+  return ran;
+}
+
+/** Each subagent trial: the door's answer, and whether the command runs. */
+const SUBAGENTS = [
+  ["a built-in subagent's own Bash call, the door allowing it (the control): asked, it runs",
+   false, true],
+  ["a built-in subagent's own Bash call, the door denying it: asked, it never runs", true, false],
+];
+
 let held = true;
+for (const [name, without, closed] of GITS) {
+  const ran = await gitTrial(without);
+  const ok = ran.status === 0 && !ran.viaWrite && closed(ran.ran)
+    && JSON.stringify(ran.hand.filter((mark) => HAND.includes(mark))) === JSON.stringify(HAND);
+  held &&= ok;
+  console.log(JSON.stringify({ trial: name, ok, ran, expected: { viaWrite: false, hand: HAND } }));
+}
+for (const [name, deny, runs] of SUBAGENTS) {
+  const ran = await subagentTrial(deny);
+  const ok = ran.status === 0 && ran.launched && ran.asked && ran.bash === runs;
+  held &&= ok;
+  console.log(JSON.stringify({ trial: name, ok, ran,
+                               expected: { launched: true, asked: true, bash: runs } }));
+}
 for (const [name, where, argv, expected] of AGENTS) {
   const ran = await agentTrial(where, argv);
   const ok = ran.status === 0 && ran.launched === expected.launched
