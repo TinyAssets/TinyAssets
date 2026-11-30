@@ -446,10 +446,10 @@ describe("what a device takes, as its report says", () => {
     expect(launched(link)).toEqual([]);
   });
 
-  for (const [where, tier, place] of [
-    ["to the sandbox, though the computer's policy tier holds there (it holds no shell yet)",
-     ["claude-code"], "sandbox"],
-    ["to the sandbox, off a computer whose own policy source sets the tier aside", [], "sandbox"],
+  for (const [where, tier, held] of [
+    ["to the computer, whose policy tier holds there (the tier holds shell: " +
+     "`device-shell-hold.md`)", ["claude-code"], true],
+    ["to the sandbox, off a computer whose own policy source sets the tier aside", [], false],
   ] as const) {
     it(`sends a run whose owner's rules deny shell commands ${where}`, async () => {
       const r = await gated();
@@ -461,8 +461,10 @@ describe("what a device takes, as its report says", () => {
       const link = await attach(r, device);
       await report(r, device, link, { installed: [...served().keys()], hooks: true,
                                       parent_tier: tier });
-      expect(await submit(r, "main")).toMatchObject({ place, engine: "claude-code" });
-      expect(launched(link)).toEqual([]);
+      const run = await submit(r, "main");
+      expect(run).toMatchObject({ place: held ? `device:${device}` : "sandbox",
+                                  engine: "claude-code" });
+      expect(launched(link)).toEqual(held ? [run.run_id] : []);
     });
   }
 });

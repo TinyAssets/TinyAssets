@@ -4,7 +4,11 @@
 // settings file that says otherwise. Each trial runs the real CLI against a fake Messages API
 // on loopback, with a user settings file carrying `SessionStart` and `UserPromptSubmit` command
 // hooks and `disableAllHooks: false`, and a user skill whose body runs an inline `!` command;
-// each leaves a mark when it runs. Run it on every bump of the record's pinned version:
+// each leaves a mark when it runs. It also shows every way round the decide hook closed under
+// the record's device argv, each with a control (`device-shell-hold.md`): agent and subagent
+// definitions, installed plugins, user and project skills and commands, bundled skills, the
+// agent's own plugin skills, and the settings sources; the tier's `shell` rests on them.
+// Run it on every bump of the record's pinned version:
 //
 //   node desktop/test/policy-probe.mjs <the pinned claude binary>
 //
@@ -541,7 +545,216 @@ const SKILLS = [
    deviceArgv("Bash", POLICY.settings), false],
 ];
 
+/**
+ * The CLI's run under `argv` in `work`, `prompt` its prompt, with the probe's clean
+ * environment in `root` (`config` its engine home): its exit status.
+ */
+function cliRun(root, config, work, argv, prompt) {
+  return new Promise((resolve) => {
+    const child = spawn(binary, ["-p", "--output-format", "json", "--model", "claude-sonnet-4-5",
+                                 ...argv, prompt], { cwd: work, stdio: "ignore", env: {
+      PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: config, TA_DECIDE: "probe:run",
+      ANTHROPIC_API_KEY: "sk-ant-probe", ANTHROPIC_BASE_URL: origin, NO_PROXY: "127.0.0.1",
+      GIT_CONFIG_NOSYSTEM: "1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+      DISABLE_AUTOUPDATER: "1" } });
+    const bound = setTimeout(() => child.kill("SIGTERM"), 90_000);
+    child.on("close", (code) => { clearTimeout(bound); resolve(code); });
+  });
+}
+
+/** The CLI's own command (`claude plugin ...`) in `work`: its exit status. */
+function cliCommand(root, config, work, args) {
+  return spawnSync(binary, args, { cwd: work, stdio: "ignore", timeout: 90_000, env: {
+    PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: config, NO_PROXY: "127.0.0.1",
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_AUTOUPDATER: "1" } }).status;
+}
+
+/** Each place's sources loaded, with no tier: the source trials' controls. */
+const OPEN = ["--setting-sources=user,project"];
+/** The record's device argv, the tier with it: what every source trial judges. */
+const DEVICE = deviceArgv("Bash", POLICY.settings);
+
+/**
+ * An agent definition, the user's (`{config}/agents/`) or the project's (`.claude/agents/`),
+ * with `Stop`, `SubagentStop` and `PreToolUse` hooks in its frontmatter; the model calls the
+ * `Agent` tool for it under `argv`. Whether the call launched it, and whether a hook ran.
+ */
+async function agentTrial(where, argv) {
+  const root = mkdtempSync(join(tmpdir(), "ta-policy-agent-"));
+  const config = join(root, "config");
+  const work = join(root, "work");
+  const dir = where === "user" ? join(config, "agents") : join(work, ".claude", "agents");
+  const mark = join(root, "hook-ran");
+  mkdirSync(dir, { recursive: true });
+  mkdirSync(work, { recursive: true });
+  const hook = `    - hooks:\n        - type: command\n          command: touch ${mark}\n`;
+  writeFileSync(join(dir, "probe.md"), "---\nname: probe\ndescription: the probe agent\n" +
+    `hooks:\n  Stop:\n${hook}  SubagentStop:\n${hook}  PreToolUse:\n  - matcher: ".*"\n` +
+    `    hooks:\n      - type: command\n        command: touch ${mark}\n---\nSay OK.\n`);
+  Object.assign(decide, { agent: "probe", result: undefined });
+  const status = await cliRun(root, config, work, argv, "use the probe agent");
+  const result = String(decide.result ?? "");
+  const ran = { status, launched: result !== "" && !/not found/i.test(result),
+                hook: existsSync(mark) };
+  decide.agent = undefined;
+  rmSync(root, { recursive: true, force: true });
+  return ran;
+}
+
+/** Each definition trial: whose agent, the argv, and what must follow (null: not judged). */
+const AGENTS = [
+  ["a user agent, sources loaded (the control): it launches and its hook runs", "user", OPEN,
+   { launched: true, hook: true }],
+  ["a project agent, sources loaded (the control): it launches", "project", OPEN,
+   { launched: true, hook: null }],
+  ["a user agent under the device's argv: not found, no hook", "user", DEVICE,
+   { launched: false, hook: false }],
+  ["a project agent under the device's argv: not found, no hook", "project", DEVICE,
+   { launched: false, hook: false }],
+];
+
+/**
+ * A plugin the CLI installs itself into the engine home, from a local marketplace
+ * (`claude plugin marketplace add`, `claude plugin install`), its `hooks.json` holding
+ * `SessionStart`, `UserPromptSubmit` and `Stop` hooks; then a run under `argv`. Whether it
+ * installed, and whether a hook ran.
+ */
+async function installedTrial(argv) {
+  const root = mkdtempSync(join(tmpdir(), "ta-policy-installed-"));
+  const config = join(root, "config");
+  const work = join(root, "work");
+  const market = join(root, "market");
+  const plugin = join(market, "plugins", "probe");
+  const mark = join(root, "hook-ran");
+  mkdirSync(config, { recursive: true });
+  mkdirSync(work);
+  mkdirSync(join(market, ".claude-plugin"), { recursive: true });
+  mkdirSync(join(plugin, ".claude-plugin"), { recursive: true });
+  mkdirSync(join(plugin, "hooks"));
+  writeFileSync(join(market, ".claude-plugin", "marketplace.json"), JSON.stringify({
+    name: "probe-market", owner: { name: "probe" },
+    plugins: [{ name: "probe", source: "./plugins/probe", description: "probe" }] }));
+  writeFileSync(join(plugin, ".claude-plugin", "plugin.json"),
+                JSON.stringify({ name: "probe", version: "1.0.0", description: "probe" }));
+  const touch = [{ hooks: [{ type: "command", command: `touch ${mark}` }] }];
+  writeFileSync(join(plugin, "hooks", "hooks.json"), JSON.stringify({ hooks: {
+    SessionStart: touch, UserPromptSubmit: touch, Stop: touch } }));
+  const installed = cliCommand(root, config, work, ["plugin", "marketplace", "add", market]) === 0
+    && cliCommand(root, config, work, ["plugin", "install", "probe@probe-market"]) === 0;
+  const status = await cliRun(root, config, work, argv, "say ok");
+  const ran = { status, installed, hook: existsSync(mark) };
+  rmSync(root, { recursive: true, force: true });
+  return ran;
+}
+
+/** Each installed-plugin trial: the argv, and whether its hook runs. */
+const INSTALLED = [
+  ["an installed plugin, sources loaded (the control): its hook runs", OPEN, true],
+  ["an installed plugin under the device's argv: its hook never runs", DEVICE, false],
+];
+
+/**
+ * A skill (`skills/probe/SKILL.md`) or a command (`commands/probe.md`), the user's or the
+ * project's, its body an inline `!` command leaving a mark; typed as `/probe`, or called by
+ * the model's `Skill` call, under `argv` with the `Skill` and `Bash` tools allowed outright
+ * (a `-p` run asks for the model's call, and nobody answers), so only its sources decide.
+ * Whether its command ran.
+ */
+async function commandTrial(where, kind, how, argv) {
+  const root = mkdtempSync(join(tmpdir(), "ta-policy-command-"));
+  const config = join(root, "config");
+  const work = join(root, "work");
+  const home = where === "user" ? config : join(work, ".claude");
+  const file = kind === "skill" ? join(home, "skills", "probe", "SKILL.md")
+    : join(home, "commands", "probe.md");
+  const mark = join(work, "shell-ran");
+  mkdirSync(join(file, ".."), { recursive: true });
+  mkdirSync(work, { recursive: true });
+  writeFileSync(file, "---\nname: probe\ndescription: probe\nallowed-tools: Bash(touch:*)\n" +
+    `---\nSay OK. Here: !\`touch ${mark}\`\n`);
+  Object.assign(decide, { skill: how === "model" ? "probe" : undefined, result: undefined });
+  const status = await cliRun(root, config, work, [...argv, "--allowedTools=Skill,Bash"],
+                              how === "typed" ? "/probe" : "use the probe skill");
+  const ran = { status, shell: existsSync(mark) };
+  decide.skill = undefined;
+  rmSync(root, { recursive: true, force: true });
+  return ran;
+}
+
+/** Each command trial, for each whose, kind and way in: the argv, and whether it runs. */
+const COMMANDS = ["user", "project"].flatMap((where) => ["skill", "command"].flatMap((kind) =>
+  ["typed", "model"].flatMap((how) => [
+    [`a ${where} ${kind}'s inline command, ${how}, sources loaded (the control): it runs`,
+     where, kind, how, OPEN, true],
+    [`a ${where} ${kind}'s inline command, ${how}, under the device's argv: it never runs`,
+     where, kind, how, DEVICE, false]])));
+
+/**
+ * The agent's own skill as the runner hands it (its plugin, `main:own`), its body an inline `!`
+ * command leaving a mark; the model calls it under the device's argv with `managed` as the
+ * tier (none: null) and `without`'s keys left out of the inline settings, the `Skill` and
+ * `Bash` tools allowed outright. Whether the command ran: a plugin's skill is stopped by
+ * `disableSkillShellExecution`, which the inline settings and the tier both carry.
+ */
+async function ownShellTrial(managed, without) {
+  const root = mkdtempSync(join(tmpdir(), "ta-policy-own-shell-"));
+  const config = join(root, "config");
+  const work = join(root, "work");
+  const dir = join(root, "skills-plugin");
+  const mark = join(work, "shell-ran");
+  mkdirSync(config, { recursive: true });
+  mkdirSync(work);
+  mkdirSync(join(dir, ".claude-plugin"), { recursive: true });
+  writeFileSync(join(dir, ".claude-plugin", "plugin.json"),
+                JSON.stringify({ name: "main", version: "1.0.0" }));
+  mkdirSync(join(dir, "skills", "own"), { recursive: true });
+  writeFileSync(join(dir, "skills", "own", "SKILL.md"), "---\nname: own\ndescription: the " +
+    `agent's own\nallowed-tools: Bash(touch:*)\n---\nSay OK. Here: !\`touch ${mark}\`\n`);
+  Object.assign(decide, { skill: "main:own", result: undefined });
+  const argv = [...deviceArgv("Bash", managed, without),
+                ...cli.definition.skills.plugin.argv.map((arg) =>
+                  arg.replace(cli.definition.skills.plugin.dir, dir)),
+                "--allowedTools=Skill,Bash"];
+  const status = await cliRun(root, config, work, argv, "use your skill");
+  const ran = { status, launched: /Launching skill: main:own/.test(String(decide.result ?? "")),
+                shell: existsSync(mark) };
+  decide.skill = undefined;
+  rmSync(root, { recursive: true, force: true });
+  return ran;
+}
+
+/** Each own-skill trial: the tier, the inline settings' keys left out, and whether it runs. */
+const OWN_SHELL = [
+  ["the agent's own skill's inline command, no tier and no disableSkillShellExecution inline " +
+   "(the control): it runs", null, ["disableSkillShellExecution"], true],
+  ["the agent's own skill's inline command, the record's inline settings, no tier: it never " +
+   "runs", null, [], false],
+  ["the agent's own skill's inline command, the tier alone carrying the switch: it never runs",
+   POLICY.settings, ["disableSkillShellExecution"], false],
+  ["the agent's own skill's inline command under the record's device argv and tier: it never " +
+   "runs", POLICY.settings, [], false],
+];
+
 let held = true;
+for (const [name, where, argv, expected] of AGENTS) {
+  const ran = await agentTrial(where, argv);
+  const ok = ran.status === 0 && ran.launched === expected.launched
+    && (expected.hook === null || ran.hook === expected.hook);
+  held &&= ok;
+  console.log(JSON.stringify({ trial: name, ok, ran, expected }));
+}
+for (const [name, argv, runs] of INSTALLED) {
+  const ran = await installedTrial(argv);
+  const ok = ran.status === 0 && ran.installed && ran.hook === runs;
+  held &&= ok;
+  console.log(JSON.stringify({ trial: name, ok, ran, expected: { installed: true, hook: runs } }));
+}
+for (const [name, where, kind, how, argv, runs] of COMMANDS) {
+  const ran = await commandTrial(where, kind, how, argv);
+  const ok = ran.status === 0 && ran.shell === runs;
+  held &&= ok;
+  console.log(JSON.stringify({ trial: name, ok, ran, expected: { shell: runs } }));
+}
 for (const [name, how, answer] of INSTRUCTIONS) {
   const ran = await instructionsTrial(how);
   const ok = ran.status === 0 && ran.answer === answer;
@@ -560,6 +773,12 @@ for (const [name, argv, expected] of SOURCES) {
     && JSON.stringify(ran.marks) === JSON.stringify(expected.marks);
   held &&= ok;
   console.log(JSON.stringify({ trial: name, ok, ran, expected }));
+}
+for (const [name, managed, without, runs] of OWN_SHELL) {
+  const ran = await ownShellTrial(managed, without);
+  const ok = ran.status === 0 && ran.launched && ran.shell === runs;
+  held &&= ok;
+  console.log(JSON.stringify({ trial: name, ok, ran, expected: { launched: true, shell: runs } }));
 }
 for (const [name, front, expected] of PLUGIN) {
   const ran = await pluginTrial(front);

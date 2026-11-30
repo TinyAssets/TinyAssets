@@ -211,7 +211,9 @@ load.
 - **Weight.** The system prompt is where a run's own instructions sit. The fake API can't show
   a real model following them, so the weight is argued, not measured. The probe shows the text
   arrives whole, in the system prompt.
-- **Size.** The record's `max_bytes` (4 MiB) check stays as it is.
+- **Size.** The CLI caps nothing: 3 MB went whole (the table above). The binding limit is the
+  model's context window, so the design caps the record's `max_bytes` at 1 MiB, cited (the
+  instructions' design, below).
 - **`@` imports.** No shipped agent file uses one. The argv path leaves them literal, which is
   the safer reading: an import is a file read the definition doesn't name.
 - **Nested files.** A nested `CLAUDE.md` is already refused by the shadowing check, in the cwd

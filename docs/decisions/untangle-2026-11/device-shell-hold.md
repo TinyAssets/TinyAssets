@@ -1,10 +1,10 @@
-# device-shell-hold: research (2026-11-30)
+# device-shell-hold: research and build (2026-11-30)
 
 `untangle/device-shell-hold` is `device-managed-settings.md`'s open line: probe an agent's and a
 subagent's definition hooks and an installed plugin's hooks under the device's argv, settle
 server-managed settings against [M1] and the binary, and add `shell` to the tier's `holds` only
-if every source is closed. This file is the research step (Fact 14). The build follows it once
-the design below is confirmed.
+if every source is closed. This file holds the research step (Fact 14) and, after it, the
+build, which reuses what #5894, #5895 and #5896 merged meanwhile.
 
 Every probe ran the pinned Claude Code 2.1.309 (linux-x64), against the policy probe's fake
 Messages API on loopback, under the record's own device argv (`deviceArgv` in
@@ -82,6 +82,11 @@ So a program that the agent chooses runs with no decide-hook call. Per process, 
 and slash command at a device, which today costs nothing more: no user or project skill loads
 there (above).
 
+#5895 closed it otherwise, for every Claude Code run: `disableBundledSkills` in the inline
+settings stops the model's call, and the runner's prompt pad (`cli.engine.commands`) hands a
+prompt that starts with `/` as text. So the device argv needs no `--disable-slash-commands`, and
+the agent's own skills, which that flag would have turned off, load by `--plugin-dir` (#5896).
+
 ### 4. Server-managed settings: fail safe on the sign-in
 
 - **When they apply** ([M2], and the binary's eligibility check):
@@ -139,18 +144,45 @@ there (above).
   - The fix: the whole placement holds only where `parent_tier` names the engine (`placesAt` and
     `carriedAt`), not just the tier's kinds.
 
-## The design this points to
+## The design this pointed to, and where each part landed
 
-1. The device argv gains `--disable-slash-commands`, cited in `narrows` (§3).
-2. `admin_sources` gains the managed directory's `.claude` for each system (§5).
-3. `policy` gains the sign-in check for server-managed settings, as record data: the status
-   fields and the values under which none can apply (§4). `policyTier` reads it through the
-   record's own login status check.
+1. ~~The device argv gains `--disable-slash-commands`~~: not needed. Bundled skills are closed by
+   `disableBundledSkills` and the prompt pad (#5895), and the agent's own skills load by
+   `--plugin-dir` (#5896), so the flag would only have turned them off (§3).
+2. `admin_sources` gains the managed directory's `.claude` for each system (§5): #5894.
+3. `policy` gains the sign-in check for server-managed settings, as record data (§4): #5894
+   (`policy.signin`, with the credential, plan and key it covers).
 4. A device placement holds nothing where `parent_tier` leaves its engine out, `file_write`
-   included (§5).
-5. The probe gains §1-§3's trials and their controls, all under `deviceArgv`.
-6. Then every source is closed for the device, and `policy.holds` takes `shell`. The app's words
-   and `device-hooks.md` §3-§4 follow.
+   included (§5): #5894.
+5. The probe gains §1-§3's trials and their controls, all under the record's device argv: built
+   here (below).
+6. Then every source is closed for the device, and `policy.holds` takes `shell`: built here.
+
+## The build (the coordinator's approval)
+
+Every trial runs the pinned CLI under the record's own device argv (`deviceArgv`: the device's
+narrowed sources, the inline decide settings and the tier), each with a control that shows the
+source loads or runs when it is open. `node desktop/test/policy-probe.mjs` runs them all at
+every pin; `test:app` runs it in CI.
+
+| Source | The control | Under the device's argv and tier |
+|---|---|---|
+| An agent definition, the user's or the project's, with frontmatter hooks, called by the model (`agentTrial`) | sources loaded: it launches, and the user's hook runs | `Agent type 'probe' not found`; no hook |
+| A plugin the CLI installs itself from a marketplace, with `SessionStart`, `UserPromptSubmit` and `Stop` hooks (`installedTrial`) | sources loaded: its hook runs | it installs, and its hook never runs |
+| A user or project skill or command with an inline `!` command, typed as `/probe` or called by the model (`commandTrial`, 8 rows) | sources loaded: each runs | none runs |
+| A bundled skill (`security-review`), by the model's call or typed (`bundledTrial`) | without `disableBundledSkills`, or the prompt unpadded: it runs | with the record's inline settings and the runner's pad: it never runs |
+| The agent's own skill from the run's plugin: its frontmatter hooks (`pluginTrial`) | a skill naming `hooks`: they run, which is why the runner refuses it (#5896) | its folder's `hooks.json` loads nothing |
+| The agent's own skill's inline `!` command (`ownShellTrial`) | no switch inline nor in a tier: it runs | stopped by `disableSkillShellExecution`, inline alone, the tier alone, or both |
+| Settings sources: project and local files, user hooks, a later `--settings` (`sourcesTrial`, `settingsTrial`) | project and local sources loaded: every file loads | none loads, and the inline settings replace the user file whole |
+
+The model's calls in the command and own-skill trials have `Skill` and `Bash` allowed outright
+(a `-p` run asks for the call, and nobody answers), so only the sources and switches decide.
+
+Every source is closed, so `policy.holds` takes `shell` in both of the record's device
+placements. A shell-ruled Claude Code run may go to a device whose report says its tier holds
+there (`parent_tier`), on a sign-in the tier covers (`policy.signin`). Elsewhere it goes to the
+sandbox, as before. The desktop app's words say rules on shell commands hold there, and
+`device-hooks.md` §3-§4 follow.
 
 ## Found beside this lane (Fact 17)
 
@@ -170,10 +202,14 @@ there (above).
 The build of the design above stays on `device-managed-settings.md`'s open line
 (`untangle/device-shell-hold`).
 
-- [ ] The sandbox's bundled-skill hole in shell rules, researched and closed:
+- [x] The sandbox's bundled-skill hole in shell rules, researched and closed:
   `fix/sandbox-bundled-skills`.
-- [ ] The agent's own skills loaded by Claude Code at a device, with their inline commands
+  Closed by #5895 (`disableBundledSkills` and the prompt pad), which every Claude Code run
+  takes, the device's too.
+- [x] The agent's own skills loaded by Claude Code at a device, with their inline commands
   still closed: `untangle/device-skills`.
+  Done as `untangle/ruled-skills` (#5896): the agent's skills reach every Claude Code run by
+  `--plugin-dir`, and their inline commands stay closed at a device (`ownShellTrial`).
 
 ## Sources
 

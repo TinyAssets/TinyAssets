@@ -347,7 +347,9 @@
             "settings": {
               "disableSkillShellExecution": true
             },
-            "holds": [],
+            "holds": [
+              "shell"
+            ],
             "admin_sources": {
               "darwin": [
                 "/Library/Application Support/ClaudeCode/managed-settings.json",
@@ -388,7 +390,7 @@
               "cite": "https://code.claude.com/docs/en/server-managed-settings",
               "read": "2026-11-30"
             },
-            "why": "probed on 2.1.309 by desktop/test/policy-probe.mjs: each switch holds per process from the parent tier, outside an SDK launch, over a user settings file that says otherwise; an admin source sets the tier aside unless it says merge",
+            "why": "probed on 2.1.309 by desktop/test/policy-probe.mjs: each switch holds per process from the parent tier, outside an SDK launch, over a user settings file that says otherwise; an admin source sets the tier aside unless it says merge; every way round the decide hook (agent and subagent definitions, installed plugins, user and project skills and commands, bundled skills, the agent's own skills, settings sources) is shown closed under the device's argv, each with a control, so it holds shell",
             "cite": "https://code.claude.com/docs/en/managed-settings",
             "read": "2026-11-30"
           },
@@ -451,7 +453,9 @@
           "settings": {
             "disableSkillShellExecution": true
           },
-          "holds": [],
+          "holds": [
+            "shell"
+          ],
           "admin_sources": {
             "darwin": [
               "/Library/Application Support/ClaudeCode/managed-settings.json",
@@ -492,7 +496,7 @@
             "cite": "https://code.claude.com/docs/en/server-managed-settings",
             "read": "2026-11-30"
           },
-          "why": "probed on 2.1.309 by desktop/test/policy-probe.mjs: each switch holds per process from the parent tier, outside an SDK launch, over a user settings file that says otherwise; an admin source sets the tier aside unless it says merge",
+          "why": "probed on 2.1.309 by desktop/test/policy-probe.mjs: each switch holds per process from the parent tier, outside an SDK launch, over a user settings file that says otherwise; an admin source sets the tier aside unless it says merge; every way round the decide hook (agent and subagent definitions, installed plugins, user and project skills and commands, bundled skills, the agent's own skills, settings sources) is shown closed under the device's argv, each with a control, so it holds shell",
           "cite": "https://code.claude.com/docs/en/managed-settings",
           "read": "2026-11-30"
         },

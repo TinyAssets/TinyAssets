@@ -1396,10 +1396,12 @@ describe("a device placement's rule kinds", () => {
     }
   })).cli!.decide;
 
-  it("holds no shell rules at a device until every way round the decide hook is closed", () => {
+  it("holds shell rules at a device only where its tier is reported held", () => {
+    // Every way round the decide hook is shown closed under the device's argv and its tier
+    // (`device-shell-hold.md`), so the tier holds `shell`.
     expect(placesAt(decide, "device", ["file_write"], true)).toBe(true);
-    // Its tier holds no kind yet: an agent's or a plugin's own hooks are not shown closed.
-    expect(placesAt(decide, "device", ["shell"], true)).toBe(false);
+    expect(placesAt(decide, "device", ["shell"], true)).toBe(true);
+    expect(placesAt(decide, "device", ["shell", "file_write"], true)).toBe(true);
     // The tier set aside there (a policy source of the machine's own), or none in the record.
     expect(placesAt(decide, "device", ["shell"], false)).toBe(false);
     expect(placesAt(without, "device", ["shell"], true)).toBe(false);

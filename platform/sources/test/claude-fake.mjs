@@ -4,7 +4,8 @@
 // layers may import the source records' tests, so the bytes
 // they judge are fetched and checked one way (the lockfile's integrity) and the model behaves
 // one way. `decide` is the fake's state, a trial's own: whether the door denies, how often it
-// was asked, and whether the model calls Bash (or `tool`), the `Agent` tool or `skill`.
+// was asked, and whether the model calls Bash (or `tool`), the `Agent` tool (`agent`, the
+// subagent type) or `skill`.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync } from "node:fs";
@@ -102,44 +103,42 @@ export const server = createServer((request, response) => {
       return;
     }
     const answered = JSON.stringify(asked.messages ?? []).includes("tool_result");
-    const skillTool = (asked.tools ?? []).some((tool) => tool.name === "Skill");
-    if (decide.skill !== undefined && skillTool && !answered) {
+    const offered = (name) => (asked.tools ?? []).some((tool) => tool.name === name);
+    /** The model's one call of `name` with `input`, streamed. */
+    const call = (id, name, input) => {
       response.writeHead(200, { "content-type": "text/event-stream" });
       response.end(sse([
         ["message_start", { type: "message_start", message: { ...message, content: [],
                                                               stop_reason: null,
                                                               stop_sequence: null, usage } }],
         ["content_block_start", { type: "content_block_start", index: 0, content_block: {
-          type: "tool_use", id: "toolu_skill", name: "Skill", input: {} } }],
+          type: "tool_use", id, name, input: {} } }],
         ["content_block_delta", { type: "content_block_delta", index: 0, delta: {
-          type: "input_json_delta", partial_json: JSON.stringify({ skill: decide.skill }) } }],
+          type: "input_json_delta", partial_json: JSON.stringify(input) } }],
         ["content_block_stop", { type: "content_block_stop", index: 0 }],
         ["message_delta", { type: "message_delta",
                             delta: { stop_reason: "tool_use", stop_sequence: null },
                             usage: { output_tokens: 1 } }],
         ["message_stop", { type: "message_stop" }]]));
+    };
+    if (decide.skill !== undefined && offered("Skill") && !answered) {
+      call("toolu_skill", "Skill", { skill: decide.skill });
       return;
     }
-    if (decide.skill !== undefined && answered) {
+    // A subagent's own requests are offered no agent tool, so only the main loop calls it.
+    const agentTool = ["Agent", "Task"].find(offered);
+    if (decide.agent !== undefined && agentTool !== undefined && !answered) {
+      call("toolu_agent", agentTool, { description: "probe", prompt: "Say OK.",
+                                       subagent_type: decide.agent });
+      return;
+    }
+    if ((decide.skill !== undefined || decide.agent !== undefined) && answered) {
       decide.result = JSON.stringify(asked.messages).match(/tool_result.{0,400}/)?.[0];
     }
     if (decide.bash && !answered) {
-      response.writeHead(200, { "content-type": "text/event-stream" });
-      response.end(sse([
-        ["message_start", { type: "message_start", message: { ...message, content: [],
-                                                              stop_reason: null,
-                                                              stop_sequence: null, usage } }],
-        ["content_block_start", { type: "content_block_start", index: 0, content_block: {
-          type: "tool_use", id: "toolu_probe", name: decide.tool, input: {} } }],
-        ["content_block_delta", { type: "content_block_delta", index: 0, delta: {
-          type: "input_json_delta", partial_json: JSON.stringify(decide.tool === "Bash"
-            ? { command: `touch ${decide.mark}`, description: "probe" }
-            : { file_path: decide.mark, content: "probe" }) } }],
-        ["content_block_stop", { type: "content_block_stop", index: 0 }],
-        ["message_delta", { type: "message_delta",
-                            delta: { stop_reason: "tool_use", stop_sequence: null },
-                            usage: { output_tokens: 1 } }],
-        ["message_stop", { type: "message_stop" }]]));
+      call("toolu_probe", decide.tool, decide.tool === "Bash"
+        ? { command: `touch ${decide.mark}`, description: "probe" }
+        : { file_path: decide.mark, content: "probe" });
       return;
     }
     response.writeHead(200, { "content-type": "text/event-stream" });
