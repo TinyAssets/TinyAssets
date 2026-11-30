@@ -82,11 +82,19 @@ export function engineHosts(engine: string): string[] {
  * Whether a run at a place of `place` carries what `spec` hooks (a record's decide hook, or its
  * agent's hooks) and holds the owner's rules of `kinds` by it: a sandbox every supported one;
  * a device one whose file is the run's own (`{system}/…`), or that the record places there
- * holding each of those kinds (`device`, `device-hooks.md` §4).
+ * holding each of those kinds (`device`, `device-hooks.md` §4), its policy tier's among them
+ * only where that device reports the tier holds (`policyTier`, `device-managed-settings.md`).
  */
 export function placesAt(spec: Decide | DefinitionHooks, place: "device" | "sandbox",
-                         kinds: readonly HookKind[] = []): boolean {
-  return !("unsupported" in spec)
-    && (place === "sandbox" || spec.file.startsWith("{system}/")
-      || (spec.device !== undefined && kinds.every((kind) => spec.device!.holds.includes(kind))));
+                         kinds: readonly HookKind[] = [], policyTier = false): boolean {
+  if ("unsupported" in spec) {
+    return false;
+  }
+  if (place === "sandbox" || spec.file.startsWith("{system}/")) {
+    return true;
+  }
+  const device = spec.device;
+  const holds = [...device?.holds ?? [],
+                 ...policyTier ? device?.policy?.holds ?? [] : []];
+  return device !== undefined && kinds.every((kind) => holds.includes(kind));
 }

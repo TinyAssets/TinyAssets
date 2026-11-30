@@ -106,13 +106,22 @@ export function deviceReportRequest(r: Record<string, unknown>): Required<Device
   const installed = r["installed"] ?? given.filter((each) => each.signed_in)
     .map((each) => each.engine);
   const hooks = r["hooks"] ?? false;
+  const parentTier = r["parent_tier"] ?? [];  // absent: none, as the doors before hand it
   if (!Array.isArray(installed) || installed.length > ENGINE_SIGNINS
       || installed.some((engine, at) => typeof engine !== "string"
         || servedRecord(engine)?.cli === undefined || installed.indexOf(engine) !== at)
-      || typeof hooks !== "boolean") {
+      || typeof hooks !== "boolean" || !engineList(parentTier)) {
     throw new Refusal("invalid", "a device's report names each engine installed there once, " +
                       "each a CLI record's, and whether it carries a run's hooks");
   }
   return { epoch, capacity, signins: given, runs: held,
-           installed: [...installed as string[]].sort(), hooks };
+           installed: [...installed as string[]].sort(), hooks,
+           parent_tier: [...parentTier as string[]].sort() };
+}
+
+/** Whether `value` names engines, each a served CLI record's, once, at most `ENGINE_SIGNINS`. */
+function engineList(value: unknown): boolean {
+  return Array.isArray(value) && value.length <= ENGINE_SIGNINS
+    && value.every((engine, at) => typeof engine === "string"
+      && servedRecord(engine)?.cli !== undefined && value.indexOf(engine) === at);
 }

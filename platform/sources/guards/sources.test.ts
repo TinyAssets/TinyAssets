@@ -32,6 +32,7 @@ import { bundledRecords, catalogOf } from "../src/catalog";
 import { sealedSource, sourceRecord } from "../src/check";
 import { RUN_BASICS, runEnv } from "../src/run-env";
 import { type Install, type SourceRecord, SourceRecordError } from "../src/schema";
+import { placesAt } from "../src/served";
 import { supportedApis } from "../../contract/src/api-rules";
 import { readEvent } from "../../contract/src/run-events";
 import { CREDENTIAL_NAME, forbids } from "../../contract/src/text";
@@ -1315,5 +1316,23 @@ describe("a record that does not fit", () => {
     const broken = catalogOf([{ ...groq, api: "bedrock-converse-stream" }]);
     expect(() => broken.get("groq")).toThrow(SourceRecordError);
     expect(refused(null)).toMatch(/^source record "\?": /);
+  });
+});
+
+describe("a device placement's rule kinds", () => {
+  const decide = sourceRecord(records.get("claude-code")).cli!.decide;
+  const without = sourceRecord(cli((s) => {
+    for (const spec of [at(s, "decide"), at(s, "definition.hooks")]) {
+      delete (spec["device"] as Json)["policy"];
+    }
+  })).cli!.decide;
+
+  it("holds shell rules at a device only by its policy tier, where that tier holds", () => {
+    expect(placesAt(decide, "device", ["file_write"])).toBe(true);
+    expect(placesAt(decide, "device", ["shell"], true)).toBe(true);
+    // The tier set aside there (a policy source of the machine's own), or none in the record.
+    expect(placesAt(decide, "device", ["shell"], false)).toBe(false);
+    expect(placesAt(without, "device", ["shell"], true)).toBe(false);
+    expect(placesAt(without, "device", ["file_write"], true)).toBe(true);
   });
 });

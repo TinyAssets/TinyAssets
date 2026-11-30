@@ -118,6 +118,25 @@ and the session's guard refused it. The docs say the parent tier is ignored ther
 source sets `parentSettingsBehavior: "merge"`. So the device's check treats any admin source as
 holding no `shell` rules, which fails safe either way.
 
+### 7. Built
+
+- **The placement's policy tier is record data** (`DevicePlacement.policy`): Claude Code's
+  `--managed-settings` with `allowManagedHooksOnly` and `disableSkillShellExecution`, which
+  holds `shell`; each system's admin sources by path; the key by which a source merges; and
+  its source. The runner adds the flag with its settings to the placement's argv
+  (`core/engine.ts` `placed`), so no device run of it starts without them.
+- **`strictPluginOnlyCustomization` is left out.** With `allowManagedHooksOnly` set, the probe
+  can't tell it apart (a user's hook and a plugin's are each stopped by the other already), so
+  it would be surplus.
+- **The probe judges the record's own settings** and each switch alone. A plugin's own hook
+  tells `allowManagedHooksOnly` apart, and a skill's command tells `disableSkillShellExecution`
+  apart. Dropping either from the record fails it.
+- **The report's `parent_tier`** names the engines whose tier holds on the machine
+  (`desktop/runner/signins.ts` `policyTier`). An admin source there, unless it says merge, or
+  one that can't be read, leaves an engine out. Absent, none: older doors, or a device that
+  can't tell, hold no `shell` rules. `takes` reads it beside `holds` (`placesAt`'s
+  `policyTier`).
+
 ## The design this points to, and the founder's choice if it comes to that
 
 1. **Probe the parent tier first.** If `--managed-settings` holds the three switches at 2.1.309,
@@ -138,15 +157,23 @@ holding no `shell` rules, which fails safe either way.
 - [x] The `--managed-settings` probe on 2.1.309 (each switch, outside an SDK launch), then the
   device placement's parent tier and `holds` with `shell`: `untangle/device-managed-settings`.
   The probe is done and holds (§6); the placement follows on the next line.
-- [ ] The device placement's parent tier as record data (`--managed-settings` with the three
+- [x] The device placement's parent tier as record data (`--managed-settings` with the
   switches, citing §6), `shell` held by it, and the device's admin-source check in its report
   (any managed file, drop-in or MDM profile, unless it says `parentSettingsBehavior: "merge"`,
-  means no `shell` held there): `untangle/device-managed-settings`.
-- [ ] The policy probe wired into the template's checks, so every bump of the record's pinned
-  version proves it again: `untangle/device-managed-settings`.
-- [ ] The root-owned install of the engines, the hooks' Node and the app's own files (the
+  means no `shell` held there): `untangle/device-managed-settings`. Built here (§7).
+- [x] The policy probe wired into the template's checks, so every bump of the record's pinned
+  version proves it again: `untangle/device-managed-settings`. Wired into `test:app -w
+  desktop` instead, which CI runs: it fetches the record's pinned CLI and judges the record's
+  own settings (§7).
+- [x] The root-owned install of the engines, the hooks' Node and the app's own files (the
   runner among them), by one OS prompt, and what the app says when it is declined:
-  `untangle/device-managed-settings`.
+  `untangle/device-managed-settings`. Split out, and owed on the next line.
+- [ ] The root-owned install of the engines, the hooks' Node and the desktop app's own files
+  (its runner among them, which writes the hook program and checks its digest), by one OS
+  prompt (macOS's authorization dialog, Linux's `pkexec`), its updates by a root-owned helper
+  (`SMAppService`, with the release's signing), what the app says when it is declined, and
+  `device-hooks.md`'s owed line amended to name the app's files:
+  `untangle/device-root-install`.
 
 ## Sources
 

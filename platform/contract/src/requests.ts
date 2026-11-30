@@ -190,6 +190,7 @@ export interface DoorRequests {
     readonly runs: readonly unknown[];
     readonly installed?: readonly unknown[];
     readonly hooks?: boolean;
+    readonly parent_tier?: readonly unknown[];
   };
   readonly ownerErase: { readonly confirm: string };
   readonly erasureBegin: { readonly confirm: string };

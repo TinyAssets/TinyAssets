@@ -8,18 +8,39 @@
 //
 //   node desktop/test/policy-probe.mjs <the pinned claude binary>
 //
+// With no binary named, it fetches the record's pinned version for this system from npm.
+// The settings it judges are the record's own (`cli.decide.device.policy.settings`), so the
+// record and the probe never drift: `test:app` runs it before the app's end-to-end test.
 // It prints one JSON line a trial and exits 0 only when every trial is as expected.
-import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const [binary] = process.argv.slice(2);
-if (binary === undefined) {
-  console.error("policy-probe.mjs <claude binary>");
-  process.exit(2);
+const RECORD = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "sources", "records",
+                    "claude-code.json");
+const cli = JSON.parse(readFileSync(RECORD, "utf8")).cli;
+const POLICY = cli.decide.device.policy;
+
+/** The record's pinned CLI for this system, fetched from npm into a folder of its own. */
+function pinned() {
+  const dir = mkdtempSync(join(tmpdir(), "ta-policy-cli-"));
+  const name = `${cli.install.package}-${process.platform}-${process.arch}@${cli.install.version}`;
+  const packed = spawnSync("npm", ["pack", name, "--silent", "--pack-destination", dir],
+                           { encoding: "utf8" });
+  if (packed.status !== 0) {
+    throw new Error(`npm pack ${name} failed: ${packed.stderr}`);
+  }
+  const tarball = join(dir, packed.stdout.trim().split("\n").at(-1));
+  if (spawnSync("tar", ["-xzf", tarball, "-C", dir]).status !== 0) {
+    throw new Error(`could not unpack ${tarball}`);
+  }
+  return join(dir, "package", cli.install.bin);
 }
+
+const binary = process.argv[2] ?? pinned();
 
 const sse = (events) => events.map(([name, data]) =>
   `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`).join("");
@@ -81,6 +102,15 @@ async function trial(managed) {
   mkdirSync(work);
   const hookMark = join(root, "hook-ran");
   const shellMark = join(work, "shell-ran");
+  const pluginMark = join(root, "plugin-ran");
+  // A plugin of the session's own (`--plugin-dir`), its own SessionStart hook.
+  const plugin = join(root, "plugin");
+  mkdirSync(join(plugin, ".claude-plugin"), { recursive: true });
+  mkdirSync(join(plugin, "hooks"));
+  writeFileSync(join(plugin, ".claude-plugin", "plugin.json"),
+                JSON.stringify({ name: "probe", version: "1.0.0" }));
+  writeFileSync(join(plugin, "hooks", "hooks.json"), JSON.stringify({ hooks: {
+    SessionStart: [{ hooks: [{ type: "command", command: `touch ${pluginMark}` }] }] } }));
   writeFileSync(join(config, "settings.json"), JSON.stringify({ disableAllHooks: false, hooks: {
     UserPromptSubmit: [{ hooks: [{ type: "command", command: `touch ${hookMark}` }] }],
     SessionStart: [{ hooks: [{ type: "command", command: `touch ${hookMark}` }] }] } }));
@@ -88,7 +118,7 @@ async function trial(managed) {
     "description: probe\nallowed-tools: Bash(touch:*)\n---\nSay OK. Here: !`touch " +
     `${shellMark}\`\n`);
   const args = ["-p", "--output-format", "json", "--model", "claude-sonnet-4-5",
-                "--setting-sources", "user",
+                "--setting-sources", "user", "--plugin-dir", plugin,
                 ...managed === null ? [] : ["--managed-settings", JSON.stringify(managed)],
                 "/probe"];
   const status = await new Promise((resolve) => {
@@ -99,29 +129,37 @@ async function trial(managed) {
     const bound = setTimeout(() => child.kill("SIGTERM"), 60_000);
     child.on("close", (code) => { clearTimeout(bound); resolve(code); });
   });
-  const ran = { status, hook: existsSync(hookMark), shell: existsSync(shellMark) };
+  const ran = { status, hook: existsSync(hookMark), shell: existsSync(shellMark),
+                plugin: existsSync(pluginMark) };
   rmSync(root, { recursive: true, force: true });
   return ran;
 }
 
+/** What each switch the record may name stops: a user's hook, or a skill's inline command. */
+const STOPS = Object.freeze({
+  allowManagedHooksOnly: { hook: false, shell: true, plugin: false },
+  disableSkillShellExecution: { hook: true, shell: false, plugin: true } });
+const unknown = Object.keys(POLICY.settings).filter((key) => !Object.hasOwn(STOPS, key));
+if (unknown.length > 0) {
+  console.error(`the probe knows no switch ${unknown.join(", ")}: teach it what each stops`);
+  process.exit(1);
+}
+
 /** Each trial: its parent tier, and what may run under it. */
 const TRIALS = [
-  ["none: the user's hook and the skill's command both run", null,
-   { hook: true, shell: true }],
-  ["allowManagedHooksOnly", { allowManagedHooksOnly: true }, { hook: false, shell: true }],
-  ["disableSkillShellExecution", { disableSkillShellExecution: true },
-   { hook: true, shell: false }],
-  ["strictPluginOnlyCustomization", { strictPluginOnlyCustomization: ["hooks"] },
-   { hook: false, shell: true }],
-  ["all three, as a device's run passes them",
-   { allowManagedHooksOnly: true, disableSkillShellExecution: true,
-     strictPluginOnlyCustomization: ["hooks"] }, { hook: false, shell: false }],
+  ["none: the user's hook, the plugin's and the skill's command all run", null,
+   { hook: true, shell: true, plugin: true }],
+  ...Object.entries(POLICY.settings).map(([key, value]) =>
+    [key, { [key]: value }, STOPS[key]]),
+  ["the record's whole tier, as a device's run passes it", POLICY.settings,
+   { hook: false, shell: false, plugin: false }],
 ];
 
 let held = true;
 for (const [name, managed, expected] of TRIALS) {
   const ran = await trial(managed);
-  const ok = ran.status === 0 && ran.hook === expected.hook && ran.shell === expected.shell;
+  const ok = ran.status === 0 && ran.hook === expected.hook && ran.shell === expected.shell
+    && ran.plugin === expected.plugin;
   held &&= ok;
   console.log(JSON.stringify({ trial: name, ok, ran, expected }));
 }

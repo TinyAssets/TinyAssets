@@ -33,6 +33,7 @@ import { buildHooks } from "../build/runner.mjs";
 import { DeviceRunner } from "./device.ts";
 import { Fence } from "./fence.ts";
 import { callRun, Forwarder, relocated } from "./forwarder.ts";
+import { policyTier } from "./signins.ts";
 import { dataFolder, deviceLayout, type DeviceLayout, deviceSystem } from "./layout.ts";
 
 const KEY = `ta_key_${"a".repeat(16)}_${"k".repeat(43)}`;
@@ -217,7 +218,9 @@ describe("this computer's runner", () => {
     // No engine is installed here, so none is signed in here; each signing one is named, and
     // it carries the runs' hooks.
     const signing = [...served().values()].filter((rec) => rec.cli.login !== undefined);
+    // No policy source of this machine's own sets Claude Code's policy tier aside.
     expect(report).toEqual({ epoch: 3, capacity: 1000, runs: [], installed: [], hooks: true,
+                             parent_tier: ["claude-code"],
                              signins: signing.map((rec) => ({ engine: rec.id,
                                                               signed_in: false })) });
     // An engine installed is reported installed, at the next check.
@@ -366,6 +369,9 @@ describe("this computer's runner", () => {
     // could write (2.1.309 reads an empty list as none).
     expect(argv).toContain("--setting-sources=");
     expect(argv).not.toContain("user");
+    // Its policy tier rides inline (the SDK's parent tier), as its record places it.
+    expect(JSON.parse(argv[argv.indexOf("--managed-settings") + 1]!)).toEqual({
+      allowManagedHooksOnly: true, disableSkillShellExecution: true });
     // Its MCP file is the run's own, not the engine's one home's, which its runs share.
     expect(argv[argv.indexOf("--mcp-config") + 1]).toBe(`${layout.systems}/${RUN}/mcp.json`);
     // The start check asked the rules through the forwarder, as the CLI's hook will.
@@ -587,5 +593,25 @@ describe("the fence", () => {
     mkdirSync(join(root, "agents"));
     await until(() => told.now);
     fence.close();
+  });
+});
+
+describe("the policy tier's report", () => {
+  const MANAGED = "/etc/claude-code/managed-settings.json";
+  const at = (found: Record<string, string | "folder">) => (path: string) => found[path] ?? null;
+
+  it("holds where no policy source of the machine's own sets it aside", () => {
+    expect(policyTier("linux", at({}))).toEqual(["claude-code"]);
+  });
+
+  it("holds beside a source that says it merges, and nowhere else: fail safe", () => {
+    expect(policyTier("linux", at({ [MANAGED]: JSON.stringify(
+      { parentSettingsBehavior: "merge" }) }))).toEqual(["claude-code"]);
+    for (const found of [{ [MANAGED]: "{}" }, { [MANAGED]: "" }, { [MANAGED]: "not json" },
+                         { "/etc/claude-code/managed-settings.d": "folder" as const }]) {
+      expect(policyTier("linux", at(found)), JSON.stringify(found)).toEqual([]);
+    }
+    expect(policyTier("darwin", at({
+      "/Library/Managed Preferences/com.anthropic.claudecode.plist": "<plist/>" }))).toEqual([]);
   });
 });

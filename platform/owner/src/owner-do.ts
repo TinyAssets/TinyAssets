@@ -1639,7 +1639,8 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
     const now = clock();
     this.#devices.seen(given.device, now);
     return { v: 1, owner: given.owner, device: given.device, name, attached_at: now,
-             check: this.#files.nextEpoch(), capacity: null, installed: [], hooks: false };
+             check: this.#files.nextEpoch(), capacity: null, installed: [], hooks: false,
+             parent_tier: [] };
   }
 
   /** In a unit: whether a socket's attachment still holds, as at its attach; its close. */

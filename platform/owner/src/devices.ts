@@ -97,6 +97,8 @@ export interface DeviceState {
   readonly capacity: number | null;
   readonly installed: readonly string[];
   readonly hooks: boolean;
+  /** The engines whose policy tier holds there, as its report said (none until then). */
+  readonly parent_tier: readonly string[];
 }
 
 interface PairingRow {
@@ -392,7 +394,8 @@ export class DeviceLink implements SocketKind {
         && state.capacity !== null && this.present(state.device, now))
       .sort((a, b) => b.attached_at - a.attached_at)
       .map((state) => ({ device: state.device, capacity: state.capacity,
-                         installed: state.installed, hooks: state.hooks }));
+                         installed: state.installed, hooks: state.hooks,
+                         parent_tier: state.parent_tier ?? [] }));
   }
 
   /**
@@ -403,14 +406,16 @@ export class DeviceLink implements SocketKind {
    * already): the report is stale, and the next check's comes.
    */
   reported(device: string, epoch: number,
-           takes: Pick<DeviceState, "capacity" | "installed" | "hooks">): boolean {
+           takes: Pick<DeviceState, "capacity" | "installed" | "hooks" | "parent_tier">):
+      boolean {
     const held = this.#sockets.connections("device", tag(device)).filter((connection) => {
       const state = connection.state as DeviceState | null;
       return state?.check === epoch && state.capacity === null;
     });
     for (const connection of held) {
       connection.setState({ ...connection.state as DeviceState, capacity: takes.capacity,
-                            installed: takes.installed, hooks: takes.hooks });
+                            installed: takes.installed, hooks: takes.hooks,
+                            parent_tier: takes.parent_tier });
     }
     return held.length > 0;
   }

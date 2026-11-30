@@ -91,11 +91,18 @@ rights once to make them (`untangle/device-managed-settings`, next). Until then:
 - **Enforced at a device today:** the owner's rules on file writes (`file_write`), by the
   decide hook in the CLI's own arguments, with no settings file loaded and the engine's own
   hook-bearing files fenced; and the agent's own hooks, fenced.
-- **Waiting for the administrator's install:** the owner's rules on shell commands (`shell`),
-  which a skill's own commands can step around without managed settings.
-- **Meanwhile,** a run the owner's rules govern on a kind its engine's device placement does
-  not hold (`holds`) goes to the sandbox, decided as data (§4). The app says the rules there are
-  files on this computer.
+- **The owner's rules on shell commands** (`shell`), which a skill's own commands could step
+  around without managed settings, now hold at a device too, through Claude Code's
+  per-process policy tier (`--managed-settings`, the SDK's parent tier: no admin install, and
+  nothing machine-wide), probed on the pinned version (`device-managed-settings.md` §6).
+  A machine with a Claude Code policy source of its own sets that tier aside, so its report
+  names no tier, and a run ruled on `shell` goes to the sandbox from it.
+- **Still waiting for the administrator's install:** the engines, the hooks' Node and the
+  app's own files under a root-owned path, so no agent's shell changes them for a later start
+  (`untangle/device-root-install`).
+- A run the owner's rules govern on a kind its engine's device placement does not hold there
+  (`holds`, and its policy tier's where it holds) goes to the sandbox, decided as data (§4).
+  The app says the rules there are files on this computer.
 
 ### 4. Placement, as record data
 
@@ -108,8 +115,9 @@ carried at a device.
 - Claude Code: `device: { file: "{inline}", argv: ["--setting-sources=", "--settings",
   "{inline}"], holds: ["file_write"], fence: [its home's settings file, skills, agents,
   commands, plugins] }`, for both its decide and its hooks spec, which share the one inline
-  settings. `holds` names the kinds of the owner's rules the placement holds; `shell` is not
-  among them until managed settings can be had.
+  settings. `holds` names the kinds of the owner's rules the placement holds; its `policy`
+  (Claude Code's `--managed-settings`) holds `shell` besides, where the device reports the
+  tier holds (`device-managed-settings.md`).
 - Codex: none, until its `-c` hooks are probed on 0.166.0 (`untangle/device-codex-hooks`).
 - pi: as now.
 
@@ -217,7 +225,10 @@ into the core, and the device runs them before each start, as the sandbox does.
   placement's `holds` takes `shell` too; and the engines (each CLI under `engines/`) and the
   Node the hooks run on installed under a root-owned path, so no agent's shell changes them
   for a later start (§3's limit): `untangle/device-managed-settings`, the next device lane,
-  ahead of `untangle/device-sync`.
+  ahead of `untangle/device-sync`. The policy-only switches are delivered there by the per-process
+  policy tier, with no admin install (`device-managed-settings.md`); the root-owned files,
+  the desktop app's own among them (its runner, which writes the hook program and checks its
+  digest), move to `untangle/device-root-install`.
 
   The founder, 2026-11-30, on #5890 (issuecomment-7271528469): "If admin install is needed then
   move it up".

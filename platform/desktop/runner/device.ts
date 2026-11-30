@@ -31,10 +31,10 @@ import type { StartDoc } from "../../sandbox/runner/protocol.ts";
 import type { Send } from "../../sandbox/runner/core/send.ts";
 
 import { type Fetch, Forwarder } from "./forwarder.ts";
-import type { DeviceLayout } from "./layout.ts";
+import { type DeviceLayout, deviceSystem } from "./layout.ts";
 import { DeviceRun, type HookProgram, runSecret, Serial } from "./run.ts";
 import { launchStart } from "./start.ts";
-import { installed, type Signin, signins } from "./signins.ts";
+import { installed, policyTier, type Signin, signins } from "./signins.ts";
 
 /** A frame down the link, as the app's link hands it (`app/link.ts` `Frame`). */
 export interface Frame {
@@ -169,7 +169,8 @@ export class DeviceRunner {
     // places them at a device (`device-hooks.md`), which `choose` reads beside this.
     const here = installed(this.#o.layout);
     const report: DeviceReport = { epoch, capacity: this.#capacity, signins: found, runs,
-                                   installed: here, hooks: true };
+                                   installed: here, hooks: true,
+                                   parent_tier: policyTier(deviceSystem()) };
     for (let wait = HEARTBEAT_MS / 20; this.#check === epoch; wait = Math.min(wait * 2,
                                                                                 HEARTBEAT_MS)) {
       let status: number;

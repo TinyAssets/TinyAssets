@@ -167,13 +167,14 @@ export const REPORT_ENGINE_BYTES = 2 + SOURCE_ID_CHARS + 1;
 
 /**
  * The longest report body the doors read: `RUNS_CEILING` runs, `ENGINE_SIGNINS` sign-ins and
- * as many installed engines at their widest, and the report's own fields around them
- * (`{"epoch":,"capacity":,"signins":[],"runs":[],"installed":[],"hooks":false}`, 74
- * characters, each number at its widest), so a report a device may send
+ * as many engines installed and as many with their policy tier at their widest, and the
+ * report's own fields around them (`{"epoch":,"capacity":,"signins":[],"runs":[],
+ * "installed":[],"hooks":false,"parent_tier":[]}`, 91 characters, each number at its widest),
+ * so a report a device may send
  * (`deviceReportRequest`'s bounds) always fits, and raising any bound raises this.
  */
 export const DEVICE_REPORT_MAX = RUNS_CEILING * REPORT_RUN_BYTES
-  + ENGINE_SIGNINS * (REPORT_SIGNIN_BYTES + REPORT_ENGINE_BYTES) + 74 + 2 * WHOLE_DIGITS;
+  + ENGINE_SIGNINS * (REPORT_SIGNIN_BYTES + 2 * REPORT_ENGINE_BYTES) + 91 + 2 * WHOLE_DIGITS;
 
 /**
  * Asks the device for its report, sent at each attach after `attached`: `epoch` is the lease
@@ -229,4 +230,9 @@ export interface DeviceReport {
    */
   readonly installed?: readonly string[];
   readonly hooks?: boolean;
+  /**
+   * The engines whose policy tier holds here (`DevicePlacement.policy`): no policy source of
+   * the machine's own sets it aside. Absent, none: a device that can't tell holds none.
+   */
+  readonly parent_tier?: readonly string[];
 }

@@ -493,8 +493,11 @@ const INLINE_FILE = "\u0000inline.json";
 function placed<Spec extends { readonly file: string; readonly argv?: readonly string[];
                                readonly device?: DevicePlacement }>(spec: Spec,
                                                                     place: EnginePlace): Spec {
+  const policy = spec.device?.policy;
+  // Its policy tier rides with it, so no device run of it starts without (`policy-probe.mjs`).
   return place === "device" && spec.device !== undefined
-    ? { ...spec, file: INLINE_FILE, argv: spec.device.argv } : spec;
+    ? { ...spec, file: INLINE_FILE, argv: [...spec.device.argv, ...(policy === undefined ? []
+      : [policy.flag, JSON.stringify(policy.settings)])] } : spec;
 }
 
 /** Whether a placed hook file is the run's own: under its `{system}` folder, or inline. */
