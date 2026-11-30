@@ -1,0 +1,123 @@
+# device-managed-settings as built (2026-11-30)
+
+`untangle/device-managed-settings` is the device lane the founder moved up on #5890 ("If admin
+install is needed then move it up", 2026-11-30, issuecomment-7271528469), carved out of
+`untangle/device-install`. It owes `device-hooks.md`'s open line:
+
+- the policy-only switches holding at a device, so the device placement's `holds` takes
+  `shell`;
+- the engines, the hooks' Node, and the desktop app's own files (the runner among them, which
+  writes the hook program and checks its digest) under a root-owned path, so no agent's shell
+  changes them for a later start (review 6108431487).
+
+This file starts with the research (Fact 14). The build follows it in this PR.
+
+## Research (Fact 14), every source read 2026-11-30
+
+### 1. Where Claude Code reads managed settings [M1]
+
+- macOS: `/Library/Application Support/ClaudeCode/managed-settings.json`, with an optional
+  `managed-settings.d/` beside it.
+- Linux: `/etc/claude-code/managed-settings.json` and `managed-settings.d/`.
+- Windows: `untangle/device-windows`.
+- File-based policy is "Read at startup and reloaded when a file changes".
+- Claude Code checks no owner. "If the operating system denied the read, for example on a
+  root-only file, every session starts without that source's policies"; a file that can't be
+  parsed stops every session.
+- So a file we install must be root-owned and world-readable, and must always be valid.
+- "A developer who is an administrator on the machine can edit the managed source itself" [M1].
+  The file holds against the user's agents, not against an admin user's own sudo.
+
+### 2. The machine-wide side effect
+
+A managed file applies to every Claude Code session on the machine, the owner's own outside
+TinyAssets included. `allowManagedHooksOnly`, `disableSkillShellExecution` and
+`strictPluginOnlyCustomization` there would turn off the owner's own hooks, skill shell
+commands and plugin hooks in their own work. That is a product change to the owner's own tool,
+which is the founder's to decide, not this lane's.
+
+### 3. The SDK's parent tier, which needs no admin
+
+An embedding host may pass managed settings of its own ("parent settings") [M1]:
+
+- "that host can pass its own managed settings through the SDK `managedSettings` option";
+- "Claude Code ignores parent settings whenever an admin source is present", unless that
+  source sets `parentSettingsBehavior: "merge"`;
+- "Claude Code then keeps only the host's values that restrict what Claude can do".
+
+The pinned 2.1.309 binary carries the transport as a CLI flag, `--managed-settings`. This was
+read in the package's own bytes:
+
+- the argv pre-parser has `"--managed-settings":(i)=>{t.managedSettings=i}`, and loads it by
+  `loadManagedSettingsFromFlag`;
+- the settings reference text says "the SDK parent tier (Options.managedSettings /
+  --managed-settings)";
+- its restrictive keys include `disableAllHooks` and `disableSkillShellExecution`
+  (`{path:["disableSkillShellExecution"],restrictive:!0}`);
+- the merge into the policy tier carries `allowManagedHooksOnly` and
+  `disableSkillShellExecution` from the parent (`if(f?.allowManagedHooksOnly===!0)…`);
+- skill shell execution is refused when `policySettings` sets `disableSkillShellExecution`.
+
+So a device's run could pass these switches inline, in the CLI's own arguments: per process,
+nothing machine-wide, no admin prompt, and no file an agent could write. Two things are still
+open:
+
+- **Whether the flag is honoured outside an SDK launch**, and whether each switch takes effect
+  at 2.1.309 from it. That is a probe against a fake model server, as the sandbox's route
+  probes run (owed below, built first in this PR).
+- **A machine with an admin source of its own** (an employer's MDM or managed file). There the
+  parent tier is ignored, so the device must say it holds no `shell` rules. The runner can tell
+  by Claude Code's own `/status` source list, or by the files' presence. A device report field
+  already carries what the device holds, as data.
+
+### 4. Root-owned files, one standard prompt
+
+- **macOS:** one administrator prompt by the system's own authorization dialog: the app runs
+  an installer step with administrator privileges (Apple's authorization services, as
+  `osascript … with administrator privileges` shows it). That step copies the engines, a Node
+  and the app's runner into `/Library/Application Support/TinyAssets/` as `root:wheel`, 0755.
+  Updates by digest then need a root-owned helper, or the prompt again. A launchd daemon by
+  `SMAppService` is the supported helper, and needs the release's signing (`device-shell.md`
+  §10).
+- **Linux:** the same through `pkexec` (polkit's own dialog), into `/opt/tinyassets/`.
+- **No code mode and no "always allow"** (the founder): one OS prompt, which the user approves
+  or declines. Nothing in the app asks for blanket permission.
+
+### 5. If the user declines
+
+Nothing changes from `device-hooks.md` as merged:
+
+- the device takes runs whose rules it holds (`file_write` and the agent's own hooks), fenced;
+- a run ruled on `shell` goes to the sandbox, unless §3's parent tier holds it (then no admin
+  install is needed for it);
+- the across-runs limit stays as `device-hooks.md` §3 states it, and the app says so.
+
+## The design this points to, and the founder's choice if it comes to that
+
+1. **Probe the parent tier first.** If `--managed-settings` holds the three switches at 2.1.309,
+   the policy-only switches need no admin install and change nothing outside TinyAssets. The
+   device placement takes them inline, and `holds` takes `shell` wherever no admin source of
+   the machine's own overrides the parent tier.
+2. **The admin install then covers only the root-owned files:** the engines, the hooks' Node,
+   and the app's own files with the runner, so §3's across-runs limit closes.
+3. **Only if the probe fails** is there a founder choice:
+   - (a) a machine-wide managed file, which changes the owner's own Claude Code outside
+     TinyAssets;
+   - (b) shell rules stay sandbox-only on a device.
+
+   That would be brought to the coordinator with these options, not decided here.
+
+## Owed
+
+- [ ] The `--managed-settings` probe on 2.1.309 (each switch, outside an SDK launch), then the
+  device placement's parent tier and `holds` with `shell`: `untangle/device-managed-settings`.
+- [ ] The root-owned install of the engines, the hooks' Node and the app's own files (the
+  runner among them), by one OS prompt, and what the app says when it is declined:
+  `untangle/device-managed-settings`.
+
+## Sources
+
+- [M1] Claude Code, deploy managed settings: https://code.claude.com/docs/en/managed-settings
+- The pinned package's binary, `@anthropic-ai/claude-code-linux-x64@2.1.309`
+  (https://www.npmjs.com/package/@anthropic-ai/claude-code-linux-x64/v/2.1.309), read for its
+  `--managed-settings` and policy-tier handling.
