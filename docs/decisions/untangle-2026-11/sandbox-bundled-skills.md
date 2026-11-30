@@ -30,9 +30,20 @@ can put that there.
      loaded.
    - In `--managed-settings` (the SDK's parent tier), it is not honored: the tier keeps only
      restrictive values, and this key isn't one of them.
-   - The sandbox's template is a managed settings file, which outranks every other source
-     ([M1]). That wasn't probed here, since writing `/etc/claude-code` on this host was
-     refused.
+   - The binary's reader (review 6111073053): `GY` is
+     `CLAUDE_CODE_DISABLE_BUNDLED_SKILLS || gt().disableBundledSkills === true`. `gt()` is
+     the merged settings of the sources `Vt()` names: `userSettings`, `projectSettings`,
+     `localSettings`, `flagSettings` and `policySettings`. The managed file is
+     `policySettings`. The parent tier is merged apart, keeping only restrictive values,
+     which is why it isn't read there.
+   - The sandbox's own case is tested, not argued. The root tier (`test:root -w sandbox`,
+     `runner/managed.test.ts`) runs the real pinned CLI, fetched and checked by the probe's
+     own `claude-fake.mjs`. It writes the record's template at the record's path,
+     `/etc/claude-code/managed-settings.json`, in a test sandbox's own overlay of `/etc`. It
+     runs the sandbox's own argv, `--setting-sources user`, in the `core.fsmonitor`
+     repository. With the key, the model's `Skill` call is refused and the program doesn't
+     run. Without it (the control), the program runs. CI's root job runs it; this host's
+     refusal of `/etc` writes stands.
 3. **The typed route: never a prompt the CLI reads as a command.**
    - `/security-review` stays typable under the kill switch, and its commands ran.
    - In `-p` with the prompt on stdin, as the record runs it, the CLI read a prompt as a slash
@@ -45,7 +56,18 @@ can put that there.
      - a fullwidth solidus;
      - `//`.
    - A leading `!` (bash mode) or `#` (memory) ran nothing and wrote nothing in `-p`.
-4. **Every prompt the runner hands the CLI goes through one place.**
+4. **What the model can reach under the key, as a class** (review 6111073053):
+   - Built-in prompt-type commands: the binary's `gEe` returns `user-invocable-only` for
+     every command that `Wzr` names (`type === "prompt" && source === "builtin"`, under the
+     switch). The `Skill` tool refuses those to the model ("disabled for model invocation by
+     the disableBundledSkills setting").
+   - Bundled skills: `AQ` drops every bundled skill under the switch except those that
+     survive it (`survivesBundledKillSwitch`). There are two survivors, `doctor` and
+     `design`, and each sets `disableModelInvocation`, which the `Skill` tool refuses
+     whatever the switch says.
+   - So no built-in or bundled command is the model's to call. A typed one is the prompt's
+     route (5).
+5. **Every prompt the runner hands the CLI goes through one place.**
    - The core engine's `invocation` takes `options.prompt ?? start.prompt`. That covers a
      start's prompt: a message, `run_graph`'s input, a schedule's, a mail-started run's.
    - It covers a resume's prompt and a recovery's continuation too.
@@ -63,6 +85,10 @@ can put that there.
   - An engine whose record names no lead gets its prompt as given.
   - The record check holds `lead` to one character that isn't whitespace, and `pad` to a
     little whitespace.
+- **The root tier gains the managed file's trials** (above): the model's call under the key
+  and, as the control, without it. A third trial checks that a skill of the user's own
+  (`{config}/skills`, which `--setting-sources user` loads) is still the model's to call
+  under the key.
 - **The policy probe gains four trials and their controls, under the record's argv:**
   - without the kill switch, the model's call runs the program (the control);
   - under the record's template, it doesn't;
@@ -71,10 +97,24 @@ can put that there.
 
   A CLI bump that changes any of these fails `test:app`.
 
-The agent's own skills stay. Neither change touches skills loaded from `.claude/skills`,
-plugins or commands, whose inline commands `disableSkillShellExecution` already stops in the
-sandbox. `--disable-slash-commands`, which would also close both routes, is not used: it
-turns off every skill, the agent's own included (Direction 3).
+The key leaves skills that aren't bundled alone: the root tier shows a user's own skill
+still the model's to call. `--disable-slash-commands`, which would also close both routes,
+is not used, since it turns off every skill (Direction 3).
+
+**Found beside this (Fact 17): a ruled Claude Code run loads none of the agent's own skills,
+in the sandbox or at a device.** The runner projects them into the agent folder's
+`.claude/skills`, a project source. A ruled run's argv loads no project source: the sandbox
+passes `--setting-sources user`, and a device passes `--setting-sources=`. Probed on 2.1.309
+by the run's `init` event: under default sources a project skill is listed, and under
+`--setting-sources user` it is not. The binary's skill loader takes project skills only with
+`projectSettings` on. So a trial that the agent's own skill is still the model's to call
+under the key can't pass in either place until they load. Making them load, with their
+inline commands still closed, is owed below.
+
+## Owed
+
+- [ ] The agent's own skills loaded by Claude Code in a ruled run, sandbox and device, with
+  their inline commands still closed: `untangle/ruled-skills`.
 
 ## Sources
 
