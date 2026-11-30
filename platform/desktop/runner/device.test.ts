@@ -324,6 +324,7 @@ describe("this computer's runner", () => {
     // the run go only once that post is answered, so the run's going is awaited, never assumed
     // at the end's arrival (a slow answer, as on a loaded host, held it here).
     await until(() => device.runs.size === 0);
+    expect(device.runs.size).toBe(0);
     await closed(device);
   });
 
