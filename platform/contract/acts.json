@@ -10,7 +10,7 @@
   },
   "unseen": {
     "main_agent": "the user's own main agent's own tools and other connectors, which never reach us",
-    "sandbox_programs": "programs the agent writes and runs in its sandbox, which the hook does not see"
+    "sandbox_programs": "programs the agent writes and runs, where it runs, which the hook does not see"
   },
   "acts": {
     "people.message": {

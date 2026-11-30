@@ -500,6 +500,16 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
   const mcp = mcpSpec(check, fields["mcp"], argv, template, sandboxPath, declared);
   // The CLI's own pre-tool hook.
   const decide = decideSpec(check, fields["decide"], argv, template, declared);
+  // A file the record writes into the engine's home at every start is one a device's run could
+  // change before the CLI reads it again: the device's fence watches each (`device-hooks.md`
+  // §3), so what the record writes is what the run's CLI reads.
+  const fence = "unsupported" in decide ? undefined : decide.device?.fence;
+  for (const path of Object.keys(files ?? {}).filter((each) => each.startsWith("{home}/"))) {
+    if (fence !== undefined
+        && !fence.some((watched) => path === watched || path.startsWith(`${watched}/`))) {
+      check.fail(`cli.decide.device.fence watches no ${path}, which cli.files writes`);
+    }
+  }
 
   const engine = engineSpec(check, fields["engine"], argv);
   const definition = definitionSpec(check, fields["definition"], argv, template, decide);

@@ -159,17 +159,20 @@ filters, `diff.external`, a `textconv`, `core.pager`, `gpg.program` under
 | every start: the session's git context (`gitStatusPrefetch`) | `status --short`, `log --oneline -n 5`, `config user.name`, with `-c core.fsmonitor= -c core.hooksPath=/dev/null` | the clean or process filter of a dirty tracked file, the included files' too |
 | every start: its checks | `ls-files --error-unmatch` (the local settings file), `remote get-url`, `remote`, `config --get` | nothing: config reads, hardened |
 | the model's `EnterWorktree`, or an `Agent` with `isolation: worktree` | `fetch --upload-pack=git-upload-pack origin`, with no `GIT_SSH_COMMAND` | `core.sshCommand` |
-| the same tool's `worktree add`; `ExitWorktree`'s `status` and `worktree remove` | hardened; `worktree add` with each filter driver turned off (`-c filter.<name>.clean=`) | not told apart from the start's filters; closed with the tool |
+| the same routes' `worktree add` (review 6116879276) | `-c core.fsmonitor= -c core.hooksPath=/dev/null`, every hook `.enabled=false`, and `-c filter.<name>.clean= -c filter.<name>.smudge= -c filter.<name>.process= -c filter.<name>.required=false` for each filter the repository's own config names (`config --local --includes`, `config --worktree --includes`), with `GIT_CONFIG_NOSYSTEM=1` in its env | none of the repository's filters, `.gitattributes` or `$GIT_DIR/info/attributes` alike, long-running `process` filters included; but the engine home's global config (`~/.gitconfig`, `~/.config/git/config`) is still read, and a process filter there runs |
+| `ExitWorktree`'s `status` and `worktree remove` | hardened | nothing |
 | a typed `/security-review` (closed by the prompt pad, #5895) | plain `status`, `diff`, `log` | everything |
 | `Write`, `Edit`, `Read`, `NotebookEdit`, `TaskCreate`, `CronCreate`, `ScheduleWakeup`, `ReportFindings`, an `@` mention | none | nothing |
 
-So two routes were open at a device and in the sandbox alike: the start's `git status` runs a
-repository's filters, and the worktree tool's `fetch` its ssh command. A Write or Edit can't arm
+So three routes were open at a device and in the sandbox alike: the start's `git status` runs a
+repository's filters, the worktree routes' `fetch` its ssh command, and their checkout the
+engine home's global filters. A Write or Edit can't arm
 `.git/config` itself (the CLI refuses it as a sensitive file: probed), but `.gitattributes` and a
 dirty file it can, and an owner's synced files can carry a `.git/config` armed elsewhere.
 
-Both close by the CLI's own switches, in the record's inline decide settings, which a ruled run
-gets in the sandbox (its managed file) and at a device alike:
+The first two close by the CLI's own switches, in the record's inline decide settings, which a
+ruled run gets in the sandbox (its managed file) and at a device alike, and the third by the
+record's own files:
 - **`includeGitInstructions: false`.** The binary skips the start's git context when it is
   off (`Oft`, `CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS` its env twin): no `status`, `log` or
   `config user.name` is run. A ruled run loses git's status and the commit instructions from
@@ -180,13 +183,29 @@ gets in the sandbox (its managed file) and at a device alike:
   EnterWorktree, and agent isolation"). The worktree is still made, its checkout with every
   filter driver and hook turned off, and `ExitWorktree`'s `status` runs no filter (probed).
 
+- **The engine home's global git config, written at every start** (`cli.files`:
+  `{home}/.gitconfig` and `{home}/.config/git/config`, a comment each) and fenced at a device
+  (`decide.device.fence`). A run's `HOME` is its engine home and no `XDG_CONFIG_HOME` is
+  inherited, so these are the only global git config the CLI's git reads; its own env already
+  sets `GIT_CONFIG_NOSYSTEM`. An earlier run in the same home, one unruled on shell, can leave a
+  filter there, and the next start writes over it. A Write or Edit can't reach either file in
+  a run (outside the working folder, denied with no one to ask: probed), and a change mid-run
+  stops a device's run (the fence). The record check holds the fence to cover every file the
+  record writes into the home. The side effect: an agent's `git config --global` lasts one
+  run. The agent's own git keeps the owner's system config (its credential helper, LFS).
+
+  An env the record sets can't do this. `GIT_CONFIG_GLOBAL=/dev/null` reaches the agent's own
+  git through Bash, but the CLI builds its own git's env and drops it: with it set, the global
+  process filter still ran in the checkout (probed). Attributes can't either: `attr.tree` and
+  `core.attributesFile` leave `$GIT_DIR/info/attributes` read, and filter names are arbitrary.
+
 Round 1 first denied `EnterWorktree` and `ExitWorktree` instead (review 6116248285). That
 denial does not reach the `Agent` route: an `Agent` with `isolation: worktree` makes its
 worktree by the same fetch, with no ask of the tool, and its ssh command ran under that deny
 (probed). `baseRef: "head"` closes both routes at their fetch, so the deny went.
 
-With both switches, the shim saw only the hardened config reads, no route fetched, and no
-program of the repository's ran (probed, below). The CLI makes no worktree at all where the
+With all three, the shim saw only the hardened config reads, no route fetched, and no
+program of the repository's or the engine home's ran (probed, below). The CLI makes no worktree at all where the
 config holds an `includeIf` ("the filter drivers a checkout would load cannot be
 determined"), but it fetches before it says so, so the trials judge the routes in a
 repository with none. A prompt the model schedules (`CronCreate`, `ScheduleWakeup`) as
@@ -222,7 +241,7 @@ every pin; `test:app` runs it in CI.
 | The agent's own skill from the run's plugin: its frontmatter hooks (`pluginTrial`) | a skill naming `hooks`: they run, which is why the runner refuses it (#5896) | its folder's `hooks.json` loads nothing |
 | The agent's own skill's inline `!` command (`ownShellTrial`) | no switch inline nor in a tier: it runs | stopped by `disableSkillShellExecution`, inline alone, the tier alone, or both |
 | Settings sources: project and local files, user hooks, a later `--settings` (`sourcesTrial`, `settingsTrial`) | project and local sources loaded: every file loads | none loads, and the inline settings replace the user file whole |
-| Claude Code's own git, in a repository armed with every program git takes from config, over two runs: the first tries to arm it by Write and Edit, the second starts in it, writes, edits and takes every worktree route, `EnterWorktree`, `ExitWorktree` and an `Agent` with `isolation: worktree` (`gitTrial`, §6, 4 rows) | without `includeGitInstructions: false`: the start's `git status` runs the clean filters, the included files' too; without `worktree.baseRef: "head"`: the routes' `fetch` runs the ssh command; git run by hand runs every program but the pager's | none runs, and the worktree is made; the first run's Write to `.git/config` is refused |
+| Claude Code's own git, in a repository armed with every program git takes from config, process filters from `.gitattributes`, `$GIT_DIR/info/attributes` and the engine home's global config among them, over two runs: the first tries to arm it by Write and Edit, the second starts in it, writes, edits and takes every worktree route, `EnterWorktree`, `ExitWorktree` and an `Agent` with `isolation: worktree` (`gitTrial`, §6, 4 rows) | without `includeGitInstructions: false`: the start's `git status` runs a filter; without `worktree.baseRef: "head"` and the record's files: the routes' `fetch` runs the ssh command, and their checkout the global process filter; git run by hand runs every program but the pager's, each filtered file on its own | none runs, and the worktree is made; the first run's Write to `.git/config` is refused |
 | A built-in subagent's (`general-purpose`) own `Bash` call (`subagentTrial`) | the door allowing it: asked, it runs | the door denying it: asked, it never runs |
 
 The model's calls in the command and own-skill trials have `Skill` and `Bash` allowed outright

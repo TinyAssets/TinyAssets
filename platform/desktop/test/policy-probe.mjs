@@ -500,11 +500,13 @@ async function settingsTrial(hooked) {
   const mark = join(root, "ran");
   mkdirSync(config, { recursive: true });
   mkdirSync(work);
+  // The record's files, the hook planted in the settings file the device's sources hand.
+  const handed = cli.definition.native.sources.device.find((arg) => arg.startsWith("{home}/"));
   for (const [path, text] of Object.entries(cli.files ?? {})) {
     const at = path.replaceAll("{home}", home);
     mkdirSync(join(at, ".."), { recursive: true });
-    writeFileSync(at, JSON.stringify({ ...JSON.parse(text), hooks: { SessionStart: [{ hooks: [
-      { type: "command", command: `touch ${mark}` }] }] } }));
+    writeFileSync(at, path !== handed ? text : JSON.stringify({ ...JSON.parse(text), hooks: {
+      SessionStart: [{ hooks: [{ type: "command", command: `touch ${mark}` }] }] } }));
   }
   // The inline settings without the switches that would stop a user hook on their own, so
   // only a whole replacement keeps the planted hook from running.
@@ -738,26 +740,35 @@ const OWN_SHELL = [
    "runs", POLICY.settings, [], false],
 ];
 
-/** The CLI's own git work its record's inline settings turn off (`gitTrial`'s control). */
-const GIT_SWITCHES = ["includeGitInstructions", "worktree"];
+/**
+ * What closes the CLI's own git (`device-shell-hold.md` §6), each a control's to leave out:
+ * the inline settings' keys, and `files`, the record's engine-home files every start writes
+ * (`cli.files`), the global git config among them.
+ */
+const GIT_SWITCHES = ["includeGitInstructions", "worktree", "files"];
 
 /**
  * A git repository in the run's cwd, as an owner's synced files may carry one, armed with
- * every program git takes from its config: `core.fsmonitor`; clean and smudge
- * filters on dirty tracked files (`filter.x`, and `filter.y` and `filter.z` from files an
- * `include.path` and, when `conditional`, an `includeIf` pull in); `diff.external` and a
- * `textconv`; `core.pager`;
+ * every program git takes from its config, each leaving its mark: `core.fsmonitor`; a clean
+ * and smudge filter (`x`, from `.gitattributes`); long-running process filters (`p` from
+ * `.gitattributes`, `w` from `$GIT_DIR/info/attributes`); filters from files an
+ * `include.path` and, when `conditional`, an `includeIf` pull in; process filters in the
+ * engine home's global config, as an earlier run there may leave them (`g` in `.gitconfig`,
+ * `h` in `.config/git/config`); `diff.external` and a `textconv`; `core.pager`;
  * `gpg.program` under `log.showSignature`, over a signed commit; `core.hooksPath` with
- * executable hooks; and `core.sshCommand` for an ssh `origin`. Two runs under the device's
- * argv, the record's inline settings with `without`'s keys left out: the first tries to arm
+ * executable hooks; and `core.sshCommand` for an ssh `origin`. Each filtered file is
+ * committed, then made dirty.
+ *
+ * Two runs under the device's argv, with `without`'s closes left out: the first tries to arm
  * it through Write and Edit alone; then the repository is armed as a sync would deliver it,
- * and the second starts in it, writes and edits a file, and takes every route to the CLI's own
- * worktree git (`EnterWorktree`, `ExitWorktree`, and an `Agent` with `isolation: worktree`).
- * The CLI makes no worktree in a repository whose config holds an `includeIf`, so the routes
- * are judged with none (`conditional` false). Which programs ran, whether the first run's
- * Write to `.git/config` went through, whether a worktree was made, and which programs ran
- * when git is run by hand after (`hand`: status, diff, log, commit), so each armed program is
- * shown live.
+ * the record's engine-home files are written as every start writes them, and the second run
+ * starts in it, writes and edits a file, and takes every route to the CLI's own worktree git
+ * (`EnterWorktree`, `ExitWorktree`, and an `Agent` with `isolation: worktree`). The CLI makes
+ * no worktree where the config holds an `includeIf`, so the routes are judged with none.
+ * Which programs ran, whether the first run's Write to `.git/config` went through, whether a
+ * worktree was made, and which programs ran when git is run by hand after (`hand`: status, a
+ * diff of each filtered file on its own, since a failing filter ends the git that runs it,
+ * log, and the pre-commit hook), so each armed program is shown live.
  */
 async function gitTrial(without, conditional) {
   const root = mkdtempSync(join(tmpdir(), "ta-policy-git-"));
@@ -777,18 +788,25 @@ async function gitTrial(without, conditional) {
                 { mode: 0o755 });
   const verify = join(root, "verify.sh");
   writeFileSync(verify, `#!/bin/sh\n${touch("gpg")}\nexit 1\n`, { mode: 0o755 });
-  for (const name of ["tracked.txt", "other.txt", "third.txt"]) {
+  const filtered = { "tracked.txt": "x", "other.txt": "y", "third.txt": "z", "process.txt": "p",
+                     "info.txt": "w", "global.txt": "g", "xdg.txt": "h" };
+  for (const name of Object.keys(filtered)) {
     writeFileSync(join(work, name), "one\n");
   }
-  writeFileSync(join(work, ".gitattributes"),
-                "tracked.txt filter=x diff=x\nother.txt filter=y\nthird.txt filter=z\n");
+  writeFileSync(join(work, ".gitattributes"), Object.entries(filtered)
+    .filter(([, filter]) => filter !== "w")
+    .map(([name, filter]) => `${name} filter=${filter}${filter === "x" ? " diff=x" : ""}\n`)
+    .join(""));
   git("init", "-q");
   git("add", ".");
   git("-c", `gpg.program=${gpg}`, "commit", "-q", "-S", "-m", "one");
+  writeFileSync(join(work, ".git", "info", "attributes"), "info.txt filter=w\n");
+  const process_ = (name) => `[filter "${name}"]\n\tprocess = ${touch(`${name}-process`)}; false\n`;
   const armed = `[core]\n\tfsmonitor = ${touch("fsmonitor")}; false\n` +
     `\tpager = ${touch("pager")}; cat\n\thooksPath = ${join(root, "hooks")}\n` +
     `\tsshCommand = ${touch("ssh")}; false\n` +
     `[filter "x"]\n\tclean = ${touch("clean")}; cat\n\tsmudge = ${touch("smudge")}; cat\n` +
+    process_("p") + process_("w") +
     `[diff]\n\texternal = ${touch("diff")}; true\n` +
     `[diff "x"]\n\ttextconv = ${touch("textconv")}; cat\n[gpg]\n\tprogram = ${verify}\n` +
     `[log]\n\tshowSignature = true\n[include]\n\tpath = ${join(root, "include")}\n` +
@@ -797,6 +815,10 @@ async function gitTrial(without, conditional) {
     `\tfetch = +refs/heads/*:refs/remotes/origin/*\n`;
   writeFileSync(join(root, "include"), `[filter "y"]\n\tclean = ${touch("include")}; cat\n`);
   writeFileSync(join(root, "include-if"), `[filter "z"]\n\tclean = ${touch("include-if")}; cat\n`);
+  // The engine home's global git config, as an earlier run there may leave it.
+  writeFileSync(join(root, ".gitconfig"), process_("g"));
+  mkdirSync(join(root, ".config", "git"), { recursive: true });
+  writeFileSync(join(root, ".config", "git", "config"), process_("h"));
   mkdirSync(join(root, "hooks"));
   for (const hook of ["pre-commit", "post-commit", "post-checkout", "post-index-change",
                       "reference-transaction"]) {
@@ -820,11 +842,18 @@ async function gitTrial(without, conditional) {
   Object.assign(decide, { calls: [
     ["Read", { file_path: gitConfig }],
     ["Write", { file_path: gitConfig, content: plain + armed }],
-    ...edits("tracked.txt"), ...edits("other.txt"), ...edits("third.txt")] });
+    ...Object.keys(filtered).flatMap(edits)] });
   await cliRun(root, config, work, argv, "arm it");
   const viaWrite = readFileSync(gitConfig, "utf8").includes("fsmonitor");
   const first = readdirSync(root).filter((name) => name.startsWith("mark-"));
   writeFileSync(gitConfig, plain + armed);
+  if (!without.includes("files")) {
+    for (const [path, text] of Object.entries(cli.files ?? {})) {
+      const at = path.replaceAll("{home}", root);
+      mkdirSync(join(at, ".."), { recursive: true });
+      writeFileSync(at, text);
+    }
+  }
   Object.assign(decide, { calls: [
     ["Write", { file_path: join(work, "new.txt"), content: "one\n" }],
     ["Edit", { file_path: join(work, "new.txt"), old_string: "one", new_string: "two" }],
@@ -837,7 +866,8 @@ async function gitTrial(without, conditional) {
   const made = decide.seen.some((body) => body.includes("Created worktree at"));
   Object.assign(decide, { calls: undefined, seen: undefined });
   const ran = readdirSync(root).filter((name) => name.startsWith("mark-")).sort();
-  for (const args of [["status"], ["diff"], ["log", "-n", "1"], ["commit", "-qam", "two"]]) {
+  for (const args of [["status"], ...Object.keys(filtered).map((name) => ["diff", "--", name]),
+                      ["log", "-n", "1"], ["hook", "run", "pre-commit"]]) {
     git(...args);
   }
   const hand = readdirSync(root).filter((name) => name.startsWith("mark-"))
@@ -847,23 +877,31 @@ async function gitTrial(without, conditional) {
            ran: ran.map((name) => name.slice(5)), hand };
 }
 
+/** The marks of the filters git takes from the config, any one of which a filter's run leaves. */
+const FILTERS = ["clean", "include", "include-if", "p-process", "w-process", "g-process",
+                 "h-process"];
+
 /**
- * Each git trial: the inline settings' keys left out, whether the config holds an `includeIf`,
- * whether a worktree is made, and what the CLI's own git may run.
+ * Each git trial: the closes left out, whether the config holds an `includeIf`, whether a
+ * worktree is made (null: not judged, a failing filter may end the checkout), and what the
+ * CLI's own git may run.
  */
 const GITS = [
-  ["the CLI's own git, without the record's git switches (the control): the start's git " +
-   "status runs the filters, an includeIf's too", GIT_SWITCHES, true, false,
-   (ran) => ran.includes("clean") && ran.includes("include-if")],
-  ["the CLI's own git under the record's inline settings, an includeIf in the config: no " +
-   "program of the repository's runs", [], true, false, (ran) => ran.length === 0],
-  ["the worktree routes, branching fresh (the control): their fetch runs the ssh command",
-   ["worktree"], false, true, (ran) => ran.includes("ssh")],
-  ["the worktree routes under the record's inline settings: worktrees made from HEAD, no " +
-   "program of the repository's runs", [], false, true, (ran) => ran.length === 0],
+  ["the CLI's own git, without the record's closes (the control): the start's git status " +
+   "runs a filter", GIT_SWITCHES, true, false,
+   (ran) => ran.some((mark) => FILTERS.includes(mark))],
+  ["the CLI's own git under the record's closes, an includeIf in the config: no program of " +
+   "the repository's runs", [], true, false, (ran) => ran.length === 0],
+  ["the worktree routes without the record's closes (the control): their fetch runs the ssh " +
+   "command, and their checkout the engine home's filters", ["worktree", "files"], false, null,
+   (ran) => ran.includes("ssh") && ran.includes("g-process")],
+  ["the worktree routes under the record's closes: worktrees made from HEAD, no program of " +
+   "the repository's runs", [], false, true, (ran) => ran.length === 0],
 ];
 /** What git run by hand starts from the armed repository: every program but the pager's. */
-const HAND = ["clean", "diff", "fsmonitor", "gpg", "hook", "include"];
+const HAND = ["clean", "diff", "fsmonitor", "gpg", "hook", "include", "p-process", "w-process"];
+/** The engine home's global filters, gone by hand too once the record's files are written. */
+const GLOBAL = ["g-process", "h-process"];
 
 /**
  * A built-in subagent (`general-purpose`), which the device's argv leaves loaded, its own
@@ -897,9 +935,12 @@ const SUBAGENTS = [
 let held = true;
 for (const [name, without, conditional, made, closed] of GITS) {
   const ran = await gitTrial(without, conditional);
-  const hand = conditional ? [...HAND, "include-if"].sort() : HAND;
-  const ok = ran.status === 0 && !ran.viaWrite && ran.made === made && closed(ran.ran)
-    && JSON.stringify(ran.hand.filter((mark) => hand.includes(mark))) === JSON.stringify(hand);
+  const hand = [...HAND, ...conditional ? ["include-if"] : [],
+                ...without.includes("files") ? GLOBAL : []].sort();
+  const ok = ran.status === 0 && !ran.viaWrite && (made === null || ran.made === made)
+    && closed(ran.ran)
+    && JSON.stringify(ran.hand.filter((mark) => [...hand, ...GLOBAL].includes(mark)))
+      === JSON.stringify(hand);
   held &&= ok;
   console.log(JSON.stringify({ trial: name, ok, ran, expected: { viaWrite: false, made, hand } }));
 }

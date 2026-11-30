@@ -1097,6 +1097,9 @@ describe("an engine's own pre-tool hook", () => {
         fence: ["{home}/.claude/settings.json"] }; })],
     // The two specs share one file, so the record names their placement, policy tier and
     // all, once: a second copy, even the same, is refused.
+    ["a device fence missing a file the record writes at every start", cli((s) => {
+      at(s, "decide.device")["fence"] = (at(s, "decide.device")["fence"] as string[])
+        .filter((path) => path !== "{home}/.gitconfig"); })],
     ["a hooks device placement copying the decide hook's, whose file they share", cli((s) => {
       ((s["definition"] as Json)["hooks"] as Json)["device"] =
         structuredClone(at(s, "decide")["device"]); })],

@@ -436,7 +436,9 @@
           "{home}/.claude/skills",
           "{home}/.claude/agents",
           "{home}/.claude/commands",
-          "{home}/.claude/plugins"
+          "{home}/.claude/plugins",
+          "{home}/.gitconfig",
+          "{home}/.config/git"
         ]
       },
       "template": "{\"disableAllHooks\": false, \"cleanupPeriodDays\": 100000000, \"allowManagedHooksOnly\": true, \"strictPluginOnlyCustomization\": [\"hooks\"], \"disableSkillShellExecution\": true, \"disableBundledSkills\": true, \"includeGitInstructions\": false, \"worktree\": {\"baseRef\": \"head\"}, \"allowedHttpHookUrls\": [\"{decide_url}\"], \"httpHookAllowedEnvVars\": [\"{decide_env}\"], \"hooks\": {\"PreToolUse\": [{\"matcher\": \"{matcher}\", \"hooks\": [{\"type\": \"http\", \"url\": \"{decide_url}\", \"headers\": {\"{decide_header}\": \"${decide_env}\"}, \"allowedEnvVars\": [\"{decide_env}\"], \"timeout\": 60, \"onFailure\": \"block\"}]}]}}",
@@ -495,7 +497,9 @@
       "CLAUDE_CONFIG_DIR": "{home}/.claude"
     },
     "files": {
-      "{home}/.claude/settings.json": "{\"cleanupPeriodDays\": 100000000}"
+      "{home}/.claude/settings.json": "{\"cleanupPeriodDays\": 100000000}",
+      "{home}/.gitconfig": "# The engine home's global git config, written at every start: Claude Code's own git reads it, and a checkout turns off only the repository's own filters (device-shell-hold.md section 6).\n",
+      "{home}/.config/git/config": "# The engine home's global git config, written at every start: Claude Code's own git reads it, and a checkout turns off only the repository's own filters (device-shell-hold.md section 6).\n"
     },
     "env": {
       "CLAUDE_CODE_PROJECT_DIR_NAME": "{agent}",
