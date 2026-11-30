@@ -25,6 +25,15 @@ const RECORD = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "source
 const cli = JSON.parse(readFileSync(RECORD, "utf8")).cli;
 const POLICY = cli.decide.device.policy;
 
+/** Throws unless `bytes` are the ones the lockfile's `entry` names for `name`. */
+function lockfiled(name, entry, bytes) {
+  const [algorithm, digest] = String(entry?.integrity ?? "").split("-");
+  const actual = createHash(algorithm ?? "sha512").update(bytes).digest("base64");
+  if (entry === undefined || actual !== digest) {
+    throw new Error(`${name} is not the lockfile's bytes`);
+  }
+}
+
 /** The record's pinned CLI for this system, fetched from npm into a folder of its own. */
 function pinned() {
   const dir = mkdtempSync(join(tmpdir(), "ta-policy-cli-"));
@@ -39,11 +48,16 @@ function pinned() {
   const lock = JSON.parse(readFileSync(join(dirname(RECORD), "..", "locks", "claude-code",
                                             "package-lock.json"), "utf8"));
   const entry = lock.packages?.[`node_modules/${name.slice(0, name.lastIndexOf("@"))}`];
-  const [algorithm, digest] = String(entry?.integrity ?? "").split("-");
-  const actual = createHash(algorithm ?? "sha512").update(readFileSync(tarball)).digest("base64");
-  if (entry === undefined || actual !== digest) {
-    throw new Error(`${name} is not the lockfile's bytes`);
+  const bytes = readFileSync(tarball);
+  // The check refuses other bytes: one flipped byte of the same tarball.
+  const flipped = Buffer.from(bytes);
+  flipped[flipped.length - 1] ^= 1;
+  let refused = false;
+  try { lockfiled(name, entry, flipped); } catch { refused = true; }
+  if (!refused) {
+    throw new Error("the lockfile check let other bytes through");
   }
+  lockfiled(name, entry, bytes);
   if (spawnSync("tar", ["-xzf", tarball, "-C", dir]).status !== 0) {
     throw new Error(`could not unpack ${tarball}`);
   }
@@ -277,13 +291,18 @@ async function frontmatterTrial(where, sources) {
   return ran;
 }
 
+/** The setting sources a device's run loads, as the record's placement passes them. */
+const DEVICE_SOURCES = (cli.decide.device.argv.find((arg) => arg.startsWith("--setting-sources="))
+  ?? "--setting-sources=user,project,local").slice("--setting-sources=".length);
+
 /** Each source of a command outside the decide hook's view, and whether it may run. */
 const SKILLS = [
   ["a user skill's frontmatter hook, sources loaded (the control)", "user", "user,project", true],
   ["a project skill's frontmatter hook, sources loaded (the control)", "project",
    "user,project", true],
-  ["a user skill's frontmatter hook under the device's argv", "user", "", false],
-  ["a project skill's frontmatter hook under the device's argv", "project", "", false],
+  ["a user skill's frontmatter hook under the device's argv", "user", DEVICE_SOURCES, false],
+  ["a project skill's frontmatter hook under the device's argv", "project", DEVICE_SOURCES,
+   false],
 ];
 
 let held = true;

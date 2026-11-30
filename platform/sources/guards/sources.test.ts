@@ -1336,4 +1336,15 @@ describe("a device placement's rule kinds", () => {
     expect(placesAt(without, "device", ["shell"], true)).toBe(false);
     expect(placesAt(without, "device", ["file_write"], true)).toBe(true);
   });
+
+  it("holds its tier's kinds only where the device reports the tier holds", () => {
+    const tiered = sourceRecord(cli((s) => {
+      for (const spec of [at(s, "decide"), at(s, "definition.hooks")]) {
+        ((spec["device"] as Json)["policy"] as Json)["holds"] = ["shell"];
+      }
+    })).cli!.decide;
+    expect(placesAt(tiered, "device", ["shell"], true)).toBe(true);
+    expect(placesAt(tiered, "device", ["shell"], false)).toBe(false);
+    expect(placesAt(tiered, "device", ["shell", "file_write"], true)).toBe(true);
+  });
 });

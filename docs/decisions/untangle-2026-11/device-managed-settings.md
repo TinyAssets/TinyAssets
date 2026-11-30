@@ -183,14 +183,16 @@ aside, but no rule is claimed by it. They are owed with the tier's `shell`.
 - [x] The `--managed-settings` probe on 2.1.309 (each switch, outside an SDK launch), then the
   device placement's parent tier and `holds` with `shell`: `untangle/device-managed-settings`.
   The probe is done and holds (§6); the placement follows on the next line.
-- [ ] An agent's and a subagent's definition hooks and an installed plugin's hooks shown closed
-  under the device's argv, and server-managed settings settled (detected, or the tier held
-  nowhere they could be), before the tier's `holds` takes `shell`:
-  `untangle/device-managed-settings`.
+- [ ] An agent's and a subagent's definition hooks and an installed plugin's hooks probed under
+  the device's argv, each with the fence entry it needs (`agents`, `plugins`); server-managed
+  settings settled against [M1] and the binary (detected, or failing safe); and `shell` added
+  to the tier's `holds` only if every source is closed. It comes before
+  `untangle/device-root-install`: `untangle/device-shell-hold`.
 - [x] The device placement's parent tier as record data (`--managed-settings` with the
   switches, citing §6), `shell` held by it, and the device's admin-source check in its report
   (any managed file, drop-in or MDM profile, unless it says `parentSettingsBehavior: "merge"`,
-  means no `shell` held there): `untangle/device-managed-settings`. Built here (§7).
+  means no `shell` held there): `untangle/device-managed-settings`. Built here (§7), with the
+  tier's `holds` empty until the line above is done (§8).
 - [x] The policy probe wired into the template's checks, so every bump of the record's pinned
   version proves it again: `untangle/device-managed-settings`. Wired into `test:app -w
   desktop` instead, which CI runs: it fetches the record's pinned CLI and judges the record's
