@@ -137,6 +137,32 @@ holding no `shell` rules, which fails safe either way.
   can't tell, hold no `shell` rules. `takes` reads it beside `holds` (`placesAt`'s
   `policyTier`).
 
+### 8. Our own decide hook under the tier (review 6108976614), and what the tier holds
+
+The probe now passes the placement's own decide hook (the record's template, its door the
+fake's) in `--settings`, as a device's run does, and has the model call Bash or Write:
+
+- under `allowManagedHooksOnly` the hook is never asked, and a denied call runs, also when
+  the hook is put in `--managed-settings` itself (the parent tier keeps only restrictive
+  values). So that switch is left out (the coordinator's choice (a)): it would leave every
+  device run of Claude Code with no rules;
+- under `disableSkillShellExecution` alone the hook is asked, its allow lets Bash and Write
+  run, and its deny stops each;
+- a user skill's and a project skill's own frontmatter hooks run with the setting sources
+  loaded, and not under the device's `--setting-sources=`.
+
+Shown closed for a shell rule at a device: a skill's inline commands (the tier), the user's
+and project's settings hooks and both skills' frontmatter hooks (`--setting-sources=`), the
+engine home's hook-bearing files (the fence), an MCP server added mid-run
+(`--strict-mcp-config`), and a second `claude` the agent starts (a Bash call, which the decide
+hook sees). **Not yet shown closed:** an agent's or subagent's own definition hooks, and an
+installed plugin's hooks. So the tier holds no kind yet (`policy.holds` is empty), shell-ruled
+runs stay on the sandbox, and the tier's switch stays as a narrowing.
+
+Server-managed settings (review 6108976614, Important 2) are not settled. With the tier
+holding no kind they can open nothing: on such a machine the tier's narrowing may be set
+aside, but no rule is claimed by it. They are owed with the tier's `shell`.
+
 ## The design this points to, and the founder's choice if it comes to that
 
 1. **Probe the parent tier first.** If `--managed-settings` holds the three switches at 2.1.309,
@@ -157,6 +183,10 @@ holding no `shell` rules, which fails safe either way.
 - [x] The `--managed-settings` probe on 2.1.309 (each switch, outside an SDK launch), then the
   device placement's parent tier and `holds` with `shell`: `untangle/device-managed-settings`.
   The probe is done and holds (§6); the placement follows on the next line.
+- [ ] An agent's and a subagent's definition hooks and an installed plugin's hooks shown closed
+  under the device's argv, and server-managed settings settled (detected, or the tier held
+  nowhere they could be), before the tier's `holds` takes `shell`:
+  `untangle/device-managed-settings`.
 - [x] The device placement's parent tier as record data (`--managed-settings` with the
   switches, citing §6), `shell` held by it, and the device's admin-source check in its report
   (any managed file, drop-in or MDM profile, unless it says `parentSettingsBehavior: "merge"`,
@@ -168,12 +198,7 @@ holding no `shell` rules, which fails safe either way.
 - [x] The root-owned install of the engines, the hooks' Node and the app's own files (the
   runner among them), by one OS prompt, and what the app says when it is declined:
   `untangle/device-managed-settings`. Split out, and owed on the next line.
-- [ ] The root-owned install of the engines, the hooks' Node and the desktop app's own files
-  (its runner among them, which writes the hook program and checks its digest), by one OS
-  prompt (macOS's authorization dialog, Linux's `pkexec`), its updates by a root-owned helper
-  (`SMAppService`, with the release's signing), what the app says when it is declined, and
-  `device-hooks.md`'s owed line amended to name the app's files:
-  `untangle/device-root-install`.
+- The root-owned install is owed once, in `device-hooks.md` (`untangle/device-root-install`).
 
 ## Sources
 

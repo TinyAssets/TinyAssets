@@ -91,12 +91,11 @@ rights once to make them (`untangle/device-managed-settings`, next). Until then:
 - **Enforced at a device today:** the owner's rules on file writes (`file_write`), by the
   decide hook in the CLI's own arguments, with no settings file loaded and the engine's own
   hook-bearing files fenced; and the agent's own hooks, fenced.
-- **The owner's rules on shell commands** (`shell`), which a skill's own commands could step
-  around without managed settings, now hold at a device too, through Claude Code's
-  per-process policy tier (`--managed-settings`, the SDK's parent tier: no admin install, and
-  nothing machine-wide), probed on the pinned version (`device-managed-settings.md` §6).
-  A machine with a Claude Code policy source of its own sets that tier aside, so its report
-  names no tier, and a run ruled on `shell` goes to the sandbox from it.
+- **The owner's rules on shell commands** (`shell`) don't hold at a device yet. Claude Code's
+  per-process policy tier (`--managed-settings`) closes a skill's inline commands, and the
+  device's argv closes the settings and skills' hooks. But an agent's own definition hooks
+  and a plugin's are not yet shown closed (`device-managed-settings.md` §8), so shell-ruled
+  runs stay on the sandbox.
 - **Still waiting for the administrator's install:** the engines, the hooks' Node and the
   app's own files under a root-owned path, so no agent's shell changes them for a later start
   (`untangle/device-root-install`).

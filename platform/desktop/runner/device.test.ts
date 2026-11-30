@@ -371,7 +371,7 @@ describe("this computer's runner", () => {
     expect(argv).not.toContain("user");
     // Its policy tier rides inline (the SDK's parent tier), as its record places it.
     expect(JSON.parse(argv[argv.indexOf("--managed-settings") + 1]!)).toEqual({
-      allowManagedHooksOnly: true, disableSkillShellExecution: true });
+      disableSkillShellExecution: true });
     // Its MCP file is the run's own, not the engine's one home's, which its runs share.
     expect(argv[argv.indexOf("--mcp-config") + 1]).toBe(`${layout.systems}/${RUN}/mcp.json`);
     // The start check asked the rules through the forwarder, as the CLI's hook will.

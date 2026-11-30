@@ -13,6 +13,7 @@
 // record and the probe never drift: `test:app` runs it before the app's end-to-end test.
 // It prints one JSON line a trial and exits 0 only when every trial is as expected.
 import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -34,6 +35,15 @@ function pinned() {
     throw new Error(`npm pack ${name} failed: ${packed.stderr}`);
   }
   const tarball = join(dir, packed.stdout.trim().split("\n").at(-1));
+  // The bytes a run installs: the lockfile's integrity for this package, or no probe.
+  const lock = JSON.parse(readFileSync(join(dirname(RECORD), "..", "locks", "claude-code",
+                                            "package-lock.json"), "utf8"));
+  const entry = lock.packages?.[`node_modules/${name.slice(0, name.lastIndexOf("@"))}`];
+  const [algorithm, digest] = String(entry?.integrity ?? "").split("-");
+  const actual = createHash(algorithm ?? "sha512").update(readFileSync(tarball)).digest("base64");
+  if (entry === undefined || actual !== digest) {
+    throw new Error(`${name} is not the lockfile's bytes`);
+  }
   if (spawnSync("tar", ["-xzf", tarball, "-C", dir]).status !== 0) {
     throw new Error(`could not unpack ${tarball}`);
   }
@@ -93,10 +103,11 @@ const server = createServer((request, response) => {
                                                               stop_reason: null,
                                                               stop_sequence: null, usage } }],
         ["content_block_start", { type: "content_block_start", index: 0, content_block: {
-          type: "tool_use", id: "toolu_probe", name: "Bash", input: {} } }],
+          type: "tool_use", id: "toolu_probe", name: decide.tool, input: {} } }],
         ["content_block_delta", { type: "content_block_delta", index: 0, delta: {
-          type: "input_json_delta", partial_json: JSON.stringify({
-            command: `touch ${decide.mark}`, description: "probe" }) } }],
+          type: "input_json_delta", partial_json: JSON.stringify(decide.tool === "Bash"
+            ? { command: `touch ${decide.mark}`, description: "probe" }
+            : { file_path: decide.mark, content: "probe" }) } }],
         ["content_block_stop", { type: "content_block_stop", index: 0 }],
         ["message_delta", { type: "message_delta",
                             delta: { stop_reason: "tool_use", stop_sequence: null },
@@ -167,7 +178,6 @@ async function trial(managed) {
 
 /** What each switch the record may name stops: a user's hook, or a skill's inline command. */
 const STOPS = Object.freeze({
-  allowManagedHooksOnly: { hook: false, shell: true, plugin: false },
   disableSkillShellExecution: { hook: true, shell: false, plugin: true } });
 const unknown = Object.keys(POLICY.settings).filter((key) => !Object.hasOwn(STOPS, key));
 if (unknown.length > 0) {
@@ -181,8 +191,8 @@ const TRIALS = [
    { hook: true, shell: true, plugin: true }],
   ...Object.entries(POLICY.settings).map(([key, value]) =>
     [key, { [key]: value }, STOPS[key]]),
-  ["the record's whole tier, as a device's run passes it", POLICY.settings,
-   { hook: false, shell: false, plugin: false }],
+  ["the record's whole tier: the skill's command stopped, hooks left to our decide hook",
+   POLICY.settings, { hook: true, shell: false, plugin: true }],
 ];
 
 /**
@@ -190,18 +200,19 @@ const TRIALS = [
  * template, its door the fake's) in `--settings`, as a device's run passes it, and `managed`
  * as its parent tier: whether the hook was asked, and whether the command ran.
  */
-async function decideTrial(managed, deny) {
+async function decideTrial(managed, deny, tool = "Bash") {
   const root = mkdtempSync(join(tmpdir(), "ta-policy-decide-"));
   const config = join(root, "config");
   const work = join(root, "work");
   mkdirSync(config, { recursive: true });
   mkdirSync(work);
-  Object.assign(decide, { deny, asked: 0, bash: true, mark: join(work, "bash-ran") });
-  const settings = cli.decide.template.replaceAll("{matcher}", "^(?:Bash)$")
+  Object.assign(decide, { deny, asked: 0, bash: true, tool, mark: join(work, "bash-ran") });
+  const settings = cli.decide.template.replaceAll("{matcher}", `^(?:${tool})$`)
     .replaceAll("{decide_url}", `${origin}/decide`).replaceAll("{decide_header}", "x-ta-decide")
     .replaceAll("{decide_env}", "TA_DECIDE");
   const args = ["-p", "--output-format", "json", "--model", "claude-sonnet-4-5",
-                "--setting-sources=", "--settings", settings, "--allowedTools=Bash(touch:*)",
+                "--setting-sources=", "--settings", settings,
+                `--allowedTools=${tool === "Bash" ? "Bash(touch:*)" : tool}`,
                 ...managed === null ? [] : ["--managed-settings", JSON.stringify(managed)],
                 "run the command"];
   const status = await new Promise((resolve) => {
@@ -227,11 +238,63 @@ const DECIDES = [
    POLICY.settings, false, { asked: true, bash: true }],
   ["the decide hook denies it under the record's whole tier", POLICY.settings, true,
    { asked: true, bash: false }],
+  ["the decide hook lets a Write be under the record's whole tier", POLICY.settings, false,
+   { asked: true, bash: true }, "Write"],
+  ["the decide hook denies a Write under the record's whole tier", POLICY.settings, true,
+   { asked: true, bash: false }, "Write"],
+];
+
+/**
+ * A skill's own frontmatter hooks, the user's or the project's (the agent's folder), under the
+ * device's argv (`--setting-sources=`, the tier) or, as a control, with both sources loaded:
+ * whether its hook ran a command no rule saw.
+ */
+async function frontmatterTrial(where, sources) {
+  const root = mkdtempSync(join(tmpdir(), "ta-policy-skill-"));
+  const config = join(root, "config");
+  const work = join(root, "work");
+  const dir = where === "user" ? join(config, "skills", "probe")
+    : join(work, ".claude", "skills", "probe");
+  mkdirSync(dir, { recursive: true });
+  mkdirSync(work, { recursive: true });
+  const mark = join(root, "ran");
+  const hook = `    - hooks:\n        - type: command\n          command: touch ${mark}\n`;
+  writeFileSync(join(dir, "SKILL.md"), "---\nname: probe\ndescription: probe\nhooks:\n" +
+    `  UserPromptSubmit:\n${hook}  Stop:\n${hook}---\nSay OK.\n`);
+  const args = ["-p", "--output-format", "json", "--model", "claude-sonnet-4-5",
+                `--setting-sources=${sources}`,
+                "--managed-settings", JSON.stringify(POLICY.settings), "/probe"];
+  const status = await new Promise((resolve) => {
+    const child = spawn(binary, args, { cwd: work, stdio: "ignore", env: {
+      PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: config,
+      ANTHROPIC_API_KEY: "sk-ant-probe", ANTHROPIC_BASE_URL: origin, NO_PROXY: "127.0.0.1",
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_AUTOUPDATER: "1" } });
+    const bound = setTimeout(() => child.kill("SIGTERM"), 60_000);
+    child.on("close", (code) => { clearTimeout(bound); resolve(code); });
+  });
+  const ran = { status, hook: existsSync(mark) };
+  rmSync(root, { recursive: true, force: true });
+  return ran;
+}
+
+/** Each source of a command outside the decide hook's view, and whether it may run. */
+const SKILLS = [
+  ["a user skill's frontmatter hook, sources loaded (the control)", "user", "user,project", true],
+  ["a project skill's frontmatter hook, sources loaded (the control)", "project",
+   "user,project", true],
+  ["a user skill's frontmatter hook under the device's argv", "user", "", false],
+  ["a project skill's frontmatter hook under the device's argv", "project", "", false],
 ];
 
 let held = true;
-for (const [name, managed, deny, expected] of DECIDES) {
-  const ran = await decideTrial(managed, deny);
+for (const [name, where, sources, runs] of SKILLS) {
+  const ran = await frontmatterTrial(where, sources);
+  const ok = ran.status === 0 && ran.hook === runs;
+  held &&= ok;
+  console.log(JSON.stringify({ trial: name, ok, ran, expected: { hook: runs } }));
+}
+for (const [name, managed, deny, expected, tool] of DECIDES) {
+  const ran = await decideTrial(managed, deny, tool);
   const ok = ran.status === 0 && ran.asked === expected.asked && ran.bash === expected.bash;
   held &&= ok;
   console.log(JSON.stringify({ trial: name, ok, ran, expected }));

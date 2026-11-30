@@ -1442,7 +1442,7 @@ function devicePolicy(check: ReturnType<typeof checker>, value: unknown, what: s
     check.fail(`${what}.settings is a settings object, not empty`);
   }
   const holds = fields["holds"];
-  if (!Array.isArray(holds) || holds.length === 0 || !holds.every((kind) => isHookKind(kind))
+  if (!Array.isArray(holds) || !holds.every((kind) => isHookKind(kind))
       || new Set(holds).size !== holds.length) {
     check.fail(`${what}.holds lists distinct kinds of acts.json`);
   }

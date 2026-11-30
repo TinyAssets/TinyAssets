@@ -519,7 +519,7 @@ describe("on a computer with a keychain", () => {
     assert.match(main, new RegExp(`Paired as ${NAME}\\.`));
     // The app says the rules here are files on this computer, which its agents may change.
     assert.match(main, /the rule and hook files they use are files on this computer/);
-    assert.match(main, /Here your rules hold on file writes and shell commands/);
+    assert.match(main, /Rules on shell commands can't be held here yet, so runs they govern go/);
     // RFC 8628 §3.5: the first poll waits its interval, and a `slow_down` adds 5 s to it.
     const [first, second] = await poll.polls();
     assert.ok(first - askedAt >= 5_000, `the first poll waited ${first - askedAt} ms`);

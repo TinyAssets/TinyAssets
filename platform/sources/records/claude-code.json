@@ -312,12 +312,9 @@
           "policy": {
             "flag": "--managed-settings",
             "settings": {
-              "allowManagedHooksOnly": true,
               "disableSkillShellExecution": true
             },
-            "holds": [
-              "shell"
-            ],
+            "holds": [],
             "admin_sources": {
               "darwin": [
                 "/Library/Application Support/ClaudeCode/managed-settings.json",
@@ -403,12 +400,9 @@
         "policy": {
           "flag": "--managed-settings",
           "settings": {
-            "allowManagedHooksOnly": true,
             "disableSkillShellExecution": true
           },
-          "holds": [
-            "shell"
-          ],
+          "holds": [],
           "admin_sources": {
             "darwin": [
               "/Library/Application Support/ClaudeCode/managed-settings.json",
