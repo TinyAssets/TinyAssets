@@ -88,7 +88,9 @@ import { policyDigest } from "../../contract/src/policy-document";
 import type { Policy } from "./policy";
 import { agentId, codePoints, utf8Bytes } from "../../contract/src/text";
 import { type Call, type LiveSession, type ObjectReads, proven } from "./door";
+import { clientGone } from "./client-gone";
 import type { Keys } from "./keys";
+import type { Notices } from "./notices";
 import type { Launcher } from "./launch";
 import { clock } from "./clock";
 
@@ -646,7 +648,9 @@ export interface GrantsDoorNeeds extends Pick<ObjectReads, "storage"> {
   };
   readonly registrations: { endClient(client: string): void };
   readonly launcher: Pick<Launcher, "clientRevoked" | "endClient">;
+  readonly notices: Pick<Notices, "forgetSandbox">;
 }
+
 
 /**
  * A grant change ends what its client set going: its agents' open wakes and
@@ -660,16 +664,16 @@ function endClient(o: GrantsDoorNeeds, client: string): void {
 }
 
 /**
- * In the revoke's transaction, what goes with a revoked client: the key it is, revoked, with
- * that key's agent (`Ledger.removeKeyAgents`); its sandbox's sign-ins as its runner reported
- * them, and the sign-ins the owner started there, ended (`Launcher.clientRevoked`; a change of
- * its grant keeps them: the client and its sandbox's logins remain); and
- * revoked rows past their bound forgotten, keys with them.
+ * In the revoke's transaction, what goes with a revoked client: what goes with it wherever it
+ * is revoked (`clientGone`); its sandbox's sign-ins as its runner reported them, and the
+ * sign-ins the owner started there, ended, the owner told (`Launcher.clientRevoked`; a change
+ * of its grant keeps them: the client and its sandbox's logins remain), after its sandbox's
+ * notices went, as that notice names the sandbox too; and revoked rows past their bound
+ * forgotten, keys with them.
  */
 function revokedWith(o: GrantsDoorNeeds, client: string): void {
-  o.keys.revoked(client, Math.floor(clock()));
+  clientGone(o, client, clock());
   o.launcher.clientRevoked(client);
-  o.ledger.removeKeyAgents(client, clock());
   evictRevoked(o);
 }
 

@@ -299,6 +299,28 @@ describe("a restore", () => {
     expect(JSON.stringify([begun, ...answers])).not.toContain(PLAIN);
   });
 
+  it("lets go of each fenced client's sandbox's notices the generation brought back, as the " +
+     "owner's own revoke does, and keeps the owner's own", async () => {
+    const o = await owner();
+    await shaped(o);
+    const clients = (await sqlIn(o.stub, "SELECT client FROM outside_clients"))
+      .map((row) => row["client"] as string);
+    expect(clients).toHaveLength(1);
+    for (const sandbox of [`${clients[0]}'s sandbox`, "Your sandbox"]) {
+      await sqlIn(o.stub, "INSERT INTO owner_notices (at, type, detail) VALUES (1, " +
+                  "'sync_unnamed', ?)", `${sandbox}: files or folders in it have names that are ` +
+                  "not UTF-8.");
+    }
+    const gen = await generate(o.stub);
+    const [space] = await sqlIn(o.stub, "SELECT ns FROM file_space");
+    const stub = await lose(o);
+    await stub.restoreBegin(platform(o.name), { namespace: space!["ns"] as string, gen: gen.gen });
+    await stepped(stub, o.name);
+    expect(await sqlIn(stub, "SELECT detail FROM owner_notices WHERE type = 'sync_unnamed'"))
+      .toEqual([{ detail: "Your sandbox: files or folders in it have names that are not " +
+                          "UTF-8." }]);
+  });
+
   it("fences what the backup never held: clients, keys, grants, inbound routes, connections; " +
      "and gives no allocator's value again", async () => {
     const { o, gen, ns } = await source();

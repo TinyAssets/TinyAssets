@@ -528,3 +528,37 @@ describe("the commands an agent's own definition starts", () => {
       .sort()).toEqual(["main", `main (in ${MUSE.client}'s sandbox)`]);
   });
 });
+
+describe("a revoked client's sandbox", () => {
+  it("takes every notice of it with the revoke, states and events alike, and leaves the " +
+     "owner's own and another client's", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", { engine: "auto", scopes: [] });
+    const client = await fullClient(r);
+    // A state of its sandbox, told by its run: no sign-in known there, no key let, it waits.
+    const waiting = await clientRun(r, client, "c-0");
+    expect(waiting).toMatchObject({ state: "waiting", code: PLACE_WAITING });
+    // An event of its sandbox, and notices of the owner's own sandbox, of another client's,
+    // and of the client's card, which names no sandbox.
+    const other = "b".repeat(64);
+    const card = `a held call of ${MUSE.client} was let go to make room`;
+    for (const [type, detail] of [
+      ["signin_lapsed", `claude-code: sign in again inside ${MUSE.client}'s sandbox`],
+      ["sync_unnamed", "Your sandbox: files or folders in it have names that are not UTF-8."],
+      ["sync_unnamed", `${other}'s sandbox: files or folders in it have names that are not ` +
+                       "UTF-8."],
+      ["held_request_evicted", card],
+    ] as const) {
+      await r.sql("INSERT INTO owner_notices (at, type, detail) VALUES (1, ?, ?)", type, detail);
+    }
+    const kept = async () => (await r.stub.noticeList(r.bind())).notices
+      .filter(({ type }) => type !== "model_chosen")
+      .map(({ type, detail }) => [type, detail.split(":")[0]]).sort();
+    expect((await kept()).filter(([type]) => type === PLACE_WAITING))
+      .toEqual([[PLACE_WAITING, `main (attended, in ${MUSE.client}'s sandbox)`]]);
+    await r.stub.grantRevoke(r.bind(), { client: MUSE.client });
+    expect(await kept()).toEqual([["held_request_evicted", card],
+                                  ["sync_unnamed", "Your sandbox"],
+                                  ["sync_unnamed", `${other}'s sandbox`]]);
+  });
+});
