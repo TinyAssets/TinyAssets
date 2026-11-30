@@ -218,17 +218,20 @@ into the core, and the device runs them before each start, as the sandbox does.
   (managed settings, a root-owned engines folder), offered once by the app:
   `untangle/device-install`. Moved by the founder's answer below, and owed on the next line
   (`untangle/device-managed-settings`).
-- [ ] The administrator's install, carved out of `untangle/device-install`: managed policy
+- [x] The administrator's install, carved out of `untangle/device-install`: managed policy
   settings on the device, root-owned so no agent of the user's writes them, asked for once by
   the app with the system's own prompt, so `allowManagedHooksOnly`,
   `disableSkillShellExecution` and `strictPluginOnlyCustomization` hold there, and the device
   placement's `holds` takes `shell` too; and the engines (each CLI under `engines/`) and the
   Node the hooks run on installed under a root-owned path, so no agent's shell changes them
   for a later start (§3's limit): `untangle/device-managed-settings`, the next device lane,
-  ahead of `untangle/device-sync`. The policy-only switches are delivered there by the per-process
-  policy tier, with no admin install (`device-managed-settings.md`); the root-owned files,
-  the desktop app's own among them (its runner, which writes the hook program and checks its
-  digest), move to `untangle/device-root-install`.
+  ahead of `untangle/device-sync`. Done in `device-managed-settings.md` (#5892) for the policy
+  switches and `shell`, held by the per-process policy tier with no admin install; the
+  root-owned files are owed on the next line.
+- [ ] The engines (each CLI under `engines/`), the Node the hooks run on, and the desktop app's
+  own files (its runner among them, which writes the hook program and checks its digest)
+  installed under a root-owned path by one OS prompt, so no agent's shell changes them for a
+  later start (§3's limit): `untangle/device-root-install`.
 
   The founder, 2026-11-30, on #5890 (issuecomment-7271528469): "If admin install is needed then
   move it up".
