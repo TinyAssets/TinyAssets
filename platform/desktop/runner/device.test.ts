@@ -16,7 +16,7 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { LINK_VERSION } from "../../contract/src/device.ts";
+import { type InstallState, LINK_VERSION } from "../../contract/src/device.ts";
 import {
   DEVICE_HEADER, EGRESS_ORIGIN, RUN_HEADER, RUNNER_HEADER, runUrls, sandboxEnv, SYNC_HEADER,
 } from "../../contract/src/egress.ts";
@@ -206,11 +206,15 @@ ${then}
   chmodSync(bin, 0o755);
 }
 
-/** The runner, its asks for a fresh link counted. */
-async function runner(): Promise<{ device: DeviceRunner; reattached: () => number }> {
+/**
+ * The runner, its asks for a fresh link counted, started from an install its host proved
+ * (`install`, `proven` unless a test says otherwise).
+ */
+async function runner(install: InstallState = "proven"):
+    Promise<{ device: DeviceRunner; reattached: () => number }> {
   let reattached = 0;
   const device = await DeviceRunner.open({ layout, key: KEY, fetch: fetchHere, program: PROGRAM,
-                                           reattach: () => { reattached += 1; } });
+                                           reattach: () => { reattached += 1; }, install });
   return { device, reattached: () => reattached };
 }
 
@@ -243,6 +247,22 @@ async function closed(device: DeviceRunner): Promise<void> {
 }
 
 describe("this computer's runner", () => {
+  it.each(["missing", "tampered", "unprotected"] as const)(
+    "names no engine's tier from an install that is %s, so it holds no rule kind", async (state) => {
+      // Claude Code signed in on a Pro plan, no admin source here: its tier would hold.
+      install("claude-code");
+      const proven = await runner("proven");
+      await proven.device.frame({ v: LINK_VERSION, type: "signin-check", epoch: 1 });
+      expect(JSON.parse(took.filter((call) => call.path === "/device/report").at(-1)!.body))
+        .toMatchObject({ parent_tier: ["claude-code"], install: "proven" });
+      await closed(proven.device);
+      const unproven = await runner(state);
+      await unproven.device.frame({ v: LINK_VERSION, type: "signin-check", epoch: 2 });
+      expect(JSON.parse(took.filter((call) => call.path === "/device/report").at(-1)!.body))
+        .toMatchObject({ parent_tier: [], install: state });
+      await closed(unproven.device);
+    });
+
   it("answers a check once with its report: its capacity, sign-ins and live runs", async () => {
     const { device } = await runner();
     await device.frame({ v: LINK_VERSION, type: "signin-check", epoch: 3 });
@@ -255,7 +275,7 @@ describe("this computer's runner", () => {
     const signing = [...served().values()].filter((rec) => rec.cli.login !== undefined);
     // Claude Code isn't installed here, so its sign-in can't be read: its tier isn't held.
     expect(report).toEqual({ epoch: 3, capacity: 1000, runs: [], installed: [], hooks: true,
-                             parent_tier: [],
+                             parent_tier: [], install: "proven",
                              signins: signing.map((rec) => ({ engine: rec.id,
                                                               signed_in: false })) });
     // An engine installed is reported installed, at the next check.

@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld("tinyassets", {
   pair: () => ipcRenderer.invoke("desktop:pair"),
   cancelPairing: () => ipcRenderer.invoke("desktop:cancel-pairing"),
   unpair: () => ipcRenderer.invoke("desktop:unpair"),
+  install: () => ipcRenderer.invoke("desktop:install"),
   onChanged: (callback) => {
     ipcRenderer.removeAllListeners("desktop:changed");
     ipcRenderer.on("desktop:changed", () => callback());

@@ -10,13 +10,16 @@
  *   polls the doors' `DEVICE_TOKEN_PATH` at `interval`, slower by `SLOW_DOWN_S` at each
  *   `slow_down` and twice as slow at each poll that gets no answer in `POLL_TIMEOUT_S`
  *   (§3.5), until it is handed the device's key, or the owner refuses, or the code lapses.
- * - **The key** is kept only in the operating system's keychain (`keychain.ts`), as the
- *   sign-in is: a computer with none cannot be paired, since a key it could not keep would
- *   leave a paired computer behind at every quit. One the keychain refuses to seal now is held
- *   in memory, and sealed again each time the link attaches, until it holds.
- * - **The link** (`link.ts`) opens with the key, whether the owner is signed in or not: a
- *   sign-in that lapses does not stop what the computer runs. When the doors say the key
- *   opens nothing, the app forgets it and says so.
+ * - **The key** is kept where its store keeps it (`store.ts`): by the protected install's
+ *   helper, root's alone, where one runs; else only in the operating system's keychain
+ *   (`keychain.ts`), as the sign-in is: a computer with neither cannot be paired, since a key
+ *   it could not keep would leave a paired computer behind at every quit. One the keychain
+ *   refuses to seal now is held in memory, and sealed again each time the link attaches, until
+ *   it holds.
+ * - **The link** opens with the key, whether the owner is signed in or not: a sign-in that
+ *   lapses does not stop what the computer runs. The app holds it where the keychain keeps
+ *   the key (`link.ts`); the helper's runner holds it where the helper does. When the doors
+ *   say the key opens nothing, the app forgets it and says so.
  * - **Whose it is.** A pairing is shown, and unpaired, only under the account it is one of:
  *   at each new sign-in (and the kept one at the start), the app reads that account's
  *   computers (`devices`, the owner's object: strongly consistent) before it shows the pairing
@@ -37,10 +40,11 @@ import { net, shell } from "electron";
 import { DEVICE_TOKEN_PATH, PAIR_STATES, SLOW_DOWN_S } from "../../contract/src/device.ts";
 import { ORIGIN } from "../../contract/src/identity.ts";
 import { KEY_NAME_MAX } from "../../contract/src/limits.ts";
+import type { InstallState } from "../../contract/src/device.ts";
 import { type Owner, Refused } from "./account.ts";
-import { keychain, Kept } from "./keychain.ts";
-import { Link, type LinkState } from "./link.ts";
+import type { Link, LinkState } from "./link.ts";
 import { json } from "./signin.ts";
+import type { Device, DeviceStore, LinkView } from "./store.ts";
 
 /** A pairing that did not finish, in words the window shows as they are. */
 export class PairingFailed extends Error {
@@ -61,15 +65,6 @@ export const NOT_THIS_ACCOUNT = "This computer's pairing is not one of this acco
 /** A poll with no answer this long is RFC 8628 §3.5's connection timeout. */
 const POLL_TIMEOUT_S = 30;
 
-/** The device's key as its poll was answered once, and when, kept whole in the keychain. */
-interface Device {
-  readonly device_key: string;
-  readonly device_id: string;
-  readonly name: string;
-  /** When the app was handed the key, in ms: the doors' directory lags it (`link.ts`). */
-  readonly claimed_at: number;
-}
-
 /** The pairing's ask, as the doors answer it (`doors/src/device.ts` `pairDevice`). */
 interface Asked {
   readonly device_code: string;
@@ -87,7 +82,9 @@ export type PairingView =
   | { readonly state: "paired"; readonly name: string; readonly kept: boolean;
       readonly link: LinkState;
       /** Whether the account signed in is known to have this computer: its Unpair is shown. */
-      readonly mine: boolean };
+      readonly mine: boolean;
+      /** Where its protected install stands (`InstallState`): only `proven` holds rules. */
+      readonly install: InstallState };
 
 /** The systems the doors name (`DEVICE_OSES`), by Node's name for them. */
 const SYSTEMS: Readonly<Record<string, string>> = Object.freeze({
@@ -99,18 +96,6 @@ function isDevice(value: unknown): value is Omit<Device, "claimed_at"> {
   const given = value as Partial<Device> | null;
   return typeof given?.device_key === "string" && typeof given.device_id === "string"
     && typeof given.name === "string";
-}
-
-/** A kept seal's device, or null when it is not one: unreadable, as a seal cut short is. */
-function sealed(text: string): Device | null {
-  let value: unknown;
-  try {
-    value = JSON.parse(text);
-  } catch {
-    return null;
-  }
-  return isDevice(value) && typeof (value as Partial<Device>).claimed_at === "number"
-    ? value as Device : null;
 }
 
 /** An address the doors answered, only if it is on the doors' own origin. */
@@ -125,7 +110,7 @@ function onDoors(address: string): URL {
 /** This computer while it is paired: its key, its link, and whether the key is sealed. */
 interface Paired {
   readonly device: Device;
-  readonly link: Link;
+  readonly link: LinkView;
   /** Whether the key is sealed in the keychain, or held in memory alone. */
   sealed: boolean;
   /** The sign-in (`Owner.signIns`) whose account has this computer, once read; else null. */
@@ -135,21 +120,21 @@ interface Paired {
 const LAPSED = "The code lapsed before it was approved. Pair again.";
 
 export class Pairing extends EventEmitter<{ changed: [] }> {
-  /** Whether this computer has a keychain to keep a device key in. */
+  /** Whether this computer has a keychain, or a helper, to keep a device key in. */
   readonly keychain: boolean;
   readonly #owner: Owner;
-  readonly #kept: Kept;
+  readonly #store: DeviceStore;
   #paired: Paired | null = null;
   #asked: Asked | null = null;
   #cancel: AbortController | null = null;
   /** Why the app is unpaired though nobody acted: an unreadable seal, or a removal. */
   #said: string | null;
 
-  private constructor(owner: Owner, file: string, keychain: boolean, device: Device | null,
+  private constructor(owner: Owner, store: DeviceStore, keychain: boolean, device: Device | null,
                       said: string | null) {
     super();
     this.#owner = owner;
-    this.#kept = new Kept(file);
+    this.#store = store;
     this.keychain = keychain;
     this.#said = said;
     if (device !== null) {
@@ -157,21 +142,20 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
     }
   }
 
-  /** This computer's pairing kept at `file`, its link opened if it is paired. */
-  static async open(file: string, owner: Owner): Promise<Pairing> {
-    if (!await keychain()) {
-      return new Pairing(owner, file, false, null, null);
+  /** This computer's pairing kept in `store`, its link opened if it is paired. */
+  static async open(store: DeviceStore, owner: Owner): Promise<Pairing> {
+    if (!await store.can()) {
+      return new Pairing(owner, store, false, null, null);
     }
-    const opened = await new Kept(file).open();
-    if (opened.kind === "none") {
-      return new Pairing(owner, file, true, null, null);
-    }
-    const device = opened.kind === "kept" ? sealed(opened.secret) : null;
+    const device = await store.open();
     if (device === null) {
-      await new Kept(file).forget();
-      return new Pairing(owner, file, true, null, FORGOTTEN);
+      return new Pairing(owner, store, true, null, null);
     }
-    return new Pairing(owner, file, true, device, null);
+    if (device === "unreadable") {
+      await store.forget();
+      return new Pairing(owner, store, true, null, FORGOTTEN);
+    }
+    return new Pairing(owner, store, true, device, null);
   }
 
   /**
@@ -190,7 +174,8 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
     if (this.#paired !== null) {
       const { device, link, sealed: kept, mine } = this.#paired;
       return { state: "paired", name: device.name, kept, link: link.state,
-               mine: mine !== null && mine === this.#owner.signIns };
+               mine: mine !== null && mine === this.#owner.signIns,
+               install: this.#store.install() };
     }
     if (this.#asked !== null) {
       return { state: "pairing", user_code: this.#asked.user_code,
@@ -200,16 +185,18 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
   }
 
   /**
-   * The device's key, while this computer is paired: handed by message to the device runner
-   * alone (`runner-host.ts`), never to a window, an environment or an argument.
+   * The device's key, while this computer is paired and the app keeps it: handed by message
+   * to the app's device runner alone (`runner-host.ts`), never to a window, an environment or
+   * an argument. Where the helper keeps it, the app has none, and its runner is the helper's.
    */
   get key(): string | null {
-    return this.#paired?.device.device_key ?? null;
+    const key = this.#paired?.device.device_key;
+    return key === undefined || key === "" ? null : key;
   }
 
-  /** The link, while this computer is paired: the device runner's way to its frames. */
+  /** The app's own link, while it holds one: its device runner's way to its frames. */
   get link(): Link | null {
-    return this.#paired?.link ?? null;
+    return this.key === null ? null : this.#paired!.link as Link;
   }
 
   /**
@@ -244,7 +231,7 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
                               `${asked.user_code} there.`);
       }
       const device = await this.#poll(asked, cancel.signal);
-      this.#attach(device, await this.#kept.keep(JSON.stringify(device)), signIn);
+      this.#attach(device, await this.#store.keep(device), signIn);
     } catch (error) {
       throw cancel.signal.aborted ? new PairingFailed("The pairing was cancelled.") : error;
     } finally {
@@ -352,8 +339,7 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
    * the sign-in whose account is known to have it.
    */
   #attach(device: Device, sealed: boolean, mine: number | null): void {
-    const paired: Paired = { device, link: new Link(device.device_key, device.claimed_at),
-                             sealed, mine };
+    const paired: Paired = { device, link: this.#store.link(device), sealed, mine };
     this.#paired = paired;
     paired.link.on("state", (state) => {
       if (state.kind === "revoked") {
@@ -361,13 +347,12 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
         return;
       }
       if (state.kind === "online" && !paired.sealed) {
-        void this.#kept.keep(JSON.stringify(device)).then(async (kept) => {
+        void this.#store.keep(device).then(async (kept) => {
           // Unpaired, or paired again, while the keychain sealed it: the file is put back to
           // what is held now, so no forgotten key outlives its Unpair there.
           if (this.#paired !== paired) {
             const now = this.#paired;
-            await (now === null ? this.#kept.forget()
-              : this.#kept.keep(JSON.stringify(now.device)));
+            await (now === null ? this.#store.forget() : this.#store.keep(now.device));
             return;
           }
           paired.sealed = kept;
@@ -382,7 +367,7 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
     this.#paired?.link.close();
     this.#paired = null;
     this.#said = said;
-    await this.#kept.forget();
+    await this.#store.forget();
     this.emit("changed");
   }
 }

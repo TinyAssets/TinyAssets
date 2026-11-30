@@ -1227,6 +1227,16 @@ const SYSTEMS = Object.freeze({ macos: w`macOS`, windows: w`Windows`, linux: w`L
  * only the computer in front of them (RFC 8628 §5.4). `arg` is the code the desktop app's link
  * carries, which picks its pairing out.
  */
+/**
+ * Why a computer holds none of your rules, by where its protected install stands (the device's
+ * report, `InstallState`): only a proven protected copy holds them.
+ */
+const INSTALL_SAID = Object.freeze({
+  missing: w`Its protected copy of TinyAssets isn't installed: the desktop app offers it.`,
+  tampered: w`Its protected copy of TinyAssets was changed after it was installed.`,
+  unprotected: w`It lets any program of its user's read TinyAssets' memory (ptrace scope 0).`,
+});
+
 async function devices(arg = null) {
   const turn = turnOf("devices", arg);
   const { devices: paired, pairings } = await call("devices");
@@ -1264,6 +1274,9 @@ async function devices(arg = null) {
                ? w`must pair again: your account was restored, which signed it out`
                : d.present ? w`on now`
                  : d.seen_at === null ? w`not seen yet` : w`last seen ${when(d.seen_at)}`), w` `,
+             d.install !== null && d.install !== "proven"
+               ? h("small", {}, [INSTALL_SAID[d.install] ?? INSTALL_SAID.missing,
+                                 w` So runs with rules or hooks go to your sandbox. `]) : null,
              confirmed(w`Remove`, [w`Remove ${d.name}? What it is running now stops, and it `,
                          w`must pair again to come back.`], w`Remove it`, async () => {
                await call("devices/revoke", { device_id: d.device_id });

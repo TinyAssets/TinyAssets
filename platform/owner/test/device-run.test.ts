@@ -446,10 +446,21 @@ describe("what a device takes, as its report says", () => {
     expect(launched(link)).toEqual([]);
   });
 
-  for (const [where, tier, held] of [
+  for (const [where, tier, held, install] of [
     ["to the computer, whose policy tier holds there (the tier holds shell: " +
-     "`device-shell-hold.md`)", ["claude-code"], true],
-    ["to the sandbox, off a computer whose own policy source sets the tier aside", [], false],
+     "`device-shell-hold.md`)", ["claude-code"], true, "proven"],
+    ["to the sandbox, off a computer whose own policy source sets the tier aside", [], false,
+     "proven"],
+    // Its tier reported held, but its protected install not proven: the object holds it to
+    // none on its own (`device-root-install.md` §6).
+    ["to the sandbox, off a computer with no protected install", ["claude-code"], false,
+     "missing"],
+    ["to the sandbox, off a computer whose protected install was changed", ["claude-code"],
+     false, "tampered"],
+    ["to the sandbox, off a computer whose runner other programs could read", ["claude-code"],
+     false, "unprotected"],
+    ["to the sandbox, off a computer from before the protected install, which names none",
+     ["claude-code"], false, undefined],
   ] as const) {
     it(`sends a run whose owner's rules deny shell commands ${where}`, async () => {
       const r = await gated();
@@ -460,7 +471,9 @@ describe("what a device takes, as its report says", () => {
       const device = await paired(r);
       const link = await attach(r, device);
       await report(r, device, link, { installed: [...served().keys()], hooks: true,
-                                      parent_tier: tier });
+                                      parent_tier: tier,
+                                      ...install === undefined ? {} : { install } },
+                   install === undefined);
       const run = await submit(r, "main");
       expect(run).toMatchObject({ place: held ? `device:${device}` : "sandbox",
                                   engine: "claude-code" });
