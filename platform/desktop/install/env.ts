@@ -8,8 +8,9 @@
  *
  * - **the entry** (`installer.sh`) starts the installer's Node on a clean environment, and the
  *   installer refuses any variable that entry never sets (`carried`);
- * - **every spawn** of the install and the helper takes `rootEnv`, never `process.env` (the
- *   desktop guard `root-env.test.ts` holds that).
+ * - **every spawn** of the install and the helper takes `rootEnv`, never `process.env`. This
+ *   module is the one place on that side that reads `process.env`, and only by name; the
+ *   desktop guard `root-env.test.ts` holds both.
  *
  * Of the caller's, only who asked and the network's way out pass: the proxy and its
  * certificates change nothing installed, since each download is checked against its pin.
@@ -32,8 +33,13 @@ export const ENTRY_ENV = Object.freeze(["PATH", "HOME", "LANG", "SUDO_UID", "PKE
                                         "ELECTRON_RUN_AS_NODE", ...NETWORK_ENV]);
 
 /** The variables of `env` the entry never sets, by name (never their values). */
-export function carried(env: NodeJS.ProcessEnv): string[] {
+export function carried(env: NodeJS.ProcessEnv = process.env): string[] {
   return Object.keys(env).filter((name) => !ENTRY_ENV.includes(name)).sort();
+}
+
+/** Who asked for the install, as root's own prompt says it: sudo's `SUDO_UID`, then polkit's. */
+export function askedBy(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  return env["SUDO_UID"] ?? env["PKEXEC_UID"];
 }
 
 /**

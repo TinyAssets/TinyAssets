@@ -19,6 +19,23 @@ function rootSources(): Map<string, string> {
     .map((name) => [`${dir}/${name}`, readFileSync(join(DESKTOP, dir, name), "utf8")] as const)));
 }
 
+/**
+ * Its code alone: comments blanked, their lines kept, so a word in one is never counted. A `//`
+ * opens a comment only at a line's start or after a space, so a URL's never hides code after it.
+ */
+const code = (text: string) => text
+  .replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, ""))
+  .replace(/(^|\s)\/\/.*$/gm, "$1");
+
+/**
+ * Each line of `text` that reads `process.env` outside `install/env.ts`, the one place that
+ * picks from it by name: an `env` built from it anywhere else, spread or read, and passed by
+ * any name (`{ env }` included), would carry the caller's environment to root.
+ */
+export function envReads(text: string): number[] {
+  return code(text).split("\n").flatMap((line, at) => /process\.env/.test(line) ? [at + 1] : []);
+}
+
 /** A process start: `child_process`'s, by any of its names. */
 const START = /\b(spawn|spawnSync|execFile|execFileSync|exec|execSync|fork)\(/g;
 
@@ -54,7 +71,20 @@ describe("the processes the protected install starts as root", () => {
     expect([...rootSources().values()].join("").match(START)?.length).toBeGreaterThanOrEqual(5);
   });
 
+  it("read process.env only in env.ts, by name", () => {
+    const found = [...rootSources()].filter(([path]) => path !== "install/env.ts")
+      .flatMap(([path, text]) => envReads(text).map((line) => `${path} line ${line}`));
+    expect(found).toEqual([]);
+  });
+
   it("see each unfit form", () => {
+    // The shorthand passes its start, so the read that built it is what fails.
+    const shorthand = 'const env = { ...process.env, A: "1" };\nspawnSync("npm", ci, { env });';
+    expect(unfitStarts(shorthand)).toEqual([]);
+    expect(envReads(shorthand)).toEqual([1]);
+    expect(envReads('const uid = process.env["SUDO_UID"];')).toEqual([1]);
+    expect(envReads("// never process.env\n/* nor process.env */")).toEqual([]);
+    expect(envReads('/* one\n two */ fetch("https://x"); const e = process.env;')).toEqual([2]);
     expect(unfitStarts('spawnSync("tar", ["-x"], { stdio: "inherit" });')).toHaveLength(1);
     expect(unfitStarts('spawn("systemctl", args);')).toHaveLength(1);
     expect(unfitStarts('spawnSync("npm", ci, { cwd, env: process.env });')).toHaveLength(1);

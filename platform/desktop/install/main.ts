@@ -23,7 +23,7 @@ import { fileURLToPath } from "node:url";
 import { served } from "../../sources/src/served.ts";
 
 import { HELPER_STATE } from "../helper/paths.ts";
-import { carried } from "./env.ts";
+import { askedBy, carried } from "./env.ts";
 import { install } from "./install.ts";
 import { INSTALL_ROOT } from "./proof.ts";
 import { withFetchedNode } from "./runtime.ts";
@@ -34,7 +34,7 @@ const flag = (name: string): string | undefined => {
   return at >= 0 ? args[at + 1] : undefined;
 };
 
-const handed = carried(process.env);
+const handed = carried();
 if (handed.length > 0) {
   console.error(`the installer runs only on the clean environment out/installer.sh gives it, ${
     ""}and was handed ${handed.join(", ")}: run it by that entry, with plain sudo`);
@@ -44,8 +44,7 @@ if (process.getuid?.() !== 0) {
   console.error("the protected install is root's to write: run out/installer.sh with sudo");
   process.exit(1);
 }
-// sudo's own `SUDO_UID` first, then polkit's.
-const uid = Number(flag("--uid") ?? process.env["SUDO_UID"] ?? process.env["PKEXEC_UID"]);
+const uid = Number(flag("--uid") ?? askedBy());
 if (!Number.isInteger(uid) || uid <= 0) {
   console.error("say whose install this is: --uid, or run it by sudo or pkexec as that user");
   process.exit(1);
