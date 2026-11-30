@@ -289,6 +289,8 @@ stacked.**
      daemon and the `.pkg`; notarizing them; and `SMAppService`, which needs a signed app with a
      Team ID. The rest is built and tested in dev mode: the install root, the start proof and
      the helper's protocol.
+   - Researched again after slice 1's review: a dev path first, without the certificates, and
+     its order after §12 and §13 (§14).
 3. **Windows** goes with `untangle/device-windows`.
 
 **Owed, honestly:** until this ships, `device-hooks.md` §3's limit stands for every kind a
@@ -301,6 +303,8 @@ device holds.
   (`engines/`, `npm ci` after `lock_sha256`). Every path is root's, with no group or other
   write and no setuid or setgid bit, and `manifest.json` pins each file. The app offers it by
   `pkexec`, then restarts. Electron's own files are not in it yet: no run starts them.
+  - **A departure the review found:** the installer takes its payload from the user's app
+    copy, against §10. §13 is the design that replaces it.
 - **The proof** (`install/proof.ts`) is §6's checks plus two:
   - a link's file is pinned where it leads (an engine's entry is a link in its
     `node_modules/.bin`);
@@ -343,6 +347,229 @@ device holds.
   In every trial, the key reaches no process of the user's, and another user's connection is
   refused.
 
+## Review round 1: designs before building (Fact 14)
+
+Review 6120693968 found two shapes wrong in slice 1 as built, not only patches. These are the
+designs, researched 2026-11-30, for approval before building. (1) and (4) of that review are
+fixed in slice 1 (above).
+
+### 12. Who may say `proven`: the helper's own identity
+
+**The fault.** The helper speaks for the device with the bearer key the app was handed at
+pairing. That key was in a process of the user's (the keychain, the app) before the install, so
+any earlier copy can still post a report naming `install: proven` and a tier, and the doors
+can't tell it from the helper's (§7 said the helper *signs* the report).
+
+**The design:**
+- **A keypair made in the helper.** At its first start, the helper makes an Ed25519 keypair.
+  The private key is written root-only (`/var/lib/tinyassets/identity`, 0600 in a 0700
+  folder) and never leaves root; the helper answers its public key in `status`.
+- **The helper claims the device itself, bound to that key.** The pairing stays RFC 8628's,
+  asked by the app on the owner's token, but with two new fields: `helper_key` (the public key)
+  and, for a computer already paired, `replaces` (its device id).
+  - The owner approves it in their own session, as today. The approval page says it is the
+    protected copy, and which device it replaces.
+  - The helper, not the app, polls the token door. Each poll carries an Ed25519 signature
+    over the device code and the doors' origin, by the private key. The object checks it
+    against the pairing's `helper_key` before it hands out a key. So a process that copied the
+    device code (it passes through the app) can't claim it: only the helper can.
+  - The doors mint the bearer key as today. It reaches only the helper.
+- **The old key is revoked at the claim.** With `replaces`, the claim's unit deletes the old
+  device's row by the revoke path (its live runs settled `unknown`, its socket closed
+  `revoked`), and the doors delete its directory entry. Every copy of the old key then opens
+  nothing: no link, so no runs, ruled or not.
+- **Proven only from the helper's signature.** The helper signs each report:
+  - **what it signs:** `"ta-device-report\n" + device_id + "\n" + epoch + "\n" + sha256(body)`;
+  - **where the signature goes:** a header beside the bearer key.
+
+  The object trusts `install` and `parent_tier` only when the device's row holds a
+  `helper_key` and the signature verifies against it (Workers' `crypto.subtle` verifies
+  Ed25519 [C1]). Any other report counts as `missing` with no tier, which is the rule slice 1
+  already enforces for a report naming no state.
+
+  The bearer key alone is not enough, even though only root holds it: it crosses the network at
+  every call, so a TLS-intercepting proxy or a doors log could capture it. The private key
+  never crosses it. Replay is bounded by the epoch, since a report answers only the check of
+  its own attach.
+- **Binding to the right owner.** The pairing is asked on the owner's own token and approved
+  in their own session, as now. A process of the user's could still pair the helper to a
+  different account, by asking with that account's token and approving there. That gains it
+  nothing it lacks: it already runs as the user, and the helper then holds no key of this
+  owner's. The replaced device's owner sees it unpaired.
+- **A device paired before this ships.** Its row has no `helper_key`, so its reports count as
+  `missing`: it takes unruled runs as today, and ruled ones go to the sandbox. Installing the
+  helper makes the claim with `replaces`. Once the owner approves, the old key is revoked and
+  the app forgets its copy. Until then, nothing changes. The app no longer hands the helper a
+  device (`main.ts`'s migration and the helper's `pair` request go).
+- **What the doors and the owner change:**
+  - **Contract:**
+    - `devicePair` takes `helper_key` and `replaces`;
+    - the token poll takes `signature`;
+    - the report gains its signature header.
+  - **Owner object:** one new migration (the schema's migrations are frozen and only
+    appended), which adds
+    - `helper_key` to `devices`;
+    - `helper_key` and `replaces` to `device_pairings`;
+    - both change-log triggers re-made with the new column.
+
+    The restore's row images take the column. No data migration: a `NULL` `helper_key` is
+    "not helper-held".
+  - **Doors:** the token door passes the signature through. A claim that replaces also
+    deletes the old key's directory entry.
+  - **Owner app:** the approval names the protected copy and the device it replaces.
+- **Size:** the object and doors parts are one PR of their own (`untangle/device-helper-identity`),
+  ahead of the helper's side, so it lands with the doors ready.
+
+### 13. The installer's trust root
+
+**The fault.** Root installs what it finds in the user's app copy (the bundles, the records
+and locks, the app's own Node via `pkexec`), and then hashes it into the manifest. An unruled
+run's shell can edit that copy before the owner clicks Install, and every later start is
+`proven` (§10 said the helper never installs from a path the user's app hands it). With no
+Node on the system, `--runtime` is never passed, so Install fails.
+
+**Options weighed:**
+
+| | A signed distribution package (`.deb`/`.rpm` from our own repo) | A signed release manifest the helper checks |
+|---|---|---|
+| What checks it | apt or dnf, against a key in a root-owned keyring | the installer and then the helper, against a public key in a root-owned file |
+| Coverage | one package format and repo per family (Debian, Fedora); others none | every Linux, and the same mechanism on macOS's dev path (§14) |
+| Updates | the OS's own update | the helper's (§10's plan) |
+| New secrets and hosting | a GPG key, and an apt and a dnf repo to host | one Ed25519 key; the artifacts on GitHub Releases (the repo is public) |
+
+**Chosen: the signed release manifest**, because it is one mechanism for every Linux and the
+macOS dev path, and needs no repo hosting.
+- **A release** publishes `release.json`: for each file of the install, its path, size and
+  SHA-256:
+  - the Node runtime for each platform (from nodejs.org's own tarball, its digest pinned);
+  - the helper and runner bundles;
+  - each engine's record and lock.
+
+  CI signs it with an Ed25519 key (`release.json.sig`). Its public key is compiled into the
+  installer.
+- **The first install** is a fresh download, like any app: the user runs the installer they
+  downloaded (a small `tinyassets-install` from the release page). What it must trust is that
+  download, over TLS from GitHub, and the key in it. It never runs code from the user's app
+  copy. The app's Install button opens that page and says why, instead of running `pkexec`
+  on its own files.
+- **Fetched and checked.** The installer fetches `release.json` and its signature over TLS,
+  verifies the signature, then fetches each file into a root-owned staging folder and checks
+  its digest. It installs only what verified, and writes the public key into the install
+  (`keys/release.pub`, under the manifest like the rest). Each engine's `npm ci` runs from its
+  verified lock: npm checks every package's integrity hash in the lock. The lock's lifecycle
+  scripts run as an unprivileged system user in staging, not as root, and the tree is then
+  made root's.
+- **Later installs and updates** are the helper's: it fetches and checks the same way, with
+  the root-owned public key. An agent that tampered with the user's app copy changes nothing
+  the helper reads: the app can only ask the helper to update, never hand it a file or a
+  path. A tampered install itself (only root can write it) is repaired by a fresh download.
+- **The runtime** is the release's Node, so no system Node is needed and `--runtime` goes.
+- **The secret:** one Ed25519 signing key, made once, stored as `TA_RELEASE_SIGNING_KEY` in
+  the `production` environment, with its public half committed beside the installer. This is
+  a founder ask: making it is free, but it is a secret, so the founder makes and stores it
+  (Fact 4). If it is lost, the next release ships a new public key inside a fresh-download
+  installer.
+- **Size:** its own PR (`untangle/device-release-manifest`), after §12's.
+
+### 14. Slice 2 (macOS): a dev path the founder can install now, then the signed path
+
+The founder's device is a Mac, which after slice 1 reports `missing`. The Developer ID
+certificates aren't in hand. The question was whether a path without them can hold.
+
+**Findings:**
+- **No `.pkg` is needed for the dev path.** The first install is §13's fresh-download
+  installer, run with the admin password:
+  - from Terminal, `sudo` runs it;
+  - from the window, AppleScript's `do shell script ... with administrator privileges` runs
+    it, the macOS counterpart of `pkexec`. It still works on macOS 26, but Apple advises
+    against it in a widely distributed product [A8], so it is the dev path's alone.
+- **Gatekeeper:**
+  - It checks a quarantined download at its first open. Since macOS 15, Control-click Open no
+    longer overrides it: the user goes to Privacy & Security, clicks Open Anyway, and
+    authenticates [G1, G2].
+  - A file built locally, or fetched by a tool that sets no quarantine, never meets that
+    check [G3].
+  - Gatekeeper checks a package once, at install, and "does no further checks on the content
+    it installed" [G4].
+  - So the dev path's only Gatekeeper step is the one download, if a browser fetched it. Its
+    own fetches (Node's `fetch`) set no quarantine. Unprobed: to check on the founder's Mac.
+- **The daemon:** a legacy plist in `/Library/LaunchDaemons`, root-owned 0644, loaded with
+  `launchctl bootstrap system`. `SMAppService` needs a Team ID, so it is the signed path's
+  (§11).
+  - Background Task Management notifies the user ("Background Items Added") and lists the
+    daemon in Login Items, where they can turn it off. A daemon that is off means no helper,
+    so `missing`, which is the safe direction.
+  - Whether a legacy plist needs an approval, and how macOS 26's background-task prompt
+    treats it, is undocumented [A5]: probed at the founder's install.
+- **Not the official Node as is (a finding):** Node's macOS release is signed with
+  `get-task-allow`, `allow-dyld-environment-variables` and `disable-library-validation`
+  [N1].
+  - A debugger may attach to a process with `get-task-allow`: a non-root user after one
+    admin authorization, then for 10 hours. Without it, a hardened-runtime process is
+    protected by SIP even from debuggers [A6].
+  - So the installer re-signs the release's Node ad hoc (`codesign --force -s -
+    --options runtime`), keeping only `allow-jit`, `allow-unsigned-executable-memory` and
+    `disable-executable-page-protection`, and records the result's digest.
+  - Ad-hoc signatures run on Apple Silicon [G3]. Whether Node runs under library validation
+    with these three is unprobed: the first CI run checks it.
+- **The start proof on APFS:**
+  - **Owner and mode:** unchanged. `/Library/Application Support` is `root:admin` 0755, and
+    the proof checks owner and group or other write, not the group.
+  - **Firmlinks:** `/Library` reaches the data volume transparently, and `realpath` keeps the
+    path.
+  - **Xattrs** (`com.apple.provenance`, `com.apple.quarantine`) change neither owner, mode nor
+    bytes, so the proof ignores them [G5]. The installer removes quarantine, so launchd's
+    Gatekeeper check never stops the daemon.
+  - **ACLs (a finding):** a macOS ACL can grant write while the mode bits show none. Only an
+    owner can set one on its own file, but an inheritable ACL on a parent passes to new
+    files. So the installer strips ACLs (`chmod -R -N`), and the proof refuses any `allow`
+    entry granting a write right on the tree and its ancestors (read with `ls -led` and
+    `ls -leR`).
+  - **Linux's ptrace check becomes two:** SIP enabled (`csrutil status`), and the runtime's
+    signature holding the hardened runtime without `get-task-allow`. Otherwise the state is
+    `unprotected`.
+- **The client check by user holds on macOS:** XNU checks write permission on the socket
+  file at `connect` (`unp_connect`'s `vnode_authorize(... KAUTH_VNODE_WRITE_DATA ...)` [X1]),
+  and Apple's DTS names file permissions as a supported Unix-socket protection [A7].
+  `LOCAL_PEERTOKEN` with a code-signing check is the signed path's (Team ID) upgrade.
+- **fd 3 on macOS:** `helped.ts`'s close-on-exec check reads Linux's `/proc` and refuses
+  elsewhere. Slice 2 needs a macOS read of the flag (`lsof -p` in the helper before it starts
+  the runner, or the probe re-exec'ing a shell, as the Linux trial does).
+
+**The plan:**
+1. **The dev path first, for the founder's first hooked device run.** It uses:
+   - §13's installer and signed release;
+   - §12's helper identity;
+   - the re-signed Node;
+   - the legacy daemon;
+   - the APFS proof, with ACLs, SIP and the signature checks.
+
+   CI's root tier runs the same trials on a macOS runner: install, each tamper, a debugger's
+   attach to the runner refused, and the control (the official Node, attachable). Hosted
+   macOS runners already build the app (`desktop-chat-app.yml`), so this is no new spending.
+   The founder's install is the live check of what CI can't see: Background Task
+   Management's notice, any approval, and macOS 26's prompt (`live:`).
+2. **The signed path once the certificates exist:** a notarized `.pkg`, `SMAppService`, and
+   the client checked by Team ID (`LOCAL_PEERTOKEN`).
+3. **Never a silent fallback.** The release manifest (§13) names its signing kind for each
+   macOS file, `developer-id` or `ad-hoc`, and the install's manifest records it.
+   - A release build for macOS sets `developer-id`, and fails, rather than signing ad hoc,
+     when the identity is absent.
+   - Only a dev build's installer accepts `ad-hoc`.
+   - The window says which the install is.
+
+**Order:** §12 (the doors and owner, then the helper), §13, then slice 2's dev path, each its
+own PR from main. Without §12 and §13, a macOS install would carry both faults to a second
+system.
+
+**Owed, each its own PR from main once the design is approved:**
+
+- [ ] The helper's own identity, claimed with proof of its key and replacing the old key, and
+  `proven` trusted only from its signed report (§12): `untangle/device-helper-identity`.
+- [ ] The signed release manifest, the fresh-download installer and the helper's verified
+  updates, in place of installing from the user's app copy (§13):
+  `untangle/device-release-manifest`.
+
 ## Founder asks (each the founder's: spending, signing identities, outward acts; Fact 4)
 
 1. **macOS (no spending; membership active):** create a Developer ID Application certificate
@@ -354,7 +581,10 @@ device holds.
    monthly subscription) or an OV or EV certificate. It is the same identity
    `docs/host-actions.md`'s "Signed desktop updates" row awaits. Needed only when
    `untangle/device-windows` builds.
-3. **Linux:** none. A signed package repository is optional.
+3. **Linux and macOS's dev path (no spending):** make one Ed25519 release-signing key and store
+   it as `TA_RELEASE_SIGNING_KEY` in the `production` environment, with its public half
+   committed beside the installer (§13). The key is a secret, so making and storing it is the
+   founder's. A signed package repository is not needed.
 
 ## Sources
 
@@ -372,6 +602,35 @@ device holds.
 - [A5] Apple Platform Deployment, "Manage login items and background tasks on Mac":
   https://support.apple.com/guide/deployment/depdca572563/web (read 2026-11-30)
 - [E1] Electron, fuses: https://www.electronjs.org/docs/latest/tutorial/fuses (read 2026-11-30)
+- [A6] Apple, Debugging tool entitlement (`com.apple.security.cs.debugger`):
+  https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.cs.debugger
+  (read 2026-11-30)
+- [A7] Apple Developer Forums, "macOS 13+: Is LOCAL_PEERTOKEN a supported way to authenticate
+  AF_UNIX peers?", DTS's answer: https://developer.apple.com/forums/thread/850777 (read
+  2026-11-30)
+- [A8] Apple Developer Forums, "One-time privilege escalation in non-sandboxed apps":
+  https://developer.apple.com/forums/thread/768765 (read 2026-11-30, via search)
+- [C1] Cloudflare Workers, Web Crypto (Ed25519 sign, verify and import):
+  https://developers.cloudflare.com/workers/runtime-apis/web-crypto/ (read 2026-11-30)
+- [G1] Apple Platform Security, "Gatekeeper and runtime protection":
+  https://support.apple.com/guide/platform-support/gatekeeper-and-runtime-protection-supbb8762b42/web
+  (read 2026-11-30)
+- [G2] iDownloadBlog, macOS Sequoia's Gatekeeper change:
+  https://www.idownloadblog.com/2024/08/07/apple-macos-sequoia-gatekeeper-change-install-unsigned-apps-mac/
+  (read 2026-11-30, via search)
+- [G3] Eclectic Light, "Living with(out) notarization":
+  https://eclecticlight.co/2024/10/01/living-without-notarization/ (read 2026-11-30)
+- [G4] Apple Developer Forums, "Resolving Gatekeeper Problems":
+  https://developer.apple.com/forums/thread/706379 (read 2026-11-30)
+- [G5] Eclectic Light, "Ventura has changed app quarantine with a new xattr":
+  https://eclecticlight.co/2023/03/13/ventura-has-changed-app-quarantine-with-a-new-xattr/
+  (read 2026-11-30, via search)
+- [N1] Node.js, `tools/osx-entitlements.plist`:
+  https://raw.githubusercontent.com/nodejs/node/main/tools/osx-entitlements.plist (read
+  2026-11-30)
+- [X1] XNU, `bsd/kern/uipc_usrreq.c` `unp_connect`:
+  https://github.com/apple-oss-distributions/xnu/blob/main/bsd/kern/uipc_usrreq.c (read
+  2026-11-30)
 - [W1] Microsoft, `ALLUSERS`: https://learn.microsoft.com/en-us/windows/win32/msi/allusers
   (read 2026-11-30)
 - [W2] Microsoft, single package authoring:
