@@ -356,19 +356,29 @@ export class DeviceRun {
     await this.#held(rec, call, home, system, hook);
     let altered = false;
     const fenced = fencedPaths(rec, home, deviceSystem(), hook !== undefined);
+    const holds = async () => {
+      const reported = await this.#tier(rec);
+      return tierCovers(rec.cli.decide, this.start.credential, reported)
+        && tierCovers(rec.cli.definition.hooks, this.start.credential, reported);
+    };
+    // The fence first: who is signed in, the files' digests and their watches are its
+    // baseline, so a change from here on is a change it sees.
     const fence = new Fence([system, ...(program === null ? [] : [program]), ...fenced.paths],
                             () => {
       altered = true;
       this.cancel();
     }, undefined, fenced.signin.length === 0 ? null : {
-      paths: fenced.signin,
-      holds: async () => {
-        const reported = await this.#tier(rec);
-        return tierCovers(rec.cli.decide, this.start.credential, reported)
-          && tierCovers(rec.cli.definition.hooks, this.start.credential, reported);
-      },
-      ...(fenced.who === null ? {} : { who: fenced.who }) });
+      paths: fenced.signin, holds, ...(fenced.who === null ? {} : { who: fenced.who }) });
     try {
+      // Then the start's judgement of its tier, the one that counts (`#hookOf`'s is the fast
+      // refusal): a switch before the baseline, during the sync-in, is read here. No await
+      // stands between it and the spawn, and a change during it is the fence's.
+      if (fenced.signin.length > 0 && !await holds()) {
+        this.#refuse("device_hooks_owed");
+      }
+      if (altered || !fence.now()) {
+        this.#refuse("rules_altered");
+      }
       const code = await this.#spawn(call, home);
       if (altered || !await fence.held()) {
         this.#refuse("rules_altered");

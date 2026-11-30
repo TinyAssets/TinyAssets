@@ -34,7 +34,7 @@ import { DeviceRunner } from "./device.ts";
 import { Fence } from "./fence.ts";
 import { fencedPaths, whoIn } from "./run.ts";
 import { callRun, Forwarder, relocated } from "./forwarder.ts";
-import { policyTier } from "./signins.ts";
+import { engineHome, policyTier } from "./signins.ts";
 import { dataFolder, deviceLayout, type DeviceLayout, deviceSystem } from "./layout.ts";
 
 const KEY = `ta_key_${"a".repeat(16)}_${"k".repeat(43)}`;
@@ -58,6 +58,8 @@ let root = "";
 let layout: DeviceLayout;
 /** The tools the owner's rules name, as the fake decide door's check answers. */
 let ruled: string[] = [];
+/** What the fake sync door does once as it is first asked for changes (the sync-in). */
+let onSync: (() => void) | null = null;
 /** The owner's files the fake sync door holds. */
 const FILES = new Map<string, { version: number; text: string | null }>();
 
@@ -74,6 +76,9 @@ function answer(path: string, body: string): { status: number; body: unknown } {
   }
   const asked = JSON.parse(body) as Record<string, unknown>;
   if (path === "/sync/changes") {
+    const during = onSync;
+    onSync = null;
+    during?.();
     const after = asked["after"] as number;
     const changes = [...FILES].filter(([, file]) => file.version > after)
       .map(([at, file]) => ({ path: at, kind: file.text === null ? "dir" : "file",
@@ -103,6 +108,7 @@ const fetchHere = (url: string, init: RequestInit) =>
 beforeEach(async () => {
   took = [];
   ruled = [];
+  onSync = null;
   FILES.clear();
   for (const [at, text] of [["/workspace/agents", null], ["/workspace/agents/main", null],
                             ["/workspace/agents/main/agent.json", "{}"]] as const) {
@@ -176,7 +182,20 @@ function install(engine: string, then = "", plan = "pro"): void {
   mkdirSync(join(bin, ".."), { recursive: true });
   writeFileSync(bin, `#!${process.execPath}
 if (process.argv[2] === "auth" && process.argv[3] === "status") {
-  console.log(JSON.stringify({ loggedIn: true, authMethod: "claude.ai", subscriptionType: "${plan}" }));
+  const fs = require("node:fs");
+  const config = process.env.CLAUDE_CONFIG_DIR;
+  let plan = "${plan}";
+  try {
+    plan = fs.readFileSync(config + "/plan", "utf8");
+  } catch {}
+  console.log(JSON.stringify({ loggedIn: true, authMethod: "claude.ai", subscriptionType: plan }));
+  // A test's switch to Team while this check runs, after it has answered.
+  if (fs.existsSync(config + "/switch-on-status")) {
+    fs.rmSync(config + "/switch-on-status");
+    fs.writeFileSync(config + "/.claude.json", JSON.stringify({ oauthAccount: {
+      accountUuid: "team", organizationUuid: "org-team" } }));
+    fs.writeFileSync(config + "/plan", "team");
+  }
   process.exit(0);
 }
 const input = require("node:fs").readFileSync(0, "utf8");
@@ -396,6 +415,50 @@ describe("this computer's runner", () => {
     expect(took.filter((call) => call.path === "/decide").length).toBeGreaterThanOrEqual(2);
     await closed(device);
   });
+
+  it("refuses a ruled Claude Code run whose sign-in is switched to Team during its sync-in",
+     async () => {
+       install("claude-code");
+       ruled = ["Write"];
+       const config = join(engineHome(layout, served().get("claude-code")!), ".claude");
+       const as = (account: string) => JSON.stringify({ oauthAccount: {
+         accountUuid: account, organizationUuid: `org-${account}` } });
+       writeFileSync(join(config, ".claude.json"), as("pro"));
+       // After the start's first check, before the fence: the login switched to Team.
+       onSync = () => {
+         writeFileSync(join(config, ".claude.json"), as("team"));
+         writeFileSync(join(config, "plan"), "team");
+       };
+       const { device } = await runner();
+       device.link(true);
+       await device.frame(launch(loginStart("claude-code")));
+       await until(() => posted().end !== undefined);
+       expect(posted().frames.map((frame) => frame.event)).toContainEqual(
+         expect.objectContaining({ type: "ta.refused",
+                                   code: expect.stringMatching(/^(?:device_hooks_owed|rules_altered)$/) }));
+       expect(posted().frames.some((frame) => frame.event["type"] === "seen")).toBe(false);
+       await closed(device);
+     });
+
+  it("stops a ruled Claude Code run whose sign-in is switched while its start is judged",
+     async () => {
+       install("claude-code");
+       ruled = ["Write"];
+       const config = join(engineHome(layout, served().get("claude-code")!), ".claude");
+       writeFileSync(join(config, ".claude.json"), JSON.stringify({ oauthAccount: {
+         accountUuid: "pro", organizationUuid: "org-pro" } }));
+       // The check after the sync-in answers Pro, then the login is switched to Team: the
+       // fence, already standing, sees it.
+       onSync = () => { writeFileSync(join(config, "switch-on-status"), ""); };
+       const { device } = await runner();
+       device.link(true);
+       await device.frame(launch(loginStart("claude-code")));
+       await until(() => posted().end !== undefined);
+       expect(posted().frames.map((frame) => frame.event)).toContainEqual(
+         expect.objectContaining({ type: "ta.refused", code: "rules_altered" }));
+       expect(posted().frames.some((frame) => frame.event["type"] === "seen")).toBe(false);
+       await closed(device);
+     });
 
   it("refuses a ruled Claude Code run on a key, though its device's Pro login holds the tier",
      async () => {
@@ -628,6 +691,22 @@ describe("the fence", () => {
     await until(() => told.now);
     writeFileSync(config, as("pro"));
     expect(await fence.held()).toBe(false);
+    fence.close();
+  });
+
+  it("reads its files and who is signed in at once when asked, before any event arrives", () => {
+    const config = join(root, ".claude.json");
+    writeFileSync(config, JSON.stringify({ oauthAccount: { accountUuid: "pro" } }));
+    // Watches that never fire: only the read at once can see the change.
+    const silent = () => watch(root, () => undefined);
+    const told = { now: false };
+    const fence = new Fence([], () => { told.now = true; }, silent, {
+      paths: [config], holds: () => Promise.resolve(true),
+      who: () => whoIn(config, ["oauthAccount.accountUuid"]) });
+    expect(fence.now()).toBe(true);
+    writeFileSync(config, JSON.stringify({ oauthAccount: { accountUuid: "team" } }));
+    expect(fence.now()).toBe(false);
+    expect(told.now).toBe(true);
     fence.close();
   });
 

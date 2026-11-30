@@ -237,6 +237,12 @@ Fixed:
   - A change under the same account, such as a token's refresh, is judged by the same tier
     check (`Recheck`: one `policyTier` reading, its status check run once). The run stops
     when the tier no longer covers it, as for another plan, another auth method or a key.
+  - At a run's start, the order is (review 6110755885): the fence first, then the judgement.
+    The fence's baseline is who is signed in, the files' digests and their watches. Then the
+    tier is judged once (`#hookOf`'s earlier check is only the fast refusal), so a switch
+    during the sync-in is read by that judgement. Then the fence is read at once
+    (`Fence.now`), so a change during the judgement counts even before its event arrives.
+    Then the CLI is spawned, with no await in between.
   - What is not judged: a switch away and back that both land before the runner handles one
     change event. The CLI can't arm settings in that time. Its fetch is a network request, and
     a principal change during it discards the result ("Remote settings: Cache was reset

@@ -188,6 +188,16 @@ export class Fence {
     this.#check();
   }
 
+  /**
+   * Whether the files, and who is signed in, stand as held now, read at once with no event
+   * awaited (a change whose event is still on its way counts): at a start, right before the
+   * spawn.
+   */
+  now(): boolean {
+    this.#check();
+    return this.#altered !== null;
+  }
+
   /** Whether the files stand as held now (the last check, at the CLI's exit). */
   async held(): Promise<boolean> {
     this.#check();
