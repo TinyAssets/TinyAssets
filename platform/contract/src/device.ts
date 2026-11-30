@@ -231,8 +231,10 @@ export interface DeviceReport {
   readonly installed?: readonly string[];
   readonly hooks?: boolean;
   /**
-   * The engines whose policy tier holds here (`DevicePlacement.policy`): no policy source of
-   * the machine's own sets it aside. Absent, none: a device that can't tell holds none.
+   * The engines whose policy tier holds here (`DevicePlacement.policy`), and so whose device
+   * placement holds any rule kind here: no policy source of the machine's own sets it aside,
+   * and its sign-in is one no server-managed policy reaches (`policy.signin`). Absent, none:
+   * a device that can't tell holds none.
    */
   readonly parent_tier?: readonly string[];
 }

@@ -326,16 +326,41 @@
               "darwin": [
                 "/Library/Application Support/ClaudeCode/managed-settings.json",
                 "/Library/Application Support/ClaudeCode/managed-settings.d",
-                "/Library/Managed Preferences/com.anthropic.claudecode.plist"
+                "/Library/Managed Preferences/com.anthropic.claudecode.plist",
+                "/Library/Application Support/ClaudeCode/.claude"
               ],
               "linux": [
                 "/etc/claude-code/managed-settings.json",
-                "/etc/claude-code/managed-settings.d"
+                "/etc/claude-code/managed-settings.d",
+                "/etc/claude-code/.claude"
               ]
             },
             "merge": {
               "key": "parentSettingsBehavior",
               "value": "merge"
+            },
+            "signin": {
+              "credentials": [
+                "vendor_login"
+              ],
+              "key": "subscriptionType",
+              "plans": [
+                "pro",
+                "max"
+              ],
+              "absent": [
+                "apiKeySource"
+              ],
+              "who": {
+                "file": "{home}/.claude/.claude.json",
+                "keys": [
+                  "oauthAccount.accountUuid",
+                  "oauthAccount.organizationUuid"
+                ]
+              },
+              "why": "server-managed settings are an admin source above this tier, dropping it under first-wins; 2.1.309 fetches them, at start and hourly, only for an eligible sign-in, and a claude.ai login on a plan other than team or enterprise with no API key is not one (Se: unsupported_subscription; the cache is read only when eligible, USn), so a run on the device's own claude.ai pro or max login draws none, at its start or mid-run; a key run, another plan, an unknown one or another auth method holds nothing",
+              "cite": "https://code.claude.com/docs/en/server-managed-settings",
+              "read": "2026-11-30"
             },
             "why": "probed on 2.1.309 by desktop/test/policy-probe.mjs: each switch holds per process from the parent tier, outside an SDK launch, over a user settings file that says otherwise; an admin source sets the tier aside unless it says merge",
             "cite": "https://code.claude.com/docs/en/managed-settings",
@@ -414,16 +439,41 @@
             "darwin": [
               "/Library/Application Support/ClaudeCode/managed-settings.json",
               "/Library/Application Support/ClaudeCode/managed-settings.d",
-              "/Library/Managed Preferences/com.anthropic.claudecode.plist"
+              "/Library/Managed Preferences/com.anthropic.claudecode.plist",
+              "/Library/Application Support/ClaudeCode/.claude"
             ],
             "linux": [
               "/etc/claude-code/managed-settings.json",
-              "/etc/claude-code/managed-settings.d"
+              "/etc/claude-code/managed-settings.d",
+              "/etc/claude-code/.claude"
             ]
           },
           "merge": {
             "key": "parentSettingsBehavior",
             "value": "merge"
+          },
+          "signin": {
+            "credentials": [
+              "vendor_login"
+            ],
+            "key": "subscriptionType",
+            "plans": [
+              "pro",
+              "max"
+            ],
+            "absent": [
+              "apiKeySource"
+            ],
+            "who": {
+              "file": "{home}/.claude/.claude.json",
+              "keys": [
+                "oauthAccount.accountUuid",
+                "oauthAccount.organizationUuid"
+              ]
+            },
+            "why": "server-managed settings are an admin source above this tier, dropping it under first-wins; 2.1.309 fetches them, at start and hourly, only for an eligible sign-in, and a claude.ai login on a plan other than team or enterprise with no API key is not one (Se: unsupported_subscription; the cache is read only when eligible, USn), so a run on the device's own claude.ai pro or max login draws none, at its start or mid-run; a key run, another plan, an unknown one or another auth method holds nothing",
+            "cite": "https://code.claude.com/docs/en/server-managed-settings",
+            "read": "2026-11-30"
           },
           "why": "probed on 2.1.309 by desktop/test/policy-probe.mjs: each switch holds per process from the parent tier, outside an SDK launch, over a user settings file that says otherwise; an admin source sets the tier aside unless it says merge",
           "cite": "https://code.claude.com/docs/en/managed-settings",
