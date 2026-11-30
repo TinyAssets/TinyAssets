@@ -213,20 +213,34 @@ Fixed:
 
 **A run already going when the tier stops holding** (review 6110019295) is stopped:
 
-- **Server-managed settings can't land mid-run for a covered run.** It runs on a `claude.ai`
-  Pro or Max login, which is never eligible. The fetch, at startup and at the hourly poll
-  ([M2], Fetch and caching behavior), happens only for an eligible session (`Se`). The cache
-  is read only while eligible (`USn`).
-- **What could change mid-run is the machine's own policy sources and the sign-in itself:**
-  - Each `admin_sources` path, the managed `.claude` among them, joins a hooked run's fence
-    (`fencedPaths`). A path whose folder isn't there yet is watched from the nearest folder
-    above it, as a missing fenced file already was from its own folder. Each change watches
-    again, so a folder made since is watched in turn. A watch that can't be added stops the
-    run.
-  - The sign-in's files (the record's `secret_paths`) are fenced too. They change in a run's
-    ordinary course, at a token's refresh, so each change is judged again by the same check
-    (`Recheck`): the run stops only when its tier no longer covers it, for a switched login
-    or plan, or when the check throws.
+- **Server-managed settings can't land mid-run while the run stays on a covered sign-in.** A
+  covered run is on a `claude.ai` Pro or Max login, which is never eligible. The fetch, at
+  startup and at the hourly poll ([M2], Fetch and caching behavior), happens only for an
+  eligible session (`Se`). The cache is read only while eligible (`USn`).
+- **But a running CLI reads its sign-in again mid-run** (review 6110481695). 2.1.309 subscribes
+  to credential changes (`ensureCredentialWatch`, `onCredentialMayHaveChanged`), checks the
+  principal again (`checkPrincipal`), and on a change resets its eligibility (`L3o` clears
+  `eligibilityMemo`) and fetches again ("Remote settings: Refreshed after auth change"). So a
+  sign-in switched to Team mid-run can arm a Team organization's settings in the run, even if
+  it is switched back later.
+- **What a hooked run fences, and what is judged:**
+  - Each `admin_sources` path, the managed `.claude` among them, is fenced (`fencedPaths`).
+    A path whose folder isn't there yet is watched from the nearest folder above it, as a
+    missing fenced file already was from its own folder. Each change watches again, so a
+    folder made since is watched in turn. A watch whose folder is removed or renamed over is
+    let go and watched afresh (a folder made again may reuse its inode number, so a watch's
+    own folder's removal event lets it go too). A watch that can't be added stops the run.
+  - The sign-in's files (the record's `secret_paths`) are fenced. At every change seen to
+    them, who is signed in (the record's `policy.signin.who`, the account's and organization's
+    ids in `.claude.json`) is read at once, with no process run. If it differs from who was
+    at the start, even for one change later undone, the run stops at that change.
+  - A change under the same account, such as a token's refresh, is judged by the same tier
+    check (`Recheck`: one `policyTier` reading, its status check run once). The run stops
+    when the tier no longer covers it, as for another plan, another auth method or a key.
+  - What is not judged: a switch away and back that both land before the runner handles one
+    change event. The CLI can't arm settings in that time. Its fetch is a network request, and
+    a principal change during it discards the result ("Remote settings: Cache was reset
+    (login/logout) during this fetch; discarding its result").
 ## The design this points to, and the founder's choice if it comes to that
 
 1. **Probe the parent tier first.** If `--managed-settings` holds the three switches at 2.1.309,

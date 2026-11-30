@@ -221,11 +221,14 @@ export class DeviceRun {
     if (!own && tools.length === 0) {
       return undefined;
     }
-    // Its tier read again here, at the start, for this run's own credential: a policy source
-    // added since the report counts, and a key run is never covered (`tierCovers`).
-    if ((tools.length > 0 && !placesAt(decide, "device", [], await this.#covered(decide, rec)))
+    // Its tier read again here, once, at the start, for this run's own credential: a policy
+    // source added since the report counts, and a key run is never covered (`tierCovers`).
+    const reported = await this.#tier(rec);
+    if ((tools.length > 0
+         && !placesAt(decide, "device", [], tierCovers(decide, this.start.credential, reported)))
         || (own && !placesAt(rec.cli.definition.hooks, "device", [],
-                             await this.#covered(rec.cli.definition.hooks, rec)))) {
+                             tierCovers(rec.cli.definition.hooks, this.start.credential,
+                                        reported)))) {
       this.#refuse("device_hooks_owed");
     }
     return { tools, digest: this.#place.program.digest };
@@ -320,10 +323,9 @@ export class DeviceRun {
     }
   }
 
-  /** Whether `spec`'s device tier holds here now for this run's credential (`tierCovers`). */
-  async #covered(spec: Decide | DefinitionHooks, rec: Served): Promise<boolean> {
-    const reported = (await policyTier(deviceSystem(), this.#place.layout)).includes(rec.id);
-    return tierCovers(spec, this.start.credential, reported);
+  /** Whether `rec`'s device tier holds here now (`policyTier`), its status checked once. */
+  async #tier(rec: Served): Promise<boolean> {
+    return (await policyTier(deviceSystem(), this.#place.layout)).includes(rec.id);
   }
 
   /**
@@ -360,8 +362,12 @@ export class DeviceRun {
       this.cancel();
     }, undefined, fenced.signin.length === 0 ? null : {
       paths: fenced.signin,
-      holds: async () => (await this.#covered(rec.cli.decide, rec))
-        && await this.#covered(rec.cli.definition.hooks, rec) });
+      holds: async () => {
+        const reported = await this.#tier(rec);
+        return tierCovers(rec.cli.decide, this.start.credential, reported)
+          && tierCovers(rec.cli.definition.hooks, this.start.credential, reported);
+      },
+      ...(fenced.who === null ? {} : { who: fenced.who }) });
     try {
       const code = await this.#spawn(call, home);
       if (altered || !await fence.held()) {
@@ -435,18 +441,35 @@ export class DeviceRun {
  * appears stops it; and its sign-in's files (`secret_paths`, `signin`), each change to which is
  * judged again. An unhooked run fences none of them.
  */
-export function fencedPaths(rec: Served, home: string, system: DeviceSystem,
-                            hooked: boolean): { paths: string[]; signin: string[] } {
+export function fencedPaths(rec: Served, home: string, system: DeviceSystem, hooked: boolean):
+    { paths: string[]; signin: string[]; who: (() => string) | null } {
   const placements = [rec.cli.decide, rec.cli.definition.hooks].flatMap((spec) =>
     "unsupported" in spec || spec.device === undefined ? [] : [spec.device]);
   if (!hooked || placements.length === 0) {
-    return { paths: [], signin: [] };
+    return { paths: [], signin: [], who: null };
   }
   const home_ = (path: string) => path.replaceAll("{home}", home);
-  const tiered = placements.some((device) => device.policy !== undefined);
+  const signin = placements.find((device) => device.policy !== undefined)?.policy?.signin;
   return {
     paths: [...new Set(placements.flatMap((device) => [
       ...device.fence.map(home_), ...device.policy?.admin_sources[system] ?? []]))],
-    signin: tiered ? rec.cli.secret_paths.map(home_) : [],
+    signin: signin === undefined ? [] : rec.cli.secret_paths.map(home_),
+    who: signin === undefined ? null : () => whoIn(home_(signin.who.file), signin.who.keys),
   };
+}
+
+/**
+ * Who is signed in by `file` (the engine's own, under its home): its dotted `keys`' values, or
+ * none where it can't be read. Only those keys are read from it, never a secret.
+ */
+export function whoIn(file: string, keys: readonly string[]): string {
+  let found: unknown = null;
+  try {
+    found = JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    found = null;
+  }
+  return JSON.stringify(keys.map((key) => key.split(".").reduce<unknown>((at, part) =>
+    typeof at === "object" && at !== null ? (at as Record<string, unknown>)[part] ?? null
+      : null, found)));
 }

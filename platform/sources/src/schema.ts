@@ -209,8 +209,14 @@ export interface DevicePlacement {
      */
     readonly signin: { readonly credentials: readonly CredentialKind[];
                        readonly key: string; readonly plans: readonly string[];
-                       readonly absent: readonly string[]; readonly why: string;
-                       readonly cite: string; readonly read: string };
+                       readonly absent: readonly string[];
+                       /**
+                        * Who is signed in, read at once from the engine's own file (`file`,
+                        * under `{home}`, its dotted `keys`) at each change a run sees: another
+                        * account or organization, even for a moment, stops a run (`Recheck`).
+                        */
+                       readonly who: { readonly file: string; readonly keys: readonly string[] };
+                       readonly why: string; readonly cite: string; readonly read: string };
     readonly why: string;
     readonly cite: string;
     readonly read: string;

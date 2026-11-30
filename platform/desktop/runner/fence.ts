@@ -14,7 +14,7 @@ import { createHash } from "node:crypto";
 import {
   type FSWatcher, lstatSync, readdirSync, readFileSync, statSync, watch,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 /**
  * What stands at each of `paths`, in order: `absent`, a folder's own mark (`dir`) and each
@@ -51,8 +51,13 @@ function digests(paths: readonly string[]): string {
   return JSON.stringify(found);
 }
 
-/** How a folder is watched: `fs.watch`'s shape, each change calling `listener`. */
-export type Watch = (folder: string, listener: () => void) => FSWatcher;
+/**
+ * How a folder is watched: `fs.watch`'s shape, each change calling `listener` with its kind
+ * and the name it names, the folder's own when the folder itself is removed or renamed.
+ */
+export type Watch = (folder: string,
+                     listener: (event?: string, name?: string | Buffer | null) => void) =>
+  FSWatcher;
 
 /**
  * Files whose change is judged again rather than refused at once: `holds` asked after each
@@ -61,6 +66,18 @@ export type Watch = (folder: string, listener: () => void) => FSWatcher;
 export interface Recheck {
   readonly paths: readonly string[];
   readonly holds: () => Promise<boolean>;
+  /**
+   * Who is signed in, read at once at each change seen (no process run): a change from who
+   * was at the start stops the run at that change, before any judgement, so a switch away
+   * and back between two judgements is never let pass.
+   */
+  readonly who?: () => string;
+}
+
+/** A folder's own device and inode, or none when no folder stands there. */
+function folderId(folder: string): string {
+  const stat = statSync(folder, { throwIfNoEntry: false, bigint: true });
+  return stat?.isDirectory() === true ? `${stat.dev}:${stat.ino}` : "";
 }
 
 /** The nearest folder at or above `path`'s own folder that stands now, to watch it from. */
@@ -76,12 +93,14 @@ function standing(path: string): string {
 export class Fence {
   readonly #paths: readonly string[];
   readonly #held: string;
-  readonly #watchers = new Map<string, FSWatcher>();
+  /** Each watch by its folder, with the folder's own device and inode when it was added. */
+  readonly #watchers = new Map<string, { watcher: FSWatcher; id: string }>();
   #altered: (() => void) | null;
 
   readonly #watchOf: Watch;
   readonly #recheck: Recheck | null;
   #rechecked: string;
+  readonly #who: string | null;
   #judging: Promise<void> | null = null;
   #again = false;
 
@@ -99,6 +118,7 @@ export class Fence {
     this.#watchOf = watchOf;
     this.#recheck = recheck;
     this.#rechecked = digests(recheck?.paths ?? []);
+    this.#who = recheck?.who?.() ?? null;
     this.#watch();
   }
 
@@ -131,9 +151,11 @@ export class Fence {
     try {
       for (const folder of folders) {
         if (!this.#watchers.has(folder)) {
-          const watcher = this.#watchOf(folder, () => this.#changed());
+          const id = folderId(folder);
+          const watcher = this.#watchOf(folder, (event, name) =>
+            this.#changed(event === "rename" && String(name) === basename(folder) ? folder : null));
           watcher.on("error", () => this.#tell());
-          this.#watchers.set(folder, watcher);
+          this.#watchers.set(folder, { watcher, id });
         }
       }
     } catch (error) {
@@ -143,9 +165,19 @@ export class Fence {
   }
 
   /** A change seen: the folders made since watched, then the files read again. */
-  #changed(): void {
+  #changed(self: string | null = null): void {
     if (this.#altered === null) {
       return;
+    }
+    // A watch whose folder is gone, or stands again as another (removed and made again, or
+    // renamed over), is dead: let go, so what stands there now is watched afresh. A folder made
+    // again may take the same inode number, so a watch told of its own folder's removal or
+    // rename (`self`) is let go too.
+    for (const [folder, { watcher, id }] of this.#watchers) {
+      if (folder === self || folderId(folder) !== id) {
+        watcher.close();
+        this.#watchers.delete(folder);
+      }
     }
     try {
       this.#watch();
@@ -164,7 +196,7 @@ export class Fence {
   }
 
   close(): void {
-    for (const watcher of this.#watchers.values()) {
+    for (const { watcher } of this.#watchers.values()) {
       watcher.close();
     }
     this.#watchers.clear();
@@ -178,6 +210,16 @@ export class Fence {
     // folder made after the start needs a watch of its own.
     if (digests(this.#paths) !== this.#held) {
       this.#tell();
+      return;
+    }
+    let who: string | null = null;
+    try {
+      who = this.#recheck?.who?.() ?? null;
+    } catch {
+      who = null;
+    }
+    if (who !== this.#who) {
+      this.#tell();  // another sign-in, even for a moment: no judgement can undo it
       return;
     }
     if (this.#recheck !== null && digests(this.#recheck.paths) !== this.#rechecked) {

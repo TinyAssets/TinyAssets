@@ -32,7 +32,7 @@ import { buildHooks } from "../build/runner.mjs";
 
 import { DeviceRunner } from "./device.ts";
 import { Fence } from "./fence.ts";
-import { fencedPaths } from "./run.ts";
+import { fencedPaths, whoIn } from "./run.ts";
 import { callRun, Forwarder, relocated } from "./forwarder.ts";
 import { policyTier } from "./signins.ts";
 import { dataFolder, deviceLayout, type DeviceLayout, deviceSystem } from "./layout.ts";
@@ -583,6 +583,65 @@ describe("the fence", () => {
     fence.close();
   });
 
+  for (const [how, remake] of [
+    ["removed and made again", (folder: string) => {
+      rmSync(folder, { recursive: true });
+      mkdirSync(folder);
+    }],
+    ["replaced by a rename", (folder: string) => {
+      mkdirSync(`${folder}.new`);
+      renameSync(`${folder}.new`, folder);
+    }],
+  ] as const) {
+    it(`sees a policy source made in a watched folder ${how} mid-run`, async () => {
+      // As `/etc/claude-code` replaced by config management, then a managed file written in it.
+      const folder = join(root, "claude-code");
+      mkdirSync(folder);
+      const { fence, told } = fenced([join(folder, "managed-settings.json")]);
+      // The folder's own change seen (a watch of the test's own, after the fence's) before the
+      // source is written: the fence sees it only by watching the new folder.
+      const seen = new Promise((resolve) => {
+        const own = watch(root, () => { own.close(); resolve(undefined); });
+      });
+      remake(folder);
+      await seen;
+      expect(await fence.held()).toBe(true);
+      writeFileSync(join(folder, "managed-settings.json"), "{}");
+      await until(() => told.now);
+      fence.close();
+    });
+  }
+
+  it("stops a run whose sign-in was another for a moment, though it is switched back", async () => {
+    const config = join(root, ".claude.json");
+    const as = (account: string) => JSON.stringify({ oauthAccount: {
+      accountUuid: account, organizationUuid: `org-${account}` }, numStartups: 1 });
+    writeFileSync(config, as("pro"));
+    const told = { now: false };
+    const fence = new Fence([], () => { told.now = true; }, undefined, {
+      paths: [config], holds: () => Promise.resolve(true),
+      who: () => whoIn(config, ["oauthAccount.accountUuid", "oauthAccount.organizationUuid"]) });
+    // A write of its own (the CLI's counters) under the same sign-in changes no one.
+    writeFileSync(config, as("pro").replace("1", "2"));
+    expect(await fence.held()).toBe(true);
+    writeFileSync(config, as("team"));
+    await until(() => told.now);
+    writeFileSync(config, as("pro"));
+    expect(await fence.held()).toBe(false);
+    fence.close();
+  });
+
+  it("reads who is signed in by the record's keys alone, none where it can't", () => {
+    const config = join(root, ".claude.json");
+    const keys = ["oauthAccount.accountUuid", "oauthAccount.organizationUuid"];
+    writeFileSync(config, JSON.stringify({ oauthAccount: { accountUuid: "a", organizationUuid: "o",
+                                                         emailAddress: "x" } }));
+    expect(whoIn(config, keys)).toBe(JSON.stringify(["a", "o"]));
+    writeFileSync(config, "not json");
+    expect(whoIn(config, keys)).toBe(JSON.stringify([null, null]));
+    expect(whoIn(join(root, "none"), keys)).toBe(JSON.stringify([null, null]));
+  });
+
   it("judges a change to its sign-in again, stopping only one that no longer holds",
      async () => {
     const signin = join(root, ".credentials.json");
@@ -617,7 +676,12 @@ describe("the fence", () => {
       expect(paths).toContain("/h/.claude/settings.json");
       expect(signin).toEqual(rec.cli.secret_paths.map((path) => path.replace("{home}", home)));
     }
-    expect(fencedPaths(rec, home, "linux", false)).toEqual({ paths: [], signin: [] });
+    expect(fencedPaths(rec, home, "linux", false)).toEqual({ paths: [], signin: [], who: null });
+    // Who is signed in, read from the home's own file by the record's keys.
+    mkdirSync(join(root, ".claude"), { recursive: true });
+    writeFileSync(join(root, ".claude", ".claude.json"), JSON.stringify(
+      { oauthAccount: { accountUuid: "a", organizationUuid: "o" } }));
+    expect(fencedPaths(rec, root, "linux", true).who?.()).toBe(JSON.stringify(["a", "o"]));
   });
 
   it("sees a file renamed over a fenced one, the second time too", async () => {
