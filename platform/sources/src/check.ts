@@ -202,12 +202,11 @@ const PROMPT_ARG = /^--[A-Za-z0-9][A-Za-z0-9-]*=\{prompt\}$/;
 /** The one shape `{name}` takes, for the same reason: an agent's server may be named `-y`. */
 const NAME_ARG = /^--[A-Za-z0-9][A-Za-z0-9-]*=\{name\}$/;
 /**
- * The empty values that load less rather than turn an engine to nothing, each allowed by its
- * source: Claude Code 2.1.309 reads an empty `--setting-sources` as no settings file at all
- * (`if(e==="")return[]` in its parser), so a device's run loads no user, project or local
- * file the agent could write (`device-hooks.md` §2).
+ * The one shape an empty value may take where it loads less rather than turns an engine to
+ * nothing: an option ending in `=`, which the record's device placement cites as narrowing
+ * (`DevicePlacement.narrows`, each with its source), and only in that placement's argv.
  */
-const NARROWING_ARGS: readonly string[] = Object.freeze(["--setting-sources="]);
+const NARROWING_ARG = /^--[a-z][a-z0-9-]*=$/;
 /** A value that turns a setting off: nothing, bare quotes, or an empty list or map. */
 const EMPTY_VALUE = /^\s*(?:""|''|\[\s*\]|\{\s*\})?\s*$/;
 /** An empty list or map anywhere in a text (`tools.core: []`, `mcp_servers={}`). */
@@ -356,9 +355,10 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
     "resume_paths", "hosts"], ["login", "api_key_env", "per_credential", "env", "files",
                "run_secret_env", "compaction"]);
   const argvs: [string, string[]][] = [];
-  const argv = (item: unknown, what: string, max = 64): string[] => {
+  const argv = (item: unknown, what: string, max = 64,
+                narrowing: readonly string[] = []): string[] => {
     const list = check.strings(item, what, ARG, max);
-    for (const arg of list.filter((each) => !NARROWING_ARGS.includes(each))) {
+    for (const arg of list.filter((each) => !narrowing.includes(each))) {
       // An engine is never configured to nothing: no empty argument (`--tools ""`), no
       // option set to an empty value (`--tools=`), and no empty list or map
       // (`mcp_servers={}`), which would turn its tools or its servers off (ADR-033 D2).
@@ -794,7 +794,8 @@ function relative(path: string): boolean {
     !(i === all.length - 1 && part === "")).every((part) => SEGMENT.test(part) && part !== "*");
 }
 
-type Argv = (item: unknown, what: string, max?: number) => string[];
+type Argv = (item: unknown, what: string, max?: number,
+             narrowing?: readonly string[]) => string[];
 
 function installSpec(check: ReturnType<typeof checker>, value: unknown, argv: Argv): Install {
   const manager = object(value) ? value["manager"] : undefined;
@@ -1371,8 +1372,26 @@ function placedAtDevice(check: ReturnType<typeof checker>, value: unknown, what:
   if (decide === "none") {
     check.fail(`${what}.device is cli.decide.device, whose file it shares: none`);
   }
-  const fields = check.keys(value, `${what}.device`, ["file", "argv", "holds", "fence"]);
-  const loads = argv(fields["argv"], `${what}.device.argv`, 8);
+  const fields = check.keys(value, `${what}.device`, ["file", "argv", "holds", "fence"],
+                            ["narrows"]);
+  const narrows = fields["narrows"] === undefined ? [] : fields["narrows"];
+  if (!Array.isArray(narrows) || narrows.length > 4) {
+    check.fail(`${what}.device.narrows lists at most 4 narrowing arguments`);
+  }
+  const cited = (narrows as unknown[]).map((entry, at) => {
+    const one = check.keys(entry, `${what}.device.narrows[${at}]`,
+                           ["arg", "why", "cite", "read"]);
+    check.text(one["arg"], NARROWING_ARG, `${what}.device.narrows[${at}].arg`);
+    check.text(one["why"], REASON, `${what}.device.narrows[${at}].why`);
+    check.https(one["cite"], `${what}.device.narrows[${at}].cite`);
+    check.text(one["read"], DATE, `${what}.device.narrows[${at}].read`);
+    return Object.freeze({ arg: one["arg"] as string, why: one["why"] as string,
+                           cite: one["cite"] as string, read: one["read"] as string });
+  });
+  const loads = argv(fields["argv"], `${what}.device.argv`, 8, cited.map((one) => one.arg));
+  if (cited.some((one) => !loads.includes(one.arg))) {
+    check.fail(`${what}.device.narrows names only arguments of its own argv`);
+  }
   const holds = fields["holds"];
   if (!Array.isArray(holds) || !holds.every((kind) => isHookKind(kind))
       || new Set(holds).size !== holds.length) {
@@ -1389,13 +1408,15 @@ function placedAtDevice(check: ReturnType<typeof checker>, value: unknown, what:
                "carrying {inline} once, as a whole argument");
   }
   if (decide !== null && decide !== "none"
-      && JSON.stringify([decide.argv, decide.holds, decide.fence])
-        !== JSON.stringify([loads, holds, fence])) {
+      && JSON.stringify([decide.argv, decide.holds, decide.fence, decide.narrows ?? []])
+        !== JSON.stringify([loads, holds, fence, cited])) {
     check.fail(`${what}.device is cli.decide.device, whose file it shares`);
   }
   return { device: Object.freeze({ file: "{inline}" as const, argv: Object.freeze(loads),
                                    holds: Object.freeze([...holds as HookKind[]]),
-                                   fence: Object.freeze(fence) }) };
+                                   fence: Object.freeze(fence),
+                                   ...(cited.length === 0 ? {} : { narrows: Object.freeze(cited) })
+                                 }) };
 }
 
 function toolFilter(check: ReturnType<typeof checker>, value: unknown, what: string,

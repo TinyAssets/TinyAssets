@@ -181,6 +181,12 @@ export interface DevicePlacement {
    * device's fence watches with the run's own (`desktop/runner/fence.ts`).
    */
   readonly fence: readonly string[];
+  /**
+   * Its arguments that end empty (`--option=`) to load less, never to turn the engine to
+   * nothing, each with the source that says so, which the record check holds it to.
+   */
+  readonly narrows?: readonly { readonly arg: string; readonly why: string;
+                                readonly cite: string; readonly read: string }[];
 }
 
 export type DefinitionHooks =

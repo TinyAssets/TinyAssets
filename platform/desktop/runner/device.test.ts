@@ -8,8 +8,8 @@
  * link when the capacity is set; an engine not installed refused loudly; the forwarder's
  * refusals; and the layout under the data folder's real path.
  */
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync,
-         writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync,
+         symlinkSync, watch, writeFileSync } from "node:fs";
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -31,6 +31,7 @@ import { sha256Hex } from "../../contract/src/digest.ts";
 import { buildHooks } from "../build/runner.mjs";
 
 import { DeviceRunner } from "./device.ts";
+import { Fence } from "./fence.ts";
 import { callRun, Forwarder, relocated } from "./forwarder.ts";
 import { dataFolder, deviceLayout, type DeviceLayout, deviceSystem } from "./layout.ts";
 
@@ -501,5 +502,54 @@ describe("the device's layout", () => {
     expect(linked.root).toBe(`${realpathSync.native(real)}/TinyAssets`);
     expect(linked.workspace.startsWith(linked.root)).toBe(true);
     expect(linked.ruleOwner).toBe(process.getuid!());
+  });
+});
+
+describe("the fence", () => {
+  /** A fence on `paths`, and whether it has told of a change. */
+  const fenced = (paths: readonly string[]) => {
+    const told = { now: false };
+    return { fence: new Fence(paths, () => { told.now = true; }), told };
+  };
+
+  it("sees a file renamed over a fenced one, the second time too", async () => {
+    const file = join(root, "hooks.cjs");
+    writeFileSync(file, "the program");
+    const { fence, told } = fenced([file]);
+    // An identical copy renamed over it first, which changes nothing, its event seen (by a
+    // watch of the test's own on the folder) before another is renamed over it.
+    const seen = new Promise((resolve) => {
+      const own = watch(root, () => { own.close(); resolve(undefined); });
+    });
+    writeFileSync(join(root, "same"), "the program");
+    renameSync(join(root, "same"), file);
+    await seen;
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(told.now).toBe(false);
+    writeFileSync(join(root, "other"), "another program");
+    renameSync(join(root, "other"), file);
+    await until(() => told.now);
+    fence.close();
+  });
+
+  it("sees a folder made in a fenced one, and a file then written into it", async () => {
+    const skills = join(root, "skills");
+    mkdirSync(skills);
+    const made = fenced([skills]);
+    mkdirSync(join(skills, "x"));
+    await until(() => made.told.now);
+    made.fence.close();
+    // Held with the folder there, a file written into it is a change too.
+    const written = fenced([skills]);
+    writeFileSync(join(skills, "x", "SKILL.md"), "!id");
+    await until(() => written.told.now);
+    written.fence.close();
+  });
+
+  it("sees a fenced path that was not there made, a folder or a file", async () => {
+    const { fence, told } = fenced([join(root, "agents")]);
+    mkdirSync(join(root, "agents"));
+    await until(() => told.now);
+    fence.close();
   });
 });

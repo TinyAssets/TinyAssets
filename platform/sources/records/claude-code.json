@@ -298,6 +298,14 @@
             "--settings",
             "{inline}"
           ],
+          "narrows": [
+            {
+              "arg": "--setting-sources=",
+              "why": "Claude Code 2.1.309's own parser reads an empty --setting-sources as no source at all (if(e===\"\")return[]), so no user, project or local settings file loads",
+              "cite": "https://www.npmjs.com/package/@anthropic-ai/claude-code-linux-x64/v/2.1.309",
+              "read": "2026-11-29"
+            }
+          ],
           "holds": [
             "file_write"
           ],
@@ -352,6 +360,14 @@
           "--setting-sources=",
           "--settings",
           "{inline}"
+        ],
+        "narrows": [
+          {
+            "arg": "--setting-sources=",
+            "why": "Claude Code 2.1.309's own parser reads an empty --setting-sources as no source at all (if(e===\"\")return[]), so no user, project or local settings file loads",
+            "cite": "https://www.npmjs.com/package/@anthropic-ai/claude-code-linux-x64/v/2.1.309",
+            "read": "2026-11-29"
+          }
         ],
         "holds": [
           "file_write"

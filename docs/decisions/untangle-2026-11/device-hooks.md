@@ -158,7 +158,14 @@ into the core, and the device runs them before each start, as the sandbox does.
   `build/runner.mjs`), written by the runner and checked by its digest before each start; it
   finds the runs' folder from its own path.
 - **The fence** (`desktop/runner/fence.ts`), `rules_altered` among `RUN_REFUSALS`, with the
-  app's words and the computer's notice words.
+  app's words and the computer's notice words. A fenced file is watched by its folder, since a
+  watch on a file is on its inode and a rename over it blinds it (review 6105291795); what it
+  holds marks each path's being there (`absent`, `dir`), so making a path or a folder under a
+  fenced one is a change.
+- **The narrowing empty value is record data** (`DevicePlacement.narrows`): Claude Code's
+  `--setting-sources=` with the source that says an empty list loads no settings file. The
+  record check allows only that shape (an option ending in `=`), only where its record cites
+  it, in that placement's own argv.
 - **The start checks and env files in the core** (`core/checks.ts`: `startCheck`,
   `hooksCheck`, `envFiles`, by a `CheckAt` that says as whom), so the device runs them as the
   sandbox does.

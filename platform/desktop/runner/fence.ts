@@ -8,28 +8,42 @@
  * with calls `altered` once, and the run is stopped and refused (`rules_altered`).
  */
 import { createHash } from "node:crypto";
-import { type FSWatcher, readFileSync, statSync, watch } from "node:fs";
-import { dirname } from "node:path";
+import {
+  type FSWatcher, lstatSync, readdirSync, readFileSync, statSync, watch,
+} from "node:fs";
+import { dirname, join } from "node:path";
 
-import { sortedWalk } from "../../sandbox/runner/core/session.ts";
-
-/** Each file under `paths` (a folder whole, or one file), by path, its bytes' SHA-256. */
+/**
+ * What stands at each of `paths`, in order: `absent`, a folder's own mark (`dir`) and each
+ * entry under it the same way, or a file's bytes' SHA-256; so making a path, or a folder
+ * under a fenced one, is a change as a file's new bytes are.
+ */
 function digests(paths: readonly string[]): string {
   const found: [string, string][] = [];
-  for (const path of paths) {
-    const stat = statSync(path, { throwIfNoEntry: false });
-    const files = stat === undefined ? [] : stat.isDirectory()
-      ? [...sortedWalk(path)].map((rel) => `${path}/${rel}`) : [path];
-    for (const file of files) {
-      let bytes: Buffer | null = null;
-      try {
-        bytes = readFileSync(file);
-      } catch {
-        bytes = null;
-      }
-      found.push([file, bytes === null ? "gone" : createHash("sha256").update(bytes)
-        .digest("hex")]);
+  const add = (path: string) => {
+    const stat = lstatSync(path, { throwIfNoEntry: false });
+    if (stat === undefined) {
+      found.push([path, "absent"]);
+      return;
     }
+    if (stat.isDirectory()) {
+      found.push([path, "dir"]);
+      for (const name of readdirSync(path).sort()) {
+        add(join(path, name));
+      }
+      return;
+    }
+    let bytes: Buffer | null = null;
+    try {
+      bytes = stat.isFile() ? readFileSync(path) : null;
+    } catch {
+      bytes = null;
+    }
+    found.push([path, bytes === null ? `other:${stat.mode}` : createHash("sha256")
+      .update(bytes).digest("hex")]);
+  };
+  for (const path of paths) {
+    add(path);
   }
   return JSON.stringify(found);
 }
@@ -37,7 +51,7 @@ function digests(paths: readonly string[]): string {
 export class Fence {
   readonly #paths: readonly string[];
   readonly #held: string;
-  readonly #watchers: FSWatcher[] = [];
+  readonly #watchers = new Map<string, FSWatcher>();
   #altered: (() => void) | null;
 
   /** The files under `paths` as they stand now, held; `altered` told once they change. */
@@ -45,17 +59,26 @@ export class Fence {
     this.#paths = paths;
     this.#held = digests(paths);
     this.#altered = altered;
-    // A path not there yet is watched by its folder, so its making is a change too.
-    for (const path of paths) {
-      const stat = statSync(path, { throwIfNoEntry: false });
-      const at = stat === undefined ? dirname(path) : path;
-      if (statSync(at, { throwIfNoEntry: false }) === undefined) {
-        continue;  // neither there: the last check, at the CLI's exit, still reads it
+    this.#watch();
+  }
+
+  /**
+   * Each fenced path watched where a change to it shows: a file, and a path not there yet, by
+   * its folder (a watch on a file is on its inode, which a rename over it leaves blind); a
+   * folder whole, recursively.
+   */
+  #watch(): void {
+    for (const path of this.#paths) {
+      const folder = statSync(path, { throwIfNoEntry: false })?.isDirectory() === true;
+      for (const [at, recursive] of [[dirname(path), false], ...folder ? [[path, true]] : []] as
+          [string, boolean][]) {
+        if (this.#watchers.has(at) || statSync(at, { throwIfNoEntry: false }) === undefined) {
+          continue;  // watched already, or not there: the check at the CLI's exit reads it
+        }
+        const watcher = watch(at, { recursive }, () => this.#check());
+        watcher.on("error", () => this.#tell());
+        this.#watchers.set(at, watcher);
       }
-      const watcher = watch(at, { recursive: stat?.isDirectory() === true },
-                            () => this.#check());
-      watcher.on("error", () => this.#tell());
-      this.#watchers.push(watcher);
     }
   }
 
@@ -66,14 +89,19 @@ export class Fence {
   }
 
   close(): void {
-    for (const watcher of this.#watchers) {
+    for (const watcher of this.#watchers.values()) {
       watcher.close();
     }
-    this.#watchers.length = 0;
+    this.#watchers.clear();
   }
 
   #check(): void {
-    if (this.#altered !== null && digests(this.#paths) !== this.#held) {
+    if (this.#altered === null) {
+      return;
+    }
+    // A fenced path made since is a change itself (`absent` to `dir`), so no folder made
+    // after the start needs a watch of its own.
+    if (digests(this.#paths) !== this.#held) {
       this.#tell();
     }
   }
