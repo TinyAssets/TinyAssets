@@ -9,7 +9,7 @@
  * (`docs/decisions/untangle-2026-11/device-root-install.md` §13).
  */
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -42,10 +42,25 @@ export function pinnedBytes(bytes: Uint8Array, arch: string): Uint8Array {
 }
 
 /**
- * The pinned Node release for this machine, fetched by `get`, checked and unpacked into a
- * root-only folder of its own: its folder (`bin/node`, `lib/node_modules/npm`).
+ * `use` handed the pinned Node release's folder, fetched by `get` into a root-only folder of
+ * its own (`fetchedNode`), which is gone once `use` returns or throws: the tarball and the
+ * unpacked release are about 100 MB, and the install copies only `bin/node` from them.
  */
-export async function fetchedNode(get: typeof fetch = fetch): Promise<string> {
+export async function withFetchedNode<T>(use: (node: string) => T | Promise<T>,
+                                         get: typeof fetch = fetch): Promise<T> {
+  const into = mkdtempSync(join(tmpdir(), "tinyassets-node-"));
+  try {
+    return await use(await fetchedNode(into, get));
+  } finally {
+    rmSync(into, { recursive: true, force: true });
+  }
+}
+
+/**
+ * The pinned Node release for this machine, fetched by `get`, checked and unpacked into
+ * `into`, a root-only folder: its folder (`bin/node`, `lib/node_modules/npm`).
+ */
+export async function fetchedNode(into: string, get: typeof fetch = fetch): Promise<string> {
   const arch = process.arch;
   const tarball = nodeTarball(arch);
   const answer = await get(`https://nodejs.org/dist/${NODE_RELEASE.version}/${tarball}`);
@@ -53,7 +68,6 @@ export async function fetchedNode(get: typeof fetch = fetch): Promise<string> {
     throw new Error(`nodejs.org answered ${answer.status} for ${tarball}`);
   }
   const bytes = pinnedBytes(new Uint8Array(await answer.arrayBuffer()), arch);
-  const into = mkdtempSync(join(tmpdir(), "tinyassets-node-"));
   writeFileSync(join(into, tarball), bytes, { mode: 0o600 });
   const done = spawnSync("tar", ["-xJf", join(into, tarball), "-C", into], { stdio: "inherit" });
   if (done.status !== 0) {

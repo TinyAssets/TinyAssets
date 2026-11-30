@@ -20,10 +20,12 @@
  */
 import { spawn, spawnSync } from "node:child_process";
 import {
-  appendFileSync, chmodSync, chownSync, existsSync, mkdirSync, readFileSync, realpathSync,
+  appendFileSync, chmodSync, chownSync, existsSync, mkdirSync, mkdtempSync, readFileSync,
+  realpathSync,
   renameSync, rmSync, symlinkSync, writeFileSync,
 } from "node:fs";
 import { createConnection } from "node:net";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { DEVICE_REPORT_PATH, LINK_VERSION } from "../../contract/src/device.ts";
@@ -57,8 +59,11 @@ const DEVICE = { device_key: "ta_key_trial_secret", device_id: "dev_trial", name
 const BEARER = `Bearer ${DEVICE.device_key}`;
 const ENGINE = served().get("claude-code")!;
 const LOCKS = join(PLATFORM, "sources", "locks", ENGINE.id);
-/** The pinned Node release, as a desktop with none of its own gets it: the runtime and npm. */
-const NODE = await fetchedNode();
+/**
+ * The pinned Node release, as a desktop with none of its own gets it: the runtime and npm. Its
+ * folder is in the trials' tmpfs (`root.mjs` sets `TMPDIR` there), gone with it.
+ */
+const NODE = await fetchedNode(mkdtempSync(join(tmpdir(), "ta-trials-node-")));
 
 /**
  * The calls the stand-in runner tries, by id, with the key's stand-in: only the first is one of

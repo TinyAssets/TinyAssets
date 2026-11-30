@@ -21,7 +21,7 @@ import { served } from "../../sources/src/served.ts";
 import { HELPER_STATE } from "../helper/paths.ts";
 import { install } from "./install.ts";
 import { INSTALL_ROOT } from "./proof.ts";
-import { fetchedNode } from "./runtime.ts";
+import { withFetchedNode } from "./runtime.ts";
 
 const args = process.argv.slice(2);
 const flag = (name: string): string | undefined => {
@@ -44,17 +44,26 @@ if (named !== undefined && !existsSync(named)) {
   console.error(`no Node at ${named} to install as the runtime`);
   process.exit(1);
 }
-const node = named === undefined ? await fetchedNode() : undefined;
-const runtime = named ?? join(node!, "bin", "node");
 const locks = join(out, "..", "..", "sources", "locks");
-install({
-  root: INSTALL_ROOT.linux, state: HELPER_STATE, uid, runtime,
-  ...node === undefined ? {} : { node },
-  bundles: { helper: join(out, "helper.mjs"), runner: join(out, "helped-runner.mjs") },
-  engines: [...served().values()]
-    .filter((record) => record.cli?.install.manager === "npm"
-      && existsSync(join(locks, record.id, "package-lock.json")))
-    .map((record) => ({ record, locks: join(locks, record.id) })),
-  unit: args.includes("--no-unit") ? null : "/etc/systemd/system/tinyassets-helper.service",
-});
+
+/** The install, its runtime `runtime`, its engines installed by `node`'s npm or the PATH's. */
+function installed(runtime: string, node?: string): void {
+  install({
+    root: INSTALL_ROOT.linux, state: HELPER_STATE, uid, runtime,
+    ...node === undefined ? {} : { node },
+    bundles: { helper: join(out, "helper.mjs"), runner: join(out, "helped-runner.mjs") },
+    engines: [...served().values()]
+      .filter((record) => record.cli?.install.manager === "npm"
+        && existsSync(join(locks, record.id, "package-lock.json")))
+      .map((record) => ({ record, locks: join(locks, record.id) })),
+    unit: args.includes("--no-unit") ? null : "/etc/systemd/system/tinyassets-helper.service",
+  });
+}
+
+if (named !== undefined) {
+  installed(named);
+} else {
+  // The fetched release is gone once the install is done or fails (`withFetchedNode`).
+  await withFetchedNode((node) => installed(join(node, "bin", "node"), node));
+}
 console.log(`installed at ${INSTALL_ROOT.linux}, for uid ${uid}`);
