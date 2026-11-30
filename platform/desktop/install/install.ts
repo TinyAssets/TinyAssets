@@ -92,6 +92,14 @@ function owned(dir: string, owner: number): void {
   }
 }
 
+/** The PATH root's npm runs on, after the release's own `bin`: the system's alone. */
+const SYSTEM_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+
+/** The caller's variables root's npm takes: its proxy and its certificates, nothing else. */
+const NETWORK_ENV = Object.freeze(["HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy",
+                                   "http_proxy", "no_proxy", "NODE_EXTRA_CA_CERTS",
+                                   "SSL_CERT_FILE", "SSL_CERT_DIR"]);
+
 /** One engine installed under `into` from its record's lock, by `node`'s npm, or why not. */
 function installEngine(into: string, record: Served, locks: string, node?: string): void {
   const install = record.cli!.install;
@@ -108,13 +116,24 @@ function installEngine(into: string, record: Served, locks: string, node?: strin
   copyFileSync(join(locks, "package-lock.json"), join(home, "package-lock.json"));
   const ci = ["ci", "--omit=dev", "--no-audit", "--no-fund",
               ...install.lifecycle_scripts === true ? [] : ["--ignore-scripts"]];
-  // The release's own npm, its `node` first on PATH for the lock's scripts.
-  const done = node === undefined ? spawnSync("npm", ci, { cwd: home, stdio: "inherit" })
+  // npm runs as root on an environment of its own, never the caller's: under `sudo -E` that
+  // is the user's, whose `HOME`, `.npmrc` and `npm_config_*` (a `script-shell`, a registry)
+  // root's npm would otherwise take. Its home and cache are root's, inside the new install,
+  // gone before the manifest is written. Of the caller's, only the network's way out passes
+  // (`NETWORK_ENV`): npm checks each package against the lock's integrity, so the way changes
+  // nothing that installs.
+  const npmHome = join(into, "..", ".npm");
+  mkdirSync(npmHome, { recursive: true, mode: 0o700 });
+  const env = { PATH: `${node === undefined ? "" : `${join(node, "bin")}:`}${SYSTEM_PATH}`,
+                HOME: npmHome, npm_config_cache: join(npmHome, "cache"),
+                npm_config_userconfig: "/dev/null", LANG: "C.UTF-8",
+                ...Object.fromEntries(NETWORK_ENV.filter((name) => process.env[name] !== undefined)
+                  .map((name) => [name, process.env[name]!])) };
+  const done = node === undefined
+    ? spawnSync("npm", ci, { cwd: home, stdio: "inherit", env })
     : spawnSync(join(node, "bin", "node"),
                 [join(node, "lib", "node_modules", "npm", "bin", "npm-cli.js"), ...ci],
-                { cwd: home, stdio: "inherit",
-                  env: { ...process.env,
-                         PATH: `${join(node, "bin")}:${process.env["PATH"] ?? ""}` } });
+                { cwd: home, stdio: "inherit", env });
   if (done.status !== 0 || !existsSync(engineBin(into, record))) {
     throw new Error(`${record.id} could not be installed from its lock`);
   }
@@ -138,6 +157,7 @@ export function install(o: InstallOptions): void {
   for (const { record, locks } of o.engines) {
     installEngine(join(next, "engines"), record, locks, o.node);
   }
+  rmSync(join(next, ".npm"), { recursive: true, force: true });
   const manifest: Manifest = { version: 1, files: Object.fromEntries(
     filesUnder(next).map((rel) => [rel, fileDigest(join(next, rel))])) };
   writeFileSync(join(next, MANIFEST), `${JSON.stringify(manifest, null, 1)}\n`, { mode: 0o644 });

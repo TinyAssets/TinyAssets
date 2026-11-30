@@ -1040,23 +1040,21 @@ describe("the protected install's own Node, where the desktop has none", () => {
       .toThrow(/is not the Node release pinned here/);
   });
 
-  it("leaves no folder behind, however its use ends", async () => {
-    const tmp = mkdtempSync(join(tmpdir(), "ta-node-tmp-"));
-    const before = process.env["TMPDIR"];
-    process.env["TMPDIR"] = tmp;
+  it("is fetched only under a folder root alone writes, never one another may", async () => {
+    // The system's temporary folder: writable by every user (or a user's own), so unfit. The
+    // root trials show it made, used and gone under a fit one (`test/root-trials.ts`).
+    const parent = join(mkdtempSync(join(tmpdir(), "ta-node-unfit-")), "fetch");
+    let asked = false;
+    const get = () => {
+      asked = true;
+      return Promise.resolve(new Response("not node"));
+    };
     try {
-      // A release whose bytes are not the pin's: refused, after its folder was made.
-      const wrong = () => Promise.resolve(new Response("not node"));
-      await expect(withFetchedNode(() => "used", wrong))
-        .rejects.toThrow(/is not the Node release pinned here/);
-      expect(readdirSync(tmp)).toEqual([]);
+      await expect(withFetchedNode(parent, () => "used", get))
+        .rejects.toThrow(/fetched only where root alone writes/);
+      expect([asked, readdirSync(parent)]).toEqual([false, []]);
     } finally {
-      if (before === undefined) {
-        delete process.env["TMPDIR"];
-      } else {
-        process.env["TMPDIR"] = before;
-      }
-      rmSync(tmp, { recursive: true, force: true });
+      rmSync(join(parent, ".."), { recursive: true, force: true });
     }
   });
 });

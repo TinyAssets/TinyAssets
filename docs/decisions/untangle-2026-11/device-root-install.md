@@ -301,7 +301,9 @@ device holds.
 - **The install** (`platform/desktop/install/`). `/opt/tinyassets` holds:
   - its Node (`runtime/node`): the official release pinned by SHA-256 in `install/runtime.ts`,
     fetched from nodejs.org and checked, so a desktop with no Node of its own installs too.
-    Its npm installs the engines. `--runtime` names another, as the trials did before;
+    It is fetched under root's own folder (the helper's state, never `TMPDIR`) and unpacked
+    from memory. Its npm installs the engines on an environment of its own, never the
+    caller's. `--runtime` names another;
   - the helper and the helped runner (`lib/`);
   - each engine from its lock (`engines/`, `npm ci` after `lock_sha256`).
 

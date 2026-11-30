@@ -92,6 +92,19 @@ function unfit(path: string, owner: number): string | null {
 }
 
 /**
+ * Why a folder above `path`, or `path` itself, is unfit for what root trusts there (not owned
+ * by `owner`, or writable by another), from `/` down; null when every one is fit.
+ */
+export function unfitChain(path: string, owner: number): string | null {
+  for (let at = realpathSync(path); ; at = dirname(at)) {
+    const why = unfit(at, owner);
+    if (why !== null || dirname(at) === at) {
+      return why;
+    }
+  }
+}
+
+/**
  * Whether the install at `root` is the protected copy: its state, and why not. It reads only;
  * it never repairs, so a later start finds the same.
  */
@@ -104,14 +117,9 @@ export function proveInstall(root: string, options: ProofOptions = {}): Proof {
   try {
     const real = realpathSync(root);
     // 1. Every folder from `/` down to the root.
-    for (let at = real; ; at = dirname(at)) {
-      const why = unfit(at, owner);
-      if (why !== null) {
-        return { state: "tampered", why };
-      }
-      if (dirname(at) === at) {
-        break;
-      }
+    const unfitAbove = unfitChain(real, owner);
+    if (unfitAbove !== null) {
+      return { state: "tampered", why: unfitAbove };
     }
     // 2. Everything in the root: owner, mode, and links that stay inside.
     const stack = [real];

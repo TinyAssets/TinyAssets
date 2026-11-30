@@ -9,11 +9,12 @@
  * (`docs/decisions/untangle-2026-11/device-root-install.md` §13).
  */
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { sha256Hex } from "../../contract/src/digest.ts";
+
+import { unfitChain } from "./proof.ts";
 
 /** The Node release installed, and each Linux tarball's SHA-256 (its `SHASUMS256.txt`). */
 export const NODE_RELEASE = Object.freeze({
@@ -42,13 +43,23 @@ export function pinnedBytes(bytes: Uint8Array, arch: string): Uint8Array {
 }
 
 /**
- * `use` handed the pinned Node release's folder, fetched by `get` into a root-only folder of
- * its own (`fetchedNode`), which is gone once `use` returns or throws: the tarball and the
- * unpacked release are about 100 MB, and the install copies only `bin/node` from them.
+ * `use` handed the pinned Node release's folder, fetched by `get` into a folder of its own
+ * under `parent`, which is gone once `use` returns or throws: the unpacked release is about
+ * 100 MB, and the install copies only `bin/node` from it.
+ *
+ * `parent` is a fixed path root owns (the helper's state), never `TMPDIR`: under `sudo -E`
+ * that is the user's, who could swap the release between its check and its use. So `parent`
+ * and every folder above it must be root's and writable by no one else (`unfitChain`), or
+ * nothing is fetched.
  */
-export async function withFetchedNode<T>(use: (node: string) => T | Promise<T>,
+export async function withFetchedNode<T>(parent: string, use: (node: string) => T | Promise<T>,
                                          get: typeof fetch = fetch): Promise<T> {
-  const into = mkdtempSync(join(tmpdir(), "tinyassets-node-"));
+  mkdirSync(parent, { recursive: true, mode: 0o700 });
+  const why = unfitChain(parent, 0);
+  if (why !== null) {
+    throw new Error(`the Node release is fetched only where root alone writes: ${why}`);
+  }
+  const into = mkdtempSync(join(parent, "node-"));
   try {
     return await use(await fetchedNode(into, get));
   } finally {
@@ -57,8 +68,9 @@ export async function withFetchedNode<T>(use: (node: string) => T | Promise<T>,
 }
 
 /**
- * The pinned Node release for this machine, fetched by `get`, checked and unpacked into
- * `into`, a root-only folder: its folder (`bin/node`, `lib/node_modules/npm`).
+ * The pinned Node release for this machine, fetched by `get`, checked, and unpacked into
+ * `into`, a root-only folder, straight from the checked bytes (no tarball is written to swap):
+ * its folder (`bin/node`, `lib/node_modules/npm`).
  */
 export async function fetchedNode(into: string, get: typeof fetch = fetch): Promise<string> {
   const arch = process.arch;
@@ -68,8 +80,8 @@ export async function fetchedNode(into: string, get: typeof fetch = fetch): Prom
     throw new Error(`nodejs.org answered ${answer.status} for ${tarball}`);
   }
   const bytes = pinnedBytes(new Uint8Array(await answer.arrayBuffer()), arch);
-  writeFileSync(join(into, tarball), bytes, { mode: 0o600 });
-  const done = spawnSync("tar", ["-xJf", join(into, tarball), "-C", into], { stdio: "inherit" });
+  const done = spawnSync("tar", ["-xJf", "-", "-C", into],
+                         { input: bytes, stdio: ["pipe", "inherit", "inherit"] });
   if (done.status !== 0) {
     throw new Error(`${tarball} could not be unpacked (tar and xz are needed)`);
   }

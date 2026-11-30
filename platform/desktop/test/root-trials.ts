@@ -20,12 +20,11 @@
  */
 import { spawn, spawnSync } from "node:child_process";
 import {
-  appendFileSync, chmodSync, chownSync, existsSync, mkdirSync, mkdtempSync, readFileSync,
-  realpathSync,
+  appendFileSync, chmodSync, chownSync, existsSync, mkdirSync, mkdtempSync, readdirSync,
+  readFileSync, realpathSync,
   renameSync, rmSync, symlinkSync, writeFileSync,
 } from "node:fs";
 import { createConnection } from "node:net";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { DEVICE_REPORT_PATH, LINK_VERSION } from "../../contract/src/device.ts";
@@ -37,7 +36,7 @@ import { type Account, Helper } from "../helper/helper.ts";
 import { helperSocket } from "../helper/paths.ts";
 import { install } from "../install/install.ts";
 import { PROVEN } from "../install/proof.ts";
-import { fetchedNode } from "../install/runtime.ts";
+import { fetchedNode, withFetchedNode } from "../install/runtime.ts";
 import type { LinkNet, LinkSocket } from "../runner/link.ts";
 import { KEY_STAND_IN } from "../runner/relay.ts";
 
@@ -61,9 +60,14 @@ const ENGINE = served().get("claude-code")!;
 const LOCKS = join(PLATFORM, "sources", "locks", ENGINE.id);
 /**
  * The pinned Node release, as a desktop with none of its own gets it: the runtime and npm. Its
- * folder is in the trials' tmpfs (`root.mjs` sets `TMPDIR` there), gone with it.
+ * folder is root's, in the trials' tmpfs, gone with it.
  */
-const NODE = await fetchedNode(mkdtempSync(join(tmpdir(), "ta-trials-node-")));
+const NODE = await fetchedNode(mkdtempSync("/mnt/ta-trials-node-"));
+/** Where the installer's own fetch goes in the trials: root's, as `HELPER_STATE` is. */
+const FETCH = "/mnt/ta-fetch";
+// A caller's npm setting, as `sudo -E` keeps the user's: a registry nothing answers. Root's npm
+// runs on an environment of its own (`install.ts`), so every install here still installs.
+process.env["npm_config_registry"] = "http://127.0.0.1:9/";
 
 /**
  * The calls the stand-in runner tries, by id, with the key's stand-in: only the first is one of
@@ -348,6 +352,34 @@ function said(trial: string, ok: boolean, ran: unknown): void {
     && ran.keyedReport && ran.keyedLink
     && JSON.stringify(ran.shell) === JSON.stringify(["gone", "refused", "unread"])
     && !ran.keyShown && ran.otherRefused, ran);
+}
+
+// The installer's Node, fetched while `TMPDIR` is a folder the user may write (`sudo -E`):
+// made under root's own folder, never there, and gone whether its use returns or throws.
+{
+  fresh();
+  const theirs = `${USER.home}/tmp`;
+  mkdirSync(theirs, { mode: 0o777 });
+  chownSync(theirs, USER.uid, USER.gid);
+  const before = process.env["TMPDIR"];
+  process.env["TMPDIR"] = theirs;
+  const used: { node?: string; inTheirs?: string[] } = {};
+  let thrown = false;
+  try {
+    await withFetchedNode(FETCH, (node) => {
+      used.node = node;
+      used.inTheirs = readdirSync(theirs);
+    });
+    await withFetchedNode(FETCH, () => {
+      throw new Error("a failed install");
+    }).catch(() => { thrown = true; });
+  } finally {
+    process.env["TMPDIR"] = before;
+  }
+  const ran = { used, thrown, inTheirs: readdirSync(theirs), left: readdirSync(FETCH) };
+  said("the installer's Node, fetched while TMPDIR is the user's",
+    (used.node ?? "").startsWith(`${FETCH}/`) && JSON.stringify(used.inTheirs) === "[]" && thrown
+    && ran.inTheirs.length === 0 && ran.left.length === 0, ran);
 }
 
 // A stand-in runner on the proven install: only the device's own report goes on.

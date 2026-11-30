@@ -33,7 +33,8 @@ if (process.getuid?.() !== 0) {
   console.error("the protected install is root's to write: run it by pkexec or sudo");
   process.exit(1);
 }
-const uid = Number(flag("--uid") ?? process.env["PKEXEC_UID"] ?? process.env["SUDO_UID"]);
+// sudo's own `SUDO_UID` first: under `sudo -E` a `PKEXEC_UID` could be the caller's.
+const uid = Number(flag("--uid") ?? process.env["SUDO_UID"] ?? process.env["PKEXEC_UID"]);
 if (!Number.isInteger(uid) || uid <= 0) {
   console.error("say whose install this is: --uid, or run it by pkexec or sudo as that user");
   process.exit(1);
@@ -63,7 +64,9 @@ function installed(runtime: string, node?: string): void {
 if (named !== undefined) {
   installed(named);
 } else {
-  // The fetched release is gone once the install is done or fails (`withFetchedNode`).
-  await withFetchedNode((node) => installed(join(node, "bin", "node"), node));
+  // Fetched under the helper's own state, which root alone writes, never `TMPDIR` (the user's,
+  // under `sudo -E`), and gone once the install is done or fails (`withFetchedNode`).
+  await withFetchedNode(join(HELPER_STATE, "fetch"),
+                        (node) => installed(join(node, "bin", "node"), node));
 }
 console.log(`installed at ${INSTALL_ROOT.linux}, for uid ${uid}`);
