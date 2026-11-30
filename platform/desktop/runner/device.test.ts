@@ -320,7 +320,10 @@ describe("this computer's runner", () => {
     // The owner's rules were asked through the forwarder, which put the key on.
     const decide = took.find((call) => call.path === "/decide")!;
     expect(decide.headers[DEVICE_HEADER]).toBe(KEY);
-    expect(device.runs.size).toBe(0);
+    // The ended run is let go. The fake takes the end post as it arrives, and the runner lets
+    // the run go only once that post is answered, so the run's going is awaited, never assumed
+    // at the end's arrival (a slow answer, as on a loaded host, held it here).
+    await until(() => device.runs.size === 0);
     await closed(device);
   });
 
