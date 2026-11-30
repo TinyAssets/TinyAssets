@@ -24,6 +24,7 @@ import { sha256Hex } from "../../contract/src/digest.ts";
 import type { Served } from "../../sources/src/served.ts";
 import { engineBin } from "../../sandbox/runner/core/layout.ts";
 
+import { rootEnv, SYSTEM_PATH } from "./env.ts";
 import { fileDigest, MANIFEST, type Manifest, PROVEN } from "./proof.ts";
 
 /** What the installer installs, from where, for whom. */
@@ -92,14 +93,6 @@ function owned(dir: string, owner: number): void {
   }
 }
 
-/** The PATH root's npm runs on, after the release's own `bin`: the system's alone. */
-const SYSTEM_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
-
-/** The caller's variables root's npm takes: its proxy and its certificates, nothing else. */
-const NETWORK_ENV = Object.freeze(["HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy",
-                                   "http_proxy", "no_proxy", "NODE_EXTRA_CA_CERTS",
-                                   "SSL_CERT_FILE", "SSL_CERT_DIR"]);
-
 /** One engine installed under `into` from its record's lock, by `node`'s npm, or why not. */
 function installEngine(into: string, record: Served, locks: string, node?: string): void {
   const install = record.cli!.install;
@@ -116,19 +109,15 @@ function installEngine(into: string, record: Served, locks: string, node?: strin
   copyFileSync(join(locks, "package-lock.json"), join(home, "package-lock.json"));
   const ci = ["ci", "--omit=dev", "--no-audit", "--no-fund",
               ...install.lifecycle_scripts === true ? [] : ["--ignore-scripts"]];
-  // npm runs as root on an environment of its own, never the caller's: under `sudo -E` that
-  // is the user's, whose `HOME`, `.npmrc` and `npm_config_*` (a `script-shell`, a registry)
-  // root's npm would otherwise take. Its home and cache are root's, inside the new install,
-  // gone before the manifest is written. Of the caller's, only the network's way out passes
-  // (`NETWORK_ENV`): npm checks each package against the lock's integrity, so the way changes
-  // nothing that installs.
+  // npm runs on root's own environment (`env.ts`), its home, cache and config root's alone,
+  // inside the new install and gone before the manifest is written; the release's `node`
+  // first on its PATH, for the lock's scripts.
   const npmHome = join(into, "..", ".npm");
   mkdirSync(npmHome, { recursive: true, mode: 0o700 });
-  const env = { PATH: `${node === undefined ? "" : `${join(node, "bin")}:`}${SYSTEM_PATH}`,
-                HOME: npmHome, npm_config_cache: join(npmHome, "cache"),
-                npm_config_userconfig: "/dev/null", LANG: "C.UTF-8",
-                ...Object.fromEntries(NETWORK_ENV.filter((name) => process.env[name] !== undefined)
-                  .map((name) => [name, process.env[name]!])) };
+  const env = rootEnv({
+    PATH: `${node === undefined ? "" : `${join(node, "bin")}:`}${SYSTEM_PATH}`,
+    HOME: npmHome, npm_config_cache: join(npmHome, "cache"), npm_config_userconfig: "/dev/null",
+  });
   const done = node === undefined
     ? spawnSync("npm", ci, { cwd: home, stdio: "inherit", env })
     : spawnSync(join(node, "bin", "node"),
@@ -178,7 +167,7 @@ export function install(o: InstallOptions): void {
     writeFileSync(o.unit, helperUnit(o.root), { mode: 0o644 });
     for (const args of [["daemon-reload"], ["enable", "tinyassets-helper.service"],
                         ["restart", "tinyassets-helper.service"]]) {
-      if (spawnSync("systemctl", args, { stdio: "inherit" }).status !== 0) {
+      if (spawnSync("systemctl", args, { stdio: "inherit", env: rootEnv() }).status !== 0) {
         throw new Error(`systemctl ${args.join(" ")} failed`);
       }
     }

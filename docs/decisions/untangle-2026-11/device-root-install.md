@@ -310,6 +310,14 @@ device holds.
   Every path is root's, with no group or other write and no setuid or setgid bit, and
   `manifest.json` pins each file. The app offers it by `pkexec`, then restarts. Electron's own
   files are not in it yet: no run starts them.
+  - **One entry, one environment:** the installer runs only through `out/installer.sh`, from
+    the app by `pkexec` or by hand with plain `sudo`.
+    - The entry starts it with `env -i`. Of the caller's variables, only who asked and the
+      proxy and its certificates pass. So nothing a `sudo -E` carries runs as root:
+      `NODE_OPTIONS`, `TAR_OPTIONS`, `XZ_DEFAULTS`, npm's settings.
+    - The installer refuses any variable the entry never sets.
+    - Every process it and the helper start runs on `rootEnv` (`install/env.ts`), never
+      `process.env`, which a desktop guard holds.
   - **A departure the review found:** the installer takes its payload from the user's app
     copy, against §10. That includes the bundles, the records and locks, and the Node pin
     itself. So a proven install is only as sound as this app's files were when it was

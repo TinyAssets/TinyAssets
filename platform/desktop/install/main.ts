@@ -1,9 +1,13 @@
 /**
- * The protected install's entry (`install.ts`), run as root by the system's own prompt: from
- * the app, `pkexec` (polkit's dialog); by hand, `sudo`. Linux's, in this slice; macOS's is its
- * `.pkg` (`device-root-install.md` §3).
+ * The protected install's installer (`install.ts`), run as root, always through its entry
+ * `out/installer.sh`, which starts it on a clean environment (`env.ts`): from the app, by
+ * `pkexec` (polkit's dialog); by hand, by plain `sudo`, never `sudo -E`. Linux's, in this
+ * slice; macOS's is its `.pkg` (`device-root-install.md` §3).
  *
- *   node out/installer.mjs [--uid <uid>] [--runtime <node>] [--no-unit]
+ *   sudo sh out/installer.sh [--node <node>] [--uid <uid>] [--runtime <node>] [--no-unit]
+ *
+ * Run any other way, with a variable that entry never sets, it refuses before it does
+ * anything. (A `NODE_OPTIONS` would already have run by then: that is the entry's to stop.)
  *
  * The user it registers is the one who asked: `PKEXEC_UID` or `SUDO_UID`, or `--uid`. The
  * bundles are this build's own (`out/`), the engines' locks this tree's (`sources/locks/`).
@@ -19,6 +23,7 @@ import { fileURLToPath } from "node:url";
 import { served } from "../../sources/src/served.ts";
 
 import { HELPER_STATE } from "../helper/paths.ts";
+import { carried } from "./env.ts";
 import { install } from "./install.ts";
 import { INSTALL_ROOT } from "./proof.ts";
 import { withFetchedNode } from "./runtime.ts";
@@ -29,14 +34,20 @@ const flag = (name: string): string | undefined => {
   return at >= 0 ? args[at + 1] : undefined;
 };
 
-if (process.getuid?.() !== 0) {
-  console.error("the protected install is root's to write: run it by pkexec or sudo");
+const handed = carried(process.env);
+if (handed.length > 0) {
+  console.error(`the installer runs only on the clean environment out/installer.sh gives it, ${
+    ""}and was handed ${handed.join(", ")}: run it by that entry, with plain sudo`);
   process.exit(1);
 }
-// sudo's own `SUDO_UID` first: under `sudo -E` a `PKEXEC_UID` could be the caller's.
+if (process.getuid?.() !== 0) {
+  console.error("the protected install is root's to write: run out/installer.sh with sudo");
+  process.exit(1);
+}
+// sudo's own `SUDO_UID` first, then polkit's.
 const uid = Number(flag("--uid") ?? process.env["SUDO_UID"] ?? process.env["PKEXEC_UID"]);
 if (!Number.isInteger(uid) || uid <= 0) {
-  console.error("say whose install this is: --uid, or run it by pkexec or sudo as that user");
+  console.error("say whose install this is: --uid, or run it by sudo or pkexec as that user");
   process.exit(1);
 }
 const out = dirname(fileURLToPath(import.meta.url));
@@ -64,8 +75,8 @@ function installed(runtime: string, node?: string): void {
 if (named !== undefined) {
   installed(named);
 } else {
-  // Fetched under the helper's own state, which root alone writes, never `TMPDIR` (the user's,
-  // under `sudo -E`), and gone once the install is done or fails (`withFetchedNode`).
+  // Fetched under the helper's own state, which root alone writes, never `TMPDIR`, and gone
+  // once the install is done or fails (`withFetchedNode`).
   await withFetchedNode(join(HELPER_STATE, "fetch"),
                         (node) => installed(join(node, "bin", "node"), node));
 }

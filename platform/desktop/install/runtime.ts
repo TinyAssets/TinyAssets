@@ -14,6 +14,7 @@ import { join } from "node:path";
 
 import { sha256Hex } from "../../contract/src/digest.ts";
 
+import { rootEnv } from "./env.ts";
 import { unfitChain } from "./proof.ts";
 
 /** The Node release installed, and each Linux tarball's SHA-256 (its `SHASUMS256.txt`). */
@@ -81,7 +82,7 @@ export async function fetchedNode(into: string, get: typeof fetch = fetch): Prom
   }
   const bytes = pinnedBytes(new Uint8Array(await answer.arrayBuffer()), arch);
   const done = spawnSync("tar", ["-xJf", "-", "-C", into],
-                         { input: bytes, stdio: ["pipe", "inherit", "inherit"] });
+                         { input: bytes, stdio: ["pipe", "inherit", "inherit"], env: rootEnv() });
   if (done.status !== 0) {
     throw new Error(`${tarball} could not be unpacked (tar and xz are needed)`);
   }

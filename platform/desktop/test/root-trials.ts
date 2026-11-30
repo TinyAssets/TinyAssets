@@ -35,7 +35,8 @@ import { served } from "../../sources/src/served.ts";
 import { type Account, Helper } from "../helper/helper.ts";
 import { helperSocket } from "../helper/paths.ts";
 import { install } from "../install/install.ts";
-import { PROVEN } from "../install/proof.ts";
+import { SYSTEM_PATH } from "../install/env.ts";
+import { INSTALL_ROOT, PROVEN, proveInstall } from "../install/proof.ts";
 import { fetchedNode, withFetchedNode } from "../install/runtime.ts";
 import type { LinkNet, LinkSocket } from "../runner/link.ts";
 import { KEY_STAND_IN } from "../runner/relay.ts";
@@ -414,6 +415,45 @@ function said(trial: string, ok: boolean, ran: unknown): void {
     && report?.["install"] === "proven"
     && JSON.stringify(report["parent_tier"]) === JSON.stringify(["claude-code"])
     && ran.redirect === "manual" && !ran.keyShown && ran.otherRefused, ran);
+}
+
+// The by-hand route, `out/installer.sh` under sudo, handed a caller's environment as
+// `sudo -E` carries it: a `NODE_OPTIONS` import, a `TAR_OPTIONS` checkpoint command and an
+// `XZ_DEFAULTS` that would fail the unpack. The entry starts the installer clean, so none runs,
+// and the install (to the namespace's own `/opt` and `/var/lib`) is the protected copy.
+{
+  fresh();
+  const ran = { node: "/mnt/ta-ran-node-options", tar: "/mnt/ta-ran-tar-options" };
+  writeFileSync("/mnt/ta-evil.mjs", `import { writeFileSync } from "node:fs";
+writeFileSync(${JSON.stringify(ran.node)}, "ran as root");
+`);
+  const carriedEnv = { ...process.env, NODE_OPTIONS: "--import=/mnt/ta-evil.mjs",
+                       TAR_OPTIONS: `--checkpoint=1 --checkpoint-action=exec=touch ${ran.tar}`,
+                       XZ_DEFAULTS: "--memlimit=1", SUDO_UID: String(USER.uid) };
+  const done = spawnSync("/bin/sh", [join(PLATFORM, "desktop", "out", "installer.sh"),
+                                     "--node", join(NODE, "bin", "node"), "--no-unit"],
+                         { env: carriedEnv, encoding: "utf8" });
+  const proof = proveInstall(INSTALL_ROOT.linux, { ptraceScope: SCOPE });
+  const result = { status: done.status, ranNode: existsSync(ran.node),
+                   ranTar: existsSync(ran.tar), install: proof.state,
+                   said: done.status === 0 ? null : done.stderr.slice(-400) };
+  said("the by-hand entry, handed a caller's environment", result.status === 0
+    && !result.ranNode && !result.ranTar && result.install === "proven", result);
+  // Its room back for the trials after (the namespace's own `/opt`, `/var/lib`).
+  rmSync(INSTALL_ROOT.linux, { recursive: true, force: true });
+  rmSync("/var/lib/tinyassets", { recursive: true, force: true });
+
+  // The installer run other than by its entry, handed a variable the entry never sets: it
+  // refuses before it does anything.
+  const direct = spawnSync(join(NODE, "bin", "node"),
+                           [join(PLATFORM, "desktop", "out", "installer.mjs"),
+                            "--uid", String(USER.uid), "--no-unit"],
+                           { env: { PATH: SYSTEM_PATH, HOME: "/root", LANG: "C.UTF-8",
+                                    TAR_OPTIONS: carriedEnv.TAR_OPTIONS },
+                             encoding: "utf8" });
+  said("the installer run but by its entry, handed TAR_OPTIONS", direct.status !== 0
+    && direct.stderr.includes("handed TAR_OPTIONS") && !existsSync(ran.tar),
+  { status: direct.status, said: direct.stderr.trim().slice(-300) });
 }
 
 type Trial = [string, () => void, string];

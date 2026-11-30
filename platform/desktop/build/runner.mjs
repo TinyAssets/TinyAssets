@@ -4,12 +4,13 @@
 //   (`app/runner-host.ts`), Electron left to the process that loads it;
 // - `helped-runner.mjs` (`runner/helped.ts`), the runner the protected install's helper starts;
 // - `helper.mjs` (`helper/main.ts`), the helper itself, and `installer.mjs`
-//   (`install/main.ts`), which installs them (`device-root-install.md`).
+//   (`install/main.ts`), which installs them (`device-root-install.md`), beside its entry
+//   `installer.sh` (`install/installer.sh`, copied as it is), which starts it clean.
 // A dev run builds them from this tree; a release ships them in its signed install.
 //
 //   node desktop/build/runner.mjs   writes each into desktop/out/, and says its SHA-256
 import { createHash } from "node:crypto";
-import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -74,4 +75,5 @@ if (process.argv[1] !== undefined
     writeFileSync(out, bytes);
     console.log(`${out} ${sha}`);
   }
+  copyFileSync(join(here, "..", "install", "installer.sh"), join(dirname(BUNDLE), "installer.sh"));
 }

@@ -11,8 +11,8 @@ import { join } from "node:path";
 
 import { app } from "electron";
 
-/** The built installer (`build/runner.mjs`, `install/main.ts`). */
-const INSTALLER = join(import.meta.dirname, "..", "out", "installer.mjs");
+/** The built installer's entry (`build/runner.mjs`, `install/installer.sh`). */
+const INSTALLER = join(import.meta.dirname, "..", "out", "installer.sh");
 
 /** Whether this computer can be offered the protected install now: Linux, with `pkexec`. */
 export function installable(): boolean {
@@ -29,8 +29,9 @@ export async function installProtected(): Promise<void> {
     throw new Error("This computer can't be offered the protected install yet.");
   }
   const code = await new Promise<number | null>((resolve) => {
-    const child = spawn("pkexec", ["/usr/bin/env", "ELECTRON_RUN_AS_NODE=1", process.execPath,
-                                   INSTALLER, "--uid", String(process.getuid?.())],
+    // The entry starts the installer on a clean environment, this app's binary run as Node.
+    const child = spawn("pkexec", ["/bin/sh", INSTALLER, "--electron", process.execPath,
+                                   "--uid", String(process.getuid?.())],
                         { stdio: "inherit" });
     child.once("error", () => resolve(null));
     child.once("exit", resolve);
