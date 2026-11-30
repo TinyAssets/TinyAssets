@@ -10,6 +10,7 @@
  * `NOTICES_KEPT` stay, so a report that repeats can never grow the owner's storage. Each is
  * added in one unit of the object's write gate.
  */
+import { HEX64 } from "../../contract/src/ids";
 import { NOTICE_DETAIL } from "../../contract/src/limits";
 import type { OwnerStorage } from "./gate";
 import type { Call } from "./door";
@@ -139,6 +140,26 @@ export class Notices {
     const sql = this.#storage.sql;
     if (sql.exec(`SELECT 1 ${of}`, ...args).toArray().length > 0) {
       this.#storage.transactionSync(() => sql.exec(`DELETE ${of}`, ...args));
+    }
+  }
+
+  /**
+   * In a revoke's unit: every notice of the outside client `client`'s sandbox let go, states
+   * and events alike, since that sandbox has ended: a state of it is false now, and an event's
+   * advice there can no longer be followed; each run keeps its own record (`runs`). Every
+   * notice of a client's sandbox names it by the subject `<client>'s sandbox`, so the owner's
+   * own notices (`your sandbox`) and another client's never match
+   * (`untangle-2026-11/revoked-sandbox-notices.md`). Writes only when there is one to let go.
+   */
+  forgetSandbox(client: string): void {
+    if (!HEX64.test(client)) {
+      throw new Error("a sandbox's notices are let go by its client's id");
+    }
+    const of = "FROM owner_notices WHERE instr(detail, ?) > 0";
+    const sandbox = `${client}'s sandbox`;
+    const sql = this.#storage.sql;
+    if (sql.exec(`SELECT 1 ${of} LIMIT 1`, sandbox).toArray().length > 0) {
+      this.#storage.transactionSync(() => sql.exec(`DELETE ${of}`, sandbox));
     }
   }
 
