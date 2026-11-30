@@ -215,12 +215,20 @@ async function session(): Promise<Saw | null> {
     const s = createConnection(helperSocket(RUN, USER.uid), () => resolve(s));
   });
   socket.write(`${JSON.stringify({ id: 1, op: "run" })}\n`);
-  for (let waited = 0; waited < 10_000 && !existsSync(RECORD); waited += 100) {
+  for (let waited = 0; waited < 10_000 && recorded() === null; waited += 100) {
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   socket.destroy();
-  await new Promise((resolve) => setTimeout(resolve, 300));
-  return existsSync(RECORD) ? JSON.parse(readFileSync(RECORD, "utf8")) as Saw : null;
+  return recorded();
+}
+
+/** What the runner recorded, once its record is whole; null before. */
+function recorded(): Saw | null {
+  try {
+    return JSON.parse(readFileSync(RECORD, "utf8")) as Saw;
+  } catch {
+    return null;
+  }
 }
 
 type Trial = [string, () => void, string];
