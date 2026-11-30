@@ -159,6 +159,13 @@
         "{sid}"
       ],
       "stdin": "{prompt}",
+      "commands": {
+        "lead": "/",
+        "pad": " ",
+        "why": "Claude Code 2.1.309 in -p reads a prompt whose first character is / as a slash command, and a built-in one stays typable under disableBundledSkills; its bundled security-review runs inline git commands outside the decide hook, which a repository's own config can turn into any program (probed by desktop/test/policy-probe.mjs); a prompt starting with a space, a tab or a newline is read as text",
+        "cite": "https://www.npmjs.com/package/@anthropic-ai/claude-code-linux-x64/v/2.1.309",
+        "read": "2026-11-30"
+      },
       "model_argv": [
         "--model={model}"
       ],
@@ -480,7 +487,7 @@
           "{home}/.claude/plugins"
         ]
       },
-      "template": "{\"disableAllHooks\": false, \"cleanupPeriodDays\": 100000000, \"allowManagedHooksOnly\": true, \"strictPluginOnlyCustomization\": [\"hooks\"], \"disableSkillShellExecution\": true, \"allowedHttpHookUrls\": [\"{decide_url}\"], \"httpHookAllowedEnvVars\": [\"{decide_env}\"], \"hooks\": {\"PreToolUse\": [{\"matcher\": \"{matcher}\", \"hooks\": [{\"type\": \"http\", \"url\": \"{decide_url}\", \"headers\": {\"{decide_header}\": \"${decide_env}\"}, \"allowedEnvVars\": [\"{decide_env}\"], \"timeout\": 60, \"onFailure\": \"block\"}]}]}}",
+      "template": "{\"disableAllHooks\": false, \"cleanupPeriodDays\": 100000000, \"allowManagedHooksOnly\": true, \"strictPluginOnlyCustomization\": [\"hooks\"], \"disableSkillShellExecution\": true, \"disableBundledSkills\": true, \"allowedHttpHookUrls\": [\"{decide_url}\"], \"httpHookAllowedEnvVars\": [\"{decide_env}\"], \"hooks\": {\"PreToolUse\": [{\"matcher\": \"{matcher}\", \"hooks\": [{\"type\": \"http\", \"url\": \"{decide_url}\", \"headers\": {\"{decide_header}\": \"${decide_env}\"}, \"allowedEnvVars\": [\"{decide_env}\"], \"timeout\": 60, \"onFailure\": \"block\"}]}]}}",
       "argv": [
         "--setting-sources",
         "user"

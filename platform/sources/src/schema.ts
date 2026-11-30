@@ -105,6 +105,14 @@ export interface Engine {
   readonly argv: readonly string[];
   readonly resume_argv: readonly string[];
   readonly stdin?: "{prompt}";
+  /**
+   * How the engine reads a prompt as one of its own commands: one that starts with `lead` (a
+   * slash command, which may run a bundled skill's inline shell commands outside the decide
+   * hook), which the runner never hands it, so a prompt that starts so goes with `pad` before
+   * it, which the engine reads as text; probed (`desktop/test/policy-probe.mjs`).
+   */
+  readonly commands?: { readonly lead: string; readonly pad: string; readonly why: string;
+                        readonly cite: string; readonly read: string };
   /** The run's model, `{model}` (every run names one). */
   readonly model_argv: readonly string[];
   readonly events: EngineEvents;

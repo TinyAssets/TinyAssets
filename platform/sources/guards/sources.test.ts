@@ -498,6 +498,17 @@ describe("the engine records", () => {
     expect(spec.no_update).toEqual({ env: { PI_SKIP_VERSION_CHECK: "1" } });
   });
 
+  it("hold an engine's command lead to one character, padded by a little whitespace", () => {
+    const commands = (s: Json) => at(s, "engine.commands");
+    expect(sourceRecord(claude).cli!.engine.commands).toMatchObject({ lead: "/", pad: " " });
+    for (const [field, value] of [["lead", "//"], ["lead", " "], ["lead", ""], ["pad", ""],
+                                  ["pad", "x"], ["pad", "     "]] as const) {
+      expect(refused(cli((s) => { commands(s)[field] = value; })), `${field} ${value}`)
+        .toMatch(/cli\.engine\.commands\.(?:lead|pad)/);
+    }
+    expect(refused(cli((s) => { delete commands(s)["cite"]; }))).toMatch(/commands/);
+  });
+
   it("hold {base_url} to an API-key run's own declared channel", () => {
     const codex = records.get("codex") as Json;
     const keyArgv = (s: Json) => at(s, "per_credential.api_key")["argv"] as string[];

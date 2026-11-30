@@ -45,7 +45,7 @@
  */
 import { join, relative } from "node:path";
 
-import type { CliSpec, DevicePlacement, Mcp } from "../../../sources/src/schema";
+import type { CliSpec, DevicePlacement, Engine, Mcp } from "../../../sources/src/schema";
 import type { Served } from "../../../sources/src/served";
 import { type HookKind, toolPatterns, type ToolNames } from "../../../contract/src/acts";
 import {
@@ -384,7 +384,7 @@ export function invocation(record: Served, start: StartDoc,
     : ownHooks ? used : Object.keys(HOOK_EVENTS) as HookEvent[];
   const resumed = start.session_id !== null;
   const base = resumed ? cli.engine.resume_argv : cli.engine.argv;
-  const prompt = options.prompt ?? start.prompt;
+  const prompt = asText(options.prompt ?? start.prompt, cli.engine.commands);
   const promptValues = { ...values, prompt };
   const credential = cli.per_credential?.[start.credential];
   const each = (args: readonly string[]) => args.map((arg) => argOf(arg, values));
@@ -484,6 +484,17 @@ export function invocation(record: Served, start: StartDoc,
   }
   return { argv: args, stdin: cli.engine.stdin === undefined ? null : prompt, env,
            cwd: agentDir, files, resumed, shared };
+}
+
+/**
+ * `prompt` as the engine reads text, never as one of its own commands (`Engine.commands`): one
+ * that starts with the command lead goes with the record's pad before it. A slash command may
+ * run a bundled skill's inline shell commands, which no decide hook sees
+ * (`sandbox-bundled-skills.md`).
+ */
+export function asText(prompt: string, commands: Engine["commands"]): string {
+  return commands !== undefined && prompt.startsWith(commands.lead)
+    ? `${commands.pad}${prompt}` : prompt;
 }
 
 /** The name an inline file's text is gathered under, never a path; `{inline}` in an argv. */

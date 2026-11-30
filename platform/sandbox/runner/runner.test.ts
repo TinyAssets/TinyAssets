@@ -34,7 +34,7 @@ import { sha256Hex } from "../../contract/src/digest";
 import { AGENTS_DIR } from "../../contract/src/paths";
 
 import { DECIDE_ENV } from "./core/decide";
-import { dispatcherArgv, dispatcherCommand, fill, invocation } from "./core/engine";
+import { asText, dispatcherArgv, dispatcherCommand, fill, invocation } from "./core/engine";
 import { dispatch } from "./core/hooks";
 import { HEARTBEAT_MS, lineEvent } from "./core/frames";
 import { fromSchema, outsideConnects, reply, routeVerdict, underPrefix } from "./route";
@@ -300,6 +300,24 @@ describe("the invocation", () => {
     expect(argv.filter((arg) => /^--(?:provider|model)=/.test(arg))).toEqual([]);
     expect(() => call("-weird-model"))
       .toThrow("a value that reads as a flag is never a bare argument");
+  });
+
+  it("never hands Claude Code a prompt it would read as one of its own commands, a start's " +
+     "or a resume's: one that starts with its lead goes with the record's pad before it",
+     () => {
+    // A slash command may run a bundled skill's inline shell commands, which no decide hook
+    // sees (`sandbox-bundled-skills.md`).
+    const call = (prompt: string, session_id: string | null = null) =>
+      invocation(served().get("claude-code")!, pureStart("claude-code", { prompt, session_id }),
+                 {}, { layout: SANDBOX, home: "/h", system: "/s", skills: [] }).stdin;
+    for (const session of [null, "s-1"]) {
+      expect(call("/security-review", session)).toBe(" /security-review");
+      expect(call("/security-review please", session)).toBe(" /security-review please");
+      expect(call("please run /security-review", session)).toBe("please run /security-review");
+      expect(call(" /already", session)).toBe(" /already");
+    }
+    // An engine whose record names no command lead gets its prompt as given.
+    expect(asText("/x", undefined)).toBe("/x");
   });
 
   it.each(["claude-code", "codex", "gemini", "pi"])(
@@ -733,7 +751,8 @@ describe("the CLI's own pre-tool hook (R5 P-hooks)", () => {
     const url = `${doors.origin}/decide`;
     expect(managed).toEqual({
       disableAllHooks: false, cleanupPeriodDays: 100000000, allowManagedHooksOnly: true, strictPluginOnlyCustomization: ["hooks"],
-      disableSkillShellExecution: true, allowedHttpHookUrls: [url], httpHookAllowedEnvVars: ["TA_DECIDE"],
+      disableSkillShellExecution: true, disableBundledSkills: true, allowedHttpHookUrls: [url],
+      httpHookAllowedEnvVars: ["TA_DECIDE"],
       hooks: { ...dispatchers, PreToolUse: [{ matcher: "^(?:Bash|mcp__gmail__send_.*)$", hooks: [{
         type: "http", url, headers: { "x-ta-decide": "$TA_DECIDE" },
         allowedEnvVars: ["TA_DECIDE"], timeout: 60, onFailure: "block" }] },

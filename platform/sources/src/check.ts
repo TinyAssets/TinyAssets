@@ -913,13 +913,32 @@ function matchers(check: ReturnType<typeof checker>, value: unknown, what: strin
   }));
 }
 
+/** `cli.engine.commands`: one lead character, padded by whitespace the engine reads as text. */
+function engineCommands(check: ReturnType<typeof checker>,
+                        value: unknown): NonNullable<Engine["commands"]> {
+  const fields = check.keys(value, "cli.engine.commands", ["lead", "pad", "why", "cite", "read"]);
+  const lead = fields["lead"];
+  const pad = fields["pad"];
+  if (typeof lead !== "string" || [...lead].length !== 1 || /\s/.test(lead)) {
+    check.fail("cli.engine.commands.lead is one character, not whitespace");
+  }
+  if (typeof pad !== "string" || !/^[ \t\n]{1,4}$/.test(pad)) {
+    check.fail("cli.engine.commands.pad is a little whitespace the engine reads as text");
+  }
+  check.text(fields["why"], REASON, "cli.engine.commands.why");
+  check.https(fields["cite"], "cli.engine.commands.cite");
+  check.text(fields["read"], DATE, "cli.engine.commands.read");
+  return Object.freeze({ lead: lead as string, pad: pad as string, why: fields["why"] as string,
+                         cite: fields["cite"] as string, read: fields["read"] as string });
+}
+
 function engineSpec(check: ReturnType<typeof checker>, value: unknown, argv: Argv): Engine {
   if (object(value) && "invoke" in value) {
     check.fail("cli.engine has no invoke: a CLI is an engine, never a backend (ADR-033 " +
                "decision 2)");
   }
   const fields = check.keys(value, "cli.engine", ["argv", "resume_argv", "model_argv", "events"],
-                            ["stdin"]);
+                            ["stdin", "commands"]);
   const run = argv(fields["argv"], "cli.engine.argv");
   const resume = argv(fields["resume_argv"], "cli.engine.resume_argv");
   if (run[0] !== "{bin}" || resume[0] !== "{bin}") {
@@ -956,9 +975,12 @@ function engineSpec(check: ReturnType<typeof checker>, value: unknown, argv: Arg
   if ((events["session_id"] as unknown[]).length === 0) {
     check.fail("cli.engine.events.session_id has at least one matcher: a run resumes by it");
   }
+  const commands = fields["commands"] === undefined ? undefined
+    : engineCommands(check, fields["commands"]);
   return Object.freeze({
     argv: Object.freeze(run), resume_argv: Object.freeze(resume),
     ...(prompted ? { stdin: "{prompt}" as const } : {}),
+    ...(commands === undefined ? {} : { commands }),
     model_argv: Object.freeze(model),
     events: Object.freeze(events) as unknown as EngineEvents,
   });
