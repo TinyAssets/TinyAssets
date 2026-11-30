@@ -1234,7 +1234,7 @@ const SYSTEMS = Object.freeze({ macos: w`macOS`, windows: w`Windows`, linux: w`L
 const INSTALL_SAID = Object.freeze({
   missing: w`Its protected copy of TinyAssets isn't installed: the desktop app offers it.`,
   tampered: w`Its protected copy of TinyAssets was changed after it was installed.`,
-  unprotected: w`It lets any program of its user's read TinyAssets' memory (ptrace scope 0).`,
+  unprotected: w`It lets any program of its user's reach into TinyAssets' runner (ptrace scope 0).`,
 });
 
 async function devices(arg = null) {

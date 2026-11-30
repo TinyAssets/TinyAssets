@@ -3,12 +3,16 @@
  * §7): a root service that speaks for the device, so no process of the user's can.
  *
  * - **It holds each user's device key**, in a root-only file under its state folder
- *   (`<state>/users/<uid>/device.json`, 0600 in a 0700 folder), never handed to the app.
- * - **It starts each user's runner from the install**, as that user, once the install is
- *   proven (`install/proof.ts`), handing it the key over a pipe of its own: the runner holds
- *   the link and sends the report, so only a runner the helper started speaks for the device.
- *   A runner whose install is not proven still runs, saying so (`install`), and holds no rule
- *   kind there.
+ *   (`<state>/users/<uid>/device.json`, 0600 in a 0700 folder), and handed to no process of
+ *   the user's: not the app, not the runner.
+ * - **It starts each user's runner from the install**, as that user, its install's state
+ *   proven at that start (`install/proof.ts`), and holds that runner's link: the link's frames
+ *   go down their pipe (`runner/relay.ts`), and each of the runner's calls comes up it and goes
+ *   on with the key put in, to the doors' origins alone. So only a runner the helper started
+ *   speaks for the device.
+ * - **It vouches for the report**: the install's state in it is the helper's own proof, and a
+ *   report from an install not proven names no tier, whatever its runner sent, so the device
+ *   holds no rule kind there (`device-root-install.md` §6).
  * - **It serves each user at a socket of that user's alone**, `<run>/<uid>.sock`, owned by the
  *   user, 0600, in a root-owned folder the user can't write: its peer is that user (or root),
  *   and no one can stand in for it. Nothing it answers holds the key, and nothing a client
@@ -19,6 +23,7 @@
  * `status`; `pair` (the device the app was handed, kept); `forget`; `run` (this connection is
  * the user's session: their runner runs while it stays open); `reattach`.
  */
+import { Buffer } from "node:buffer";
 import { type ChildProcess, spawn } from "node:child_process";
 import {
   chmodSync, chownSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync,
@@ -27,11 +32,15 @@ import {
 import { createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
 
-import type { InstallState } from "../../contract/src/device.ts";
+import { DEVICE_REPORT_PATH, type InstallState } from "../../contract/src/device.ts";
+import { EGRESS_ORIGIN } from "../../contract/src/egress.ts";
+import { ORIGIN } from "../../contract/src/identity.ts";
 import { type Served, served } from "../../sources/src/served.ts";
 import { engineBin } from "../../sandbox/runner/core/layout.ts";
 
 import { PROVEN, type Proof, proveInstall } from "../install/proof.ts";
+import { Link, type LinkNet, NODE_NET } from "../runner/link.ts";
+import { type Call, type Down, KEY_STAND_IN, lines, type Up } from "../runner/relay.ts";
 
 import { helperSocket } from "./paths.ts";
 
@@ -63,6 +72,9 @@ export interface HelperOptions {
   readonly account: (uid: number) => Account | null;
   /** The proof's options (a test's owner stands in for root). */
   readonly proof?: Parameters<typeof proveInstall>[1];
+  /** The link's network, and the runner's calls': Node's own unless a test's. */
+  readonly net?: LinkNet;
+  readonly fetch?: typeof fetch;
 }
 
 /** What a client is told: never the key. */
@@ -79,6 +91,8 @@ interface User {
   readonly server: Server;
   runner: ChildProcess | null;
   session: Socket | null;
+  /** The runner's link, which the helper holds, and where it stands for the app. */
+  deviceLink: Link | null;
   link: unknown;
 }
 
@@ -102,6 +116,15 @@ export function passwdAccount(uid: number): Account | null {
     }
   }
   return null;
+}
+
+/**
+ * A runner's report as the helper sends it: the install's state its own, and with no tier
+ * unless that install is proven (`device-root-install.md` §6).
+ */
+export function vouched(report: Record<string, unknown>, install: InstallState):
+    Record<string, unknown> {
+  return { ...report, install, ...install === "proven" ? {} : { parent_tier: [] } };
 }
 
 export class Helper {
@@ -133,7 +156,7 @@ export class Helper {
   /** Every socket closed and every runner stopped. */
   async close(): Promise<void> {
     for (const user of this.#users.values()) {
-      user.runner?.kill();
+      this.#stop(user);
       await new Promise((resolve) => user.server.close(resolve));
     }
     this.#users.clear();
@@ -180,7 +203,8 @@ export class Helper {
     // The user's alone to connect to, in a folder they can't write: no one stands in for it.
     chownSync(path, account.uid, account.gid);
     chmodSync(path, 0o600);
-    this.#users.set(account.uid, { account, server, runner: null, session: null, link: null });
+    this.#users.set(account.uid, { account, server, runner: null, session: null,
+                                   deviceLink: null, link: null });
   }
 
   #client(uid: number, socket: Socket): void {
@@ -238,8 +262,7 @@ export class Helper {
         this.#start(user);
         return { ok: true };
       case "reattach":
-        (user.runner?.stdio[3] as Socket | null | undefined)
-          ?.write(`${JSON.stringify({ type: "reattach" })}\n`);
+        user.deviceLink?.reattach();
         return { ok: true };
       default:
         return { ok: false, said: "the helper does not know that request" };
@@ -268,17 +291,16 @@ export class Helper {
   }
 
   /**
-   * `user`'s runner started from the install as the user, handed the key over its own pipe,
-   * if they are paired and none runs: its install's state said to it, so a runner the helper
-   * can't prove holds no rule kind.
+   * `user`'s runner started from the install as the user, if they are paired and none runs:
+   * its install's state proven now and said to it, and its link opened by the helper once it
+   * is ready for the link's frames.
    */
   #start(user: User): void {
     const held = this.held(user.account.uid);
     if (held === null || user.runner !== null) {
       return;
     }
-    const proof = this.prove();
-    const install: InstallState = proof.state;
+    const install: InstallState = this.prove().state;
     const { uid, gid, home, name } = user.account;
     const runner = spawn(join(this.#o.root, PROVEN.runtime),
                          [join(this.#o.root, PROVEN.runner)], {
@@ -288,36 +310,71 @@ export class Helper {
       stdio: ["ignore", "inherit", "inherit", "pipe"] });
     user.runner = runner;
     const pipe = runner.stdio[3] as Socket;
-    pipe.write(`${JSON.stringify({ type: "open", key: held.device_key,
-                                   claimed_at: held.claimed_at, install,
-                                   engines: join(this.#o.root, "engines") })}\n`);
-    let buffered = "";
-    pipe.setEncoding("utf8");
-    pipe.on("data", (chunk: string) => {
-      buffered += chunk;
-      for (let at = buffered.indexOf("\n"); at >= 0; at = buffered.indexOf("\n")) {
-        const line = buffered.slice(0, at);
-        buffered = buffered.slice(at + 1);
-        try {
-          const up = JSON.parse(line) as { type?: unknown; state?: unknown };
-          if (up.type === "link") {
-            user.link = up.state;
-          }
-        } catch {
-          // a line the runner should not send: ignored
-        }
+    const down = (message: Down) => pipe.write(`${JSON.stringify(message)}\n`);
+    down({ type: "open", claimed_at: held.claimed_at, install,
+           engines: join(this.#o.root, "engines") });
+    lines(pipe, (heard) => {
+      const message = heard as Up;
+      if (message.type === "ready" && user.runner === runner && user.deviceLink === null) {
+        const link = new Link(held.device_key, held.claimed_at, this.#o.net ?? NODE_NET);
+        user.deviceLink = link;
+        link.on("frame", (frame) => down({ type: "frame", frame }));
+        link.on("state", (state) => {
+          user.link = state.kind === "online" ? { kind: "online" } : state;
+          down({ type: "link", state });
+        });
+        // A runner that starts holds no run, so its device's runs are asked of it afresh.
+        link.reattach();
+      } else if (message.type === "reattach") {
+        user.deviceLink?.reattach();
+      } else if (message.type === "fetch") {
+        void this.#send(message, held.device_key, install, down);
       }
     });
     pipe.on("error", () => {});
     runner.once("exit", () => {
       if (user.runner === runner) {
-        user.runner = null;
-        user.link = null;
+        this.#stop(user);
       }
     });
   }
 
+  /**
+   * One of the runner's calls sent on, to the doors' origins alone, the key put in where the
+   * runner put `KEY_STAND_IN`, and the report vouched for: its install the helper's proof at
+   * the runner's start, and no tier from an install not proven. Its answer streamed down.
+   */
+  async #send(call: Call, key: string, install: InstallState,
+              down: (message: Down) => void): Promise<void> {
+    try {
+      if (![ORIGIN, EGRESS_ORIGIN].some((origin) => call.url.startsWith(`${origin}/`))) {
+        throw new Error(`the helper sends a runner's calls to the doors alone, not ${call.url}`);
+      }
+      const headers = Object.fromEntries(Object.entries(call.headers)
+        .map(([name, value]) => [name, value.split(KEY_STAND_IN).join(key)]));
+      let body = call.body === null ? null : Buffer.from(call.body, "base64");
+      if (call.url === `${ORIGIN}${DEVICE_REPORT_PATH}` && body !== null) {
+        body = Buffer.from(JSON.stringify(vouched(JSON.parse(body.toString("utf8")), install)));
+      }
+      const answer = await (this.#o.fetch ?? fetch)(call.url, {
+        method: call.method, headers, redirect: call.redirect, ...body === null ? {} : { body } });
+      down({ type: "head", id: call.id, status: answer.status,
+             headers: [...answer.headers.entries()] });
+      if (answer.body !== null) {
+        for await (const chunk of answer.body) {
+          down({ type: "chunk", id: call.id, data: Buffer.from(chunk).toString("base64") });
+        }
+      }
+      down({ type: "end", id: call.id });
+    } catch (error) {
+      down({ type: "fail", id: call.id,
+             said: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
   #stop(user: User): void {
+    user.deviceLink?.close();
+    user.deviceLink = null;
     user.runner?.kill();
     user.runner = null;
     user.link = null;

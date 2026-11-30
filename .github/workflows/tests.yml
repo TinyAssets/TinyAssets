@@ -311,7 +311,9 @@ jobs:
   # at checkpoints, ADR-037), the gateway's (the egress door and the gateway, their real
   # bundles, the same way), and the desktop app end to end (Electron with no display, signing
   # in at the doors in workerd: 45 s on the build host, Electron's binary fetched at its first
-  # launch). Required through `required-tests`' needs.
+  # launch), after its protected install's root trials (`desktop/test/root.mjs`: as root by
+  # the runner's passwordless `sudo`, in a mount namespace of their own). Required through
+  # `required-tests`' needs.
   #
   # timeout-minutes is a watchdog: about 6 x the slowest leg's measured time, as
   # `platform-tests`' (the owner's memory, 4m11s of job in merge-group run 43759511841, the

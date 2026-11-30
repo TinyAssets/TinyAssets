@@ -36,6 +36,7 @@ import { fencedPaths, whoIn } from "./run.ts";
 import { callRun, Forwarder, relocated } from "./forwarder.ts";
 import { engineHome, policyTier } from "./signins.ts";
 import { dataFolder, deviceLayout, type DeviceLayout, deviceSystem } from "./layout.ts";
+import { type Call, KEY_STAND_IN, relayedFetch, type Up } from "./relay.ts";
 
 const KEY = `ta_key_${"a".repeat(16)}_${"k".repeat(43)}`;
 /** The hook program the runner carries, built as its bundle builds it. */
@@ -248,7 +249,8 @@ async function closed(device: DeviceRunner): Promise<void> {
 
 describe("this computer's runner", () => {
   it.each(["missing", "tampered", "unprotected"] as const)(
-    "names no engine's tier from an install that is %s, so it holds no rule kind", async (state) => {
+    "names no engine's tier from an install that is %s, so it holds no rule kind",
+    async (state) => {
       // Claude Code signed in on a Pro plan, no admin source here: its tier would hold.
       install("claude-code");
       const proven = await runner("proven");
@@ -966,5 +968,40 @@ describe("the policy tier's report", () => {
     // A status check that throws is not held, and fails no report.
     expect(await policyTier("linux", {} as DeviceLayout, at({}),
                             () => Promise.reject(new Error("no spawn")))).toEqual([]);
+  });
+});
+
+describe("the runner's calls by the protected install's helper", () => {
+  it("go up the pipe whole, with the key's stand-in, and read their answer as it comes",
+     async () => {
+    const sent: Up[] = [];
+    const relay = relayedFetch((message) => sent.push(message));
+    const asked = relay.fetch(`${ORIGIN}/device/report`, {
+      method: "POST", body: JSON.stringify({ epoch: 1 }),
+      headers: { authorization: `Bearer ${KEY_STAND_IN}` } });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const call = sent[0] as Call;
+    expect(call).toMatchObject({ type: "fetch", url: `${ORIGIN}/device/report`, method: "POST",
+                                 headers: { authorization: `Bearer ${KEY_STAND_IN}` },
+                                 redirect: "follow" });
+    expect(Buffer.from(call.body!, "base64").toString("utf8")).toBe('{"epoch":1}');
+    relay.down({ type: "head", id: call.id, status: 200, headers: [["x-said", "yes"]] });
+    const answer = await asked;
+    expect([answer.status, answer.headers.get("x-said")]).toEqual([200, "yes"]);
+    relay.down({ type: "chunk", id: call.id, data: Buffer.from("ab").toString("base64") });
+    relay.down({ type: "chunk", id: call.id, data: Buffer.from("c").toString("base64") });
+    relay.down({ type: "end", id: call.id });
+    expect(await answer.text()).toBe("abc");
+
+    // A call with no body has none, nor has an answer whose status has none; a refusal fails.
+    const empty = relay.fetch(`${ORIGIN}/x`, { method: "GET" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect((sent[1] as Call).body).toBeNull();
+    relay.down({ type: "head", id: (sent[1] as Call).id, status: 204, headers: [] });
+    expect((await empty).body).toBeNull();
+    const refused = relay.fetch("https://elsewhere.example/", { method: "GET" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    relay.down({ type: "fail", id: (sent[2] as Call).id, said: "not the doors" });
+    await expect(refused).rejects.toThrow("not the doors");
   });
 });

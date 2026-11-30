@@ -517,11 +517,11 @@ describe("on a computer with a keychain", () => {
     await tab.locator(".message.good", { hasText: `Paired ${NAME}.` }).waitFor();
     const main = await shown("Online:", page);
     assert.match(main, new RegExp(`Paired as ${NAME}\\.`));
-    // The app says the rules here are files on this computer, which its agents may change.
-    assert.match(main, /the rule and hook files they use are files on this computer/);
-    assert.match(main, /Here your rules hold on file writes and shell commands/);
-    assert.match(main, /A shell rule is decided by the command line alone, so allowing a /);
-    assert.match(main, /or a Team or Enterprise plan's, could switch them off/);
+    // With no protected install here, the app says it holds none of the owner's rules, and
+    // where their runs go instead (`device-root-install.md` §9); the owner's app says the same.
+    assert.match(main, /Your rules aren't held on this computer: it has no protected copy /);
+    assert.match(main, /So runs with rules or hooks go to your sandbox, and runs with neither /);
+    assert.doesNotMatch(main, /Here your rules hold/);
     // RFC 8628 §3.5: the first poll waits its interval, and a `slow_down` adds 5 s to it.
     const [first, second] = await poll.polls();
     assert.ok(first - askedAt >= 5_000, `the first poll waited ${first - askedAt} ms`);
@@ -535,6 +535,8 @@ describe("on a computer with a keychain", () => {
     // The owner's app sees it on now: its socket open and attached.
     await devicesScreen();
     await pairedList().locator("li", { hasText: NAME }).getByText("on now").waitFor();
+    await pairedList().locator("li", { hasText: NAME })
+      .getByText("Its protected copy of TinyAssets isn't installed").waitFor();
     // Its runner, the built bundle in the app's utility process, answered the attach's check
     // with its report, through the app's own network, and the doors took it.
     await hear(/answered its check \d+/, 30_000);

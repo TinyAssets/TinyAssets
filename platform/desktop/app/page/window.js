@@ -96,8 +96,8 @@ const UNPROTECTED = Object.freeze({
     "installs once.",
   tampered: "TinyAssets' protected copy here was changed after it was installed. Install it " +
     "again.",
-  unprotected: "this computer lets any of your programs read TinyAssets' memory " +
-    "(its kernel's ptrace scope is 0), so the device key isn't safe from an agent.",
+  unprotected: "this computer lets any of your programs reach into TinyAssets' runner " +
+    "(its kernel's ptrace scope is 0), so an agent could change what it does.",
 });
 
 /** This computer's pairing: paired, being paired, or not, and the owner's acts on it. */

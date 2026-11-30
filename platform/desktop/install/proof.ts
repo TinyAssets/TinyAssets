@@ -14,8 +14,8 @@
  *   2. every file and folder in the root is the trusted user's, writable by no one else, and
  *      each link resolves inside the root;
  *   3. each file the helper or a run executes first matches the manifest;
- *   4. on Linux, `kernel.yama.ptrace_scope` is 1 or more, so a process of the user's that is
- *      not the runner's parent can't read its memory and the device key in it (§7).
+ *   4. on Linux, `kernel.yama.ptrace_scope` is 1 or more, so no process of the user's (the
+ *      runner's parent is the helper, root) can read or change the runner's memory (§7).
  *
  *   Anything else is a state that holds nothing (`InstallState`), and the device names no
  *   engine in `parent_tier`, so ruled and hooked runs go to the sandbox (§6).
@@ -73,14 +73,20 @@ export function fileDigest(path: string): string {
   return createHash("sha256").update(readFileSync(path)).digest("hex");
 }
 
-/** A path's mode and owner, unfit as `why` or fit as null. */
+/**
+ * A path's mode and owner, unfit as `why` or fit as null. A link's own mode is never read (on
+ * Linux every link's is 0777, and none is followed by it): where it leads is checked instead.
+ */
 function unfit(path: string, owner: number): string | null {
   const st = lstatSync(path);
   if (st.uid !== owner) {
     return `${path} is not owned by uid ${owner}`;
   }
-  if ((st.mode & 0o022) !== 0) {
+  if (!st.isSymbolicLink() && (st.mode & 0o022) !== 0) {
     return `${path} is writable by others than its owner`;
+  }
+  if (!st.isSymbolicLink() && (st.mode & 0o6000) !== 0) {
+    return `${path} runs as its owner for anyone (setuid or setgid)`;
   }
   return null;
 }
@@ -137,14 +143,19 @@ export function proveInstall(root: string, options: ProofOptions = {}): Proof {
     }
     const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as Manifest;
     for (const rel of [...Object.values(PROVEN), ...options.hashed ?? []]) {
-      const want = manifest.files?.[rel];
       const path = join(real, rel);
-      if (want === undefined || !existsSync(path)) {
+      if (!existsSync(path)) {
         return { state: "missing", why: `${rel} is not in the install` };
       }
+      // A link's file (an engine's entry in its `node_modules/.bin`) is pinned where it leads.
       const resolved = realpathSync(path);
-      if (relative(real, resolved).startsWith("..")) {
+      const inside = relative(real, resolved);
+      if (inside.startsWith("..")) {
         return { state: "tampered", why: `${rel} leads out of the install` };
+      }
+      const want = manifest.files?.[inside];
+      if (want === undefined) {
+        return { state: "tampered", why: `${rel} is not in the install's manifest` };
       }
       if (fileDigest(resolved) !== want) {
         return { state: "tampered", why: `${rel} is not the file installed` };
@@ -165,7 +176,7 @@ export function proveInstall(root: string, options: ProofOptions = {}): Proof {
     if (!(scope >= 1)) {
       return { state: "unprotected",
                why: "kernel.yama.ptrace_scope is not 1 or more, so any process of the user's " +
-                    "could read the runner's memory" };
+                    "could read or change the runner's memory" };
     }
   }
   return { state: "proven", why: null };

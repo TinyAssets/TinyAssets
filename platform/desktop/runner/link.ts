@@ -7,9 +7,9 @@
  * (`pairing.ts`), and the device runner listens to its frames.
  *
  * - **The network** is its host's (`LinkNet`): in the app, Chromium's (`app/link.ts`), so the
- *   owner's system proxy, PAC and certificate store apply; under the protected install's
- *   helper, the runner's own Node (`runner/helped.ts`), since the helper's runner holds the
- *   key and the app never does (`device-root-install.md` §7).
+ *   owner's system proxy, PAC and certificate store apply; under the protected install, the
+ *   helper's own Node (`NODE_NET`), since the helper holds the key and no process of the
+ *   user's does (`device-root-install.md` §7).
  * - **Kept open.** It pings at the `attached` frame's `ping_s` with its `ping`; a ping still
  *   unanswered at the next means the link is dead though no close came (a sleeping laptop, a
  *   dropped NAT entry), so it is closed and opened again. Any close but the doors' revoke is
@@ -68,6 +68,12 @@ export interface LinkNet {
 }
 
 type Socket = LinkSocket;
+
+/** Node's own network for the link: its `WebSocket` takes the bearer as a header. */
+export const NODE_NET: LinkNet = {
+  open: (url, headers) => new (WebSocket as unknown as new (url: string, init: unknown) =>
+    LinkSocket)(url, { headers }),
+};
 
 export const URL_OF_LINK = (() => {
   const url = new URL(DEVICE_PATH, ORIGIN);

@@ -3,8 +3,8 @@
  * (`docs/decisions/untangle-2026-11/device-root-install.md` §7, §9):
  *
  * - **The protected install's helper** (`helper/helper.ts`), where it runs: the app hands it
- *   the device once, at pairing, and keeps nothing; the helper keeps the key root's alone, and
- *   the runner it starts from the install holds the link. The app sees only what the helper
+ *   the device once, at pairing, and keeps nothing; the helper keeps the key root's alone and
+ *   holds the link for the runner it starts from the install. The app sees only what the helper
  *   says (the install's state, the pairing without its key, the link's state), and while its
  *   session is open the helper keeps the user's runner running (`run`).
  * - **The keychain**, where no helper runs (declined, or not installed): the app keeps the key
@@ -114,7 +114,7 @@ interface Said {
 /** How often the app reads the helper's status, for the link's state it shows. */
 const STATUS_MS = 2000;
 
-/** The helper's store: the app keeps nothing, and the helper's runner holds the link. */
+/** The helper's store: the app keeps nothing, and the helper holds the link. */
 export class HelperStore implements DeviceStore {
   readonly #socket: Socket;
   readonly #waiting = new Map<number, (answer: Record<string, unknown>) => void>();

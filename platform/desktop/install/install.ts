@@ -15,7 +15,7 @@
  */
 import { spawnSync } from "node:child_process";
 import {
-  chmodSync, chownSync, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync,
+  chmodSync, chownSync, copyFileSync, existsSync, lchownSync, lstatSync, mkdirSync, readdirSync,
   readFileSync, renameSync, rmSync, writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
@@ -68,12 +68,17 @@ function filesUnder(base: string, dir = base): string[] {
   return found.sort();
 }
 
-/** Every path under `dir` (`dir` too) given to `owner`, and writable by no one else. */
+/**
+ * Every path under `dir` (`dir` too) given to `owner`, writable by no one else, and run as its
+ * runner's user alone: no setuid or setgid file, which would run as `owner` for anyone.
+ */
 function owned(dir: string, owner: number): void {
   const st = lstatSync(dir);
-  if (!st.isSymbolicLink()) {
+  if (st.isSymbolicLink()) {
+    lchownSync(dir, owner, 0);
+  } else {
     chownSync(dir, owner, 0);
-    chmodSync(dir, st.mode & 0o7755);
+    chmodSync(dir, st.mode & 0o755);
   }
   if (st.isDirectory()) {
     for (const name of readdirSync(dir)) {

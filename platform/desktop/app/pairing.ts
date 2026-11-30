@@ -18,7 +18,7 @@
  *   it holds.
  * - **The link** opens with the key, whether the owner is signed in or not: a sign-in that
  *   lapses does not stop what the computer runs. The app holds it where the keychain keeps
- *   the key (`link.ts`); the helper's runner holds it where the helper does. When the doors
+ *   the key (`link.ts`); the helper holds it where the helper does. When the doors
  *   say the key opens nothing, the app forgets it and says so.
  * - **Whose it is.** A pairing is shown, and unpaired, only under the account it is one of:
  *   at each new sign-in (and the kept one at the start), the app reads that account's

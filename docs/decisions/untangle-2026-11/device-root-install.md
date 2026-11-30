@@ -294,6 +294,47 @@ stacked.**
 **Owed, honestly:** until this ships, `device-hooks.md` §3's limit stands for every kind a
 device holds.
 
+## Slice 1, as built (Linux)
+
+- **The install** (`platform/desktop/install/`): `/opt/tinyassets` holds this Node
+  (`runtime/node`), the helper and the helped runner (`lib/`), and each engine from its lock
+  (`engines/`, `npm ci` after `lock_sha256`). Every path is root's, with no group or other
+  write and no setuid or setgid bit, and `manifest.json` pins each file. The app offers it by
+  `pkexec`, then restarts. Electron's own files are not in it yet: no run starts them.
+- **The proof** (`install/proof.ts`) is §6's checks plus two:
+  - a link's file is pinned where it leads (an engine's entry is a link in its
+    `node_modules/.bin`);
+  - Linux's Yama `ptrace_scope` must be 1 or more, or the state is `unprotected`, since at 0
+    any process of the user's could reach into the runner.
+
+  The states are `proven`, `missing`, `tampered` and `unprotected`, against §6's
+  `declined`/`approval`: Linux has no daemon to approve, and a decline leaves no install
+  (`missing`).
+- **The helper** (`helper/`, `tinyassets-helper.service`) keeps each user's key root-only. It
+  proves the install at each runner start, starts the runner as the user, and holds the link
+  itself. The runner holds neither key nor link (`runner/relay.ts`):
+  - the runner's doors calls come up its own pipe with a stand-in, and the helper puts the key
+    in, to the doors' origins alone;
+  - the helper vouches for the report: the install state is its own proof, and the report names
+    no tier unless that state is `proven`;
+  - the owner's object holds the same rule again (`owner/src/reports.ts`), and a report that
+    names no state counts as `missing`.
+- **The client check** is the kernel's, by uid: each user's socket is theirs, 0600, in a folder
+  only root writes. §7's check of the client's executable waits for Electron's own files in
+  the install. Until then, nothing a client asks reads the key or speaks for the device.
+- **Shown in CI's root tier** (`desktop/test/root.mjs`, in the desktop app's leg): Claude Code
+  is installed from its lock, then each tamper is tried in turn, and each fails safe, with no
+  tier in the report the doors get:
+  - a user-writable folder in the install or above it;
+  - a changed runner, or a changed engine entry;
+  - a file the user owns, or one that is setuid;
+  - the install swapped for a copy the user owns;
+  - a link out of the install;
+  - ptrace scope 0.
+
+  In every trial, the key reaches no process of the user's, and another user's connection is
+  refused.
+
 ## Founder asks (each the founder's: spending, signing identities, outward acts; Fact 4)
 
 1. **macOS (no spending; membership active):** create a Developer ID Application certificate
