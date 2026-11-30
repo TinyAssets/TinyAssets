@@ -293,6 +293,11 @@ function refusedShown({ type, code, path, paths, helper, sets, bytes, max_bytes 
       "your computer while it ran, so it was stopped; the rules there are files you, and an " +
       "agent that can edit your files, can change", facts: { type, code } };
   }
+  if (code === "skill_refused" && typeof path === "string") {
+    return { words: "skill_refused: the skill at path names hooks in its frontmatter, which " +
+      "its engine would run outside your rules, or its frontmatter can't be read; move its " +
+      "hooks into the agent's hooks.json, or fix it", facts: { type, code, path } };
+  }
   if (code === "agent_missing") {
     return { words: "agent_missing: your computer holds no definition of this agent yet; its " +
       "files had not synced there", facts: { type, code } };

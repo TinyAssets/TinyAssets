@@ -269,9 +269,21 @@
         "read": "2026-11-29"
       },
       "skills": {
-        "paths": [
-          ".claude/skills"
-        ]
+        "paths": [],
+        "plugin": {
+          "dir": "{system}/skills-plugin",
+          "argv": [
+            "--plugin-dir",
+            "{system}/skills-plugin"
+          ],
+          "name": "{agent}",
+          "refuses": [
+            "hooks"
+          ],
+          "why": "Claude Code 2.1.309 loads a project's .claude/skills only with its project settings source, which no ruled run loads (--setting-sources user in the sandbox, --setting-sources= at a device), and loads a --plugin-dir's skills under every source; a skill's frontmatter hooks run (every spelling YAML reads as hooks), at a device with no lock to stop them, while allowed-tools, context, agent and model leave the decide hook asked; nothing else in a skill's folder loads, and the folder is not read again mid-run",
+          "cite": "https://www.npmjs.com/package/@anthropic-ai/claude-code-linux-x64/v/2.1.309",
+          "read": "2026-11-30"
+        }
       },
       "native": {
         "refuses": [

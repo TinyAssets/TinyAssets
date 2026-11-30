@@ -256,12 +256,15 @@ export function readEvent(events: EngineEvents, event: unknown): Read {
  * frame's code only when it is one of these (`owner/src/runs.ts`), since the VM is untrusted.
  * A device's are its state changed after its report placed the run there (a hook it does not
  * carry, an engine no longer installed, an agent its files do not hold yet), or a run's rule
- * files changed while its CLI ran there (`rules_altered`, `desktop/runner/fence.ts`).
+ * files changed while its CLI ran there (`rules_altered`, `desktop/runner/fence.ts`). Either
+ * place's: a skill of the agent's whose frontmatter names what its engine would run outside
+ * the owner's rules, or that can't be read (`skill_refused`, `sandbox/runner/core/plugin.ts`).
  */
 export const RUN_REFUSALS = Object.freeze(["instructions_shadowed", "engine_settings_refused",
                                            "instructions_too_large", "project_env_refused",
                                            "device_hooks_owed", "engine_not_installed",
-                                           "agent_missing", "rules_altered"] as const);
+                                           "agent_missing", "rules_altered",
+                                           "skill_refused"] as const);
 export type RunRefusalCode = (typeof RUN_REFUSALS)[number];
 
 /**

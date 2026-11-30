@@ -1,0 +1,99 @@
+/**
+ * The agent's skills as a plugin of the run's own (`plugin.ts`): copied byte for byte, links
+ * never followed, beside a manifest naming the plugin alone; a skill whose frontmatter names
+ * hooks, in any spelling the engine's YAML reads as that key, or that this reading can't
+ * place, refused by name.
+ */
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { served } from "../../../sources/src/served";
+
+import { frontmatterRefusal, pluginFiles, SkillRefused } from "./plugin";
+
+const plugin = served().get("claude-code")!.cli.definition.skills.plugin!;
+const REFUSES = plugin.refuses;
+const skill = (front: string) => `---\nname: s\n${front}---\nDo the thing.\n`;
+
+describe("a skill's frontmatter", () => {
+  it.each([
+    ["hooks:\n  Stop: []\n"], ["\"hooks\":\n  Stop: []\n"], ["'hooks':\n  Stop: []\n"],
+    ["hooks :\n  Stop: []\n"], ["hooks: {}\n"],
+  ])("is refused for naming hooks, as the engine reads the key: %j", (front) => {
+    expect(frontmatterRefusal(skill(front), REFUSES)).toMatch(/names hooks/);
+    expect(frontmatterRefusal(`\uFEFF${skill(front)}`, REFUSES)).toMatch(/names hooks/);
+    expect(frontmatterRefusal(`\n\n${skill(front)}`.replaceAll("\n", "\r\n"), REFUSES))
+      .toMatch(/names hooks/);
+  });
+
+  it.each([
+    ["Hooks:\n  Stop: []\n"], ["HOOKS: []\n"], ["description: runs your git hooks\n"],
+    ["metadata:\n  hooks: []\n"], ["allowed-tools: Bash(git:*)\ncontext: fork\n"],
+    ["description: |\n  hooks: in a block\n"], ["# hooks: a comment\n"],
+  ])("is kept when it names no hooks key at its top: %j", (front) => {
+    expect(frontmatterRefusal(skill(front), REFUSES)).toBeNull();
+  });
+
+  it("is kept when there is none", () => {
+    expect(frontmatterRefusal("Do the thing.\nhooks: not frontmatter\n", REFUSES)).toBeNull();
+  });
+
+  it.each([
+    ["{hooks: {Stop: []}}\n"], ["? hooks\n: []\n"], ["<<: *base\n"], ["&a hooks: []\n"],
+    ["!!str hooks: []\n"], ["\"\\x68ooks\": []\n"], ["- hooks\n"],
+  ])("is refused when this reading can't place a line: %j", (front) => {
+    expect(frontmatterRefusal(skill(front), REFUSES)).toMatch(/can't place/);
+  });
+
+  it("is refused when it is never closed, or opens other than as a block", () => {
+    expect(frontmatterRefusal("---\nname: s\ndescription: d\n", REFUSES)).toMatch(/never closed/);
+    expect(frontmatterRefusal("--- name: s\n---\n", REFUSES)).toMatch(/opening line/);
+  });
+});
+
+describe("the skills' plugin", () => {
+  let root = "";
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "ta-plugin-"));
+  });
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("copies each skill byte for byte, follows no link, and writes its manifest alone", () => {
+    const one = join(root, "skills", "one");
+    mkdirSync(join(one, "scripts"), { recursive: true });
+    writeFileSync(join(one, "SKILL.md"), skill("description: one\n"));
+    const bytes = Buffer.from([0, 255, 10, 13, 0x80]);
+    writeFileSync(join(one, "scripts", "data.bin"), bytes);
+    writeFileSync(join(root, "outside"), "the agent's other file");
+    symlinkSync(join(root, "outside"), join(one, "link"));
+    const files = pluginFiles(plugin, "/s/skills-plugin", "main", [one]);
+    expect([...files.keys()].sort()).toEqual([
+      "/s/skills-plugin/.claude-plugin/plugin.json", "/s/skills-plugin/skills/one/SKILL.md",
+      "/s/skills-plugin/skills/one/scripts/data.bin"]);
+    expect(Buffer.from(files.get("/s/skills-plugin/skills/one/scripts/data.bin")!))
+      .toEqual(bytes);
+    expect(JSON.parse(new TextDecoder().decode(
+      files.get("/s/skills-plugin/.claude-plugin/plugin.json")!)))
+      .toEqual({ name: "main", version: "1.0.0" });
+  });
+
+  it("refuses a skill whose frontmatter names hooks, by its manifest's path", () => {
+    const bad = join(root, "skills", "bad");
+    mkdirSync(bad, { recursive: true });
+    writeFileSync(join(bad, "SKILL.md"), skill("hooks:\n  Stop: []\n"));
+    let refused: unknown = null;
+    try {
+      pluginFiles(plugin, "/s/skills-plugin", "main", [bad]);
+    } catch (error) {
+      refused = error;
+    }
+    expect(refused).toBeInstanceOf(SkillRefused);
+    expect((refused as SkillRefused).path).toBe(join(bad, "SKILL.md"));
+    expect((refused as SkillRefused).skill).toBe("bad");
+  });
+});

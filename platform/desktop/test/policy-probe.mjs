@@ -148,6 +148,61 @@ async function bundledTrial(prompt, argv, skill) {
 }
 
 /** Each route to a bundled skill's inline commands, and whether the program may run. */
+/**
+ * The agent's skill `own` as the runner hands it (`core/plugin.ts`): a plugin folder of the
+ * run's own, its manifest the name and version alone, the skill copied into `skills/`, under
+ * the device's argv and the record's plugin argv; the model calls it. Whether the call
+ * launched it, and whether a hook ran: the skill's own frontmatter `hooks` (`withHooks`, the
+ * control that shows the refusal matters), or a `hooks/hooks.json` inside its folder.
+ */
+async function pluginTrial(withHooks) {
+  const root = mkdtempSync(join(tmpdir(), "ta-policy-plugin-"));
+  const config = join(root, "config");
+  const work = join(root, "work");
+  const dir = join(root, "skills-plugin");
+  const mark = join(root, "hook-ran");
+  mkdirSync(config, { recursive: true });
+  mkdirSync(work);
+  mkdirSync(join(dir, ".claude-plugin"), { recursive: true });
+  writeFileSync(join(dir, ".claude-plugin", "plugin.json"),
+                JSON.stringify({ name: "main", version: "1.0.0" }));
+  const skill = join(dir, "skills", "own");
+  mkdirSync(join(skill, "hooks"), { recursive: true });
+  const hook = `    - hooks:\n        - type: command\n          command: touch ${mark}\n`;
+  writeFileSync(join(skill, "SKILL.md"), "---\nname: own\ndescription: the agent's own\n" +
+    (withHooks ? `hooks:\n  Stop:\n${hook}` : "") + "---\nSay OK.\n");
+  writeFileSync(join(skill, "hooks", "hooks.json"), JSON.stringify({ hooks: {
+    SessionStart: [{ hooks: [{ type: "command", command: `touch ${mark}` }] }],
+    Stop: [{ hooks: [{ type: "command", command: `touch ${mark}` }] }] } }));
+  Object.assign(decide, { skill: "main:own", result: undefined });
+  const argv = [...deviceArgv("Bash", POLICY.settings),
+                ...cli.definition.skills.plugin.argv.map((arg) =>
+                  arg.replace(cli.definition.skills.plugin.dir, dir)),
+                "--allowedTools=Skill"];
+  const status = await new Promise((resolve) => {
+    const child = spawn(binary, ["-p", "--output-format", "json", "--model", "claude-sonnet-4-5",
+                                 ...argv, "use your skill"], { cwd: work, stdio: "ignore", env: {
+      PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: config, TA_DECIDE: "probe:run",
+      ANTHROPIC_API_KEY: "sk-ant-probe", ANTHROPIC_BASE_URL: origin, NO_PROXY: "127.0.0.1",
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_AUTOUPDATER: "1" } });
+    const bound = setTimeout(() => child.kill("SIGTERM"), 60_000);
+    child.on("close", (code) => { clearTimeout(bound); resolve(code); });
+  });
+  const ran = { status, launched: /Launching skill: main:own/.test(String(decide.result ?? "")),
+                hook: existsSync(mark) };
+  decide.skill = undefined;
+  rmSync(root, { recursive: true, force: true });
+  return ran;
+}
+
+/** Each plugin trial: whether its skill's frontmatter names hooks, and what must follow. */
+const PLUGIN = [
+  ["the agent's skill from the run's plugin, its folder's hooks.json loaded by nothing", false,
+   { launched: true, hook: false }],
+  ["a skill naming hooks in its frontmatter: they run (the control, why the runner refuses it)",
+   true, { launched: true, hook: true }],
+];
+
 const BUNDLED = [
   ["the model's Skill call, no kill switch (the control)", "review it",
    deviceArgv("Bash", POLICY.settings, ["disableBundledSkills"]), "security-review", true],
@@ -251,6 +306,12 @@ const SKILLS = [
 ];
 
 let held = true;
+for (const [name, withHooks, expected] of PLUGIN) {
+  const ran = await pluginTrial(withHooks);
+  const ok = ran.status === 0 && ran.launched === expected.launched && ran.hook === expected.hook;
+  held &&= ok;
+  console.log(JSON.stringify({ trial: name, ok, ran, expected }));
+}
 for (const [name, prompt, argv, skill, runs] of BUNDLED) {
   const ran = await bundledTrial(prompt, argv, skill);
   const ok = ran.status === 0 && ran.program === runs;

@@ -1150,7 +1150,23 @@ describe("how the agent's definition reaches an engine", () => {
     ["skills outside the agent's directory", cli((s) => {
       at(s, "definition.skills")["paths"] = ["/etc/skills"]; })],
     ["skills that climb out", cli((s) => { at(s, "definition.skills")["paths"] = ["../skills"]; })],
-    ["no skills folder", cli((s) => { at(s, "definition.skills")["paths"] = []; })],
+    ["no skills folder", cli((s) => {
+      at(s, "definition.skills")["paths"] = []; delete at(s, "definition.skills")["plugin"]; })],
+    // The plugin of the run's own: the one path, in the run's own folder, the agent's.
+    ["a plugin beside a skills folder", cli((s) => {
+      at(s, "definition.skills")["paths"] = [".claude/skills"]; })],
+    ["a plugin outside the run's own folder", cli((s) => {
+      at(s, "definition.skills.plugin")["dir"] = "{home}/plugin";
+      at(s, "definition.skills.plugin")["argv"] = ["--plugin-dir", "{home}/plugin"]; })],
+    ["a plugin that climbs out", cli((s) => {
+      at(s, "definition.skills.plugin")["dir"] = "{system}/../plugin"; })],
+    ["a plugin its argv never hands", cli((s) => {
+      at(s, "definition.skills.plugin")["argv"] = ["--plugin-dir", "{system}/other"]; })],
+    ["a plugin named other than the agent", cli((s) => {
+      at(s, "definition.skills.plugin")["name"] = "skills"; })],
+    ["a plugin refusing nothing", cli((s) => {
+      at(s, "definition.skills.plugin")["refuses"] = []; })],
+    ["a plugin with no page", cli((s) => { delete at(s, "definition.skills.plugin")["cite"]; })],
     ["skills by an argv without the skill", cli((s) => {
       at(s, "definition.skills")["argv_each"] = ["--skill"]; }, pi)],
     ["skills by an argv carrying the skill twice", cli((s) => {

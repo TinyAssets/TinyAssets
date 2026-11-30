@@ -420,6 +420,52 @@ describe("this computer's runner", () => {
     await closed(device);
   });
 
+  it("hands Claude Code the agent's skills as the run's own plugin, copied, every run alike",
+     async () => {
+    FILES.set("/workspace/agents/main/.agents", { version: 10, text: null });
+    FILES.set("/workspace/agents/main/.agents/skills", { version: 11, text: null });
+    FILES.set("/workspace/agents/main/.agents/skills/own", { version: 12, text: null });
+    FILES.set("/workspace/agents/main/.agents/skills/own/SKILL.md",
+              { version: 13, text: "---\nname: own\ndescription: d\n---\nhi\n" });
+    install("claude-code", `const fs = require("node:fs");
+const dir = process.argv[process.argv.indexOf("--plugin-dir") + 1];
+console.log(JSON.stringify({ type: "plugin", dir,
+  manifest: fs.readFileSync(dir + "/.claude-plugin/plugin.json", "utf8"),
+  skill: fs.readFileSync(dir + "/skills/own/SKILL.md", "utf8"),
+  linked: fs.lstatSync(dir + "/skills/own/SKILL.md").isSymbolicLink() }));`);
+    const { device } = await runner();
+    device.link(true);
+    await device.frame(launch(loginStart("claude-code")));
+    await until(() => posted().end !== undefined);
+    expect(posted().end).toEqual({ exit_code: 0 });
+    const plugin = posted().frames.find((frame) => frame.event["type"] === "plugin")!.event;
+    expect(plugin["dir"]).toBe(`${layout.systems}/${RUN}/skills-plugin`);
+    expect(JSON.parse(plugin["manifest"] as string)).toEqual({ name: "main", version: "1.0.0" });
+    expect(plugin["skill"]).toBe("---\nname: own\ndescription: d\n---\nhi\n");
+    expect(plugin["linked"]).toBe(false);
+    await closed(device);
+  });
+
+  it("refuses a Claude Code run whose agent's skill names hooks, by its workspace path",
+     async () => {
+    const path = "/workspace/agents/main/.agents/skills/bad/SKILL.md";
+    for (const [at, version] of [["/workspace/agents/main/.agents", 10],
+                                 ["/workspace/agents/main/.agents/skills", 11],
+                                 ["/workspace/agents/main/.agents/skills/bad", 12]] as const) {
+      FILES.set(at, { version, text: null });
+    }
+    FILES.set(path, { version: 13, text: "---\nname: bad\nhooks:\n  Stop: []\n---\nhi\n" });
+    install("claude-code");
+    const { device } = await runner();
+    device.link(true);
+    await device.frame(launch(loginStart("claude-code")));
+    await until(() => posted().end !== undefined);
+    expect(posted().frames.map((frame) => frame.event)).toContainEqual(
+      { type: "ta.refused", code: "skill_refused", path });
+    expect(posted().frames.some((frame) => frame.event["type"] === "seen")).toBe(false);
+    await closed(device);
+  });
+
   it("refuses a ruled Claude Code run whose sign-in is switched to Team during its sync-in",
      async () => {
        install("claude-code");

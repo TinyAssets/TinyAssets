@@ -1,13 +1,18 @@
-# ruled-skills: research and design (2026-11-30)
+# The agent's definition reaches Claude Code by argv, never through project sources (2026-11-30)
 
 `untangle/ruled-skills` is owed by `sandbox-bundled-skills.md` and subsumes
-`untangle/device-skills` (#5893). A ruled Claude Code run loads none of the agent's own skills,
-in the sandbox or at a device:
-- The runner projects them into the agent folder's `.claude/skills`, which is a project source.
-- A ruled run loads no project source: the sandbox passes `--setting-sources user`, and a
-  device passes `--setting-sources=`.
+`untangle/device-skills` (#5893). A ruled Claude Code run loads none of the agent's
+definition, in the sandbox or at a device: neither its skills nor its `AGENTS.md` (§7). The
+runner puts both where a project source reads them: the skills in the agent folder's
+`.claude/skills`, and `AGENTS.md` in the cwd as project memory. A ruled run loads no project
+source: the sandbox passes `--setting-sources user`, and a device passes `--setting-sources=`.
 
-This file is the research (Fact 14) and the design chosen from it. The build follows.
+So the definition reaches Claude Code by argv on every run, ruled or not (the coordinator's
+call): one path, one set of names, never loaded twice. The skills go by `--plugin-dir`, which
+is built (the design below). `AGENTS.md` goes by `--append-system-prompt-file`, with every
+run's sources narrowed alike (§7-§9, a design for the coordinator before it is built).
+
+This file is the research (Fact 14) and the design chosen from it.
 
 Every probe ran the pinned 2.1.309 (linux-x64) against the policy probe's fake Messages API
 and decide door, with the record's decide template in `--settings`, under two argvs:
@@ -112,11 +117,16 @@ The binary reads it from the policy tier alone: `SG()` is
 
 Only Claude Code's record needs the plugin.
 
-## The design
+## The design: the skills (built)
 
+0. **One path for every run, ruled or not.** The plugin is every Claude Code run's path to the
+   agent's skills, so the model sees one set of names (`<agent>:<skill>`; a bare `<skill>` also
+   resolves, probed, so the starter's wording, "follow the `onboarding` skill", stands) and no
+   run loads a skill twice. Nothing a project source loads is something an unruled run needs
+   (§9).
 1. **Record data, no provider name in code.** Claude Code's `definition.skills` gains `plugin`:
    - `dir`: `{system}/skills-plugin`, the run's own folder;
-   - `argv`: `["--plugin-dir", "{dir}"]`;
+   - `argv`: `["--plugin-dir", "{system}/skills-plugin"]`;
    - `name`: `{agent}`, the plugin's name and so the skills' namespace;
    - `refuses`: `["hooks"]`, the top-level frontmatter keys a projected skill may not hold;
    - with its citation.
@@ -137,10 +147,13 @@ Only Claude Code's record needs the plugin.
    - A key is read unquoted or quoted, with surrounding spaces dropped, matched
      case-sensitively.
    - A frontmatter with a top-level key in `refuses`, or one the parser can't read, refuses the
-     run (`skill_refused`, naming the skill). That covers flow mappings at the top, complex
-     keys, anchors, aliases, merge keys, tags, and escapes inside a key.
+     run (`skill_refused`, naming the skill's `SKILL.md`). That covers flow mappings at the top,
+     complex keys, anchors, aliases, merge keys, tags, and escapes inside a key.
 
-   Loud, never a silent drop (Fact 8). Every other key stays.
+   Loud, never a silent drop (Fact 8). Every other key stays. The owner is told through the
+   run-refused notice which skill and why. The skill is named only when the owner's own files
+   hold that `SKILL.md` in a folder the agent's skill union reads, so the notice never repeats
+   a sandbox's text. The app says the code in words.
 4. **The typed route** is #5895's prompt pad, unchanged: a prompt starting `/` reaches the CLI
    as text.
 5. **Proof:**
@@ -149,14 +162,71 @@ Only Claude Code's record needs the plugin.
      and nothing but `skills/` loads.
    - The root tier runs the sandbox's own case, as the layout's run user (`asUser`), not root:
      the plugin folder in a root-owned `{system}`, which the run user can't write, and the
-     agent's skill callable under the managed template.
-   - `managed.test.ts`'s comment is corrected to the user it runs as.
+     agent's skill callable under the managed template. `managed.test.ts` runs as that user
+     now, and its comment says so.
+
+## Research, the instructions (Fact 14), for the coordinator before they are built
+
+### 7. `AGENTS.md` doesn't load under a ruled argv
+
+A marker in the cwd's `AGENTS.md` reached the model's requests under default sources. It did
+not under the device's argv, nor under `--setting-sources user`. Claude Code reads
+`AGENTS.md` as project memory. This answers `agent-definition.md`'s live line B1: it doesn't
+load.
+
+### 8. `--append-system-prompt-file`
+
+| What | Default sources (project memory) | `--append-system-prompt-file` |
+|---|---|---|
+| where the text lands | the messages, as context | the system prompt |
+| 60 KB, 600 KB, 3 MB, a marker at each end | whole | whole |
+| an `@extra.md` import inside it | resolved: the imported text loads | not resolved: the line stays literal |
+| a nested `sub/AGENTS.md` | not loaded | not loaded |
+| a nested `sub/CLAUDE.md`, once a file in `sub/` is read | loaded | not loaded |
+
+- **Weight.** The system prompt is where a run's own instructions sit. The fake API can't show
+  a real model following them, so the weight is argued, not measured. The probe shows the text
+  arrives whole, in the system prompt.
+- **Size.** The record's `max_bytes` (4 MiB) check stays as it is.
+- **`@` imports.** No shipped agent file uses one. The argv path leaves them literal, which is
+  the safer reading: an import is a file read the definition doesn't name.
+- **Nested files.** A nested `CLAUDE.md` is already refused by the shadowing check, in the cwd
+  or an ancestor. One deeper in the tree loads only with project memory, which narrowing ends.
+
+### 9. What each argv loads from the project, and what an unruled run would lose
+
+The probe planted markers in the project's own files:
+- `CLAUDE.md` and `.claude/rules/r.md`;
+- `.claude/agents/pa.md` and `.claude/commands/pcmd.md`;
+- `.claude/settings.json`, with a `SessionStart` hook and an `env`;
+- `.mcp.json`, with a server.
+
+| Argv | What loaded |
+|---|---|
+| default sources | all of them: the hook ran, the MCP server started, and the markers reached the model |
+| the device's argv | none |
+| `--setting-sources user` | none |
+
+Every one of these is either refused already at a run's start (`definition.native.refuses`,
+`instructions.shadowed_by`) or passed by argv: `--settings`, `--mcp-config`, the agent's hooks,
+and now the plugin and the instructions. So an unruled run narrowed the same way loses nothing
+the definition carries.
+
+### The design proposed for the instructions
+
+- Every Claude Code run, ruled or not, narrows its sources the same way, by record data: the
+  argv the ruled runs pass today (`--setting-sources user` in the sandbox, `=` at a device).
+  No project memory or project skill loads anywhere, and nothing loads twice.
+- `AGENTS.md` goes by `--append-system-prompt-file` (record data in `definition.instructions`).
+  Its shadowing and size checks stay as they are.
+- `agent-definition.md`'s B1 line is ticked with this answer and the PR.
 
 ## Owed
 
-The build of the design above, with a mutation for each part, stays on
-`sandbox-bundled-skills.md`'s open line (`untangle/ruled-skills`). Once it lands, it ticks that
-line and #5893's `untangle/device-skills` line, which this lane subsumes.
+The build stays on `sandbox-bundled-skills.md`'s open line (`untangle/ruled-skills`), both
+parts: the skills, built here, and the instructions, once the coordinator has read §7-§9. Once
+both land, the build ticks that line, #5893's `untangle/device-skills` line (which this lane
+subsumes), and `agent-definition.md`'s B1.
 
 ## Sources
 

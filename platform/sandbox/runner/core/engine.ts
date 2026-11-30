@@ -46,6 +46,7 @@
 import { join, relative } from "node:path";
 
 import type { CliSpec, DevicePlacement, Engine, Mcp } from "../../../sources/src/schema";
+import { pluginFiles } from "./plugin";
 import type { Served } from "../../../sources/src/served";
 import { type HookKind, toolPatterns, type ToolNames } from "../../../contract/src/acts";
 import {
@@ -289,6 +290,11 @@ export interface Invocation {
   readonly cwd: string;
   /** Files to write before the CLI runs, by absolute path, owned by its user. */
   readonly files: ReadonlyMap<string, string>;
+  /**
+   * The agent's skills copied byte for byte into the run's own plugin (`pluginFiles`), by
+   * absolute path under the run's `{system}`: written beside `files`, as they are.
+   */
+  readonly copies: ReadonlyMap<string, Uint8Array>;
   /** Whether it resumes the conversation (its `resume_argv`). */
   readonly resumed: boolean;
   /** The hook file every run of the engine shares, by path, and its text (null: none). */
@@ -396,6 +402,7 @@ export function invocation(record: Served, start: StartDoc,
     ...each(cli.definition.native.argv ?? []),
     ...options.skills.flatMap((skill) => (cli.definition.skills.argv_each ?? [])
       .map((arg) => argOf(arg, { ...values, skill }))),
+    ...each(cli.definition.skills.plugin?.argv ?? []),
     ...serverPairs(mcp, servers),
     ...each(mcp.argv),
     ...servers.flatMap(([name]) => (mcp.argv_each ?? []).map((arg) =>
@@ -482,8 +489,12 @@ export function invocation(record: Served, start: StartDoc,
       throw new Error("a record's files are under the run's home or its system directory");
     }
   }
+  // The agent's skills, as the plugin of the run's own its record names, every run alike.
+  const plugin = cli.definition.skills.plugin;
+  const copies = plugin === undefined ? new Map<string, Uint8Array>()
+    : pluginFiles(plugin, fill(plugin.dir, values), start.agent, options.skills);
   return { argv: args, stdin: cli.engine.stdin === undefined ? null : prompt, env,
-           cwd: agentDir, files, resumed, shared };
+           cwd: agentDir, files, copies, resumed, shared };
 }
 
 /**

@@ -1041,19 +1041,57 @@ function definitionSpec(check: ReturnType<typeof checker>, value: unknown, argv:
 function definitionSkills(check: ReturnType<typeof checker>, value: unknown, argv: Argv):
     DefinitionSkills {
   const what = "cli.definition.skills";
-  const fields = check.keys(value, what, ["paths"], ["argv_each"]);
+  const fields = check.keys(value, what, ["paths"], ["argv_each", "plugin"]);
   const paths = check.strings(fields["paths"], `${what}.paths`, /^.{1,256}$/su, 16);
   const each = fields["argv_each"] === undefined ? undefined
     : argv(fields["argv_each"], `${what}.argv_each`, 4);
-  if (!paths.every(relative) || (paths.length === 0 && each === undefined)) {
+  const plugin = fields["plugin"] === undefined ? undefined
+    : skillsPlugin(check, fields["plugin"], argv);
+  if (!paths.every(relative)
+      || (paths.length === 0 && each === undefined && plugin === undefined)) {
     check.fail(`${what} links each skill into paths relative to the agent's directory, or ` +
-               "gives it argv_each, or both");
+               "gives it argv_each, or a plugin of the run's own");
+  }
+  if (plugin !== undefined && (paths.length > 0 || each !== undefined)) {
+    check.fail(`${what}.plugin is the engine's one path to the skills: no paths or argv_each ` +
+               "beside it");
   }
   if (each !== undefined && each.join(" ").split("{skill}").length !== 2) {
     check.fail(`${what}.argv_each carries {skill}, the skill's directory, once`);
   }
   return Object.freeze({ paths: Object.freeze(paths),
-                         ...(each === undefined ? {} : { argv_each: Object.freeze(each) }) });
+                         ...(each === undefined ? {} : { argv_each: Object.freeze(each) }),
+                         ...(plugin === undefined ? {} : { plugin }) });
+}
+
+/** `cli.definition.skills.plugin`: a folder of the run's own, handed by its argv. */
+function skillsPlugin(check: ReturnType<typeof checker>, value: unknown,
+                      argv: Argv): NonNullable<DefinitionSkills["plugin"]> {
+  const what = "cli.definition.skills.plugin";
+  const fields = check.keys(value, what, ["dir", "argv", "name", "refuses", "why", "cite",
+                                          "read"]);
+  const dir = fields["dir"];
+  if (typeof dir !== "string" || !/^\{system\}\/[A-Za-z0-9._-]+$/.test(dir)) {
+    check.fail(`${what}.dir is one folder under the run's own {system}`);
+  }
+  const args = argv(fields["argv"], `${what}.argv`, 4);
+  if (!args.includes(dir as string)) {
+    check.fail(`${what}.argv hands the engine its dir`);
+  }
+  if (fields["name"] !== "{agent}") {
+    check.fail(`${what}.name is {agent}: the plugin, and so its skills' namespace, is the agent's`);
+  }
+  const refuses = check.strings(fields["refuses"], `${what}.refuses`, DOTTED, 8);
+  if (refuses.length === 0) {
+    check.fail(`${what}.refuses names the frontmatter keys the engine would run outside the ` +
+               "owner's rules");
+  }
+  check.text(fields["why"], REASON, `${what}.why`);
+  check.https(fields["cite"], `${what}.cite`);
+  check.text(fields["read"], DATE, `${what}.read`);
+  return Object.freeze({ dir: dir as string, argv: Object.freeze(args), name: "{agent}",
+                         refuses: Object.freeze([...refuses]), why: fields["why"] as string,
+                         cite: fields["cite"] as string, read: fields["read"] as string });
 }
 
 function definitionNative(check: ReturnType<typeof checker>, value: unknown, argv: Argv,

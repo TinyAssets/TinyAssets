@@ -2107,17 +2107,42 @@ describe("the projection", () => {
     doors.files.set("/workspace/.agents/skills/both/SKILL.md", { text: "shared both", version: 5 });
     doors.files.set("/workspace/.agents/skills/shared/SKILL.md", { text: "shared", version: 6 });
     doors.files.set("/workspace/skills/owners/SKILL.md", { text: "owner's", version: 7 });
-    for (const engine of ["claude-code", "codex"]) {
-      const path = sources.get(engine)!.cli!.definition.skills.paths[0]!;
-      box.cli(engine, { lines: SHAPES[engine]!.lines,
-                        dumps: ["mine", "both", "shared", "owners"].map((name) =>
-                          `${path}/${name}/SKILL.md`) });
-      await run(engine);
-      const dumps = box.ran(engine).at(-1)!.dumps;
-      expect(dumps[`${path}/mine/SKILL.md`]).toBe("agent's own");
-      expect(dumps[`${path}/both/SKILL.md`]).toBe("agent's both");
-      expect(dumps[`${path}/shared/SKILL.md`]).toBe("shared");
-      expect(dumps[`${path}/owners/SKILL.md`]).toBe("owner's");
+    // Codex reads them linked into its skills path in the agent's folder.
+    const path = sources.get("codex")!.cli!.definition.skills.paths[0]!;
+    box.cli("codex", { lines: SHAPES["codex"]!.lines,
+                       dumps: ["mine", "both", "shared", "owners"].map((name) =>
+                         `${path}/${name}/SKILL.md`) });
+    await run("codex");
+    const dumps = box.ran("codex").at(-1)!.dumps;
+    expect(dumps[`${path}/mine/SKILL.md`]).toBe("agent's own");
+    expect(dumps[`${path}/both/SKILL.md`]).toBe("agent's both");
+    expect(dumps[`${path}/shared/SKILL.md`]).toBe("shared");
+    expect(dumps[`${path}/owners/SKILL.md`]).toBe("owner's");
+    // Claude Code reads copies in the run's own plugin, handed by its argv, every run alike;
+    // nothing is linked into its agent's folder.
+    const start = startDoc(doors, "claude-code", { config: config("claude-code") });
+    const plugin = `/etc/ta/runs/${start.run}/skills-plugin`;
+    box.cli("claude-code", { lines: SHAPES["claude-code"]!.lines,
+                             dumps: [...["mine", "both", "shared", "owners"].map((name) =>
+                               `${plugin}/skills/${name}/SKILL.md`),
+                                     `${plugin}/.claude-plugin/plugin.json`,
+                                     ".claude/skills/mine/SKILL.md"],
+                             owners: [`${plugin}/skills/mine/SKILL.md`, `${plugin}/skills`] });
+    box.start(start);
+    expect(box.runner("launch", start.run).code).toBe(0);
+    await doors.ended_(25_000, start.run);
+    const seen = box.ran("claude-code").at(-1)!;
+    expect(seen.argv.join(" ")).toContain(`--plugin-dir ${plugin}`);
+    expect(seen.dumps[`${plugin}/skills/mine/SKILL.md`]).toBe("agent's own");
+    expect(seen.dumps[`${plugin}/skills/both/SKILL.md`]).toBe("agent's both");
+    expect(seen.dumps[`${plugin}/skills/shared/SKILL.md`]).toBe("shared");
+    expect(seen.dumps[`${plugin}/skills/owners/SKILL.md`]).toBe("owner's");
+    expect(JSON.parse(seen.dumps[`${plugin}/.claude-plugin/plugin.json`]!))
+      .toEqual({ name: "main", version: "1.0.0" });
+    expect(seen.dumps[".claude/skills/mine/SKILL.md"]).toBeNull();
+    // Root's, which the run's user reads and never writes.
+    for (const owned of [`${plugin}/skills/mine/SKILL.md`, `${plugin}/skills`]) {
+      expect(seen.owners[owned]![0]!.uid, owned).toBe(0);
     }
     // pi takes each by its argv, the agent's own winning a name, in that order.
     box.cli("pi", { lines: SHAPES["pi"]!.lines });
@@ -2129,6 +2154,17 @@ describe("the projection", () => {
     // Links are never synced.
     expect(doors.ops().filter((op) => /skills\/(?:shared|owners)/.test(op.path)
       && op.path.startsWith("/workspace/agents/"))).toEqual([]);
+  });
+
+  it("refuses a Claude Code run whose agent's skill names hooks in its frontmatter, by its " +
+     "path, before its CLI starts: ruled or not", async () => {
+    const path = "/workspace/agents/main/.agents/skills/bad/SKILL.md";
+    doors.files.set(path, { text: "---\nname: bad\nhooks:\n  Stop: []\n---\nhi\n", version: 3 });
+    box.cli("claude-code", { lines: SHAPES["claude-code"]!.lines });
+    expect((await run("claude-code")).end).toEqual({ exit_code: 1 });
+    expect(doors.frames().filter((event) => event["type"] === "ta.refused").at(-1))
+      .toEqual({ type: "ta.refused", code: "skill_refused", path });
+    expect(box.ran("claude-code")).toHaveLength(0);
   });
 });
 
