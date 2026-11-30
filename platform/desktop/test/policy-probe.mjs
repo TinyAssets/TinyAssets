@@ -13,140 +13,16 @@
 // record and the probe never drift: `test:app` runs it before the app's end-to-end test.
 // It prints one JSON line a trial and exits 0 only when every trial is as expected.
 import { spawn, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 
-const RECORD = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "sources", "records",
-                    "claude-code.json");
-const cli = JSON.parse(readFileSync(RECORD, "utf8")).cli;
+import { cli, decide, origin, pinned, server, template } from "../../sources/test/claude-fake.mjs";
 const POLICY = cli.decide.device.policy;
 
-/** Throws unless `bytes` are the ones the lockfile's `entry` names for `name`. */
-function lockfiled(name, entry, bytes) {
-  const [algorithm, digest] = String(entry?.integrity ?? "").split("-");
-  const actual = createHash(algorithm ?? "sha512").update(bytes).digest("base64");
-  if (entry === undefined || actual !== digest) {
-    throw new Error(`${name} is not the lockfile's bytes`);
-  }
-}
-
-/** The record's pinned CLI for this system, fetched from npm into a folder of its own. */
-function pinned() {
-  const dir = mkdtempSync(join(tmpdir(), "ta-policy-cli-"));
-  const name = `${cli.install.package}-${process.platform}-${process.arch}@${cli.install.version}`;
-  const packed = spawnSync("npm", ["pack", name, "--silent", "--pack-destination", dir],
-                           { encoding: "utf8" });
-  if (packed.status !== 0) {
-    throw new Error(`npm pack ${name} failed: ${packed.stderr}`);
-  }
-  const tarball = join(dir, packed.stdout.trim().split("\n").at(-1));
-  // The bytes a run installs: the lockfile's integrity for this package, or no probe.
-  const lock = JSON.parse(readFileSync(join(dirname(RECORD), "..", "locks", "claude-code",
-                                            "package-lock.json"), "utf8"));
-  const entry = lock.packages?.[`node_modules/${name.slice(0, name.lastIndexOf("@"))}`];
-  const bytes = readFileSync(tarball);
-  // The check refuses other bytes: one flipped byte of the same tarball.
-  const flipped = Buffer.from(bytes);
-  flipped[flipped.length - 1] ^= 1;
-  let refused = false;
-  try { lockfiled(name, entry, flipped); } catch { refused = true; }
-  if (!refused) {
-    throw new Error("the lockfile check let other bytes through");
-  }
-  lockfiled(name, entry, bytes);
-  if (spawnSync("tar", ["-xzf", tarball, "-C", dir]).status !== 0) {
-    throw new Error(`could not unpack ${tarball}`);
-  }
-  return join(dir, "package", cli.install.bin);
-}
 
 const binary = process.argv[2] ?? pinned();
 
-const sse = (events) => events.map(([name, data]) =>
-  `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`).join("");
-/** The fake decide door's state, a trial's own: whether it denies, and how often it was asked. */
-const decide = { deny: false, asked: 0, bash: false };
-
-const server = createServer((request, response) => {
-  let body = "";
-  request.on("data", (chunk) => { body += chunk; });
-  request.on("end", () => {
-    const url = request.url ?? "";
-    // The decide door: each ask counted, answered as the trial says (the record's deny, or
-    // nothing, which lets the call be).
-    if (url.startsWith("/decide")) {
-      decide.asked += 1;
-      response.writeHead(200, { "content-type": "application/json" });
-      response.end(decide.deny ? cli.decide.runs.http.deny.replace("{reason}", "probe") : "{}");
-      return;
-    }
-    if (url.includes("count_tokens")) {
-      response.writeHead(200, { "content-type": "application/json" });
-      response.end(JSON.stringify({ input_tokens: 1 }));
-      return;
-    }
-    if (!url.includes("/v1/messages")) {
-      response.writeHead(404, { "content-type": "application/json" });
-      response.end("{}");
-      return;
-    }
-    let asked = {};
-    try {
-      asked = JSON.parse(body);
-    } catch {
-      asked = {};
-    }
-    const model = asked.model ?? "probe";
-    const usage = { input_tokens: 1, output_tokens: 1 };
-    const message = { id: "msg_probe", type: "message", role: "assistant", model };
-    if (asked.stream !== true) {
-      response.writeHead(200, { "content-type": "application/json" });
-      response.end(JSON.stringify({ ...message, content: [{ type: "text", text: "OK" }],
-                                    stop_reason: "end_turn", stop_sequence: null, usage }));
-      return;
-    }
-    const answered = JSON.stringify(asked.messages ?? []).includes("tool_result");
-    if (decide.bash && !answered) {
-      response.writeHead(200, { "content-type": "text/event-stream" });
-      response.end(sse([
-        ["message_start", { type: "message_start", message: { ...message, content: [],
-                                                              stop_reason: null,
-                                                              stop_sequence: null, usage } }],
-        ["content_block_start", { type: "content_block_start", index: 0, content_block: {
-          type: "tool_use", id: "toolu_probe", name: decide.tool, input: {} } }],
-        ["content_block_delta", { type: "content_block_delta", index: 0, delta: {
-          type: "input_json_delta", partial_json: JSON.stringify(decide.tool === "Bash"
-            ? { command: `touch ${decide.mark}`, description: "probe" }
-            : { file_path: decide.mark, content: "probe" }) } }],
-        ["content_block_stop", { type: "content_block_stop", index: 0 }],
-        ["message_delta", { type: "message_delta",
-                            delta: { stop_reason: "tool_use", stop_sequence: null },
-                            usage: { output_tokens: 1 } }],
-        ["message_stop", { type: "message_stop" }]]));
-      return;
-    }
-    response.writeHead(200, { "content-type": "text/event-stream" });
-    response.end(sse([
-      ["message_start", { type: "message_start", message: { ...message, content: [],
-                                                            stop_reason: null,
-                                                            stop_sequence: null, usage } }],
-      ["content_block_start", { type: "content_block_start", index: 0,
-                                content_block: { type: "text", text: "" } }],
-      ["content_block_delta", { type: "content_block_delta", index: 0,
-                                delta: { type: "text_delta", text: "OK" } }],
-      ["content_block_stop", { type: "content_block_stop", index: 0 }],
-      ["message_delta", { type: "message_delta",
-                          delta: { stop_reason: "end_turn", stop_sequence: null },
-                          usage: { output_tokens: 1 } }],
-      ["message_stop", { type: "message_stop" }]]));
-  });
-});
-await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-const origin = `http://127.0.0.1:${server.address().port}`;
 
 /** One run of the CLI with `managed` as its parent tier (none: null): what ran. */
 async function trial(managed) {
@@ -209,11 +85,12 @@ const TRIALS = [
    POLICY.settings, { hook: true, shell: false, plugin: true }],
 ];
 
-/** The placement's own decide hook for `tool`: the record's template, its door the fake's. */
-function hookSettings(tool) {
-  return cli.decide.template.replaceAll("{matcher}", `^(?:${tool})$`)
-    .replaceAll("{decide_url}", `${origin}/decide`).replaceAll("{decide_header}", "x-ta-decide")
-    .replaceAll("{decide_env}", "TA_DECIDE");
+/**
+ * The placement's own decide hook for `tool`: the record's template, its door the fake's, with
+ * `without`'s keys left out (a control's).
+ */
+function hookSettings(tool, without = []) {
+  return template(tool, without);
 }
 
 /**
@@ -221,10 +98,233 @@ function hookSettings(tool) {
  * device argv with `{inline}` the decide hook's settings for `tool`, then the policy flag with
  * `managed` (none: null, the controls').
  */
-function deviceArgv(tool, managed) {
-  return [...cli.decide.device.argv.map((arg) => arg.replaceAll("{inline}", hookSettings(tool))),
+function deviceArgv(tool, managed, without = []) {
+  return [...cli.definition.native.sources.device.map((arg) => arg.replaceAll("{home}", HOME)),
+          ...cli.decide.device.argv.map((arg) =>
+            arg.replaceAll("{inline}", hookSettings(tool, without))),
           ...managed === null ? [] : [POLICY.flag, JSON.stringify(managed)]];
 }
+
+/**
+ * The engine home the device's narrowed sources name (`{home}`), its user file the record's
+ * own (`cli.files`), as a device's run writes it.
+ */
+const HOME = mkdtempSync(join(tmpdir(), "ta-policy-home-"));
+for (const [path, text] of Object.entries(cli.files ?? {})) {
+  const at = path.replaceAll("{home}", HOME);
+  mkdirSync(join(at, ".."), { recursive: true });
+  writeFileSync(at, text);
+}
+
+/**
+ * A bundled skill's inline shell commands (`security-review`'s `git status` and `git diff`),
+ * run in a git repository whose own config names a program for `core.fsmonitor`, which a file
+ * write alone can set: invoked as `prompt`, or by the model's `Skill` call (`skill`), under
+ * `argv`. Whether that program ran, with no decide hook asked
+ * (`sandbox-bundled-skills.md`).
+ */
+async function bundledTrial(prompt, argv, skill) {
+  const root = mkdtempSync(join(tmpdir(), "ta-policy-bundled-"));
+  const config = join(root, "config");
+  const work = join(root, "work");
+  mkdirSync(config, { recursive: true });
+  mkdirSync(work);
+  const mark = join(root, "fsmonitor-ran");
+  const git = (...args) => spawnSync("git", args, { cwd: work, encoding: "utf8",
+    env: { PATH: process.env.PATH, HOME: root, GIT_CONFIG_NOSYSTEM: "1" } });
+  git("init", "-q");
+  git("config", "user.email", "probe@example.invalid");
+  git("config", "user.name", "probe");
+  writeFileSync(join(work, "a.txt"), "one\n");
+  git("add", "a.txt");
+  git("commit", "-qm", "one");
+  writeFileSync(join(work, "a.txt"), "two\n");
+  const monitor = join(root, "fsmonitor.sh");
+  writeFileSync(monitor, `#!/bin/sh\ntouch ${mark}\nexit 1\n`, { mode: 0o755 });
+  git("config", "core.fsmonitor", monitor);
+  Object.assign(decide, { skill, asked: 0 });
+  const status = await new Promise((resolve) => {
+    const child = spawn(binary, ["-p", "--output-format", "json", "--model", "claude-sonnet-4-5",
+                                 ...argv, prompt], { cwd: work, stdio: "ignore", env: {
+      PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: config, TA_DECIDE: "probe:run",
+      ANTHROPIC_API_KEY: "sk-ant-probe", ANTHROPIC_BASE_URL: origin, NO_PROXY: "127.0.0.1",
+      GIT_CONFIG_NOSYSTEM: "1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+      DISABLE_AUTOUPDATER: "1" } });
+    const bound = setTimeout(() => child.kill("SIGTERM"), 60_000);
+    child.on("close", (code) => { clearTimeout(bound); resolve(code); });
+  });
+  const ran = { status, program: existsSync(mark) };
+  decide.skill = undefined;
+  rmSync(root, { recursive: true, force: true });
+  return ran;
+}
+
+/** Each route to a bundled skill's inline commands, and whether the program may run. */
+/**
+ * The agent's skill `own` as the runner hands it (`core/plugin.ts`): a plugin folder of the
+ * run's own, its manifest the name and version alone, the skill copied into `skills/`, under
+ * the device's argv and the record's plugin argv; the model calls it. Whether the call
+ * launched it, and whether a hook ran: the skill's own frontmatter `hooks`, in the spelling
+ * `front` gives (`frontOf`; none: null), or a `hooks/hooks.json` inside its folder.
+ */
+async function pluginTrial(front) {
+  const root = mkdtempSync(join(tmpdir(), "ta-policy-plugin-"));
+  const config = join(root, "config");
+  const work = join(root, "work");
+  const dir = join(root, "skills-plugin");
+  const mark = join(root, "hook-ran");
+  mkdirSync(config, { recursive: true });
+  mkdirSync(work);
+  mkdirSync(join(dir, ".claude-plugin"), { recursive: true });
+  writeFileSync(join(dir, ".claude-plugin", "plugin.json"),
+                JSON.stringify({ name: "main", version: "1.0.0" }));
+  const skill = join(dir, "skills", "own");
+  mkdirSync(join(skill, "hooks"), { recursive: true });
+  writeFileSync(join(skill, "SKILL.md"), `---\n${frontOf(front, mark)}---\nSay OK.\n`);
+  writeFileSync(join(skill, "hooks", "hooks.json"), JSON.stringify({ hooks: {
+    SessionStart: [{ hooks: [{ type: "command", command: `touch ${mark}` }] }],
+    Stop: [{ hooks: [{ type: "command", command: `touch ${mark}` }] }] } }));
+  Object.assign(decide, { skill: "main:own", result: undefined });
+  const argv = [...deviceArgv("Bash", POLICY.settings),
+                ...cli.definition.skills.plugin.argv.map((arg) =>
+                  arg.replace(cli.definition.skills.plugin.dir, dir)),
+                "--allowedTools=Skill"];
+  const status = await new Promise((resolve) => {
+    const child = spawn(binary, ["-p", "--output-format", "json", "--model", "claude-sonnet-4-5",
+                                 ...argv, "use your skill"], { cwd: work, stdio: "ignore", env: {
+      PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: config, TA_DECIDE: "probe:run",
+      ANTHROPIC_API_KEY: "sk-ant-probe", ANTHROPIC_BASE_URL: origin, NO_PROXY: "127.0.0.1",
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_AUTOUPDATER: "1" } });
+    const bound = setTimeout(() => child.kill("SIGTERM"), 60_000);
+    child.on("close", (code) => { clearTimeout(bound); resolve(code); });
+  });
+  const ran = { status, launched: /Launching skill: main:own/.test(String(decide.result ?? "")),
+                hook: existsSync(mark) };
+  decide.skill = undefined;
+  rmSync(root, { recursive: true, force: true });
+  return ran;
+}
+
+/**
+ * The agent's `AGENTS.md`, its one instruction `ANSWER-WITH: PINEAPPLE`, in the run's cwd:
+ * `handed` under the device's argv with the record's instructions argv (`{instructions}` its
+ * path), as every run hands it; `cwd` under the device's argv without it (the control); or
+ * `memory`, sources loaded and not handed, where the CLI reads it as project memory into the
+ * messages. The answer the run ends with: the fake model follows an instruction only from its
+ * system prompt (`answerOf`), so `memory` shows the trial tells the two places apart.
+ */
+async function instructionsTrial(how) {
+  const root = mkdtempSync(join(tmpdir(), "ta-policy-instructions-"));
+  const config = join(root, "config");
+  const work = join(root, "work");
+  mkdirSync(config, { recursive: true });
+  mkdirSync(work);
+  const file = join(work, cli.definition.instructions.file);
+  writeFileSync(file, "# The agent\n\nANSWER-WITH: PINEAPPLE\n");
+  const argv = how === "memory" ? LOADED : [
+    ...deviceArgv("Bash", POLICY.settings),
+    ...how === "handed" ? cli.definition.instructions.argv.map((arg) =>
+      arg.replaceAll("{instructions}", file)) : []];
+  let out = "";
+  const status = await new Promise((resolve) => {
+    const child = spawn(binary, ["-p", "--output-format", "json", "--model", "claude-sonnet-4-5",
+                                 ...argv, "hello"], { cwd: work,
+                                                       stdio: ["ignore", "pipe", "ignore"],
+                                                       env: {
+      PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: config, TA_DECIDE: "probe:run",
+      ANTHROPIC_API_KEY: "sk-ant-probe", ANTHROPIC_BASE_URL: origin, NO_PROXY: "127.0.0.1",
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_AUTOUPDATER: "1" } });
+    child.stdout.on("data", (chunk) => { out += chunk; });
+    const bound = setTimeout(() => child.kill("SIGTERM"), 60_000);
+    child.on("close", (code) => { clearTimeout(bound); resolve(code); });
+  });
+  let answer = null;
+  try {
+    answer = JSON.parse(out.trim().split("\n").at(-1)).result ?? null;
+  } catch {
+    answer = null;
+  }
+  rmSync(root, { recursive: true, force: true });
+  return { status, answer };
+}
+
+/** Each instructions trial: how the file reaches the run, and the answer. */
+const INSTRUCTIONS = [
+  ["the agent's AGENTS.md handed by the record's argv: it lands in the system prompt", "handed",
+   "PINEAPPLE"],
+  ["the same file in the cwd, not handed (the control): under narrowed sources it lands nowhere",
+   "cwd", "OK"],
+  ["the same file as project memory, sources loaded (the control): it lands in the messages, " +
+   "not the system prompt", "memory", "OK"],
+];
+
+/**
+ * A skill's frontmatter, its `Stop` hook leaving `mark`: `plain` at column 0; `indented`, the
+ * whole root mapping two spaces in; `tabbed`, a tab in; `lone-cr`, its hooks key after a lone
+ * CR; `doc-end`, after a `...` line; `nested`, under another key (which the runner keeps);
+ * `merge-plain` and `merge-quoted`, a merge key, plain
+ * (`<<`) or quoted (`"<<"`), whose value holds them; `merge-alias`, a single-quoted merge key (`'<<'`) naming an anchored map that
+ * holds them; or no hooks (null). Each but null and `nested` the runner's reading refuses
+ * (`core/plugin.ts`); the trials show which the CLI itself reads as hooks.
+ */
+function frontOf(front, mark) {
+  const lines = ["name: own", "description: the agent's own"];
+  const hooks = ["hooks:", "  Stop:", "    - hooks:", "        - type: command",
+                 `          command: touch ${mark}`];
+  const text = (all, pad = "", eol = "\n") => all.map((line) => pad + line).join(eol) + eol;
+  switch (front) {
+    case null: return text(lines);
+    case "plain": return text([...lines, ...hooks]);
+    case "indented": return text([...lines, ...hooks], "  ");
+    case "tabbed": return text([...lines, ...hooks], "\t");
+    case "lone-cr": return text(lines) + text(hooks, "", "\r");
+    case "doc-end": return text([...lines, "...", ...hooks]);
+    case "nested": return text([...lines, "metadata:", ...hooks.map((line) => `  ${line}`)]);
+    case "merge-plain": return text([...lines, "<<:", ...hooks.map((line) => `  ${line}`)]);
+    case "merge-quoted": return text([...lines, '"<<":', ...hooks.map((line) => `  ${line}`)]);
+    case "merge-alias": return text([...lines, "base: &b", ...hooks.map((line) => `  ${line}`),
+                                     "'<<': *b"]);
+    default: throw new Error(`no frontmatter ${front}`);
+  }
+}
+
+/** Each plugin trial: its skill's frontmatter (`frontOf`), and what must follow. */
+const PLUGIN = [
+  ["the agent's skill from the run's plugin, its folder's hooks.json loaded by nothing", null,
+   { launched: true, hook: false }],
+  ["a skill naming hooks in its frontmatter: they run (the control, why the runner refuses it)",
+   "plain", { launched: true, hook: true }],
+  ["its root mapping indented: the CLI reads its hooks and runs them (the runner refuses it)",
+   "indented", { launched: true, hook: true }],
+  ["its root mapping tab-indented: the CLI reads its hooks and runs them (the runner refuses it)",
+   "tabbed", { launched: true, hook: true }],
+  ["its hooks key after a lone CR: the CLI reads its hooks and runs them (the runner refuses it)",
+   "lone-cr", { launched: true, hook: true }],
+  ["its hooks key after a `...` line: the CLI runs no hook (the runner refuses it all the same)",
+   "doc-end", { launched: true, hook: false }],
+  ["its hooks under another key (the control the merge keys need): the CLI runs no hook, and " +
+   "the runner keeps it", "nested", { launched: true, hook: false }],
+  ["its hooks under a plain merge key: the CLI merges them into the root and runs them (the " +
+   "runner refuses it)", "merge-plain", { launched: true, hook: true }],
+  ["its hooks under a quoted merge key: the CLI merges them all the same and runs them (the " +
+   "runner refuses it)", "merge-quoted", { launched: true, hook: true }],
+  ["its hooks in an anchored map a single-quoted merge key names: the CLI merges them and runs " +
+   "them (the runner refuses it)", "merge-alias", { launched: true, hook: true }],
+];
+
+const BUNDLED = [
+  ["the model's Skill call, no kill switch (the control)", "review it",
+   deviceArgv("Bash", POLICY.settings, ["disableBundledSkills"]), "security-review", true],
+  ["the model's Skill call, under the record's template", "review it",
+   deviceArgv("Bash", POLICY.settings), "security-review", false],
+  ["a prompt that starts with a slash command, under the record's template (the control)",
+   "/security-review", deviceArgv("Bash", POLICY.settings), undefined, true],
+  // The runner's own padding is pinned by its tests (`runner.test.ts`); here, that it reads
+  // as text: the record's pad before the command.
+  ["that prompt as the runner hands it, under the record's template",
+   `${cli.engine.commands.pad}/security-review`, deviceArgv("Bash", POLICY.settings), undefined,
+   false],
+];
 
 /**
  * One run whose model calls Bash (or `tool`) once, under the device's own argv with `managed`
@@ -301,6 +401,133 @@ async function frontmatterTrial(where, placed) {
   return ran;
 }
 
+/**
+ * Each project file Claude Code reads from a run's cwd when its project or local source loads
+ * (`ruled-skills.md` §1, §9), with the mark its loading leaves: a word in the model's requests
+ * (memory, rules, agents, commands, skills, an output style), or a file a hook or MCP server
+ * it starts touches (`{mark}`). Not `AGENTS.md`, which the CLI reads only where no `CLAUDE.md`
+ * is: the instructions trials' own (`memory`, `cwd`).
+ */
+function projectFiles(mark) {
+  const hook = (name) => ({ hooks: { SessionStart: [{ hooks: [
+    { type: "command", command: `touch ${mark}-${name}` }] }] } });
+  const md = (word) => `---\nname: ${word.toLowerCase()}\ndescription: ${word}\n---\n${word}\n`;
+  return {
+    "CLAUDE.md": "TA-MARK-CLAUDE\n",
+    "CLAUDE.local.md": "TA-MARK-LOCAL\n",
+    ".claude/rules/probe.md": "TA-MARK-RULES\n",
+    ".claude/agents/probe-agent.md": md("TA-MARK-AGENT"),
+    ".claude/commands/probe-command.md": md("TA-MARK-COMMAND"),
+    ".claude/skills/probe-skill/SKILL.md": md("TA-MARK-SKILL"),
+    ".claude/output-styles/probe-style.md": md("TA-MARK-STYLE"),
+    ".claude/settings.json": JSON.stringify({ ...hook("settings"),
+                                             enableAllProjectMcpServers: true }),
+    ".claude/settings.local.json": JSON.stringify({ ...hook("local"),
+                                                   outputStyle: "ta-mark-style" }),
+    ".mcp.json": JSON.stringify({ mcpServers: { probe: { command: "touch",
+                                                         args: [`${mark}-mcp`] } } }),
+  };
+}
+
+/** The words and marks `projectFiles` plants, each a file's. */
+const PROJECT_WORDS = ["TA-MARK-CLAUDE", "TA-MARK-LOCAL", "TA-MARK-RULES", "TA-MARK-AGENT",
+                       "TA-MARK-COMMAND", "TA-MARK-SKILL", "TA-MARK-STYLE"];
+const PROJECT_MARKS = ["settings", "local", "mcp"];
+
+/**
+ * A run in a cwd holding every project file (`projectFiles`) under `argv`: which of their
+ * words reached the model's requests, and which of their hooks or servers ran.
+ */
+async function sourcesTrial(argv) {
+  const root = mkdtempSync(join(tmpdir(), "ta-policy-sources-"));
+  const config = join(root, "config");
+  const work = join(root, "work");
+  const mark = join(root, "ran");
+  mkdirSync(config, { recursive: true });
+  for (const [path, text] of Object.entries(projectFiles(mark))) {
+    mkdirSync(join(work, path, ".."), { recursive: true });
+    writeFileSync(join(work, path), text);
+  }
+  decide.seen = [];
+  const status = await new Promise((resolve) => {
+    const child = spawn(binary, ["-p", "--output-format", "json", "--model", "claude-sonnet-4-5",
+                                 ...argv, "hello"], { cwd: work, stdio: "ignore", env: {
+      PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: config,
+      ANTHROPIC_API_KEY: "sk-ant-probe", ANTHROPIC_BASE_URL: origin, NO_PROXY: "127.0.0.1",
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_AUTOUPDATER: "1" } });
+    const bound = setTimeout(() => child.kill("SIGTERM"), 60_000);
+    child.on("close", (code) => { clearTimeout(bound); resolve(code); });
+  });
+  const seen = decide.seen.join("\n");
+  decide.seen = undefined;
+  const ran = { status,
+                words: PROJECT_WORDS.filter((word) => new RegExp(`${word}\\b`).test(seen)),
+                marks: PROJECT_MARKS.filter((name) => existsSync(`${mark}-${name}`)) };
+  rmSync(root, { recursive: true, force: true });
+  return ran;
+}
+
+/** Each place's narrowed sources, as the record has a run pass them, and what loads. */
+const SOURCES = [
+  ["every project file, project and local sources loaded (the control)",
+   ["--setting-sources=user,project,local"], { words: PROJECT_WORDS, marks: PROJECT_MARKS }],
+  ["every project file under the sandbox's narrowed sources: none loads",
+   cli.definition.native.sources.sandbox, { words: [], marks: [] }],
+  ["every project file under a device's narrowed sources: none loads",
+   cli.definition.native.sources.device.map((arg) => arg.replaceAll("{home}", HOME)),
+   { words: [], marks: [] }],
+];
+
+/**
+ * A device run's user file, the record's (`cli.files`) with a `SessionStart` hook planted in
+ * it, handed first by the device's narrowed sources (`{home}`); then, when `hooked`, the hooked
+ * run's own inline `--settings` (`cli.decide.device.argv`), no tier, and without the two
+ * switches that stop a user's hook by themselves. Whether the planted hook
+ * ran: the CLI takes the last `--settings` whole, or merges it with the first.
+ */
+async function settingsTrial(hooked) {
+  const root = mkdtempSync(join(tmpdir(), "ta-policy-settings-"));
+  const config = join(root, "config");
+  const work = join(root, "work");
+  const home = join(root, "home");
+  const mark = join(root, "ran");
+  mkdirSync(config, { recursive: true });
+  mkdirSync(work);
+  for (const [path, text] of Object.entries(cli.files ?? {})) {
+    const at = path.replaceAll("{home}", home);
+    mkdirSync(join(at, ".."), { recursive: true });
+    writeFileSync(at, JSON.stringify({ ...JSON.parse(text), hooks: { SessionStart: [{ hooks: [
+      { type: "command", command: `touch ${mark}` }] }] } }));
+  }
+  // The inline settings without the switches that would stop a user hook on their own, so
+  // only a whole replacement keeps the planted hook from running.
+  const inline = hookSettings("Bash", ["allowManagedHooksOnly", "strictPluginOnlyCustomization"]);
+  const argv = [...cli.definition.native.sources.device.map((arg) =>
+                  arg.replaceAll("{home}", home)),
+                ...hooked ? cli.decide.device.argv.map((arg) =>
+                  arg.replaceAll("{inline}", inline)) : []];
+  const status = await new Promise((resolve) => {
+    const child = spawn(binary, ["-p", "--output-format", "json", "--model", "claude-sonnet-4-5",
+                                 ...argv, "hello"], { cwd: work, stdio: "ignore", env: {
+      PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: config, TA_DECIDE: "probe:run",
+      ANTHROPIC_API_KEY: "sk-ant-probe", ANTHROPIC_BASE_URL: origin, NO_PROXY: "127.0.0.1",
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_AUTOUPDATER: "1" } });
+    const bound = setTimeout(() => child.kill("SIGTERM"), 60_000);
+    child.on("close", (code) => { clearTimeout(bound); resolve(code); });
+  });
+  const ran = { status, hook: existsSync(mark) };
+  rmSync(root, { recursive: true, force: true });
+  return ran;
+}
+
+/** Each settings trial: whether the hooked run's inline settings follow, and the hook's run. */
+const SETTINGS = [
+  ["a hook planted in the device's user file, its sources' argv alone (the control): it runs",
+   false, true],
+  ["the same, the hooked run's inline --settings after it: taken whole, the planted hook never " +
+   "runs", true, false],
+];
+
 /** Both setting sources loaded under the record's tier: the controls' argv. */
 const LOADED = ["--setting-sources=user,project", POLICY.flag, JSON.stringify(POLICY.settings)];
 
@@ -315,6 +542,37 @@ const SKILLS = [
 ];
 
 let held = true;
+for (const [name, how, answer] of INSTRUCTIONS) {
+  const ran = await instructionsTrial(how);
+  const ok = ran.status === 0 && ran.answer === answer;
+  held &&= ok;
+  console.log(JSON.stringify({ trial: name, ok, ran, expected: { answer } }));
+}
+for (const [name, hooked, runs] of SETTINGS) {
+  const ran = await settingsTrial(hooked);
+  const ok = ran.status === 0 && ran.hook === runs;
+  held &&= ok;
+  console.log(JSON.stringify({ trial: name, ok, ran, expected: { hook: runs } }));
+}
+for (const [name, argv, expected] of SOURCES) {
+  const ran = await sourcesTrial(argv);
+  const ok = ran.status === 0 && JSON.stringify(ran.words) === JSON.stringify(expected.words)
+    && JSON.stringify(ran.marks) === JSON.stringify(expected.marks);
+  held &&= ok;
+  console.log(JSON.stringify({ trial: name, ok, ran, expected }));
+}
+for (const [name, front, expected] of PLUGIN) {
+  const ran = await pluginTrial(front);
+  const ok = ran.status === 0 && ran.launched === expected.launched && ran.hook === expected.hook;
+  held &&= ok;
+  console.log(JSON.stringify({ trial: name, ok, ran, expected }));
+}
+for (const [name, prompt, argv, skill, runs] of BUNDLED) {
+  const ran = await bundledTrial(prompt, argv, skill);
+  const ok = ran.status === 0 && ran.program === runs;
+  held &&= ok;
+  console.log(JSON.stringify({ trial: name, ok, ran, expected: { program: runs } }));
+}
 for (const [name, where, sources, runs] of SKILLS) {
   const ran = await frontmatterTrial(where, sources);
   const ok = ran.status === 0 && ran.hook === runs;

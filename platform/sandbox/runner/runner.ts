@@ -101,6 +101,7 @@ import { AGENTS_DIR, WORKSPACE } from "../../contract/src/paths";
 import { FRAME_UNITS_MAX, readEvent } from "../../contract/src/run-events";
 
 import { type Invocation, invocation, isKept, keptPaths, resumePaths } from "./core/engine";
+import { SkillRefused } from "./core/plugin";
 import { DECIDE_ENV, hookTools } from "./core/decide";
 import { FLUSH_MS, HEARTBEAT_MS, lineEvent, Outbox, Poster } from "./core/frames";
 import { sendWith } from "./core/send";
@@ -1428,6 +1429,23 @@ function definitionHeld(definition: Definition, cwd: string, outbox: Outbox): vo
 
 
 /**
+ * The run's invocation (`invocation`); a skill of the agent's that the projection refuses (its
+ * frontmatter names what the engine would run outside the owner's rules, or can't be read)
+ * refuses the run, naming the skill's `SKILL.md` (`skill_refused`).
+ */
+function invoked(outbox: Outbox, ...args: Parameters<typeof invocation>): Invocation {
+  try {
+    return invocation(...args);
+  } catch (error) {
+    if (error instanceof SkillRefused) {
+      outbox.push({ type: "ta.refused", code: "skill_refused", path: error.path });
+      throw new RunRefused("skill_refused");
+    }
+    throw error;
+  }
+}
+
+/**
  * A full disk: ext4 keeps root's own blocks (probed: root still wrote at 0 free), but a run's
  * end copies its changed sessions back and stages the unsent ones, and the sync agent is its
  * own user, so the runner's reserve goes first when the disk is short of it, and both have
@@ -1631,7 +1649,7 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
     const hooked = asked !== null && asked.tools.length > 0;
     const skills = [...skillsOf(WORKSPACE, start.agent).values()];
     writeHookProgram();
-    let call = invocation(rec, start, process.env, {
+    let call = invoked(outbox, rec, start, process.env, {
       layout: SANDBOX, home, system, skills, ...hook,
       ...(recovering ? { prompt: CONTINUE_PROMPT } : {}) });
     await writeShared(rec.id, call.shared, asked?.generation ?? 0);
@@ -1640,7 +1658,8 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
                            "rebooted sandbox cannot continue it");
     }
     await withRunUser(rec, run, { signedIn: start.credential === "vendor_login",
-                                  resumes: start.session_id, keeps: true, files: call.files },
+                                  resumes: start.session_id, keeps: true, files: call.files,
+                                  copies: call.copies },
                       async ({ as }) => {
       try {
         // Before each start of the CLI, a resume's too: the env files it would load, never
@@ -1722,7 +1741,7 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
             break;
           }
           await killAll(as);
-          call = invocation(rec, { ...start, session_id: state.session_id }, process.env, {
+          call = invoked(outbox, rec, { ...start, session_id: state.session_id }, process.env, {
             layout: SANDBOX, home, system, prompt: CONTINUE_PROMPT, skills, ...hook });
           if (!call.resumed) {
             break;

@@ -34,7 +34,7 @@ import { sha256Hex } from "../../contract/src/digest";
 import { AGENTS_DIR } from "../../contract/src/paths";
 
 import { DECIDE_ENV } from "./core/decide";
-import { dispatcherArgv, dispatcherCommand, fill, invocation } from "./core/engine";
+import { asText, dispatcherArgv, dispatcherCommand, fill, invocation } from "./core/engine";
 import { dispatch } from "./core/hooks";
 import { HEARTBEAT_MS, lineEvent } from "./core/frames";
 import { fromSchema, outsideConnects, reply, routeVerdict, underPrefix } from "./route";
@@ -300,6 +300,24 @@ describe("the invocation", () => {
     expect(argv.filter((arg) => /^--(?:provider|model)=/.test(arg))).toEqual([]);
     expect(() => call("-weird-model"))
       .toThrow("a value that reads as a flag is never a bare argument");
+  });
+
+  it("never hands Claude Code a prompt it would read as one of its own commands, a start's " +
+     "or a resume's: one that starts with its lead goes with the record's pad before it",
+     () => {
+    // A slash command may run a bundled skill's inline shell commands, which no decide hook
+    // sees (`sandbox-bundled-skills.md`).
+    const call = (prompt: string, session_id: string | null = null) =>
+      invocation(served().get("claude-code")!, pureStart("claude-code", { prompt, session_id }),
+                 {}, { layout: SANDBOX, home: "/h", system: "/s", skills: [] }).stdin;
+    for (const session of [null, "s-1"]) {
+      expect(call("/security-review", session)).toBe(" /security-review");
+      expect(call("/security-review please", session)).toBe(" /security-review please");
+      expect(call("please run /security-review", session)).toBe("please run /security-review");
+      expect(call(" /already", session)).toBe(" /already");
+    }
+    // An engine whose record names no command lead gets its prompt as given.
+    expect(asText("/x", undefined)).toBe("/x");
   });
 
   it.each(["claude-code", "codex", "gemini", "pi"])(
@@ -733,7 +751,8 @@ describe("the CLI's own pre-tool hook (R5 P-hooks)", () => {
     const url = `${doors.origin}/decide`;
     expect(managed).toEqual({
       disableAllHooks: false, cleanupPeriodDays: 100000000, allowManagedHooksOnly: true, strictPluginOnlyCustomization: ["hooks"],
-      disableSkillShellExecution: true, allowedHttpHookUrls: [url], httpHookAllowedEnvVars: ["TA_DECIDE"],
+      disableSkillShellExecution: true, disableBundledSkills: true, allowedHttpHookUrls: [url],
+      httpHookAllowedEnvVars: ["TA_DECIDE"],
       hooks: { ...dispatchers, PreToolUse: [{ matcher: "^(?:Bash|mcp__gmail__send_.*)$", hooks: [{
         type: "http", url, headers: { "x-ta-decide": "$TA_DECIDE" },
         allowedEnvVars: ["TA_DECIDE"], timeout: 60, onFailure: "block" }] },
@@ -2088,17 +2107,47 @@ describe("the projection", () => {
     doors.files.set("/workspace/.agents/skills/both/SKILL.md", { text: "shared both", version: 5 });
     doors.files.set("/workspace/.agents/skills/shared/SKILL.md", { text: "shared", version: 6 });
     doors.files.set("/workspace/skills/owners/SKILL.md", { text: "owner's", version: 7 });
-    for (const engine of ["claude-code", "codex"]) {
-      const path = sources.get(engine)!.cli!.definition.skills.paths[0]!;
-      box.cli(engine, { lines: SHAPES[engine]!.lines,
-                        dumps: ["mine", "both", "shared", "owners"].map((name) =>
-                          `${path}/${name}/SKILL.md`) });
-      await run(engine);
-      const dumps = box.ran(engine).at(-1)!.dumps;
-      expect(dumps[`${path}/mine/SKILL.md`]).toBe("agent's own");
-      expect(dumps[`${path}/both/SKILL.md`]).toBe("agent's both");
-      expect(dumps[`${path}/shared/SKILL.md`]).toBe("shared");
-      expect(dumps[`${path}/owners/SKILL.md`]).toBe("owner's");
+    // Codex reads them linked into its skills path in the agent's folder.
+    const path = sources.get("codex")!.cli!.definition.skills.paths[0]!;
+    box.cli("codex", { lines: SHAPES["codex"]!.lines,
+                       dumps: ["mine", "both", "shared", "owners"].map((name) =>
+                         `${path}/${name}/SKILL.md`) });
+    await run("codex");
+    const dumps = box.ran("codex").at(-1)!.dumps;
+    expect(dumps[`${path}/mine/SKILL.md`]).toBe("agent's own");
+    expect(dumps[`${path}/both/SKILL.md`]).toBe("agent's both");
+    expect(dumps[`${path}/shared/SKILL.md`]).toBe("shared");
+    expect(dumps[`${path}/owners/SKILL.md`]).toBe("owner's");
+    // Claude Code reads copies in the run's own plugin, handed by its argv, every run alike;
+    // nothing is linked into its agent's folder.
+    const start = startDoc(doors, "claude-code", { config: config("claude-code") });
+    const plugin = `/etc/ta/runs/${start.run}/skills-plugin`;
+    box.cli("claude-code", { lines: SHAPES["claude-code"]!.lines,
+                             dumps: [...["mine", "both", "shared", "owners"].map((name) =>
+                               `${plugin}/skills/${name}/SKILL.md`),
+                                     `${plugin}/.claude-plugin/plugin.json`,
+                                     ".claude/skills/mine/SKILL.md"],
+                             owners: [`${plugin}/skills/mine/SKILL.md`, `${plugin}/skills`] });
+    box.start(start);
+    expect(box.runner("launch", start.run).code).toBe(0);
+    await doors.ended_(25_000, start.run);
+    const seen = box.ran("claude-code").at(-1)!;
+    expect(seen.argv.join(" ")).toContain(`--plugin-dir ${plugin}`);
+    // An unruled run too narrows its sources as the sandbox does, and is handed the agent's
+    // AGENTS.md by its argv, the file itself: no project source of the engine's reads it.
+    expect(seen.argv.join(" ")).toContain("--setting-sources user");
+    expect(seen.argv.join(" ")).toContain(
+      "--append-system-prompt-file /workspace/agents/main/AGENTS.md");
+    expect(seen.dumps[`${plugin}/skills/mine/SKILL.md`]).toBe("agent's own");
+    expect(seen.dumps[`${plugin}/skills/both/SKILL.md`]).toBe("agent's both");
+    expect(seen.dumps[`${plugin}/skills/shared/SKILL.md`]).toBe("shared");
+    expect(seen.dumps[`${plugin}/skills/owners/SKILL.md`]).toBe("owner's");
+    expect(JSON.parse(seen.dumps[`${plugin}/.claude-plugin/plugin.json`]!))
+      .toEqual({ name: "main", version: "1.0.0" });
+    expect(seen.dumps[".claude/skills/mine/SKILL.md"]).toBeNull();
+    // Root's, which the run's user reads and never writes.
+    for (const owned of [`${plugin}/skills/mine/SKILL.md`, `${plugin}/skills`]) {
+      expect(seen.owners[owned]![0]!.uid, owned).toBe(0);
     }
     // pi takes each by its argv, the agent's own winning a name, in that order.
     box.cli("pi", { lines: SHAPES["pi"]!.lines });
@@ -2110,6 +2159,17 @@ describe("the projection", () => {
     // Links are never synced.
     expect(doors.ops().filter((op) => /skills\/(?:shared|owners)/.test(op.path)
       && op.path.startsWith("/workspace/agents/"))).toEqual([]);
+  });
+
+  it("refuses a Claude Code run whose agent's skill names hooks in its frontmatter, by its " +
+     "path, before its CLI starts: ruled or not", async () => {
+    const path = "/workspace/agents/main/.agents/skills/bad/SKILL.md";
+    doors.files.set(path, { text: "---\nname: bad\nhooks:\n  Stop: []\n---\nhi\n", version: 3 });
+    box.cli("claude-code", { lines: SHAPES["claude-code"]!.lines });
+    expect((await run("claude-code")).end).toEqual({ exit_code: 1 });
+    expect(doors.frames().filter((event) => event["type"] === "ta.refused").at(-1))
+      .toEqual({ type: "ta.refused", code: "skill_refused", path });
+    expect(box.ran("claude-code")).toHaveLength(0);
   });
 });
 

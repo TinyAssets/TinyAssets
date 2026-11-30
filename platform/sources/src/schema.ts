@@ -105,6 +105,14 @@ export interface Engine {
   readonly argv: readonly string[];
   readonly resume_argv: readonly string[];
   readonly stdin?: "{prompt}";
+  /**
+   * How the engine reads a prompt as one of its own commands: one that starts with `lead` (a
+   * slash command, which may run a bundled skill's inline shell commands outside the decide
+   * hook), which the runner never hands it, so a prompt that starts so goes with `pad` before
+   * it, which the engine reads as text; probed (`desktop/test/policy-probe.mjs`).
+   */
+  readonly commands?: { readonly lead: string; readonly pad: string; readonly why: string;
+                        readonly cite: string; readonly read: string };
   /** The run's model, `{model}` (every run names one). */
   readonly model_argv: readonly string[];
   readonly events: EngineEvents;
@@ -125,6 +133,14 @@ export interface Instructions {
   readonly shadowed_by: readonly string[];
   /** The engine's cap on the instructions it reads, whole bytes; absent, none. */
   readonly max_bytes?: number;
+  /** Where `max_bytes` comes from, when it is the model's (its context window), not the CLI's. */
+  readonly limit?: { readonly why: string; readonly cite: string; readonly read: string };
+  /**
+   * The arguments that hand the engine `file` itself, every run alike (`{instructions}`, its
+   * path in the agent's directory, verbatim, no import followed), where no project source of
+   * the engine's reads it (`DefinitionNative.sources`); none while the agent has no such file.
+   */
+  readonly argv?: readonly string[];
   /** The record's file whose template makes the engine read `file`. */
   readonly setting?: string;
   readonly cite: string;
@@ -182,16 +198,12 @@ export interface DevicePlacement {
    */
   readonly fence: readonly string[];
   /**
-   * Its arguments that end empty (`--option=`) to load less, never to turn the engine to
-   * nothing, each with the source that says so, which the record check holds it to.
-   */
-  readonly narrows?: readonly { readonly arg: string; readonly why: string;
-                                readonly cite: string; readonly read: string }[];
-  /**
    * The engine's own policy tier for one process, handed by its flag (Claude Code's
    * `--managed-settings`, the SDK's parent tier), and the rule kinds it holds besides `holds`.
-   * A machine with a policy source of its own (`admin_sources`, by system) sets that tier
-   * aside, so there those kinds are not held; each probed (`desktop/test/policy-probe.mjs`).
+   * An admin source of the machine's own (`admin_sources`, by system), or one its sign-in
+   * may draw from a server (`signin`), sets that tier aside and may turn the placement's hook
+   * off, so where the device can't report the tier held, the placement holds no kind at all
+   * (`placesAt`); each probed (`desktop/test/policy-probe.mjs`).
    */
   readonly policy?: {
     readonly flag: string;
@@ -199,6 +211,22 @@ export interface DevicePlacement {
     readonly holds: readonly HookKind[];
     readonly admin_sources: Readonly<Record<"darwin" | "linux", readonly string[]>>;
     readonly merge: { readonly key: string; readonly value: string };
+    /**
+     * The runs and sign-ins no server-managed policy can reach: a run on one of `credentials`
+     * (the device's own sign-in, never a key), whose sign-in there, by the record's own login
+     * status check (`login.status_argv`), matches its `status_equals`, names one of `plans` by
+     * `key`, and names none of `absent`. Any other run, answer, or none, holds nothing there.
+     */
+    readonly signin: { readonly credentials: readonly CredentialKind[];
+                       readonly key: string; readonly plans: readonly string[];
+                       readonly absent: readonly string[];
+                       /**
+                        * Who is signed in, read at once from the engine's own file (`file`,
+                        * under `{home}`, its dotted `keys`) at each change a run sees: another
+                        * account or organization, even for a moment, stops a run (`Recheck`).
+                        */
+                       readonly who: { readonly file: string; readonly keys: readonly string[] };
+                       readonly why: string; readonly cite: string; readonly read: string };
     readonly why: string;
     readonly cite: string;
     readonly read: string;
@@ -222,6 +250,16 @@ export type DefinitionHooks =
 export interface DefinitionSkills {
   readonly paths: readonly string[];
   readonly argv_each?: readonly string[];
+  /**
+   * The agent's skills as a plugin of the run's own, every run's one path to them
+   * (`ruled-skills.md`): each skill copied, never linked, into `dir`'s `skills/` (a folder
+   * under the run's `{system}`), beside a manifest the runner writes naming the plugin `name`
+   * (`{agent}`) and nothing else, handed to the engine by `argv`. A skill whose frontmatter
+   * holds a top-level key of `refuses`, or that can't be read, refuses the run.
+   */
+  readonly plugin?: { readonly dir: string; readonly argv: readonly string[];
+                      readonly name: string; readonly refuses: readonly string[];
+                      readonly why: string; readonly cite: string; readonly read: string };
 }
 
 /**
@@ -236,6 +274,13 @@ export interface DefinitionSkills {
 export interface DefinitionNative {
   readonly refuses: readonly string[];
   readonly argv?: readonly string[];
+  /**
+   * The engine's own setting sources, narrowed alike on every run at each place (`sandbox`,
+   * `device`), so no project source of the engine's loads anything, and the definition reaches
+   * it by argv alone (`ruled-skills.md`); with the source that says so.
+   */
+  readonly sources?: { readonly sandbox: readonly string[]; readonly device: readonly string[];
+                       readonly why: string; readonly cite: string; readonly read: string };
   readonly cite: string;
   readonly read: string;
 }

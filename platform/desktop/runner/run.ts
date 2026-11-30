@@ -24,14 +24,15 @@
  * 7. At its end, its files are synced out, what the sync reported said, and its end posted.
  */
 import { existsSync, lstatSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { createInterface } from "node:readline";
 
 import { FRAME_UNITS_MAX, type RunRefusalCode } from "../../contract/src/run-events.ts";
 import { sha256Hex } from "../../contract/src/digest.ts";
 import { EGRESS_ORIGIN, decideDoor } from "../../contract/src/egress.ts";
 import { CODE_LOADING_ENV } from "../../sources/src/run-env.ts";
-import { placesAt, type Served, served } from "../../sources/src/served.ts";
+import type { Decide, DefinitionHooks } from "../../sources/src/schema.ts";
+import { placesAt, type Served, served, tierCovers } from "../../sources/src/served.ts";
 import type { StartDoc } from "../../sandbox/runner/protocol.ts";
 import {
   type CheckAt, envFiles, hooksCheck, startCheck,
@@ -40,6 +41,8 @@ import { DECIDE_ENV, hookTools } from "../../sandbox/runner/core/decide.ts";
 import {
   type Invocation, invocation, isKept, keptPaths,
 } from "../../sandbox/runner/core/engine.ts";
+import { SkillRefused } from "../../sandbox/runner/core/plugin.ts";
+import { WORKSPACE } from "../../contract/src/paths.ts";
 import {
   FLUSH_MS, HEARTBEAT_MS, lineEvent, Outbox, Poster,
 } from "../../sandbox/runner/core/frames.ts";
@@ -60,8 +63,8 @@ import {
 
 import { Fence } from "./fence.ts";
 import { relocated } from "./forwarder.ts";
-import { type DeviceLayout, engineHomeName } from "./layout.ts";
-import { engineHome } from "./signins.ts";
+import { type DeviceLayout, type DeviceSystem, deviceSystem, engineHomeName } from "./layout.ts";
+import { engineHome, policyTier } from "./signins.ts";
 
 /** Whether a start carries the agent's own hooks. */
 function ownHooks(start: Pick<StartDoc, "hooks">): boolean {
@@ -220,8 +223,14 @@ export class DeviceRun {
     if (!own && tools.length === 0) {
       return undefined;
     }
-    if ((tools.length > 0 && !placesAt(decide, "device"))
-        || (own && !placesAt(rec.cli.definition.hooks, "device"))) {
+    // Its tier read again here, once, at the start, for this run's own credential: a policy
+    // source added since the report counts, and a key run is never covered (`tierCovers`).
+    const reported = await this.#tier(rec);
+    if ((tools.length > 0
+         && !placesAt(decide, "device", [], tierCovers(decide, this.start.credential, reported)))
+        || (own && !placesAt(rec.cli.definition.hooks, "device", [],
+                             tierCovers(rec.cli.definition.hooks, this.start.credential,
+                                        reported)))) {
       this.#refuse("device_hooks_owed");
     }
     return { tools, digest: this.#place.program.digest };
@@ -317,8 +326,33 @@ export class DeviceRun {
   }
 
   /**
+   * The run's invocation (`invocation`); a skill of the agent's that the projection refuses
+   * refuses the run, naming the skill's `SKILL.md` by its `/workspace` path (`skill_refused`).
+   */
+  #invoked(make: () => Invocation): Invocation {
+    try {
+      return make();
+    } catch (error) {
+      if (error instanceof SkillRefused) {
+        this.outbox.push({ type: "ta.refused", code: "skill_refused",
+                           path: join(WORKSPACE, relative(this.#place.layout.workspace,
+                                                          error.path)) });
+        throw new RunRefused("skill_refused");
+      }
+      throw error;
+    }
+  }
+
+  /** Whether `rec`'s device tier holds here now (`policyTier`), its status checked once. */
+  async #tier(rec: Served): Promise<boolean> {
+    return (await policyTier(deviceSystem(), this.#place.layout)).includes(rec.id);
+  }
+
+  /**
    * Its CLI, run in `home` as the record says, to its exit, its rule files fenced while it
-   * runs (`Fence`): a change to them stops it, refused `rules_altered`.
+   * runs (`Fence`): a change to them stops it, refused `rules_altered`. So are the policy
+   * sources its tier depends on: a machine's own appearing, or its sign-in changing to one the
+   * tier no longer covers (judged again at each change, `Recheck`).
    */
   async #runCli(rec: Served, home: string,
                 hook: { tools: string[]; digest: string } | undefined): Promise<number> {
@@ -329,9 +363,10 @@ export class DeviceRun {
     const system = systemOf(layout, this.start.run);
     safeDirs("/", system, 0o700);
     const program = hook === undefined ? null : this.#program();
-    const call = invocation(rec, relocated(this.start, this.#place.doors), process.env, {
+    const call = this.#invoked(() => invocation(rec, relocated(this.start, this.#place.doors),
+                                                process.env, {
       layout, home, system, skills: [...skillsOf(layout.workspace, this.start.agent).values()],
-      ...(hook === undefined ? {} : { hook }) });
+      ...(hook === undefined ? {} : { hook }) }));
     if (!existsSync(join(call.cwd, "agent.json"))) {
       this.#refuse("agent_missing");
     }
@@ -339,23 +374,41 @@ export class DeviceRun {
       safeWrite(path.startsWith(`${home}/`) ? home : system, path,
                 new TextEncoder().encode(text), 0o600);
     }
+    // The skills' copies, the run's own plugin, in its `{system}`, which the fence holds.
+    for (const [path, bytes] of call.copies) {
+      if (!path.startsWith(`${system}/`)) {
+        throw new Error("a run's skill copies are under its system directory alone");
+      }
+      safeWrite(system, path, bytes, 0o600);
+    }
     await this.#held(rec, call, home, system, hook);
     let altered = false;
-    // The engine's own files its CLI would load hooks, skills or settings from, as its
-    // record's device placements name them (`DevicePlacement.fence`).
-    const home_ = (path: string) => path.replaceAll("{home}", home);
-    const homeFiles = hook === undefined ? [] : [...new Set([rec.cli.decide,
-                                                             rec.cli.definition.hooks]
-      .flatMap((spec) => "unsupported" in spec || spec.device === undefined ? []
-        : spec.device.fence.map(home_)))];
-    const fence = new Fence([system, ...(program === null ? [] : [program]), ...homeFiles],
+    const fenced = fencedPaths(rec, home, deviceSystem(), hook !== undefined);
+    const holds = async () => {
+      const reported = await this.#tier(rec);
+      return tierCovers(rec.cli.decide, this.start.credential, reported)
+        && tierCovers(rec.cli.definition.hooks, this.start.credential, reported);
+    };
+    // The fence first: who is signed in, the files' digests and their watches are its
+    // baseline, so a change from here on is a change it sees.
+    const fence = new Fence([system, ...(program === null ? [] : [program]), ...fenced.paths],
                             () => {
       altered = true;
       this.cancel();
-    });
+    }, undefined, fenced.signin.length === 0 ? null : {
+      paths: fenced.signin, holds, ...(fenced.who === null ? {} : { who: fenced.who }) });
     try {
+      // Then the start's judgement of its tier, the one that counts (`#hookOf`'s is the fast
+      // refusal): a switch before the baseline, during the sync-in, is read here. No await
+      // stands between it and the spawn, and a change during it is the fence's.
+      if (fenced.signin.length > 0 && !await holds()) {
+        this.#refuse("device_hooks_owed");
+      }
+      if (altered || !fence.now()) {
+        this.#refuse("rules_altered");
+      }
       const code = await this.#spawn(call, home);
-      if (altered || !fence.held()) {
+      if (altered || !await fence.held()) {
         this.#refuse("rules_altered");
       }
       return code;
@@ -417,4 +470,44 @@ export class DeviceRun {
     }
     return found;
   }
+}
+
+/**
+ * What a hooked run of `rec` fences besides its own files (`paths`): the engine home's files
+ * its CLI would load hooks, skills or settings from (`DevicePlacement.fence`), and each policy
+ * source of the machine's own its tier depends on (`admin_sources`, by `system`), so one that
+ * appears stops it; and its sign-in's files (`secret_paths`, `signin`), each change to which is
+ * judged again. An unhooked run fences none of them.
+ */
+export function fencedPaths(rec: Served, home: string, system: DeviceSystem, hooked: boolean):
+    { paths: string[]; signin: string[]; who: (() => string) | null } {
+  const placements = [rec.cli.decide, rec.cli.definition.hooks].flatMap((spec) =>
+    "unsupported" in spec || spec.device === undefined ? [] : [spec.device]);
+  if (!hooked || placements.length === 0) {
+    return { paths: [], signin: [], who: null };
+  }
+  const home_ = (path: string) => path.replaceAll("{home}", home);
+  const signin = placements.find((device) => device.policy !== undefined)?.policy?.signin;
+  return {
+    paths: [...new Set(placements.flatMap((device) => [
+      ...device.fence.map(home_), ...device.policy?.admin_sources[system] ?? []]))],
+    signin: signin === undefined ? [] : rec.cli.secret_paths.map(home_),
+    who: signin === undefined ? null : () => whoIn(home_(signin.who.file), signin.who.keys),
+  };
+}
+
+/**
+ * Who is signed in by `file` (the engine's own, under its home): its dotted `keys`' values, or
+ * none where it can't be read. Only those keys are read from it, never a secret.
+ */
+export function whoIn(file: string, keys: readonly string[]): string {
+  let found: unknown = null;
+  try {
+    found = JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    found = null;
+  }
+  return JSON.stringify(keys.map((key) => key.split(".").reduce<unknown>((at, part) =>
+    typeof at === "object" && at !== null ? (at as Record<string, unknown>)[part] ?? null
+      : null, found)));
 }

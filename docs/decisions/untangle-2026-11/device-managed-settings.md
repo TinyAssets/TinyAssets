@@ -168,6 +168,85 @@ Server-managed settings (review 6108976614, Important 2) are not settled. With t
 holding no kind they can open nothing: on such a machine the tier's narrowing may be set
 aside, but no rule is claimed by it. They are owed with the tier's `shell`.
 
+### 9. The placement's own hook fails open beside the tier (`fix/device-parent-tier`)
+
+§8's last paragraph missed a case. An admin source can turn our decide hook off, not just set
+the tier aside: `allowManagedHooksOnly` is a lock that "a `true` in any admin source" turns
+on ([M1], Keys read from every admin source), and under it our hook in `--settings` is never
+asked (§8). A managed `disableAllHooks: true` does the same. Yet the placement's own
+`holds: ["file_write"]` was read without `parent_tier`. So on a machine with an admin source,
+or on a sign-in that draws a server-managed policy, a device took file-write-ruled and hooked
+runs whose rules might not hold.
+
+Server-managed settings are such a source: "By default, Claude Code ignores parent settings
+whenever an admin source is present: server-managed settings, an MDM or OS-level policy, or a
+managed settings file" ([M1], Let an embedding host add policy). They are fetched at startup
+and hourly, so they can land mid-run, and only for an eligible sign-in ([M2], Platform
+availability): a Team or Enterprise claude.ai login, a `CLAUDE_CODE_OAUTH_TOKEN`, a directly
+configured API key, or a `user_oauth` profile. In 2.1.309's binary, a claude.ai login on
+another plan is `ineligibleReason: "unsupported_subscription"` (`Se`), and the cache
+(`{config}/remote-settings.json`) is read only while eligible (`USn`). A device can't tell
+what an organization's server holds, so it fails safe on what its sign-in says.
+
+Fixed:
+
+- `policyTier` names an engine only where no admin source of the machine's own sets its tier
+  aside **and** its sign-in, by the record's own status check (`claude auth status`), is one
+  no server-managed policy reaches: the record's `policy.signin`. The status must match the
+  record's `status_equals` (`authMethod: "claude.ai"`), name `subscriptionType` `pro` or
+  `max`, and name no `apiKeySource`. A Team, Enterprise or unknown plan, another auth method,
+  a key, a failed or throwing check, or a malformed answer leaves it out. Each report runs
+  the check once, for the sign-in and the tier alike.
+- The tier covers only a run on the sign-ins `policy.signin.credentials` names
+  (`vendor_login`), since a key run signs in with the key, which [M2] lists as eligible and
+  the device's own status check never sees (review 6110019295). A key run with rules or the
+  agent's own hooks goes on to the sandbox. Both the owner (`carriedAt`, `tierCovers`) and
+  the runner's start check it.
+- `admin_sources` gains the managed directory's own `.claude` (`/etc/claude-code/.claude`,
+  `/Library/Application Support/ClaudeCode/.claude`). The binary loads its skills, agents and
+  commands as policy, outside the decide hook.
+- A placement with a tier holds nothing, `file_write` and the agent's own hooks included,
+  where its device doesn't report the tier held (`placesAt`). A hooked run goes on to the
+  sandbox. An unhooked one keeps its device. The runner reads its tier again at a run's start
+  and refuses a hooked run where it doesn't hold (`device_hooks_owed`).
+- The owner reads an absent `parent_tier` as none, and refuses a malformed one whole.
+
+**A run already going when the tier stops holding** (review 6110019295) is stopped:
+
+- **Server-managed settings can't land mid-run while the run stays on a covered sign-in.** A
+  covered run is on a `claude.ai` Pro or Max login, which is never eligible. The fetch, at
+  startup and at the hourly poll ([M2], Fetch and caching behavior), happens only for an
+  eligible session (`Se`). The cache is read only while eligible (`USn`).
+- **But a running CLI reads its sign-in again mid-run** (review 6110481695). 2.1.309 subscribes
+  to credential changes (`ensureCredentialWatch`, `onCredentialMayHaveChanged`), checks the
+  principal again (`checkPrincipal`), and on a change resets its eligibility (`L3o` clears
+  `eligibilityMemo`) and fetches again ("Remote settings: Refreshed after auth change"). So a
+  sign-in switched to Team mid-run can arm a Team organization's settings in the run, even if
+  it is switched back later.
+- **What a hooked run fences, and what is judged:**
+  - Each `admin_sources` path, the managed `.claude` among them, is fenced (`fencedPaths`).
+    A path whose folder isn't there yet is watched from the nearest folder above it, as a
+    missing fenced file already was from its own folder. Each change watches again, so a
+    folder made since is watched in turn. A watch whose folder is removed or renamed over is
+    let go and watched afresh (a folder made again may reuse its inode number, so a watch's
+    own folder's removal event lets it go too). A watch that can't be added stops the run.
+  - The sign-in's files (the record's `secret_paths`) are fenced. At every change seen to
+    them, who is signed in (the record's `policy.signin.who`, the account's and organization's
+    ids in `.claude.json`) is read at once, with no process run. If it differs from who was
+    at the start, even for one change later undone, the run stops at that change.
+  - A change under the same account, such as a token's refresh, is judged by the same tier
+    check (`Recheck`: one `policyTier` reading, its status check run once). The run stops
+    when the tier no longer covers it, as for another plan, another auth method or a key.
+  - At a run's start, the order is (review 6110755885): the fence first, then the judgement.
+    The fence's baseline is who is signed in, the files' digests and their watches. Then the
+    tier is judged once (`#hookOf`'s earlier check is only the fast refusal), so a switch
+    during the sync-in is read by that judgement. Then the fence is read at once
+    (`Fence.now`), so a change during the judgement counts even before its event arrives.
+    Then the CLI is spawned, with no await in between.
+  - What is not judged: a switch away and back that both land before the runner handles one
+    change event. The CLI can't arm settings in that time. Its fetch is a network request, and
+    a principal change during it discards the result ("Remote settings: Cache was reset
+    (login/logout) during this fetch; discarding its result").
 ## The design this points to, and the founder's choice if it comes to that
 
 1. **Probe the parent tier first.** If `--managed-settings` holds the three switches at 2.1.309,
@@ -212,6 +291,8 @@ aside, but no rule is claimed by it. They are owed with the tier's `shell`.
 ## Sources
 
 - [M1] Claude Code, deploy managed settings: https://code.claude.com/docs/en/managed-settings
+- [M2] Claude Code, server-managed settings:
+  https://code.claude.com/docs/en/server-managed-settings (read 2026-11-30)
 - The pinned package's binary, `@anthropic-ai/claude-code-linux-x64@2.1.309`
   (https://www.npmjs.com/package/@anthropic-ai/claude-code-linux-x64/v/2.1.309), read for its
   `--managed-settings` and policy-tier handling.

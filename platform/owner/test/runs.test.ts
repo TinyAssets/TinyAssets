@@ -652,6 +652,38 @@ describe("a run's sandbox report", () => {
     }
   });
 
+  it("tells the owner which skill refused a run and why, naming only a skill its files hold",
+     async () => {
+    const r = await gated();
+    const main = "/workspace/agents/main";
+    const skill = `${main}/.agents/skills/bad/SKILL.md`;
+    await ownerFile(r.stub, r.bind(), skill, "---\nname: bad\nhooks: {}\n---\nhi\n");
+    const refusedRun = async (path: string) => {
+      const { run, start } = await ownerRun(r.stub, r.bind(), SIGNED_IN);
+      await r.stub.runEvents(runnerBinding(r, start), {
+        frames: frames({ type: "ta.refused", code: "skill_refused", path }),
+        end: { exit_code: 1 } });
+      return (await r.stub.agentStatus(r.bind(), { run_id: run.run_id }) as
+        { error: string | null }).error;
+    };
+    // A forged path names nothing: a skill the owner's files don't hold, or one outside the
+    // folders the agent's skills are read from.
+    for (const forged of [`${main}/.agents/skills/evil.example/SKILL.md`,
+                          "/workspace/agents/other/.agents/skills/bad/SKILL.md",
+                          `${main}/.agents/skills/bad/../../SKILL.md`, `${main}/notes/SKILL.md`]) {
+      expect(await refusedRun(forged), forged).toBe("skill_refused");
+    }
+    expect(await refusedRun(skill)).toBe(`skill_refused: "${skill}"`);
+    const notices = (await r.stub.noticeList(r.bind())).notices
+      .filter((each) => each.type === "run_refused").map((each) => each.detail);
+    expect(notices).toContain("main: a run was refused before its engine started " +
+      "(skill_refused): its skill bad names hooks in its frontmatter, which its engine would " +
+      "run outside your rules, or its frontmatter can't be read. Move the skill's hooks into " +
+      "the agent's hooks.json, or fix its frontmatter; every run of the agent is refused " +
+      "until then.");
+    expect(notices.join("\n")).not.toMatch(/evil|other|notes/);
+  });
+
   it("makes the runner's refusal of a run, before its engine started, the run's error and the " +
      "owner's notice: the error's files derived from data, the notice once an agent and code",
      async () => {

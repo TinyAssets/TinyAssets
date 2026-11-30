@@ -1,7 +1,7 @@
 #!/bin/sh
 # One test sandbox's root (`harness.ts`, `Box`): run as root under
 #   unshare --mount --pid --fork --uts --propagation private -- /bin/sh box.sh \
-#     <root> <ready> <loader> <loader at> <node> <node at> <ca at>
+#     <root> <ready> <loader> <loader at> <node> <node at> <ca at> [<from>=<at>...]
 # (its /etc and /usr already the harness's overlays of the host's, `harness.ts`), it binds
 # the host's other system directories into <root> read-only, gives the box a /usr/local,
 # a /dev and a /proc of its own (the template's Node, loader and CA at the layout's paths,
@@ -18,6 +18,9 @@ LOADER_AT=$4
 NODE=$5
 NODE_AT=$6
 CA_AT=$7
+shift 7
+# Host folders a test binds in read-only (`Box`'s `binds`), each `<from>=<at>`.
+BINDS="$*"
 exec 9>"$READY"
 # This shell's pid as the host's /proc names it (its own /proc is not mounted yet).
 read -r HOST_PID _ < /proc/self/stat
@@ -57,6 +60,13 @@ ln -s /proc/self/fd "$ROOT/dev/fd"
 ln -s /proc/self/fd/0 "$ROOT/dev/stdin"
 ln -s /proc/self/fd/1 "$ROOT/dev/stdout"
 ln -s /proc/self/fd/2 "$ROOT/dev/stderr"
+for bind in $BINDS; do
+  from=${bind%%=*}
+  at=${bind#*=}
+  mkdir -p "$ROOT$at"
+  mount --bind "$from" "$ROOT$at"
+  mount -o remount,bind,ro "$ROOT$at"
+done
 # This pid namespace's own /proc, then the pivot: the host's tree is gone from the box.
 mkdir -p "$ROOT/proc" "$ROOT/.oldroot"
 mount -t proc -o nosuid,nodev,noexec proc "$ROOT/proc"

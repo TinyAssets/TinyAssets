@@ -176,7 +176,7 @@ const PLACEHOLDERS: readonly string[] = Object.freeze([
   "{mcp_config}", "{base_url}", "{tools}", "{tool}", "{run_secret}", "{system}",
   "{matcher}", "{decide}", "{decide_argv}", "{decide_url}", "{decide_header}", "{decide_env}",
   "{skill}", "{dispatcher}", "{dispatcher_argv}", "{hook_events}", "{event}", "{native}",
-  "{on_failure}", "{inline}",
+  "{on_failure}", "{inline}", "{instructions}",
 ]);
 /** The placeholders only the hook's template takes (`cli.decide.template`). */
 const HOOK_PLACEHOLDERS: readonly string[] = Object.freeze([
@@ -203,8 +203,9 @@ const PROMPT_ARG = /^--[A-Za-z0-9][A-Za-z0-9-]*=\{prompt\}$/;
 const NAME_ARG = /^--[A-Za-z0-9][A-Za-z0-9-]*=\{name\}$/;
 /**
  * The one shape an empty value may take where it loads less rather than turns an engine to
- * nothing: an option ending in `=`, which the record's device placement cites as narrowing
- * (`DevicePlacement.narrows`, each with its source), and only in that placement's argv.
+ * nothing: an option ending in `=`, and only in `cli.definition.native.sources`, each place's
+ * narrowed sources, which its own source cites; any other argv holding one is refused as an
+ * empty value.
  */
 const NARROWING_ARG = /^--[a-z][a-z0-9-]*=$/;
 /** A value that turns a setting off: nothing, bare quotes, or an empty list or map. */
@@ -699,6 +700,10 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
       if (found === "{name}" && what !== "cli.mcp.argv_each") {
         check.fail(`${what} uses {name}, which only cli.mcp.argv_each carries`);
       }
+      if (found === "{instructions}" && what !== "cli.definition.instructions.argv") {
+        check.fail(`${what} uses {instructions}, which only cli.definition.instructions.argv ` +
+                   "carries");
+      }
       if (found === "{skill}" && what !== "cli.definition.skills.argv_each") {
         check.fail(`${what} uses {skill}, which only cli.definition.skills.argv_each carries`);
       }
@@ -755,6 +760,19 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
       if (!other && list.some((item) => words.includes(item))) {
         check.fail(`${what} holds an argument the ${kind} credential forbids`);
       }
+    }
+  }
+
+  // A run's sources are narrowed in one place: no other argv passes the narrowing's option.
+  const sources = definition.native.sources;
+  const narrowing = sources === undefined ? []
+    : narrowingOptions(sources.sandbox, sources.device);
+  for (const [what, list] of argvs) {
+    const again = what.startsWith("cli.definition.native.sources.") ? undefined
+      : list.find((arg) => narrowing.includes(optionOf(arg) ?? ""));
+    if (again !== undefined) {
+      check.fail(`${what} holds ${JSON.stringify(again)}: a run's sources are narrowed by ` +
+                 "cli.definition.native.sources alone");
     }
   }
 
@@ -913,13 +931,32 @@ function matchers(check: ReturnType<typeof checker>, value: unknown, what: strin
   }));
 }
 
+/** `cli.engine.commands`: one lead character, padded by whitespace the engine reads as text. */
+function engineCommands(check: ReturnType<typeof checker>,
+                        value: unknown): NonNullable<Engine["commands"]> {
+  const fields = check.keys(value, "cli.engine.commands", ["lead", "pad", "why", "cite", "read"]);
+  const lead = fields["lead"];
+  const pad = fields["pad"];
+  if (typeof lead !== "string" || [...lead].length !== 1 || /\s/.test(lead)) {
+    check.fail("cli.engine.commands.lead is one character, not whitespace");
+  }
+  if (typeof pad !== "string" || !/^[ \t\n]{1,4}$/.test(pad)) {
+    check.fail("cli.engine.commands.pad is a little whitespace the engine reads as text");
+  }
+  check.text(fields["why"], REASON, "cli.engine.commands.why");
+  check.https(fields["cite"], "cli.engine.commands.cite");
+  check.text(fields["read"], DATE, "cli.engine.commands.read");
+  return Object.freeze({ lead: lead as string, pad: pad as string, why: fields["why"] as string,
+                         cite: fields["cite"] as string, read: fields["read"] as string });
+}
+
 function engineSpec(check: ReturnType<typeof checker>, value: unknown, argv: Argv): Engine {
   if (object(value) && "invoke" in value) {
     check.fail("cli.engine has no invoke: a CLI is an engine, never a backend (ADR-033 " +
                "decision 2)");
   }
   const fields = check.keys(value, "cli.engine", ["argv", "resume_argv", "model_argv", "events"],
-                            ["stdin"]);
+                            ["stdin", "commands"]);
   const run = argv(fields["argv"], "cli.engine.argv");
   const resume = argv(fields["resume_argv"], "cli.engine.resume_argv");
   if (run[0] !== "{bin}" || resume[0] !== "{bin}") {
@@ -956,18 +993,39 @@ function engineSpec(check: ReturnType<typeof checker>, value: unknown, argv: Arg
   if ((events["session_id"] as unknown[]).length === 0) {
     check.fail("cli.engine.events.session_id has at least one matcher: a run resumes by it");
   }
+  const commands = fields["commands"] === undefined ? undefined
+    : engineCommands(check, fields["commands"]);
   return Object.freeze({
     argv: Object.freeze(run), resume_argv: Object.freeze(resume),
     ...(prompted ? { stdin: "{prompt}" as const } : {}),
+    ...(commands === undefined ? {} : { commands }),
     model_argv: Object.freeze(model),
     events: Object.freeze(events) as unknown as EngineEvents,
   });
 }
 
-function instructionsSpec(check: ReturnType<typeof checker>, value: unknown): Instructions {
+function instructionsSpec(check: ReturnType<typeof checker>, value: unknown,
+                          argv: Argv): Instructions {
   const what = "cli.definition.instructions";
   const fields = check.keys(value, what, ["file", "shadowed_by", "cite", "read"],
-                           ["max_bytes", "setting"]);
+                           ["max_bytes", "setting", "limit", "argv"]);
+  if (fields["argv"] !== undefined) {
+    const loads = argv(fields["argv"], `${what}.argv`, 4);
+    if (loads.join(" ").split("{instructions}").length !== 2) {
+      check.fail(`${what}.argv carries {instructions}, the file's path, once`);
+    }
+    fields["argv"] = Object.freeze(loads);
+  }
+  if (fields["limit"] !== undefined) {
+    const limit = check.keys(fields["limit"], `${what}.limit`, ["why", "cite", "read"]);
+    if (fields["max_bytes"] === undefined) {
+      check.fail(`${what}.limit cites a max_bytes`);
+    }
+    check.text(limit["why"], REASON, `${what}.limit.why`);
+    check.https(limit["cite"], `${what}.limit.cite`);
+    check.text(limit["read"], DATE, `${what}.limit.read`);
+    fields["limit"] = Object.freeze({ ...limit });
+  }
   const names = check.strings(fields["shadowed_by"], `${what}.shadowed_by`, /^.{1,256}$/su, 8);
   if (typeof fields["file"] !== "string" || !relative(fields["file"])
       || !names.every(relative) || names.includes(fields["file"])) {
@@ -1006,7 +1064,7 @@ function definitionSpec(check: ReturnType<typeof checker>, value: unknown, argv:
                         decide: Decide): Definition {
   const fields = check.keys(value, "cli.definition", ["instructions", "skills", "native",
                                                       "hooks"]);
-  const instructions = instructionsSpec(check, fields["instructions"]);
+  const instructions = instructionsSpec(check, fields["instructions"], argv);
   const skills = definitionSkills(check, fields["skills"], argv);
   return Object.freeze({
     instructions, skills,
@@ -1019,25 +1077,101 @@ function definitionSpec(check: ReturnType<typeof checker>, value: unknown, argv:
 function definitionSkills(check: ReturnType<typeof checker>, value: unknown, argv: Argv):
     DefinitionSkills {
   const what = "cli.definition.skills";
-  const fields = check.keys(value, what, ["paths"], ["argv_each"]);
+  const fields = check.keys(value, what, ["paths"], ["argv_each", "plugin"]);
   const paths = check.strings(fields["paths"], `${what}.paths`, /^.{1,256}$/su, 16);
   const each = fields["argv_each"] === undefined ? undefined
     : argv(fields["argv_each"], `${what}.argv_each`, 4);
-  if (!paths.every(relative) || (paths.length === 0 && each === undefined)) {
+  const plugin = fields["plugin"] === undefined ? undefined
+    : skillsPlugin(check, fields["plugin"], argv);
+  if (!paths.every(relative)
+      || (paths.length === 0 && each === undefined && plugin === undefined)) {
     check.fail(`${what} links each skill into paths relative to the agent's directory, or ` +
-               "gives it argv_each, or both");
+               "gives it argv_each, or a plugin of the run's own");
+  }
+  if (plugin !== undefined && (paths.length > 0 || each !== undefined)) {
+    check.fail(`${what}.plugin is the engine's one path to the skills: no paths or argv_each ` +
+               "beside it");
   }
   if (each !== undefined && each.join(" ").split("{skill}").length !== 2) {
     check.fail(`${what}.argv_each carries {skill}, the skill's directory, once`);
   }
   return Object.freeze({ paths: Object.freeze(paths),
-                         ...(each === undefined ? {} : { argv_each: Object.freeze(each) }) });
+                         ...(each === undefined ? {} : { argv_each: Object.freeze(each) }),
+                         ...(plugin === undefined ? {} : { plugin }) });
+}
+
+/** `cli.definition.skills.plugin`: a folder of the run's own, handed by its argv. */
+function skillsPlugin(check: ReturnType<typeof checker>, value: unknown,
+                      argv: Argv): NonNullable<DefinitionSkills["plugin"]> {
+  const what = "cli.definition.skills.plugin";
+  const fields = check.keys(value, what, ["dir", "argv", "name", "refuses", "why", "cite",
+                                          "read"]);
+  const dir = fields["dir"];
+  if (typeof dir !== "string" || !/^\{system\}\/[A-Za-z0-9._-]+$/.test(dir)) {
+    check.fail(`${what}.dir is one folder under the run's own {system}`);
+  }
+  const args = argv(fields["argv"], `${what}.argv`, 4);
+  if (!args.includes(dir as string)) {
+    check.fail(`${what}.argv hands the engine its dir`);
+  }
+  if (fields["name"] !== "{agent}") {
+    check.fail(`${what}.name is {agent}: the plugin, and so its skills' namespace, is the agent's`);
+  }
+  const refuses = check.strings(fields["refuses"], `${what}.refuses`, DOTTED, 8);
+  if (refuses.length === 0) {
+    check.fail(`${what}.refuses names the frontmatter keys the engine would run outside the ` +
+               "owner's rules");
+  }
+  check.text(fields["why"], REASON, `${what}.why`);
+  check.https(fields["cite"], `${what}.cite`);
+  check.text(fields["read"], DATE, `${what}.read`);
+  return Object.freeze({ dir: dir as string, argv: Object.freeze(args), name: "{agent}",
+                         refuses: Object.freeze([...refuses]), why: fields["why"] as string,
+                         cite: fields["cite"] as string, read: fields["read"] as string });
+}
+
+/**
+ * `cli.definition.native.sources`: each place's narrowed setting sources, the device's empty
+ * value (`--option=`) cited by the field's own source. The option both places pass is the
+ * narrowing, which no other argv of the record may pass (`cliSpec`), so a run's sources are
+ * narrowed in one place.
+ */
+function nativeSources(check: ReturnType<typeof checker>, value: unknown,
+                       argv: Argv): NonNullable<DefinitionNative["sources"]> {
+  const what = "cli.definition.native.sources";
+  const fields = check.keys(value, what, ["sandbox", "device", "why", "cite", "read"]);
+  const narrowing = (list: unknown) => Array.isArray(list)
+    ? list.filter((arg): arg is string => typeof arg === "string" && NARROWING_ARG.test(arg))
+    : [];
+  const sandbox = argv(fields["sandbox"], `${what}.sandbox`, 4, narrowing(fields["sandbox"]));
+  const device = argv(fields["device"], `${what}.device`, 4, narrowing(fields["device"]));
+  if (narrowingOptions(sandbox, device).length === 0) {
+    check.fail(`${what} narrows the engine's sources at each place, by one option both pass`);
+  }
+  check.text(fields["why"], REASON, `${what}.why`);
+  check.https(fields["cite"], `${what}.cite`);
+  check.text(fields["read"], DATE, `${what}.read`);
+  return Object.freeze({ sandbox: Object.freeze(sandbox), device: Object.freeze(device),
+                         why: fields["why"] as string, cite: fields["cite"] as string,
+                         read: fields["read"] as string });
+}
+
+/** An argument's option (`--a=b`'s `--a`), or null for a value. */
+const optionOf = (arg: string): string | null =>
+  arg.startsWith("-") ? arg.split("=")[0]! : null;
+
+/** The options each place's sources both pass: the narrowing. */
+function narrowingOptions(sandbox: readonly string[], device: readonly string[]): string[] {
+  const options = (list: readonly string[]) =>
+    new Set(list.map(optionOf).filter((option) => option !== null));
+  const theirs = options(device);
+  return [...options(sandbox)].filter((option) => theirs.has(option!)) as string[];
 }
 
 function definitionNative(check: ReturnType<typeof checker>, value: unknown, argv: Argv,
                           rendered: readonly string[]): DefinitionNative {
   const what = "cli.definition.native";
-  const fields = check.keys(value, what, ["refuses", "cite", "read"], ["argv"]);
+  const fields = check.keys(value, what, ["refuses", "cite", "read"], ["argv", "sources"]);
   const refuses = check.strings(fields["refuses"], `${what}.refuses`, /^.{1,256}$/su, 16);
   if (refuses.length === 0 || !refuses.every(relative) || new Set(refuses).size !== refuses.length
       || refuses.some((path) => rendered.some((own) =>
@@ -1048,10 +1182,13 @@ function definitionNative(check: ReturnType<typeof checker>, value: unknown, arg
   }
   const loads = fields["argv"] === undefined ? undefined
     : argv(fields["argv"], `${what}.argv`, 8);
+  const sources = fields["sources"] === undefined ? undefined
+    : nativeSources(check, fields["sources"], argv);
   check.https(fields["cite"], `${what}.cite`);
   check.text(fields["read"], DATE, `${what}.read`);
   return Object.freeze({
     refuses: Object.freeze(refuses), ...(loads === undefined ? {} : { argv: Object.freeze(loads) }),
+    ...(sources === undefined ? {} : { sources }),
     cite: fields["cite"] as string, read: fields["read"] as string,
   });
 }
@@ -1373,25 +1510,8 @@ function placedAtDevice(check: ReturnType<typeof checker>, value: unknown, what:
     check.fail(`${what}.device is cli.decide.device, whose file it shares: none`);
   }
   const fields = check.keys(value, `${what}.device`, ["file", "argv", "holds", "fence"],
-                            ["narrows", "policy"]);
-  const narrows = fields["narrows"] === undefined ? [] : fields["narrows"];
-  if (!Array.isArray(narrows) || narrows.length > 4) {
-    check.fail(`${what}.device.narrows lists at most 4 narrowing arguments`);
-  }
-  const cited = (narrows as unknown[]).map((entry, at) => {
-    const one = check.keys(entry, `${what}.device.narrows[${at}]`,
-                           ["arg", "why", "cite", "read"]);
-    check.text(one["arg"], NARROWING_ARG, `${what}.device.narrows[${at}].arg`);
-    check.text(one["why"], REASON, `${what}.device.narrows[${at}].why`);
-    check.https(one["cite"], `${what}.device.narrows[${at}].cite`);
-    check.text(one["read"], DATE, `${what}.device.narrows[${at}].read`);
-    return Object.freeze({ arg: one["arg"] as string, why: one["why"] as string,
-                           cite: one["cite"] as string, read: one["read"] as string });
-  });
-  const loads = argv(fields["argv"], `${what}.device.argv`, 8, cited.map((one) => one.arg));
-  if (cited.some((one) => !loads.includes(one.arg))) {
-    check.fail(`${what}.device.narrows names only arguments of its own argv`);
-  }
+                            ["policy"]);
+  const loads = argv(fields["argv"], `${what}.device.argv`, 8);
   const policy = fields["policy"] === undefined ? undefined
     : devicePolicy(check, fields["policy"], `${what}.device.policy`, loads);
   const holds = fields["holds"];
@@ -1410,15 +1530,13 @@ function placedAtDevice(check: ReturnType<typeof checker>, value: unknown, what:
                "carrying {inline} once, as a whole argument");
   }
   if (decide !== null && decide !== "none"
-      && JSON.stringify([decide.argv, decide.holds, decide.fence, decide.narrows ?? [],
-                         decide.policy ?? null])
-        !== JSON.stringify([loads, holds, fence, cited, policy ?? null])) {
+      && JSON.stringify([decide.argv, decide.holds, decide.fence, decide.policy ?? null])
+        !== JSON.stringify([loads, holds, fence, policy ?? null])) {
     check.fail(`${what}.device is cli.decide.device, whose file it shares`);
   }
   return { device: Object.freeze({ file: "{inline}" as const, argv: Object.freeze(loads),
                                    holds: Object.freeze([...holds as HookKind[]]),
                                    fence: Object.freeze(fence),
-                                   ...(cited.length === 0 ? {} : { narrows: Object.freeze(cited) }),
                                    ...(policy === undefined ? {} : { policy }),
                                  }) };
 }
@@ -1432,7 +1550,7 @@ function placedAtDevice(check: ReturnType<typeof checker>, value: unknown, what:
 function devicePolicy(check: ReturnType<typeof checker>, value: unknown, what: string,
                       argv: readonly string[]): NonNullable<DevicePlacement["policy"]> {
   const fields = check.keys(value, what, ["flag", "settings", "holds", "admin_sources",
-                                          "merge", "why", "cite", "read"]);
+                                          "merge", "signin", "why", "cite", "read"]);
   const flag = check.text(fields["flag"], /^--[a-z][a-z0-9-]*$/, `${what}.flag`);
   if (argv.some((arg) => arg === flag || arg.startsWith(`${flag}=`))) {
     check.fail(`${what}.flag is the runner's to add, never in the placement's argv`);
@@ -1458,6 +1576,32 @@ function devicePolicy(check: ReturnType<typeof checker>, value: unknown, what: s
   const merge = check.keys(fields["merge"], `${what}.merge`, ["key", "value"]);
   check.text(merge["key"], DOTTED, `${what}.merge.key`);
   check.text(merge["value"], REASON, `${what}.merge.value`);
+  const signin = check.keys(fields["signin"], `${what}.signin`,
+                            ["credentials", "key", "plans", "absent", "who", "why", "cite",
+                             "read"]);
+  const covered = check.strings(signin["credentials"], `${what}.signin.credentials`,
+                                /^vendor_login$/, 1) as CredentialKind[];
+  if (covered.length === 0) {
+    check.fail(`${what}.signin.credentials names the device's own sign-in, the one it covers`);
+  }
+  check.text(signin["key"], DOTTED, `${what}.signin.key`);
+  const plans = check.strings(signin["plans"], `${what}.signin.plans`, DOTTED, 8);
+  const absent = check.strings(signin["absent"], `${what}.signin.absent`, DOTTED, 8);
+  if (plans.length === 0) {
+    check.fail(`${what}.signin.plans names the plans no server policy reaches`);
+  }
+  const who = check.keys(signin["who"], `${what}.signin.who`, ["file", "keys"]);
+  const whoFile = who["file"];
+  if (typeof whoFile !== "string" || !whoFile.startsWith("{home}/") || whoFile.includes("..")) {
+    check.fail(`${what}.signin.who.file is a file under {home}`);
+  }
+  const whoKeys = check.strings(who["keys"], `${what}.signin.who.keys`, DOTTED, 8);
+  if (whoKeys.length === 0) {
+    check.fail(`${what}.signin.who.keys names who is signed in`);
+  }
+  check.text(signin["why"], REASON, `${what}.signin.why`);
+  check.https(signin["cite"], `${what}.signin.cite`);
+  check.text(signin["read"], DATE, `${what}.signin.read`);
   check.text(fields["why"], REASON, `${what}.why`);
   check.https(fields["cite"], `${what}.cite`);
   check.text(fields["read"], DATE, `${what}.read`);
@@ -1465,6 +1609,13 @@ function devicePolicy(check: ReturnType<typeof checker>, value: unknown, what: s
     flag, settings: Object.freeze({ ...settings as Record<string, unknown> }),
     holds: Object.freeze([...holds as HookKind[]]), admin_sources: Object.freeze(paths),
     merge: Object.freeze({ key: merge["key"] as string, value: merge["value"] as string }),
+    signin: Object.freeze({ credentials: Object.freeze([...covered]),
+                            key: signin["key"] as string, plans: Object.freeze([...plans]),
+                            absent: Object.freeze([...absent]),
+                            who: Object.freeze({ file: whoFile as string,
+                                                 keys: Object.freeze([...whoKeys]) }),
+                            why: signin["why"] as string,
+                            cite: signin["cite"] as string, read: signin["read"] as string }),
     why: fields["why"] as string, cite: fields["cite"] as string, read: fields["read"] as string,
   });
 }

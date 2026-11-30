@@ -96,8 +96,16 @@ describe("the runner's events, in the app's words", () => {
       .toEqual({ facts: { type: "ta.refused", code: "instructions_too_large",
                           paths: ["/workspace/agents/main/AGENTS.md"] },
                  words: "instructions_too_large: the files at paths hold 40,000 bytes of " +
-                   "instructions, and the engine reads 32,768; shorten them, or move detail " +
-                   "into skills" });
+                   "instructions, and a run hands its engine 32,768 at most (its record's " +
+                   "limit, under the engine's or its model's own); shorten them, or move " +
+                   "detail into skills" });
+    expect(eventShown({ type: "ta.refused", code: "skill_refused",
+                        path: "/workspace/agents/main/.agents/skills/bad/SKILL.md" }))
+      .toEqual({ facts: { type: "ta.refused", code: "skill_refused",
+                          path: "/workspace/agents/main/.agents/skills/bad/SKILL.md" },
+                 words: "skill_refused: the skill at path names hooks in its frontmatter, " +
+                   "which its engine would run outside your rules, or its frontmatter can't " +
+                   "be read; move its hooks into the agent's hooks.json, or fix it" });
     expect(eventShown({ type: "ta.sync_refused", path: "{home}/a", code: "secret_bytes" }))
       .toEqual({ facts: { type: "ta.sync_refused", path: "{home}/a" },
                  words: "Not synced: the file at path holds a secret's bytes." });

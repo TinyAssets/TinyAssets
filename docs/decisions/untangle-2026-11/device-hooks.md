@@ -118,7 +118,9 @@ carried at a device.
   (Claude Code's `--managed-settings` with `disableSkillShellExecution`) holds no kind yet:
   `policy.holds` is empty until `untangle/device-shell-hold` lands, and `allowManagedHooksOnly`
   was dropped, since under it our own decide hook is never asked (`device-managed-settings.md`
-  §8).
+  §8). Where the device doesn't report that tier held (`parent_tier`), the placement holds no
+  kind at all, `file_write` and the agent's own hooks included, since an admin source or a
+  server-managed policy there can turn the hook off (`device-managed-settings.md` §9).
 - Codex: none, until its `-c` hooks are probed on 0.166.0 (`untangle/device-codex-hooks`).
 - pi: as now.
 
@@ -175,6 +177,9 @@ into the core, and the device runs them before each start, as the sandbox does.
   `--setting-sources=` with the source that says an empty list loads no settings file. The
   record check allows only that shape (an option ending in `=`), only where its record cites
   it, in that placement's own argv.
+  Since #5896 the narrowing is `cli.definition.native.sources`, each place's, every Claude Code
+  run alike: `DevicePlacement.narrows` is gone, and the record check refuses the narrowing's
+  option in any other argv (`ruled-skills.md`).
 - **The start checks and env files in the core** (`core/checks.ts`: `startCheck`,
   `hooksCheck`, `envFiles`, by a `CheckAt` that says as whom), so the device runs them as the
   sandbox does.

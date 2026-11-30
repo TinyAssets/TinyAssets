@@ -147,7 +147,8 @@ Departures:
 ## Owed
 
 - [x] D2: every run keeps the agent's engine-native settings out, refusing a Gemini run whose folder holds `.gemini/settings.json` (coordinator's call), and checks `definition.instructions` (a shadowing file in the cwd or an ancestor refused, Claude Code's `.claude/CLAUDE.md` added to its `shadowed_by` per research §4.2, past `max_bytes` refused on Codex), pi on `--no-approve` with `--skill` per skill; owed live checks B1 to B4 of the research (`untangle/agent-definition-runner`).
-- [ ] live: at the dark redeploy, B1: Claude Code 2.1.309 with `--setting-sources user` still loads the cwd's `AGENTS.md` and its `.claude/skills` links; if not, its record renders them by argv (`--append-system-prompt-file`, `--plugin-dir`).
+- [x] live: at the dark redeploy, B1: Claude Code 2.1.309 with `--setting-sources user` still loads the cwd's `AGENTS.md` and its `.claude/skills` links; if not, its record renders them by argv (`--append-system-prompt-file`, `--plugin-dir`).
+  Answered by probe before the redeploy: it loads neither, under `--setting-sources user` or a device's `--setting-sources=`; so every Claude Code run now narrows its sources alike and is handed both by argv, `AGENTS.md` by `--append-system-prompt-file` and the skills by `--plugin-dir` (`ruled-skills.md`, #5896).
 - [ ] live: at the dark redeploy, B2: a run on a fresh `CLAUDE_CONFIG_DIR` loads `AGENTS.md` (its `system/init`, or a probe question), not skipped as a first session.
 - [ ] live: at the dark redeploy, B3: Codex 0.166.0 reads no `.codex/config.toml` or `.codex/hooks.json` from the agent's folder in a fresh `CODEX_HOME`, so the start's refusal is the only path they take.
 - [ ] live: at the dark redeploy, B4: pi 1.4.0 with `--no-approve` and `--skill` per skill (and `-e` on a hooked run) in `--mode json` lists the skills, connects the run's door, and loads no `.pi/` file of the agent's.

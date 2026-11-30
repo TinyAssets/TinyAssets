@@ -43,9 +43,11 @@
  *   leaves the owner's latest rules there; null text when it holds neither, null for a call
  *   given no hook.
  */
+import { lstatSync } from "node:fs";
 import { join, relative } from "node:path";
 
-import type { CliSpec, DevicePlacement, Mcp } from "../../../sources/src/schema";
+import type { CliSpec, DevicePlacement, Engine, Mcp } from "../../../sources/src/schema";
+import { pluginFiles } from "./plugin";
 import type { Served } from "../../../sources/src/served";
 import { type HookKind, toolPatterns, type ToolNames } from "../../../contract/src/acts";
 import {
@@ -289,6 +291,11 @@ export interface Invocation {
   readonly cwd: string;
   /** Files to write before the CLI runs, by absolute path, owned by its user. */
   readonly files: ReadonlyMap<string, string>;
+  /**
+   * The agent's skills copied byte for byte into the run's own plugin (`pluginFiles`), by
+   * absolute path under the run's `{system}`: written beside `files`, as they are.
+   */
+  readonly copies: ReadonlyMap<string, Uint8Array>;
   /** Whether it resumes the conversation (its `resume_argv`). */
   readonly resumed: boolean;
   /** The hook file every run of the engine shares, by path, and its text (null: none). */
@@ -384,7 +391,7 @@ export function invocation(record: Served, start: StartDoc,
     : ownHooks ? used : Object.keys(HOOK_EVENTS) as HookEvent[];
   const resumed = start.session_id !== null;
   const base = resumed ? cli.engine.resume_argv : cli.engine.argv;
-  const prompt = options.prompt ?? start.prompt;
+  const prompt = asText(options.prompt ?? start.prompt, cli.engine.commands);
   const promptValues = { ...values, prompt };
   const credential = cli.per_credential?.[start.credential];
   const each = (args: readonly string[]) => args.map((arg) => argOf(arg, values));
@@ -394,8 +401,14 @@ export function invocation(record: Served, start: StartDoc,
     ...each(cli.engine.model_argv),
     ...each(start.unattended ? cli.unattended_argv : []),
     ...each(cli.definition.native.argv ?? []),
+    // The engine's own sources, narrowed alike on every run at its place: the definition
+    // reaches it by argv alone (`ruled-skills.md`).
+    ...each(cli.definition.native.sources?.[place] ?? []),
+    // Its instructions, the agent's file verbatim, where it has one.
+    ...instructionsArgv(cli, agentDir),
     ...options.skills.flatMap((skill) => (cli.definition.skills.argv_each ?? [])
       .map((arg) => argOf(arg, { ...values, skill }))),
+    ...each(cli.definition.skills.plugin?.argv ?? []),
     ...serverPairs(mcp, servers),
     ...each(mcp.argv),
     ...servers.flatMap(([name]) => (mcp.argv_each ?? []).map((arg) =>
@@ -482,8 +495,38 @@ export function invocation(record: Served, start: StartDoc,
       throw new Error("a record's files are under the run's home or its system directory");
     }
   }
+  // The agent's skills, as the plugin of the run's own its record names, every run alike.
+  const plugin = cli.definition.skills.plugin;
+  const copies = plugin === undefined ? new Map<string, Uint8Array>()
+    : pluginFiles(plugin, fill(plugin.dir, values), start.agent, options.skills);
   return { argv: args, stdin: cli.engine.stdin === undefined ? null : prompt, env,
-           cwd: agentDir, files, resumed, shared };
+           cwd: agentDir, files, copies, resumed, shared };
+}
+
+/**
+ * `prompt` as the engine reads text, never as one of its own commands (`Engine.commands`): one
+ * that starts with the command lead goes with the record's pad before it. A slash command may
+ * run a bundled skill's inline shell commands, which no decide hook sees
+ * (`sandbox-bundled-skills.md`).
+ */
+export function asText(prompt: string, commands: Engine["commands"]): string {
+  return commands !== undefined && prompt.startsWith(commands.lead)
+    ? `${commands.pad}${prompt}` : prompt;
+}
+
+/**
+ * The arguments that hand the engine the agent's instructions file itself
+ * (`Instructions.argv`, `{instructions}` its path in the agent's directory), read by the
+ * engine as it stands: no import in it followed. None where the record hands them no other
+ * way, or the agent has no such regular file.
+ */
+function instructionsArgv(cli: CliSpec, agentDir: string): string[] {
+  const { argv, file } = cli.definition.instructions;
+  const path = join(agentDir, file);
+  if (argv === undefined || lstatSync(path, { throwIfNoEntry: false })?.isFile() !== true) {
+    return [];
+  }
+  return argv.map((arg) => arg.replaceAll("{instructions}", path));
 }
 
 /** The name an inline file's text is gathered under, never a path; `{inline}` in an argv. */

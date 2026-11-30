@@ -107,7 +107,9 @@ function computer({ device }, signedIn) {
         "use are files on this computer, which you, and an agent you let edit files or run " +
         "commands, can change. Here your rules hold on file writes, and a run whose rule " +
         "files change while it runs is stopped. Rules on shell commands can't be held here " +
-        "yet, so runs they govern go to your sandbox."),
+        "yet, so runs they govern go to your sandbox. So do runs with any rules or hooks " +
+        "where a Claude Code policy of this computer's own, or a Team or Enterprise plan's, " +
+        "could switch them off."),
       device.kept ? null : h("p", { class: "muted" }, "Your keychain has not kept this " +
         "pairing yet, so quitting the app now would unpair this computer."),
       !signedIn ? h("p", { class: "muted" }, "To unpair it, sign in, or remove it in " +

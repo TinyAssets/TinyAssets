@@ -86,7 +86,9 @@ import { CONVERSATION_ID, randomHex, RUN_ID, SCHEDULE_ID } from "../../contract/
 import { sha256Hex } from "../../contract/src/digest";
 
 import { bundledSources } from "../../sources/src/catalog";
-import { placesAt, planProvider, servedRecord, signsIn } from "../../sources/src/served";
+import {
+  placesAt, planProvider, servedRecord, signsIn, tierCovers,
+} from "../../sources/src/served";
 import {
   definitionDirs, EVENTS_RACED, type Frame, FRAME_VERSION, readEvent, RUN_REFUSALS,
   type RunRefusalCode, SESSION_ID,
@@ -289,6 +291,8 @@ export interface RunHost {
   syncReported(lease: LiveLease, at: number): boolean;
   /** In the unit: the owner's notice of an event that recurs (`Notices.once`). */
   noticeOnce(type: string, detail: string): void;
+  /** Whether the owner's files hold a file at `path` (a skill's manifest a refusal names). */
+  held(path: string): boolean;
   /** In the unit: the same, with data beside it (`Notices.refused`). */
   noticeBeside(type: string, detail: string, said: string): void;
   /** In the unit: the owner's notice of a state `subject` is in, or null (`Notices.state`). */
@@ -439,7 +443,7 @@ interface Spot {
    * carries (its hooks) carried there. Each place's own data: a device's report, and the
    * sandbox, whose template installs every engine and carries every hook.
    */
-  takes(engine: string): boolean;
+  takes(engine: string, credential: CredentialKind): boolean;
 }
 
 /** The engines `reported` signed in, each with when its sign-in last changed. */
@@ -657,7 +661,8 @@ export const VENDOR_HELD = "vendor_limit: the vendor refused one of this agent's
  * session id, and the frames to relay. Pure; `events` writes what it reads, and `answering`
  * reads it ahead of the batch's unit.
  */
-function batch(row: RunRow, cli: CliSpec, frames: readonly PostedFrame[]): {
+function batch(row: RunRow, cli: CliSpec, frames: readonly PostedFrame[],
+               held: (path: string) => boolean): {
   last: number; result: string | null; resultCut: boolean; error: string | null;
   session: string | null; deferred: boolean; limit: { reset: number | null } | null;
   relayed: Frame[];
@@ -692,7 +697,7 @@ function batch(row: RunRow, cli: CliSpec, frames: readonly PostedFrame[]): {
     if (read.error !== null && error === null) {
       error = cut(read.error, ERROR_BYTES).text;
     }
-    const refused = refusedOf(frame.event, cli, row.agent);
+    const refused = refusedOf(frame.event, cli, row.agent, held);
     if (refused !== null && error === null) {
       error = refused.error;
     }
@@ -720,13 +725,32 @@ function batch(row: RunRow, cli: CliSpec, frames: readonly PostedFrame[]): {
  * `/workspace`. An env file's name is none: the scan reads any settings JSON or `.env` file a
  * CLI keeps, so its name is the VM's own text, which the app shows in the run's events.
  */
-function refusable(code: RunRefusalCode, path: string, cli: CliSpec, agent: string): boolean {
+function refusable(code: RunRefusalCode, path: string, cli: CliSpec, agent: string,
+                   held: (path: string) => boolean): boolean {
   const { instructions, native } = cli.definition;
+  // A skill of the agent's, by its manifest: one the owner's files hold, in a folder its skill
+  // union reads (`skillUnion`), so what the owner is told of it is the owner's own name.
+  if (code === "skill_refused") {
+    return skillOf(path, agent) !== null && held(path);
+  }
   const names = code === "instructions_shadowed" ? instructions.shadowed_by
     : code === "engine_settings_refused" ? native.refuses
     : code === "instructions_too_large" ? [instructions.file] : [];
   return definitionDirs(WORKSPACE, `${AGENTS_DIR}/${agent}`)
     .some((dir) => names.some((name) => path === `${dir}/${name}`));
+}
+
+/** The skill a `SKILL.md` path names, in a folder `agent`'s skill union reads; else null. */
+function skillOf(path: string, agent: string): string | null {
+  for (const source of [`${AGENTS_DIR}/${agent}/.agents/skills`, `${WORKSPACE}/.agents/skills`,
+                        `${WORKSPACE}/skills`]) {
+    const name = path.startsWith(`${source}/`) && path.endsWith("/SKILL.md")
+      ? path.slice(source.length + 1, -"/SKILL.md".length) : null;
+    if (name !== null && name !== "" && !name.includes("/") && !name.startsWith(".")) {
+      return name;
+    }
+  }
+  return null;
 }
 
 /**
@@ -738,8 +762,10 @@ function refusable(code: RunRefusalCode, path: string, cli: CliSpec, agent: stri
  * 8, R8-1): the VM is untrusted. Null for any other event, or one not of that shape. The app
  * says each in words (`doors/app/view.js`).
  */
-function refusedOf(event: unknown, cli: CliSpec, agent: string):
-    { readonly code: RunRefusalCode; readonly error: string } | null {
+function refusedOf(event: unknown, cli: CliSpec, agent: string,
+                   held: (path: string) => boolean):
+    { readonly code: RunRefusalCode; readonly error: string; readonly skill: string | null }
+      | null {
   if (typeof event !== "object" || event === null
       || (event as Record<string, unknown>)["type"] !== "ta.refused") {
     return null;
@@ -751,10 +777,12 @@ function refusedOf(event: unknown, cli: CliSpec, agent: string):
   }
   const named = [...new Set([path, ...(Array.isArray(paths) ? paths : [])]
     .filter((each): each is string => typeof each === "string"
-                                      && refusable(known, each, cli, agent)))]
-    .sort().map((each) => `"${each}"`);
+                                      && refusable(known, each, cli, agent, held)))]
+    .sort();
   return { code: known, error: cut(named.length === 0 ? known
-    : `${known}: ${named.join(", ")}`, ERROR_BYTES).text };
+    : `${known}: ${named.map((each) => `"${each}"`).join(", ")}`, ERROR_BYTES).text,
+           skill: known === "skill_refused" && named.length > 0
+             ? skillOf(named[0]!, agent) : null };
 }
 
 /**
@@ -1513,13 +1541,17 @@ export class Runs {
     // Whether a device that carries hooks (`hooks`, its report's) carries what a run of
     // `engine` carries: its agent's own hooks and the owner's rules on its tool calls, each as
     // the engine's record places them at a device (`placesAt`).
-    const carriedAt = (engine: string, hooks: boolean, tier: readonly string[]): boolean => {
+    // The device's tier counts only for a run on a sign-in it covers (`tierCovers`).
+    const carriedAt = (engine: string, credential: CredentialKind, hooks: boolean,
+                       tier: readonly string[]): boolean => {
       const cli = servedRecord(engine)?.cli;
+      const reported = tier.includes(engine);
       return cli !== undefined
-        && (!ask.hooked || (hooks && placesAt(cli.definition.hooks, "device")))
+        && (!ask.hooked || (hooks && placesAt(cli.definition.hooks, "device", [],
+          tierCovers(cli.definition.hooks, credential, reported))))
         && (this.#host.ruledKinds(engine).length === 0
           || (hooks && placesAt(cli.decide, "device", this.#host.ruledKinds(engine),
-                                tier.includes(engine))));
+                                tierCovers(cli.decide, credential, reported))));
     };
     const devices = [...this.#host.devices(now)].sort((a, b) =>
       Number(devicePlace(b.device) === warm) - Number(devicePlace(a.device) === warm));
@@ -1531,8 +1563,8 @@ export class Runs {
           const place = devicePlace(device);
           return { place, kind: "device", room: this.#at(place) < capacity,
                    signedIn: signedInOf(this.signins(place)), known: () => true,
-                   takes: (engine) => installed.includes(engine)
-                     && carriedAt(engine, hooks, parent_tier) };
+                   takes: (engine, credential) => installed.includes(engine)
+                     && carriedAt(engine, credential, hooks, parent_tier) };
         });
       }
       if (kind !== "sandbox" || !fits(abilities.sandbox)) {
@@ -1561,7 +1593,7 @@ export class Runs {
       return cli !== undefined && cli.credential.includes(credential)
         && (credential !== "vendor_login" || this.#signinOn(engine))
         && (!unattended || cli.unattended[spot.kind][credential]?.allowed === true)
-        && spot.takes(engine);
+        && spot.takes(engine, credential);
     };
     // How far a source is from what the agent's file names: its engine, then its model.
     const unmet = (source: Source) =>
@@ -1895,7 +1927,8 @@ export class Runs {
     if (row === undefined || end === null || cli === undefined) {
       return null;
     }
-    const { result, error, deferred } = batch(row, cli, frames);
+    const { result, error, deferred } = batch(row, cli, frames,
+                                              (path) => this.#host.held(path));
     return this.#answerOf(row, end.exit_code !== 0 || error !== null
       || row.cancel_requested === 1 || deferred, result);
   }
@@ -1937,7 +1970,7 @@ export class Runs {
       throw new Error(`run ${runId}'s engine ${row.source} has no record`);
     }
     const { last, result, resultCut, error, session, deferred, limit, relayed } =
-      batch(row, record.cli, frames);
+      batch(row, record.cli, frames, (path) => this.#host.held(path));
     // A state of the run's sandbox, which each sync-out reports, zero included
     // (`unnamedReport`): some tells it, none lets it go, each only when newer by its sync's
     // start than the last its sandbox's lease applied, as another run's sync there can land
@@ -1959,12 +1992,22 @@ export class Runs {
     // runs, so a schedule refused each hour is one notice, dated its newest refusal. Its files
     // are the run's error.
     const refused = row.error !== null ? null : frames.filter((frame) => frame.seq > row.last_seq)
-      .map((frame) => refusedOf(frame.event, record.cli, row.agent))
+      .map((frame) => refusedOf(frame.event, record.cli, row.agent,
+                                (path) => this.#host.held(path)))
       .find((each) => each !== null) ?? null;
     // A computer's refusal is its state changed after its report placed the run there (a
     // hook it does not carry, an engine gone): its next report says so, and the next run of
     // the agent goes where it can run.
-    if (refused !== null) {
+    if (refused !== null && refused.code === "skill_refused") {
+      // Which skill and why, wherever it ran: the skill's name is the owner's own (a folder
+      // the owner's files hold), never the VM's text.
+      this.#host.noticeOnce(RUN_REFUSED, `${row.agent}: a run was refused before its engine ` +
+        `started (skill_refused): ${refused.skill === null ? "one of its skills"
+          : `its skill ${refused.skill}`} names hooks in its frontmatter, which its engine ` +
+        "would run outside your rules, or its frontmatter can't be read. Move the skill's " +
+        "hooks into the agent's hooks.json, or fix its frontmatter; every run of the agent is " +
+        "refused until then.");
+    } else if (refused !== null) {
       this.#host.noticeOnce(RUN_REFUSED, atDevice(row.place)
         ? `${row.agent}: a run on your computer was refused before its engine started (${
           refused.code}): the computer could not run it as its report said. The run says why.`

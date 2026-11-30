@@ -173,8 +173,11 @@ export class Box {
   readonly init: number;
   /** The harness's end of the init's stdin: the box ends when it closes. */
   lifeline: NodeJS.WritableStream | null = null;
+  /** Host folders bound in read-only at a path of the box's (`at`), as a test asks. */
+  readonly #binds: readonly { readonly from: string; readonly at: string }[];
 
-  constructor() {
+  constructor(binds: readonly { readonly from: string; readonly at: string }[] = []) {
+    this.#binds = binds;
     try {
       suiteNamespace();
       mkdirSync(this.root);
@@ -240,7 +243,8 @@ export class Box {
     const ready = join(this.base, "ready");
     const log = openSync(join(this.base, "box.log"), "w");
     const child = spawn("unshare", [...UNSHARE, "--", "/bin/sh", BOX, this.root, ready,
-                                    SHIPPED_LOADER, LOADER, boxNode(), NODE, EGRESS_CA],
+                                    SHIPPED_LOADER, LOADER, boxNode(), NODE, EGRESS_CA,
+                                    ...this.#binds.map(({ from, at }) => `${from}=${at}`)],
                         { stdio: ["pipe", log, log], detached: true });
     closeSync(log);
     child.unref();
