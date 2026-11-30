@@ -110,6 +110,24 @@ const server = createServer((request, response) => {
       return;
     }
     const answered = JSON.stringify(asked.messages ?? []).includes("tool_result");
+    const skillTool = (asked.tools ?? []).some((tool) => tool.name === "Skill");
+    if (decide.skill !== undefined && skillTool && !answered) {
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      response.end(sse([
+        ["message_start", { type: "message_start", message: { ...message, content: [],
+                                                              stop_reason: null,
+                                                              stop_sequence: null, usage } }],
+        ["content_block_start", { type: "content_block_start", index: 0, content_block: {
+          type: "tool_use", id: "toolu_skill", name: "Skill", input: {} } }],
+        ["content_block_delta", { type: "content_block_delta", index: 0, delta: {
+          type: "input_json_delta", partial_json: JSON.stringify({ skill: decide.skill }) } }],
+        ["content_block_stop", { type: "content_block_stop", index: 0 }],
+        ["message_delta", { type: "message_delta",
+                            delta: { stop_reason: "tool_use", stop_sequence: null },
+                            usage: { output_tokens: 1 } }],
+        ["message_stop", { type: "message_stop" }]]));
+      return;
+    }
     if (decide.bash && !answered) {
       response.writeHead(200, { "content-type": "text/event-stream" });
       response.end(sse([
@@ -209,11 +227,18 @@ const TRIALS = [
    POLICY.settings, { hook: true, shell: false, plugin: true }],
 ];
 
-/** The placement's own decide hook for `tool`: the record's template, its door the fake's. */
-function hookSettings(tool) {
-  return cli.decide.template.replaceAll("{matcher}", `^(?:${tool})$`)
+/**
+ * The placement's own decide hook for `tool`: the record's template, its door the fake's, with
+ * `without`'s keys left out (a control's).
+ */
+function hookSettings(tool, without = []) {
+  const settings = JSON.parse(cli.decide.template.replaceAll("{matcher}", `^(?:${tool})$`)
     .replaceAll("{decide_url}", `${origin}/decide`).replaceAll("{decide_header}", "x-ta-decide")
-    .replaceAll("{decide_env}", "TA_DECIDE");
+    .replaceAll("{decide_env}", "TA_DECIDE"));
+  for (const key of without) {
+    delete settings[key];
+  }
+  return JSON.stringify(settings);
 }
 
 /**
@@ -221,10 +246,73 @@ function hookSettings(tool) {
  * device argv with `{inline}` the decide hook's settings for `tool`, then the policy flag with
  * `managed` (none: null, the controls').
  */
-function deviceArgv(tool, managed) {
-  return [...cli.decide.device.argv.map((arg) => arg.replaceAll("{inline}", hookSettings(tool))),
+function deviceArgv(tool, managed, without = []) {
+  return [...cli.decide.device.argv.map((arg) =>
+    arg.replaceAll("{inline}", hookSettings(tool, without))),
           ...managed === null ? [] : [POLICY.flag, JSON.stringify(managed)]];
 }
+
+/** `prompt` as the runner hands it (`core/engine.ts` `asText`, the record's `commands`). */
+function asText(prompt) {
+  const commands = cli.engine.commands;
+  return commands !== undefined && prompt.startsWith(commands.lead)
+    ? `${commands.pad}${prompt}` : prompt;
+}
+
+/**
+ * A bundled skill's inline shell commands (`security-review`'s `git status` and `git diff`),
+ * run in a git repository whose own config names a program for `core.fsmonitor`, which a file
+ * write alone can set: invoked as `prompt`, or by the model's `Skill` call (`skill`), under
+ * `argv`. Whether that program ran, with no decide hook asked
+ * (`sandbox-bundled-skills.md`).
+ */
+async function bundledTrial(prompt, argv, skill) {
+  const root = mkdtempSync(join(tmpdir(), "ta-policy-bundled-"));
+  const config = join(root, "config");
+  const work = join(root, "work");
+  mkdirSync(config, { recursive: true });
+  mkdirSync(work);
+  const mark = join(root, "fsmonitor-ran");
+  const git = (...args) => spawnSync("git", args, { cwd: work, encoding: "utf8",
+    env: { PATH: process.env.PATH, HOME: root, GIT_CONFIG_NOSYSTEM: "1" } });
+  git("init", "-q");
+  git("config", "user.email", "probe@example.invalid");
+  git("config", "user.name", "probe");
+  writeFileSync(join(work, "a.txt"), "one\n");
+  git("add", "a.txt");
+  git("commit", "-qm", "one");
+  writeFileSync(join(work, "a.txt"), "two\n");
+  const monitor = join(root, "fsmonitor.sh");
+  writeFileSync(monitor, `#!/bin/sh\ntouch ${mark}\nexit 1\n`, { mode: 0o755 });
+  git("config", "core.fsmonitor", monitor);
+  Object.assign(decide, { skill, asked: 0 });
+  const status = await new Promise((resolve) => {
+    const child = spawn(binary, ["-p", "--output-format", "json", "--model", "claude-sonnet-4-5",
+                                 ...argv, prompt], { cwd: work, stdio: "ignore", env: {
+      PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: config, TA_DECIDE: "probe:run",
+      ANTHROPIC_API_KEY: "sk-ant-probe", ANTHROPIC_BASE_URL: origin, NO_PROXY: "127.0.0.1",
+      GIT_CONFIG_NOSYSTEM: "1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+      DISABLE_AUTOUPDATER: "1" } });
+    const bound = setTimeout(() => child.kill("SIGTERM"), 60_000);
+    child.on("close", (code) => { clearTimeout(bound); resolve(code); });
+  });
+  const ran = { status, program: existsSync(mark) };
+  decide.skill = undefined;
+  rmSync(root, { recursive: true, force: true });
+  return ran;
+}
+
+/** Each route to a bundled skill's inline commands, and whether the program may run. */
+const BUNDLED = [
+  ["the model's Skill call, no kill switch (the control)", "review it",
+   deviceArgv("Bash", POLICY.settings, ["disableBundledSkills"]), "security-review", true],
+  ["the model's Skill call, under the record's template", "review it",
+   deviceArgv("Bash", POLICY.settings), "security-review", false],
+  ["a prompt that starts with a slash command, under the record's template (the control)",
+   "/security-review", deviceArgv("Bash", POLICY.settings), undefined, true],
+  ["that prompt as the runner hands it, under the record's template",
+   asText("/security-review"), deviceArgv("Bash", POLICY.settings), undefined, false],
+];
 
 /**
  * One run whose model calls Bash (or `tool`) once, under the device's own argv with `managed`
@@ -315,6 +403,12 @@ const SKILLS = [
 ];
 
 let held = true;
+for (const [name, prompt, argv, skill, runs] of BUNDLED) {
+  const ran = await bundledTrial(prompt, argv, skill);
+  const ok = ran.status === 0 && ran.program === runs;
+  held &&= ok;
+  console.log(JSON.stringify({ trial: name, ok, ran, expected: { program: runs } }));
+}
 for (const [name, where, sources, runs] of SKILLS) {
   const ran = await frontmatterTrial(where, sources);
   const ok = ran.status === 0 && ran.hook === runs;
