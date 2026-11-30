@@ -11,7 +11,7 @@
  */
 import { basename, dirname } from "node:path";
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 
 // @ts-expect-error: the probe's shared module is plain JavaScript, typed by its use here
 import { cli, decide, origin, pinned, server, template } from "../../sources/test/claude-fake.mjs";
@@ -21,11 +21,14 @@ import { Box } from "./test/harness";
 const AT = "/opt/ta-pinned-cli";
 const PROBE = "/root/probe";
 const MARK = `${PROBE}/fsmonitor-ran`;
-let binary = "";
+let fetched = "";
 
-beforeAll(() => {
-  binary = pinned() as string;
-}, 600_000);
+/** The pinned CLI, fetched and checked once, by the first trial that runs it. */
+function binaryOf(): string {
+  fetched ||= pinned() as string;
+  return fetched;
+}
+
 afterAll(() => {
   (server as { close(): void }).close();
 });
@@ -33,6 +36,7 @@ afterAll(() => {
 /** One run of the model's `Skill` call on `skill` under the managed file; what followed. */
 async function skillUnderManaged(skill: string, without: string[]):
     Promise<{ code: number; program: boolean; result: string }> {
+  const binary = binaryOf();
   const box = new Box([{ from: dirname(binary), at: AT }]);
   try {
     box.write((cli as { decide: { file: string } }).decide.file, template("Bash", without));
@@ -63,20 +67,22 @@ async function skillUnderManaged(skill: string, without: string[]):
   }
 }
 
-describe("Claude Code's bundled skills under the sandbox's managed file", () => {
+// Large: each trial fetches or runs the real CLI in a sandbox of its own (`ci/classes.ts`).
+describe("Claude Code's bundled skills under the sandbox's managed file", { tags: ["large"] },
+         () => {
   it("never run a bundled skill's commands the model calls, with the record's kill switch",
      async () => {
     const ran = await skillUnderManaged("security-review", []);
     expect(ran.code).toBe(0);
     expect(ran.result).toMatch(/disabled for model invocation/);
     expect(ran.program).toBe(false);
-  }, 240_000);
+  });
 
   it("run them without it: the control", async () => {
     const ran = await skillUnderManaged("security-review", ["disableBundledSkills"]);
     expect(ran.code).toBe(0);
     expect(ran.program).toBe(true);
-  }, 240_000);
+  });
 
   it("leave a skill of the user's own the model's to call, under the record's kill switch",
      async () => {
@@ -84,5 +90,5 @@ describe("Claude Code's bundled skills under the sandbox's managed file", () => 
     expect(ran.code).toBe(0);
     expect(ran.result).not.toMatch(/disabled|Unknown skill|could not be loaded/);
     expect(ran.result).not.toBe("");
-  }, 240_000);
+  });
 });
