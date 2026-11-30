@@ -23,6 +23,7 @@ import {
 import { CREDENTIAL_NAME, forbids, SOURCE_ID } from "../../contract/src/text";
 
 import { CODE_LOADING_ENV, RUN_BASICS } from "./run-env";
+import { runFiles } from "./run-files";
 import {
   type ApiKeyEnv, type CliSpec, type ConnectMethod, type Credit, type Decide, type Definition,
   type DefinitionHooks, type DefinitionNative, type DefinitionSkills,
@@ -500,24 +501,6 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
   const mcp = mcpSpec(check, fields["mcp"], argv, template, sandboxPath, declared);
   // The CLI's own pre-tool hook.
   const decide = decideSpec(check, fields["decide"], argv, template, declared);
-  // A file the record writes into the engine's home at every start is one a device's run could
-  // change before the CLI reads it again: the device's fence watches each (`device-hooks.md`
-  // §3), so what the record writes is what the run's CLI reads.
-  // `cli.files`, and each credential's own (`per_credential.<kind>.files`), which a run of
-  // that credential writes beside them.
-  const fence = "unsupported" in decide ? undefined : decide.device?.fence;
-  type Written = [string, Readonly<Record<string, string>> | undefined];
-  const written: Written[] = [["cli.files", files],
-    ...Object.entries(perCredential ?? {}).map(([kind, part]): Written =>
-      [`cli.per_credential.${kind}.files`, (part as PerCredential | undefined)?.files])];
-  for (const [what, map] of written) {
-    for (const path of Object.keys(map ?? {}).filter((each) => each.startsWith("{home}/"))) {
-      if (fence !== undefined
-          && !fence.some((watched) => path === watched || path.startsWith(`${watched}/`))) {
-        check.fail(`cli.decide.device.fence watches no ${path}, which ${what} writes`);
-      }
-    }
-  }
 
   const engine = engineSpec(check, fields["engine"], argv);
   const definition = definitionSpec(check, fields["definition"], argv, template, decide);
@@ -798,7 +781,7 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
   for (const kind of ["registry", "login", "provider"] as const) {
     check.strings(hosts[kind], `cli.hosts.${kind}`, HOST, 16);
   }
-  return Object.freeze({
+  const spec = Object.freeze({
     install,
     credential: Object.freeze(credential),
     ...(login === undefined ? {} : { login }),
@@ -822,6 +805,22 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
     resume_paths: Object.freeze(resumes),
     hosts: Object.freeze(hosts as unknown as CliSpec["hosts"]),
   }) as CliSpec;
+  // A file a device's run writes into the engine's home at every start is one the run could
+  // change before the CLI reads it again: the device's fence watches each (`device-hooks.md`
+  // §3), so what the record writes is what the run's CLI reads. The files are the writer's
+  // own list (`runFiles`), for every credential the record runs on.
+  const fence = "unsupported" in decide ? undefined : decide.device?.fence;
+  for (const kind of fence === undefined ? [] : spec.credential) {
+    for (const file of runFiles(spec, "device", kind)) {
+      if (file.path.startsWith("{home}/")
+          && !fence!.some((watched) => file.path === watched
+                                     || file.path.startsWith(`${watched}/`))) {
+        check.fail(`cli.decide.device.fence watches no ${file.path}, which ${file.what} ` +
+                   "writes");
+      }
+    }
+  }
+  return spec;
 }
 
 /** Whether a path is relative to the agent's directory, with no `.` or `..` segment. */

@@ -1101,7 +1101,11 @@ describe("an engine's own pre-tool hook", () => {
       at(s, "decide.device")["fence"] = (at(s, "decide.device")["fence"] as string[])
         .filter((path) => path !== "{home}/.gitconfig"); })],
     ["a device fence missing a file a credential's run writes at every start", cli((s) => {
-      at(s, "per_credential.vendor_login")["files"] = { "{home}/.claude/other.json": "# x" }; })],
+      // Valid JSON, and not empty (an empty map is refused on its own): the fence is its fault.
+      at(s, "per_credential.vendor_login")["files"] = {
+        "{home}/.claude/other.json": "{\"cleanupPeriodDays\": 1}" }; })],
+    ["a device fence missing the MCP file a device's run writes into the home", cli((s) => {
+      delete at(s, "mcp")["device_file"]; })],
     ["a hooks device placement copying the decide hook's, whose file they share", cli((s) => {
       ((s["definition"] as Json)["hooks"] as Json)["device"] =
         structuredClone(at(s, "decide")["device"]); })],

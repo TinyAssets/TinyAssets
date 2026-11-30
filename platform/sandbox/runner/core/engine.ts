@@ -48,6 +48,7 @@ import { join, relative } from "node:path";
 
 import type { CliSpec, DevicePlacement, Engine, Mcp } from "../../../sources/src/schema";
 import { pluginFiles } from "./plugin";
+import { mcpFileAt, runFiles } from "../../../sources/src/run-files";
 import type { Served } from "../../../sources/src/served";
 import { type HookKind, toolPatterns, type ToolNames } from "../../../contract/src/acts";
 import {
@@ -342,7 +343,7 @@ export function invocation(record: Served, start: StartDoc,
     run_secret: runSecret(start.urls.mcp), model: start.model,
   };
   // At a device the MCP file is the run's own where the record says so (`device_file`).
-  const mcpFile = place === "device" ? mcp.device_file ?? mcp.file : mcp.file;
+  const mcpFile = mcpFileAt(cli, place);
   if (mcpFile !== undefined) {
     values["mcp_config"] = fill(mcpFile, values);
   }
@@ -454,16 +455,13 @@ export function invocation(record: Served, start: StartDoc,
     ...(hooks!.each === undefined ? [] : carried.map((event) => fill(hooks!.each!, {
       ...dispatchValues, event, native: hooks!.events[event],
       on_failure: HOOK_EVENTS[event].block ? "block" : "continue" }, quoted(hookPath!))))];
-  for (const [path, template] of Object.entries(cli.files ?? {})) {
-    write(path, template);
-  }
-  for (const [path, template] of Object.entries(credential?.files ?? {})) {
-    write(path, template);
-  }
-  if (mcpFile !== undefined) {
-    put(values["mcp_config"]!, JSON.stringify(serversFile(mcp, servers)));
-    if (mcp.template !== undefined) {
-      write(mcpFile, mcp.template);
+  // The record's files, the credential's, then the MCP servers and their file's template: the
+  // one list the record check holds a device's fence to (`runFiles`).
+  for (const file of runFiles(cli, place, start.credential)) {
+    if (file.template === null) {
+      put(fill(file.path, values), JSON.stringify(serversFile(mcp, servers)));
+    } else {
+      write(file.path, file.template);
     }
   }
   const own = decide !== null && ownFile(decide.file);

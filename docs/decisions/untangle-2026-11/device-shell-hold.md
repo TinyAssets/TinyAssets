@@ -190,8 +190,9 @@ record's own files:
   sets `GIT_CONFIG_NOSYSTEM`. An earlier run in the same home, one unruled on shell, can leave a
   filter there, and the next start writes over it. A Write or Edit can't reach either file in
   a run (outside the working folder, denied with no one to ask: probed), and a change mid-run
-  stops a device's run (the fence). The record check holds the fence to cover every file the
-  record writes into the home. The side effect: an agent's `git config --global` lasts one
+  stops a device's run (the fence). The record check holds the fence to cover every file a
+  device's run writes into the home, read from the writer's own list (`runFiles`: the
+  record's files, each credential's, the MCP file), so the two can't drift. The side effect: an agent's `git config --global` lasts one
   run. The agent's own git keeps the owner's system config (its credential helper, LFS).
 
   An env the record sets can't do this. `GIT_CONFIG_GLOBAL=/dev/null` reaches the agent's own
