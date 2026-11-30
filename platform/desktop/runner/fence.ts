@@ -3,9 +3,10 @@
  * hook reads is in the CLI's own arguments or memory, but the agent's own hooks' lists (read by
  * the dispatcher at each event), pi's extensions, the hook program, and the files in the
  * engine's home its CLI loads hooks, skills or settings from (the record's `fence`) are files
- * the agent, as the user, could change. So before the CLI starts, each file under the fenced paths is hashed;
- * then they are watched, and at any change hashed again; a change from what the CLI started
- * with calls `altered` once, and the run is stopped and refused (`rules_altered`).
+ * the agent, as the user, could change. So before the CLI starts, what stands at each fenced
+ * path is held (each file's hash, each folder's being there); then they are watched, and at
+ * any change read again; a change from what the CLI started with calls `altered` once, and
+ * the run is stopped and refused (`rules_altered`).
  */
 import { createHash } from "node:crypto";
 import {
