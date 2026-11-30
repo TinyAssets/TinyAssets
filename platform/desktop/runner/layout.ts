@@ -14,13 +14,16 @@
  *   link stays the guard it is.
  * - **The rule owner is the user.** Every run is the user's own authority on the user's own
  *   computer (ADR-040 decision 3, condition 5); the agent, as the user, may edit its rule
- *   files here (decision 8), and the app says so.
+ *   files here (decision 8), and the app says so. A run's hooks start Node as the desktop
+ *   app's binary does (`node`), and the record's hook specs are placed as a device places
+ *   them (`place`; `device-hooks.md`).
  * - **Each engine's CLI** is the record's pinned package, installed under `engines/` in the
  *   layout every place shares (`engineBin`); one not installed fails its run loudly
  *   (`DeviceRun`), never a CLI found on the user's `PATH`.
  */
 import { mkdirSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
+import { dirname } from "node:path";
 
 import type { Served } from "../../sources/src/served.ts";
 import { engineBin, type Layout } from "../../sandbox/runner/core/layout.ts";
@@ -76,11 +79,24 @@ export function deviceLayout(folder: string): DeviceLayout {
     systems: `${root}/runs`, sync: `${root}/sync`,
     ruleOwner: process.getuid!(),
     bin: (record: Served) => engineBin(engines, record),
-    hookProgram: () => {
-      throw new Error("a device's hook program is untangle/device-hooks': no run here " +
-                      "carries a hook until it lands");
-    },
+    hookProgram: (digest: string) => hookProgramAt(root, digest),
+    place: "device" as const,
+    node: Object.freeze(["/usr/bin/env", "ELECTRON_RUN_AS_NODE=1", process.execPath]),
   });
+}
+
+/**
+ * The hook program of `digest` under the layout's `root`, which a run's hook files start: the
+ * runner writes it from its own bytes and checks it by its digest before each start
+ * (`DeviceRun`), and the program finds the runs' folder from its own path (`hook-entry.ts`).
+ */
+export function hookProgramAt(root: string, digest: string): string {
+  return `${root}/bin/hooks-${digest}.cjs`;
+}
+
+/** The runs' folder of the layout whose hook program is at `program` (`hookProgramAt`). */
+export function systemsOf(program: string): string {
+  return `${dirname(dirname(program))}/runs`;
 }
 
 /**

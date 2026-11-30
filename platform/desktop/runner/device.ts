@@ -7,7 +7,7 @@
  * - **`signin-check`**, sent at each attach: answered once with the report (`POST
  *   DEVICE_REPORT_PATH`, the key its bearer): the check's epoch, the device's capacity, each
  *   signing engine's sign-in here (status only), its live runs with their lease epochs, and
- *   what runs it takes (the engines installed here; no run's hooks yet).
+ *   what runs it takes (the engines installed here, and the runs' hooks).
  *   A report the doors could not take is sent again, its wait doubling to a heartbeat, while
  *   that check is the latest; any refusal is the end of that check (a newer one answers).
  * - **`launch`**: the start run here (`DeviceRun`), once; the same start sent again is the
@@ -32,7 +32,7 @@ import type { Send } from "../../sandbox/runner/core/send.ts";
 
 import { type Fetch, Forwarder } from "./forwarder.ts";
 import type { DeviceLayout } from "./layout.ts";
-import { DeviceRun, runSecret, Serial } from "./run.ts";
+import { DeviceRun, type HookProgram, runSecret, Serial } from "./run.ts";
 import { launchStart } from "./start.ts";
 import { installed, type Signin, signins } from "./signins.ts";
 
@@ -53,6 +53,8 @@ export interface DeviceOptions {
   readonly reattach: () => void;
   /** How many runs at once (the owner's own setting here); off: the platform's ceiling. */
   readonly capacity?: number;
+  /** The hook program it carries, which its runs' hooks start (`hook-entry.ts`). */
+  readonly program: HookProgram;
 }
 
 export class DeviceRunner {
@@ -146,7 +148,8 @@ export class DeviceRunner {
       this.#o.fetch(url, { ...init, headers: { ...init.headers, [DEVICE_HEADER]: key,
                                                [RUN_HEADER]: secret } });
     const run = new DeviceRun(start, { layout: this.#o.layout, send, serial: this.#serial,
-                                       doors: this.#forwarder.origin });
+                                       doors: this.#forwarder.origin,
+                                       program: this.#o.program });
     run.away = !this.#up;
     this.#runs.set(start.run, run);
     void run.run().catch((error: unknown) => console.error("a run here failed", error))
@@ -162,11 +165,11 @@ export class DeviceRunner {
     const found = await signins(this.#o.layout);
     const runs: ReportedRun[] = [...this.#runs.values()].map((run) =>
       ({ run_id: run.start.run, epoch: run.start.lease.epoch }));
-    // What it takes: the engines installed here, and no run's hooks until a device carries
-    // them (`untangle/device-hooks`), so `choose` sends it no run it would refuse.
+    // What it takes: the engines installed here, and the runs' hooks, each as its record
+    // places them at a device (`device-hooks.md`), which `choose` reads beside this.
     const here = installed(this.#o.layout);
     const report: DeviceReport = { epoch, capacity: this.#capacity, signins: found, runs,
-                                   installed: here, hooks: false };
+                                   installed: here, hooks: true };
     for (let wait = HEARTBEAT_MS / 20; this.#check === epoch; wait = Math.min(wait * 2,
                                                                                 HEARTBEAT_MS)) {
       let status: number;

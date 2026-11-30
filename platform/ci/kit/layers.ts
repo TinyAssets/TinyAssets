@@ -151,7 +151,8 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     files: ["platform/desktop/runner/**", ...NOT_TESTS],
     may: ["platform/desktop/runner/**", "platform/sandbox/runner/core/**",
           "platform/sandbox/runner/protocol.ts", ...CONTRACT, ...SOURCES, ...NOT_TESTS],
-    names: { "platform/sandbox/runner/protocol.ts": ["COMMAND_MS", "StartDoc"] },
+    names: { "platform/sandbox/runner/protocol.ts": ["COMMAND", "COMMAND_MS", "EXIT",
+                                                     "HookCommand", "StartDoc"] },
   },
   {
     // The device runner's bundle, by the workspace's esbuild, from its entry named by path.

@@ -5,7 +5,7 @@
  * (`catalog.ts`). Its gateway part is the gateway's own check (`contract/src/egress-scope.ts`),
  * and `sealedSource` is what the doors hand the gateway to seal.
  */
-import { isHookKind } from "../../contract/src/acts";
+import { type HookKind, isHookKind } from "../../contract/src/acts";
 import {
   HOOK_EVENTS, type HookEvent, RUN_DOOR_SERVER,
 } from "../../contract/src/agent-definition";
@@ -29,7 +29,7 @@ import {
   type Engine, type UseVerdict,
   type Install, type Instructions, type LoginSpec, type Mcp, type OAuthSpec, type PerCredential,
   type Listing, type Router, type SourceRecord, SourceRecordError, type ToolFilter,
-  type Unattended,
+  type Unattended, type DevicePlacement,
 } from "./schema";
 import { type CredentialKind, ENGINE_PLACES } from "../../contract/src/sandbox";
 
@@ -176,7 +176,7 @@ const PLACEHOLDERS: readonly string[] = Object.freeze([
   "{mcp_config}", "{base_url}", "{tools}", "{tool}", "{run_secret}", "{system}",
   "{matcher}", "{decide}", "{decide_argv}", "{decide_url}", "{decide_header}", "{decide_env}",
   "{skill}", "{dispatcher}", "{dispatcher_argv}", "{hook_events}", "{event}", "{native}",
-  "{on_failure}",
+  "{on_failure}", "{inline}",
 ]);
 /** The placeholders only the hook's template takes (`cli.decide.template`). */
 const HOOK_PLACEHOLDERS: readonly string[] = Object.freeze([
@@ -201,6 +201,12 @@ const RUNS_CARRY = Object.freeze({
 const PROMPT_ARG = /^--[A-Za-z0-9][A-Za-z0-9-]*=\{prompt\}$/;
 /** The one shape `{name}` takes, for the same reason: an agent's server may be named `-y`. */
 const NAME_ARG = /^--[A-Za-z0-9][A-Za-z0-9-]*=\{name\}$/;
+/**
+ * The one shape an empty value may take where it loads less rather than turns an engine to
+ * nothing: an option ending in `=`, which the record's device placement cites as narrowing
+ * (`DevicePlacement.narrows`, each with its source), and only in that placement's argv.
+ */
+const NARROWING_ARG = /^--[a-z][a-z0-9-]*=$/;
 /** A value that turns a setting off: nothing, bare quotes, or an empty list or map. */
 const EMPTY_VALUE = /^\s*(?:""|''|\[\s*\]|\{\s*\})?\s*$/;
 /** An empty list or map anywhere in a text (`tools.core: []`, `mcp_servers={}`). */
@@ -349,9 +355,10 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
     "resume_paths", "hosts"], ["login", "api_key_env", "per_credential", "env", "files",
                "run_secret_env", "compaction"]);
   const argvs: [string, string[]][] = [];
-  const argv = (item: unknown, what: string, max = 64): string[] => {
+  const argv = (item: unknown, what: string, max = 64,
+                narrowing: readonly string[] = []): string[] => {
     const list = check.strings(item, what, ARG, max);
-    for (const arg of list) {
+    for (const arg of list.filter((each) => !narrowing.includes(each))) {
       // An engine is never configured to nothing: no empty argument (`--tools ""`), no
       // option set to an empty value (`--tools=`), and no empty list or map
       // (`mcp_servers={}`), which would turn its tools or its servers off (ADR-033 D2).
@@ -787,7 +794,8 @@ function relative(path: string): boolean {
     !(i === all.length - 1 && part === "")).every((part) => SEGMENT.test(part) && part !== "*");
 }
 
-type Argv = (item: unknown, what: string, max?: number) => string[];
+type Argv = (item: unknown, what: string, max?: number,
+             narrowing?: readonly string[]) => string[];
 
 function installSpec(check: ReturnType<typeof checker>, value: unknown, argv: Argv): Install {
   const manager = object(value) ? value["manager"] : undefined;
@@ -1074,7 +1082,7 @@ function definitionHooks(check: ReturnType<typeof checker>, value: unknown, argv
     check.fail(`${what} is unsupported where cli.decide is: no root-owned layer holds them`);
   }
   const fields = check.keys(value, what, ["events", "file", "runs", "fails", "cite", "read"],
-                            ["template", "each", "argv", "alterable"]);
+                            ["template", "each", "argv", "alterable", "device"]);
   const events = check.keys(fields["events"], `${what}.events`, Object.keys(HOOK_EVENTS));
   const names = Object.values(events) as string[];
   if (!names.every((name) => typeof name === "string" && NATIVE_KEY.test(name))
@@ -1143,6 +1151,9 @@ function definitionHooks(check: ReturnType<typeof checker>, value: unknown, argv
     ...(text === undefined ? {} : { template: text }),
     ...(each === undefined ? {} : { each }),
     ...(loads === undefined ? {} : { argv: Object.freeze(loads) }),
+    ...placedAtDevice(check, fields["device"], what, String(file), argv,
+                      "unsupported" in decide || decide.file !== file ? null
+                        : decide.device ?? "none"),
     runs: Object.freeze(exec ? { exec: true as const }
       : { shell: Object.freeze([...(shell as string[])]) }),
     fails: fields["fails"] as "open" | "closed",
@@ -1164,8 +1175,15 @@ function mcpSpec(check: ReturnType<typeof checker>, value: unknown, argv: Argv,
                  declared: string[]): Mcp {
   const what = "cli.mcp";
   const fields = check.keys(value, what, ["servers", "http", "stdio", "argv", "trust"],
-                            ["file", "template", "flag", "names", "argv_each"]);
+                            ["file", "template", "flag", "names", "argv_each", "device_file"]);
   const servers = check.text(fields["servers"], DOTTED, `${what}.servers`);
+  const deviceFile = fields["device_file"];
+  if (deviceFile !== undefined && (fields["file"] === undefined || typeof deviceFile !== "string"
+      || !deviceFile.startsWith("{system}/") || runFilePath(deviceFile) === null
+      || !deviceFile.endsWith(".json"))) {
+    check.fail(`${what}.device_file is a .json file of the run's own under {system}, beside ` +
+               `${what}.file`);
+  }
   const entries = Object.fromEntries((["http", "stdio"] as const).map((transport) => {
     const entry = check.stringMap(fields[transport], `${what}.${transport}`, NATIVE_KEY, 16);
     const carried = Object.values(entry).filter((item) => item.includes("{"));
@@ -1222,6 +1240,7 @@ function mcpSpec(check: ReturnType<typeof checker>, value: unknown, argv: Argv,
   return Object.freeze({
     servers, ...entries,
     ...(fields["file"] === undefined ? {} : { file: fields["file"] as string }),
+    ...(deviceFile === undefined ? {} : { device_file: deviceFile as string }),
     ...(text === undefined ? {} : { template: text }),
     ...(fields["flag"] === undefined ? {} : { flag: fields["flag"] as string }),
     ...(names === undefined ? {} : { names }),
@@ -1257,7 +1276,7 @@ function decideSpec(check: ReturnType<typeof checker>, value: unknown, argv: Arg
   }
   const fields = check.keys(value, "cli.decide", ["file", "template", "runs", "kinds", "mcp",
                                                   "fails", "cite", "read"],
-                            ["argv", "alterable"]);
+                            ["argv", "alterable", "device"]);
   const runs = (object(fields["runs"]) ? fields["runs"] : {}) as Record<string, unknown>;
   const way = Object.keys(runs).length === 1 ? Object.keys(runs)[0] : undefined;
   const http = runs["http"];
@@ -1325,6 +1344,7 @@ function decideSpec(check: ReturnType<typeof checker>, value: unknown, argv: Arg
   check.text(fields["read"], DATE, "cli.decide.read");
   return Object.freeze({
     ...fields, ...(loads === undefined ? {} : { argv: Object.freeze(loads) }),
+    ...placedAtDevice(check, fields["device"], "cli.decide", String(file), argv, null),
     kinds: Object.freeze(Object.fromEntries(Object.entries(kinds as Record<string, string[]>)
       .map(([kind, names]) => [kind, Object.freeze([...names])]))),
     mcp: Object.freeze(mcp),
@@ -1332,6 +1352,71 @@ function decideSpec(check: ReturnType<typeof checker>, value: unknown, argv: Arg
       : way === "shell" ? { shell: Object.freeze([...(shell as string[])]) }
       : { exec: true }),
   }) as unknown as Decide;
+}
+
+/**
+ * A hook spec's device placement (`DevicePlacement`), or none: only for a file every run of a
+ * place shares (one under `{system}` is the run's own at every place), its text inline in its
+ * argv at `{inline}`, once; a hooks spec sharing the decide hook's file (`decide`, its
+ * placement or `"none"`; null where it shares none) shares its placement, or its having none.
+ */
+function placedAtDevice(check: ReturnType<typeof checker>, value: unknown, what: string,
+                        file: string, argv: Argv, decide: DevicePlacement | "none" | null):
+    { device?: DevicePlacement } {
+  if (value === undefined) {
+    if (decide !== null && decide !== "none") {
+      check.fail(`${what}.device is cli.decide.device, whose file it shares`);
+    }
+    return {};
+  }
+  if (decide === "none") {
+    check.fail(`${what}.device is cli.decide.device, whose file it shares: none`);
+  }
+  const fields = check.keys(value, `${what}.device`, ["file", "argv", "holds", "fence"],
+                            ["narrows"]);
+  const narrows = fields["narrows"] === undefined ? [] : fields["narrows"];
+  if (!Array.isArray(narrows) || narrows.length > 4) {
+    check.fail(`${what}.device.narrows lists at most 4 narrowing arguments`);
+  }
+  const cited = (narrows as unknown[]).map((entry, at) => {
+    const one = check.keys(entry, `${what}.device.narrows[${at}]`,
+                           ["arg", "why", "cite", "read"]);
+    check.text(one["arg"], NARROWING_ARG, `${what}.device.narrows[${at}].arg`);
+    check.text(one["why"], REASON, `${what}.device.narrows[${at}].why`);
+    check.https(one["cite"], `${what}.device.narrows[${at}].cite`);
+    check.text(one["read"], DATE, `${what}.device.narrows[${at}].read`);
+    return Object.freeze({ arg: one["arg"] as string, why: one["why"] as string,
+                           cite: one["cite"] as string, read: one["read"] as string });
+  });
+  const loads = argv(fields["argv"], `${what}.device.argv`, 8, cited.map((one) => one.arg));
+  if (cited.some((one) => !loads.includes(one.arg))) {
+    check.fail(`${what}.device.narrows names only arguments of its own argv`);
+  }
+  const holds = fields["holds"];
+  if (!Array.isArray(holds) || !holds.every((kind) => isHookKind(kind))
+      || new Set(holds).size !== holds.length) {
+    check.fail(`${what}.device.holds lists distinct kinds of acts.json`);
+  }
+  const fence = check.strings(fields["fence"], `${what}.device.fence`, ARG, 16);
+  if (fence.some((path) => !path.startsWith("{home}/") || runFilePath(path) === null)) {
+    check.fail(`${what}.device.fence names paths under {home}`);
+  }
+  if (fields["file"] !== "{inline}" || file.startsWith("{system}/")
+      || loads.filter((arg) => arg.includes("{inline}")).length !== 1
+      || loads.some((arg) => arg.includes("{inline}") && arg !== "{inline}")) {
+    check.fail(`${what}.device places a shared file inline: its file {inline}, its argv ` +
+               "carrying {inline} once, as a whole argument");
+  }
+  if (decide !== null && decide !== "none"
+      && JSON.stringify([decide.argv, decide.holds, decide.fence, decide.narrows ?? []])
+        !== JSON.stringify([loads, holds, fence, cited])) {
+    check.fail(`${what}.device is cli.decide.device, whose file it shares`);
+  }
+  return { device: Object.freeze({ file: "{inline}" as const, argv: Object.freeze(loads),
+                                   holds: Object.freeze([...holds as HookKind[]]),
+                                   fence: Object.freeze(fence),
+                                   ...(cited.length === 0 ? {} : { narrows: Object.freeze(cited) })
+                                 }) };
 }
 
 function toolFilter(check: ReturnType<typeof checker>, value: unknown, what: string,

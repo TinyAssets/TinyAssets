@@ -291,6 +291,33 @@
           "pre_compact": "PreCompact"
         },
         "file": "/etc/claude-code/managed-settings.json",
+        "device": {
+          "file": "{inline}",
+          "argv": [
+            "--setting-sources=",
+            "--settings",
+            "{inline}"
+          ],
+          "narrows": [
+            {
+              "arg": "--setting-sources=",
+              "why": "Claude Code 2.1.309's own parser reads an empty --setting-sources as no source at all (if(e===\"\")return[]), so no user, project or local settings file loads",
+              "cite": "https://www.npmjs.com/package/@anthropic-ai/claude-code-linux-x64/v/2.1.309",
+              "read": "2026-11-29"
+            }
+          ],
+          "holds": [
+            "file_write"
+          ],
+          "fence": [
+            "{home}/.claude/settings.json",
+            "{home}/.claude/skills",
+            "{home}/.claude/agents",
+            "{home}/.claude/commands",
+            "{home}/.claude/plugins"
+          ]
+        },
+        "template": "{\"disableAllHooks\": false, \"cleanupPeriodDays\": 100000000}",
         "each": "{\"hooks\": {\"{native}\": [{\"hooks\": [{\"type\": \"command\", \"command\": \"{dispatcher} {event}\", \"shell\": \"bash\", \"timeout\": 600, \"onFailure\": \"{on_failure}\"}]}]}}",
         "runs": {
           "shell": [
@@ -305,6 +332,7 @@
     },
     "mcp": {
       "file": "{home}/run/mcp.json",
+      "device_file": "{system}/mcp.json",
       "template": "{\"mcpServers\": {\"tinyassets\": {\"headers\": {\"x-ta-run\": \"{run_secret}\"}}}}",
       "servers": "mcpServers",
       "http": {
@@ -326,7 +354,33 @@
     },
     "decide": {
       "file": "/etc/claude-code/managed-settings.json",
-      "template": "{\"allowManagedHooksOnly\": true, \"strictPluginOnlyCustomization\": [\"hooks\"], \"disableSkillShellExecution\": true, \"allowedHttpHookUrls\": [\"{decide_url}\"], \"httpHookAllowedEnvVars\": [\"{decide_env}\"], \"hooks\": {\"PreToolUse\": [{\"matcher\": \"{matcher}\", \"hooks\": [{\"type\": \"http\", \"url\": \"{decide_url}\", \"headers\": {\"{decide_header}\": \"${decide_env}\"}, \"allowedEnvVars\": [\"{decide_env}\"], \"timeout\": 60, \"onFailure\": \"block\"}]}]}}",
+      "device": {
+        "file": "{inline}",
+        "argv": [
+          "--setting-sources=",
+          "--settings",
+          "{inline}"
+        ],
+        "narrows": [
+          {
+            "arg": "--setting-sources=",
+            "why": "Claude Code 2.1.309's own parser reads an empty --setting-sources as no source at all (if(e===\"\")return[]), so no user, project or local settings file loads",
+            "cite": "https://www.npmjs.com/package/@anthropic-ai/claude-code-linux-x64/v/2.1.309",
+            "read": "2026-11-29"
+          }
+        ],
+        "holds": [
+          "file_write"
+        ],
+        "fence": [
+          "{home}/.claude/settings.json",
+          "{home}/.claude/skills",
+          "{home}/.claude/agents",
+          "{home}/.claude/commands",
+          "{home}/.claude/plugins"
+        ]
+      },
+      "template": "{\"disableAllHooks\": false, \"cleanupPeriodDays\": 100000000, \"allowManagedHooksOnly\": true, \"strictPluginOnlyCustomization\": [\"hooks\"], \"disableSkillShellExecution\": true, \"allowedHttpHookUrls\": [\"{decide_url}\"], \"httpHookAllowedEnvVars\": [\"{decide_env}\"], \"hooks\": {\"PreToolUse\": [{\"matcher\": \"{matcher}\", \"hooks\": [{\"type\": \"http\", \"url\": \"{decide_url}\", \"headers\": {\"{decide_header}\": \"${decide_env}\"}, \"allowedEnvVars\": [\"{decide_env}\"], \"timeout\": 60, \"onFailure\": \"block\"}]}]}}",
       "argv": [
         "--setting-sources",
         "user"

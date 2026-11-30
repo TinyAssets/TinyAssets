@@ -7,7 +7,10 @@
  * catalog for them again.
  */
 import { bundledSources } from "./catalog";
-import type { CliSpec, Install, LoginSpec, SourceRecord } from "./schema";
+import type { HookKind } from "../../contract/src/acts";
+import type {
+  CliSpec, Decide, DefinitionHooks, Install, LoginSpec, SourceRecord,
+} from "./schema";
 
 export type Served = SourceRecord & { readonly cli: CliSpec };
 
@@ -73,4 +76,17 @@ export function engineHosts(engine: string): string[] {
     throw new Error(`engine ${engine} has no CLI record`);
   }
   return [...new Set([...cli.hosts.login, ...cli.hosts.provider])];
+}
+
+/**
+ * Whether a run at a place of `place` carries what `spec` hooks (a record's decide hook, or its
+ * agent's hooks) and holds the owner's rules of `kinds` by it: a sandbox every supported one;
+ * a device one whose file is the run's own (`{system}/…`), or that the record places there
+ * holding each of those kinds (`device`, `device-hooks.md` §4).
+ */
+export function placesAt(spec: Decide | DefinitionHooks, place: "device" | "sandbox",
+                         kinds: readonly HookKind[] = []): boolean {
+  return !("unsupported" in spec)
+    && (place === "sandbox" || spec.file.startsWith("{system}/")
+      || (spec.device !== undefined && kinds.every((kind) => spec.device!.holds.includes(kind))));
 }

@@ -1063,6 +1063,22 @@ describe("an engine's own pre-tool hook", () => {
   const codex = records.get("codex") as Json;
   it.each([
     ["no hook block at all", cli((s) => { delete s["decide"]; })],
+    ["a device placement that writes a file", cli((s) => {
+      at(s, "decide")["device"] = { file: "{system}/settings.json",
+                                    argv: ["--settings", "{inline}"] }; })],
+    ["a device placement's empty option its record does not cite as narrowing", cli((s) => {
+      delete (at(s, "decide")["device"] as Json)["narrows"];
+      delete ((at(s, "definition.hooks")["device"]) as Json)["narrows"]; })],
+    ["a narrowing cited for an argument of another shape", cli((s) => {
+      for (const spec of [at(s, "decide"), at(s, "definition.hooks")]) {
+        ((spec["device"] as Json)["narrows"] as Json[])[0]!["arg"] = "--setting-sources"; }
+    })],
+    ["a device placement whose argv carries no {inline}", cli((s) => {
+      at(s, "decide")["device"] = { file: "{inline}", argv: ["--settings", "x"] }; })],
+    ["a hooks device placement other than the decide hook's, whose file they share", cli((s) => {
+      ((s["definition"] as Json)["hooks"] as Json)["device"] = {
+        file: "{inline}", argv: ["--settings", "{inline}"], holds: ["file_write"],
+        fence: ["{home}/.claude/settings.json"] }; })],
     ["a file under the home, the agent's to edit", cli((s) => {
       at(s, "decide")["file"] = "{home}/.claude/settings.json"; })],
     ["a shared file outside /etc", cli((s) => {

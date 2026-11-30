@@ -55,7 +55,7 @@
  * Every change runs in one `transactionSync`; a refusal is thrown once what it receipts is
  * written, in the caller's unit, so the card and its receipt stand.
  */
-import { actNamed, COMMAND_KIND, toolPatterns } from "../../contract/src/acts";
+import { actNamed, COMMAND_KIND, type HookKind, toolPatterns } from "../../contract/src/acts";
 import type { Origin } from "../../contract/src/binding";
 import { canonical } from "../../contract/src/canonical";
 import { actDoors } from "../../contract/src/doors";
@@ -329,10 +329,27 @@ export class Actions {
     return (this.#policy().document.actions ?? []).some((rule) => rule.act === act);
   }
 
-  /** Whether the owner's rules name a tool `engine`'s CLI's hook matches: its runs carry it. */
-  hooked(engine: string): boolean {
+  /**
+   * The kinds of the owner's rules that name a tool `engine`'s CLI's hook matches, so its runs
+   * carry the hook (none: they carry none): each such rule's act's kinds, and every kind for a
+   * rule that names its own tools, whose kind is not known.
+   */
+  ruledKinds(engine: string): HookKind[] {
     const hook = hookOf(engine);
-    return hook !== null && this.hookTools(hook).tools.length > 0;
+    if (hook === null) {
+      return [];
+    }
+    const { document } = this.#policy();
+    const kinds = new Set<HookKind>();
+    for (const rule of document.actions ?? []) {
+      if (actTools(document, rule.act, hook).length > 0) {
+        for (const kind of rule.tools === undefined ? actNamed(rule.act)?.hook ?? []
+          : Object.keys(hook.kinds) as HookKind[]) {
+          kinds.add(kind);
+        }
+      }
+    }
+    return [...kinds].sort();
   }
 
   /**

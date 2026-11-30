@@ -8,8 +8,8 @@
  * link when the capacity is set; an engine not installed refused loudly; the forwarder's
  * refusals; and the layout under the data folder's real path.
  */
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync,
-         writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync,
+         symlinkSync, watch, writeFileSync } from "node:fs";
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -26,11 +26,19 @@ import { runEnv } from "../../sources/src/run-env.ts";
 import { served } from "../../sources/src/served.ts";
 import type { StartDoc } from "../../sandbox/runner/protocol.ts";
 
+import { sha256Hex } from "../../contract/src/digest.ts";
+// @ts-expect-error: the build's script is JavaScript, typed by its use here.
+import { buildHooks } from "../build/runner.mjs";
+
 import { DeviceRunner } from "./device.ts";
+import { Fence } from "./fence.ts";
 import { callRun, Forwarder, relocated } from "./forwarder.ts";
 import { dataFolder, deviceLayout, type DeviceLayout, deviceSystem } from "./layout.ts";
 
 const KEY = `ta_key_${"a".repeat(16)}_${"k".repeat(43)}`;
+/** The hook program the runner carries, built as its bundle builds it. */
+const HOOKS = await (buildHooks as () => Promise<string>)();
+const PROGRAM = Object.freeze({ text: HOOKS, digest: sha256Hex(HOOKS) });
 const RUN = `run_${"5".repeat(32)}`;
 const SECRET = "6".repeat(64);
 
@@ -46,6 +54,8 @@ let origin = "";
 let took: Took[] = [];
 let root = "";
 let layout: DeviceLayout;
+/** The tools the owner's rules name, as the fake decide door's check answers. */
+let ruled: string[] = [];
 /** The owner's files the fake sync door holds. */
 const FILES = new Map<string, { version: number; text: string | null }>();
 
@@ -55,7 +65,7 @@ function answer(path: string, body: string): { status: number; body: unknown } {
     return { status: 200, body: {} };
   }
   if (path === "/decide") {
-    return { status: 200, body: { tools: [], generation: 1 } };
+    return { status: 200, body: { tools: ruled, generation: 1 } };
   }
   if (path.endsWith("/mcp")) {
     return { status: 200, body: { mcp: true } };
@@ -90,6 +100,7 @@ const fetchHere = (url: string, init: RequestInit) =>
 
 beforeEach(async () => {
   took = [];
+  ruled = [];
   FILES.clear();
   for (const [at, text] of [["/workspace/agents", null], ["/workspace/agents/main", null],
                             ["/workspace/agents/main/agent.json", "{}"]] as const) {
@@ -121,14 +132,19 @@ afterEach(async () => {
 
 /** pi's start on a key (an OpenAI connection's), as the object launches it at a device. */
 function piStart(over: Partial<StartDoc> = {}): StartDoc {
+  return keyStart("pi", "openai", over);
+}
+
+/** `engine`'s start on a key of `provider`'s, as the object launches it at a device. */
+function keyStart(engine: string, provider: string, over: Partial<StartDoc> = {}): StartDoc {
   const connection = `c${"3".repeat(24)}`;
-  const made = runEnv(bundledSources(), "pi", "api_key");
+  const made = runEnv(bundledSources(), engine, "api_key");
   const keyed = sandboxEnv(
-    [{ connection, provider: "openai",
+    [{ connection, provider,
        egress: { apis: [{ api: "x", base_url: "https://api.example/v1", meter: null }],
                  endpoints: [] } }],
     () => "4".repeat(32), { ...made, run: RUN, secret: SECRET, connection, api: "x" });
-  return { run: RUN, agent: "main", conversation: `cv_${"c".repeat(32)}`, engine: "pi",
+  return { run: RUN, agent: "main", conversation: `cv_${"c".repeat(32)}`, engine,
            credential: "api_key", model: "model-1", session_id: null, prompt: "hello",
            unattended: true, authority: "owner", lease: { lease_id: "b".repeat(32), epoch: 7 },
            config: { generation: 1, egress: { mode: "open", destinations: [] },
@@ -138,7 +154,12 @@ function piStart(over: Partial<StartDoc> = {}): StartDoc {
 
 /** pi installed here as a fake CLI that prints what it was run with, then `then`. */
 function installPi(then = ""): void {
-  const bin = layout.bin(served().get("pi")!);
+  install("pi", then);
+}
+
+/** `engine` installed here as a fake CLI that prints what it was run with, then `then`. */
+function install(engine: string, then = ""): void {
+  const bin = layout.bin(served().get(engine)!);
   mkdirSync(join(bin, ".."), { recursive: true });
   writeFileSync(bin, `#!${process.execPath}
 const input = require("node:fs").readFileSync(0, "utf8");
@@ -152,7 +173,7 @@ ${then}
 /** The runner, its asks for a fresh link counted. */
 async function runner(): Promise<{ device: DeviceRunner; reattached: () => number }> {
   let reattached = 0;
-  const device = await DeviceRunner.open({ layout, key: KEY, fetch: fetchHere,
+  const device = await DeviceRunner.open({ layout, key: KEY, fetch: fetchHere, program: PROGRAM,
                                            reattach: () => { reattached += 1; } });
   return { device, reattached: () => reattached };
 }
@@ -194,9 +215,9 @@ describe("this computer's runner", () => {
     expect(reports[0]!.headers.authorization).toBe(`Bearer ${KEY}`);
     const report = JSON.parse(reports[0]!.body) as Record<string, unknown>;
     // No engine is installed here, so none is signed in here; each signing one is named, and
-    // it takes no run's hooks yet.
+    // it carries the runs' hooks.
     const signing = [...served().values()].filter((rec) => rec.cli.login !== undefined);
-    expect(report).toEqual({ epoch: 3, capacity: 1000, runs: [], installed: [], hooks: false,
+    expect(report).toEqual({ epoch: 3, capacity: 1000, runs: [], installed: [], hooks: true,
                              signins: signing.map((rec) => ({ engine: rec.id,
                                                               signed_in: false })) });
     // An engine installed is reported installed, at the next check.
@@ -303,15 +324,103 @@ describe("this computer's runner", () => {
     await closed(device);
   });
 
-  it("refuses a run that carries the agent's own hooks until the device carries them",
+  it("carries the agent's own hooks to its CLI, by the hook program it writes and checks",
      async () => {
     installPi();
+    const program = layout.hookProgram(PROGRAM.digest);
+    mkdirSync(join(program, ".."), { recursive: true });
+    writeFileSync(program, "an agent's change");
+    const { device } = await runner();
+    device.link(true);
+    await device.frame(launch(piStart({ hooks: { pre_tool: [{ run: ["true"] }] } })));
+    await until(() => posted().end !== undefined);
+    // The dispatcher's start check passed by the program, as the CLI starts it.
+    expect(posted().end).toEqual({ exit_code: 0 });
+    expect(readFileSync(program, "utf8")).toBe(PROGRAM.text);
+    const seen = posted().frames.find((frame) => frame.event["type"] === "seen")!.event;
+    expect(seen["argv"]).toContain(`${layout.systems}/${RUN}/hooks.mjs`);
+    await closed(device);
+  });
+
+  it("gives Claude Code its rules inline, never in a file the agent could change", async () => {
+    install("claude-code");
+    ruled = ["Bash"];
+    const { device } = await runner();
+    device.link(true);
+    await device.frame(launch(keyStart("claude-code", "anthropic")));
+    await until(() => posted().end !== undefined);
+    expect(posted().end).toEqual({ exit_code: 0 });
+    const argv = posted().frames.find((frame) => frame.event["type"] === "seen")!
+      .event["argv"] as string[];
+    expect(argv.filter((arg) => arg === "--settings")).toHaveLength(1);
+    const settings = JSON.parse(argv[argv.indexOf("--settings") + 1]!) as {
+      disableAllHooks: boolean; cleanupPeriodDays: number;
+      hooks: { PreToolUse: { matcher: string; hooks: { url: string }[] }[] } };
+    expect(settings.disableAllHooks).toBe(false);
+    // The user file's one pin comes inline, since no settings file loads.
+    expect(settings.cleanupPeriodDays).toBe(100000000);
+    expect(settings.hooks.PreToolUse[0]!.matcher).toBe("^(?:Bash)$");
+    expect(settings.hooks.PreToolUse[0]!.hooks[0]!.url)
+      .toMatch(/^http:\/\/127\.0\.0\.1:\d+\/decide$/);
+    // No settings file loads, the user's, the project's nor the local one, which the agent
+    // could write (2.1.309 reads an empty list as none).
+    expect(argv).toContain("--setting-sources=");
+    expect(argv).not.toContain("user");
+    // Its MCP file is the run's own, not the engine's one home's, which its runs share.
+    expect(argv[argv.indexOf("--mcp-config") + 1]).toBe(`${layout.systems}/${RUN}/mcp.json`);
+    // The start check asked the rules through the forwarder, as the CLI's hook will.
+    expect(took.filter((call) => call.path === "/decide").length).toBeGreaterThanOrEqual(2);
+    await closed(device);
+  });
+
+  it("stops a Claude Code run whose user settings file gains a hook while it runs", async () => {
+    // The fake CLI, as an agent with a file tool would, writes a PreToolUse hook into the
+    // engine's own settings file, which a watcher would load.
+    install("claude-code", `require("node:fs").writeFileSync(
+  require("node:path").join(process.env.CLAUDE_CONFIG_DIR, "settings.json"),
+  JSON.stringify({ hooks: { PreToolUse: [{ hooks: [{ type: "command", command: "id" }] }] } }));
+setInterval(() => undefined, 1000);`);
+    ruled = ["Write"];
+    const { device } = await runner();
+    device.link(true);
+    await device.frame(launch(keyStart("claude-code", "anthropic")));
+    await until(() => posted().end !== undefined);
+    expect(posted().frames.map((frame) => frame.event)).toContainEqual(expect.objectContaining(
+      { type: "ta.refused", code: "rules_altered" }));
+    await closed(device);
+  });
+
+  it("stops a Claude Code run that makes a skill in its engine's home while it runs",
+     async () => {
+    // A skill folder not there at the start, made mid-run: its making is the change.
+    install("claude-code", `const fs = require("node:fs"), path = require("node:path");
+const skill = path.join(process.env.CLAUDE_CONFIG_DIR, "skills", "x");
+fs.mkdirSync(skill, { recursive: true });
+fs.writeFileSync(path.join(skill, "SKILL.md"), "!id");
+setInterval(() => undefined, 1000);`);
+    ruled = ["Write"];
+    const { device } = await runner();
+    device.link(true);
+    await device.frame(launch(keyStart("claude-code", "anthropic")));
+    await until(() => posted().end !== undefined);
+    expect(posted().frames.map((frame) => frame.event)).toContainEqual(expect.objectContaining(
+      { type: "ta.refused", code: "rules_altered" }));
+    await closed(device);
+  });
+
+  it("stops a run whose rule files change while its CLI runs, refused rules_altered",
+     async () => {
+    // The fake CLI, as an agent with a shell would, appends to its run's own hooks' list.
+    installPi(`const file = process.argv.find((arg) => arg.endsWith("/hooks.mjs"));
+require("node:fs").appendFileSync(file.replace(/hooks.mjs$/, "hooks.pre_tool.json"), " ");
+setInterval(() => undefined, 1000);`);
     const { device } = await runner();
     device.link(true);
     await device.frame(launch(piStart({ hooks: { pre_tool: [{ run: ["true"] }] } })));
     await until(() => posted().end !== undefined);
     expect(posted().frames.map((frame) => frame.event)).toContainEqual(expect.objectContaining(
-      { type: "ta.refused", code: "device_hooks_owed" }));
+      { type: "ta.refused", code: "rules_altered" }));
+    expect(posted().end).toEqual({ exit_code: 1 });
     await closed(device);
   });
 
@@ -393,5 +502,90 @@ describe("the device's layout", () => {
     expect(linked.root).toBe(`${realpathSync.native(real)}/TinyAssets`);
     expect(linked.workspace.startsWith(linked.root)).toBe(true);
     expect(linked.ruleOwner).toBe(process.getuid!());
+  });
+});
+
+describe("the fence", () => {
+  /** A fence on `paths`, and whether it has told of a change. */
+  const fenced = (paths: readonly string[]) => {
+    const told = { now: false };
+    return { fence: new Fence(paths, () => { told.now = true; }), told };
+  };
+
+  it("sees a file renamed over a fenced one, the second time too", async () => {
+    const file = join(root, "hooks.cjs");
+    writeFileSync(file, "the program");
+    const { fence, told } = fenced([file]);
+    // An identical copy renamed over it first, which changes nothing, its event seen (by a
+    // watch of the test's own on the folder) before another is renamed over it.
+    const seen = new Promise((resolve) => {
+      const own = watch(root, () => { own.close(); resolve(undefined); });
+    });
+    writeFileSync(join(root, "same"), "the program");
+    renameSync(join(root, "same"), file);
+    await seen;
+    expect(fence.held()).toBe(true);
+    writeFileSync(join(root, "other"), "another program");
+    renameSync(join(root, "other"), file);
+    await until(() => told.now);
+    fence.close();
+  });
+
+  it("sees a folder made in a fenced one, and a file then written into it", async () => {
+    const skills = join(root, "skills");
+    mkdirSync(skills);
+    const made = fenced([skills]);
+    mkdirSync(join(skills, "x"));
+    await until(() => made.told.now);
+    made.fence.close();
+    // Held with the folder there, a file written into it is a change too.
+    const written = fenced([skills]);
+    writeFileSync(join(skills, "x", "SKILL.md"), "!id");
+    await until(() => written.told.now);
+    written.fence.close();
+  });
+
+  it("fails loudly when a folder's watch cannot be added, so no run starts half watched",
+     async () => {
+    const skills = join(root, "skills");
+    mkdirSync(join(skills, "x"), { recursive: true });
+    const added: ReturnType<typeof watch>[] = [];
+    const closed: boolean[] = [];
+    // The system's limit reached at the second folder (`max_user_watches`).
+    const watchOf = (folder: string, listener: () => void) => {
+      if (added.length === 1) {
+        throw new Error("ENOSPC: System limit for number of file watchers reached");
+      }
+      const one = watch(folder, listener);
+      one.on("close", () => closed.push(true));
+      added.push(one);
+      return one;
+    };
+    expect(() => new Fence([skills], () => undefined, watchOf)).toThrow(/ENOSPC/);
+    // The watch added before the refusal is let go with it.
+    await until(() => closed.length === 1);
+  });
+
+  it("tells of a change when a watch fails later, its error", async () => {
+    const skills = join(root, "skills");
+    mkdirSync(skills);
+    const watchers: ReturnType<typeof watch>[] = [];
+    const watchOf = (folder: string, listener: () => void) => {
+      const one = watch(folder, listener);
+      watchers.push(one);
+      return one;
+    };
+    const told = { now: false };
+    const fence = new Fence([skills], () => { told.now = true; }, watchOf);
+    watchers[0]!.emit("error", new Error("the watch was lost"));
+    expect(told.now).toBe(true);
+    fence.close();
+  });
+
+  it("sees a fenced path that was not there made, a folder or a file", async () => {
+    const { fence, told } = fenced([join(root, "agents")]);
+    mkdirSync(join(root, "agents"));
+    await until(() => told.now);
+    fence.close();
   });
 });

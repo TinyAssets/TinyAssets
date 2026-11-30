@@ -288,6 +288,11 @@ function refusedShown({ type, code, path, paths, helper, sets, bytes, max_bytes 
     return { words: "engine_not_installed: the run's engine is not installed on your computer; " +
       "its next run goes to a place that has it", facts: { type, code } };
   }
+  if (code === "rules_altered") {
+    return { words: "rules_altered: a file this run's rules or hooks are read from changed on " +
+      "your computer while it ran, so it was stopped; the rules there are files you, and an " +
+      "agent that can edit your files, can change", facts: { type, code } };
+  }
   if (code === "agent_missing") {
     return { words: "agent_missing: your computer holds no definition of this agent yet; its " +
       "files had not synced there", facts: { type, code } };
