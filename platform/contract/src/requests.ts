@@ -180,7 +180,12 @@ export interface DoorRequests {
     readonly name: string;
     readonly scopes: readonly unknown[];
   };
-  readonly devicePair: { readonly name: string; readonly os: string };
+  readonly devicePair: {
+    readonly name: string;
+    readonly os: string;
+    readonly helper_key?: string;
+    readonly replaces?: string;
+  };
   readonly devicePairAnswer: { readonly user_code: string; readonly approve: boolean };
   readonly deviceRevoke: { readonly device_id: string };
   readonly deviceReport: {
@@ -192,6 +197,7 @@ export interface DoorRequests {
     readonly hooks?: boolean;
     readonly parent_tier?: readonly unknown[];
     readonly install?: string;
+    readonly signed?: Readonly<Record<string, unknown>>;
   };
   readonly ownerErase: { readonly confirm: string };
   readonly erasureBegin: { readonly confirm: string };
@@ -424,6 +430,7 @@ export interface DoorAnswers {
     readonly state: string;
     readonly device_id?: string;
     readonly name?: string;
+    readonly replaced?: string;
   };
   readonly deviceRevoke: { readonly device_id: string; readonly revoked: boolean };
   readonly ownerErase: { readonly erasing: boolean };

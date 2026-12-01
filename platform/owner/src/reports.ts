@@ -81,8 +81,13 @@ export function signinRequest(r: Record<string, unknown>):
  * engines it reports signed in alone (a signed-in CLI is surely installed; no key run's), no
  * `hooks` is none carried, so such a device takes only what it surely can
  * (`device-shell.md` §12, owed until the stage serves no older doors).
+ *
+ * `helperSigned` says whether the report came signed by its device's protected-install helper
+ * (`devices.ts` `deviceReport`): only then is its `install` taken as it says. Any other report
+ * is `missing`, whatever it names, so it holds no tier (`device-root-install.md` §12).
  */
-export function deviceReportRequest(r: Record<string, unknown>): Required<DeviceReport> {
+export function deviceReportRequest(r: Record<string, unknown>, helperSigned: boolean):
+    Required<DeviceReport> {
   const { epoch, capacity, signins, runs } = r;
   if (!whole(epoch, 0) || !whole(capacity, 0, RUNS_CEILING)) {
     throw new Refusal("invalid", "a device's report names its check's epoch and its capacity, " +
@@ -108,8 +113,8 @@ export function deviceReportRequest(r: Record<string, unknown>): Required<Device
   const hooks = r["hooks"] ?? false;
   const parentTier = r["parent_tier"] ?? [];  // absent: none, as the doors before hand it
   // Absent: none, as a runner from before the protected install sends it.
-  const install = r["install"] ?? "missing";
-  if (typeof install !== "string" || !(INSTALL_STATES as readonly string[]).includes(install)) {
+  const stated = r["install"] ?? "missing";
+  if (typeof stated !== "string" || !(INSTALL_STATES as readonly string[]).includes(stated)) {
     throw new Refusal("invalid", "a device's report says where its protected install stands, " +
                       `one of ${INSTALL_STATES.join(", ")}`);
   }
@@ -121,7 +126,9 @@ export function deviceReportRequest(r: Record<string, unknown>): Required<Device
                       "each a CLI record's, and whether it carries a run's hooks");
   }
   // A device whose protected install is not proven holds no rule kind, whatever it says of
-  // its tier (`device-root-install.md` §6): the object fails safe on its own.
+  // its tier (`device-root-install.md` §6), and only its helper's signed word proves it
+  // (§12): the object fails safe on its own.
+  const install = helperSigned ? stated : "missing";
   return { epoch, capacity, signins: given, runs: held,
            installed: [...installed as string[]].sort(), hooks,
            parent_tier: install === "proven" ? [...parentTier as string[]].sort() : [],

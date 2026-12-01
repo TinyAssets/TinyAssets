@@ -229,6 +229,8 @@ export const NOT_EXPORTED: Readonly<Record<string, string>> = Object.freeze({
   connection_flows: "an OAuth connect in flight: its PKCE verifier and state",
   device_pairings: "a device's pairing in flight: its device code's hash, gone in 15 minutes, " +
     "and a restored owner pairs its devices again",
+  device_helpers: "a device's helper's public key, which a restore's fence makes moot: every " +
+    "device is revoked and pairs again, its helper claiming afresh",
   owner_sessions: "the owner's session hashes",
   socket_tickets: "single-use socket ticket hashes",
   run_grants: "a live run's grant and its secret's hash",

@@ -14,29 +14,29 @@ import { join } from "node:path";
 import { app, type BrowserWindow, dialog } from "electron";
 
 import { Owner } from "./account.ts";
-import { Pairing } from "./pairing.ts";
+import { Pairing, type Replacing } from "./pairing.ts";
 import { RunnerHost } from "./runner-host.ts";
 import { type DeviceStore, HelperStore, KeychainStore } from "./store.ts";
 import { openWindow, registerPageScheme } from "./window.ts";
 
 /**
  * Where this computer's device is kept (`store.ts`): the protected install's helper where one
- * runs, a device the keychain kept from before handed to it once and forgotten here; else the
- * keychain at `file`.
+ * runs; else the keychain at `file`. A device the keychain kept from before the helper is
+ * never handed to it (its key was where any process of the user's could copy it): the
+ * helper's own pairing replaces it, revoking that key, once the owner approves
+ * (`device-root-install.md` §12).
  */
-async function deviceStore(file: string): Promise<DeviceStore> {
+async function deviceStore(file: string):
+    Promise<{ store: DeviceStore; replacing: Replacing | null }> {
   const local = new KeychainStore(file);
   const helper = await HelperStore.connect();
   if (helper === null) {
-    return local;
+    return { store: local, replacing: null };
   }
-  if (await helper.open() === null && await local.can()) {
-    const kept = await local.open();
-    if (kept !== null && kept !== "unreadable" && await helper.keep(kept)) {
-      await local.forget();
-    }
-  }
-  return helper;
+  const kept = await helper.open() === null && await local.can() ? await local.open() : null;
+  return { store: helper,
+           replacing: kept === null || kept === "unreadable" ? null
+             : { device_id: kept.device_id, name: kept.name, forget: () => local.forget() } };
 }
 
 // A second launch focuses the first, so two never hold the same sign-in.
@@ -57,8 +57,9 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady()
     .then(async () => {
       const owner = await Owner.open(join(app.getPath("userData"), "signin.bin"));
-      const pairing = await Pairing.open(await deviceStore(join(app.getPath("userData"),
-                                                                "device.bin")), owner);
+      const { store, replacing } = await deviceStore(join(app.getPath("userData"),
+                                                          "device.bin"));
+      const pairing = await Pairing.open(store, owner, replacing);
       const host = new RunnerHost(pairing,
                                   join(import.meta.dirname, "..", "out", "device-runner.mjs"));
       app.on("will-quit", () => host.stop());

@@ -5,35 +5,101 @@
  * and the helper names its `env`, and none is built from `process.env`. The entry that starts
  * the installer clean (`install/installer.sh`) is the root trials' to show (`test/root.mjs`).
  */
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
 const DESKTOP = join(import.meta.dirname, "..");
 
-/** The sources that run as root: the installer and the helper, tests apart. */
-function rootSources(): Map<string, string> {
-  return new Map(["install", "helper"].flatMap((dir) => readdirSync(join(DESKTOP, dir))
-    .filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts"))
-    .map((name) => [`${dir}/${name}`, readFileSync(join(DESKTOP, dir, name), "utf8")] as const)));
+/**
+ * The sources that run as root under `base`: the installer and the helper, every folder down,
+ * tests apart.
+ */
+export function rootSources(base = DESKTOP): Map<string, string> {
+  return new Map(["install", "helper"].flatMap((dir) =>
+    readdirSync(join(base, dir), { recursive: true, encoding: "utf8" })
+      .filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts"))
+      .map((name) => [`${dir}/${name.split("\\").join("/")}`,
+                      readFileSync(join(base, dir, name), "utf8")] as const)));
 }
 
 /**
- * Its code alone: comments blanked, their lines kept, so a word in one is never counted. A `//`
- * opens a comment only at a line's start or after a space, so a URL's never hides code after it.
+ * `text` with its comments blanked and, unless `keepStrings`, its strings' text blanked too
+ * (a template's `${...}` stays code), every line kept: so a word in a comment or a message is
+ * never counted, and nothing in one hides the code after it.
  */
-const code = (text: string) => text
-  .replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, ""))
-  .replace(/(^|\s)\/\/.*$/gm, "$1");
+export function codeOf(text: string, keepStrings = false): string {
+  let out = "";
+  const quotes: string[] = [];  // the open strings, innermost last; "}" a template's `${`
+  for (let at = 0; at < text.length; at++) {
+    const c = text[at]!;
+    const next = text[at + 1];
+    const inString = quotes.length > 0 && quotes.at(-1) !== "}";
+    if (!inString && c === "/" && next === "/") {
+      const end = text.indexOf("\n", at);
+      at = (end < 0 ? text.length : end) - 1;
+      continue;
+    }
+    if (!inString && c === "/" && next === "*") {
+      const end = text.indexOf("*/", at + 2);
+      const comment = text.slice(at, end < 0 ? text.length : end + 2);
+      out += comment.replace(/[^\n]/g, "");
+      at += comment.length - 1;
+      continue;
+    }
+    if (inString) {
+      const quote = quotes.at(-1)!;
+      if (c === "\\") {
+        out += keepStrings ? c + (next ?? "") : "  ";
+        at++;
+      } else if (c === quote) {
+        quotes.pop();
+        out += c;
+      } else if (quote === "`" && c === "$" && next === "{") {
+        quotes.push("}");
+        out += "${";
+        at++;
+      } else {
+        out += keepStrings || c === "\n" ? c : " ";
+      }
+      continue;
+    }
+    if (c === '"' || c === "'" || c === "`") {
+      quotes.push(c);
+    } else if (c === "{" && quotes.length > 0) {
+      quotes.push("{");
+    } else if (c === "}" && (quotes.at(-1) === "}" || quotes.at(-1) === "{")) {
+      quotes.pop();
+    }
+    out += c;
+  }
+  return out;
+}
 
 /**
- * Each line of `text` that reads `process.env` outside `install/env.ts`, the one place that
- * picks from it by name: an `env` built from it anywhere else, spread or read, and passed by
- * any name (`{ env }` included), would carry the caller's environment to root.
+ * The members of `process` root-side code may use: none of them reads the environment. Any
+ * other use of `process` (its `env` by any spelling, `process["env"]`, a destructuring, an
+ * alias) is refused, as is `node:process` itself.
+ */
+const PROCESS_USES = Object.freeze(["arch", "argv", "exit", "exitCode", "getuid", "on", "once",
+                                    "pid", "platform"]);
+const PROCESS_USE = new RegExp(`^\\s*\\.\\s*(?:${PROCESS_USES.join("|")})\\b`);
+
+/**
+ * Each line of `text` that takes the caller's environment outside `install/env.ts`, the one
+ * place that picks from it by name: any `process` but its named members, or `node:process`.
+ * An `env` taken so, and passed by any name (`{ env }` included), would carry it to root.
  */
 export function envReads(text: string): number[] {
-  return code(text).split("\n").flatMap((line, at) => /process\.env/.test(line) ? [at + 1] : []);
+  const code = codeOf(text).split("\n");
+  const withStrings = codeOf(text, true).split("\n");
+  return code.flatMap((line, at) => {
+    const loose = [...line.matchAll(/\bprocess\b/g)]
+      .some((use) => !PROCESS_USE.test(line.slice(use.index + use[0].length)));
+    return loose || /["']node:process["']/.test(withStrings[at]!) ? [at + 1] : [];
+  });
 }
 
 /** A process start: `child_process`'s, by any of its names. */
@@ -77,12 +143,37 @@ describe("the processes the protected install starts as root", () => {
     expect(found).toEqual([]);
   });
 
+  it("read every folder down", () => {
+    const base = mkdtempSync(join(tmpdir(), "ta-root-sources-"));
+    try {
+      for (const path of ["install/a.ts", "install/deep/b.ts", "install/b.test.ts",
+                          "helper/c.ts"]) {
+        mkdirSync(join(base, path, ".."), { recursive: true });
+        writeFileSync(join(base, path), "");
+      }
+      expect([...rootSources(base).keys()].sort())
+        .toEqual(["helper/c.ts", "install/a.ts", "install/deep/b.ts"]);
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
   it("see each unfit form", () => {
     // The shorthand passes its start, so the read that built it is what fails.
     const shorthand = 'const env = { ...process.env, A: "1" };\nspawnSync("npm", ci, { env });';
     expect(unfitStarts(shorthand)).toEqual([]);
     expect(envReads(shorthand)).toEqual([1]);
     expect(envReads('const uid = process.env["SUDO_UID"];')).toEqual([1]);
+    // Every other way to the environment (review 6122042279).
+    expect(envReads('const { env } = process;\nspawnSync("npm", ci, { env });')).toEqual([1]);
+    expect(envReads('import { env } from "node:process";')).toEqual([1]);
+    expect(envReads('const env = process["env"];')).toEqual([1]);
+    expect(envReads("const p = process;\nconst env = p.env;")).toEqual([1]);
+    expect(envReads("const env = globalThis.process.env;")).toEqual([1]);
+    expect(envReads("const env = `${process.env.HOME}`;")).toEqual([1]);
+    // Its named members, and a word in a message, are not the environment.
+    expect(envReads('process.exit(1);\nif (process.getuid?.() !== 0) {}\n' +
+                    'throw new Error("a process of the user\'s, `process` too");')).toEqual([]);
     expect(envReads("// never process.env\n/* nor process.env */")).toEqual([]);
     expect(envReads('/* one\n two */ fetch("https://x"); const e = process.env;')).toEqual([2]);
     expect(unfitStarts('spawnSync("tar", ["-x"], { stdio: "inherit" });')).toHaveLength(1);

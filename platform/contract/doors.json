@@ -880,7 +880,7 @@
       "args": {
         "refused": "invalid device request",
         "required": { "name": { "type": "string" }, "os": { "type": "string" } },
-        "optional": {}
+        "optional": { "helper_key": { "type": "string" }, "replaces": { "type": "string" } }
       },
       "answer": {
         "required": {
@@ -910,7 +910,8 @@
       "door": "devicePairClaim", "class": null, "capability": null, "args": "loose",
       "answer": {
         "required": { "state": { "type": "string" } },
-        "optional": { "device_id": { "type": "string" }, "name": { "type": "string" } }
+        "optional": { "device_id": { "type": "string" }, "name": { "type": "string" },
+                      "replaced": { "type": "string" } }
       }
     },
     {
@@ -935,7 +936,7 @@
         "optional": {
           "installed": { "type": "array" }, "hooks": { "type": "boolean" },
           "parent_tier": { "type": "array" },
-          "install": { "type": "string" }
+          "install": { "type": "string" }, "signed": { "type": "object" }
         }
       }
     },

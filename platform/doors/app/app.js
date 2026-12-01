@@ -1255,6 +1255,12 @@ async function devices(arg = null) {
              w`A computer calling itself `, h("b", {}, p.name), [w` (${SYSTEMS[p.os] ?? p.os}) `,
                w`shows the code `], h("code", {}, p.user_code), w` `,
              h("small", {}, w`asked ${when(p.created_at)}`), w` `,
+             // A pairing its protected copy's helper asked, and the one it replaces
+             // (`device-root-install.md` §12).
+             p.helper ? h("p", {}, [w`This is its protected copy of TinyAssets.`,
+               p.replaces === null ? null : [w` It replaces ${p.replaces}, whose key a program `,
+                 w`on that computer could have copied; that key stops working when you pair `,
+                 w`this.`]]) : null,
              action(w`Pair it`, async () => {
                await call("devices/answer", { user_code: p.user_code, approve: true });
                say(w`Paired ${p.name}. It connects in a few seconds.`);

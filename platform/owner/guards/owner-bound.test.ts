@@ -726,11 +726,15 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
     // The paired devices: each its key's id, name, system and times.
     devices: { rows: MAX_DEVICES, bytes: ROW + 16 + 4 * KEY_NAME_MAX + 7 + 3 * 9,
                by: "MAX_DEVICES, each its key's id, name, system and three times" },
-    // The pairings in flight: each its code's hash, user code, name, system, answer and times.
+    // The devices' helpers: one a device at most, its key id and the helper's public key.
+    device_helpers: { rows: MAX_DEVICES, bytes: ROW + 16 + 43,
+                      by: "MAX_DEVICES, each its key id and its helper's public key" },
+    // The pairings in flight: each its code's hash, user code, name, system, answer and times,
+    // the helper's key that asked, and the device it replaces.
     device_pairings: { rows: MAX_PAIRINGS,
-                       bytes: ROW + 64 + 8 + 4 * KEY_NAME_MAX + 7 + 8 + 4 * 9,
+                       bytes: ROW + 64 + 8 + 4 * KEY_NAME_MAX + 7 + 8 + 4 * 9 + 43 + 16,
                        by: "MAX_PAIRINGS, each its code's hash, user code, name, system, " +
-                         "answer and times",
+                         "answer and times, its helper's key and the device it replaces",
                        indexes: { sqlite_autoindex_device_pairings_2: key(8) } },
     // The inbound bindings: each its route, agent, owner-held proof and secret.
     inbound_bindings: { rows: MAX_BINDINGS,

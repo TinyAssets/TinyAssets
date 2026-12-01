@@ -11,7 +11,7 @@
 // pins, and its Chromium must be installed (`npx playwright install chromium`, or the host's
 // PLAYWRIGHT_BROWSERS_PATH): with either missing the run fails, never skips.
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 
@@ -20,6 +20,8 @@ import { chromium } from "playwright";
 import { installed } from "../../ci/deps.ts";
 import { EGRESS_HOST, EGRESS_ORIGIN } from "../../contract/src/egress.ts";
 import { CANARY_ONLY, MAINTENANCE } from "../../contract/src/control.ts";
+import { claimMessage } from "../../contract/src/device.ts";
+import { heldTokenHash } from "../../contract/src/routing-mac.ts";
 import { HOST, ORIGIN, waitingPage } from "../../contract/src/identity.ts";
 import { unportable } from "../../contract/src/paths.ts";
 import { ERASED_SIGN_IN, STALE_SIGN_IN } from "../../contract/src/signin.ts";
@@ -955,6 +957,52 @@ test("every card waiting on the owner is on Home, and its page, where a refusal,
   await page.goto(waitingPage(held.card_id));
   await page.getByText(/^This is not waiting for your answer any more/).waitFor();
   assert.equal(await page.getByRole("button", { name: "Allow once" }).count(), 0);
+});
+
+test("a protected copy's pairing says so and what it replaces, and its claim removes that " +
+     "computer", { timeout: 60_000 }, async () => {
+  /** A device code's poll, with a proof if any. */
+  const poll = async (code, proof) => {
+    const answer = await mf.dispatchFetch(`${ORIGIN}/device/token`, { method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ device_code: code, ...proof === undefined ? {} : { proof } }) });
+    return { status: answer.status, body: await answer.json() };
+  };
+  /** Approve a pairing on the owner's devices screen, by the link the desktop app opens. */
+  const approve = async (asked) => {
+    await page.goto(new URL(asked.verification_uri_complete).href);
+    const row = page.locator("li", { hasText: asked.user_code });
+    await row.getByText(/^This is the code from the link you opened/).waitFor();
+    return row;
+  };
+  // The computer as the app paired it before its protected copy.
+  const before = (await bare("devices/pair", { name: "Laptop", os: "linux" })).body;
+  await (await approve(before)).getByRole("button", { name: "Pair it" }).click();
+  await page.locator(".message.good", { hasText: "Paired Laptop." }).waitFor();
+  const old = (await poll(before.device_code)).body;
+  // Its protected copy's helper: its own key, the pairing naming it and the computer it replaces.
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  const helperKey = publicKey.export({ format: "jwk" }).x;
+  const asked = await bare("devices/pair", { name: "Laptop", os: "linux",
+                                             helper_key: helperKey, replaces: old.device_id });
+  assert.equal(asked.status, 200, JSON.stringify(asked.body));
+  const row = await approve(asked.body);
+  assert.match(await row.innerText(), new RegExp("This is its protected copy of TinyAssets\\. It " +
+    "replaces Laptop, whose key a program on that computer could have copied; that key stops " +
+    "working when you pair this\\."));
+  await row.getByRole("button", { name: "Pair it" }).click();
+  await page.locator(".message.good", { hasText: "Paired Laptop." }).waitFor();
+  const proof = sign(null, Buffer.from(claimMessage(heldTokenHash(asked.body.device_code))),
+                     privateKey).toString("base64url");
+  const claimed = await poll(asked.body.device_code, proof);
+  assert.equal(claimed.status, 200, JSON.stringify(claimed.body));
+  await page.goto(`${ORIGIN}/app#devices`);
+  const listed = page.locator("li", { hasText: "Laptop" });
+  await listed.getByText("not seen yet").waitFor();
+  assert.equal(await listed.count(), 1);
+  await listed.getByRole("button", { name: "Remove" }).click();
+  await listed.getByRole("button", { name: "Remove it" }).click();
+  await page.getByText("No computer is paired.").waitFor();
 });
 
 // -- Attacks on the app, kept as tests -----------------------------------------------------

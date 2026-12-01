@@ -187,6 +187,69 @@ export const INSTALL_STATES = Object.freeze(
   ["proven", "missing", "tampered", "unprotected"] as const);
 export type InstallState = (typeof INSTALL_STATES)[number];
 
+// -- The helper's identity (`docs/decisions/untangle-2026-11/device-root-install.md` §12) ----
+
+/**
+ * The protected install's helper's own Ed25519 key, made inside it at its first start and
+ * never leaving root: its public half, the 32 raw bytes in base64url. A pairing names it
+ * (`helper_key`), the helper proves it at the claim, and signs each report with it, so the
+ * owner trusts `install` and `parent_tier` only from the helper, never from a bearer key some
+ * earlier process of the user's could have copied.
+ */
+export const HELPER_KEY = /^[A-Za-z0-9_-]{43}$/;
+/** An Ed25519 signature, its 64 bytes in base64url. */
+export const HELPER_SIGNATURE = /^[A-Za-z0-9_-]{86}$/;
+/** The header a helper's report carries its signature in. */
+export const REPORT_SIGNATURE_HEADER = "X-TA-Report-Signature";
+
+/**
+ * What the helper signs to claim a pairing: the hash the owner's object keeps of its device
+ * code (`routing-mac.ts` `heldTokenHash`), so only the holder of the pairing's key claims it,
+ * and the proof names the pairing the object checks it against, whatever hands it on.
+ */
+export function claimMessage(codeHash: string): string {
+  return `ta-device-claim\n${codeHash}`;
+}
+
+/**
+ * What the helper signs of a report: the device, the check it answers (`epoch`, so a report
+ * answers no later check), and its body's SHA-256 (hex, the body's bytes as sent).
+ */
+export function reportMessage(device: string, epoch: number, bodySha256: string): string {
+  return `ta-device-report\n${device}\n${epoch}\n${bodySha256}`;
+}
+
+/** `text` in base64url's bytes; null when it is not base64url. */
+function bytesOf(text: string): Uint8Array | null {
+  if (!/^[A-Za-z0-9_-]*$/.test(text)) {
+    return null;
+  }
+  const binary = atob(text.replace(/-/g, "+").replace(/_/g, "/")
+    .padEnd(Math.ceil(text.length / 4) * 4, "="));
+  return Uint8Array.from(binary, (char) => char.charCodeAt(0));
+}
+
+/**
+ * Whether `signature` is the helper key `key`'s over `message` (Ed25519, WebCrypto's in the
+ * Workers and in Node alike). Any malformed part is false.
+ */
+export async function helperSigned(key: string, message: string, signature: string):
+    Promise<boolean> {
+  const raw = HELPER_KEY.test(key) ? bytesOf(key) : null;
+  const sig = HELPER_SIGNATURE.test(signature) ? bytesOf(signature) : null;
+  if (raw === null || raw.length !== 32 || sig === null || sig.length !== 64) {
+    return false;
+  }
+  try {
+    const imported = await crypto.subtle.importKey("raw", raw, { name: "Ed25519" }, false,
+                                                   ["verify"]);
+    return await crypto.subtle.verify({ name: "Ed25519" }, imported, sig,
+                                      new TextEncoder().encode(message));
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Asks the device for its report, sent at each attach after `attached`: `epoch` is the lease
  * counter as it stood, which the report names back, so it settles only the runs launched

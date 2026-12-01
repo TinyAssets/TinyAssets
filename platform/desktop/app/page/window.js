@@ -146,6 +146,17 @@ function computer({ device }, signedIn) {
           : h("p", { class: "muted" }, "Checking that this computer is this account's."));
   }
   const said = device.said === null ? null : h("p", { class: "bad", role: "alert" }, device.said);
+  // A pairing from before the protected install, which only a pairing of its helper's own
+  // replaces (`device-root-install.md` §12): until the owner approves, this computer is idle.
+  if (device.replacing !== null) {
+    return h("section", {}, title, said,
+      h("p", {}, `TinyAssets' protected copy is installed here. Move this computer's pairing ` +
+        `(${device.replacing}) to it: approve it in TinyAssets, in the page your browser ` +
+        "opens. Its earlier key, which a program here could have copied, stops working when " +
+        "you approve. Until then this computer takes no runs."),
+      signedIn ? act("Move it to the protected copy", () => window.tinyassets.pair())
+        : h("p", { class: "muted" }, "Sign in to move this computer to its protected copy."));
+  }
   if (!signedIn) {
     return said === null ? null : h("section", {}, title, said);
   }

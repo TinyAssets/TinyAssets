@@ -25,6 +25,13 @@
  * - **The report** (`DEVICE_REPORT_PATH`), the device's answer to its attach's `signin-check`:
  *   its key the bearer, as the socket's, its body bounded here and held to its parts' bounds
  *   by the object (`deviceReport`). What a device reports goes up over HTTPS, never its link.
+ *   A protected install's helper signs it (`REPORT_SIGNATURE_HEADER`): its signature and the
+ *   body's SHA-256, taken here over the text as sent, go to the object as `signed`, which
+ *   checks it against the helper's key (`device-root-install.md` §12).
+ * - **A helper's pairing** names the helper's public key, and the device it replaces, if any;
+ *   its poll carries the helper's proof over the pairing's code hash, which the object checks
+ *   before it hands out a key. A claim that replaces a device has its key's directory entry
+ *   deleted here, as a revoke's.
  * - **Revoke** (`devices/revoke`): the object first (`deviceRevoke`: the row gone, its runs
  *   settled `unknown`, its socket closed), then the key's directory entry.
  *
@@ -32,6 +39,7 @@
  */
 import {
   DEVICE_CLOSE, DEVICE_REPORT_MAX, DEVICE_REPORT_PATH, DEVICE_TOKEN_PATH,
+  REPORT_SIGNATURE_HEADER,
 } from "../../contract/src/device";
 import { HEX16 } from "../../contract/src/ids";
 import { sha256Hex } from "../../contract/src/digest";
@@ -46,7 +54,7 @@ import { APP_PATH } from "./config";
 import { ownerRead } from "./control";
 import { deleteKey, putKey } from "./directory";
 import type { DoorsEnv } from "./env";
-import { jsonObject } from "./kit";
+import { boundedText, jsonObject, parsedObject } from "./kit";
 
 /** Where the owner answers a pairing: the owner app's devices screen. */
 export const DEVICES_PAGE = `${ORIGIN}${APP_PATH}#devices`;
@@ -83,14 +91,22 @@ async function report(request: Request, env: DoorsEnv): Promise<Response> {
   if (key === null) {
     return Response.json({ error: "no paired device has this key" }, { status: 401 });
   }
-  const body = await jsonObject(request, DEVICE_REPORT_MAX);
+  const text = await boundedText(request, DEVICE_REPORT_MAX);
+  const body = parsedObject(text);
   if (body instanceof Response) {
     return body;
   }
+  // `signed` is the doors' word alone: a body naming it is refused.
+  if (Object.hasOwn(body, "signed")) {
+    return Response.json({ error: "a device's report names no signed field" }, { status: 400 });
+  }
+  const signature = request.headers.get(REPORT_SIGNATURE_HEADER);
+  const report = signature === null ? body
+    : { ...body, signed: { signature, body_sha256: sha256Hex(text!) } };
   const bound = bindDevice(env, key.keyId, key.entry);
   try {
     await ownerRead(env, bound.binding.owner);
-    return Response.json(await bound.stub.deviceReport(bound.binding, body),
+    return Response.json(await bound.stub.deviceReport(bound.binding, report),
                          { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     const refusal = refusalOf(error);
@@ -117,7 +133,9 @@ async function poll(request: Request, env: DoorsEnv): Promise<Response> {
   } catch {
     return oauthError("invalid_request");
   }
-  if (body instanceof Response || Object.keys(body).join() !== "device_code") {
+  // A helper's poll adds its proof over the pairing's code hash (`claimMessage`).
+  const keys = body instanceof Response ? "" : Object.keys(body).sort().join();
+  if (body instanceof Response || (keys !== "device_code" && keys !== "device_code,proof")) {
     return oauthError("invalid_request");
   }
   const code = pairCode(env, body["device_code"]);
@@ -130,12 +148,18 @@ async function poll(request: Request, env: DoorsEnv): Promise<Response> {
   try {
     await ownerRead(env, code.owner);
     const key = newKey();
-    const claimed = await code.stub.devicePairClaim({ code: code.hash, key_id: key.keyId });
+    const proof = body["proof"];
+    const claimed = await code.stub.devicePairClaim({
+      code: code.hash, key_id: key.keyId, ...proof === undefined ? {} : { proof } });
     if (claimed.state !== "paired") {
       return oauthError(claimed.state);
     }
     await putKey(env, key.keyId, { o: code.owner, h: sha256Hex(key.secret),
                                    c: Math.floor(Date.now() / 1000) });
+    // The device it replaced is revoked at the object: its key opens nothing from here on.
+    if (claimed.replaced !== undefined) {
+      await deleteKey(env, claimed.replaced);
+    }
     return Response.json({ device_key: key.key, device_id: claimed.device_id,
                            name: claimed.name }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
@@ -199,8 +223,12 @@ function closedSocket([code, reason]: readonly [number, string]): Response {
 
 /** A pairing asked for by the desktop app, with where the owner answers it. */
 export async function pairDevice({ binding, stub }: Bound, request: unknown) {
-  const { name, os } = (request ?? {}) as { name?: unknown; os?: unknown };
-  const asked = await stub.devicePair(binding, { name: name as string, os: os as string });
+  const { name, os, helper_key: helperKey, replaces } = (request ?? {}) as {
+    name?: unknown; os?: unknown; helper_key?: unknown; replaces?: unknown };
+  const asked = await stub.devicePair(binding, {
+    name: name as string, os: os as string,
+    ...helperKey === undefined ? {} : { helper_key: helperKey as string },
+    ...replaces === undefined ? {} : { replaces: replaces as string } });
   return { device_code: asked.device_code, user_code: asked.user_code,
            verification_uri: DEVICES_PAGE,
            verification_uri_complete: `${DEVICES_PAGE}/${encodeURIComponent(asked.user_code)}`,

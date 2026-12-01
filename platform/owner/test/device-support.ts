@@ -7,7 +7,10 @@ import { env } from "cloudflare:workers";
 import { expect } from "vitest";
 
 import { until } from "../../ci/workerd";
-import { DEVICE_SOCKET_URL, type DeviceReport } from "../../contract/src/device";
+import {
+  claimMessage, DEVICE_SOCKET_URL, type DeviceReport, reportMessage,
+} from "../../contract/src/device";
+import { sha256Hex } from "../../contract/src/digest";
 import { randomHex } from "../../contract/src/ids";
 import { verifyToken } from "../../contract/src/routing-mac";
 import { BINDING_HEADER } from "../../contract/src/socket-shape";
@@ -32,17 +35,68 @@ export interface Link {
   readonly check: number;
 }
 
-/** A device paired in the object: asked, approved in the owner's session, claimed. */
-export async function paired(r: Gated, name = "Desk"): Promise<string> {
-  const asked = await r.stub.devicePair(r.bind(), { name, os: "linux" });
+/** A protected install's helper as a test holds it: its Ed25519 key, the public half sent. */
+export interface Helper {
+  readonly key: string;
+  sign(message: string): Promise<string>;
+}
+
+/** Bytes in base64url, as the helper's keys and signatures are sent. */
+function base64url(bytes: ArrayBuffer): string {
+  return btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, "-")
+    .replace(/\//g, "_").replace(/=+$/, "");
+}
+
+/** A fresh helper: its keypair made here, as the helper makes its own at its first start. */
+export async function helper(): Promise<Helper> {
+  const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, true,
+                                               ["sign", "verify"]) as CryptoKeyPair;
+  return {
+    key: base64url(await crypto.subtle.exportKey("raw", pair.publicKey) as ArrayBuffer),
+    sign: async (message) => base64url(await crypto.subtle.sign(
+      { name: "Ed25519" }, pair.privateKey, new TextEncoder().encode(message))),
+  };
+}
+
+/** Each device's helper, by its id: the key its reports are signed with (`report`). */
+const helpers = new Map<string, Helper>();
+
+/**
+ * A device paired in the object: asked, approved in the owner's session, claimed. By its own
+ * helper, unless `app`: its key in the pairing, its proof at the claim, its reports signed.
+ */
+export async function paired(r: Gated, name = "Desk", app = false): Promise<string> {
+  const held = app ? null : await helper();
+  const asked = await r.stub.devicePair(r.bind(), {
+    name, os: "linux", ...held === null ? {} : { helper_key: held.key } });
   const code = verifyToken(env.ROUTING_KEYRING, "pair", asked.device_code)!.hash;
   const key = randomHex(8);
   await r.stub.devicePairAnswer(r.bind({ session: (await r.stub.sessionOpen(
     r.bind({ authenticated_at: signedIn() }))).session }),
                                 { user_code: asked.user_code, approve: true });
-  expect(await r.stub.devicePairClaim({ code, key_id: key }))
-    .toMatchObject({ state: "paired", device_id: key });
+  expect(await r.stub.devicePairClaim({
+    code, key_id: key,
+    ...held === null ? {} : { proof: await held.sign(claimMessage(code)) },
+  })).toMatchObject({ state: "paired", device_id: key });
+  if (held !== null) {
+    helpers.set(key, held);
+  }
   return key;
+}
+
+/**
+ * `body` as the doors hand the object a device's report: with its helper's signature and the
+ * body's digest (`signed`) when its device is helper-held.
+ */
+export async function signedReport(device: string, body: Record<string, unknown>):
+    Promise<Record<string, unknown>> {
+  const held = helpers.get(device);
+  if (held === undefined) {
+    return body;
+  }
+  const digest = sha256Hex(JSON.stringify(body));
+  return { ...body, signed: { body_sha256: digest, signature: await held.sign(
+    reportMessage(device, body["epoch"] as number, digest)) } };
 }
 
 /** The device's key's binding, as the binder makes it. */
@@ -70,8 +124,8 @@ export async function attach(r: Gated, device: string): Promise<Link> {
  * and hooks carried, from a proven protected install (a device that takes any run), and
  * `runs` it holds.
  */
-export function report(r: Gated, device: string, link: Link,
-                extra: Partial<DeviceReport> = {}, before = false) {
+export async function report(r: Gated, device: string, link: Link,
+                             extra: Partial<DeviceReport> = {}, before = false) {
   const body = {
     epoch: link.check, capacity: 4, runs: [],
     signins: [{ engine: "claude-code", signed_in: true }],
@@ -79,7 +133,8 @@ export function report(r: Gated, device: string, link: Link,
     install: "proven" as const, ...extra };
   // A runner from before the protected install names none.
   const { install: _, ...bare } = body;
-  return r.stub.deviceReport(keyed(r, device), before ? bare : body);
+  const sent = await signedReport(device, before ? bare : body);
+  return r.stub.deviceReport(keyed(r, device), sent as unknown as DeviceReport);
 }
 
 /**

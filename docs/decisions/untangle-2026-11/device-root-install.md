@@ -437,6 +437,36 @@ can't tell it from the helper's (§7 said the helper *signs* the report).
 - **Size:** the object and doors parts are one PR of their own (`untangle/device-helper-identity`),
   ahead of the helper's side, so it lands with the doors ready.
 
+**§12, as built** (`untangle/device-helper-identity`):
+- **One PR, both sides.** The object, the doors and the helper landed together: the root
+  trials drive the real helper's claim and signed report against stand-in doors, and the
+  owner's and doors' tests drive the real object, so neither side waits on the other.
+- **The key lives in its own table, not a column.** Migration 42 makes `device_helpers`
+  (`key_id`, `helper_key`), unexported, and adds `helper_key` and `replaces` to
+  `device_pairings`, unexported too. So it names no exported table: no trigger is re-made, the
+  export's shape is unchanged, and a generation from schema 41 still comes forward
+  (`FORWARD` 42 is null). A restore revokes every device anyway, so a helper's key needs no
+  export.
+- **The proof is over the pairing's own hash.** The helper signs `claimMessage` over the hash
+  the object keeps of the device code (`routing-mac.ts` `heldTokenHash`), not over a digest
+  the doors compute and hand on. So the object checks the proof against its own pairing row,
+  and nothing between the helper and the object can point a proof at another pairing.
+- **The report's signature:** the doors read the body's text, hash it, and hand the object
+  `signed` (`signature`, `body_sha256`), refusing a body that names `signed` itself. The
+  object checks it before its write unit, since WebCrypto is async, then holds the device's
+  key in the unit to the one it checked.
+  - A helper-held device's report is refused unsigned, or signed by another key or for
+    another check.
+  - An app-held device's report is taken as `missing`.
+- **The owner is told** (`device_not_protected`, a `state` notice by the device's name) while
+  an app-held device reports. It is let go when that device is replaced or revoked.
+- **The app** asks the pairing with the helper's key, hands the helper the device code
+  (`claim`; the old `pair` request is gone), and shows a keychain device from before as the
+  pairing the next one replaces: "Move it to the protected copy". Until the owner approves,
+  that computer takes no runs. Once the claim lands, the keychain's copy is forgotten.
+- **Carried from #5897's round 7:** the root-env guard fails any environment taken from
+  `process` or `node:process` in any form, and reads `install/` and `helper/` recursively.
+
 ### 13. The installer's trust root
 
 **The fault.** Root installs what it finds in the user's app copy (the bundles, the records

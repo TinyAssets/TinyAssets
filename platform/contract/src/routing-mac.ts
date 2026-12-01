@@ -83,6 +83,16 @@ export function tokenHash(secret: string): string {
 }
 
 /**
+ * The hash a token's issuer keeps of it (`tokenHash` of its secret), read by its holder from
+ * the token alone, its MAC unchecked (the holder has no key to check it): what a device's
+ * helper signs to claim its pairing (`device.ts` `claimMessage`). Null for no token's shape.
+ */
+export function heldTokenHash(token: string): string | null {
+  const secret = TOKEN.exec(token)?.[3];
+  return secret === undefined ? null : tokenHash(secret);
+}
+
+/**
  * A fresh `kind` token for `owner` under the ring's active kid, good until `expires` (Unix
  * seconds; `LEASE_LIVED` for a lease's token, which its lease's life bounds), and the hash
  * of its secret, the only part of it the owner's object keeps.

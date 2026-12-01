@@ -2,9 +2,15 @@
  * The device's privileged helper (`docs/decisions/untangle-2026-11/device-root-install.md`
  * §7): a root service that speaks for the device, so no process of the user's can.
  *
- * - **It holds each user's device key**, in a root-only file under its state folder
- *   (`<state>/users/<uid>/device.json`, 0600 in a 0700 folder), and handed to no process of
- *   the user's: not the app, not the runner.
+ * - **It has a key of its own** (`device-root-install.md` §12): an Ed25519 keypair made at its
+ *   first start, its private half root-only (`<state>/identity.pem`, 0600 in a 0700 folder),
+ *   its public half answered in `status`. The app's pairing names it; the helper claims the
+ *   pairing itself with its proof (`claimMessage`), and signs each report it sends
+ *   (`reportMessage`), so the owner trusts `install` and `parent_tier` from it alone, never
+ *   from a key some earlier process of the user's could have copied.
+ * - **It holds each user's device key**, claimed by itself, in a root-only file under its
+ *   state folder (`<state>/users/<uid>/device.json`, 0600 in a 0700 folder), and handed to no
+ *   process of the user's: not the app, not the runner.
  * - **It starts each user's runner from the install**, as that user, only once the install is
  *   proven at that start (`install/proof.ts`): an install that is missing, tampered or
  *   unprotected starts no runner and makes no call with the key, so a process of the user's
@@ -20,11 +26,14 @@
  *   anything but the proven runner.
  *
  * Its requests, one JSON object a line, each answered by one with the same `id`:
- * `status`; `pair` (the device the app was handed, kept); `forget`; `run` (this connection is
- * the user's session: their runner runs while it stays open); `reattach`.
+ * `status`; `claim` (the device code of a pairing the app asked with this helper's key, which
+ * the helper polls itself until it is answered); `forget`; `run` (this connection is the user's
+ * session: their runner runs while it stays open); `reattach`.
  */
 import { Buffer } from "node:buffer";
 import { type ChildProcess, spawn } from "node:child_process";
+import { createPrivateKey, createPublicKey, generateKeyPairSync, type KeyObject, sign }
+  from "node:crypto";
 import {
   chmodSync, chownSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync,
   writeFileSync,
@@ -32,9 +41,14 @@ import {
 import { createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
 
-import { DEVICE_REPORT_PATH, type InstallState } from "../../contract/src/device.ts";
+import {
+  claimMessage, DEVICE_REPORT_PATH, DEVICE_TOKEN_PATH, type InstallState, PAIR_INTERVAL_S,
+  PAIR_S, PAIR_STATES, REPORT_SIGNATURE_HEADER, reportMessage, SLOW_DOWN_S,
+} from "../../contract/src/device.ts";
+import { sha256Hex } from "../../contract/src/digest.ts";
 import { EGRESS_ORIGIN, egressDoor } from "../../contract/src/egress.ts";
 import { ORIGIN } from "../../contract/src/identity.ts";
+import { heldTokenHash } from "../../contract/src/routing-mac.ts";
 import { type Served, served } from "../../sources/src/served.ts";
 import { engineBin } from "../../sandbox/runner/core/layout.ts";
 
@@ -79,6 +93,8 @@ export interface HelperOptions {
 
 /** What a client is told: never the key. */
 export interface HelperStatus {
+  /** This helper's own public key, which a pairing it will claim names (`helper_key`). */
+  readonly helper_key: string;
   readonly install: Proof;
   readonly paired: Omit<HeldDevice, "device_key"> | null;
   readonly runner: boolean;
@@ -94,9 +110,27 @@ interface User {
   /** The runner's link, which the helper holds, and where it stands for the app. */
   deviceLink: Link | null;
   link: unknown;
+  /** Whether a claim of theirs is under way: one at a time. */
+  claiming: boolean;
 }
 
 const DEVICE_FILE = "device.json";
+/** This helper's own key's file, under its state (`identity`). */
+const IDENTITY_FILE = "identity.pem";
+
+/** A client's request, as it comes: each field checked where it is read. */
+interface Ask {
+  readonly id?: unknown;
+  readonly op?: unknown;
+  readonly device_code?: unknown;
+  readonly interval?: unknown;
+  readonly expires_in?: unknown;
+}
+
+/** Whether `value` is a whole number of seconds, 1 or more. */
+function whole(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 1;
+}
 
 /** Whether `value` is a device as pairing hands one. */
 function heldDevice(value: unknown): value is HeldDevice {
@@ -165,8 +199,42 @@ export class Helper {
     return existsSync(users) ? readdirSync(users).map(Number).filter(Number.isInteger) : [];
   }
 
+  /** This helper's own key, made at its first start and kept root-only (`identity`). */
+  #identity: KeyObject | null = null;
+
+  /**
+   * This helper's own Ed25519 key: read from `<state>/identity.pem`, or made there, 0600 in a
+   * 0700 folder, at its first start. It never leaves root.
+   */
+  identity(): KeyObject {
+    if (this.#identity === null) {
+      const file = join(this.#o.state, IDENTITY_FILE);
+      mkdirSync(this.#o.state, { recursive: true, mode: 0o700 });
+      chmodSync(this.#o.state, 0o700);
+      if (!existsSync(file)) {
+        const made = generateKeyPairSync("ed25519").privateKey;
+        writeFileSync(`${file}.next`, made.export({ type: "pkcs8", format: "pem" }),
+                      { mode: 0o600 });
+        renameSync(`${file}.next`, file);
+      }
+      this.#identity = createPrivateKey(readFileSync(file));
+    }
+    return this.#identity;
+  }
+
+  /** This helper's public key, as a pairing names it: its 32 bytes in base64url. */
+  helperKey(): string {
+    return createPublicKey(this.identity()).export({ format: "jwk" }).x!;
+  }
+
+  /** `message` signed by this helper's key, in base64url. */
+  #sign(message: string): string {
+    return sign(null, Buffer.from(message), this.identity()).toString("base64url");
+  }
+
   /** Each registered user served at their own socket. */
   async listen(): Promise<void> {
+    this.identity();
     mkdirSync(this.#o.run, { recursive: true, mode: 0o755 });
     chmodSync(this.#o.run, 0o755);
     for (const uid of this.registered()) {
@@ -228,7 +296,7 @@ export class Helper {
     chownSync(path, account.uid, account.gid);
     chmodSync(path, 0o600);
     this.#users.set(account.uid, { account, server, runner: null, session: null,
-                                   deviceLink: null, link: null });
+                                   deviceLink: null, link: null, claiming: false });
   }
 
   #client(uid: number, socket: Socket): void {
@@ -239,15 +307,19 @@ export class Helper {
       for (let at = buffered.indexOf("\n"); at >= 0; at = buffered.indexOf("\n")) {
         const line = buffered.slice(0, at);
         buffered = buffered.slice(at + 1);
-        let ask: { id?: unknown; op?: unknown; device?: unknown };
+        let ask: Ask;
         try {
-          ask = JSON.parse(line) as typeof ask;
+          ask = JSON.parse(line) as Ask;
         } catch {
           socket.destroy();
           return;
         }
-        const answer = this.#answer(uid, socket, ask);
-        socket.write(`${JSON.stringify({ id: ask.id ?? null, ...answer })}\n`);
+        // A claim is answered once its pairing is: the rest at once.
+        void Promise.resolve(this.#answer(uid, socket, ask)).then((answer) => {
+          if (!socket.destroyed) {
+            socket.write(`${JSON.stringify({ id: ask.id ?? null, ...answer })}\n`);
+          }
+        });
       }
     });
     socket.on("close", () => {
@@ -260,23 +332,14 @@ export class Helper {
     socket.on("error", () => socket.destroy());
   }
 
-  #answer(uid: number, socket: Socket, ask: { op?: unknown; device?: unknown }):
-      Record<string, unknown> {
+  #answer(uid: number, socket: Socket, ask: Ask):
+      Record<string, unknown> | Promise<Record<string, unknown>> {
     const user = this.#users.get(uid)!;
     switch (ask.op) {
       case "status":
         return { ok: true, status: this.status(uid) };
-      case "pair": {
-        if (!heldDevice(ask.device)) {
-          return { ok: false, said: "a pairing names its device's key, id, name and claim" };
-        }
-        this.#keep(user.account, ask.device);
-        if (user.session !== null) {
-          this.#stop(user);
-          this.#start(user);
-        }
-        return { ok: true };
-      }
+      case "claim":
+        return this.#claim(user, ask);
       case "forget":
         this.#stop(user);
         rmSync(this.#deviceFile(uid), { force: true });
@@ -294,11 +357,70 @@ export class Helper {
     }
   }
 
+  /**
+   * The pairing of `ask.device_code`, which the app asked with this helper's key, claimed by
+   * the helper itself: polled at its interval (RFC 8628 §3.5, slower at each `slow_down`, twice
+   * as slow at a poll that fails), each poll with its proof over the pairing's code hash, until
+   * it is answered. Its key is kept here alone; the client is told the device, or why not.
+   */
+  async #claim(user: User, ask: Ask): Promise<Record<string, unknown>> {
+    const code = typeof ask.device_code === "string" ? ask.device_code : "";
+    const hash = heldTokenHash(code);
+    if (hash === null) {
+      return { ok: false, said: "a claim names its pairing's device code" };
+    }
+    if (user.claiming) {
+      return { ok: false, said: "a claim is under way already" };
+    }
+    user.claiming = true;
+    try {
+      const body = JSON.stringify({ device_code: code, proof: this.#sign(claimMessage(hash)) });
+      let interval = whole(ask.interval) ? Math.max(1, ask.interval) : PAIR_INTERVAL_S;
+      const lapses = Date.now() + (whole(ask.expires_in) ? ask.expires_in : PAIR_S) * 1000;
+      for (;;) {
+        await new Promise((resolve) => setTimeout(resolve, interval * 1000));
+        if (Date.now() >= lapses) {
+          return { ok: false, said: "the code lapsed before it was approved" };
+        }
+        let answer: Record<string, unknown> | null;
+        try {
+          const polled = await (this.#o.fetch ?? fetch)(`${ORIGIN}${DEVICE_TOKEN_PATH}`, {
+            method: "POST", body, redirect: "manual",
+            headers: { "Content-Type": "application/json" } });
+          answer = await polled.json() as Record<string, unknown>;
+        } catch {
+          interval *= 2;
+          continue;
+        }
+        const { device_key: key, device_id: id, name, error } = answer ?? {};
+        if (typeof key === "string" && typeof id === "string" && typeof name === "string") {
+          const device = { device_key: key, device_id: id, name, claimed_at: Date.now() };
+          this.#keep(user.account, device);
+          if (user.session !== null) {
+            this.#stop(user);
+            this.#start(user);
+          }
+          return { ok: true, paired: { device_id: id, name, claimed_at: device.claimed_at } };
+        }
+        if (error === PAIR_STATES.pending) {
+          continue;
+        }
+        if (error === PAIR_STATES.slow) {
+          interval += SLOW_DOWN_S;
+          continue;
+        }
+        return { ok: false, said: typeof error === "string" ? error : "the claim was refused" };
+      }
+    } finally {
+      user.claiming = false;
+    }
+  }
+
   /** What `uid`'s client is told: the install, the pairing without its key, the runner. */
   status(uid: number): HelperStatus {
     const user = this.#users.get(uid);
     const held = this.held(uid);
-    return { install: this.prove(),
+    return { helper_key: this.helperKey(), install: this.prove(),
              paired: held === null ? null : { device_id: held.device_id, name: held.name,
                                               claimed_at: held.claimed_at },
              runner: user?.runner !== null && user?.runner !== undefined,
@@ -360,7 +482,7 @@ export class Helper {
       } else if (message.type === "reattach") {
         user.deviceLink?.reattach();
       } else if (message.type === "fetch") {
-        void this.#send(message, held.device_key, install, down);
+        void this.#send(message, held, install, down);
       }
     });
     pipe.on("error", () => {});
@@ -374,11 +496,13 @@ export class Helper {
 
   /**
    * One of the runner's calls sent on if it is one of the device's own (`deviceCall`), the key
-   * put in where the runner put `KEY_STAND_IN`, and the report vouched for: its install the
-   * helper's proof at the runner's start. Its answer streamed down; a redirect is not followed.
+   * put in where the runner put `KEY_STAND_IN`, and the report vouched for (its install the
+   * helper's proof at the runner's start) and signed by the helper's own key. Its answer
+   * streamed down; a redirect is not followed.
    */
-  async #send(call: Call, key: string, install: InstallState,
+  async #send(call: Call, held: HeldDevice, install: InstallState,
               down: (message: Down) => void): Promise<void> {
+    const key = held.device_key;
     try {
       const kind = deviceCall(call.method, call.url);
       if (kind === null) {
@@ -393,7 +517,12 @@ export class Helper {
         if (typeof report !== "object" || report === null || Array.isArray(report)) {
           throw new Error("a device's report is a JSON object");
         }
-        body = Buffer.from(JSON.stringify(vouched(report as Record<string, unknown>, install)));
+        const sent = vouched(report as Record<string, unknown>, install);
+        const text = JSON.stringify(sent);
+        body = Buffer.from(text);
+        // Signed by this helper's own key: the one word for this device's install (§12).
+        headers[REPORT_SIGNATURE_HEADER] = this.#sign(reportMessage(
+          held.device_id, sent["epoch"] as number, sha256Hex(text)));
       }
       // Never followed: a redirect would carry the key's header wherever it led.
       const answer = await (this.#o.fetch ?? fetch)(call.url, {
