@@ -140,16 +140,26 @@ const STALE = new Error("a screen past its turn");
 const SETTLE = Object.freeze({ everyMs: 3_000, devicesForMs: 120_000 });
 
 /**
+ * One approval's wait (`SETTLING`): when it ends, the name the approved computer claims (its
+ * pairing's, which its claim keeps), the devices listed when it was approved, and, once listed,
+ * the computer it approved.
+ * @typedef {{ until: number, name: string, before: Set<string>, device: string | null }}
+ *   SettleWindow
+ */
+
+/**
  * The devices list's reading again (`SETTLE`):
- * - `windows`, one an approval: the devices listed when it was approved (`before`), when it
- *   ends (`until`), and, once listed, the computer it approved (`device`: the first listed
- *   since that is no other window's);
+ * - `windows`, one an approval (`SettleWindow`): its computer is the first device listed since
+ *   it was approved under its pairing's name that is no other window's, so an approval in
+ *   another tab, or a computer of another name, never ends it;
  * - `shown`, the list as last painted, so a read that finds it unchanged paints nothing over
  *   what the owner has open (an inline "Remove …?");
  * - its one `timer`.
  *
  * Every screen drawn, opened or drawn again, clears the timer first (`render`, `redraw`), so
  * leaving the list stops it; a draw of the list sets another only while a window waits.
+ * @type {{ windows: SettleWindow[], shown: string | null,
+ *          timer: ReturnType<typeof setTimeout> | null }}
  */
 const SETTLING = { windows: [], shown: null, timer: null };
 
@@ -166,7 +176,8 @@ function waitAgain(paired) {
       return false;
     }
     if (window.device === null) {
-      window.device = live.find((d) => !window.before.has(d.device_id))?.device_id ?? null;
+      window.device = live.find((d) => d.name === window.name
+        && !window.before.has(d.device_id))?.device_id ?? null;
       if (window.device === null) {
         return true;
       }
@@ -1367,7 +1378,8 @@ async function devices(arg = null) {
                await call("devices/answer", { user_code: p.user_code, approve: true });
                // The list reads itself again until this computer is listed, on, and has said
                // what it installed (`SETTLE`).
-               SETTLING.windows.push({ until: Date.now() + SETTLE.devicesForMs, device: null,
+               SETTLING.windows.push({ until: Date.now() + SETTLE.devicesForMs, name: p.name,
+                                       device: null,
                                        before: new Set(paired.map((d) => d.device_id)) });
                say(w`Paired ${p.name}. It connects in a few seconds.`);
                await redraw("devices");

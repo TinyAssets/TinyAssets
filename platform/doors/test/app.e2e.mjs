@@ -1983,7 +1983,8 @@ test("after an approval the list reads itself again until its computer settles, 
 });
 
 test("a settle window waits for its own computer alone: a replaced one, a removed one, an " +
-     "older one never seen and a second approval change none of it", { timeout: 60_000 },
+     "older one never seen, another tab's and a second approval change none of it",
+     { timeout: 60_000 },
      async () => {
   const at = await settlingPage();
   const old = computer("dev_old", "Laptop", 5, true, "proven");
@@ -2016,6 +2017,21 @@ test("a settle window waits for its own computer alone: a replaced one, a remove
     await row.getByRole("button", { name: "Remove it" }).click();
     await at.own.locator(".message.good", { hasText: "Removed Laptop." }).waitFor();
     await at.own.getByText("No computer is paired.").waitFor();
+    assert.equal(await at.pending(), 0);
+
+    // A computer approved in another tab, of another name, listed and settled first: the
+    // window waits on for its own.
+    const elsewhere = computer("dev_d", "Desk", 6, true, "missing");
+    await at.opened([{ devices: [], pairings: [LAPTOP] }, { devices: [], pairings: [] },
+                     { devices: [elsewhere], pairings: [] },
+                     { devices: [elsewhere, computer("dev_l", "Laptop", 5, true, "missing")],
+                       pairings: [] }]);
+    await at.approve("Laptop");
+    await at.after(3_000);
+    await named("Desk").getByText("on now").waitFor();
+    assert.equal(await at.pending(), 1);
+    await at.after(3_000);
+    await named("Laptop").getByText("on now").waitFor();
     assert.equal(await at.pending(), 0);
 
     // An older computer never seen holds no new pairing's window open.
