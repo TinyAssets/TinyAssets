@@ -724,9 +724,10 @@ system.
 - [ ] The signed release manifest, the fresh-download installer and the helper's verified
   updates, in place of installing from the user's app copy (§13):
   `untangle/device-release-manifest`.
-  Its first PR, `untangle/device-release-manifest` itself, builds the manifest, the
-  fresh-download installer and the release workflow ("§13, as built"); the helper's verified
-  updates are its second, `untangle/device-release-updates`, which ticks this line.
+
+The line above is two PRs: `untangle/device-release-manifest` itself builds the manifest, the
+fresh-download installer and the release workflow ("§13, as built"); the helper's verified
+updates are its second, `untangle/device-release-updates`, which ticks it.
 
 ## Founder asks (each the founder's: spending, signing identities, outward acts; Fact 4)
 
