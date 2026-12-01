@@ -6,8 +6,8 @@
  * inside Cloudflare could not prove the routes: a Worker's fetch of its own zone's routes never
  * reaches them.
  *
- *   node --experimental-strip-types platform/deploy/canary.ts [--side doors|old] [--closed]
- *        [--clock] [--full] [--result <file>]
+ *   node --experimental-strip-types platform/deploy/canary.ts [--side doors|old] [--clock]
+ *        [--full] [--result <file>]
  *   node --experimental-strip-types platform/deploy/canary.ts --smoke <version id>
  *
  * It first reads which side serves: the doors, when the resource document on their host (the
@@ -25,10 +25,18 @@
  *   page, the issuer's discovery and JWKS); E2B's template and the hook, enabled at the
  *   doors' hook; the off-account copy, a night of which must have passed inside two nights
  *   once it is configured (`offsite.ts` `watch`: an erased owner's hide there is owed within
- *   a week; it says so while unconfigured). Then, with the canary owner's API key
- *   (`TA_PROBE_KEY`): the handle set (one read-only `GET /api/tools/<name>` a name: each
- *   doors tool `405`, each old-only one and an unknown name `404`); a file written, read and
- *   removed in the owner's workspace; and the full run.
+ *   a week; it says so while unconfigured). Then the keyed checks, with a key of the canary
+ *   owner's (`TA_CANARY_OWNER`) this run mints itself (`probeKey`): the handle set (one
+ *   read-only `GET /api/tools/<name>` a name: each doors tool `405`, each old-only one and an
+ *   unknown name `404`); a file written, read and removed in the owner's workspace; and the
+ *   full run.
+ * - **The canary owner's key:** no person mints it and nothing stores it. The canary makes a
+ *   key (`newKey`) and asks the doors `canary.key` through the operator channel (`operator.ts`,
+ *   with the deploy kit's Cloudflare token and `OPERATOR_KEYRING`) with only its id and its
+ *   secret's hash; the doors mint it for an owner the control record names a canary owner, and
+ *   retire the ones an hour old (`contract/src/limits.ts` `PROBE_KEY_S`). The secret lives in this
+ *   run's memory alone. The keyed checks wait instead, key or none, while the control record
+ *   admits no owner (`closedToAll`): no canary owner can sign in or pass the doors' gate then.
  * - **The full run:** one short turn of the canary owner's main agent (`converse`), on the
  *   model source the founder connected to that owner (a free tier's), which boots a sandbox,
  *   runs the engine and calls the model through the egress host. It runs once a day: its
@@ -36,11 +44,7 @@
  *   every run in between carries that ending, so a failed day stays red until a full run
  *   passes. `--full` runs it now.
  *
- * `--side` holds the side asked for (exit 8 if the other serves). `--closed` says the control
- * record admits no owner (`closedToAll`): no canary owner can sign in or pass the doors' gate,
- * so the keyed checks wait, key or none. The kit reads the record and passes it (`deploy.ts`
- * `canary`); where it is not passed (the workflow holds no Cloudflare token to read the record)
- * a canary owner is owed, and a missing key fails (exit 7). `--clock` (the workflow's own
+ * `--side` holds the side asked for (exit 8 if the other serves). `--clock` (the workflow's own
  * schedule, the watchdog) checks that the clock dispatched a run in the last 30 minutes.
  * Every check runs and prints one line; the exit is the first failure's code, else 0. A run
  * with a check waiting exits 0 and says what waits: a waiting check is not a pass. `--result`
@@ -55,7 +59,8 @@
  *
  * Exit codes: 0 every check passed, or the platform dark; 2 unreachable; 4 handle drift; 5 the
  * sign-in's start; 6 an authentication boundary or a gate refused; 7 the keyed checks
- * unchecked (no `TA_PROBE_KEY`); 8 the side asked for is not serving; 9 neither side's
+ * unchecked (no key: the control record unread, or the key's mint refused or unanswered); 8
+ * the side asked for is not serving; 9 neither side's
  * resource document; 10 a split, the doors and the old stack each serving a part; 11 E2B; 12
  * the owner's files; 13 the full run; 14 the clock stopped; 15 the off-account copy; 16 the
  * smoke answered by another version than its own; 1 the canary itself stopped. GitHub is read
@@ -68,14 +73,19 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { REPO } from "../ci/paths.ts";
+import { newKey } from "../contract/src/api-key.ts";
 import { DISPATCH } from "../contract/src/canary.ts";
+import { closedToAll, CONTROL_KEY, servedOf } from "../contract/src/control.ts";
 import { EGRESS_HOST } from "../contract/src/egress.ts";
 import { NAVIGATE } from "../contract/src/navigation.ts";
+import { OPERATOR_KEYRING } from "../contract/src/operator-message.ts";
 import { E2bAdmin } from "../sandbox/e2b/admin.ts";
 import { pinned } from "../sandbox/template/pair.ts";
 import { github, type Reach, TOKEN } from "./actions.ts";
+import { Cloudflare } from "./cloudflare.ts";
 import {
-  authorizeCheck, egressRefusal, fetchFailure, firstPartyLink, heldHook, upstreamFrom,
+  authorizeCheck, controlNamespace, egressRefusal, fetchFailure, firstPartyLink, heldHook,
+  keyring, upstreamFrom,
 } from "./deploy.ts";
 import identity from "../contract/identity.json" with { type: "json" };
 import {
@@ -83,24 +93,29 @@ import {
 } from "../contract/src/identity.ts";
 import { AUTHORIZE, DOORS, E2B_HOOK_URL } from "./facts.ts";
 import { watch } from "./offsite.ts";
+import { askOperator } from "./operator.ts";
 
 type Json = Record<string, unknown>;
 
 /**
  * The canary's world: replaced whole by its tests. `fetch` is Node's; `request` sends each
- * header as given (`verbatim`), for a request setting one `fetch` overwrites (`OVERWRITTEN`).
+ * header as given (`verbatim`), for a request setting one `fetch` overwrites (`OVERWRITTEN`);
+ * `sleep` is what the operator channel's answer is waited by.
  */
 export interface World extends Reach {
   readonly request: Reach["fetch"];
   readonly now: () => Date;
+  readonly sleep: (ms: number) => Promise<void>;
 }
+
+/** The world with this run's key of the canary owner's: what the keyed checks reach. */
+type Keyed = World & { readonly key: string };
 
 /** Which side serves `/mcp`. */
 export type Side = "doors" | "old";
 
 export interface Options {
   readonly side: Side | null;
-  readonly closed: boolean;
   readonly clock: boolean;
   readonly full: boolean;
   /** `--smoke`: the doors' version the smoke sends each request to, or null for the canary. */
@@ -137,12 +152,14 @@ export class Failure extends Error {
 }
 
 /**
- * The canary owner's API key, and what the checks read beside it: the job's own token reads
- * the clock's runs and the off-account copy's.
+ * What the checks read: the canary owner's principal, and the deploy kit's Cloudflare token
+ * and operator ring, which read the control record and mint the owner's key (`probeKey`); E2B's
+ * key, the issuer and the client; and the job's own token, which reads the clock's runs and the
+ * off-account copy's.
  */
 export const INPUTS = Object.freeze({
-  key: "TA_PROBE_KEY", e2b: "E2B_API_KEY", issuer: "OWNER_ISSUER", client: "WORKOS_CLIENT_ID",
-  github: TOKEN });
+  owner: "TA_CANARY_OWNER", cloudflare: "CLOUDFLARE_API_TOKEN", operator: OPERATOR_KEYRING,
+  e2b: "E2B_API_KEY", issuer: "OWNER_ISSUER", client: "WORKOS_CLIENT_ID", github: TOKEN });
 
 /** The resource document `/mcp` names (RFC 9728's path form), on the doors' host. */
 const RESOURCE_DOCUMENT = `${ORIGIN}/.well-known/oauth-protected-resource${identity.mcp}`;
@@ -467,25 +484,89 @@ async function offsiteCopy(world: World): Promise<Ending> {
   return watched.state === "waiting" ? { waits: watched.line } : watched.line;
 }
 
-/** The canary owner's key, or exit 7: a keyed check unchecked is not a pass. */
-function keyOf(world: World): string {
-  const key = world.env[INPUTS.key];
-  if (key === undefined || key === "") {
-    throw new Failure(7, `${INPUTS.key} (the canary owner's API key) is not set`);
+/** The platform's Cloudflare account, which holds the control record and the operator queue. */
+async function platformOf(world: World): Promise<{ cloudflare: Cloudflare; account: string }> {
+  const token = world.env[INPUTS.cloudflare];
+  if (token === undefined || token === "") {
+    throw new Failure(7, `${INPUTS.cloudflare} is not set: the canary reads the control ` +
+                         "record and mints its key with it");
   }
-  return key;
+  const cloudflare = new Cloudflare(token, bounded(world).fetch);
+  return { cloudflare, account: (await cloudflare.zone(ZONE)).account };
 }
 
-/** One `/api` call with the canary owner's key: its status and its JSON. */
-async function tool(world: World, name: string, args: Json | null):
+/**
+ * Whether the control record, as every reader serves it (`servedOf`), admits no owner
+ * (`closedToAll`). A text that is no record holds no gate to read: each reader serves its own
+ * copy, so a canary owner is owed.
+ */
+async function closed({ cloudflare, account }: Awaited<ReturnType<typeof platformOf>>):
+    Promise<boolean> {
+  const namespace = await controlNamespace(cloudflare, account);
+  const held = namespace === undefined ? undefined
+    : await cloudflare.text(account, namespace, CONTROL_KEY);
+  const control = held === undefined ? null : servedOf(held, null)?.control ?? null;
+  return control !== null && closedToAll(control);
+}
+
+/**
+ * This run's key of the canary owner's, minted through the operator channel (`canary.key`):
+ * made here, the doors given its id and its secret's hash alone, the secret kept in memory.
+ */
+async function probeKey(world: World, { cloudflare, account }: Awaited<ReturnType<
+                          typeof platformOf>>): Promise<{ key: string; retired: number }> {
+  const owner = world.env[INPUTS.owner];
+  if (owner === undefined || owner === "") {
+    throw new Failure(7, `${INPUTS.owner} (the canary owner's principal) is not set`);
+  }
+  const minted = newKey();
+  const answer = await askOperator(cloudflare, account,
+                                   keyring(world.env[INPUTS.operator], INPUTS.operator),
+                                   "canary.key", owner,
+                                   { key_id: minted.keyId, hash: minted.hash }, world);
+  if ("refused" in answer) {
+    throw new Failure(7, `the doors refused the canary owner's key (${answer.refused.code}): ${
+      answer.refused.message}`);
+  }
+  return { key: minted.key, retired: Number((answer.result as Json)["retired"]) };
+}
+
+/**
+ * The keyed checks: they wait while the control record admits no owner; otherwise this run's
+ * key is minted first, and each runs with it.
+ */
+async function keyedChecks(world: World, run: (checks: readonly Check[]) => Promise<Outcome[]>,
+                           full: boolean): Promise<Outcome[]> {
+  const minted: { key?: string } = {};
+  const keyed = await outcome(["the canary owner's key", () => failingAs(7, async () => {
+    const platform = await platformOf(world);
+    if (await closed(platform)) {
+      return { waits: "the handle set, the owner's files and the full run wait for a canary " +
+                      "owner: the control record admits no owner" };
+    }
+    const { key, retired } = await probeKey(world, platform);
+    minted.key = key;
+    return `minted for this run through the operator channel, ${retired} an hour old retired`;
+  })]);
+  if (minted.key === undefined) {
+    return [keyed];
+  }
+  const holding: Keyed = { ...world, key: minted.key };
+  return [keyed, ...await run([["the handle set", () => handles(holding)],
+                               ["the owner's files", () => ownerFiles(holding)],
+                               ["the full run", () => fullRun(holding, full)]])];
+}
+
+/** One `/api` call with this run's key: its status and its JSON. */
+async function tool(world: Keyed, name: string, args: Json | null):
     Promise<{ status: number; body: Json | null }> {
   const answer = await send(world, `${ORIGIN}/api/tools/${name}`, {
     method: args === null ? "GET" : "POST",
-    headers: { Authorization: `Bearer ${keyOf(world)}`, Accept: "application/json",
+    headers: { Authorization: `Bearer ${world.key}`, Accept: "application/json",
                ...(args === null ? {} : { "Content-Type": "application/json" }) },
     ...(args === null ? {} : { body: JSON.stringify(args) }) });
   if (answer.status === 401) {
-    throw new Failure(6, `the doors refused ${INPUTS.key} (HTTP 401): it is not a live API key`);
+    throw new Failure(6, "the doors refused this run's key (HTTP 401): it is not a live API key");
   }
   if (answer.status === 503) {
     throw new Failure(6, "the doors' gate refused the canary owner (HTTP 503): the control " +
@@ -501,7 +582,7 @@ async function tool(world: World, name: string, args: Json | null):
   return { status: answer.status, body };
 }
 
-async function handles(world: World): Promise<string> {
+async function handles(world: Keyed): Promise<string> {
   const sides = records();
   const served = new Set(sides.new.handles);
   const absent = new Set([...sides.old.handles.filter((name) => !served.has(name)),
@@ -524,7 +605,7 @@ async function handles(world: World): Promise<string> {
 }
 
 /** A tool's answer, held to 200. */
-async function called(world: World, name: string, args: Json, code: number): Promise<Json> {
+async function called(world: Keyed, name: string, args: Json, code: number): Promise<Json> {
   const { status, body } = await tool(world, name, args);
   if (status !== 200 || body === null) {
     throw new Failure(code, `${name} answered ${status}${
@@ -534,7 +615,7 @@ async function called(world: World, name: string, args: Json, code: number): Pro
 }
 
 /** `path` written whole: over whatever stands there (a conflict answers its etag). */
-async function write(world: World, path: string, content: string, code: number):
+async function write(world: Keyed, path: string, content: string, code: number):
     Promise<string> {
   let expected = "";
   for (const attempt of [1, 2]) {
@@ -554,7 +635,7 @@ async function write(world: World, path: string, content: string, code: number):
   throw new Failure(code, `file_write of ${path} answered neither an entry nor a conflict`);
 }
 
-async function ownerFiles(world: World): Promise<string> {
+async function ownerFiles(world: Keyed): Promise<string> {
   const beat = `beat ${world.now().toISOString()}`;
   const etag = await write(world, BEAT, beat, 12);
   const read = await called(world, "file_read", { path: BEAT }, 12);
@@ -572,7 +653,7 @@ interface FullRun {
   readonly line: string;
 }
 
-async function fullRun(world: World, forced: boolean): Promise<string> {
+async function fullRun(world: Keyed, forced: boolean): Promise<string> {
   const now = world.now();
   const { status, body } = await tool(world, "file_read", { path: FULL_RUN });
   if (status !== 200 && status !== 404) {
@@ -683,16 +764,10 @@ export async function canary(reached: World, options: Options): Promise<Result> 
   if (options.smoke !== null) {
     return { side, outcomes: await run(doors) };
   }
-  const keyed: Check[] = [["the handle set", () => handles(world)],
-                          ["the owner's files", () => ownerFiles(world)],
-                          ["the full run", () => fullRun(world, options.full)]];
   return { side, outcomes: [
     ...await run([...doors, ["E2B", () => sandbox(world, side)],
                   ["the off-account copy", () => offsiteCopy(world)]]),
-    ...options.closed
-      ? [waiting("the keyed checks", "the handle set, the owner's files and the full run wait " +
-                                     "for a canary owner: the control record admits no owner")]
-      : await run(keyed),
+    ...await keyedChecks(world, run, options.full),
     ...options.clock ? await run([["the clock", () => clock(world)]]) : [] ] };
 }
 
@@ -726,11 +801,10 @@ async function main(argv: readonly string[]): Promise<number> {
   }
   // A canary that stops is a red run like any other, so the alarm still reads its result.
   const result = await canary({ fetch: (url, init) => fetch(url, init), request: verbatim,
-                                env: process.env,
-                                now: () => new Date() },
-                              { side, closed: argv.includes("--closed"),
-                                clock: argv.includes("--clock"), full: argv.includes("--full"),
-                                smoke })
+                                env: process.env, now: () => new Date(),
+                                sleep: (ms) => new Promise((done) => setTimeout(done, ms)) },
+                              { side, clock: argv.includes("--clock"),
+                                full: argv.includes("--full"), smoke })
     .catch((error: Error): Result => ({ side: null, outcomes: [{
       check: "the canary", state: "failed", line: `it stopped: ${error.message}`, code: 1,
       alone: false }] }));

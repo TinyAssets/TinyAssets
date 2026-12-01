@@ -126,6 +126,17 @@ export function proven<K extends string>(proof: Proof<K>, kind: K): void {
 }
 
 /**
+ * A widening's check where the owner's session or the platform's line may make it (a key's
+ * grant: the owner's mint, or the platform canary's own, `grants.ts` `probeKeyMint`): its
+ * proof checked as `proven` checks it, and the session its receipt names, none for the
+ * platform's.
+ */
+export function widened(proof: LiveSession | PlatformLine): string | null {
+  proven<string>(proof, proof.proved);
+  return "hash" in proof ? proof.hash : null;
+}
+
+/**
  * A door's call once its row's every step held: bound, its request's fields (`r`), a run
  * door's place (its universe and agent), and, for a door whose handler names the place its
  * capability is held at, that check (`held`); and the proof its row's caller `K` made, if it

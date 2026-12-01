@@ -2,7 +2,8 @@
  * The platform's explicit admit (`admission.ts`): a fresh object is pending and
  * refuses every door and lane until the platform admits it; the admit is the reserved
  * caller's alone, idempotent, and lifts no suspension; a pending owner is never suspended;
- * and the key store's and inbound bindings' rows follow their grants and routes.
+ * the key store's and inbound bindings' rows follow their grants and routes; and the
+ * platform canary's key is the platform's alone to mint, and retired an hour on.
  */
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
@@ -13,14 +14,14 @@ import { ownerRows } from "../src/door-steps";
 import { NO_ERASURE } from "../src/erasure";
 import { BREAKER_FAILURES, Inbound, INSTALL_PROOF } from "../src/inbound";
 import { profile, proves } from "../../contract/src/inbound-proof";
-import { TOO_MANY_KEYS } from "../src/keys";
-import { INBOUND_AGENT_MAX, MAX_KEYS } from "../../contract/src/limits";
+import { PROBE_KEY_NAME, TOO_MANY_KEYS } from "../src/keys";
+import { INBOUND_AGENT_MAX, MAX_KEYS, PROBE_KEY_S } from "../../contract/src/limits";
 import { GRANT_LIMITS } from "../src/grants";
 import { LEDGER_LIMITS } from "../src/ledger";
 import { INBOUND_DOOR, INBOUND_ONLY } from "../src/owner-do";
 import { sqlIn } from "../../ci/workerd";
 import { rig } from "./ledger-support";
-import { failure, inGate, OPEN_RECORD, storesOn } from "./support";
+import { atClock, failure, inGate, OPEN_RECORD, storesOn } from "./support";
 
 function pending(): { stub: DurableObjectStub; owner: string } {
   const owner = `owner-${crypto.randomUUID()}`;
@@ -142,6 +143,59 @@ describe("the key store", () => {
         expect(keys.idOf(client)).toBeNull();
       });
     });
+  });
+});
+
+describe("the platform canary's key", () => {
+  const id = (n: number) => n.toString(16).padStart(16, "0");
+
+  it("is minted full by the platform's line alone, under a name the owner's own mint is " +
+     "refused, and a redelivery mints nothing again", async () => {
+    const r = await rig();
+    const mint = () => r.stub.probeKeyMint(platform(r.owner), { key_id: id(1) });
+    const minted = await mint();
+    expect(minted).toEqual({ key_id: id(1), created_at: expect.any(Number), retired: [] });
+    expect(await mint()).toEqual(minted);
+    expect((await r.stub.keyList(r.bind(null))).keys).toEqual([{ key_id: id(1),
+      name: PROBE_KEY_NAME, created_at: minted.created_at, last_used_at: null,
+      revoked_at: null }]);
+    expect((await r.stub.grantList(r.bind(null))).clients).toEqual([expect.objectContaining({
+      client: apiKeyOrigin(id(1)).client, source: "api_key", mode: "full", scopes: [],
+      name: PROBE_KEY_NAME })]);
+    expect((await failure(() => r.stub.probeKeyMint(r.bind(null), { key_id: id(2) }))).message)
+      .toMatch(/only the platform/);
+    const refused = await failure(() => r.stub.keyMint(r.session(null), {
+      key_id: id(2), name: ` ${PROBE_KEY_NAME} `, scopes: [] }));
+    expect([refused.code, refused.message])
+      .toEqual(["invalid", `${PROBE_KEY_NAME} names the platform's own keys`]);
+    // An id the owner minted is never the platform's.
+    await r.stub.keyMint(r.session(null), { key_id: id(3), name: "mine", scopes: [] });
+    expect((await failure(() => r.stub.probeKeyMint(platform(r.owner), { key_id: id(3) })))
+      .message).toBe("this key id is minted already");
+  });
+
+  it("retires, as the owner's revoke does, the canary keys an hour old, and no other key",
+     async () => {
+    const r = await rig();
+    const start = Math.floor(Date.now() / 1000);
+    const at = (seconds: number, n: number) => atClock(seconds, () =>
+      r.stub.probeKeyMint(platform(r.owner), { key_id: id(n) }));
+    await at(start, 1);
+    await atClock(start, () => r.stub.keyMint(r.session(null), {
+      key_id: id(9), name: "mine", scopes: [] }));
+    await at(start + PROBE_KEY_S - 1, 2);
+    const third = await at(start + PROBE_KEY_S, 3);
+    expect(third.retired).toEqual([id(1)]);
+    // Its redelivery names the same retired key, so the doors delete its entry again.
+    expect(await at(start + PROBE_KEY_S + 5, 3)).toEqual(third);
+    const keys = new Map((await r.stub.keyList(r.bind(null))).keys
+      .map((key) => [key.key_id, key.revoked_at]));
+    expect(Object.fromEntries(keys)).toEqual({ [id(1)]: start + PROBE_KEY_S, [id(2)]: null,
+                                               [id(3)]: null, [id(9)]: null });
+    const grants = new Map((await r.stub.grantList(r.bind(null))).clients
+      .map((client) => [client.client, client.mode]));
+    expect(grants.get(apiKeyOrigin(id(1)).client)).toBe("revoked");
+    expect(grants.get(apiKeyOrigin(id(9)).client)).toBe("full");
   });
 });
 

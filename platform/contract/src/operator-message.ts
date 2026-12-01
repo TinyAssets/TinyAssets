@@ -55,7 +55,9 @@ export const OPERATOR_WINDOW_S = 600;
 
 /**
  * The ops the doors take (`doors/src/operator.ts`), each by the names of its args, exactly:
- * the kit's modes ask them (`deploy/operator.ts`). An op's values are its owner door's to check.
+ * the kit's modes ask them (`deploy/operator.ts`), and the platform's canary its own key
+ * (`canary.key`, `deploy/canary.ts`: a key's id and its secret's hash, never the secret, since
+ * the answer keeps its args). An op's values are its owner door's to check.
  */
 export const OPERATOR_OPS = Object.freeze({
   "owner.state": Object.freeze([] as const),
@@ -66,6 +68,7 @@ export const OPERATOR_OPS = Object.freeze({
   "owner.erase": Object.freeze(["confirm"] as const),
   "owner.rewrap": Object.freeze([] as const),
   "owner.reseal": Object.freeze([] as const),
+  "canary.key": Object.freeze(["key_id", "hash"] as const),
   "restore.source": Object.freeze([] as const),
   "restore.begin": Object.freeze(["namespace", "gen"] as const),
   "restore.step": Object.freeze([] as const),

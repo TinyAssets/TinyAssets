@@ -8,7 +8,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { EGRESS_BODY_MAX } from "../../contract/src/limits";
-import { parseKey } from "../src/api-keys";
+import { parseKey } from "../../contract/src/api-key";
 import { mcpClient } from "../src/binder";
 import { ACCESS_TOKEN_TTL_S, now, REFRESH_TOKEN_TTL_S } from "../src/config";
 import type { DoorsEnv } from "../src/env";

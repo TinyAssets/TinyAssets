@@ -211,7 +211,8 @@ d3 §A10), held to the tree by `ci/guards/cutover.test.ts`.
   routes over; the manifest disables `uptime-canary.yml` (d3 §J2), whose old canary scripts the
   platform's canary replaces rather than reworks (list3 P29). Verify: the handback's plan job
   (read-only); the control record opened for the probe owner (tester B) alone, through the
-  operator path; its API key stored as `TA_PROBE_KEY`, and the free-tier key connected to it;
+  operator path; its id stored as `TA_CANARY_OWNER` (the canary mints its own key each run,
+  `untangle-2026-11/canary-key.md`), and the free-tier key connected to it;
   the platform's canary with `full`, then armed (`PLATFORM_CANARY_TOKEN`). If verify fails,
   before the hold ends: `--mode handback --record <id>`, the old stack restarted on its
   untouched volumes, then `handles-canary.yml`. Writes made on the new platform since `routes`

@@ -74,7 +74,7 @@
  */
 import { HEX64 } from "../../contract/src/ids";
 import { Refusal } from "../../contract/src/refusal";
-import { SCOPES_JSON_MAX } from "../../contract/src/limits";
+import { PROBE_KEY_S, SCOPES_JSON_MAX } from "../../contract/src/limits";
 import type { OwnerStorage } from "./gate";
 import { appList, connectUrl, type Vendor } from "../../contract/src/apps";
 import { CLIENT_PROFILES, DEFAULT_PROFILE, type ProfileName } from "../../contract/src/doors";
@@ -87,9 +87,12 @@ import { canonical } from "../../contract/src/canonical";
 import { policyDigest } from "../../contract/src/policy-document";
 import type { Policy } from "./policy";
 import { agentId, codePoints, utf8Bytes } from "../../contract/src/text";
-import { type Call, type LiveSession, type ObjectReads, proven } from "./door";
+import {
+  type Call, type LiveSession, type ObjectReads, type PlatformLine, proven, widened,
+} from "./door";
 import { clientGone } from "./client-gone";
-import type { Keys } from "./keys";
+import { apiKeyOrigin } from "../../contract/src/binding";
+import { type Keys, keyId, PROBE_KEY_NAME } from "./keys";
 import type { Notices } from "./notices";
 import type { Launcher } from "./launch";
 import { clock } from "./clock";
@@ -409,12 +412,14 @@ export class Grants {
    * profile, agent and name, against the revision the owner was shown; `expected_revision` 0
    * creates the row, as a key's mint does. The revision always moves; the generation only when
    * the authority does (`moved`), which is when the caller ends the client's work. `named`: the
-   * set names an agent other than the grant's own, which the caller checks is live.
+   * set names an agent other than the grant's own, which the caller checks is live. The
+   * platform's line makes one widening alone, its canary's key (`probeKeyMint`, below),
+   * receipted with no session.
    */
-  set(session: LiveSession, change: GrantChange, now: number):
+  set(widener: LiveSession | PlatformLine, change: GrantChange, now: number):
       { client: string; mode: string; scopes: Scope[]; profile: string; agent: string;
         generation: number; revision: number; moved: boolean; named: boolean } {
-    proven(session, "session");
+    const sessionId = widened(widener);
     const client = outsideClient(change.client, change.source);
     const { mode, expected_revision: expected, name } = change;
     const source = change.source as string;
@@ -476,7 +481,7 @@ export class Grants {
       // The receipt's digest names the set whole, so a rename's differs from a set that
       // changes nothing; its generation is the authority's.
       this.#policy.receipt("outside_grant", {
-        session_id: session.hash,
+        session_id: sessionId,
         request_digest: policyDigest({ client, mode, scopes: held, name: named, revision,
                                        profile, agent }),
         generation, rule: client, decision: mode, outcome: "committed",
@@ -637,7 +642,7 @@ export interface ForgetRequest {
  */
 export interface GrantsDoorNeeds extends Pick<ObjectReads, "storage"> {
   readonly grants: Grants;
-  readonly keys: Pick<Keys, "revoked" | "forgotten">;
+  readonly keys: Pick<Keys, "revoked" | "forgotten" | "add" | "row" | "probes" | "retired">;
   readonly ledger: {
     suppressClient(client: string, now: number): void;
     removeKeyAgents(client: string, now: number): unknown;
@@ -682,6 +687,19 @@ function evictRevoked(o: GrantsDoorNeeds): void {
   for (const client of o.grants.evictRevoked(clock())) {
     o.keys.forgotten(client);
   }
+}
+
+/**
+ * In the caller's unit: one client's grant revoked, and what goes with it (its work ended, its
+ * key and sandbox's notices gone, revoked rows past their bound forgotten). The owner's revoke
+ * (`grantRevoke`) and a canary key's mint retiring the old ones (`probeKeyMint`).
+ */
+function revokeClient(o: GrantsDoorNeeds, client: unknown):
+    { client: string; revoked: boolean; generation: number; revision: number } {
+  const revoked = o.grants.revoke(client, clock());
+  endClient(o, revoked.client);
+  revokedWith(o, revoked.client);
+  return revoked;
 }
 
 export const grantsDoors = Object.freeze({
@@ -729,12 +747,7 @@ export const grantsDoors = Object.freeze({
    */
   grantRevoke(o: GrantsDoorNeeds, { r }: Call<ClientRequest>):
       { client: string; revoked: boolean; generation: number; revision: number } {
-    return o.storage.transactionSync(() => {
-      const revoked = o.grants.revoke(r["client"], clock());
-      endClient(o, revoked.client);
-      revokedWith(o, revoked.client);
-      return revoked;
-    });
+    return o.storage.transactionSync(() => revokeClient(o, r["client"]));
   },
   /**
    * Forget a revoked API key's grant: the binder calls it once the directory has deleted
@@ -749,6 +762,38 @@ export const grantsDoors = Object.freeze({
         o.keys.forgotten(forgot.client);
       }
       return forgot;
+    });
+  },
+  /**
+   * The platform canary's own key (`canary.key`, `doors/src/operator.ts`, which takes it only
+   * for an owner the control record names a canary owner), in one unit: the canary keys minted
+   * `PROBE_KEY_S` or more before revoked, as the owner's revoke revokes one, then a full key
+   * named `PROBE_KEY_NAME` minted as the owner's mint makes one, its grant set by the
+   * platform's line. The doors write its directory entry with the hash the canary sent, and
+   * delete the retired keys' entries: the object never sees the secret. Its redelivery mints
+   * nothing again and answers the same: the keys retired are those revoked from its mint on.
+   */
+  probeKeyMint(o: GrantsDoorNeeds,
+               { platform, r }: Call<DoorRequests["probeKeyMint"], "reserved">):
+      { key_id: string; created_at: number; retired: string[] } {
+    const key = keyId(r["key_id"]);
+    return o.storage.transactionSync(() => {
+      const held = o.keys.row(key);
+      if (held !== null && held.name !== PROBE_KEY_NAME) {
+        throw new Refusal("refused", "this key id is minted already");
+      }
+      let created = held?.created_at;
+      if (created === undefined) {
+        created = Math.floor(clock());
+        for (const client of o.keys.probes(created - PROBE_KEY_S)) {
+          revokeClient(o, client);
+        }
+        const { client } = apiKeyOrigin(key);
+        o.keys.add(platform, key, client, PROBE_KEY_NAME, created);
+        o.grants.set(platform, { client, source: "api_key", mode: "full", scopes: [],
+                                 expected_revision: 0, name: PROBE_KEY_NAME }, created);
+      }
+      return { key_id: key, created_at: created, retired: o.keys.retired(created, key) };
     });
   },
   /**

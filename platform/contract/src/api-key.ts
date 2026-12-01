@@ -1,0 +1,40 @@
+/**
+ * An API key's format (research §5): `ta_key_<16 hex id>_<43 urlsafe secret>`, 8 random bytes
+ * as hex and 32 as unpadded base64url. Only the SHA-256 hex of the secret's UTF-8 is stored
+ * (`secretHash`): a 256-bit random secret needs no KDF. Whoever makes a key makes it here: the
+ * doors, at an owner's mint and a device's pairing (`doors/src/api-keys.ts`, `device.ts`), and
+ * the platform's canary, which mints its own through the operator channel and hands the doors
+ * only the hash (`deploy/canary.ts`).
+ *
+ * Pure: WebCrypto's random bytes and the contract's digest, so the kit runs it under Node's type
+ * stripping as the doors bundle it.
+ */
+import { sha256Hex } from "./digest.ts";
+import { base64url } from "./envelope.ts";
+import { randomHex } from "./ids.ts";
+
+const PREFIX = "ta_key_";
+const KEY = /^ta_key_([0-9a-f]{16})_([A-Za-z0-9_-]{43})$/;
+
+/** Whether `token` is presented as an API key, well formed or not. */
+export function looksLikeKey(token: string): boolean {
+  return token.startsWith(PREFIX);
+}
+
+/** The key's id and secret, or null for anything not exactly a key. */
+export function parseKey(token: string): { keyId: string; secret: string } | null {
+  const match = KEY.exec(token);
+  return match === null ? null : { keyId: match[1]!, secret: match[2]! };
+}
+
+/** What the directory stores of a key's secret. */
+export function secretHash(secret: string): string {
+  return sha256Hex(secret);
+}
+
+/** A new key: its id, its secret, the key as presented, and its secret's hash. */
+export function newKey(): { keyId: string; secret: string; key: string; hash: string } {
+  const keyId = randomHex(8);
+  const secret = base64url(crypto.getRandomValues(new Uint8Array(32)));
+  return { keyId, secret, key: `${PREFIX}${keyId}_${secret}`, hash: secretHash(secret) };
+}

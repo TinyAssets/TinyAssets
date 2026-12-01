@@ -1,7 +1,9 @@
 /**
  * The platform's canary (`canary.ts`) and its alarm (`alarm.ts`), against a fake platform,
- * GitHub, E2B, WorkOS and Pushover: the canary reads which side serves and checks that side
- * alone, a keyed check unchecked is a failure, the full run runs once a day and its ending is
+ * GitHub, E2B, WorkOS, Cloudflare and the doors' operator channel, and Pushover: the canary
+ * reads which side serves and checks that side alone, mints its own key of the canary owner's
+ * each run (the doors given its id and hash alone) unless the control record admits no owner,
+ * a keyed check unchecked is a failure, the full run runs once a day and its ending is
  * carried, and the off-account copy must have passed a night inside two once configured; the
  * alarm acts only when armed and the doors serve, pages at the second red in a row or a
  * stopped clock, climbs its ladder, stops at the founder's answer and closes on green.
@@ -13,9 +15,18 @@ import { join } from "node:path";
 
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
+import { DARK, keyring } from "../../ci/fixtures";
 import { PLATFORM, REPO } from "../../ci/paths";
 import { workflow } from "../../ci/workflows";
+import { parseKey, secretHash } from "../../contract/src/api-key";
 import { DISPATCH, PAGER } from "../../contract/src/canary";
+import { CONTROL_KEY } from "../../contract/src/control";
+import { parseRing } from "../../contract/src/envelope";
+import { PROBE_KEY_S } from "../../contract/src/limits";
+import {
+  answerKey, answerOf, macHolds, type OperatorMessage, operatorMessage,
+} from "../../contract/src/operator-message";
+import { QUEUES } from "../../contract/src/queue-names";
 import { EGRESS_HOST } from "../../contract/src/egress";
 import { NAVIGATE, navigation } from "../../contract/src/navigation";
 import { E2B_API } from "../../sandbox/e2b/transport";
@@ -26,7 +37,7 @@ import { canary, exitOf, FULL_RUN, INPUTS, type Options, type Result, verbatim, 
 import identity from "../../contract/identity.json" with { type: "json" };
 import * as IDENTITY from "../../contract/src/identity";
 import { E2B_HOOK } from "../deploy";
-import { DOORS, E2B_HOOK_URL } from "../facts";
+import { DOORS, E2B_HOOK_URL, NAMESPACES, OPERATOR_NAMES } from "../facts";
 import { NIGHTLY } from "../offsite";
 import { night, type Night, nightsAnswer } from "./copy-nights";
 
@@ -37,10 +48,19 @@ const HANDLES = JSON.parse(readFileSync(join(REPO, "scripts", "canary_handles.js
 const NOW = new Date("2026-11-14T09:00:00Z");
 const ISSUER = "https://auth.test";
 const WORKOS_AUTHORIZE = "https://api.workos.com/user_management/authorize";
+/** The canary owner, the platform's Cloudflare account, and the operator's ring. */
+const OWNER = "user_canary";
+const ACCOUNT = "a".repeat(32);
+const RING_TEXT = keyring("k2", ["k1", "k2"]);
+const RING = parseRing(RING_TEXT)!;
 const KEYED: Record<string, string> = {
-  TA_PROBE_KEY: "probe-key", E2B_API_KEY: "e2b-key-123", OWNER_ISSUER: ISSUER,
-  WORKOS_CLIENT_ID: "client_test", [TOKEN]: "run-token" };
-const AUTO: Options = { side: null, closed: false, clock: false, full: false, smoke: null };
+  TA_CANARY_OWNER: OWNER, CLOUDFLARE_API_TOKEN: "cf-token", OPERATOR_KEYRING: RING_TEXT,
+  E2B_API_KEY: "e2b-key-123", OWNER_ISSUER: ISSUER, WORKOS_CLIENT_ID: "client_test",
+  [TOKEN]: "run-token" };
+const AUTO: Options = { side: null, clock: false, full: false, smoke: null };
+/** A control record that admits the canary owner, and the dark one, which admits no owner. */
+const ADMITTING = JSON.stringify({ ...DARK, outside: "on", canary: [OWNER] });
+const CLOSED = JSON.stringify(DARK);
 const { ORIGIN, ZONE } = IDENTITY;
 /** The old stack's resource document, on the zone. */
 const OLD_DOCUMENT = `https://${ZONE}/.well-known/oauth-protected-resource/mcp`;
@@ -63,6 +83,13 @@ interface Platform {
   nights: Night[];
   /** What GitHub answers the listing of those nights, when not 200. */
   nightsStatus: number;
+  /** The control record's text in KV, or none. */
+  control: string | null;
+  /** Whether the doors answer the operator channel. */
+  answering: boolean;
+  /** Each operator message the canary sent, and each key the doors minted: its id's hash. */
+  asked: OperatorMessage[];
+  minted: Map<string, string>;
 }
 
 const LAST_NIGHT = night("2026-11-14T05:40:00Z", "success");
@@ -72,7 +99,59 @@ function platform(change: Partial<Platform> = {}): Platform {
            oldBody: '{"error":"authentication_required"}',
            served: new Set(HANDLES.new.handles), record: null, runState: "succeeded",
            lastDispatch: "2026-11-14T08:50:00Z", nights: [LAST_NIGHT], nightsStatus: 200,
-           ...change };
+           control: ADMITTING, answering: true, asked: [], minted: new Map(), ...change };
+}
+
+const CF_API = "https://api.cloudflare.com/client/v4";
+const CONTROL_NS = "ns-control";
+
+/**
+ * The platform's Cloudflare account as the canary reaches it: the zone, the control record in
+ * KV, the operator queue, and the doors' answers in the operator bucket, which mint a key for
+ * an owner the record names a canary owner (`doors/src/operator.ts` `canary.key`), as the hash
+ * the message carries.
+ */
+async function account(p: Platform, method: string, path: string, init?: RequestInit):
+    Promise<Response> {
+  const ok = (result: unknown) => json({ success: true, errors: [], result });
+  if (path === `/zones?name=${ZONE}`) {
+    return ok([{ id: "z1", account: { id: ACCOUNT } }]);
+  }
+  if (path === `/accounts/${ACCOUNT}/storage/kv/namespaces?per_page=100`) {
+    return ok([{ title: NAMESPACES["CONTROL"], id: CONTROL_NS }]);
+  }
+  if (path === `/accounts/${ACCOUNT}/storage/kv/namespaces/${CONTROL_NS}/values/${
+    encodeURIComponent(CONTROL_KEY)}`) {
+    return p.control === null ? json({ success: false, errors: [{ code: 10009 }] }, 404)
+      : new Response(p.control);
+  }
+  if (path === `/accounts/${ACCOUNT}/queues`) {
+    return ok([{ queue_id: "q-operator", queue_name: QUEUES.OPERATOR }]);
+  }
+  if (path === `/accounts/${ACCOUNT}/queues/q-operator/messages` && method === "POST") {
+    const message = operatorMessage((JSON.parse(String(init!.body)) as { body: unknown }).body);
+    expect(await macHolds(RING, message)).toBe(true);
+    p.asked.push(message);
+    return ok(null);
+  }
+  const answers = `/accounts/${ACCOUNT}/r2/buckets/${OPERATOR_NAMES.bucket}/objects/`;
+  const message = p.asked.find((each) => path === `${answers}${answerKey(each.ask)}`);
+  if (message !== undefined) {
+    if (!p.answering) {
+      return json({ success: false, errors: [{ code: 10007 }] }, 404);
+    }
+    // A text that is no record names no canary owner, as none does.
+    const canary = p.control?.startsWith("{") === true
+      ? (JSON.parse(p.control) as { canary?: string[] }).canary ?? [] : [];
+    if (message.op !== "canary.key" || !canary.includes(message.owner)) {
+      return json(answerOf(message, 1, { refused: { code: "refused", message:
+        "the platform mints a key only for an owner the control record names a canary owner" } }));
+    }
+    p.minted.set(String(message.args["key_id"]), String(message.args["hash"]));
+    return json(answerOf(message, 1, { result: {
+      key_id: message.args["key_id"], created_at: 1, retired: 2 } }));
+  }
+  throw new Error(`the fake account has no ${method} ${path}`);
 }
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
@@ -86,14 +165,19 @@ const json = (body: unknown, status = 200, headers: Record<string, string> = {})
  * (the `verbatim` tests below hold Node's fetch to it).
  */
 function world(p: Platform, env: Record<string, string> = KEYED,
-               doors: typeof IDENTITY = IDENTITY): World & { sent: string[] } {
+               doors: typeof IDENTITY = IDENTITY): World & { sent: string[]; keys: string[] } {
   const { APP_RESOURCE, ORIGIN, UPSTREAM_CALLBACK, WEB_CLIENT } = doors;
   const DOCUMENT = `${ORIGIN}/.well-known/oauth-protected-resource/mcp`;
   const sent: string[] = [];
+  const keys: string[] = [];
+  let clock = NOW.getTime();
   const request: World["request"] = async (url, init) => {
     const method = init?.method ?? "GET";
-    const body = init?.body === undefined ? null : JSON.parse(String(init.body)) as Json;
     sent.push(`${method} ${url}`);
+    if (url.startsWith(CF_API)) {
+      return account(p, method, url.slice(CF_API.length), init);
+    }
+    const body = init?.body === undefined ? null : JSON.parse(String(init.body)) as Json;
     const at = new URL(url);
     if (!p.reachable && (at.host === new URL(ORIGIN).host || at.host === ZONE)) {
       throw new TypeError("fetch failed",
@@ -153,6 +237,13 @@ function world(p: Platform, env: Record<string, string> = KEYED,
       return json({ error: { code: "not_found", message: "not found" } }, 404);
     }
     if (url.startsWith(`${ORIGIN}/api/tools/`)) {
+      // The doors open a key whose secret's hash is the one they minted it with.
+      const presented = parseKey((new Headers(init?.headers).get("Authorization") ?? "")
+        .replace(/^Bearer /, ""));
+      if (presented === null || p.minted.get(presented.keyId) !== secretHash(presented.secret)) {
+        return new Response("", { status: 401 });
+      }
+      keys.push(presented.keyId);
       const name = at.pathname.slice("/api/tools/".length);
       if (method === "GET") {
         return new Response("", { status: p.served.has(name) ? 405 : 404 });
@@ -199,7 +290,10 @@ function world(p: Platform, env: Record<string, string> = KEYED,
     throw new Error(`the fake world has no ${method} ${url}`);
   };
   return {
-    sent, env, now: () => NOW, request,
+    sent, keys, env, now: () => new Date(clock), request,
+    sleep: async (ms) => {
+      clock += ms;
+    },
     fetch: (url, init) => {
       const headers = new Headers(init?.headers);
       headers.set("Sec-Fetch-Mode", "cors");
@@ -261,10 +355,10 @@ describe("the platform canary", () => {
     expect(states(result)).toEqual([
       ["the challenge", "passed"], ["the app", "passed"], ["the client document", "passed"],
       ["the egress host", "passed"], ["the sign-in", "passed"], ["E2B", "passed"],
-      ["the off-account copy", "passed"], ["the handle set", "passed"],
-      ["the owner's files", "passed"], ["the full run", "passed"]]);
+      ["the off-account copy", "passed"], ["the canary owner's key", "passed"],
+      ["the handle set", "passed"], ["the owner's files", "passed"], ["the full run", "passed"]]);
     expect(w.sent).toContain(`POST ${ORIGIN}/api/tools/converse`);
-    expect(p.record).toEqual({ at: NOW.toISOString(), passed: true,
+    expect(p.record).toEqual({ at: w.now().toISOString(), passed: true,
                                line: "run r1 answered on pi" });
     // GitHub is read for the copy's nights alone: the clock is the watchdog's.
     expect(w.sent.filter((each) => each.includes("api.github.com"))
@@ -298,15 +392,62 @@ describe("the platform canary", () => {
       .toMatchObject({ state: "failed", code: 4 });
   });
 
-  it("fails without the canary owner's key, unless the control record admits no owner, " +
-     "where the keyed checks wait, key or none", async () => {
-    const { TA_PROBE_KEY: _key, ...keyless } = KEYED;
-    expect(exitOf(await canary(world(platform(), keyless), AUTO))).toBe(7);
-    for (const env of [keyless, KEYED]) {
-      const w = world(platform(), env);
-      const closed = await canary(w, { ...AUTO, closed: true });
-      expect([states(closed).at(-1), exitOf(closed)]).toEqual([["the keyed checks", "waiting"], 0]);
+  it("mints its own key each run through the operator channel, the doors given its id and " +
+     "its secret's hash alone, and uses it for every keyed check", async () => {
+    const p = platform();
+    const w = world(p);
+    const result = await canary(w, AUTO);
+    expect(result.outcomes.find((each) => each.check === "the canary owner's key")).toMatchObject({
+      state: "passed",
+      line: "minted for this run through the operator channel, 2 an hour old retired" });
+    expect(p.asked.map(({ op, owner, args }) => [op, owner, Object.keys(args).sort()]))
+      .toEqual([["canary.key", OWNER, ["hash", "key_id"]]]);
+    const [minted] = [...p.minted.keys()];
+    expect(new Set(w.keys)).toEqual(new Set([minted]));
+    // A second run mints a key of its own.
+    await canary(w, AUTO);
+    expect(p.minted.size).toBe(2);
+    expect(w.keys.at(-1)).not.toBe(minted);
+  });
+
+  it("fails as unchecked (exit 7) with no owner, no token, no ring, a refused mint or none " +
+     "answered, running no keyed check", async () => {
+    const without = (name: string) => Object.fromEntries(
+      Object.entries(KEYED).filter(([each]) => each !== name));
+    for (const [env, change, line] of [
+      [without("TA_CANARY_OWNER"), {}, "TA_CANARY_OWNER (the canary owner's principal) is not set"],
+      [without("CLOUDFLARE_API_TOKEN"), {}, "CLOUDFLARE_API_TOKEN is not set: the canary reads " +
+                                            "the control record and mints its key with it"],
+      [without("OPERATOR_KEYRING"), {}, "OPERATOR_KEYRING is {active, keys} as JSON"],
+      [KEYED, { control: JSON.stringify({ ...DARK, outside: "on", canary: ["user_other"] }) },
+       "the doors refused the canary owner's key (refused): the platform mints a key only for " +
+       "an owner the control record names a canary owner"],
+      [KEYED, { answering: false }, "the doors did not answer the operator message"],
+    ] as const) {
+      const w = world(platform(change), env);
+      const result = await canary(w, AUTO);
+      expect([exitOf(result), states(result).slice(-1)]).toEqual([7, [["the canary owner's key",
+                                                                      "failed"]]]);
+      expect(result.outcomes.at(-1)!.line).toContain(line);
       expect(w.sent.filter((each) => each.includes(`${ORIGIN}/api/`))).toEqual([]);
+    }
+  });
+
+  it("waits the keyed checks, minting nothing, while the control record admits no owner, read " +
+     "as every reader serves it; a text that is no record, or none, owes a canary owner",
+     async () => {
+    for (const control of [CLOSED, JSON.stringify({ ...DARK, tiers: { free: 5 } })]) {
+      const p = platform({ control });
+      const w = world(p);
+      const result = await canary(w, AUTO);
+      expect([states(result).at(-1), exitOf(result)])
+        .toEqual([["the canary owner's key", "waiting"], 0]);
+      expect([p.asked, w.sent.filter((each) => each.includes(`${ORIGIN}/api/`))]).toEqual([[], []]);
+    }
+    for (const control of ["off\n", null]) {
+      const p = platform({ control });
+      const result = await canary(world(p), AUTO);
+      expect([p.asked.length, exitOf(result)]).toEqual([1, 7]);
     }
   });
 
@@ -325,13 +466,26 @@ describe("the platform canary", () => {
     expect(Object.keys(file.on).sort()).toEqual(["schedule", "workflow_dispatch"]);
     const job = file.jobs["canary"]!;
     expect(job.environment).toBe("production");
-    expect(Object.keys(job.env).sort())
-      .toEqual([...Object.values(INPUTS), "CANARY_ARMED"].sort());
+    // A key the canary mints lives until a mint an hour on retires it: past every job that
+    // holds one, this one and the deploy's apply job, which runs the canary after its mode.
+    const minutes = (each: unknown) => (each as { "timeout-minutes": number })["timeout-minutes"];
+    const apply = (workflow("platform-deploy.yml") as { jobs: Record<string, unknown> })
+      .jobs["apply"];
+    expect([minutes(job) * 60, minutes(apply) * 60].every((s) => s < PROBE_KEY_S)).toBe(true);
+    const step = (name: string) => job.steps.find((each) => each.name === name)!;
+    // The deploy kit's token and ring, and the owner they mint for, in the canary's step alone.
+    const own: readonly string[] = [INPUTS.owner, INPUTS.cloudflare, INPUTS.operator];
+    expect(Object.keys(step("The canary").env!).sort())
+      .toEqual([...own, "EVENT", "FULL"].sort());
+    for (const name of own) {
+      expect(step("The canary").env![name]).toBe(`\${{ secrets.${name} }}`);
+    }
+    expect(Object.keys(job.env).sort()).toEqual([
+      ...Object.values(INPUTS).filter((name) => !own.includes(name)), "CANARY_ARMED"].sort());
     expect(job.env[TOKEN]).toBe(`\${{ secrets.${TOKEN} }}`);
     // The job's token reads the clock's runs and the copy's nights, and writes the issue.
     expect(job.permissions).toEqual({ contents: "read", actions: "read", issues: "write" });
     expect(job.env["CANARY_ARMED"]).toBe(`\${{ secrets.${DISPATCH.token} != '' }}`);
-    const step = (name: string) => job.steps.find((each) => each.name === name)!;
     expect(step("The canary").run).toContain("platform/deploy/canary.ts");
     // Until armed, the schedule runs nothing: neither the canary nor its alarm.
     const armedOrByHand = "github.event_name != 'schedule' || env.CANARY_ARMED == 'true'";
@@ -378,7 +532,7 @@ describe("the platform canary at a host under the zone", () => {
   it("checks the doors at the host, leaving the old stack at the zone", async () => {
     const w = world(platform({ hookUrl: `https://${STAGE}${identity.hook}` }), KEYED,
                     stage.identity);
-    const result = await stage.canary(w, { ...AUTO, side: "doors", closed: true });
+    const result = await stage.canary(w, { ...AUTO, side: "doors" });
     expect([result.side, exitOf(result)]).toEqual(["doors", 0]);
     expect(w.sent).toContain(`POST https://${STAGE}/mcp`);
     expect(w.sent.filter((each) => each.includes(`//${ZONE}/`))).toEqual([]);
