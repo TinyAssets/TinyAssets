@@ -537,12 +537,13 @@ describe("on a computer with a keychain", () => {
     // with its report, through the app's own network, and the doors took it.
     await hear(/answered its check \d+/, 30_000);
     assert.equal(said.includes("could not start"), false);
-    // The owner's app, opened once the report is in (its list is drawn when opened, and no
-    // report redraws it), sees it on now, its socket open and attached, and what it reported.
-    await devicesScreen();
-    await pairedList().locator("li", { hasText: NAME }).getByText("on now").waitFor();
-    await pairedList().locator("li", { hasText: NAME })
-      .getByText("Its protected copy of TinyAssets isn't installed").waitFor();
+    // The owner's app, still the page they paired it on, with no reload: its list reads itself
+    // again after the approval until the computer is on, its socket open and attached, and has
+    // said what it installed.
+    const row = pairedList().locator("li", { hasText: NAME });
+    await row.getByText("on now").waitFor();
+    await row.getByText("Its protected copy of TinyAssets isn't installed").waitFor();
+    assert.equal(new URL(tab.url()).hash, asked.hash);
   });
 
   test("the app opens paired at its next start, from its kept key alone", async () => {

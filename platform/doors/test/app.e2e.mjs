@@ -1834,6 +1834,256 @@ test("a save re-lists its folder while the owner is in it, and sends nothing onc
   assert.equal(await page.getByRole("heading", { name: `Files in ${folder}` }).count(), 0);
 });
 
+/**
+ * The owner's computers on a page of their own, in a browser context of their own so nothing
+ * done there reaches the shared page's, on a fake clock, signed in with the shared page's
+ * tokens, kept as unexpiring, so the fake clock's minutes never refresh them (a refresh would
+ * end the shared page's). The doors' list is answered in their place, each answer the next of
+ * `answers` (the last one again once they run out), and their answers to a pairing's approval
+ * and a removal too. The page's settle timers are counted by their callback, whatever their
+ * interval (`SETTLE`): `pending()`.
+ */
+async function settlingPage() {
+  const tokens = await page.evaluate(() => JSON.stringify({
+    ...JSON.parse(sessionStorage.getItem("ta.app.tokens")), expires_at: Number.MAX_SAFE_INTEGER }));
+  const apart = await browser.newContext({ serviceWorkers: "block", ignoreHTTPSErrors: true });
+  const own = await apart.newPage();
+  await own.addInitScript((held) => {
+    sessionStorage.setItem("ta.app.tokens", held);
+    // Each list the page asks for, counted as it asks.
+    window.__lists = 0;
+    const real = window.fetch;
+    window.fetch = (input, init) => {
+      if (String(input instanceof Request ? input.url : input).endsWith("/app/api/devices")) {
+        window.__lists += 1;
+      }
+      return real(input, init);
+    };
+  }, tokens);
+  await own.clock.install();
+  // The page's timers still pending that read the list again, over the fake clock's.
+  await own.addInitScript(() => {
+    const [set, clear] = [window.setTimeout, window.clearTimeout];
+    window.__pending = new Set();
+    window.setTimeout = (callback, ms, ...rest) => {
+      const id = set(() => {
+        window.__pending.delete(id);
+        callback(...rest);
+      }, ms);
+      if (String(callback).includes('redraw("devices")')) {
+        window.__pending.add(id);
+      }
+      return id;
+    };
+    window.clearTimeout = (id) => {
+      window.__pending.delete(id);
+      clear(id);
+    };
+  });
+  const state = { answers: [] };
+  await own.route("**/app/api/devices", (route) => route.fulfill({
+    json: state.answers.length > 1 ? state.answers.shift() : state.answers[0] }));
+  await own.route("**/app/api/devices/answer", (route) => route.fulfill({
+    json: { user_code: route.request().postDataJSON().user_code } }));
+  await own.route("**/app/api/devices/revoke", (route) => route.fulfill({ json: {} }));
+  return {
+    own, close: () => apart.close(),
+    /** The list opened, answering `answers` from then on. */
+    async opened(answers) {
+      state.answers = answers;
+      await own.goto("about:blank");
+      await own.goto(`${ORIGIN}/app#devices`);
+      await own.getByRole("heading", { name: "Your computers" }).waitFor();
+      await own.clock.pauseAt(await own.evaluate(() => Date.now()) + 1_000);
+    },
+    /** `name`'s pairing approved. */
+    async approve(name) {
+      await own.locator("li", { hasText: `calling itself ${name}` })
+        .getByRole("button", { name: "Pair it" }).click();
+      await own.locator(".message.good", { hasText: `Paired ${name}.` }).waitFor();
+    },
+    /** The clock run on by `ms`, and what it drew then settled. */
+    async after(ms) {
+      await own.clock.runFor(ms);
+      await own.evaluate(() => new Promise((resolve) => queueMicrotask(resolve)));
+    },
+    asked: () => own.evaluate(() => window.__lists),
+    pending: () => own.evaluate(() => window.__pending.size),
+  };
+}
+
+/** A pairing waiting for the owner, by its computer's name. */
+const asking = (name, code) => ({ user_code: code, name, os: "linux", created_at: 1,
+                                  expires_at: 2_000_000_000, fingerprint: null,
+                                  fingerprint_file: null, replaces: null });
+/** A paired computer, `id`, as the list says it: seen when, on or not, and what it installed. */
+const computer = (id, name, seen, present, install) => ({
+  device_id: id, name, os: "linux", paired_at: 1, seen_at: seen, revoked_at: null, present,
+  install });
+const LAPTOP = asking("Laptop", "WDJB-MJHT");
+const DESK = asking("Desk", "KQRT-VXZB");
+
+test("after an approval the list reads itself again until its computer settles, the owner " +
+     "leaves, or two minutes pass, and leaves no timer running", { timeout: 60_000 },
+     async () => {
+  const at = await settlingPage();
+  try {
+    // Settles: not listed yet, never seen, on with nothing said, then what it installed.
+    await at.opened([{ devices: [], pairings: [LAPTOP] }, { devices: [], pairings: [] },
+                     { devices: [computer("dev_l", "Laptop", null, false, null)], pairings: [] },
+                     { devices: [computer("dev_l", "Laptop", 5, true, null)], pairings: [] },
+                     { devices: [computer("dev_l", "Laptop", 5, true, "missing")],
+                       pairings: [] }]);
+    await at.approve("Laptop");
+    // Every three seconds, not sooner.
+    await at.own.getByText("No computer is paired.").waitFor();
+    const approvedAt = await at.asked();
+    await at.after(2_999);
+    assert.equal(await at.asked(), approvedAt);
+    await at.after(1);
+    for (const shown of ["not seen yet", "on now"]) {
+      await at.own.getByText(shown).waitFor();
+      assert.equal(await at.pending(), 1);
+      await at.after(3_000);
+    }
+    await at.own.getByText("Its protected copy of TinyAssets isn't installed").waitFor();
+    const settled = await at.asked();
+    assert.equal(await at.pending(), 0);
+    await at.after(9_000);
+    assert.equal(await at.asked(), settled);
+
+    // Left: the owner goes elsewhere while it waits, and the list is read no more.
+    await at.opened([{ devices: [], pairings: [LAPTOP] }, { devices: [], pairings: [] }]);
+    await at.approve("Laptop");
+    await at.own.getByText("No computer is paired.").waitFor();
+    assert.equal(await at.pending(), 1);
+    await at.own.evaluate(() => { location.hash = "#keys"; });
+    await at.own.getByRole("heading", { name: "API keys" }).waitFor();
+    assert.equal(await at.pending(), 0);
+    const left = await at.asked();
+    await at.after(9_000);
+    assert.equal(await at.asked(), left);
+
+    // Never comes on: read every few seconds for two minutes, then no more.
+    await at.opened([{ devices: [], pairings: [LAPTOP] }, { devices: [], pairings: [] }]);
+    await at.approve("Laptop");
+    await at.own.getByText("No computer is paired.").waitFor();
+    const started = await at.asked();
+    for (let ran = 0; ran < 120_000; ran += 3_000) {
+      await at.after(3_000);
+    }
+    const ceiling = await at.asked();
+    assert.ok(ceiling - started >= 35 && ceiling - started <= 41, `${ceiling - started} reads`);
+    assert.equal(await at.pending(), 0);
+    await at.after(9_000);
+    assert.equal(await at.asked(), ceiling);
+  } finally {
+    await at.close();
+  }
+});
+
+test("a settle window waits for its own computer alone: a replaced one, a removed one, an " +
+     "older one never seen, another tab's and a second approval change none of it",
+     { timeout: 60_000 },
+     async () => {
+  const at = await settlingPage();
+  const old = computer("dev_old", "Laptop", 5, true, "proven");
+  /** The row of the computer named `name` (another row's words may hold it). */
+  const named = (name) => at.own.locator("li", { has: at.own.locator("b", {
+    hasText: new RegExp(`^${name}$`) }) });
+  try {
+    // A pairing that replaces a computer: the old row goes, and the new one settles.
+    await at.opened([{ devices: [old], pairings: [{ ...LAPTOP, replaces: "Laptop" }] },
+                     { devices: [old], pairings: [] },
+                     { devices: [computer("dev_new", "Laptop", null, false, null)],
+                       pairings: [] },
+                     { devices: [computer("dev_new", "Laptop", 7, true, "proven")],
+                       pairings: [] }]);
+    await at.approve("Laptop");
+    await at.after(3_000);
+    await at.own.getByText("not seen yet").waitFor();
+    await at.after(3_000);
+    await at.own.getByText("on now").waitFor();
+    assert.equal(await at.pending(), 0);
+
+    // Its computer removed while the window waits: the window ends.
+    await at.opened([{ devices: [], pairings: [LAPTOP] },
+                     { devices: [computer("dev_l", "Laptop", null, false, null)],
+                       pairings: [] },
+                     { devices: [], pairings: [] }]);
+    await at.approve("Laptop");
+    const row = at.own.locator("li", { hasText: "not seen yet" });
+    await row.getByRole("button", { name: "Remove" }).click();
+    await row.getByRole("button", { name: "Remove it" }).click();
+    await at.own.locator(".message.good", { hasText: "Removed Laptop." }).waitFor();
+    await at.own.getByText("No computer is paired.").waitFor();
+    assert.equal(await at.pending(), 0);
+
+    // A computer approved in another tab, of another name, listed and settled first: the
+    // window waits on for its own.
+    const elsewhere = computer("dev_d", "Desk", 6, true, "missing");
+    await at.opened([{ devices: [], pairings: [LAPTOP] }, { devices: [], pairings: [] },
+                     { devices: [elsewhere], pairings: [] },
+                     { devices: [elsewhere, computer("dev_l", "Laptop", 5, true, "missing")],
+                       pairings: [] }]);
+    await at.approve("Laptop");
+    await at.after(3_000);
+    await named("Desk").getByText("on now").waitFor();
+    assert.equal(await at.pending(), 1);
+    await at.after(3_000);
+    await named("Laptop").getByText("on now").waitFor();
+    assert.equal(await at.pending(), 0);
+
+    // An older computer never seen holds no new pairing's window open.
+    const never = computer("dev_never", "Desk", null, false, null);
+    await at.opened([{ devices: [never], pairings: [LAPTOP] }, { devices: [never], pairings: [] },
+                     { devices: [never, computer("dev_l", "Laptop", 5, true, "missing")],
+                       pairings: [] }]);
+    await at.approve("Laptop");
+    await at.after(3_000);
+    await at.own.getByText("Its protected copy of TinyAssets isn't installed").waitFor();
+    assert.equal(await at.pending(), 0);
+
+    // Two quick approvals: each waits for its own, and the list reads on until both settle.
+    await at.opened([{ devices: [], pairings: [LAPTOP, DESK] },
+                     { devices: [], pairings: [DESK] }, { devices: [], pairings: [] },
+                     { devices: [computer("dev_l", "Laptop", 5, true, "missing")],
+                       pairings: [] },
+                     { devices: [computer("dev_l", "Laptop", 5, true, "missing"),
+                                 computer("dev_d", "Desk", 6, true, "missing")],
+                       pairings: [] }]);
+    await at.approve("Laptop");
+    await at.approve("Desk");
+    await at.after(3_000);
+    await named("Laptop").getByText("on now").waitFor();
+    assert.equal(await at.pending(), 1);
+    await at.after(3_000);
+    await named("Desk").getByText("on now").waitFor();
+    assert.equal(await at.pending(), 0);
+  } finally {
+    await at.close();
+  }
+});
+
+test("a read again that finds the list unchanged paints nothing over an open removal",
+     { timeout: 60_000 }, async () => {
+  const at = await settlingPage();
+  const waiting = { devices: [computer("dev_l", "Laptop", null, false, null)], pairings: [] };
+  try {
+    await at.opened([{ devices: [], pairings: [LAPTOP] }, waiting]);
+    await at.approve("Laptop");
+    const row = at.own.locator("li", { hasText: "not seen yet" });
+    await row.getByRole("button", { name: "Remove" }).click();
+    await row.getByRole("button", { name: "Remove it" }).waitFor();
+    const before = await at.asked();
+    await at.after(3_000);
+    assert.equal(await at.asked(), before + 1);
+    assert.equal(await row.getByRole("button", { name: "Remove it" }).count(), 1);
+  } finally {
+    await at.close();
+  }
+});
+
 test("a redraw that fails while its section loads again leaves the page drawn, never loading",
      { timeout: 60_000 }, async () => {
   const asked = await bare("devices/pair", { name: "Failing", os: "linux" });
