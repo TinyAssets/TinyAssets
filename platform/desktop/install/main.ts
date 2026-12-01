@@ -7,8 +7,8 @@
  *
  * which runs, on a clean environment (`env.ts`),
  *
- *   installer.mjs --release <base> --node <node folder> --node-tarball <tarball>
- *                 [--uid <uid>] [--no-unit]
+ *   installer.mjs --release <base> --version <n> --node <node folder>
+ *                 --node-tarball <tarball> [--uid <uid>] [--no-unit]
  *
  * Run with a variable that entry never sets, it refuses before it does anything.
  *
@@ -61,9 +61,11 @@ if (!Number.isInteger(uid) || uid <= 0) {
   fail("say whose install this is: --uid, or run it by sudo as that user");
 }
 const base = flag("--release");
+const release = flag("--version");
 const node = flag("--node");
 const tarball = flag("--node-tarball");
-if (base === undefined || node === undefined || tarball === undefined) {
+if (base === undefined || release === undefined || !/^[1-9][0-9]*$/.test(release)
+    || node === undefined || tarball === undefined) {
   fail("run the installer by tinyassets-install, which names its release and its Node");
 }
 
@@ -78,8 +80,8 @@ try {
 }
 try {
   const { key, replacing } = installerKey(root, TA_RELEASE_KEY);
-  const staged = await fetchRelease({ base: base!, key, installed: installedVersion(root),
-                                      staging });
+  const staged = await fetchRelease({ base: base!, version: Number(release), key,
+                                      installed: installedVersion(root), staging });
   if (replacing !== null) {
     console.log(`the release key is changing: this install held the key ${
       keyFingerprint(replacing)}, and from now on holds ${keyFingerprint(staged.key)}`);

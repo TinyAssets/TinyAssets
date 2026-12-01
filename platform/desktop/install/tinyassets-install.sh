@@ -77,5 +77,5 @@ fetched "$base/installer.mjs" "$work/installer.mjs"
 checked "$work/installer.mjs" '@INSTALLER_SHA256@' "installer.mjs"
 c mkdir "$work/node"
 c tar -xJf "$work/node.tar.xz" -C "$work/node" --strip-components=1 --no-same-owner
-c "$work/node/bin/node" "$work/installer.mjs" --release "$base" --node "$work/node" \
-  --node-tarball "$work/node.tar.xz" "$@"
+c "$work/node/bin/node" "$work/installer.mjs" --release "$base" --version '@VERSION@' \
+  --node "$work/node" --node-tarball "$work/node.tar.xz" "$@"

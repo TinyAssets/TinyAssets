@@ -152,8 +152,8 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     // (`device-root-install.md`): the install's proof, its installer, and the helper that keeps
     // the device key, starts the runner as its user, and holds its link and its pipe (the
     // runner's `link.ts` and `relay.ts`). Of the runner's core, only where an engine's entry
-    // sits in a layout. Its release's signer builds the bundles a release carries, by the
-    // desktop's build (§13).
+    // sits in a layout. Its release's builder builds the bundles a release carries, by the
+    // desktop's build (§13); its signer, never.
     name: "the device's install and helper",
     files: ["platform/desktop/install/**", "platform/desktop/helper/**", ...NOT_TESTS],
     may: ["platform/desktop/install/**", "platform/desktop/helper/**",
@@ -161,7 +161,7 @@ export const LAYERS: readonly Layer[] = Object.freeze([
           "platform/sandbox/runner/core/layout.ts", "platform/desktop/build/runner.mjs",
           ...CONTRACT, ...SOURCES, ...NOT_TESTS],
     names: { "platform/sandbox/runner/core/layout.ts": ["engineBin"],
-             "platform/desktop/build/runner.mjs": ["build", "RELEASE_KEY_FILE"] },
+             "platform/desktop/build/runner.mjs": ["build"] },
   },
   {
     // The device's runner, in the desktop app's utility process (`desktop/runner/main.ts`):

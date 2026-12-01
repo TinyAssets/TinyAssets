@@ -10,13 +10,17 @@ name: Platform desktop release (manual, founder-approved)
 #             false`): no dependency's code runs, and none could stay running into the signing
 #             step and read its key from its environment, or take the job's token (as
 #             desktop-chat-release.yml).
-#   sign    - builds the release's files and signs its manifest with TA_RELEASE_SIGNING_KEY,
-#             which only the main-only `production` environment holds
-#             (platform/ci/guards/environment.test.ts). The signing step has no `if:` and no
-#             `continue-on-error`: with no key, one whose public half is not the committed
-#             platform/desktop/install/release-signing.pub.pem, or a version that is not a
-#             whole number from 1 (the raw input, which the signer checks), it fails and
-#             nothing is published (platform/ci/guards/release-signing.test.ts).
+#   build   - the release's files (bundles by esbuild, locks, manifest, installer), with no
+#             secret in its environment. A version that is not a whole number from 1 (the
+#             raw input, which the builder checks) fails it.
+#   sign    - the built manifest signed with TA_RELEASE_SIGNING_KEY, which only the main-only
+#             `production` environment holds (platform/ci/guards/environment.test.ts), and
+#             only this step sees. It loads node:crypto and the repository's own signing code
+#             alone, no esbuild and no build, so no dependency's code runs with the key in
+#             scope. It has no `if:` and no `continue-on-error`: with no key, or one whose
+#             public half is not the committed one
+#             (platform/desktop/install/release-signing.pub.pem), it fails and nothing is
+#             published (platform/ci/guards/release-signing.test.ts).
 #   rising  - the version above every `desktop-v` release published before it.
 #   publish - the signed files as the GitHub Release `desktop-v<version>`, its notes listing
 #             every file's SHA-256, the fresh-download installer's first. That list catches a
@@ -67,10 +71,9 @@ jobs:
         working-directory: platform
         run: npm ci --ignore-scripts --no-audit --no-fund
 
-      - name: Sign the release
+      - name: Build the release (no secrets)
         working-directory: platform
         env:
-          TA_RELEASE_SIGNING_KEY: ${{ secrets.TA_RELEASE_SIGNING_KEY }}
           VERSION: ${{ inputs.version }}
           NEXT_KEY: ${{ inputs.next_key }}
         run: |
@@ -80,8 +83,14 @@ jobs:
             printf '%b\n' "$NEXT_KEY" > "$RUNNER_TEMP/next-key.pem"
             next=(--next-key "$RUNNER_TEMP/next-key.pem")
           fi
-          node desktop/install/sign-release.mjs --version "$VERSION" "${next[@]}" \
+          node desktop/install/build-release.mjs --version "$VERSION" "${next[@]}" \
             --out "$RUNNER_TEMP/release"
+
+      - name: Sign the release
+        working-directory: platform
+        env:
+          TA_RELEASE_SIGNING_KEY: ${{ secrets.TA_RELEASE_SIGNING_KEY }}
+        run: node desktop/install/sign-release.mjs --out "$RUNNER_TEMP/release"
 
       - name: Require a version above every desktop-v release
         env:

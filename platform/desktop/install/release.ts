@@ -235,44 +235,103 @@ export interface Staged {
   readonly key: string;
 }
 
+/** The most a release's manifest, and its signature, may be: far above either, still small. */
+export const RELEASE_JSON_MAX = 1024 * 1024;
+export const RELEASE_SIG_MAX = 1024;
+/** How long any one of a release's files may take to come, whole. */
+export const RELEASE_FETCH_MS = 300_000;
+
 /** What `fetchRelease` fetches from, and into. */
 export interface FetchOptions {
   /** Where the release's files are (`releaseBase`). */
   readonly base: string;
-  /** The key the install trusts now (`trustedKey`). */
+  /**
+   * The release it is fetched as (its tag's number, `desktop-v<version>`), which its manifest
+   * must say it is, so a signed manifest served under another tag is refused.
+   */
+  readonly version: number;
+  /** The key the release must be signed by (`installerKey`, or the install's own). */
   readonly key: string;
   /** The version installed, which this release may not be older than; null for none. */
   readonly installed: number | null;
   /** A folder of root's alone, empty, which the release's files are written into. */
   readonly staging: string;
   readonly get?: typeof fetch;
-}
-
-/** `url`'s bytes, or why not. */
-async function fetched(get: typeof fetch, url: string): Promise<Uint8Array> {
-  const answer = await get(url);
-  if (!answer.ok) {
-    throw new Error(`${url} answered ${answer.status}`);
-  }
-  return new Uint8Array(await answer.arrayBuffer());
+  /** Each fetch's deadline: `RELEASE_FETCH_MS` from its start, unless a test names its own. */
+  readonly deadline?: () => AbortSignal;
 }
 
 /**
- * The release at `base`, its manifest's signature checked against the key trusted now, never
- * older than the one installed, and each of its own files fetched into `staging` and checked
- * against its size and SHA-256. Anything else throws, and nothing is installed.
+ * `url`'s bytes, at most `most` of them, within `deadline`: a body past `most` is cut off
+ * there, and one that has not come whole by the deadline is given up; either throws, loudly.
+ */
+async function fetched(get: typeof fetch, url: string, most: number,
+                       deadline: AbortSignal): Promise<Uint8Array> {
+  const late = new Promise<never>((_, reject) => {
+    const give = () => reject(new Error(`${url} did not come whole in time`));
+    if (deadline.aborted) {
+      give();
+    }
+    deadline.addEventListener("abort", give, { once: true });
+  });
+  late.catch(() => undefined);
+  const answer = await Promise.race([get(url, { signal: deadline }), late]);
+  if (!answer.ok) {
+    throw new Error(`${url} answered ${answer.status}`);
+  }
+  const reader = answer.body?.getReader();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await Promise.race([reader!.read(), late]);
+      if (done) {
+        break;
+      }
+      size += value.length;
+      if (size > most) {
+        throw new Error(`${url} sent more than the ${most} bytes it may`);
+      }
+      parts.push(value);
+    }
+  } catch (error) {
+    await reader?.cancel().catch(() => undefined);
+    throw error;
+  }
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  for (const part of parts) {
+    bytes.set(part, at);
+    at += part.length;
+  }
+  return bytes;
+}
+
+/**
+ * The release at `base`, fetched as release `version`: its manifest's signature checked
+ * against `key`, the release it names the one it was fetched as, never older than the one
+ * installed, and each of its own files fetched into `staging` and checked against its size
+ * and SHA-256. Every fetch is bounded: the manifest and its signature by small fixed sizes,
+ * each file by the size the signed manifest gives it, and each by a deadline. Anything else
+ * throws, and nothing is installed.
  */
 export async function fetchRelease(o: FetchOptions): Promise<Staged> {
   const get = o.get ?? fetch;
-  const json = await fetched(get, `${o.base}/${RELEASE_JSON}`);
-  const signature = new TextDecoder().decode(await fetched(get, `${o.base}/${RELEASE_SIG}`));
+  const deadline = o.deadline ?? (() => AbortSignal.timeout(RELEASE_FETCH_MS));
+  const json = await fetched(get, `${o.base}/${RELEASE_JSON}`, RELEASE_JSON_MAX, deadline());
+  const signature = new TextDecoder().decode(
+    await fetched(get, `${o.base}/${RELEASE_SIG}`, RELEASE_SIG_MAX, deadline()));
   const release = verifiedRelease(json, signature, releaseKey(o.key));
+  if (release.version !== o.version) {
+    throw new Error(`release.json says release ${release.version}, but was fetched as ${
+      releaseTag(o.version)}`);
+  }
   if (o.installed !== null && release.version < o.installed) {
     throw new Error(`release ${release.version} is older than release ${o.installed}, ` +
       "which is installed");
   }
   for (const [name, asset] of Object.entries(release.files)) {
-    const bytes = await fetched(get, `${o.base}/${name}`);
+    const bytes = await fetched(get, `${o.base}/${name}`, asset.size, deadline());
     if (bytes.length !== asset.size || sha256Hex(bytes) !== asset.sha256) {
       throw new Error(`${name} is not the file release ${release.version} names`);
     }

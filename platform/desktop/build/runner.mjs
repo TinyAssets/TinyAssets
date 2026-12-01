@@ -5,14 +5,14 @@
 // - `helped-runner.mjs` (`runner/helped.ts`), the runner the protected install's helper starts;
 // - `helper.mjs` (`helper/main.ts`), the helper itself, and `installer.mjs`
 //   (`install/main.ts`), which installs them from a signed release (`device-root-install.md`
-//   §13), the release key built into it (`TA_RELEASE_KEY`: `install/release-signing.pub.pem`,
-//   or none while that is not committed, when the installer installs nothing).
-// A dev run builds them from this tree; a release (`install/sign-release.mjs`) builds them
-// again, with its key, into its signed files.
+//   §13), the release key its builder names built into it (`TA_RELEASE_KEY`).
+// A dev run builds them from this tree, its installer with no key, so it installs nothing; a
+// release (`install/build-release.mjs`) builds them again with the committed key, into the
+// files it then signs.
 //
 //   node desktop/build/runner.mjs   writes each into desktop/out/, and says its SHA-256
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -46,18 +46,11 @@ export async function buildHooks() {
   return Buffer.from(built.outputFiles[0].contents).toString("utf8");
 }
 
-/** The committed release key (SPKI PEM), the one releases are signed by, or null for none. */
-export const RELEASE_KEY_FILE = join(here, "..", "install", "release-signing.pub.pem");
-export function committedReleaseKey() {
-  return existsSync(RELEASE_KEY_FILE) ? readFileSync(RELEASE_KEY_FILE, "utf8") : null;
-}
-
 /**
  * A bundle in memory (`entry`'s), its hook program and the release key (`releaseKey`, SPKI PEM;
- * the committed one unless named) built into it: its bytes and SHA-256.
+ * none unless named) built into it: its bytes and SHA-256.
  */
-export async function build(entry = "desktop/runner/main.ts",
-                            { releaseKey = committedReleaseKey() } = {}) {
+export async function build(entry = "desktop/runner/main.ts", { releaseKey = null } = {}) {
   const built = await esbuild.build({
     entryPoints: [join(platform, entry)],
     bundle: true,

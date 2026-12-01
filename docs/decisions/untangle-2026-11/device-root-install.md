@@ -594,19 +594,22 @@ verified updates are the next PR):**
   SHA-256, the installer's first. That catches a download corrupted on its way, not a release
   someone changed: whoever could change a release's files could change its notes too, and
   nothing signs `tinyassets-install` itself. No other channel for its digest is in this PR.
-- **The release** (`install/release.ts`, `install/sign-release.mjs`, the founder's ask): a
-  manifest (`release.json`: `format`, a whole rising `version`, each file's size and SHA-256,
-  each system's Node tarball URL and SHA-256, and `next_key`), its Ed25519 signature over the
-  exact bytes (`release.json.sig`), the bundles, the engines' locks, `tinyassets-install` and
-  `SHA256SUMS`. The signer builds the bundles with the committed public half built into the
-  installer, and fails, signing nothing, when `TA_RELEASE_SIGNING_KEY` is absent or empty, when
-  its public half is not `release-signing.pub.pem`, or when the signature does not verify
-  against it.
+- **The release** (`install/release.ts`, `install/build-release.mjs`, `install/
+  sign-release.mjs`, the founder's ask): a manifest (`release.json`: `format`, a whole rising
+  `version`, each file's size and SHA-256, each system's Node tarball URL and SHA-256, and
+  `next_key`), its Ed25519 signature over the exact bytes (`release.json.sig`), the bundles,
+  the engines' locks, `tinyassets-install` and `SHA256SUMS`. The builder builds the bundles,
+  with the committed public half built into the installer, and writes the manifest, holding no
+  secret. The signer signs the manifest the builder wrote, building nothing, and fails, signing
+  nothing, when `TA_RELEASE_SIGNING_KEY` is absent or empty, when its public half is not
+  `release-signing.pub.pem`, or when the signature does not verify against it.
 - **The installer** (`install/tinyassets-install.sh`, built into each release; `install/
   main.ts`): every command it runs, the installer's Node among them, runs on a clean
   environment. It fetches only under root's own state, never `TMPDIR`, checks Node's tarball
   and the installer, and the installer checks the manifest's signature against the key built
-  into it, refuses a release older than the one installed, fetches and checks each file,
+  into it, refuses a manifest that names another release than the tag it was fetched from
+  (`desktop-v<N>`, which `tinyassets-install` carries) and a release older than the one
+  installed, fetches and checks each file,
   and installs only those. `installer.sh`, `--runtime` and the app's `pkexec` install from its
   own files are gone. The app's Install button opens the release page and says why.
 - **Which key checks a release** (round 1 of its review):
@@ -627,16 +630,28 @@ verified updates are the next PR):**
   the `production` environment. Publishing is outward-facing, so nothing else runs it, and no
   pull request publishes: the root trials sign with throwaway keys and serve the release from
   the machine itself. As `desktop-chat-release.yml` does, its job pins every action by SHA,
-  keeps no token in its checkout and installs with `--ignore-scripts`, so no dependency's code
-  runs and none could stay running into the signing step to read its key or take the token.
-  The signer takes the version as given and refuses any but a whole number in digits
-  (`^[1-9][0-9]*$`), as the tag spells it, and the workflow refuses one not above every
-  `desktop-v` release. `ci/guards/release-signing.test.ts` holds the step unskippable, the
-  job's pins, checkout and install, and the workflow the only signer and publisher.
+  keeps no token in its checkout and installs with `--ignore-scripts`, so no dependency's
+  install script runs, and none could stay running into the signing step to read its key or
+  take the token. The bundles are built by esbuild in a step of their own, with no secret in
+  its environment (`build-release.mjs`); the next step only signs the built files, with the
+  key in its environment alone, loading `node:crypto` and the repository's own signing code
+  and nothing else, no esbuild and no build (`sign-release.mjs`), so no dependency's code runs
+  with the key in scope. The builder takes the version as given and refuses any but a whole
+  number in digits (`^[1-9][0-9]*$`), as the tag spells it, and the workflow refuses one not
+  above every `desktop-v` release. `ci/guards/release-signing.test.ts` holds the signing step
+  unskippable and the only one the key reaches, the signer's imports free of esbuild and the
+  build, the job's pins, checkout and install, and the workflow the only signer and
+  publisher.
+- **Every fetch is bounded:** the manifest and its signature by small fixed sizes (1 MiB,
+  1 KiB), each file by the size the signed manifest gives it, cut off as soon as the body
+  passes it, and each by a deadline (`RELEASE_FETCH_MS`), all failing loudly.
 - **The network's certificates for the build account:** only the PEM `CERTIFICATE` blocks of
   the file `NODE_EXTRA_CA_CERTS` or `SSL_CERT_FILE` names, which under `sudo -E` the user
   names: never a file in the helper's state, never anything but a regular file, and none at
-  all fails loudly (`certificatesOf`).
+  all fails loudly (`certificatesOf`). The file is opened once, and its kind (`fstat`), where
+  its open led (`/proc/self/fd`) and its bytes are all of that descriptor, so a path swapped
+  between a check and the read (a folder above it made a link into the state) changes
+  nothing.
 - **Trials, with throwaway keys:** a release one of whose files changed after its signing
   installs nothing; release 1 installs under a `sudo -E` environment (`NODE_OPTIONS`,
   `TAR_OPTIONS`, `XZ_DEFAULTS`, the user's `TMPDIR`) with none of it running; release 2, naming

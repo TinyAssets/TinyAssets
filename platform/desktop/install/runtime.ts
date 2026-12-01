@@ -2,7 +2,7 @@
  * The Node the protected install runs on, a release's own (`release.ts`, §13): the official
  * Node release for each system, its tarball's SHA-256 pinned here (nodejs.org's
  * `SHASUMS256.txt`). A release's manifest names each, signed, and its fresh-download installer
- * carries them (`sign-release.mjs`), so a desktop with no Node of its own installs too, and
+ * carries them (`build-release.mjs`), so a desktop with no Node of its own installs too, and
  * checks the Node it runs on before it runs it.
  */
 

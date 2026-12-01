@@ -6,7 +6,10 @@
  */
 import { spawnSync } from "node:child_process";
 import { generateKeyPairSync } from "node:crypto";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  closeSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync,
+  symlinkSync, writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -14,10 +17,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { sha256Hex } from "../../contract/src/digest.ts";
 import {
-  fetchRelease, installedVersion, type Release, RELEASE_JSON, RELEASE_KEY, RELEASE_SIG,
+  fetchRelease, installedVersion, type Release, RELEASE_JSON, RELEASE_JSON_MAX, RELEASE_KEY,
+  RELEASE_SIG,
   installedKey, installerKey, keyFingerprint, releaseSignature, verifiedRelease, releaseKey,
 } from "../install/release.ts";
-import { certificatesOf } from "../install/install.ts";
+import { certificatesOf, openedPath } from "../install/install.ts";
 import { nodeTarballs } from "../install/runtime.ts";
 
 /** A throwaway release key: its private half (PKCS8 PEM) and public half (SPKI PEM). */
@@ -102,28 +106,68 @@ describe("a release's manifest", () => {
 
 describe("a release fetched", () => {
   it("stages each file it names, checked, and nothing else", async () => {
-    const staged = await fetchRelease({ base: BASE, key: K1.pub, installed: null, staging: dir,
-                                        get: at(signed(1, K1.priv)) });
+    const staged = await fetchRelease({ base: BASE, version: 1, key: K1.pub, installed: null,
+                                        staging: dir, get: at(signed(1, K1.priv)) });
     expect([staged.release.version, staged.key]).toEqual([1, K1.pub]);
     expect(readFileSync(join(dir, "lock-pi.package-lock.json"), "utf8")).toBe("{}\n");
     expect(readdirSync(dir).sort()).toEqual(["helper.mjs", "lock-pi.package-lock.json"]);
   });
 
-  it("is refused when a file differs, its signature is missing, or it is older than the one " +
-     "installed", async () => {
+  it("is refused when a file differs, its signature is missing, it is older than the one " +
+     "installed, or it is not the release it was fetched as", async () => {
     const one = signed(1, K1.priv);
-    const tries: [typeof fetch, number | null, string][] = [
-      [at(one, { ...FILES, "helper.mjs": "// another helper\n" }), null,
+    const tries: [typeof fetch, number, number | null, string][] = [
+      [at(one, { ...FILES, "helper.mjs": "// THE HELPER\n" }), 1, null,
        "helper.mjs is not the file release 1 names"],
-      [serving({ [`${BASE}/${RELEASE_JSON}`]: one.json }), null,
+      [serving({ [`${BASE}/${RELEASE_JSON}`]: one.json }), 1, null,
        `${BASE}/${RELEASE_SIG} answered 404`],
-      [at(one), 2, "release 1 is older than release 2, which is installed"],
+      [at(one), 1, 2, "release 1 is older than release 2, which is installed"],
+      // Rightly signed, but served under another release's tag.
+      [at(signed(2, K1.priv)), 1, null,
+       "release.json says release 2, but was fetched as desktop-v1"],
     ];
-    for (const [get, installed, why] of tries) {
+    for (const [get, version, installed, why] of tries) {
       const staging = mkdtempSync(join(dir, "s-"));
-      await expect(fetchRelease({ base: BASE, key: K1.pub, installed, staging, get }))
+      await expect(fetchRelease({ base: BASE, version, key: K1.pub, installed, staging, get }))
         .rejects.toThrow(why);
     }
+  });
+
+  it("reads no more than a file may be, nor waits past its deadline", async () => {
+    const one = signed(1, K1.priv);
+    // A file longer than the size its signed manifest gives it: cut off there.
+    await expect(fetchRelease({ base: BASE, version: 1, key: K1.pub, installed: null,
+                                staging: mkdtempSync(join(dir, "s-")),
+                                get: at(one, { ...FILES,
+                                               "helper.mjs": `${FILES["helper.mjs"]}more` }) }))
+      .rejects.toThrow(`${BASE}/helper.mjs sent more than the ${
+        Buffer.byteLength(FILES["helper.mjs"]!)} bytes it may`);
+    // A manifest past its fixed most.
+    await expect(fetchRelease({ base: BASE, version: 1, key: K1.pub, installed: null,
+                                staging: mkdtempSync(join(dir, "s-")),
+                                get: serving({ [`${BASE}/${RELEASE_JSON}`]:
+                                  new Uint8Array(RELEASE_JSON_MAX + 1) }) }))
+      .rejects.toThrow(`${BASE}/${RELEASE_JSON} sent more than the ${RELEASE_JSON_MAX} bytes`);
+    // A file whose body stops coming: given up at its deadline.
+    const deadlines: AbortController[] = [];
+    const served = at(one);
+    const stalls: typeof fetch = (url, init) => {
+      if (String(url) !== `${BASE}/helper.mjs`) {
+        return served(url, init);
+      }
+      queueMicrotask(() => deadlines.at(-1)!.abort());
+      return Promise.resolve(new Response(new ReadableStream({ start: (sent) => {
+        sent.enqueue(new Uint8Array([0x2f]));
+      } })));
+    };
+    await expect(fetchRelease({ base: BASE, version: 1, key: K1.pub, installed: null,
+                                staging: mkdtempSync(join(dir, "s-")), get: stalls,
+                                deadline: () => {
+                                  const deadline = new AbortController();
+                                  deadlines.push(deadline);
+                                  return deadline.signal;
+                                } }))
+      .rejects.toThrow(`${BASE}/helper.mjs did not come whole in time`);
   });
 });
 
@@ -153,7 +197,7 @@ describe("the key a release is checked by", () => {
      "install's own key, the old key's are refused",
      async () => {
     // Release 1, signed by K1, names K2: once installed, the install holds K2 alone.
-    const staged = await fetchRelease({ base: BASE, key: K1.pub, installed: null,
+    const staged = await fetchRelease({ base: BASE, version: 1, key: K1.pub, installed: null,
                                         staging: mkdtempSync(join(dir, "s-")),
                                         get: at(signed(1, K1.priv, K2.pub)) });
     expect(staged.key).toBe(K2.pub);
@@ -163,21 +207,22 @@ describe("the key a release is checked by", () => {
     // The helper's own updates trust the install's key alone (§13's next PR).
     const key = installedKey(root)!;
     // Release 2 signed by the old key is refused; by the new one, taken.
-    await expect(fetchRelease({ base: BASE, key, installed: 1,
+    await expect(fetchRelease({ base: BASE, version: 2, key, installed: 1,
                                 staging: mkdtempSync(join(dir, "s-")),
                                 get: at(signed(2, K1.priv)) }))
       .rejects.toThrow("release.json is not signed by the release key this install trusts");
-    expect((await fetchRelease({ base: BASE, key, installed: 1,
+    expect((await fetchRelease({ base: BASE, version: 2, key, installed: 1,
                                  staging: mkdtempSync(join(dir, "s-")),
                                  get: at(signed(2, K2.priv)) })).release.version).toBe(2);
   });
 });
 
-describe("the signer (`sign-release.mjs`), as the founder's ask says it fails", () => {
+describe("the builder and the signer (`build-release.mjs`, `sign-release.mjs`), as the " +
+         "founder's ask says they fail", () => {
   const signer = join(import.meta.dirname, "..", "install", "sign-release.mjs");
   /** The signer run for release 1 into `dir`, on `env` and `args`: its exit and its words. */
   const signing = (env: Record<string, string>, args: string[] = []) => {
-    const done = spawnSync(process.execPath, [signer, "--version", "1", "--out", dir, ...args],
+    const done = spawnSync(process.execPath, [signer, "--out", dir, ...args],
                            { env: { PATH: process.env["PATH"] ?? "", ...env }, encoding: "utf8" });
     return { status: done.status, said: done.stderr.trim(), wrote: readdirSync(dir) };
   };
@@ -192,12 +237,13 @@ describe("the signer (`sign-release.mjs`), as the founder's ask says it fails", 
         said: "the release-signing key is not in the production environment, so this " +
           "release is not signed and is not published" });
     }
-    // A version as the workflow's tag would spell it otherwise (`desktop-v010`).
+    // A version as the workflow's tag would spell it otherwise (`desktop-v010`): refused by
+    // the builder, the step that takes it, before it writes anything.
+    const builder = join(import.meta.dirname, "..", "install", "build-release.mjs");
     for (const version of ["010", "1e1", " 10", "0", ""]) {
-      const done = spawnSync(process.execPath, [signer, "--version", version, "--out", dir,
+      const done = spawnSync(process.execPath, [builder, "--version", version, "--out", dir,
                                                 "--public-key", pub()],
-                             { env: { PATH: process.env["PATH"] ?? "",
-                                      TA_RELEASE_SIGNING_KEY: K1.priv }, encoding: "utf8" });
+                             { env: { PATH: process.env["PATH"] ?? "" }, encoding: "utf8" });
       expect([done.status, readdirSync(dir)], version).toEqual([1, []]);
       expect(done.stderr).toMatch(/a release's version is a whole number from 1, in digits alone/);
     }
@@ -224,11 +270,38 @@ describe("the network's certificates, as the build account is given them", () =>
     mkdirSync(state);
     writeFileSync(join(state, "identity.pem"), cert("QUJD"));
     writeFileSync(join(dir, "none.pem"), "no certificate here\n");
+    // A link outside the state into it, and a pipe nothing writes to (refused at once).
+    symlinkSync(join(state, "identity.pem"), join(dir, "looks-outside.pem"));
+    spawnSync("mkfifo", [join(dir, "pipe.pem")]);
     for (const [path, why] of [[join(state, "identity.pem"), /is in the helper's state/],
+                               [join(dir, "looks-outside.pem"), /is in the helper's state/],
                                [dir, /is not a regular file/],
+                               [join(dir, "pipe.pem"), /is not a regular file/],
                                [join(dir, "missing.pem"), /is not there/],
                                [join(dir, "none.pem"), /holds no certificate/]] as const) {
-      expect(() => certificatesOf(path, state)).toThrow(why);
+      expect(() => certificatesOf(path, state), path).toThrow(why);
     }
+  });
+
+  it("are where the file they were read from was opened, whatever its path names after", () => {
+    // A descriptor's path is where its open led: a folder above it swapped for a link into the
+    // state, after the open, changes neither that path nor what is read.
+    const state = join(dir, "state");
+    const folder = join(dir, "certs");
+    mkdirSync(state);
+    mkdirSync(folder);
+    writeFileSync(join(folder, "bundle.pem"), cert("QUJD"));
+    writeFileSync(join(state, "bundle.pem"), "-----BEGIN PRIVATE KEY-----\n");
+    const fd = openSync(join(folder, "bundle.pem"), "r");
+    try {
+      renameSync(folder, join(dir, "moved"));
+      symlinkSync(state, folder);
+      expect(openedPath(fd)).toBe(join(dir, "moved", "bundle.pem"));
+    } finally {
+      closeSync(fd);
+    }
+    // Opened now, through the link: it leads into the state, and is refused.
+    expect(() => certificatesOf(join(folder, "bundle.pem"), state))
+      .toThrow(/is in the helper's state/);
   });
 });

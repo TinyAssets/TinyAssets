@@ -20,8 +20,9 @@
  */
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import {
-  chmodSync, chownSync, copyFileSync, existsSync, lchownSync, lstatSync, mkdirSync, readdirSync,
-  readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync,
+  chmodSync, chownSync, closeSync, constants, copyFileSync, existsSync, fstatSync, lchownSync,
+  lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync,
+  renameSync, rmSync, writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
 
@@ -154,27 +155,43 @@ const CERTIFICATE = new RegExp("-----BEGIN CERTIFICATE-----\\r?\\n[A-Za-z0-9+/=\
  * root reads no file under the helper's state (`state`, where its keys are) and nothing but a
  * regular file, and passes on only certificates, never the rest. A file holding none fails,
  * loudly.
+ *
+ * The file is opened once, and everything after is of what that opened: its kind by `fstat`,
+ * where it is by the descriptor's own path (`openedPath`), and its bytes read from it. So no
+ * path swapped between a check and the read (a folder above it made a link into the state)
+ * changes what is read. A link is followed at the open, and the descriptor's path is where it
+ * led. A pipe is opened without waiting for a writer, then refused as not a regular file.
  */
 export function certificatesOf(path: string, state: string): string {
-  let real: string;
+  let fd: number;
   try {
-    real = realpathSync(path);
+    fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
   } catch {
     throw new Error(`${path}, named for the network's certificates, is not there`);
   }
-  const held = existsSync(state) ? realpathSync(state) : state;
-  if (real === held || real.startsWith(`${held}/`)) {
-    throw new Error(`${path}, named for the network's certificates, is in the helper's ${
-      ""}state (${state}), which is read for nothing of the kind`);
+  try {
+    if (!fstatSync(fd).isFile()) {
+      throw new Error(`${path}, named for the network's certificates, is not a regular file`);
+    }
+    const real = openedPath(fd);
+    const held = existsSync(state) ? realpathSync(state) : state;
+    if (real === held || real.startsWith(`${held}/`)) {
+      throw new Error(`${path}, named for the network's certificates, is in the helper's ${
+        ""}state (${state}), which is read for nothing of the kind`);
+    }
+    const blocks = readFileSync(fd, "utf8").match(CERTIFICATE) ?? [];
+    if (blocks.length === 0) {
+      throw new Error(`${path}, named for the network's certificates, holds no certificate`);
+    }
+    return `${blocks.join("\n")}\n`;
+  } finally {
+    closeSync(fd);
   }
-  if (!statSync(real).isFile()) {
-    throw new Error(`${path}, named for the network's certificates, is not a regular file`);
-  }
-  const blocks = readFileSync(real, "utf8").match(CERTIFICATE) ?? [];
-  if (blocks.length === 0) {
-    throw new Error(`${path}, named for the network's certificates, holds no certificate`);
-  }
-  return `${blocks.join("\n")}\n`;
+}
+
+/** Where the open descriptor `fd` leads, as the kernel resolved it at its open (Linux). */
+export function openedPath(fd: number): string {
+  return readlinkSync(`/proc/self/fd/${fd}`);
 }
 
 /** One engine installed under `into` from its record's lock, by `node`'s npm, or why not. */

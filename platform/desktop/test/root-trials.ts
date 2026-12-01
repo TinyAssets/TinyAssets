@@ -500,10 +500,11 @@ function said(trial: string, ok: boolean, ran: unknown): void {
     && !ran.keyShown && ran.otherRefused, ran);
 }
 
-// The fresh-download installer, from releases signed with throwaway keys (`sign-release.mjs`)
-// and served here, as a desktop fetches one, run under sudo as `sudo -E` hands it a caller's
-// environment: a `NODE_OPTIONS` import, a `TAR_OPTIONS` checkpoint command, an `XZ_DEFAULTS`
-// that would fail the unpack, npm's registry and the user's own `TMPDIR`. Every command it runs
+// The fresh-download installer, from releases built and signed with throwaway keys
+// (`build-release.mjs`, `sign-release.mjs`) and served here, as a desktop fetches one, run
+// under sudo as `sudo -E` hands it a caller's environment: a `NODE_OPTIONS` import, a
+// `TAR_OPTIONS` checkpoint command, an `XZ_DEFAULTS` that would fail the unpack, npm's registry
+// and the user's own `TMPDIR`. Every command it runs
 // runs clean, so none of that runs, and it fetches only under root's own state.
 // - A release one of whose files was changed after it was signed installs nothing.
 // - Release 1, signed by `K1` (the key built into its installer), installs: the protected
@@ -537,15 +538,26 @@ function said(trial: string, ok: boolean, ran: unknown): void {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   /** Release `version` signed by `by` into `name`, checked against `pub`, naming `next`. */
+  /**
+   * Release `version` built into `name` with `pub` built into its installer, naming `next`,
+   * then signed by `by`, as the workflow's two steps do (`build-release.mjs`, then
+   * `sign-release.mjs`, the key in the second's environment alone).
+   */
   const signed = (name: string, version: number, by: string, pub: string, next?: string) => {
-    const done = spawnSync(process.execPath, [
-      join(PLATFORM, "desktop", "install", "sign-release.mjs"), "--version", String(version),
-      "--public-key", pub, "--base", `${origin}/${name}`, "--node-base", `${origin}/node`,
-      "--out", `${releases}/${name}`, ...next === undefined ? [] : ["--next-key", next]],
-    { env: { PATH: process.env["PATH"] ?? SYSTEM_PATH, HOME: "/mnt/root",
-             TA_RELEASE_SIGNING_KEY: by }, encoding: "utf8" });
-    if (done.status !== 0) {
-      throw new Error(`release ${name} was not signed: ${done.stderr}`);
+    const install = join(PLATFORM, "desktop", "install");
+    const env = { PATH: process.env["PATH"] ?? SYSTEM_PATH, HOME: "/mnt/root" };
+    for (const [entry, args, extra] of [
+      ["build-release.mjs", ["--version", String(version), "--public-key", pub,
+                             "--base", `${origin}/${name}`, "--node-base", `${origin}/node`,
+                             ...next === undefined ? [] : ["--next-key", next]], {}],
+      ["sign-release.mjs", ["--public-key", pub], { TA_RELEASE_SIGNING_KEY: by }],
+    ] as const) {
+      const done = spawnSync(process.execPath, [join(install, entry), ...args,
+                                                "--out", `${releases}/${name}`],
+                             { env: { ...env, ...extra }, encoding: "utf8" });
+      if (done.status !== 0) {
+        throw new Error(`release ${name} was not made (${entry}): ${done.stderr}`);
+      }
     }
   };
   const theirs = `${USER.home}/tmp`;
@@ -585,7 +597,11 @@ writeFileSync(${JSON.stringify(ran.node)}, "ran as root");
     : null;
   try {
     signed("changed", 1, K1.priv, files.k1);
-    appendFileSync(`${releases}/changed/helper.mjs`, "\n// changed after its signing\n");
+    // One byte changed after its signing, its size kept: refused by its digest.
+    const helperFile = `${releases}/changed/helper.mjs`;
+    const bytes = readFileSync(helperFile);
+    bytes[0] ^= 1;
+    writeFileSync(helperFile, bytes);
     const changed = { ...await installed("changed"), installed: existsSync(root) };
     said("a release one of whose files changed after its signing installs nothing",
          changed.status !== 0 && /helper\.mjs is not the file release 1 names/.test(
@@ -618,11 +634,11 @@ writeFileSync(${JSON.stringify(ran.node)}, "ran as root");
     signed("r3", 3, K1.priv, files.k1);
     signed("r4", 4, K2.priv, files.k2);
     /** Release `name` checked by the install's own key, as the helper's updates will be. */
-    const byInstall = (name: string) => fetchRelease({
-      base: `${origin}/${name}`, key: installedKey(root)!, installed: version(),
+    const byInstall = (name: string, as: number) => fetchRelease({
+      base: `${origin}/${name}`, version: as, key: installedKey(root)!, installed: version(),
       staging: mkdtempSync("/mnt/ta-staging-") })
       .then((staged) => staged.release.version, (error: Error) => error.message);
-    const byKey = { old: await byInstall("r3"), next: await byInstall("r4") };
+    const byKey = { old: await byInstall("r3", 3), next: await byInstall("r4", 4) };
     said("by the install's own key, after the move, the old key's release is refused and the " +
          "new key's verifies",
          /not signed by the release key this install trusts/.test(String(byKey.old))
