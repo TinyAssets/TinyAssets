@@ -1,16 +1,20 @@
 #!/bin/sh
 # TinyAssets' protected install, release @VERSION@: the fresh-download installer
-# (`docs/decisions/untangle-2026-11/device-root-install.md` §13), built by
-# `install/sign-release.mjs` into each signed release. Run it as root, as the user it is for:
+# (`docs/decisions/untangle-2026-11/device-root-install.md` §13), filled in by
+# `install/build-release.mjs` for each release, which `install/sign-release.mjs` then signs.
+# Run it as root, as the user it is for:
 #
 #   sudo sh tinyassets-install [--uid <uid>] [--no-unit]
 #
 # It trusts itself, as downloaded over TLS from the release page, and what it carries: the
-# SHA-256 of Node's tarball for each system and of the release's installer, which carries the
-# release key. (The page's notes list its SHA-256 too: that catches a download corrupted on its
-# way, not a release someone changed, who could change the notes as well.) It fetches both
-# into a folder only root can write, checks each, unpacks Node, and runs the installer, which
-# installs only what the release's signed manifest names, checked by the key it carries.
+# size and SHA-256 of Node's tarball for each system and of the release's installer, which
+# carries the release key. (The page's notes list its SHA-256 too: that catches a download
+# corrupted on its way, not a release someone changed, who could change the notes as well.) It
+# fetches both into a folder only root can write, over HTTPS alone (redirects too), each
+# fetch bounded by its size and a time, checks each one's size and then its SHA-256, unpacks
+# Node, and runs the installer, which installs only what the release's signed manifest names,
+# checked by the key it carries. It needs curl: wget can bound neither a file's size nor every
+# redirect's scheme.
 #
 # Every command runs on a clean environment (`c`): of the caller's variables, only who asked
 # and the network's way out pass, so nothing a `sudo -E` carries (TAR_OPTIONS, XZ_DEFAULTS,
@@ -36,8 +40,8 @@ if [ "$(c id -u)" != 0 ]; then
   exit 1
 fi
 case "$(c uname -m)" in
-  x86_64) url='@NODE_URL_X64@'; sum='@NODE_SHA256_X64@' ;;
-  aarch64 | arm64) url='@NODE_URL_ARM64@'; sum='@NODE_SHA256_ARM64@' ;;
+  x86_64) url='@NODE_URL_X64@'; size='@NODE_SIZE_X64@'; sum='@NODE_SHA256_X64@' ;;
+  aarch64 | arm64) url='@NODE_URL_ARM64@'; size='@NODE_SIZE_ARM64@'; sum='@NODE_SHA256_ARM64@' ;;
   *) echo "release @VERSION@ has no Node for $(c uname -m)" >&2; exit 1 ;;
 esac
 
@@ -54,27 +58,31 @@ work=$(c mktemp -d "$state/fetch.XXXXXX")
 trap 'c rm -rf "$work"' EXIT
 c chmod 0711 "$work"
 
+if [ ! -x /usr/bin/curl ]; then
+  echo "curl is not installed, so nothing can be fetched: install curl, then run this again" >&2
+  exit 1
+fi
+# `$1` into `$2`: over HTTPS alone, redirects too, at most `$3` bytes, within ten minutes.
 fetched() {
-  if [ -x /usr/bin/curl ]; then
-    c curl -fsSL --retry 3 -o "$2" "$1"
-  elif [ -x /usr/bin/wget ]; then
-    c wget -q -O "$2" "$1"
-  else
-    echo "neither curl nor wget is installed, so nothing can be fetched" >&2
+  c curl -fsSL --proto =https --proto-redir =https --max-time 600 --max-filesize "$3" \
+    --retry 3 -o "$2" "$1"
+}
+# `$1`, `$4`: refused unless it is `$2` bytes, then unless its SHA-256 is `$3`.
+checked() {
+  if [ "$(c stat -c %s "$1")" != "$2" ]; then
+    echo "$4 is not the file release @VERSION@ names (its size differs)" >&2
     exit 1
   fi
-}
-checked() {
-  if [ "$(c sha256sum "$1" | c cut -d ' ' -f 1)" != "$2" ]; then
-    echo "$3 is not the file release @VERSION@ names (its SHA-256 differs)" >&2
+  if [ "$(c sha256sum "$1" | c cut -d ' ' -f 1)" != "$3" ]; then
+    echo "$4 is not the file release @VERSION@ names (its SHA-256 differs)" >&2
     exit 1
   fi
 }
 
-fetched "$url" "$work/node.tar.xz"
-checked "$work/node.tar.xz" "$sum" "Node's tarball"
-fetched "$base/installer.mjs" "$work/installer.mjs"
-checked "$work/installer.mjs" '@INSTALLER_SHA256@' "installer.mjs"
+fetched "$url" "$work/node.tar.xz" "$size"
+checked "$work/node.tar.xz" "$size" "$sum" "Node's tarball"
+fetched "$base/installer.mjs" "$work/installer.mjs" '@INSTALLER_SIZE@'
+checked "$work/installer.mjs" '@INSTALLER_SIZE@' '@INSTALLER_SHA256@' "installer.mjs"
 c mkdir "$work/node"
 c tar -xJf "$work/node.tar.xz" -C "$work/node" --strip-components=1 --no-same-owner
 c "$work/node/bin/node" "$work/installer.mjs" --release "$base" --version '@VERSION@' \

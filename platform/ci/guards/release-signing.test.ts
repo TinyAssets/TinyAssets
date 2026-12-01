@@ -8,13 +8,15 @@
  * - its signing step runs `sign-release.mjs` with no `if:` and no `continue-on-error`, neither
  *   on the step nor on its job, and names none of the trials' overrides (another public half,
  *   base or Node base), so the committed `release-signing.pub.pem` is what it checks against;
- * - the release's files are built by `build-release.mjs` (esbuild) in a step of their own,
- *   and the key is in that signing step's environment alone, whose code loads no build tool:
- *   `sign-release.mjs` and what it imports reach neither esbuild nor the desktop's build;
- * - its job runs no code a dependency ships before the key is in scope, nor leaves the job's
- *   token where such code could take it, as `desktop-chat-release.yml` holds its own: every
- *   action pinned by its commit's SHA, the checkout keeping no token (`persist-credentials:
- *   false`), and every `npm ci` with `--ignore-scripts`;
+ * - the release's files are built by `build-release.mjs` (esbuild) in a job of its own, on a
+ *   runner of its own with no secret and no environment, and signed in another (`needs`), the
+ *   only job in `production` and the only one the key reaches, which installs nothing and whose
+ *   code loads no build tool: `sign-release.mjs` and what it imports reach neither esbuild nor
+ *   the desktop's build, only `node:` modules;
+ * - no job runs code a dependency ships where a token or the key could be taken, as
+ *   `desktop-chat-release.yml` holds its own: every action pinned by its commit's SHA, every
+ *   checkout keeping no token (`persist-credentials: false`), and every `npm ci` with
+ *   `--ignore-scripts`;
  * - no other workflow runs the signer or publishes a `desktop-v` release. The root trials sign
  *   with throwaway keys on every pull request, and publish nothing.
  */
@@ -85,14 +87,26 @@ describe("the desktop's signed release", () => {
     expect(step.env?.TA_RELEASE_SIGNING_KEY).toBe("${{ secrets.TA_RELEASE_SIGNING_KEY }}");
   });
 
-  it("is built in a step of its own, and the key is in the signing step alone, which loads no " +
-     "build tool", () => {
+  it("is built in a job of its own, and signed in another, the only one the key reaches, " +
+     "which installs nothing and loads no build tool", () => {
     const data = workflow(RELEASE);
     const building = stepsRunning(data, BUILDER);
     expect(building).toHaveLength(1);
     expect(String(building[0]!.step.run)).not.toMatch(/--public-key|--base|--node-base/);
+    const signs = stepsRunning(data, SIGNER)[0]!;
+    // Two jobs, the signing one after the building one, on its own runner.
+    expect(signs.job).not.toBe(building[0]!.job);
+    expect([signs.job.needs].flat()).toContain(
+      Object.entries(data.jobs as Record<string, Data>)
+        .find(([, job]) => job === building[0]!.job)![0]);
+    // `production` is the signing job's alone, and it installs nothing.
+    for (const job of Object.values(data.jobs as Record<string, Data>)) {
+      expect(job.environment, "an environment").toBe(job === signs.job ? "production" : undefined);
+    }
+    expect((signs.job.steps as Data[]).filter((step) =>
+      /\bnpm\b|\byarn\b|\bpnpm\b/.test(String(step.run ?? "")))).toEqual([]);
     // The secret is named by the signing step's environment, and nowhere else in the file.
-    const signing = stepsRunning(data, SIGNER)[0]!.step;
+    const signing = signs.step;
     const named = (value: unknown) =>
       JSON.stringify(value ?? null).includes("TA_RELEASE_SIGNING_KEY");
     expect(named(data.env)).toBe(false);
@@ -113,10 +127,10 @@ describe("the desktop's signed release", () => {
     expect(built.packages).toContain("esbuild");
   });
 
-  it("is signed by a job that runs no dependency's scripts and keeps no token in its checkout",
+  it("is made by jobs that run no dependency's scripts and keep no token in their checkouts",
      () => {
-    const job = workflow(RELEASE).jobs.release;
-    const steps = job.steps as Data[];
+    const steps = Object.values(workflow(RELEASE).jobs as Record<string, Data>)
+      .flatMap((job) => job.steps as Data[]);
     const actions = steps.filter((step) => step.uses !== undefined);
     expect(actions.length).toBeGreaterThan(0);
     for (const step of actions) {
@@ -124,8 +138,10 @@ describe("the desktop's signed release", () => {
         .toMatch(/^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/);
     }
     const checkouts = actions.filter((step) => String(step.uses).startsWith("actions/checkout@"));
-    expect(checkouts).toHaveLength(1);
-    expect(checkouts[0]!.with?.["persist-credentials"]).toBe(false);
+    expect(checkouts).toHaveLength(2);
+    for (const checkout of checkouts) {
+      expect(checkout.with?.["persist-credentials"]).toBe(false);
+    }
     const installs = steps.filter((step) => /\bnpm (ci|install|i)\b/.test(String(step.run ?? "")));
     expect(installs.length).toBeGreaterThan(0);
     for (const step of installs) {

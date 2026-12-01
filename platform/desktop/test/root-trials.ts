@@ -25,7 +25,7 @@ import {
   readFileSync, realpathSync, statSync,
   renameSync, rmSync, symlinkSync, writeFileSync,
 } from "node:fs";
-import { createServer } from "node:http";
+import { createServer, get as httpsGet } from "node:https";
 import { createConnection } from "node:net";
 import { join } from "node:path";
 
@@ -527,7 +527,26 @@ function said(trial: string, ok: boolean, ran: unknown): void {
   };
   const files = { k1: keyFile("k1", K1.pub), k2: keyFile("k2", K2.pub),
                   k3: keyFile("k3", K3.pub) };
-  const server = createServer((request, answer) => {
+  // Served over HTTPS, as a release is, with a certificate of the trial's own for 127.0.0.1,
+  // which the installer's fetches are handed as the network's certificates.
+  const tls = "/mnt/ta-tls";
+  mkdirSync(tls, { recursive: true });
+  const made = spawnSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt",
+                                     "ec_paramgen_curve:P-256", "-nodes", "-days", "1",
+                                     "-subj", "/CN=127.0.0.1",
+                                     "-addext", "subjectAltName=IP:127.0.0.1",
+                                     "-keyout", `${tls}/key.pem`, "-out", `${tls}/cert.pem`],
+                         { encoding: "utf8" });
+  if (made.status !== 0) {
+    throw new Error(`the trial's certificate could not be made: ${made.stderr}`);
+  }
+  const cert = readFileSync(`${tls}/cert.pem`, "utf8");
+  // The network's own certificates kept (a proxy's, here), the trial's added.
+  const extra = process.env["NODE_EXTRA_CA_CERTS"];
+  writeFileSync(`${tls}/bundle.pem`, `${extra !== undefined && existsSync(extra)
+    ? readFileSync(extra, "utf8") : ""}\n${cert}`);
+  const server = createServer({ key: readFileSync(`${tls}/key.pem`), cert },
+                              (request, answer) => {
     const path = join(releases, decodeURIComponent(new URL(request.url!, "http://x").pathname));
     if (path.startsWith(`${releases}/`) && existsSync(path) && statSync(path).isFile()) {
       answer.end(readFileSync(path));
@@ -536,7 +555,18 @@ function said(trial: string, ok: boolean, ran: unknown): void {
     }
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const origin = `https://127.0.0.1:${(server.address() as { port: number }).port}`;
+  /** A fetch of the trial's own server, trusting its certificate. */
+  const served: typeof fetch = (url, init) => new Promise((resolve, reject) => {
+    const asked = httpsGet(String(url), { ca: cert, signal: init?.signal ?? undefined },
+                           (answer) => {
+      const parts: Buffer[] = [];
+      answer.on("data", (part: Buffer) => parts.push(part));
+      answer.on("end", () => resolve(new Response(Buffer.concat(parts),
+                                                  { status: answer.statusCode ?? 502 })));
+    });
+    asked.on("error", reject);
+  });
   /** Release `version` signed by `by` into `name`, checked against `pub`, naming `next`. */
   /**
    * Release `version` built into `name` with `pub` built into its installer, naming `next`,
@@ -550,7 +580,8 @@ function said(trial: string, ok: boolean, ran: unknown): void {
       ["build-release.mjs", ["--version", String(version), "--public-key", pub,
                              "--base", `${origin}/${name}`, "--node-base", `${origin}/node`,
                              ...next === undefined ? [] : ["--next-key", next]], {}],
-      ["sign-release.mjs", ["--public-key", pub], { TA_RELEASE_SIGNING_KEY: by }],
+      ["sign-release.mjs", ["--version", String(version), "--public-key", pub],
+       { TA_RELEASE_SIGNING_KEY: by }],
     ] as const) {
       const done = spawnSync(process.execPath, [join(install, entry), ...args,
                                                 "--out", `${releases}/${name}`],
@@ -570,7 +601,9 @@ writeFileSync(${JSON.stringify(ran.node)}, "ran as root");
   const carriedEnv = { ...process.env, NODE_OPTIONS: "--import=/mnt/ta-evil.mjs",
                        TAR_OPTIONS: `--checkpoint=1 --checkpoint-action=exec=touch ${ran.tar}`,
                        XZ_DEFAULTS: "--memlimit=1", TMPDIR: theirs, SUDO_UID: String(USER.uid),
-                       NO_PROXY: "127.0.0.1", no_proxy: "127.0.0.1" };
+                       NO_PROXY: "127.0.0.1", no_proxy: "127.0.0.1",
+                       NODE_EXTRA_CA_CERTS: `${tls}/bundle.pem`,
+                       SSL_CERT_FILE: `${tls}/bundle.pem` };
   /**
    * `name`'s fresh-download installer, run as root as `sudo -E` would: by `spawn`, so this
    * process's release server answers it meanwhile.
@@ -600,7 +633,11 @@ writeFileSync(${JSON.stringify(ran.node)}, "ran as root");
     // One byte changed after its signing, its size kept: refused by its digest.
     const helperFile = `${releases}/changed/helper.mjs`;
     const bytes = readFileSync(helperFile);
-    bytes[0] ^= 1;
+    const lead = bytes[0];
+    if (lead === undefined) {
+      throw new Error(`${helperFile} is empty: the release's helper was not built`);
+    }
+    bytes[0] = lead ^ 1;
     writeFileSync(helperFile, bytes);
     const changed = { ...await installed("changed"), installed: existsSync(root) };
     said("a release one of whose files changed after its signing installs nothing",
@@ -636,7 +673,7 @@ writeFileSync(${JSON.stringify(ran.node)}, "ran as root");
     /** Release `name` checked by the install's own key, as the helper's updates will be. */
     const byInstall = (name: string, as: number) => fetchRelease({
       base: `${origin}/${name}`, version: as, key: installedKey(root)!, installed: version(),
-      staging: mkdtempSync("/mnt/ta-staging-") })
+      staging: mkdtempSync("/mnt/ta-staging-"), get: served })
       .then((staged) => staged.release.version, (error: Error) => error.message);
     const byKey = { old: await byInstall("r3", 3), next: await byInstall("r4", 4) };
     said("by the install's own key, after the move, the old key's release is refused and the " +

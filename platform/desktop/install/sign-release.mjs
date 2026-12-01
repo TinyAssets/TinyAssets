@@ -6,14 +6,19 @@
 // `SHA256SUMS`, which the release page lists. It publishes nothing: the workflow uploads what
 // was written.
 //
-// It builds nothing and loads no build tool: only `node:crypto` and the repository's own
-// signing code, so no code of esbuild's, or of any dependency, runs with the key in scope
-// (`ci/guards/release-signing.test.ts` holds its imports).
+// It builds nothing and loads no dependency: only `node:` modules and the repository's own
+// signing code, TypeScript Node runs as it is (`ci/guards/release-signing.test.ts` holds its
+// imports). In the release workflow it runs in a job of its own, on a fresh runner that
+// installs nothing, so nothing the build ran is there with the key. It trusts the files the
+// build job made for what the release holds, and checks each against the manifest's size and
+// SHA-256 before it signs, so what it signs is what was built.
 //
-//   TA_RELEASE_SIGNING_KEY=<pem> node desktop/install/sign-release.mjs [--out <folder>]
+//   TA_RELEASE_SIGNING_KEY=<pem> node desktop/install/sign-release.mjs --version <n>
+//     [--out <folder>]
 //
 // It fails, and writes no signature, when the key is absent or empty, when its public half is
-// not the committed `release-signing.pub.pem`, or when the signature does not verify against
+// not the committed `release-signing.pub.pem`, when the manifest is of another version than
+// `--version` or a file is not the one it names, or when the signature does not verify against
 // it. The trials alone name another public half (`--public-key`); the release workflow names
 // none.
 import { createPrivateKey, createPublicKey } from "node:crypto";
@@ -38,11 +43,11 @@ export const NOT_PUBLISHED = "so this release is not signed and is not published
 export class Unsigned extends Error {}
 
 /**
- * The release built in `out` signed by `signingKey` (PKCS8 PEM), checked against `publicKey`
- * (SPKI PEM, the committed one unless a trial names its own): its signature and `SHA256SUMS`
- * written beside it.
+ * The release `version` built in `out`, each of its files checked against its manifest, signed
+ * by `signingKey` (PKCS8 PEM), checked against `publicKey` (SPKI PEM, the committed one unless a
+ * trial names its own): its signature and `SHA256SUMS` written beside it.
  */
-export function signRelease({ signingKey, publicKey, out }) {
+export function signRelease({ version, signingKey, publicKey, out }) {
   if (typeof signingKey !== "string" || signingKey.trim() === "") {
     throw new Unsigned(`the release-signing key is not in the production environment, ${
       NOT_PUBLISHED}`);
@@ -70,6 +75,17 @@ export function signRelease({ signingKey, publicKey, out }) {
     throw new Unsigned(`the release's signature does not verify against ${COMMITTED}, ${
       NOT_PUBLISHED}`);
   }
+  if (String(release.version) !== version) {
+    throw new Unsigned(`release.json is release ${release.version}, not ${JSON.stringify(
+      version)}, ${NOT_PUBLISHED}`);
+  }
+  for (const [name, asset] of Object.entries(release.files)) {
+    const path = join(out, name);
+    const bytes = existsSync(path) ? readFileSync(path) : null;
+    if (bytes === null || bytes.length !== asset.size || sha256Hex(bytes) !== asset.sha256) {
+      throw new Unsigned(`${name} is not the file release.json names, ${NOT_PUBLISHED}`);
+    }
+  }
   writeFileSync(join(out, RELEASE_SIG), signature);
   const sums = [INSTALLER_SCRIPT, RELEASE_JSON, RELEASE_SIG, ...Object.keys(release.files)]
     .map((name) => `${sha256Hex(readFileSync(join(out, name)))}  ${name}`);
@@ -87,6 +103,7 @@ if (process.argv[1] !== undefined
   const named = flag("--public-key");
   try {
     const { release, installer } = signRelease({
+      version: flag("--version"),
       signingKey: process.env["TA_RELEASE_SIGNING_KEY"],
       publicKey: named !== undefined ? readFileSync(named, "utf8")
         : existsSync(COMMITTED_KEY) ? readFileSync(COMMITTED_KEY, "utf8") : null,

@@ -79,8 +79,11 @@ export async function buildRelease({ version: given, publicKey, out, nextKey = n
   writeFileSync(join(out, RELEASE_JSON), `${JSON.stringify(release, null, 1)}\n`);
   const fill = {
     "@VERSION@": String(version), "@BASE@": base ?? releaseBase(version),
-    "@NODE_URL_X64@": tarballs.x64.url, "@NODE_SHA256_X64@": tarballs.x64.sha256,
-    "@NODE_URL_ARM64@": tarballs.arm64.url, "@NODE_SHA256_ARM64@": tarballs.arm64.sha256,
+    "@NODE_URL_X64@": tarballs.x64.url, "@NODE_SIZE_X64@": String(tarballs.x64.size),
+    "@NODE_SHA256_X64@": tarballs.x64.sha256,
+    "@NODE_URL_ARM64@": tarballs.arm64.url, "@NODE_SIZE_ARM64@": String(tarballs.arm64.size),
+    "@NODE_SHA256_ARM64@": tarballs.arm64.sha256,
+    "@INSTALLER_SIZE@": String(files["installer.mjs"].size),
     "@INSTALLER_SHA256@": files["installer.mjs"].sha256,
   };
   let script = readFileSync(join(here, "tinyassets-install.sh"), "utf8");

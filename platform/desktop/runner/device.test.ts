@@ -1038,7 +1038,7 @@ describe("the protected install's own Node, where the desktop has none", () => {
     expect(nodeTarball("x64")).toBe(`node-${NODE_RELEASE.version}-linux-x64.tar.xz`);
     expect(() => nodeTarball("ia32")).toThrow(/no Node release is pinned for ia32/);
     expect(nodeTarballs("https://nodes.example").x64).toEqual({
-      url: "https://nodes.example/node-v22.23.5-linux-x64.tar.xz",
+      url: "https://nodes.example/node-v22.23.5-linux-x64.tar.xz", size: 31_062_912,
       sha256: "cdeb8670a0c81f51b4dc4ac61919f9b1ad917b304bf8221eb939570663d240f8" });
   });
 

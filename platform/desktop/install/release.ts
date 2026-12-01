@@ -79,6 +79,7 @@ export interface Release {
   /** Node's release, and each system's tarball (`process.arch`): its URL and SHA-256. */
   readonly node: { readonly version: string;
                    readonly tarballs: Readonly<Record<string, { readonly url: string;
+                                                               readonly size: number;
                                                                readonly sha256: string }>> };
   /** The key the next releases are signed by (SPKI PEM), or null for the same. */
   readonly next_key: string | null;
@@ -155,7 +156,8 @@ export function verifiedRelease(json: Uint8Array, signature: string, key: KeyObj
   }
   for (const [arch, tarball] of Object.entries(node.tarballs)) {
     if (tarball === null || typeof tarball !== "object" || typeof tarball.url !== "string"
-        || !/^https?:\/\//.test(tarball.url) || typeof tarball.sha256 !== "string"
+        || !/^https:\/\//.test(tarball.url) || !Number.isSafeInteger(tarball.size)
+        || tarball.size < 1 || typeof tarball.sha256 !== "string"
         || !HEX64.test(tarball.sha256)) {
       wrong(`node tarball for ${arch}`);
     }

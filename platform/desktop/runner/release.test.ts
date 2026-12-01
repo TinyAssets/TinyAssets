@@ -247,6 +247,27 @@ describe("the builder and the signer (`build-release.mjs`, `sign-release.mjs`), 
       expect([done.status, readdirSync(dir)], version).toEqual([1, []]);
       expect(done.stderr).toMatch(/a release's version is a whole number from 1, in digits alone/);
     }
+    // A built release whose manifest is of another version, or one of whose files is not the
+    // one it names: nothing signed.
+    const built = signed(1, K1.priv);
+    writeFileSync(join(dir, RELEASE_JSON), built.json);
+    for (const [name, text] of Object.entries(FILES)) {
+      writeFileSync(join(dir, name), text);
+    }
+    writeFileSync(join(dir, "tinyassets-install"), "#!/bin/sh\n");
+    const ours = { TA_RELEASE_SIGNING_KEY: K1.priv };
+    expect(signing(ours, ["--public-key", pub(), "--version", "2"]).said)
+      .toMatch(/release.json is release 1, not "2"/);
+    writeFileSync(join(dir, "helper.mjs"), "// THE HELPER\n");
+    expect(signing(ours, ["--public-key", pub(), "--version", "1"]).said)
+      .toMatch(/helper.mjs is not the file release.json names/);
+    expect(readdirSync(dir)).not.toContain(RELEASE_SIG);
+    writeFileSync(join(dir, "helper.mjs"), FILES["helper.mjs"]!);
+    expect(signing(ours, ["--public-key", pub(), "--version", "1"]).status).toBe(0);
+    expect(readdirSync(dir)).toEqual(expect.arrayContaining([RELEASE_SIG, "SHA256SUMS"]));
+    for (const name of readdirSync(dir)) {
+      rmSync(join(dir, name));
+    }
     expect(signing({ TA_RELEASE_SIGNING_KEY: K2.priv }, ["--public-key", pub()])).toEqual({
       status: 1, wrote: [], said: "the release-signing key's public half differs from " +
         "platform/desktop/install/release-signing.pub.pem, so this release is not signed " +
@@ -303,5 +324,28 @@ describe("the network's certificates, as the build account is given them", () =>
     // Opened now, through the link: it leads into the state, and is refused.
     expect(() => certificatesOf(join(folder, "bundle.pem"), state))
       .toThrow(/is in the helper's state/);
+  });
+});
+
+describe("the fresh-download installer's fetches (`tinyassets-install.sh`)", () => {
+  const script = readFileSync(join(import.meta.dirname, "..", "install",
+                                   "tinyassets-install.sh"), "utf8");
+
+  it("go by curl alone, over HTTPS alone, bounded by size and time", () => {
+    const curl = script.match(/^ {2}c curl .*(?:\\\n.*)*$/m)?.[0] ?? "";
+    for (const flag of ["--proto =https", "--proto-redir =https", "--max-time 600",
+                        "--max-filesize \"$3\""]) {
+      expect(curl, flag).toContain(flag);
+    }
+    expect(script).not.toMatch(/\bwget\b(?! can)/);
+  });
+
+  it("check each file's size before its SHA-256, and carry both", () => {
+    const checked = script.slice(script.indexOf("checked() {"));
+    expect(checked.indexOf("stat -c %s")).toBeGreaterThan(-1);
+    expect(checked.indexOf("stat -c %s")).toBeLessThan(checked.indexOf("sha256sum"));
+    for (const mark of ["@NODE_SIZE_X64@", "@NODE_SIZE_ARM64@", "@INSTALLER_SIZE@"]) {
+      expect(script).toContain(mark);
+    }
   });
 });
