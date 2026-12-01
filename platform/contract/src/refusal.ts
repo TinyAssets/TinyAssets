@@ -125,6 +125,9 @@ export const REFUSALS = Object.freeze({
   run_ended: REFUSED,
   run_inputs_full: REFUSED,
   run_no_mailbox: REFUSED,
+  // The owner's "Move to…" of a run that does not wait for a place, or to a place its name
+  // may not use (`owner/src/runs.ts` `movable`).
+  run_not_movable: REFUSED,
   run_starts_none: REFUSED,
   signin_lapsed: REFUSED,
   signin_live: REFUSED,
