@@ -549,7 +549,14 @@ function said(trial: string, ok: boolean, ran: unknown): void {
                               (request, answer) => {
     const path = join(releases, decodeURIComponent(new URL(request.url!, "http://x").pathname));
     if (path.startsWith(`${releases}/`) && existsSync(path) && statSync(path).isFile()) {
-      answer.end(readFileSync(path));
+      const bytes = readFileSync(path);
+      if (path === `${releases}/long/installer.mjs`) {
+        // Past its size, in chunks, saying no length: only the installer's own bound stops it.
+        answer.write(bytes);
+        answer.end(Buffer.alloc(64 * 1024, 0x20));
+      } else {
+        answer.end(bytes);
+      }
     } else {
       answer.writeHead(404).end();
     }
@@ -567,7 +574,6 @@ function said(trial: string, ok: boolean, ran: unknown): void {
     });
     asked.on("error", reject);
   });
-  /** Release `version` signed by `by` into `name`, checked against `pub`, naming `next`. */
   /**
    * Release `version` built into `name` with `pub` built into its installer, naming `next`,
    * then signed by `by`, as the workflow's two steps do (`build-release.mjs`, then
@@ -643,6 +649,26 @@ writeFileSync(${JSON.stringify(ran.node)}, "ran as root");
     said("a release one of whose files changed after its signing installs nothing",
          changed.status !== 0 && /helper\.mjs is not the file release 1 names/.test(
            changed.said ?? "") && !changed.installed, changed);
+
+    signed("long", 1, K1.priv, files.k1);
+    // The file size limit alone, as the installer sets it, with no `--max-filesize`: what a
+    // curl older than 8.4.0 would do with a body that says no length. It stops the body within
+    // a block past its size, and fails.
+    const size = statSync(`${releases}/long/installer.mjs`).size;
+    const capped = await new Promise<{ status: number | null; kept: number }>((resolve) => {
+      const child = spawn("/bin/sh", ["-c", `( ulimit -f ${Math.floor(size / 512) + 1}
+        curl -fsSL --proto =https -o /mnt/ta-long.mjs ${origin}/long/installer.mjs )`],
+      { env: { PATH: SYSTEM_PATH, SSL_CERT_FILE: `${tls}/bundle.pem`, NO_PROXY: "127.0.0.1",
+               no_proxy: "127.0.0.1" }, stdio: "ignore" });
+      child.once("close", (status) => resolve({
+        status, kept: existsSync("/mnt/ta-long.mjs") ? statSync("/mnt/ta-long.mjs").size : -1 }));
+    });
+    const long = { ...await installed("long"), installed: existsSync(root), capped };
+    said("an installer sent longer than its size, with no length said, installs nothing",
+         long.status !== 0 && !long.installed
+         && /installer\.mjs (?:is not the file release 1 names \(its size |did not come whole)/
+           .test(long.said ?? "") && !/No such file/.test(long.said ?? "")
+         && capped.status !== 0 && capped.kept > size && capped.kept <= size + 512, long);
 
     signed("r1", 1, K1.priv, files.k1);
     const first = await installed("r1");

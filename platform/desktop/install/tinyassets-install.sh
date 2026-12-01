@@ -1,7 +1,8 @@
 #!/bin/sh
 # TinyAssets' protected install, release @VERSION@: the fresh-download installer
 # (`docs/decisions/untangle-2026-11/device-root-install.md` §13), filled in by
-# `install/build-release.mjs` for each release, which `install/sign-release.mjs` then signs.
+# `install/build-release.mjs` for each release. `install/sign-release.mjs` lists it in
+# SHA256SUMS but does not sign it: the manifest it signs names the installer it runs, not this.
 # Run it as root, as the user it is for:
 #
 #   sudo sh tinyassets-install [--uid <uid>] [--no-unit]
@@ -62,10 +63,20 @@ if [ ! -x /usr/bin/curl ]; then
   echo "curl is not installed, so nothing can be fetched: install curl, then run this again" >&2
   exit 1
 fi
-# `$1` into `$2`: over HTTPS alone, redirects too, at most `$3` bytes, within ten minutes.
+# `$1` into `$2`: over HTTPS alone, redirects too, within ten minutes, and never more than 512
+# bytes past `$3`, its size, whatever curl does. `--max-filesize` stops a body that says its
+# length, and, from curl 8.4.0, one that doesn't. The file size limit (`ulimit -f`, in 512-byte
+# blocks, the first past `$3` its last) stops any other, on every curl. (A pipe through `head`
+# would bound it too, but `sh` here is POSIX's, with no `pipefail`: curl's failure would be
+# lost, or read before it is known.) Every failure of curl's fails here; a body that ends short
+# of `$3`, or past it within that block, is `checked`'s to refuse.
 fetched() {
-  c curl -fsSL --proto =https --proto-redir =https --max-time 600 --max-filesize "$3" \
-    --retry 3 -o "$2" "$1"
+  if ! ( ulimit -f "$(($3 / 512 + 1))"
+         c curl -fsSL --proto =https --proto-redir =https --max-time 600 --max-filesize "$3" \
+           -o "$2" "$1" ); then
+    echo "$1 did not come whole, or came longer than release @VERSION@ says it is" >&2
+    exit 1
+  fi
 }
 # `$1`, `$4`: refused unless it is `$2` bytes, then unless its SHA-256 is `$3`.
 checked() {

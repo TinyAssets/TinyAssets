@@ -607,7 +607,8 @@ verified updates are the next PR):**
   `build-release.mjs`; `install/main.ts`): every command it runs, the installer's Node among
   them, runs on a clean environment. It fetches only under root's own state, never `TMPDIR`,
   by curl alone (wget can bound neither a file's size nor every redirect's scheme), over HTTPS
-  alone, redirects too, each fetch bounded by the file's size it carries and by ten minutes,
+  alone, redirects too, each fetch bounded by ten minutes and by the file's size it carries
+  (curl's `--max-filesize`, and, on any curl, the file size limit `ulimit -f` within a block),
   and checks Node's tarball and the installer by their size, then their SHA-256. The
   installer checks the manifest's signature against the key built into it, refuses a manifest
   that names another release than the tag it was fetched from (`desktop-v<N>`, which

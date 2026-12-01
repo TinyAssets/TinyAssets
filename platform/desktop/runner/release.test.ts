@@ -331,11 +331,12 @@ describe("the fresh-download installer's fetches (`tinyassets-install.sh`)", () 
   const script = readFileSync(join(import.meta.dirname, "..", "install",
                                    "tinyassets-install.sh"), "utf8");
 
-  it("go by curl alone, over HTTPS alone, bounded by size and time", () => {
-    const curl = script.match(/^ {2}c curl .*(?:\\\n.*)*$/m)?.[0] ?? "";
+  it("go by curl alone, over HTTPS alone, bounded by size, on every curl, and time", () => {
+    const fetched = script.slice(script.indexOf("fetched() {"),
+                                 script.indexOf("\n}\n", script.indexOf("fetched() {")));
     for (const flag of ["--proto =https", "--proto-redir =https", "--max-time 600",
-                        "--max-filesize \"$3\""]) {
-      expect(curl, flag).toContain(flag);
+                        "--max-filesize \"$3\"", "ulimit -f \"$(($3 / 512 + 1))\""]) {
+      expect(fetched, flag).toContain(flag);
     }
     expect(script).not.toMatch(/\bwget\b(?! can)/);
   });

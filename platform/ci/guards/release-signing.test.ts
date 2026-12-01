@@ -103,8 +103,21 @@ describe("the desktop's signed release", () => {
     for (const job of Object.values(data.jobs as Record<string, Data>)) {
       expect(job.environment, "an environment").toBe(job === signs.job ? "production" : undefined);
     }
-    expect((signs.job.steps as Data[]).filter((step) =>
+    const signSteps = signs.job.steps as Data[];
+    expect(signSteps.filter((step) =>
       /\bnpm\b|\byarn\b|\bpnpm\b/.test(String(step.run ?? "")))).toEqual([]);
+    // The built files land outside the checkout, in the runner's own temporary folder.
+    const downloads = signSteps.filter((step) =>
+      String(step.uses ?? "").startsWith("actions/download-artifact@"));
+    expect(downloads).toHaveLength(1);
+    expect(String(downloads[0]!.with?.path)).toMatch(/^\$\{\{ runner\.temp \}\}\//);
+    // The version is held above every release before it, before anything is published.
+    const at = (pattern: RegExp) => signSteps.findIndex((step) =>
+      pattern.test(String(step.run ?? "")));
+    const rising = at(/\[ "\$VERSION" -le "\$latest" \]/);
+    const publishing = at(/gh release create/);
+    expect(rising, "the rising-version check").toBeGreaterThan(-1);
+    expect(publishing, "the publishing step").toBeGreaterThan(rising);
     // The secret is named by the signing step's environment, and nowhere else in the file.
     const signing = signs.step;
     const named = (value: unknown) =>
