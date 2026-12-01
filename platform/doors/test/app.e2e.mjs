@@ -1052,6 +1052,11 @@ test("a computer pairs by the code it shows, approved on its screen, and is remo
   await shot("devices-pairing");
   await row.getByRole("button", { name: "Pair it" }).click();
   await page.locator(".message.good", { hasText: "Paired Studio Mac." }).waitFor();
+  // The page the link opened draws its list again at its own place, with no reload: the
+  // answered pairing is gone from it.
+  await row.waitFor({ state: "detached" });
+  await page.getByText("No computer is asking to pair.").waitFor();
+  assert.equal(new URL(page.url()).hash, new URL(asked.body.verification_uri_complete).hash);
   const claimed = await poll();
   assert.equal(claimed.status, 200, JSON.stringify(claimed.body));
   assert.match(claimed.body.device_key, /^ta_key_[0-9a-f]{16}_/);

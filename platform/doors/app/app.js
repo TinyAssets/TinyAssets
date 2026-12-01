@@ -136,6 +136,18 @@ function turnOf(section, arg = null) {
   return at.section === section && at.arg === (arg ?? null) ? RENDER.turn : -1;
 }
 
+/**
+ * The screen of `section` drawn again after an act or event of its own, at the place the owner
+ * is on, its argument with it: a page opened from a link (`#devices/<code>`) redraws as itself.
+ * An act that belongs to one argument names it (`arg`; a save re-lists its own folder), and
+ * paints only while the owner is still there. Nothing when the owner has gone to another
+ * section. Every redraw comes here, never by a call of the screen's own
+ * (`guards/app-redraw.test.ts`).
+ */
+function redraw(section, arg = place().arg) {
+  return place().section === section ? SCREENS[section](arg) : Promise.resolve();
+}
+
 /** `children` as the main screen, in turn `turn` only. */
 function paint(turn, ...children) {
   if (turn !== RENDER.turn) {
@@ -241,7 +253,7 @@ async function home(arg = null) {
          h("p", { class: "muted" }, [w`What your agents and connected apps ask you to answer. `,
            w`Nothing here happens until you say yes.`]),
          cards.length === 0 ? h("p", { class: "muted" }, w`Nothing is waiting for your answer.`)
-           : cards.map((card) => asking(card, names, () => home()))),
+           : cards.map((card) => asking(card, names, () => redraw("home")))),
        h("section", {},
          h("h2", {}, w`Your plan: ${account.tier === "paid" ? w`Paid` : w`Free`}`),
          mine === null
@@ -765,14 +777,14 @@ function mainAgent(agent, kinds) {
     on ? action(w`Turn off`, async () => {
       await call("agent/disable", { agent_id: agent.agent_id, reason: "turned off by the owner" });
       say(w`Turned off ${name}. Its mail stays with you.`);
-      await apps();
+      await redraw("apps");
     }, report, { class: "quiet" }) : null,
     confirmed(w`Delete`, [w`Delete ${name} and all its mail with you and your agents? Its app `,
       w`stays connected until you disconnect it. This cannot be undone.`], w`Delete ${name}`,
     async () => {
       await call("agent/delete", { agent_id: agent.agent_id });
       say(w`Deleted ${name} and all its mail.`);
-      await apps();
+      await redraw("apps");
     }, report, { class: "danger" }));
 }
 
@@ -805,7 +817,7 @@ async function rooms(arg = null) {
              h("small", {}, w`from ${m.sender_id}, ${when(m.created_at)}`)))),
          mail.length === 0 ? null : action(w`Mark all read`, async () => {
            await call("tools/mailbox_ack", { through: mail.at(-1).seq });
-           await rooms();
+           await redraw("rooms");
          }, report, { class: "quiet" })),
        h("section", {},
          h("h2", {}, w`Post`),
@@ -919,7 +931,7 @@ function signinPanel(record, present, live) {
         signinSocket.close();
         signinSocket = null;
         say(w`The sign-in ended before it could be shown. Start it again.`, "bad");
-        sources().catch(report);
+        redraw("sources").catch(report);
       }
     };
     signinSocket = await follow(view.id, (frame) => {
@@ -931,7 +943,7 @@ function signinPanel(record, present, live) {
         say(signinEnded(record, event), event.state.startsWith("signed") ? "good" : "bad");
         signinSocket?.close();
         signinSocket = null;
-        sources().catch(report);
+        redraw("sources").catch(report);
         return;
       }
       current = event.state === "open"
@@ -975,7 +987,7 @@ async function sources(arg = null) {
         const view = await call("connections/key", { source: record.id, key: key.value.trim() });
         key.value = "";
         say(w`Connected ${view.display_name}.`);
-        await sources();
+        await redraw("sources");
       }, report)));
     }
     if (record.connect.includes("oauth")) {
@@ -1014,7 +1026,7 @@ async function sources(arg = null) {
                  await call("connections/revoke", { connection: c.connection });
                  say(c.provider_revocable ? w`Disconnected ${c.display_name}.`
                    : w`Disconnected ${c.display_name}. Delete the key at the provider too.`);
-                 await sources();
+                 await redraw("sources");
                }, report, { class: "danger" })))))))),
        h("section", {},
          h("h2", {}, w`Connect`),
@@ -1046,7 +1058,7 @@ function serverKey() {
         scheme: scheme.value.trim() });
       key.value = "";
       say(w`Saved a key for ${view.display_name}.`);
-      await sources();
+      await redraw("sources");
     }, report)));
 }
 
@@ -1092,7 +1104,7 @@ async function apps(arg = null) {
   const write = async (changed) => {
     await call("policy/write", { expected_generation: policy.generation, policy: changed });
     say(w`Saved.`);
-    await apps();
+    await redraw("apps");
   };
   const outside = clients.filter((c) => c.source !== "api_key" && c.mode !== "revoked");
   const disconnected = clients.filter((c) => c.source !== "api_key" && c.mode === "revoked");
@@ -1161,11 +1173,11 @@ async function apps(arg = null) {
                      scopes: c.scopes, expected_revision: c.revision, name: c.name,
                      profile: profile.value, agent: agent.value });
                    say(w`Saved.`);
-                   await apps();
+                   await redraw("apps");
                  }, report, { class: "quiet" }), action(w`Disconnect`, async () => {
                    await call("grants/revoke", { client: c.client });
                    say(w`Disconnected ${named(c)}.`);
-                   await apps();
+                   await redraw("apps");
                  }, report, { class: "danger" })));
              })))),
          disconnected.length === 0 ? null : [
@@ -1178,7 +1190,7 @@ async function apps(arg = null) {
                  scopes: [], expected_revision: c.revision, name: c.name, profile: c.profile,
                  agent: c.agent });
                say(w`${named(c)} may connect again: connect it from the app itself.`);
-               await apps();
+               await redraw("apps");
              }, report, { class: "quiet" }))))]));
 }
 
@@ -1201,7 +1213,7 @@ async function keys(arg = null) {
              action(w`Turn off`, async () => {
                await call("grants/revoke", { client: c.client });
                say(w`Turned off ${c.name}.`);
-               await keys();
+               await redraw("keys");
              }, report, { class: "danger" }))))),
        h("section", {},
          h("h2", {}, w`New key`),
@@ -1271,12 +1283,12 @@ async function devices(arg = null) {
              action(w`Pair it`, async () => {
                await call("devices/answer", { user_code: p.user_code, approve: true });
                say(w`Paired ${p.name}. It connects in a few seconds.`);
-               await devices();
+               await redraw("devices");
              }, report),
              action(w`Not mine`, async () => {
                await call("devices/answer", { user_code: p.user_code, approve: false });
                say(w`Refused ${p.name}.`);
-               await devices();
+               await redraw("devices");
              }, report, { class: "danger" }))))),
        h("section", {},
          h("h2", {}, w`Paired`),
@@ -1294,7 +1306,7 @@ async function devices(arg = null) {
                          w`must pair again to come back.`], w`Remove it`, async () => {
                await call("devices/revoke", { device_id: d.device_id });
                say(w`Removed ${d.name}.`);
-               await devices();
+               await redraw("devices");
              }, report, { class: "danger" }))))));
 }
 
@@ -1323,7 +1335,7 @@ async function data(arg) {
              entry.kind === "file"
                ? h("a", { href: "#", onclick: (event) => {
                    event.preventDefault();
-                   edit(editor, entry.path, () => data(arg)).catch(report);
+                   edit(editor, entry.path, () => redraw("data", arg)).catch(report);
                  } }, entry.path.split("/").at(-1))
                : h("a", { href: `#data/${encodeURIComponent(entry.path)}` },
                    w`${entry.path.split("/").at(-1)}/`),
