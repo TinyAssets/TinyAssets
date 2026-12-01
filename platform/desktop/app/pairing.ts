@@ -44,7 +44,7 @@ import type { InstallState } from "../../contract/src/device.ts";
 import { type Owner, Refused } from "./account.ts";
 import type { Link, LinkState } from "./link.ts";
 import { json } from "./signin.ts";
-import type { Device, DeviceStore, LinkView } from "./store.ts";
+import type { Device, DeviceStore, LinkView, ProtectedKey } from "./store.ts";
 
 /** A pairing that did not finish, in words the window shows as they are. */
 export class PairingFailed extends Error {
@@ -82,8 +82,11 @@ export type PairingView =
        * The name of this computer's pairing from before its protected install, which a pairing
        * now moves to the install's helper, revoking its old key (§12); null for none.
        */
-      readonly replacing: string | null }
-  | { readonly state: "pairing"; readonly user_code: string; readonly verification_uri: string }
+      readonly replacing: string | null;
+      /** The protected copy's key, which the owner matches on the approval page; null for none. */
+      readonly protectedKey: ProtectedKey | null }
+  | { readonly state: "pairing"; readonly user_code: string; readonly verification_uri: string;
+      readonly protectedKey: ProtectedKey | null }
   | { readonly state: "paired"; readonly name: string; readonly kept: boolean;
       readonly link: LinkState;
       /** Whether the account signed in is known to have this computer: its Unpair is shown. */
@@ -213,10 +216,12 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
     }
     if (this.#asked !== null) {
       return { state: "pairing", user_code: this.#asked.user_code,
-               verification_uri: this.#asked.verification_uri };
+               verification_uri: this.#asked.verification_uri,
+               protectedKey: this.#store.protectedKey() };
     }
     return { state: "unpaired", keychain: this.keychain, said: this.#said,
-             replacing: this.#replacing?.name ?? null };
+             replacing: this.#replacing?.name ?? null,
+             protectedKey: this.#store.protectedKey() };
   }
 
   /**
@@ -287,8 +292,14 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
     }
   }
 
-  /** Stop the pairing under way, if any. */
+  /**
+   * Stop the pairing under way, if any: the helper's claim of it too, so a late approval of
+   * its pairing claims nothing.
+   */
   cancel(): void {
+    if (this.#cancel !== null) {
+      void this.#store.cancelClaim?.();
+    }
     this.#cancel?.abort();
   }
 

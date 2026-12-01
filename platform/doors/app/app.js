@@ -1228,6 +1228,13 @@ const SYSTEMS = Object.freeze({ macos: w`macOS`, windows: w`Windows`, linux: w`L
  * carries, which picks its pairing out.
  */
 /**
+ * Where a computer's protected copy keeps its key's fingerprint, which only root writes there
+ * (`contract/src/device.ts` `HELPER_FINGERPRINT`, which this page can't import; the app's
+ * end-to-end test holds the two the same).
+ */
+const HELPER_FINGERPRINT_FILE = "/var/lib/tinyassets/helper.fingerprint";
+
+/**
  * Why a computer holds none of your rules, by where its protected install stands (the device's
  * report, `InstallState`): only a proven protected copy holds them.
  */
@@ -1255,12 +1262,18 @@ async function devices(arg = null) {
              w`A computer calling itself `, h("b", {}, p.name), [w` (${SYSTEMS[p.os] ?? p.os}) `,
                w`shows the code `], h("code", {}, p.user_code), w` `,
              h("small", {}, w`asked ${when(p.created_at)}`), w` `,
-             // A pairing its protected copy's helper asked, and the one it replaces
+             // A pairing asked as a protected copy, by its key's fingerprint, which the owner
+             // matches on that computer: any program there could ask with a key of its own
              // (`device-root-install.md` §12).
-             p.helper ? h("p", {}, [w`This is its protected copy of TinyAssets.`,
+             p.fingerprint === null ? null : h("p", {}, [
+               w`It asks as its protected copy of TinyAssets, with the key `,
+               h("code", {}, p.fingerprint),
+               w`. Pair it only if that computer shows the same key: in its TinyAssets window, `,
+               w`or in `, h("code", {}, HELPER_FINGERPRINT_FILE),
+               w` there, a file only its administrator can write.`,
                p.replaces === null ? null : [w` It replaces ${p.replaces}, whose key a program `,
                  w`on that computer could have copied; that key stops working when you pair `,
-                 w`this.`]]) : null,
+                 w`this.`]]),
              action(w`Pair it`, async () => {
                await call("devices/answer", { user_code: p.user_code, approve: true });
                say(w`Paired ${p.name}. It connects in a few seconds.`);

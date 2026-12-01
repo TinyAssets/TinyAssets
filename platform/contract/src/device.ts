@@ -23,6 +23,7 @@
 import { randomBytes } from "node:crypto";
 
 import { RUNS_CEILING } from "./control.ts";
+import { sha256 } from "./digest.ts";
 import { ENGINE_SIGNINS, RUN_ID_CHARS } from "./limits.ts";
 import { BINDING_HEADER } from "./socket-shape.ts";
 import { SOURCE_ID_CHARS } from "./text.ts";
@@ -217,6 +218,44 @@ export function claimMessage(codeHash: string): string {
  */
 export function reportMessage(device: string, epoch: number, bodySha256: string): string {
   return `ta-device-report\n${device}\n${epoch}\n${bodySha256}`;
+}
+
+/**
+ * Where a Linux protected install's helper keeps its state (`desktop/helper`), and the file in
+ * it that shows anyone on that computer its key's fingerprint, which only root writes: what the
+ * owner reads there to match the approval page's (§12).
+ */
+export const HELPER_STATE = "/var/lib/tinyassets";
+export const HELPER_FINGERPRINT_NAME = "helper.fingerprint";
+export const HELPER_FINGERPRINT = `${HELPER_STATE}/${HELPER_FINGERPRINT_NAME}`;
+
+/** RFC 4648's base32 alphabet: no 0, 1, 8 or 9, so none reads as a letter. */
+const BASE32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+
+/**
+ * A helper key's fingerprint, the one way an owner tells the helper's pairing from a forged one
+ * (`device-root-install.md` §12): the first 80 bits of the SHA-256 of its 32 bytes, in base32,
+ * four groups of four (`ABCD-EFGH-IJKL-MNOP`). The owner's approval page shows it beside a
+ * helper's pairing, and the helper shows its own where the owner reads it on that computer, so
+ * a key some process of the user's made itself fails the match. Null for no helper key.
+ */
+export function helperFingerprint(key: string): string | null {
+  const raw = HELPER_KEY.test(key) ? bytesOf(key) : null;
+  if (raw === null || raw.length !== 32) {
+    return null;
+  }
+  let bits = 0;
+  let held = 0;
+  let out = "";
+  for (const byte of sha256(raw).subarray(0, 10)) {
+    held = (held << 8) | byte;
+    bits += 8;
+    while (bits >= 5) {
+      out += BASE32[(held >> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  return out.match(/.{4}/g)!.join("-");
 }
 
 /** `text` in base64url's bytes; null when it is not base64url. */

@@ -2,10 +2,12 @@
  * The device's privileged helper (`docs/decisions/untangle-2026-11/device-root-install.md`
  * §7): a root service that speaks for the device, so no process of the user's can.
  *
- * - **It has a key of its own** (`device-root-install.md` §12): an Ed25519 keypair made at its
- *   first start, its private half root-only (`<state>/identity.pem`, 0600 in a 0700 folder),
- *   its public half answered in `status`. The app's pairing names it; the helper claims the
- *   pairing itself with its proof (`claimMessage`), and signs each report it sends
+ * - **It has a key of its own** (`device-root-install.md` §12, `identity.ts`): an Ed25519
+ *   keypair made at its first start (or by the installer), its private half root-only
+ *   (`<state>/identity.pem`, 0600), its public half and its fingerprint answered in `status`,
+ *   the fingerprint also in a root-owned file anyone can read (`<state>/helper.fingerprint`).
+ *   The app's pairing names it; the helper claims the pairing itself with its proof
+ *   (`claimMessage`), and signs each report it sends
  *   (`reportMessage`), so the owner trusts `install` and `parent_tier` from it alone, never
  *   from a key some earlier process of the user's could have copied.
  * - **It holds each user's device key**, claimed by itself, in a root-only file under its
@@ -27,13 +29,13 @@
  *
  * Its requests, one JSON object a line, each answered by one with the same `id`:
  * `status`; `claim` (the device code of a pairing the app asked with this helper's key, which
- * the helper polls itself until it is answered); `forget`; `run` (this connection is the user's
+ * the helper polls itself until it is answered, a new one ending the one under way); `cancel`
+ * (the claim under way ended); `forget`; `run` (this connection is the user's
  * session: their runner runs while it stays open); `reattach`.
  */
 import { Buffer } from "node:buffer";
 import { type ChildProcess, spawn } from "node:child_process";
-import { createPrivateKey, createPublicKey, generateKeyPairSync, type KeyObject, sign }
-  from "node:crypto";
+import { type KeyObject, sign } from "node:crypto";
 import {
   chmodSync, chownSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync,
   writeFileSync,
@@ -42,7 +44,8 @@ import { createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
 
 import {
-  claimMessage, DEVICE_REPORT_PATH, DEVICE_TOKEN_PATH, type InstallState, PAIR_INTERVAL_S,
+  claimMessage, DEVICE_REPORT_PATH, DEVICE_TOKEN_PATH, helperFingerprint, type InstallState,
+  PAIR_INTERVAL_S,
   PAIR_S, PAIR_STATES, REPORT_SIGNATURE_HEADER, reportMessage, SLOW_DOWN_S,
 } from "../../contract/src/device.ts";
 import { sha256Hex } from "../../contract/src/digest.ts";
@@ -56,6 +59,7 @@ import { PROVEN, type Proof, proveInstall } from "../install/proof.ts";
 import { Link, type LinkNet, NODE_NET } from "../runner/link.ts";
 import { type Call, type Down, KEY_STAND_IN, lines, type Up } from "../runner/relay.ts";
 
+import { helperIdentity, publicKeyOf, stateFolder } from "./identity.ts";
 import { helperSocket } from "./paths.ts";
 
 /** A device as the app was handed it at pairing (`app/pairing.ts` `Device`). */
@@ -95,6 +99,8 @@ export interface HelperOptions {
 export interface HelperStatus {
   /** This helper's own public key, which a pairing it will claim names (`helper_key`). */
   readonly helper_key: string;
+  /** Its fingerprint, which the owner matches on the approval page (`helperFingerprint`). */
+  readonly fingerprint: string;
   readonly install: Proof;
   readonly paired: Omit<HeldDevice, "device_key"> | null;
   readonly runner: boolean;
@@ -110,13 +116,14 @@ interface User {
   /** The runner's link, which the helper holds, and where it stands for the app. */
   deviceLink: Link | null;
   link: unknown;
-  /** Whether a claim of theirs is under way: one at a time. */
-  claiming: boolean;
+  /**
+   * Their claims' count: each claim polls while it is the latest, so a new claim or a cancel
+   * ends the one under way (`#claim`).
+   */
+  claims: number;
 }
 
 const DEVICE_FILE = "device.json";
-/** This helper's own key's file, under its state (`identity`). */
-const IDENTITY_FILE = "identity.pem";
 
 /** A client's request, as it comes: each field checked where it is read. */
 interface Ask {
@@ -202,29 +209,15 @@ export class Helper {
   /** This helper's own key, made at its first start and kept root-only (`identity`). */
   #identity: KeyObject | null = null;
 
-  /**
-   * This helper's own Ed25519 key: read from `<state>/identity.pem`, or made there, 0600 in a
-   * 0700 folder, at its first start. It never leaves root.
-   */
+  /** This helper's own Ed25519 key (`identity.ts`): it never leaves root. */
   identity(): KeyObject {
-    if (this.#identity === null) {
-      const file = join(this.#o.state, IDENTITY_FILE);
-      mkdirSync(this.#o.state, { recursive: true, mode: 0o700 });
-      chmodSync(this.#o.state, 0o700);
-      if (!existsSync(file)) {
-        const made = generateKeyPairSync("ed25519").privateKey;
-        writeFileSync(`${file}.next`, made.export({ type: "pkcs8", format: "pem" }),
-                      { mode: 0o600 });
-        renameSync(`${file}.next`, file);
-      }
-      this.#identity = createPrivateKey(readFileSync(file));
-    }
+    this.#identity ??= helperIdentity(this.#o.state);
     return this.#identity;
   }
 
   /** This helper's public key, as a pairing names it: its 32 bytes in base64url. */
   helperKey(): string {
-    return createPublicKey(this.identity()).export({ format: "jwk" }).x!;
+    return publicKeyOf(this.identity());
   }
 
   /** `message` signed by this helper's key, in base64url. */
@@ -296,7 +289,7 @@ export class Helper {
     chownSync(path, account.uid, account.gid);
     chmodSync(path, 0o600);
     this.#users.set(account.uid, { account, server, runner: null, session: null,
-                                   deviceLink: null, link: null, claiming: false });
+                                   deviceLink: null, link: null, claims: 0 });
   }
 
   #client(uid: number, socket: Socket): void {
@@ -340,6 +333,10 @@ export class Helper {
         return { ok: true, status: this.status(uid) };
       case "claim":
         return this.#claim(user, ask);
+      case "cancel":
+        // The claim under way polls no more: a late approval of its pairing claims nothing.
+        user.claims++;
+        return { ok: true };
       case "forget":
         this.#stop(user);
         rmSync(this.#deviceFile(uid), { force: true });
@@ -362,6 +359,11 @@ export class Helper {
    * the helper itself: polled at its interval (RFC 8628 §3.5, slower at each `slow_down`, twice
    * as slow at a poll that fails), each poll with its proof over the pairing's code hash, until
    * it is answered. Its key is kept here alone; the client is told the device, or why not.
+   *
+   * One at a time: a new claim, or a `cancel`, ends the one under way before its next poll, so
+   * the pairing it was polling is polled no more, and an approval of it that comes later
+   * claims nothing (only this helper's proof claims it). A poll already sent is answered as it
+   * comes: a pairing claimed by then is this computer's, not lost.
    */
   async #claim(user: User, ask: Ask): Promise<Record<string, unknown>> {
     const code = typeof ask.device_code === "string" ? ask.device_code : "";
@@ -369,50 +371,47 @@ export class Helper {
     if (hash === null) {
       return { ok: false, said: "a claim names its pairing's device code" };
     }
-    if (user.claiming) {
-      return { ok: false, said: "a claim is under way already" };
-    }
-    user.claiming = true;
-    try {
-      const body = JSON.stringify({ device_code: code, proof: this.#sign(claimMessage(hash)) });
-      let interval = whole(ask.interval) ? Math.max(1, ask.interval) : PAIR_INTERVAL_S;
-      const lapses = Date.now() + (whole(ask.expires_in) ? ask.expires_in : PAIR_S) * 1000;
-      for (;;) {
-        await new Promise((resolve) => setTimeout(resolve, interval * 1000));
-        if (Date.now() >= lapses) {
-          return { ok: false, said: "the code lapsed before it was approved" };
-        }
-        let answer: Record<string, unknown> | null;
-        try {
-          const polled = await (this.#o.fetch ?? fetch)(`${ORIGIN}${DEVICE_TOKEN_PATH}`, {
-            method: "POST", body, redirect: "manual",
-            headers: { "Content-Type": "application/json" } });
-          answer = await polled.json() as Record<string, unknown>;
-        } catch {
-          interval *= 2;
-          continue;
-        }
-        const { device_key: key, device_id: id, name, error } = answer ?? {};
-        if (typeof key === "string" && typeof id === "string" && typeof name === "string") {
-          const device = { device_key: key, device_id: id, name, claimed_at: Date.now() };
-          this.#keep(user.account, device);
-          if (user.session !== null) {
-            this.#stop(user);
-            this.#start(user);
-          }
-          return { ok: true, paired: { device_id: id, name, claimed_at: device.claimed_at } };
-        }
-        if (error === PAIR_STATES.pending) {
-          continue;
-        }
-        if (error === PAIR_STATES.slow) {
-          interval += SLOW_DOWN_S;
-          continue;
-        }
-        return { ok: false, said: typeof error === "string" ? error : "the claim was refused" };
+    const mine = ++user.claims;
+    const ended = { ok: false, said: "the claim was cancelled, or another took its place" };
+    const body = JSON.stringify({ device_code: code, proof: this.#sign(claimMessage(hash)) });
+    let interval = whole(ask.interval) ? Math.max(1, ask.interval) : PAIR_INTERVAL_S;
+    const lapses = Date.now() + (whole(ask.expires_in) ? ask.expires_in : PAIR_S) * 1000;
+    for (;;) {
+      await new Promise((resolve) => setTimeout(resolve, interval * 1000));
+      if (user.claims !== mine) {
+        return ended;
       }
-    } finally {
-      user.claiming = false;
+      if (Date.now() >= lapses) {
+        return { ok: false, said: "the code lapsed before it was approved" };
+      }
+      let answer: Record<string, unknown> | null;
+      try {
+        const polled = await (this.#o.fetch ?? fetch)(`${ORIGIN}${DEVICE_TOKEN_PATH}`, {
+          method: "POST", body, redirect: "manual",
+          headers: { "Content-Type": "application/json" } });
+        answer = await polled.json() as Record<string, unknown>;
+      } catch {
+        interval *= 2;
+        continue;
+      }
+      const { device_key: key, device_id: id, name, error } = answer ?? {};
+      if (typeof key === "string" && typeof id === "string" && typeof name === "string") {
+        const device = { device_key: key, device_id: id, name, claimed_at: Date.now() };
+        this.#keep(user.account, device);
+        if (user.session !== null) {
+          this.#stop(user);
+          this.#start(user);
+        }
+        return { ok: true, paired: { device_id: id, name, claimed_at: device.claimed_at } };
+      }
+      if (error === PAIR_STATES.pending) {
+        continue;
+      }
+      if (error === PAIR_STATES.slow) {
+        interval += SLOW_DOWN_S;
+        continue;
+      }
+      return { ok: false, said: typeof error === "string" ? error : "the claim was refused" };
     }
   }
 
@@ -420,7 +419,8 @@ export class Helper {
   status(uid: number): HelperStatus {
     const user = this.#users.get(uid);
     const held = this.held(uid);
-    return { helper_key: this.helperKey(), install: this.prove(),
+    return { helper_key: this.helperKey(), fingerprint: helperFingerprint(this.helperKey())!,
+             install: this.prove(),
              paired: held === null ? null : { device_id: held.device_id, name: held.name,
                                               claimed_at: held.claimed_at },
              runner: user?.runner !== null && user?.runner !== undefined,
@@ -429,8 +429,8 @@ export class Helper {
 
   #keep(account: Account, device: HeldDevice): void {
     const dir = join(this.#o.state, "users", String(account.uid));
+    stateFolder(this.#o.state);
     mkdirSync(dir, { recursive: true, mode: 0o700 });
-    chmodSync(this.#o.state, 0o700);
     chmodSync(dir, 0o700);
     const file = this.#deviceFile(account.uid);
     writeFileSync(`${file}.next`, JSON.stringify(device), { mode: 0o600 });

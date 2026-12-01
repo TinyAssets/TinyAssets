@@ -100,6 +100,21 @@ const UNPROTECTED = Object.freeze({
     "(its kernel's ptrace scope is 0), so an agent could change what it does.",
 });
 
+/**
+ * This computer's protected copy's key as the owner checks it against the approval page
+ * (`device-root-install.md` §12): its fingerprint as the helper says it, and its root-owned
+ * file, which this app's own files can't change. Null where there is none.
+ */
+function keyShown(key) {
+  return key === null ? null : [
+    h("p", {}, "This computer's protected copy of TinyAssets has the key ",
+      h("code", {}, key.fingerprint), ". TinyAssets shows the key it was asked with beside the " +
+      "code: approve only if the two are the same."),
+    h("p", { class: "muted" }, "This window is only as sound as this app's own files, until " +
+      "TinyAssets installs from its signed releases, so read the key there too: ",
+      h("code", {}, `cat ${key.file}`), ", a file only an administrator can write.")];
+}
+
 /** This computer's pairing: paired, being paired, or not, and the owner's acts on it. */
 function computer({ device }, signedIn) {
   const title = h("h2", {}, "This computer");
@@ -109,6 +124,7 @@ function computer({ device }, signedIn) {
         "shows the code ", h("code", {}, device.user_code), "."),
       h("p", { class: "muted" }, `If no page opened, go to ${device.verification_uri} and ` +
         "approve the code there."),
+      keyShown(device.protectedKey),
       act("Cancel pairing", () => window.tinyassets.cancelPairing(), true));
   }
   if (device.state === "paired") {
@@ -154,6 +170,7 @@ function computer({ device }, signedIn) {
         `(${device.replacing}) to it: approve it in TinyAssets, in the page your browser ` +
         "opens. Its earlier key, which a program here could have copied, stops working when " +
         "you approve. Until then this computer takes no runs."),
+      keyShown(device.protectedKey),
       signedIn ? act("Move it to the protected copy", () => window.tinyassets.pair())
         : h("p", { class: "muted" }, "Sign in to move this computer to its protected copy."));
   }

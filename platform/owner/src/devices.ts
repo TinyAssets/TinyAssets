@@ -25,7 +25,7 @@
 import {
   type AttachedFrame, type CancelFrame, claimMessage, DEVICE_CLOSE, DEVICE_OSES,
   DEVICE_SHAPE_HEADERS, DEVICE_SOCKET_URL, type DeviceCloseKind, type DeviceReport, HELPER_KEY,
-  helperSigned, type InstallState, reportMessage,
+  helperFingerprint, helperSigned, type InstallState, reportMessage,
   type LaunchFrame, LINK_PING,
   LINK_PING_S, LINK_PRESENT_S, LINK_VERSION, newUserCode, PAIR_INTERVAL_S, PAIR_S, PAIR_STATES,
   shownUserCode, type SigninCheckFrame, SLOW_DOWN_S, userCodeOf,
@@ -87,8 +87,11 @@ export interface Pairing {
   readonly os: string;
   readonly created_at: number;
   readonly expires_at: number;
-  /** Whether its protected install's helper asked it, so only that helper claims it. */
-  readonly helper: boolean;
+  /**
+   * The fingerprint of the helper key it names (`helperFingerprint`), which the owner checks
+   * against the one that computer shows before approving it; null when no helper asked it.
+   */
+  readonly fingerprint: string | null;
   /** The name of the device its claim replaces, revoked then; null for none. */
   readonly replaces: string | null;
 }
@@ -206,7 +209,9 @@ export class Devices {
         "ORDER BY created_at, user_code", now).toArray()
       .map((row) => ({ user_code: shownUserCode(row.user_code), name: row.name,
                        os: row.os, created_at: row.created_at,
-                       expires_at: row.expires_at, helper: row.helper_key !== null,
+                       expires_at: row.expires_at,
+                       fingerprint: row.helper_key === null ? null
+                         : helperFingerprint(row.helper_key),
                        replaces: row.replaces === null ? null : this.named(row.replaces) }));
   }
 
@@ -603,12 +608,21 @@ function helperOf(devices: Pick<Devices, "named">, key: unknown, replaces: unkno
   return { key, replaces: replaced };
 }
 
+/**
+ * The subject of device `device`'s notice: its name and its key id's first six, so two
+ * computers of one name keep their own; null once it is gone.
+ */
+function noticeSubject(devices: Pick<Devices, "named">, device: string): string | null {
+  const name = devices.named(device);
+  return name === null ? null : `${name} (${device.slice(0, 6)})`;
+}
+
 /** In a unit: device `device`'s notice that no helper holds it let go, as it goes. */
 function letGo(o: Pick<DevicesDoorNeeds, "devices" | "notices">, device: string, now: number):
     void {
-  const name = o.devices.named(device);
-  if (name !== null) {
-    o.notices.state(NOT_PROTECTED, name, null, now);
+  const subject = noticeSubject(o.devices, device);
+  if (subject !== null) {
+    o.notices.state(NOT_PROTECTED, subject, null, now);
   }
 }
 
@@ -734,10 +748,10 @@ export const devicesDoors = Object.freeze({
         throw new Refusal("conflict", REPORT_STALE);
       }
       // A device no helper holds is told the owner while it reports, and let go once one does.
-      const name = o.devices.named(device);
-      if (name !== null) {
-        o.notices.state(NOT_PROTECTED, name, helperHeld ? null : `${name} holds none of your ` +
-          "rules there: install its protected copy, or approve the pairing it asks for", now);
+      const subject = noticeSubject(o.devices, device);
+      if (subject !== null) {
+        o.notices.state(NOT_PROTECTED, subject, helperHeld ? null : `${subject} holds none of ` +
+          "your rules there: install its protected copy, or approve the pairing it asks for", now);
       }
       o.runs.reportDeviceSignins(device, report.signins, now);
       const cancel = o.runs.deviceReported(device, report.epoch, report.runs, now);

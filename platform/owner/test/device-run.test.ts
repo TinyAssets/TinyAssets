@@ -12,7 +12,9 @@ import { sqlIn, until } from "../../ci/workerd";
 import { AGENTS_DIR } from "../../contract/src/paths";
 import { served } from "../../sources/src/served";
 import { RUNS_CEILING } from "../../contract/src/control";
-import { claimMessage, DEVICE_CLOSE, reportMessage } from "../../contract/src/device";
+import {
+  claimMessage, DEVICE_CLOSE, helperFingerprint, reportMessage,
+} from "../../contract/src/device";
 import { sha256Hex } from "../../contract/src/digest";
 import { randomHex } from "../../contract/src/ids";
 import { verifyToken } from "../../contract/src/routing-mac";
@@ -511,7 +513,7 @@ describe("the protected install's helper, the one word for a device's install (Â
     const r = await gated();
     const held = await helper();
     const { asked, pairings, code } = await helperPairing(r, held);
-    expect(pairings).toMatchObject([{ helper: true, replaces: null }]);
+    expect(pairings).toMatchObject([{ fingerprint: helperFingerprint(held.key), replaces: null }]);
     expect(asked.device_code).toContain(".");
     const key = randomHex(8);
     const other = await helper();
@@ -545,7 +547,8 @@ describe("the protected install's helper, the one word for a device's install (Â
       name: "Desk", os: "linux", helper_key: held.key, replaces: randomHex(8) })))
       .message).toBe(NOT_DEVICE);
     const { asked, pairings, code } = await helperPairing(r, held, old);
-    expect(pairings).toMatchObject([{ helper: true, replaces: "Laptop" }]);
+    expect(pairings).toMatchObject([{ fingerprint: helperFingerprint(held.key),
+                                      replaces: "Laptop" }]);
     const key = randomHex(8);
     expect(await r.stub.devicePairClaim({ code, key_id: key,
                                           proof: await held.sign(claimMessage(code)) }))
@@ -602,8 +605,9 @@ describe("the protected install's helper, the one word for a device's install (Â
     expect(await submit(r, "main")).toMatchObject({ place: "sandbox" });
     const told = async () => (await r.stub.noticeList(r.bind())).notices
       .filter((notice) => notice.type === NOT_PROTECTED).map((notice) => notice.detail);
-    expect(await told()).toEqual(["Laptop holds none of your rules there: install its " +
-                                  "protected copy, or approve the pairing it asks for"]);
+    expect(await told()).toEqual([`Laptop (${device.slice(0, 6)}) holds none of your rules ` +
+                                  "there: install its protected copy, or approve the pairing it " +
+                                  "asks for"]);
     // Its helper's claim replaces it; the helper's signed report lets the notice go.
     const held = await helper();
     const { code } = await helperPairing(r, held, device);
@@ -620,5 +624,22 @@ describe("the protected install's helper, the one word for a device's install (Â
     await r.stub.deviceReport(keyed(r, key), { ...body, signed: { body_sha256: digest,
       signature: await held.sign(reportMessage(key, ownLink.check, digest)) } } as never);
     expect(await told()).toEqual([]);
+  });
+
+  it("keeps each computer's notice its own, two of one name apart", async () => {
+    const r = await gated();
+    const told = async () => (await r.stub.noticeList(r.bind())).notices
+      .filter((notice) => notice.type === NOT_PROTECTED).map((notice) => notice.detail).sort();
+    const devices = [await paired(r, "MacBook-Pro", true), await paired(r, "MacBook-Pro", true)];
+    for (const device of devices) {
+      await report(r, device, await attach(r, device));
+    }
+    const said = (device: string) => `MacBook-Pro (${device.slice(0, 6)}) holds none of your ` +
+      "rules there: install its protected copy, or approve the pairing it asks for";
+    expect(await told()).toEqual(devices.map(said).sort());
+    // Revoking one lets go of its notice alone.
+    await r.stub.deviceRevoke(r.bind({ session: (await r.stub.sessionOpen(
+      r.bind({ authenticated_at: signedIn() }))).session }), { device_id: devices[0]! });
+    expect(await told()).toEqual([said(devices[1]!)]);
   });
 });

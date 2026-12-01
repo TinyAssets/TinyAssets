@@ -8,7 +8,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { RUNS_CEILING } from "../../contract/src/control";
 import {
-  claimMessage, DEVICE_CLOSE, DEVICE_REPORT_MAX, LINK_PING, LINK_PONG, PAIR_STATES,
+  claimMessage, DEVICE_CLOSE, DEVICE_REPORT_MAX, helperFingerprint, LINK_PING, LINK_PONG,
+  PAIR_STATES,
   REPORT_SIGNATURE_HEADER, reportMessage, USER_CODE_ALPHABET,
 } from "../../contract/src/device";
 import { sha256Hex } from "../../contract/src/digest";
@@ -339,6 +340,16 @@ describe("a protected install's helper, through the doors (device-root-install.m
                  ...signature === undefined ? {} : { [REPORT_SIGNATURE_HEADER]: signature } } }));
   }
 
+  it("spells a helper's key by its fingerprint: four groups of four, base32 of its SHA-256",
+     () => {
+    // Bytes 0 to 31 as the key; the fingerprint worked out apart from `helperFingerprint`, by
+    // Python's `base64.b32encode(hashlib.sha256(key).digest()[:10])`.
+    expect(helperFingerprint("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"))
+      .toBe("MMG4-2KLG-YQZW-NEIS");
+    expect(helperFingerprint("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwd")).toBeNull();
+    expect(helperFingerprint("not a key")).toBeNull();
+  });
+
   it("claims a helper's pairing only by its proof, and takes its report only signed over the " +
      "bytes sent", async () => {
     const app = await signInApp({ owner: owner() });
@@ -346,7 +357,8 @@ describe("a protected install's helper, through the doors (device-root-install.m
     const asked = await (await appPost("devices/pair", app.access_token, null,
       { name: "Studio Mac", os: "macos", helper_key: held.key })).json<{
         device_code: string; user_code: string }>();
-    expect((await devices(app)).pairings).toEqual([expect.objectContaining({ helper: true })]);
+    expect((await devices(app)).pairings)
+      .toEqual([expect.objectContaining({ fingerprint: helperFingerprint(held.key) })]);
     expect((await answer(app, asked.user_code, true)).status).toBe(200);
     // No proof, or another key's: refused, the pairing left to its helper.
     expect((await proved(asked.device_code)).status).toBe(400);
@@ -386,7 +398,8 @@ describe("a protected install's helper, through the doors (device-root-install.m
       { name: "Laptop", os: "macos", helper_key: held.key, replaces: old.device_id })).json<{
         device_code: string; user_code: string }>();
     expect((await devices(app)).pairings)
-      .toEqual([expect.objectContaining({ helper: true, replaces: "Laptop" })]);
+      .toEqual([expect.objectContaining({ fingerprint: helperFingerprint(held.key),
+                                          replaces: "Laptop" })]);
     expect((await answer(app, asked.user_code, true)).status).toBe(200);
     const claimed = await proved(asked.device_code,
                                  await held.sign(claimMessage(heldTokenHash(asked.device_code)!)));

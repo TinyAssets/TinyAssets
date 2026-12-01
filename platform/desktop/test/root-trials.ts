@@ -28,7 +28,8 @@ import { createConnection } from "node:net";
 import { join } from "node:path";
 
 import {
-  claimMessage, DEVICE_REPORT_PATH, DEVICE_TOKEN_PATH, helperSigned, LINK_VERSION,
+  claimMessage, DEVICE_REPORT_PATH, DEVICE_TOKEN_PATH, helperFingerprint, helperSigned,
+  LINK_VERSION,
   REPORT_SIGNATURE_HEADER, reportMessage,
 } from "../../contract/src/device.ts";
 import { sha256Hex } from "../../contract/src/digest.ts";
@@ -224,16 +225,23 @@ function copied(from: string, to: string): void {
  * each poll's body kept (`polls`); every other call recorded (`sent`), each answered 200.
  */
 function doors(): { readonly fetch: typeof fetch; readonly sent: Map<string, RequestInit>;
-                    readonly polls: Record<string, unknown>[] } {
+                    readonly polls: Record<string, unknown>[];
+                    readonly approved: Map<string, string> } {
   const sent = new Map<string, RequestInit>();
   const polls: Record<string, unknown>[] = [];
+  // Each device code the owner approved, with the device id its claim is answered; any other
+  // poll is pending.
+  const approved = new Map([[CODE, DEVICE.device_id]]);
   return {
-    sent, polls,
+    sent, polls, approved,
     fetch: (url, init) => {
       if (String(url).endsWith(DEVICE_TOKEN_PATH)) {
-        polls.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
-        return Promise.resolve(Response.json({ device_key: DEVICE.device_key,
-                                               device_id: DEVICE.device_id, name: DEVICE.name }));
+        const poll = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        polls.push(poll);
+        const id = approved.get(String(poll["device_code"]));
+        return Promise.resolve(id === undefined
+          ? Response.json({ error: "authorization_pending" }, { status: 400 })
+          : Response.json({ device_key: DEVICE.device_key, device_id: id, name: DEVICE.name }));
       }
       sent.set(String(url), init ?? {});
       return Promise.resolve(new Response("{}", { status: 200 }));
@@ -378,6 +386,7 @@ function said(trial: string, ok: boolean, ran: unknown): void {
   const helper = helperOn(reached, linked);
   await helper.listen();
   const identity = await claimed(reached);
+  const shownStatus = (await ask(USER, "status"))["status"] as { fingerprint: string };
   await session(() => reached.sent.has(REPORT) && existsSync(PROBE));
   const checks = await served_();
   await helper.close();
@@ -388,6 +397,14 @@ function said(trial: string, ok: boolean, ran: unknown): void {
     proved: identity.proved,
     identityPrivate: (({ uid, mode }) => uid === 0 && (mode & 0o077) === 0)(
       statSync(`${STATE}/identity.pem`)),
+    // Its fingerprint, as its status says it, in a root-owned file anyone can read.
+    fingerprint: ((status) => {
+      const file = statSync(`${STATE}/helper.fingerprint`);
+      return file.uid === 0 && (file.mode & 0o777) === 0o644
+        && (statSync(STATE).mode & 0o777) === 0o755
+        && readFileSync(`${STATE}/helper.fingerprint`, "utf8") === `${status.fingerprint}\n`
+        && status.fingerprint === helperFingerprint(identity.key);
+    })(shownStatus),
     signedReport: await reportSignedBy(identity.key, reached.sent.get(REPORT), 7),
     report: report === null ? null : { epoch: report["epoch"], install: report["install"],
                                        installed: report["installed"] },
@@ -401,6 +418,7 @@ function said(trial: string, ok: boolean, ran: unknown): void {
     && report["install"] === "proven"
     && JSON.stringify(report["installed"]) === JSON.stringify([ENGINE.id])
     && ran.keyedReport && ran.keyedLink && ran.proved && ran.signedReport && ran.identityPrivate
+    && ran.fingerprint
     && JSON.stringify(ran.shell) === JSON.stringify(["gone", "refused", "unread"])
     && !ran.keyShown && ran.otherRefused, ran);
 }
@@ -507,6 +525,66 @@ writeFileSync(${JSON.stringify(ran.node)}, "ran as root");
   said("the installer run but by its entry, handed TAR_OPTIONS", direct.status !== 0
     && direct.stderr.includes("handed TAR_OPTIONS") && !existsSync(ran.tar),
   { status: direct.status, said: direct.stderr.trim().slice(-300) });
+}
+
+// A move cancelled, then asked again: the claim under way ends at its next turn once the app
+// sends `cancel`, or once a newer claim takes its place, so a pairing approved after it was
+// abandoned is never claimed (only this helper's proof claims it), while the latest one is.
+{
+  setUp();
+  const reached = doors();
+  const helper = helperOn(reached, link([]));
+  await helper.listen();
+  const code = (mark: string) => `owner_trial.1700000000.${mark.repeat(43)}.k1.${"m".repeat(43)}`;
+  const [cancelled, superseded, latest] = [code("a"), code("b"), code("c")];
+  const polled = (device: string) => reached.polls.some((poll) => poll["device_code"] === device);
+  /** How many polls for `device` came after the `from`th poll. */
+  const pollsOf = (device: string, from: number) =>
+    reached.polls.slice(from).filter((poll) => poll["device_code"] === device).length;
+  const claim = (device: string) => ask(USER, "claim", { device_code: device, interval: 1,
+                                                         expires_in: 30 });
+  /** Waits while `busy` holds, or ten seconds pass. */
+  const until = async (busy: () => boolean) => {
+    for (let waited = 0; waited < 10_000 && busy(); waited += 100) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  };
+  /** `answer` if it comes within `ms` (three of the claim's one-second turns), else "pending". */
+  const within = (answer: Promise<Record<string, unknown>>, ms = 3_000) =>
+    Promise.race([answer, new Promise<"pending">((resolve) =>
+      setTimeout(() => resolve("pending"), ms))]);
+  // Claimed, polled, cancelled, then approved: it is not polled again, and ends.
+  const first = claim(cancelled);
+  await until(() => !polled(cancelled));
+  await ask(USER, "cancel");
+  const cancelledAt = reached.polls.length;
+  reached.approved.set(cancelled, "dev_cancelled");
+  const firstAnswer = await within(first);
+  // Claimed, polled, then a newer claim takes its place, then approved: the same.
+  const second = claim(superseded);
+  await until(() => !polled(superseded));
+  const third = claim(latest);
+  const supersededAt = reached.polls.length;
+  reached.approved.set(superseded, "dev_superseded");
+  const secondAnswer = await within(second);
+  // The latest polls on, pending, until the owner approves it.
+  const thirdWaiting = await within(third, 1_500);
+  reached.approved.set(latest, "dev_latest");
+  const thirdAnswer = await within(third);
+  const paired = ((await ask(USER, "status"))["status"] as { paired: { device_id: string } })
+    .paired;
+  await helper.close();
+  const ran = { first: firstAnswer, second: secondAnswer, thirdWaiting, third: thirdAnswer,
+                cancelledPolledAfter: pollsOf(cancelled, cancelledAt),
+                supersededPolledAfter: pollsOf(superseded, supersededAt),
+                paired: paired?.device_id };
+  const ended = (answer: unknown) => answer !== "pending"
+    && (answer as Record<string, unknown>)["ok"] === false;
+  said("a move cancelled, then asked again: only the latest pairing is claimed",
+       ended(firstAnswer) && ended(secondAnswer) && thirdWaiting === "pending"
+       && thirdAnswer !== "pending" && thirdAnswer["ok"] === true
+       && ran.cancelledPolledAfter === 0 && ran.supersededPolledAfter === 0
+       && ran.paired === "dev_latest", ran);
 }
 
 type Trial = [string, () => void, string];

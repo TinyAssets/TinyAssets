@@ -458,14 +458,47 @@ can't tell it from the helper's (§7 said the helper *signs* the report).
   - A helper-held device's report is refused unsigned, or signed by another key or for
     another check.
   - An app-held device's report is taken as `missing`.
-- **The owner is told** (`device_not_protected`, a `state` notice by the device's name) while
-  an app-held device reports. It is let go when that device is replaced or revoked.
+- **The owner is told** (`device_not_protected`, a `state` notice by the device's name and the
+  first six characters of its id, so two computers of one name keep a notice each) while an
+  app-held device reports. It is let go when that device is replaced or revoked.
 - **The app** asks the pairing with the helper's key, hands the helper the device code
   (`claim`; the old `pair` request is gone), and shows a keychain device from before as the
   pairing the next one replaces: "Move it to the protected copy". Until the owner approves,
   that computer takes no runs. Once the claim lands, the keychain's copy is forgotten.
 - **Carried from #5897's round 7:** the root-env guard fails any environment taken from
   `process` or `node:process` in any form, and reads `install/` and `helper/` recursively.
+
+**§12, review round 1** (review 6123086641):
+- **The threat: a key of the user's own processes, approved as the protected copy.** The
+  pairing is asked on the owner's app token, which a process of the user's can read. So it can
+  ask a pairing with `helper_key` set to a key it made, the approval page would have called
+  that "its protected copy", and once approved it can sign reports `proven` with its own key.
+  The design's "the approval page says it is the protected copy" asserted what the doors can't
+  know.
+- **The fix: the owner matches the key's fingerprint.** `helperFingerprint`
+  (`contract/src/device.ts`, one module for every side) is SHA-256 of the key's 32 bytes, its
+  first 80 bits in base32 as four groups of four (`ABCD-EFGH-IJKL-MNOP`). It is shown:
+  - on the approval row, for every helper pairing, replacing or new: "It asks as its protected
+    copy of TinyAssets, with the key …. Pair it only if that computer shows the same key";
+  - in the desktop window while it pairs and while a pairing waits to move, read from the
+    helper's `status`;
+  - by the installer, when it finishes;
+  - in `/var/lib/tinyassets/helper.fingerprint`, which the helper writes at each start, root's
+    and 0644. The state folder is now 0755 so anyone can read it; each user's device key stays
+    in its own 0700 folder (`users/<uid>`), and `identity.pem` stays 0600.
+
+  The window names the file, and the approval row names both.
+- **The limit that remains.** The window is the app's, so a tampered copy of the app can show a
+  false fingerprint there until §13's signed releases. The installer's output and the root
+  file can't be forged by the user's processes: the window says to read the file too. A forged
+  key is also one the owner must approve against a mismatch, on their own session.
+- **A cancelled move ends its claim.** A claim now runs only while it is the user's latest: a
+  `cancel` from the app, or a newer `claim`, supersedes it, and its poll loop checks before
+  each poll. So a pairing the owner approves after it was abandoned is never claimed, as no
+  other process holds the helper's proof. The root trials claim, cancel and then approve that
+  pairing; claim again, claim a third time and approve the second; then approve the third.
+  Neither earlier pairing is polled after it is left, each claim ends, and only the third is
+  paired.
 
 ### 13. The installer's trust root
 
