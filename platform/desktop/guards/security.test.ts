@@ -32,9 +32,10 @@ const WEAKENINGS: readonly [RegExp, string][] = [
    "markup or code made from text"],
   [/loadFile\(|loadURL\((?!PAGE_URL\))/, "a page other than the app's own, or a file: one " +
    "(items 1, 13, 18)"],
-  [/openPath\(|shell\.openExternal\((?!APP_RESOURCE\)|`\$\{ORIGIN\}\/authorize|onDoors\()/,
-   "a handoff to the system of an address the app neither built nor checked is the " +
-   "doors' (`onDoors`) (item 15)"],
+  [new RegExp("openPath\\(|shell\\.openExternal\\((?!APP_RESOURCE\\)|RELEASES_PAGE\\)|" +
+              "`\\$\\{ORIGIN\\}\\/authorize|onDoors\\()"),
+   "a handoff to the system of an address the app neither built nor checked (the release " +
+   "page, `RELEASES_PAGE`, is one the app built) is the doors' (`onDoors`) (item 15)"],
 ];
 
 describe("the desktop app's sources", () => {

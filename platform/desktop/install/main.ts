@@ -1,88 +1,113 @@
 /**
- * The protected install's installer (`install.ts`), run as root, always through its entry
- * `out/installer.sh`, which starts it on a clean environment (`env.ts`): from the app, by
- * `pkexec` (polkit's dialog); by hand, by plain `sudo`, never `sudo -E`. Linux's, in this
- * slice; macOS's is its `.pkg` (`device-root-install.md` §3).
+ * The protected install's installer (`install.ts`), run as root by the fresh-download
+ * installer `tinyassets-install` (`device-root-install.md` §13), which fetched this file and
+ * the release's Node and checked each against the digests it carries:
  *
- *   sudo sh out/installer.sh [--node <node>] [--uid <uid>] [--runtime <node>] [--no-unit]
+ *   sudo sh tinyassets-install [--uid <uid>] [--no-unit]
  *
- * Run any other way, with a variable that entry never sets, it refuses before it does
- * anything. (A `NODE_OPTIONS` would already have run by then: that is the entry's to stop.)
+ * which runs, on a clean environment (`env.ts`),
  *
- * The user it registers is the one who asked: `PKEXEC_UID` or `SUDO_UID`, or `--uid`. The
- * bundles are this build's own (`out/`), the engines' locks this tree's (`sources/locks/`).
- * The runtime is `--runtime`'s, or the Node release pinned in `runtime.ts`, fetched and checked,
- * so a desktop with no Node of its own installs too. All of it is this app's own files, so the
- * install is only as sound as they were when it ran, until the signed release
- * (`device-root-install.md` §13).
+ *   installer.mjs --release <base> --node <node folder> --node-tarball <tarball>
+ *                 [--uid <uid>] [--no-unit]
+ *
+ * Run with a variable that entry never sets, it refuses before it does anything.
+ *
+ * It installs only a signed release: `release.json` at `--release`, its signature checked
+ * against the key the install trusts (`release.ts` `trustedKey`: the install's own, else the
+ * one built into this file, `TA_RELEASE_KEY`), never older than the release installed, and each
+ * of its files checked against the manifest; the Node it runs on, the release's own tarball,
+ * checked against the manifest too. The user it registers is the one who asked (`SUDO_UID`), or
+ * `--uid`.
  */
-import { existsSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-
-import { served } from "../../sources/src/served.ts";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
 
 import {
   HELPER_FINGERPRINT, HELPER_STATE, helperFingerprint,
 } from "../../contract/src/device.ts";
+import { served } from "../../sources/src/served.ts";
+
 import { helperIdentity, publicKeyOf } from "../helper/identity.ts";
 import { askedBy, carried } from "./env.ts";
 import { install } from "./install.ts";
-import { INSTALL_ROOT } from "./proof.ts";
-import { withFetchedNode } from "./runtime.ts";
+import { fileDigest, INSTALL_ROOT, unfitChain } from "./proof.ts";
+import { fetchRelease, installedVersion, lockFiles, trustedKey } from "./release.ts";
+
+/** The release key this installer was built with (SPKI PEM), or null for none (`build/`). */
+declare const TA_RELEASE_KEY: string | null;
 
 const args = process.argv.slice(2);
 const flag = (name: string): string | undefined => {
   const at = args.indexOf(name);
   return at >= 0 ? args[at + 1] : undefined;
 };
+const fail = (why: string): never => {
+  console.error(why);
+  process.exit(1);
+};
 
 const handed = carried();
 if (handed.length > 0) {
-  console.error(`the installer runs only on the clean environment out/installer.sh gives it, ${
-    ""}and was handed ${handed.join(", ")}: run it by that entry, with plain sudo`);
-  process.exit(1);
+  fail(`the installer runs only on the clean environment tinyassets-install gives it, ${
+    ""}and was handed ${handed.join(", ")}: run it by that entry, with sudo`);
 }
 if (process.getuid?.() !== 0) {
-  console.error("the protected install is root's to write: run out/installer.sh with sudo");
-  process.exit(1);
+  fail("the protected install is root's to write: run tinyassets-install with sudo");
 }
 const uid = Number(flag("--uid") ?? askedBy());
 if (!Number.isInteger(uid) || uid <= 0) {
-  console.error("say whose install this is: --uid, or run it by sudo or pkexec as that user");
-  process.exit(1);
+  fail("say whose install this is: --uid, or run it by sudo as that user");
 }
-const out = dirname(fileURLToPath(import.meta.url));
-const named = flag("--runtime");
-if (named !== undefined && !existsSync(named)) {
-  console.error(`no Node at ${named} to install as the runtime`);
-  process.exit(1);
+const base = flag("--release");
+const node = flag("--node");
+const tarball = flag("--node-tarball");
+if (base === undefined || node === undefined || tarball === undefined) {
+  fail("run the installer by tinyassets-install, which names its release and its Node");
 }
-const locks = join(out, "..", "..", "sources", "locks");
 
-/** The install, its runtime `runtime`, its engines installed by `node`'s npm or the PATH's. */
-function installed(runtime: string, node?: string): void {
+const root = INSTALL_ROOT.linux;
+// The release's files staged under the helper's own state, which root alone writes, never
+// `TMPDIR`, and gone once the install is done or fails.
+mkdirSync(HELPER_STATE, { recursive: true, mode: 0o755 });
+const unfit = unfitChain(HELPER_STATE, 0);
+if (unfit !== null) {
+  fail(`the release is staged only where root alone writes: ${unfit}`);
+}
+const staging = mkdtempSync(join(HELPER_STATE, "release-"));
+chmodSync(staging, 0o700);
+try {
+  const staged = await fetchRelease({ base: base!, key: trustedKey(root, TA_RELEASE_KEY),
+                                      installed: installedVersion(root), staging });
+  const pinned = staged.release.node.tarballs[process.arch];
+  if (pinned === undefined || fileDigest(tarball!) !== pinned.sha256) {
+    throw new Error(`the Node this installer runs on is not release ${
+      staged.release.version}'s for ${process.arch}`);
+  }
+  // Each engine the release carries a lock for, its two files in a folder of their own, as
+  // `install` takes a record's lock folder.
+  const engines = [...served().values()]
+    .filter((record) => record.cli?.install.manager === "npm"
+      && lockFiles(record.id).lock in staged.release.files)
+    .map((record) => {
+      const locks = join(staging, "locks", record.id);
+      mkdirSync(locks, { recursive: true, mode: 0o700 });
+      copyFileSync(join(staging, lockFiles(record.id).manifest), join(locks, "package.json"));
+      copyFileSync(join(staging, lockFiles(record.id).lock), join(locks, "package-lock.json"));
+      return { record, locks };
+    });
   install({
-    root: INSTALL_ROOT.linux, state: HELPER_STATE, uid, runtime,
-    ...node === undefined ? {} : { node },
-    bundles: { helper: join(out, "helper.mjs"), runner: join(out, "helped-runner.mjs") },
-    engines: [...served().values()]
-      .filter((record) => record.cli?.install.manager === "npm"
-        && existsSync(join(locks, record.id, "package-lock.json")))
-      .map((record) => ({ record, locks: join(locks, record.id) })),
+    root, state: HELPER_STATE, uid, node: node!,
+    bundles: { helper: join(staging, "helper.mjs"), runner: join(staging, "helped-runner.mjs") },
+    engines,
+    release: staged,
     unit: args.includes("--no-unit") ? null : "/etc/systemd/system/tinyassets-helper.service",
   });
+  console.log(`installed release ${staged.release.version} at ${root}, for uid ${uid}`);
+} catch (error) {
+  rmSync(staging, { recursive: true, force: true });
+  fail(`nothing was installed: ${error instanceof Error ? error.message : String(error)}`);
 }
-
-if (named !== undefined) {
-  installed(named);
-} else {
-  // Fetched under the helper's own state, which root alone writes, never `TMPDIR`, and gone
-  // once the install is done or fails (`withFetchedNode`).
-  await withFetchedNode(join(HELPER_STATE, "fetch"),
-                        (node) => installed(join(node, "bin", "node"), node));
-}
-console.log(`installed at ${INSTALL_ROOT.linux}, for uid ${uid}`);
+rmSync(staging, { recursive: true, force: true });
 // What the owner matches on the approval page when this computer pairs: printed here, and
 // kept in a file only root writes, so no program of the user's can show another.
 console.log(`this computer's protected copy has the key ${

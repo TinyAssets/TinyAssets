@@ -520,7 +520,7 @@ describe("on a computer with a keychain", () => {
     // With no protected install here, the app says it holds none of the owner's rules, and
     // where their runs go instead (`device-root-install.md` §9); the owner's app says the same.
     assert.match(main, /Your rules aren't held on this computer: it has no protected copy /);
-    assert.match(main, /which an administrator's password installs once\./);
+    assert.match(main, /which installs once from TinyAssets' signed release, with an /);
     assert.match(main, /So runs with rules or hooks go to your sandbox, and runs with neither /);
     assert.doesNotMatch(main, /Here your rules hold/);
     // RFC 8628 §3.5: the first poll waits its interval, and a `slow_down` adds 5 s to it.

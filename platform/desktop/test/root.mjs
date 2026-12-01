@@ -28,14 +28,15 @@ if (process.env.TA_ROOT_TRIALS === undefined) {
   writeFileSync(bundle, built.outputFiles[0].contents);
   // npm's cache, temporary files and root's home in the tmpfs too, and this Node's npm first
   // (`sudo` resets PATH), for the engine the trials install from its lock.
-  // `/opt` and `/var/lib` too, each an overlay whose writes land in the tmpfs: the installer's
-  // real entry writes its real paths (`/opt/tinyassets`, `/var/lib/tinyassets`) there, never
-  // the machine's, which it still reads beneath (this Node may live under `/opt`).
+  // `/opt`, `/var/lib` and `/etc` too, each an overlay whose writes land in the tmpfs: the
+  // installer's real entry writes its real paths (`/opt/tinyassets`, `/var/lib/tinyassets`, the
+  // build account in `/etc/passwd`) there, never the machine's, which it still reads beneath
+  // (this Node may live under `/opt`).
   const overlay = (dir, name) => `mkdir -p /mnt/${name}/up /mnt/${name}/work && ` +
     `mount -t overlay overlay -o lowerdir=${dir},upperdir=/mnt/${name}/up,` +
     `workdir=/mnt/${name}/work ${dir} && `;
   const inner = 'mount -t tmpfs -o size=6g,mode=0755 tmpfs /mnt && ' +
-    overlay("/opt", "opt") + overlay("/var/lib", "varlib") +
+    overlay("/opt", "opt") + overlay("/var/lib", "varlib") + overlay("/etc", "etc") +
     'mkdir -m 0700 /mnt/npm /mnt/tmp /mnt/root && ' +
     'HOME=/mnt/root TMPDIR=/mnt/tmp npm_config_cache=/mnt/npm ' +
     `PATH="${dirname(process.execPath)}:$PATH" TA_PLATFORM="${platform}" ` +

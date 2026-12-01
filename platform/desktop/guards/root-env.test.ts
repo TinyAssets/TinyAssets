@@ -2,8 +2,9 @@
  * Everything the protected install runs as root runs on root's own environment (`install/
  * env.ts`), never the caller's: under `sudo -E` that is the user's, and a variable steers what
  * root runs (`TAR_OPTIONS`, `XZ_DEFAULTS`, npm's settings). So every spawn in the installer
- * and the helper names its `env`, and none is built from `process.env`. The entry that starts
- * the installer clean (`install/installer.sh`) is the root trials' to show (`test/root.mjs`).
+ * and the helper names its `env`, and none is built from `process.env`. The entry that runs
+ * the installer's every command clean (`install/tinyassets-install.sh`) is the root trials' to
+ * show (`test/root.mjs`).
  */
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

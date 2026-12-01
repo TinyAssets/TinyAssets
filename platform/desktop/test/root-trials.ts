@@ -19,11 +19,13 @@
  * line a trial and exits 0 only when every trial holds.
  */
 import { spawn, spawnSync } from "node:child_process";
+import { generateKeyPairSync } from "node:crypto";
 import {
   appendFileSync, chmodSync, chownSync, existsSync, mkdirSync, mkdtempSync, readdirSync,
   readFileSync, realpathSync, statSync,
   renameSync, rmSync, symlinkSync, writeFileSync,
 } from "node:fs";
+import { createServer } from "node:http";
 import { createConnection } from "node:net";
 import { join } from "node:path";
 
@@ -40,10 +42,13 @@ import { engineBin } from "../../sandbox/runner/core/layout.ts";
 import { served } from "../../sources/src/served.ts";
 import { type Account, Helper } from "../helper/helper.ts";
 import { helperSocket } from "../helper/paths.ts";
-import { install } from "../install/install.ts";
+import { asBuildAccount, BUILD_USER, buildAccount, install } from "../install/install.ts";
 import { SYSTEM_PATH } from "../install/env.ts";
 import { INSTALL_ROOT, PROVEN, proveInstall } from "../install/proof.ts";
-import { fetchedNode, withFetchedNode } from "../install/runtime.ts";
+import {
+  fetchRelease, RELEASE_JSON, RELEASE_KEY, releaseSignature, trustedKey,
+} from "../install/release.ts";
+import { NODE_RELEASE, nodeTarball, nodeTarballs } from "../install/runtime.ts";
 import type { LinkNet, LinkSocket } from "../runner/link.ts";
 import { KEY_STAND_IN } from "../runner/relay.ts";
 
@@ -67,13 +72,46 @@ const BEARER = `Bearer ${DEVICE.device_key}`;
 const CODE = `owner_trial.1700000000.${"s".repeat(43)}.k1.${"m".repeat(43)}`;
 const ENGINE = served().get("claude-code")!;
 const LOCKS = join(PLATFORM, "sources", "locks", ENGINE.id);
+/** A throwaway release key: its private half (PKCS8 PEM) and public half (SPKI PEM). */
+function keyPair(): { readonly priv: string; readonly pub: string } {
+  const made = generateKeyPairSync("ed25519");
+  return { priv: made.privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
+           pub: made.publicKey.export({ type: "spki", format: "pem" }).toString() };
+}
+
+/** The first install's release key, and the one a release moves installs to. */
+const [K1, K2] = [keyPair(), keyPair()];
+
 /**
- * The pinned Node release, as a desktop with none of its own gets it: the runtime and npm. Its
- * folder is root's, in the trials' tmpfs, gone with it.
+ * The pinned Node release, as a desktop with none of its own gets it, fetched and checked: its
+ * tarball, which the trials' releases name and serve, and its folder unpacked, the runtime
+ * and npm. Root's, in the trials' tmpfs, gone with it.
  */
-const NODE = await fetchedNode(mkdtempSync("/mnt/ta-trials-node-"));
-/** Where the installer's own fetch goes in the trials: root's, as `HELPER_STATE` is. */
-const FETCH = "/mnt/ta-fetch";
+const NODE_TARBALL = `/mnt/ta-node/${nodeTarball(process.arch)}`;
+const NODE = await (async () => {
+  const answer = await fetch(`https://nodejs.org/dist/${NODE_RELEASE.version}/${
+    nodeTarball(process.arch)}`);
+  const bytes = new Uint8Array(await answer.arrayBuffer());
+  if (!answer.ok || sha256Hex(bytes) !== NODE_RELEASE.sha256[process.arch]) {
+    throw new Error(`nodejs.org did not answer the pinned ${nodeTarball(process.arch)}`);
+  }
+  mkdirSync("/mnt/ta-node/node", { recursive: true });
+  writeFileSync(NODE_TARBALL, bytes);
+  const unpacked = spawnSync("tar", ["-xJf", NODE_TARBALL, "-C", "/mnt/ta-node/node",
+                                     "--strip-components=1"], { stdio: "inherit" });
+  if (unpacked.status !== 0) {
+    throw new Error(`${NODE_TARBALL} could not be unpacked`);
+  }
+  return "/mnt/ta-node/node";
+})();
+
+/** The stand-in install's release: a manifest of its own, signed by `K1`, naming no file. */
+function standInRelease(): { json: Uint8Array; signature: string; key: string } {
+  const json = new TextEncoder().encode(`${JSON.stringify({
+    format: 1, version: 1, files: {}, next_key: null,
+    node: { version: NODE_RELEASE.version, tarballs: nodeTarballs() } })}\n`);
+  return { json, signature: releaseSignature(json, K1.priv), key: K1.pub };
+}
 // A caller's npm setting, as `sudo -E` keeps the user's: a registry nothing answers. Root's npm
 // runs on an environment of its own (`install.ts`), so every install here still installs.
 process.env["npm_config_registry"] = "http://127.0.0.1:9/";
@@ -189,8 +227,7 @@ function installed(runner: string): void {
   // A source others may write, setuid and setgid: the installer takes none of that.
   chmodSync(`${bundles}/helper.mjs`, 0o6775);
   writeFileSync(`${bundles}/helped-runner.mjs`, runner);
-  install({ root: ROOT, state: STATE, uid: USER.uid, runtime: join(NODE, "bin", "node"),
-            node: NODE,
+  install({ root: ROOT, state: STATE, uid: USER.uid, node: NODE, release: standInRelease(),
             bundles: { helper: `${bundles}/helper.mjs`, runner: `${bundles}/helped-runner.mjs` },
             engines: [{ record: ENGINE, locks: LOCKS }], unit: null });
   // A link that stays inside, as the engine's `node_modules/.bin` holds: no change.
@@ -423,34 +460,6 @@ function said(trial: string, ok: boolean, ran: unknown): void {
     && !ran.keyShown && ran.otherRefused, ran);
 }
 
-// The installer's Node, fetched while `TMPDIR` is a folder the user may write (`sudo -E`):
-// made under root's own folder, never there, and gone whether its use returns or throws.
-{
-  fresh();
-  const theirs = `${USER.home}/tmp`;
-  mkdirSync(theirs, { mode: 0o777 });
-  chownSync(theirs, USER.uid, USER.gid);
-  const before = process.env["TMPDIR"];
-  process.env["TMPDIR"] = theirs;
-  const used: { node?: string; inTheirs?: string[] } = {};
-  let thrown = false;
-  try {
-    await withFetchedNode(FETCH, (node) => {
-      used.node = node;
-      used.inTheirs = readdirSync(theirs);
-    });
-    await withFetchedNode(FETCH, () => {
-      throw new Error("a failed install");
-    }).catch(() => { thrown = true; });
-  } finally {
-    process.env["TMPDIR"] = before;
-  }
-  const ran = { used, thrown, inTheirs: readdirSync(theirs), left: readdirSync(FETCH) };
-  said("the installer's Node, fetched while TMPDIR is the user's",
-    (used.node ?? "").startsWith(`${FETCH}/`) && JSON.stringify(used.inTheirs) === "[]" && thrown
-    && ran.inTheirs.length === 0 && ran.left.length === 0, ran);
-}
-
 // A stand-in runner on the proven install: only the device's own report goes on.
 {
   setUp();
@@ -488,42 +497,173 @@ function said(trial: string, ok: boolean, ran: unknown): void {
     && !ran.keyShown && ran.otherRefused, ran);
 }
 
-// The by-hand route, `out/installer.sh` under sudo, handed a caller's environment as
-// `sudo -E` carries it: a `NODE_OPTIONS` import, a `TAR_OPTIONS` checkpoint command and an
-// `XZ_DEFAULTS` that would fail the unpack. The entry starts the installer clean, so none runs,
-// and the install (to the namespace's own `/opt` and `/var/lib`) is the protected copy.
+// The fresh-download installer, from releases signed with throwaway keys (`sign-release.mjs`)
+// and served here, as a desktop fetches one, run under sudo as `sudo -E` hands it a caller's
+// environment: a `NODE_OPTIONS` import, a `TAR_OPTIONS` checkpoint command, an `XZ_DEFAULTS`
+// that would fail the unpack, npm's registry and the user's own `TMPDIR`. Every command it runs
+// runs clean, so none of that runs, and it fetches only under root's own state.
+// - A release one of whose files was changed after it was signed installs nothing.
+// - Release 1, signed by `K1` (the key built into its installer), installs: the protected
+//   copy, which trusts `K1`.
+// - Release 2, signed by `K1`, names `K2` next: installed, the install trusts `K2` alone.
+// - Then release 3, signed by the old key, is refused, and so is release 1 again; a release
+//   signed by `K2` verifies.
 {
   fresh();
+  const releases = "/mnt/ta-release";
+  rmSync(releases, { recursive: true, force: true });
+  mkdirSync(`${releases}/node`, { recursive: true });
+  copied(NODE_TARBALL, `${releases}/node/${nodeTarball(process.arch)}`);
+  const keyFile = (name: string, pem: string) => {
+    writeFileSync(`/mnt/ta-${name}.pem`, pem);
+    return `/mnt/ta-${name}.pem`;
+  };
+  const files = { k1: keyFile("k1", K1.pub), k2: keyFile("k2", K2.pub) };
+  const server = createServer((request, answer) => {
+    const path = join(releases, decodeURIComponent(new URL(request.url!, "http://x").pathname));
+    if (path.startsWith(`${releases}/`) && existsSync(path) && statSync(path).isFile()) {
+      answer.end(readFileSync(path));
+    } else {
+      answer.writeHead(404).end();
+    }
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  /** Release `version` signed by `by` into `name`, checked against `pub`, naming `next`. */
+  const signed = (name: string, version: number, by: string, pub: string, next?: string) => {
+    const done = spawnSync(process.execPath, [
+      join(PLATFORM, "desktop", "install", "sign-release.mjs"), "--version", String(version),
+      "--public-key", pub, "--base", `${origin}/${name}`, "--node-base", `${origin}/node`,
+      "--out", `${releases}/${name}`, ...next === undefined ? [] : ["--next-key", next]],
+    { env: { PATH: process.env["PATH"] ?? SYSTEM_PATH, HOME: "/mnt/root",
+             TA_RELEASE_SIGNING_KEY: by }, encoding: "utf8" });
+    if (done.status !== 0) {
+      throw new Error(`release ${name} was not signed: ${done.stderr}`);
+    }
+  };
+  const theirs = `${USER.home}/tmp`;
+  mkdirSync(theirs, { mode: 0o777 });
+  chownSync(theirs, USER.uid, USER.gid);
   const ran = { node: "/mnt/ta-ran-node-options", tar: "/mnt/ta-ran-tar-options" };
   writeFileSync("/mnt/ta-evil.mjs", `import { writeFileSync } from "node:fs";
 writeFileSync(${JSON.stringify(ran.node)}, "ran as root");
 `);
   const carriedEnv = { ...process.env, NODE_OPTIONS: "--import=/mnt/ta-evil.mjs",
                        TAR_OPTIONS: `--checkpoint=1 --checkpoint-action=exec=touch ${ran.tar}`,
-                       XZ_DEFAULTS: "--memlimit=1", SUDO_UID: String(USER.uid) };
-  const done = spawnSync("/bin/sh", [join(PLATFORM, "desktop", "out", "installer.sh"),
-                                     "--node", join(NODE, "bin", "node"), "--no-unit"],
-                         { env: carriedEnv, encoding: "utf8" });
-  const proof = proveInstall(INSTALL_ROOT.linux, { ptraceScope: SCOPE });
-  const result = { status: done.status, ranNode: existsSync(ran.node),
-                   ranTar: existsSync(ran.tar), install: proof.state,
-                   said: done.status === 0 ? null : done.stderr.slice(-400) };
-  said("the by-hand entry, handed a caller's environment", result.status === 0
-    && !result.ranNode && !result.ranTar && result.install === "proven", result);
-  // Its room back for the trials after (the namespace's own `/opt`, `/var/lib`).
-  rmSync(INSTALL_ROOT.linux, { recursive: true, force: true });
-  rmSync("/var/lib/tinyassets", { recursive: true, force: true });
+                       XZ_DEFAULTS: "--memlimit=1", TMPDIR: theirs, SUDO_UID: String(USER.uid),
+                       NO_PROXY: "127.0.0.1", no_proxy: "127.0.0.1" };
+  /**
+   * `name`'s fresh-download installer, run as root as `sudo -E` would: by `spawn`, so this
+   * process's release server answers it meanwhile.
+   */
+  const installed = (name: string) => new Promise<{ status: number | null;
+                                                    said: string | null }>((resolve) => {
+    const child = spawn("/bin/sh", [`${releases}/${name}/tinyassets-install`, "--no-unit"],
+                        { env: carriedEnv, stdio: ["ignore", "inherit", "pipe"] });
+    let stderr = "";
+    child.stderr.on("data", (chunk: Buffer) => {
+      stderr += String(chunk);
+    });
+    child.once("close", (status) => resolve({
+      status, said: status === 0 ? null : stderr.trim().slice(-300) }));
+  });
+  const root = INSTALL_ROOT.linux;
+  const kept = () => existsSync(join(root, RELEASE_KEY))
+    ? readFileSync(join(root, RELEASE_KEY), "utf8") : null;
+  const version = () => existsSync(join(root, RELEASE_JSON))
+    ? (JSON.parse(readFileSync(join(root, RELEASE_JSON), "utf8")) as { version: number }).version
+    : null;
+  try {
+    signed("changed", 1, K1.priv, files.k1);
+    appendFileSync(`${releases}/changed/helper.mjs`, "\n// changed after its signing\n");
+    const changed = { ...await installed("changed"), installed: existsSync(root) };
+    said("a release one of whose files changed after its signing installs nothing",
+         changed.status !== 0 && /helper\.mjs is not the file release 1 names/.test(
+           changed.said ?? "") && !changed.installed, changed);
 
-  // The installer run other than by its entry, handed a variable the entry never sets: it
-  // refuses before it does anything.
+    signed("r1", 1, K1.priv, files.k1);
+    const first = await installed("r1");
+    const proof = proveInstall(root, { ptraceScope: SCOPE });
+    const engine = statSync(join(root, "engines", ENGINE.id, "node_modules"));
+    const result = {
+      ...first, install: proof.state, why: proof.why, key: kept() === K1.pub, version: version(),
+      ranNode: existsSync(ran.node), ranTar: existsSync(ran.tar), inTheirs: readdirSync(theirs),
+      fetchLeft: readdirSync("/var/lib/tinyassets").filter((name) => /^(fetch|release)/.test(name)),
+      builder: spawnSync("id", ["-u", BUILD_USER]).status === 0, engineRoots: engine.uid === 0,
+    };
+    said("the fresh-download installer, handed a caller's environment, installs release 1",
+         result.status === 0 && result.install === "proven" && result.key
+         && result.version === 1 && !result.ranNode && !result.ranTar
+         && result.inTheirs.length === 0 && result.fetchLeft.length === 0 && result.builder
+         && result.engineRoots, result);
+
+    signed("r2", 2, K1.priv, files.k1, files.k2);
+    const second = { ...await installed("r2"),
+                     install: proveInstall(root, { ptraceScope: SCOPE }).state,
+                     movedToK2: kept() === K2.pub, version: version() };
+    said("release 2, signed by the key trusted, moves the install to the next key it names",
+         second.status === 0 && second.install === "proven" && second.movedToK2
+         && second.version === 2, second);
+
+    signed("r3", 3, K1.priv, files.k1);
+    signed("r4", 4, K2.priv, files.k2);
+    const old = { ...await installed("r3"), again: await installed("r1"), version: version(),
+                  key: kept() === K2.pub };
+    const staging = mkdtempSync("/mnt/ta-staging-");
+    const next = await fetchRelease({ base: `${origin}/r4`, key: trustedKey(root, null),
+                                      installed: version(), staging })
+      .then((staged) => staged.release.version, (error: Error) => error.message);
+    said("after the move, the old key's releases are refused and the new key's verify",
+         old.status !== 0 && /not signed by the release key this install trusts/.test(
+           old.said ?? "") && old.again.status !== 0 && old.version === 2 && old.key
+         && next === 4, { ...old, next });
+  } finally {
+    server.close();
+    // Its room back for the trials after (the namespace's own `/opt`, `/var/lib`).
+    rmSync(root, { recursive: true, force: true });
+    rmSync("/var/lib/tinyassets", { recursive: true, force: true });
+  }
+}
+
+// A lock's scripts, as the build account, in a PID namespace of their own: they run as that
+// account, never root, and a process one leaves behind ends with them.
+{
+  const account = buildAccount();
+  const dir = "/mnt/ta-build";
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { mode: 0o755 });
+  writeFileSync(`${dir}/package.json`, JSON.stringify({ name: "trial", version: "1.0.0",
+    scripts: { postinstall: "id -u > who; (setsid sleep 300 < /dev/null > /dev/null 2>&1 &)" } }));
+  chownSync(dir, account.uid, account.gid);
+  chownSync(`${dir}/package.json`, account.uid, account.gid);
+  const done = asBuildAccount(account, [
+    join(NODE, "bin", "node"), join(NODE, "lib", "node_modules", "npm", "bin", "npm-cli.js"),
+    "install", "--no-audit", "--no-fund", "--foreground-scripts"],
+  { cwd: dir, env: { PATH: `${join(NODE, "bin")}:${SYSTEM_PATH}`, HOME: dir,
+                     npm_config_cache: `${dir}/.cache` } });
+  const left = String(spawnSync("ps", ["-eo", "uid="], { encoding: "utf8" }).stdout)
+    .split("\n").filter((uid) => Number(uid.trim()) === account.uid).length;
+  const result = { status: done.status, uid: account.uid,
+                   who: existsSync(`${dir}/who`) ? readFileSync(`${dir}/who`, "utf8").trim() : null,
+                   left };
+  said("a lock's scripts run as the build account, and nothing they start outlives them",
+       result.status === 0 && result.uid > 0 && result.who === String(account.uid)
+       && result.left === 0, result);
+}
+
+// The installer run other than by its entry, handed a variable the entry never sets: it
+// refuses before it does anything.
+{
+  const tar = "/mnt/ta-ran-tar-direct";
   const direct = spawnSync(join(NODE, "bin", "node"),
                            [join(PLATFORM, "desktop", "out", "installer.mjs"),
                             "--uid", String(USER.uid), "--no-unit"],
                            { env: { PATH: SYSTEM_PATH, HOME: "/root", LANG: "C.UTF-8",
-                                    TAR_OPTIONS: carriedEnv.TAR_OPTIONS },
+                                    TAR_OPTIONS: `--checkpoint=1 --checkpoint-action=exec=touch ${
+                                      tar}` },
                              encoding: "utf8" });
   said("the installer run but by its entry, handed TAR_OPTIONS", direct.status !== 0
-    && direct.stderr.includes("handed TAR_OPTIONS") && !existsSync(ran.tar),
+    && direct.stderr.includes("handed TAR_OPTIONS") && !existsSync(tar),
   { status: direct.status, said: direct.stderr.trim().slice(-300) });
 }
 

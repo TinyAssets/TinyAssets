@@ -1,0 +1,94 @@
+name: Platform desktop release (manual, founder-approved)
+
+# A signed release of the protected install (docs/decisions/untangle-2026-11/
+# device-root-install.md §13), run by hand from `main` only. Publishing is outward-facing (the
+# release's files are public), so only the founder's dispatch publishes one, and nothing else
+# runs this file: no push, pull request or schedule.
+#
+#   sign    - builds the release's files and signs its manifest with TA_RELEASE_SIGNING_KEY,
+#             which only the main-only `production` environment holds
+#             (platform/ci/guards/environment.test.ts). The signing step has no `if:` and no
+#             `continue-on-error`: with no key, or one whose public half is not the committed
+#             platform/desktop/install/release-signing.pub.pem, it fails and nothing is
+#             published (platform/ci/guards/release-signing.test.ts).
+#   publish - the signed files as the GitHub Release `desktop-v<version>`, its notes listing
+#             every file's SHA-256, the fresh-download installer's first, so a careful owner
+#             can check what they downloaded.
+#
+# The root trials run the same signer on every pull request with a throwaway key, and upload
+# nothing (platform/desktop/test/root-trials.ts).
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'The release number: whole, higher than every desktop-v release before it'
+        required: true
+        type: string
+      next_key:
+        description: 'To rotate the key: the next public key (SPKI PEM, one line, \n for its line breaks); empty for none'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: platform-desktop-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    environment: production
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install the platform's pinned tools
+        working-directory: platform
+        run: npm ci
+
+      - name: Sign the release
+        working-directory: platform
+        env:
+          TA_RELEASE_SIGNING_KEY: ${{ secrets.TA_RELEASE_SIGNING_KEY }}
+          VERSION: ${{ inputs.version }}
+          NEXT_KEY: ${{ inputs.next_key }}
+        run: |
+          set -euo pipefail
+          next=()
+          if [ -n "$NEXT_KEY" ]; then
+            printf '%b\n' "$NEXT_KEY" > "$RUNNER_TEMP/next-key.pem"
+            next=(--next-key "$RUNNER_TEMP/next-key.pem")
+          fi
+          node desktop/install/sign-release.mjs --version "$VERSION" "${next[@]}" \
+            --out "$RUNNER_TEMP/release"
+
+      - name: Publish desktop-v${{ inputs.version }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/release"
+          {
+            echo "TinyAssets' protected install, release $VERSION."
+            echo
+            echo "Download \`tinyassets-install\` and run it with \`sudo sh tinyassets-install\`."
+            echo "Check it first: its SHA-256 is the first line below."
+            echo
+            echo '```'
+            cat SHA256SUMS
+            echo '```'
+          } > "$RUNNER_TEMP/notes.md"
+          gh release create "desktop-v$VERSION" --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "Desktop protected install $VERSION" \
+            --notes-file "$RUNNER_TEMP/notes.md" ./*

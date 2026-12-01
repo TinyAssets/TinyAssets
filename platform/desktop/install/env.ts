@@ -6,8 +6,9 @@
  * checkpoint command, `XZ_DEFAULTS` and a `.npmrc`'s settings change what is unpacked and
  * installed). So:
  *
- * - **the entry** (`installer.sh`) starts the installer's Node on a clean environment, and the
- *   installer refuses any variable that entry never sets (`carried`);
+ * - **the entry** (`tinyassets-install`) runs every command, the installer's Node among them, on
+ *   a clean environment, and the installer refuses any variable that entry never sets
+ *   (`carried`);
  * - **every spawn** of the install and the helper takes `rootEnv`, never `process.env`. This
  *   module is the one place on that side that reads `process.env`, and only by name; the
  *   desktop guard `root-env.test.ts` holds both.
@@ -25,21 +26,19 @@ export const NETWORK_ENV = Object.freeze(["HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY
                                           "SSL_CERT_FILE", "SSL_CERT_DIR"]);
 
 /**
- * Every variable the installer's own environment may hold: what `installer.sh` sets on its
- * clean start, and no more. Who asked (`SUDO_UID`, `PKEXEC_UID`), and the app's binary run as
- * Node (`ELECTRON_RUN_AS_NODE`).
+ * Every variable the installer's own environment may hold: what `tinyassets-install` sets on
+ * its clean start, and no more. Who asked (`SUDO_UID`).
  */
-export const ENTRY_ENV = Object.freeze(["PATH", "HOME", "LANG", "SUDO_UID", "PKEXEC_UID",
-                                        "ELECTRON_RUN_AS_NODE", ...NETWORK_ENV]);
+export const ENTRY_ENV = Object.freeze(["PATH", "HOME", "LANG", "SUDO_UID", ...NETWORK_ENV]);
 
 /** The variables of `env` the entry never sets, by name (never their values). */
 export function carried(env: NodeJS.ProcessEnv = process.env): string[] {
   return Object.keys(env).filter((name) => !ENTRY_ENV.includes(name)).sort();
 }
 
-/** Who asked for the install, as root's own prompt says it: sudo's `SUDO_UID`, then polkit's. */
+/** Who asked for the install, as root's own prompt says it: sudo's `SUDO_UID`. */
 export function askedBy(env: NodeJS.ProcessEnv = process.env): string | undefined {
-  return env["SUDO_UID"] ?? env["PKEXEC_UID"];
+  return env["SUDO_UID"];
 }
 
 /**
