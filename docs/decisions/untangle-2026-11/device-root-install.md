@@ -885,6 +885,14 @@ anywhere but CI. A release built and signed with a throwaway key installs by its
 - nothing of the build account's left running;
 - an ACL's write and a group's write each `tampered`.
 
+Its first passing run (job 143081816955, on `macos-15`) answered §14's unprobed points:
+- the ad-hoc re-signed Node, with the hardened runtime and library validation on, runs, and
+  Claude Code from its lock runs on it (`2.1.309 (Claude Code)`);
+- libuv's fd 3 closes at exec on macOS too, so the runner's check passes there;
+- CI's macOS machine runs with SIP off (`csrutil status`: disabled), so the install there is
+  `unprotected`, as it should be. `proven` on a Mac with SIP on is the founder's install to
+  show.
+
 **The founder's first install (the `live:` check), exactly:**
 1. Once a release is published (Founder ask 3, then the release workflow on the founder's go),
    download `tinyassets-install` from the release page.
