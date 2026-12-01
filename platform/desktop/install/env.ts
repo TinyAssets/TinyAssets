@@ -30,9 +30,13 @@ export const NETWORK_ENV = Object.freeze(["HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY
 
 /**
  * Every variable the installer's own environment may hold: what `tinyassets-install` sets on
- * its clean start, and no more. Who asked (`SUDO_UID`).
+ * its clean start, who asked (`SUDO_UID`), and what the system itself puts in every process
+ * it starts, which `env -i` can't keep out: macOS's CoreFoundation sets
+ * `__CF_USER_TEXT_ENCODING` (a text encoding's number, steering nothing root runs) in any
+ * process that lacks it.
  */
-export const ENTRY_ENV = Object.freeze(["PATH", "HOME", "LANG", "SUDO_UID", ...NETWORK_ENV]);
+export const ENTRY_ENV = Object.freeze(["PATH", "HOME", "LANG", "SUDO_UID", ...NETWORK_ENV,
+                                        "__CF_USER_TEXT_ENCODING"]);
 
 /** The variables of `env` the entry never sets, by name (never their values). */
 export function carried(env: NodeJS.ProcessEnv = process.env): string[] {

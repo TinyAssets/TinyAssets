@@ -834,6 +834,9 @@ Its checks are POSIX's (`ls -ln`, `find -perm`, `wc -c`), which both systems' to
   /sbin:/bin` on both systems, the shell's and `rootEnv`'s.
 - **The helper read `/etc/passwd`,** where no Mac user is, so on macOS it would serve no one.
 - **`LANG=C.UTF-8` is not a macOS locale;** the shell runs on `C`.
+- **macOS's CoreFoundation puts `__CF_USER_TEXT_ENCODING` in every process,** `env -i`'s
+  too, so the installer's clean-environment check took it for the caller's (the macOS
+  trial's first run). The entry's list names it as the system's.
 - **No PID namespace on macOS:** after a lock's scripts, `kill -9 -1` as the build account
   ends every process of its own until `kill -0 -1` finds none (kill(2) skips the sender). It
   runs on both systems; on Linux the namespace has already left none.

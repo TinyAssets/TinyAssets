@@ -143,6 +143,10 @@ const installed = await new Promise<{ status: number | null; out: string; err: s
 server.close();
 said("the fresh-download installer installs release 1 on macOS", installed.status === 0,
      { status: installed.status, out: installed.out.slice(-600), err: installed.err.slice(-1500) });
+if (installed.status !== 0) {
+  // Every trial after reads the install: none is there to read.
+  process.exit(1);
+}
 
 const entry = engineBin(join(ROOT, "engines"), ENGINE);
 const hashed = existsSync(entry) ? [relative(ROOT, entry)] : [];
