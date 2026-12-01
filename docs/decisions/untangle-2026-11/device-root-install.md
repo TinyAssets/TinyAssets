@@ -489,9 +489,14 @@ can't tell it from the helper's (§7 said the helper *signs* the report).
 
   The window names the file, and the approval row names both. Which file is the owner's to
   say, by the pairing's system (`helperFingerprintFile`, a pairing's `fingerprint_file`), so
-  the page keeps no copy of it (round 2, review 6123717304). Only Linux has a helper yet, so a
-  helper pairing from another system names none, and its row says that computer's window is the
-  one place to read the key.
+  the page keeps no copy of it (round 2, review 6123717304).
+- **A helper's pairing only where the file is (round 3, review 6124110254).**
+  A forger that names its pairing `os: macos` would have dropped the file from
+  the row, leaving the window, which a tampered app can fake, as the one place to check. So the
+  owner refuses `helper_key`, and with it `replaces`, from a system with no such file: "no
+  protected copy of TinyAssets runs on macos yet". Every helper pairing's row names its file.
+  Only Linux's entry is in `helperFingerprintFile`'s table today; a new system's entry, its
+  root-owned file in place, is what opens helper pairings there.
 - **The limit that remains.** The window is the app's, so a tampered copy of the app can show a
   false fingerprint there until §13's signed releases. The installer's output and the root
   file can't be forged by the user's processes: the window says to read the file too. A forged

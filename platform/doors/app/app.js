@@ -1257,18 +1257,14 @@ async function devices(arg = null) {
              h("small", {}, w`asked ${when(p.created_at)}`), w` `,
              // A pairing asked as a protected copy, by its key's fingerprint, which the owner
              // matches on that computer: any program there could ask with a key of its own
-             // (`device-root-install.md` §12). Where that computer keeps it in a root-owned
-             // file is the owner's to say, by its system; a system with none says so.
+             // (`device-root-install.md` §12). The root-owned file that computer keeps it in
+             // is the owner's to say, by its system: only one with such a file pairs a helper.
              p.fingerprint === null ? null : h("p", {}, [
                w`It asks as its protected copy of TinyAssets, with the key `,
                h("code", {}, p.fingerprint),
-               p.fingerprint_file === null
-                 ? [w`. Pair it only if that computer shows the same key in its TinyAssets `,
-                    w`window. TinyAssets keeps it in no file only its administrator can write `,
-                    w`on ${SYSTEMS[p.os] ?? p.os}, so that window is the one place to read it.`]
-                 : [w`. Pair it only if that computer shows the same key: in its TinyAssets `,
-                    w`window, or in `, h("code", {}, p.fingerprint_file),
-                    w` there, a file only its administrator can write.`],
+               w`. Pair it only if that computer shows the same key: in its TinyAssets window, `,
+               w`or in `, h("code", {}, p.fingerprint_file),
+               w` there, a file only its administrator can write.`,
                p.replaces === null ? null : [w` It replaces ${p.replaces}, whose key a program `,
                  w`on that computer could have copied; that key stops working when you pair `,
                  w`this.`]]),

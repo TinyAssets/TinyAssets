@@ -58,6 +58,14 @@ export const NOT_DEVICE = "no paired device has this id";
 export const NOT_HELPERS_CLAIM = "this pairing is its helper's to claim, by its key's proof";
 /** A helper-held device's report unsigned, or signed by another key: never taken. */
 export const NOT_HELPERS_REPORT = "this device's reports are its helper's, signed by its key";
+/**
+ * A helper's pairing from a system with no protected copy (`helperFingerprintFile` null):
+ * refused, as no root-owned file there shows the owner its key, so a key some program made could
+ * be approved on the window's word alone (`device-root-install.md` §12, round 3).
+ */
+export function notHelpedOn(os: string): string {
+  return `no protected copy of TinyAssets runs on ${os} yet`;
+}
 /** The notice a device with no helper's key holds while it reports (`deviceReport`). */
 export const NOT_PROTECTED = "device_not_protected";
 /** The code a revoke settles a device's live runs with. */
@@ -94,7 +102,7 @@ export interface Pairing {
   readonly fingerprint: string | null;
   /**
    * The root-owned file that computer shows the fingerprint in (`helperFingerprintFile`, by its
-   * `os`); null when no helper asked it, or its system has no such file.
+   * `os`, the only systems a helper's pairing is asked from); null when no helper asked it.
    */
   readonly fingerprint_file: string | null;
   /** The name of the device its claim replaces, revoked then; null for none. */
@@ -594,8 +602,8 @@ export const REPORT_STALE = "conflict: this report answers a check of an attach 
  * A pairing's helper: its key, and the device its claim replaces, which must be one of the
  * owner's standing devices; null when its helper did not ask. A replacement names its helper.
  */
-function helperOf(devices: Pick<Devices, "named">, key: unknown, replaces: unknown):
-    { key: string; replaces: string | null } | null {
+function helperOf(devices: Pick<Devices, "named">, os: string, key: unknown,
+                  replaces: unknown): { key: string; replaces: string | null } | null {
   if (key === undefined) {
     if (replaces !== undefined) {
       throw new Refusal("invalid", "only a helper's pairing replaces a device");
@@ -604,6 +612,11 @@ function helperOf(devices: Pick<Devices, "named">, key: unknown, replaces: unkno
   }
   if (typeof key !== "string" || !HELPER_KEY.test(key)) {
     throw new Refusal("invalid", "a helper's key is its 32 bytes in base64url");
+  }
+  // Only on a system whose protected copy keeps its key's fingerprint in a root-owned file,
+  // which the approval page names for the owner to match it against.
+  if (helperFingerprintFile(os) === null) {
+    throw new Refusal("invalid", notHelpedOn(os));
   }
   if (replaces === undefined) {
     return { key, replaces: null };
@@ -653,7 +666,7 @@ export const devicesDoors = Object.freeze({
       { device_code: string; user_code: string; expires_at: number; interval: number } {
     const name = deviceName(r["name"]);
     const os = osOf(r["os"]);
-    const helper = helperOf(o.devices, r["helper_key"], r["replaces"]);
+    const helper = helperOf(o.devices, os, r["helper_key"], r["replaces"]);
     const now = Math.floor(clock());
     const expires = now + PAIR_S;
     const minted = mintToken(o.env.ROUTING_KEYRING, "pair", o.owner(), expires);

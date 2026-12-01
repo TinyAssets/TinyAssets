@@ -355,7 +355,7 @@ describe("a protected install's helper, through the doors (device-root-install.m
     const app = await signInApp({ owner: owner() });
     const held = await helper();
     const asked = await (await appPost("devices/pair", app.access_token, null,
-      { name: "Studio Mac", os: "macos", helper_key: held.key })).json<{
+      { name: "Studio", os: "linux", helper_key: held.key })).json<{
         device_code: string; user_code: string }>();
     expect((await devices(app)).pairings)
       .toEqual([expect.objectContaining({ fingerprint: helperFingerprint(held.key) })]);
@@ -395,7 +395,7 @@ describe("a protected install's helper, through the doors (device-root-install.m
     const old = await paired(app, "Laptop");
     const held = await helper();
     const asked = await (await appPost("devices/pair", app.access_token, null,
-      { name: "Laptop", os: "macos", helper_key: held.key, replaces: old.device_id })).json<{
+      { name: "Laptop", os: "linux", helper_key: held.key, replaces: old.device_id })).json<{
         device_code: string; user_code: string }>();
     expect((await devices(app)).pairings)
       .toEqual([expect.objectContaining({ fingerprint: helperFingerprint(held.key),

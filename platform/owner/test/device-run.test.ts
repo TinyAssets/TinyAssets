@@ -19,7 +19,7 @@ import { sha256Hex } from "../../contract/src/digest";
 import { randomHex } from "../../contract/src/ids";
 import { verifyToken } from "../../contract/src/routing-mac";
 import {
-  DEVICE_REVOKED, NOT_DEVICE, NOT_HELPERS_CLAIM, NOT_HELPERS_REPORT, NOT_PROTECTED,
+  DEVICE_REVOKED, NOT_DEVICE, NOT_HELPERS_CLAIM, NOT_HELPERS_REPORT, NOT_PROTECTED, notHelpedOn,
   REPORT_STALE,
 } from "../src/devices";
 import { AWAY_BOUND, DEVICE_BUSY, DEVICE_LOST } from "../src/runs";
@@ -532,19 +532,23 @@ describe("the protected install's helper, the one word for a device's install (Â
       .toEqual({ state: "paired", device_id: key, name: "Desk" });
   });
 
-  it("names where a helper's computer shows its fingerprint by its system, and none where its " +
-     "system keeps none", async () => {
+  it("takes a helper's pairing only from a system whose protected copy shows its key in a " +
+     "root-owned file, and names that file", async () => {
     const r = await gated();
     const held = await helper();
-    for (const os of ["linux", "macos", "windows"]) {
-      await r.stub.devicePair(r.bind(), { name: os, os, helper_key: held.key });
+    const old = await paired(r, "Laptop", true);
+    // A system with no protected copy: refused, with a replacement or without.
+    for (const os of ["macos", "windows"]) {
+      for (const replaces of [{}, { replaces: old }]) {
+        expect((await failure(() => r.stub.devicePair(r.bind(), {
+          name: os, os, helper_key: held.key, ...replaces }))).message).toBe(notHelpedOn(os));
+      }
     }
-    await r.stub.devicePair(r.bind(), { name: "app", os: "linux" });
+    await r.stub.devicePair(r.bind(), { name: "linux", os: "linux", helper_key: held.key });
+    await r.stub.devicePair(r.bind(), { name: "app", os: "macos" });
     const { pairings } = await r.stub.deviceList(r.bind());
     expect(Object.fromEntries(pairings.map((p) => [p.name, [p.fingerprint, p.fingerprint_file]])))
-      .toEqual({ linux: [helperFingerprint(held.key), HELPER_FINGERPRINT],
-                 macos: [helperFingerprint(held.key), null],
-                 windows: [helperFingerprint(held.key), null], app: [null, null] });
+      .toEqual({ linux: [helperFingerprint(held.key), HELPER_FINGERPRINT], app: [null, null] });
   });
 
   it("revokes the device a helper's claim replaces, at the claim: its row gone, its socket " +

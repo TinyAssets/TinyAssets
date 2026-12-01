@@ -998,20 +998,14 @@ test("a protected copy's pairing says so and what it replaces, and its claim rem
     ""}administrator can write. It replaces Laptop, whose key a program on that computer could ${
     ""}have copied; that key stops working when you pair this.`), shown);
   assert.doesNotMatch(shown, /This is its protected copy/);
-  // A system with no such file: its window is the one place, and no file is named.
-  const elsewhere = await bare("devices/pair", { name: "Studio", os: "macos",
-                                                 helper_key: helperKey });
-  assert.equal(elsewhere.status, 200, JSON.stringify(elsewhere.body));
-  const mac = await approve(elsewhere.body);
-  const macShown = await mac.innerText();
-  assert.equal(helperFingerprintFile("macos"), null);
-  assert.ok(macShown.includes(`with the key ${helperFingerprint(helperKey)}. Pair it only if ${
-    ""}that computer shows the same key in its TinyAssets window. TinyAssets keeps it in no ${
-    ""}file only its administrator can write on macOS, so that window is the one place to ${
-    ""}read it.`), macShown);
-  assert.doesNotMatch(macShown, /helper\.fingerprint|\/var\//);
-  await mac.getByRole("button", { name: "Not mine" }).click();
-  await page.locator(".message.good", { hasText: "Refused Studio." }).waitFor();
+  // A system with no such file pairs no helper, so no forger drops the file by naming one.
+  for (const os of ["macos", "windows"]) {
+    const elsewhere = await bare("devices/pair", { name: "Studio", os, helper_key: helperKey,
+                                                   replaces: old.device_id });
+    assert.equal(elsewhere.status, 400, JSON.stringify(elsewhere.body));
+    assert.match(JSON.stringify(elsewhere.body),
+                 new RegExp(`no protected copy of TinyAssets runs on ${os} yet`));
+  }
   await row.getByRole("button", { name: "Pair it" }).click();
   await page.locator(".message.good", { hasText: "Paired Laptop." }).waitFor();
   const proof = sign(null, Buffer.from(claimMessage(heldTokenHash(asked.body.device_code))),
