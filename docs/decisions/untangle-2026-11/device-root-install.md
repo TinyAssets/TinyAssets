@@ -613,8 +613,9 @@ system.
 
 **Owed, each its own PR from main once the design is approved:**
 
-- [ ] The helper's own identity, claimed with proof of its key and replacing the old key, and
+- [x] The helper's own identity, claimed with proof of its key and replacing the old key, and
   `proven` trusted only from its signed report (§12): `untangle/device-helper-identity`.
+  Done (#5899).
 - [ ] The signed release manifest, the fresh-download installer and the helper's verified
   updates, in place of installing from the user's app copy (§13):
   `untangle/device-release-manifest`.
