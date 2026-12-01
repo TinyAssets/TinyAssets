@@ -122,7 +122,8 @@ describe("every subscription before any metered source", () => {
     expect(waiting).toMatchObject({ engine: "auto", place: null, code: PLACE_WAITING });
     expect(await told(r, PLACE_WAITING)).toEqual([
       "keyish (attended): keyish waits for a place that can run it: no main agent of yours " +
-      "takes runs yet; no computer of yours is on to take it; no plan you connected runs it " +
+      "is keyish (connect your AI app as it); no computer of yours is on to take it; no plan you " +
+      "connected runs it " +
       "in the sandbox (a sign-in check under Model sources finds one signed in there). " +
       `Your Key (${key}) key could run it: let it whenever no plan can ` +
       "(places.metered.fallback_agents), or pin it to this agent (places.sources)."]);
@@ -430,7 +431,7 @@ describe("the owner's places", () => {
     await ownerWaits(r.stub, r.bind(), "local");
     expect(await told(r, PLACE_WAITING)).toEqual([
       "local (attended): local waits for a place that can run it: no main agent of yours " +
-      "takes runs yet; no computer of yours is on to take it."]);
+      "is local (connect your AI app as it); no computer of yours is on to take it."]);
     // Its own places the owner names stand the same way, and the preview says it waits.
     expect(await r.stub.agentModel(r.bind(), { agent_id: "local" })).toMatchObject({
       attended: { waits: expect.stringContaining("no computer of yours is on") } });
@@ -476,8 +477,9 @@ describe("the owner's places", () => {
     await defineAgent(r.stub, r.bind(), "desk", { ...CLAUDE, needs: ["tinyassets", "local"] });
     await ownerWaits(r.stub, r.bind(), "desk");
     expect(await told(r, PLACE_WAITING)).toEqual([
-      "desk (attended): desk waits for a place that can run it: no main agent of yours takes " +
-      "runs yet; no computer of yours is on to take it; the sandbox cannot do all its work needs " +
+      "desk (attended): desk waits for a place that can run it: no main agent of yours is " +
+      "desk (connect your AI app as it); no computer of yours is on to take it; the sandbox " +
+      "cannot do all its work needs " +
       "(tinyassets, local)."]);
     // Its needs written back: the file's change rings it, and the lane places it now.
     await defineAgent(r.stub, r.bind(), "desk", CLAUDE);

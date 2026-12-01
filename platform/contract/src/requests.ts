@@ -142,6 +142,7 @@ export interface DoorRequests {
     readonly input: string;
     readonly at?: number;
     readonly cron?: string;
+    readonly due_s?: number;
   };
   readonly agentStatus: { readonly run_id?: string; readonly schedule_id?: string };
   readonly agentCancel: { readonly run_id?: string; readonly schedule_id?: string };

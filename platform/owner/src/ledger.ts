@@ -22,7 +22,8 @@
  * - MAILBOX_RECEIPT: a read pages whole messages by bytes, at least one, and marks read
  *   (`read_at`) only the ones it returns; an ack never moves back and never passes the
  *   reader's own newest message, and an ack at or behind the cursor is a no-op, so a
- *   retried ack succeeds. A body whose hash no longer matches is withheld.
+ *   retried ack succeeds. A body whose hash no longer matches is withheld. A run's hand-off
+ *   withdrawn unread at its due (`withdraw`) is no page's.
  * - Wakes are data on the object's one schedule (`ledger_wakes`): one open
  *   wake per ringing recipient (`one_open_wake`), claimed under a lease, settled from the
  *   doorbell's answer, and never replayed once a byte may have left. Each fact lives on
@@ -162,7 +163,12 @@ export function pairRoom(a: string, b: string): string {
 const DUE = "state IN ('queued', 'held_cap') AND agent_id IN (SELECT agent_id FROM " +
   "native_agents)";
 /** Why a mail failed, on its recipient row: the refusal its run met, or its sender gone. */
-type FailedReason = RefusalCode | "sender_gone";
+type FailedReason = RefusalCode | "sender_gone" | typeof DUE_PASSED;
+/**
+ * Why a run's hand-off failed on the vendor's own agent it was handed to: still unread at the
+ * run's due, so the run was offered on to its next place (`withdraw`).
+ */
+export const DUE_PASSED = "due_passed";
 /** A run's mail is its input: it reads and acks no mailbox. */
 export const RUN_NO_MAILBOX = "run_no_mailbox: a run's mail is its input; it reads and acks " +
   "no mailbox";
@@ -471,6 +477,8 @@ export interface Delivery {
   readonly authority: MailAuthority | null;
   /** Whether a person sent it (the owner's own call): the run it starts is attended. */
   readonly attended: boolean;
+  /** The mail it replies to, or null: a run's hand-off, when it is that run's reply. */
+  readonly parent: string | null;
 }
 
 /** A message of a mail chain, as the owner reads the chain: who it went to, and how far. */
@@ -2481,7 +2489,7 @@ export class Ledger {
              sender_id: row.sender_id, sender_kind: row.sender_kind,
              sender_name: row.sender_kind === OWNER ? OWNER : row.sender_name ?? "", body,
              integrity, authority: authorityOf(row.authority, row.command_center_id),
-             attended: row.attended === 1 };
+             attended: row.attended === 1, parent: row.parent_id };
   }
 
   /**
@@ -2509,6 +2517,36 @@ export class Ledger {
     this.#restate("UPDATE ledger_recipients SET state = 'failed', unacked = 0, changed_at = ?, " +
                     `failed_reason = ? WHERE message_id = ? AND agent_id = ? AND ${DUE}`, now,
                   code, messageId, agentId);
+  }
+
+  /**
+   * In a unit: a run's hand-off (`messageId`, the owner's agent's mail to the vendor's own
+   * agent `agentId`) withdrawn while that agent has not read it: failed (`due_passed`), no
+   * longer held, and no page of its mailbox returns it. Whether it was not read: withdrawn
+   * now, or gone with its agent; one read stays the reader's.
+   */
+  withdraw(messageId: string, agentId: string, now: number = clock()): boolean {
+    const state = this.#sql.exec<{ state: string }>(
+      "SELECT state FROM ledger_recipients WHERE message_id = ? AND agent_id = ?", messageId,
+      agentId).toArray()[0]?.state;
+    const unread = state === undefined || state === "queued" || state === "woken";
+    if (state !== undefined && unread) {
+      this.#restate("UPDATE ledger_recipients SET state = 'failed', unacked = 0, changed_at = " +
+                      "?, failed_reason = ? WHERE message_id = ? AND agent_id = ?", now,
+                    DUE_PASSED, messageId, agentId);
+    }
+    return unread;
+  }
+
+  /**
+   * How many of the hand-offs to the outside agent `agentId` were withdrawn unread (`withdraw`)
+   * since it last read any of its mail. A read.
+   */
+  misses(agentId: string): number {
+    return this.#sql.exec<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM ledger_recipients WHERE agent_id = ? AND failed_reason = ? " +
+        "AND seq > coalesce((SELECT MAX(seq) FROM ledger_recipients WHERE agent_id = ? AND " +
+        "read_at IS NOT NULL), 0)", agentId, DUE_PASSED, agentId).one().n;
   }
 
   /** In a unit: mail whose run has to wait for the inputs' queue, held until it has room. */
@@ -2612,6 +2650,7 @@ export class Ledger {
       const rows = sql.exec<StoredMessage & { state: string }>(
         "SELECT m.*, r.state FROM ledger_recipients r JOIN ledger_messages m " +
           "ON m.message_id = r.message_id WHERE r.agent_id = ? AND r.seq > ? " +
+          "AND r.state != 'failed' " +
           "ORDER BY r.seq LIMIT ?", reader, cursor, limit,
       ).toArray();
       const ids = JSON.stringify(rows.map((r) => r.message_id));
@@ -2692,6 +2731,7 @@ export class Ledger {
     const rows = this.#sql.exec<{ body_bytes: number; content_id: string | null }>(
       "SELECT b.body_bytes, b.content_id FROM ledger_recipients r JOIN message_bodies b " +
         "ON b.message_id = r.message_id WHERE r.agent_id = ? AND r.seq > ? " +
+        "AND r.state != 'failed' " +
         "ORDER BY r.seq LIMIT ?", reader, this.#cursor(reader), limit,
     ).toArray();
     const wanted: string[] = [];

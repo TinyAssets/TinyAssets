@@ -508,7 +508,8 @@ describe("admission", () => {
     expect(notices.filter((notice) => notice.type === PLACE_WAITING)
       .map((notice) => notice.detail)).toEqual([
       "coder (unattended): coder waits for a place that can run it: no main agent of yours " +
-      "takes runs yet; no pull-only main agent of yours takes runs yet; no computer of yours " +
+      "is coder (connect your AI app as it); no pull-only main agent of yours is coder (connect " +
+      "your AI app as it); no computer of yours " +
       "is on to take it; no plan you connected runs it in the sandbox unattended (a sign-in " +
       "check under Model sources finds one signed in there)."]);
     expect((await recorder(r.stub)).starts).toHaveLength(1);
@@ -1430,12 +1431,14 @@ describe("auto and the owner's sign-ins", () => {
       .filter((notice) => notice.type === PLACE_WAITING).map((notice) => notice.detail)
       .reverse()).toEqual([
       "helper (attended): helper waits for a place that can run it: no main agent of yours " +
-      "takes runs yet; no computer of yours is on to take it; no plan you connected runs it " +
+      "is helper (connect your AI app as it); no computer of yours is on to take it; no plan you " +
+      "connected runs it " +
       "in the sandbox" +
       " (a sign-in check under Model sources finds one signed in there), " +
       "nor a key you let it use (a key may list only models an agent names).",
       "named (attended): named waits for a place that can run it: no main agent of yours " +
-      "takes runs yet; no computer of yours is on to take it; the key it is pinned to " +
+      "is named (connect your AI app as it); no computer of yours is on to take it; the key it " +
+      "is pinned to " +
       `(${only}) is not ` +
       "connected, or runs no engine there."]);
     expect((await ownerRun(s.stub, s.bind(), { ...named, model: BATCH }, "named")).run)
@@ -1506,7 +1509,8 @@ describe("auto and the owner's sign-ins", () => {
     const notices = async () => (await r.stub.noticeList(r.bind())).notices;
     // With no choice of the owner's, a key's run would wait, and the preview says why.
     const waits = { waits: "engine waits for a place that can run it: no main agent of yours " +
-      "takes runs yet; no computer of yours is on to take it; no plan you connected runs " +
+      "is engine (connect your AI app as it); no computer of yours is on to take it; no plan you " +
+      "connected runs " +
       "it in the sandbox (a sign-in check under Model sources finds one signed in there). " +
       `Your Weaker (${key}) key could run it: let it whenever no plan can ` +
       "(places.metered.fallback_agents), or pin it to this agent (places.sources)." };

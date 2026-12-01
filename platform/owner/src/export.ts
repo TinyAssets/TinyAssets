@@ -200,7 +200,7 @@ export function exported(): Readonly<Record<string, ExportTable>> {
             "seq", { lease_id: "the sandbox lease's claim token" }),
     run_inputs: t("run prompt bytes origin", "run"),
     run_schedules: t("id agent input trigger cron next_at client stamp origin last_run " +
-                     "last_error created_at", "id"),
+                     "last_error created_at due_s", "id"),
     conversations: t("id agent source client session_id last_run created_at last_at", "id"),
     // The doors' records: the owner's API keys (never a secret: the directory holds its
     // hash) and its inbound bindings.
@@ -234,6 +234,8 @@ export const NOT_EXPORTED: Readonly<Record<string, string>> = Object.freeze({
   owner_sessions: "the owner's session hashes",
   socket_tickets: "single-use socket ticket hashes",
   run_grants: "a live run's grant and its secret's hash",
+  run_offers: "a run's due and the mail its input was handed in, which live only while the " +
+    "run does: a restored run is placed again with no due",
   sandbox_leases: "the sandbox leases' token hashes",
   client_signins: "an outside client's sandbox's sign-ins, presence only, which its runner " +
     "reports again at its next run there",
