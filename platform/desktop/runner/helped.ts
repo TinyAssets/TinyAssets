@@ -10,7 +10,7 @@
  * which the app's Chromium would apply (owed with the macOS slice, where the helper meets it
  * first).
  */
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { Socket } from "node:net";
 
 import { sha256Hex } from "../../contract/src/digest.ts";
@@ -24,15 +24,13 @@ declare const TA_HOOK_PROGRAM: string;
 
 /**
  * Whether `fd` closes at every exec, so no program this runner starts (an engine, the agent's
- * shell) holds it: Linux's `O_CLOEXEC`, read from the fd's own flags. The helper's spawn sets
- * no such flag and Node has no `fcntl`, so the runner checks it rather than trusts it.
+ * shell) holds it: asked of a program it starts, a shell, which finds `/dev/fd/<fd>` only while
+ * it holds that descriptor (Linux's `/proc/self/fd`, macOS's fdesc). The helper's spawn sets no
+ * close-on-exec flag and Node has no `fcntl`, so the runner checks it rather than trusts it,
+ * the same way on each system.
  */
 function closesOnExec(fd: number): boolean {
-  if (process.platform !== "linux") {
-    return false;  // macOS's check is slice 2's (`device-root-install.md`)
-  }
-  const flags = /^flags:\s*([0-7]+)$/m.exec(readFileSync(`/proc/self/fdinfo/${fd}`, "utf8"))?.[1];
-  return flags !== undefined && (Number.parseInt(flags, 8) & 0o2000000) !== 0;
+  return spawnSync("/bin/sh", ["-c", `test ! -e /dev/fd/${fd}`], { stdio: "ignore" }).status === 0;
 }
 
 if (!closesOnExec(3)) {

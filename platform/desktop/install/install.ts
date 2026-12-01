@@ -1,27 +1,30 @@
 /**
  * The protected install, as root writes it (`docs/decisions/untangle-2026-11/
- * device-root-install.md` §3-§5): Linux's, here; macOS's `.pkg` writes the same layout.
+ * device-root-install.md` §3-§5, §14): the same on Linux and macOS, each system's ways read from
+ * its entry in `system.ts`.
  *
  * Into the install's root, every file root's and writable by no one else, each from a signed
  * release, fetched and checked (`release.ts`, §13), never from this app's own files:
- * - `runtime/node`, the Node the helper, the runner and the hooks run on;
+ * - `runtime/node`, the Node the helper, the runner and the hooks run on (on macOS re-signed
+ *   ad hoc with the hardened runtime and no `get-task-allow`, `system.ts`);
  * - `lib/helper.mjs` and `lib/helped-runner.mjs`, the helper and its runner;
  * - `engines/<id>/`, each engine's CLI, its record's pinned package installed from the
  *   release's copy of the record's own lock (its digest checked against `lock_sha256` too), as
  *   the sandbox's image installs them. npm and the lock's scripts run as an account of their
- *   own (`BUILD_USER`), never root, in a PID namespace of their own, so nothing they start
- *   outlives them; the tree is made root's after;
+ *   own (`BUILD_USER`), never root, and nothing they start outlives them (Linux's PID
+ *   namespace; on macOS, every process of the account's killed after); the tree is made
+ *   root's after, and on macOS its ACLs cleared;
  * - `release.json` and its signature, the release installed, and `keys/release.pub`, the key
  *   the next release must be signed by;
  * - `manifest.json`, each file's SHA-256, which the start proof checks (`proof.ts`).
  *
  * Then the user who asked is registered with the helper (`<state>/users/<uid>`), and, as a
- * service, the helper's unit is written and started.
+ * service, the helper's unit (Linux's systemd, macOS's launch daemon) is written and started.
  */
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import {
   chmodSync, chownSync, closeSync, constants, copyFileSync, existsSync, fstatSync, lchownSync,
-  lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync,
+  lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync,
   renameSync, rmSync, writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
@@ -34,12 +37,13 @@ import { helperIdentity, stateFolder } from "../helper/identity.ts";
 import { rootEnv, SYSTEM_PATH } from "./env.ts";
 import { fileDigest, MANIFEST, type Manifest, PROVEN } from "./proof.ts";
 import { RELEASE_JSON, RELEASE_KEY, RELEASE_SIG } from "./release.ts";
+import { entitlementsPlist, type Ids, installSystem } from "./system.ts";
 
 /** What the installer installs, from where, for whom. */
 export interface InstallOptions {
-  /** The install's root (`INSTALL_ROOT`). */
+  /** The install's root (`system.ts` `root`). */
   readonly root: string;
-  /** The helper's state (`HELPER_STATE`). */
+  /** The helper's state (`system.ts` `state`). */
   readonly state: string;
   /** The user to register with the helper. */
   readonly uid: number;
@@ -58,17 +62,8 @@ export interface InstallOptions {
    */
   readonly release: { readonly json: Uint8Array; readonly signature: string;
                       readonly key: string };
-  /** The helper's systemd unit's path, written and started; null for none (a test's). */
-  readonly unit: string | null;
-  /** The owner every file gets: root, but a test's own may stand in. */
-  readonly owner?: number;
-}
-
-/** The helper's systemd unit, from the install. */
-export function helperUnit(root: string): string {
-  return ["[Unit]", "Description=TinyAssets device helper", "After=network-online.target", "",
-          "[Service]", `ExecStart=${root}/${PROVEN.runtime} ${root}/${PROVEN.helper}`,
-          "Restart=on-failure", "", "[Install]", "WantedBy=multi-user.target", ""].join("\n");
+  /** Whether the helper's service is written and (re)started: a trial's install has none. */
+  readonly service: boolean;
 }
 
 /** Every regular file under `dir`, by its path from `base`. */
@@ -87,20 +82,21 @@ function filesUnder(base: string, dir = base): string[] {
 }
 
 /**
- * Every path under `dir` (`dir` too) given to `owner`, writable by no one else, and run as its
- * runner's user alone: no setuid or setgid file, which would run as `owner` for anyone.
+ * Every path under `dir` (`dir` too) given to root (group 0: Linux's `root`, macOS's `wheel`),
+ * writable by no one else, and run as its runner's user alone: no setuid or setgid file, which
+ * would run as root for anyone.
  */
-function owned(dir: string, owner: number): void {
+function owned(dir: string): void {
   const st = lstatSync(dir);
   if (st.isSymbolicLink()) {
-    lchownSync(dir, owner, 0);
+    lchownSync(dir, 0, 0);
   } else {
-    chownSync(dir, owner, 0);
+    chownSync(dir, 0, 0);
     chmodSync(dir, st.mode & 0o755);
   }
   if (st.isDirectory()) {
     for (const name of readdirSync(dir)) {
-      owned(join(dir, name), owner);
+      owned(join(dir, name));
     }
   }
 }
@@ -108,17 +104,19 @@ function owned(dir: string, owner: number): void {
 /** The account each engine's lock is installed as, a system account of its own. */
 export const BUILD_USER = "tinyassets-build";
 
-/** The build account's uid and gid: made, as a system account, where there is none yet. */
-export function buildAccount(): { readonly uid: number; readonly gid: number } {
+/**
+ * The build account's uid and gid: made, as a system account, where there is none yet, by the
+ * system's own tool (`makeAccount`: Linux's `useradd`, macOS's `dscl`).
+ */
+export function buildAccount(): Ids {
   const id = (flag: string) => spawnSync("id", [flag, BUILD_USER],
                                          { encoding: "utf8", env: rootEnv() });
   if (id("-u").status !== 0) {
-    const made = spawnSync("useradd", ["--system", "--user-group", "--no-create-home",
-                                       "--home-dir", "/nonexistent",
-                                       "--shell", "/usr/sbin/nologin", BUILD_USER],
-                           { stdio: "inherit", env: rootEnv() });
-    if (made.status !== 0) {
-      throw new Error(`the ${BUILD_USER} account could not be made (useradd)`);
+    for (const argv of installSystem().makeAccount(BUILD_USER)) {
+      const made = spawnSync(argv[0]!, argv.slice(1), { stdio: "inherit", env: rootEnv() });
+      if (made.status !== 0) {
+        throw new Error(`the ${BUILD_USER} account could not be made (${argv.join(" ")})`);
+      }
     }
   }
   const [uid, gid] = [Number(id("-u").stdout), Number(id("-g").stdout)];
@@ -129,19 +127,36 @@ export function buildAccount(): { readonly uid: number; readonly gid: number } {
 }
 
 /**
- * `argv` run as `account`, with no other groups and no way to gain privilege (`setpriv`), in
- * a PID namespace of its own (`unshare`): when it ends, every process it started ends with it,
- * so no script of a lock is left running.
+ * `argv` run as `account`, with no other groups, as the system runs it (`asAccount`), and then
+ * every process of the account's that is left killed (`sweepBuildAccount`): so no script of a
+ * lock is left running.
  */
-export function asBuildAccount(account: { readonly uid: number; readonly gid: number },
-                               argv: readonly string[],
+export function asBuildAccount(account: Ids, argv: readonly string[],
                                options: { readonly cwd: string;
                                           readonly env: Record<string, string> }):
     SpawnSyncReturns<Buffer> {
-  return spawnSync("unshare", ["--pid", "--fork", "--kill-child", "--mount-proc", "setpriv",
-                               `--reuid=${account.uid}`, `--regid=${account.gid}`,
-                               "--clear-groups", "--no-new-privs", ...argv],
-                   { cwd: options.cwd, env: options.env, stdio: "inherit" });
+  const { before, ids } = installSystem().asAccount(account);
+  const all = [...before, ...argv];
+  const done = spawnSync(all[0]!, all.slice(1), { cwd: options.cwd, env: options.env,
+                                                  stdio: "inherit", ...ids ?? {} });
+  sweepBuildAccount(account);
+  return done;
+}
+
+/**
+ * Every process of `account`'s ended: `kill -9 -1` as the account itself, which signals each
+ * process of its uid but the one sending (kill(2)); then `kill -0 -1` must find none. Where its
+ * scripts ran in a PID namespace of their own (Linux), none is left already; where there is
+ * none (macOS), this is what ends a process one left behind. One that outlives it fails the
+ * install, loudly.
+ */
+function sweepBuildAccount(account: Ids): void {
+  const as = (signal: string) => spawnSync("/bin/sh", ["-c", `kill -${signal} -- -1`],
+                                           { ...account, stdio: "ignore", env: rootEnv() });
+  as("9");
+  if (as("0").status === 0) {
+    throw new Error(`a process of the ${BUILD_USER} account's outlived its install`);
+  }
 }
 
 /** A PEM certificate block. */
@@ -157,10 +172,11 @@ const CERTIFICATE = new RegExp("-----BEGIN CERTIFICATE-----\\r?\\n[A-Za-z0-9+/=\
  * loudly.
  *
  * The file is opened once, and everything after is of what that opened: its kind by `fstat`,
- * where it is by the descriptor's own path (`openedPath`), and its bytes read from it. So no
- * path swapped between a check and the read (a folder above it made a link into the state)
- * changes what is read. A link is followed at the open, and the descriptor's path is where it
- * led. A pipe is opened without waiting for a writer, then refused as not a regular file.
+ * where it is by the descriptor's own path (`system.ts` `openedPath`), and its bytes read from
+ * it. So no path swapped between a check and the read (a folder above it made a link into the
+ * state) changes what is read. A link is followed at the open, and the descriptor's path is
+ * where it led. A pipe is opened without waiting for a writer, then refused as not a regular
+ * file.
  */
 export function certificatesOf(path: string, state: string): string {
   let fd: number;
@@ -173,7 +189,7 @@ export function certificatesOf(path: string, state: string): string {
     if (!fstatSync(fd).isFile()) {
       throw new Error(`${path}, named for the network's certificates, is not a regular file`);
     }
-    const real = openedPath(fd);
+    const real = installSystem().openedPath(fd);
     const held = existsSync(state) ? realpathSync(state) : state;
     if (real === held || real.startsWith(`${held}/`)) {
       throw new Error(`${path}, named for the network's certificates, is in the helper's ${
@@ -187,11 +203,6 @@ export function certificatesOf(path: string, state: string): string {
   } finally {
     closeSync(fd);
   }
-}
-
-/** Where the open descriptor `fd` leads, as the kernel resolved it at its open (Linux). */
-export function openedPath(fd: number): string {
-  return readlinkSync(`/proc/self/fd/${fd}`);
 }
 
 /** One engine installed under `into` from its record's lock, by `node`'s npm, or why not. */
@@ -249,7 +260,7 @@ function installEngine(into: string, record: Served, locks: string, node: string
  * half of one; the user registered; the helper's unit written and (re)started.
  */
 export function install(o: InstallOptions): void {
-  const owner = o.owner ?? 0;
+  const system = installSystem();
   const next = `${o.root}.next`;
   rmSync(next, { recursive: true, force: true });
   mkdirSync(join(next, "runtime"), { recursive: true, mode: 0o755 });
@@ -257,6 +268,15 @@ export function install(o: InstallOptions): void {
   mkdirSync(join(next, "engines"), { recursive: true, mode: 0o755 });
   copyFileSync(join(o.node, "bin", "node"), join(next, PROVEN.runtime));
   chmodSync(join(next, PROVEN.runtime), 0o755);
+  if (system.signRuntime !== null) {
+    const entitlements = join(next, ".entitlements.plist");
+    writeFileSync(entitlements, entitlementsPlist(), { mode: 0o600 });
+    const argv = system.signRuntime(join(next, PROVEN.runtime), entitlements);
+    if (spawnSync(argv[0]!, argv.slice(1), { stdio: "inherit", env: rootEnv() }).status !== 0) {
+      throw new Error(`the runtime could not be signed (${argv.join(" ")})`);
+    }
+    rmSync(entitlements);
+  }
   copyFileSync(o.bundles.helper, join(next, PROVEN.helper));
   copyFileSync(o.bundles.runner, join(next, PROVEN.runner));
   for (const { record, locks } of o.engines) {
@@ -270,8 +290,14 @@ export function install(o: InstallOptions): void {
   const manifest: Manifest = { version: 1, files: Object.fromEntries(
     filesUnder(next).map((rel) => [rel, fileDigest(join(next, rel))])) };
   writeFileSync(join(next, MANIFEST), `${JSON.stringify(manifest, null, 1)}\n`, { mode: 0o644 });
-  owned(next, owner);
+  owned(next);
   chmodSync(next, 0o755);
+  if (system.clearAcls !== null) {
+    const argv = system.clearAcls(next);
+    if (spawnSync(argv[0]!, argv.slice(1), { stdio: "inherit", env: rootEnv() }).status !== 0) {
+      throw new Error(`the install's ACLs could not be cleared (${argv.join(" ")})`);
+    }
+  }
   const old = `${o.root}.old`;
   rmSync(old, { recursive: true, force: true });
   if (existsSync(o.root)) {
@@ -286,13 +312,21 @@ export function install(o: InstallOptions): void {
   // The helper's own key made here, before its service starts, so only one is ever made, and
   // its fingerprint is in place for the owner to read (`helper/identity.ts`).
   helperIdentity(o.state);
-  if (o.unit !== null) {
-    mkdirSync(dirname(o.unit), { recursive: true });
-    writeFileSync(o.unit, helperUnit(o.root), { mode: 0o644 });
-    for (const args of [["daemon-reload"], ["enable", "tinyassets-helper.service"],
-                        ["restart", "tinyassets-helper.service"]]) {
-      if (spawnSync("systemctl", args, { stdio: "inherit", env: rootEnv() }).status !== 0) {
-        throw new Error(`systemctl ${args.join(" ")} failed`);
+  if (o.service) {
+    // Root's, 0644: launchd loads a daemon's file only if no group or other may write it.
+    const { file, text, stop, start } = system.service;
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, text([join(o.root, PROVEN.runtime), join(o.root, PROVEN.helper)]),
+                  { mode: 0o644 });
+    chownSync(file, 0, 0);
+    chmodSync(file, 0o644);
+    // One running already is stopped first; that this fails says none was.
+    if (stop !== null) {
+      spawnSync(stop[0]!, stop.slice(1), { stdio: "ignore", env: rootEnv() });
+    }
+    for (const argv of start) {
+      if (spawnSync(argv[0]!, argv.slice(1), { stdio: "inherit", env: rootEnv() }).status !== 0) {
+        throw new Error(`${argv.join(" ")} failed`);
       }
     }
   }

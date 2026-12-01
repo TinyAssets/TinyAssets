@@ -40,15 +40,16 @@ import { EGRESS_ORIGIN } from "../../contract/src/egress.ts";
 import { ORIGIN } from "../../contract/src/identity.ts";
 import { engineBin } from "../../sandbox/runner/core/layout.ts";
 import { served } from "../../sources/src/served.ts";
-import { type Account, Helper } from "../helper/helper.ts";
+import { Helper } from "../helper/helper.ts";
 import { helperSocket } from "../helper/paths.ts";
 import { asBuildAccount, BUILD_USER, buildAccount, install } from "../install/install.ts";
 import { SYSTEM_PATH } from "../install/env.ts";
-import { INSTALL_ROOT, PROVEN, proveInstall } from "../install/proof.ts";
+import { PROVEN, proveInstall } from "../install/proof.ts";
 import {
   fetchRelease, installedKey, keyFingerprint, RELEASE_JSON, RELEASE_KEY, releaseSignature,
 } from "../install/release.ts";
-import { NODE_RELEASE, nodeTarball, nodeTarballs } from "../install/runtime.ts";
+import { NODE_RELEASE, nodeSystem, nodeTarball, nodeTarballs } from "../install/runtime.ts";
+import { type Account, installSystem } from "../install/system.ts";
 import type { LinkNet, LinkSocket } from "../runner/link.ts";
 import { KEY_STAND_IN } from "../runner/relay.ts";
 
@@ -90,13 +91,13 @@ const [K1, K2, K3] = [keyPair(), keyPair(), keyPair()];
  * tarball, which the trials' releases name and serve, and its folder unpacked, the runtime
  * and npm. Root's, in the trials' tmpfs, gone with it.
  */
-const NODE_TARBALL = `/mnt/ta-node/${nodeTarball(process.arch)}`;
+const NODE_TARBALL = `/mnt/ta-node/${nodeTarball(nodeSystem())}`;
 const NODE = await (async () => {
   const answer = await fetch(`https://nodejs.org/dist/${NODE_RELEASE.version}/${
-    nodeTarball(process.arch)}`);
+    nodeTarball(nodeSystem())}`);
   const bytes = new Uint8Array(await answer.arrayBuffer());
-  if (!answer.ok || sha256Hex(bytes) !== NODE_RELEASE.sha256[process.arch]) {
-    throw new Error(`nodejs.org did not answer the pinned ${nodeTarball(process.arch)}`);
+  if (!answer.ok || sha256Hex(bytes) !== NODE_RELEASE.sha256[nodeSystem()]) {
+    throw new Error(`nodejs.org did not answer the pinned ${nodeTarball(nodeSystem())}`);
   }
   mkdirSync("/mnt/ta-node/node", { recursive: true });
   writeFileSync(NODE_TARBALL, bytes);
@@ -232,7 +233,7 @@ function installed(runner: string): void {
   writeFileSync(`${bundles}/helped-runner.mjs`, runner);
   install({ root: ROOT, state: STATE, uid: USER.uid, node: NODE, release: standInRelease(),
             bundles: { helper: `${bundles}/helper.mjs`, runner: `${bundles}/helped-runner.mjs` },
-            engines: [{ record: ENGINE, locks: LOCKS }], unit: null });
+            engines: [{ record: ENGINE, locks: LOCKS }], service: false });
   // A link that stays inside, as the engine's `node_modules/.bin` holds: no change.
   symlinkSync("helped-runner.mjs", join(ROOT, "lib", "inside.mjs"));
   rmSync(bundles, { recursive: true });
@@ -507,6 +508,9 @@ function said(trial: string, ok: boolean, ran: unknown): void {
 // and the user's own `TMPDIR`. Every command it runs
 // runs clean, so none of that runs, and it fetches only under root's own state.
 // - A release one of whose files was changed after it was signed installs nothing.
+// - An installer sent longer than its size, in chunks and saying no length, installs nothing:
+//   the file size limit alone, as with a curl older than 8.4.0, stops it within a block past
+//   its size.
 // - Release 1, signed by `K1` (the key built into its installer), installs: the protected
 //   copy, which trusts `K1`.
 // - Release 2, signed by `K1`, names `K2` next: installed, the install holds `K2`.
@@ -520,7 +524,7 @@ function said(trial: string, ok: boolean, ran: unknown): void {
   const releases = "/mnt/ta-release";
   rmSync(releases, { recursive: true, force: true });
   mkdirSync(`${releases}/node`, { recursive: true });
-  copied(NODE_TARBALL, `${releases}/node/${nodeTarball(process.arch)}`);
+  copied(NODE_TARBALL, `${releases}/node/${nodeTarball(nodeSystem())}`);
   const keyFile = (name: string, pem: string) => {
     writeFileSync(`/mnt/ta-${name}.pem`, pem);
     return `/mnt/ta-${name}.pem`;
@@ -628,7 +632,7 @@ writeFileSync(${JSON.stringify(ran.node)}, "ran as root");
     child.once("close", (status) => resolve({
       status, said: status === 0 ? null : stderr.trim().slice(-300), out: stdout }));
   });
-  const root = INSTALL_ROOT.linux;
+  const root = installSystem().root;
   const kept = () => existsSync(join(root, RELEASE_KEY))
     ? readFileSync(join(root, RELEASE_KEY), "utf8") : null;
   const version = () => existsSync(join(root, RELEASE_JSON))

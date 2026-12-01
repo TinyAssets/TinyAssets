@@ -4,18 +4,20 @@
  * start, that what the helper launches is that copy and not one the user's processes could
  * have changed.
  *
- * - **The root** by system: Linux `/opt/tinyassets`, macOS
+ * - **The root** by system (`system.ts`): Linux `/opt/tinyassets`, macOS
  *   `/Library/Application Support/TinyAssets` (§3, §5).
  * - **The manifest** (`manifest.json` in the root, root-owned like the rest): each file's
  *   SHA-256 the installer wrote, by its path in the root.
  * - **The proof** checks every path in the install, and each named file's content:
  *   1. the root's real path, and every folder from `/` down to it, is owned by the trusted
  *      user (root) and writable by no one else, so no user-writable parent can swap it;
- *   2. every file and folder in the root is the trusted user's, writable by no one else, and
- *      each link resolves inside the root;
+ *   2. every file and folder in the root is the trusted user's, writable by no one else (on
+ *      macOS, by no ACL either), and each link resolves inside the root;
  *   3. each file the helper or a run executes first matches the manifest;
- *   4. on Linux, `kernel.yama.ptrace_scope` is 1 or more, so no process of the user's (the
- *      runner's parent is the helper, root) can read or change the runner's memory (§7).
+ *   4. no process of the user's (the runner's parent is the helper, root) can read or change
+ *      the runner's memory (§7): on Linux, `kernel.yama.ptrace_scope` is 1 or more; on macOS,
+ *      SIP is wholly on and the runtime is signed with the hardened runtime, without
+ *      `get-task-allow` (§14).
  *
  *   Anything else is a state that holds nothing (`InstallState`), and the device names no
  *   engine in `parent_tier`, so ruled and hooked runs go to the sandbox (§6).
@@ -26,11 +28,7 @@ import { dirname, join, relative, sep } from "node:path";
 
 import type { InstallState } from "../../contract/src/device.ts";
 
-/** The install's root by system. */
-export const INSTALL_ROOT = Object.freeze({
-  linux: "/opt/tinyassets",
-  darwin: "/Library/Application Support/TinyAssets",
-} as const);
+import { installSystem } from "./system.ts";
 
 /** The manifest's name in the root. */
 export const MANIFEST = "manifest.json";
@@ -54,19 +52,13 @@ export interface Proof {
   readonly why: string | null;
 }
 
-/** How the proof reads the machine: the trusted owner, and the ptrace scope's file. */
+/** How the proof reads the machine: the ptrace scope's file, and the engines' entries. */
 export interface ProofOptions {
-  /** The uid every path must be owned by: root's, but a test's own stands in for it. */
-  readonly owner?: number;
-  /** The system, for its own checks (Linux's ptrace scope). */
-  readonly system?: NodeJS.Platform;
-  /** Where Yama's ptrace scope is read. */
+  /** Where Yama's ptrace scope is read (Linux): the kernel's, but a trial's own stands in. */
   readonly ptraceScope?: string;
   /** Extra files to hash beyond `PROVEN`, by their path in the root (each engine's entry). */
   readonly hashed?: readonly string[];
 }
-
-const PTRACE_SCOPE = "/proc/sys/kernel/yama/ptrace_scope";
 
 /** The SHA-256 of a file's bytes, in hex. */
 export function fileDigest(path: string): string {
@@ -74,13 +66,15 @@ export function fileDigest(path: string): string {
 }
 
 /**
- * A path's mode and owner, unfit as `why` or fit as null. A link's own mode is never read (on
- * Linux every link's is 0777, and none is followed by it): where it leads is checked instead.
+ * A path's mode and owner, unfit as `why` or fit as null: root's, writable by no one else. A
+ * link's own mode is never read (on Linux every link's is 0777, and none is followed by it):
+ * where it leads is checked instead. Its group is not read: on macOS a root-owned folder's may
+ * be `admin` (`/Library/Application Support`), and only a group's write would matter.
  */
-function unfit(path: string, owner: number): string | null {
+function unfit(path: string): string | null {
   const st = lstatSync(path);
-  if (st.uid !== owner) {
-    return `${path} is not owned by uid ${owner}`;
+  if (st.uid !== 0) {
+    return `${path} is not owned by root`;
   }
   if (!st.isSymbolicLink() && (st.mode & 0o022) !== 0) {
     return `${path} is writable by others than its owner`;
@@ -93,11 +87,11 @@ function unfit(path: string, owner: number): string | null {
 
 /**
  * Why a folder above `path`, or `path` itself, is unfit for what root trusts there (not owned
- * by `owner`, or writable by another), from `/` down; null when every one is fit.
+ * by root, or writable by another), from `/` down; null when every one is fit.
  */
-export function unfitChain(path: string, owner: number): string | null {
+export function unfitChain(path: string): string | null {
   for (let at = realpathSync(path); ; at = dirname(at)) {
-    const why = unfit(at, owner);
+    const why = unfit(at);
     if (why !== null || dirname(at) === at) {
       return why;
     }
@@ -109,25 +103,24 @@ export function unfitChain(path: string, owner: number): string | null {
  * it never repairs, so a later start finds the same.
  */
 export function proveInstall(root: string, options: ProofOptions = {}): Proof {
-  const owner = options.owner ?? 0;
-  const system = options.system ?? process.platform;
+  const system = installSystem();
   if (!existsSync(root)) {
     return { state: "missing", why: `${root} is not installed` };
   }
   try {
     const real = realpathSync(root);
     // 1. Every folder from `/` down to the root.
-    const unfitAbove = unfitChain(real, owner);
+    const unfitAbove = unfitChain(real);
     if (unfitAbove !== null) {
       return { state: "tampered", why: unfitAbove };
     }
-    // 2. Everything in the root: owner, mode, and links that stay inside.
+    // 2. Everything in the root: owner, mode, links that stay inside, and no ACL's write.
     const stack = [real];
     while (stack.length > 0) {
       const dir = stack.pop()!;
       for (const name of readdirSync(dir)) {
         const path = join(dir, name);
-        const why = unfit(path, owner);
+        const why = unfit(path);
         if (why !== null) {
           return { state: "tampered", why };
         }
@@ -143,6 +136,10 @@ export function proveInstall(root: string, options: ProofOptions = {}): Proof {
           return { state: "tampered", why: `${path} is neither a file, a folder nor a link` };
         }
       }
+    }
+    const acl = system.aclWriter(real);
+    if (acl !== null) {
+      return { state: "tampered", why: `an ACL lets another than root write the install: ${acl}` };
     }
     // 3. The manifest, and each file a start executes first.
     const manifestPath = join(real, MANIFEST);
@@ -173,19 +170,17 @@ export function proveInstall(root: string, options: ProofOptions = {}): Proof {
     return { state: "tampered",
              why: `the install can't be read: ${error instanceof Error ? error.message : error}` };
   }
-  // 4. Linux: no process of the user's but the runner's parent may trace it.
-  if (system === "linux") {
-    let scope = NaN;
-    try {
-      scope = Number(readFileSync(options.ptraceScope ?? PTRACE_SCOPE, "utf8").trim());
-    } catch {
-      // no Yama: any process of the user's may trace the runner
-    }
-    if (!(scope >= 1)) {
-      return { state: "unprotected",
-               why: "kernel.yama.ptrace_scope is not 1 or more, so any process of the user's " +
-                    "could read or change the runner's memory" };
-    }
+  // 4. No process of the user's but the runner's parent may reach into it.
+  let open: string | null;
+  try {
+    open = system.unprotected({ runtime: join(root, PROVEN.runtime),
+                                ...options.ptraceScope === undefined ? {}
+                                  : { ptraceScope: options.ptraceScope } });
+  } catch (error) {
+    open = `its protection can't be read: ${error instanceof Error ? error.message : error}`;
+  }
+  if (open !== null) {
+    return { state: "unprotected", why: open };
   }
   return { state: "proven", why: null };
 }

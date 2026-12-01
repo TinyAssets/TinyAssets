@@ -253,8 +253,9 @@ into the core, and the device runs them before each start, as the sandbox does.
   Slice 1 has landed Linux's install of the engines, the hooks' Node and the runner, with the
   fail-safe for every system: no proven install names no tier (`device-root-install.md`,
   "Slice 1, as built"). It installs from the app's own files, so a proven install is only as
-  sound as they were at the install, until `untangle/device-release-manifest` (§13). Still owed here: macOS (slice 2), Windows (with
-  `untangle/device-windows`), and Electron's own files in the install.
+  sound as they were at the install, until `untangle/device-release-manifest` (§13). Still
+  owed here: macOS's signed path (its dev path landed: `device-root-install.md`, "Slice 2, as
+  built"), Windows (with `untangle/device-windows`), and Electron's own files in the install.
 
   The founder, 2026-11-30, on #5890 (issuecomment-7271528469): "If admin install is needed then
   move it up".
