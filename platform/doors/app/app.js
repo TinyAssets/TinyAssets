@@ -130,6 +130,29 @@ function say(text, kind = "good", ...extra) {
 const RENDER = { turn: 0 };
 const STALE = new Error("a screen past its turn");
 
+/**
+ * How a screen reads again what is about to change, until it settles: every `everyMs`. The
+ * agent's page reads a live run's state again; the devices list reads itself again after an
+ * approval until the computer approved is listed, on and has said what it installed, for at
+ * most `devicesForMs`, as it may never come on. Nothing tells the page when a computer attaches
+ * or reports, so it reads.
+ */
+const SETTLE = Object.freeze({ everyMs: 3_000, devicesForMs: 120_000 });
+
+/**
+ * The devices list's reading again (`SETTLE`): until when, how many computers it waits to list,
+ * and its one timer. Every screen drawn, opened or drawn again, clears the timer first (`render`,
+ * `redraw`), so leaving the list stops it; a draw of the list that finds it settled, or past
+ * `until`, sets no other.
+ */
+const SETTLING = { until: 0, wanted: 0, timer: null };
+
+/** The devices list's timer cleared: it reads nothing more until a draw of it sets one. */
+function stopSettling() {
+  clearTimeout(SETTLING.timer);
+  SETTLING.timer = null;
+}
+
 /** The turn a screen for `section` at `arg` starts in: the latest, while the owner is there. */
 function turnOf(section, arg = null) {
   const at = place();
@@ -153,6 +176,7 @@ async function redraw(section, arg = place().arg) {
   }
   RENDER.turn += 1;
   const turn = RENDER.turn;
+  stopSettling();
   try {
     await SCREENS[section](arg);
   } catch (error) {
@@ -219,6 +243,7 @@ async function render() {
   // over it.
   RENDER.turn += 1;
   const turn = RENDER.turn;
+  stopSettling();
   fill(notice);
   if (!signedIn()) {
     signedOutView();
@@ -573,7 +598,7 @@ async function agent(name) {
     clearTimeout(talk.timer);
     if (LIVE_STATES.includes(run.state)) {
       // Frames show the run as it goes; its state is read again until it settles.
-      talk.timer = setTimeout(() => settle().catch(report), 3000);
+      talk.timer = setTimeout(() => settle().catch(report), SETTLE.everyMs);
     }
   };
   const watch = async (conversation) => {
@@ -1297,6 +1322,10 @@ async function devices(arg = null) {
                  w`this.`]]),
              action(w`Pair it`, async () => {
                await call("devices/answer", { user_code: p.user_code, approve: true });
+               // The list reads itself again until this computer is listed, on, and has said
+               // what it installed (`SETTLE`).
+               SETTLING.until = Date.now() + SETTLE.devicesForMs;
+               SETTLING.wanted = paired.filter((d) => d.revoked_at === null).length + 1;
                say(w`Paired ${p.name}. It connects in a few seconds.`);
                await redraw("devices");
              }, report),
@@ -1323,6 +1352,13 @@ async function devices(arg = null) {
                say(w`Removed ${d.name}.`);
                await redraw("devices");
              }, report, { class: "danger" }))))));
+  // After an approval, read again while it settles: a computer approved and not yet listed,
+  // one never seen, or one on that has not said what it installed.
+  const live = paired.filter((d) => d.revoked_at === null);
+  if (Date.now() < SETTLING.until && (live.length < SETTLING.wanted
+      || live.some((d) => d.seen_at === null || (d.present && d.install === null)))) {
+    SETTLING.timer = setTimeout(() => redraw("devices").catch(report), SETTLE.everyMs);
+  }
 }
 
 // -- Your data ------------------------------------------------------------------------

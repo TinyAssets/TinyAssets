@@ -1834,6 +1834,121 @@ test("a save re-lists its folder while the owner is in it, and sends nothing onc
   assert.equal(await page.getByRole("heading", { name: `Files in ${folder}` }).count(), 0);
 });
 
+test("after an approval the list reads itself again until it settles, the owner leaves, or " +
+     "two minutes pass, and leaves no timer running", { timeout: 60_000 }, async () => {
+  // A page of its own, in a browser context of its own so nothing it does reaches the shared
+  // page's, on a fake clock, signed in with the shared page's tokens, kept as unexpiring, so
+  // the fake clock's two minutes never refresh them (a refresh would end the shared page's).
+  // The doors' list is answered in their place, each answer the next of `answers` (the last
+  // one again once they run out).
+  const tokens = await page.evaluate(() => JSON.stringify({
+    ...JSON.parse(sessionStorage.getItem("ta.app.tokens")), expires_at: Number.MAX_SAFE_INTEGER }));
+  const apart = await browser.newContext({ serviceWorkers: "block", ignoreHTTPSErrors: true });
+  const own = await apart.newPage();
+  await own.addInitScript((held) => {
+    sessionStorage.setItem("ta.app.tokens", held);
+    // Each list the page asks for, counted as it asks.
+    window.__lists = 0;
+    const real = window.fetch;
+    window.fetch = (input, init) => {
+      if (String(input instanceof Request ? input.url : input).endsWith("/app/api/devices")) {
+        window.__lists += 1;
+      }
+      return real(input, init);
+    };
+  }, tokens);
+  await own.clock.install();
+  // The page's three-second timers still pending (`SETTLE.everyMs`), over the fake clock's.
+  await own.addInitScript(() => {
+    const [set, clear] = [window.setTimeout, window.clearTimeout];
+    window.__pending = new Set();
+    window.setTimeout = (callback, ms, ...rest) => {
+      const id = set(() => {
+        window.__pending.delete(id);
+        callback(...rest);
+      }, ms);
+      if (ms === 3_000) {
+        window.__pending.add(id);
+      }
+      return id;
+    };
+    window.clearTimeout = (id) => {
+      window.__pending.delete(id);
+      clear(id);
+    };
+  });
+  const pairing = { user_code: "WDJB-MJHT", name: "Laptop", os: "linux", created_at: 1,
+                    expires_at: 2_000_000_000, fingerprint: null, fingerprint_file: null,
+                    replaces: null };
+  const device = (seen, present, install) => ({ device_id: "dev_laptop", name: "Laptop",
+    os: "linux", paired_at: 1, seen_at: seen, revoked_at: null, present, install });
+  let answers = [];
+  const lists = (route) => route.fulfill({ json: answers.length > 1 ? answers.shift()
+    : answers[0] });
+  const answer = (route) => route.fulfill({ json: { user_code: pairing.user_code } });
+  await own.route("**/app/api/devices", lists);
+  await own.route("**/app/api/devices/answer", answer);
+  const asked = () => own.evaluate(() => window.__lists);
+  const pending = () => own.evaluate(() => window.__pending.size);
+  /** Opened, approved: the list it draws after `then`. */
+  const approved = async (then) => {
+    answers = [{ devices: [], pairings: [pairing] }, ...then];
+    await own.goto("about:blank");
+    await own.goto(`${ORIGIN}/app#devices`);
+    await own.getByText(/A computer calling itself/).waitFor();
+    await own.clock.pauseAt(await own.evaluate(() => Date.now()) + 1_000);
+    await own.getByRole("button", { name: "Pair it" }).click();
+    await own.locator(".message.good", { hasText: "Paired Laptop." }).waitFor();
+  };
+  /** The clock run on by `ms`, and what it drew then settled. */
+  const after = async (ms) => {
+    await own.clock.runFor(ms);
+    await own.evaluate(() => new Promise((resolve) => queueMicrotask(resolve)));
+  };
+  try {
+    // Settles: not listed yet, never seen, on with nothing said, then what it installed.
+    await approved([{ devices: [], pairings: [] }, { devices: [device(null, false, null)],
+                                                     pairings: [] },
+                    { devices: [device(5, true, null)], pairings: [] },
+                    { devices: [device(5, true, "missing")], pairings: [] }]);
+    for (const shown of ["No computer is paired.", "not seen yet", "on now"]) {
+      await own.getByText(shown).waitFor();
+      await after(3_000);
+    }
+    await own.getByText("Its protected copy of TinyAssets isn't installed").waitFor();
+    const settled = await asked();
+    assert.equal(await pending(), 0);
+    await after(9_000);
+    assert.equal(await asked(), settled);
+
+    // Left: the owner goes elsewhere while it waits, and the list is read no more.
+    await approved([{ devices: [], pairings: [] }]);
+    await own.getByText("No computer is paired.").waitFor();
+    assert.equal(await pending(), 1);
+    await own.evaluate(() => { location.hash = "#keys"; });
+    await own.getByRole("heading", { name: "API keys" }).waitFor();
+    assert.equal(await pending(), 0);
+    const left = await asked();
+    await after(9_000);
+    assert.equal(await asked(), left);
+
+    // Never comes on: read every three seconds for two minutes, then no more.
+    await approved([{ devices: [], pairings: [] }]);
+    await own.getByText("No computer is paired.").waitFor();
+    const started = await asked();
+    for (let ran = 0; ran < 120_000; ran += 3_000) {
+      await after(3_000);
+    }
+    const ceiling = await asked();
+    assert.ok(ceiling - started >= 35 && ceiling - started <= 41, `${ceiling - started} reads`);
+    assert.equal(await pending(), 0);
+    await after(9_000);
+    assert.equal(await asked(), ceiling);
+  } finally {
+    await apart.close();
+  }
+});
+
 test("a redraw that fails while its section loads again leaves the page drawn, never loading",
      { timeout: 60_000 }, async () => {
   const asked = await bare("devices/pair", { name: "Failing", os: "linux" });
