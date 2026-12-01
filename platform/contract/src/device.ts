@@ -221,29 +221,25 @@ export function reportMessage(device: string, epoch: number, bodySha256: string)
 }
 
 /**
- * Where a Linux protected install's helper keeps its state (`desktop/helper`), and the file in
- * it that shows anyone on that computer its key's fingerprint, which only root writes: what the
- * owner reads there to match the approval page's (§12).
+ * Where a protected install's helper keeps its state (`desktop/helper`), by system
+ * (`DEVICE_OSES`), each root's alone. A helper's pairing is taken only from a system named here,
+ * so a new system's entry is what opens it there (`device-root-install.md` §12).
  */
-export const HELPER_STATE = "/var/lib/tinyassets";
+export const HELPER_STATES: Readonly<Record<string, string>> = Object.freeze({
+  linux: "/var/lib/tinyassets",
+  macos: "/var/db/tinyassets",
+});
 export const HELPER_FINGERPRINT_NAME = "helper.fingerprint";
-export const HELPER_FINGERPRINT = `${HELPER_STATE}/${HELPER_FINGERPRINT_NAME}`;
 
 /**
- * That file by system (`DEVICE_OSES`): only Linux has a protected install's helper yet. A
- * helper's pairing is taken only from a system named here, so a new system's entry is what
- * opens it there (`device-root-install.md` §12).
- */
-const HELPER_FINGERPRINT_FILES: Readonly<Record<string, string>> =
-  Object.freeze({ linux: HELPER_FINGERPRINT });
-
-/**
- * The root-owned file a protected install keeps its helper's fingerprint in on `os`, as the
- * owner's approval page names it; null on a system with no helper, where the owner refuses a
- * helper's pairing.
+ * The root-owned file a protected install keeps its helper's fingerprint in on `os`, in its
+ * state, which anyone on that computer can read and only root writes: what the owner reads there
+ * to match the approval page's (§12), as that page names it. Null on a system with no helper,
+ * where the owner refuses a helper's pairing.
  */
 export function helperFingerprintFile(os: string): string | null {
-  return Object.hasOwn(HELPER_FINGERPRINT_FILES, os) ? HELPER_FINGERPRINT_FILES[os]! : null;
+  return Object.hasOwn(HELPER_STATES, os) ? `${HELPER_STATES[os]!}/${HELPER_FINGERPRINT_NAME}`
+    : null;
 }
 
 /** RFC 4648's base32 alphabet: no 0, 1, 8 or 9, so none reads as a letter. */

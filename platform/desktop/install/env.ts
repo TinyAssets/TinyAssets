@@ -17,8 +17,11 @@
  * certificates change nothing installed, since each download is checked against its pin.
  */
 
-/** The PATH root's processes run on: the system's alone. */
-export const SYSTEM_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+/**
+ * The PATH root's processes run on: the system's own folders alone, never `/usr/local`, which
+ * Homebrew gives a Mac's user to write.
+ */
+export const SYSTEM_PATH = "/usr/sbin:/usr/bin:/sbin:/bin";
 
 /** The caller's variables that pass to root: its proxy and its certificates, nothing else. */
 export const NETWORK_ENV = Object.freeze(["HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy",
@@ -27,9 +30,13 @@ export const NETWORK_ENV = Object.freeze(["HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY
 
 /**
  * Every variable the installer's own environment may hold: what `tinyassets-install` sets on
- * its clean start, and no more. Who asked (`SUDO_UID`).
+ * its clean start, who asked (`SUDO_UID`), and what the system itself puts in every process
+ * it starts, which `env -i` can't keep out: macOS's CoreFoundation sets
+ * `__CF_USER_TEXT_ENCODING` (a text encoding's number, steering nothing root runs) in any
+ * process that lacks it.
  */
-export const ENTRY_ENV = Object.freeze(["PATH", "HOME", "LANG", "SUDO_UID", ...NETWORK_ENV]);
+export const ENTRY_ENV = Object.freeze(["PATH", "HOME", "LANG", "SUDO_UID", ...NETWORK_ENV,
+                                        "__CF_USER_TEXT_ENCODING"]);
 
 /** The variables of `env` the entry never sets, by name (never their values). */
 export function carried(env: NodeJS.ProcessEnv = process.env): string[] {
@@ -48,7 +55,7 @@ export function askedBy(env: NodeJS.ProcessEnv = process.env): string | undefine
 export function rootEnv(extra: Readonly<Record<string, string>> = {},
                         from: NodeJS.ProcessEnv = process.env): Record<string, string> {
   return {
-    PATH: SYSTEM_PATH, HOME: "/root", LANG: "C.UTF-8",
+    PATH: SYSTEM_PATH, HOME: "/root", LANG: "C",
     ...Object.fromEntries(NETWORK_ENV.filter((name) => from[name] !== undefined)
       .map((name) => [name, from[name]!])),
     ...extra,

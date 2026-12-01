@@ -1089,13 +1089,12 @@ test("a protected copy's pairing says so and what it replaces, and its claim rem
     ""}have copied; that key stops working when you pair this.`), shown);
   assert.doesNotMatch(shown, /This is its protected copy/);
   // A system with no such file pairs no helper, so no forger drops the file by naming one.
-  for (const os of ["macos", "windows"]) {
-    const elsewhere = await bare("devices/pair", { name: "Studio", os, helper_key: helperKey,
-                                                   replaces: old.device_id });
-    assert.equal(elsewhere.status, 400, JSON.stringify(elsewhere.body));
-    assert.match(JSON.stringify(elsewhere.body),
-                 new RegExp(`no protected copy of TinyAssets runs on ${os} yet`));
-  }
+  const elsewhere = await bare("devices/pair", { name: "Studio", os: "windows",
+                                                 helper_key: helperKey,
+                                                 replaces: old.device_id });
+  assert.equal(elsewhere.status, 400, JSON.stringify(elsewhere.body));
+  assert.match(JSON.stringify(elsewhere.body),
+               /no protected copy of TinyAssets runs on windows yet/);
   await row.getByRole("button", { name: "Pair it" }).click();
   await page.locator(".message.good", { hasText: "Paired Laptop." }).waitFor();
   const proof = sign(null, Buffer.from(claimMessage(heldTokenHash(asked.body.device_code))),

@@ -22,18 +22,18 @@
 import { copyFileSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
-import {
-  HELPER_FINGERPRINT, HELPER_STATE, helperFingerprint,
-} from "../../contract/src/device.ts";
+import { helperFingerprint, helperFingerprintFile } from "../../contract/src/device.ts";
 import { served } from "../../sources/src/served.ts";
 
 import { helperIdentity, publicKeyOf } from "../helper/identity.ts";
 import { askedBy, carried } from "./env.ts";
 import { install } from "./install.ts";
-import { fileDigest, INSTALL_ROOT } from "./proof.ts";
+import { fileDigest } from "./proof.ts";
 import {
   fetchRelease, installedVersion, installerKey, keyFingerprint, lockFiles, stagingFolder,
 } from "./release.ts";
+import { nodeSystem } from "./runtime.ts";
+import { installSystem } from "./system.ts";
 
 /** The release key this installer was built with (SPKI PEM), or null for none (`build/`). */
 declare const TA_RELEASE_KEY: string | null;
@@ -69,12 +69,13 @@ if (base === undefined || release === undefined || !/^[1-9][0-9]*$/.test(release
   fail("run the installer by tinyassets-install, which names its release and its Node");
 }
 
-const root = INSTALL_ROOT.linux;
+const system = installSystem();
+const { root, state } = system;
 // The release's files staged under the helper's own state, which root alone writes, never
 // `TMPDIR`, and gone once the install is done or fails.
 let staging = "";
 try {
-  staging = stagingFolder(HELPER_STATE);
+  staging = stagingFolder(state);
 } catch (error) {
   fail(error instanceof Error ? error.message : String(error));
 }
@@ -86,10 +87,10 @@ try {
     console.log(`the release key is changing: this install held the key ${
       keyFingerprint(replacing)}, and from now on holds ${keyFingerprint(staged.key)}`);
   }
-  const pinned = staged.release.node.tarballs[process.arch];
+  const pinned = staged.release.node.tarballs[nodeSystem()];
   if (pinned === undefined || fileDigest(tarball!) !== pinned.sha256) {
     throw new Error(`the Node this installer runs on is not release ${
-      staged.release.version}'s for ${process.arch}`);
+      staged.release.version}'s for ${nodeSystem()}`);
   }
   // Each engine the release carries a lock for, its two files in a folder of their own, as
   // `install` takes a record's lock folder.
@@ -104,11 +105,11 @@ try {
       return { record, locks };
     });
   install({
-    root, state: HELPER_STATE, uid, node: node!,
+    root, state, uid, node: node!,
     bundles: { helper: join(staging, "helper.mjs"), runner: join(staging, "helped-runner.mjs") },
     engines,
     release: staged,
-    unit: args.includes("--no-unit") ? null : "/etc/systemd/system/tinyassets-helper.service",
+    service: !args.includes("--no-unit"),
   });
   console.log(`installed release ${staged.release.version} at ${root}, for uid ${uid}`);
 } catch (error) {
@@ -119,5 +120,6 @@ rmSync(staging, { recursive: true, force: true });
 // What the owner matches on the approval page when this computer pairs: printed here, and
 // kept in a file only root writes, so no program of the user's can show another.
 console.log(`this computer's protected copy has the key ${
-  helperFingerprint(publicKeyOf(helperIdentity(HELPER_STATE)))}: approve this computer in ${
-  ""}TinyAssets only if it shows the same key (it is also in ${HELPER_FINGERPRINT})`);
+  helperFingerprint(publicKeyOf(helperIdentity(state)))}: approve this computer in ${
+  ""}TinyAssets only if it shows the same key (it is also in ${
+  helperFingerprintFile(system.os)})`);

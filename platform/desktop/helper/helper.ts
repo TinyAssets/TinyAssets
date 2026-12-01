@@ -56,6 +56,7 @@ import { type Served, served } from "../../sources/src/served.ts";
 import { engineBin } from "../../sandbox/runner/core/layout.ts";
 
 import { PROVEN, type Proof, proveInstall } from "../install/proof.ts";
+import type { Account } from "../install/system.ts";
 import { Link, type LinkNet, NODE_NET } from "../runner/link.ts";
 import { type Call, type Down, KEY_STAND_IN, lines, type Up } from "../runner/relay.ts";
 
@@ -70,21 +71,13 @@ export interface HeldDevice {
   readonly claimed_at: number;
 }
 
-/** A user the helper serves: their uid and gid, home and name. */
-export interface Account {
-  readonly uid: number;
-  readonly gid: number;
-  readonly home: string;
-  readonly name: string;
-}
-
 /** Where the helper keeps and serves things, and how it reads the machine. */
 export interface HelperOptions {
-  /** The protected install (`INSTALL_ROOT`). */
+  /** The protected install (`install/system.ts` `root`). */
   readonly root: string;
-  /** Its own root-only state (`/var/lib/tinyassets`). */
+  /** Its own root-only state (`install/system.ts` `state`). */
   readonly state: string;
-  /** Where its sockets are (`/run/tinyassets`). */
+  /** Where its sockets are (`install/system.ts` `run`). */
   readonly run: string;
   /** A user's account by uid, or null for none. */
   readonly account: (uid: number) => Account | null;
@@ -145,18 +138,6 @@ function heldDevice(value: unknown): value is HeldDevice {
   return typeof d === "object" && d !== null && typeof d.device_key === "string"
     && d.device_key !== "" && typeof d.device_id === "string" && typeof d.name === "string"
     && typeof d.claimed_at === "number";
-}
-
-/** The account of `uid` from the system's password database (`getent passwd`). */
-export function passwdAccount(uid: number): Account | null {
-  const lines = readFileSync("/etc/passwd", "utf8").split("\n");
-  for (const line of lines) {
-    const [name, , u, g, , home] = line.split(":");
-    if (Number(u) === uid && name !== undefined && home !== undefined) {
-      return { uid, gid: Number(g), home, name };
-    }
-  }
-  return null;
 }
 
 /**

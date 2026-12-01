@@ -97,7 +97,8 @@ const UNPROTECTED = Object.freeze({
   tampered: "TinyAssets' protected copy here was changed after it was installed. Install it " +
     "again.",
   unprotected: "this computer lets any of your programs reach into TinyAssets' runner " +
-    "(its kernel's ptrace scope is 0), so an agent could change what it does.",
+    "(on Linux, its kernel's ptrace scope is 0; on a Mac, System Integrity Protection is " +
+    "off), so an agent could change what it does.",
 });
 
 /**
@@ -155,8 +156,9 @@ function computer({ device }, signedIn) {
            device.installable
              ? [act("Install the protected copy", () => window.tinyassets.install()),
                 h("p", { class: "muted" }, "This opens TinyAssets' release page in your " +
-                  "browser. Download tinyassets-install there and run it with sudo: it " +
-                  "installs from TinyAssets' signed release, never from this app's own files.")]
+                  "browser. Download tinyassets-install there, and run it in a terminal from " +
+                  "the folder it downloaded to: sudo sh tinyassets-install. It installs from " +
+                  "TinyAssets' signed release, never from this app's own files.")]
              : null],
       device.kept ? null : h("p", { class: "muted" }, "Your keychain has not kept this " +
         "pairing yet, so quitting the app now would unpair this computer."),

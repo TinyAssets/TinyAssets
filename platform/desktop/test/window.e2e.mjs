@@ -15,14 +15,14 @@ import { fileURLToPath } from "node:url";
 import { _electron as electron } from "playwright";
 
 import { installed } from "../../ci/deps.ts";
-import { HELPER_FINGERPRINT } from "../../contract/src/device.ts";
+import { helperFingerprintFile } from "../../contract/src/device.ts";
 
 installed();
 const HERE = dirname(fileURLToPath(import.meta.url));
 const USER_DATA = mkdtempSync(join(tmpdir(), "ta-window-"));
 const ENV = Object.fromEntries(Object.entries(process.env)
   .filter(([name]) => !/proxy|^NODE_OPTIONS$/i.test(name)));
-const KEY = { fingerprint: "ABCD-EFGH-IJKL-MNOP", file: HELPER_FINGERPRINT };
+const KEY = { fingerprint: "ABCD-EFGH-IJKL-MNOP", file: helperFingerprintFile("linux") };
 const SIGNED_IN = { kind: "signed-in", kept: true, said: null, account: null, runs: null };
 
 let app;
@@ -58,7 +58,7 @@ function showsTheKey(text) {
     ""}if the two are the same.`), text);
   assert.ok(text.includes(`This window is only as sound as this app's own files, until ${
     ""}TinyAssets installs from its signed releases, so read the key there too: cat ${
-    HELPER_FINGERPRINT}, a file only an administrator can write.`), text);
+    KEY.file}, a file only an administrator can write.`), text);
 }
 
 test("while it pairs, the window shows the protected copy's key and its root-owned file",

@@ -758,8 +758,8 @@ certificates aren't in hand. The question was whether a path without them can ho
    - The window says which the install is.
 
 **Order:** §12 (the doors and owner, then the helper), §13, then slice 2's dev path, each its
-own PR from main. Without §12 and §13, a macOS install would carry both faults to a second
-system.
+own PR from main (the dev path: "Slice 2, as built"). Without §12 and §13, a macOS install
+would carry both faults to a second system.
 
 **Owed, each its own PR from main once the design is approved:**
 
@@ -773,6 +773,165 @@ system.
 The line above is two PRs: `untangle/device-release-manifest` itself builds the manifest, the
 fresh-download installer and the release workflow ("§13, as built"); the helper's verified
 updates are its second, `untangle/device-release-updates`, which ticks it.
+
+## Slice 2, as built (macOS's dev path, 2026-12-01)
+
+`untangle/device-install-macos`: the protected install on a Mac before any Apple certificate,
+so the founder can install it and pair for the first real device run. §14's plan, its dev path
+only.
+
+**Research before building (Fact 14), every source read 2026-12-01:**
+- **A legacy daemon:** its file goes in `/Library/LaunchDaemons`, "owned by the root user", and
+  "must not be group writable or world writable"; `Label` and `ProgramArguments` are required
+  [A9]. `launchctl bootstrap system <file>` loads it into the system domain, `bootout
+  system/<label>` removes it, and "root privileges are required to make modifications" [A11].
+  `KeepAlive`'s `SuccessfulExit` false restarts it when it fails and implies `RunAtLoad`
+  [A10]. A daemon names no `UserName`, so it runs as root.
+- **A `.pkg` or the shell installer:** `pkgbuild` signs only "optionally" and stamps root:wheel
+  [A12], so an unsigned package is buildable. But Gatekeeper evaluates "installer packages
+  downloaded from outside the App Store" at their first open [G6], which on macOS 15 is Privacy
+  & Security's Open Anyway [G2].
+- **Re-signing Node:** `codesign --sign -` signs ad hoc, `--options runtime` turns on the
+  hardened runtime, and `--options` before `--sign` "is ignored silently" [A13].
+- **Owner checks on APFS:** unchanged from §14: root's, no group or other write; the group may
+  be `admin` (`/Library/Application Support`) or `wheel`, and is not read.
+
+**Chosen: §13's signed-manifest shell installer, not a `.pkg`.** One reason is enough, and
+there are four:
+- The trust root is the signed release manifest on both systems. An unsigned `.pkg` would carry
+  or fetch the same release and add no trust, since nothing checks an unsigned package.
+- Gatekeeper evaluates a downloaded package at its open, so an unsigned one costs the owner
+  Open Anyway. `sudo sh tinyassets-install` hands the script to the shell as input, which is
+  not opening downloaded software. That it shows no prompt is unprobed: the founder's install
+  says.
+- `pkgbuild` runs only on macOS, and the release's build job is Linux's.
+- One installer for both systems, and one set of root trials' shape.
+
+**What differs is data** (`desktop/install/system.ts`, one entry a system; Direction 2). The
+installer, the helper and the proof run the same code, and read there:
+
+| | Linux | macOS |
+|---|---|---|
+| install root | `/opt/tinyassets` | `/Library/Application Support/TinyAssets` |
+| helper's state (the contract's `HELPER_STATES`) | `/var/lib/tinyassets` | `/var/db/tinyassets` |
+| sockets | `/run/tinyassets` | `/var/run/tinyassets` |
+| service | systemd unit | `/Library/LaunchDaemons/io.tinyassets.helper.plist`, root 0644, `launchctl bootout` then `bootstrap system` |
+| a user's account | `getent passwd` | `id -P` (a Mac's users are not in `/etc/passwd`) |
+| the build account | `useradd --system` | `dscl`, a hidden system account with a free id from 400 to 499 |
+| its scripts run | `unshare` and `setpriv` | Node's own `uid`/`gid` (no `setpriv`) |
+| an open file's path | `/proc/self/fd` | `lsof -Fn` |
+| the runtime | as released | re-signed ad hoc, hardened runtime, only V8's three entitlements |
+| ACLs | shown in the group bits (their mask) | cleared by the installer (`chmod -R -N`); any `allow` of a write on the tree or above it is `tampered` (`ls -le`) |
+| who could reach into the runner (`unprotected`) | Yama's ptrace scope below 1 | SIP not wholly on, or the runtime not hardened or granting more than V8's three |
+
+The shell installer picks its state, its SHA-256 tool (`sha256sum`, `shasum -a 256`) and its
+Node by `uname`, the marks filled from the same table and the contract by `build-release.mjs`.
+Its checks are POSIX's (`ls -ln`, `find -perm`, `wc -c`), which both systems' tools speak.
+
+**Found while building, fixed here (Fact 17):**
+- **Root's PATH held `/usr/local`,** which Homebrew on an Intel Mac gives the user to write. A
+  root `PATH` lookup there runs the user's program. Root's PATH is now `/usr/sbin:/usr/bin:
+  /sbin:/bin` on both systems, the shell's and `rootEnv`'s.
+- **The helper read `/etc/passwd`,** where no Mac user is, so on macOS it would serve no one.
+- **`LANG=C.UTF-8` is not a macOS locale;** the shell runs on `C`.
+- **macOS's CoreFoundation puts `__CF_USER_TEXT_ENCODING` in every process,** `env -i`'s
+  too, so the installer's clean-environment check took it for the caller's (the macOS
+  trial's first run). The entry's list names it as the system's.
+- **No PID namespace on macOS, and launchd keeps a uid's agents:** after a lock's scripts,
+  root kills every process of the build account's (`pkill -9 -U`), ends the account's
+  `user/<uid>` launchd domain (`launchctl bootout`, `endSession`), and waits until `pgrep -U`
+  finds none, as a killed process is listed until it is reaped (ten seconds, a liveness
+  bound). It runs on both systems; on Linux the namespace has already left none, and there is
+  no domain to end.
+  - **Why the domain is ended, not the check narrowed:** the macOS trial found `distnoted`
+    outliving the kill: launchd starts it, and its like (`cfprefsd`), for any uid that runs
+    processes, and starts it again when killed. Narrowing the check to the build's own
+    descendants can't be honest on macOS: an orphan a script leaves is reparented to launchd,
+    so its descent from the build is lost, and with no PID namespace nothing else marks it. So
+    every process of the account's must go, the agents launchd keeps for it too; the account
+    is the build's alone, so that ends nothing else. `bootout` fails where the account has no
+    domain; `pgrep` says what is left.
+  - A first try, `kill -0 -1` as the account itself right after `kill -9 -1`, still found a
+    process; root's `pgrep` then named it: `distnoted`.
+- **The runner's fd 3 check read Linux's `/proc` and refused elsewhere.** It now asks a shell
+  it starts whether `/dev/fd/3` is there, which is the property itself, on both systems. The
+  Linux root trials pass with it.
+- **The tree's ACL listing grew with the install:** `ls -leaR` over the engines overflowed
+  `spawnSync`'s buffer on the macOS runner, which the proof rightly took as `tampered`. Only
+  the listing's ACL entries come back now (`awk`, with bash's `pipefail`, so a failed `ls`
+  still fails), so the read is as small as the ACLs, whatever the install's size. Owner, group
+  and mode were already read by the proof's own walk (`lstat`).
+- **The proof's and the installer's `owner` options** had no caller: gone.
+- **The window's `unprotected` words named only Linux's ptrace scope;** they name SIP for a
+  Mac.
+
+**What `install` says, honestly:** `proven` on a Mac only when every path is root's with no
+write by mode or ACL, the manifest's digests hold, SIP is wholly on, and the runtime is hardened
+without `get-task-allow`. Anything else names no tier, so ruled and hooked runs go to the
+sandbox. The owner now takes a macOS helper's pairing: `helperFingerprintFile("macos")` is
+`/var/db/tinyassets/helper.fingerprint`, root's and 0644. Windows' stays refused.
+
+**Shown in CI:** `platform-desktop-macos.yml` runs the macOS root trial (`test/root-macos.ts`)
+on a throwaway `macos-15` runner, for a pull request that changes the protected install. macOS
+has no mount namespace, so the trial writes the machine's own paths, and `root.mjs` refuses it
+anywhere but CI. A release built and signed with a throwaway key installs by its own
+`tinyassets-install`, launch daemon included. Then it checks:
+- the proof (`unprotected` for SIP alone where the runner runs with SIP off), every path
+  `root:wheel`;
+- the hardened runtime, which runs, and the engine from its lock, run on it as the user;
+- the helper under launchd: its key in its root file and at the user's socket, the same key
+  the installer printed;
+- fd 3 closed at exec;
+- nothing of the build account's left running;
+- an ACL's write and a group's write each `tampered`.
+
+Its first passing run (job 143081816955, on `macos-15`) answered §14's unprobed points:
+- the ad-hoc re-signed Node, with the hardened runtime and library validation on, runs, and
+  Claude Code from its lock runs on it (`2.1.309 (Claude Code)`);
+- libuv's fd 3 closes at exec on macOS too, so the runner's check passes there;
+- CI's macOS machine runs with SIP off (`csrutil status`: disabled), so the install there is
+  `unprotected`, as it should be. `proven` on a Mac with SIP on is the founder's install to
+  show.
+
+**The founder's first install (the `live:` check), exactly:**
+1. Once a release is published (Founder ask 3, then the release workflow on the founder's go),
+   download `tinyassets-install` from the release page.
+2. In Terminal: `cd ~/Downloads && sudo sh tinyassets-install`, with the Mac's admin password.
+   It ends by printing the helper's key.
+3. If macOS shows "Background Items Added", leave TinyAssets' item on in System Settings >
+   General > Login Items & Extensions. Turned off, the helper doesn't run, and the computer
+   takes no ruled run.
+4. The one Gatekeeper step, only if a prompt appears (not expected, since `sh` opens no
+   download): System Settings > Privacy & Security > Open Anyway, then the admin password.
+   Leave Gatekeeper on.
+5. `cat /var/db/tinyassets/helper.fingerprint` shows the key the installer printed. Open the
+   TinyAssets app and pair: approve only if the approval page's key is the same.
+6. Send back what `sudo launchctl print system/io.tinyassets.helper | head -20` says, the
+   window's install line, and every prompt macOS showed.
+
+**Owed:**
+- [ ] `live:` the founder's first install on their Mac, by the steps above. It checks what CI
+  can't see:
+  - Background Task Management's notice, and any approval a legacy daemon needs;
+  - macOS 26's background-task prompt, and Gatekeeper on `sh`;
+  - SIP on, so `proven`;
+  - as the user, `lldb -p <runner pid>` refused;
+  - the runner's start, and the first hooked run;
+  - the helper's own network (Node's, not the Mac's system proxy settings: `runner/helped.ts`)
+    reaching the doors.
+- [ ] The signed path, `untangle/device-install-macos-signed`, once Founder ask 1's
+  certificates are stored. It brings:
+  - a notarized `.pkg`;
+  - `SMAppService`, its plist in the signed bundle;
+  - the client checked by Team ID (`LOCAL_PEERTOKEN`);
+  - the app and runtime signed with Developer ID;
+  - the manifest's signing kind for each macOS file, `developer-id` or `ad-hoc`, with only a
+    dev build accepting `ad-hoc` (§14's plan 3).
+- [ ] Found here, from before: the app reads the helper's `status` every 2 seconds for the
+  link's state (`app/store.ts` `HelperLink`), and each `status` runs the whole proof: the
+  runtime's ~100 MB hashed, the tree walked, and on macOS five commands. The link's state and
+  the install's want their own pace, a design of its own (Fact 14):
+  `untangle/device-helper-status`.
 
 ## Founder asks (each the founder's: spending, signing identities, outward acts; Fact 4)
 
@@ -840,6 +999,17 @@ updates are its second, `untangle/device-release-updates`, which ticks it.
 - [X1] XNU, `bsd/kern/uipc_usrreq.c` `unp_connect`:
   https://github.com/apple-oss-distributions/xnu/blob/main/bsd/kern/uipc_usrreq.c (read
   2026-11-30)
+- [A9] Apple, "Creating Launch Daemons and Agents":
+  https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/CreatingLaunchdJobs.html
+  (read 2026-12-01)
+- [A10] launchd.plist(5): https://keith.github.io/xcode-man-pages/launchd.plist.5.html (read
+  2026-12-01)
+- [A11] launchctl(1): https://keith.github.io/xcode-man-pages/launchctl.1.html (read 2026-12-01)
+- [A12] pkgbuild(1): https://keith.github.io/xcode-man-pages/pkgbuild.1.html (read 2026-12-01)
+- [A13] codesign(1): https://keith.github.io/xcode-man-pages/codesign.1.html (read 2026-12-01)
+- [G6] Apple Platform Security, "Gatekeeper and runtime protection in macOS":
+  https://support.apple.com/guide/security/gatekeeper-and-runtime-protection-sec5599b66df/web
+  (read 2026-12-01)
 - [W1] Microsoft, `ALLUSERS`: https://learn.microsoft.com/en-us/windows/win32/msi/allusers
   (read 2026-11-30)
 - [W2] Microsoft, single package authoring:
