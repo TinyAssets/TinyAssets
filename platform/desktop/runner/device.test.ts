@@ -8,7 +8,7 @@
  * link when the capacity is set; an engine not installed refused loudly; the forwarder's
  * refusals; and the layout under the data folder's real path.
  */
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync,
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync,
          rmSync, symlinkSync, watch, writeFileSync } from "node:fs";
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import { tmpdir } from "node:os";
@@ -38,6 +38,7 @@ import { engineHome, policyTier } from "./signins.ts";
 import { dataFolder, deviceLayout, type DeviceLayout, deviceSystem } from "./layout.ts";
 import { type Call, KEY_STAND_IN, relayedFetch, type Up } from "./relay.ts";
 import { deviceCall } from "../helper/helper.ts";
+import { stagingFolder } from "../install/release.ts";
 import { NODE_RELEASE, nodeTarball, nodeTarballs } from "../install/runtime.ts";
 
 const KEY = `ta_key_${"a".repeat(16)}_${"k".repeat(43)}`;
@@ -1039,5 +1040,19 @@ describe("the protected install's own Node, where the desktop has none", () => {
     expect(nodeTarballs("https://nodes.example")).toEqual(Object.fromEntries(
       Object.entries(NODE_RELEASE.sha256).map(([arch, sha256]) =>
         [arch, { url: `https://nodes.example/${nodeTarball(arch)}`, sha256 }])));
+  });
+
+  it("and the release it comes with are staged only under a folder root alone writes, never " +
+     "one another may", () => {
+    // The system's temporary folder: writable by every user (or a user's own), so unfit. The
+    // root trials show a release staged, used and gone under the helper's own state
+    // (`test/root-trials.ts`).
+    const parent = join(mkdtempSync(join(tmpdir(), "ta-staging-unfit-")), "fetch");
+    try {
+      expect(() => stagingFolder(parent)).toThrow(/staged only where root alone writes/);
+      expect(readdirSync(parent)).toEqual([]);
+    } finally {
+      rmSync(join(parent, ".."), { recursive: true, force: true });
+    }
   });
 });

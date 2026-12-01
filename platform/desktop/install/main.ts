@@ -19,7 +19,7 @@
  * checked against the manifest too. The user it registers is the one who asked (`SUDO_UID`), or
  * `--uid`.
  */
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import {
@@ -30,8 +30,10 @@ import { served } from "../../sources/src/served.ts";
 import { helperIdentity, publicKeyOf } from "../helper/identity.ts";
 import { askedBy, carried } from "./env.ts";
 import { install } from "./install.ts";
-import { fileDigest, INSTALL_ROOT, unfitChain } from "./proof.ts";
-import { fetchRelease, installedVersion, lockFiles, trustedKey } from "./release.ts";
+import { fileDigest, INSTALL_ROOT } from "./proof.ts";
+import {
+  fetchRelease, installedVersion, lockFiles, stagingFolder, trustedKey,
+} from "./release.ts";
 
 /** The release key this installer was built with (SPKI PEM), or null for none (`build/`). */
 declare const TA_RELEASE_KEY: string | null;
@@ -68,13 +70,12 @@ if (base === undefined || node === undefined || tarball === undefined) {
 const root = INSTALL_ROOT.linux;
 // The release's files staged under the helper's own state, which root alone writes, never
 // `TMPDIR`, and gone once the install is done or fails.
-mkdirSync(HELPER_STATE, { recursive: true, mode: 0o755 });
-const unfit = unfitChain(HELPER_STATE, 0);
-if (unfit !== null) {
-  fail(`the release is staged only where root alone writes: ${unfit}`);
+let staging = "";
+try {
+  staging = stagingFolder(HELPER_STATE);
+} catch (error) {
+  fail(error instanceof Error ? error.message : String(error));
 }
-const staging = mkdtempSync(join(HELPER_STATE, "release-"));
-chmodSync(staging, 0o700);
 try {
   const staged = await fetchRelease({ base: base!, key: trustedKey(root, TA_RELEASE_KEY),
                                       installed: installedVersion(root), staging });

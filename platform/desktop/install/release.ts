@@ -22,10 +22,13 @@
  * release can't be served again.
  */
 import { createPublicKey, type KeyObject, sign, verify } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync }
+  from "node:fs";
 import { join } from "node:path";
 
 import { sha256Hex } from "../../contract/src/digest.ts";
+
+import { unfitChain } from "./proof.ts";
 
 /** The manifest, its signature, and the fresh-download installer, by their names. */
 export const RELEASE_JSON = "release.json";
@@ -182,6 +185,23 @@ export function installedVersion(root: string): number | null {
   }
   const { version } = JSON.parse(readFileSync(kept, "utf8")) as { version: unknown };
   return Number.isSafeInteger(version) ? version as number : null;
+}
+
+/**
+ * A folder of root's alone, new and empty, under `parent` (the helper's state): where a
+ * release's files are staged. Never `TMPDIR`, which `sudo -E` leaves the user's, who could swap
+ * a file between its check and its use: so `parent` and every folder above it must be root's
+ * and writable by no one else (`unfitChain`), or nothing is made.
+ */
+export function stagingFolder(parent: string): string {
+  mkdirSync(parent, { recursive: true, mode: 0o755 });
+  const unfit = unfitChain(parent, 0);
+  if (unfit !== null) {
+    throw new Error(`the release is staged only where root alone writes: ${unfit}`);
+  }
+  const staging = mkdtempSync(join(parent, "release-"));
+  chmodSync(staging, 0o700);
+  return staging;
 }
 
 /** A release fetched and checked: its manifest's bytes and signature, and its files' folder. */
