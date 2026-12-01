@@ -533,15 +533,16 @@ describe("on a computer with a keychain", () => {
     const { device_key: key } = keptDevice();
     assert.match(key, /^ta_key_[0-9a-f]{16}_/);
     assert.equal(filesBut(kept, device).some((text) => text.includes(key)), false);
-    // The owner's app sees it on now: its socket open and attached.
-    await devicesScreen();
-    await pairedList().locator("li", { hasText: NAME }).getByText("on now").waitFor();
-    await pairedList().locator("li", { hasText: NAME })
-      .getByText("Its protected copy of TinyAssets isn't installed").waitFor();
     // Its runner, the built bundle in the app's utility process, answered the attach's check
     // with its report, through the app's own network, and the doors took it.
     await hear(/answered its check \d+/, 30_000);
     assert.equal(said.includes("could not start"), false);
+    // The owner's app, opened once the report is in (its list is drawn when opened, and no
+    // report redraws it), sees it on now, its socket open and attached, and what it reported.
+    await devicesScreen();
+    await pairedList().locator("li", { hasText: NAME }).getByText("on now").waitFor();
+    await pairedList().locator("li", { hasText: NAME })
+      .getByText("Its protected copy of TinyAssets isn't installed").waitFor();
   });
 
   test("the app opens paired at its next start, from its kept key alone", async () => {
