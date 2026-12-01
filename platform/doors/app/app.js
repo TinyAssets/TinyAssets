@@ -1222,19 +1222,6 @@ async function keys(arg = null) {
 const SYSTEMS = Object.freeze({ macos: w`macOS`, windows: w`Windows`, linux: w`Linux` });
 
 /**
- * The owner's paired computers and the pairings waiting for an answer. A pairing is the
- * desktop app's, and its code is shown here beside what it named itself, so the owner pairs
- * only the computer in front of them (RFC 8628 §5.4). `arg` is the code the desktop app's link
- * carries, which picks its pairing out.
- */
-/**
- * Where a computer's protected copy keeps its key's fingerprint, which only root writes there
- * (`contract/src/device.ts` `HELPER_FINGERPRINT`, which this page can't import; the app's
- * end-to-end test holds the two the same).
- */
-const HELPER_FINGERPRINT_FILE = "/var/lib/tinyassets/helper.fingerprint";
-
-/**
  * Why a computer holds none of your rules, by where its protected install stands (the device's
  * report, `InstallState`): only a proven protected copy holds them.
  */
@@ -1244,6 +1231,12 @@ const INSTALL_SAID = Object.freeze({
   unprotected: w`It lets any program of its user's reach into TinyAssets' runner (ptrace scope 0).`,
 });
 
+/**
+ * The owner's paired computers and the pairings waiting for an answer. A pairing is the
+ * desktop app's, and its code is shown here beside what it named itself, so the owner pairs
+ * only the computer in front of them (RFC 8628 §5.4). `arg` is the code the desktop app's link
+ * carries, which picks its pairing out.
+ */
 async function devices(arg = null) {
   const turn = turnOf("devices", arg);
   const { devices: paired, pairings } = await call("devices");
@@ -1264,13 +1257,18 @@ async function devices(arg = null) {
              h("small", {}, w`asked ${when(p.created_at)}`), w` `,
              // A pairing asked as a protected copy, by its key's fingerprint, which the owner
              // matches on that computer: any program there could ask with a key of its own
-             // (`device-root-install.md` §12).
+             // (`device-root-install.md` §12). Where that computer keeps it in a root-owned
+             // file is the owner's to say, by its system; a system with none says so.
              p.fingerprint === null ? null : h("p", {}, [
                w`It asks as its protected copy of TinyAssets, with the key `,
                h("code", {}, p.fingerprint),
-               w`. Pair it only if that computer shows the same key: in its TinyAssets window, `,
-               w`or in `, h("code", {}, HELPER_FINGERPRINT_FILE),
-               w` there, a file only its administrator can write.`,
+               p.fingerprint_file === null
+                 ? [w`. Pair it only if that computer shows the same key in its TinyAssets `,
+                    w`window. TinyAssets keeps it in no file only its administrator can write `,
+                    w`on ${SYSTEMS[p.os] ?? p.os}, so that window is the one place to read it.`]
+                 : [w`. Pair it only if that computer shows the same key: in its TinyAssets `,
+                    w`window, or in `, h("code", {}, p.fingerprint_file),
+                    w` there, a file only its administrator can write.`],
                p.replaces === null ? null : [w` It replaces ${p.replaces}, whose key a program `,
                  w`on that computer could have copied; that key stops working when you pair `,
                  w`this.`]]),

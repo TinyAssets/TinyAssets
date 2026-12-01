@@ -25,7 +25,7 @@
 import {
   type AttachedFrame, type CancelFrame, claimMessage, DEVICE_CLOSE, DEVICE_OSES,
   DEVICE_SHAPE_HEADERS, DEVICE_SOCKET_URL, type DeviceCloseKind, type DeviceReport, HELPER_KEY,
-  helperFingerprint, helperSigned, type InstallState, reportMessage,
+  helperFingerprint, helperFingerprintFile, helperSigned, type InstallState, reportMessage,
   type LaunchFrame, LINK_PING,
   LINK_PING_S, LINK_PRESENT_S, LINK_VERSION, newUserCode, PAIR_INTERVAL_S, PAIR_S, PAIR_STATES,
   shownUserCode, type SigninCheckFrame, SLOW_DOWN_S, userCodeOf,
@@ -92,6 +92,11 @@ export interface Pairing {
    * against the one that computer shows before approving it; null when no helper asked it.
    */
   readonly fingerprint: string | null;
+  /**
+   * The root-owned file that computer shows the fingerprint in (`helperFingerprintFile`, by its
+   * `os`); null when no helper asked it, or its system has no such file.
+   */
+  readonly fingerprint_file: string | null;
   /** The name of the device its claim replaces, revoked then; null for none. */
   readonly replaces: string | null;
 }
@@ -212,6 +217,8 @@ export class Devices {
                        expires_at: row.expires_at,
                        fingerprint: row.helper_key === null ? null
                          : helperFingerprint(row.helper_key),
+                       fingerprint_file: row.helper_key === null ? null
+                         : helperFingerprintFile(row.os),
                        replaces: row.replaces === null ? null : this.named(row.replaces) }));
   }
 

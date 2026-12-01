@@ -13,7 +13,7 @@ import { AGENTS_DIR } from "../../contract/src/paths";
 import { served } from "../../sources/src/served";
 import { RUNS_CEILING } from "../../contract/src/control";
 import {
-  claimMessage, DEVICE_CLOSE, helperFingerprint, reportMessage,
+  claimMessage, DEVICE_CLOSE, HELPER_FINGERPRINT, helperFingerprint, reportMessage,
 } from "../../contract/src/device";
 import { sha256Hex } from "../../contract/src/digest";
 import { randomHex } from "../../contract/src/ids";
@@ -513,7 +513,8 @@ describe("the protected install's helper, the one word for a device's install (Â
     const r = await gated();
     const held = await helper();
     const { asked, pairings, code } = await helperPairing(r, held);
-    expect(pairings).toMatchObject([{ fingerprint: helperFingerprint(held.key), replaces: null }]);
+    expect(pairings).toMatchObject([{ fingerprint: helperFingerprint(held.key),
+                                      fingerprint_file: HELPER_FINGERPRINT, replaces: null }]);
     expect(asked.device_code).toContain(".");
     const key = randomHex(8);
     const other = await helper();
@@ -529,6 +530,21 @@ describe("the protected install's helper, the one word for a device's install (Â
     expect(await r.stub.devicePairClaim({ code, key_id: key,
                                           proof: await held.sign(claimMessage(code)) }))
       .toEqual({ state: "paired", device_id: key, name: "Desk" });
+  });
+
+  it("names where a helper's computer shows its fingerprint by its system, and none where its " +
+     "system keeps none", async () => {
+    const r = await gated();
+    const held = await helper();
+    for (const os of ["linux", "macos", "windows"]) {
+      await r.stub.devicePair(r.bind(), { name: os, os, helper_key: held.key });
+    }
+    await r.stub.devicePair(r.bind(), { name: "app", os: "linux" });
+    const { pairings } = await r.stub.deviceList(r.bind());
+    expect(Object.fromEntries(pairings.map((p) => [p.name, [p.fingerprint, p.fingerprint_file]])))
+      .toEqual({ linux: [helperFingerprint(held.key), HELPER_FINGERPRINT],
+                 macos: [helperFingerprint(held.key), null],
+                 windows: [helperFingerprint(held.key), null], app: [null, null] });
   });
 
   it("revokes the device a helper's claim replaces, at the claim: its row gone, its socket " +

@@ -20,7 +20,9 @@ import { chromium } from "playwright";
 import { installed } from "../../ci/deps.ts";
 import { EGRESS_HOST, EGRESS_ORIGIN } from "../../contract/src/egress.ts";
 import { CANARY_ONLY, MAINTENANCE } from "../../contract/src/control.ts";
-import { claimMessage, HELPER_FINGERPRINT, helperFingerprint } from "../../contract/src/device.ts";
+import {
+  claimMessage, helperFingerprint, helperFingerprintFile,
+} from "../../contract/src/device.ts";
 import { heldTokenHash } from "../../contract/src/routing-mac.ts";
 import { HOST, ORIGIN, waitingPage } from "../../contract/src/identity.ts";
 import { unportable } from "../../contract/src/paths.ts";
@@ -987,14 +989,29 @@ test("a protected copy's pairing says so and what it replaces, and its claim rem
                                              helper_key: helperKey, replaces: old.device_id });
   assert.equal(asked.status, 200, JSON.stringify(asked.body));
   const row = await approve(asked.body);
-  // Its key's fingerprint to match on that computer, never "this is its protected copy".
+  // Its key's fingerprint to match on that computer, never "this is its protected copy", and
+  // the file it is in there as the owner names it for that system: the page keeps no copy.
   const shown = await row.innerText();
   assert.ok(shown.includes(`It asks as its protected copy of TinyAssets, with the key ${
     helperFingerprint(helperKey)}. Pair it only if that computer shows the same key: in its ${
-    ""}TinyAssets window, or in ${HELPER_FINGERPRINT} there, a file only its administrator can ${
-    ""}write. It replaces Laptop, whose key a program on that computer could have copied; that ${
-    ""}key stops working when you pair this.`), shown);
+    ""}TinyAssets window, or in ${helperFingerprintFile("linux")} there, a file only its ${
+    ""}administrator can write. It replaces Laptop, whose key a program on that computer could ${
+    ""}have copied; that key stops working when you pair this.`), shown);
   assert.doesNotMatch(shown, /This is its protected copy/);
+  // A system with no such file: its window is the one place, and no file is named.
+  const elsewhere = await bare("devices/pair", { name: "Studio", os: "macos",
+                                                 helper_key: helperKey });
+  assert.equal(elsewhere.status, 200, JSON.stringify(elsewhere.body));
+  const mac = await approve(elsewhere.body);
+  const macShown = await mac.innerText();
+  assert.equal(helperFingerprintFile("macos"), null);
+  assert.ok(macShown.includes(`with the key ${helperFingerprint(helperKey)}. Pair it only if ${
+    ""}that computer shows the same key in its TinyAssets window. TinyAssets keeps it in no ${
+    ""}file only its administrator can write on macOS, so that window is the one place to ${
+    ""}read it.`), macShown);
+  assert.doesNotMatch(macShown, /helper\.fingerprint|\/var\//);
+  await mac.getByRole("button", { name: "Not mine" }).click();
+  await page.locator(".message.good", { hasText: "Refused Studio." }).waitFor();
   await row.getByRole("button", { name: "Pair it" }).click();
   await page.locator(".message.good", { hasText: "Paired Laptop." }).waitFor();
   const proof = sign(null, Buffer.from(claimMessage(heldTokenHash(asked.body.device_code))),

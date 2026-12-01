@@ -487,7 +487,11 @@ can't tell it from the helper's (§7 said the helper *signs* the report).
     and 0644. The state folder is now 0755 so anyone can read it; each user's device key stays
     in its own 0700 folder (`users/<uid>`), and `identity.pem` stays 0600.
 
-  The window names the file, and the approval row names both.
+  The window names the file, and the approval row names both. Which file is the owner's to
+  say, by the pairing's system (`helperFingerprintFile`, a pairing's `fingerprint_file`), so
+  the page keeps no copy of it (round 2, review 6123717304). Only Linux has a helper yet, so a
+  helper pairing from another system names none, and its row says that computer's window is the
+  one place to read the key.
 - **The limit that remains.** The window is the app's, so a tampered copy of the app can show a
   false fingerprint there until §13's signed releases. The installer's output and the root
   file can't be forged by the user's processes: the window says to read the file too. A forged
