@@ -92,8 +92,8 @@ const LINK = Object.freeze({
  * proven protected copy holds them (`device-root-install.md` §9).
  */
 const UNPROTECTED = Object.freeze({
-  missing: "it has no protected copy of TinyAssets, which an administrator's password " +
-    "installs once.",
+  missing: "it has no protected copy of TinyAssets, which installs once from TinyAssets' " +
+    "signed release, with an administrator's password.",
   tampered: "TinyAssets' protected copy here was changed after it was installed. Install it " +
     "again.",
   unprotected: "this computer lets any of your programs reach into TinyAssets' runner " +
@@ -153,7 +153,11 @@ function computer({ device }, signedIn) {
                  UNPROTECTED[device.install] ?? UNPROTECTED.missing} So your runs go to your ` +
                "sandbox."),
            device.installable
-             ? act("Install the protected copy", () => window.tinyassets.install()) : null],
+             ? [act("Install the protected copy", () => window.tinyassets.install()),
+                h("p", { class: "muted" }, "This opens TinyAssets' release page in your " +
+                  "browser. Download tinyassets-install there and run it with sudo: it " +
+                  "installs from TinyAssets' signed release, never from this app's own files.")]
+             : null],
       device.kept ? null : h("p", { class: "muted" }, "Your keychain has not kept this " +
         "pairing yet, so quitting the app now would unpair this computer."),
       !signedIn ? h("p", { class: "muted" }, "To unpair it, sign in, or remove it in " +

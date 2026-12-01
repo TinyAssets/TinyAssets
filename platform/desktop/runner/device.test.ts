@@ -38,7 +38,8 @@ import { engineHome, policyTier } from "./signins.ts";
 import { dataFolder, deviceLayout, type DeviceLayout, deviceSystem } from "./layout.ts";
 import { type Call, KEY_STAND_IN, relayedFetch, type Up } from "./relay.ts";
 import { deviceCall } from "../helper/helper.ts";
-import { NODE_RELEASE, nodeTarball, pinnedBytes, withFetchedNode } from "../install/runtime.ts";
+import { stagingFolder } from "../install/release.ts";
+import { NODE_RELEASE, nodeTarball, nodeTarballs } from "../install/runtime.ts";
 
 const KEY = `ta_key_${"a".repeat(16)}_${"k".repeat(43)}`;
 /** The hook program the runner carries, built as its bundle builds it. */
@@ -1033,26 +1034,23 @@ describe("the device's own calls, as the protected install's helper reads them",
 });
 
 describe("the protected install's own Node, where the desktop has none", () => {
-  it("is the release pinned for this machine, refused by any other digest", () => {
+  it("is the release pinned for each system, as a release's manifest names it", () => {
     expect(nodeTarball("x64")).toBe(`node-${NODE_RELEASE.version}-linux-x64.tar.xz`);
     expect(() => nodeTarball("ia32")).toThrow(/no Node release is pinned for ia32/);
-    expect(() => pinnedBytes(new TextEncoder().encode("not node"), "x64"))
-      .toThrow(/is not the Node release pinned here/);
+    expect(nodeTarballs("https://nodes.example").x64).toEqual({
+      url: "https://nodes.example/node-v22.23.5-linux-x64.tar.xz", size: 31_062_912,
+      sha256: "cdeb8670a0c81f51b4dc4ac61919f9b1ad917b304bf8221eb939570663d240f8" });
   });
 
-  it("is fetched only under a folder root alone writes, never one another may", async () => {
+  it("and the release it comes with are staged only under a folder root alone writes, never " +
+     "one another may", () => {
     // The system's temporary folder: writable by every user (or a user's own), so unfit. The
-    // root trials show it made, used and gone under a fit one (`test/root-trials.ts`).
-    const parent = join(mkdtempSync(join(tmpdir(), "ta-node-unfit-")), "fetch");
-    let asked = false;
-    const get = () => {
-      asked = true;
-      return Promise.resolve(new Response("not node"));
-    };
+    // root trials show a release staged, used and gone under the helper's own state
+    // (`test/root-trials.ts`).
+    const parent = join(mkdtempSync(join(tmpdir(), "ta-staging-unfit-")), "fetch");
     try {
-      await expect(withFetchedNode(parent, () => "used", get))
-        .rejects.toThrow(/fetched only where root alone writes/);
-      expect([asked, readdirSync(parent)]).toEqual([false, []]);
+      expect(() => stagingFolder(parent)).toThrow(/staged only where root alone writes/);
+      expect(readdirSync(parent)).toEqual([]);
     } finally {
       rmSync(join(parent, ".."), { recursive: true, force: true });
     }

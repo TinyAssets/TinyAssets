@@ -298,7 +298,8 @@ device holds.
 
 ## Slice 1, as built (Linux)
 
-- **The install** (`platform/desktop/install/`). `/opt/tinyassets` holds:
+- **The install** (`platform/desktop/install/`; §13 replaced where it installs from: the
+  `--runtime`, `installer.sh` and `pkexec` routes below are gone). `/opt/tinyassets` holds:
   - its Node (`runtime/node`): the official release pinned by SHA-256 in `install/runtime.ts`,
     fetched from nodejs.org and checked, so a desktop with no Node of its own installs too.
     It is fetched under root's own folder (the helper's state, never `TMPDIR`) and unpacked
@@ -559,8 +560,115 @@ macOS dev path, and needs no repo hosting.
   the `production` environment, with its public half committed beside the installer. This is
   a founder ask: making it is free, but it is a secret, so the founder makes and stores it
   (Fact 4). If it is lost, the next release ships a new public key inside a fresh-download
-  installer.
+  installer: the owner runs it, it installs under the key it carries, says the key changes
+  with both keys' fingerprints, and the install holds the new key from then on. The helper's
+  own updates never take a key a download carries ("§13, as built").
 - **Size:** its own PR (`untangle/device-release-manifest`), after §12's.
+
+**§13, research before building** (2026-12-01):
+- **Where a release's files come from:** `releases/download/<tag>/<file>` answers 302 to
+  `release-assets.githubusercontent.com`, and `releases/latest/download/<file>` answers 302 to
+  the tagged URL (probed on a public repository's release). No trust rests on those hosts:
+  every file is checked by its digest, and the manifest by its signature. A GitHub Release holds
+  files by name alone, with no folders, so a release names each engine's lock
+  `lock-<id>.package.json` and `lock-<id>.package-lock.json`.
+- **A lock's scripts, never as root:** `unshare --pid --fork --kill-child --mount-proc` then
+  `setpriv --reuid --regid --clear-groups --no-new-privs` ran `npm install` with a postinstall
+  as an unprivileged uid, and a `setsid sleep` the script left behind ended with the
+  namespace; without the namespace it survived. Both tools are util-linux's (Debian bookworm's
+  `util-linux` holds both). The account is a system account of its own, `tinyassets-build`
+  (`useradd --system`: Debian's `passwd`, Fedora's `shadow-utils`, Arch's `shadow`), not a bare
+  uid, which a systemd dynamic user could also be given and so write that service's files. npm
+  runs as that account even with no passwd entry, but the account makes that moot. A proxy's
+  certificates root may read and the account may not (one under root's home) are copied into
+  the account's npm home for it.
+- **The key's making:** the founder's ask uses Node (`node:crypto`), so no `openssl` (macOS's
+  LibreSSL) question is left.
+
+**§13, as built (the release manifest and the fresh-download installer; the helper's
+verified updates are the next PR):**
+- **What a first download trusts, plainly:** `tinyassets-install` as downloaded over TLS from
+  GitHub's release page, and what it carries: the SHA-256 of each system's Node tarball and of
+  `installer.mjs`, which carries the release key built into it. Nothing else is trusted: not
+  this app's files, not the user's environment. The release page's notes list every file's
+  SHA-256, the installer's first. That catches a download corrupted on its way, not a release
+  someone changed: whoever could change a release's files could change its notes too, and
+  nothing signs `tinyassets-install` itself. No other channel for its digest is in this PR.
+- **The release** (`install/release.ts`, `install/build-release.mjs`, `install/
+  sign-release.mjs`, the founder's ask): a manifest (`release.json`: `format`, a whole rising
+  `version`, each file's size and SHA-256, each system's Node tarball URL and SHA-256, and
+  `next_key`), its Ed25519 signature over the exact bytes (`release.json.sig`), the bundles,
+  the engines' locks, `tinyassets-install` and `SHA256SUMS`. The builder builds the bundles,
+  with the committed public half built into the installer, and writes the manifest, holding no
+  secret. The signer signs the manifest the builder wrote, building nothing, and fails, signing
+  nothing, when `TA_RELEASE_SIGNING_KEY` is absent or empty, when its public half is not
+  `release-signing.pub.pem`, or when the signature does not verify against it.
+- **The installer** (`install/tinyassets-install.sh`, filled in for each release by
+  `build-release.mjs`; `install/main.ts`): every command it runs, the installer's Node among
+  them, runs on a clean environment. It fetches only under root's own state, never `TMPDIR`,
+  by curl alone (wget can bound neither a file's size nor every redirect's scheme), over HTTPS
+  alone, redirects too, each fetch bounded by ten minutes and by the file's size it carries
+  (curl's `--max-filesize`, and, on any curl, the file size limit `ulimit -f` within a block),
+  and checks Node's tarball and the installer by their size, then their SHA-256. The
+  installer checks the manifest's signature against the key built into it, refuses a manifest
+  that names another release than the tag it was fetched from (`desktop-v<N>`, which
+  `tinyassets-install` carries) and a release older than the one installed, fetches and checks
+  each file, and installs only those. `installer.sh`, `--runtime` and the app's `pkexec`
+  install from its own files are gone. The app's Install button opens the release page and
+  says why.
+- **Which key checks a release** (round 1 of its review):
+  - **A fresh download**, which the owner runs as root, checks by the key built into its
+    installer, whatever the install holds (`installerKey`). The download is the root of trust
+    already: run as root, it could change the install anyway. So a new key, after one is lost,
+    reaches every computer by its owner's next fresh download. When it differs from the
+    install's `keys/release.pub`, the installer says the key is changing, with both keys'
+    fingerprints, and the new key replaces it in the same rename as the install's files.
+  - **The helper's own updates (§13's next PR)** trust only the install's `keys/release.pub`,
+    which only root writes, and the `next_key` a release they trust names; never a key a
+    download carries (`installedKey`). By that key, once a release has moved the install on, a
+    manifest the old key signed is refused.
+  - **Either way:** a release naming `next_key` moves the install to that key the moment it is
+    installed, in the same swap as its files, and a release older than the one installed is
+    refused, so neither an old release nor the one that rotated the key can be served again.
+- **The workflow** (`platform-desktop-release.yml`): dispatched by hand from `main` only.
+  Publishing is outward-facing, so nothing else runs it, and no pull request publishes: the
+  root trials build and sign with throwaway keys and serve the release from the machine
+  itself. It is two jobs on two runners, so nothing the build ran, no process left behind and
+  no checkout file rewritten, is anywhere near the key:
+  - **`build`**, with no secret and no environment, pins every action by SHA, keeps no token
+    in its checkout and installs with `--ignore-scripts` (as `desktop-chat-release.yml`),
+    builds the release's files by esbuild (`build-release.mjs`), and uploads them as the
+    run's artifact. Its output is trusted for that release's content: the signature covers
+    what it built, as it built it.
+  - **`sign`** (`needs: build`), the only job in `production` and the only one the key
+    reaches, checks out keeping no token and installs nothing: the signer loads only `node:`
+    modules and the repository's own signing code, TypeScript Node 22 runs as it is (its type
+    stripping), no esbuild and no build (`sign-release.mjs`). It downloads the built files,
+    checks each against `release.json`'s size and SHA-256 and the manifest's version against
+    the dispatch's, signs, and publishes once the version is above every `desktop-v` release.
+  - The builder takes the version as given and refuses any but a whole number in digits
+    (`^[1-9][0-9]*$`), as the tag spells it. `ci/guards/release-signing.test.ts` holds the
+    signing step unskippable, the key and `production` the signing job's alone, that job free
+    of any install, the signer's imports free of esbuild and the build, every job's pins,
+    checkouts and installs, and the workflow the only signer and publisher.
+- **Every fetch is bounded:** the manifest and its signature by small fixed sizes (1 MiB,
+  1 KiB), each file by the size the signed manifest gives it, cut off as soon as the body
+  passes it, and each by a deadline (`RELEASE_FETCH_MS`), all failing loudly.
+- **The network's certificates for the build account:** only the PEM `CERTIFICATE` blocks of
+  the file `NODE_EXTRA_CA_CERTS` or `SSL_CERT_FILE` names, which under `sudo -E` the user
+  names: never a file in the helper's state, never anything but a regular file, and none at
+  all fails loudly (`certificatesOf`). The file is opened once, and its kind (`fstat`), where
+  its open led (`/proc/self/fd`) and its bytes are all of that descriptor, so a path swapped
+  between a check and the read (a folder above it made a link into the state) changes
+  nothing.
+- **Trials, with throwaway keys:** a release one of whose files changed after its signing
+  installs nothing; release 1 installs under a `sudo -E` environment (`NODE_OPTIONS`,
+  `TAR_OPTIONS`, `XZ_DEFAULTS`, the user's `TMPDIR`) with none of it running; release 2, naming
+  the next key, moves the install to it; by the install's own key, the old key's release 3 is
+  then refused and a release the new key signed verifies; the owner's fresh download of
+  release 5, carrying a third key, installs under it, saying the key changes, and release 1's
+  installer, older, is refused; a lock's scripts run as the build account, and what they start
+  ends with them.
 
 ### 14. Slice 2 (macOS): a dev path the founder can install now, then the signed path
 
@@ -662,6 +770,10 @@ system.
   updates, in place of installing from the user's app copy (§13):
   `untangle/device-release-manifest`.
 
+The line above is two PRs: `untangle/device-release-manifest` itself builds the manifest, the
+fresh-download installer and the release workflow ("§13, as built"); the helper's verified
+updates are its second, `untangle/device-release-updates`, which ticks it.
+
 ## Founder asks (each the founder's: spending, signing identities, outward acts; Fact 4)
 
 1. **macOS (no spending; membership active):** create a Developer ID Application certificate
@@ -676,7 +788,12 @@ system.
 3. **Linux and macOS's dev path (no spending):** make one Ed25519 release-signing key and store
    it as `TA_RELEASE_SIGNING_KEY` in the `production` environment, with its public half
    committed beside the installer (§13). The key is a secret, so making and storing it is the
-   founder's. A signed package repository is not needed.
+   founder's. A signed package repository is not needed. Exactly as sent to the founder: the
+   Node one-liner writes `ta-release-signing.pem` (PKCS8, 0600) and `release-signing.pub.pem`
+   (SPKI); `gh secret set TA_RELEASE_SIGNING_KEY --env production --repo
+   TinyAssets/TinyAssets < ta-release-signing.pem` stores the private half; the public half is
+   committed at `platform/desktop/install/release-signing.pub.pem`. Until then a dev build's
+   installer installs nothing, and the release workflow fails at its signing step.
 
 ## Sources
 

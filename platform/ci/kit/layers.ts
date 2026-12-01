@@ -138,24 +138,30 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     // The desktop app, run by Electron: its main process and its window's own page. It reaches
     // the doors only over the network, by the contract's public identity, on the link the
     // device's runner holds under the helper too (on Chromium's network here), and the helper
-    // only at its socket.
+    // only at its socket. Of the install, only the release page it opens (`device-root-install.md`
+    // §13): it never installs from its own files.
     name: "the desktop app",
     files: ["platform/desktop/app/**", ...NOT_TESTS],
     may: ["platform/desktop/app/**", "platform/desktop/runner/link.ts",
-          "platform/desktop/helper/paths.ts", ...CONTRACT, ...NOT_TESTS],
+          "platform/desktop/helper/paths.ts", "platform/desktop/install/release.ts", ...CONTRACT,
+          ...NOT_TESTS],
+    names: { "platform/desktop/install/release.ts": ["RELEASES_PAGE"] },
   },
   {
     // The device's protected install and its helper, run as root from the install
     // (`device-root-install.md`): the install's proof, its installer, and the helper that keeps
     // the device key, starts the runner as its user, and holds its link and its pipe (the
     // runner's `link.ts` and `relay.ts`). Of the runner's core, only where an engine's entry
-    // sits in a layout.
+    // sits in a layout. Its release's builder builds the bundles a release carries, by the
+    // desktop's build (§13); its signer, never.
     name: "the device's install and helper",
     files: ["platform/desktop/install/**", "platform/desktop/helper/**", ...NOT_TESTS],
     may: ["platform/desktop/install/**", "platform/desktop/helper/**",
           "platform/desktop/runner/link.ts", "platform/desktop/runner/relay.ts",
-          "platform/sandbox/runner/core/layout.ts", ...CONTRACT, ...SOURCES, ...NOT_TESTS],
-    names: { "platform/sandbox/runner/core/layout.ts": ["engineBin"] },
+          "platform/sandbox/runner/core/layout.ts", "platform/desktop/build/runner.mjs",
+          ...CONTRACT, ...SOURCES, ...NOT_TESTS],
+    names: { "platform/sandbox/runner/core/layout.ts": ["engineBin"],
+             "platform/desktop/build/runner.mjs": ["build"] },
   },
   {
     // The device's runner, in the desktop app's utility process (`desktop/runner/main.ts`):

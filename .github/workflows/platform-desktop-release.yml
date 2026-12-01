@@ -1,0 +1,165 @@
+name: Platform desktop release (manual, founder-approved)
+
+# A signed release of the protected install (docs/decisions/untangle-2026-11/
+# device-root-install.md §13), run by hand from `main` only. Publishing is outward-facing (the
+# release's files are public), so only the founder's dispatch publishes one, and nothing else
+# runs this file: no push, pull request or schedule.
+#
+# Two jobs, two runners, so nothing the build runs is anywhere near the key: no process left
+# behind, and no file of the checkout rewritten, reaches the job that signs.
+#
+#   build - on a runner with no secret and no environment: the platform's pinned tools
+#           installed with no install scripts (`--ignore-scripts`), from SHA-pinned actions,
+#           the checkout keeping no token (`persist-credentials: false`), as
+#           desktop-chat-release.yml; then the release's files (bundles by esbuild, locks,
+#           manifest, installer, `build-release.mjs`), uploaded as this run's artifact. A
+#           version that is not a whole number from 1 (the raw input, which the builder checks)
+#           fails it. What it builds is what the release holds: the signature covers the files
+#           this job built, so this job's output is trusted for that release's content.
+#   sign  - `needs: build`, on a fresh runner, the only job in the main-only `production`
+#           environment, the only one TA_RELEASE_SIGNING_KEY reaches
+#           (platform/ci/guards/environment.test.ts, release-signing.test.ts). It checks out
+#           keeping no token and installs nothing: the signer (`sign-release.mjs`) loads only
+#           `node:` modules and the repository's own signing code, TypeScript that Node 22 runs
+#           as it is (its type stripping), so no dependency is installed or run. It downloads
+#           the built files, checks each against release.json's size and SHA-256, and signs.
+#           The signing step has no `if:` and no `continue-on-error`: with no key, one whose
+#           public half is not the committed one
+#           (platform/desktop/install/release-signing.pub.pem), a file that is not the one
+#           release.json names, or a manifest of another version, it fails and nothing is
+#           published. Then the version is checked above every `desktop-v` release before it,
+#           and the signed files are published as `desktop-v<version>`, the notes listing every
+#           file's SHA-256, the fresh-download installer's first. That list catches a download
+#           corrupted on its way, not a release someone changed: whoever could change a
+#           release's files could change its notes too.
+#
+# The root trials run the same builder and signer on every pull request with a throwaway key,
+# and upload nothing (platform/desktop/test/root-trials.ts).
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'The release number: whole, higher than every desktop-v release before it'
+        required: true
+        type: string
+      next_key:
+        description: 'To rotate the key: the next public key (SPKI PEM, one line, \n for its line breaks); empty for none'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: platform-desktop-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '22'
+
+      # No install scripts (as desktop-chat-release.yml), and no secret on this runner at all.
+      - name: Install the platform's pinned tools (no scripts, no secrets)
+        working-directory: platform
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Build the release
+        working-directory: platform
+        env:
+          VERSION: ${{ inputs.version }}
+          NEXT_KEY: ${{ inputs.next_key }}
+        run: |
+          set -euo pipefail
+          next=()
+          if [ -n "$NEXT_KEY" ]; then
+            printf '%b\n' "$NEXT_KEY" > "$RUNNER_TEMP/next-key.pem"
+            next=(--next-key "$RUNNER_TEMP/next-key.pem")
+          fi
+          node desktop/install/build-release.mjs --version "$VERSION" "${next[@]}" \
+            --out "$RUNNER_TEMP/release"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: desktop-release
+          path: ${{ runner.temp }}/release
+          if-no-files-found: error
+          retention-days: 1
+
+  sign:
+    needs: build
+    environment: production
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      # Node alone: the signer installs and loads no dependency.
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '22'
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: desktop-release
+          path: ${{ runner.temp }}/release
+
+      - name: Sign the release
+        working-directory: platform
+        env:
+          TA_RELEASE_SIGNING_KEY: ${{ secrets.TA_RELEASE_SIGNING_KEY }}
+          VERSION: ${{ inputs.version }}
+        run: node desktop/install/sign-release.mjs --version "$VERSION" --out "$RUNNER_TEMP/release"
+
+      - name: Require a version above every desktop-v release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate \
+            --jq '.[].tag_name' | sed -n 's/^desktop-v\([1-9][0-9]*\)$/\1/p' | sort -n | tail -n 1)
+          if [ -n "$latest" ] && [ "$VERSION" -le "$latest" ]; then
+            echo "release $VERSION is not above desktop-v$latest, so it is not published" >&2
+            exit 1
+          fi
+
+      - name: Publish desktop-v${{ inputs.version }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/release"
+          {
+            echo "TinyAssets' protected install, release $VERSION."
+            echo
+            echo "Download \`tinyassets-install\` and run it with \`sudo sh tinyassets-install\`."
+            echo "Its SHA-256 is the first line below. It catches a download corrupted on its"
+            echo "way, not a release someone changed: whoever could change this release's"
+            echo "files could change this page too."
+            echo
+            echo '```'
+            cat SHA256SUMS
+            echo '```'
+          } > "$RUNNER_TEMP/notes.md"
+          gh release create "desktop-v$VERSION" --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "Desktop protected install $VERSION" \
+            --notes-file "$RUNNER_TEMP/notes.md" ./*
