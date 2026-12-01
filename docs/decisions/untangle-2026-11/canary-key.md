@@ -112,6 +112,10 @@ checks.
 - A widening the platform makes is bounded to its own accounts.
   - `Keys.add` and `Grants.set` took only an owner's live session; they take the platform's
     line too, for the probe mint alone (`probeKeyMint`, the reserved caller's).
+  - The first `widened` (CI, `owner/test/proofs.test.ts`) held a proof to the kind the proof
+    itself claimed: a call with none threw a `TypeError` reading it, and a forged one was
+    refused naming the kind it forged. It now takes the platform's line only where a minted
+    proof says so, and holds anything else to a session, as `proven` did.
 - Revoking a client was two copies' worth of steps.
   - `grantRevoke`'s revoke, end and eviction is `revokeClient`, which the probe mint's retire
     calls too.

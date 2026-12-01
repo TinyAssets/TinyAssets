@@ -132,7 +132,8 @@ export function proven<K extends string>(proof: Proof<K>, kind: K): void {
  * platform's.
  */
 export function widened(proof: LiveSession | PlatformLine): string | null {
-  proven<string>(proof, proof.proved);
+  // The platform's line only where a minted proof says so; anything else is held to a session.
+  proven<string>(proof, isMinted(proof) && proof.proved === "reserved" ? "reserved" : "session");
   return "hash" in proof ? proof.hash : null;
 }
 
