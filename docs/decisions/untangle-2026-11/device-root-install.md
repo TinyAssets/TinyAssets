@@ -856,6 +856,11 @@ Its checks are POSIX's (`ls -ln`, `find -perm`, `wc -c`), which both systems' to
 - **The runner's fd 3 check read Linux's `/proc` and refused elsewhere.** It now asks a shell
   it starts whether `/dev/fd/3` is there, which is the property itself, on both systems. The
   Linux root trials pass with it.
+- **The tree's ACL listing grew with the install:** `ls -leaR` over the engines overflowed
+  `spawnSync`'s buffer on the macOS runner, which the proof rightly took as `tampered`. Only
+  the listing's ACL entries come back now (`awk`, with bash's `pipefail`, so a failed `ls`
+  still fails), so the read is as small as the ACLs, whatever the install's size. Owner, group
+  and mode were already read by the proof's own walk (`lstat`).
 - **The proof's and the installer's `owner` options** had no caller: gone.
 - **The window's `unprotected` words named only Linux's ptrace scope;** they name SIP for a
   Mac.

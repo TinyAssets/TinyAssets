@@ -292,8 +292,12 @@ const MACOS: InstallSystem = {
   signRuntime: (path, entitlements) => ["codesign", "--sign", "-", "--force", "--options",
                                         "runtime", "--entitlements", entitlements, path],
   clearAcls: (dir) => ["chmod", "-R", "-N", dir],
+  // The tree's listing grows with the install, so only its ACL entries come back: `awk`
+  // passes them alone, and bash's `pipefail` (macOS's own bash; its `sh` may be another shell)
+  // keeps a failed `ls` a failure, so the proof says `tampered`.
   aclWriter: (root) => aclWrite(ran(["ls", "-led", ...chain(root)]).out)
-    ?? aclWrite(ran(["ls", "-leaR", root]).out),
+    ?? aclWrite(ran(["/bin/bash", "-c", "set -o pipefail; ls -leaR -- \"$1\" | " +
+                     "awk '/^ *[0-9]+: /'", "bash", root]).out),
   unprotected: ({ runtime }) => {
     if (!sipHeld(ran(["csrutil", "status"]).out)) {
       return "System Integrity Protection is not wholly on, so a process of the user's could " +
