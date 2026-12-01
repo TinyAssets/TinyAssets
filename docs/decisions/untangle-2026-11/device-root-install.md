@@ -837,11 +837,22 @@ Its checks are POSIX's (`ls -ln`, `find -perm`, `wc -c`), which both systems' to
 - **macOS's CoreFoundation puts `__CF_USER_TEXT_ENCODING` in every process,** `env -i`'s
   too, so the installer's clean-environment check took it for the caller's (the macOS
   trial's first run). The entry's list names it as the system's.
-- **No PID namespace on macOS:** after a lock's scripts, root kills every process of the
-  build account's (`pkill -9 -U`) and waits until `pgrep -U` finds none, as a killed process is
-  listed until it is reaped (ten seconds, a liveness bound). It runs on both systems; on Linux
-  the namespace has already left none. A first try, `kill -0 -1` as the account itself right
-  after `kill -9 -1`, still found one on the macOS runner.
+- **No PID namespace on macOS, and launchd keeps a uid's agents:** after a lock's scripts,
+  root kills every process of the build account's (`pkill -9 -U`), ends the account's
+  `user/<uid>` launchd domain (`launchctl bootout`, `endSession`), and waits until `pgrep -U`
+  finds none, as a killed process is listed until it is reaped (ten seconds, a liveness
+  bound). It runs on both systems; on Linux the namespace has already left none, and there is
+  no domain to end.
+  - **Why the domain is ended, not the check narrowed:** the macOS trial found `distnoted`
+    outliving the kill: launchd starts it, and its like (`cfprefsd`), for any uid that runs
+    processes, and starts it again when killed. Narrowing the check to the build's own
+    descendants can't be honest on macOS: an orphan a script leaves is reparented to launchd,
+    so its descent from the build is lost, and with no PID namespace nothing else marks it. So
+    every process of the account's must go, the agents launchd keeps for it too; the account
+    is the build's alone, so that ends nothing else. `bootout` fails where the account has no
+    domain; `pgrep` says what is left.
+  - A first try, `kill -0 -1` as the account itself right after `kill -9 -1`, still found a
+    process; root's `pgrep` then named it: `distnoted`.
 - **The runner's fd 3 check read Linux's `/proc` and refused elsewhere.** It now asks a shell
   it starts whether `/dev/fd/3` is there, which is the property itself, on both systems. The
   Linux root trials pass with it.

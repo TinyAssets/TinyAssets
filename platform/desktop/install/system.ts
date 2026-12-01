@@ -65,6 +65,13 @@ export interface InstallSystem {
    */
   readonly asAccount: (account: Ids) => { readonly before: readonly string[];
                                           readonly ids: Ids | null };
+  /**
+   * The command ending what the system itself keeps running for an account once it has run
+   * anything, which would start it again if only killed (macOS's launchd starts `distnoted` and
+   * its like for each uid, in its `user/<uid>` domain); null where the system keeps nothing.
+   * It fails when the account has nothing of the kind.
+   */
+  readonly endSession: ((uid: number) => readonly string[]) | null;
   /** Where the open descriptor `fd` of this process leads, as the kernel resolved its open. */
   readonly openedPath: (fd: number) => string;
   /**
@@ -224,6 +231,8 @@ const LINUX: InstallSystem = {
              `--reuid=${account.uid}`, `--regid=${account.gid}`, "--clear-groups",
              "--no-new-privs"],
     ids: null }),
+  // A system account has no login session, and the PID namespace ended all it ran.
+  endSession: null,
   openedPath: (fd) => readlinkSync(`/proc/self/fd/${fd}`),
   signRuntime: null,
   clearAcls: null,
@@ -270,6 +279,7 @@ const MACOS: InstallSystem = {
   // Node's spawn drops to the ids itself, its supplementary groups cleared (libuv's
   // `setgroups(0)`); macOS has no PID namespace, so `sweepBuildAccount` ends what is left.
   asAccount: (account) => ({ before: [], ids: account }),
+  endSession: (uid) => ["launchctl", "bootout", `user/${uid}`],
   openedPath: (fd) => {
     const listed = ran(["lsof", "-a", "-p", String(process.pid), "-d", String(fd), "-Fn"]).out;
     const named = listed.match(/^n(.+)$/m)?.[1];
