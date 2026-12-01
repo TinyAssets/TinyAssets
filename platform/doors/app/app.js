@@ -140,12 +140,48 @@ const STALE = new Error("a screen past its turn");
 const SETTLE = Object.freeze({ everyMs: 3_000, devicesForMs: 120_000 });
 
 /**
- * The devices list's reading again (`SETTLE`): until when, how many computers it waits to list,
- * and its one timer. Every screen drawn, opened or drawn again, clears the timer first (`render`,
- * `redraw`), so leaving the list stops it; a draw of the list that finds it settled, or past
- * `until`, sets no other.
+ * The devices list's reading again (`SETTLE`):
+ * - `windows`, one an approval: the devices listed when it was approved (`before`), when it
+ *   ends (`until`), and, once listed, the computer it approved (`device`: the first listed
+ *   since that is no other window's);
+ * - `shown`, the list as last painted, so a read that finds it unchanged paints nothing over
+ *   what the owner has open (an inline "Remove …?");
+ * - its one `timer`.
+ *
+ * Every screen drawn, opened or drawn again, clears the timer first (`render`, `redraw`), so
+ * leaving the list stops it; a draw of the list sets another only while a window waits.
  */
-const SETTLING = { until: 0, wanted: 0, timer: null };
+const SETTLING = { windows: [], shown: null, timer: null };
+
+/**
+ * After approvals, the list read again while a window waits for its computer: to be listed,
+ * seen, and, once on, to say what it installed. Other computers' states hold no window open; a
+ * window whose computer is removed, or past its `until`, ends.
+ */
+function waitAgain(paired) {
+  const live = paired.filter((d) => d.revoked_at === null);
+  const now = Date.now();
+  SETTLING.windows = SETTLING.windows.filter((window) => {
+    if (now >= window.until) {
+      return false;
+    }
+    if (window.device === null) {
+      window.device = live.find((d) => !window.before.has(d.device_id))?.device_id ?? null;
+      if (window.device === null) {
+        return true;
+      }
+      // That computer is this window's alone.
+      for (const other of SETTLING.windows) {
+        other.before.add(window.device);
+      }
+    }
+    const its = live.find((d) => d.device_id === window.device);
+    return its !== undefined && (its.seen_at === null || (its.present && its.install === null));
+  });
+  if (SETTLING.windows.length > 0) {
+    SETTLING.timer = setTimeout(() => redraw("devices").catch(report), SETTLE.everyMs);
+  }
+}
 
 /** The devices list's timer cleared: it reads nothing more until a draw of it sets one. */
 function stopSettling() {
@@ -244,6 +280,7 @@ async function render() {
   RENDER.turn += 1;
   const turn = RENDER.turn;
   stopSettling();
+  SETTLING.shown = null;
   fill(notice);
   if (!signedIn()) {
     signedOutView();
@@ -1292,6 +1329,12 @@ const INSTALL_SAID = Object.freeze({
 async function devices(arg = null) {
   const turn = turnOf("devices", arg);
   const { devices: paired, pairings } = await call("devices");
+  const drawn = JSON.stringify([arg, paired, pairings]);
+  if (drawn === SETTLING.shown && turn === RENDER.turn) {
+    // Read again and found as painted: nothing is painted over what the owner has open.
+    waitAgain(paired);
+    return;
+  }
   paint(turn,
        h("h1", {}, w`Your computers`),
        h("p", { class: "muted" }, [w`A paired computer runs your agents with the apps and `,
@@ -1324,8 +1367,8 @@ async function devices(arg = null) {
                await call("devices/answer", { user_code: p.user_code, approve: true });
                // The list reads itself again until this computer is listed, on, and has said
                // what it installed (`SETTLE`).
-               SETTLING.until = Date.now() + SETTLE.devicesForMs;
-               SETTLING.wanted = paired.filter((d) => d.revoked_at === null).length + 1;
+               SETTLING.windows.push({ until: Date.now() + SETTLE.devicesForMs, device: null,
+                                       before: new Set(paired.map((d) => d.device_id)) });
                say(w`Paired ${p.name}. It connects in a few seconds.`);
                await redraw("devices");
              }, report),
@@ -1352,13 +1395,8 @@ async function devices(arg = null) {
                say(w`Removed ${d.name}.`);
                await redraw("devices");
              }, report, { class: "danger" }))))));
-  // After an approval, read again while it settles: a computer approved and not yet listed,
-  // one never seen, or one on that has not said what it installed.
-  const live = paired.filter((d) => d.revoked_at === null);
-  if (Date.now() < SETTLING.until && (live.length < SETTLING.wanted
-      || live.some((d) => d.seen_at === null || (d.present && d.install === null)))) {
-    SETTLING.timer = setTimeout(() => redraw("devices").catch(report), SETTLE.everyMs);
-  }
+  SETTLING.shown = drawn;
+  waitAgain(paired);
 }
 
 // -- Your data ------------------------------------------------------------------------
