@@ -144,18 +144,22 @@ export function asBuildAccount(account: Ids, argv: readonly string[],
 }
 
 /**
- * Every process of `account`'s ended: `kill -9 -1` as the account itself, which signals each
- * process of its uid but the one sending (kill(2)); then `kill -0 -1` must find none. Where its
- * scripts ran in a PID namespace of their own (Linux), none is left already; where there is
- * none (macOS), this is what ends a process one left behind. One that outlives it fails the
- * install, loudly.
+ * Every process of `account`'s ended: `pkill -9 -U` by root, then, until `pgrep -U` finds none,
+ * a wait for them to go, as a killed process is still listed until its parent reaps it (a
+ * script's orphan, by launchd or init). Ten seconds is a liveness bound only. Where its scripts
+ * ran in a PID namespace of their own (Linux), none is left already; where there is none
+ * (macOS), this is what ends a process one left behind. One that outlives it fails the
+ * install, loudly, naming it. The account is the build's alone, so nothing else is killed.
  */
 function sweepBuildAccount(account: Ids): void {
-  const as = (signal: string) => spawnSync("/bin/sh", ["-c", `kill -${signal} -- -1`],
-                                           { ...account, stdio: "ignore", env: rootEnv() });
-  as("9");
-  if (as("0").status === 0) {
-    throw new Error(`a process of the ${BUILD_USER} account's outlived its install`);
+  const uid = String(account.uid);
+  const swept = spawnSync("/bin/sh", ["-c", `pkill -9 -U ${uid}; i=0; ` +
+    `while pgrep -U ${uid} > /dev/null; do i=$((i + 1)); [ $i -lt 100 ] || exit 1; ` +
+    "sleep 0.1; done"], { stdio: "ignore", env: rootEnv() });
+  if (swept.status !== 0) {
+    const left = spawnSync("pgrep", ["-l", "-U", uid], { encoding: "utf8", env: rootEnv() });
+    throw new Error(`a process of the ${BUILD_USER} account's outlived its install: ${
+      left.stdout?.trim().split("\n").join("; ") || `none listed (status ${swept.status})`}`);
   }
 }
 

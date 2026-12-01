@@ -837,9 +837,11 @@ Its checks are POSIX's (`ls -ln`, `find -perm`, `wc -c`), which both systems' to
 - **macOS's CoreFoundation puts `__CF_USER_TEXT_ENCODING` in every process,** `env -i`'s
   too, so the installer's clean-environment check took it for the caller's (the macOS
   trial's first run). The entry's list names it as the system's.
-- **No PID namespace on macOS:** after a lock's scripts, `kill -9 -1` as the build account
-  ends every process of its own until `kill -0 -1` finds none (kill(2) skips the sender). It
-  runs on both systems; on Linux the namespace has already left none.
+- **No PID namespace on macOS:** after a lock's scripts, root kills every process of the
+  build account's (`pkill -9 -U`) and waits until `pgrep -U` finds none, as a killed process is
+  listed until it is reaped (ten seconds, a liveness bound). It runs on both systems; on Linux
+  the namespace has already left none. A first try, `kill -0 -1` as the account itself right
+  after `kill -9 -1`, still found one on the macOS runner.
 - **The runner's fd 3 check read Linux's `/proc` and refused elsewhere.** It now asks a shell
   it starts whether `/dev/fd/3` is there, which is the property itself, on both systems. The
   Linux root trials pass with it.
