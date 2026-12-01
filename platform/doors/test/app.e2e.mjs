@@ -1777,25 +1777,37 @@ test("an agent whose agent.json is refused keeps its page, its runs' lines sayin
                                                  recursive: false })).status, 200);
 });
 
-test("a save re-lists its own folder, never the folder the owner went to since",
+test("a save re-lists its folder while the owner is in it, and sends nothing once they leave",
      { timeout: 60_000 }, async () => {
   const folder = "/workspace/agents/helper";
+  const ofFolder = (request) => request.url().endsWith("/app/api/tools/file_list")
+    && request.postData()?.includes("agents/helper");
   await page.goto(`${ORIGIN}/app#data/${encodeURIComponent(folder)}`);
   await page.getByRole("heading", { name: `Files in ${folder}` }).waitFor();
+  await page.getByRole("link", { name: "AGENTS.md" }).click();
+  await page.locator("textarea.editor").waitFor();
+  // Saved where the owner still is: its folder is listed again.
+  const relisted = page.waitForRequest(ofFolder);
+  await page.getByRole("button", { name: "Save" }).click();
+  await relisted;
+  await page.locator(".message.good", { hasText: "Saved" }).waitFor();
   await page.getByRole("link", { name: "AGENTS.md" }).click();
   await page.locator("textarea.editor").waitFor();
   await holding("**/app/api/files/write", async (save) => {
     await page.getByRole("button", { name: "Save" }).click();
     await save.first;
     // The owner moves on while the save is in flight, and the folder they went to is still
-    // loading when the save lands and re-lists its own folder: that re-list draws nothing and
-    // never stops the folder the owner went to from drawing.
+    // loading when the save lands: the save sends no re-list of its folder, and never stops
+    // the folder the owner went to from drawing.
     let letList;
     const listGate = new Promise((resolve) => { letList = resolve; });
     let listAsked;
     const asked = new Promise((resolve) => { listAsked = resolve; });
+    const away = [];
     const slowList = async (route) => {
-      if (!route.request().postData()?.includes("agents/helper")) {
+      if (ofFolder(route.request())) {
+        away.push(route.request().postData());
+      } else {
         listAsked();
         await listGate;
       }
@@ -1805,18 +1817,14 @@ test("a save re-lists its own folder, never the folder the owner went to since",
     try {
       await page.goto(`${ORIGIN}/app#data`);
       await asked;
-      const relisted = page.waitForResponse((response) =>
-        response.url().endsWith("/app/api/tools/file_list")
-        && response.request().postData()?.includes("agents/helper"));
       const from = await parsedSoFar();
       await save.release();
       await page.locator(".message.good", { hasText: "Saved" }).waitFor();
-      await relisted;
-      // The save's answer, then the re-list's two, handled.
-      await handled(from, ["/app/api/files/write"],
-                    ["/app/api/tools/file_list", "/app/api/account"]);
+      // The save's answer, and what its act did after, handled.
+      await handled(from, ["/app/api/files/write"]);
       letList();
       await page.getByRole("heading", { name: "Files in /workspace" }).waitFor();
+      assert.deepEqual(away, []);
     } finally {
       letList();
       await page.unroute("**/app/api/tools/file_list", slowList);
@@ -1824,6 +1832,63 @@ test("a save re-lists its own folder, never the folder the owner went to since",
   });
   assert.equal(await page.getByRole("heading", { name: "Files in /workspace" }).count(), 1);
   assert.equal(await page.getByRole("heading", { name: `Files in ${folder}` }).count(), 0);
+});
+
+test("a redraw that fails while its section loads again leaves the page drawn, never loading",
+     { timeout: 60_000 }, async () => {
+  const asked = await bare("devices/pair", { name: "Failing", os: "linux" });
+  assert.equal(asked.status, 200, JSON.stringify(asked.body));
+  await page.goto(new URL(asked.body.verification_uri_complete).href);
+  const row = page.locator("li", { hasText: asked.body.user_code });
+  await row.getByText(/^This is the code from the link you opened/).waitFor();
+  // The answer held; the list asked three times after: the owner's move to the whole list
+  // (held, so it is still loading), the answer's redraw (it fails), then a draw of the place.
+  let letAnswer;
+  const answerGate = new Promise((resolve) => { letAnswer = resolve; });
+  let answerHeld;
+  const answerAsked = new Promise((resolve) => { answerHeld = resolve; });
+  const answer = async (route) => {
+    answerHeld();
+    await answerGate;
+    await route.fallback();
+  };
+  let letLoading;
+  const loadingGate = new Promise((resolve) => { letLoading = resolve; });
+  let listsAsked = 0;
+  let loadingAsked;
+  const loading = new Promise((resolve) => { loadingAsked = resolve; });
+  const lists = async (route) => {
+    listsAsked += 1;
+    if (listsAsked === 1) {
+      loadingAsked();
+      await loadingGate;
+      await route.fallback();
+    } else if (listsAsked === 2) {
+      await route.fulfill({ status: 500, json: { error: "the list failed" } });
+    } else {
+      await route.fallback();
+    }
+  };
+  await page.route("**/app/api/devices/answer", answer);
+  await page.route("**/app/api/devices", lists);
+  try {
+    await row.getByRole("button", { name: "Not mine" }).click();
+    await answerAsked;
+    await page.evaluate(() => { location.hash = "#devices"; });
+    await loading;
+    letAnswer();
+    await page.locator("#notice .message.bad", { hasText: "That did not go through" }).waitFor();
+    await page.getByText("No computer is asking to pair.").waitFor();
+    assert.equal(await page.getByText("Loading…").count(), 0);
+    assert.equal(listsAsked, 3);
+  } finally {
+    letAnswer();
+    letLoading();
+    await page.unroute("**/app/api/devices", lists);
+    await page.unroute("**/app/api/devices/answer", answer);
+  }
+  // The held list, let go last, is past its turn: it draws nothing over the page.
+  assert.equal(await page.getByText("No computer is asking to pair.").count(), 1);
 });
 
 test("a screen still loading never paints over the signed-out view",

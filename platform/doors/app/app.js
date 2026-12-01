@@ -137,23 +137,30 @@ function turnOf(section, arg = null) {
 }
 
 /**
- * The screen of `section` drawn again after an act or event of its own, at the place the owner
- * is on, its argument with it: a page opened from a link (`#devices/<code>`) redraws as itself.
- * It takes a turn of its own, so of two quick acts only the later one's answer paints, whichever
- * comes back first. An act that belongs to one argument names it (`arg`; a save re-lists its own
- * folder): away from that place it takes no turn, so it paints nothing and never stops what the
- * owner opened since. Nothing when the owner has gone to another section. Every redraw comes
- * here, never by a call of a screen's own (`guards/app-redraw.test.ts`).
+ * The screen of `section` drawn again after an act or event of its own, while the owner is at
+ * that place, (`section`, `arg`), and only then: a page opened from a link (`#devices/<code>`)
+ * redraws as itself, and an act whose place the owner has left draws and fetches nothing. `arg`
+ * is the place's own unless the act names one (a save re-lists its own folder). It takes a turn
+ * of its own, so of two quick acts only the later one's answer paints, whichever comes back
+ * first. Taking the turn stops a screen still loading there; so a redraw that fails, other than
+ * by being past its turn, draws the place again whole (`render`), never leaving it loading.
+ * Every redraw comes here, never by a call of a screen's own (`guards/app-redraw.test.ts`).
  */
-function redraw(section, arg = place().arg) {
+async function redraw(section, arg = place().arg) {
   const at = place();
-  if (at.section !== section) {
-    return Promise.resolve();
+  if (at.section !== section || at.arg !== (arg ?? null)) {
+    return;
   }
-  if (at.arg === (arg ?? null)) {
-    RENDER.turn += 1;
+  RENDER.turn += 1;
+  const turn = RENDER.turn;
+  try {
+    await SCREENS[section](arg);
+  } catch (error) {
+    if (error !== STALE && turn === RENDER.turn) {
+      render();
+    }
+    throw error;
   }
-  return SCREENS[section](arg);
 }
 
 /** `children` as the main screen, in turn `turn` only. */
