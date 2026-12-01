@@ -24,7 +24,7 @@ import { sha256Hex } from "../../contract/src/digest.ts";
 import { build, RELEASE_KEY_FILE } from "../build/runner.mjs";
 import {
   INSTALLER_SCRIPT, lockFiles, RELEASE_JSON, RELEASE_SIG, releaseBase, releaseKey,
-  releaseSignature, sameKey, verifiedRelease,
+  releaseSignature, releaseTag, sameKey, verifiedRelease,
 } from "./release.ts";
 import { NODE_RELEASE, nodeTarballs } from "./runtime.ts";
 
@@ -43,13 +43,18 @@ const BUNDLED = Object.freeze({
 /** A failure, as the founder's ask says it: the release is neither signed nor published. */
 class Unsigned extends Error {}
 
+/** A release's version as its tag spells it: a whole number from 1, in digits alone. */
+const VERSION = /^[1-9][0-9]*$/;
+
 /**
- * The release `version`, signed by `signingKey` (PKCS8 PEM), written into `out`: its manifest,
+ * The release `version` (as given: `10`, never `010`, `1e1` or ` 10`, since the workflow tags
+ * the release with it as given), signed by `signingKey` (PKCS8 PEM), written into `out`: its
+ * manifest,
  * signature, bundles, engines' locks, fresh-download installer and `SHA256SUMS`. Checked
  * against `publicKey` (SPKI PEM, the committed one unless a trial names its own).
  */
-export async function signRelease({ version, signingKey, publicKey, out, nextKey = null,
-                                    base = releaseBase(version), nodeBase = undefined }) {
+export async function signRelease({ version: given, signingKey, publicKey, out, nextKey = null,
+                                    base = undefined, nodeBase = undefined }) {
   if (typeof signingKey !== "string" || signingKey.trim() === "") {
     throw new Unsigned(`the release-signing key is not in the production environment, ${
       NOT_PUBLISHED}`);
@@ -57,9 +62,11 @@ export async function signRelease({ version, signingKey, publicKey, out, nextKey
   if (publicKey === null) {
     throw new Unsigned(`${COMMITTED} is not committed yet (the founder's ask), ${NOT_PUBLISHED}`);
   }
-  if (!Number.isSafeInteger(version) || version < 1) {
-    throw new Unsigned(`a release's version is a whole number, 1 or more, ${NOT_PUBLISHED}`);
+  if (typeof given !== "string" || !VERSION.test(given) || !Number.isSafeInteger(Number(given))) {
+    throw new Unsigned(`a release's version is a whole number from 1, in digits alone (not ${
+      JSON.stringify(given)}), ${NOT_PUBLISHED}`);
   }
+  const version = Number(given);
   const trusted = releaseKey(publicKey);
   let ours;
   try {
@@ -104,7 +111,7 @@ export async function signRelease({ version, signingKey, publicKey, out, nextKey
   writeFileSync(join(out, RELEASE_JSON), json);
   writeFileSync(join(out, RELEASE_SIG), signature);
   const fill = {
-    "@VERSION@": String(version), "@BASE@": base,
+    "@VERSION@": String(version), "@BASE@": base ?? releaseBase(version),
     "@NODE_URL_X64@": tarballs.x64.url, "@NODE_SHA256_X64@": tarballs.x64.sha256,
     "@NODE_URL_ARM64@": tarballs.arm64.url, "@NODE_SHA256_ARM64@": tarballs.arm64.sha256,
     "@INSTALLER_SHA256@": files["installer.mjs"].sha256,
@@ -138,7 +145,7 @@ if (process.argv[1] !== undefined
   const next = flag("--next-key");
   try {
     const { release, installer } = await signRelease({
-      version: Number(flag("--version")),
+      version: flag("--version"),
       signingKey: process.env["TA_RELEASE_SIGNING_KEY"],
       publicKey: named !== undefined ? readFileSync(named, "utf8")
         : existsSync(RELEASE_KEY_FILE) ? readFileSync(RELEASE_KEY_FILE, "utf8") : null,
@@ -147,7 +154,8 @@ if (process.argv[1] !== undefined
       ...flag("--base") === undefined ? {} : { base: flag("--base") },
       ...flag("--node-base") === undefined ? {} : { nodeBase: flag("--node-base") },
     });
-    console.log(`release ${release.version} signed; ${INSTALLER_SCRIPT} ${installer}`);
+    console.log(`release ${release.version} signed, to publish as ${releaseTag(release.version)
+      }; ${INSTALLER_SCRIPT} ${installer}`);
   } catch (error) {
     console.error(error instanceof Unsigned ? error.message
       : `the release could not be built, ${NOT_PUBLISHED}: ${error.message}`);

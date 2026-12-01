@@ -5,15 +5,23 @@ name: Platform desktop release (manual, founder-approved)
 # release's files are public), so only the founder's dispatch publishes one, and nothing else
 # runs this file: no push, pull request or schedule.
 #
+#   install - the platform's pinned tools with no install scripts (`--ignore-scripts`), from
+#             SHA-pinned actions, the checkout keeping no token (`persist-credentials:
+#             false`): no dependency's code runs, and none could stay running into the signing
+#             step and read its key from its environment, or take the job's token (as
+#             desktop-chat-release.yml).
 #   sign    - builds the release's files and signs its manifest with TA_RELEASE_SIGNING_KEY,
 #             which only the main-only `production` environment holds
 #             (platform/ci/guards/environment.test.ts). The signing step has no `if:` and no
-#             `continue-on-error`: with no key, or one whose public half is not the committed
-#             platform/desktop/install/release-signing.pub.pem, it fails and nothing is
-#             published (platform/ci/guards/release-signing.test.ts).
+#             `continue-on-error`: with no key, one whose public half is not the committed
+#             platform/desktop/install/release-signing.pub.pem, or a version that is not a
+#             whole number from 1 (the raw input, which the signer checks), it fails and
+#             nothing is published (platform/ci/guards/release-signing.test.ts).
+#   rising  - the version above every `desktop-v` release published before it.
 #   publish - the signed files as the GitHub Release `desktop-v<version>`, its notes listing
-#             every file's SHA-256, the fresh-download installer's first, so a careful owner
-#             can check what they downloaded.
+#             every file's SHA-256, the fresh-download installer's first. That list catches a
+#             download corrupted on its way, not a release someone changed: whoever could
+#             change a release's files could change its notes too.
 #
 # The root trials run the same signer on every pull request with a throwaway key, and upload
 # nothing (platform/desktop/test/root-trials.ts).
@@ -46,15 +54,18 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: '22'
 
-      - name: Install the platform's pinned tools
+      # No install scripts, and no signing secret in scope (as desktop-chat-release.yml).
+      - name: Install the platform's pinned tools (no scripts, no secrets)
         working-directory: platform
-        run: npm ci
+        run: npm ci --ignore-scripts --no-audit --no-fund
 
       - name: Sign the release
         working-directory: platform
@@ -72,6 +83,19 @@ jobs:
           node desktop/install/sign-release.mjs --version "$VERSION" "${next[@]}" \
             --out "$RUNNER_TEMP/release"
 
+      - name: Require a version above every desktop-v release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate \
+            --jq '.[].tag_name' | sed -n 's/^desktop-v\([1-9][0-9]*\)$/\1/p' | sort -n | tail -n 1)
+          if [ -n "$latest" ] && [ "$VERSION" -le "$latest" ]; then
+            echo "release $VERSION is not above desktop-v$latest, so it is not published" >&2
+            exit 1
+          fi
+
       - name: Publish desktop-v${{ inputs.version }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -83,7 +107,9 @@ jobs:
             echo "TinyAssets' protected install, release $VERSION."
             echo
             echo "Download \`tinyassets-install\` and run it with \`sudo sh tinyassets-install\`."
-            echo "Check it first: its SHA-256 is the first line below."
+            echo "Its SHA-256 is the first line below. It catches a download corrupted on its"
+            echo "way, not a release someone changed: whoever could change this release's"
+            echo "files could change this page too."
             echo
             echo '```'
             cat SHA256SUMS

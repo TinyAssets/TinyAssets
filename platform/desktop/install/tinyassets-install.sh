@@ -5,11 +5,12 @@
 #
 #   sudo sh tinyassets-install [--uid <uid>] [--no-unit]
 #
-# It trusts itself, as downloaded over TLS from the release page (whose notes list its
-# SHA-256), and what it carries: the SHA-256 of Node's tarball for each system and of the
-# release's installer, which carries the release key. It fetches both into a folder only root
-# can write, checks each, unpacks Node, and runs the installer, which installs only what the
-# release's signed manifest names.
+# It trusts itself, as downloaded over TLS from the release page, and what it carries: the
+# SHA-256 of Node's tarball for each system and of the release's installer, which carries the
+# release key. (The page's notes list its SHA-256 too: that catches a download corrupted on its
+# way, not a release someone changed, who could change the notes as well.) It fetches both
+# into a folder only root can write, checks each, unpacks Node, and runs the installer, which
+# installs only what the release's signed manifest names, checked by the key it carries.
 #
 # Every command runs on a clean environment (`c`): of the caller's variables, only who asked
 # and the network's way out pass, so nothing a `sudo -E` carries (TAR_OPTIONS, XZ_DEFAULTS,

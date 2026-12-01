@@ -1037,9 +1037,9 @@ describe("the protected install's own Node, where the desktop has none", () => {
   it("is the release pinned for each system, as a release's manifest names it", () => {
     expect(nodeTarball("x64")).toBe(`node-${NODE_RELEASE.version}-linux-x64.tar.xz`);
     expect(() => nodeTarball("ia32")).toThrow(/no Node release is pinned for ia32/);
-    expect(nodeTarballs("https://nodes.example")).toEqual(Object.fromEntries(
-      Object.entries(NODE_RELEASE.sha256).map(([arch, sha256]) =>
-        [arch, { url: `https://nodes.example/${nodeTarball(arch)}`, sha256 }])));
+    expect(nodeTarballs("https://nodes.example").x64).toEqual({
+      url: "https://nodes.example/node-v22.23.5-linux-x64.tar.xz",
+      sha256: "cdeb8670a0c81f51b4dc4ac61919f9b1ad917b304bf8221eb939570663d240f8" });
   });
 
   it("and the release it comes with are staged only under a folder root alone writes, never " +

@@ -15,8 +15,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { sha256Hex } from "../../contract/src/digest.ts";
 import {
   fetchRelease, installedVersion, type Release, RELEASE_JSON, RELEASE_KEY, RELEASE_SIG,
-  releaseSignature, trustedKey, verifiedRelease, releaseKey,
+  installedKey, installerKey, keyFingerprint, releaseSignature, verifiedRelease, releaseKey,
 } from "../install/release.ts";
+import { certificatesOf } from "../install/install.ts";
 import { nodeTarballs } from "../install/runtime.ts";
 
 /** A throwaway release key: its private half (PKCS8 PEM) and public half (SPKI PEM). */
@@ -126,19 +127,30 @@ describe("a release fetched", () => {
   });
 });
 
-describe("the key an install trusts", () => {
-  it("is its own once it has one, else the installer's, and none refuses", () => {
-    expect(() => trustedKey(dir, null)).toThrow(/built without the release key/);
-    expect(trustedKey(dir, K1.pub)).toBe(K1.pub);
+describe("the key a release is checked by", () => {
+  it("is, for a fresh download, the key built into its installer, whatever the install holds",
+     () => {
+    // An installer built with no key installs nothing.
+    expect(() => installerKey(dir, null)).toThrow(/built without the release key/);
+    // A first install: the installer's key, replacing none.
+    expect(installedKey(dir)).toBeNull();
+    expect(installerKey(dir, K1.pub)).toEqual({ key: K1.pub, replacing: null });
+    // An install that holds K2: the installer's own key still, and K2 named as the one it
+    // replaces, unless it is the same.
     mkdirSync(join(dir, "keys"));
     writeFileSync(join(dir, RELEASE_KEY), K2.pub);
-    expect(trustedKey(dir, K1.pub)).toBe(K2.pub);
+    expect(installedKey(dir)).toBe(K2.pub);
+    expect(installerKey(dir, K1.pub)).toEqual({ key: K1.pub, replacing: K2.pub });
+    expect(installerKey(dir, K2.pub)).toEqual({ key: K2.pub, replacing: null });
+    expect(keyFingerprint(K1.pub)).toMatch(/^[A-Z2-7]{4}(?:-[A-Z2-7]{4}){3}$/);
+    expect(keyFingerprint(K1.pub)).not.toBe(keyFingerprint(K2.pub));
     expect(installedVersion(dir)).toBeNull();
     writeFileSync(join(dir, RELEASE_JSON), JSON.stringify({ version: 4 }));
     expect(installedVersion(dir)).toBe(4);
   });
 
-  it("moves to the next key with the release that names it; then the old key's are refused",
+  it("moves the install to the next key with the release that names it; then, for the " +
+     "install's own key, the old key's are refused",
      async () => {
     // Release 1, signed by K1, names K2: once installed, the install holds K2 alone.
     const staged = await fetchRelease({ base: BASE, key: K1.pub, installed: null,
@@ -148,7 +160,8 @@ describe("the key an install trusts", () => {
     const root = join(dir, "install");
     mkdirSync(join(root, "keys"), { recursive: true });
     writeFileSync(join(root, RELEASE_KEY), staged.key);
-    const key = trustedKey(root, K1.pub);
+    // The helper's own updates trust the install's key alone (§13's next PR).
+    const key = installedKey(root)!;
     // Release 2 signed by the old key is refused; by the new one, taken.
     await expect(fetchRelease({ base: BASE, key, installed: 1,
                                 staging: mkdtempSync(join(dir, "s-")),
@@ -179,9 +192,43 @@ describe("the signer (`sign-release.mjs`), as the founder's ask says it fails", 
         said: "the release-signing key is not in the production environment, so this " +
           "release is not signed and is not published" });
     }
+    // A version as the workflow's tag would spell it otherwise (`desktop-v010`).
+    for (const version of ["010", "1e1", " 10", "0", ""]) {
+      const done = spawnSync(process.execPath, [signer, "--version", version, "--out", dir,
+                                                "--public-key", pub()],
+                             { env: { PATH: process.env["PATH"] ?? "",
+                                      TA_RELEASE_SIGNING_KEY: K1.priv }, encoding: "utf8" });
+      expect([done.status, readdirSync(dir)], version).toEqual([1, []]);
+      expect(done.stderr).toMatch(/a release's version is a whole number from 1, in digits alone/);
+    }
     expect(signing({ TA_RELEASE_SIGNING_KEY: K2.priv }, ["--public-key", pub()])).toEqual({
       status: 1, wrote: [], said: "the release-signing key's public half differs from " +
         "platform/desktop/install/release-signing.pub.pem, so this release is not signed " +
         "and is not published" });
+  });
+});
+
+describe("the network's certificates, as the build account is given them", () => {
+  const cert = (body: string) => `-----BEGIN CERTIFICATE-----\n${body}\n-----END CERTIFICATE-----`;
+
+  it("are the file's certificate blocks alone, never the rest of it", () => {
+    const file = join(dir, "bundle.pem");
+    writeFileSync(file, `junk before\n${cert("QUJD")}\n-----BEGIN PRIVATE KEY-----\nU0VD\n${
+      ""}-----END PRIVATE KEY-----\n${cert("REVG")}\ntrailing\n`);
+    expect(certificatesOf(file, join(dir, "state"))).toBe(`${cert("QUJD")}\n${cert("REVG")}\n`);
+  });
+
+  it("are refused from the helper's state, from what is not a regular file, and when none is " +
+     "there", () => {
+    const state = join(dir, "state");
+    mkdirSync(state);
+    writeFileSync(join(state, "identity.pem"), cert("QUJD"));
+    writeFileSync(join(dir, "none.pem"), "no certificate here\n");
+    for (const [path, why] of [[join(state, "identity.pem"), /is in the helper's state/],
+                               [dir, /is not a regular file/],
+                               [join(dir, "missing.pem"), /is not there/],
+                               [join(dir, "none.pem"), /holds no certificate/]] as const) {
+      expect(() => certificatesOf(path, state)).toThrow(why);
+    }
   });
 });

@@ -560,7 +560,9 @@ macOS dev path, and needs no repo hosting.
   the `production` environment, with its public half committed beside the installer. This is
   a founder ask: making it is free, but it is a secret, so the founder makes and stores it
   (Fact 4). If it is lost, the next release ships a new public key inside a fresh-download
-  installer.
+  installer: the owner runs it, it installs under the key it carries, says the key changes
+  with both keys' fingerprints, and the install holds the new key from then on. The helper's
+  own updates never take a key a download carries ("§13, as built").
 - **Size:** its own PR (`untangle/device-release-manifest`), after §12's.
 
 **§13, research before building** (2026-12-01):
@@ -589,7 +591,9 @@ verified updates are the next PR):**
   GitHub's release page, and what it carries: the SHA-256 of each system's Node tarball and of
   `installer.mjs`, which carries the release key built into it. Nothing else is trusted: not
   this app's files, not the user's environment. The release page's notes list every file's
-  SHA-256, the installer's first, so a careful owner can check the download.
+  SHA-256, the installer's first. That catches a download corrupted on its way, not a release
+  someone changed: whoever could change a release's files could change its notes too, and
+  nothing signs `tinyassets-install` itself. No other channel for its digest is in this PR.
 - **The release** (`install/release.ts`, `install/sign-release.mjs`, the founder's ask): a
   manifest (`release.json`: `format`, a whole rising `version`, each file's size and SHA-256,
   each system's Node tarball URL and SHA-256, and `next_key`), its Ed25519 signature over the
@@ -601,29 +605,46 @@ verified updates are the next PR):**
 - **The installer** (`install/tinyassets-install.sh`, built into each release; `install/
   main.ts`): every command it runs, the installer's Node among them, runs on a clean
   environment. It fetches only under root's own state, never `TMPDIR`, checks Node's tarball
-  and the installer, and the installer checks the manifest's signature against the key the
-  install trusts, refuses a release older than the one installed, fetches and checks each file,
+  and the installer, and the installer checks the manifest's signature against the key built
+  into it, refuses a release older than the one installed, fetches and checks each file,
   and installs only those. `installer.sh`, `--runtime` and the app's `pkexec` install from its
   own files are gone. The app's Install button opens the release page and says why.
-- **Which key, and how an install moves to the next:** a first install trusts the key built
-  into its installer; every later one, the install's own `keys/release.pub`, which only root
-  writes. A release naming `next_key`, signed by the key trusted now, moves the install to that
-  key at the moment it is installed: the key is written in the same swap as the install's
-  files. From then on the install holds only the new key, so a manifest the old key signed
-  fails its check and is refused, and a release older than the one installed is refused too,
-  so the rotating release can't be served again. A release signed by a key no install trusts
-  installs only from a fresh download whose installer carries it.
+- **Which key checks a release** (round 1 of its review):
+  - **A fresh download**, which the owner runs as root, checks by the key built into its
+    installer, whatever the install holds (`installerKey`). The download is the root of trust
+    already: run as root, it could change the install anyway. So a new key, after one is lost,
+    reaches every computer by its owner's next fresh download. When it differs from the
+    install's `keys/release.pub`, the installer says the key is changing, with both keys'
+    fingerprints, and the new key replaces it in the same rename as the install's files.
+  - **The helper's own updates (§13's next PR)** trust only the install's `keys/release.pub`,
+    which only root writes, and the `next_key` a release they trust names; never a key a
+    download carries (`installedKey`). By that key, once a release has moved the install on, a
+    manifest the old key signed is refused.
+  - **Either way:** a release naming `next_key` moves the install to that key the moment it is
+    installed, in the same swap as its files, and a release older than the one installed is
+    refused, so neither an old release nor the one that rotated the key can be served again.
 - **The workflow** (`platform-desktop-release.yml`): dispatched by hand from `main` only, in
   the `production` environment. Publishing is outward-facing, so nothing else runs it, and no
   pull request publishes: the root trials sign with throwaway keys and serve the release from
-  the machine itself. `ci/guards/release-signing.test.ts` holds the step unskippable and the
-  workflow the only signer and publisher.
+  the machine itself. As `desktop-chat-release.yml` does, its job pins every action by SHA,
+  keeps no token in its checkout and installs with `--ignore-scripts`, so no dependency's code
+  runs and none could stay running into the signing step to read its key or take the token.
+  The signer takes the version as given and refuses any but a whole number in digits
+  (`^[1-9][0-9]*$`), as the tag spells it, and the workflow refuses one not above every
+  `desktop-v` release. `ci/guards/release-signing.test.ts` holds the step unskippable, the
+  job's pins, checkout and install, and the workflow the only signer and publisher.
+- **The network's certificates for the build account:** only the PEM `CERTIFICATE` blocks of
+  the file `NODE_EXTRA_CA_CERTS` or `SSL_CERT_FILE` names, which under `sudo -E` the user
+  names: never a file in the helper's state, never anything but a regular file, and none at
+  all fails loudly (`certificatesOf`).
 - **Trials, with throwaway keys:** a release one of whose files changed after its signing
   installs nothing; release 1 installs under a `sudo -E` environment (`NODE_OPTIONS`,
   `TAR_OPTIONS`, `XZ_DEFAULTS`, the user's `TMPDIR`) with none of it running; release 2, naming
-  the next key, moves the install to it; then the old key's release 3, and release 1 again,
-  are refused, and a release the new key signed verifies; a lock's scripts run as the build
-  account, and what they start ends with them.
+  the next key, moves the install to it; by the install's own key, the old key's release 3 is
+  then refused and a release the new key signed verifies; the owner's fresh download of
+  release 5, carrying a third key, installs under it, saying the key changes, and release 1's
+  installer, older, is refused; a lock's scripts run as the build account, and what they start
+  ends with them.
 
 ### 14. Slice 2 (macOS): a dev path the founder can install now, then the signed path
 

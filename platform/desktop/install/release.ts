@@ -13,19 +13,27 @@
  * - `tinyassets-install`, the fresh-download installer, which carries the digests of the Node
  *   tarballs and of `installer.mjs`; `installer.mjs` carries the public key.
  *
- * **Which key an install trusts.** A first install trusts the key built into its installer.
- * Every later one trusts the install's own `keys/release.pub`, which only root writes. A
- * release naming `next_key`, signed by the key trusted now, moves the install to that key when
- * it is installed: the new key is written into `keys/release.pub` in the same swap as the
- * install's files. From then on the install holds only the new key, so a manifest signed by the
- * old one is refused. A release older than the one installed is refused too, so the rotating
- * release can't be served again.
+ * **Which key a release is checked by.**
+ * - **A fresh download** (`tinyassets-install`, which the owner runs as root): the key built
+ *   into its installer, whatever key the install holds (`installerKey`). The download is the
+ *   root of trust already: run as root, it could change the install anyway. So a new key, after
+ *   one is lost, reaches every computer by its owner's next fresh download. When it differs from
+ *   the install's, the installer says so, with both keys' fingerprints.
+ * - **The helper's own updates** (§13's next PR): the install's `keys/release.pub` alone, which
+ *   only root writes, and the `next_key` a release it trusts names; never a key a download
+ *   carries (`installedKey`).
+ *
+ * Either way, the key a release was checked by, or the `next_key` it names, is written into
+ * `keys/release.pub` in the same swap as the install's files, and a release older than the one
+ * installed is refused, so neither an old release nor the one that rotated the key can be
+ * served again.
  */
 import { createPublicKey, type KeyObject, sign, verify } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync }
   from "node:fs";
 import { join } from "node:path";
 
+import { helperFingerprint } from "../../contract/src/device.ts";
 import { sha256Hex } from "../../contract/src/digest.ts";
 
 import { unfitChain } from "./proof.ts";
@@ -161,20 +169,32 @@ export function verifiedRelease(json: Uint8Array, signature: string, key: KeyObj
   return release;
 }
 
-/**
- * The key an install at `root` trusts (SPKI PEM): its own `keys/release.pub`, else, for a first
- * install, `built`, the one built into the installer.
- */
-export function trustedKey(root: string, built: string | null): string {
+/** The key the install at `root` holds (`keys/release.pub`, SPKI PEM), or null for none. */
+export function installedKey(root: string): string | null {
   const kept = join(root, RELEASE_KEY);
-  if (existsSync(kept)) {
-    return readFileSync(kept, "utf8");
-  }
+  return existsSync(kept) ? readFileSync(kept, "utf8") : null;
+}
+
+/** A release key's fingerprint, as a helper's key's is spelled (`helperFingerprint`). */
+export function keyFingerprint(pem: string): string {
+  return helperFingerprint(releaseKey(pem).export({ format: "jwk" }).x!)!;
+}
+
+/**
+ * The key a fresh download checks a release by (`key`): the one built into its installer,
+ * `built`, whatever the install at `root` holds; and the install's key when it is another one
+ * (`replacing`), which the installer then says it replaces.
+ */
+export function installerKey(root: string, built: string | null):
+    { readonly key: string; readonly replacing: string | null } {
   if (built === null) {
     throw new Error("this installer was built without the release key " +
       "(platform/desktop/install/release-signing.pub.pem), so it installs nothing");
   }
-  return built;
+  const held = installedKey(root);
+  return { key: built,
+           replacing: held !== null && !sameKey(releaseKey(held), releaseKey(built)) ? held
+             : null };
 }
 
 /** The version of the release installed at `root`, or null for none. */

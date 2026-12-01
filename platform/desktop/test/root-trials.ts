@@ -46,7 +46,7 @@ import { asBuildAccount, BUILD_USER, buildAccount, install } from "../install/in
 import { SYSTEM_PATH } from "../install/env.ts";
 import { INSTALL_ROOT, PROVEN, proveInstall } from "../install/proof.ts";
 import {
-  fetchRelease, RELEASE_JSON, RELEASE_KEY, releaseSignature, trustedKey,
+  fetchRelease, installedKey, keyFingerprint, RELEASE_JSON, RELEASE_KEY, releaseSignature,
 } from "../install/release.ts";
 import { NODE_RELEASE, nodeTarball, nodeTarballs } from "../install/runtime.ts";
 import type { LinkNet, LinkSocket } from "../runner/link.ts";
@@ -79,8 +79,11 @@ function keyPair(): { readonly priv: string; readonly pub: string } {
            pub: made.publicKey.export({ type: "spki", format: "pem" }).toString() };
 }
 
-/** The first install's release key, and the one a release moves installs to. */
-const [K1, K2] = [keyPair(), keyPair()];
+/**
+ * The first install's release key, the one a release moves installs to, and a new one a fresh
+ * download carries (after a key is lost, say).
+ */
+const [K1, K2, K3] = [keyPair(), keyPair(), keyPair()];
 
 /**
  * The pinned Node release, as a desktop with none of its own gets it, fetched and checked: its
@@ -505,9 +508,12 @@ function said(trial: string, ok: boolean, ran: unknown): void {
 // - A release one of whose files was changed after it was signed installs nothing.
 // - Release 1, signed by `K1` (the key built into its installer), installs: the protected
 //   copy, which trusts `K1`.
-// - Release 2, signed by `K1`, names `K2` next: installed, the install trusts `K2` alone.
-// - Then release 3, signed by the old key, is refused, and so is release 1 again; a release
-//   signed by `K2` verifies.
+// - Release 2, signed by `K1`, names `K2` next: installed, the install holds `K2`.
+// - By the install's own key, as the helper's updates will check (§13's next PR), release 3,
+//   signed by the old key, is refused, and release 4, signed by `K2`, verifies.
+// - The owner's fresh download of release 5, whose installer carries `K3`, installs under it,
+//   saying the key changes, with both keys' fingerprints; then release 1's installer, older,
+//   is refused.
 {
   fresh();
   const releases = "/mnt/ta-release";
@@ -518,7 +524,8 @@ function said(trial: string, ok: boolean, ran: unknown): void {
     writeFileSync(`/mnt/ta-${name}.pem`, pem);
     return `/mnt/ta-${name}.pem`;
   };
-  const files = { k1: keyFile("k1", K1.pub), k2: keyFile("k2", K2.pub) };
+  const files = { k1: keyFile("k1", K1.pub), k2: keyFile("k2", K2.pub),
+                  k3: keyFile("k3", K3.pub) };
   const server = createServer((request, answer) => {
     const path = join(releases, decodeURIComponent(new URL(request.url!, "http://x").pathname));
     if (path.startsWith(`${releases}/`) && existsSync(path) && statSync(path).isFile()) {
@@ -556,16 +563,19 @@ writeFileSync(${JSON.stringify(ran.node)}, "ran as root");
    * `name`'s fresh-download installer, run as root as `sudo -E` would: by `spawn`, so this
    * process's release server answers it meanwhile.
    */
-  const installed = (name: string) => new Promise<{ status: number | null;
-                                                    said: string | null }>((resolve) => {
+  const installed = (name: string) => new Promise<{ status: number | null; said: string | null;
+                                                    out: string }>((resolve) => {
     const child = spawn("/bin/sh", [`${releases}/${name}/tinyassets-install`, "--no-unit"],
-                        { env: carriedEnv, stdio: ["ignore", "inherit", "pipe"] });
-    let stderr = "";
+                        { env: carriedEnv, stdio: ["ignore", "pipe", "pipe"] });
+    let [stdout, stderr] = ["", ""];
+    child.stdout.on("data", (chunk: Buffer) => {
+      stdout += String(chunk);
+    });
     child.stderr.on("data", (chunk: Buffer) => {
       stderr += String(chunk);
     });
     child.once("close", (status) => resolve({
-      status, said: status === 0 ? null : stderr.trim().slice(-300) }));
+      status, said: status === 0 ? null : stderr.trim().slice(-300), out: stdout }));
   });
   const root = INSTALL_ROOT.linux;
   const kept = () => existsSync(join(root, RELEASE_KEY))
@@ -607,16 +617,32 @@ writeFileSync(${JSON.stringify(ran.node)}, "ran as root");
 
     signed("r3", 3, K1.priv, files.k1);
     signed("r4", 4, K2.priv, files.k2);
-    const old = { ...await installed("r3"), again: await installed("r1"), version: version(),
-                  key: kept() === K2.pub };
-    const staging = mkdtempSync("/mnt/ta-staging-");
-    const next = await fetchRelease({ base: `${origin}/r4`, key: trustedKey(root, null),
-                                      installed: version(), staging })
+    /** Release `name` checked by the install's own key, as the helper's updates will be. */
+    const byInstall = (name: string) => fetchRelease({
+      base: `${origin}/${name}`, key: installedKey(root)!, installed: version(),
+      staging: mkdtempSync("/mnt/ta-staging-") })
       .then((staged) => staged.release.version, (error: Error) => error.message);
-    said("after the move, the old key's releases are refused and the new key's verify",
-         old.status !== 0 && /not signed by the release key this install trusts/.test(
-           old.said ?? "") && old.again.status !== 0 && old.version === 2 && old.key
-         && next === 4, { ...old, next });
+    const byKey = { old: await byInstall("r3"), next: await byInstall("r4") };
+    said("by the install's own key, after the move, the old key's release is refused and the " +
+         "new key's verifies",
+         /not signed by the release key this install trusts/.test(String(byKey.old))
+         && byKey.next === 4, byKey);
+
+    signed("r5", 5, K3.priv, files.k3);
+    const fifth = await installed("r5");
+    const moved = { status: fifth.status, said: fifth.said,
+                      install: proveInstall(root, { ptraceScope: SCOPE }).state,
+                      key: kept() === K3.pub, version: version(),
+                      told: fifth.out.includes(`the release key is changing: this install held ${
+                        ""}the key ${keyFingerprint(K2.pub)}, and from now on holds ${
+                        keyFingerprint(K3.pub)}`) };
+    const older = await installed("r1");
+    said("an owner's fresh download carrying a new key installs under it, saying so, and an " +
+         "older release's is still refused",
+         moved.status === 0 && moved.install === "proven" && moved.key
+         && moved.version === 5 && moved.told && older.status !== 0
+         && /older than release 5/.test(older.said ?? "") && version() === 5
+         && kept() === K3.pub, { ...moved, older: older.said });
   } finally {
     server.close();
     // Its room back for the trials after (the namespace's own `/opt`, `/var/lib`).

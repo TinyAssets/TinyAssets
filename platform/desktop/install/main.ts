@@ -13,11 +13,11 @@
  * Run with a variable that entry never sets, it refuses before it does anything.
  *
  * It installs only a signed release: `release.json` at `--release`, its signature checked
- * against the key the install trusts (`release.ts` `trustedKey`: the install's own, else the
- * one built into this file, `TA_RELEASE_KEY`), never older than the release installed, and each
- * of its files checked against the manifest; the Node it runs on, the release's own tarball,
- * checked against the manifest too. The user it registers is the one who asked (`SUDO_UID`), or
- * `--uid`.
+ * against the key built into this file (`TA_RELEASE_KEY`, `release.ts` `installerKey`),
+ * whatever key the install holds, saying so when that key changes; never older than the
+ * release installed; each of its files checked against the manifest; and the Node it runs on,
+ * the release's own tarball, checked against the manifest too. The user it registers is the one
+ * who asked (`SUDO_UID`), or `--uid`.
  */
 import { copyFileSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -32,7 +32,7 @@ import { askedBy, carried } from "./env.ts";
 import { install } from "./install.ts";
 import { fileDigest, INSTALL_ROOT } from "./proof.ts";
 import {
-  fetchRelease, installedVersion, lockFiles, stagingFolder, trustedKey,
+  fetchRelease, installedVersion, installerKey, keyFingerprint, lockFiles, stagingFolder,
 } from "./release.ts";
 
 /** The release key this installer was built with (SPKI PEM), or null for none (`build/`). */
@@ -77,8 +77,13 @@ try {
   fail(error instanceof Error ? error.message : String(error));
 }
 try {
-  const staged = await fetchRelease({ base: base!, key: trustedKey(root, TA_RELEASE_KEY),
-                                      installed: installedVersion(root), staging });
+  const { key, replacing } = installerKey(root, TA_RELEASE_KEY);
+  const staged = await fetchRelease({ base: base!, key, installed: installedVersion(root),
+                                      staging });
+  if (replacing !== null) {
+    console.log(`the release key is changing: this install held the key ${
+      keyFingerprint(replacing)}, and from now on holds ${keyFingerprint(staged.key)}`);
+  }
   const pinned = staged.release.node.tarballs[process.arch];
   if (pinned === undefined || fileDigest(tarball!) !== pinned.sha256) {
     throw new Error(`the Node this installer runs on is not release ${

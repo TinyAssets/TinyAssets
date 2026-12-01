@@ -21,7 +21,7 @@
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import {
   chmodSync, chownSync, copyFileSync, existsSync, lchownSync, lstatSync, mkdirSync, readdirSync,
-  readFileSync, renameSync, rmSync, writeFileSync,
+  readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
 
@@ -143,8 +143,43 @@ export function asBuildAccount(account: { readonly uid: number; readonly gid: nu
                    { cwd: options.cwd, env: options.env, stdio: "inherit" });
 }
 
+/** A PEM certificate block. */
+const CERTIFICATE = new RegExp("-----BEGIN CERTIFICATE-----\\r?\\n[A-Za-z0-9+/=\\r\\n]+?" +
+                               "-----END CERTIFICATE-----", "g");
+
+/**
+ * The certificates the file `path` holds, its PEM `CERTIFICATE` blocks alone, for the build
+ * account. Under `sudo -E` the file's name is the user's (`NODE_EXTRA_CA_CERTS`,
+ * `SSL_CERT_FILE`), and the lock's scripts that read what is passed on have the network: so
+ * root reads no file under the helper's state (`state`, where its keys are) and nothing but a
+ * regular file, and passes on only certificates, never the rest. A file holding none fails,
+ * loudly.
+ */
+export function certificatesOf(path: string, state: string): string {
+  let real: string;
+  try {
+    real = realpathSync(path);
+  } catch {
+    throw new Error(`${path}, named for the network's certificates, is not there`);
+  }
+  const held = existsSync(state) ? realpathSync(state) : state;
+  if (real === held || real.startsWith(`${held}/`)) {
+    throw new Error(`${path}, named for the network's certificates, is in the helper's ${
+      ""}state (${state}), which is read for nothing of the kind`);
+  }
+  if (!statSync(real).isFile()) {
+    throw new Error(`${path}, named for the network's certificates, is not a regular file`);
+  }
+  const blocks = readFileSync(real, "utf8").match(CERTIFICATE) ?? [];
+  if (blocks.length === 0) {
+    throw new Error(`${path}, named for the network's certificates, holds no certificate`);
+  }
+  return `${blocks.join("\n")}\n`;
+}
+
 /** One engine installed under `into` from its record's lock, by `node`'s npm, or why not. */
-function installEngine(into: string, record: Served, locks: string, node: string): void {
+function installEngine(into: string, record: Served, locks: string, node: string,
+                       state: string): void {
   const install = record.cli!.install;
   if (install.manager !== "npm") {
     throw new Error(`${record.id} is not an npm package, which this installer installs`);
@@ -174,12 +209,12 @@ function installEngine(into: string, record: Served, locks: string, node: string
     HOME: npmHome, npm_config_cache: join(npmHome, "cache"), npm_config_userconfig: "/dev/null",
   });
   // The network's certificates, which root may read where the build account can't (a proxy's
-  // under root's home): a copy each, the account's, in its npm home.
+  // under root's home): their certificates alone, the account's, in its npm home.
   for (const name of ["NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE"]) {
     const from = env[name];
-    if (from !== undefined && existsSync(from)) {
+    if (from !== undefined) {
       const copy = join(npmHome, `${name}.pem`);
-      copyFileSync(from, copy);
+      writeFileSync(copy, certificatesOf(from, state), { mode: 0o600 });
       chownSync(copy, account.uid, account.gid);
       env[name] = copy;
     }
@@ -208,7 +243,7 @@ export function install(o: InstallOptions): void {
   copyFileSync(o.bundles.helper, join(next, PROVEN.helper));
   copyFileSync(o.bundles.runner, join(next, PROVEN.runner));
   for (const { record, locks } of o.engines) {
-    installEngine(join(next, "engines"), record, locks, o.node);
+    installEngine(join(next, "engines"), record, locks, o.node, o.state);
   }
   rmSync(join(next, ".npm"), { recursive: true, force: true });
   writeFileSync(join(next, RELEASE_JSON), o.release.json, { mode: 0o644 });
