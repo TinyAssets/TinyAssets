@@ -139,13 +139,21 @@ function turnOf(section, arg = null) {
 /**
  * The screen of `section` drawn again after an act or event of its own, at the place the owner
  * is on, its argument with it: a page opened from a link (`#devices/<code>`) redraws as itself.
- * An act that belongs to one argument names it (`arg`; a save re-lists its own folder), and
- * paints only while the owner is still there. Nothing when the owner has gone to another
- * section. Every redraw comes here, never by a call of the screen's own
- * (`guards/app-redraw.test.ts`).
+ * It takes a turn of its own, so of two quick acts only the later one's answer paints, whichever
+ * comes back first. An act that belongs to one argument names it (`arg`; a save re-lists its own
+ * folder): away from that place it takes no turn, so it paints nothing and never stops what the
+ * owner opened since. Nothing when the owner has gone to another section. Every redraw comes
+ * here, never by a call of a screen's own (`guards/app-redraw.test.ts`).
  */
 function redraw(section, arg = place().arg) {
-  return place().section === section ? SCREENS[section](arg) : Promise.resolve();
+  const at = place();
+  if (at.section !== section) {
+    return Promise.resolve();
+  }
+  if (at.arg === (arg ?? null)) {
+    RENDER.turn += 1;
+  }
+  return SCREENS[section](arg);
 }
 
 /** `children` as the main screen, in turn `turn` only. */
@@ -401,7 +409,7 @@ async function waitingOne(cardId) {
        h("p", {}, h("a", { href: "#home" }, w`Everything waiting`)),
        h("h1", {}, w`Waiting for your answer`),
        h("section", {}, cards.length === 0 ? h("p", { class: "muted" }, NOT_WAITING)
-         : asking(cards[0], names, () => waitingOne(cardId))));
+         : asking(cards[0], names, () => redraw("home"))));
 }
 
 // -- Agents ---------------------------------------------------------------------------

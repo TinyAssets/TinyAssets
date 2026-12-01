@@ -949,6 +949,29 @@ test("every card waiting on the owner is on Home, and its page, where a refusal,
           .waitFor();
       }
     }
+    // A card answered on its own page, the one its link opens: the page draws itself again at
+    // that place, with no reload, and says the card waits no more.
+    await page.goto(waitingPage(card.card_id));
+    const mine = page.locator(".card");
+    await mine.getByText("Muse Agent").waitFor();
+    let declined = false;
+    const decline = (route) => {
+      declined = true;
+      return route.fulfill({ json: {} });
+    };
+    const listed = (route) => route.fulfill({ json: { cards: declined ? [] : [card] } });
+    await page.route("**/app/api/registrations/decline", decline);
+    await page.route("**/app/api/registrations", listed);
+    try {
+      await mine.getByRole("button", { name: "Decline" }).click();
+      await page.locator("#notice", { hasText: "Declined: Muse Agent is not registered." })
+        .waitFor();
+      await page.getByText(/^This is not waiting for your answer any more/).waitFor();
+      assert.equal(new URL(page.url()).hash, `#home/${card.card_id}`);
+    } finally {
+      await page.unroute("**/app/api/registrations", listed);
+      await page.unroute("**/app/api/registrations/decline", decline);
+    }
   } finally {
     for (const [path, handler] of answered) {
       await page.unroute(path, handler);
@@ -959,6 +982,73 @@ test("every card waiting on the owner is on Home, and its page, where a refusal,
   await page.goto(waitingPage(held.card_id));
   await page.getByText(/^This is not waiting for your answer any more/).waitFor();
   assert.equal(await page.getByRole("button", { name: "Allow once" }).count(), 0);
+});
+
+test("of two quick answers, only the later one's list is drawn, whichever comes back first",
+     { timeout: 60_000 }, async () => {
+  const asked = [];
+  for (const name of ["First", "Second"]) {
+    const one = await bare("devices/pair", { name, os: "linux" });
+    assert.equal(one.status, 200, JSON.stringify(one.body));
+    asked.push(one.body);
+  }
+  await page.goto(`${ORIGIN}/app#devices`);
+  const rows = asked.map((one) => page.locator("li", { hasText: one.user_code }));
+  await rows[1].waitFor();
+  // Each list the answers' redraws ask for, the doors' answer as they gave it then, held until
+  // the test lets it go.
+  const lists = [];
+  /** Resolves once the `n`th list is held. */
+  const waiting = [];
+  const held = (n) => new Promise((resolve) => {
+    waiting[n - 1] = resolve;
+    if (lists.length >= n) {
+      resolve();
+    }
+  });
+  const hold = async (route) => {
+    const request = route.request();
+    const headers = Object.fromEntries(Object.entries(await request.allHeaders())
+      .filter(([name]) => !name.startsWith(":")));
+    const answer = await mf.dispatchFetch(request.url(), { method: request.method(), headers,
+      body: request.postDataBuffer() ?? undefined });
+    const body = Buffer.from(await answer.arrayBuffer());
+    let go;
+    const gone = new Promise((resolve) => { go = resolve; });
+    const sent = (async () => {
+      await gone;
+      await route.fulfill({ status: answer.status, body, headers: Object.fromEntries(
+        [...answer.headers].filter(([name]) => !/^content-(?:length|encoding)$/.test(name))) });
+    })();
+    lists.push({ go, sent });
+    waiting[lists.length - 1]?.();
+    await sent;
+  };
+  await page.route("**/app/api/devices", hold);
+  try {
+    // First answered, its list held: it still shows Second waiting. Then Second answered.
+    await rows[0].getByRole("button", { name: "Not mine" }).click();
+    await held(1);
+    await rows[1].getByRole("button", { name: "Not mine" }).click();
+    await held(2);
+    assert.equal(lists.length, 2);
+    // The later answer's list comes back first, and is drawn: neither waits.
+    lists[1].go();
+    await lists[1].sent;
+    await page.getByText("No computer is asking to pair.").waitFor();
+    // The earlier one's list, which still shows Second, comes back last, and is not drawn.
+    const from = await parsedSoFar();
+    lists[0].go();
+    await lists[0].sent;
+    await handled(from, ["/app/api/devices"]);
+    assert.equal(await rows[1].count(), 0);
+    assert.equal(await page.getByText("No computer is asking to pair.").count(), 1);
+  } finally {
+    for (const list of lists) {
+      list.go();
+    }
+    await page.unroute("**/app/api/devices", hold);
+  }
 });
 
 test("a protected copy's pairing says so and what it replaces, and its claim removes that " +
@@ -1697,19 +1787,40 @@ test("a save re-lists its own folder, never the folder the owner went to since",
   await holding("**/app/api/files/write", async (save) => {
     await page.getByRole("button", { name: "Save" }).click();
     await save.first;
-    // The owner moves on while the save is in flight; then it lands, and re-lists its folder.
-    await page.goto(`${ORIGIN}/app#data`);
-    await page.getByRole("heading", { name: "Files in /workspace" }).waitFor();
-    const relisted = page.waitForResponse((response) =>
-      response.url().endsWith("/app/api/tools/file_list")
-      && response.request().postData()?.includes("agents/helper"));
-    const from = await parsedSoFar();
-    await save.release();
-    await page.locator(".message.good", { hasText: "Saved" }).waitFor();
-    await relisted;
-    // The save's answer, then the re-list's two, handled.
-    await handled(from, ["/app/api/files/write"],
-                  ["/app/api/tools/file_list", "/app/api/account"]);
+    // The owner moves on while the save is in flight, and the folder they went to is still
+    // loading when the save lands and re-lists its own folder: that re-list draws nothing and
+    // never stops the folder the owner went to from drawing.
+    let letList;
+    const listGate = new Promise((resolve) => { letList = resolve; });
+    let listAsked;
+    const asked = new Promise((resolve) => { listAsked = resolve; });
+    const slowList = async (route) => {
+      if (!route.request().postData()?.includes("agents/helper")) {
+        listAsked();
+        await listGate;
+      }
+      await route.fallback();
+    };
+    await page.route("**/app/api/tools/file_list", slowList);
+    try {
+      await page.goto(`${ORIGIN}/app#data`);
+      await asked;
+      const relisted = page.waitForResponse((response) =>
+        response.url().endsWith("/app/api/tools/file_list")
+        && response.request().postData()?.includes("agents/helper"));
+      const from = await parsedSoFar();
+      await save.release();
+      await page.locator(".message.good", { hasText: "Saved" }).waitFor();
+      await relisted;
+      // The save's answer, then the re-list's two, handled.
+      await handled(from, ["/app/api/files/write"],
+                    ["/app/api/tools/file_list", "/app/api/account"]);
+      letList();
+      await page.getByRole("heading", { name: "Files in /workspace" }).waitFor();
+    } finally {
+      letList();
+      await page.unroute("**/app/api/tools/file_list", slowList);
+    }
   });
   assert.equal(await page.getByRole("heading", { name: "Files in /workspace" }).count(), 1);
   assert.equal(await page.getByRole("heading", { name: `Files in ${folder}` }).count(), 0);
