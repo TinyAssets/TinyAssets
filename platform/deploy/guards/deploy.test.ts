@@ -3038,13 +3038,36 @@ describe("the rollout record and mode rollback", () => {
      "record itself (rollback run 45071780667 judged it apart from routes)", async () => {
     const canaries = (w: ReturnType<typeof world>) =>
       w.events.filter((event) => event.startsWith("node canary.ts"));
+    const admitting = JSON.stringify({ ...DARK, outside: "on", canary: ["user_canary"] });
+    // Whatever the record holds, closed, admitting or read part by part, the kit passes the
+    // canary its side alone: the canary's own tests hold how it reads each.
+    for (const record of [JSON.stringify(DARK), admitting]) {
+      const w = world({ held: true });
+      w.kv.set(`${CONTROL_NS}/${CONTROL_KEY}`, record);
+      await runMode(w, "dark", ["--yes"], RUN);
+      await runMode(w, "rollback", ["--yes", "--record", "7001"], RUN);
+      const routed = world({ held: true });
+      routed.kv.set(`${CONTROL_NS}/${CONTROL_KEY}`, record);
+      await runMode(routed, "routes", ["--yes"]);
+      expect([...canaries(w), ...canaries(routed)]).toEqual([
+        "node canary.ts", "node canary.ts", "node canary.ts --side doors"]);
+    }
     const w = world({ held: true });
     await runMode(w, "dark", ["--yes"], RUN);
+    w.events.splice(0);
+    w.kv.set(`${CONTROL_NS}/${CONTROL_KEY}`, JSON.stringify({ ...DARK, tiers: { free: 5 } }));
     await runMode(w, "rollback", ["--yes", "--record", "7001"], RUN);
-    const routed = world({ held: true });
-    await runMode(routed, "routes", ["--yes"]);
-    expect([...canaries(w), ...canaries(routed)]).toEqual([
-      "node canary.ts", "node canary.ts", "node canary.ts --side doors"]);
+    expect(canaries(w)).toEqual(["node canary.ts"]);
+    for (const record of ["off\n", undefined]) {
+      w.events.splice(0);
+      if (record === undefined) {
+        w.kv.delete(`${CONTROL_NS}/${CONTROL_KEY}`);
+      } else {
+        w.kv.set(`${CONTROL_NS}/${CONTROL_KEY}`, record);
+      }
+      await runMode(w, "rollback", ["--yes", "--record", "7001"], RUN);
+      expect(canaries(w)).toEqual(["node canary.ts"]);
+    }
   });
 
   it("reads the control record a first dark run writes back until KV answers it, before its " +
