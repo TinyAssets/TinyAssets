@@ -24,6 +24,7 @@ import { sha256Hex } from "../../contract/src/digest.ts";
 import type { Served } from "../../sources/src/served.ts";
 import { engineBin } from "../../sandbox/runner/core/layout.ts";
 
+import { helperIdentity, stateFolder } from "../helper/identity.ts";
 import { rootEnv, SYSTEM_PATH } from "./env.ts";
 import { fileDigest, MANIFEST, type Manifest, PROVEN } from "./proof.ts";
 
@@ -160,8 +161,12 @@ export function install(o: InstallOptions): void {
   renameSync(next, o.root);
   rmSync(old, { recursive: true, force: true });
   const users = join(o.state, "users", String(o.uid));
+  stateFolder(o.state);
   mkdirSync(users, { recursive: true, mode: 0o700 });
-  chmodSync(o.state, 0o700);
+  chmodSync(users, 0o700);
+  // The helper's own key made here, before its service starts, so only one is ever made, and
+  // its fingerprint is in place for the owner to read (`helper/identity.ts`).
+  helperIdentity(o.state);
   if (o.unit !== null) {
     mkdirSync(dirname(o.unit), { recursive: true });
     writeFileSync(o.unit, helperUnit(o.root), { mode: 0o644 });

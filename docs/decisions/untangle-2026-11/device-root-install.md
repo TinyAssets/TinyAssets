@@ -437,6 +437,78 @@ can't tell it from the helper's (§7 said the helper *signs* the report).
 - **Size:** the object and doors parts are one PR of their own (`untangle/device-helper-identity`),
   ahead of the helper's side, so it lands with the doors ready.
 
+**§12, as built** (`untangle/device-helper-identity`):
+- **One PR, both sides.** The object, the doors and the helper landed together: the root
+  trials drive the real helper's claim and signed report against stand-in doors, and the
+  owner's and doors' tests drive the real object, so neither side waits on the other.
+- **The key lives in its own table, not a column.** Migration 42 makes `device_helpers`
+  (`key_id`, `helper_key`), unexported, and adds `helper_key` and `replaces` to
+  `device_pairings`, unexported too. So it names no exported table: no trigger is re-made, the
+  export's shape is unchanged, and a generation from schema 41 still comes forward
+  (`FORWARD` 42 is null). A restore revokes every device anyway, so a helper's key needs no
+  export.
+- **The proof is over the pairing's own hash.** The helper signs `claimMessage` over the hash
+  the object keeps of the device code (`routing-mac.ts` `heldTokenHash`), not over a digest
+  the doors compute and hand on. So the object checks the proof against its own pairing row,
+  and nothing between the helper and the object can point a proof at another pairing.
+- **The report's signature:** the doors read the body's text, hash it, and hand the object
+  `signed` (`signature`, `body_sha256`), refusing a body that names `signed` itself. The
+  object checks it before its write unit, since WebCrypto is async, then holds the device's
+  key in the unit to the one it checked.
+  - A helper-held device's report is refused unsigned, or signed by another key or for
+    another check.
+  - An app-held device's report is taken as `missing`.
+- **The owner is told** (`device_not_protected`, a `state` notice by the device's name and the
+  first six characters of its id, so two computers of one name keep a notice each) while an
+  app-held device reports. It is let go when that device is replaced or revoked.
+- **The app** asks the pairing with the helper's key, hands the helper the device code
+  (`claim`; the old `pair` request is gone), and shows a keychain device from before as the
+  pairing the next one replaces: "Move it to the protected copy". Until the owner approves,
+  that computer takes no runs. Once the claim lands, the keychain's copy is forgotten.
+- **Carried from #5897's round 7:** the root-env guard fails any environment taken from
+  `process` or `node:process` in any form, and reads `install/` and `helper/` recursively.
+
+**§12, review round 1** (review 6123086641):
+- **The threat: a key of the user's own processes, approved as the protected copy.** The
+  pairing is asked on the owner's app token, which a process of the user's can read. So it can
+  ask a pairing with `helper_key` set to a key it made, the approval page would have called
+  that "its protected copy", and once approved it can sign reports `proven` with its own key.
+  The design's "the approval page says it is the protected copy" asserted what the doors can't
+  know.
+- **The fix: the owner matches the key's fingerprint.** `helperFingerprint`
+  (`contract/src/device.ts`, one module for every side) is SHA-256 of the key's 32 bytes, its
+  first 80 bits in base32 as four groups of four (`ABCD-EFGH-IJKL-MNOP`). It is shown:
+  - on the approval row, for every helper pairing, replacing or new: "It asks as its protected
+    copy of TinyAssets, with the key …. Pair it only if that computer shows the same key";
+  - in the desktop window while it pairs and while a pairing waits to move, read from the
+    helper's `status`;
+  - by the installer, when it finishes;
+  - in `/var/lib/tinyassets/helper.fingerprint`, which the helper writes at each start, root's
+    and 0644. The state folder is now 0755 so anyone can read it; each user's device key stays
+    in its own 0700 folder (`users/<uid>`), and `identity.pem` stays 0600.
+
+  The window names the file, and the approval row names both. Which file is the owner's to
+  say, by the pairing's system (`helperFingerprintFile`, a pairing's `fingerprint_file`), so
+  the page keeps no copy of it (round 2, review 6123717304).
+- **A helper's pairing only where the file is (round 3, review 6124110254).**
+  A forger that names its pairing `os: macos` would have dropped the file from
+  the row, leaving the window, which a tampered app can fake, as the one place to check. So the
+  owner refuses `helper_key`, and with it `replaces`, from a system with no such file: "no
+  protected copy of TinyAssets runs on macos yet". Every helper pairing's row names its file.
+  Only Linux's entry is in `helperFingerprintFile`'s table today; a new system's entry, its
+  root-owned file in place, is what opens helper pairings there.
+- **The limit that remains.** The window is the app's, so a tampered copy of the app can show a
+  false fingerprint there until §13's signed releases. The installer's output and the root
+  file can't be forged by the user's processes: the window says to read the file too. A forged
+  key is also one the owner must approve against a mismatch, on their own session.
+- **A cancelled move ends its claim.** A claim now runs only while it is the user's latest: a
+  `cancel` from the app, or a newer `claim`, supersedes it, and its poll loop checks before
+  each poll. So a pairing the owner approves after it was abandoned is never claimed, as no
+  other process holds the helper's proof. The root trials claim, cancel and then approve that
+  pairing; claim again, claim a third time and approve the second; then approve the third.
+  Neither earlier pairing is polled after it is left, each claim ends, and only the third is
+  paired.
+
 ### 13. The installer's trust root
 
 **The fault.** Root installs what it finds in the user's app copy (the bundles, the records
@@ -583,8 +655,9 @@ system.
 
 **Owed, each its own PR from main once the design is approved:**
 
-- [ ] The helper's own identity, claimed with proof of its key and replacing the old key, and
+- [x] The helper's own identity, claimed with proof of its key and replacing the old key, and
   `proven` trusted only from its signed report (§12): `untangle/device-helper-identity`.
+  Done (#5899).
 - [ ] The signed release manifest, the fresh-download installer and the helper's verified
   updates, in place of installing from the user's app copy (§13):
   `untangle/device-release-manifest`.

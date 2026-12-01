@@ -21,13 +21,19 @@
 import { spawn, spawnSync } from "node:child_process";
 import {
   appendFileSync, chmodSync, chownSync, existsSync, mkdirSync, mkdtempSync, readdirSync,
-  readFileSync, realpathSync,
+  readFileSync, realpathSync, statSync,
   renameSync, rmSync, symlinkSync, writeFileSync,
 } from "node:fs";
 import { createConnection } from "node:net";
 import { join } from "node:path";
 
-import { DEVICE_REPORT_PATH, LINK_VERSION } from "../../contract/src/device.ts";
+import {
+  claimMessage, DEVICE_REPORT_PATH, DEVICE_TOKEN_PATH, helperFingerprint, helperSigned,
+  LINK_VERSION,
+  REPORT_SIGNATURE_HEADER, reportMessage,
+} from "../../contract/src/device.ts";
+import { sha256Hex } from "../../contract/src/digest.ts";
+import { heldTokenHash } from "../../contract/src/routing-mac.ts";
 import { EGRESS_ORIGIN } from "../../contract/src/egress.ts";
 import { ORIGIN } from "../../contract/src/identity.ts";
 import { engineBin } from "../../sandbox/runner/core/layout.ts";
@@ -57,6 +63,8 @@ const OTHER: Account = { uid: 50_003, gid: 50_103, home: `${BASE}/other`, name: 
 const DEVICE = { device_key: "ta_key_trial_secret", device_id: "dev_trial", name: "trial",
                  claimed_at: 1 };
 const BEARER = `Bearer ${DEVICE.device_key}`;
+/** A pairing's device code as the doors mint one (`routing-mac.ts`): its shape, no real MAC. */
+const CODE = `owner_trial.1700000000.${"s".repeat(43)}.k1.${"m".repeat(43)}`;
 const ENGINE = served().get("claude-code")!;
 const LOCKS = join(PLATFORM, "sources", "locks", ENGINE.id);
 /**
@@ -212,16 +220,60 @@ function copied(from: string, to: string): void {
   }
 }
 
-/** The doors as the helper reaches them here: each call recorded, each answered 200. */
-function doors(): { readonly fetch: typeof fetch; readonly sent: Map<string, RequestInit> } {
+/**
+ * The doors as the helper reaches them here: a pairing's poll answered its device at once,
+ * each poll's body kept (`polls`); every other call recorded (`sent`), each answered 200.
+ */
+function doors(): { readonly fetch: typeof fetch; readonly sent: Map<string, RequestInit>;
+                    readonly polls: Record<string, unknown>[];
+                    readonly approved: Map<string, string> } {
   const sent = new Map<string, RequestInit>();
+  const polls: Record<string, unknown>[] = [];
+  // Each device code the owner approved, with the device id its claim is answered; any other
+  // poll is pending.
+  const approved = new Map([[CODE, DEVICE.device_id]]);
   return {
-    sent,
+    sent, polls, approved,
     fetch: (url, init) => {
+      if (String(url).endsWith(DEVICE_TOKEN_PATH)) {
+        const poll = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        polls.push(poll);
+        const id = approved.get(String(poll["device_code"]));
+        return Promise.resolve(id === undefined
+          ? Response.json({ error: "authorization_pending" }, { status: 400 })
+          : Response.json({ device_key: DEVICE.device_key, device_id: id, name: DEVICE.name }));
+      }
       sent.set(String(url), init ?? {});
       return Promise.resolve(new Response("{}", { status: 200 }));
     },
   };
+}
+
+/**
+ * The user's pairing claimed by their helper (`claim`), the doors answering at once; the
+ * helper's own key, and whether its poll carried a proof that key made over the pairing's
+ * code hash, and only that.
+ */
+async function claimed(reached: ReturnType<typeof doors>): Promise<{ key: string;
+                                                                    proved: boolean }> {
+  const answer = await ask(USER, "claim", { device_code: CODE, interval: 1, expires_in: 60 });
+  const key = ((await ask(USER, "status"))["status"] as { helper_key: string }).helper_key;
+  const poll = reached.polls.at(-1);
+  const proved = answer["ok"] === true && poll !== undefined
+    && Object.keys(poll).sort().join() === "device_code,proof" && poll["device_code"] === CODE
+    && await helperSigned(key, claimMessage(heldTokenHash(CODE)!), String(poll["proof"]));
+  return { key, proved };
+}
+
+/** Whether the report the doors got carries the helper key `key`'s signature over its bytes. */
+async function reportSignedBy(key: string, init: RequestInit | undefined, epoch: number):
+    Promise<boolean> {
+  if (init === undefined) {
+    return false;
+  }
+  const text = Buffer.from(init.body as Uint8Array).toString("utf8");
+  const signature = (init.headers as Record<string, string>)[REPORT_SIGNATURE_HEADER] ?? "";
+  return helperSigned(key, reportMessage(DEVICE.device_id, epoch, sha256Hex(text)), signature);
 }
 
 /** The link as the helper opens it here: its bearer recorded, `frames` sent down. */
@@ -333,12 +385,27 @@ function said(trial: string, ok: boolean, ran: unknown): void {
                        { v: LINK_VERSION, type: "signin-check", epoch: 7 }]);
   const helper = helperOn(reached, linked);
   await helper.listen();
-  await ask(USER, "pair", { device: DEVICE });
+  const identity = await claimed(reached);
+  const shownStatus = (await ask(USER, "status"))["status"] as { fingerprint: string };
   await session(() => reached.sent.has(REPORT) && existsSync(PROBE));
   const checks = await served_();
   await helper.close();
   const report = sentBody(reached.sent.get(REPORT));
   const ran = {
+    // The pairing claimed by the helper's proof, and its report signed by the same key, whose
+    // private half is root's alone.
+    proved: identity.proved,
+    identityPrivate: (({ uid, mode }) => uid === 0 && (mode & 0o077) === 0)(
+      statSync(`${STATE}/identity.pem`)),
+    // Its fingerprint, as its status says it, in a root-owned file anyone can read.
+    fingerprint: ((status) => {
+      const file = statSync(`${STATE}/helper.fingerprint`);
+      return file.uid === 0 && (file.mode & 0o777) === 0o644
+        && (statSync(STATE).mode & 0o777) === 0o755
+        && readFileSync(`${STATE}/helper.fingerprint`, "utf8") === `${status.fingerprint}\n`
+        && status.fingerprint === helperFingerprint(identity.key);
+    })(shownStatus),
+    signedReport: await reportSignedBy(identity.key, reached.sent.get(REPORT), 7),
     report: report === null ? null : { epoch: report["epoch"], install: report["install"],
                                        installed: report["installed"] },
     keyedReport: (reached.sent.get(REPORT)?.headers as Record<string, string> | undefined)
@@ -350,7 +417,8 @@ function said(trial: string, ok: boolean, ran: unknown): void {
   said("the built runner, as installed", report?.["epoch"] === 7
     && report["install"] === "proven"
     && JSON.stringify(report["installed"]) === JSON.stringify([ENGINE.id])
-    && ran.keyedReport && ran.keyedLink
+    && ran.keyedReport && ran.keyedLink && ran.proved && ran.signedReport && ran.identityPrivate
+    && ran.fingerprint
     && JSON.stringify(ran.shell) === JSON.stringify(["gone", "refused", "unread"])
     && !ran.keyShown && ran.otherRefused, ran);
 }
@@ -390,7 +458,7 @@ function said(trial: string, ok: boolean, ran: unknown): void {
   const linked = link([]);
   const helper = helperOn(reached, linked);
   await helper.listen();
-  await ask(USER, "pair", { device: DEVICE });
+  const identity = await claimed(reached);
   rmSync(RECORD, { force: true });
   await session(() => readJson(RECORD) !== null);
   const saw = readJson<Saw>(RECORD);
@@ -405,6 +473,8 @@ function said(trial: string, ok: boolean, ran: unknown): void {
       : { install: report["install"], parent_tier: report["parent_tier"] },
     // A redirect would carry the key's header wherever it led.
     redirect: reached.sent.get(REPORT)?.redirect,
+    // Signed by the helper over the vouched bytes it sent, not the runner's claim.
+    signedReport: await reportSignedBy(identity.key, reached.sent.get(REPORT), 1),
     ...checks,
   };
   said("a runner's calls, on the proven install", saw !== null && saw.uid === USER.uid
@@ -414,7 +484,8 @@ function said(trial: string, ok: boolean, ran: unknown): void {
     && JSON.stringify(ran.sent) === JSON.stringify([REPORT])
     && report?.["install"] === "proven"
     && JSON.stringify(report["parent_tier"]) === JSON.stringify(["claude-code"])
-    && ran.redirect === "manual" && !ran.keyShown && ran.otherRefused, ran);
+    && ran.redirect === "manual" && ran.signedReport && identity.proved
+    && !ran.keyShown && ran.otherRefused, ran);
 }
 
 // The by-hand route, `out/installer.sh` under sudo, handed a caller's environment as
@@ -456,6 +527,66 @@ writeFileSync(${JSON.stringify(ran.node)}, "ran as root");
   { status: direct.status, said: direct.stderr.trim().slice(-300) });
 }
 
+// A move cancelled, then asked again: the claim under way ends at its next turn once the app
+// sends `cancel`, or once a newer claim takes its place, so a pairing approved after it was
+// abandoned is never claimed (only this helper's proof claims it), while the latest one is.
+{
+  setUp();
+  const reached = doors();
+  const helper = helperOn(reached, link([]));
+  await helper.listen();
+  const code = (mark: string) => `owner_trial.1700000000.${mark.repeat(43)}.k1.${"m".repeat(43)}`;
+  const [cancelled, superseded, latest] = [code("a"), code("b"), code("c")];
+  const polled = (device: string) => reached.polls.some((poll) => poll["device_code"] === device);
+  /** How many polls for `device` came after the `from`th poll. */
+  const pollsOf = (device: string, from: number) =>
+    reached.polls.slice(from).filter((poll) => poll["device_code"] === device).length;
+  const claim = (device: string) => ask(USER, "claim", { device_code: device, interval: 1,
+                                                         expires_in: 30 });
+  /** Waits while `busy` holds, or ten seconds pass. */
+  const until = async (busy: () => boolean) => {
+    for (let waited = 0; waited < 10_000 && busy(); waited += 100) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  };
+  /** `answer` if it comes within `ms` (three of the claim's one-second turns), else "pending". */
+  const within = (answer: Promise<Record<string, unknown>>, ms = 3_000) =>
+    Promise.race([answer, new Promise<"pending">((resolve) =>
+      setTimeout(() => resolve("pending"), ms))]);
+  // Claimed, polled, cancelled, then approved: it is not polled again, and ends.
+  const first = claim(cancelled);
+  await until(() => !polled(cancelled));
+  await ask(USER, "cancel");
+  const cancelledAt = reached.polls.length;
+  reached.approved.set(cancelled, "dev_cancelled");
+  const firstAnswer = await within(first);
+  // Claimed, polled, then a newer claim takes its place, then approved: the same.
+  const second = claim(superseded);
+  await until(() => !polled(superseded));
+  const third = claim(latest);
+  const supersededAt = reached.polls.length;
+  reached.approved.set(superseded, "dev_superseded");
+  const secondAnswer = await within(second);
+  // The latest polls on, pending, until the owner approves it.
+  const thirdWaiting = await within(third, 1_500);
+  reached.approved.set(latest, "dev_latest");
+  const thirdAnswer = await within(third);
+  const paired = ((await ask(USER, "status"))["status"] as { paired: { device_id: string } })
+    .paired;
+  await helper.close();
+  const ran = { first: firstAnswer, second: secondAnswer, thirdWaiting, third: thirdAnswer,
+                cancelledPolledAfter: pollsOf(cancelled, cancelledAt),
+                supersededPolledAfter: pollsOf(superseded, supersededAt),
+                paired: paired?.device_id };
+  const ended = (answer: unknown) => answer !== "pending"
+    && (answer as Record<string, unknown>)["ok"] === false;
+  said("a move cancelled, then asked again: only the latest pairing is claimed",
+       ended(firstAnswer) && ended(secondAnswer) && thirdWaiting === "pending"
+       && thirdAnswer !== "pending" && thirdAnswer["ok"] === true
+       && ran.cancelledPolledAfter === 0 && ran.supersededPolledAfter === 0
+       && ran.paired === "dev_latest", ran);
+}
+
 type Trial = [string, () => void, string];
 
 const TRIALS: Trial[] = [
@@ -492,7 +623,7 @@ for (const [name, change, expected] of TRIALS) {
   await helper.listen();
   const status = (await ask(USER, "status"))["status"] as
     { install: { state: string } } | undefined;
-  await ask(USER, "pair", { device: DEVICE });
+  await claimed(reached);
   const started = await ask(USER, "run");
   const after = (await ask(USER, "status"))["status"] as { runner: boolean } | undefined;
   const checks = await served_();

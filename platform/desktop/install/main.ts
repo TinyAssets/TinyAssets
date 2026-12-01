@@ -22,7 +22,10 @@ import { fileURLToPath } from "node:url";
 
 import { served } from "../../sources/src/served.ts";
 
-import { HELPER_STATE } from "../helper/paths.ts";
+import {
+  HELPER_FINGERPRINT, HELPER_STATE, helperFingerprint,
+} from "../../contract/src/device.ts";
+import { helperIdentity, publicKeyOf } from "../helper/identity.ts";
 import { askedBy, carried } from "./env.ts";
 import { install } from "./install.ts";
 import { INSTALL_ROOT } from "./proof.ts";
@@ -80,3 +83,8 @@ if (named !== undefined) {
                         (node) => installed(join(node, "bin", "node"), node));
 }
 console.log(`installed at ${INSTALL_ROOT.linux}, for uid ${uid}`);
+// What the owner matches on the approval page when this computer pairs: printed here, and
+// kept in a file only root writes, so no program of the user's can show another.
+console.log(`this computer's protected copy has the key ${
+  helperFingerprint(publicKeyOf(helperIdentity(HELPER_STATE)))}: approve this computer in ${
+  ""}TinyAssets only if it shows the same key (it is also in ${HELPER_FINGERPRINT})`);

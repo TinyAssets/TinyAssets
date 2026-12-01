@@ -1,12 +1,14 @@
 /**
  * Where this computer's device is kept, and who holds its link
- * (`docs/decisions/untangle-2026-11/device-root-install.md` §7, §9):
+ * (`docs/decisions/untangle-2026-11/device-root-install.md` §7, §9, §12):
  *
- * - **The protected install's helper** (`helper/helper.ts`), where it runs: the app hands it
- *   the device once, at pairing, and keeps nothing; the helper keeps the key root's alone and
- *   holds the link for the runner it starts from the install. The app sees only what the helper
- *   says (the install's state, the pairing without its key, the link's state), and while its
- *   session is open the helper keeps the user's runner running (`run`).
+ * - **The protected install's helper** (`helper/helper.ts`), where it runs: the app asks the
+ *   pairing with the helper's own key and hands it the device code; the helper claims it
+ *   itself, with its key's proof, and keeps the device key root's alone, so the app never
+ *   holds it. It holds the link for the runner it starts from the install. The app sees only
+ *   what the helper says (its key, the install's state, the pairing without its key, the
+ *   link's state), and while its session is open the helper keeps the user's runner running
+ *   (`run`).
  * - **The keychain**, where no helper runs (declined, or not installed): the app keeps the key
  *   sealed and holds the link, as before, and its runner names no tier, so the device holds no
  *   rule kind (`runner/main.ts`).
@@ -15,7 +17,7 @@ import { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
 import { createConnection, type Socket } from "node:net";
 
-import type { InstallState } from "../../contract/src/device.ts";
+import { HELPER_FINGERPRINT, type InstallState } from "../../contract/src/device.ts";
 import { HELPER_RUN, helperSocket } from "../helper/paths.ts";
 
 import { keychain, Kept } from "./keychain.ts";
@@ -40,6 +42,22 @@ export interface LinkView extends EventEmitter<{ state: [LinkState] }> {
 /** What a kept device opened as. */
 export type Opened = Device | null | "unreadable";
 
+/**
+ * The protected copy's key as the owner checks it (`device-root-install.md` §12): its
+ * fingerprint, as the helper says it, and the root-owned file anyone can read it from.
+ */
+export interface ProtectedKey {
+  readonly fingerprint: string;
+  readonly file: string;
+}
+
+/** A pairing's ask, as its claim reads it (`pairing.ts` `Asked`). */
+export interface Claimable {
+  readonly device_code: string;
+  readonly interval: number;
+  readonly expires_in: number;
+}
+
 /** Where the device is kept, and who holds its link. */
 export interface DeviceStore {
   /** Whether this computer can keep a device here at all. */
@@ -55,6 +73,20 @@ export interface DeviceStore {
    * rules or hooks; the helper's only from a proven install (`helper.ts` `#start`).
    */
   runsHere(): boolean;
+  /**
+   * The protected install's helper's own key, which a pairing names so only that helper claims
+   * it (`device-root-install.md` §12); null where the app keeps the device itself.
+   */
+  helperKey(): string | null;
+  /**
+   * A pairing asked with `helperKey`, claimed by the helper itself, which keeps its key: the
+   * device without it, or why not. The keychain's store claims nothing: the app polls.
+   */
+  claim?(asked: Claimable): Promise<Device | { readonly said: string }>;
+  /** The claim under way ended, its pairing polled no more (`claim`'s store alone). */
+  cancelClaim?(): Promise<void>;
+  /** The protected copy's key's fingerprint and its file; null where there is none. */
+  protectedKey(): ProtectedKey | null;
 }
 
 /** The keychain's store: the app keeps the key and holds the link. */
@@ -96,6 +128,14 @@ export class KeychainStore implements DeviceStore {
   runsHere(): boolean {
     return true;
   }
+
+  helperKey(): null {
+    return null;
+  }
+
+  protectedKey(): null {
+    return null;
+  }
 }
 
 /** A kept seal's device, or null when it is not one. */
@@ -114,6 +154,8 @@ export function sealed(text: string): Device | null {
 
 /** What the helper says of this user (`helper.ts` `HelperStatus`). */
 interface Said {
+  readonly helper_key: string;
+  readonly fingerprint: string;
   readonly install: { readonly state: InstallState; readonly why: string | null };
   readonly paired: Omit<Device, "device_key"> | null;
   readonly runner: boolean;
@@ -192,8 +234,31 @@ export class HelperStore implements DeviceStore {
     return paired === null ? null : { ...paired, device_key: "" };
   }
 
-  async keep(device: Device): Promise<boolean> {
-    return (await this.ask("pair", { device }))["ok"] === true;
+  /** The helper keeps what it claimed itself: kept once it says it is paired. */
+  async keep(): Promise<boolean> {
+    return (await this.#status()).paired !== null;
+  }
+
+  async claim(asked: Claimable): Promise<Device | { said: string }> {
+    const answer = await this.ask("claim", { device_code: asked.device_code,
+                                             interval: asked.interval,
+                                             expires_in: asked.expires_in });
+    const paired = answer["paired"] as Omit<Device, "device_key"> | undefined;
+    return answer["ok"] === true && paired !== undefined ? { ...paired, device_key: "" }
+      : { said: typeof answer["said"] === "string" ? answer["said"] : "the helper refused it" };
+  }
+
+  helperKey(): string | null {
+    return this.#said?.helper_key ?? null;
+  }
+
+  async cancelClaim(): Promise<void> {
+    await this.ask("cancel");
+  }
+
+  protectedKey(): ProtectedKey | null {
+    return this.#said === null ? null
+      : { fingerprint: this.#said.fingerprint, file: HELPER_FINGERPRINT };
   }
 
   async forget(): Promise<void> {

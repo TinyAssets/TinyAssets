@@ -44,7 +44,7 @@ import type { InstallState } from "../../contract/src/device.ts";
 import { type Owner, Refused } from "./account.ts";
 import type { Link, LinkState } from "./link.ts";
 import { json } from "./signin.ts";
-import type { Device, DeviceStore, LinkView } from "./store.ts";
+import type { Device, DeviceStore, LinkView, ProtectedKey } from "./store.ts";
 
 /** A pairing that did not finish, in words the window shows as they are. */
 export class PairingFailed extends Error {
@@ -77,8 +77,16 @@ interface Asked {
 
 /** What the window shows of this computer's pairing. */
 export type PairingView =
-  | { readonly state: "unpaired"; readonly keychain: boolean; readonly said: string | null }
-  | { readonly state: "pairing"; readonly user_code: string; readonly verification_uri: string }
+  | { readonly state: "unpaired"; readonly keychain: boolean; readonly said: string | null;
+      /**
+       * The name of this computer's pairing from before its protected install, which a pairing
+       * now moves to the install's helper, revoking its old key (§12); null for none.
+       */
+      readonly replacing: string | null;
+      /** The protected copy's key, which the owner matches on the approval page; null for none. */
+      readonly protectedKey: ProtectedKey | null }
+  | { readonly state: "pairing"; readonly user_code: string; readonly verification_uri: string;
+      readonly protectedKey: ProtectedKey | null }
   | { readonly state: "paired"; readonly name: string; readonly kept: boolean;
       readonly link: LinkState;
       /** Whether the account signed in is known to have this computer: its Unpair is shown. */
@@ -98,6 +106,26 @@ function isDevice(value: unknown): value is Omit<Device, "claimed_at"> {
   const given = value as Partial<Device> | null;
   return typeof given?.device_key === "string" && typeof given.device_id === "string"
     && typeof given.name === "string";
+}
+
+/** The pairing a keychain kept from before the protected install, which the next replaces. */
+export interface Replacing {
+  readonly device_id: string;
+  readonly name: string;
+  /** Its keychain copy forgotten, once the replacing pairing is claimed. */
+  forget(): Promise<void>;
+}
+
+/** A helper's claim's answer, as the pairing takes it: the device, or why not. */
+async function claimed(claim: Promise<Device | { said: string }>, signal: AbortSignal):
+    Promise<Device> {
+  const answer = await Promise.race([claim, new Promise<never>((_resolve, reject) =>
+    signal.addEventListener("abort", () => reject(new PairingFailed("The pairing was cancelled.")),
+                            { once: true }))]);
+  if ("said" in answer) {
+    throw new PairingFailed(`The protected copy could not claim the pairing: ${answer.said}.`);
+  }
+  return answer;
 }
 
 /** An address the doors answered, only if it is on the doors' own origin. */
@@ -131,33 +159,40 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
   #cancel: AbortController | null = null;
   /** Why the app is unpaired though nobody acted: an unreadable seal, or a removal. */
   #said: string | null;
-
+  /** The pairing from before the protected install this computer's next pairing replaces. */
+  #replacing: Replacing | null;
   private constructor(owner: Owner, store: DeviceStore, keychain: boolean, device: Device | null,
-                      said: string | null) {
+                      said: string | null, replacing: Replacing | null) {
     super();
     this.#owner = owner;
     this.#store = store;
     this.keychain = keychain;
     this.#said = said;
+    this.#replacing = replacing;
     if (device !== null) {
       this.#attach(device, true, null);
     }
   }
 
-  /** This computer's pairing kept in `store`, its link opened if it is paired. */
-  static async open(store: DeviceStore, owner: Owner): Promise<Pairing> {
+  /**
+   * This computer's pairing kept in `store`, its link opened if it is paired; `replacing`, a
+   * pairing the keychain kept from before the protected install, which the next pairing
+   * replaces.
+   */
+  static async open(store: DeviceStore, owner: Owner, replacing: Replacing | null = null):
+      Promise<Pairing> {
     if (!await store.can()) {
-      return new Pairing(owner, store, false, null, null);
+      return new Pairing(owner, store, false, null, null, null);
     }
     const device = await store.open();
     if (device === null) {
-      return new Pairing(owner, store, true, null, null);
+      return new Pairing(owner, store, true, null, null, replacing);
     }
     if (device === "unreadable") {
       await store.forget();
-      return new Pairing(owner, store, true, null, FORGOTTEN);
+      return new Pairing(owner, store, true, null, FORGOTTEN, null);
     }
-    return new Pairing(owner, store, true, device, null);
+    return new Pairing(owner, store, true, device, null, null);
   }
 
   /**
@@ -181,9 +216,12 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
     }
     if (this.#asked !== null) {
       return { state: "pairing", user_code: this.#asked.user_code,
-               verification_uri: this.#asked.verification_uri };
+               verification_uri: this.#asked.verification_uri,
+               protectedKey: this.#store.protectedKey() };
     }
-    return { state: "unpaired", keychain: this.keychain, said: this.#said };
+    return { state: "unpaired", keychain: this.keychain, said: this.#said,
+             replacing: this.#replacing?.name ?? null,
+             protectedKey: this.#store.protectedKey() };
   }
 
   /**
@@ -220,8 +258,13 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
     const signIn = this.#owner.signIns;
     try {
       const os = SYSTEMS[process.platform] ?? process.platform;
+      // A helper's pairing names its key, and the pairing from before it replaces (§12).
+      const helperKey = this.#store.helperKey();
+      const replacing = helperKey === null ? null : this.#replacing;
       const asked = await this.#owner.read<Asked>("devices/pair", {
-        name: hostname().slice(0, KEY_NAME_MAX), os });
+        name: hostname().slice(0, KEY_NAME_MAX), os,
+        ...helperKey === null ? {} : { helper_key: helperKey },
+        ...replacing === null ? {} : { replaces: replacing.device_id } });
       this.#asked = asked;
       this.emit("changed");
       try {
@@ -232,8 +275,14 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
                               `${asked.verification_uri} and approve the code ` +
                               `${asked.user_code} there.`);
       }
-      const device = await this.#poll(asked, cancel.signal);
+      const device = this.#store.claim === undefined ? await this.#poll(asked, cancel.signal)
+        : await claimed(this.#store.claim(asked), cancel.signal);
       this.#attach(device, await this.#store.keep(device), signIn);
+      if (replacing !== null) {
+        // Its old key opens nothing now: the keychain's copy goes too.
+        this.#replacing = null;
+        await replacing.forget();
+      }
     } catch (error) {
       throw cancel.signal.aborted ? new PairingFailed("The pairing was cancelled.") : error;
     } finally {
@@ -243,8 +292,14 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
     }
   }
 
-  /** Stop the pairing under way, if any. */
+  /**
+   * Stop the pairing under way, if any: the helper's claim of it too, so a late approval of
+   * its pairing claims nothing.
+   */
   cancel(): void {
+    if (this.#cancel !== null) {
+      void this.#store.cancelClaim?.();
+    }
     this.#cancel?.abort();
   }
 

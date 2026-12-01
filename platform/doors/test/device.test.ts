@@ -8,8 +8,12 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { RUNS_CEILING } from "../../contract/src/control";
 import {
-  DEVICE_CLOSE, DEVICE_REPORT_MAX, LINK_PING, LINK_PONG, PAIR_STATES, USER_CODE_ALPHABET,
+  claimMessage, DEVICE_CLOSE, DEVICE_REPORT_MAX, helperFingerprint, LINK_PING, LINK_PONG,
+  PAIR_STATES,
+  REPORT_SIGNATURE_HEADER, reportMessage, USER_CODE_ALPHABET,
 } from "../../contract/src/device";
+import { sha256Hex } from "../../contract/src/digest";
+import { heldTokenHash } from "../../contract/src/routing-mac";
 import { until } from "../../ci/workerd";
 import { served } from "../../sources/src/served";
 import { ORIGIN } from "../../contract/src/identity";
@@ -308,5 +312,100 @@ describe("a device's report", () => {
       headers: { Authorization: `Bearer ${device.device_key}`,
                  "Content-Type": "application/json" } }));
     expect(past.status).toBe(413);
+  });
+});
+
+describe("a protected install's helper, through the doors (device-root-install.md §12)", () => {
+  /** A helper's Ed25519 key, made here as the helper makes its own: its public half sent. */
+  async function helper() {
+    const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, true,
+                                                 ["sign", "verify"]) as CryptoKeyPair;
+    const b64 = (bytes: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(bytes)))
+      .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    return { key: b64(await crypto.subtle.exportKey("raw", pair.publicKey) as ArrayBuffer),
+             sign: async (message: string) => b64(await crypto.subtle.sign(
+               { name: "Ed25519" }, pair.privateKey, new TextEncoder().encode(message))) };
+  }
+
+  function proved(code: string, proof?: string): Promise<Response> {
+    return call(new Request(url("/device/token"), {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ device_code: code, ...proof === undefined ? {} : { proof } }) }));
+  }
+
+  function reported(key: string, text: string, signature?: string): Promise<Response> {
+    return call(new Request(url("/device/report"), {
+      method: "POST", body: text,
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json",
+                 ...signature === undefined ? {} : { [REPORT_SIGNATURE_HEADER]: signature } } }));
+  }
+
+  it("spells a helper's key by its fingerprint: four groups of four, base32 of its SHA-256",
+     () => {
+    // Bytes 0 to 31 as the key; the fingerprint worked out apart from `helperFingerprint`, by
+    // Python's `base64.b32encode(hashlib.sha256(key).digest()[:10])`.
+    expect(helperFingerprint("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"))
+      .toBe("MMG4-2KLG-YQZW-NEIS");
+    expect(helperFingerprint("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwd")).toBeNull();
+    expect(helperFingerprint("not a key")).toBeNull();
+  });
+
+  it("claims a helper's pairing only by its proof, and takes its report only signed over the " +
+     "bytes sent", async () => {
+    const app = await signInApp({ owner: owner() });
+    const held = await helper();
+    const asked = await (await appPost("devices/pair", app.access_token, null,
+      { name: "Studio", os: "linux", helper_key: held.key })).json<{
+        device_code: string; user_code: string }>();
+    expect((await devices(app)).pairings)
+      .toEqual([expect.objectContaining({ fingerprint: helperFingerprint(held.key) })]);
+    expect((await answer(app, asked.user_code, true)).status).toBe(200);
+    // No proof, or another key's: refused, the pairing left to its helper.
+    expect((await proved(asked.device_code)).status).toBe(400);
+    const other = await helper();
+    const hash = heldTokenHash(asked.device_code)!;
+    expect((await proved(asked.device_code, await other.sign(claimMessage(hash)))).status)
+      .toBe(400);
+    const claimed = await proved(asked.device_code, await held.sign(claimMessage(hash)));
+    expect(claimed.status).toBe(200);
+    const device = await claimed.json<{ device_key: string; device_id: string }>();
+    const socket = link(await open(device.device_key));
+    await until(() => socket.seen.length > 1, "the signin-check frame");
+    const epoch = (JSON.parse(socket.seen[1]!) as { epoch: number }).epoch;
+    // Laid out as no re-serializing would: the signature is over the bytes sent.
+    const text = JSON.stringify({ epoch, capacity: 2, runs: [],
+                                  signins: [{ engine: "claude-code", signed_in: true }],
+                                  installed: ["claude-code"], hooks: true,
+                                  parent_tier: ["claude-code"], install: "proven" }, null, 1);
+    const signature = await held.sign(reportMessage(device.device_id, epoch, sha256Hex(text)));
+    // Unsigned, signed over other bytes, or naming `signed` itself: refused.
+    expect((await reported(device.device_key, text)).status).toBe(400);
+    expect((await reported(device.device_key, text.replace('"capacity": 2', '"capacity": 3'),
+                           signature)).status).toBe(400);
+    expect((await reported(device.device_key, JSON.stringify(
+      { ...JSON.parse(text), signed: { signature, body_sha256: sha256Hex(text) } }))).status)
+      .toBe(400);
+    const taken = await reported(device.device_key, text, signature);
+    expect([taken.status, await taken.json()]).toEqual([200, { runs: 0, cancelled: 0 }]);
+  });
+
+  it("deletes the key of the device a helper's claim replaces, which then opens nothing",
+     async () => {
+    const app = await signInApp({ owner: owner() });
+    const old = await paired(app, "Laptop");
+    const held = await helper();
+    const asked = await (await appPost("devices/pair", app.access_token, null,
+      { name: "Laptop", os: "linux", helper_key: held.key, replaces: old.device_id })).json<{
+        device_code: string; user_code: string }>();
+    expect((await devices(app)).pairings)
+      .toEqual([expect.objectContaining({ fingerprint: helperFingerprint(held.key),
+                                          replaces: "Laptop" })]);
+    expect((await answer(app, asked.user_code, true)).status).toBe(200);
+    const claimed = await proved(asked.device_code,
+                                 await held.sign(claimMessage(heldTokenHash(asked.device_code)!)));
+    expect(claimed.status).toBe(200);
+    expect((await devices(app)).devices.map((device) => device.device_id))
+      .toEqual([(await claimed.json<{ device_id: string }>()).device_id]);
+    expect(await refused(await open(old.device_key))).toBe(DEVICE_CLOSE.unknown[0]);
   });
 });

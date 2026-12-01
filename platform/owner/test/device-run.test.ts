@@ -5,22 +5,33 @@
  * link; a run whose heartbeat lapsed is away, goes on at its device's report with it, and is
  * settled `unknown` only by a report without it, a revoke, a Stop or the owner's own bound.
  */
+import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { sqlIn, until } from "../../ci/workerd";
 import { AGENTS_DIR } from "../../contract/src/paths";
 import { served } from "../../sources/src/served";
 import { RUNS_CEILING } from "../../contract/src/control";
-import { DEVICE_REVOKED, REPORT_STALE } from "../src/devices";
+import {
+  claimMessage, DEVICE_CLOSE, HELPER_FINGERPRINT, helperFingerprint, reportMessage,
+} from "../../contract/src/device";
+import { sha256Hex } from "../../contract/src/digest";
+import { randomHex } from "../../contract/src/ids";
+import { verifyToken } from "../../contract/src/routing-mac";
+import {
+  DEVICE_REVOKED, NOT_DEVICE, NOT_HELPERS_CLAIM, NOT_HELPERS_REPORT, NOT_PROTECTED, notHelpedOn,
+  REPORT_STALE,
+} from "../src/devices";
 import { AWAY_BOUND, DEVICE_BUSY, DEVICE_LOST } from "../src/runs";
 import {
-  attach, cancelled, CLAUDE, keyed, lanePass, launched, paired, placedAt, report, status,
-  submit,
+  attach, cancelled, CLAUDE, helper, keyed, lanePass, launched, paired, placedAt, report,
+  signedReport, status, submit,
 } from "./device-support";
 import { gated, type Gated } from "./gateway-support";
 import {
   defineAgent, keyPin, later, meteredFallback, ownerFile, ownerPlaces, pinSource, recorder,
 } from "./runs-support";
+import { signedIn } from "./ledger-support";
 import { failure } from "./support";
 
 afterEach(() => {
@@ -411,7 +422,8 @@ describe("what a device takes, as its report says", () => {
 
   /** A computer's report as the doors before hand it: neither `installed` nor `hooks`. */
   async function oldReport(r: Gated, planned: boolean) {
-    const device = await paired(r);
+    // A runner of the doors before: the app's own, no helper holding it.
+    const device = await paired(r, "Desk", true);
     const link = await attach(r, device);
     expect(await r.stub.deviceReport(keyed(r, device), {
       epoch: link.check, capacity: 4, runs: [],
@@ -480,4 +492,174 @@ describe("what a device takes, as its report says", () => {
       expect(launched(link)).toEqual(held ? [run.run_id] : []);
     });
   }
+});
+
+describe("the protected install's helper, the one word for a device's install (§12)", () => {
+  /** A pairing asked by `held`'s helper, `replaces` named, approved; its code and device code. */
+  async function helperPairing(r: Gated, held: { key: string }, replaces?: string) {
+    const asked = await r.stub.devicePair(r.bind(), {
+      name: "Desk", os: "linux", helper_key: held.key,
+      ...replaces === undefined ? {} : { replaces } });
+    const { pairings } = await r.stub.deviceList(r.bind());
+    await r.stub.devicePairAnswer(r.bind({ session: (await r.stub.sessionOpen(
+      r.bind({ authenticated_at: signedIn() }))).session }),
+                                  { user_code: asked.user_code, approve: true });
+    return { asked, pairings, code: verifyToken(env.ROUTING_KEYRING, "pair",
+                                                asked.device_code)!.hash };
+  }
+
+  it("claims a helper's pairing only with its key's proof over the pairing's code, and leaves it " +
+     "pending otherwise", async () => {
+    const r = await gated();
+    const held = await helper();
+    const { asked, pairings, code } = await helperPairing(r, held);
+    expect(pairings).toMatchObject([{ fingerprint: helperFingerprint(held.key),
+                                      fingerprint_file: HELPER_FINGERPRINT, replaces: null }]);
+    expect(asked.device_code).toContain(".");
+    const key = randomHex(8);
+    const other = await helper();
+    for (const claim of [
+      {},
+      { proof: await other.sign(claimMessage(code)) },
+      // Its own key, over another pairing's code: the proof names the pairing it claims.
+      { proof: await held.sign(claimMessage(sha256Hex("another code"))) },
+    ]) {
+      expect((await failure(() => r.stub.devicePairClaim({ code, key_id: key, ...claim })))
+        .message).toBe(NOT_HELPERS_CLAIM);
+    }
+    expect(await r.stub.devicePairClaim({ code, key_id: key,
+                                          proof: await held.sign(claimMessage(code)) }))
+      .toEqual({ state: "paired", device_id: key, name: "Desk" });
+  });
+
+  it("takes a helper's pairing only from a system whose protected copy shows its key in a " +
+     "root-owned file, and names that file", async () => {
+    const r = await gated();
+    const held = await helper();
+    const old = await paired(r, "Laptop", true);
+    // A system with no protected copy: refused, with a replacement or without.
+    for (const os of ["macos", "windows"]) {
+      for (const replaces of [{}, { replaces: old }]) {
+        expect((await failure(() => r.stub.devicePair(r.bind(), {
+          name: os, os, helper_key: held.key, ...replaces }))).message).toBe(notHelpedOn(os));
+      }
+    }
+    await r.stub.devicePair(r.bind(), { name: "linux", os: "linux", helper_key: held.key });
+    await r.stub.devicePair(r.bind(), { name: "app", os: "macos" });
+    const { pairings } = await r.stub.deviceList(r.bind());
+    expect(Object.fromEntries(pairings.map((p) => [p.name, [p.fingerprint, p.fingerprint_file]])))
+      .toEqual({ linux: [helperFingerprint(held.key), HELPER_FINGERPRINT], app: [null, null] });
+  });
+
+  it("revokes the device a helper's claim replaces, at the claim: its row gone, its socket " +
+     "closed, and its id handed to the doors for its key", async () => {
+    const r = await gated();
+    const old = await paired(r, "Laptop", true);
+    const link = await attach(r, old);
+    const closed = new Promise<number>((resolve) =>
+      link.ws.addEventListener("close", (event) => resolve(event.code)));
+    // Only a helper's pairing replaces, and only a device of the owner's.
+    expect((await failure(() => r.stub.devicePair(r.bind(), {
+      name: "Desk", os: "linux", replaces: old }))).message)
+      .toBe("only a helper's pairing replaces a device");
+    const held = await helper();
+    expect((await failure(() => r.stub.devicePair(r.bind(), {
+      name: "Desk", os: "linux", helper_key: held.key, replaces: randomHex(8) })))
+      .message).toBe(NOT_DEVICE);
+    const { asked, pairings, code } = await helperPairing(r, held, old);
+    expect(pairings).toMatchObject([{ fingerprint: helperFingerprint(held.key),
+                                      replaces: "Laptop" }]);
+    const key = randomHex(8);
+    expect(await r.stub.devicePairClaim({ code, key_id: key,
+                                          proof: await held.sign(claimMessage(code)) }))
+      .toEqual({ state: "paired", device_id: key, name: "Desk", replaced: old });
+    expect((await r.stub.deviceList(r.bind())).devices.map((device) => device.device_id))
+      .toEqual([key]);
+    expect(await closed).toBe(DEVICE_CLOSE.revoked[0]);
+  });
+
+  it("takes a helper-held device's report only signed by its helper, for its own check",
+     async () => {
+    const r = await gated();
+    const device = await paired(r);
+    const link = await attach(r, device);
+    const body = { epoch: link.check, capacity: 4, runs: [],
+                   signins: [{ engine: "claude-code", signed_in: true }],
+                   installed: [...served().keys()], hooks: true,
+                   parent_tier: [...served().keys()], install: "proven" as const };
+    const digest = sha256Hex(JSON.stringify(body));
+    const other = await helper();
+    for (const signed of [
+      undefined,
+      { body_sha256: digest, signature: await other.sign(reportMessage(device, link.check,
+                                                                       digest)) },
+      { body_sha256: sha256Hex("another body"), signature: await other.sign(
+        reportMessage(device, link.check, sha256Hex("another body"))) },
+    ]) {
+      expect((await failure(() => r.stub.deviceReport(keyed(r, device),
+        signed === undefined ? body : { ...body, signed } as never))).message)
+        .toBe(NOT_HELPERS_REPORT);
+    }
+    // Its own helper's signature, for another check: refused too.
+    const later = await signedReport(device, { ...body, epoch: link.check + 1 }) as
+      { signed: object };
+    expect((await failure(() => r.stub.deviceReport(keyed(r, device),
+      { ...body, signed: later.signed } as never))).message).toBe(NOT_HELPERS_REPORT);
+    expect(await report(r, device, link)).toEqual({ runs: 0, cancelled: 0 });
+    expect((await r.stub.deviceList(r.bind())).devices)
+      .toMatchObject([{ device_id: device, install: "proven" }]);
+  });
+
+  it("counts an app-held device's report missing whatever it says, and tells the owner until " +
+     "a helper holds it", async () => {
+    const r = await gated();
+    const device = await paired(r, "Laptop", true);
+    const link = await attach(r, device);
+    expect(await report(r, device, link)).toEqual({ runs: 0, cancelled: 0 });
+    expect((await r.stub.deviceList(r.bind())).devices)
+      .toMatchObject([{ device_id: device, install: "missing" }]);
+    // A hooked run goes to the sandbox: the tier it named is not taken.
+    await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+    await ownerFile(r.stub, r.bind(), `${AGENTS_DIR}/main/hooks.json`, JSON.stringify({
+      hooks: { session_start: [{ run: ["./hooks/note.sh"] }] } }));
+    expect(await submit(r, "main")).toMatchObject({ place: "sandbox" });
+    const told = async () => (await r.stub.noticeList(r.bind())).notices
+      .filter((notice) => notice.type === NOT_PROTECTED).map((notice) => notice.detail);
+    expect(await told()).toEqual([`Laptop (${device.slice(0, 6)}) holds none of your rules ` +
+                                  "there: install its protected copy, or approve the pairing it " +
+                                  "asks for"]);
+    // Its helper's claim replaces it; the helper's signed report lets the notice go.
+    const held = await helper();
+    const { code } = await helperPairing(r, held, device);
+    const key = randomHex(8);
+    await r.stub.devicePairClaim({ code, key_id: key, proof: await held.sign(claimMessage(code)) });
+    // The device it replaced is gone, and its notice with it.
+    expect(await told()).toEqual([]);
+    const ownLink = await attach(r, key);
+    const body = { epoch: ownLink.check, capacity: 4, runs: [],
+                   signins: [{ engine: "claude-code", signed_in: true }],
+                   installed: [...served().keys()], hooks: true,
+                   parent_tier: [...served().keys()], install: "proven" };
+    const digest = sha256Hex(JSON.stringify(body));
+    await r.stub.deviceReport(keyed(r, key), { ...body, signed: { body_sha256: digest,
+      signature: await held.sign(reportMessage(key, ownLink.check, digest)) } } as never);
+    expect(await told()).toEqual([]);
+  });
+
+  it("keeps each computer's notice its own, two of one name apart", async () => {
+    const r = await gated();
+    const told = async () => (await r.stub.noticeList(r.bind())).notices
+      .filter((notice) => notice.type === NOT_PROTECTED).map((notice) => notice.detail).sort();
+    const devices = [await paired(r, "MacBook-Pro", true), await paired(r, "MacBook-Pro", true)];
+    for (const device of devices) {
+      await report(r, device, await attach(r, device));
+    }
+    const said = (device: string) => `MacBook-Pro (${device.slice(0, 6)}) holds none of your ` +
+      "rules there: install its protected copy, or approve the pairing it asks for";
+    expect(await told()).toEqual(devices.map(said).sort());
+    // Revoking one lets go of its notice alone.
+    await r.stub.deviceRevoke(r.bind({ session: (await r.stub.sessionOpen(
+      r.bind({ authenticated_at: signedIn() }))).session }), { device_id: devices[0]! });
+    expect(await told()).toEqual([said(devices[1]!)]);
+  });
 });

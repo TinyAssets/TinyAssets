@@ -130,7 +130,14 @@ export async function boundedBytes(request: Request, max: number): Promise<Uint8
 /** The body as one JSON object; `413` or `400` as a response when it is not one. */
 export async function jsonObject(request: Request, max: number):
     Promise<JsonBody | Response> {
-  const text = await boundedText(request, max);
+  return parsedObject(await boundedText(request, max));
+}
+
+/**
+ * A body's text, read within its bound (`boundedText`, null past it), as one JSON object, or
+ * the answer why not: for a door that also reads the text itself (a signed report's digest).
+ */
+export function parsedObject(text: string | null): JsonBody | Response {
   if (text === null) {
     return failure(413, TOO_LARGE);
   }

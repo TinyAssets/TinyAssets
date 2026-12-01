@@ -23,8 +23,9 @@
  *   the first `attached`. Anything the device sends but its ping closes it `frame_refused`.
  */
 import {
-  type AttachedFrame, type CancelFrame, DEVICE_CLOSE, DEVICE_OSES, DEVICE_SHAPE_HEADERS,
-  DEVICE_SOCKET_URL, type DeviceCloseKind, type DeviceReport, type InstallState,
+  type AttachedFrame, type CancelFrame, claimMessage, DEVICE_CLOSE, DEVICE_OSES,
+  DEVICE_SHAPE_HEADERS, DEVICE_SOCKET_URL, type DeviceCloseKind, type DeviceReport, HELPER_KEY,
+  helperFingerprint, helperFingerprintFile, helperSigned, type InstallState, reportMessage,
   type LaunchFrame, LINK_PING,
   LINK_PING_S, LINK_PRESENT_S, LINK_VERSION, newUserCode, PAIR_INTERVAL_S, PAIR_S, PAIR_STATES,
   shownUserCode, type SigninCheckFrame, SLOW_DOWN_S, userCodeOf,
@@ -41,6 +42,7 @@ import { type Call, type Door, type DoorUnits, type LiveSession, type ObjectRead
 } from "./door";
 import type { OwnerEnv } from "./env";
 import type { OwnerStorage } from "./gate";
+import type { Notices } from "./notices";
 import type { DevicePlace, Runs } from "./runs";
 import { deviceReportRequest } from "./reports";
 import { type Connection, NOT_BINDER_SHAPE, type SocketKind, type Sockets } from "./sockets";
@@ -52,6 +54,20 @@ export const TOO_MANY_DEVICES = `too many paired devices (${MAX_DEVICES}); remov
 export const TOO_MANY_PAIRINGS = "too many pairings in flight; let one finish first";
 export const NOT_PAIRING = "no pairing in flight has this code";
 export const NOT_DEVICE = "no paired device has this id";
+/** A claim whose proof is not its pairing's helper key's: only that helper claims it. */
+export const NOT_HELPERS_CLAIM = "this pairing is its helper's to claim, by its key's proof";
+/** A helper-held device's report unsigned, or signed by another key: never taken. */
+export const NOT_HELPERS_REPORT = "this device's reports are its helper's, signed by its key";
+/**
+ * A helper's pairing from a system with no protected copy (`helperFingerprintFile` null):
+ * refused, as no root-owned file there shows the owner its key, so a key some program made could
+ * be approved on the window's word alone (`device-root-install.md` §12, round 3).
+ */
+export function notHelpedOn(os: string): string {
+  return `no protected copy of TinyAssets runs on ${os} yet`;
+}
+/** The notice a device with no helper's key holds while it reports (`deviceReport`). */
+export const NOT_PROTECTED = "device_not_protected";
 /** The code a revoke settles a device's live runs with. */
 export const DEVICE_REVOKED = "device_revoked";
 
@@ -79,12 +95,26 @@ export interface Pairing {
   readonly os: string;
   readonly created_at: number;
   readonly expires_at: number;
+  /**
+   * The fingerprint of the helper key it names (`helperFingerprint`), which the owner checks
+   * against the one that computer shows before approving it; null when no helper asked it.
+   */
+  readonly fingerprint: string | null;
+  /**
+   * The root-owned file that computer shows the fingerprint in (`helperFingerprintFile`, by its
+   * `os`, the only systems a helper's pairing is asked from); null when no helper asked it.
+   */
+  readonly fingerprint_file: string | null;
+  /** The name of the device its claim replaces, revoked then; null for none. */
+  readonly replaces: string | null;
 }
 
 /** A device's poll, as its claim answers it: RFC 8628's states, or the device it now is. */
 export type Claimed =
   | { readonly state: (typeof PAIR_STATES)[keyof typeof PAIR_STATES] }
-  | { readonly state: "paired"; readonly device_id: string; readonly name: string };
+  | { readonly state: "paired"; readonly device_id: string; readonly name: string;
+      /** The device this claim replaced, its row gone: its key's directory entry is next. */
+      readonly replaced?: string };
 
 /**
  * A device socket's attachment: whose, which device, when it attached, the lease epoch its
@@ -119,6 +149,8 @@ interface PairingRow {
   expires_at: number;
   polled_at: number | null;
   interval: number;
+  helper_key: string | null;
+  replaces: string | null;
 }
 
 function deviceName(value: unknown): string {
@@ -162,7 +194,8 @@ export class Devices {
    * In a unit: a pairing in flight for the device code whose secret's hash is `code`, with a
    * fresh user code unused by any other; refused past `MAX_PAIRINGS`. Its user code.
    */
-  pair(code: string, name: string, os: string, now: number, expires: number): string {
+  pair(code: string, name: string, os: string, now: number, expires: number,
+       helper: { readonly key: string; readonly replaces: string | null } | null): string {
     this.#lapse(now);
     const sql = this.#storage.sql;
     if (sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM device_pairings").one().n
@@ -175,8 +208,10 @@ export class Devices {
       user = newUserCode();
     }
     sql.exec("INSERT INTO device_pairings (code, user_code, name, os, state, created_at, " +
-               "expires_at, interval) VALUES (?, ?, ?, ?, 'pending', ?, ?, ?)",
-             code, user, name, os, now, expires, PAIR_INTERVAL_S);
+               "expires_at, interval, helper_key, replaces) VALUES (?, ?, ?, ?, 'pending', ?, " +
+               "?, ?, ?, ?)",
+             code, user, name, os, now, expires, PAIR_INTERVAL_S, helper?.key ?? null,
+             helper?.replaces ?? null);
     return user;
   }
 
@@ -187,7 +222,12 @@ export class Devices {
         "ORDER BY created_at, user_code", now).toArray()
       .map((row) => ({ user_code: shownUserCode(row.user_code), name: row.name,
                        os: row.os, created_at: row.created_at,
-                       expires_at: row.expires_at }));
+                       expires_at: row.expires_at,
+                       fingerprint: row.helper_key === null ? null
+                         : helperFingerprint(row.helper_key),
+                       fingerprint_file: row.helper_key === null ? null
+                         : helperFingerprintFile(row.os),
+                       replaces: row.replaces === null ? null : this.named(row.replaces) }));
   }
 
   /**
@@ -241,8 +281,13 @@ export class Devices {
     }
     sql.exec("INSERT INTO devices (key_id, name, os, paired_at) VALUES (?, ?, ?, ?)",
              keyId, row.name, row.os, Math.floor(now));
+    if (row.helper_key !== null) {
+      sql.exec("INSERT INTO device_helpers (key_id, helper_key) VALUES (?, ?)", keyId,
+               row.helper_key);
+    }
     sql.exec("DELETE FROM device_pairings WHERE code = ?", code);
-    return { state: "paired", device_id: keyId, name: row.name };
+    return { state: "paired", device_id: keyId, name: row.name,
+             ...row.replaces === null ? {} : { replaced: row.replaces } };
   }
 
   // -- devices ---------------------------------------------------------------------------
@@ -267,6 +312,20 @@ export class Devices {
                        present: row.revoked_at === null && present(row.key_id),
                        install: row.revoked_at === null && present(row.key_id)
                          ? install(row.key_id) : null }));
+  }
+
+  /** The helper key the pairing of device code hash `code` names, if any. A read. */
+  pairingKey(code: string): string | null {
+    return this.#storage.sql.exec<{ helper_key: string | null }>(
+      "SELECT helper_key FROM device_pairings WHERE code = ?", code).toArray()[0]?.helper_key
+      ?? null;
+  }
+
+  /** The key of device `id`'s helper, the one its reports are taken from; null for none. */
+  helperKey(id: string): string | null {
+    return this.#storage.sql.exec<{ helper_key: string }>(
+      "SELECT helper_key FROM device_helpers WHERE key_id = ?", id).toArray()[0]?.helper_key
+      ?? null;
   }
 
   /** The device `id`'s name while it stands, or null once revoked (or never paired). A read. */
@@ -296,6 +355,7 @@ export class Devices {
 
   /** In a unit: the device's row gone. Whether it stood. */
   remove(id: string): boolean {
+    this.#storage.sql.exec("DELETE FROM device_helpers WHERE key_id = ?", id);
     return this.#storage.sql.exec("DELETE FROM devices WHERE key_id = ? RETURNING key_id", id)
       .toArray().length === 1;
   }
@@ -501,6 +561,10 @@ function close(connection: Connection, kind: DeviceCloseKind): void {
 export interface PairRequest {
   readonly name: string;
   readonly os: string;
+  /** Its protected install's helper's public key, when the helper will claim it. */
+  readonly helper_key?: string;
+  /** The device this pairing replaces once claimed (its helper's), revoked then. */
+  readonly replaces?: string;
 }
 
 /** The owner's answer to a pairing, by the user code its device shows. */
@@ -513,6 +577,8 @@ export interface AnswerRequest {
 export interface ClaimRequest {
   readonly code: string;
   readonly key_id: string;
+  /** The helper's signature over the pairing's code hash (`claimMessage`). */
+  readonly proof?: string;
 }
 
 /** What the `devices` doors reach: the devices, their link, the runs at them, the ring. */
@@ -522,6 +588,7 @@ export interface DevicesDoorNeeds extends Pick<DoorUnits, "door" | "sync">,
   readonly devices: Devices;
   readonly link: Pick<DeviceLink, "present" | "close" | "command" | "reported" | "install">;
   readonly runs: Pick<Runs, "endPlace" | "deviceReported" | "reportDeviceSignins">;
+  readonly notices: Pick<Notices, "state">;
 }
 
 /**
@@ -530,6 +597,63 @@ export interface DevicesDoorNeeds extends Pick<DoorUnits, "door" | "sync">,
  */
 export const REPORT_STALE = "conflict: this report answers a check of an attach that " +
   "is gone, or one answered already; answer the newest check";
+
+/**
+ * A pairing's helper: its key, and the device its claim replaces, which must be one of the
+ * owner's standing devices; null when its helper did not ask. A replacement names its helper.
+ */
+function helperOf(devices: Pick<Devices, "named">, os: string, key: unknown,
+                  replaces: unknown): { key: string; replaces: string | null } | null {
+  if (key === undefined) {
+    if (replaces !== undefined) {
+      throw new Refusal("invalid", "only a helper's pairing replaces a device");
+    }
+    return null;
+  }
+  if (typeof key !== "string" || !HELPER_KEY.test(key)) {
+    throw new Refusal("invalid", "a helper's key is its 32 bytes in base64url");
+  }
+  // Only on a system whose protected copy keeps its key's fingerprint in a root-owned file,
+  // which the approval page names for the owner to match it against.
+  if (helperFingerprintFile(os) === null) {
+    throw new Refusal("invalid", notHelpedOn(os));
+  }
+  if (replaces === undefined) {
+    return { key, replaces: null };
+  }
+  const replaced = deviceId(replaces);
+  if (devices.named(replaced) === null) {
+    throw new Refusal("not_found", NOT_DEVICE);
+  }
+  return { key, replaces: replaced };
+}
+
+/**
+ * The subject of device `device`'s notice: its name and its key id's first six, so two
+ * computers of one name keep their own; null once it is gone.
+ */
+function noticeSubject(devices: Pick<Devices, "named">, device: string): string | null {
+  const name = devices.named(device);
+  return name === null ? null : `${name} (${device.slice(0, 6)})`;
+}
+
+/** In a unit: device `device`'s notice that no helper holds it let go, as it goes. */
+function letGo(o: Pick<DevicesDoorNeeds, "devices" | "notices">, device: string, now: number):
+    void {
+  const subject = noticeSubject(o.devices, device);
+  if (subject !== null) {
+    o.notices.state(NOT_PROTECTED, subject, null, now);
+  }
+}
+
+/** Whether `signed` is the helper key `key`'s over device `device`'s report of `epoch`. */
+async function reportSigned(key: string, device: string, epoch: unknown, signed: unknown):
+    Promise<boolean> {
+  const { signature, body_sha256: body } = (signed ?? {}) as Record<string, unknown>;
+  return typeof epoch === "number" && Number.isSafeInteger(epoch) && typeof signature === "string"
+    && typeof body === "string" && HEX64.test(body)
+    && helperSigned(key, reportMessage(device, epoch, body), signature);
+}
 
 export const devicesDoors = Object.freeze({
   /**
@@ -542,10 +666,11 @@ export const devicesDoors = Object.freeze({
       { device_code: string; user_code: string; expires_at: number; interval: number } {
     const name = deviceName(r["name"]);
     const os = osOf(r["os"]);
+    const helper = helperOf(o.devices, os, r["helper_key"], r["replaces"]);
     const now = Math.floor(clock());
     const expires = now + PAIR_S;
     const minted = mintToken(o.env.ROUTING_KEYRING, "pair", o.owner(), expires);
-    const user = o.devices.pair(minted.hash, name, os, now, expires);
+    const user = o.devices.pair(minted.hash, name, os, now, expires, helper);
     return { device_code: minted.token, user_code: shownUserCode(user), expires_at: expires,
              interval: PAIR_INTERVAL_S };
   },
@@ -573,7 +698,7 @@ export const devicesDoors = Object.freeze({
    */
   async devicePairClaim(o: DevicesDoorNeeds, door: Door<ClaimRequest, "none">):
       Promise<Claimed> {
-    const { code, key_id: keyId } = (door.request ?? {}) as Partial<ClaimRequest>;
+    const { code, key_id: keyId, proof } = (door.request ?? {}) as Partial<ClaimRequest>;
     if (typeof code !== "string" || !HEX64.test(code)) {
       throw new Refusal("invalid", "a device code's hash is 64 hex");
     }
@@ -581,7 +706,30 @@ export const devicesDoors = Object.freeze({
     if (o.gone()) {
       return { state: PAIR_STATES.expired };
     }
-    return o.door(() => o.devices.claim(code, key, clock()));
+    // A helper's pairing is claimed only with its key's proof over the pairing's own code
+    // hash, so a process that copied the device code (it passes through the app) claims
+    // nothing. Checked before the unit (WebCrypto is async); a bad proof leaves it pending.
+    const helperKey = await o.door(() => o.devices.pairingKey(code));
+    if (helperKey !== null && !(typeof proof === "string"
+        && await helperSigned(helperKey, claimMessage(code), proof))) {
+      throw new Refusal("invalid", NOT_HELPERS_CLAIM);
+    }
+    const claimed = await o.door(() => {
+      const now = clock();
+      const done = o.devices.claim(code, key, now);
+      // The device it replaces revoked in the same unit: its row gone, its runs settled, its
+      // socket closed, so every copy of its old key opens nothing from here on.
+      if (done.state === "paired" && done.replaced !== undefined) {
+        letGo(o, done.replaced, now);
+        if (o.devices.remove(done.replaced)) {
+          o.runs.endPlace(`device:${done.replaced}`, DEVICE_REVOKED, now);
+        }
+        o.link.close(done.replaced, "revoked");
+      }
+      return done;
+    });
+    await o.sync();
+    return claimed;
   },
   /**
    * A device's report (`work`, the device's key), the answer to its attach's `signin-check`
@@ -596,13 +744,34 @@ export const devicesDoors = Object.freeze({
    */
   async deviceReport(o: DevicesDoorNeeds, door: Door<DeviceReport, "device">):
       Promise<{ runs: number; cancelled: number }> {
+    // A helper-held device's report is taken only with its helper's signature, checked before
+    // the unit (WebCrypto is async) against its key as its row stands, which the unit then
+    // holds it to; any other device's report is taken as `missing` (`deviceReportRequest`).
+    const said = await o.door(() => {
+      const { binding, r } = door.check();
+      const device = binding.device!;
+      return { device, key: o.devices.helperKey(device), epoch: r["epoch"], signed: r["signed"] };
+    });
+    const helperHeld = said.key !== null;
+    if (helperHeld && !await reportSigned(said.key!, said.device, said.epoch, said.signed)) {
+      throw new Refusal("invalid", NOT_HELPERS_REPORT);
+    }
     const answer = await o.door(() => {
       const { binding, r } = door.check();
       const device = binding.device!;
-      const report = deviceReportRequest(r);
+      if (o.devices.helperKey(device) !== said.key) {
+        throw new Refusal("conflict", REPORT_STALE);
+      }
+      const report = deviceReportRequest(r, helperHeld);
       const now = clock();
       if (!o.link.reported(device, report.epoch, report)) {
         throw new Refusal("conflict", REPORT_STALE);
+      }
+      // A device no helper holds is told the owner while it reports, and let go once one does.
+      const subject = noticeSubject(o.devices, device);
+      if (subject !== null) {
+        o.notices.state(NOT_PROTECTED, subject, helperHeld ? null : `${subject} holds none of ` +
+          "your rules there: install its protected copy, or approve the pairing it asks for", now);
       }
       o.runs.reportDeviceSignins(device, report.signins, now);
       const cancel = o.runs.deviceReported(device, report.epoch, report.runs, now);
@@ -624,6 +793,7 @@ export const devicesDoors = Object.freeze({
     const answer = await o.door(() => {
       door.check();
       const device = deviceId(door.request?.device_id);
+      letGo(o, device, clock());
       const ended = o.devices.remove(device)
         ? o.runs.endPlace(`device:${device}`, DEVICE_REVOKED, clock()) : null;
       o.link.close(device, "revoked");

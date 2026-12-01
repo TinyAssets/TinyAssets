@@ -3287,6 +3287,22 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
     "ALTER TABLE sandbox_leases ADD COLUMN unnamed_at INTEGER CHECK (unnamed_at IS NULL OR " +
       "unnamed_at >= 0)",
   ]),
+  // 42 (`devices.ts`; `untangle-2026-11/device-root-install.md` §12): the protected install's
+  // helper's own key. `device_helpers` holds, for each device whose helper claimed it, the
+  // helper's Ed25519 public key (32 bytes, base64url), the one key the owner trusts its
+  // report's `install` and `parent_tier` from; a device with no row is not helper-held. One a
+  // device, deleted with it; never exported, since a restore revokes every device and each
+  // pairs again. A pairing in flight names the helper's key, when its helper asked, and the
+  // device the claim replaces, revoked at the claim.
+  Object.freeze([
+    "CREATE TABLE device_helpers (key_id TEXT PRIMARY KEY CHECK (length(key_id) = 16 AND " +
+      "key_id NOT GLOB '*[^0-9a-f]*'), helper_key TEXT NOT NULL CHECK (length(helper_key) = " +
+      "43 AND helper_key NOT GLOB '*[^A-Za-z0-9_-]*')) WITHOUT ROWID",
+    "ALTER TABLE device_pairings ADD COLUMN helper_key TEXT CHECK (helper_key IS NULL OR " +
+      "(length(helper_key) = 43 AND helper_key NOT GLOB '*[^A-Za-z0-9_-]*'))",
+    "ALTER TABLE device_pairings ADD COLUMN replaces TEXT CHECK (replaces IS NULL OR " +
+      "(length(replaces) = 16 AND replaces NOT GLOB '*[^0-9a-f]*'))",
+  ]),
 ]);
 
 /**
@@ -3429,6 +3445,7 @@ export const FORWARD: readonly (string | null)[] = Object.freeze([
   NOTICES_SAID,  // 39
   RUNS_AWAY,  // 40
   LEASE_SYNC_MARKED,  // 41
+  null,  // 42
 ]);
 
 /**
