@@ -15,8 +15,9 @@
  *   the engine installed from its lock, as the user;
  * - the helper runs under launchd, its fingerprint in its root-owned file, and answers the user
  *   at their own socket with the same key;
- * - a pipe the helper hands a process of the user's at fd 3, as it does the runner's, closes
- *   at exec (`runner/helped.ts`, which refuses to start otherwise);
+ * - a program the installed runtime starts doesn't hold the pipe the helper hands it at fd 3,
+ *   as `runner/helped.ts` checks before it starts: on macOS, by libuv's spawn default
+ *   (`POSIX_SPAWN_CLOEXEC_DEFAULT`), not fd 3's own flag;
  * - nothing of the build account's is left running;
  * - an ACL that lets the user write the install, or a mode that lets a group, makes it
  *   `tampered`.
@@ -218,13 +219,14 @@ s.on("error", (e) => process.stdout.write(JSON.stringify({ error: e.code })));`]
        && ran.printedKey && ran.install === proveInstall(ROOT, { hashed }).state, ran);
 }
 
-// A pipe at fd 3, as the helper hands the runner's: closed at exec, or the runner won't start.
+// A pipe at fd 3, as the helper hands the runner's: no program the runtime starts holds it, or
+// the runner won't start. On macOS that is libuv's spawn default, which this shows still holds.
 {
   const probe = spawnSync(RUNTIME, ["-e", `const r = require("node:child_process").spawnSync(${
     ""}"/bin/sh", ["-c", "test ! -e /dev/fd/3"]).status; console.log(r === 0 ? "closed" : "held")`],
   { ...USER, encoding: "utf8", env: { PATH: "/usr/bin:/bin" },
     stdio: ["ignore", "pipe", "pipe", "pipe"] });
-  said("a pipe the helper hands at fd 3 closes at exec", probe.stdout.trim() === "closed",
+  said("no program the runtime starts holds the pipe at fd 3", probe.stdout.trim() === "closed",
        { out: probe.stdout.trim(), err: probe.stderr.trim().slice(0, 300) });
 }
 

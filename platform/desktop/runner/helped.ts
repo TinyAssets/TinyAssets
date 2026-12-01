@@ -23,11 +23,16 @@ import { type Down, KEY_STAND_IN, lines, relayedFetch, type Up } from "./relay.t
 declare const TA_HOOK_PROGRAM: string;
 
 /**
- * Whether `fd` closes at every exec, so no program this runner starts (an engine, the agent's
- * shell) holds it: asked of a program it starts, a shell, which finds `/dev/fd/<fd>` only while
- * it holds that descriptor (Linux's `/proc/self/fd`, macOS's fdesc). The helper's spawn sets no
- * close-on-exec flag and Node has no `fcntl`, so the runner checks it rather than trusts it,
- * the same way on each system.
+ * Whether no program this runner starts (an engine, the agent's shell) holds `fd`: asked of a
+ * program it starts, a shell, which finds `/dev/fd/<fd>` only while it holds that descriptor
+ * (Linux's `/proc/self/fd`, macOS's fdesc). The helper's spawn sets no close-on-exec flag and
+ * Node has no `fcntl`, so the runner checks it rather than trusts it.
+ *
+ * What it shows differs by system. On Linux, libuv's spawn passes on every descriptor that is
+ * not close-on-exec, so this reads `fd`'s own flag. On macOS, libuv spawns with
+ * `POSIX_SPAWN_CLOEXEC_DEFAULT`, so no child of a Node process, this one's or an engine's,
+ * inherits any descriptor it isn't handed, whatever `fd`'s flag: there the guarantee is that
+ * spawn default, and this shows it still holds.
  */
 function closesOnExec(fd: number): boolean {
   return spawnSync("/bin/sh", ["-c", `test ! -e /dev/fd/${fd}`], { stdio: "ignore" }).status === 0;
