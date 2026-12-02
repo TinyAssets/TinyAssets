@@ -29,6 +29,9 @@ import { loadOrder, RESTORING, SEEDED } from "../src/restore";
 import { FORWARD, MIGRATIONS } from "../src/schema";
 
 const LOAD = loadOrder();
+import { gated } from "./gateway-support";
+import { attach, CLAUDE, lanePass, paired, placedAt, report, status } from "./device-support";
+import { defineAgent, later } from "./runs-support";
 import { erasedWhole, finished } from "./erasure-support";
 import {
   BURST, digest, type Generated, generate, type Line, objectsOf, type Owner, owner, PAGE, replay,
@@ -172,7 +175,7 @@ const countersOf = (stub: Stub) => runInDurableObject(stub, (_instance: OwnerDO,
 });
 
 /** The object lost: its database deleted and its instance reset, its R2 objects kept. */
-async function lose(o: Owner): Promise<Stub> {
+async function lose(o: Pick<Owner, "stub" | "name">): Promise<Stub> {
   await runInDurableObject(o.stub, async (_instance: OwnerDO, state) => {
     await state.storage.deleteAlarm();
     await state.storage.deleteAll();
@@ -245,6 +248,23 @@ async function source(): Promise<{ o: Owner; gen: Generated; ns: string; rows: s
 }
 
 describe("a restore", () => {
+  it("loads a generation taken while a paired device run is away", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+    const device = await paired(r);
+    const link = await attach(r, device);
+    await report(r, device, link);
+    const { run } = await placedAt(r, device, link);
+    later();
+    await lanePass(r);
+    expect(await status(r, run)).toMatchObject({ state: "away" });
+    const gen = await generate(r.stub);
+    const [space] = await sqlIn(r.stub, "SELECT ns FROM file_space");
+    const restored = await lose(r);
+    await restored.restoreBegin(platform(r.name), { namespace: String(space!.ns), gen: gen.gen });
+    expect((await stepped(restored, r.name)).at(-1)).toMatchObject({ step: "done" });
+  });
+
   it("reads a production-shaped owner back into its own object, every table and counter as " +
      "at E, every chunk read back, nothing put to R2 and no row in an answer", async () => {
     const { o, gen, ns, rows, counters, usage } = await source();
