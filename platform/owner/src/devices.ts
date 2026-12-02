@@ -43,7 +43,7 @@ import { type Call, type Door, type DoorUnits, type LiveSession, type ObjectRead
 import type { OwnerEnv } from "./env";
 import type { OwnerStorage } from "./gate";
 import type { Notices } from "./notices";
-import type { DevicePlace, Runs } from "./runs";
+import { devicePlace, type DevicePlace, type Runs } from "./runs";
 import { deviceReportRequest } from "./reports";
 import { type Connection, NOT_BINDER_SHAPE, type SocketKind, type Sockets } from "./sockets";
 
@@ -70,6 +70,12 @@ export function notHelpedOn(os: string): string {
 export const NOT_PROTECTED = "device_not_protected";
 /** The code a revoke settles a device's live runs with. */
 export const DEVICE_REVOKED = "device_revoked";
+
+/** Revocation ends the live receipts at that device with an unknown outcome (ADR-040). */
+export function settleRevokedDevice(runs: Pick<Runs, "endPlace">, device: string, now: number):
+    string[] {
+  return runs.endPlace(devicePlace(device), DEVICE_REVOKED, now);
+}
 
 /** A paired device as the owner is shown it. */
 export interface Device {
@@ -338,11 +344,12 @@ export class Devices {
   /**
    * In a restore's fence: every device revoked, its row kept for the owner to see, since the
    * doors delete its key from the directory (`Keys.ids`): each must pair again. The owner's
-   * revoke then removes its row.
+   * revoke then removes its row. The fence returns the newly revoked IDs for run settlement.
    */
-  fenced(now: number): void {
-    this.#storage.sql.exec("UPDATE devices SET revoked_at = ? WHERE revoked_at IS NULL",
-                           Math.floor(now));
+  fenced(now: number): string[] {
+    return this.#storage.sql.exec<{ key_id: string }>(
+      "UPDATE devices SET revoked_at = ? WHERE revoked_at IS NULL RETURNING key_id",
+      Math.floor(now)).toArray().map((row) => row.key_id);
   }
 
   /** In a unit: the device seen, at most once a `SEEN_INTERVAL_S`. */
@@ -722,7 +729,7 @@ export const devicesDoors = Object.freeze({
       if (done.state === "paired" && done.replaced !== undefined) {
         letGo(o, done.replaced, now);
         if (o.devices.remove(done.replaced)) {
-          o.runs.endPlace(`device:${done.replaced}`, DEVICE_REVOKED, now);
+          settleRevokedDevice(o.runs, done.replaced, now);
         }
         o.link.close(done.replaced, "revoked");
       }
@@ -795,7 +802,7 @@ export const devicesDoors = Object.freeze({
       const device = deviceId(door.request?.device_id);
       letGo(o, device, clock());
       const ended = o.devices.remove(device)
-        ? o.runs.endPlace(`device:${device}`, DEVICE_REVOKED, clock()) : null;
+        ? settleRevokedDevice(o.runs, device, clock()) : null;
       o.link.close(device, "revoked");
       return { device_id: device, revoked: ended !== null, runs: ended?.length ?? 0 };
     });

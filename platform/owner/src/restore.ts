@@ -139,7 +139,8 @@ import { clientGone } from "./client-gone";
 import type { Keys } from "./keys";
 import type { Notices } from "./notices";
 import type { Launcher } from "./launch";
-import type { DeviceLink, Devices } from "./devices";
+import { settleRevokedDevice, type DeviceLink, type Devices } from "./devices";
+import type { Runs } from "./runs";
 import type { Relay } from "./relay";
 import { addNames, emptyFilter, filterOf, mayHold } from "./names-filter";
 import { MIGRATIONS, unforwardable } from "./schema";
@@ -680,9 +681,10 @@ const START = "{\"p\":0,\"n\":0}";
  * the owner's own revoke revokes one, its API key, its agent and its sandbox's notices with it
  * (`clientGone`), and every MCP grant before now is fenced (`Grants.revokeAll`); no sandbox
  * of a client's, nor its sign-ins, is kept in a generation, so nothing else of it is here; every paired device is
- * revoked, to pair again (`Devices.fenced`); every inbound binding is disabled at a new revision, so
+ * revoked, their live runs settled unknown as in an ordinary revoke. Each device must pair
+ * again (`Devices.fenced`). Every inbound binding is disabled at a new revision, so
  * no route the directory still holds for it reaches it (`Inbound.disableAll`); every connection
- * is marked failed, for its owner to connect again (`Connections.secretsLost`). Runs live at E
+ * is marked failed, for its owner to connect again (`Connections.secretsLost`). Sandbox runs live at E
  * have no lease here, so the runs lane settles them `unknown` once the owner is admitted
  * (`Runs.lost`). The doors delete the API keys and the devices' keys from the directory
  * (`restoreStep`'s answer).
@@ -691,7 +693,9 @@ function fence(o: RestoreDoorNeeds, now: number): void {
   for (const client of o.grants.revokeAll(now)) {
     clientGone(o, client, now);
   }
-  o.devices.fenced(now);
+  for (const device of o.devices.fenced(now)) {
+    settleRevokedDevice(o.runs, device, now);
+  }
   o.inbound.disableAll(now);
   o.connections.secretsLost();
 }
@@ -1035,6 +1039,7 @@ export interface RestoreDoorNeeds extends Pick<DoorUnits, "door" | "quiet" | "sy
   readonly relay: Pick<Relay, "closeAll">;
   readonly link: Pick<DeviceLink, "closeAll">;
   readonly devices: Pick<Devices, "fenced">;
+  readonly runs: Pick<Runs, "endPlace">;
   readonly notices: Pick<Notices, "forgetSandbox">;
 }
 
