@@ -2189,7 +2189,7 @@ describe("a pinned undo when a migration interrupts the selected restore", () =>
       step: "failed", failed: expect.stringContaining("missing"),
     });
     expect((await namedAll(stub, o.name)).chunks).toContain(name);
-    await env.BLOBS.put(key, encrypted, { customMetadata: copy!.customMetadata });
+    await env.BLOBS.put(key, encrypted);
     expect((await namedAll(stub, o.name)).chunks).toContain(name);
     expect(await stub.restoreStep(op)).toMatchObject({ step: "failed" });
     stub = await wipedWith(stub, o.name, hold.confirm!);
