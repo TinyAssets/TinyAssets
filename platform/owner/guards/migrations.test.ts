@@ -150,11 +150,12 @@ function migrationObjects(migrations: readonly Migration[], forward: readonly (s
   const after = new DatabaseSync(":memory:");
   const exportedTables = new Set(Object.keys(exported()));
   const tables = [...exportedTables, ...Object.keys(NOT_EXPORTED)];
+  const seenTables = new Set<string>();
   const catalog = (db: DatabaseSync) => new Map(db.prepare(
     "SELECT type, name, tbl_name, sql FROM sqlite_schema " +
-    "WHERE type IN ('trigger', 'index') AND sql IS NOT NULL",
+    "WHERE type IN ('table', 'trigger', 'index') AND sql IS NOT NULL",
   ).all().map((row) => [`${row.type}:${row.name}`, {
-    table: String(row.tbl_name).toLowerCase(), sql: String(row.sql),
+    type: String(row.type), table: String(row.tbl_name).toLowerCase(), sql: String(row.sql),
   }] as const));
   try {
     const removedTables: Set<string>[] = [];
@@ -163,6 +164,10 @@ function migrationObjects(migrations: readonly Migration[], forward: readonly (s
       const removed = new Set<string>();
       removedTables.push(removed);
       const reached = new Set<string>();
+      const introduced = new Set<string>();
+      for (const row of before.prepare("SELECT lower(name) AS name FROM sqlite_schema WHERE type = 'table'").all()) {
+        seenTables.add(String(row.name));
+      }
       for (const sql of migration) {
         if (forward[index] !== null) {
           before.exec(sql);
@@ -179,16 +184,31 @@ function migrationObjects(migrations: readonly Migration[], forward: readonly (s
           after.exec(statement);
           const current = catalog(after);
           const named = new Set(tables.filter((table) => new RegExp(`\\b${table}\\b`, "i").test(statement)));
-          for (const [key, object] of old) {
-            if (current.get(key)?.sql !== object.sql) {
-              removed.add(object.table);
-              named.add(object.table);
+          const declarations = new Set<string>();
+          const replaced = [...old].filter(([key, object]) => current.get(key)?.sql !== object.sql);
+          // A first, empty exported table has no lines in an older generation. Only the
+          // table declaration and its new indexes/triggers get this allowance. A rename
+          // replaces a catalog entry, and CREATE TABLE AS has a query plan even on empty input.
+          if (!replaced.length) {
+            for (const [key, object] of current) {
+              if (old.has(key)) continue;
+              if (object.type === "table" && !seenTables.has(object.table) &&
+                  !before.prepare("EXPLAIN QUERY PLAN " + statement).get()) {
+                introduced.add(object.table);
+              }
+              if (introduced.has(object.table)) declarations.add(object.table);
             }
           }
+          for (const [, object] of replaced) {
+            removed.add(object.table);
+            named.add(object.table);
+          }
           for (const table of named) {
-            reached.add(table);
+            if (!declarations.has(table)) reached.add(table);
             for (const db of [before, after]) {
-              for (const target of tableWrites(db, table)) reached.add(target);
+              for (const target of tableWrites(db, table)) {
+                if (!declarations.has(target)) reached.add(target);
+              }
             }
           }
           before.exec(statement);
@@ -213,6 +233,32 @@ describe("every migration says how a generation from before it is brought forwar
   it("one entry a migration, null only where it names or reaches no exported table", () => {
     expect(FORWARD).toHaveLength(MIGRATIONS.length);
     expect(forwardChanges(MIGRATIONS, FORWARD)).toEqual([]);
+  });
+
+  it("allows the first empty exported table and its indexes and capture triggers", () => {
+    const make = [
+      'CREATE TABLE main."Object_Owner" (owner TEXT PRIMARY KEY)',
+      'CREATE INDEX lookup_owner ON Object_Owner (owner)',
+      'CREATE TRIGGER remember_owner AFTER INSERT ON Object_Owner BEGIN ' +
+        'INSERT INTO log_capture VALUES (1); END',
+    ];
+    const first = ["CREATE TABLE log_capture (gen INTEGER)"];
+    expect(forwardChanges([first, make], ["reviewed", null])).toEqual([]);
+    const problem = "migration 2 names or reaches object_owner";
+    expect(forwardChanges([first, [...make, "INSERT INTO Object_Owner VALUES ('seed')"]],
+      ["reviewed", null])).toContain(problem);
+    expect(forwardChanges([first, ["CREATE TABLE Object_Owner AS SELECT gen FROM log_capture"]],
+      ["reviewed", null])).toContain(problem);
+  });
+
+  it("checks earlier exported tables reached from a new one, including a re-created name", () => {
+    const make = "CREATE TABLE object_owner (owner TEXT)";
+    const old = "CREATE TABLE file_chunks (n INTEGER)";
+    const writes = "CREATE TRIGGER touch_old AFTER UPDATE ON object_owner BEGIN DELETE FROM file_chunks; END";
+    expect(forwardChanges([[old], [make, writes]], ["reviewed", null]))
+      .toEqual(["migration 2 names or reaches file_chunks"]);
+    expect(forwardChanges([[make], ["DROP TABLE object_owner"], [make]], ["reviewed", "reviewed", null]))
+      .toContain("migration 3 names or reaches object_owner");
   });
 
   it("identifies both direct and indirect changes when only a trigger name is dropped", () => {
