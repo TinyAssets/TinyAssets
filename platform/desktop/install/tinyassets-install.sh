@@ -26,8 +26,9 @@ set -eu
 base='@BASE@'
 system_path=/usr/sbin:/usr/bin:/sbin:/bin
 
+# `c` runs on the system's own locale (`$lang`) once the system is known; before, on none.
 c() {
-  /usr/bin/env -i PATH="$system_path" HOME=/root LANG=C \
+  /usr/bin/env -i PATH="$system_path" HOME=/root ${lang+"LANG=$lang"} \
     ${SUDO_UID+"SUDO_UID=$SUDO_UID"} \
     ${HTTPS_PROXY+"HTTPS_PROXY=$HTTPS_PROXY"} ${HTTP_PROXY+"HTTP_PROXY=$HTTP_PROXY"} \
     ${NO_PROXY+"NO_PROXY=$NO_PROXY"} ${https_proxy+"https_proxy=$https_proxy"} \
@@ -37,18 +38,18 @@ c() {
     "$@"
 }
 
+# The helper's state, root's, the only place it fetches into (never TMPDIR, which `sudo -E`
+# leaves the user's), the system's own SHA-256 tool and its locale (`system.ts`), by system;
+# Node's tarball by system and machine, as nodejs.org names them.
+case "$(c uname -s)" in
+  Linux) state='@STATE_LINUX@'; digest=sha256sum; lang='@LOCALE_LINUX@' ;;
+  Darwin) state='@STATE_MACOS@'; digest='shasum -a 256'; lang='@LOCALE_MACOS@' ;;
+  *) echo "release @VERSION@ installs on Linux and macOS, not $(c uname -s)" >&2; exit 1 ;;
+esac
 if [ "$(c id -u)" != 0 ]; then
   echo "the protected install is root's to write: run it with sudo" >&2
   exit 1
 fi
-# The helper's state, root's, the only place it fetches into (never TMPDIR, which `sudo -E`
-# leaves the user's), and the system's own SHA-256 tool, by system; Node's tarball by system
-# and machine, as nodejs.org names them.
-case "$(c uname -s)" in
-  Linux) state='@STATE_LINUX@'; digest=sha256sum ;;
-  Darwin) state='@STATE_MACOS@'; digest='shasum -a 256' ;;
-  *) echo "release @VERSION@ installs on Linux and macOS, not $(c uname -s)" >&2; exit 1 ;;
-esac
 case "$(c uname -s)-$(c uname -m)" in
   Linux-x86_64) url='@NODE_URL_LINUX_X64@'; size='@NODE_SIZE_LINUX_X64@'
     sum='@NODE_SHA256_LINUX_X64@' ;;

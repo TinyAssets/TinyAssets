@@ -10,11 +10,12 @@
 //
 //   node desktop/test/root.mjs
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+
+import { temporaryFolder } from "../../sources/test/temporary.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const platform = join(here, "..", "..");
@@ -26,7 +27,8 @@ if (mac && process.env.GITHUB_ACTIONS !== "true") {
   process.exit(1);
 }
 const esbuild = createRequire(join(platform, "package.json"))("esbuild");
-const dir = mkdtempSync(join(tmpdir(), "ta-root-trials-"));
+// The trials' bundle, gone when this ends, however it ends.
+const dir = temporaryFolder("ta-root-trials-");
 const bundle = join(dir, "root-trials.mjs");
 const built = await esbuild.build({
   entryPoints: [join(here, mac ? "root-macos.ts" : "root-trials.ts")], bundle: true,
@@ -57,7 +59,6 @@ const argv = mac
      `TA_PLATFORM=${platform}`, process.execPath, bundle]
   : [...asRoot, "unshare", "-m", "--propagation", "private", "sh", "-c", inner];
 const done = spawnSync(argv[0], argv.slice(1), { stdio: "inherit" });
-rmSync(dir, { recursive: true, force: true });
 if (done.error !== undefined) {
   console.error(`the root trials could not run: ${done.error.message}`);
 }

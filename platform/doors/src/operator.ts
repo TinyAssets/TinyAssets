@@ -27,6 +27,12 @@
  * owner's own state, since the queue delivers at least once: an erasure's redelivery is
  * answered by the state its first delivery left, `erasing`, or `owner_erased` once the
  * outside step wrote the directory's record.
+ *
+ * `canary.key` is the platform canary's own key (`deploy/canary.ts`), for an owner the control
+ * record, read fresh, names among its `canary` owners alone: a key reads the owner's files, a
+ * power the channel holds for the platform's own test accounts and no other owner. Its args are
+ * the key's id and its secret's hash, which the answer keeps; the secret never reaches the
+ * doors.
  */
 import {
   acceptance, acceptanceKey, acceptanceOf, addressed, answerKey, answerOf, locatedNamespaces,
@@ -34,7 +40,9 @@ import {
   operatorMessage, type OperatorOp, OPERATOR_OPS, OPERATOR_WINDOW_S, PLATFORM_OPS, type Refused,
 } from "../../contract/src/operator-message";
 import { keyed } from "../../contract/src/checks";
+import { requireFresh } from "../../contract/src/control";
 import { parseRing } from "../../contract/src/envelope";
+import { HEX64 } from "../../contract/src/ids";
 import type { NamespaceFound } from "../../contract/src/files";
 import type {
   EraseRequest, RestoreBeginRequest, RestoreNamesRequest, RestorePinRequest,
@@ -45,8 +53,9 @@ import { Refusal, refusalOf } from "../../contract/src/refusal";
 import { admit } from "./authorize";
 import { bindPlatformFor } from "./binder";
 import { now } from "./config";
+import { controlRead } from "./control";
 import type { DoorsEnv } from "./env";
-import { deleteKey, readOwner } from "./directory";
+import { deleteKey, putKey, readOwner } from "./directory";
 import { revokeAll } from "./revoke";
 
 /**
@@ -60,6 +69,32 @@ function suspension(env: DoorsEnv, owner: string, { reason }: OperatorArgs,
                     suspended: boolean): Promise<unknown> {
   const { binding, stub } = bindPlatformFor(env, owner);
   return stub.admissionSet(binding, { reason: reason as string, suspended });
+}
+
+/**
+ * The platform canary's key for `owner` (`canary.key`): refused unless the control record, read
+ * fresh, names the owner a canary owner; then the object's mint, the retired keys' directory
+ * entries deleted, and the new key's written with the hash the canary sent. A redelivery writes
+ * the same again.
+ */
+async function canaryKey(env: DoorsEnv, owner: string, { key_id, hash }: OperatorArgs):
+    Promise<{ key_id: string; created_at: number; retired: number }> {
+  const read = await controlRead(env);
+  requireFresh(read, "key");
+  if (read.kind !== "read" || !read.control.canary.includes(owner)) {
+    throw new Refusal("refused", "the platform mints a key only for an owner the control " +
+                                 "record names a canary owner");
+  }
+  if (typeof hash !== "string" || !HEX64.test(hash)) {
+    throw new Refusal("invalid", "canary.key's hash is the SHA-256 of the key's secret, as hex");
+  }
+  const { binding, stub } = bindPlatformFor(env, owner);
+  const minted = await stub.probeKeyMint(binding, { key_id: key_id as string });
+  for (const retired of minted.retired) {
+    await deleteKey(env, retired as string);
+  }
+  await putKey(env, minted.key_id, { o: owner, h: hash, c: minted.created_at });
+  return { key_id: minted.key_id, created_at: minted.created_at, retired: minted.retired.length };
 }
 
 /**
@@ -101,6 +136,7 @@ const OPS: Readonly<Record<OperatorOp, Op>> = Object.freeze({
     const { binding, stub } = bindPlatformFor(env, owner);
     return stub.gatewayReseal(binding);
   },
+  "canary.key": canaryKey,
   "restore.source": (env, owner) => {
     const { binding, stub } = bindPlatformFor(env, owner);
     return stub.restoreSource(binding);

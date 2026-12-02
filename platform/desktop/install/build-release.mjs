@@ -23,6 +23,7 @@ import { sha256Hex } from "../../contract/src/digest.ts";
 import { build } from "../build/runner.mjs";
 import { INSTALLER_SCRIPT, lockFiles, RELEASE_JSON, releaseBase, releaseKey } from "./release.ts";
 import { NODE_RELEASE, nodeTarballs } from "./runtime.ts";
+import { SYSTEMS } from "./system.ts";
 import { COMMITTED, COMMITTED_KEY, NOT_PUBLISHED, Unsigned } from "./sign-release.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -78,8 +79,8 @@ export async function buildRelease({ version: given, publicKey, out, nextKey = n
   const release = { format: 1, version, files,
                     node: { version: NODE_RELEASE.version, tarballs }, next_key: nextKey };
   writeFileSync(join(out, RELEASE_JSON), `${JSON.stringify(release, null, 1)}\n`);
-  // Each system's Node tarball (`darwin-arm64` fills `@NODE_URL_DARWIN_ARM64@`), and each
-  // system's helper state as the contract names it (`HELPER_STATES`).
+  // Each system's Node tarball (`darwin-arm64` fills `@NODE_URL_DARWIN_ARM64@`), each system's
+  // helper state as the contract names it (`HELPER_STATES`), and its locale (`system.ts`).
   const fill = {
     "@VERSION@": String(version), "@BASE@": base ?? releaseBase(version),
     ...Object.fromEntries(Object.entries(tarballs).flatMap(([system, tarball]) => {
@@ -89,6 +90,8 @@ export async function buildRelease({ version: given, publicKey, out, nextKey = n
     })),
     ...Object.fromEntries(Object.entries(HELPER_STATES).map(([os, state]) =>
       [`@STATE_${os.toUpperCase()}@`, state])),
+    ...Object.fromEntries(Object.values(SYSTEMS).map(({ os, locale }) =>
+      [`@LOCALE_${os.toUpperCase()}@`, locale])),
     "@INSTALLER_SIZE@": String(files["installer.mjs"].size),
     "@INSTALLER_SHA256@": files["installer.mjs"].sha256,
   };

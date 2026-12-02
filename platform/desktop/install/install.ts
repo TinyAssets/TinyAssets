@@ -34,10 +34,10 @@ import type { Served } from "../../sources/src/served.ts";
 import { engineBin } from "../../sandbox/runner/core/layout.ts";
 
 import { helperIdentity, stateFolder } from "../helper/identity.ts";
-import { rootEnv, SYSTEM_PATH } from "./env.ts";
+import { SYSTEM_PATH } from "./env.ts";
 import { fileDigest, MANIFEST, type Manifest, PROVEN } from "./proof.ts";
 import { RELEASE_JSON, RELEASE_KEY, RELEASE_SIG } from "./release.ts";
-import { entitlementsPlist, type Ids, installSystem } from "./system.ts";
+import { entitlementsPlist, type Ids, installSystem, rootEnv } from "./system.ts";
 
 /** What the installer installs, from where, for whom. */
 export interface InstallOptions {
@@ -105,18 +105,17 @@ function owned(dir: string): void {
 export const BUILD_USER = "tinyassets-build";
 
 /**
- * The build account's uid and gid: made, as a system account, where there is none yet, by the
- * system's own tool (`makeAccount`: Linux's `useradd`, macOS's `dscl`).
+ * The build account's uid and gid: made whole, as a system account, by the system's own tool
+ * (`makeAccount`: Linux's `useradd` where there is none yet, macOS's `dscl` each time, so a
+ * making cut short is finished).
  */
 export function buildAccount(): Ids {
   const id = (flag: string) => spawnSync("id", [flag, BUILD_USER],
                                          { encoding: "utf8", env: rootEnv() });
-  if (id("-u").status !== 0) {
-    for (const argv of installSystem().makeAccount(BUILD_USER)) {
-      const made = spawnSync(argv[0]!, argv.slice(1), { stdio: "inherit", env: rootEnv() });
-      if (made.status !== 0) {
-        throw new Error(`the ${BUILD_USER} account could not be made (${argv.join(" ")})`);
-      }
+  for (const argv of installSystem().makeAccount(BUILD_USER)) {
+    const made = spawnSync(argv[0]!, argv.slice(1), { stdio: "inherit", env: rootEnv() });
+    if (made.status !== 0) {
+      throw new Error(`the ${BUILD_USER} account could not be made (${argv.join(" ")})`);
     }
   }
   const [uid, gid] = [Number(id("-u").stdout), Number(id("-g").stdout)];

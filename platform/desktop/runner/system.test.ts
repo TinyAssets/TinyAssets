@@ -11,9 +11,10 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { DEVICE_OSES, helperFingerprintFile } from "../../contract/src/device.ts";
+import { carried } from "../install/env.ts";
 import {
-  accountOf, aclWrite, DAEMON_LABEL, entitlementsPlist, helperDaemon, helperUnit, runtimeOpen,
-  sipHeld, SYSTEMS,
+  accountOf, aclWrite, DAEMON_LABEL, DEVICE_OS, entitlementsPlist, helperDaemon, helperUnit,
+  rootEnv, runtimeOpen, sipHeld, SYSTEMS,
 } from "../install/system.ts";
 
 let dir = "";
@@ -77,6 +78,29 @@ describe("each system's protected install", () => {
       .toEqual({ uid: 501, gid: 20, home: "/Users/ada", name: "ada" });
     expect(accountOf(line("ada:x:1000:1000:Ada:/home/ada:/bin/bash"), 1001)).toBeNull();
     expect(accountOf({ ...SYSTEMS.linux, passwd: () => ["false"] }, 1000)).toBeNull();
+  });
+
+  it("names itself as a device does, and Windows, which has none yet", () => {
+    expect(Object.fromEntries(Object.entries(SYSTEMS).map(([name, s]) => [name, s.os])))
+      .toEqual({ linux: DEVICE_OS["linux"], darwin: DEVICE_OS["darwin"] });
+    expect(DEVICE_OS["win32"]).toBe("windows");
+    expect(Object.values(DEVICE_OS).every((os) => DEVICE_OSES.includes(os))).toBe(true);
+  });
+
+  it("runs root's processes on its own locale, and lets in only its own system's variables", () => {
+    expect([SYSTEMS.linux.locale, SYSTEMS.darwin.locale]).toEqual(["C.UTF-8", "C"]);
+    expect(rootEnv({ X: "1" })).toMatchObject({ LANG: SYSTEMS.linux.locale, X: "1" });
+    // CoreFoundation's variable is a Mac's own, never a Linux entry's.
+    const handed = { PATH: "/usr/bin", LANG: "C", __CF_USER_TEXT_ENCODING: "0x0:0:0",
+                     NODE_OPTIONS: "--import=x" };
+    expect(carried(SYSTEMS.linux.own, handed)).toEqual(["NODE_OPTIONS",
+                                                        "__CF_USER_TEXT_ENCODING"]);
+    expect(carried(SYSTEMS.darwin.own, handed)).toEqual(["NODE_OPTIONS"]);
+  });
+
+  it("on Linux, makes the build account only where there is none", () => {
+    expect(SYSTEMS.linux.makeAccount("root")).toEqual([]);
+    expect(SYSTEMS.linux.makeAccount("ta-no-such-account")[0]?.[0]).toBe("useradd");
   });
 
   it("on Linux, needs Yama's ptrace scope of 1 or more", () => {

@@ -10,7 +10,7 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { apiKeyOrigin, type Binding } from "../../contract/src/binding";
-import { newKey, parseKey } from "../src/api-keys";
+import { newKey, parseKey } from "../../contract/src/api-key";
 import { sha256Hex } from "../../contract/src/digest";
 import { now } from "../src/config";
 import type { DoorsEnv } from "../src/env";

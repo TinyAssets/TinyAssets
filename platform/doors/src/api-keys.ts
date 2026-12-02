@@ -1,9 +1,8 @@
 /**
  * `/api` keys (research §5; checklist 13, 14, 15).
  *
- * A key is `ta_key_<16 hex id>_<43 urlsafe secret>`: 8 random bytes as hex, and 32 as
- * unpadded base64url. Only the SHA-256 hex of the secret's UTF-8 is stored, compared in
- * constant time (a 256-bit random secret needs no KDF). The directory's
+ * A key's format is the contract's (`contract/src/api-key.ts`): only its secret's hash is
+ * stored, compared in constant time. The directory's
  * `k:<id>` holds the owner, that hash and the mint time; the owner's object holds the key's
  * grant row (scopes, revoke) and its key-store row (`owner/src/keys.ts`: id, name, mint
  * time, last use), so the owner's key list and its erasure enumerate the keys.
@@ -31,8 +30,8 @@
  * calls are bounded by the tier's simultaneous sandboxes, the owner's own settings and vendors'
  * limits.
  */
-import { sha256Hex } from "../../contract/src/digest";
-import { HEX16, randomHex } from "../../contract/src/ids";
+import { newKey, parseKey, secretHash } from "../../contract/src/api-key";
+import { HEX16 } from "../../contract/src/ids";
 import { KEY_NAME_MAX } from "../../contract/src/limits";
 import { Refusal } from "../../contract/src/refusal";
 
@@ -40,26 +39,7 @@ import { bindApiKey, type Bound } from "./binder";
 import { type AccountBinding, apiKeyOrigin } from "../../contract/src/binding";
 import type { DoorsEnv } from "./env";
 import { deleteKey, type KeyEntry, putKey, readKey } from "./directory";
-import { bearer, randomToken } from "./kit";
-
-export const PREFIX = "ta_key_";
-const KEY = /^ta_key_([0-9a-f]{16})_([A-Za-z0-9_-]{43})$/;
-
-export function looksLikeKey(token: string): boolean {
-  return token.startsWith(PREFIX);
-}
-
-/** The key's id and secret, or null for anything not exactly a key. */
-export function parseKey(token: string): { keyId: string; secret: string } | null {
-  const match = KEY.exec(token);
-  return match === null ? null : { keyId: match[1]!, secret: match[2]! };
-}
-
-export function newKey(): { keyId: string; secret: string; key: string } {
-  const keyId = randomHex(8);
-  const secret = randomToken(32);
-  return { keyId, secret, key: `${PREFIX}${keyId}_${secret}` };
-}
+import { bearer } from "./kit";
 
 function equal(a: string, b: string): boolean {
   const left = new TextEncoder().encode(a);
@@ -89,7 +69,7 @@ export async function verifiedOf(env: DoorsEnv, token: string | null):
     return null;
   }
   const entry = await readKey(env, parsed.keyId);
-  return entry === null || !equal(entry.h, sha256Hex(parsed.secret)) ? null
+  return entry === null || !equal(entry.h, secretHash(parsed.secret)) ? null
     : { keyId: parsed.keyId, entry };
 }
 
@@ -140,7 +120,7 @@ export async function mintKey(env: DoorsEnv, { binding, stub }: Bound, request: 
   const minted = newKey();
   const row = await stub.keyMint(binding, { key_id: minted.keyId, name, scopes });
   await putKey(env, minted.keyId,
-               { o: binding.owner, h: sha256Hex(minted.secret), c: row.created_at });
+               { o: binding.owner, h: minted.hash, c: row.created_at });
   return { key: minted.key, key_id: minted.keyId, name: row.name, created_at: row.created_at,
            scopes: row.scopes };
 }

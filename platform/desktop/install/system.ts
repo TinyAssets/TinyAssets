@@ -22,7 +22,7 @@ import { dirname } from "node:path";
 
 import { HELPER_STATES } from "../../contract/src/device.ts";
 
-import { rootEnv } from "./env.ts";
+import { networkEnv, SYSTEM_PATH } from "./env.ts";
 
 /** An account's ids. */
 export interface Ids {
@@ -36,10 +36,25 @@ export interface Account extends Ids {
   readonly name: string;
 }
 
+/**
+ * Each system's name as a device names it (`DEVICE_OSES`), by Node's name for it: the app's
+ * pairing names its computer by it, and the table below its entries. Windows has no protected
+ * install yet, so no entry.
+ */
+export const DEVICE_OS: Readonly<Record<string, string>> = Object.freeze({
+  linux: "linux", darwin: "macos", win32: "windows" });
+
 /** One system's ways, as the installer, the helper and the proof use them. */
 export interface InstallSystem {
-  /** Its name as a device names it (`DEVICE_OSES`). */
+  /** Its name as a device names it (`DEVICE_OS`). */
   readonly os: string;
+  /** The locale root's processes run on (`rootEnv`): `C.UTF-8`, or `C` where there is none. */
+  readonly locale: string;
+  /**
+   * The variables the system itself puts in every process it starts, which `env -i` can't keep
+   * out, so the installer's clean environment holds them (`carried`).
+   */
+  readonly own: readonly string[];
   /** The install's root, every folder from `/` to it root's. */
   readonly root: string;
   /** The helper's own state (the contract's `HELPER_STATES`, which the owner names too). */
@@ -57,7 +72,10 @@ export interface InstallSystem {
                       readonly start: readonly (readonly string[])[] };
   /** The command printing `uid`'s account as a line of the password file. */
   readonly passwd: (uid: number) => readonly string[];
-  /** The commands making the build account `name`, a system account of its own. */
+  /**
+   * The commands making the build account `name` whole, a system account of its own, from
+   * wherever it stands: none where it is, all of them where a first making was cut short.
+   */
   readonly makeAccount: (name: string) => readonly (readonly string[])[];
   /**
    * How a command runs as the build account: the argv put before it, and the ids Node's spawn
@@ -149,6 +167,15 @@ export function helperDaemon(argv: readonly string[]): string {
   ]);
 }
 
+/**
+ * The environment a process root starts runs on: the system's PATH and locale, root's home,
+ * of the caller's only the network's way out (`env.ts`), then `extra`, the process's own.
+ */
+export function rootEnv(extra: Readonly<Record<string, string>> = {}): Record<string, string> {
+  return { PATH: SYSTEM_PATH, HOME: "/root", LANG: installSystem().locale, ...networkEnv(),
+           ...extra };
+}
+
 /** `argv` run as root on root's own environment: its output, or why it failed, loudly. */
 function ran(argv: readonly string[]): { readonly out: string; readonly err: string } {
   const done = spawnSync(argv[0]!, argv.slice(1), { encoding: "utf8", env: rootEnv() });
@@ -210,7 +237,9 @@ function chain(path: string): string[] {
 }
 
 const LINUX: InstallSystem = {
-  os: "linux",
+  os: DEVICE_OS["linux"]!,
+  locale: "C.UTF-8",
+  own: [],
   root: "/opt/tinyassets",
   state: HELPER_STATES["linux"]!,
   run: "/run/tinyassets",
@@ -222,8 +251,10 @@ const LINUX: InstallSystem = {
             ["systemctl", "restart", "tinyassets-helper.service"]],
   },
   passwd: (uid) => ["getent", "passwd", String(uid)],
-  makeAccount: (name) => [["useradd", "--system", "--user-group", "--no-create-home",
-                           "--home-dir", "/nonexistent", "--shell", "/usr/sbin/nologin", name]],
+  // `useradd` writes the account whole or not at all.
+  makeAccount: (name) => spawnSync("id", ["-u", name], { env: rootEnv() }).status === 0 ? []
+    : [["useradd", "--system", "--user-group", "--no-create-home", "--home-dir", "/nonexistent",
+        "--shell", "/usr/sbin/nologin", name]],
   // A PID namespace of its own (`unshare`), so when it ends every process it started ends with
   // it; no other groups and no way to gain privilege (`setpriv`).
   asAccount: (account) => ({
@@ -250,7 +281,12 @@ const LINUX: InstallSystem = {
 };
 
 const MACOS: InstallSystem = {
-  os: "macos",
+  os: DEVICE_OS["darwin"]!,
+  // macOS has no `C.UTF-8`.
+  locale: "C",
+  // CoreFoundation sets it (a text encoding's number, steering nothing root runs) in any
+  // process that lacks it.
+  own: ["__CF_USER_TEXT_ENCODING"],
   root: "/Library/Application Support/TinyAssets",
   state: HELPER_STATES["macos"]!,
   run: "/var/run/tinyassets",
@@ -261,8 +297,12 @@ const MACOS: InstallSystem = {
     start: [["launchctl", "bootstrap", "system", `/Library/LaunchDaemons/${DAEMON_LABEL}.plist`]],
   },
   passwd: (uid) => ["id", "-P", String(uid)],
+  // Each `dscl -create` sets what it names, so all of them run every time, on the id the
+  // account or its group already has: an account a cut-short making left half made (an id but
+  // no shell, password or group) is made whole.
   makeAccount: (name) => {
-    const id = freeSystemId();
+    const id = dsclId(`/Users/${name}`, "UniqueID")
+      ?? dsclId(`/Groups/${name}`, "PrimaryGroupID") ?? freeSystemId();
     return [
       ["dscl", ".", "-create", `/Groups/${name}`],
       ["dscl", ".", "-create", `/Groups/${name}`, "PrimaryGroupID", String(id)],
@@ -324,6 +364,13 @@ export function installSystem(platform: string = process.platform): InstallSyste
                     "(untangle/device-windows)");
   }
   return system;
+}
+
+/** The id `key` of the record at `path` (`dscl . -read`), or null where it has none. */
+function dsclId(path: string, key: string): number | null {
+  const read = spawnSync("dscl", [".", "-read", path, key], { encoding: "utf8", env: rootEnv() });
+  const id = read.status === 0 ? Number(read.stdout.match(/^\S+:\s*(\d+)\s*$/m)?.[1]) : NaN;
+  return Number.isInteger(id) ? id : null;
 }
 
 /**

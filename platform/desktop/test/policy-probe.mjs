@@ -19,12 +19,12 @@
 // It prints one JSON line a trial and exits 0 only when every trial is as expected.
 import { spawn, spawnSync } from "node:child_process";
 import {
-  existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync,
+  existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { cli, decide, origin, pinned, server, template } from "../../sources/test/claude-fake.mjs";
+import { temporaryFolder } from "../../sources/test/temporary.mjs";
 const POLICY = cli.decide.device.policy;
 
 
@@ -33,7 +33,7 @@ const binary = process.argv[2] ?? pinned();
 
 /** One run of the CLI with `managed` as its parent tier (none: null): what ran. */
 async function trial(managed) {
-  const root = mkdtempSync(join(tmpdir(), "ta-policy-probe-"));
+  const root = temporaryFolder("ta-policy-probe-");
   const config = join(root, "config");
   const work = join(root, "work");
   mkdirSync(join(config, "skills", "probe"), { recursive: true });
@@ -116,9 +116,7 @@ function deviceArgv(tool, managed, without = []) {
  * The engine home the device's narrowed sources name (`{home}`), its user file the record's
  * own (`cli.files`), as a device's run writes it.
  */
-const HOME = mkdtempSync(join(tmpdir(), "ta-policy-home-"));
-// Gone when the probe ends, however it ends.
-process.on("exit", () => rmSync(HOME, { recursive: true, force: true }));
+const HOME = temporaryFolder("ta-policy-home-");
 for (const [path, text] of Object.entries(cli.files ?? {})) {
   const at = path.replaceAll("{home}", HOME);
   mkdirSync(join(at, ".."), { recursive: true });
@@ -133,7 +131,7 @@ for (const [path, text] of Object.entries(cli.files ?? {})) {
  * (`sandbox-bundled-skills.md`).
  */
 async function bundledTrial(prompt, argv, skill) {
-  const root = mkdtempSync(join(tmpdir(), "ta-policy-bundled-"));
+  const root = temporaryFolder("ta-policy-bundled-");
   const config = join(root, "config");
   const work = join(root, "work");
   mkdirSync(config, { recursive: true });
@@ -177,7 +175,7 @@ async function bundledTrial(prompt, argv, skill) {
  * `front` gives (`frontOf`; none: null), or a `hooks/hooks.json` inside its folder.
  */
 async function pluginTrial(front) {
-  const root = mkdtempSync(join(tmpdir(), "ta-policy-plugin-"));
+  const root = temporaryFolder("ta-policy-plugin-");
   const config = join(root, "config");
   const work = join(root, "work");
   const dir = join(root, "skills-plugin");
@@ -223,7 +221,7 @@ async function pluginTrial(front) {
  * system prompt (`answerOf`), so `memory` shows the trial tells the two places apart.
  */
 async function instructionsTrial(how) {
-  const root = mkdtempSync(join(tmpdir(), "ta-policy-instructions-"));
+  const root = temporaryFolder("ta-policy-instructions-");
   const config = join(root, "config");
   const work = join(root, "work");
   mkdirSync(config, { recursive: true });
@@ -340,7 +338,7 @@ const BUNDLED = [
  * as its parent tier: whether the decide hook was asked, and whether the call ran.
  */
 async function decideTrial(managed, deny, tool = "Bash") {
-  const root = mkdtempSync(join(tmpdir(), "ta-policy-decide-"));
+  const root = temporaryFolder("ta-policy-decide-");
   const config = join(root, "config");
   const work = join(root, "work");
   mkdirSync(config, { recursive: true });
@@ -384,7 +382,7 @@ const DECIDES = [
  * a command no rule saw.
  */
 async function frontmatterTrial(where, placed) {
-  const root = mkdtempSync(join(tmpdir(), "ta-policy-skill-"));
+  const root = temporaryFolder("ta-policy-skill-");
   const config = join(root, "config");
   const work = join(root, "work");
   const dir = where === "user" ? join(config, "skills", "probe")
@@ -448,7 +446,7 @@ const PROJECT_MARKS = ["settings", "local", "mcp"];
  * words reached the model's requests, and which of their hooks or servers ran.
  */
 async function sourcesTrial(argv) {
-  const root = mkdtempSync(join(tmpdir(), "ta-policy-sources-"));
+  const root = temporaryFolder("ta-policy-sources-");
   const config = join(root, "config");
   const work = join(root, "work");
   const mark = join(root, "ran");
@@ -495,7 +493,7 @@ const SOURCES = [
  * ran: the CLI takes the last `--settings` whole, or merges it with the first.
  */
 async function settingsTrial(hooked) {
-  const root = mkdtempSync(join(tmpdir(), "ta-policy-settings-"));
+  const root = temporaryFolder("ta-policy-settings-");
   const config = join(root, "config");
   const work = join(root, "work");
   const home = join(root, "home");
@@ -587,7 +585,7 @@ const DEVICE = deviceArgv("Bash", POLICY.settings);
  * `Agent` tool for it under `argv`. Whether the call launched it, and whether a hook ran.
  */
 async function agentTrial(where, argv) {
-  const root = mkdtempSync(join(tmpdir(), "ta-policy-agent-"));
+  const root = temporaryFolder("ta-policy-agent-");
   const config = join(root, "config");
   const work = join(root, "work");
   const dir = where === "user" ? join(config, "agents") : join(work, ".claude", "agents");
@@ -627,7 +625,7 @@ const AGENTS = [
  * installed, and whether a hook ran.
  */
 async function installedTrial(argv) {
-  const root = mkdtempSync(join(tmpdir(), "ta-policy-installed-"));
+  const root = temporaryFolder("ta-policy-installed-");
   const config = join(root, "config");
   const work = join(root, "work");
   const market = join(root, "market");
@@ -668,7 +666,7 @@ const INSTALLED = [
  * Whether its command ran.
  */
 async function commandTrial(where, kind, how, argv) {
-  const root = mkdtempSync(join(tmpdir(), "ta-policy-command-"));
+  const root = temporaryFolder("ta-policy-command-");
   const config = join(root, "config");
   const work = join(root, "work");
   const home = where === "user" ? config : join(work, ".claude");
@@ -704,7 +702,7 @@ const COMMANDS = ["user", "project"].flatMap((where) => ["skill", "command"].fla
  * `disableSkillShellExecution`, which the inline settings and the tier both carry.
  */
 async function ownShellTrial(managed, without) {
-  const root = mkdtempSync(join(tmpdir(), "ta-policy-own-shell-"));
+  const root = temporaryFolder("ta-policy-own-shell-");
   const config = join(root, "config");
   const work = join(root, "work");
   const dir = join(root, "skills-plugin");
@@ -773,7 +771,7 @@ const GIT_SWITCHES = ["includeGitInstructions", "worktree", "files"];
  * log, and the pre-commit hook), so each armed program is shown live.
  */
 async function gitTrial(without, conditional) {
-  const root = mkdtempSync(join(tmpdir(), "ta-policy-git-"));
+  const root = temporaryFolder("ta-policy-git-");
   const config = join(root, "config");
   const work = join(root, "work");
   mkdirSync(config, { recursive: true });
@@ -912,7 +910,7 @@ const GLOBAL = ["g-process", "h-process"];
  * running in the background has no one to ask).
  */
 async function subagentTrial(deny) {
-  const root = mkdtempSync(join(tmpdir(), "ta-policy-subagent-"));
+  const root = temporaryFolder("ta-policy-subagent-");
   const config = join(root, "config");
   const work = join(root, "work");
   mkdirSync(config, { recursive: true });

@@ -40,6 +40,7 @@ import { net, shell } from "electron";
 import { DEVICE_TOKEN_PATH, PAIR_STATES, SLOW_DOWN_S } from "../../contract/src/device.ts";
 import { ORIGIN } from "../../contract/src/identity.ts";
 import { KEY_NAME_MAX } from "../../contract/src/limits.ts";
+import { DEVICE_OS } from "../install/system.ts";
 import type { InstallState } from "../../contract/src/device.ts";
 import { type Owner, Refused } from "./account.ts";
 import type { Link, LinkState } from "./link.ts";
@@ -96,9 +97,6 @@ export type PairingView =
       /** Whether it takes runs at all (`DeviceStore` `runsHere`). */
       readonly runs: boolean };
 
-/** The systems the doors name (`DEVICE_OSES`), by Node's name for them. */
-const SYSTEMS: Readonly<Record<string, string>> = Object.freeze({
-  darwin: "macos", win32: "windows", linux: "linux" });
 
 const TOKEN_URL = `${ORIGIN}${DEVICE_TOKEN_PATH}`;
 
@@ -257,7 +255,7 @@ export class Pairing extends EventEmitter<{ changed: [] }> {
     this.#cancel = cancel;
     const signIn = this.#owner.signIns;
     try {
-      const os = SYSTEMS[process.platform] ?? process.platform;
+      const os = DEVICE_OS[process.platform] ?? process.platform;
       // A helper's pairing names its key, and the pairing from before it replaces (§12).
       const helperKey = this.#store.helperKey();
       const replacing = helperKey === null ? null : this.#replacing;

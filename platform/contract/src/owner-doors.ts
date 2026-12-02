@@ -272,6 +272,8 @@ export interface OwnerDoors extends Rpc.DurableObjectBranded {
     Promise<DoorAnswer<"grantForget">>;
   keyMint(binding: Binding, request: DoorRequest<"keyMint">): Promise<DoorAnswer<"keyMint">>;
   keyList(binding: Binding): Promise<DoorAnswer<"keyList">>;
+  probeKeyMint(binding: Binding, request: DoorRequest<"probeKeyMint">):
+    Promise<DoorAnswer<"probeKeyMint">>;
   devicePair(binding: Binding, request: DoorRequest<"devicePair">):
     Promise<DoorAnswer<"devicePair">>;
   deviceList(binding: Binding): Promise<DoorAnswer<"deviceList">>;

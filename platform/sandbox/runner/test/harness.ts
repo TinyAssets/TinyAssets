@@ -22,6 +22,8 @@ import { fileURLToPath } from "node:url";
 
 import { egressDoor } from "../../../contract/src/egress";
 import { served } from "../../../sources/src/served";
+// @ts-expect-error: the probes' shared module is plain JavaScript, typed by its use here
+import { temporaryFolder } from "../../../sources/test/temporary.mjs";
 
 import { BUNDLES, bundles } from "../../template/pair";
 import { binPath } from "../sandbox";
@@ -57,10 +59,13 @@ const UNSHARE = ["--mount", "--pid", "--fork", "--kill-child", "--uts", "--propa
 
 let bundled: string | null = null;
 
-/** The bundles' directory: the runner and the probes beside it, built once per test file. */
+/**
+ * The bundles' directory: the runner and the probes beside it, built once per test file, and
+ * gone when its process ends (`temporaryFolder`): it was left at every run.
+ */
 function built(): string {
   if (bundled === null) {
-    const out = mkdtempSync(join(tmpdir(), "ta-runner-bundle-"));
+    const out: string = temporaryFolder("ta-runner-bundle-");
     bundles(out);
     bundled = out;
   }
