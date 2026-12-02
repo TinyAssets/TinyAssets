@@ -400,8 +400,8 @@ describe("the platform canary", () => {
     const result = await canary(w, AUTO);
     expect(result.outcomes.find((each) => each.check === "the canary owner's key")).toMatchObject({
       state: "passed",
-      line: "minted for the control record's first canary owner through the operator " +
-            "channel, 2 an hour old retired" });
+      line: `minted for ${OWNER}…, the control record's first canary owner, through the ` +
+            "operator channel, 2 an hour old retired" });
     expect(p.asked.map(({ op, owner, args }) => [op, owner, Object.keys(args).sort()]))
       .toEqual([["canary.key", OWNER, ["hash", "key_id"]]]);
     const [minted] = [...p.minted.keys()];

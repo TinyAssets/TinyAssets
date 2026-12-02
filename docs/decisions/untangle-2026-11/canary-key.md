@@ -59,12 +59,14 @@ checks.
    `PROBE_KEY_NAME`, and refuses that name at the owner's own mint, as it refuses the
    platform's reserved caller as an owner. A retire finds them by it. No column: `owner_keys`
    is unchanged (no migration).
-4. **The platform may mint a key only for a canary owner.** The owner's object takes
-   `probeKeyMint` from the reserved caller alone; the doors take it only for an owner the
-   control record, read fresh, names in `canary`. A key that reads an owner's files is a power
-   the operator channel did not have, so it is bounded to the platform's own test accounts.
-   The holder of the ring and the Cloudflare token could already deploy any Worker, so this
-   widens no one's reach; it makes the act an audited op rather than a person's sign-in.
+4. **The control record's `canary` list scopes the mint; the token holder is trusted.** The
+   owner's object takes `probeKeyMint` from the reserved caller alone, and the doors ask it
+   only for an owner the control record, read fresh, names in `canary`. The list is no bound
+   on the operator: whoever holds the ring and the Cloudflare token can edit the record, and
+   could already deploy any Worker, so that holder is trusted as before. What the list does is
+   scope the op to the owners named there, so the canary path never mints for another owner,
+   and the operator log records every mint by owner (its message names the owner, kept a
+   year). The act is an audited op rather than a person's sign-in.
 5. **The canary reads the control record itself**, as `rollback-canary.md` weighed and left
    only for want of the token: now that its workflow holds the token to mint, the one rule
    (keyed checks wait exactly while the record admits no owner, `closedToAll`) lives in the
@@ -119,7 +121,7 @@ checks.
 - One rule for when the keyed checks wait.
   - `deploy.ts` `canary` read the control record and passed `--closed`; the workflow, without the
     token, failed a closed record's keyed checks instead. The canary reads it, every run.
-- A widening the platform makes is bounded to its own accounts.
+- A widening the platform makes is scoped to the owners the control record names.
   - `Keys.add` and `Grants.set` took only an owner's live session; they take the platform's
     line too, for the probe mint alone (`probeKeyMint`, the reserved caller's).
   - The first `widened` (CI, `owner/test/proofs.test.ts`) held a proof to the kind the proof

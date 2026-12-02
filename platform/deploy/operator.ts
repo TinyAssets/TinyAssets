@@ -42,7 +42,8 @@ import { OPERATOR_NAMES } from "./facts.ts";
 
 /**
  * One edit of the control record: at a dotted path of its keys, a value set (`=`), or added
- * to (`+=`) or taken from (`-=`) the list there, each value once. The value is JSON where it
+ * to (`+=`, at its end, unless listed already, where it stays) or taken from (`-=`) the list
+ * there, each value once. The value is JSON where it
  * reads as JSON (`5`, `true`, `[]`), and otherwise the text as it is (`on`, an owner's id).
  */
 export interface Edit {
@@ -120,8 +121,9 @@ export function edited(base: unknown, edits: readonly Edit[]): Record<string, un
       throw new Error(`the control record's ${path.join(".")} is no list to ${
         how === "+=" ? "add to" : "take from"}`);
     }
-    const others = list.filter((item) => !same(item, value));
-    setOwn(at, last, how === "+=" ? [...others, value] : others);
+    const listed = list.some((item) => same(item, value));
+    setOwn(at, last, how === "-=" ? list.filter((item) => !same(item, value))
+      : listed ? list : [...list, value]);
   }
   return record;
 }
