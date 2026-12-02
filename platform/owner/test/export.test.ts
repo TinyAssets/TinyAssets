@@ -30,7 +30,7 @@ import type { ChunkStore } from "../../contract/src/files";
 import { CHUNK_GONE, type Files } from "../src/files";
 import type { WriteGate } from "../src/gate";
 import type { OwnerDO } from "../src/owner-do";
-import { MIGRATIONS } from "../src/schema";
+import { MIGRATIONS, unforwardable } from "../src/schema";
 import {
   type At, BURST, digest, exportFrom, generate, type Line, objectsOf, type Owner, owner, PAGE,
   replay, standing,
@@ -663,6 +663,29 @@ describe("an open export", () => {
 });
 
 describe("the nightly manifest", () => {
+  it("writes a new generation when the previous schema can no longer be restored, " +
+     "and lets a reader finish its original export", async () => {
+    const o = await owner();
+    const first = await exportFrom(o, null);
+    const original = first.lines[0]!["gen"] as string;
+    const remaining = await exportFrom(o, first.cursors[0]!, first.exportId);
+    const blocked = MIGRATIONS.findLastIndex((_, index) => unforwardable(index + 1) !== null) + 1;
+    expect(blocked).toBeGreaterThan(0);
+    // Only the recorded writer version changes. There is no owner edit to request another copy.
+    await sqlIn(o.stub, "UPDATE owner_backups SET schema = ? WHERE gen = ?", blocked, original);
+    expect(await sqlIn(o.stub, "SELECT changed_at FROM owner_backups WHERE gen = ?", original))
+      .toEqual([{ changed_at: null }]);
+    const due = await runInDurableObject(o.stub, (_instance: OwnerDO, state) =>
+      storesOn(state).backups.next(clock()));
+    expect(due).not.toBeNull();
+    const next = await exportFrom(o, null);
+    expect(next.lines[0]!["gen"]).not.toBe(original);
+    expect(next.lines[0]!["schema"]).toBe(MIGRATIONS.length);
+    const stillOpen = await exportFrom(o, first.cursors[0]!, first.exportId);
+    expect(stillOpen.lines).toEqual(remaining.lines);
+    expect(stillOpen.lines.at(-1)).toMatchObject({ t: "end" });
+  });
+
   it("is written by the owner's own schedule, under its key, and the older one let go",
      async () => {
     const o = await owner();
