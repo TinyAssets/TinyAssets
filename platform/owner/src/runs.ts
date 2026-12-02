@@ -273,7 +273,7 @@ export interface RunHost {
   /** Every live lease. */
   leases(now: number): readonly LiveLease[];
   /** In the unit: `authority`'s new lease, its tokens minted; refused while one is held. */
-  openLease(now: number, authority: string): { readonly lease: Omit<LiveLease, "authority">;
+  openLease(authority: string): { readonly lease: Omit<LiveLease, "authority">;
                                                readonly tokens: OpenedTokens;
                                                readonly network: NetworkPlan };
   /**
@@ -1125,7 +1125,15 @@ export class Runs {
    * owner's move, if any; refused `conflict` if another took it meanwhile.
    */
   admit(ask: Ask, now: number, prepare: (chosen: Chosen) => RunConfig,
-        turn: Turn | null = null): Admitted | Retried {
+        turn: Turn | null, takeInput: (run: string) => void): Admitted | Retried {
+    // The mail or scheduled occurrence is consumed in the same transaction as all of
+    // its run's writes. Lost-run cleanup and placement observations precede that transaction.
+    const commit = (write: () => Admitted | Retried): Admitted | Retried =>
+      this.#storage.transactionSync(() => {
+        const admitted = write();
+        takeInput(admitted.run);
+        return admitted;
+      });
     const waiting = turn?.run ?? null;
     const unadmitted = this.#host.unadmitted();
     if (unadmitted !== null) {
@@ -1145,7 +1153,7 @@ export class Runs {
         if (same.client !== (ask.origin?.client ?? null) || same.agent !== ask.agent) {
           throw new Refusal("conflict", "conflict: this request id named another run");
         }
-        return { existing: true, run: same.id, conversation: same.conversation };
+        return commit(() => ({ existing: true, run: same.id, conversation: same.conversation }));
       }
     }
     // A run whose runner was lost (its lease gone) holds no slot: it is settled `unknown`
@@ -1157,7 +1165,7 @@ export class Runs {
         throw new Refusal("conversation_busy",
                           CONVERSATION_BUSY);  // not its turn yet: it keeps waiting
       }
-      return this.#wait(ask, conversation.id, now, null);
+      return commit(() => this.#wait(ask, conversation.id, now, null));
     }
     const authority = authorityOf(ask.origin);
     const chosen = this.choose(ask, now, turn?.moved ?? null);
@@ -1166,12 +1174,14 @@ export class Runs {
       // new one, on the engine its agent names until a run is placed), held for room or for
       // what could place it to change (`heldFor`); a waiting run's turn holds it again.
       if (waiting !== null) {
-        this.#sql.exec("UPDATE runs SET held = ?, code = ? WHERE id = ?", heldFor(chosen.code),
-                       chosen.code, waiting);
-        return { existing: true, run: waiting, conversation: conversation!.id };
+        return commit(() => {
+          this.#sql.exec("UPDATE runs SET held = ?, code = ? WHERE id = ?", heldFor(chosen.code),
+                         chosen.code, waiting);
+          return { existing: true, run: waiting, conversation: conversation!.id };
+        });
       }
-      return this.#wait(ask, conversation?.id ?? this.#newConversation(ask, ask.file.engine, now),
-                        now, chosen.code);
+      return commit(() => this.#wait(ask,
+        conversation?.id ?? this.#newConversation(ask, ask.file.engine, now), now, chosen.code));
     }
     if (chosen.credential === "api_key") {
       this.#limits(chosen.source!, now);
@@ -1187,102 +1197,104 @@ export class Runs {
     if (main !== null && !this.queueRoom(utf8Bytes(kept))) {
       throw new Refusal("run_inputs_full", QUEUE_FULL);
     }
-    const handed = main === null ? null
-      : this.#host.handOff(runId, ask.agent, main, handOffBody(runId, ask.prompt), now);
-    const config = main !== null ? null
-      : prepare({ run: runId, engine: chosen.engine, credential: chosen.credential,
-                  connection: chosen.connection, model: chosen.model, secret });
-    // Written from here: nothing above refused. A device's run's lease is its own (its row's
-    // id and epoch, renewed by its heartbeat), as a vendor's own agent's is (it has none); a
-    // sandbox's run joins its authority's.
-    const own = ownLease(chosen.place);
-    const live = own ? null : this.#host.lease(now, authority);
-    const opened = own || live !== null ? null : this.#host.openLease(now, authority);
-    const lease = own ? { lease_id: randomHex(16), epoch: this.#host.nextEpoch() }
-      : opened?.lease ?? live!;
-    let conversationId: string;
-    let session: string | null = null;
-    if (conversation === null) {
-      conversationId = this.#newConversation(ask, chosen.engine, now);
-    } else {
-      conversationId = conversation.id;
-      // Another engine cannot resume this one's session: it starts a new one. So does an id
-      // outside the shape, kept before it narrowed or brought back by a restore (the
-      // table's CHECK is wider); the update below clears it.
-      const kept = conversation.session_id;
-      session = conversation.source === chosen.engine && kept !== null && SESSION_ID.test(kept)
-        ? kept : null;
-      this.#sql.exec("UPDATE conversations SET source = ?, session_id = ?, last_at = ? " +
-                       "WHERE id = ?", chosen.engine, session, now, conversationId);
-    }
-    this.#sql.exec("UPDATE conversations SET last_run = ? WHERE id = ?", runId, conversationId);
-    let prompt = ask.prompt;
-    if (waiting !== null) {
-      // Its turn: its source as chosen now, its kept input taken.
-      this.#sql.exec("UPDATE runs SET state = 'queued', source = ?, credential = ?, place = ?, " +
-                       "model = ?, lease_id = ?, epoch = ?, beat_at = ?, held = NULL, " +
-                       "code = NULL WHERE id = ? AND state = 'waiting'",
-                     chosen.engine, chosen.credential, chosen.place, chosen.model,
-                     lease.lease_id, lease.epoch, now, waiting);
-      const kept = this.#sql.exec<{ prompt: string }>(
-        "DELETE FROM run_inputs WHERE run = ? RETURNING prompt", waiting).one().prompt;
-      // A mail's run kept its mail's reference: its input is the mail as read again now.
-      prompt = ask.mail === null ? kept : ask.prompt;
-    } else {
+    return commit(() => {
+      const handed = main === null ? null
+        : this.#host.handOff(runId, ask.agent, main, handOffBody(runId, ask.prompt), now);
+      const config = main !== null ? null
+        : prepare({ run: runId, engine: chosen.engine, credential: chosen.credential,
+                    connection: chosen.connection, model: chosen.model, secret });
+      // A device's run's lease is its own (its row's
+      // id and epoch, renewed by its heartbeat), as a vendor's own agent's is (it has none); a
+      // sandbox's run joins its authority's.
+      const own = ownLease(chosen.place);
+      const live = own ? null : this.#host.lease(now, authority);
+      const opened = own || live !== null ? null : this.#host.openLease(authority);
+      const lease = own ? { lease_id: randomHex(16), epoch: this.#host.nextEpoch() }
+        : opened?.lease ?? live!;
+      let conversationId: string;
+      let session: string | null = null;
+      if (conversation === null) {
+        conversationId = this.#newConversation(ask, chosen.engine, now);
+      } else {
+        conversationId = conversation.id;
+        // Another engine cannot resume this one's session: it starts a new one. So does an id
+        // outside the shape, kept before it narrowed or brought back by a restore (the
+        // table's CHECK is wider); the update below clears it.
+        const kept = conversation.session_id;
+        session = conversation.source === chosen.engine && kept !== null && SESSION_ID.test(kept)
+          ? kept : null;
+        this.#sql.exec("UPDATE conversations SET source = ?, session_id = ?, last_at = ? " +
+                         "WHERE id = ?", chosen.engine, session, now, conversationId);
+      }
+      this.#sql.exec("UPDATE conversations SET last_run = ? WHERE id = ?", runId, conversationId);
+      let prompt = ask.prompt;
+      if (waiting !== null) {
+        // Its turn: its source as chosen now, its kept input taken.
+        this.#sql.exec("UPDATE runs SET state = 'queued', source = ?, credential = ?, place = ?, " +
+                         "model = ?, lease_id = ?, epoch = ?, beat_at = ?, held = NULL, " +
+                         "code = NULL WHERE id = ? AND state = 'waiting'",
+                       chosen.engine, chosen.credential, chosen.place, chosen.model,
+                       lease.lease_id, lease.epoch, now, waiting);
+        const kept = this.#sql.exec<{ prompt: string }>(
+          "DELETE FROM run_inputs WHERE run = ? RETURNING prompt", waiting).one().prompt;
+        // A mail's run kept its mail's reference: its input is the mail as read again now.
+        prompt = ask.mail === null ? kept : ask.prompt;
+      } else {
+        this.#sql.exec(
+          "INSERT INTO runs (id, agent, conversation, source, credential, place, model, state, " +
+            "initiator, client, stamp, request, unattended, mail, created_at, lease_id, epoch, " +
+            "beat_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          runId, ask.agent, conversationId, chosen.engine, chosen.credential, chosen.place,
+          chosen.model,
+          ask.initiator, ask.origin?.client ?? null,
+          ask.stamp === null ? null : JSON.stringify(ask.stamp), ask.request,
+          ask.unattended ? 1 : 0, ask.mail?.message ?? null, now, lease.lease_id, lease.epoch,
+          now);
+      }
+      const scopes = ask.file.scopes.filter((scope) => held(scope));
       this.#sql.exec(
-        "INSERT INTO runs (id, agent, conversation, source, credential, place, model, state, " +
-          "initiator, client, stamp, request, unattended, mail, created_at, lease_id, epoch, " +
-          "beat_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        runId, ask.agent, conversationId, chosen.engine, chosen.credential, chosen.place,
-        chosen.model,
-        ask.initiator, ask.origin?.client ?? null,
-        ask.stamp === null ? null : JSON.stringify(ask.stamp), ask.request,
-        ask.unattended ? 1 : 0, ask.mail?.message ?? null, now, lease.lease_id, lease.epoch,
-        now);
-    }
-    const scopes = ask.file.scopes.filter((scope) => held(scope));
-    this.#sql.exec(
-      "INSERT INTO run_grants (run, secret, stamp, origin, scopes, connection, connectors, " +
-        "created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-      runId, sha256Hex(secret), ask.stamp === null ? null : JSON.stringify(ask.stamp),
-      ask.origin === null ? null : JSON.stringify(ask.origin), JSON.stringify(scopes),
-      chosen.connection, JSON.stringify(ask.connectors), now);
-    // Every hand-off is due within `HANDOFF_S`, or sooner by its work's own due.
-    this.#offer(runId, handed === null ? ask.due : Math.min(ask.due ?? Infinity, now + HANDOFF_S),
-                handed);
-    if (handed !== null) {
-      this.#sql.exec("INSERT INTO run_inputs (run, prompt, bytes, origin) VALUES (?, ?, ?, NULL)",
-                     runId, kept, utf8Bytes(kept));
-      this.started(runId, now);
-    }
-    // A state of the agent's runs of this kind, read at every run: told when its model,
-    // source or place moves.
-    const as = runsOf(ask);
-    this.#host.noticeState(MODEL_CHOSEN, as, ask.file.model !== null ? null
-      : `${as} its runs are given ${chosen.model} on ${
-        this.#sourceLabel(chosen.engine, chosen.connection)}, in ${placeWords(chosen.place)}, ${
-        CHOSEN_DETAIL}`);
-    // The agent's runs of this kind moved onto a subscription their last placed run was not
-    // on (a newly connected plan takes every agent with no pin, at its next input): an event,
-    // read against the last run of the same kind, as `#pick` decides each kind apart.
-    const before = this.#sql.exec<{ source: string; credential: CredentialKind }>(
-      "SELECT source, credential FROM runs WHERE agent = ? AND unattended = ? AND client IS ? " +
-        "AND place IS NOT NULL AND id != ? ORDER BY seq DESC LIMIT 1", ask.agent,
-      ask.unattended ? 1 : 0, ask.origin?.client ?? null, runId).toArray()[0];
-    if (chosen.credential === "vendor_login" && before !== undefined
-        && (before.source !== chosen.engine || before.credential !== "vendor_login")) {
-      this.#host.noticeOnce(SOURCE_MOVED, `${as} its runs now run on your ${chosen.engine} ` +
-        `plan, in ${placeWords(chosen.place)}.`);
-    }
-    this.#prune();
-    if (config === null) {
-      return { existing: true, run: runId, conversation: conversationId };
-    }
-    return { run: runId, conversation: conversationId, existing: false, engine: chosen.engine,
-             credential: chosen.credential, connection: chosen.connection, model: chosen.model,
-             session_id: session, lease: { lease_id: lease.lease_id, epoch: lease.epoch },
-             authority, secret, tokens: opened?.tokens ?? null,
-             network: opened?.network ?? null, scopes, config, prompt };
+        "INSERT INTO run_grants (run, secret, stamp, origin, scopes, connection, connectors, " +
+          "created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        runId, sha256Hex(secret), ask.stamp === null ? null : JSON.stringify(ask.stamp),
+        ask.origin === null ? null : JSON.stringify(ask.origin), JSON.stringify(scopes),
+        chosen.connection, JSON.stringify(ask.connectors), now);
+      // Every hand-off is due within `HANDOFF_S`, or sooner by its work's own due.
+      this.#offer(runId, handed === null ? ask.due : Math.min(ask.due ?? Infinity, now + HANDOFF_S),
+                  handed);
+      if (handed !== null) {
+        this.#sql.exec("INSERT INTO run_inputs (run, prompt, bytes, origin) VALUES (?, ?, ?, NULL)",
+                       runId, kept, utf8Bytes(kept));
+        this.started(runId, now);
+      }
+      // A state of the agent's runs of this kind, read at every run: told when its model,
+      // source or place moves.
+      const as = runsOf(ask);
+      this.#host.noticeState(MODEL_CHOSEN, as, ask.file.model !== null ? null
+        : `${as} its runs are given ${chosen.model} on ${
+          this.#sourceLabel(chosen.engine, chosen.connection)}, in ${placeWords(chosen.place)}, ${
+          CHOSEN_DETAIL}`);
+      // The agent's runs of this kind moved onto a subscription their last placed run was not
+      // on (a newly connected plan takes every agent with no pin, at its next input): an event,
+      // read against the last run of the same kind, as `#pick` decides each kind apart.
+      const before = this.#sql.exec<{ source: string; credential: CredentialKind }>(
+        "SELECT source, credential FROM runs WHERE agent = ? AND unattended = ? AND client IS ? " +
+          "AND place IS NOT NULL AND id != ? ORDER BY seq DESC LIMIT 1", ask.agent,
+        ask.unattended ? 1 : 0, ask.origin?.client ?? null, runId).toArray()[0];
+      if (chosen.credential === "vendor_login" && before !== undefined
+          && (before.source !== chosen.engine || before.credential !== "vendor_login")) {
+        this.#host.noticeOnce(SOURCE_MOVED, `${as} its runs now run on your ${chosen.engine} ` +
+          `plan, in ${placeWords(chosen.place)}.`);
+      }
+      this.#prune();
+      if (config === null) {
+        return { existing: true, run: runId, conversation: conversationId };
+      }
+      return { run: runId, conversation: conversationId, existing: false, engine: chosen.engine,
+               credential: chosen.credential, connection: chosen.connection, model: chosen.model,
+               session_id: session, lease: { lease_id: lease.lease_id, epoch: lease.epoch },
+               authority, secret, tokens: opened?.tokens ?? null,
+               network: opened?.network ?? null, scopes, config, prompt };
+    });
   }
 
   /**

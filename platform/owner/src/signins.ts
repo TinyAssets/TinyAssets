@@ -401,7 +401,7 @@ export interface SigninsDoorNeeds extends Pick<DoorUnits, "door" | "synced">,
   readonly signins: Signins;
   readonly files: Pick<Files, "leaseRenew" | "liveLeases" | "sandboxLease">;
   readonly grants: { live(client: string): boolean };
-  readonly launcher: Pick<Launcher, "landed" | "leaseFreed" | "openLease" | "stopAfter">;
+  readonly launcher: Pick<Launcher, "landed" | "leaseFreed" | "leasesLapsed" | "openLease" | "stopAfter">;
   readonly notices: Pick<Notices, "once">;
   readonly relay: Pick<Relay, "relay" | "settled">;
   readonly runs: Pick<Runs, "reportClientSignin" | "reportSignin" | "signins">;
@@ -453,7 +453,10 @@ export const signinsDoors = Object.freeze({
       const now = clock();
       o.signins.lost(now, new Set(o.files.liveLeases(now).map((each) => each.lease_id)));
       const live = o.files.sandboxLease(now, authority);
-      const opened = live === null ? o.launcher.openLease(now, authority) : null;
+      if (live === null) {
+        o.launcher.leasesLapsed(now);
+      }
+      const opened = live === null ? o.launcher.openLease(authority) : null;
       const lease = live ?? opened!.lease;
       const row = o.signins.begin(authority, rec.id, mode,
                                   { lease_id: lease.lease_id, epoch: lease.epoch }, now);

@@ -6,7 +6,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { secretOf, sqlIn } from "../../ci/workerd";
+import { secretOf, sqlIn, until } from "../../ci/workerd";
 import type { Binding, SandboxToken } from "../../contract/src/binding";
 import { sha256Hex } from "../../contract/src/digest";
 import type { SandboxStart } from "../../contract/src/sandbox";
@@ -14,9 +14,11 @@ import { SYNC_FENCED } from "../src/files";
 import { NOT_DEVICE } from "../src/devices";
 import { SANDBOX_ONLY } from "../src/owner-do";
 import { RUN_ENDED } from "../src/runs";
-import { attach, CLAUDE, lanePass, type Link, paired, placedAt, report } from "./device-support";
+import {
+  attach, CLAUDE, lanePass, launched, type Link, paired, placedAt, report, submit,
+} from "./device-support";
 import { gated, type Gated } from "./gateway-support";
-import { defineAgent, later, ownerPlaces } from "./runs-support";
+import { defineAgent, keyPin, later, ownerPlaces, ownerRun, OPEN_RECORD } from "./runs-support";
 import { failure, inFiles } from "./support";
 
 afterEach(() => {
@@ -206,4 +208,43 @@ describe("a device's refusal of its run", () => {
         `started (${code}): the computer could not run it as its report said. The run says why.`]);
     });
   }
+});
+
+describe("a device call while a sandbox lease opens", () => {
+  it.each(["run", "sign-in"])("keeps the device call open for a sandbox %s", async (caller) => {
+    const r = await gated();
+    const connection = await r.connect("sk-good");
+    const file = { engine: "pi", pin: keyPin(connection), scopes: [] };
+    await defineAgent(r.stub, r.bind(), "desk", file);
+    await defineAgent(r.stub, r.bind(), "box", file);
+    await ownerPlaces(r.stub, r.bind(), (places) => ({
+      ...places, agents: { desk: { places: ["device"] }, box: { places: ["sandbox"] } },
+    }));
+    const device = await paired(r);
+    const link = await attach(r, device);
+    await report(r, device, link);
+    const run = await submit(r, "desk");
+    expect(run.place).toBe(`device:${device}`);
+    await until(() => launched(link).includes(run.run_id), "the device run's launch");
+    const frame = link.frames.find((one) => one.type === "launch")!;
+    const start = frame["start"] as SandboxStart;
+    const binding = asToken(r, token("device", device, secretOf(start)));
+    const call = await r.stub.egressOpen(binding, {
+      run: run.run_id, connection, method: "POST", path: "/v1/messages", bytes_hint: 120,
+    });
+    if (!call.ok) throw new Error(call.code);
+    if (caller === "run") {
+      const { run: sandbox } = await ownerRun(r.stub, r.bind(), undefined, "box");
+      expect(sandbox.place).toBe("sandbox");
+    } else {
+      await r.stub.signinStart(r.bind({ control: OPEN_RECORD }), { engine: "claude-code" });
+    }
+    expect(await r.sql("SELECT ended FROM egress_reservations WHERE id = ?", call.reservation))
+      .toEqual([{ ended: null }]);
+    expect(await r.stub.egressBeat(binding, { reservation: call.reservation })).toEqual({ beat: true });
+    await r.stub.runEvents(asRun(r, token("device", device, secretOf(start)), run.run_id),
+                           { frames: [], end: { exit_code: 0 } });
+    expect(await r.sql("SELECT ended FROM egress_reservations WHERE id = ?", call.reservation))
+      .toEqual([{ ended: "run" }]);
+  });
 });

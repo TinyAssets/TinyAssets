@@ -314,8 +314,11 @@ export class Launcher implements RunHost {
   }
 
   leasesLapsed(now: number): void {
-    // Each lapsed lease's sandbox paused, as a given-back one's is.
-    for (const leaseId of this.#o.files.leasesLapsed(now)) {
+    const gone = new Set(this.#o.files.leasesLapsed(now));
+    if (gone.size > 0) {
+      this.#o.egress.end("lease", (stream) => gone.has(stream.lease));
+    }
+    for (const leaseId of gone) {
       this.#released(leaseId);
     }
   }
@@ -649,8 +652,7 @@ export class Launcher implements RunHost {
                           engine: chosen.engine, credential: chosen.credential,
                           model: chosen.model,
                           ...(chosen.connection === null ? {}
-                            : { connection: chosen.connection }) }), turn);
-      taken(admitted.run);  // the input it was asked on is its own now (a mail's, taken)
+                            : { connection: chosen.connection }) }), turn, taken);
       if (admitted.existing) {
         return admitted.run;
       }
@@ -1012,9 +1014,8 @@ export class Launcher implements RunHost {
     // A due schedule is claimed in its run's admission unit, once the run is admitted, so
     // it fires once: a run admitted claims it; a terminal refusal claims it with the refusal
     // kept; a transient refusal claims nothing, and it stays due for the lane's next pass.
-    // (A unit keeps what it wrote before a throw, `gate.ts`: so the claim is the admission's
-    // last write, never its first; its record beside it, before the run's sandbox can
-    // report a hold, `Runs.#hold`, that a later record would clear.)
+    // The claim and its record share the run's admission transaction, before a sandbox
+    // can report a hold that a later record would clear.
     while (clock() < until) {
       const row = await this.#o.door(() => this.#o.admission.unadmitted() !== null
         ? null : this.runs.due(clock()));
@@ -1213,7 +1214,7 @@ export class Launcher implements RunHost {
    * while the start is out leaves the newer generation stale (`egress_network_stale`), and a
    * start that fails gives the lease back, so a mark on it admits nothing.
    */
-  openLease(now: number, authority: string):
+  openLease(authority: string):
       { lease: Lease; tokens: OpenedTokens; network: NetworkPlan } {
     const egress = mintToken(this.#o.env.ROUTING_KEYRING, "egress", this.#o.owner(), LEASE_LIVED);
     const sync = mintToken(this.#o.env.ROUTING_KEYRING, "sync", this.#o.owner(), LEASE_LIVED);
@@ -1221,8 +1222,6 @@ export class Launcher implements RunHost {
     const generation = this.#o.policy.egressGeneration();
     const lease = this.#o.files.leaseAcquire(authority, "sandbox", {
       egress: egress.hash, sync: sync.hash, runner: sha256Hex(runner) }, generation);
-    const live = new Set(this.#o.files.liveLeases(now).map((each) => each.lease_id));
-    this.#o.egress.end("lease", (stream) => !live.has(stream.lease));
     const plan = this.#networkPlan(generation);
     return { lease, tokens: { sync_token: sync.token, runner_token: runner },
              network: { ...plan, network: withEgressToken(plan.network, egress.token) } };
