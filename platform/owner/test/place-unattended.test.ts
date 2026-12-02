@@ -254,3 +254,46 @@ describe("a schedule whose run waits for its one place", () => {
     expect(await due()).toBeGreaterThan(before);
   });
 });
+
+describe("the scheduled run and its hand-off are admitted together", () => {
+  it.each([999, 1000])("delivers only admitted work with %i runs already live",
+                       { tags: ["large"] }, async (live) => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", MAIN);
+    const muse = await ownMuse(r);
+    const made = await r.stub.agentRun(r.bind(), {
+      agent: "main", input: "boundary brief", at: Date.now() / 1000 + 3600,
+    }) as { schedule_id: string };
+    // Away receipts stay live while their device is absent. The schedule, its admission,
+    // the hand-off, and the receiving agent's read use the ordinary doors.
+    const now = Date.now() / 1000;
+    await r.sql("WITH RECURSIVE seed(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM seed " +
+      "WHERE i < ?) INSERT INTO runs (id, agent, conversation, source, credential, place, " +
+      "state, initiator, unattended, created_at, lease_id, epoch, beat_at) SELECT " +
+      "printf('run_%032x', i), 'seed', printf('cv_%032x', i), 'claude-code', 'vendor_login', " +
+      "'device:seed', 'away', 'owner', 0, ?, printf('%032x', i), i, ? FROM seed", live, now, now);
+    await fire(r, made.schedule_id);
+    const { messages } = await r.stub.mailboxRead(muse.client, { limit: 10 });
+    const admitted = await r.sql("SELECT id FROM runs WHERE agent = 'main'") as { id: string }[];
+    expect(admitted).toHaveLength(live === 1000 ? 0 : 1);
+    expect(messages).toHaveLength(admitted.length);
+    for (const run of admitted) expect(messages[0]!.body).toContain(run.id);
+    expect(await r.sql("SELECT last_run FROM run_schedules WHERE id = ?", made.schedule_id))
+      .toEqual(live === 1000 ? [{ last_run: null }] : []);
+  });
+
+  it("retains the due input without a run or delivery if claiming the schedule fails", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", MAIN);
+    const muse = await ownMuse(r);
+    const made = await r.stub.agentRun(r.bind(), {
+      agent: "main", input: "morning brief", at: Date.now() / 1000 + 3600,
+    }) as { schedule_id: string };
+    await r.sql("CREATE TRIGGER fail_schedule_claim BEFORE DELETE ON run_schedules " +
+                "BEGIN SELECT RAISE(ABORT, 'interrupted claim'); END");
+    await fire(r, made.schedule_id);
+    expect(await r.sql("SELECT id FROM run_schedules")).toEqual([{ id: made.schedule_id }]);
+    expect((await r.stub.mailboxRead(muse.client, { limit: 10 })).messages).toEqual([]);
+    expect(await r.sql("SELECT id FROM runs")).toEqual([]);
+  });
+});
