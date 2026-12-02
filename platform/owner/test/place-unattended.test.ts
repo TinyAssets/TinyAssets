@@ -13,13 +13,13 @@ import { TIERS, writeControl } from "../../ci/fixtures";
 import { nativeId, PLATFORM_CALLER } from "../../contract/src/binding";
 import type { Binding } from "../../contract/src/binding";
 import { sqlIn } from "../../ci/workerd";
-import { generate } from "./generation-support";
+import { generate, replay } from "./generation-support";
 import { DUE_PASSED, RESERVED_MESSAGE_ID } from "../src/ledger";
-import { HANDOFF_MISSES, type RunReceipt } from "../src/runs";
+import { HANDOFF_MISSES, RUNS_KEPT, type RunReceipt } from "../src/runs";
 import { gated, type Gated } from "./gateway-support";
 import { dm, MCP, MUSE, signedIn, subscription } from "./ledger-support";
 import {
-  ALL_SCOPES, defineAgent, OPEN_RECORD, ownerPlaces, ownerRun, runBinding,
+  ALL_SCOPES, defineAgent, OPEN_RECORD, ownerPlaces, ownerRun, recorder, runBinding, runnerBinding,
 } from "./runs-support";
 import { drainDue, failure } from "./support";
 
@@ -292,27 +292,68 @@ describe("restoring a run handed to an outside agent", () => {
         // The recipient really did finish. Its reply fell after this generation's cutoff.
         await complete(received ?? await read());
       }
-      const [space] = await sqlIn(r.stub, "SELECT ns FROM file_space");
-      const selected = { namespace: space!.ns as string, gen: snapshot.gen };
-      const op: Binding = { owner: r.name, caller: PLATFORM_CALLER, origin: null };
-      let hold = await r.stub.restorePin(op, selected);
-      for (let pass = 0; pass < 50 && !hold.written; pass++) {
-        hold = await r.stub.restorePin(op, selected);
-      }
-      expect(hold.confirm).toBe(`wipe-${r.name}-${hold.fresh}`);
-      await failure(() => r.stub.restoreWipe(op, { confirm: hold.confirm! }));
-      const stub = env.OWNER.getByName(r.name);
-      expect((await stub.restoreSource(op)).restore?.step).toBe("wiped");
-      let answer = await stub.restoreBegin(op, selected);
-      for (let pass = 0; pass < 50 && !answer.done && answer.step !== "failed"; pass++) {
-        answer = await stub.restoreStep(op);
-      }
-      expect(answer).toMatchObject({ step: "done", gen: snapshot.gen, state: "admitted" });
+      const stub = await restoreCaptured(r, snapshot.gen);
       await lanePass({ ...r, stub });
       expect(await sqlIn(stub, "SELECT (SELECT count(*) FROM run_grants) AS grants, " +
         "(SELECT count(*) FROM sandbox_leases) AS leases, (SELECT count(*) FROM run_offers) AS offers"))
         .toEqual([{ grants: 0, leases: 0, offers: 0 }]);
       expect(await stub.agentStatus(r.bind(), { run_id: run.run_id })).toMatchObject(
         cutoff === "completed" ? { state: "succeeded", result: "Prepared" } : { state: "unknown" });
+    });
+});
+
+async function restoreCaptured(r: Gated, gen: string): Promise<Gated["stub"]> {
+  const [space] = await sqlIn(r.stub, "SELECT ns FROM file_space");
+  const selected = { namespace: space!.ns as string, gen: gen };
+  const op: Binding = { owner: r.name, caller: PLATFORM_CALLER, origin: null };
+  let hold = await r.stub.restorePin(op, selected);
+  for (let pass = 0; pass < 50 && !hold.written; pass++) {
+    hold = await r.stub.restorePin(op, selected);
+  }
+  expect(hold.confirm).toBe(`wipe-${r.name}-${hold.fresh}`);
+  await failure(() => r.stub.restoreWipe(op, { confirm: hold.confirm! }));
+  const stub = env.OWNER.getByName(r.name);
+  expect((await stub.restoreSource(op)).restore?.step).toBe("wiped");
+  let answer = await stub.restoreBegin(op, selected);
+  for (let pass = 0; pass < 100 && !answer.done && answer.step !== "failed"; pass++) {
+    answer = await stub.restoreStep(op);
+  }
+  expect(answer).toMatchObject({ step: "done", gen: gen, state: "admitted" });
+  return stub;
+}
+
+describe("a repeated owner submission after restoring its successful receipt", () => {
+  it.each([0, 1])("keeps the same run with %i free settled-receipt slots at capture",
+    { tags: ["large"] }, async (free) => {
+      const r = await gated();
+      const request = { agent_id: "main", client_send_id: "original-send", message: "first task" };
+      const submit = (stub: Gated["stub"]) => stub.agentSubmit(r.bind({ control: OPEN_RECORD }), request);
+      const { run, start } = await ownerRun(r.stub, r.bind(), MAIN, "main", request);
+      await r.stub.runEvents(runnerBinding(r, start), { frames: [], end: { exit_code: 0 } });
+      expect(await submit(r.stub)).toMatchObject({ run_id: run.run_id, state: "succeeded" });
+      // More recent receipts have the same settlement time and a higher sequence number.
+      await r.sql("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<?) " +
+        "INSERT INTO runs (id,agent,conversation,source,credential,place,state,initiator," +
+        "unattended,created_at,settled_at) SELECT printf('run_%032x',i),'other'," +
+        "printf('cv_%032x',i),'claude-code','vendor_login','sandbox','succeeded','owner',0," +
+        "1,(SELECT settled_at FROM runs WHERE id=?) FROM n", RUNS_KEPT - 1 - free, run.run_id);
+      const muse = await ownMuse(r);
+      const handed = await scheduled(r, "one job at the cutoff");
+      expect(handed).toMatchObject({ state: "running", place: `main:${muse.agent}` });
+      const snapshot = await generate(r.stub);
+      const receipts = Object.values(replay(snapshot.lines).runs!).map(line => JSON.parse(line));
+      expect(receipts.filter(row => row.settled_at !== null)).toHaveLength(RUNS_KEPT - free);
+      expect(receipts).toContainEqual(expect.objectContaining({
+        id: run.run_id, state: "succeeded", request: expect.any(String),
+      }));
+      expect(receipts).toContainEqual(expect.objectContaining({ id: handed.run_id, state: "running" }));
+      const stub = await restoreCaptured(r, snapshot.gen);
+      const original = await sqlIn(stub, "SELECT id FROM runs WHERE id = ?", run.run_id);
+      const starts = (await recorder(stub)).starts.length;
+      const retry = await submit(stub);
+      const after = (await recorder(stub)).starts;
+      expect({ sameRun: retry.run_id === run.run_id, state: retry.state,
+               original: original.length, newStarts: after.slice(starts).map(entry => entry.run) })
+        .toEqual({ sameRun: true, state: "succeeded", original: 1, newStarts: [] });
     });
 });
