@@ -863,7 +863,11 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     to…", the steer before a sandbox opens, the vendors' own connects first and an API key
     second, the one question a key-only owner's connect asks, the waiting run's "this run,
     or whenever no plan can?" offer, a pin shown apart ("always use this key"), and the
-    fallback switch, each written to the owner's policy; `test:app` (`untangle/place-app`).
+    fallback switch, each written to the owner's policy; `test:app` (`untangle/place-app`: its
+    minimal cut before the founder's try is built, each run's place and state, the devices
+    screen, "Move to…" a waiting run and the waiting run's offer, `place-app.md`; the rest
+    after the cutover, `untangle/place-app-2`, and "Move to" a vendor's own agent after #5905,
+    each owed there).
 - [ ] The data shapes already known to be wrong, fixed before real data, as decided in d3 §P
   (list3 P48), each in its own lane PR:
   - rooms and room members with opaque ids, in lane O after T1c and before S4: built in

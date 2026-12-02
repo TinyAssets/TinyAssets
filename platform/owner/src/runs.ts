@@ -106,7 +106,9 @@ import {
 } from "../../contract/src/agent-definition";
 import type { PlacesPolicy } from "../../contract/src/policy-document";
 import type { Can } from "../../contract/src/can";
-import { orderFor, placeCan, platformOrders } from "../../contract/src/placement";
+import {
+  mayUse, orderFor, PLACE_KINDS, placeCan, type PlaceKind, platformOrders,
+} from "../../contract/src/placement";
 import { AGENTS_DIR, RANKING, WORKSPACE } from "../../contract/src/paths";
 import type { RunCapability } from "../../contract/src/capabilities";
 import { AUTHORITY_CHANGED, may, OWNER, type StandingGrant, type Stamped } from "./authority";
@@ -492,6 +494,23 @@ interface Source {
   readonly model: string;
   /** Where it runs (`runs.place`, ADR-040 decision 1). */
   readonly place: string;
+}
+
+/**
+ * The owner's "Move to…" of one waiting run (ADR-040 decision 2: "that run, once"), taken at
+ * its turn now (`Launcher.move`): its places only `place`, a place its name may use, when one
+ * is named; and with `key`, a connected key acceptable for it once no plan can take it, as a
+ * fallback is. Nothing of it is kept: a run it cannot place now waits again as before.
+ */
+export interface Moved {
+  readonly place: PlaceKind | null;
+  readonly key: boolean;
+}
+
+/** A waiting run the lane, or the owner's move, admits at its turn now (`admit`). */
+export interface Turn {
+  readonly run: string;
+  readonly moved: Moved | null;
 }
 
 /** Why no place can take a run now (`choose`): its waiting code, and the owner's words. */
@@ -1101,11 +1120,13 @@ export class Runs {
   /**
    * In a unit: the run admitted, written, its lease opened or joined and its grant minted;
    * or, for a conversation whose run is live (or that has runs waiting already), written
-   * `waiting` with its input, to start in order as the one before it settles. `waiting`
-   * names a waiting run the lane starts now: it is admitted whole again.
+   * `waiting` with its input, to start in order as the one before it settles. `turn` names a
+   * waiting run the lane, or the owner's move, starts now: it is admitted whole again, with the
+   * owner's move, if any; refused `conflict` if another took it meanwhile.
    */
   admit(ask: Ask, now: number, prepare: (chosen: Chosen) => RunConfig,
-        waiting: string | null = null): Admitted | Retried {
+        turn: Turn | null = null): Admitted | Retried {
+    const waiting = turn?.run ?? null;
     const unadmitted = this.#host.unadmitted();
     if (unadmitted !== null) {
       throw unadmitted;
@@ -1114,6 +1135,9 @@ export class Runs {
       throw new Refusal("agent_disabled", AGENT_DISABLED);
     }
     const held = this.#held(ask);
+    if (waiting !== null && this.#run(waiting)?.state !== "waiting") {
+      throw new Refusal("conflict", "conflict: this waiting run was taken meanwhile");
+    }
     if (waiting === null && ask.request !== null) {
       const same = this.#sql.exec<RunRow>("SELECT * FROM runs WHERE request = ?", ask.request)
         .toArray()[0];
@@ -1136,7 +1160,7 @@ export class Runs {
       return this.#wait(ask, conversation.id, now, null);
     }
     const authority = authorityOf(ask.origin);
-    const chosen = this.choose(ask, now);
+    const chosen = this.choose(ask, now, turn?.moved ?? null);
     if ("code" in chosen) {
       // Never refused for want of a place: the run waits, in its conversation (made now for a
       // new one, on the engine its agent names until a run is placed), held for room or for
@@ -1541,6 +1565,30 @@ export class Runs {
   }
 
   /**
+   * The owner's "Move to…" of a run (`runMove`), checked: one of theirs that waits for a place
+   * (its code says what for), never one that runs or that waits behind its conversation's live
+   * run (ADR-040 decision 1: a run is placed once, at its turn), and to a place its name may
+   * use (a client's run, its own sandbox alone). Its id. A read.
+   */
+  movable(runId: unknown, moved: Moved): string {
+    const row = typeof runId === "string" && RUN_ID.test(runId) ? this.#run(runId) : undefined;
+    if (row === undefined) {
+      throw new Refusal("no_run", NO_RUN);
+    }
+    if (row.state !== "waiting" || row.code === null) {
+      throw new Refusal("run_not_movable", "only a run waiting for a place moves: a run is " +
+        "placed once, so one that runs stays where it runs, and one waiting for the run before " +
+        "it in its conversation starts after it");
+    }
+    if (moved.place !== null && (!mayUse(this.#host.places(), row.agent, moved.place)
+                                 || (row.client !== null && moved.place !== "sandbox"))) {
+      throw new Refusal("run_not_movable", `${row.agent} may not run there: your settings ` +
+        "name the places it may use, and an app's run stays in its own sandbox");
+    }
+    return row.id;
+  }
+
+  /**
    * Whether the conversation `id` (a mail thread's, `mailConversation`) is kept already, of
    * `agent` under `client`'s authority (none: the owner's own). A read of its key.
    */
@@ -1665,8 +1713,8 @@ export class Runs {
    */
   choose(ask: Pick<Ask, "agent" | "file" | "ranking" | "unattended" | "origin" | "tiers"
                    | "conversation" | "hooked" | "due" | "prompt">,
-         now: number): Source | Unplaced {
-    const picked = this.#pick(ask, ask.tiers, now);
+         now: number, moved: Moved | null): Source | Unplaced {
+    const picked = this.#pick(ask, ask.tiers, now, moved);
     // Each a state of the agent's runs of this kind (`runsOf`), read at every placement and
     // told when it changes (`Notices.state`): why its run waits, until one is placed; the
     // model `auto` gives it that no entry ranks, until `auto` gives it a ranked one or its
@@ -1704,7 +1752,7 @@ export class Runs {
     const one = (unattended: boolean): ModelPreview => {
       const picked = this.#pick({ agent, file, ranking, unattended, origin: null,
                                   conversation: null, hooked, due: null, prompt: "" },
-                                this.#host.tiers(), now);
+                                this.#host.tiers(), now, null);
       return "code" in picked ? { waits: picked.why }
         : { engine: picked.engine, model: picked.model,
             source: this.#sourceLabel(picked.engine, picked.connection), place: picked.place };
@@ -1736,8 +1784,8 @@ export class Runs {
    */
   #pick(ask: Pick<Ask, "agent" | "file" | "ranking" | "unattended" | "origin"
                  | "conversation" | "hooked" | "due" | "prompt">,
-        tiers: Tiers | null, now: number): (Source & { readonly unranked: Candidate | null })
-      | Unplaced {
+        tiers: Tiers | null, now: number, moved: Moved | null):
+      (Source & { readonly unranked: Candidate | null }) | Unplaced {
     const { agent, file, unattended } = ask;
     const policy = this.#host.places();
     const authority = authorityOf(ask.origin);
@@ -1746,10 +1794,13 @@ export class Runs {
     const keys = this.#host.reachable();
     const fits = (can: readonly Can[]) => file.needs.every((need) => can.includes(need));
     const abilities = placeCan();
-    // The places of its order its name may use (a device and a vendor's own agent take only
-    // the owner's own authority), each a place of that kind that can do what its work needs.
-    const kinds = orderFor(policy, agent, !unattended ? "attended"
-      : ask.due === null ? "unattended" : "unattended_due")
+    // The places of its order its name may use, or the one the owner moved it to (a device
+    // and a vendor's own agent take only the owner's own authority), each a place of that kind
+    // that can do what its work needs.
+    const kinds = (moved === null || moved.place === null
+      ? orderFor(policy, agent, !unattended ? "attended"
+        : ask.due === null ? "unattended" : "unattended_due")
+      : [moved.place].filter((kind) => mayUse(policy, agent, kind)))
       .filter((kind) => !client || kind === "sandbox");
     // The vendors' own agents that are this agent. One takes a run only before its due, as
     // mail it reads and answers at the door (so it reaches the door), in one inline body, and
@@ -1818,8 +1869,9 @@ export class Runs {
     const keyPin = pin?.connection ?? null;
     // A key is acceptable pinned, or by a fallback for a name with no pin: a pin to a
     // subscription runs only that subscription.
-    const metered = keyPin !== null || (pin === null && (policy?.metered?.fallback === true
-      || (policy?.metered?.fallback_agents ?? []).includes(agent)));
+    const metered = keyPin !== null || moved?.key === true
+      || (pin === null && (policy?.metered?.fallback === true
+        || (policy?.metered?.fallback_agents ?? []).includes(agent)));
     const allows = (engine: string, credential: CredentialKind, spot: Spot): boolean => {
       const cli = servedRecord(engine)?.cli;
       // A switched-off source's login is never used, even where it is signed in (review H1).
@@ -2843,6 +2895,16 @@ function runText(value: unknown, what: string): string {
   return value;
 }
 
+/** A move's place and key (`MoveRequest`'s): a kind of place, a key, or both; never neither. */
+function movedOf(r: Readonly<Record<string, unknown>>): Moved {
+  const place = PLACE_KINDS.find((kind) => kind === r["place"]) ?? null;
+  if ((r["place"] !== undefined && place === null) || (place === null && r["key"] !== true)) {
+    throw new Refusal("invalid", `a move names a place (${PLACE_KINDS.join(", ")}), a key, ` +
+                      "or both");
+  }
+  return { place, key: r["key"] === true };
+}
+
 function waitOf(value: unknown): number {
   if (value === undefined) {
     return 0;
@@ -2884,6 +2946,12 @@ export interface LaunchRequest {
 export interface RunRequest {
   readonly run_id?: string;
   readonly schedule_id?: string;
+}
+/** The owner's "Move to…" of one waiting run (`runMove`): to a place, onto a key, or both. */
+export interface MoveRequest {
+  readonly run_id: string;
+  readonly place?: string;
+  readonly key?: boolean;
 }
 /** What a run door answers: the run as it stands. */
 export type RunView = RunReceipt;
@@ -2949,8 +3017,8 @@ function initiated(binding: Binding, account: Account, universe: string | null,
 export interface RunsDoorNeeds extends Pick<DoorUnits, "door" | "synced" | "sync">,
                                        Pick<ObjectReads, "gone" | "sandbox"> {
   readonly runs: Runs;
-  readonly launcher: Pick<Launcher, "beginReply" | "cancel" | "launch" | "readAgent" | "seeded"
-    | "settledWithin" | "withReply">;
+  readonly launcher: Pick<Launcher, "beginReply" | "cancel" | "launch" | "move" | "readAgent"
+    | "seeded" | "settledWithin" | "withReply">;
   readonly admission: { numbers(): Tiers };
   readonly bodies: Pick<Bodies, "release" | "send">;
   readonly posts: Pick<PostGate, "enter" | "leave">;
@@ -3060,6 +3128,23 @@ export const runsDoors = Object.freeze({
       await o.launcher.cancel(found.live);
     }
     return o.door(() => fittedRun(o.runs.receipt(found.run, found.client)));
+  },
+  /**
+   * The owner's "Move to…" of one run that waits for a place (ADR-040 decision 2: "that run,
+   * once"), in their session: its turn taken now, at the place named and, with `key`, on a
+   * connected key once no plan can take it (`Moved`). Answers the run as it stands: placed
+   * and started, or waiting again as it waited, nothing of the move kept.
+   */
+  async runMove(o: RunsDoorNeeds, door: Door<MoveRequest, "session">): Promise<RunView> {
+    const asked = await o.door(() => door.within(({ r }) => {
+      const moved = movedOf(r);
+      return { run: o.runs.movable(r.run_id, moved), moved };
+    }));
+    await o.launcher.seeded();
+    await o.launcher.move(asked.run, asked.moved, () => {
+      door.check();
+    });
+    return o.door(() => fittedRun(o.runs.receipt(asked.run, null)));
   },
   /**
    * The runner's report for its run (`EventsRequest`), on the egress host by the egress

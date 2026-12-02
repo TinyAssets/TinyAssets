@@ -564,3 +564,42 @@ describe("a revoked client's sandbox", () => {
                                   ["sync_unnamed", `${other}'s sandbox`]]);
   });
 });
+
+describe("the owner's Move to… of one waiting run (place-app.md)", () => {
+  it("moves a waiting run onto the owner's key at their word, once, and refuses a run that " +
+     "runs, a place its name may not use and a move of nothing", async () => {
+    const r = await gated();
+    await r.connect("sk-good");
+    await defineAgent(r.stub, r.bind(), "mover", { engine: "auto", scopes: [] });
+    const waiting = await ownerWaits(r.stub, r.bind(), "mover");
+    expect(waiting).toMatchObject({ place: null, code: PLACE_WAITING });
+    const owner = { ...r.session(), control: OPEN_RECORD };
+    expect((await failure(() => r.stub.runMove(owner, { run_id: waiting.run_id }))).code)
+      .toBe("invalid");
+    // A place the owner's settings do not let its name use is refused, not tried.
+    await ownerPlaces(r.stub, r.bind(), (places) => ({
+      ...places, agents: { mover: { places: ["device"] } } }));
+    expect((await failure(() => r.stub.runMove(owner, { run_id: waiting.run_id,
+                                                        place: "sandbox", key: true }))).code)
+      .toBe("run_not_movable");
+    await ownerPlaces(r.stub, r.bind(), () => ({}));
+    // Moved to the sandbox with no key: no plan there, so it waits again as it waited.
+    expect(await r.stub.runMove(owner, { run_id: waiting.run_id, place: "sandbox" }))
+      .toMatchObject({ state: "waiting", place: null, code: PLACE_WAITING });
+    // This run on the key: placed and started now, on the key the owner connected.
+    expect(await r.stub.runMove(owner, { run_id: waiting.run_id, key: true }))
+      .toMatchObject({ run_id: waiting.run_id, credential: "api_key", place: "sandbox" });
+    const start = await startOf(r.stub, waiting.run_id);
+    expect(start).toMatchObject({ credential: "api_key" });
+    expect(await status(r, waiting)).toMatchObject({ state: "running" });
+    // A run that runs stays where it was placed.
+    expect((await failure(() => r.stub.runMove(owner, { run_id: waiting.run_id,
+                                                        key: true }))).code)
+      .toBe("run_not_movable");
+    await r.stub.runEvents(runnerBinding(r, start), { frames: [], end: { exit_code: 0 } });
+    // Nothing of the move is kept: the agent's next run waits for the owner's word again.
+    expect(await ownerWaits(r.stub, r.bind(), "mover")).toMatchObject({ code: PLACE_WAITING });
+    expect((await recorder(r.stub)).starts.filter((one) => one.credential === "api_key")
+      .map((one) => one.run)).toEqual([waiting.run_id]);
+  });
+});

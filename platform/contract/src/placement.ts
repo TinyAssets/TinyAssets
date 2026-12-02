@@ -112,6 +112,15 @@ export function placeCan(): PlaceCan {
 export function orderFor(places: PlacesPolicy | undefined, agent: string, kind: OrderName):
     readonly PlaceKind[] {
   const order = places?.order?.[kind] ?? platformOrders()[kind];
+  return order.filter((place) => mayUse(places, agent, place));
+}
+
+/**
+ * Whether the agent named `agent` may use a place of kind `place`: its own `places`, else the
+ * owner's `default_places`, else every place.
+ */
+export function mayUse(places: PlacesPolicy | undefined, agent: string, place: PlaceKind):
+    boolean {
   const allowed = places?.agents?.[agent]?.places ?? places?.default_places ?? null;
-  return order.filter((place) => allowed === null || allowed.includes(place));
+  return allowed === null || allowed.includes(place);
 }

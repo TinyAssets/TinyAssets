@@ -245,6 +245,8 @@ export interface DoorRows {
     { readonly module: "signins"; readonly caller: "owner"; readonly gate: "units" };
   readonly signinList:
     { readonly module: "signins"; readonly caller: "owner"; readonly gate: "door" };
+  readonly runMove:
+    { readonly module: "runs"; readonly caller: "session"; readonly gate: "units" };
   readonly runList:
     { readonly module: "runs"; readonly caller: "account"; readonly gate: "door" };
   readonly agentModel:
@@ -701,6 +703,7 @@ export interface DoorMethods<H> {
   signinCancel(binding: Binding, request: RequestIn<H, "signinCancel">):
     Promise<AnswerIn<H, "signinCancel">>;
   signinList(binding: Binding): Promise<AnswerIn<H, "signinList">>;
+  runMove(binding: Binding, request: RequestIn<H, "runMove">): Promise<AnswerIn<H, "runMove">>;
   runList(binding: Binding, request: RequestIn<H, "runList">): Promise<AnswerIn<H, "runList">>;
   agentModel(binding: Binding, request: RequestIn<H, "agentModel">):
     Promise<AnswerIn<H, "agentModel">>;
