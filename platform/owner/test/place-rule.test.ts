@@ -16,7 +16,7 @@ import { SANDBOX_NOT_LAST } from "../../contract/src/placement";
 import type { Binding } from "../../contract/src/binding";
 import { SANDBOX_WAITING, type SandboxStart } from "../../contract/src/sandbox";
 import {
-  PLACE_WAITING, PREFERENCE_UNMET, type RunHost, type RunReceipt, Runs, SOURCE_MOVED,
+  KEY_OFFERED, PLACE_WAITING, PREFERENCE_UNMET, type RunHost, type RunReceipt, Runs, SOURCE_MOVED,
 } from "../src/runs";
 import { GRANT_LIMITS } from "../src/grants";
 import { served, signsIn } from "../../sources/src/served";
@@ -119,7 +119,8 @@ describe("every subscription before any metered source", () => {
                                                     scopes: [] });
     // No plan: the key is never run unchosen; the run waits, unplaced, the owner offered it.
     const waiting = await ownerWaits(r.stub, r.bind(), "keyish");
-    expect(waiting).toMatchObject({ engine: "auto", place: null, code: PLACE_WAITING });
+    expect(waiting).toMatchObject({ engine: "auto", place: null, code: KEY_OFFERED,
+                                    key_offer: true });
     expect(await told(r, PLACE_WAITING)).toEqual([
       "keyish (attended): keyish waits for a place that can run it: no main agent of yours " +
       "is keyish (connect your AI app as it); no computer of yours is on to take it; no plan you " +
@@ -567,28 +568,38 @@ describe("a revoked client's sandbox", () => {
 
 describe("the owner's Move to… of one waiting run (place-app.md)", () => {
   it("moves a waiting run onto the owner's key at their word, once, and refuses a run that " +
-     "runs, a place its name may not use and a move of nothing", async () => {
+     "runs, a place it may not move to now and a move of nothing", async () => {
     const r = await gated();
     await r.connect("sk-good");
     await defineAgent(r.stub, r.bind(), "mover", { engine: "auto", scopes: [] });
+    // No plan, no computer, no AI app: it waits, may move only to the sandbox, and is offered
+    // the key, as its answer says.
     const waiting = await ownerWaits(r.stub, r.bind(), "mover");
-    expect(waiting).toMatchObject({ place: null, code: PLACE_WAITING });
+    expect(waiting).toMatchObject({ place: null, code: KEY_OFFERED, movable: ["sandbox"],
+                                    key_offer: true });
     const owner = { ...r.session(), control: OPEN_RECORD };
     expect((await failure(() => r.stub.runMove(owner, { run_id: waiting.run_id }))).code)
       .toBe("invalid");
-    // A place the owner's settings do not let its name use is refused, not tried.
+    // No computer is on: a move to one is refused, not tried.
+    expect((await failure(() => r.stub.runMove(owner, { run_id: waiting.run_id,
+                                                        place: "device" }))).code)
+      .toBe("run_not_movable");
+    // A place the owner's settings do not let its name use is refused, and not listed.
     await ownerPlaces(r.stub, r.bind(), (places) => ({
       ...places, agents: { mover: { places: ["device"] } } }));
+    expect(await status(r, waiting)).toMatchObject({ movable: [] });
     expect((await failure(() => r.stub.runMove(owner, { run_id: waiting.run_id,
                                                         place: "sandbox", key: true }))).code)
       .toBe("run_not_movable");
     await ownerPlaces(r.stub, r.bind(), () => ({}));
     // Moved to the sandbox with no key: no plan there, so it waits again as it waited.
     expect(await r.stub.runMove(owner, { run_id: waiting.run_id, place: "sandbox" }))
-      .toMatchObject({ state: "waiting", place: null, code: PLACE_WAITING });
-    // This run on the key: placed and started now, on the key the owner connected.
+      .toMatchObject({ state: "waiting", place: null, code: KEY_OFFERED, key_offer: true });
+    // This run on the key: placed and started now, on the key the owner connected, and no
+    // longer movable.
     expect(await r.stub.runMove(owner, { run_id: waiting.run_id, key: true }))
-      .toMatchObject({ run_id: waiting.run_id, credential: "api_key", place: "sandbox" });
+      .toMatchObject({ run_id: waiting.run_id, credential: "api_key", place: "sandbox",
+                       movable: [], key_offer: false });
     const start = await startOf(r.stub, waiting.run_id);
     expect(start).toMatchObject({ credential: "api_key" });
     expect(await status(r, waiting)).toMatchObject({ state: "running" });
@@ -598,8 +609,27 @@ describe("the owner's Move to… of one waiting run (place-app.md)", () => {
       .toBe("run_not_movable");
     await r.stub.runEvents(runnerBinding(r, start), { frames: [], end: { exit_code: 0 } });
     // Nothing of the move is kept: the agent's next run waits for the owner's word again.
-    expect(await ownerWaits(r.stub, r.bind(), "mover")).toMatchObject({ code: PLACE_WAITING });
+    expect(await ownerWaits(r.stub, r.bind(), "mover"))
+      .toMatchObject({ code: KEY_OFFERED, key_offer: true });
     expect((await recorder(r.stub)).starts.filter((one) => one.credential === "api_key")
       .map((one) => one.run)).toEqual([waiting.run_id]);
+  });
+
+  it("offers no key to an agent pinned to a plan, and the owner's one-run move onto their key " +
+     "still runs that run on it", async () => {
+    const r = await gated();
+    await r.connect("sk-good");
+    // The owner's Claude plan, signed in once and lapsed since: the pin's plan cannot run it.
+    await claudeSignin(r, await claudePlan(r), false);
+    await ownerPlaces(r.stub, r.bind(), (places) => ({
+      ...places, sources: { pinned: { source: "claude-code" } } }));
+    await defineAgent(r.stub, r.bind(), "pinned", { engine: "auto", scopes: [] });
+    const waiting = await ownerWaits(r.stub, r.bind(), "pinned");
+    expect(waiting).toMatchObject({ code: PLACE_WAITING, movable: ["sandbox"],
+                                    key_offer: false });
+    // ADR-040 decision 2: that run, once, the owner's own choice in their session.
+    expect(await r.stub.runMove({ ...r.session(), control: OPEN_RECORD },
+                                { run_id: waiting.run_id, key: true }))
+      .toMatchObject({ run_id: waiting.run_id, credential: "api_key", place: "sandbox" });
   });
 });

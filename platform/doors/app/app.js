@@ -71,7 +71,9 @@ const WAITS = Object.freeze({
   tier_sandboxes: [w`waiting for a free sandbox: every sandbox your plan runs at once is in `,
     w`use, and it starts as soon as one frees`],
   place_waiting: [w`waiting for a place that can run it on what you connected: your notices `,
-    w`say what it waits for, and which key could run it if you let one`],
+    w`say what it waits for`],
+  key_offered: [w`waiting for a place that can run it: no plan you connected can, and your `,
+    w`key could, if you let it`],
   device_busy: [w`waiting for your computer: it runs as many runs at once as you let it, `,
     w`and this one starts there as soon as one ends`],
 });
@@ -119,36 +121,52 @@ function runLine(run) {
 }
 
 /**
- * Whether a run waits for a place (its code says what for): only such a run moves.
- * @param {Run} run
+ * Each place a run may move to (its answer's `movable`, the door's kinds), as the owner's
+ * "Move to…": a vendor's own agent of either kind is their AI app.
  */
-function waitsForPlace(run) {
-  return run.state === "waiting" && run.code !== null;
+const MOVES = Object.freeze([
+  [["main_push", "main_pull"], w`Move to your AI app`],
+  [["device"], w`Move to your computer`],
+  [["sandbox"], w`Move to your TinyAssets sandbox`],
+]);
+
+/**
+ * What a move's answer says (`runMove`): moved once it starts there; else how it stands, and
+ * why, in words.
+ * @param {Run} moved
+ * @returns {[unknown, string]}
+ */
+function movedSaid(moved) {
+  const why = runWhy(moved);
+  return moved.state === "queued" || moved.state === "running"
+    ? [[w`Moved: it runs `, placeWords(moved.place), w` now.`], "good"]
+    : moved.state === "waiting"
+      ? [[w`It could not move there now`, why === null ? null : [w`: `, why],
+          w`. It goes on waiting.`], "bad"]
+      : [[STATE_WORDS[moved.state] ?? moved.state, why === null ? null : [w`: `, why]], "bad"];
 }
 
 /**
- * A waiting run's moves and offer, the owner's own choices for that run (ADR-040 decision 2):
- * only a run that waits for a place moves (`waitsForPlace`), never one that runs.
- * - "Move to…" each place the owner has, the door holding it to the places its name may use;
- * - while no place can take it on what they connected and they hold a key with models: "this
- *   run, or whenever no plan can?", this run a move onto the key, the other a fallback saved
- *   to their policy, for this agent or for every agent.
- * `agent` is its agent's name; `have` is what the owner holds (`placesHeld`); `after` draws
- * the run again once it changed: the run as moved, or null once a fallback was saved.
+ * A run's moves and offer, the owner's own choices for that run (ADR-040 decision 2), as its
+ * answer carries them; null when it has none (it runs, or waits for its conversation's run):
+ * - "Move to…" each place it may move to now (`movable`);
+ * - while a key they connected could run it and nothing lets one (`key_offer`): "this run, or
+ *   whenever no plan can?", this run a move onto the key, the other a fallback saved to their
+ *   policy, for this agent or for every agent.
+ * `agent` is its agent's name; `after` draws the run again once it changed: the run as moved,
+ * or null once a fallback was saved.
  * @param {Run} run
  * @param {string} agent
- * @param {{ computer: boolean, key: boolean }} have
  * @param {(moved: Run | null) => Promise<unknown>} after
  */
-function runMoves(run, agent, have, after) {
+function runMoves(run, agent, after) {
+  const movable = run.movable ?? [];
+  if (movable.length === 0 && run.key_offer !== true) {
+    return null;
+  }
   const move = (body) => async () => {
     const moved = await call("agent/move", { run_id: run.run_id, ...body });
-    if (moved.state === "waiting") {
-      say([w`It could not move there now: `, inWords(moved.code ?? "place_waiting"),
-           w`. It goes on waiting.`], "bad");
-    } else {
-      say([w`Moved: it runs `, placeWords(moved.place ?? null), w` now.`]);
-    }
+    say(...movedSaid(moved));
     await after(moved);
   };
   const saved = (agent) => async () => {
@@ -158,12 +176,12 @@ function runMoves(run, agent, have, after) {
     await after(null);
   };
   return h("div", { class: "moves" },
-    h("div", { class: "row" },
-      have.computer ? action(w`Move to your computer`, move({ place: "device" }), report,
-                             { class: "quiet" }) : null,
-      action(w`Move to your TinyAssets sandbox`, move({ place: "sandbox" }), report,
-             { class: "quiet" })),
-    run.code === "place_waiting" && have.key ? [
+    h("div", { class: "row" }, MOVES.map(([kinds, words]) => {
+      const place = kinds.find((kind) => movable.includes(kind));
+      return place === undefined ? null
+        : action(words, move({ place }), report, { class: "quiet" });
+    })),
+    run.key_offer === true ? [
       h("p", {}, [w`No plan you connected can run this now. Use your key for this run, or `,
         w`whenever no plan can?`]),
       h("div", { class: "row" },
@@ -172,17 +190,6 @@ function runMoves(run, agent, have, after) {
                { class: "quiet" }),
         action(w`Whenever no plan can, for every agent`, saved(null), report,
                { class: "quiet" }))] : null);
-}
-
-/**
- * What a waiting run may move to and onto: a paired computer, and a key with models (a
- * connector's key lists none), each as the owner holds them now.
- */
-async function placesHeld() {
-  const [{ connections }, { devices: paired }] = await Promise.all([
-    call("connections/list"), call("devices")]);
-  return { computer: paired.some((d) => d.revoked_at === null),
-           key: connections.some((c) => c.status === "active" && c.models.length > 0) };
 }
 
 /**
@@ -727,22 +734,16 @@ async function agent(name) {
     fill(state, run === null ? w`` : run.state === "away"
       ? w`Your computer is asleep: this run is paused. It goes on when your computer wakes.`
       : runLine(run), why === null ? null : [w`: `, why]);
-    const now = run === null || !waitsForPlace(run) ? null : `${run.run_id} ${run.code}`;
+    const now = run === null ? null
+      : JSON.stringify([run.run_id, run.state, run.code, run.movable, run.key_offer]);
     if (now !== movesFor) {
       movesFor = now;
-      fill(moves);
-      if (now !== null) {
-        placesHeld().then((have) => {
-          if (movesFor === now) {
-            fill(moves, runMoves(run, name, have, async (moved) => {
-              if (moved !== null) {
-                talk.run = moved;
-              }
-              await settle();
-            }));
-          }
-        }).catch(report);
-      }
+      fill(moves, run === null ? null : runMoves(run, name, async (moved) => {
+        if (moved !== null) {
+          talk.run = moved;
+        }
+        await settle();
+      }));
     }
     const live = run !== null && LIVE_STATES.includes(run.state);
     fill(cancel, live ? action(w`Stop this run`, async () => {
@@ -1585,8 +1586,6 @@ async function history(arg) {
   const turn = turnOf("history", arg);
   const before = arg === null ? undefined : Number(arg);
   const { runs, next } = await call("runs", before === undefined ? {} : { before });
-  // What a waiting run may move to, read only when one waits.
-  const have = runs.some(waitsForPlace) ? await placesHeld() : null;
   const mail = h("div", {});
   paint(turn,
        h("h1", {}, w`Past runs`),
@@ -1601,8 +1600,7 @@ async function history(arg) {
                              run.agent)),
                h("td", {}, STATE_WORDS[run.state] ?? run.state,
                  run.code === null ? null : [w`: `, inWords(run.code)],
-                 have === null || !waitsForPlace(run) ? null
-                   : runMoves(run, run.agent, have, () => redraw("history", arg))),
+                 runMoves(run, run.agent, () => redraw("history", arg))),
                h("td", {}, placeWords(run.place)),
                h("td", {}, run.engine),
                h("td", {}, run.started_at === null ? w`—` : when(run.started_at)),

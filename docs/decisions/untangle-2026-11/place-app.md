@@ -53,22 +53,36 @@ chosen from it, the words, and what is owed.
 3. **One door, `runMove`** (caller `session`, as a policy write), `{ run_id, place?, key? }`:
    the owner's "Move to…" of one run that waits for a place (`Runs.movable`): its turn taken
    now (`Launcher.move`, the lane's own admission of a waiting run, `#launched`), the rule
-   (`#pick`) given the one-run choice (`Moved`): its places only the one named (a place its
-   name may use, `placement.ts` `mayUse`, the one check `orderFor` reads too; a client's run
-   only the sandbox), and with `key`, a key acceptable for it after every plan, as a fallback
-   is. It answers the run as it stands (its answer declares the `state`, `place` and `code`
-   the app reads): placed and started, or waiting again, held as before, with nothing kept.
-   Its check rides in the admission's unit (`write-gate.test.ts` names `launcher.move`). Refused `run_not_movable` for a run that runs or waits behind its
-   conversation's live run (decision 1), and for a place the owner's settings do not let its
-   name use.
-4. **The app's "Move to…"** on a run that waits for a place: "Move to your computer" (while a
-   computer is paired) and "Move to your TinyAssets sandbox", each the door with that place.
-   A run that runs shows Stop only.
-5. **The offer** on a run that waits for a place (`place_waiting`) while the owner has a key
-   with models: "No plan you connected can run this now. Use your key for this run, or
-   whenever no plan can?", with "This run" (the door, `key`), "Whenever no plan can, for
-   <agent>" (`fallback_agents` gains the name) and "Whenever no plan can, for every agent"
-   (`fallback` on), each written by the owner in their session.
+   (`#pick`) given the one-run choice (`Moved`): its places only the one named (a place it
+   may move to now, below; `#pick` checks its name may use it again, `placement.ts`
+   `mayUse`, the one check `orderFor` reads too), and with `key`, a key acceptable for it
+   after every plan, as a fallback is. A one-run move onto the key overrides a pin to a
+   subscription (review 6142784227): the owner chose it in their own session for that run
+   alone (decision 2: "that run, once"), so `#pick` lets it past the pin, as no fallback is.
+   It answers the run as it stands: placed and started, or waiting again, held as before,
+   with nothing kept. Its check rides in the admission's unit (`write-gate.test.ts` names
+   `launcher.move`). Refused `run_not_movable` for a run that runs or waits behind its
+   conversation's live run (decision 1), and for a place it cannot move to now.
+   **Every run's answer carries the owner's choices** (`RunReceipt`, declared in
+   `contract/doors.json` on every run door; review 6142784227): `movable`, the places it may
+   move to now, none unless it waits for a place (`Runs.#movesTo`, the one check `movable`
+   holds a move to: each place its name may use, a client's run its own sandbox alone, that
+   can take a run now, the sandbox, a computer that is a place now, an AI app that is this
+   agent and takes hand-offs, for an agent pinned to no source); and `key_offer`, while its
+   code is `key_offered`: `#pick` found no place on what the owner allows and a key that could
+   run it, for a name with neither a pin nor a fallback, the offer its notice names. An
+   outside client's read carries none: it moves nothing.
+4. **The app's "Move to…"** on a run, as its answer's `movable` lists them: "Move to your AI
+   app" (a vendor's own agent of either kind, PL7's hand-off), "Move to your computer" and
+   "Move to your TinyAssets sandbox", each the door with that place. A run that runs shows
+   Stop only. The move's answer says "Moved: it runs <place> now." only once it is `queued`
+   or `running`; waiting again, "It could not move there now: <why>. It goes on waiting.";
+   any other state in its words (`STATE_WORDS`) with its reason in plain words.
+5. **The offer** on a run whose answer's `key_offer` holds: "No plan you connected can run
+   this now. Use your key for this run, or whenever no plan can?", with "This run" (the
+   door, `key`), "Whenever no plan can, for <agent>" (`fallback_agents` gains the name) and
+   "Whenever no plan can, for every agent" (`fallback` on), each written by the owner in
+   their session.
 6. **`admit` refuses a waiting run no longer waiting** (`conflict`), before anything is
    written: the lane's catch settles nothing for it (`refuseWaiting` sees it taken), and the
    owner's move says it.
@@ -89,8 +103,12 @@ stays the last place: a move to it is the owner's word for that run alone.
   once and never moves it while it runs, and its input is not kept once it starts
   (`run_inputs` is taken at admission), so nothing could be run again elsewhere. A running
   run shows Stop; its conversation's next input is placed afresh.
-- **The app working out which places a name may use** (a copy of `orderFor`): the door holds
-  the owner's settings and refuses a place they do not allow, in words.
+- **The app working out which places a name may use** (a copy of `orderFor`), or whether a
+  computer is paired and a key has models (review 6142784227): the run's answer says what the
+  owner may choose, and the door refuses a place they cannot move to now, in words.
+- **A stored key offer in a new column**: the run's waiting code already says why it waits,
+  and `#pick` writes it at each turn, so `key_offered` is that code, rung again by every
+  change that could place the run (migration 38's rings), with no migration.
 
 ## The words
 
@@ -101,6 +119,8 @@ stays the last place: a move to it is the owner's word for that run alone.
 | `main:<agent>` | on your AI app's agent |
 | no place yet | not started yet (Past runs' "Where"; the run line says only its state) |
 | `waiting`, `queued`, `running`, `away` | Waiting, Starting, Running, Paused |
+| `key_offered` | waiting for a place that can run it: no plan you connected can, and your key could, if you let it |
+| `main_push`, `main_pull` in `movable` | Move to your AI app |
 | `succeeded`, `failed`, `unknown` | Done, Failed, Stopped, outcome unknown |
 | a computer not on | off now, last seen … |
 | a proven install | Protected: your rules hold on it. |
@@ -115,9 +135,12 @@ move is the lane's admission of a waiting run, its choice one argument of the ru
 
 ## Owed
 
-- [ ] "Move to" a vendor's own agent (`main_push`, `main_pull`), and the app naming which
+- [x] "Move to" a vendor's own agent (`main_push`, `main_pull`), and the app naming which
   one: once the rule enumerates them (#5905, `untangle/place-unattended`), the app offers them
-  as it offers your computer.
+  as it offers your computer. Done in part (`fix/place-app-nits`): "Move to your AI app", as
+  its run's `movable` lists it; naming which one is owed on its own line below.
+- [ ] The app naming which AI app a run is on or moves to, and its hand-off's state
+  (`untangle/place-app-2`, with `place-unattended.md`'s line).
 - [ ] After the cutover: the full overrides UI (an agent's `places`, `default_places`, the
   owner's orders), the vendors' own connects first and an API key second with the one
   question a key-only owner's connect asks, a pin shown apart ("Always use this key for this

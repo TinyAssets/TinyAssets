@@ -437,9 +437,15 @@ test("a run no plan can take waits, saying where and why; it moves onto the owne
   };
   await ask("hello");
   await shot("run-waiting");
-  // No computer is paired, so the run moves only to the sandbox, where no plan can take it:
-  // it says so and waits on, nothing started.
+  // The run's answer carries the owner's choices, the one reading the app shows: no computer
+  // is on and no AI app is this agent, so it moves only to the sandbox, and the key is offered.
+  const { body: { runs: [listed] } } = await api("runs");
+  assert.deepEqual([listed.agent, listed.code, listed.movable, listed.key_offer],
+                   ["waiter", "key_offered", ["sandbox"], true]);
+  // So it moves only to the sandbox, where no plan can take it: it says so and waits on,
+  // nothing started.
   assert.equal(await page.getByRole("button", { name: "Move to your computer" }).count(), 0);
+  assert.equal(await page.getByRole("button", { name: "Move to your AI app" }).count(), 0);
   await page.getByRole("button", { name: "Move to your TinyAssets sandbox" }).click();
   await page.locator(".message.bad", { hasText: /^It could not move there now: waiting for a / })
     .waitFor();
@@ -477,6 +483,52 @@ test("a run no plan can take waits, saying where and why; it moves onto the owne
   const back = await api("policy/write", { expected_generation: held.generation,
                                            policy: { ...held.policy, places } });
   assert.equal(back.status, 200, JSON.stringify(back.body));
+});
+
+test("a waiting run's moves are the ones its answer lists, and a move says Moved only once the " +
+     "run starts: a start that failed says so in words", { timeout: 120_000 }, async () => {
+  await page.goto(`${ORIGIN}/app#agents`);
+  await page.getByRole("heading", { name: "New agent" }).waitFor();
+  const form = page.locator("section", { hasText: "New agent" });
+  await form.getByLabel(/^Name/).fill("drifter");
+  await form.getByRole("button", { name: "Make the agent" }).click();
+  await page.waitForURL(`${ORIGIN}/app#agents/drifter`);
+  // The run as the doors list it (Playwright's own requests do not reach the local doors).
+  const listed = async (route) => {
+    const { run_id: id } = route.request().postDataJSON();
+    const { body: { runs } } = await api("runs");
+    return { ...runs.find((run) => run.run_id === id), result: null };
+  };
+  // Its answer lists the owner's AI app too, as it does once one is connected as this agent.
+  const listing = async (route) => route.fulfill({ json: {
+    ...await listed(route), movable: ["main_pull", "sandbox"] } });
+  await page.route("**/app/api/agent/status", listing);
+  // The move's start failed: the answer is the run settled `failed`, never placed.
+  const asked = [];
+  const failed = async (route) => {
+    asked.push(route.request().postDataJSON());
+    await route.fulfill({ json: { ...await listed(route), state: "failed", place: null,
+                                  code: "sandbox_unconfigured", error: null, movable: [],
+                                  key_offer: false } });
+  };
+  await page.route("**/app/api/agent/move", failed);
+  try {
+    await page.getByPlaceholder(talkTo("drifter")).fill("hello");
+    await page.getByRole("button", { name: "Send" }).click();
+    await page.getByRole("button", { name: "Move to your AI app" }).click();
+    await page.locator(".message.bad",
+                       { hasText: /^Failed: TinyAssets cannot start sandboxes yet: / }).waitFor();
+    assert.deepEqual(asked.map(({ place }) => place), ["main_pull"]);
+    const said = await page.locator(".message").innerText();
+    assert.ok(!said.includes("Moved") && !said.includes("not started yet"), said);
+  } finally {
+    await page.unroute("**/app/api/agent/status", listing);
+    await page.unroute("**/app/api/agent/move", failed);
+  }
+  // The run itself still waits: the owner stops it, so no later test finds it.
+  const { body: { runs: [run] } } = await api("runs");
+  assert.deepEqual([run.agent, run.state], ["drifter", "waiting"]);
+  assert.equal((await api("agent/cancel", { run_id: run.run_id })).status, 200);
 });
 
 test("the agent form writes no source into the agent's file: which source an agent runs on " +

@@ -587,7 +587,8 @@
           "run_id": { "type": "string" }, "conversation_id": { "type": "string" },
           "state": { "type": "string" }, "engine": { "type": "string" },
           "model": { "type": ["string", "null"] }, "result": { "type": ["string", "null"] },
-          "error": { "type": ["string", "null"] }, "code": { "type": ["string", "null"] }
+          "error": { "type": ["string", "null"] }, "code": { "type": ["string", "null"] },
+          "movable": { "type": "array" }, "key_offer": { "type": "boolean" }
         },
         "optional": {},
         "unread": ["result"]
@@ -634,7 +635,8 @@
           "run_id": { "type": "string" }, "state": { "type": "string" },
           "engine": { "type": "string" }, "model": { "type": ["string", "null"] },
           "result": { "type": ["string", "null"] }, "error": { "type": ["string", "null"] },
-          "code": { "type": ["string", "null"] }
+          "code": { "type": ["string", "null"] }, "movable": { "type": "array" },
+          "key_offer": { "type": "boolean" }
         }
       }
     },
@@ -658,7 +660,8 @@
           "run_id": { "type": "string" }, "state": { "type": "string" },
           "engine": { "type": "string" }, "model": { "type": ["string", "null"] },
           "result": { "type": ["string", "null"] }, "error": { "type": ["string", "null"] },
-          "code": { "type": ["string", "null"] }
+          "code": { "type": ["string", "null"] }, "movable": { "type": "array" },
+          "key_offer": { "type": "boolean" }
         },
         "unread": ["result"]
       }
@@ -1388,7 +1391,8 @@
         "required": {},
         "optional": {
           "state": { "type": "string" }, "place": { "type": ["string", "null"] },
-          "code": { "type": ["string", "null"] }
+          "code": { "type": ["string", "null"] }, "movable": { "type": "array" },
+          "key_offer": { "type": "boolean" }
         }
       }
     },

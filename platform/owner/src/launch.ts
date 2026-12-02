@@ -749,7 +749,7 @@ export class Launcher implements RunHost {
 
   /** The run as it stands once settled, or once `waitMs` passed; the caller's own. */
   async settledWithin(run: string, waitMs: number, client: string | null): Promise<RunReceipt> {
-    const live = await this.#o.door(() => this.runs.receipt(run, client).settled_at === null);
+    const live = await this.#o.door(() => this.runs.receipt(run, client, clock()).settled_at === null);
     if (live && waitMs > 0) {
       await new Promise<void>((resolve) => {
         const waiting = this.#waiters.get(run) ?? new Set<() => void>();
@@ -766,7 +766,7 @@ export class Launcher implements RunHost {
         this.#waiters.set(run, waiting);
       });
     }
-    return this.#o.door(() => this.runs.receipt(run, client));
+    return this.#o.door(() => this.runs.receipt(run, client, clock()));
   }
 
   /** A run settled: whoever waits on it on this instance goes on. */
