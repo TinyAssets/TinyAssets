@@ -70,9 +70,9 @@ import { canOf, kindFor } from "../../contract/src/wake-records";
 import { LINK_VERSION } from "../../contract/src/device";
 import {
   type Ask, deviceOf, type DevicePlace, handedRun, handOffId, type LiveLease, type MailAnswer,
-  type MainPlace, mailConversation, NO_SCHEDULE,
+  type MainPlace, mailConversation, type Moved, NO_SCHEDULE,
   type OpenedTokens, type RunHost, type RunReceipt, RUN_REFUSED, Runs, scheduleAuthority,
-  type SpendCaps,
+  type SpendCaps, type Turn,
 } from "./runs";
 import type { Usable } from "./auto";
 import { networkOutcome, startOutcome, vendorHosts } from "./sandbox";
@@ -565,9 +565,32 @@ export class Launcher implements RunHost {
    * with what came of it recorded (`#start`). Its id: a run that waits for its conversation's
    * live run is written `waiting` and starts from the lane, its turn come.
    */
-  async launch(read: AgentRead, ask: () => Asked):
-      Promise<string> {
-    const start = await this.#admit(read, ask, null, () => {});
+  launch(read: AgentRead, ask: () => Asked): Promise<string> {
+    return this.#launched(read, ask, null);
+  }
+
+  /**
+   * The owner's "Move to…" of a waiting run (`Runs.movable` checked it, ADR-040 decision 2):
+   * its turn taken now, as the lane takes one (`#pass`), with the move given to the rule, and
+   * started where it is placed; a run the move cannot place now waits again, as it waited.
+   * `check` binds the owner's call again in the admission's unit.
+   */
+  async move(run: string, moved: Moved, check: () => void): Promise<void> {
+    const ask = await this.#o.door(() => this.runs.waitingAsk(run));
+    if (ask === null) {
+      throw new Refusal("conflict", "conflict: this waiting run was taken meanwhile");
+    }
+    const read = await this.readAgent(ask.agent);
+    const prompt = await this.#waitingPrompt(ask);
+    await this.#launched(read, () => {
+      check();
+      return { ...ask, prompt, tiers: this.#o.admission.numbers() };
+    }, { run, moved });
+  }
+
+  /** `launch`, or a waiting run's turn (`turn`) taken at the owner's word (`move`). */
+  async #launched(read: AgentRead, ask: () => Asked, turn: Turn | null): Promise<string> {
+    const start = await this.#admit(read, ask, turn, () => {});
     if (typeof start === "string") {
       // A run written waiting for a sandbox is the lane's from now: its next look is a lease's
       // lapse, which no other door may ring.
@@ -579,7 +602,7 @@ export class Launcher implements RunHost {
   }
 
   /**
-   * A lane row's run (`waiting`, the waiting run the lane starts; `taken`, the row's input
+   * A lane row's run (`turn`, the waiting run the lane starts; `taken`, the row's input
    * taken in the admission's unit), as a door's, but the pass waits on its start only to
    * `LANE_CALL_MS` (`inTime`), as on every outside call a row makes. A start still out then
    * stays fenced in its row: the run is `queued`, which no pass starts again; its answer is
@@ -589,8 +612,8 @@ export class Launcher implements RunHost {
    * logged, since no pass is left to fail.
    */
   async #laneLaunch(read: AgentRead, ask: () => Asked,
-                    waiting: string | null, taken: (run: string) => void): Promise<void> {
-    const start = await this.#admit(read, ask, waiting, taken);
+                    turn: Turn | null, taken: (run: string) => void): Promise<void> {
+    const start = await this.#admit(read, ask, turn, taken);
     if (typeof start === "string") {
       return;
     }
@@ -607,7 +630,7 @@ export class Launcher implements RunHost {
    * or the run's id alone when it does not start now (a retry's run, or one written waiting).
    */
   async #admit(read: AgentRead, ask: () => Asked,
-               waiting: string | null, taken: (run: string) => void):
+               turn: Turn | null, taken: (run: string) => void):
       Promise<string | SandboxStart> {
     const admission = await this.#o.door(() => {
       const made = ask();
@@ -626,7 +649,7 @@ export class Launcher implements RunHost {
                           engine: chosen.engine, credential: chosen.credential,
                           model: chosen.model,
                           ...(chosen.connection === null ? {}
-                            : { connection: chosen.connection }) }), waiting);
+                            : { connection: chosen.connection }) }), turn);
       taken(admitted.run);  // the input it was asked on is its own now (a mail's, taken)
       if (admitted.existing) {
         return admitted.run;
@@ -945,11 +968,10 @@ export class Launcher implements RunHost {
       }
       try {
         const read = await this.#laneAgent(waiting.ask.agent);
-        const prompt = waiting.ask.mail === null ? waiting.ask.prompt
-          : await this.#mailPrompt(waiting.ask.mail.message, waiting.ask.agent);
+        const prompt = await this.#waitingPrompt(waiting.ask);
         await this.#laneLaunch(read, () => ({
           ...waiting.ask, prompt, tiers: this.#o.admission.numbers() }),
-                               waiting.run, () => {});
+                               { run: waiting.run, moved: null }, () => {});
       } catch (error) {
         const refusal = refusalOf(error);
         if (refusal === null || refusal.transient) {
@@ -1042,11 +1064,15 @@ export class Launcher implements RunHost {
   }
 
   /**
-   * A waiting mail run's input, read again from its mail as it starts: the row kept only the
-   * mail's reference, and a placed body (ADR-035) is read from R2 between the lane's units.
-   * A mail no longer held, or whose body is not its own, refuses the run.
+   * A waiting run's input as it starts: its kept prompt, or a mail run's mail read again (the
+   * row kept only the mail's reference), a placed body (ADR-035) read from R2 between the
+   * lane's units. A mail no longer held, or whose body is not its own, refuses the run.
    */
-  async #mailPrompt(messageId: string, agent: string): Promise<string> {
+  async #waitingPrompt(ask: Pick<Ask, "agent" | "mail" | "prompt">): Promise<string> {
+    if (ask.mail === null) {
+      return ask.prompt;
+    }
+    const { agent, mail: { message: messageId } } = ask;
     const mail = await this.#o.bodies.rereading(() => {
       const found = this.#o.ledger.mailFor(messageId, nativeId(agent));
       return found?.content_id == null ? [] : [found.content_id];

@@ -1378,6 +1378,21 @@
       }
     },
     {
+      "door": "runMove", "class": "work", "capability": null,
+      "args": {
+        "refused": "invalid run request",
+        "required": { "run_id": { "type": "string" } },
+        "optional": { "place": { "type": "string" }, "key": { "type": "boolean" } }
+      },
+      "answer": {
+        "required": {},
+        "optional": {
+          "state": { "type": "string" }, "place": { "type": ["string", "null"] },
+          "code": { "type": ["string", "null"] }
+        }
+      }
+    },
+    {
       "door": "runList", "class": "read", "capability": null,
       "args": {
         "refused": "invalid run request", "required": {},
