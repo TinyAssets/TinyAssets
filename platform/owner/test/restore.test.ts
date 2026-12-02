@@ -1109,7 +1109,7 @@ describe("a namespace of the owner its object does not adopt (restoreHold)", () 
     expect((await stepped(stub, o.name)).at(-1)).toMatchObject({ step: "done", state: "admitted" });
     expect(await holdsOf(ns)).toEqual([]);
     const file = await stub.fileRead(o.bind(), { path });
-    expect(file.entry.etag).toBe(written.entry.etag);
+    expect(written).toMatchObject({ entry: { etag: file.entry.etag } });
     const read = await stub.fileReadChunks(o.bind(), { path, version: file.entry.version,
                                                      first: 0, count: 1 });
     expect(read.chunks).toEqual([bytes]);
