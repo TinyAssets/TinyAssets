@@ -2172,3 +2172,55 @@ describe("a repeated confirmed wipe while restoring a pinned generation", () => 
         "(SELECT count(*) FROM run_grants) AS grants")).toEqual([{leases: 0, grants: 0}]);
     });
 });
+
+describe("overlapping begins for a pin and its undo", () => {
+  it.each(["selected", "undo"] as const)("recovers the selected file when %s begins first",
+    async (first) => {
+      const o = await owner();
+      const op = platform(o.name);
+      await o.stub.fileWrite(o.bind(), { path: W + "/saved.txt", expected_etag: null,
+                                         content: "selected" });
+      const selected = await generate(o.stub);
+      const bytes = filled(INLINE_BYTES + 5000, 43);
+      await o.stub.fileWrite(o.bind(), { path: W + "/undo.bin", expected_etag: null,
+                                         content: bytes });
+      const [space] = await sqlIn(o.stub, "SELECT ns, data_key FROM file_space");
+      const namespace = space!.ns as string;
+      const hold = await pinnedTo(o.stub, o.name, selected.gen);
+      const original = { namespace, gen: selected.gen };
+      const undo = { namespace, gen: hold.fresh! };
+      let stub = await wipedWith(o.stub, o.name, hold.confirm!);
+      await env.FILES.deleteChunks(namespace, space!.data_key as string, [sha256Hex(bytes)]);
+
+      // Both begins pass the wiped-state check. The first header read waits for the
+      // competing begin to commit. Neither caller has started applying a page.
+      const winner = first === "selected" ? original : undo;
+      const delayed = first === "selected" ? undo : original;
+      const files = gateFor(env.FILES_GATE, namespace);
+      await files.arm("getManifestPart", { hold: "after" });
+      const refused = failure(() => stub.restoreBegin(op, delayed));
+      try {
+        await files.held("getManifestPart");
+        expect(await stub.restoreBegin(op, winner)).toMatchObject({ step: "index" });
+      } finally {
+        await files.release("getManifestPart");
+      }
+      expect((await refused).message).toContain("begun already");
+      await reset(stub);
+      stub = env.OWNER.getByName(o.name);
+      expect((await stub.restoreSource(op)).restore).toMatchObject({ step: "index", gen: winner.gen });
+      if (first === "undo") {
+        expect((await stepped(stub, o.name)).at(-1)).toMatchObject({
+          step: "failed", failed: expect.stringContaining("missing"),
+        });
+        stub = await wipedWith(stub, o.name, hold.confirm!);
+        expect(await env.FILES.getManifestRoot(namespace, original.gen)).not.toBeNull();
+        await stub.restoreBegin(op, original);
+      }
+      expect((await stepped(stub, o.name)).at(-1)).toMatchObject({
+        step: "done", state: "admitted", gen: original.gen,
+      });
+      const file = await stub.fileRead(o.bind(), { path: W + "/saved.txt" });
+      expect(new TextDecoder().decode(file.inline!)).toBe("selected");
+    });
+});
