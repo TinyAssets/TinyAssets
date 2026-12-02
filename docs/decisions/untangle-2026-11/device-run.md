@@ -331,3 +331,11 @@ and code are its two callers' own.
   https://developers.cloudflare.com/durable-objects/platform/limits/
 - ADR-040 decisions 1, 3, 6, 7 and 8; `device-runner.md` (#5881), `device-door.md` (#5877),
   `desktop-pairing.md` (#5882), `place-rule.md` (#5879)
+
+### Schema-43 restore of an away device receipt
+
+The [ordinary regression](https://github.com/TinyAssets/TinyAssets/commit/c37e304bbc5067025b4853fe9f5e99427deb54da) on main 4e6d1ac7 paired and reported a synthetic device, observed the launch frame, advanced past the heartbeat and observed the run away. It generated a backup, lost the Owner, and began restoring that same generation. The restore step failed on the runs check requiring a lease reference on queued, running and away receipts. Two existing controls (production-shaped restore and suspended admission) passed; full platform types passed. The first local worktree lacked shared test files. The next test preflight refused an npm 11 install missing a locked dependency. The full checkout and npm 10 install passed preflight.
+
+A disposable Worker control provided only a new, unissued row reference for queued, running and away rows. Restore finished and the ordinary due jobs drained. The old device was revoked, run_grants and sandbox_leases were empty, the row reference differed from the original, and the receipt still said away. This is an observation of a stuck logical receipt; the control did not establish that the device ran again. Restoring the row and settling its outcome are separate obligations.
+
+Normal device revocation settles live runs via Runs.endPlace; the restore fence marks devices revoked directly, and Runs.lost handles missing sandbox leases separately from device absence. Reconcile those paths before relying on restored device receipts. Check queued, running, away, already-settled and still-waiting inputs, including ordinary fresh work after admission. Preserve the device fence and the open historical-generation decision. The [schema-43 ceiling comparison](https://github.com/TinyAssets/TinyAssets/commit/6b052bf0040a1dc5218aea71c6f75929cad8d706) records the separate live-count constraint.
