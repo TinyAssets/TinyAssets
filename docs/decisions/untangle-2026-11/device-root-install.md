@@ -943,9 +943,6 @@ Its first passing run (job 143081816955, on `macos-15`) answered §14's unprobed
   runtime's ~100 MB hashed, the tree walked, and on macOS five commands. The link's state and
   the install's want their own pace, a design of its own (Fact 14):
   `untangle/device-helper-status`.
-- [ ] Found by the review's follow-up, from before: `desktop/test/policy-probe.mjs` leaves a
-  ~407 MB `/tmp/ta-policy-cli-*` folder behind at each run, and a shared host filled its disk
-  with 233 of them: `fix/policy-probe-temp`.
 
 ## Founder asks (each the founder's: spending, signing identities, outward acts; Fact 4)
 
