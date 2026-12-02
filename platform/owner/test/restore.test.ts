@@ -1070,6 +1070,44 @@ describe("a namespace of the owner its object does not adopt (restoreHold)", () 
     expect(await holdsOf(delayed.namespace)).toEqual([]);
   });
 
+  it("restores the undo namespace's hold after the selected root was cleared", async () => {
+    const { o, gen, ns } = await source();
+    const op = platform(o.name);
+    const selected = { namespace: ns, gen: gen.gen };
+    let stub = await lose(o);
+    await stub.admissionSet(op, { admit: true });
+    await stub.fileWrite(o.bind(), { path: W + "/newer.txt", expected_etag: null, content: "undo" });
+    const [space] = await sqlIn(stub, "SELECT ns FROM file_space");
+    const own = space!.ns as string;
+    let hold = await stub.restorePin(op, selected);
+    for (let n = 0; !hold.written && n < 50; n++) hold = await stub.restorePin(op, selected);
+    expect(hold.written).toBe(true);
+    stub = await wipedWith(stub, o.name, hold.confirm!);
+    expect(await holdsOf(ns)).toEqual([`${objectPrefix(ns)}h/${own}`]);
+    expect(await holdsOf(own)).toEqual([`${objectPrefix(own)}h/${ns}`]);
+    const files = gateFor(env.FILES_GATE, ns);
+    await stub.restoreBegin(op, selected);
+    await files.arm("rootNamespace", { hold: "after" });
+    const cut = stepped(stub, o.name).catch(() => null);
+    try {
+      await files.held("rootNamespace");
+      expect(await holdsOf(own)).toEqual([]);
+      await reset(stub);
+    } finally {
+      await files.release("rootNamespace");
+      await cut;
+    }
+    stub = env.OWNER.getByName(o.name);
+    await sqlIn(stub, "UPDATE owner_restore SET schema = ?", MIGRATIONS.length - 1);
+    expect(await stub.restoreStep(op)).toMatchObject({ step: "failed", failed: LANDED });
+    stub = await wipedWith(stub, o.name, hold.confirm!);
+    expect(await holdsOf(own)).toEqual([]);
+    await stub.restoreBegin(op, { namespace: own, gen: hold.fresh! });
+    expect(await holdsOf(own)).toEqual([`${objectPrefix(own)}h/${ns}`]);
+    expect((await stepped(stub, o.name)).at(-1)).toMatchObject({ step: "done", state: "admitted" });
+    expect(await holdsOf(ns)).toEqual([]);
+  });
+
   it("is held by the live owner's own, made for it, so the owner's erasure marks and deletes " +
      "both", async () => {
     const { o, gen, ns } = await source();
