@@ -56,8 +56,9 @@ chosen from it, the words, and what is owed.
    (`#pick`) given the one-run choice (`Moved`): its places only the one named (a place its
    name may use, `placement.ts` `mayUse`, the one check `orderFor` reads too; a client's run
    only the sandbox), and with `key`, a key acceptable for it after every plan, as a fallback
-   is. It answers the run as it stands: placed and started, or waiting again, held as before,
-   with nothing kept. Refused `run_not_movable` for a run that runs or waits behind its
+   is. It answers the run as it stands (its answer declares the `state`, `place` and `code`
+   the app reads): placed and started, or waiting again, held as before, with nothing kept.
+   Its check rides in the admission's unit (`write-gate.test.ts` names `launcher.move`). Refused `run_not_movable` for a run that runs or waits behind its
    conversation's live run (decision 1), and for a place the owner's settings do not let its
    name use.
 4. **The app's "Move to…"** on a run that waits for a place: "Move to your computer" (while a
@@ -98,7 +99,7 @@ stays the last place: a move to it is the owner's word for that run alone.
 | `sandbox` | in your TinyAssets sandbox |
 | `device:<id>` | on your computer (never its name, which the computer chose) |
 | `main:<agent>` | on your AI app's agent |
-| no place yet | not started yet |
+| no place yet | not started yet (Past runs' "Where"; the run line says only its state) |
 | `waiting`, `queued`, `running`, `away` | Waiting, Starting, Running, Paused |
 | `succeeded`, `failed`, `unknown` | Done, Failed, Stopped, outcome unknown |
 | a computer not on | off now, last seen … |
@@ -121,4 +122,4 @@ move is the lane's admission of a waiting run, its choice one argument of the ru
   owner's orders), the vendors' own connects first and an API key second with the one
   question a key-only owner's connect asks, a pin shown apart ("Always use this key for this
   agent"), the fallback switch on its own, and the steer before a sandbox opens
-  (`tasks.md` "After the cutover", `untangle/place-app-2`).
+  (`tasks.md` PL9's line, `untangle/place-app-2`).

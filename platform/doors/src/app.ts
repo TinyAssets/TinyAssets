@@ -419,6 +419,7 @@ function routes() {
     "agent/run": { door: "agentRun" },
     "agent/status": { door: "agentStatus" },
     "agent/cancel": { door: "agentCancel" },
+    "agent/move": { door: "runMove" },
     "runs": { door: "runList" },
     "agent/model": { door: "agentModel" },
     "signin/start": { door: "signinStart" },

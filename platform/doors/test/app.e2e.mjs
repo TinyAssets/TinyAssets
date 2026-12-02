@@ -348,11 +348,11 @@ test("the owner makes an agent, starts a run and sees its live frames and its re
   assert.equal(typeof start.model, "string");
   for (const who of ["A run you start now", "A run on your schedule, now"]) {
     assert.ok(previewed.includes(`${who}: pi (${start.model}) on ${keyName} (${groq}), in ` +
-                                 "your sandbox."),
+                                 "your TinyAssets sandbox."),
               previewed);
   }
   assert.ok((await page.locator("main").innerText())
-    .includes(`Run succeeded on pi (${start.model})`));
+    .includes(`Done in your TinyAssets sandbox, with pi (${start.model})`));
   await shot("agent");
   // A run ended for a code with no words of its own shows the code as it came.
   await page.getByPlaceholder(talkTo("helper")).fill("again");
@@ -367,7 +367,7 @@ test("the owner makes an agent, starts a run and sees its live frames and its re
   await report(again, { frames: [], end: { exit_code: 1 } });
   await page.locator(".said.agent", { hasText: "(exit)" }).waitFor();
   assert.ok((await page.locator("main").innerText())
-    .includes(`Run failed on pi (${again.model}): exit`));
+    .includes(`Failed in your TinyAssets sandbox, with pi (${again.model}): exit`));
   // A run's error is the engine's text, which its VM may write: shown after the app's words,
   // apart from them, its format characters written out, never as the app's own sentence.
   await page.getByPlaceholder(talkTo("helper")).fill("once more");
@@ -387,7 +387,7 @@ test("the owner makes an agent, starts a run and sees its live frames and its re
   await page.locator(".said.agent", { hasText: "evil.example" }).waitFor();
   const shown = await page.locator("main").evaluate((main) => {
     const line = [...main.querySelectorAll("p.muted")]
-      .find((p) => p.textContent.startsWith("Run failed"));
+      .find((p) => p.textContent.startsWith("Failed"));
     const bubble = [...main.querySelectorAll(".said.agent")].at(-1);
     const parts = (el) => ({ last: el.lastElementChild.className,
                              facts: [...el.querySelectorAll("bdi.fact")]
@@ -397,9 +397,86 @@ test("the owner makes an agent, starts a run and sees its live frames and its re
   });
   const written = forged.replace(rlo, `${String.fromCharCode(92)}u202e`);
   assert.deepEqual(shown.line, { last: "fact",
-                                 facts: [written], text: `Run failed on pi (${third.model}): ` +
+                                 facts: [written],
+                                 text: `Failed in your TinyAssets sandbox, with pi (${
+                                   third.model}): ` +
                                    written });
   assert.deepEqual(shown.bubble, { last: "fact", facts: [written], text: `(${written})` });
+});
+
+/** The first start the sandbox was asked for whose run is none of `known`, once it comes. */
+async function startBeyond(known) {
+  for (let i = 0; i < 300; i++) {
+    const found = (await starts()).find((each) => !known.includes(each.run));
+    if (found !== undefined) {
+      return found;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error("no new run asked the sandbox to start");
+}
+
+test("a run no plan can take waits, saying where and why; it moves onto the owner's key for " +
+     "this run, or whenever no plan can, at the owner's word", { timeout: 120_000 }, async () => {
+  // No plan is signed in yet, and the owner's Groq key is connected but never chosen for
+  // "waiter": its runs wait with the offer.
+  await page.goto(`${ORIGIN}/app#agents`);
+  await page.getByRole("heading", { name: "New agent" }).waitFor();
+  const form = page.locator("section", { hasText: "New agent" });
+  await form.getByLabel(/^Name/).fill("waiter");
+  await form.getByRole("button", { name: "Make the agent" }).click();
+  await page.waitForURL(`${ORIGIN}/app#agents/waiter`);
+  const known = (await starts()).map((each) => each.run);
+  const ask = async (text) => {
+    await page.getByPlaceholder(talkTo("waiter")).fill(text);
+    await page.getByRole("button", { name: "Send" }).click();
+    await page.locator("main p.muted", { hasText: /^Waiting: waiting for a place that can run / })
+      .waitFor();
+    await page.getByText(["No plan you connected can run this now. Use your key for this run, ",
+                          "or whenever no plan can?"].join("")).waitFor();
+  };
+  await ask("hello");
+  await shot("run-waiting");
+  // No computer is paired, so the run moves only to the sandbox, where no plan can take it:
+  // it says so and waits on, nothing started.
+  assert.equal(await page.getByRole("button", { name: "Move to your computer" }).count(), 0);
+  await page.getByRole("button", { name: "Move to your TinyAssets sandbox" }).click();
+  await page.locator(".message.bad", { hasText: /^It could not move there now: waiting for a / })
+    .waitFor();
+  assert.deepEqual((await starts()).map((each) => each.run), known);
+  // This run, on the key: it starts now in the sandbox, and only it.
+  await page.getByRole("button", { name: "This run", exact: true }).click();
+  await page.locator(".message.good", { hasText: "Moved: it runs in your TinyAssets sandbox now." })
+    .waitFor();
+  const first = await startBeyond(known);
+  assert.equal(first.credential, "api_key");
+  await report(first, { frames: [], end: { exit_code: 0 } });
+  await page.locator("main p.muted", { hasText: /^Done in your TinyAssets sandbox, with / })
+    .waitFor();
+  // The next run waits for the owner's word again: nothing of the move was kept.
+  await ask("again");
+  // Whenever no plan can, for this agent: written to the owner's policy, and the waiting run
+  // starts on the key at the lane's next pass.
+  await page.getByRole("button", { name: "Whenever no plan can, for waiter" }).click();
+  await page.locator(".message.good", {
+    hasText: "Saved: waiter uses your key whenever no plan can." }).waitFor();
+  const { body: held } = await api("policy");
+  assert.deepEqual(held.policy.places.metered, { fallback_agents: ["waiter"] });
+  const second = await startBeyond([...known, first.run]);
+  assert.equal(second.credential, "api_key");
+  await report(second, { frames: [], end: { exit_code: 0 } });
+  await page.locator("main p.muted", { hasText: /^Done in your TinyAssets sandbox, with / })
+    .waitFor();
+  // Past runs says each run's state and place in words.
+  await page.goto(`${ORIGIN}/app#history`);
+  const row = page.locator("tr", { hasText: "waiter" }).first();
+  await row.getByText("in your TinyAssets sandbox").waitFor();
+  await row.getByText("Done").waitFor();
+  // The fallback is the owner's to take back; later tests start from none.
+  const { places: { metered: _metered, ...places } } = held.policy;
+  const back = await api("policy/write", { expected_generation: held.generation,
+                                           policy: { ...held.policy, places } });
+  assert.equal(back.status, 200, JSON.stringify(back.body));
 });
 
 test("the agent form writes no source into the agent's file: which source an agent runs on " +

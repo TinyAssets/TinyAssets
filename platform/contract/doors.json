@@ -1372,8 +1372,8 @@
       "answer": {
         "required": {},
         "optional": {
-          "run_id": { "type": "string" }, "state": { "type": "string" },
-          "place": { "type": ["string", "null"] }, "code": { "type": ["string", "null"] }
+          "state": { "type": "string" }, "place": { "type": ["string", "null"] },
+          "code": { "type": ["string", "null"] }
         }
       }
     },

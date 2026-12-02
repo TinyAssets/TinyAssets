@@ -270,7 +270,7 @@ open work that says "simultaneous runs", or assumes the sandbox or a key first.
 - [x] `cli.unattended`'s `read_note` has no record using it now that Codex's page was read
   directly; the rewrite by place keeps or deletes it (`untangle/place-shapes`). Deleted.
 - [ ] The owner app's sources screen offers each vendor's own connect first and an API key
-  second (`untangle/place-app`).
+  second (`untangle/place-app-2`, after the cutover, as `place-app.md` owes it).
 
 ## Sources
 

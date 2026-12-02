@@ -197,8 +197,9 @@ their check living in the policy document; the ranking's `place`; the starter's 
   arrival rings the held runs, once a run can live at one: #5877 (PL4) paired devices and their
   presence, and a device run's lease and commands are PL5's (`untangle/device-runner`). Done in
   `device-run.md` (`untangle/device-run`).
-- [ ] "Move to…" one run, and the app's offer, pin and fallback switch written to the owner's
-  policy (`untangle/place-app`).
+- [x] "Move to…" one run, and the app's offer, pin and fallback switch written to the owner's
+  policy (`untangle/place-app`). Done for one waiting run and the offer (`place-app.md`); the
+  pin shown apart and the fallback switch are owed there (`untangle/place-app-2`).
 - [ ] A subscription at its vendor's limit: the next run goes to another subscription or waits,
   never a key by default (`untangle/vendor-limit-stop`).
 - [x] `warm_first` is read once a kind holds more than one place for a run

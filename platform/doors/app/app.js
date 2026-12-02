@@ -15,9 +15,9 @@ import {
  * @typedef {import("../src/app").AppAnswer<P>} AppAnswer
  */
 /**
- * A run as the doors answer it: started, read or stopped.
- * @typedef {AppAnswer<"agent/submit"> | AppAnswer<"agent/status"> | AppAnswer<"agent/cancel">}
- *   Run
+ * A run as the doors answer it: started, read, stopped or moved.
+ * @typedef {AppAnswer<"agent/submit"> | AppAnswer<"agent/status"> | AppAnswer<"agent/cancel">
+ *   | AppAnswer<"agent/move">} Run
  */
 
 const main = document.getElementById("main");
@@ -92,10 +92,112 @@ function inWords(code) {
   return NOT_STARTED[code] ?? WAITS[code] ?? AWAY_ENDED[code] ?? code;
 }
 
-/** A run's place in the owner's words: never a computer's name, which the computer chose. */
+/**
+ * Where a run is, in the owner's words (`runs.place`): never a computer's name, which the
+ * computer chose, nor a vendor's own agent's, which its app chose.
+ */
 function placeWords(place) {
-  return place === "sandbox" ? w`your sandbox`
-    : place.startsWith("device:") ? w`your computer` : place;
+  return place === null ? w`not started yet`
+    : place === "sandbox" ? w`in your TinyAssets sandbox`
+      : place.startsWith("device:") ? w`on your computer`
+        : place.startsWith("main:") ? w`on your AI app's agent` : place;
+}
+
+/** How a run stands, in the owner's words, by its state (`RunState`). */
+const STATE_WORDS = Object.freeze({
+  waiting: w`Waiting`, queued: w`Starting`, running: w`Running`, away: w`Paused`,
+  succeeded: w`Done`, failed: w`Failed`, unknown: w`Stopped, outcome unknown`,
+});
+
+/**
+ * A run's state and place, then what runs it, in the owner's words.
+ * @param {Run} run
+ */
+function runLine(run) {
+  return [STATE_WORDS[run.state] ?? run.state, run.place === null ? null
+    : w` ${placeWords(run.place)}, with ${run.engine}${run.model ? w` (${run.model})` : ""}`];
+}
+
+/**
+ * Whether a run waits for a place (its code says what for): only such a run moves.
+ * @param {Run} run
+ */
+function waitsForPlace(run) {
+  return run.state === "waiting" && run.code !== null;
+}
+
+/**
+ * A waiting run's moves and offer, the owner's own choices for that run (ADR-040 decision 2):
+ * only a run that waits for a place moves (`waitsForPlace`), never one that runs.
+ * - "Move to…" each place the owner has, the door holding it to the places its name may use;
+ * - while no place can take it on what they connected and they hold a key with models: "this
+ *   run, or whenever no plan can?", this run a move onto the key, the other a fallback saved
+ *   to their policy, for this agent or for every agent.
+ * `agent` is its agent's name; `have` is what the owner holds (`placesHeld`); `after` draws
+ * the run again once it changed: the run as moved, or null once a fallback was saved.
+ * @param {Run} run
+ * @param {string} agent
+ * @param {{ computer: boolean, key: boolean }} have
+ * @param {(moved: Run | null) => Promise<unknown>} after
+ */
+function runMoves(run, agent, have, after) {
+  const move = (body) => async () => {
+    const moved = await call("agent/move", { run_id: run.run_id, ...body });
+    if (moved.state === "waiting") {
+      say([w`It could not move there now: `, inWords(moved.code ?? "place_waiting"),
+           w`. It goes on waiting.`], "bad");
+    } else {
+      say([w`Moved: it runs `, placeWords(moved.place ?? null), w` now.`]);
+    }
+    await after(moved);
+  };
+  const saved = (agent) => async () => {
+    await fallback(agent);
+    say(agent === null ? w`Saved: your agents use your key whenever no plan can.`
+      : w`Saved: ${agent} uses your key whenever no plan can.`);
+    await after(null);
+  };
+  return h("div", { class: "moves" },
+    h("div", { class: "row" },
+      have.computer ? action(w`Move to your computer`, move({ place: "device" }), report,
+                             { class: "quiet" }) : null,
+      action(w`Move to your TinyAssets sandbox`, move({ place: "sandbox" }), report,
+             { class: "quiet" })),
+    run.code === "place_waiting" && have.key ? [
+      h("p", {}, [w`No plan you connected can run this now. Use your key for this run, or `,
+        w`whenever no plan can?`]),
+      h("div", { class: "row" },
+        action(w`This run`, move({ key: true }), report),
+        action(w`Whenever no plan can, for ${agent}`, saved(agent), report,
+               { class: "quiet" }),
+        action(w`Whenever no plan can, for every agent`, saved(null), report,
+               { class: "quiet" }))] : null);
+}
+
+/**
+ * What a waiting run may move to and onto: a paired computer, and a key with models (a
+ * connector's key lists none), each as the owner holds them now.
+ */
+async function placesHeld() {
+  const [{ connections }, { devices: paired }] = await Promise.all([
+    call("connections/list"), call("devices")]);
+  return { computer: paired.some((d) => d.revoked_at === null),
+           key: connections.some((c) => c.status === "active" && c.models.length > 0) };
+}
+
+/**
+ * A key acceptable for `agent` (null: every agent) whenever no plan can take its run: the
+ * owner's policy's `places.metered`, written whole in their session.
+ */
+async function fallback(agent) {
+  const held = await call("policy");
+  const document_ = held.policy;
+  const places = document_.places ?? {};
+  const metered = places.metered ?? {};
+  await call("policy/write", { expected_generation: held.generation, policy: {
+    ...document_, places: { ...places, metered: agent === null ? { ...metered, fallback: true }
+      : { ...metered,
+          fallback_agents: [...new Set([...metered.fallback_agents ?? [], agent])] } } } });
 }
 
 /** A run is live (not settled) in these states; `away` is a device's whose computer sleeps. */
@@ -578,7 +680,7 @@ function modelLine(who, preview) {
   return h("p", { class: "muted" }, "refused" in preview
     ? [w`${who}: refused: `, factsShown([preview.refused])]
     : "waits" in preview ? [w`${who}: waits. `, factsShown([preview.waits])]
-      : w`${who}: ${preview.engine} (${preview.model}) on ${preview.source}, in ${
+      : w`${who}: ${preview.engine} (${preview.model}) on ${preview.source}, ${
         placeWords(preview.place)}.`);
 }
 
@@ -611,6 +713,9 @@ async function agent(name) {
   const said = h("div", {});
   const frames = h("div", { class: "log", "aria-label": w`Live run` });
   const state = h("p", { class: "muted" });
+  const moves = h("div", {});
+  // The run and state its moves were drawn for: a read that finds them so redraws nothing.
+  let movesFor = null;
   const cancel = h("span", {});
   const message = h("textarea", { placeholder: w`Say something to ${name}` });
 
@@ -621,9 +726,24 @@ async function agent(name) {
     const why = run === null ? null : runWhy(run);
     fill(state, run === null ? w`` : run.state === "away"
       ? w`Your computer is asleep: this run is paused. It goes on when your computer wakes.`
-      : [w`Run ${run.state}`,
-        w`${run.engine ? w` on ${run.engine}` : ""}${run.model ? w` (${run.model})` : ""}`],
-         why === null ? null : [w`: `, why]);
+      : runLine(run), why === null ? null : [w`: `, why]);
+    const now = run === null || !waitsForPlace(run) ? null : `${run.run_id} ${run.code}`;
+    if (now !== movesFor) {
+      movesFor = now;
+      fill(moves);
+      if (now !== null) {
+        placesHeld().then((have) => {
+          if (movesFor === now) {
+            fill(moves, runMoves(run, name, have, async (moved) => {
+              if (moved !== null) {
+                talk.run = moved;
+              }
+              await settle();
+            }));
+          }
+        }).catch(report);
+      }
+    }
     const live = run !== null && LIVE_STATES.includes(run.state);
     fill(cancel, live ? action(w`Stop this run`, async () => {
       talk.run = await call("agent/cancel", { run_id: run.run_id });
@@ -730,7 +850,7 @@ async function agent(name) {
          h("p", { class: "muted" }, TALK_NOTE),
          said, field(w`Message`, message),
          h("div", { class: "row" }, action(w`Send`, send, report), cancel),
-         state,
+         state, moves,
          h("h2", {}, w`Live run`),
          frames),
        h("section", {},
@@ -1397,10 +1517,12 @@ async function devices(arg = null) {
              h("small", {}, d.revoked_at !== null
                ? w`must pair again: your account was restored, which signed it out`
                : d.present ? w`on now`
-                 : d.seen_at === null ? w`not seen yet` : w`last seen ${when(d.seen_at)}`), w` `,
-             d.install !== null && d.install !== "proven"
-               ? h("small", {}, [INSTALL_SAID[d.install] ?? INSTALL_SAID.missing,
-                                 w` So runs with rules or hooks go to your sandbox. `]) : null,
+                 : d.seen_at === null ? w`not seen yet`
+                   : w`off now, last seen ${when(d.seen_at)}`), w` `,
+             d.install === "proven" ? h("small", {}, w`Protected: your rules hold on it. `)
+               : d.install !== null
+                 ? h("small", {}, [INSTALL_SAID[d.install] ?? INSTALL_SAID.missing,
+                                   w` So runs with rules or hooks go to your sandbox. `]) : null,
              confirmed(w`Remove`, [w`Remove ${d.name}? What it is running now stops, and it `,
                          w`must pair again to come back.`], w`Remove it`, async () => {
                await call("devices/revoke", { device_id: d.device_id });
@@ -1463,18 +1585,25 @@ async function history(arg) {
   const turn = turnOf("history", arg);
   const before = arg === null ? undefined : Number(arg);
   const { runs, next } = await call("runs", before === undefined ? {} : { before });
+  // What a waiting run may move to, read only when one waits.
+  const have = runs.some(waitsForPlace) ? await placesHeld() : null;
   const mail = h("div", {});
   paint(turn,
        h("h1", {}, w`Past runs`),
        h("section", {},
          runs.length === 0 ? h("p", { class: "muted" }, w`No runs yet.`)
            : h("div", { class: "scroll" }, h("table", {},
-             h("thead", {}, h("tr", {}, [w`Agent`, w`State`, w`Engine`, w`Started`, w`Ended`,
-                                         w`Conversation`, w`Mail`].map((t) => h("th", {}, t)))),
+             h("thead", {}, h("tr", {}, [w`Agent`, w`State`, w`Where`, w`Engine`, w`Started`,
+                                         w`Ended`, w`Conversation`, w`Mail`]
+               .map((t) => h("th", {}, t)))),
              h("tbody", {}, runs.map((run) => h("tr", {},
                h("td", {}, h("a", { href: `#agents/${encodeURIComponent(run.agent)}` },
                              run.agent)),
-               h("td", {}, run.code === null ? run.state : w`${run.state} (${run.code})`),
+               h("td", {}, STATE_WORDS[run.state] ?? run.state,
+                 run.code === null ? null : [w`: `, inWords(run.code)],
+                 have === null || !waitsForPlace(run) ? null
+                   : runMoves(run, run.agent, have, () => redraw("history", arg))),
+               h("td", {}, placeWords(run.place)),
                h("td", {}, run.engine),
                h("td", {}, run.started_at === null ? w`—` : when(run.started_at)),
                h("td", {}, run.settled_at === null ? w`—` : when(run.settled_at)),

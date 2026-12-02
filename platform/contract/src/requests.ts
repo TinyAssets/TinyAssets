@@ -284,6 +284,7 @@ export interface DoorRequests {
   };
   readonly signinCode: { readonly id: string; readonly code: string };
   readonly signinCancel: { readonly id: string };
+  readonly runMove: { readonly run_id: string; readonly place?: string; readonly key?: boolean };
   readonly runList: { readonly before?: number; readonly limit?: number };
   readonly agentModel: { readonly agent_id: string };
   readonly signinReport: { readonly signins: readonly unknown[] };
@@ -514,6 +515,11 @@ export interface DoorAnswers {
     readonly signins: readonly (string | number | boolean | object | null)[];
     readonly engines: readonly (string | number | boolean | object | null)[];
   };
+  readonly runMove: {
+    readonly state?: string;
+    readonly place?: string | null;
+    readonly code?: string | null;
+  } & object;
   readonly runList: {
     readonly runs: readonly (string | number | boolean | object | null)[];
     readonly next: number | null;

@@ -2611,14 +2611,14 @@ function runText(value: unknown, what: string): string {
   return value;
 }
 
-/** A move's place and key (`MoveRequest`): a kind of place, a key, or both; never neither. */
-function movedOf(r: MoveRequest): Moved {
-  const place = PLACE_KINDS.find((kind) => kind === r.place) ?? null;
-  if ((r.place !== undefined && place === null) || (place === null && r.key !== true)) {
+/** A move's place and key (`MoveRequest`'s): a kind of place, a key, or both; never neither. */
+function movedOf(r: Readonly<Record<string, unknown>>): Moved {
+  const place = PLACE_KINDS.find((kind) => kind === r["place"]) ?? null;
+  if ((r["place"] !== undefined && place === null) || (place === null && r["key"] !== true)) {
     throw new Refusal("invalid", `a move names a place (${PLACE_KINDS.join(", ")}), a key, ` +
                       "or both");
   }
-  return { place, key: r.key === true };
+  return { place, key: r["key"] === true };
 }
 
 function waitOf(value: unknown): number {
