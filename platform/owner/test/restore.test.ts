@@ -29,6 +29,8 @@ import { loadOrder, RESTORING, SEEDED } from "../src/restore";
 import { FORWARD, MIGRATIONS } from "../src/schema";
 
 const LOAD = loadOrder();
+import { gated } from "./gateway-support";
+import { ownerRun, runnerBinding } from "./runs-support";
 import { erasedWhole, finished } from "./erasure-support";
 import {
   BURST, digest, type Generated, generate, type Line, objectsOf, type Owner, owner, PAGE, replay,
@@ -172,7 +174,7 @@ const countersOf = (stub: Stub) => runInDurableObject(stub, (_instance: OwnerDO,
 });
 
 /** The object lost: its database deleted and its instance reset, its R2 objects kept. */
-async function lose(o: Owner): Promise<Stub> {
+async function lose(o: Pick<Owner, "name" | "stub">): Promise<Stub> {
   await runInDurableObject(o.stub, async (_instance: OwnerDO, state) => {
     await state.storage.deleteAlarm();
     await state.storage.deleteAll();
@@ -245,6 +247,53 @@ async function source(): Promise<{ o: Owner; gen: Generated; ns: string; rows: s
 }
 
 describe("a restore", () => {
+  it.each(["before launch", "while running", "after completion"] as const)(
+    "keeps a recoverable generation when the newest backup finishes %s", async (cutoff) => {
+      const r = await gated();
+      const op = platform(r.name);
+      await r.stub.fileWrite(r.bind(), { path: "/workspace/kept.txt",
+        content: "kept across both backups", expected_etag: null });
+      const first = await generate(r.stub);
+      expect(first.e).toBeGreaterThanOrEqual(0);
+      expect((await r.stub.restoreSource(op)).generations).toContainEqual(
+        expect.objectContaining({ gen: first.gen, restorable: true }));
+      let newest = first.gen;
+      let finishedRun: string | undefined;
+      if (cutoff !== "before launch") {
+        const { start } = await ownerRun(r.stub, r.bind(), { engine: "claude-code", scopes: [] });
+        expect(await r.stub.agentStatus(r.bind(), { run_id: start.run }))
+          .toMatchObject({ state: "running" });
+        if (cutoff === "after completion") {
+          await r.stub.runEvents(runnerBinding(r, start), {
+            frames: [{ seq: 1, at: 1, event: { type: "result", result: "done" } }],
+            end: { exit_code: 0 },
+          });
+          expect(await r.stub.agentStatus(r.bind(), { run_id: start.run }))
+            .toMatchObject({ state: "succeeded" });
+          finishedRun = start.run;
+        }
+        const second = await generate(r.stub);
+        expect(second.e).toBeGreaterThanOrEqual(0);
+        expect(second.gen).not.toBe(first.gen);
+        newest = second.gen;
+      }
+
+      const source = await r.stub.restoreSource(op);
+      const selected = source.generations.filter((entry) => entry.restorable).at(-1);
+      expect(cutoff === "while running" ? [first.gen, newest] : [newest]).toContain(selected?.gen);
+      const stub = await lose(r);
+      await stub.restoreBegin(op, { namespace: source.namespace!, gen: selected!.gen });
+      expect((await stepped(stub, r.name)).at(-1)).toMatchObject({
+        step: "done", gen: selected!.gen, state: "admitted",
+      });
+      const restored = await stub.fileRead(r.bind(), { path: "/workspace/kept.txt" });
+      expect(new TextDecoder().decode(restored.inline!)).toBe("kept across both backups");
+      if (finishedRun !== undefined) {
+        expect(await stub.agentStatus(r.bind(), { run_id: finishedRun }))
+          .toMatchObject({ state: "succeeded" });
+      }
+    });
+
   it("reads a production-shaped owner back into its own object, every table and counter as " +
      "at E, every chunk read back, nothing put to R2 and no row in an answer", async () => {
     const { o, gen, ns, rows, counters, usage } = await source();
