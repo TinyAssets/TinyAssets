@@ -2166,6 +2166,13 @@ describe("a pinned undo when a migration interrupts the selected restore", () =>
     expect(saved).not.toBeNull();
     const bytes = await saved!.arrayBuffer();
     const stub = await wipedWith(o.stub, o.name, hold.confirm!);
+    await env.BLOBS.delete(key);
+    expect((await failure(() => stub.restoreBegin(op, { namespace, gen }))).message)
+      .toContain("first part does not open");
+    expect(await stub.restoreSource(op)).toMatchObject({ namespace: null, restore: { step: "wiped" } });
+    expect((await failure(() => stub.restoreNames(op, { from: 0 }))).message)
+      .toContain("names no namespace");
+    await env.BLOBS.put(key, bytes);
     await stub.restoreBegin(op, { namespace, gen });
     await env.BLOBS.delete(key);
     expect((await failure(() => stub.restoreStep(op))).message).toContain("missing from the bucket");
