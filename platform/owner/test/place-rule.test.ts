@@ -589,7 +589,7 @@ describe("the owner's Move to… of one waiting run (place-app.md)", () => {
       .toMatchObject({ run_id: waiting.run_id, credential: "api_key", place: "sandbox" });
     const start = await startOf(r.stub, waiting.run_id);
     expect(start).toMatchObject({ credential: "api_key" });
-    expect((await status(r, waiting)).state).toBe("running");
+    expect(await status(r, waiting)).toMatchObject({ state: "running" });
     // A run that runs stays where it was placed.
     expect((await failure(() => r.stub.runMove(owner, { run_id: waiting.run_id,
                                                         key: true }))).code)
