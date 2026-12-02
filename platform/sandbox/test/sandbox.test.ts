@@ -732,6 +732,26 @@ describe("the platform's line", () => {
 });
 
 describe("cancel and release", () => {
+  it("sends the stop for a possibly launched run to its runner while a peer holds the lease",
+     async () => {
+    const who = owner();
+    await e2b("/script", { signin: { "claude-code": 0 } });
+    const peer = start();
+    expect(await stub(who).start(peer)).toEqual({ started: true });
+    const job = start({ run: `run_${hex(32, "7")}`, tokens: null, network: null });
+    await e2b("/script", { lost: "launch" });
+    expect((await faulted(() => stub(who).start(job))).got).toBe("thrown");
+    // The fake runner took the launch and its response was lost. The Owner asks to stop
+    // the possibly running job. The lease still serves another run on this sandbox.
+    const launch = (await seen()).commands.find(call =>
+      call.argv[1] === "launch" && call.argv[2] === job.run);
+    expect(launch).toBeDefined();
+    await stub(who).cancel({ run: job.run });
+    const stops = (await seen()).commands.filter(call => call.argv[1] === "cancel");
+    expect(stops.map(call => [call.sandbox, call.argv[2]])).toEqual([[launch!.sandbox, job.run]]);
+    expect(await stub(who).cancel({ run: peer.run })).toEqual({ cancelled: true });
+  });
+
   it("cancels a run through the runner of the sandbox it was launched in", async () => {
     await e2b("/script", { signin: { "claude-code": 0 } });
     const who = owner();
