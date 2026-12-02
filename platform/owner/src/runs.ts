@@ -379,18 +379,6 @@ function ownLease(place: string | null): boolean {
   return atDevice(place) || mainOf(place) !== null;
 }
 
-/** The client message id a run's hand-off is posted under: the run's answer takes its id. */
-export function handOffId(run: string): string {
-  return `${HAND_OFF}${run}`;
-}
-
-/** The run whose hand-off a client message id names (`handOffId`), or null for any other. */
-export function handedRun(clientMessageId: string | null): string | null {
-  return clientMessageId?.startsWith(HAND_OFF) === true
-    ? clientMessageId.slice(HAND_OFF.length) : null;
-}
-const HAND_OFF = "hand-off:";
-
 /**
  * The mail a run's input is handed to a vendor's own agent in (ADR-040 decision 3): the run
  * named, how it is answered, and the input. One inline body (`PLACE_BYTES`), so a longer

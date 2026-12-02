@@ -29,7 +29,7 @@
  * (`LauncherNeeds`), each read or write in the unit it is called in.
  */
 import type { HookKind } from "../../contract/src/acts";
-import { randomHex } from "../../contract/src/ids";
+import { handedRun, handOffId, randomHex } from "../../contract/src/ids";
 import { sha256Hex } from "../../contract/src/digest";
 import { utf8Bytes, utf8Decoder } from "../../contract/src/text";
 import { LEASE_LIVED, mintToken, sealRoute } from "../../contract/src/routing-mac";
@@ -69,8 +69,8 @@ import type { DeviceLink } from "./devices";
 import { canOf, kindFor } from "../../contract/src/wake-records";
 import { LINK_VERSION } from "../../contract/src/device";
 import {
-  type Ask, deviceOf, type DevicePlace, handedRun, handOffId, type LiveLease, type MailAnswer,
-  type MainPlace, mailConversation, NO_SCHEDULE,
+  type Ask, deviceOf, type DevicePlace, type LiveLease, type MailAnswer, type MainPlace,
+  mailConversation, NO_SCHEDULE,
   type OpenedTokens, type RunHost, type RunReceipt, RUN_REFUSED, Runs, scheduleAuthority,
   type SpendCaps,
 } from "./runs";

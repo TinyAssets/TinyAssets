@@ -116,6 +116,9 @@ export const REFUSALS = Object.freeze({
   owner_limit: REFUSED,
   owner_suspended: REFUSED,
   owner_unadmitted: REFUSED,
+  // A door's post under the client message id of a run's hand-off (`ids.ts` `handOffId`),
+  // which only the owner's admission posts.
+  reserved_message_id: REFUSED,
   // An owner held for a restore (`owner/src/restore.ts`), from its pin through its wipe and
   // its load to done, or while a failed one waits for its operator: every door but the
   // restore's own, a sign-in's admit and the import's, for the moment.
