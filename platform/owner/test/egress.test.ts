@@ -1389,6 +1389,19 @@ describe("a change that ends egress", () => {
 });
 
 describe("a lease given back", () => {
+  it("ends the expired sandbox's stream when a new sign-in takes a lease", async () => {
+    const r = await gated();
+    const connection = await r.connect("sk-good");
+    const old = await leased(r, true, onKey(connection));
+    const call = await admitted(r, old, connection);
+    await r.sql("UPDATE sandbox_leases SET lease_expires = ? WHERE lease_id = ?",
+                Date.now() / 1000 - 1, old.lease_id);
+    await r.stub.signinStart(r.bind(), { engine: "claude-code" });
+    expect(await ended(call)).toBe(true);
+    expect(await r.sql("SELECT ended FROM egress_reservations WHERE id = ?", call.reservation))
+      .toEqual([{ ended: "lease" }]);
+  });
+
   it("ends its streams when a sign-in that held it ends (leaseFreed)", async () => {
     const r = await gated();
     const connection = await r.connect("sk-good");

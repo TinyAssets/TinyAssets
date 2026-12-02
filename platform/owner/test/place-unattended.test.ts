@@ -7,7 +7,7 @@
  * waits for its one place firing no second run.
  */
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { TIERS, writeControl } from "../../ci/fixtures";
 import { nativeId } from "../../contract/src/binding";
@@ -17,8 +17,9 @@ import { HANDOFF_MISSES, type RunReceipt } from "../src/runs";
 import { gated, type Gated } from "./gateway-support";
 import { dm, MCP, MUSE, signedIn, subscription } from "./ledger-support";
 import {
-  ALL_SCOPES, defineAgent, OPEN_RECORD, ownerPlaces, ownerRun, runBinding,
+  ALL_SCOPES, defineAgent, later, OPEN_RECORD, ownerPlaces, ownerRun, runBinding,
 } from "./runs-support";
+import { LANE_RETRY_S } from "../src/schedule";
 import { drainDue, failure } from "./support";
 
 /** Claude Code on the owner's plan, which no sandbox here has signed in. */
@@ -295,5 +296,19 @@ describe("the scheduled run and its hand-off are admitted together", () => {
     expect(await r.sql("SELECT id FROM run_schedules")).toEqual([{ id: made.schedule_id }]);
     expect((await r.stub.mailboxRead(muse.client, { limit: 10 })).messages).toEqual([]);
     expect(await r.sql("SELECT id FROM runs")).toEqual([]);
+    await r.sql("DROP TRIGGER fail_schedule_claim");
+    onTestFinished(() => { vi.useRealTimers(); });
+    later(LANE_RETRY_S + 1);
+    await lanePass(r);
+    const [run] = await r.sql("SELECT id FROM runs") as { id: string }[];
+    expect(run).toBeDefined();
+    const delivered = async () => (await r.stub.mailboxRead(muse.client, { limit: 10 })).messages;
+    const mail = await delivered();
+    expect(mail).toHaveLength(1);
+    expect(mail[0]!.body).toContain(run!.id);
+    expect(await r.sql("SELECT id FROM run_schedules")).toEqual([]);
+    await lanePass(r);
+    expect(await r.sql("SELECT id FROM runs")).toEqual([run]);
+    expect((await delivered()).map(({ message_id }) => message_id)).toEqual([mail[0]!.message_id]);
   });
 });
