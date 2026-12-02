@@ -2019,3 +2019,48 @@ describe("restore eligibility while publishing a generation", () => {
       expect(await sqlIn(stub, "SELECT id FROM runs")).toEqual(hadRun ? [{ id: run }] : []);
     });
 });
+
+describe("recovery after a failed pin undo", () => {
+  it.each(["selected generation", "failed undo"] as const)(
+    "recovers the originally pinned generation after choosing the %s", async (choice) => {
+      const o = await owner();
+      const op = platform(o.name);
+      const older = await generate(o.stub);
+      expect(older.e).toBeGreaterThanOrEqual(0);
+      await o.stub.ownerExport(o.session(), { cursor: null });
+      await o.stub.fileWrite(o.bind(), { path: W + "/kept.txt", content: "original",
+                                         expected_etag: null });
+      const selected = await generate(o.stub);
+      expect(selected.e).toBeGreaterThanOrEqual(0);
+      const data = filled(INLINE_BYTES + 5000, 19);
+      await o.stub.fileWrite(o.bind(), { path: W + "/later.bin", content: data,
+                                         expected_etag: null });
+      const [space] = await sqlIn(o.stub, "SELECT ns, data_key FROM file_space");
+      const ns = space!.ns as string;
+      const hold = await pinnedTo(o.stub, o.name, selected.gen);
+      expect(hold.fresh).toMatch(/^[0-9a-f]{16}$/);
+      expect(new Set([older.gen, selected.gen, hold.fresh]).size).toBe(3);
+      let stub = await wipedWith(o.stub, o.name, hold.confirm!);
+      await env.FILES.deleteChunks(ns, space!.data_key as string, [sha256Hex(data)]);
+      if (choice === "failed undo") {
+        await stub.restoreBegin(op, { namespace: ns, gen: hold.fresh! });
+        expect((await stepped(stub, o.name)).at(-1)).toMatchObject({
+          step: "failed", failed: expect.stringContaining("missing"),
+        });
+        const failed = await pinOf(stub, o.name, hold.fresh!);
+        expect(failed.step).toBe("failed");
+        stub = await wipedWith(stub, o.name, failed.confirm!);
+        expect((await stub.restoreSource(op)).restore?.step).toBe("wiped");
+      }
+      expect(await env.FILES.getManifestRoot(ns, older.gen)).not.toBeNull();
+      const unrelated = await failure(() => stub.restoreBegin(op, { namespace: ns, gen: older.gen }));
+      expect(unrelated.message).toContain("this object was wiped to restore generation");
+      expect(await env.FILES.getManifestRoot(ns, selected.gen)).not.toBeNull();
+      await stub.restoreBegin(op, { namespace: ns, gen: selected.gen });
+      expect((await stepped(stub, o.name)).at(-1)).toMatchObject({
+        step: "done", state: "admitted", gen: selected.gen,
+      });
+      const kept = await stub.fileRead(o.bind(), { path: W + "/kept.txt" });
+      expect(new TextDecoder().decode(kept.inline!)).toBe("original");
+    });
+});
