@@ -2149,6 +2149,37 @@ describe("recovery after a failed pin undo", () => {
 });
 
 describe("a pinned undo when a migration interrupts the selected restore", () => {
+  it("names a begun undo's generation for copy-back when its first base part is missing", async () => {
+    const o = await owner();
+    const op = platform(o.name);
+    await o.stub.fileWrite(o.bind(), { path: W + "/before.txt", expected_etag: null, content: "old" });
+    const original = await generate(o.stub);
+    const path = W + "/later.txt";
+    await o.stub.fileWrite(o.bind(), { path, expected_etag: null, content: "undo" });
+    const [space] = await sqlIn(o.stub, "SELECT ns FROM file_space");
+    const namespace = space!.ns as string;
+    const hold = await pinnedTo(o.stub, o.name, original.gen);
+    const gen = hold.fresh!;
+    expect((await namedAll(o.stub, o.name)).generations).toContain(gen);
+    const key = objectPrefix(namespace) + "m/" + gen + "/0";
+    const saved = await env.BLOBS.get(key);
+    expect(saved).not.toBeNull();
+    const bytes = await saved!.arrayBuffer();
+    const stub = await wipedWith(o.stub, o.name, hold.confirm!);
+    await stub.restoreBegin(op, { namespace, gen });
+    await env.BLOBS.delete(key);
+    expect((await failure(() => stub.restoreStep(op))).message).toContain("missing from the bucket");
+    const source = await stub.restoreSource(op);
+    expect(source).toMatchObject({ namespace, restore: { gen, step: "index" } });
+    const named = await namedAll(stub, o.name);
+    // Control: with the exact saved part back, the same cursor completes and serves the file.
+    await env.BLOBS.put(key, bytes);
+    expect((await stepped(stub, o.name)).at(-1)).toMatchObject({ step: "done", state: "admitted" });
+    const file = await stub.fileRead(o.bind(), { path });
+    expect(new TextDecoder().decode(file.inline!)).toBe("undo");
+    expect(named.generations).toContain(gen);
+  });
+
   it("names the swept undo chunk for copy-back after the undo loads its file rows", async () => {
     const o = await owner();
     const op = platform(o.name);
