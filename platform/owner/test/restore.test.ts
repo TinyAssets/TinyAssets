@@ -2064,3 +2064,51 @@ describe("recovery after a failed pin undo", () => {
       expect(new TextDecoder().decode(kept.inline!)).toBe("original");
     });
 });
+
+describe("a pinned undo when a migration interrupts the selected restore", () => {
+  it.each(["index", "clear"] as const)("recovers the later file after interruption at %s",
+    async (point) => {
+      const o = await owner();
+      const op = platform(o.name);
+      await o.stub.fileWrite(o.bind(), { path: W + "/before.txt", content: "at cutoff",
+                                         expected_etag: null });
+      const selected = await generate(o.stub);
+      const bytes = filled(INLINE_BYTES + 9408, 37);
+      const hash = sha256Hex(bytes);
+      await o.stub.fileWrite(o.bind(), { path: W + "/later.bin", content: bytes,
+                                         expected_etag: null });
+      const [space] = await sqlIn(o.stub, "SELECT ns, data_key FROM file_space");
+      const ns = space!.ns as string;
+      const key = space!.data_key as string;
+      const hold = await pinnedTo(o.stub, o.name, selected.gen);
+      expect(hold.fresh).toMatch(/^[0-9a-f]{16}$/);
+      let stub = await wipedWith(o.stub, o.name, hold.confirm!);
+      await stub.restoreBegin(op, { namespace: ns, gen: selected.gen });
+      if (point === "clear") {
+        const files = gateFor(env.FILES_GATE, ns);
+        const { cut } = await heldAt(stub, o.name, files, "rootNamespace");
+        try {
+          expect(await sqlIn(stub, "SELECT step FROM owner_restore")).toEqual([{ step: point }]);
+          await reset(stub);
+        } finally {
+          await files.release("rootNamespace");
+          await cut;
+        }
+        stub = env.OWNER.getByName(o.name);
+      }
+      // As in the migration-at-each-step test, the next piece sees an older recorded schema.
+      await sqlIn(stub, "UPDATE owner_restore SET schema = ?", MIGRATIONS.length - 1);
+      expect(await stub.restoreStep(op)).toMatchObject({ step: "failed", failed: LANDED });
+      const undo = { namespace: ns, gen: hold.fresh! };
+      const failed = await stub.restorePin(op, undo);
+      expect(failed.confirm).toBe(hold.confirm);
+      stub = await wipedWith(stub, o.name, failed.confirm!);
+      expect((await stub.restoreSource(op)).restore?.step).toBe("wiped");
+      expect(await env.FILES.getManifestRoot(ns, undo.gen)).not.toBeNull();
+      await stub.restoreBegin(op, undo);
+      expect((await stepped(stub, o.name)).at(-1)).toMatchObject({
+        step: "done", gen: undo.gen, state: "admitted",
+      });
+      expect(await env.FILES.checkChunks(ns, key, [hash])).toEqual(["stored"]);
+    });
+});
