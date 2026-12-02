@@ -30,7 +30,8 @@ import { FORWARD, MIGRATIONS } from "../src/schema";
 
 const LOAD = loadOrder();
 import { gated } from "./gateway-support";
-import { attach, CLAUDE, lanePass, paired, placedAt, report, status } from "./device-support";
+import { DEVICE_REVOKED } from "../src/devices";
+import { attach, CLAUDE, lanePass, launched, paired, placedAt, report, status } from "./device-support";
 import { defineAgent, later } from "./runs-support";
 import { erasedWhole, finished } from "./erasure-support";
 import {
@@ -248,22 +249,44 @@ async function source(): Promise<{ o: Owner; gen: Generated; ns: string; rows: s
 }
 
 describe("a restore", () => {
-  it("loads a generation taken while a paired device run is away", async () => {
-    const r = await gated();
-    await defineAgent(r.stub, r.bind(), "main", CLAUDE);
-    const device = await paired(r);
-    const link = await attach(r, device);
-    await report(r, device, link);
-    const { run } = await placedAt(r, device, link);
-    later();
-    await lanePass(r);
-    expect(await status(r, run)).toMatchObject({ state: "away" });
-    const gen = await generate(r.stub);
-    const [space] = await sqlIn(r.stub, "SELECT ns FROM file_space");
-    const restored = await lose(r);
-    await restored.restoreBegin(platform(r.name), { namespace: String(space!.ns), gen: gen.gen });
-    expect((await stepped(restored, r.name)).at(-1)).toMatchObject({ step: "done" });
-  });
+  it.each(["queued", "running", "away", "cancelled"] as const)(
+    "restores a device run saved as %s when the lost device is revoked", async (atBackup) => {
+      const r = await gated();
+      await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+      const device = await paired(r);
+      const link = await attach(r, device);
+      await report(r, device, link);
+      const { run, epoch } = await placedAt(r, device, link);
+      if (atBackup !== "queued") {
+        later();
+        await lanePass(r);
+        if (atBackup === "running") {
+          const back = await attach(r, device);
+          await report(r, device, back, { runs: [{ run_id: run.run_id, epoch }] });
+        } else if (atBackup === "cancelled") {
+          await r.stub.agentCancel(r.bind(), { run_id: run.run_id });
+        }
+      }
+      expect((await status(r, run)).state).toBe(atBackup === "cancelled" ? "unknown" : atBackup);
+      const gen = await generate(r.stub);
+      const [space] = await sqlIn(r.stub, "SELECT ns FROM file_space");
+      const stub = await lose(r);
+      await stub.restoreBegin(platform(r.name), { namespace: String(space!.ns), gen: gen.gen });
+      expect((await stepped(stub, r.name)).at(-1)).toMatchObject({ step: "done" });
+      const restored = { ...r, stub };
+      await lanePass(restored);
+      expect(await status(restored, run)).toMatchObject({
+        state: "unknown", code: atBackup === "cancelled" ? "cancelled" : DEVICE_REVOKED,
+      });
+      expect(await sqlIn(stub, "SELECT run FROM run_grants")).toEqual([]);
+      expect(await sqlIn(stub, "SELECT lease_id FROM sandbox_leases")).toEqual([]);
+      const replacement = await paired(restored, "Replacement");
+      const fresh = await attach(restored, replacement);
+      await report(restored, replacement, fresh);
+      const next = await placedAt(restored, replacement, fresh);
+      expect(next.run.run_id).not.toBe(run.run_id);
+      expect(launched(fresh)).toEqual([next.run.run_id]);
+    });
 
   it("reads a production-shaped owner back into its own object, every table and counter as " +
      "at E, every chunk read back, nothing put to R2 and no row in an answer", async () => {
