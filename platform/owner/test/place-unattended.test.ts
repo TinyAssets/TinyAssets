@@ -12,8 +12,10 @@ import { describe, expect, it } from "vitest";
 import { TIERS, writeControl } from "../../ci/fixtures";
 import { nativeId } from "../../contract/src/binding";
 import type { Binding } from "../../contract/src/binding";
+import { handOffId } from "../../contract/src/ids";
 import { DUE_PASSED, RESERVED_MESSAGE_ID } from "../src/ledger";
 import { HANDOFF_MISSES, type RunReceipt } from "../src/runs";
+import { generate, replay } from "./generation-support";
 import { gated, type Gated } from "./gateway-support";
 import { dm, MCP, MUSE, signedIn, subscription } from "./ledger-support";
 import {
@@ -116,6 +118,42 @@ describe("a run handed to the owner's own AI app's agent", () => {
     expect(await status(r, run)).toMatchObject({ state: "succeeded",
                                                  result: "Brief: nothing due today." });
     expect((await r.stub.runList(r.bind(), {})).runs).toHaveLength(1);
+  });
+
+  it("keeps the unread handoff at the earlier generation after its agent answers", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", MAIN);
+    const muse = await ownMuse(r);
+    const run = await scheduled(r, "the morning brief", "main", { due_s: 600 });
+    const [listed] = (await r.stub.runList(r.bind(), {})).runs;
+    expect(listed!.run_id).toBe(run.run_id);
+    const earlier = await generate(r.stub);
+
+    const [handed] = (await r.stub.mailboxRead(muse.client, { limit: 10 })).messages;
+    await r.stub.roomPost(muse.client, { room_id: handed!.room_id, client_message_id: "brief-done",
+      body: "The brief is ready.", parent_id: handed!.message_id });
+    await r.stub.mailboxAck(muse.client, { through: handed!.seq });
+    await lanePass(r);
+    expect(await status(r, run)).toMatchObject({ state: "succeeded", result: "The brief is ready." });
+    const later = await generate(r.stub);
+    expect(later.gen).not.toBe(earlier.gen);
+
+    const runKey = JSON.stringify([listed!.seq]);
+    const mailKey = JSON.stringify([handed!.seq]);
+    const recipientKey = JSON.stringify([handed!.message_id, muse.agent]);
+    const before = replay(earlier.lines);
+    const after = replay(later.lines);
+    expect(JSON.parse(before.runs![runKey]!)).toMatchObject({ id: run.run_id, state: "running" });
+    expect(JSON.parse(before.ledger_messages![mailKey]!)).toMatchObject({
+      message_id: handed!.message_id, client_message_id: handOffId(run.run_id),
+    });
+    expect(JSON.parse(before.ledger_recipients![recipientKey]!)).toMatchObject({
+      read_at: null, unacked: 1,
+    });
+    expect(JSON.parse(after.runs![runKey]!)).toMatchObject({
+      id: run.run_id, state: "succeeded", result: "The brief is ready.",
+    });
+    expect(JSON.parse(after.ledger_recipients![recipientKey]!)).toMatchObject({ unacked: 0 });
   });
 
   it("is withdrawn still unread at its due and offered on; an agent that leaves hand-offs " +
