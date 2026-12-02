@@ -1959,3 +1959,63 @@ describe("what a copy back may write (restoreNames)", () => {
     }
   });
 });
+
+describe("restore eligibility while publishing a generation", () => {
+  it.each(["launch", "completion"] as const)(
+    "reads the frozen backup when %s happens before its root is published", async (change) => {
+      const r = await gated();
+      const op = platform(r.name);
+      await r.stub.fileWrite(r.bind(), { path: "/workspace/kept.txt", content: "present at cutoff",
+                                         expected_etag: null });
+      const before = await generate(r.stub);
+      expect(before.e).toBeGreaterThanOrEqual(0);
+      expect((await r.stub.restoreSource(op)).generations).toContainEqual(
+        expect.objectContaining({ gen: before.gen, restorable: true }));
+      const makeRun = () => ownerRun(r.stub, r.bind(), { engine: "claude-code", scopes: [] });
+      const prior = change === "completion" ? await makeRun() : undefined;
+      const ns = (await r.stub.restoreSource(op)).namespace!;
+      const files = gateFor(env.FILES_GATE, ns);
+      await files.arm("putManifestRoot", { hold: "before" });
+      const writing = generate(r.stub);
+      await files.held("putManifestRoot");
+      let run: string;
+      try {
+        if (prior === undefined) {
+          run = (await makeRun()).start.run;
+        } else {
+          run = prior.start.run;
+          await r.stub.runEvents(runnerBinding(r, prior.start), {
+            frames: [{ seq: 1, at: 1, event: { type: "result", result: "finished" } }],
+            end: { exit_code: 0 },
+          });
+        }
+        expect(await r.stub.agentStatus(r.bind(), { run_id: run }))
+          .toMatchObject({ state: change === "completion" ? "succeeded" : "running" });
+      } finally {
+        await files.release("putManifestRoot");
+      }
+      const sealed = await writing;
+      expect(sealed.e).toBeGreaterThanOrEqual(0);
+      expect(sealed.gen).not.toBe(before.gen);
+      const rows = Object.values(replay(sealed.lines).runs!).map((v) => JSON.parse(v));
+      if (change === "launch") {
+        expect(rows).toEqual([]);
+      } else {
+        expect(rows).toEqual([expect.objectContaining({ id: run, state: "running" })]);
+      }
+
+      const source = await r.stub.restoreSource(op);
+      const selected = source.generations.filter((each) => each.restorable).at(-1);
+      const usable = change === "launch" ? [sealed.gen] : [before.gen, sealed.gen];
+      expect(usable).toContain(selected?.gen);
+      const stub = await lose(r);
+      await stub.restoreBegin(op, { namespace: ns, gen: selected!.gen });
+      expect((await stepped(stub, r.name)).at(-1)).toMatchObject({
+        step: "done", state: "admitted", gen: selected!.gen,
+      });
+      const file = await stub.fileRead(r.bind(), { path: "/workspace/kept.txt" });
+      expect(new TextDecoder().decode(file.inline!)).toBe("present at cutoff");
+      const hadRun = change === "completion" && selected!.gen === sealed.gen;
+      expect(await sqlIn(stub, "SELECT id FROM runs")).toEqual(hadRun ? [{ id: run }] : []);
+    });
+});
