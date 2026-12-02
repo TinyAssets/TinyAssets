@@ -163,6 +163,7 @@ function migrationObjects(migrations: readonly Migration[], forward: readonly (s
       const removed = new Set<string>();
       removedTables.push(removed);
       const reached = new Set<string>();
+      const captured = new Set(exportedTables);
       const introduced = new Set<string>();
       for (const row of before.prepare("SELECT lower(name) AS name FROM sqlite_schema WHERE type = 'table'").all()) {
         seenTables.add(String(row.name));
@@ -186,8 +187,14 @@ function migrationObjects(migrations: readonly Migration[], forward: readonly (s
           const words = new Set(text.match(/[\w$\u0080-\uFFFF]+/g));
           const tables = new Set(exportedTables);
           for (const objects of [old, current]) {
-            for (const object of objects.values()) {
+            for (const [key, object] of objects) {
               if (object.type === "table") tables.add(object.table);
+              // The historical writer's <table>_logged_<event> triggers (changelog.ts)
+              // can still identify a captured table after today's export has removed it.
+              if (object.type === "trigger" && ["insert", "update", "delete"].some((event) =>
+                key.toLowerCase() === "trigger:" + object.table + "_logged_" + event)) {
+                captured.add(object.table);
+              }
             }
           }
           const named = new Set([...tables].filter((table) => words.has(table) ||
@@ -224,7 +231,7 @@ function migrationObjects(migrations: readonly Migration[], forward: readonly (s
         }
       }
       for (const table of reached) {
-        if (exportedTables.has(table)) problems.push(`migration ${index + 1} names or reaches ${table}`);
+        if (captured.has(table)) problems.push(`migration ${index + 1} names or reaches ${table}`);
       }
     });
     return { removedTables, problems };
@@ -277,6 +284,14 @@ describe("every migration says how a generation from before it is brought forwar
     expect(forwardChanges([...through25, count], [...reasons, null]))
       .toContain("migration 26 names or reaches model_spend");
     expect(forwardChanges([...through25, ["SELECT 1"]], [...reasons, null])).toEqual([]);
+  });
+
+  it("keeps a captured historical table in review after removal from the current export", () => {
+    const historical = MIGRATIONS.slice(0, 18);
+    const reasons = [...FORWARD.slice(0, 18), null];
+    expect(forwardChanges([...historical, ["DELETE FROM file_temps"]], reasons))
+      .toContain("migration 19 names or reaches file_temps");
+    expect(forwardChanges([...historical, ["DELETE FROM platform_tiers"]], reasons)).toEqual([]);
   });
 
   it("recognizes a retired table with an escaped identifier", () => {
