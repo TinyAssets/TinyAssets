@@ -30,7 +30,7 @@ import { FORWARD, MIGRATIONS } from "../src/schema";
 
 const LOAD = loadOrder();
 import { gated } from "./gateway-support";
-import { ownerRun, runnerBinding } from "./runs-support";
+import { ownerRun, recorder, runnerBinding } from "./runs-support";
 import { erasedWhole, finished } from "./erasure-support";
 import {
   BURST, digest, type Generated, generate, type Line, objectsOf, type Owner, owner, PAGE, replay,
@@ -2187,8 +2187,8 @@ describe("a pinned undo when a migration interrupts the selected restore", () =>
     expect(named.generations).toContain(gen);
   });
 
-  it("names the swept undo chunk for copy-back after the undo loads its file rows", async () => {
-    const o = await owner();
+  it("recovers the swept undo chunk and the saved send receipt after copy-back", async () => {
+    const o = await gated();
     const op = platform(o.name);
     await o.stub.fileWrite(o.bind(), { path: W + "/before.txt", content: "at cutoff",
                                        expected_etag: null });
@@ -2203,6 +2203,14 @@ describe("a pinned undo when a migration interrupts the selected restore", () =>
     const copy = await env.BLOBS.get(key);
     expect(copy).not.toBeNull();
     const encrypted = await copy!.arrayBuffer();
+    const request = { agent_id: "main", client_send_id: "before-undo", message: "first task" };
+    const { start } = await ownerRun(o.stub, o.bind(), { engine: "claude-code", scopes: [] },
+                                     "main", request);
+    await o.stub.runEvents(runnerBinding(o, start), { frames: [], end: { exit_code: 0 } });
+    const binding = o.bind({ control: OPEN_RECORD });
+    expect(await o.stub.agentSubmit(binding, request)).toMatchObject({
+      run_id: start.run, state: "succeeded",
+    });
     const hold = await pinnedTo(o.stub, o.name, selected.gen);
     expect((await namedAll(o.stub, o.name)).chunks).toContain(name);
     let stub = await wipedWith(o.stub, o.name, hold.confirm!);
@@ -2237,6 +2245,17 @@ describe("a pinned undo when a migration interrupts the selected restore", () =>
     const read = await stub.fileReadChunks(o.bind(), { path, version: file.entry.version,
                                                        first: 0, count: 1 });
     expect(read.chunks).toEqual([bytes]);
+    expect(await sqlIn(stub, "SELECT (SELECT count(*) FROM sandbox_leases) AS leases, " +
+      "(SELECT count(*) FROM run_grants) AS grants")).toEqual([{ leases: 0, grants: 0 }]);
+    const count = (await recorder(stub)).starts.length;
+    expect(await stub.agentSubmit(binding, request)).toMatchObject({
+      run_id: start.run, state: "succeeded",
+    });
+    expect((await recorder(stub)).starts).toHaveLength(count);
+    const fresh = await stub.agentSubmit(binding, { ...request, client_send_id: "after-undo" });
+    expect(fresh.run_id).not.toBe(start.run);
+    expect(fresh.state).toBe("running");
+    expect((await recorder(stub)).starts.slice(count).map(entry => entry.run)).toEqual([fresh.run_id]);
   });
 
   it.each(["index", "clear"] as const)("recovers the later file after interruption at %s",
