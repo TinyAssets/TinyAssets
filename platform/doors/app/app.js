@@ -131,8 +131,8 @@ const MOVES = Object.freeze([
 ]);
 
 /**
- * What a move's answer says (`runMove`): moved once it starts there; else how it stands, and
- * why, in words.
+ * What a move's answer says (`runMove`, which refuses a place that cannot take the run, saying
+ * why): moved once it starts there; else how it stands, and why, in words (a start that failed).
  * @param {Run} moved
  * @returns {[unknown, string]}
  */
@@ -140,16 +140,14 @@ function movedSaid(moved) {
   const why = runWhy(moved);
   return moved.state === "queued" || moved.state === "running"
     ? [[w`Moved: it runs `, placeWords(moved.place), w` now.`], "good"]
-    : moved.state === "waiting"
-      ? [[w`It could not move there now`, why === null ? null : [w`: `, why],
-          w`. It goes on waiting.`], "bad"]
-      : [[STATE_WORDS[moved.state] ?? moved.state, why === null ? null : [w`: `, why]], "bad"];
+    : [[STATE_WORDS[moved.state] ?? moved.state, why === null ? null : [w`: `, why]], "bad"];
 }
 
 /**
  * A run's moves and offer, the owner's own choices for that run (ADR-040 decision 2), as its
- * answer carries them; null when it has none (it runs, or waits for its conversation's run):
- * - "Move to…" each place it may move to now (`movable`);
+ * answer carries them (a status, a move or the list; a start's or a Stop's carries none); null
+ * when it has none (it runs, waits for its conversation's run, or nothing would take it):
+ * - "Move to…" each place a move would place it at now (`movable`);
  * - while a key they connected could run it and nothing lets one (`key_offer`): "this run, or
  *   whenever no plan can?", this run a move onto the key, the other a fallback saved to their
  *   policy, for this agent or for every agent.

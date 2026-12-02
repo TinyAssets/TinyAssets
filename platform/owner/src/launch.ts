@@ -69,10 +69,10 @@ import type { DeviceLink } from "./devices";
 import { canOf, kindFor } from "../../contract/src/wake-records";
 import { LINK_VERSION } from "../../contract/src/device";
 import {
-  type Ask, deviceOf, type DevicePlace, handedRun, handOffId, type LiveLease, type MailAnswer,
-  type MainPlace, mailConversation, type Moved, NO_SCHEDULE,
+  type Ask, type Choices, deviceOf, type DevicePlace, handedRun, handOffId, type LiveLease,
+  type MailAnswer, type MainPlace, mailConversation, type Moved, NO_CHOICES, NO_SCHEDULE,
   type OpenedTokens, type RunHost, type RunReceipt, RUN_REFUSED, Runs, scheduleAuthority,
-  type SpendCaps, type Turn,
+  type SpendCaps, type Turn, waitsForPlace,
 } from "./runs";
 import type { Usable } from "./auto";
 import { networkOutcome, startOutcome, vendorHosts } from "./sandbox";
@@ -588,6 +588,47 @@ export class Launcher implements RunHost {
     }, { run, moved });
   }
 
+  /**
+   * `views` with the owner's choices for each (`Choices`): for the owner's read of a run that
+   * waits for a place, `Runs.choices` on its turn as the lane would take it now (`waitingAsk`,
+   * its agent's definition, read once an agent, and its input, a mail's read again). None for
+   * an outside client's read, which moves nothing, and none for a run whose turn would be
+   * refused (its definition or its mail no longer reads): no move places it, and that turn
+   * settles it, saying why. A read.
+   */
+  async chosen<T extends Pick<RunReceipt, "run_id" | "agent" | "state" | "code">>(
+      views: readonly T[], client: string | null): Promise<(T & Choices)[]> {
+    const reads = new Map<string, AgentRead>();
+    const chosen: (T & Choices)[] = [];
+    for (const view of views) {
+      chosen.push({ ...view, ...client === null && waitsForPlace(view)
+        ? await this.#choices(view.run_id, view.agent, reads) : NO_CHOICES });
+    }
+    return chosen;
+  }
+
+  async #choices(run: string, agent: string, reads: Map<string, AgentRead>): Promise<Choices> {
+    const ask = await this.#o.door(() => this.runs.waitingAsk(run));
+    if (ask === null) {
+      return NO_CHOICES;
+    }
+    let read: AgentRead;
+    let prompt: string;
+    try {
+      read = reads.get(agent) ?? await this.readAgent(agent);
+      prompt = await this.#waitingPrompt(ask);
+    } catch (error) {
+      if (error instanceof Refusal) {
+        return NO_CHOICES;
+      }
+      throw error;
+    }
+    reads.set(agent, read);
+    return this.#o.door(() => this.runs.choices(run, {
+      ...ask, prompt, file: read.file, ranking: read.ranking, hooked: carriesHooks(read.hooks),
+    }, clock()));
+  }
+
   /** `launch`, or a waiting run's turn (`turn`) taken at the owner's word (`move`). */
   async #launched(read: AgentRead, ask: () => Asked, turn: Turn | null): Promise<string> {
     const start = await this.#admit(read, ask, turn, () => {});
@@ -749,7 +790,7 @@ export class Launcher implements RunHost {
 
   /** The run as it stands once settled, or once `waitMs` passed; the caller's own. */
   async settledWithin(run: string, waitMs: number, client: string | null): Promise<RunReceipt> {
-    const live = await this.#o.door(() => this.runs.receipt(run, client, clock()).settled_at === null);
+    const live = await this.#o.door(() => this.runs.receipt(run, client).settled_at === null);
     if (live && waitMs > 0) {
       await new Promise<void>((resolve) => {
         const waiting = this.#waiters.get(run) ?? new Set<() => void>();
@@ -766,7 +807,7 @@ export class Launcher implements RunHost {
         this.#waiters.set(run, waiting);
       });
     }
-    return this.#o.door(() => this.runs.receipt(run, client, clock()));
+    return this.#o.door(() => this.runs.receipt(run, client));
   }
 
   /** A run settled: whoever waits on it on this instance goes on. */

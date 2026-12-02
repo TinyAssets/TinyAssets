@@ -587,8 +587,7 @@
           "run_id": { "type": "string" }, "conversation_id": { "type": "string" },
           "state": { "type": "string" }, "engine": { "type": "string" },
           "model": { "type": ["string", "null"] }, "result": { "type": ["string", "null"] },
-          "error": { "type": ["string", "null"] }, "code": { "type": ["string", "null"] },
-          "movable": { "type": "array" }, "key_offer": { "type": "boolean" }
+          "error": { "type": ["string", "null"] }, "code": { "type": ["string", "null"] }
         },
         "optional": {},
         "unread": ["result"]
@@ -660,8 +659,7 @@
           "run_id": { "type": "string" }, "state": { "type": "string" },
           "engine": { "type": "string" }, "model": { "type": ["string", "null"] },
           "result": { "type": ["string", "null"] }, "error": { "type": ["string", "null"] },
-          "code": { "type": ["string", "null"] }, "movable": { "type": "array" },
-          "key_offer": { "type": "boolean" }
+          "code": { "type": ["string", "null"] }
         },
         "unread": ["result"]
       }

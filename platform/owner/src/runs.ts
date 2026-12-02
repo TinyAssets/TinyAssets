@@ -548,17 +548,12 @@ function heldFor(code: Unplaced["code"]): "room" | "place" {
   return code === TIER_SANDBOXES_CODE || code === DEVICE_BUSY ? "room" : "place";
 }
 
-/** Whether a run waits for a place (its code says what for), not for its conversation's run. */
-function waitsForPlace(row: RunRow): boolean {
-  return row.state === "waiting" && row.code !== null;
-}
-
 /**
- * Whether a vendor's own agent takes hand-offs now: it reaches the door, where a hand-off is
- * mail, and has not left `HANDOFF_MISSES` of them unread since it last read its mail.
+ * Whether a run waits for a place (its code says what for), not for its conversation's run:
+ * only such a run moves (`runMove`), and only it has the owner's choices (`Choices`).
  */
-function handsOff(main: MainPlace): boolean {
-  return main.can.includes("tinyassets") && main.misses < HANDOFF_MISSES;
+export function waitsForPlace(run: Pick<RunRow, "state" | "code">): boolean {
+  return run.state === "waiting" && run.code !== null;
 }
 
 /** A place a run may be offered to now (`choose`), and the engines signed in there. */
@@ -663,14 +658,23 @@ export interface RunReceipt {
    * settle. The founder's cost view: it limits nothing.
    */
   readonly sandbox_s: number | null;
-  /**
-   * The owner's choices for it now (ADR-040 decision 2, `Runs.choices`): the places it may
-   * move to (`runMove`), none unless it waits for a place; and whether their key is offered
-   * for it (`KEY_OFFERED`). None for an outside client, which moves nothing.
-   */
+}
+
+/**
+ * The owner's choices for a run now (ADR-040 decision 2), as the run doors the owner's app
+ * reads show them (`agentStatus`, `runMove`, `runList`; `Launcher.chosen`): `movable`, each
+ * place a move to it alone would place the run at now (`Runs.choices`, its turn's own rule
+ * given that move), and `key_offer`, whether their key is offered for it (`KEY_OFFERED`).
+ * Empty and false for a run that does not wait for a place, and for an outside client's read,
+ * which moves nothing (`runMove` is the owner's).
+ */
+export interface Choices {
   readonly movable: readonly PlaceKind[];
   readonly key_offer: boolean;
 }
+
+/** The choices of a run with none. */
+export const NO_CHOICES: Choices = Object.freeze({ movable: Object.freeze([]), key_offer: false });
 
 /** A run grant, as the run-scoped door and egress read it. */
 interface RunGrant {
@@ -1066,10 +1070,8 @@ export function placeRung(storage: OwnerStorage): FileReaction {
   };
 }
 
-function receipt(row: RunRow, choices: Pick<RunReceipt, "movable" | "key_offer">):
-    RunReceipt {
+function receipt(row: RunRow): RunReceipt {
   return {
-    ...choices,
     run_id: row.id, conversation_id: row.conversation, agent: row.agent,
     engine: row.source ?? AUTO,
     credential: row.credential, place: row.place, model: row.model, state: row.state,
@@ -1608,10 +1610,11 @@ export class Runs {
   /**
    * The owner's "Move to…" of a run (`runMove`), checked: one of theirs that waits for a place
    * (its code says what for), never one that runs or that waits behind its conversation's live
-   * run (ADR-040 decision 1: a run is placed once, at its turn), and to a place it may move to
-   * now (`#movesTo`, what its receipt's `movable` lists). Its id. A read.
+   * run (ADR-040 decision 1: a run is placed once, at its turn). Where it goes is its turn's
+   * own rule's (`#pick` given the move): a place it cannot take there leaves it waiting. Its
+   * id. A read.
    */
-  movable(runId: unknown, moved: Moved, now: number): string {
+  movable(runId: unknown): string {
     const row = typeof runId === "string" && RUN_ID.test(runId) ? this.#run(runId) : undefined;
     if (row === undefined) {
       throw new Refusal("no_run", NO_RUN);
@@ -1621,43 +1624,31 @@ export class Runs {
         "placed once, so one that runs stays where it runs, and one waiting for the run before " +
         "it in its conversation starts after it");
     }
-    if (moved.place !== null && !this.#movesTo(row, now).includes(moved.place)) {
-      throw new Refusal("run_not_movable", `${row.agent} cannot move there now: your settings ` +
-        "name the places it may use, an app's run stays in its own sandbox, your computer " +
-        "takes runs only while it is on, and your AI app only while it is connected as this " +
-        "agent and reads what it is sent");
-    }
     return row.id;
   }
 
   /**
-   * The owner's choices for a run now, as its receipt shows them to `client` (null: the
-   * owner): for the owner's read of a run that waits for a place, the places it may move to
-   * (`#movesTo`) and whether a key is offered for it (`KEY_OFFERED`, `#pick`'s offer at its
-   * last turn); none for an outside client, which moves nothing (`runMove` is the owner's).
+   * The owner's choices for the waiting run `turn` is the turn of (`waitingAsk`, with its
+   * agent's definition and its input read as its turn reads them): each place a move to it
+   * alone would place it at now, by its turn's own rule (`#pick` given that move, so what its
+   * work needs, its due, its input's length, the owner's settings and what is there now all
+   * count, as they would at the move), and whether their key is offered for it, as its last
+   * turn found (`KEY_OFFERED`). None once it no longer waits for a place. A read.
    */
-  #choices(row: RunRow, client: string | null, now: number):
-      Pick<RunReceipt, "movable" | "key_offer"> {
-    const waits = client === null && waitsForPlace(row);
-    return { movable: waits ? this.#movesTo(row, now) : [],
-             key_offer: waits && row.code === KEY_OFFERED };
-  }
-
-  /**
-   * The places a run of `row`'s may move to now: each its name may use (`mayUse`, as its
-   * order reads it), a client's run its own sandbox alone, that can take a run now: the
-   * sandbox; a computer of the owner's that is a place now (`devices`); a vendor's own agent
-   * that is its agent and takes hand-offs (`handsOff`), for an agent pinned to no source.
-   * `#pick` places it there, or it waits again. A read.
-   */
-  #movesTo(row: RunRow, now: number): PlaceKind[] {
-    const policy = this.#host.places();
-    const owners = row.client === null;
-    const mains = owners && (policy?.sources?.[row.agent] ?? null) === null
-      ? this.#host.mains(row.agent, now).filter(handsOff) : [];
-    return PLACE_KINDS.filter((kind) => mayUse(policy, row.agent, kind)
-      && (kind === "sandbox" || (owners && (kind === "device"
-        ? this.#host.devices(now).length > 0 : mains.some((main) => main.kind === kind)))));
+  choices(run: string,
+          turn: Pick<Ask, "agent" | "file" | "ranking" | "unattended" | "origin"
+                      | "conversation" | "hooked" | "due" | "prompt">,
+          now: number): Choices {
+    const row = this.#run(run);
+    if (row === undefined || !waitsForPlace(row)) {
+      return NO_CHOICES;
+    }
+    const tiers = this.#host.tiers();
+    return {
+      movable: PLACE_KINDS.filter((place) =>
+        !("code" in this.#pick(turn, tiers, now, { place, key: false }))),
+      key_offer: row.code === KEY_OFFERED,
+    };
   }
 
   /**
@@ -1781,12 +1772,17 @@ export class Runs {
    * own: the owner's own sandbox's (`engine_signins`), or an outside client's, as its runner
    * last reported them, kept past its lease (`clientSignins`), so a login is never copied. Tells the owner,
    * as states keyed per kind of run (told when they change, let go when read gone), of a model
-   * no entry ranks, of a preference no acceptable source meets, and of why a run waits.
+   * no entry ranks, of a preference no acceptable source meets, and of why a run waits. The
+   * owner's move of one run (`moved`) places it now or is refused, saying why, before anything
+   * is told or written: the run waits on as it waited (ADR-040 decision 2: that run, once).
    */
   choose(ask: Pick<Ask, "agent" | "file" | "ranking" | "unattended" | "origin" | "tiers"
                    | "conversation" | "hooked" | "due" | "prompt">,
          now: number, moved: Moved | null): Source | Unplaced {
     const picked = this.#pick(ask, ask.tiers, now, moved);
+    if ("code" in picked && moved !== null) {
+      throw new Refusal("run_not_movable", picked.why);
+    }
     // Each a state of the agent's runs of this kind (`runsOf`), read at every placement and
     // told when it changes (`Notices.state`): why its run waits, until one is placed; the
     // model `auto` gives it that no entry ranks, until `auto` gives it a ranked one or its
@@ -1909,7 +1905,7 @@ export class Runs {
     const places: Spot[] = kinds.flatMap((kind): Spot[] => {
       if (kind === "main_push" || kind === "main_pull") {
         return !handable ? [] : mains.filter((main) => main.kind === kind && fits(main.can)
-          && handsOff(main)).map((main) => ({
+          && main.can.includes("tinyassets") && main.misses < HANDOFF_MISSES).map((main) => ({
           place: `${MAIN_PLACE}${main.agent_id}`, kind: "main", main, room: true,
           signedIn: new Map(), known: () => true, takes: () => false }));
       }
@@ -2546,12 +2542,12 @@ export class Runs {
   }
 
   /** The caller's run's receipt, or refused: a client sees its own runs only. A read. */
-  receipt(runId: unknown, client: string | null, now: number): RunReceipt {
+  receipt(runId: unknown, client: string | null): RunReceipt {
     const row = typeof runId === "string" && RUN_ID.test(runId) ? this.#run(runId) : undefined;
     if (row === undefined || (client !== null && row.client !== client)) {
       throw new Refusal("no_run", NO_RUN);
     }
-    return receipt(row, this.#choices(row, client, now));
+    return receipt(row);
   }
 
   /**
@@ -2560,7 +2556,7 @@ export class Runs {
    * (`client` null), an outside client's its own. Each its receipt without its result. A
    * read.
    */
-  list(client: string | null, before: unknown, limit: unknown, now: number):
+  list(client: string | null, before: unknown, limit: unknown):
       { runs: (Omit<RunReceipt, "result"> & { seq: number })[]; next: number | null } {
     const most = limit === undefined ? MAX_LIST : limit;
     if (typeof most !== "number" || !Number.isSafeInteger(most) || most < 1 || most > MAX_LIST
@@ -2576,7 +2572,7 @@ export class Runs {
     const page = rows.slice(0, most);
     return {
       runs: page.map((row) => {
-        const { result: _result, ...rest } = receipt(row, this.#choices(row, client, now));
+        const { result: _result, ...rest } = receipt(row);
         return { ...rest, seq: row.seq };
       }),
       next: rows.length > most ? page.at(-1)!.seq : null,
@@ -3029,6 +3025,8 @@ export interface MoveRequest {
 }
 /** What a run door answers: the run as it stands. */
 export type RunView = RunReceipt;
+/** What a run door the owner's app moves runs from answers: the run and the owner's choices. */
+export type RunChosen = RunReceipt & Choices;
 /** The runner's report (`runEvents`): its new frames, and its end once the CLI exited. */
 export interface EventsRequest {
   readonly frames: PostedFrame[];
@@ -3042,8 +3040,11 @@ export interface RunListRequest {
 export interface ModelRequest {
   readonly agent_id: string;
 }
-/** A past run in the caller's list: its receipt without its result (its own door's). */
-export type RunListed = Omit<RunReceipt, "result"> & { readonly seq: number };
+/**
+ * A past run in the caller's list: its receipt without its result (its own door's), and the
+ * owner's choices for it.
+ */
+export type RunListed = Omit<RunReceipt, "result"> & Choices & { readonly seq: number };
 
 // -- THE DOORS: the `runs` rows' handlers (`owner/doors.json`) ------------------------------------
 //
@@ -3091,8 +3092,8 @@ function initiated(binding: Binding, account: Account, universe: string | null,
 export interface RunsDoorNeeds extends Pick<DoorUnits, "door" | "synced" | "sync">,
                                        Pick<ObjectReads, "gone" | "sandbox"> {
   readonly runs: Runs;
-  readonly launcher: Pick<Launcher, "beginReply" | "cancel" | "launch" | "move" | "readAgent"
-    | "seeded" | "settledWithin" | "withReply">;
+  readonly launcher: Pick<Launcher, "beginReply" | "cancel" | "chosen" | "launch" | "move"
+    | "readAgent" | "seeded" | "settledWithin" | "withReply">;
   readonly admission: { numbers(): Tiers };
   readonly bodies: Pick<Bodies, "release" | "send">;
   readonly posts: Pick<PostGate, "enter" | "leave">;
@@ -3167,14 +3168,26 @@ export const runsDoors = Object.freeze({
     });
     return fittedRun(await o.launcher.settledWithin(run, 0, asked.client));
   },
-  /** A run of the caller's, from its receipt; or a schedule of the caller's. */
-  agentStatus(o: RunsDoorNeeds, { account, r }: Call<RunRequest>): RunView | RunSchedule {
-    const client = account.origin?.client ?? null;
-    if (("run_id" in r) === ("schedule_id" in r)) {
-      throw new Refusal("invalid", "a status names a run_id or a schedule_id");
+  /**
+   * A run of the caller's, from its receipt, with the owner's choices for it
+   * (`Launcher.chosen`); or a schedule of the caller's.
+   */
+  async agentStatus(o: RunsDoorNeeds, door: Door<RunRequest>):
+      Promise<RunChosen | RunSchedule> {
+    const found = await o.door(() => {
+      const { account, r } = door.check();
+      const client = account.origin?.client ?? null;
+      if (("run_id" in r) === ("schedule_id" in r)) {
+        throw new Refusal("invalid", "a status names a run_id or a schedule_id");
+      }
+      return "run_id" in r ? { client, run: o.runs.receipt(r["run_id"], client) }
+        : { schedule: o.runs.scheduleView(r["schedule_id"], client) };
+    });
+    if ("schedule" in found) {
+      return found.schedule;
     }
-    return "run_id" in r ? fittedRun(o.runs.receipt(r["run_id"], client, clock()))
-      : o.runs.scheduleView(r["schedule_id"], client);
+    const [run] = await o.launcher.chosen([found.run], found.client);
+    return fittedRun(run!);
   },
   /**
    * Cancel a run of the caller's: marked, its CLI stopped through the sandbox; it settles
@@ -3192,7 +3205,7 @@ export const runsDoors = Object.freeze({
       if ("schedule_id" in r) {
         return { schedule: o.runs.unschedule(r["schedule_id"], client).schedule_id };
       }
-      const run = o.runs.receipt(r["run_id"], client, clock()).run_id;
+      const run = o.runs.receipt(r["run_id"], client).run_id;
       return { run, client, live: o.runs.cancel(run, clock()) };
     });
     if ("schedule" in found) {
@@ -3201,7 +3214,7 @@ export const runsDoors = Object.freeze({
     if (found.live !== null) {
       await o.launcher.cancel(found.live);
     }
-    return o.door(() => fittedRun(o.runs.receipt(found.run, found.client, clock())));
+    return o.door(() => fittedRun(o.runs.receipt(found.run, found.client)));
   },
   /**
    * The owner's "Move to…" of one run that waits for a place (ADR-040 decision 2: "that run,
@@ -3209,16 +3222,18 @@ export const runsDoors = Object.freeze({
    * connected key once no plan can take it (`Moved`). Answers the run as it stands: placed
    * and started, or waiting again as it waited, nothing of the move kept.
    */
-  async runMove(o: RunsDoorNeeds, door: Door<MoveRequest, "session">): Promise<RunView> {
+  async runMove(o: RunsDoorNeeds, door: Door<MoveRequest, "session">): Promise<RunChosen> {
     const asked = await o.door(() => door.within(({ r }) => {
       const moved = movedOf(r);
-      return { run: o.runs.movable(r.run_id, moved, clock()), moved };
+      return { run: o.runs.movable(r.run_id), moved };
     }));
     await o.launcher.seeded();
     await o.launcher.move(asked.run, asked.moved, () => {
       door.check();
     });
-    return o.door(() => fittedRun(o.runs.receipt(asked.run, null, clock())));
+    const [run] = await o.launcher.chosen([await o.door(() => o.runs.receipt(asked.run, null))],
+                                          null);
+    return fittedRun(run!);
   },
   /**
    * The runner's report for its run (`EventsRequest`), on the egress host by the egress
@@ -3283,9 +3298,14 @@ export const runsDoors = Object.freeze({
    * `next`): the owner's every run, an outside client's its own alone, as their receipts show
    * them (the result is the run's own door's, `agentStatus`).
    */
-  runList(o: RunsDoorNeeds, { account, r }: Call<RunListRequest>):
-      { runs: RunListed[]; next: number | null } {
-    return o.runs.list(account.origin?.client ?? null, r["before"], r["limit"], clock());
+  async runList(o: RunsDoorNeeds, door: Door<RunListRequest>):
+      Promise<{ runs: RunListed[]; next: number | null }> {
+    const listed = await o.door(() => {
+      const { account, r } = door.check();
+      const client = account.origin?.client ?? null;
+      return { client, ...o.runs.list(client, r["before"], r["limit"]) };
+    });
+    return { runs: await o.launcher.chosen(listed.runs, listed.client), next: listed.next };
   },
   /**
    * Which model the owner's own next run of one of its agents would be given, attended and

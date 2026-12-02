@@ -368,8 +368,6 @@ export interface DoorAnswers {
     readonly model: string | null;
     readonly error: string | null;
     readonly code: string | null;
-    readonly movable: readonly (string | number | boolean | object | null)[];
-    readonly key_offer: boolean;
   };
   readonly agentStatus: {
     readonly run_id?: string;
@@ -389,8 +387,6 @@ export interface DoorAnswers {
     readonly model?: string | null;
     readonly error?: string | null;
     readonly code?: string | null;
-    readonly movable?: readonly (string | number | boolean | object | null)[];
-    readonly key_offer?: boolean;
   } & object;
   readonly sessionOpen: { readonly session: string };
   readonly ownerExport: {

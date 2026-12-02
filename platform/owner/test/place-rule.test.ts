@@ -119,8 +119,7 @@ describe("every subscription before any metered source", () => {
                                                     scopes: [] });
     // No plan: the key is never run unchosen; the run waits, unplaced, the owner offered it.
     const waiting = await ownerWaits(r.stub, r.bind(), "keyish");
-    expect(waiting).toMatchObject({ engine: "auto", place: null, code: KEY_OFFERED,
-                                    key_offer: true });
+    expect(waiting).toMatchObject({ engine: "auto", place: null, code: KEY_OFFERED });
     expect(await told(r, PLACE_WAITING)).toEqual([
       "keyish (attended): keyish waits for a place that can run it: no main agent of yours " +
       "is keyish (connect your AI app as it); no computer of yours is on to take it; no plan you " +
@@ -567,34 +566,34 @@ describe("a revoked client's sandbox", () => {
 });
 
 describe("the owner's Move to… of one waiting run (place-app.md)", () => {
-  it("moves a waiting run onto the owner's key at their word, once, and refuses a run that " +
-     "runs, a place it may not move to now and a move of nothing", async () => {
+  it("moves a waiting run onto the owner's key at their word, once, and refuses a move to a " +
+     "place that cannot take it, a run that runs and a move of nothing", async () => {
     const r = await gated();
     await r.connect("sk-good");
     await defineAgent(r.stub, r.bind(), "mover", { engine: "auto", scopes: [] });
-    // No plan, no computer, no AI app: it waits, may move only to the sandbox, and is offered
-    // the key, as its answer says.
+    // No plan, no computer, no AI app: no move places it, and the key is offered, as its
+    // answer says.
     const waiting = await ownerWaits(r.stub, r.bind(), "mover");
-    expect(waiting).toMatchObject({ place: null, code: KEY_OFFERED, movable: ["sandbox"],
-                                    key_offer: true });
+    expect(waiting).toMatchObject({ place: null, code: KEY_OFFERED });
+    expect(await status(r, waiting)).toMatchObject({ movable: [], key_offer: true });
     const owner = { ...r.session(), control: OPEN_RECORD };
     expect((await failure(() => r.stub.runMove(owner, { run_id: waiting.run_id }))).code)
       .toBe("invalid");
-    // No computer is on: a move to one is refused, not tried.
-    expect((await failure(() => r.stub.runMove(owner, { run_id: waiting.run_id,
-                                                        place: "device" }))).code)
-      .toBe("run_not_movable");
-    // A place the owner's settings do not let its name use is refused, and not listed.
+    // A move to a place that cannot take it is refused, saying why, and the run waits on as
+    // it waited: no computer is on; the sandbox has no plan; a place its name may not use,
+    // even with the key.
+    const refused = async (move: { place: string; key?: boolean }) =>
+      (await failure(() => r.stub.runMove(owner, { run_id: waiting.run_id, ...move }))).code;
+    expect(await refused({ place: "device" })).toBe("run_not_movable");
+    expect(await refused({ place: "sandbox" })).toBe("run_not_movable");
     await ownerPlaces(r.stub, r.bind(), (places) => ({
       ...places, agents: { mover: { places: ["device"] } } }));
-    expect(await status(r, waiting)).toMatchObject({ movable: [] });
-    expect((await failure(() => r.stub.runMove(owner, { run_id: waiting.run_id,
-                                                        place: "sandbox", key: true }))).code)
-      .toBe("run_not_movable");
+    expect(await refused({ place: "sandbox", key: true })).toBe("run_not_movable");
+    // Its settings back, the lane's turn finds the key's offer again.
     await ownerPlaces(r.stub, r.bind(), () => ({}));
-    // Moved to the sandbox with no key: no plan there, so it waits again as it waited.
-    expect(await r.stub.runMove(owner, { run_id: waiting.run_id, place: "sandbox" }))
-      .toMatchObject({ state: "waiting", place: null, code: KEY_OFFERED, key_offer: true });
+    await lanePass(r);
+    expect(await status(r, waiting)).toMatchObject({ state: "waiting", code: KEY_OFFERED,
+                                                     key_offer: true });
     // This run on the key: placed and started now, on the key the owner connected, and no
     // longer movable.
     expect(await r.stub.runMove(owner, { run_id: waiting.run_id, key: true }))
@@ -609,8 +608,7 @@ describe("the owner's Move to… of one waiting run (place-app.md)", () => {
       .toBe("run_not_movable");
     await r.stub.runEvents(runnerBinding(r, start), { frames: [], end: { exit_code: 0 } });
     // Nothing of the move is kept: the agent's next run waits for the owner's word again.
-    expect(await ownerWaits(r.stub, r.bind(), "mover"))
-      .toMatchObject({ code: KEY_OFFERED, key_offer: true });
+    expect(await ownerWaits(r.stub, r.bind(), "mover")).toMatchObject({ code: KEY_OFFERED });
     expect((await recorder(r.stub)).starts.filter((one) => one.credential === "api_key")
       .map((one) => one.run)).toEqual([waiting.run_id]);
   });
@@ -625,8 +623,8 @@ describe("the owner's Move to… of one waiting run (place-app.md)", () => {
       ...places, sources: { pinned: { source: "claude-code" } } }));
     await defineAgent(r.stub, r.bind(), "pinned", { engine: "auto", scopes: [] });
     const waiting = await ownerWaits(r.stub, r.bind(), "pinned");
-    expect(waiting).toMatchObject({ code: PLACE_WAITING, movable: ["sandbox"],
-                                    key_offer: false });
+    expect(waiting).toMatchObject({ code: PLACE_WAITING });
+    expect(await status(r, waiting)).toMatchObject({ movable: [], key_offer: false });
     // ADR-040 decision 2: that run, once, the owner's own choice in their session.
     expect(await r.stub.runMove({ ...r.session(), control: OPEN_RECORD },
                                 { run_id: waiting.run_id, key: true }))

@@ -438,17 +438,12 @@ test("a run no plan can take waits, saying where and why; it moves onto the owne
   await ask("hello");
   await shot("run-waiting");
   // The run's answer carries the owner's choices, the one reading the app shows: no computer
-  // is on and no AI app is this agent, so it moves only to the sandbox, and the key is offered.
+  // is on, no AI app is this agent and no plan is in the sandbox, so no move would place it,
+  // and the key is offered.
   const { body: { runs: [listed] } } = await api("runs");
   assert.deepEqual([listed.agent, listed.code, listed.movable, listed.key_offer],
-                   ["waiter", "key_offered", ["sandbox"], true]);
-  // So it moves only to the sandbox, where no plan can take it: it says so and waits on,
-  // nothing started.
-  assert.equal(await page.getByRole("button", { name: "Move to your computer" }).count(), 0);
-  assert.equal(await page.getByRole("button", { name: "Move to your AI app" }).count(), 0);
-  await page.getByRole("button", { name: "Move to your TinyAssets sandbox" }).click();
-  await page.locator(".message.bad", { hasText: /^It could not move there now: waiting for a / })
-    .waitFor();
+                   ["waiter", "key_offered", [], true]);
+  assert.equal(await page.getByRole("button", { name: /^Move to / }).count(), 0);
   assert.deepEqual((await starts()).map((each) => each.run), known);
   // This run, on the key: it starts now in the sandbox, and only it.
   await page.getByRole("button", { name: "This run", exact: true }).click();
@@ -499,18 +494,36 @@ test("a waiting run's moves are the ones its answer lists, and a move says Moved
     const { body: { runs } } = await api("runs");
     return { ...runs.find((run) => run.run_id === id), result: null };
   };
+  // Each request answered once: the run's page reads its status on a timer, so one may be in
+  // flight as the case ends. Its answer is awaited before its route goes (a route removed
+  // under a handler is passed on to the doors, and the handler's own answer then refused),
+  // and one asked after that is passed on to the doors.
+  let ending = false;
+  const answering = new Set();
+  const once = (answer) => async (route) => {
+    if (ending) {
+      return route.fallback();
+    }
+    const done = answer(route);
+    answering.add(done);
+    try {
+      return await done;
+    } finally {
+      answering.delete(done);
+    }
+  };
   // Its answer lists the owner's AI app too, as it does once one is connected as this agent.
-  const listing = async (route) => route.fulfill({ json: {
-    ...await listed(route), movable: ["main_pull", "sandbox"] } });
+  const listing = once(async (route) => route.fulfill({ json: {
+    ...await listed(route), movable: ["main_pull", "sandbox"] } }));
   await page.route("**/app/api/agent/status", listing);
   // The move's start failed: the answer is the run settled `failed`, never placed.
   const asked = [];
-  const failed = async (route) => {
+  const failed = once(async (route) => {
     asked.push(route.request().postDataJSON());
     await route.fulfill({ json: { ...await listed(route), state: "failed", place: null,
                                   code: "sandbox_unconfigured", error: null, movable: [],
                                   key_offer: false } });
-  };
+  });
   await page.route("**/app/api/agent/move", failed);
   try {
     await page.getByPlaceholder(talkTo("drifter")).fill("hello");
@@ -522,6 +535,8 @@ test("a waiting run's moves are the ones its answer lists, and a move says Moved
     const said = await page.locator(".message").innerText();
     assert.ok(!said.includes("Moved") && !said.includes("not started yet"), said);
   } finally {
+    ending = true;
+    await Promise.allSettled([...answering]);
     await page.unroute("**/app/api/agent/status", listing);
     await page.unroute("**/app/api/agent/move", failed);
   }
