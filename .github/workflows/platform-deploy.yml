@@ -285,7 +285,6 @@ jobs:
       PLATFORM_CANARY_TOKEN: ${{ secrets.PLATFORM_CANARY_TOKEN }}
       PUSHOVER_USER_KEY: ${{ secrets.PUSHOVER_USER_KEY }}
       PUSHOVER_APP_TOKEN: ${{ secrets.PUSHOVER_APP_TOKEN }}
-      TA_CANARY_OWNER: ${{ secrets.TA_CANARY_OWNER }}
       TA_PROBE_KEY: ${{ secrets.TA_PROBE_KEY }}
       TA_PROBE_KEY_B: ${{ secrets.TA_PROBE_KEY_B }}
       TA_PROBE_APP_TOKEN: ${{ secrets.TA_PROBE_APP_TOKEN }}

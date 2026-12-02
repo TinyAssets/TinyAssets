@@ -70,11 +70,18 @@ checks.
    (keyed checks wait exactly while the record admits no owner, `closedToAll`) lives in the
    canary, and `deploy.ts`'s read and the `--closed` flag go. The workflow's runs now wait while
    the record is closed, as the kit's do.
-6. **Which owner: `TA_CANARY_OWNER`**, a `production` secret holding the canary owner's
-   principal (its WorkOS user id): set once, when the canary owner is made, and never stale (an
-   owner's id outlives every key). It is a name, not a credential: kept as a secret so the
-   public logs carry no account's id. The doors hold it to the record's `canary` list, so a
-   wrong one is refused loudly. `TA_PROBE_KEY` leaves the canary.
+6. **Which owner: the first the control record's `canary` list names.** The canary already
+   reads the record fresh, and the list already holds the canary owners' ids, so no setting
+   names one again and nobody stores anything. With several (the stage lists its two
+   accounts), the canary mints for the first alone, by the list's order: the order mode
+   `control`'s `canary+=` added them in, which an edit keeps (`+=` appends, `-=` takes out).
+   One owner a run, not each: the full run runs on the model source connected to that owner,
+   and a second owner's would boot a second sandbox a day for nothing the first does not
+   check. To make another listed owner the canary owner, the operator moves it first with mode
+   `control` (`canary-=<first> canary+=<first>`). A record that admits owners but lists none
+   (`ordinary: "all"`, `canary: []`) names no canary owner: the keyed checks fail unchecked
+   (exit 7), loudly. `TA_PROBE_KEY` leaves the canary. The founder does nothing: their account
+   is a user's, never part of the platform's plumbing.
 7. **`platform-canary.yml` holds the Cloudflare token and `OPERATOR_KEYRING`, in its canary
    step alone** (not the install or the alarm). It runs only this repository's `main`, in the
    `production` environment, as the apply job does with the same two.
@@ -87,8 +94,10 @@ checks.
 - **A key minted at the run's start and revoked at its end, two ops.** A crashed run's key
   would never be revoked, and a second op and owner door would do what the next mint's retire
   does.
-- **The canary owner as the first of `canary`.** The list's order would carry a meaning no
-  edit shows.
+- **A `production` secret naming the canary owner** (this PR's first head). A second record
+  of an id the control record already holds, and one a person would have to store.
+- **A key for each canary owner.** Doubles the keyed checks and the daily full run, and fails
+  red on a test account with no model source, for no check the first owner's run lacks.
 - **A platform-made canary owner (no WorkOS user).** Its full run needs a model source, which
   only the owner's own session connects (`doors/src/connect.ts`), so a person would still sign
   in once as it.
@@ -97,7 +106,8 @@ checks.
 - **H2's probes** (`h2-probes.ts`, mode `h2`) keep their own keys: they are the founder's one
   measurement, not a standing check, and their revoke probe needs an owner's own app session
   (`TA_PROBE_APP_TOKEN`), which no operator act can stand in for. `TA_PROBE_KEY`,
-  `TA_PROBE_KEY_B`, `TA_PROBE_KEY_ID` and that token stay H2's alone.
+  `TA_PROBE_KEY_B`, `TA_PROBE_KEY_ID` and that token stay H2's alone, a separate owed item
+  (below): to be automated the same way, its two owners' keys minted through `canary.key`.
 
 ## Problems, under the fix that removes each
 
@@ -139,13 +149,15 @@ checks.
 - `deploy/canary.ts`: the control record read, and the probe key minted, once a run, before the
   keyed checks; exit 7 is now "no probe key".
 - `deploy/deploy.ts`: `canary` runs the canary alone, with its side.
-- Workflows: `platform-canary.yml`'s canary step holds the token, the ring and
-  `TA_CANARY_OWNER`; the apply job holds `TA_CANARY_OWNER`.
-- `deploy/checklist.md` and `tasks.md` step 13: store the canary owner's id once; no key.
+- Workflows: `platform-canary.yml`'s canary step holds the token and the ring; the apply job
+  already held both.
+- `deploy/checklist.md` and `tasks.md` step 13: list the canary owner first in `canary`; no key,
+  no secret.
 
 ## Owed
 
-- [ ] live: the founder stores `TA_CANARY_OWNER` (the stage canary owner's WorkOS user id,
-  which the control record's `canary` lists), the next `dark` deploys the owner and the doors,
-  and a dispatched Platform canary passes its keyed checks with a minted key; then the stale
-  `TA_PROBE_KEY` is H2's alone.
+- [ ] live: after the next `dark` deploys the owner and the doors, the stage's Platform canary
+  passes its keyed checks with a key it minted for the record's first canary owner.
+- [ ] `untangle/h2-keys`: H2's probes mint their two owners' keys through `canary.key` as the
+  canary does, so `TA_PROBE_KEY`, `TA_PROBE_KEY_B` and `TA_PROBE_KEY_ID` go; its revoke probe's
+  owner app session (`TA_PROBE_APP_TOKEN`) needs its own research.

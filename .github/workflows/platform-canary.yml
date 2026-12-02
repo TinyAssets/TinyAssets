@@ -73,13 +73,12 @@ jobs:
         working-directory: platform
         run: npm ci
 
-      # The canary mints its own key of the canary owner's each run, through the operator
-      # channel, with the deploy kit's token and ring: this step alone holds them.
+      # The canary mints its own key for the control record's canary owner each run, through
+      # the operator channel, with the deploy kit's token and ring: this step alone holds them.
       - name: The canary
         id: canary
         if: github.event_name != 'schedule' || env.CANARY_ARMED == 'true'
         env:
-          TA_CANARY_OWNER: ${{ secrets.TA_CANARY_OWNER }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           OPERATOR_KEYRING: ${{ secrets.OPERATOR_KEYRING }}
           EVENT: ${{ github.event_name }}

@@ -54,7 +54,7 @@ const ACCOUNT = "a".repeat(32);
 const RING_TEXT = keyring("k2", ["k1", "k2"]);
 const RING = parseRing(RING_TEXT)!;
 const KEYED: Record<string, string> = {
-  TA_CANARY_OWNER: OWNER, CLOUDFLARE_API_TOKEN: "cf-token", OPERATOR_KEYRING: RING_TEXT,
+  CLOUDFLARE_API_TOKEN: "cf-token", OPERATOR_KEYRING: RING_TEXT,
   E2B_API_KEY: "e2b-key-123", OWNER_ISSUER: ISSUER, WORKOS_CLIENT_ID: "client_test",
   [TOKEN]: "run-token" };
 const AUTO: Options = { side: null, clock: false, full: false, smoke: null };
@@ -85,8 +85,9 @@ interface Platform {
   nightsStatus: number;
   /** The control record's text in KV, or none. */
   control: string | null;
-  /** Whether the doors answer the operator channel. */
+  /** Whether the doors answer the operator channel, and whether they refuse its mint. */
   answering: boolean;
+  refusing: boolean;
   /** Each operator message the canary sent, and each key the doors minted: its id's hash. */
   asked: OperatorMessage[];
   minted: Map<string, string>;
@@ -99,7 +100,7 @@ function platform(change: Partial<Platform> = {}): Platform {
            oldBody: '{"error":"authentication_required"}',
            served: new Set(HANDLES.new.handles), record: null, runState: "succeeded",
            lastDispatch: "2026-11-14T08:50:00Z", nights: [LAST_NIGHT], nightsStatus: 200,
-           control: ADMITTING, answering: true, asked: [], minted: new Map(), ...change };
+           control: ADMITTING, answering: true, refusing: false, asked: [], minted: new Map(), ...change };
 }
 
 const CF_API = "https://api.cloudflare.com/client/v4";
@@ -143,7 +144,7 @@ async function account(p: Platform, method: string, path: string, init?: Request
     // A text that is no record names no canary owner, as none does.
     const canary = p.control?.startsWith("{") === true
       ? (JSON.parse(p.control) as { canary?: string[] }).canary ?? [] : [];
-    if (message.op !== "canary.key" || !canary.includes(message.owner)) {
+    if (message.op !== "canary.key" || !canary.includes(message.owner) || p.refusing) {
       return json(answerOf(message, 1, { refused: { code: "refused", message:
         "the platform mints a key only for an owner the control record names a canary owner" } }));
     }
@@ -399,7 +400,8 @@ describe("the platform canary", () => {
     const result = await canary(w, AUTO);
     expect(result.outcomes.find((each) => each.check === "the canary owner's key")).toMatchObject({
       state: "passed",
-      line: "minted for this run through the operator channel, 2 an hour old retired" });
+      line: "minted for the control record's first canary owner through the operator " +
+            "channel, 2 an hour old retired" });
     expect(p.asked.map(({ op, owner, args }) => [op, owner, Object.keys(args).sort()]))
       .toEqual([["canary.key", OWNER, ["hash", "key_id"]]]);
     const [minted] = [...p.minted.keys()];
@@ -410,18 +412,26 @@ describe("the platform canary", () => {
     expect(w.keys.at(-1)).not.toBe(minted);
   });
 
-  it("fails as unchecked (exit 7) with no owner, no token, no ring, a refused mint or none " +
-     "answered, running no keyed check", async () => {
+  it("mints for the first canary owner the control record names, by its order alone",
+     async () => {
+    const p = platform({ control: JSON.stringify({ ...DARK, outside: "on",
+                                                   canary: [OWNER, "user_second"] }) });
+    expect(exitOf(await canary(world(p), AUTO))).toBe(0);
+    expect(p.asked.map((each) => each.owner)).toEqual([OWNER]);
+  });
+
+  it("fails as unchecked (exit 7) with no canary owner named, no token, no ring, a refused " +
+     "mint or none answered, running no keyed check", async () => {
     const without = (name: string) => Object.fromEntries(
       Object.entries(KEYED).filter(([each]) => each !== name));
     for (const [env, change, line] of [
-      [without("TA_CANARY_OWNER"), {}, "TA_CANARY_OWNER (the canary owner's principal) is not set"],
+      [KEYED, { control: JSON.stringify({ ...DARK, outside: "on", ordinary: "all" }) },
+       "the control record names no canary owner"],
       [without("CLOUDFLARE_API_TOKEN"), {}, "CLOUDFLARE_API_TOKEN is not set: the canary reads " +
                                             "the control record and mints its key with it"],
       [without("OPERATOR_KEYRING"), {}, "OPERATOR_KEYRING is {active, keys} as JSON"],
-      [KEYED, { control: JSON.stringify({ ...DARK, outside: "on", canary: ["user_other"] }) },
-       "the doors refused the canary owner's key (refused): the platform mints a key only for " +
-       "an owner the control record names a canary owner"],
+      [KEYED, { refusing: true }, "the doors refused the canary owner's key (refused): the " +
+       "platform mints a key only for an owner the control record names a canary owner"],
       [KEYED, { answering: false }, "the doors did not answer the operator message"],
     ] as const) {
       const w = world(platform(change), env);
@@ -434,7 +444,7 @@ describe("the platform canary", () => {
   });
 
   it("waits the keyed checks, minting nothing, while the control record admits no owner, read " +
-     "as every reader serves it; a text that is no record, or none, owes a canary owner",
+     "as every reader serves it; a text that is no record, or none, owes one it cannot name",
      async () => {
     for (const control of [CLOSED, JSON.stringify({ ...DARK, tiers: { free: 5 } })]) {
       const p = platform({ control });
@@ -447,7 +457,7 @@ describe("the platform canary", () => {
     for (const control of ["off\n", null]) {
       const p = platform({ control });
       const result = await canary(world(p), AUTO);
-      expect([p.asked.length, exitOf(result)]).toEqual([1, 7]);
+      expect([p.asked.length, exitOf(result)]).toEqual([0, 7]);
     }
   });
 
@@ -473,8 +483,8 @@ describe("the platform canary", () => {
       .jobs["apply"];
     expect([minutes(job) * 60, minutes(apply) * 60].every((s) => s < PROBE_KEY_S)).toBe(true);
     const step = (name: string) => job.steps.find((each) => each.name === name)!;
-    // The deploy kit's token and ring, and the owner they mint for, in the canary's step alone.
-    const own: readonly string[] = [INPUTS.owner, INPUTS.cloudflare, INPUTS.operator];
+    // The deploy kit's token and ring, which mint the key, in the canary's step alone.
+    const own: readonly string[] = [INPUTS.cloudflare, INPUTS.operator];
     expect(Object.keys(step("The canary").env!).sort())
       .toEqual([...own, "EVENT", "FULL"].sort());
     for (const name of own) {
