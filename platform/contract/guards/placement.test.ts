@@ -5,7 +5,8 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { CAN, orderFor, placeCan, platformOrders } from "../src/placement.ts";
+import { CAN } from "../src/can.ts";
+import { orderFor, placeCan, platformOrders } from "../src/placement.ts";
 import type { PlacesPolicy } from "../src/policy-document.ts";
 
 describe("the platform's orders", () => {

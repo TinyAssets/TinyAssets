@@ -41,6 +41,7 @@ import {
   DEVICE_CLOSE, DEVICE_REPORT_MAX, DEVICE_REPORT_PATH, DEVICE_TOKEN_PATH,
   REPORT_SIGNATURE_HEADER,
 } from "../../contract/src/device";
+import { newKey } from "../../contract/src/api-key";
 import { HEX16 } from "../../contract/src/ids";
 import { sha256Hex } from "../../contract/src/digest";
 import { ORIGIN } from "../../contract/src/identity";
@@ -48,7 +49,7 @@ import type { JsonBody } from "../../contract/src/owner";
 import { Refusal, refusalOf } from "../../contract/src/refusal";
 import { SOCKET_FAILED } from "../../contract/src/socket-shape";
 
-import { newKey, ownEntry, verifiedKey } from "./api-keys";
+import { ownEntry, verifiedKey } from "./api-keys";
 import { type Bound, bindDevice, deviceSocketRequest, pairCode } from "./binder";
 import { APP_PATH } from "./config";
 import { ownerRead } from "./control";
@@ -154,7 +155,7 @@ async function poll(request: Request, env: DoorsEnv): Promise<Response> {
     if (claimed.state !== "paired") {
       return oauthError(claimed.state);
     }
-    await putKey(env, key.keyId, { o: code.owner, h: sha256Hex(key.secret),
+    await putKey(env, key.keyId, { o: code.owner, h: key.hash,
                                    c: Math.floor(Date.now() / 1000) });
     // The device it replaced is revoked at the object: its key opens nothing from here on.
     if (claimed.replaced !== undefined) {

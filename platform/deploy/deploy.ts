@@ -173,7 +173,7 @@ import { WRANGLER } from "../ci/wrangler.ts";
 // The envelope and the E2B client import only by their own names, so Node's type stripping
 // runs them here.
 import { canonical } from "../contract/src/canonical.ts";
-import { closedToAll, CONTROL_KEY, controlOf, servedOf } from "../contract/src/control.ts";
+import { closedToAll, CONTROL_KEY, controlOf } from "../contract/src/control.ts";
 import { EGRESS_HOST } from "../contract/src/egress.ts";
 import {
   KEY_BYTES, newestKid, parseRing, type Ring, ringText, ringWith,
@@ -1565,7 +1565,7 @@ const routedNow = step<"cloudflare" | "zone", "routed">(async (_ctx, got) => ({
   routed: handover(await got.cloudflare.routes(got.zone), DOORS, ROUTES).length === 0 }));
 
 /** The control namespace's id, or undefined while no dark run has made it. */
-async function controlNamespace(cloudflare: Cloudflare, account: string):
+export async function controlNamespace(cloudflare: Cloudflare, account: string):
     Promise<string | undefined> {
   return (await cloudflare.namespaces(account)).get(NAMESPACES["CONTROL"]!);
 }
@@ -3272,27 +3272,17 @@ async function answering(run: Run): Promise<string> {
 
 /**
  * Fact 11: after a deploy, a route change, a rollback or a retire, the platform's canary
- * (`canary.ts`), reading its own keys. With no side it holds whichever serves `/mcp`: before
- * `routes` the old stack, where it checks that the old stack still answers and the doors'
- * checks wait. `routes` asks for the doors' side: the doors must answer `/mcp` and its
- * resource document, and the old stack must not.
- *
- * Its keyed checks follow the control record as it stands, in every mode: while its gates, read
- * as every reader reads them (`servedOf`), admit no owner (`closedToAll`, as the dark
- * record's), no canary owner can sign in or pass the doors' gate, so they wait (`--closed`);
- * otherwise a canary owner is owed, and a missing key fails. A text that is no record holds no
- * gate to read: each reader serves its own copy, so a canary owner is owed.
+ * (`canary.ts`), reading its own inputs: it reads the control record itself, and mints its own
+ * key of the canary owner's while the record admits one. With no side it holds whichever
+ * serves `/mcp`: before `routes` the old stack, where it checks that the old stack still
+ * answers and the doors' checks wait. `routes` asks for the doors' side: the doors must answer
+ * `/mcp` and its resource document, and the old stack must not.
  */
 function canary(...side: [] | ["--side", "doors"]): readonly Held[] {
-  return Steps.none.then(zone).then(step<"cloudflare" | "account">(async ({ run }, got) => {
-    const namespace = await controlNamespace(got.cloudflare, got.account);
-    const held = namespace === undefined ? undefined
-      : await got.cloudflare.text(got.account, namespace, CONTROL_KEY);
-    const control = held === undefined ? null : servedOf(held, null)?.control ?? null;
-    const args = [...side, ...control !== null && closedToAll(control) ? ["--closed"] : []];
-    const exit = canaryExit(run, args);
+  return Steps.none.then(step(({ run }) => {
+    const exit = canaryExit(run, side);
     if (exit !== 0) {
-      throw new Error(`the platform canary${args.length === 0 ? "" : ` (${args.join(" ")})`} ` +
+      throw new Error(`the platform canary${side.length === 0 ? "" : ` (${side.join(" ")})`} ` +
                       `failed (exit ${exit})`);
     }
   })).list;

@@ -15,14 +15,16 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { HELPER_STATES } from "../../contract/src/device.ts";
 import { sha256Hex } from "../../contract/src/digest.ts";
 import {
   fetchRelease, installedVersion, type Release, RELEASE_JSON, RELEASE_JSON_MAX, RELEASE_KEY,
   RELEASE_SIG,
   installedKey, installerKey, keyFingerprint, releaseSignature, verifiedRelease, releaseKey,
 } from "../install/release.ts";
-import { certificatesOf, openedPath } from "../install/install.ts";
+import { certificatesOf } from "../install/install.ts";
 import { nodeTarballs } from "../install/runtime.ts";
+import { installSystem, SYSTEMS } from "../install/system.ts";
 
 /** A throwaway release key: its private half (PKCS8 PEM) and public half (SPKI PEM). */
 function keyPair(): { readonly priv: string; readonly pub: string } {
@@ -317,7 +319,7 @@ describe("the network's certificates, as the build account is given them", () =>
     try {
       renameSync(folder, join(dir, "moved"));
       symlinkSync(state, folder);
-      expect(openedPath(fd)).toBe(join(dir, "moved", "bundle.pem"));
+      expect(installSystem().openedPath(fd)).toBe(join(dir, "moved", "bundle.pem"));
     } finally {
       closeSync(fd);
     }
@@ -343,10 +345,25 @@ describe("the fresh-download installer's fetches (`tinyassets-install.sh`)", () 
 
   it("check each file's size before its SHA-256, and carry both", () => {
     const checked = script.slice(script.indexOf("checked() {"));
-    expect(checked.indexOf("stat -c %s")).toBeGreaterThan(-1);
-    expect(checked.indexOf("stat -c %s")).toBeLessThan(checked.indexOf("sha256sum"));
-    for (const mark of ["@NODE_SIZE_X64@", "@NODE_SIZE_ARM64@", "@INSTALLER_SIZE@"]) {
-      expect(script).toContain(mark);
+    expect(checked.indexOf("wc -c")).toBeGreaterThan(-1);
+    expect(checked.indexOf("wc -c")).toBeLessThan(checked.indexOf("$digest"));
+    expect(script).toContain("@INSTALLER_SIZE@");
+  });
+
+  it("carry each system's Node and helper state as the release and the contract name them", () => {
+    // Each mark `build-release.mjs` fills, from each tarball a release names and each state.
+    const marks = [
+      ...Object.keys(nodeTarballs()).flatMap((system) => {
+        const mark = system.toUpperCase().replace("-", "_");
+        return [`@NODE_URL_${mark}@`, `@NODE_SIZE_${mark}@`, `@NODE_SHA256_${mark}@`];
+      }),
+      ...Object.keys(HELPER_STATES).map((os) => `@STATE_${os.toUpperCase()}@`),
+      ...Object.values(SYSTEMS).map(({ os }) => `@LOCALE_${os.toUpperCase()}@`),
+    ];
+    for (const mark of marks) {
+      expect(script, mark).toContain(mark);
     }
+    expect([...new Set(script.match(/@(?:NODE|STATE|LOCALE)_[A-Z0-9_]+@/g))].sort())
+      .toEqual(marks.sort());
   });
 });

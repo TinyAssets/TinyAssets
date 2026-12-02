@@ -1,0 +1,158 @@
+/**
+ * The protected install's ways by system (`install/system.ts`), read in Node on any host: what
+ * each system's entry names, the macOS launch daemon's file, and how the macOS checks read
+ * what `ls -le`, `csrutil` and `codesign` say. What runs only on a Mac is the macOS root trial's
+ * (`test/root-macos.ts`, CI's macOS runner) and the founder's first install's.
+ */
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { DEVICE_OSES, helperFingerprintFile } from "../../contract/src/device.ts";
+import { carried } from "../install/env.ts";
+import {
+  accountOf, aclWrite, DAEMON_LABEL, DEVICE_OS, entitlementsPlist, helperDaemon, helperUnit,
+  rootEnv, runtimeOpen, sipHeld, SYSTEMS,
+} from "../install/system.ts";
+
+let dir = "";
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "ta-system-"));
+});
+afterEach(() => {
+  rmSync(dir, { recursive: true, force: true });
+});
+
+/** A plist's `<key>`s, in order, every dictionary's. */
+function plistKeys(text: string): string[] {
+  return [...text.matchAll(/<key>([^<]+)<\/key>/g)].map((key) => key[1]!);
+}
+
+describe("each system's protected install", () => {
+  it("is named by a device's system, its helper's fingerprint file in its own state", () => {
+    for (const system of Object.values(SYSTEMS)) {
+      expect(DEVICE_OSES).toContain(system.os);
+      expect(helperFingerprintFile(system.os)).toBe(`${system.state}/helper.fingerprint`);
+    }
+    expect(Object.fromEntries(Object.entries(SYSTEMS).map(([name, s]) =>
+      [name, [s.os, s.root, s.state, s.run]]))).toEqual({
+      linux: ["linux", "/opt/tinyassets", "/var/lib/tinyassets", "/run/tinyassets"],
+      darwin: ["macos", "/Library/Application Support/TinyAssets", "/var/db/tinyassets",
+               "/var/run/tinyassets"],
+    });
+    // Windows has none yet, so its helper's pairing stays refused.
+    expect(helperFingerprintFile("windows")).toBeNull();
+  });
+
+  it("starts its helper by the command it is given, as root, again when it fails", () => {
+    const argv = ["/Library/Application Support/TinyAssets/runtime/node",
+                  "/Library/Application Support/TinyAssets/lib/helper.mjs"];
+    const daemon = helperDaemon(argv);
+    expect(plistKeys(daemon)).toEqual(["Label", "ProgramArguments", "KeepAlive",
+                                       "SuccessfulExit"]);
+    expect(daemon).toContain(`<key>Label</key>\n\t<string>${DAEMON_LABEL}</string>`);
+    expect([...daemon.matchAll(/<string>([^<]+)<\/string>/g)].map((s) => s[1]))
+      .toEqual([DAEMON_LABEL, ...argv]);
+    // Restarted only when it fails, as the systemd unit's `Restart=on-failure`.
+    expect(daemon).toMatch(/<key>SuccessfulExit<\/key>\n\t\t<false\/>/);
+    expect(daemon).not.toMatch(/UserName|GroupName/);
+    // Loaded from the file the installer writes, by the label it names.
+    const { file, start, stop } = SYSTEMS.darwin.service;
+    expect(file).toBe(`/Library/LaunchDaemons/${DAEMON_LABEL}.plist`);
+    expect(start).toEqual([["launchctl", "bootstrap", "system", file]]);
+    expect(stop).toEqual(["launchctl", "bootout", `system/${DAEMON_LABEL}`]);
+    expect(helperUnit(["/opt/tinyassets/runtime/node", "/opt/tinyassets/lib/helper.mjs"]))
+      .toContain("ExecStart=/opt/tinyassets/runtime/node /opt/tinyassets/lib/helper.mjs\n");
+  });
+
+  it("finds a user's account in either system's password line, its home the last field but one",
+     () => {
+    const line = (text: string) => ({ ...SYSTEMS.linux,
+                                      passwd: () => ["printf", "%s\\n", text] });
+    // Linux's `getent passwd`; macOS's `id -P`, a master.passwd line with three fields more.
+    expect(accountOf(line("ada:x:1000:1000:Ada:/home/ada:/bin/bash"), 1000))
+      .toEqual({ uid: 1000, gid: 1000, home: "/home/ada", name: "ada" });
+    expect(accountOf(line("ada:********:501:20::0:0:Ada:/Users/ada:/bin/zsh"), 501))
+      .toEqual({ uid: 501, gid: 20, home: "/Users/ada", name: "ada" });
+    expect(accountOf(line("ada:x:1000:1000:Ada:/home/ada:/bin/bash"), 1001)).toBeNull();
+    expect(accountOf({ ...SYSTEMS.linux, passwd: () => ["false"] }, 1000)).toBeNull();
+  });
+
+  it("names itself as a device does, and Windows, which has none yet", () => {
+    expect(Object.fromEntries(Object.entries(SYSTEMS).map(([name, s]) => [name, s.os])))
+      .toEqual({ linux: DEVICE_OS["linux"], darwin: DEVICE_OS["darwin"] });
+    expect(DEVICE_OS["win32"]).toBe("windows");
+    expect(Object.values(DEVICE_OS).every((os) => DEVICE_OSES.includes(os))).toBe(true);
+  });
+
+  it("runs root's processes on its own locale, and lets in only its own system's variables", () => {
+    expect([SYSTEMS.linux.locale, SYSTEMS.darwin.locale]).toEqual(["C.UTF-8", "C"]);
+    expect(rootEnv({ X: "1" })).toMatchObject({ LANG: SYSTEMS.linux.locale, X: "1" });
+    // CoreFoundation's variable is a Mac's own, never a Linux entry's.
+    const handed = { PATH: "/usr/bin", LANG: "C", __CF_USER_TEXT_ENCODING: "0x0:0:0",
+                     NODE_OPTIONS: "--import=x" };
+    expect(carried(SYSTEMS.linux.own, handed)).toEqual(["NODE_OPTIONS",
+                                                        "__CF_USER_TEXT_ENCODING"]);
+    expect(carried(SYSTEMS.darwin.own, handed)).toEqual(["NODE_OPTIONS"]);
+  });
+
+  it("on Linux, makes the build account only where there is none", () => {
+    expect(SYSTEMS.linux.makeAccount("root")).toEqual([]);
+    expect(SYSTEMS.linux.makeAccount("ta-no-such-account")[0]?.[0]).toBe("useradd");
+  });
+
+  it("on Linux, needs Yama's ptrace scope of 1 or more", () => {
+    const scope = join(dir, "ptrace_scope");
+    const open = (text: string | null) => {
+      if (text !== null) {
+        writeFileSync(scope, text);
+      }
+      return SYSTEMS.linux.unprotected({ runtime: "", ptraceScope: scope });
+    };
+    expect(open(null)).toMatch(/ptrace_scope is not 1 or more/);
+    expect(open("0\n")).toMatch(/ptrace_scope is not 1 or more/);
+    expect(open("1\n")).toBeNull();
+    expect(open("3\n")).toBeNull();
+  });
+});
+
+describe("macOS's checks, as they read what the system says", () => {
+  it("refuse an ACL that allows a write, inherited or not, and take a deny or a read", () => {
+    const listed = (acl: string) => `drwxr-xr-x+ 3 root  wheel  96 Dec  1 00:00 lib\n${acl}\n`;
+    expect(aclWrite("drwxr-xr-x  3 root  wheel  96 Dec  1 00:00 lib\n")).toBeNull();
+    expect(aclWrite(listed(" 0: group:everyone deny delete"))).toBeNull();
+    expect(aclWrite(listed(" 0: user:ada allow list,search,readattr,readsecurity"))).toBeNull();
+    expect(aclWrite(listed(" 0: user:ada allow list,add_file")))
+      .toBe("0: user:ada allow list,add_file");
+    expect(aclWrite(listed(" 1: group:staff inherited allow write,append")))
+      .toBe("1: group:staff inherited allow write,append");
+    expect(aclWrite(listed(" 0: group:admin allow delete_child"))).not.toBeNull();
+  });
+
+  it("take SIP as on only when it is wholly on", () => {
+    expect(sipHeld("System Integrity Protection status: enabled.\n")).toBe(true);
+    expect(sipHeld("System Integrity Protection status: disabled.\n")).toBe(false);
+    expect(sipHeld("System Integrity Protection status: enabled (Custom Configuration).\n\n" +
+                   "Configuration:\n\tDebugging Restrictions: disabled\n")).toBe(false);
+    expect(sipHeld("")).toBe(false);
+  });
+
+  it("take the runtime as closed only with the hardened runtime and the entitlements it is " +
+     "signed with", () => {
+    const hardened = "Executable=/x/runtime/node\nIdentifier=node\nFormat=Mach-O thin (arm64)\n" +
+      "CodeDirectory v=20500 size=99 flags=0x10002(adhoc,runtime) hashes=1+7 location=embedded\n";
+    expect(runtimeOpen(hardened, entitlementsPlist())).toBeNull();
+    // Node's own release as it comes: a debugger may attach, and code may be loaded into it.
+    const official = entitlementsPlist().replace("</dict>",
+      "\t<key>com.apple.security.get-task-allow</key>\n\t<true/>\n" +
+      "\t<key>com.apple.security.cs.disable-library-validation</key>\n\t<true/>\n</dict>");
+    expect(runtimeOpen(hardened, official)).toBe("the runtime's signature grants " +
+      "com.apple.security.get-task-allow, com.apple.security.cs.disable-library-validation, " +
+      "so a process of the user's could reach into the runner");
+    expect(runtimeOpen(hardened.replace("(adhoc,runtime)", "(adhoc)"), entitlementsPlist()))
+      .toMatch(/not signed with the hardened runtime/);
+    expect(runtimeOpen("", "")).toMatch(/not signed with the hardened runtime/);
+  });
+});

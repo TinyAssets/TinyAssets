@@ -211,7 +211,8 @@ d3 §A10), held to the tree by `ci/guards/cutover.test.ts`.
   routes over; the manifest disables `uptime-canary.yml` (d3 §J2), whose old canary scripts the
   platform's canary replaces rather than reworks (list3 P29). Verify: the handback's plan job
   (read-only); the control record opened for the probe owner (tester B) alone, through the
-  operator path; its API key stored as `TA_PROBE_KEY`, and the free-tier key connected to it;
+  operator path (the canary mints its own key for it each run, no key stored:
+  `untangle-2026-11/canary-key.md`); and the free-tier key connected to it;
   the platform's canary with `full`, then armed (`PLATFORM_CANARY_TOKEN`). If verify fails,
   before the hold ends: `--mode handback --record <id>`, the old stack restarted on its
   untouched volumes, then `handles-canary.yml`. Writes made on the new platform since `routes`
@@ -848,12 +849,13 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     read-only window in `untangle/desktop-app`, `desktop-app.md`); pairing (done in
     `untangle/desktop-pairing`, `desktop-pairing.md`); keep-awake by the owner's setting,
     folder grants one at a time and the release, each owed there with its branch.
-  - [ ] PL7, the vendors' own agents take runs: a run handed to a main agent (attended to a
+  - [x] PL7, the vendors' own agents take runs: a run handed to a main agent (attended to a
     push one, schedules and mail to the owner's own agents by the unattended orders) as mail
     held until it acks, its reply the run's result, each wake record's `can`, `due`, an unread
     delivery offered on at its `due`, a device-only source waiting with one catch-up for the
     newest missed time, after the #106037 probe for Claude's scheduled tasks
-    (`untangle/place-unattended`).
+    (`untangle/place-unattended`, done: `place-unattended.md`; the probe is a live check its
+    due's fallback covers).
   - [ ] PL8, the Copilot cloud agent as a push main place: the agent tasks API on the
     owner's OAuth token, sealed, and the repository's MCP settings carrying an owner key,
     its record researched first (ADR-040 decision 4; `untangle/wake-copilot-agent`).

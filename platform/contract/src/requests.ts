@@ -142,6 +142,7 @@ export interface DoorRequests {
     readonly input: string;
     readonly at?: number;
     readonly cron?: string;
+    readonly due_s?: number;
   };
   readonly agentStatus: { readonly run_id?: string; readonly schedule_id?: string };
   readonly agentCancel: { readonly run_id?: string; readonly schedule_id?: string };
@@ -180,6 +181,7 @@ export interface DoorRequests {
     readonly name: string;
     readonly scopes: readonly unknown[];
   };
+  readonly probeKeyMint: { readonly key_id: string };
   readonly devicePair: {
     readonly name: string;
     readonly os: string;
@@ -417,6 +419,11 @@ export interface DoorAnswers {
     readonly scopes: readonly (string | number | boolean | object | null)[];
   };
   readonly keyList: { readonly keys: readonly (string | number | boolean | object | null)[] };
+  readonly probeKeyMint: {
+    readonly key_id: string;
+    readonly created_at: number;
+    readonly retired: readonly (string | number | boolean | object | null)[];
+  };
   readonly devicePair: {
     readonly device_code: string;
     readonly user_code: string;

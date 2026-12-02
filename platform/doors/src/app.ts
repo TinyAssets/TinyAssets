@@ -29,12 +29,13 @@ import {
 } from "./binder";
 import { firstPartyClient } from "./config";
 import type { DoorsEnv } from "./env";
+import { looksLikeKey } from "../../contract/src/api-key";
 import { APP_RESOURCE, MCP_RESOURCE } from "../../contract/src/identity";
 import { type ControlRead, gating, requireFresh } from "../../contract/src/control";
 import type { DoorAnswer, JsonBody } from "../../contract/src/owner";
 import type { ToolDoors } from "../../contract/src/requests";
 import { ownerRead } from "./control";
-import { deleteOwnKey, looksLikeKey, mintKey, revokeKey } from "./api-keys";
+import { deleteOwnKey, mintKey, revokeKey } from "./api-keys";
 import { pairDevice, revokeDevice } from "./device";
 import { CONNECT_ROUTES, DOORBELL_VERSION, sealDoorbell } from "./connect";
 import { eraseOwner } from "./erase";

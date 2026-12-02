@@ -1,0 +1,54 @@
+name: Desktop protected install (macOS)
+
+# The protected install's macOS root trial (platform/desktop/test/root-macos.ts;
+# docs/decisions/untangle-2026-11/device-root-install.md, "Slice 2, as built"): a release built
+# and signed with a throwaway key, installed by its fresh-download installer as root, its
+# launch daemon loaded, then proved and tampered with. macOS has no mount namespace, so the
+# trial writes the machine's own paths: it runs only on this throwaway runner (root.mjs refuses
+# elsewhere). The Linux trials are the desktop app leg's, in tests.yml.
+#
+# Only a pull request that changes the protected install runs it (no platform build on every
+# PR, ADR-020's lean pipeline), and it publishes nothing.
+
+on:
+  pull_request:
+    paths:
+      - "platform/desktop/install/**"
+      - "platform/desktop/helper/**"
+      - "platform/desktop/runner/helped.ts"
+      - "platform/desktop/test/root.mjs"
+      - "platform/desktop/test/root-macos.ts"
+      - "platform/contract/src/device.ts"
+      - "platform/sources/locks/**"
+      - ".github/workflows/platform-desktop-macos.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: platform-desktop-macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  root-trial:
+    name: macOS root trial
+    runs-on: macos-15
+    # A watchdog: the install fetches Node and the engine's lock, about 3 minutes on the Linux
+    # trials' runner.
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: platform
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: platform/package-lock.json
+      # No install scripts: esbuild needs none, and Electron's download is not the trial's.
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node desktop/test/root.mjs

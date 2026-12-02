@@ -139,13 +139,15 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     // the doors only over the network, by the contract's public identity, on the link the
     // device's runner holds under the helper too (on Chromium's network here), and the helper
     // only at its socket. Of the install, only the release page it opens (`device-root-install.md`
-    // §13): it never installs from its own files.
+    // §13), and which system's install this is (where its helper's socket and key's file are):
+    // it never installs from its own files.
     name: "the desktop app",
     files: ["platform/desktop/app/**", ...NOT_TESTS],
     may: ["platform/desktop/app/**", "platform/desktop/runner/link.ts",
-          "platform/desktop/helper/paths.ts", "platform/desktop/install/release.ts", ...CONTRACT,
-          ...NOT_TESTS],
-    names: { "platform/desktop/install/release.ts": ["RELEASES_PAGE"] },
+          "platform/desktop/helper/paths.ts", "platform/desktop/install/release.ts",
+          "platform/desktop/install/system.ts", ...CONTRACT, ...NOT_TESTS],
+    names: { "platform/desktop/install/release.ts": ["RELEASES_PAGE"],
+             "platform/desktop/install/system.ts": ["DEVICE_OS", "InstallSystem", "systemOf"] },
   },
   {
     // The device's protected install and its helper, run as root from the install

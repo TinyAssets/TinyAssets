@@ -18,10 +18,12 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync,
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { HELPER_STATES } from "../../contract/src/device.ts";
 import { sha256Hex } from "../../contract/src/digest.ts";
 import { build } from "../build/runner.mjs";
 import { INSTALLER_SCRIPT, lockFiles, RELEASE_JSON, releaseBase, releaseKey } from "./release.ts";
 import { NODE_RELEASE, nodeTarballs } from "./runtime.ts";
+import { SYSTEMS } from "./system.ts";
 import { COMMITTED, COMMITTED_KEY, NOT_PUBLISHED, Unsigned } from "./sign-release.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -77,12 +79,19 @@ export async function buildRelease({ version: given, publicKey, out, nextKey = n
   const release = { format: 1, version, files,
                     node: { version: NODE_RELEASE.version, tarballs }, next_key: nextKey };
   writeFileSync(join(out, RELEASE_JSON), `${JSON.stringify(release, null, 1)}\n`);
+  // Each system's Node tarball (`darwin-arm64` fills `@NODE_URL_DARWIN_ARM64@`), each system's
+  // helper state as the contract names it (`HELPER_STATES`), and its locale (`system.ts`).
   const fill = {
     "@VERSION@": String(version), "@BASE@": base ?? releaseBase(version),
-    "@NODE_URL_X64@": tarballs.x64.url, "@NODE_SIZE_X64@": String(tarballs.x64.size),
-    "@NODE_SHA256_X64@": tarballs.x64.sha256,
-    "@NODE_URL_ARM64@": tarballs.arm64.url, "@NODE_SIZE_ARM64@": String(tarballs.arm64.size),
-    "@NODE_SHA256_ARM64@": tarballs.arm64.sha256,
+    ...Object.fromEntries(Object.entries(tarballs).flatMap(([system, tarball]) => {
+      const mark = system.toUpperCase().replace("-", "_");
+      return [[`@NODE_URL_${mark}@`, tarball.url], [`@NODE_SIZE_${mark}@`, String(tarball.size)],
+              [`@NODE_SHA256_${mark}@`, tarball.sha256]];
+    })),
+    ...Object.fromEntries(Object.entries(HELPER_STATES).map(([os, state]) =>
+      [`@STATE_${os.toUpperCase()}@`, state])),
+    ...Object.fromEntries(Object.values(SYSTEMS).map(({ os, locale }) =>
+      [`@LOCALE_${os.toUpperCase()}@`, locale])),
     "@INSTALLER_SIZE@": String(files["installer.mjs"].size),
     "@INSTALLER_SHA256@": files["installer.mjs"].sha256,
   };

@@ -3,7 +3,7 @@
 # (`docs/decisions/untangle-2026-11/device-root-install.md` §13), filled in by
 # `install/build-release.mjs` for each release. `install/sign-release.mjs` lists it in
 # SHA256SUMS but does not sign it: the manifest it signs names the installer it runs, not this.
-# Run it as root, as the user it is for:
+# Run it as root, as the user it is for, on Linux or macOS:
 #
 #   sudo sh tinyassets-install [--uid <uid>] [--no-unit]
 #
@@ -20,13 +20,15 @@
 # Every command runs on a clean environment (`c`): of the caller's variables, only who asked
 # and the network's way out pass, so nothing a `sudo -E` carries (TAR_OPTIONS, XZ_DEFAULTS,
 # NODE_OPTIONS, curl's or npm's settings) reaches a command root runs. The shell itself reads
-# no file or function from the caller's environment, as it is not interactive.
+# no file or function from the caller's environment, as it is not interactive. Its PATH is the
+# system's own folders, never `/usr/local`, which Homebrew gives a Mac's user to write.
 set -eu
 base='@BASE@'
-system_path=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+system_path=/usr/sbin:/usr/bin:/sbin:/bin
 
+# `c` runs on the system's own locale (`$lang`) once the system is known; before, on none.
 c() {
-  /usr/bin/env -i PATH="$system_path" HOME=/root LANG=C.UTF-8 \
+  /usr/bin/env -i PATH="$system_path" HOME=/root ${lang+"LANG=$lang"} \
     ${SUDO_UID+"SUDO_UID=$SUDO_UID"} \
     ${HTTPS_PROXY+"HTTPS_PROXY=$HTTPS_PROXY"} ${HTTP_PROXY+"HTTP_PROXY=$HTTP_PROXY"} \
     ${NO_PROXY+"NO_PROXY=$NO_PROXY"} ${https_proxy+"https_proxy=$https_proxy"} \
@@ -36,22 +38,36 @@ c() {
     "$@"
 }
 
+# The helper's state, root's, the only place it fetches into (never TMPDIR, which `sudo -E`
+# leaves the user's), the system's own SHA-256 tool and its locale (`system.ts`), by system;
+# Node's tarball by system and machine, as nodejs.org names them.
+case "$(c uname -s)" in
+  Linux) state='@STATE_LINUX@'; digest=sha256sum; lang='@LOCALE_LINUX@' ;;
+  Darwin) state='@STATE_MACOS@'; digest='shasum -a 256'; lang='@LOCALE_MACOS@' ;;
+  *) echo "release @VERSION@ installs on Linux and macOS, not $(c uname -s)" >&2; exit 1 ;;
+esac
 if [ "$(c id -u)" != 0 ]; then
   echo "the protected install is root's to write: run it with sudo" >&2
   exit 1
 fi
-case "$(c uname -m)" in
-  x86_64) url='@NODE_URL_X64@'; size='@NODE_SIZE_X64@'; sum='@NODE_SHA256_X64@' ;;
-  aarch64 | arm64) url='@NODE_URL_ARM64@'; size='@NODE_SIZE_ARM64@'; sum='@NODE_SHA256_ARM64@' ;;
+case "$(c uname -s)-$(c uname -m)" in
+  Linux-x86_64) url='@NODE_URL_LINUX_X64@'; size='@NODE_SIZE_LINUX_X64@'
+    sum='@NODE_SHA256_LINUX_X64@' ;;
+  Linux-aarch64 | Linux-arm64) url='@NODE_URL_LINUX_ARM64@'; size='@NODE_SIZE_LINUX_ARM64@'
+    sum='@NODE_SHA256_LINUX_ARM64@' ;;
+  Darwin-x86_64) url='@NODE_URL_DARWIN_X64@'; size='@NODE_SIZE_DARWIN_X64@'
+    sum='@NODE_SHA256_DARWIN_X64@' ;;
+  Darwin-arm64) url='@NODE_URL_DARWIN_ARM64@'; size='@NODE_SIZE_DARWIN_ARM64@'
+    sum='@NODE_SHA256_DARWIN_ARM64@' ;;
   *) echo "release @VERSION@ has no Node for $(c uname -m)" >&2; exit 1 ;;
 esac
 
-# The helper's state, root's, the only place it fetches into: never TMPDIR, which `sudo -E`
-# leaves the user's. A folder of its own there, which the build account may pass through to
-# the unpacked Node but neither list nor write.
-state=/var/lib/tinyassets
+# A folder of its own in the state, which the build account may pass through to the unpacked
+# Node but neither list nor write. The state's owner and mode are read by POSIX's own `ls -n`
+# and `find -perm`, which Linux's and macOS's tools both speak.
 c mkdir -p "$state"
-if [ "$(c stat -c %u "$state")" != 0 ] || [ -n "$(c find "$state" -maxdepth 0 -perm /022)" ]; then
+if [ "$(c ls -ldn "$state" | c awk '{ print $3 }')" != 0 ] \
+   || [ -n "$(c find "$state" -prune \( -perm -020 -o -perm -002 \) -print)" ]; then
   echo "$state is not root's alone: nothing is fetched there" >&2
   exit 1
 fi
@@ -63,13 +79,14 @@ if [ ! -x /usr/bin/curl ]; then
   echo "curl is not installed, so nothing can be fetched: install curl, then run this again" >&2
   exit 1
 fi
-# `$1` into `$2`: over HTTPS alone, redirects too, within ten minutes, and never more than 512
-# bytes past `$3`, its size, whatever curl does. `--max-filesize` stops a body that says its
-# length, and, from curl 8.4.0, one that doesn't. The file size limit (`ulimit -f`, in 512-byte
-# blocks, the first past `$3` its last) stops any other, on every curl. (A pipe through `head`
-# would bound it too, but `sh` here is POSIX's, with no `pipefail`: curl's failure would be
-# lost, or read before it is known.) Every failure of curl's fails here; a body that ends short
-# of `$3`, or past it within that block, is `checked`'s to refuse.
+# `$1` into `$2`: over HTTPS alone, redirects too, within ten minutes, and never more than one
+# file-size block past `$3`, its size, whatever curl does. `--max-filesize` stops a body that
+# says its length, and, from curl 8.4.0, one that doesn't. The file size limit (`ulimit -f`, in
+# blocks the first past `$3` ends) stops any other, on every curl: a block is 512 bytes under
+# `sh`, as POSIX counts it, and 1024 in bash's own mode, should this be run by `bash`. (A pipe
+# through `head` would bound it too, but `sh` here is POSIX's, with no `pipefail`: curl's
+# failure would be lost, or read before it is known.) Every failure of curl's fails here; a
+# body that ends short of `$3`, or past it within that block, is `checked`'s to refuse.
 fetched() {
   if ! ( ulimit -f "$(($3 / 512 + 1))"
          c curl -fsSL --proto =https --proto-redir =https --max-time 600 --max-filesize "$3" \
@@ -80,11 +97,12 @@ fetched() {
 }
 # `$1`, `$4`: refused unless it is `$2` bytes, then unless its SHA-256 is `$3`.
 checked() {
-  if [ "$(c stat -c %s "$1")" != "$2" ]; then
+  if [ "$(c wc -c < "$1" | c tr -d ' ')" != "$2" ]; then
     echo "$4 is not the file release @VERSION@ names (its size differs)" >&2
     exit 1
   fi
-  if [ "$(c sha256sum "$1" | c cut -d ' ' -f 1)" != "$3" ]; then
+  # shellcheck disable=SC2086 # `$digest` is a command and its arguments
+  if [ "$(c $digest "$1" | c cut -d ' ' -f 1)" != "$3" ]; then
     echo "$4 is not the file release @VERSION@ names (its SHA-256 differs)" >&2
     exit 1
   fi

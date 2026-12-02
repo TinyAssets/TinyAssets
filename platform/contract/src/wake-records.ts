@@ -33,10 +33,11 @@
  * main agent reads the change itself, through its own grant.
  *
  * This module is the records and the callback checks alone, importing nothing but the
- * errors, the zone and the records' file, so the gateway applies the same checks where it
- * sends (`gateway/src/doorbell.ts`; its isolation guard walks the closure). What builds a
- * wake, and a subscription's id, is `wake-kinds.ts`.
+ * errors, the zone, the vocabulary of what a place can do and the records' file, so the
+ * gateway applies the same checks where it sends (`gateway/src/doorbell.ts`; its isolation
+ * guard walks the closure). What builds a wake, and a subscription's id, is `wake-kinds.ts`.
  */
+import { type Can, canList } from "./can.ts";
 import { keyed, whole } from "./checks.ts";
 import { ZONE } from "./identity.ts";
 import { Refusal } from "./refusal.ts";
@@ -80,6 +81,13 @@ export interface WakeKind {
   readonly agents: string;
   readonly delivery_method: string | null;
   readonly push: Push | null;
+  /**
+   * What the vendor's agent, as its push or its own pass wakes it, can do (`can.ts`), from its
+   * vendor's pages: what the place rule matches a run's `needs` against at that agent
+   * (`owner/src/runs.ts` `choose`). Without `tinyassets` it is never handed a run, which it
+   * reads and answers at the door.
+   */
+  readonly can: readonly Can[];
   readonly catch_up: string;
   readonly vendor_limits: readonly string[];
   readonly citations: readonly Citation[];
@@ -92,8 +100,8 @@ const HEADER = /^[A-Za-z0-9-]{1,64}$/;
 const HOST = /^[a-z0-9.-]{1,253}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const EVENT_NAME = /^[a-z][a-z0-9_.]{0,63}$/;
-const KEYS = Object.freeze(["agents", "catch_up", "citations", "delivery_method", "id", "push",
-                            "vendor", "vendor_limits"]);
+const KEYS = Object.freeze(["agents", "can", "catch_up", "citations", "delivery_method", "id",
+                            "push", "vendor", "vendor_limits"]);
 const PUSH_KEYS = Object.freeze(["auth", "body", "callback", "events", "headers",
                                  "max_body_bytes", "mechanism", "secret", "token_dead", "url"]);
 const EVENTS_KEYS = Object.freeze(["default_ttl_ms", "description", "name",
@@ -278,9 +286,13 @@ export function checkKinds(value: unknown): readonly WakeKind[] {
     if ((pushed === null) !== (method === null) || method === "pull") {
       throw new Error(`wake kinds: ${id} names a delivery method exactly when it pushes`);
     }
+    if (!canList(k["can"])) {
+      throw new Error(`wake kinds: ${id}.can is distinct kinds of what a place can do`);
+    }
     return Object.freeze({
       id, vendor: text(k["vendor"], `${id}.vendor`), agents: text(k["agents"], `${id}.agents`),
       delivery_method: method as string | null, push: pushed,
+      can: Object.freeze([...k["can"]]),
       catch_up: text(k["catch_up"], `${id}.catch_up`),
       vendor_limits: Object.freeze(strings(k["vendor_limits"], `${id}.vendor_limits`)),
       citations: Object.freeze(citations),
@@ -306,6 +318,21 @@ export function wakeKinds(): readonly WakeKind[] {
 /** The record for a delivery method; null for one no record pushes (`pull`, `a2a`). */
 export function kindFor(deliveryMethod: string): WakeKind | null {
   return wakeKinds().find((kind) => kind.delivery_method === deliveryMethod) ?? null;
+}
+
+/**
+ * What an agent registered with `deliveryMethod` can do: its pushing record's `can`; for a
+ * `pull` agent, whose vendor no record names, only what every record without a push can.
+ */
+export function canOf(deliveryMethod: string): readonly Can[] {
+  const kinds = wakeKinds();
+  const pushing = kinds.find((kind) => kind.delivery_method === deliveryMethod);
+  if (pushing !== undefined) {
+    return pushing.can;
+  }
+  const pulling = kinds.filter((kind) => kind.push === null);
+  return pulling.length === 0 ? []
+    : pulling[0]!.can.filter((can) => pulling.every((kind) => kind.can.includes(can)));
 }
 
 /** The record named `id`, which a stored callback names. */

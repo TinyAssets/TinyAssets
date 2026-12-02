@@ -20,7 +20,8 @@
  */
 import { isHookKind, type HookKind, TOOL_MATCHER } from "./acts.ts";
 import { RUN_CAPABILITIES, type RunCapability } from "./capabilities.ts";
-import { CAN, type Can, canList, DEFAULT_NEEDS } from "./placement.ts";
+import { CAN, type Can, canList } from "./can.ts";
+import { DEFAULT_NEEDS } from "./placement.ts";
 import { keyed, object, whole } from "./checks.ts";
 import { MODEL_ID } from "./model-record.ts";
 import { ABILITIES_DIR, AGENTS_DIR, SKILLS_DIR } from "./paths.ts";

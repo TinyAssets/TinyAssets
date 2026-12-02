@@ -76,7 +76,7 @@ export interface Release {
   readonly version: number;
   /** The release's own files, each fetched from beside `release.json` by its name. */
   readonly files: Readonly<Record<string, Asset>>;
-  /** Node's release, and each system's tarball (`process.arch`): its URL and SHA-256. */
+  /** Node's release, and each system's tarball (`nodeSystem`): its URL and SHA-256. */
   readonly node: { readonly version: string;
                    readonly tarballs: Readonly<Record<string, { readonly url: string;
                                                                readonly size: number;
@@ -154,12 +154,12 @@ export function verifiedRelease(json: Uint8Array, signature: string, key: KeyObj
       || node.tarballs === null || typeof node.tarballs !== "object") {
     wrong("node");
   }
-  for (const [arch, tarball] of Object.entries(node.tarballs)) {
+  for (const [system, tarball] of Object.entries(node.tarballs)) {
     if (tarball === null || typeof tarball !== "object" || typeof tarball.url !== "string"
         || !/^https:\/\//.test(tarball.url) || !Number.isSafeInteger(tarball.size)
         || tarball.size < 1 || typeof tarball.sha256 !== "string"
         || !HEX64.test(tarball.sha256)) {
-      wrong(`node tarball for ${arch}`);
+      wrong(`node tarball for ${system}`);
     }
   }
   if (release.next_key !== null) {
@@ -217,7 +217,7 @@ export function installedVersion(root: string): number | null {
  */
 export function stagingFolder(parent: string): string {
   mkdirSync(parent, { recursive: true, mode: 0o755 });
-  const unfit = unfitChain(parent, 0);
+  const unfit = unfitChain(parent);
   if (unfit !== null) {
     throw new Error(`the release is staged only where root alone writes: ${unfit}`);
   }

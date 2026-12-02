@@ -637,6 +637,13 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
     client_signins: { rows: G.maxOwnerClients * SIGNING_ENGINES, bytes: ROW + 64 + 64 + 1 + 16,
                       by: "maxOwnerClients times the engines whose records sign in, each its " +
                         "client and engine (visible ASCII)" },
+    // A run's offer (`runs.ts` `#offer`): one a run not settled, live or waiting, gone with
+    // its settle; its due and the mail its input was handed in.
+    run_offers: { rows: RUNS_CEILING + QUEUE_ROWS,
+                  bytes: ROW + RUN_ID_CHARS + NUMBER + MESSAGE_ID_CHARS,
+                  by: "one a run not settled (RUNS_CEILING live, QUEUE_ROWS waiting), each its " +
+                    "run, due and hand-off's mail",
+                  indexes: { run_offers_by_mail: key(MESSAGE_ID_CHARS, RUN_ID_CHARS) } },
     run_grants: { rows: RUNS_CEILING,
                   bytes: ROW + 4 * STAMP_CHARS + ORIGIN_CHARS + 512 + 128 + 64
                     + RUN_CONNECTORS_CHARS,

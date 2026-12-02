@@ -17,8 +17,9 @@ import { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
 import { createConnection, type Socket } from "node:net";
 
-import { HELPER_FINGERPRINT, type InstallState } from "../../contract/src/device.ts";
-import { HELPER_RUN, helperSocket } from "../helper/paths.ts";
+import { helperFingerprintFile, type InstallState } from "../../contract/src/device.ts";
+import { helperSocket } from "../helper/paths.ts";
+import { type InstallSystem, systemOf } from "../install/system.ts";
 
 import { keychain, Kept } from "./keychain.ts";
 import { Link, type LinkState } from "./link.ts";
@@ -168,12 +169,14 @@ const STATUS_MS = 2000;
 /** The helper's store: the app keeps nothing, and the helper holds the link. */
 export class HelperStore implements DeviceStore {
   readonly #socket: Socket;
+  readonly #system: InstallSystem;
   readonly #waiting = new Map<number, (answer: Record<string, unknown>) => void>();
   #next = 0;
   #said: Said | null = null;
 
-  private constructor(socket: Socket) {
+  private constructor(socket: Socket, system: InstallSystem) {
     this.#socket = socket;
+    this.#system = system;
     let buffered = "";
     socket.setEncoding("utf8");
     socket.on("data", (chunk: string) => {
@@ -188,12 +191,15 @@ export class HelperStore implements DeviceStore {
   }
 
   /**
-   * The helper serving this user, if one runs (`<run>/<uid>.sock`); its session opened, so it
-   * keeps the user's runner running while the app runs.
+   * The helper serving this user, if one runs (`<run>/<uid>.sock`, its system's); its session
+   * opened, so it keeps the user's runner running while the app runs.
    */
-  static async connect(run = HELPER_RUN, uid = process.getuid?.() ?? -1):
-      Promise<HelperStore | null> {
-    const path = helperSocket(run, uid);
+  static async connect(): Promise<HelperStore | null> {
+    const system = systemOf();
+    if (system === null) {
+      return null;
+    }
+    const path = helperSocket(system.run, process.getuid?.() ?? -1);
     if (!existsSync(path)) {
       return null;
     }
@@ -204,7 +210,7 @@ export class HelperStore implements DeviceStore {
     if (socket === null) {
       return null;
     }
-    const store = new HelperStore(socket);
+    const store = new HelperStore(socket, system);
     await store.#status();
     await store.ask("run");
     return store;
@@ -258,7 +264,7 @@ export class HelperStore implements DeviceStore {
 
   protectedKey(): ProtectedKey | null {
     return this.#said === null ? null
-      : { fingerprint: this.#said.fingerprint, file: HELPER_FINGERPRINT };
+      : { fingerprint: this.#said.fingerprint, file: helperFingerprintFile(this.#system.os)! };
   }
 
   async forget(): Promise<void> {

@@ -10,7 +10,7 @@
  * which the app's Chromium would apply (owed with the macOS slice, where the helper meets it
  * first).
  */
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { Socket } from "node:net";
 
 import { sha256Hex } from "../../contract/src/digest.ts";
@@ -23,16 +23,19 @@ import { type Down, KEY_STAND_IN, lines, relayedFetch, type Up } from "./relay.t
 declare const TA_HOOK_PROGRAM: string;
 
 /**
- * Whether `fd` closes at every exec, so no program this runner starts (an engine, the agent's
- * shell) holds it: Linux's `O_CLOEXEC`, read from the fd's own flags. The helper's spawn sets
- * no such flag and Node has no `fcntl`, so the runner checks it rather than trusts it.
+ * Whether no program this runner starts (an engine, the agent's shell) holds `fd`: asked of a
+ * program it starts, a shell, which finds `/dev/fd/<fd>` only while it holds that descriptor
+ * (Linux's `/proc/self/fd`, macOS's fdesc). The helper's spawn sets no close-on-exec flag and
+ * Node has no `fcntl`, so the runner checks it rather than trusts it.
+ *
+ * What it shows differs by system. On Linux, libuv's spawn passes on every descriptor that is
+ * not close-on-exec, so this reads `fd`'s own flag. On macOS, libuv spawns with
+ * `POSIX_SPAWN_CLOEXEC_DEFAULT`, so no child of a Node process, this one's or an engine's,
+ * inherits any descriptor it isn't handed, whatever `fd`'s flag: there the guarantee is that
+ * spawn default, and this shows it still holds.
  */
 function closesOnExec(fd: number): boolean {
-  if (process.platform !== "linux") {
-    return false;  // macOS's check is slice 2's (`device-root-install.md`)
-  }
-  const flags = /^flags:\s*([0-7]+)$/m.exec(readFileSync(`/proc/self/fdinfo/${fd}`, "utf8"))?.[1];
-  return flags !== undefined && (Number.parseInt(flags, 8) & 0o2000000) !== 0;
+  return spawnSync("/bin/sh", ["-c", `test ! -e /dev/fd/${fd}`], { stdio: "ignore" }).status === 0;
 }
 
 if (!closesOnExec(3)) {

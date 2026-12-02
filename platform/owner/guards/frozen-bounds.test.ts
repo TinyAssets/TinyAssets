@@ -113,8 +113,8 @@ const ID = (column: string) => (n: number) => `length(${column}) = ${n}`;
 const CAPTURE = /^CREATE TRIGGER \w+_logged_(?:insert|update|delete) /;
 const CAPTURE_UPDATE = /^CREATE TRIGGER \w+_logged_update /;
 /** The capture triggers the migrations make, and the updates among them. */
-const CAPTURES = 172;
-const UPDATES = 59;
+const CAPTURES = 174;
+const UPDATES = 60;
 /** The triggers that count a content's chunk list's rows from its size. */
 const CHUNK_LIST = new RegExp("^CREATE TRIGGER (?:file_contents_(?:added|removed)|" +
   "file_scope_contents_(?:added|removed)|file_content_chunks_planned) ");
@@ -164,13 +164,13 @@ export const SPELLED: Readonly<Record<string, readonly Place[]>> = Object.freeze
   RUN_ID_CHARS: [
     ...TABLE("egress_reservations", ID("run")), ...MADE("runs", 4, ID("id")),
     ...TABLE("run_inputs", ID("run")), ...TABLE("run_grants", ID("run")),
-    ...TABLE("conversations", ID("last_run")), ...TABLE("run_schedules", ID("last_run")),
+    ...TABLE("run_offers", ID("run")), ...TABLE("conversations", ID("last_run")), ...TABLE("run_schedules", ID("last_run")),
     ["ALTER TABLE action_requests ADD COLUMN run", 1, ID("run")],
   ],
   CONVERSATION_ID_CHARS: [...MADE("runs", 4, ID("conversation")), ...TABLE("conversations", ID("id")),
                           ...TABLE("socket_tickets", ID("conversation"))],
   SCHEDULE_ID_CHARS: TABLE("run_schedules", ID("id")),
-  MESSAGE_ID_CHARS: MADE("runs", 4, ID("mail")),
+  MESSAGE_ID_CHARS: [...MADE("runs", 4, ID("mail")), ...TABLE("run_offers", ID("handed"))],
   // Migrations 36, 38 and 40's tables alone hold a place (a rebuild names the table twice).
   PLACE_CHARS: [[/^CREATE TABLE runs \(.* place TEXT /, 3, (n) => `length(place) <= ${n} `],
                 [/^CREATE TABLE engine_signins \(.* place TEXT /, 1,
@@ -483,7 +483,7 @@ describe("the owner's frozen bounds", () => {
       }
     }
     // Every place of every bound, the products of two counted with each.
-    expect(places).toBe(757);
+    expect(places).toBe(767);
   });
 
   it("see a bound changed without its SQL, a place more or less, or a number left over", () => {

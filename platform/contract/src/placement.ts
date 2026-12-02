@@ -1,11 +1,13 @@
 /**
  * Where a run runs, as data (ADR-040 decisions 3 and 4): the kinds of place, the platform's
  * orders of them by the kind of work (`placement.json`), what each place TinyAssets runs
- * itself can do (`place-kinds.json`), and the vocabulary an agent's work `needs` from it.
+ * itself can do (`place-kinds.json`, in `can.ts`'s vocabulary), and what work needs when
+ * its agent's file names nothing.
  * The owner's own orders and each agent's places are the owner policy's `places` table
  * (`policy-document.ts`), held to the same check; the owner object's admission reads both
  * (`owner/src/runs.ts` `choose`).
  */
+import { CAN, type Can, canList } from "./can.ts";
 import { keyed } from "./checks.ts";
 import { Refusal } from "./refusal.ts";
 import type { PlacesPolicy } from "./policy-document.ts";
@@ -40,22 +42,8 @@ export function checkPlaces(value: unknown): void {
   }
 }
 
-/**
- * What a place can do, and what an agent's work needs of one (`agent.json` `needs`): it
- * reaches TinyAssets' door over MCP, runs a shell, works in a repository, browses, runs
- * long, and reaches the owner's own files and apps.
- */
-export const CAN = Object.freeze(["tinyassets", "shell", "repo", "browse", "long_runs",
-                                  "local"] as const);
-export type Can = (typeof CAN)[number];
 /** What work needs when its agent's file names nothing. */
 export const DEFAULT_NEEDS: readonly Can[] = Object.freeze(["tinyassets"]);
-
-/** Whether `value` is a list of distinct kinds of `CAN`. */
-export function canList(value: unknown): value is readonly Can[] {
-  return Array.isArray(value) && new Set(value).size === value.length
-    && value.every((can) => (CAN as readonly unknown[]).includes(can));
-}
 
 /** A list of `CAN`, distinct; `name` names it for the refusal. */
 function checkCan(value: unknown, name: string): readonly Can[] {
