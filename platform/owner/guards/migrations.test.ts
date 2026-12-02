@@ -7,7 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { describe, expect, it } from "vitest";
 
-import { exported, NOT_EXPORTED } from "../src/export";
+import { exported } from "../src/export";
 import type { Migration } from "../../contract/src/migrate";
 import { FORWARD, MIGRATIONS, unforwardable } from "../src/schema";
 import { holdLocks } from "../../ci/kit/locks";
@@ -149,11 +149,10 @@ function migrationObjects(migrations: readonly Migration[], forward: readonly (s
   const before = new DatabaseSync(":memory:");
   const after = new DatabaseSync(":memory:");
   const exportedTables = new Set(Object.keys(exported()));
-  const tables = [...exportedTables, ...Object.keys(NOT_EXPORTED)];
   const seenTables = new Set<string>();
   const catalog = (db: DatabaseSync) => new Map(db.prepare(
     "SELECT type, name, tbl_name, sql FROM sqlite_schema " +
-    "WHERE type IN ('table', 'trigger', 'index') AND sql IS NOT NULL",
+    "WHERE type IN ('table', 'trigger', 'index') AND name NOT GLOB 'sqlite_*' AND sql IS NOT NULL",
   ).all().map((row) => [`${row.type}:${row.name}`, {
     type: String(row.type), table: String(row.tbl_name).toLowerCase(), sql: String(row.sql),
   }] as const));
@@ -183,7 +182,17 @@ function migrationObjects(migrations: readonly Migration[], forward: readonly (s
           const old = catalog(before);
           after.exec(statement);
           const current = catalog(after);
-          const named = new Set(tables.filter((table) => new RegExp(`\\b${table}\\b`, "i").test(statement)));
+          const text = statement.toLowerCase();
+          const words = new Set(text.match(/[\w$\u0080-\uFFFF]+/g));
+          const tables = new Set(exportedTables);
+          for (const objects of [old, current]) {
+            for (const object of objects.values()) {
+              if (object.type === "table") tables.add(object.table);
+            }
+          }
+          const named = new Set([...tables].filter((table) => words.has(table) ||
+            ['"', "'", "`"].some((q) => text.includes(q + table.replaceAll(q, q + q) + q)) ||
+            text.includes("[" + table + "]")));
           const declarations = new Set<string>();
           const replaced = [...old].filter(([key, object]) => current.get(key)?.sql !== object.sql);
           // A first, empty exported table has no lines in an older generation. Only the
@@ -259,6 +268,22 @@ describe("every migration says how a generation from before it is brought forwar
       .toEqual(["migration 2 names or reaches file_chunks"]);
     expect(forwardChanges([[make], ["DROP TABLE object_owner"], [make]], ["reviewed", "reviewed", null]))
       .toContain("migration 3 names or reaches object_owner");
+  });
+
+  it("follows a historical writer that later migrations remove", () => {
+    const through25 = MIGRATIONS.slice(0, 25);
+    const reasons = FORWARD.slice(0, 25);
+    const count = ["UPDATE model_reservations SET cost = cost + 1"];
+    expect(forwardChanges([...through25, count], [...reasons, null]))
+      .toContain("migration 26 names or reaches model_spend");
+    expect(forwardChanges([...through25, ["SELECT 1"]], [...reasons, null])).toEqual([]);
+  });
+
+  it("recognizes a retired table with an escaped identifier", () => {
+    const base = ['CREATE TABLE "a""b.c" (k INTEGER)', "CREATE TABLE object_owner (owner TEXT)",
+      'CREATE TRIGGER capture_history AFTER DELETE ON "a""b.c" BEGIN DELETE FROM object_owner; END'];
+    expect(forwardChanges([base, ['DELETE FROM main."A""B.C"']], ["reviewed", null]))
+      .toContain("migration 2 names or reaches object_owner");
   });
 
   it("identifies both direct and indirect changes when only a trigger name is dropped", () => {
