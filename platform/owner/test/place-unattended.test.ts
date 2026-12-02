@@ -318,6 +318,51 @@ describe("the scheduled run and its hand-off are admitted together", () => {
     expect(JSON.parse(after.ledger_recipients![recipientKey]!)).toMatchObject({ unacked: 0 });
   });
 
+  it("backs up a refused waiting promotion and the later acknowledged handoff", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", MAIN);
+    const muse = await ownMuse(r);
+    await ownerPlaces(r.stub, r.bind(), places => ({ ...places, agents: { main: { places: ["device"] } } }));
+    const input = "brief after the computer returns";
+    const run = await scheduled(r, input);
+    expect(run.state).toBe("waiting");
+    await r.sql("CREATE TRIGGER interrupt_promotion BEFORE UPDATE OF state ON runs " +
+                "WHEN OLD.state = 'waiting' AND NEW.state = 'queued' BEGIN " +
+                "SELECT RAISE(ABORT, 'interrupted promotion'); END");
+    await ownerPlaces(r.stub, r.bind(), () => ({}));
+    await lanePass(r);
+    expect((await r.stub.mailboxRead(muse.client, { limit: 10 })).messages).toEqual([]);
+    const pending = replay((await generate(r.stub)).lines);
+    const [listed] = (await r.stub.runList(r.bind(), { limit: 1 })).runs;
+    expect(listed?.run_id).toBe(run.run_id);
+    const receipt = JSON.stringify([listed!.seq]);
+    const request = JSON.stringify([run.run_id]);
+    expect(JSON.parse(pending.runs![receipt]!)).toMatchObject({ id: run.run_id, state: "waiting" });
+    expect(JSON.parse(pending.run_inputs![request]!)).toMatchObject({ prompt: input });
+    expect(Object.values(pending.ledger_messages!).some(line => line.includes(run.run_id))).toBe(false);
+
+    await r.sql("DROP TRIGGER interrupt_promotion");
+    onTestFinished(() => { vi.useRealTimers(); });
+    later(LANE_RETRY_S + 1);
+    await lanePass(r);
+    const { messages } = await r.stub.mailboxRead(muse.client, { limit: 10 });
+    expect(messages).toHaveLength(1);
+    const mail = messages[0]!;
+    expect(mail.body).toContain(run.run_id);
+    expect(mail.body).toContain(input);
+    await r.stub.roomPost(muse.client, { room_id: mail.room_id, client_message_id: "brief-done",
+                                        body: "Brief finished.", parent_id: mail.message_id });
+    await r.stub.mailboxAck(muse.client, { through: mail.seq });
+    await lanePass(r);
+    const done = replay((await generate(r.stub)).lines);
+    expect(JSON.parse(done.runs![receipt]!)).toMatchObject({
+      id: run.run_id, state: "succeeded", result: "Brief finished.",
+    });
+    expect(done.run_inputs![request]).toBeUndefined();
+    expect(JSON.parse(done.ledger_recipients![JSON.stringify([mail.message_id, muse.agent])]!))
+      .toMatchObject({ unacked: 0 });
+  });
+
   it("retains the due input without a run or delivery if claiming the schedule fails", async () => {
     const r = await gated();
     await defineAgent(r.stub, r.bind(), "main", MAIN);
