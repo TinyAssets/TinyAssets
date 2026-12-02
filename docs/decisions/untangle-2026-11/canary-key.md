@@ -76,7 +76,8 @@ checks.
    reads the record fresh, and the list already holds the canary owners' ids, so no setting
    names one again and nobody stores anything. With several (the stage lists its two
    accounts), the canary mints for the first alone, by the list's order: the order mode
-   `control`'s `canary+=` added them in, which an edit keeps (`+=` appends, `-=` takes out).
+   `control`'s `canary+=` added them in, which an edit keeps (`+=` appends a new owner and
+   leaves a listed one where it is, `-=` takes one out).
    One owner a run, not each: the full run runs on the model source connected to that owner,
    and a second owner's would boot a second sandbox a day for nothing the first does not
    check. To make another listed owner the canary owner, the operator moves it first with mode
