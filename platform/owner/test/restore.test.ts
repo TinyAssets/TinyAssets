@@ -2112,3 +2112,63 @@ describe("a pinned undo when a migration interrupts the selected restore", () =>
       expect(await env.FILES.checkChunks(ns, key, [hash])).toEqual(["stored"]);
     });
 });
+
+describe("a repeated confirmed wipe while restoring a pinned generation", () => {
+  it.each(["healthy", "lost reply", "missing chunk", "missing chunk and pin read"] as const)(
+    "keeps or wipes the recorded restore after %s", async (outcome) => {
+      const o = await owner();
+      const op = platform(o.name);
+      const bytes = filled(INLINE_BYTES + 5000, 29);
+      const sha256 = sha256Hex(bytes);
+      await o.stub.fileWrite(o.bind(), {path: W + "/before.bin", expected_etag: null, content: bytes});
+      const selected = await generate(o.stub);
+      await o.stub.fileWrite(o.bind(), {path: W + "/later.txt", expected_etag: null, content: "undo"});
+      const [space] = await sqlIn(o.stub, "SELECT ns, data_key FROM file_space");
+      const ns = space!.ns as string;
+      const key = space!.data_key as string;
+      const hold = await pinnedTo(o.stub, o.name, selected.gen);
+      const confirm = hold.confirm!;
+      let stub = await wipedWith(o.stub, o.name, confirm);
+      await stub.restoreBegin(op, {namespace: ns, gen: selected.gen});
+      const files = gateFor(env.FILES_GATE, ns);
+      const {cut} = await heldAt(stub, o.name, files, "checkChunks");
+      const missing = outcome === "missing chunk" || outcome === "missing chunk and pin read";
+      try {
+        const cursor = () => sqlIn(stub, "SELECT step, at, after, failed FROM owner_restore");
+        const before = await cursor();
+        expect(await stub.restoreWipe(op, {confirm})).toMatchObject({step: "chunks", confirm: null});
+        expect(await cursor()).toEqual(before);
+        if (missing) await env.FILES.deleteChunks(ns, key, [sha256]);
+      } finally {
+        if (outcome === "lost reply") await files.lose("checkChunks");
+        else await files.release("checkChunks");
+        await cut;
+      }
+      if (outcome === "lost reply") {
+        expect(await stub.restoreWipe(op, {confirm})).toMatchObject({step: "chunks", confirm: null});
+      }
+      const terminal = (await stepped(stub, o.name)).at(-1);
+      if (!missing) {
+        expect(terminal).toMatchObject({step: "done", gen: selected.gen, state: "admitted"});
+        expect((await failure(() => stub.restoreWipe(op, {confirm}))).code).toBe("refused");
+        return;
+      }
+      expect(terminal).toMatchObject({step: "failed", failed: expect.stringContaining("missing")});
+      expect((await stub.restoreSource(op)).state).toBe("pending");
+      const undo = {namespace: ns, gen: hold.fresh!};
+      await env.FILES.putChunks(ns, key, [{sha256, bytes}]);
+      if (outcome === "missing chunk and pin read") {
+        expect(await stub.restorePin(op, undo)).toMatchObject({step: "failed", confirm});
+      }
+      stub = await wipedWith(stub, o.name, confirm);
+      expect((await stub.restoreSource(op)).restore?.step).toBe("wiped");
+      await stub.restoreBegin(op, undo);
+      expect((await stepped(stub, o.name)).at(-1)).toMatchObject({
+        step: "done", state: "admitted", gen: undo.gen,
+      });
+      const later = await stub.fileRead(o.bind(), {path: W + "/later.txt"});
+      expect(new TextDecoder().decode(later.inline!)).toBe("undo");
+      expect(await sqlIn(stub, "SELECT (SELECT count(*) FROM sandbox_leases) AS leases, " +
+        "(SELECT count(*) FROM run_grants) AS grants")).toEqual([{leases: 0, grants: 0}]);
+    });
+});
