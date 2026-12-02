@@ -1859,7 +1859,9 @@ describe("a restore's sweep of the chunks no row names", () => {
         sql.exec("INSERT INTO owner_restore (only, ns, gen, step, at, since) VALUES (1, ?, ?, " +
                    "?, 3, 5)", "a".repeat(32), "b".repeat(16), step);
         migrate(state.storage, MIGRATIONS.slice(0, 16));
-        return sql.exec("SELECT schema, source FROM owner_restore").one();
+        const atSixteen = sql.exec("SELECT schema, source FROM owner_restore").one();
+        migrate(state.storage, MIGRATIONS);
+        return atSixteen;
       });
       const under = step !== "pinned" && step !== "done";
       expect([step, mapped]).toEqual([step, { schema: under ? 15 : null, source: null }]);
