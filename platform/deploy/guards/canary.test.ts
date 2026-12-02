@@ -49,7 +49,8 @@ const NOW = new Date("2026-11-14T09:00:00Z");
 const ISSUER = "https://auth.test";
 const WORKOS_AUTHORIZE = "https://api.workos.com/user_management/authorize";
 /** The canary owner, the platform's Cloudflare account, and the operator's ring. */
-const OWNER = "user_canary";
+/** Shaped as WorkOS names an owner: `user_` and a ULID, its first ten characters its time. */
+const OWNER = "user_01JD5K2N8QW7Y3ZB6C4XHTMRVP";
 const ACCOUNT = "a".repeat(32);
 const RING_TEXT = keyring("k2", ["k1", "k2"]);
 const RING = parseRing(RING_TEXT)!;
@@ -400,8 +401,8 @@ describe("the platform canary", () => {
     const result = await canary(w, AUTO);
     expect(result.outcomes.find((each) => each.check === "the canary owner's key")).toMatchObject({
       state: "passed",
-      line: "minted for the control record's first canary owner through the operator " +
-            "channel, 2 an hour old retired" });
+      line: "minted for …ZB6C4XHTMRVP, the control record's first canary owner, through the " +
+            "operator channel, 2 an hour old retired" });
     expect(p.asked.map(({ op, owner, args }) => [op, owner, Object.keys(args).sort()]))
       .toEqual([["canary.key", OWNER, ["hash", "key_id"]]]);
     const [minted] = [...p.minted.keys()];
@@ -412,12 +413,21 @@ describe("the platform canary", () => {
     expect(w.keys.at(-1)).not.toBe(minted);
   });
 
-  it("mints for the first canary owner the control record names, by its order alone",
-     async () => {
-    const p = platform({ control: JSON.stringify({ ...DARK, outside: "on",
-                                                   canary: [OWNER, "user_second"] }) });
-    expect(exitOf(await canary(world(p), AUTO))).toBe(0);
-    expect(p.asked.map((each) => each.owner)).toEqual([OWNER]);
+  it("mints for the first canary owner the control record names, by its order alone, and " +
+     "names it apart from an account made in the same second", async () => {
+    // The same ULID timestamp, another random tail: two stage accounts made together.
+    const twin = `${OWNER.slice(0, -16)}A1B2C3D4E5F6G7H8`;
+    const line = async (canaries: string[]) => {
+      const p = platform({ control: JSON.stringify({ ...DARK, outside: "on",
+                                                     canary: canaries }) });
+      const result = await canary(world(p), AUTO);
+      expect([exitOf(result), p.asked.map((each) => each.owner)]).toEqual([0, [canaries[0]]]);
+      return result.outcomes.find((each) => each.check === "the canary owner's key")!.line;
+    };
+    const [first, second] = [await line([OWNER, twin]), await line([twin, OWNER])];
+    expect(first).not.toBe(second);
+    expect([first.includes(OWNER.slice(-12)), second.includes(twin.slice(-12))])
+      .toEqual([true, true]);
   });
 
   it("fails as unchecked (exit 7) with no canary owner named, no token, no ring, a refused " +

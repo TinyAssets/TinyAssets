@@ -163,6 +163,13 @@ export const INPUTS = Object.freeze({
   cloudflare: "CLOUDFLARE_API_TOKEN", operator: OPERATOR_KEYRING,
   e2b: "E2B_API_KEY", issuer: "OWNER_ISSUER", client: "WORKOS_CLIENT_ID", github: TOKEN });
 
+/**
+ * How much of the canary owner's id its line names, from its end: a WorkOS id is `user_` and a
+ * ULID, whose front is its timestamp, so accounts made the same day share their first
+ * characters; the ULID's random tail tells the listed owners apart.
+ */
+const OWNER_SHOWN = 12;
+
 /** The resource document `/mcp` names (RFC 9728's path form), on the doors' host. */
 const RESOURCE_DOCUMENT = `${ORIGIN}/.well-known/oauth-protected-resource${identity.mcp}`;
 /** The old stack's MCP door and its resource document: on the zone, until the cutover. */
@@ -549,8 +556,8 @@ async function keyedChecks(world: World, run: (checks: readonly Check[]) => Prom
     }
     const { key, retired } = await probeKey(world, platform, owner);
     minted.key = key;
-    return `minted for the control record's first canary owner through the operator channel, ${
-      retired} an hour old retired`;
+    return `minted for …${owner.slice(-OWNER_SHOWN)}, the control record's first canary ` +
+      `owner, through the operator channel, ${retired} an hour old retired`;
   })]);
   if (minted.key === undefined) {
     return [keyed];
