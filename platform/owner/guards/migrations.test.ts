@@ -97,17 +97,27 @@ const EXPORT_SHAPE = { schema: 35, sha256:
 
 /**
  * Prepare, without executing, every kind of row change. Updating all writable columns
- * includes UPDATE OF triggers. SQLite compiles the nested trigger programs too.
+ * includes UPDATE OF triggers. SQLite compiles nested triggers and foreign-key actions too.
  * OpenWrite names the b-tree in P2 and the DELETE truncate optimization (Clear) in P1.
  * An index's root belongs to its table, including the primary index of a WITHOUT ROWID table.
  */
-function triggerWrites(db: DatabaseSync, table: string): Set<string> {
+function tableWrites(db: DatabaseSync, table: string): Set<string> {
+  const info = db.prepare("SELECT wr FROM pragma_table_list WHERE schema = 'main' AND name = ? " +
+    "COLLATE NOCASE").get(table);
+  if (!info) return new Set();  // a create or drop names a table present on only one side
   const roots = new Map(db.prepare("SELECT rootpage, tbl_name FROM sqlite_schema WHERE rootpage > 0")
     .all().map((row) => [Number(row.rootpage), String(row.tbl_name).toLowerCase()]));
   const quote = (name: string) => '"' + name.replaceAll('"', '""') + '"';
   const name = quote(table);
-  const columns = db.prepare("SELECT name FROM pragma_table_xinfo(?) WHERE hidden = 0")
-    .all(table).map((column) => quote(String(column.name)));
+  const fields = db.prepare("SELECT name, hidden FROM pragma_table_xinfo(?)").all(table);
+  const writable = fields.filter((field) => field.hidden === 0).map((field) => String(field.name));
+  // SQLite matches UPDATE OF by spelling. An unshadowed rowid alias can fire a trigger
+  // that an update naming the INTEGER PRIMARY KEY column does not fire.
+  if (info.wr === 0) {
+    const declared = new Set(fields.map((field) => String(field.name).toLowerCase()));
+    writable.push(...["rowid", "_rowid_", "oid"].filter((alias) => !declared.has(alias)));
+  }
+  const columns = writable.map(quote);
   const changes = [
     "INSERT INTO " + name + " DEFAULT VALUES",
     "UPDATE " + name + " SET " + columns.map((column) => column + " = " + column).join(", "),
@@ -178,10 +188,7 @@ function migrationObjects(migrations: readonly Migration[], forward: readonly (s
           for (const table of named) {
             reached.add(table);
             for (const db of [before, after]) {
-              if (db.prepare("SELECT 1 FROM sqlite_schema WHERE type='trigger' AND tbl_name=? COLLATE NOCASE")
-                .get(table)) {
-                for (const target of triggerWrites(db, table)) reached.add(target);
-              }
+              for (const target of tableWrites(db, table)) reached.add(target);
             }
           }
           before.exec(statement);
@@ -246,6 +253,40 @@ describe("every migration says how a generation from before it is brought forwar
     expect(changes("UPDATE log_capture SET gen = gen")).toEqual([]);
     expect(changes("UPDATE OR IGNORE object_owner SET owner = upper(owner)"))
       .toContain("migration 2 names or reaches object_owner");
+  });
+
+  it.each(["rowid", "_rowid_", "oid"])(
+    "follows a write through an UPDATE OF %s trigger on an internal table", (key) => {
+      const trigger = `CREATE TRIGGER capture_key AFTER UPDATE OF ${key} ON log_capture ` +
+        "BEGIN UPDATE object_owner SET owner = upper(owner); END";
+      const base = [...MIGRATIONS[0]!, trigger];
+      for (const sql of [`UPDATE log_capture SET ${key} = ${key}`, "DROP TRIGGER capture_key"]) {
+        expect(forwardChanges([base, [sql]], [FORWARD[0]!, null]))
+          .toContain("migration 2 names or reaches object_owner");
+      }
+    });
+
+  it("follows a foreign-key cascade to an exported table without a named trigger", () => {
+    const migration = (action: string) => [
+      "CREATE TABLE log_capture (gen INTEGER PRIMARY KEY)",
+      "CREATE TABLE object_owner (owner INTEGER REFERENCES log_capture(gen) ON DELETE " + action + ")",
+    ];
+    const remove = ["DELETE FROM log_capture"];
+    expect(forwardChanges([migration("CASCADE"), remove], ["reviewed", null]))
+      .toContain("migration 2 names or reaches object_owner");
+    expect(forwardChanges([migration("NO ACTION"), remove], ["reviewed", null])).toEqual([]);
+  });
+
+  it("only updates writable names on a WITHOUT ROWID table or one with a generated rowid alias", () => {
+    const reaches = (definition: string) => forwardChanges([
+      [definition, "CREATE TABLE object_owner (owner TEXT)",
+       "CREATE TRIGGER capture_change AFTER UPDATE OF gen ON log_capture BEGIN " +
+       "DELETE FROM object_owner; END"], ["UPDATE log_capture SET gen = gen"],
+    ], ["reviewed", null]);
+    for (const definition of ["CREATE TABLE log_capture (gen INTEGER PRIMARY KEY) WITHOUT ROWID",
+      "CREATE TABLE log_capture (gen INTEGER PRIMARY KEY, ROWID INTEGER AS (gen + 1))"]) {
+      expect(reaches(definition)).toContain("migration 2 names or reaches object_owner");
+    }
   });
 
   it("follows a nested insert and delete through a dropped trigger", () => {
