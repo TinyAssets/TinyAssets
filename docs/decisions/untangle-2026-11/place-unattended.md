@@ -137,3 +137,9 @@ answered.
 6. https://developers.openai.com/plugins/build/mcp-events (read 2026-12-01)
 7. https://docs.x.ai/grok-bot/skills-routines-and-automations (read 2026-12-01)
 8. https://docs.x.ai/grok-bot/computer-and-apps (read 2026-12-01)
+
+## A handoff across loss of its Owner
+
+On main `4e6d1ac7`, a generation omits `run_offers`. A restore experiment supplied a fresh unissued row reference solely to get past the live receipt constraint. Three local Worker cases made a real scheduled handoff to a synthetic pull agent. The handoff was unread, read or acknowledged at backup. All three retained the message's client ID and its recipient's state, read time and acknowledgment through restore. An hour beyond the original deadline the offer was absent and the receipt still said running. An owner Stop set the cancellation flag. The next hour's lane pass still left all three running.
+
+The durable mail shows what had happened by the generation's cutoff. The expiry and Stop paths use the omitted offer to find that mail, and the lost-run heartbeat scan excludes a main place. Reconcile those paths with the decision for outcomes unknown after the cutoff before treating a restored handoff as work to place again. The row-reference experiment is local. The original paired-device restore regression is staged at `c37e304b`.
