@@ -20,6 +20,10 @@
  *   grant holds everywhere, so it registers none: a mailbox is its own ask, the card the key
  *   files (`agent_register`), as for an MCP client's full grant. A key's agent goes with its
  *   key's revoke (`grants.ts`).
+ * - **The platform canary's keys** (`probeKeyMint`, `grants.ts`): a full key the platform
+ *   mints for a canary owner through the operator channel, named `PROBE_KEY_NAME`, which the
+ *   owner's own mint refuses, and retired by a later one once `PROBE_KEY_S` old
+ *   (`contract/src/limits.ts`).
  * - **Use**: every call an API key makes marks its row's `last_used_at`, at most once a
  *   `USE_INTERVAL_S`, so a key's use is a read most calls (as a grant's `last_seen`).
  * - **Revoke** follows the grant: a revoke, or a set to `revoked`, marks the row in the
@@ -34,7 +38,7 @@ import { Refusal } from "../../contract/src/refusal";
 import type { OwnerStorage } from "./gate";
 import { codePoints } from "../../contract/src/text";
 import { centerOf, type Scope } from "./authority";
-import { type Call, type LiveSession, type ObjectReads, proven } from "./door";
+import { type Call, type LiveSession, type ObjectReads, type PlatformLine, widened } from "./door";
 import { apiKeyOrigin } from "../../contract/src/binding";
 import { clock } from "./clock";
 
@@ -42,6 +46,9 @@ import { clock } from "./clock";
 const USE_INTERVAL_S = 60;
 
 export const TOO_MANY_KEYS = "too many live API keys; revoke one first";
+
+/** The name of the platform canary's keys, theirs alone. */
+export const PROBE_KEY_NAME = "TinyAssets platform canary";
 
 const KEY_ID = HEX16;
 
@@ -65,6 +72,9 @@ export function keyName(value: unknown): string {
   const name = typeof value === "string" ? value.trim() : "";
   if (!name || codePoints(name) > KEY_NAME_MAX) {
     throw new Refusal("invalid", `key name required (at most ${KEY_NAME_MAX} characters)`);
+  }
+  if (name === PROBE_KEY_NAME) {
+    throw new Refusal("invalid", `${PROBE_KEY_NAME} names the platform's own keys`);
   }
   return name;
 }
@@ -94,12 +104,13 @@ export class Keys {
   }
 
   /**
-   * Inside the mint's unit, in the owner's session: refused past the count, then the row,
-   * `client` its grant's (the key's own origin, `ledger.ts`'s `apiKeyOrigin`). Its grant is
-   * the caller's.
+   * Inside the mint's unit, in the owner's session or the platform's canary key's: refused past
+   * the count, then the row, `client` its grant's (the key's own origin, `ledger.ts`'s
+   * `apiKeyOrigin`). Its grant is the caller's.
    */
-  add(session: LiveSession, id: string, client: string, name: string, now: number): ApiKey {
-    proven(session, "session");
+  add(minter: LiveSession | PlatformLine, id: string, client: string, name: string,
+      now: number): ApiKey {
+    widened(minter);
     const sql = this.#storage.sql;
     const live = sql.exec<{ n: number }>(
       "SELECT COUNT(*) AS n FROM owner_keys WHERE revoked_at IS NULL").one().n;
@@ -112,6 +123,28 @@ export class Keys {
     sql.exec("INSERT INTO owner_keys (key_id, client, name, created_at) VALUES (?, ?, ?, ?)",
              id, client, name, now);
     return { key_id: id, name, created_at: now, last_used_at: null, revoked_at: null };
+  }
+
+  /** Key `id`'s row, or null. */
+  row(id: string): ApiKey | null {
+    const row = this.#storage.sql.exec<ApiKey & Record<string, SqlStorageValue>>(
+      "SELECT key_id, name, created_at, last_used_at, revoked_at FROM owner_keys " +
+        "WHERE key_id = ?", id).toArray()[0];
+    return row === undefined ? null : { ...row };
+  }
+
+  /** The clients of the live canary keys minted at or before `at`. */
+  probes(at: number): string[] {
+    return this.#storage.sql.exec<{ client: string }>(
+      "SELECT client FROM owner_keys WHERE name = ? AND revoked_at IS NULL AND created_at <= ?",
+      PROBE_KEY_NAME, at).toArray().map((row) => row.client);
+  }
+
+  /** The canary keys but `id` revoked at or after `at`: those a canary key minted at `at` retired. */
+  retired(at: number, id: string): string[] {
+    return this.#storage.sql.exec<{ key_id: string }>(
+      "SELECT key_id FROM owner_keys WHERE name = ? AND revoked_at >= ? AND key_id != ? " +
+        "ORDER BY key_id", PROBE_KEY_NAME, at, id).toArray().map((row) => row.key_id);
   }
 
   /** A call by key `id`: its last use, at most once a `USE_INTERVAL_S`. */

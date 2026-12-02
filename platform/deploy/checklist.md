@@ -70,10 +70,10 @@ What the kit reads, all from the store, never a host:
   `wrangler.jsonc`), the shared apps' signing secrets (`platform/doors/shared-apps.json`),
   the canary clock's three (`platform/contract/canary.json`: `PLATFORM_CANARY_TOKEN` and
   the pager's `PUSHOVER_USER_KEY` and `PUSHOVER_APP_TOKEN`, each set on the doors only when
-  given) and H2's probe keys (`deploy/h2-probes.ts`). `TA_PROBE_KEY` is also the platform
-  canary's key (`deploy/canary.ts`), and the apply job's own `GITHUB_TOKEN` (`actions:
-  read`) is what the canary reads the off-account copy's nights with. The workflow's guard
-  holds its apply job to that list.
+  given) and H2's probe keys (`deploy/h2-probes.ts`); the platform canary mints its own key
+  (`deploy/canary.ts`), and the apply job's own
+  `GITHUB_TOKEN` (`actions: read`) is what the canary reads the off-account copy's nights
+  with. The workflow's guard holds its apply job to that list.
 - The `production` secret `CLOUDFLARE_API_TOKEN`. The account is the doors' zone's, read from
   the zone (`Cloudflare.zone`), so no account id is stored.
 - The repository variables `OWNER_ISSUER` and `WORKOS_CLIENT_ID`.
@@ -405,19 +405,24 @@ It never counts as "absent".
     off-account copy**: read with the job's own token, a night of `offsite-copy.yml` must
     have passed inside two and a half days once the copy is configured (exit 15, enough alone to page). While the
     newest night found no setting stored, it waits and says "not configured". Then, with
-    `TA_PROBE_KEY`, the canary owner's API key: the handle set (one read-only `GET
+    a key of the canary owner's it mints for itself: the handle set (one read-only `GET
     /api/tools/<name>` a name: each doors tool `405`, each old-only handle `404`), a file
     written, read and removed in the owner's workspace, and **the full run**: one short turn
     of the owner's main agent on the model source connected to it, once a day (its record is
     `/workspace/canary-full-run.json`; a failed day stays red until a full run passes;
     dispatch with `full` to run it now). It boots one sandbox a day.
 
-    The keyed checks wait, key or none, only while the control record admits no owner (the
-    dark record's `ordinary: "canary"` with `canary: []`, or `ordinary: "none"`): no canary
-    owner can sign in or pass the gate then. The kit reads the record after every mode it
-    runs the canary for and says so (`--closed`); the workflow holds no token to read it, so
-    its runs always need the key. Otherwise, without `TA_PROBE_KEY` it fails (exit 7), since
-    an unchecked check is not a pass. A closed gate (`503`) is named too. The handle set
+    **The canary's key: no person mints it, nothing stores it.** Each run, the canary (the
+    workflow's and the kit's after each mode alike) reads the control record with the
+    deploy kit's `CLOUDFLARE_API_TOKEN`, makes a key, and asks the doors `canary.key` through
+    the operator channel (`OPERATOR_KEYRING`) for the first owner the record's `canary` list
+    names (the order `canary+=` added them in), with the key's id and its secret's hash alone.
+    The doors mint it only for an owner the record names in `canary`, and retire that owner's canary keys an hour old; the secret lives in the
+    run's memory alone (`docs/decisions/untangle-2026-11/canary-key.md`). The keyed checks
+    wait, minting nothing, only while the control record admits no owner (the dark record's
+    `ordinary: "canary"` with `canary: []`, or `ordinary: "none"`): no canary owner can sign
+    in or pass the gate then. Otherwise a key it cannot mint fails (exit 7), since an
+    unchecked check is not a pass. A closed gate (`503`) is named too. The handle set
     assumes the canary owner keeps the default policy (every tool, and code mode on): a narrowed one reads as drift.
   - **Its clock and alarm.** The doors' Cron Trigger dispatches the workflow every ten
     minutes with `PLATFORM_CANARY_TOKEN`; without the token it dispatches nothing. A failed
@@ -432,7 +437,7 @@ It never counts as "absent".
     1. **The `routes` run's own canary** (`--side doors`): the doors answer `/mcp` and its
        document, and the old stack doesn't. It says the keyed checks wait: the dark control
        record admits no one, so no canary owner exists yet. Every mode's canary says the same
-       until step 3, and from step 3 each needs `TA_PROBE_KEY`.
+       until step 3, and from step 3 each mints its key for the record's canary owner.
     2. **Disable the old pager:** `gh workflow disable uptime-canary.yml` (the manifest's
        `routes` phase). Its old-stack probes would page on every run against the doors.
     3. **Open the control record for the canary owner, both gates:** `outside: "on"`,
@@ -441,14 +446,12 @@ It never counts as "absent".
        the keyed checks get a `503`. With `ordinary` still `canary`, this admits no one but
        the canary owner, inside or out.
        - Read the canary owner's WorkOS user id (`user_…`) from WorkOS before its first
-         sign-in. The doors name an owner by that id as it stands.
+         sign-in. The doors name an owner by that id as it stands. List it first in
+         `canary`: the canary mints its key for the first owner listed.
        - Its first sign-in is then admitted automatically: the gate admits the listed id,
          and the doors admit a new owner at sign-up.
-    4. **Create the canary owner** (tester B, signing in through the doors), then mint its
-       API key in the owner app (API keys, a name alone: the key does what a connected app
-       may, so it writes, reads and removes the owner's files and runs its main agent) and
-       store it as the `production` secret `TA_PROBE_KEY`.
-       H2's probes use it too. In the same owner app, connect the free-tier model key
+    4. **Create the canary owner** (tester B, signing in through the doors). Mint it no
+       key: the canary mints its own each run. In the owner app, connect the free-tier model key
        (for example a Google AI Studio key) as the owner's model source: the full run runs
        on it. The key goes into the app's connect form alone, never a GitHub secret: only
        the owner's own session can connect a source (`doors/src/connect.ts`).
@@ -495,10 +498,10 @@ It never counts as "absent".
   4. **Open the gate to the stage accounts alone** with mode `control`: their two WorkOS
      user ids (`user_…`) as `canary`, `outside` on, `ordinary` still `canary`. A sign-in by
      any other id is refused at the gate, with no owner made.
-  5. **Each account signs in and mints one API key** (as after `routes` above, step 4); store
-     the probe keys (`TA_PROBE_KEY` and the rest) and run the platform's canary keyed. A key
-     minted with scopes before its agent was made at its mint (`scoped-key-agent.md`) is
-     refused as no registered agent: turn it off and mint another.
+  5. **Each account signs in.** Run the platform's canary: it mints its own key for the
+     first account step 4 listed. H2's probes
+     alone still take keys the accounts mint in the owner app (`TA_PROBE_KEY` and the rest,
+     `deploy/h2-probes.ts`).
   6. **The end:** each stage account's own erasure in the owner app, then `handback` of the
      stage's route record, the one the next `routes` plan or a refused handback names. It
      deletes the stage host's routes and DNS record, detaches the

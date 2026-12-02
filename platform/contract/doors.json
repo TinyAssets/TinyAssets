@@ -877,6 +877,20 @@
       "answer": { "required": { "keys": { "type": "array" } }, "optional": {} }
     },
     {
+      "door": "probeKeyMint", "class": "admission", "capability": null,
+      "args": {
+        "refused": "invalid policy request", "required": { "key_id": { "type": "string" } },
+        "optional": {}
+      },
+      "answer": {
+        "required": {
+          "key_id": { "type": "string" }, "created_at": { "type": "integer" },
+          "retired": { "type": "array" }
+        },
+        "optional": {}
+      }
+    },
+    {
       "door": "devicePair", "class": "work", "capability": null,
       "args": {
         "refused": "invalid device request",

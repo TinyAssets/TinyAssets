@@ -1852,7 +1852,7 @@ describe("a routes run", () => {
                      "cf PUT /zones/z/workers/routes/r1", "cf POST /zones/z/workers/routes",
                      "cf DELETE /zones/z/workers/routes/r4", "wrangler triggers deploy",
                      "e2b PATCH /events/webhooks/w1 {\"enabled\":true}", "log Run ",
-                     "node canary.ts --side doors --closed"]);
+                     "node canary.ts --side doors"]);
     // The routes are read once, before any change; the doors' last version is deployed before
     // a route moves; the hook is enabled only after the last route and the custom domain.
     expect(w.events.filter((event) => event === "cf GET /zones/z/workers/routes")).toHaveLength(1);
@@ -1892,7 +1892,7 @@ describe("a routes run", () => {
     expect(after.lastIndexOf(asked)).toBeLessThan(after.indexOf(
       "e2b PATCH /events/webhooks/w1 {\"enabled\":true}"));
     expect(after.lastIndexOf(asked)).toBeLessThan(after.indexOf(
-      "node canary.ts --side doors --closed"));
+      "node canary.ts --side doors"));
     expect(work.plan).toContain(`https://${EGRESS_HOST}/ answers with the egress door's refusal`);
   });
 
@@ -3034,32 +3034,30 @@ describe("the rollout record and mode rollback", () => {
     expect(serving(w)).toEqual(ran);
   });
 
-  it("has its canary's keyed checks wait only while the control record admits no owner, as " +
-     "after every mode (rollback run 45071780667 judged it apart from routes)", async () => {
+  it("runs the canary after every mode with its side alone: the canary reads the control " +
+     "record itself (rollback run 45071780667 judged it apart from routes)", async () => {
     const canaries = (w: ReturnType<typeof world>) =>
       w.events.filter((event) => event.startsWith("node canary.ts"));
     const admitting = JSON.stringify({ ...DARK, outside: "on", canary: ["user_canary"] });
-    for (const [record, closed] of [[JSON.stringify(DARK), " --closed"], [admitting, ""]]) {
+    // Whatever the record holds, closed, admitting or read part by part, the kit passes the
+    // canary its side alone: the canary's own tests hold how it reads each.
+    for (const record of [JSON.stringify(DARK), admitting]) {
       const w = world({ held: true });
-      w.kv.set(`${CONTROL_NS}/${CONTROL_KEY}`, record!);
+      w.kv.set(`${CONTROL_NS}/${CONTROL_KEY}`, record);
       await runMode(w, "dark", ["--yes"], RUN);
       await runMode(w, "rollback", ["--yes", "--record", "7001"], RUN);
       const routed = world({ held: true });
-      routed.kv.set(`${CONTROL_NS}/${CONTROL_KEY}`, record!);
+      routed.kv.set(`${CONTROL_NS}/${CONTROL_KEY}`, record);
       await runMode(routed, "routes", ["--yes"]);
       expect([...canaries(w), ...canaries(routed)]).toEqual([
-        `node canary.ts${closed}`, `node canary.ts${closed}`,
-        `node canary.ts --side doors${closed}`]);
+        "node canary.ts", "node canary.ts", "node canary.ts --side doors"]);
     }
-    // A record no reader takes whole has its gates read as every reader reads them: the dark
-    // record's beside a typo in its tiers admits no owner. A text that is no record, or none,
-    // is not known to admit no owner: the key is owed.
     const w = world({ held: true });
     await runMode(w, "dark", ["--yes"], RUN);
     w.events.splice(0);
     w.kv.set(`${CONTROL_NS}/${CONTROL_KEY}`, JSON.stringify({ ...DARK, tiers: { free: 5 } }));
     await runMode(w, "rollback", ["--yes", "--record", "7001"], RUN);
-    expect(canaries(w)).toEqual(["node canary.ts --closed"]);
+    expect(canaries(w)).toEqual(["node canary.ts"]);
     for (const record of ["off\n", undefined]) {
       w.events.splice(0);
       if (record === undefined) {
@@ -3072,13 +3070,13 @@ describe("the rollout record and mode rollback", () => {
     }
   });
 
-  it("reads the control record a first dark run writes back until KV answers it, so its " +
-     "canary reads it closed", async () => {
+  it("reads the control record a first dark run writes back until KV answers it, before its " +
+     "canary reads it", async () => {
     const w = world();
     lagging(w, 2);
     await runMode(w, "dark", ["--yes"]);
     expect(w.events.filter((event) => /^(sleep|node canary.ts)/.test(event))).toEqual(
-      ["sleep 5000", "sleep 5000", "node canary.ts --closed"]);
+      ["sleep 5000", "sleep 5000", "node canary.ts"]);
   });
 
   it("plans with the token alone and changes nothing without --yes", async () => {

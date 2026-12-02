@@ -26,12 +26,14 @@ import {
   type Refused, signOperator,
 } from "../../contract/src/operator-message";
 import { Refusal } from "../../contract/src/refusal";
+import { newKey } from "../../contract/src/api-key";
+import { PROBE_KEY_S } from "../../contract/src/limits";
 import { now } from "../src/config";
 import { putKey, putOwner, readKey, readOwner } from "../src/directory";
 import type { DoorsEnv } from "../src/env";
 import {
-  admissionOf, appCallback, appPost, deliver, doorsEnv, held, OPEN, refuseOnce,
-  serveFirstPartyDocument, setControl, signInApp,
+  admissionOf, appCallback, appPost, call, deliver, doorsEnv, DARK, held, OPEN, refuseOnce,
+  serveFirstPartyDocument, setControl, signInApp, url,
 } from "./support";
 
 const RING = parseRing(doorsEnv.OPERATOR_KEYRING)!;
@@ -426,6 +428,80 @@ describe("a key rotation's owner.rewrap and owner.reseal, on a real owner object
         "an operator message is out of shape; dropped"]);
       expect(await doorsCalled(owner)).toEqual([]);
     });
+});
+
+describe("the platform canary's key, canary.key, on a real owner object", () => {
+  afterEach(async () => {
+    await setControl(OPEN);
+  });
+
+  /** One `/api` call with `key`: its status. */
+  const tool = async (key: string, name: string, body: unknown) => (await call(new Request(
+    url(`/api/tools/${name}`), { method: "POST", body: JSON.stringify(body), headers: {
+      Authorization: `Bearer ${key}`, "Content-Type": "application/json" } }))).status;
+
+  /** A canary owner, signed up and named by the control record. */
+  const canaryOwner = async () => {
+    const restore = serveFirstPartyDocument();
+    await setControl(OPEN);
+    const owner = fresh();
+    try {
+      await signInApp({ owner });
+    } finally {
+      restore();
+    }
+    await setControl({ ...OPEN, canary: [owner] });
+    return owner;
+  };
+
+  it("mints a key the doors open for a canary owner, from its id and hash alone: neither the " +
+     "message, its acceptance nor its answer holds the secret", async () => {
+    const owner = await canaryOwner();
+    const minted = newKey();
+    const message = await sign(owner, "canary.key", { key_id: minted.keyId, hash: minted.hash });
+    expect(await deliver(message)).toEqual({ acked: 1, retried: 0 });
+    const kept = await held(message.ask);
+    expect(operatorAnswer(kept.answer, message)).toMatchObject({
+      result: { key_id: minted.keyId, created_at: expect.any(Number), retired: 0 } });
+    expect(JSON.stringify(kept)).not.toContain(minted.secret);
+    expect(await readKey(doorsEnv, minted.keyId)).toMatchObject({ o: owner, h: minted.hash });
+    expect(await tool(minted.key, "file_write", { path: "/workspace/canary-beat.txt",
+                                                  expected_etag: "", content: "beat" }))
+      .toBe(200);
+  });
+
+  it.each([
+    ["an owner the record names no canary owner", OPEN, (minted: ReturnType<typeof newKey>) =>
+      minted.hash, { code: "refused", message: "the platform mints a key only for an owner " +
+                                               "the control record names a canary owner" }],
+    ["a record that admits no owner", DARK, (minted: ReturnType<typeof newKey>) => minted.hash,
+     { code: "refused" }],
+    ["a hash that is no SHA-256", null, () => "h".repeat(64), { code: "invalid" }],
+  ] as const)("refuses %s, writing no key", async (_what, record, hash, refusal) => {
+    const owner = await canaryOwner();
+    if (record !== null) {
+      await setControl(record);
+    }
+    const minted = newKey();
+    expect(refusedOf(await asked(owner, "canary.key", { key_id: minted.keyId,
+                                                        hash: hash(minted) })))
+      .toMatchObject(refusal);
+    expect(await readKey(doorsEnv, minted.keyId)).toBeNull();
+    expect(await tool(minted.key, "agents_list", {})).toBe(401);
+  });
+
+  it("deletes the entries of the keys the mint retired, an hour old", async () => {
+    const owner = await canaryOwner();
+    const old = "0123456789abcdef";
+    await putKey(doorsEnv, old, { o: owner, h: "h".repeat(64), c: now() - PROBE_KEY_S });
+    const minted = newKey();
+    await env.OWNER_GATE.arm({ method: "probeKeyMint", name: owner, answer: {
+      key_id: minted.keyId, created_at: now(), retired: [old] } });
+    expect(await asked(owner, "canary.key", { key_id: minted.keyId, hash: minted.hash }))
+      .toMatchObject({ result: { key_id: minted.keyId, retired: 1 } });
+    expect(await readKey(doorsEnv, old)).toBeNull();
+    expect(await readKey(doorsEnv, minted.keyId)).toMatchObject({ o: owner, h: minted.hash });
+  });
 });
 
 describe("the operator's restore ops, on a real owner object", () => {
