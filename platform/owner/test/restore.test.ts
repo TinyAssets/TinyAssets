@@ -2149,6 +2149,58 @@ describe("recovery after a failed pin undo", () => {
 });
 
 describe("a pinned undo when a migration interrupts the selected restore", () => {
+  it("names the swept undo chunk for copy-back after the undo loads its file rows", async () => {
+    const o = await owner();
+    const op = platform(o.name);
+    await o.stub.fileWrite(o.bind(), { path: W + "/before.txt", content: "at cutoff",
+                                       expected_etag: null });
+    const selected = await generate(o.stub);
+    const bytes = filled(INLINE_BYTES + 9408, 37);
+    const path = W + "/later.bin";
+    await o.stub.fileWrite(o.bind(), { path, content: bytes, expected_etag: null });
+    const [space] = await sqlIn(o.stub, "SELECT ns FROM file_space");
+    const ns = space!.ns as string;
+    const [name] = await bucketNames(o.stub, [sha256Hex(bytes)]);
+    const key = objectPrefix(ns) + "c/" + name;
+    const copy = await env.BLOBS.get(key);
+    expect(copy).not.toBeNull();
+    const encrypted = await copy!.arrayBuffer();
+    const hold = await pinnedTo(o.stub, o.name, selected.gen);
+    expect((await namedAll(o.stub, o.name)).chunks).toContain(name);
+    let stub = await wipedWith(o.stub, o.name, hold.confirm!);
+    await stub.restoreBegin(op, { namespace: ns, gen: selected.gen });
+    const files = gateFor(env.FILES_GATE, ns);
+    const { cut } = await heldAt(stub, o.name, files, "rootNamespace");
+    try {
+      expect(await env.BLOBS.head(key)).toBeNull();
+      expect((await namedAll(stub, o.name)).chunks).not.toContain(name);
+      await reset(stub);
+    } finally {
+      await files.release("rootNamespace");
+      await cut;
+    }
+    stub = env.OWNER.getByName(o.name);
+    await sqlIn(stub, "UPDATE owner_restore SET schema = ?", MIGRATIONS.length - 1);
+    expect(await stub.restoreStep(op)).toMatchObject({ step: "failed", failed: LANDED });
+    const undo = { namespace: ns, gen: hold.fresh! };
+    stub = await wipedWith(stub, o.name, hold.confirm!);
+    await stub.restoreBegin(op, undo);
+    expect((await stepped(stub, o.name)).at(-1)).toMatchObject({
+      step: "failed", failed: expect.stringContaining("missing"),
+    });
+    expect((await namedAll(stub, o.name)).chunks).toContain(name);
+    await env.BLOBS.put(key, encrypted, { customMetadata: copy!.customMetadata });
+    expect((await namedAll(stub, o.name)).chunks).toContain(name);
+    expect(await stub.restoreStep(op)).toMatchObject({ step: "failed" });
+    stub = await wipedWith(stub, o.name, hold.confirm!);
+    await stub.restoreBegin(op, undo);
+    expect((await stepped(stub, o.name)).at(-1)).toMatchObject({ step: "done", state: "admitted" });
+    const file = await stub.fileRead(o.bind(), { path });
+    const read = await stub.fileReadChunks(o.bind(), { path, version: file.entry.version,
+                                                       first: 0, count: 1 });
+    expect(read.chunks).toEqual([bytes]);
+  });
+
   it.each(["index", "clear"] as const)("recovers the later file after interruption at %s",
     async (point) => {
       const o = await owner();
