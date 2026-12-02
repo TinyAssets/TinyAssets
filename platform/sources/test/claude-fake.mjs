@@ -8,11 +8,12 @@
 // subagent type), `skill`, or a queue of calls (`calls`).
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+
+import { temporaryFolder } from "./temporary.mjs";
 
 export const RECORD = join(dirname(fileURLToPath(import.meta.url)), "..", "records",
                            "claude-code.json");
@@ -27,9 +28,12 @@ function lockfiled(name, entry, bytes) {
   }
 }
 
-/** The record's pinned CLI for this system, fetched from npm into a folder of its own. */
+/**
+ * The record's pinned CLI for this system, fetched from npm into a folder of its own, removed
+ * when the process ends (`temporaryFolder`), or by the caller's `removeTemporaryFolders`.
+ */
 export function pinned() {
-  const dir = mkdtempSync(join(tmpdir(), "ta-policy-cli-"));
+  const dir = temporaryFolder("ta-policy-cli-");
   const name = `${cli.install.package}-${process.platform}-${process.arch}@${cli.install.version}`;
   const packed = spawnSync("npm", ["pack", name, "--silent", "--pack-destination", dir],
                            { encoding: "utf8" });
