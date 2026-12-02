@@ -56,7 +56,11 @@ one still unread by then is offered on, whatever the reason.
    to the owner's agent; the runs lane reads it before it would start a run (`#deliver`): it
    settles the run `succeeded` with the reply as its result, and the run's answer is posted as
    any run's (the mail's sender, or the owner's room for a schedule). A reply to a hand-off is
-   never a new run's input, whether or not its run still stands.
+   never a new run's input, whatever its run's state: it is taken, and it settles the run only
+   while the run is live and handed to that sender, so a reply after a Stop, a second reply, or
+   a reply to a withdrawn hand-off settles nothing (after review 6142286084). A hand-off is
+   known by its client message id (`hand-off:<run>`, the owner's agent's own), or, once acked
+   and archived, by its live run's offer.
 5. **`due`** is a schedule's (`due_s`, seconds after each fire, or after a launch now; an
    optional `run_graph` argument), kept for its run in `run_offers`. A run with a due takes
    the `unattended_due` order; once past its due, no main place is offered it. **Every
@@ -72,8 +76,9 @@ one still unread by then is offered on, whatever the reason.
    stays where it is.
    **An agent that leaves hand-offs unread is skipped** (the founder, 2026-12-01): one with
    `HANDOFF_MISSES` (3) hand-offs withdrawn unread since it last read any mail
-   (`ledger.ts` `misses`, read from its recipient rows) is no place until it reads its mail
-   again, so a vendor that cannot reach the door adds the window to at most three runs.
+   (`ledger.ts` `misses`: withdrawals newer than its newest read, by time) is no place until
+   it reads its mail again; a `held_cap` row, mail its own wake cap held back, is unread too,
+   so a capped agent's hand-off is withdrawn at its due, and a Stop withdraws it, so a vendor that cannot reach the door adds the window to at most three runs.
    What makes a vendor's own agent a place rings a run held for one (migration 43's
    triggers): an outside agent registered, enabled, disabled or moved; a subscription to ring
    it; its client's grant made or changed in mode or agent; and its reading mail.
@@ -110,8 +115,10 @@ answered.
 - [ ] A hand-off whose input is longer than one inline body (`PLACE_BYTES`) places its body in
   R2 as a reply does; until then such a run goes to the next place (`untangle/place-handoff-body`).
 - [ ] A delivery read but not answered at its due settles `unknown`, the owner deciding, and a
-  run whose hand-off was acked with no reply settles; a reply that comes after its run settled
-  is kept as mail and starts a run of its own (`untangle/place-handoff-unknown`).
+  run whose hand-off was acked with no reply settles (`untangle/place-handoff-unknown`).
+- [ ] A reply to a hand-off that was acked and moved to the archive, and whose run has settled,
+  is known as a hand-off's reply: the lane reads its parent from the archive as a door does
+  (`untangle/place-handoff-unknown`).
 - [ ] A hand-off window per kind of main place, if pull agents' passes prove longer than
   `HANDOFF_S` (`untangle/place-handoff-window`, after the live checks above).
 - [ ] Mail carries a `due` as schedules do (`untangle/place-mail-due`).

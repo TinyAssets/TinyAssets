@@ -2529,7 +2529,8 @@ export class Ledger {
     const state = this.#sql.exec<{ state: string }>(
       "SELECT state FROM ledger_recipients WHERE message_id = ? AND agent_id = ?", messageId,
       agentId).toArray()[0]?.state;
-    const unread = state === undefined || state === "queued" || state === "woken";
+    // Unread: queued, rung (`woken`), or held back by the agent's own wake cap (`held_cap`).
+    const unread = state === undefined || ["queued", "woken", "held_cap"].includes(state);
     if (state !== undefined && unread) {
       this.#restate("UPDATE ledger_recipients SET state = 'failed', unacked = 0, changed_at = " +
                       "?, failed_reason = ? WHERE message_id = ? AND agent_id = ?", now,
@@ -2540,13 +2541,24 @@ export class Ledger {
 
   /**
    * How many of the hand-offs to the outside agent `agentId` were withdrawn unread (`withdraw`)
-   * since it last read any of its mail. A read.
+   * since it last read any of its mail, by when each was withdrawn and when it last read. A
+   * read.
    */
   misses(agentId: string): number {
     return this.#sql.exec<{ n: number }>(
       "SELECT COUNT(*) AS n FROM ledger_recipients WHERE agent_id = ? AND failed_reason = ? " +
-        "AND seq > coalesce((SELECT MAX(seq) FROM ledger_recipients WHERE agent_id = ? AND " +
-        "read_at IS NOT NULL), 0)", agentId, DUE_PASSED, agentId).one().n;
+        "AND changed_at > coalesce((SELECT MAX(read_at) FROM ledger_recipients WHERE " +
+        "agent_id = ?), 0)", agentId, DUE_PASSED, agentId).one().n;
+  }
+
+  /**
+   * The client message id `messageId` was posted under by `senderId`, while it is hot; null
+   * for another sender's, or one no longer held. A read.
+   */
+  postedAs(messageId: string, senderId: string): string | null {
+    return this.#sql.exec<{ client_message_id: string }>(
+      "SELECT client_message_id FROM ledger_messages WHERE message_id = ? AND sender_id = ?",
+      messageId, senderId).toArray()[0]?.client_message_id ?? null;
   }
 
   /** In a unit: mail whose run has to wait for the inputs' queue, held until it has room. */

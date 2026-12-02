@@ -379,6 +379,18 @@ function ownLease(place: string | null): boolean {
   return atDevice(place) || mainOf(place) !== null;
 }
 
+/** The client message id a run's hand-off is posted under: the run's answer takes its id. */
+export function handOffId(run: string): string {
+  return `${HAND_OFF}${run}`;
+}
+
+/** The run whose hand-off a client message id names (`handOffId`), or null for any other. */
+export function handedRun(clientMessageId: string | null): string | null {
+  return clientMessageId?.startsWith(HAND_OFF) === true
+    ? clientMessageId.slice(HAND_OFF.length) : null;
+}
+const HAND_OFF = "hand-off:";
+
 /**
  * The mail a run's input is handed to a vendor's own agent in (ADR-040 decision 3): the run
  * named, how it is answered, and the input. One inline body (`PLACE_BYTES`), so a longer
@@ -1425,32 +1437,45 @@ export class Runs {
   }
 
   /**
-   * The live run whose input was handed in the mail `parent` to the vendor's own agent
-   * `sender`: the run a reply of that agent's to it answers. Null for any other mail. A read.
+   * The run not settled whose input was handed in the mail `mail` (its offer's), or null. A
+   * read: a hand-off acked and archived before its reply is no longer read hot.
    */
-  handedBy(parent: string, sender: string): string | null {
-    return this.#sql.exec<{ run: string }>(
-      "SELECT o.run FROM run_offers o JOIN runs r ON r.id = o.run WHERE o.handed = ? AND " +
-        `r.place = ? AND r.${LIVE}`, parent, `${MAIN_PLACE}${sender}`).toArray()[0]?.run ?? null;
+  handedIn(mail: string): string | null {
+    return this.#sql.exec<{ run: string }>("SELECT run FROM run_offers WHERE handed = ?", mail)
+      .toArray()[0]?.run ?? null;
   }
 
   /**
-   * The answer a handed run's reply `result` would post (`#answerOf`), or null: a read, so a
-   * long one is placed in R2 first (ADR-035), as a runner's end is.
+   * `runId` while it is live and its input handed in the mail `parent` to the vendor's own
+   * agent `sender`: the run that agent's reply to that mail answers. A read.
    */
-  replyAnswer(runId: string, result: string): MailAnswer | null {
-    const row = this.#run(runId);
+  #handedTo(runId: string, parent: string, sender: string): RunRow | undefined {
+    return this.#sql.exec<RunRow>(
+      "SELECT r.* FROM runs r JOIN run_offers o ON o.run = r.id WHERE r.id = ? AND " +
+        `o.handed = ? AND r.place = ? AND r.${LIVE}`, runId, parent, `${MAIN_PLACE}${sender}`)
+      .toArray()[0];
+  }
+
+  /**
+   * The answer a reply `result` to `runId`'s hand-off `parent` from `sender` would post
+   * (`#answerOf`), or null: none while the run is not live and handed to that sender. A read,
+   * so a long one is placed in R2 first (ADR-035), as a runner's end is.
+   */
+  replyAnswer(runId: string, parent: string, sender: string, result: string):
+      MailAnswer | null {
+    const row = this.#handedTo(runId, parent, sender);
     return row === undefined ? null : this.#answerOf(row, false, cut(result, RESULT_BYTES).text);
   }
 
   /**
-   * In a unit: a handed run (`handedBy`) answered by its vendor's own agent's reply (ADR-040
-   * decision 3): `result` its result, posted as any run's answer is, and the run settled
-   * `succeeded`. False when it no longer stands live.
+   * In a unit: a reply `result` from the vendor's own agent `sender` to `runId`'s hand-off
+   * `parent` (ADR-040 decision 3): while the run is live and handed to that agent, its result,
+   * posted as any run's answer is, and the run settled `succeeded`. False otherwise: a reply
+   * to a hand-off after its run settled, was offered on or was stopped settles nothing.
    */
-  replied(runId: string, result: string, now: number): boolean {
-    const row = this.#sql.exec<RunRow>(`SELECT * FROM runs WHERE id = ? AND ${LIVE}`, runId)
-      .toArray()[0];
+  replied(runId: string, parent: string, sender: string, result: string, now: number):
+      boolean {
+    const row = this.#handedTo(runId, parent, sender);
     if (row === undefined) {
       return false;
     }

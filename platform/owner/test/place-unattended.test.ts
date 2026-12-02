@@ -6,14 +6,16 @@
  * that leaves hand-offs unread skipped until it reads its mail; and a schedule whose run
  * waits for its one place firing no second run.
  */
+import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 
+import { TIERS, writeControl } from "../../ci/fixtures";
 import { nativeId } from "../../contract/src/binding";
 import type { Binding } from "../../contract/src/binding";
 import { DUE_PASSED } from "../src/ledger";
 import { HANDOFF_MISSES, type RunReceipt } from "../src/runs";
 import { gated, type Gated } from "./gateway-support";
-import { dm, MCP, MUSE, signedIn } from "./ledger-support";
+import { dm, MCP, MUSE, signedIn, subscription } from "./ledger-support";
 import { ALL_SCOPES, defineAgent, OPEN_RECORD, ownerPlaces } from "./runs-support";
 import { drainDue } from "./support";
 
@@ -22,9 +24,10 @@ const MAIN = Object.freeze({ engine: "claude-code", scopes: ALL_SCOPES });
 
 /**
  * The owner's Muse: admitted, its grant full (so it is the owner's `main`, as a grant is until
- * the owner names another), and registered as a pull agent. Its binding, and its agent id.
+ * the owner names another), and registered as a pull agent, or by `method`. Its binding, and
+ * its agent id.
  */
-async function ownMuse(r: Gated): Promise<{ client: Binding; agent: string }> {
+async function ownMuse(r: Gated, method = "pull"): Promise<{ client: Binding; agent: string }> {
   const admitted = r.bind({ origin: MUSE, source: MCP, authenticated_at: signedIn() });
   await r.stub.outsideAgents(admitted);
   const { revision } = (await r.stub.grantList(r.bind())).clients
@@ -32,7 +35,7 @@ async function ownMuse(r: Gated): Promise<{ client: Binding; agent: string }> {
   await r.stub.grantSet(r.session(), { client: MUSE.client, source: "mcp", mode: "full",
                                        scopes: [], expected_revision: revision, name: "Muse" });
   const { card_id, digest } = await r.stub.registerPropose(admitted, {
-    command_center_id: "alpha", display_name: "Muse", delivery_method: "pull",
+    command_center_id: "alpha", display_name: "Muse", delivery_method: method,
     recipe_id: null });
   const agent = await r.stub.registerAgent(r.session(), { card_id, digest });
   return { client: r.bind({ origin: MUSE, source: MCP, authenticated_at: signedIn(),
@@ -104,6 +107,13 @@ describe("a run handed to the owner's own AI app's agent", () => {
       .map((message) => [message.room_id, message.body]))
       .toEqual([[dm(nativeId("main")), "Brief: nothing due today."]]);
     expect((await r.stub.runList(r.bind(), {})).runs).toHaveLength(1);
+    // A second reply to the same hand-off is taken, and neither runs nor changes the run.
+    await r.stub.roomPost(muse.client, { room_id: handed!.room_id, client_message_id: "done-2",
+                                         body: "Brief, again.", parent_id: handed!.message_id });
+    await lanePass(r);
+    expect(await status(r, run)).toMatchObject({ state: "succeeded",
+                                                 result: "Brief: nothing due today." });
+    expect((await r.stub.runList(r.bind(), {})).runs).toHaveLength(1);
   });
 
   it("is withdrawn still unread at its due and offered on; an agent that leaves hand-offs " +
@@ -147,6 +157,49 @@ describe("a run handed to the owner's own AI app's agent", () => {
     await r.stub.agentCancel(r.bind(), { run_id: run.run_id });
     expect(await status(r, run)).toMatchObject({ state: "failed", code: "cancelled" });
     expect((await r.stub.mailboxRead(muse.client, { limit: 10 })).messages).toEqual([]);
+  });
+
+  it("read, then stopped, is settled unknown, and a reply after the Stop runs nothing",
+     async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", MAIN);
+    const muse = await ownMuse(r);
+    const run = await scheduled(r, "never mind");
+    const [handed] = (await r.stub.mailboxRead(muse.client, { limit: 10 })).messages;
+    await r.stub.agentCancel(r.bind(), { run_id: run.run_id });
+    expect(await status(r, run)).toMatchObject({ state: "unknown", code: "cancelled" });
+    await r.stub.roomPost(muse.client, { room_id: handed!.room_id, client_message_id: "late",
+                                         body: "Done anyway.", parent_id: handed!.message_id });
+    await lanePass(r);
+    expect(await status(r, run)).toMatchObject({ state: "unknown", result: null });
+    expect((await r.stub.runList(r.bind(), {})).runs).toHaveLength(1);
+  });
+
+  it("held back by its agent's own wake cap is unread: withdrawn at its due, and offered on",
+     async () => {
+    const r = await gated();
+    await writeControl(env.CONTROL, { outside: "on", ordinary: "canary", canary: [r.name],
+                                      inbound: false, tiers: TIERS });
+    await defineAgent(r.stub, r.bind(), "main", MAIN);
+    const muse = await ownMuse(r, "mcp_event");
+    await r.stub.wakeSubscribe(muse.client, subscription("alpha", { client: MUSE.client }));
+    const { generation } = await r.stub.policyRead(r.bind());
+    await r.stub.policyWakeLimits(r.session(), { agent_id: muse.agent, max_wakes_per_hour: 1,
+                                                 batch_window_s: 0,
+                                                 expected_generation: generation });
+    const first = await scheduled(r, "first");
+    expect(first.place).toBe(`main:${muse.agent}`);
+    await drainDue(r.stub);  // its wake spends the hour's one
+    const second = await scheduled(r, "second");
+    expect(second.place).toBe(`main:${muse.agent}`);
+    await drainDue(r.stub);
+    const handOff = (run: RunReceipt) => r.sql(
+      "SELECT r.state, r.failed_reason FROM ledger_recipients r JOIN ledger_messages m ON " +
+        "m.message_id = r.message_id WHERE m.client_message_id = ?", `hand-off:${run.run_id}`);
+    expect(await handOff(second)).toEqual([{ state: "held_cap", failed_reason: null }]);
+    await dueNow(r, second);
+    expect(await handOff(second)).toEqual([{ state: "failed", failed_reason: DUE_PASSED }]);
+    expect((await status(r, second)).place).toBe("sandbox");
   });
 
   it("is never made for attended work by a pull-only agent", async () => {

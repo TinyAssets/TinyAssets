@@ -69,8 +69,8 @@ import type { DeviceLink } from "./devices";
 import { canOf, kindFor } from "../../contract/src/wake-records";
 import { LINK_VERSION } from "../../contract/src/device";
 import {
-  type Ask, deviceOf, type DevicePlace, type LiveLease, type MailAnswer, type MainPlace,
-  mailConversation, NO_SCHEDULE,
+  type Ask, deviceOf, type DevicePlace, handedRun, handOffId, type LiveLease, type MailAnswer,
+  type MainPlace, mailConversation, NO_SCHEDULE,
   type OpenedTokens, type RunHost, type RunReceipt, RUN_REFUSED, Runs, scheduleAuthority,
   type SpendCaps,
 } from "./runs";
@@ -214,7 +214,7 @@ export interface LauncherNeeds extends Pick<DoorUnits, "door" | "sync">,
     actsAs(client: string): string | null;
   };
   readonly ledger: Pick<Ledger, "agents" | "answer" | "callbacks" | "hold" | "mailDue" | "mailFor"
-    | "misses" | "nextMail" | "post" | "release" | "roomOf" | "settled" | "taken"
+    | "misses" | "nextMail" | "post" | "postedAs" | "release" | "roomOf" | "settled" | "taken"
     | "undeliverable" | "withdraw">;
   readonly notices: Pick<Notices, "add" | "once" | "refused" | "state">;
   readonly policy: {
@@ -394,9 +394,8 @@ export class Launcher implements RunHost {
   }
 
   handOff(run: string, agent: string, main: string, body: string, now: number): string {
-    // Its own client message id: the run's answer is posted under the run's id alone.
     return this.#o.ledger.post({ native: agent }, this.#o.ledger.roomOf(nativeId(agent), main),
-                               `hand-off:${run}`, body, null, now).message_id;
+                               handOffId(run), body, null, now).message_id;
   }
 
   withdraw(mail: string, main: string, now: number): boolean {
@@ -1086,10 +1085,13 @@ export class Launcher implements RunHost {
       : { client: authority.client, generation: authority.generation,
           authenticated_at: authority.authenticated_at, universe: authority.universe,
           agent: mail.agent };
-    const handed = mail.parent === null || mail.body === null ? null
-      : await this.#o.door(() => this.runs.handedBy(mail.parent!, mail.sender_id));
+    // A reply to a hand-off (the owner's agent's own mail under `handOffId`) is never a
+    // run's input, whatever its run's state.
+    const handed = mail.parent === null ? null : await this.#o.door(() =>
+      handedRun(this.#o.ledger.postedAs(mail.parent!, mail.agent_id))
+        ?? this.runs.handedIn(mail.parent!));
     if (handed !== null) {
-      await this.#replied(mail, handed, mail.body!);
+      await this.#replied(mail, handed);
       return;
     }
     try {
@@ -1130,13 +1132,15 @@ export class Launcher implements RunHost {
   }
 
   /**
-   * A vendor's own agent's reply to the hand-off of its run `run` (ADR-040 decision 3): the
-   * run's result, its answer posted as any run's is (a long one placed in R2 first, ADR-035),
-   * the run settled, and the reply taken, so it never starts a run of its own.
+   * A reply to the hand-off of the run `run` (ADR-040 decision 3): taken, so it never starts
+   * a run of its own; and while that run is live and handed to the reply's sender, the run's
+   * result, its answer posted as any run's is (a long one placed in R2 first, ADR-035), and
+   * the run settled.
    */
-  async #replied(mail: Delivery, run: string, result: string): Promise<void> {
-    const placing = await this.#o.door(() => {
-      const answer = this.runs.replyAnswer(run, result);
+  async #replied(mail: Delivery, run: string): Promise<void> {
+    const result = mail.body;
+    const placing = result === null ? null : await this.#o.door(() => {
+      const answer = this.runs.replyAnswer(run, mail.parent!, mail.sender_id, result);
       return answer === null || utf8Bytes(answer.result) <= PLACE_BYTES ? null
         : this.beginReply(answer);
     });
@@ -1145,7 +1149,10 @@ export class Launcher implements RunHost {
       await this.#o.door(() => {
         this.#o.ledger.taken(mail.message_id, mail.agent_id, clock());
         this.#o.ledger.settled(mail.message_id, mail.agent);
-        this.withReply(placed, () => this.runs.replied(run, result, clock()));
+        if (result !== null) {
+          this.withReply(placed, () =>
+            this.runs.replied(run, mail.parent!, mail.sender_id, result, clock()));
+        }
       });
     } finally {
       await this.#o.bodies.release(placed);
