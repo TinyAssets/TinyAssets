@@ -9,11 +9,11 @@
  * not yet acknowledged. It is the `manifest` lane of the object's one schedule
  * (`schedule.ts`): no platform cron looks at every owner.
  *
- * - **Only on change.** Every write unit of the object but a quiet one (this lane's own, an
+ * - **Reuse.** Every write unit of the object but a quiet one (this lane's own, an
  *   export's bookkeeping, a session's renewal: `gate.ts`) marks each generation with no
  *   change yet changed (`mark`, `changed_at`): a generation begun since has none, and no
- *   begin clears a mark, so a given-up one leaves the newest marked. With the newest unmarked,
- *   the lane has no job: an idle owner's object is never woken for it.
+ *   begin clears a mark, so a given-up one leaves the newest marked. An unchanged generation can serve again
+ *   while the current schema can restore it.
  * - **When.** Nightly, from its day's start in UTC plus the owner's own offset in the night
  *   (`MANIFEST_SPREAD_S`), the first the night after the object first serves its owner; or
  *   at once, when an export asks and none is running or reusable. One a pass did not finish
@@ -385,9 +385,10 @@ export class Backups {
       "SELECT began_at FROM owner_backup_state").one().began_at;
   }
 
-  /** Whether the owner changed since the newest finished generation began. */
-  #changed(done: readonly GenerationRow[]): boolean {
-    return done.at(-1)?.changed_at != null;
+  /** The newest finished generation while it still describes this owner on a schema we can read. */
+  #reusable(done: readonly GenerationRow[]): GenerationRow | undefined {
+    const newest = done.at(-1);
+    return newest?.changed_at === null && unforwardable(newest.schema) === null ? newest : undefined;
   }
 
   #rows(): GenerationRow[] {
@@ -502,7 +503,7 @@ export class Backups {
     const began = this.#began();
     const day = [done.at(-1)?.day ?? manifestDay(now), began === null ? "" : manifestDay(began)]
       .sort().at(-1)!;
-    const nightly = done.length > 0 && !this.#changed(done) ? null
+    const nightly = this.#reusable(done) !== undefined ? null
       : Math.max(now, dayStart(day) + DAY_S + spread(this.#parts.owner()));
     const { sweep, sweep_retry: sweepRetry } = this.#sweepState();
     const swept = sweep > 0 ? sweepRetry ?? now : null;
@@ -512,8 +513,7 @@ export class Backups {
   }
 
   /**
-   * In a quiet unit: the generation an export at `now` reads: the one running; else the
-   * newest finished, while nothing changed since it began; else a new one begun now.
+   * The generation for a newly opened export. Existing readers keep their named generation.
    */
   forExport(now: number): string {
     const rows = this.#rows();
@@ -522,7 +522,7 @@ export class Backups {
       return writing.gen;
     }
     const done = rows.filter((row) => row.state === "done");
-    return done.length > 0 && !this.#changed(done) ? done.at(-1)!.gen : this.#open(now);
+    return this.#reusable(done)?.gen ?? this.#open(now);
   }
 
   /**
@@ -618,7 +618,7 @@ export class Backups {
       let writing = this.#rows().find((row) => row.state === "writing");
       const done = this.#rows().filter((row) => row.state === "done");
       if (writing === undefined && due !== null && now >= due
-          && (done.length === 0 || this.#changed(done))) {
+          && this.#reusable(done) === undefined) {
         const gen = await this.#write(() => this.#open(now));
         writing = this.#rows().find((row) => row.gen === gen);
       }
