@@ -1579,7 +1579,7 @@ export class Runs {
     // The places of its order its name may use, or the one the owner moved it to (a device
     // and a vendor's own agent take only the owner's own authority), each a place of that kind
     // that can do what its work needs.
-    const kinds = (moved?.place == null
+    const kinds = (moved === null || moved.place === null
       ? orderFor(policy, agent, unattended ? "unattended" : "attended")
       : [moved.place].filter((kind) => mayUse(policy, agent, kind)))
       .filter((kind) => !client || kind === "sandbox");
