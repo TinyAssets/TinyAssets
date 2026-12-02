@@ -663,13 +663,16 @@ describe("an open export", () => {
 });
 
 describe("the nightly manifest", () => {
+  const lastBlockedSchema = () =>
+    MIGRATIONS.findLastIndex((_, index) => unforwardable(index + 1) !== null) + 1;
+
   it("writes a new generation when the previous schema can no longer be restored, " +
      "and lets a reader finish its original export", async () => {
     const o = await owner();
     const first = await exportFrom(o, null);
     const original = first.lines[0]!["gen"] as string;
     const remaining = await exportFrom(o, first.cursors[0]!, first.exportId);
-    const blocked = MIGRATIONS.findLastIndex((_, index) => unforwardable(index + 1) !== null) + 1;
+    const blocked = lastBlockedSchema();
     expect(blocked).toBeGreaterThan(0);
     // Only the recorded writer version changes. There is no owner edit to request another copy.
     await sqlIn(o.stub, "UPDATE owner_backups SET schema = ? WHERE gen = ?", blocked, original);
@@ -684,6 +687,37 @@ describe("the nightly manifest", () => {
     const stillOpen = await exportFrom(o, first.cursors[0]!, first.exportId);
     expect(stillOpen.lines).toEqual(remaining.lines);
     expect(stillOpen.lines.at(-1)).toMatchObject({ t: "end" });
+  });
+
+  it("keeps a second cleanup request from starting an upgraded owner's nightly early", async () => {
+    const o = await owner();
+    const old = await exportFrom(o, null);
+    const original = old.lines[0]!["gen"] as string;
+    const now = clock();
+    const seen = await runInDurableObject(o.stub, async (_instance: OwnerDO, state) => {
+      const sql = state.storage.sql;
+      // Model a completed generation across the same incompatible upgrade as the export case.
+      sql.exec("UPDATE owner_backups SET schema = ? WHERE gen = ?", lastBlockedSchema(), original);
+      let parts = 0;
+      const { backups } = storesOn(state, through({
+        sweepManifests: async (...args) => {
+          // Another cleanup becomes due before this page returns.
+          sql.exec("UPDATE owner_backup_state SET sweep = sweep + 1");
+          return env.FILES.sweepManifests(...args);
+        },
+        putManifestPart: (...args) => {
+          parts++;
+          return env.FILES.putManifestPart(...args);
+        },
+      }));
+      expect(backups.next(now)).toBeGreaterThan(now);
+      sql.exec("UPDATE owner_backup_state SET sweep = 1");
+      await backups.run(now, now + 60);
+      return { parts, writing: backups.writing(), finished: backups.manifests().map(row => row.gen),
+               owed: sql.exec<{ sweep: number }>("SELECT sweep FROM owner_backup_state").one().sweep };
+    });
+    expect(seen.owed).toBeGreaterThan(0);
+    expect(seen).toMatchObject({ parts: 0, writing: null, finished: [original] });
   });
 
   it("is written by the owner's own schedule, under its key, and the older one let go",
