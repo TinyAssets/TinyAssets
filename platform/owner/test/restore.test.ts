@@ -1076,7 +1076,9 @@ describe("a namespace of the owner its object does not adopt (restoreHold)", () 
     const selected = { namespace: ns, gen: gen.gen };
     let stub = await lose(o);
     await stub.admissionSet(op, { admit: true });
-    await stub.fileWrite(o.bind(), { path: W + "/newer.txt", expected_etag: null, content: "undo" });
+    const bytes = filled(INLINE_BYTES + 9408, 37);
+    const path = W + "/newer.bin";
+    const written = await stub.fileWrite(o.bind(), { path, expected_etag: null, content: bytes });
     const [space] = await sqlIn(stub, "SELECT ns FROM file_space");
     const own = space!.ns as string;
     let hold = await stub.restorePin(op, selected);
@@ -1106,6 +1108,11 @@ describe("a namespace of the owner its object does not adopt (restoreHold)", () 
     expect(await holdsOf(own)).toEqual([`${objectPrefix(own)}h/${ns}`]);
     expect((await stepped(stub, o.name)).at(-1)).toMatchObject({ step: "done", state: "admitted" });
     expect(await holdsOf(ns)).toEqual([]);
+    const file = await stub.fileRead(o.bind(), { path });
+    expect(file.entry.etag).toBe(written.entry.etag);
+    const read = await stub.fileReadChunks(o.bind(), { path, version: file.entry.version,
+                                                     first: 0, count: 1 });
+    expect(read.chunks).toEqual([bytes]);
   });
 
   it("is held by the live owner's own, made for it, so the owner's erasure marks and deletes " +
