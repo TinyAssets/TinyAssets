@@ -36,6 +36,23 @@ export const OWNER_ENTRY = "o:";
  */
 export const AUTHORITY = /^(?:owner|[0-9a-f]{64})$/;
 
+/**
+ * The client message id a run's hand-off to a vendor's own agent is posted under
+ * (`owner/src/runs.ts`, ADR-040 decision 3): the run's answer takes the run's id alone. Only
+ * the admission's hand-off posts one; a door's post naming one is refused
+ * (`RESERVED_MESSAGE_ID`), so a reply to such mail is always a hand-off's.
+ */
+export function handOffId(run: string): string {
+  return `${HAND_OFF}${run}`;
+}
+
+/** The run whose hand-off a client message id names (`handOffId`), or null for any other. */
+export function handedRun(clientMessageId: string | null): string | null {
+  return clientMessageId?.startsWith(HAND_OFF) === true
+    ? clientMessageId.slice(HAND_OFF.length) : null;
+}
+const HAND_OFF = "hand-off:";
+
 /** Where a namespaced issuer's owners start (the doors' `ownerOf`). */
 export const FOREIGN_OWNER = "iss-";
 /** Where the cutover import's rehearsals' owners start (`rehearsalName`). */
