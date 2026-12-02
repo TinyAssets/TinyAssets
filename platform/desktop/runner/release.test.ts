@@ -24,7 +24,7 @@ import {
 } from "../install/release.ts";
 import { certificatesOf } from "../install/install.ts";
 import { nodeTarballs } from "../install/runtime.ts";
-import { installSystem } from "../install/system.ts";
+import { installSystem, SYSTEMS } from "../install/system.ts";
 
 /** A throwaway release key: its private half (PKCS8 PEM) and public half (SPKI PEM). */
 function keyPair(): { readonly priv: string; readonly pub: string } {
@@ -358,11 +358,12 @@ describe("the fresh-download installer's fetches (`tinyassets-install.sh`)", () 
         return [`@NODE_URL_${mark}@`, `@NODE_SIZE_${mark}@`, `@NODE_SHA256_${mark}@`];
       }),
       ...Object.keys(HELPER_STATES).map((os) => `@STATE_${os.toUpperCase()}@`),
+      ...Object.values(SYSTEMS).map(({ os }) => `@LOCALE_${os.toUpperCase()}@`),
     ];
     for (const mark of marks) {
       expect(script, mark).toContain(mark);
     }
-    expect([...new Set(script.match(/@(?:NODE|STATE)_[A-Z0-9_]+@/g))].sort())
+    expect([...new Set(script.match(/@(?:NODE|STATE|LOCALE)_[A-Z0-9_]+@/g))].sort())
       .toEqual(marks.sort());
   });
 });

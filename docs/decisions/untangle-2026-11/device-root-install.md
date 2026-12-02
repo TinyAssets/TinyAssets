@@ -833,10 +833,18 @@ Its checks are POSIX's (`ls -ln`, `find -perm`, `wc -c`), which both systems' to
   root `PATH` lookup there runs the user's program. Root's PATH is now `/usr/sbin:/usr/bin:
   /sbin:/bin` on both systems, the shell's and `rootEnv`'s.
 - **The helper read `/etc/passwd`,** where no Mac user is, so on macOS it would serve no one.
-- **`LANG=C.UTF-8` is not a macOS locale;** the shell runs on `C`.
+- **`LANG=C.UTF-8` is not a macOS locale:** root's processes and the shell run on each
+  system's own (`locale`: Linux's `C.UTF-8` as before, macOS's `C`).
 - **macOS's CoreFoundation puts `__CF_USER_TEXT_ENCODING` in every process,** `env -i`'s
   too, so the installer's clean-environment check took it for the caller's (the macOS
-  trial's first run). The entry's list names it as the system's.
+  trial's first run). It is macOS's entry's own variable (`own`), so a Linux entry still
+  refuses it (review 6142179049).
+- **A build account a first making cut short** (an id, but no group, shell or password) was
+  never finished on macOS, since `dscl` ran only while `id -u` failed. Every `dscl -create`
+  sets what it names, so all of them run each time, on the id the account or its group
+  already has (review 6142179049). Linux's `useradd` writes the account whole or not at all.
+- **The device's name for its system** was kept twice, in the table and in the app's pairing;
+  it is the table's alone now (`DEVICE_OS`, Windows included).
 - **No PID namespace on macOS, and launchd keeps a uid's agents:** after a lock's scripts,
   root kills every process of the build account's (`pkill -9 -U`), ends the account's
   `user/<uid>` launchd domain (`launchctl bootout`, `endSession`), and waits until `pgrep -U`
@@ -888,7 +896,10 @@ anywhere but CI. A release built and signed with a throwaway key installs by its
 Its first passing run (job 143081816955, on `macos-15`) answered §14's unprobed points:
 - the ad-hoc re-signed Node, with the hardened runtime and library validation on, runs, and
   Claude Code from its lock runs on it (`2.1.309 (Claude Code)`);
-- libuv's fd 3 closes at exec on macOS too, so the runner's check passes there;
+- the runner's fd 3 check passes on macOS too. There it shows libuv's spawn default, not fd
+  3's own flag: on Apple, libuv spawns with `POSIX_SPAWN_CLOEXEC_DEFAULT`, so no child of a
+  Node process inherits a descriptor it isn't handed (review 6142179049). The property the
+  runner needs holds by that default, for its children and an engine's alike;
 - CI's macOS machine runs with SIP off (`csrutil status`: disabled), so the install there is
   `unprotected`, as it should be. `proven` on a Mac with SIP on is the founder's install to
   show.

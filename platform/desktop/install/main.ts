@@ -48,7 +48,7 @@ const fail = (why: string): never => {
   process.exit(1);
 };
 
-const handed = carried();
+const handed = carried(installSystem().own);
 if (handed.length > 0) {
   fail(`the installer runs only on the clean environment tinyassets-install gives it, ${
     ""}and was handed ${handed.join(", ")}: run it by that entry, with sudo`);

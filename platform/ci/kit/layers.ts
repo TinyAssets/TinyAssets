@@ -147,7 +147,7 @@ export const LAYERS: readonly Layer[] = Object.freeze([
           "platform/desktop/helper/paths.ts", "platform/desktop/install/release.ts",
           "platform/desktop/install/system.ts", ...CONTRACT, ...NOT_TESTS],
     names: { "platform/desktop/install/release.ts": ["RELEASES_PAGE"],
-             "platform/desktop/install/system.ts": ["InstallSystem", "systemOf"] },
+             "platform/desktop/install/system.ts": ["DEVICE_OS", "InstallSystem", "systemOf"] },
   },
   {
     // The device's protected install and its helper, run as root from the install
