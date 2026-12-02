@@ -14,13 +14,14 @@ import { nativeId } from "../../contract/src/binding";
 import type { Binding } from "../../contract/src/binding";
 import { DUE_PASSED, RESERVED_MESSAGE_ID } from "../src/ledger";
 import { HANDOFF_MISSES, type RunReceipt } from "../src/runs";
+import { generate, replay } from "./generation-support";
 import { gated, type Gated } from "./gateway-support";
 import { dm, MCP, MUSE, signedIn, subscription } from "./ledger-support";
 import {
   ALL_SCOPES, defineAgent, later, OPEN_RECORD, ownerPlaces, ownerRun, runBinding,
 } from "./runs-support";
 import { LANE_RETRY_S } from "../src/schedule";
-import { drainDue, failure } from "./support";
+import { clockAt, drainDue, failure } from "./support";
 
 /** Claude Code on the owner's plan, which no sandbox here has signed in. */
 const MAIN = Object.freeze({ engine: "claude-code", scopes: ALL_SCOPES });
@@ -281,6 +282,40 @@ describe("the scheduled run and its hand-off are admitted together", () => {
     for (const run of admitted) expect(messages[0]!.body).toContain(run.id);
     expect(await r.sql("SELECT last_run FROM run_schedules WHERE id = ?", made.schedule_id))
       .toEqual(live === 1000 ? [{ last_run: null }] : []);
+  });
+
+  it("records the one-time schedule before its due and the completed handoff after it", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", MAIN);
+    const muse = await ownMuse(r);
+    const at = Math.floor(Date.now() / 1000) + 120;
+    const { schedule_id } = await r.stub.agentRun(r.bind(), {
+      agent: "main", input: "morning brief", at,
+    }) as { schedule_id: string };
+    const before = replay((await generate(r.stub)).lines);
+    const scheduleKey = JSON.stringify([schedule_id]);
+    expect(JSON.parse(before.run_schedules![scheduleKey]!)).toMatchObject({
+      id: schedule_id, next_at: at, last_run: null,
+    });
+    expect(Object.keys(before.runs!)).toHaveLength(0);
+
+    onTestFinished(() => { vi.useRealTimers(); });
+    clockAt(at + 1);
+    await lanePass(r);
+    const [run] = (await r.stub.runList(r.bind(), {})).runs;
+    const [mail] = (await r.stub.mailboxRead(muse.client, { limit: 10 })).messages;
+    expect(mail!.body).toContain(run!.run_id);
+    await r.stub.roomPost(muse.client, { room_id: mail!.room_id, client_message_id: "finished",
+      body: "The brief is ready.", parent_id: mail!.message_id });
+    await r.stub.mailboxAck(muse.client, { through: mail!.seq });
+    await lanePass(r);
+    const after = replay((await generate(r.stub)).lines);
+    expect(after.run_schedules![scheduleKey]).toBeUndefined();
+    expect(JSON.parse(after.runs![JSON.stringify([run!.seq])]!)).toMatchObject({
+      id: run!.run_id, state: "succeeded", result: "The brief is ready.",
+    });
+    const recipientKey = JSON.stringify([mail!.message_id, muse.agent]);
+    expect(JSON.parse(after.ledger_recipients![recipientKey]!)).toMatchObject({ unacked: 0 });
   });
 
   it("retains the due input without a run or delivery if claiming the schedule fails", async () => {
