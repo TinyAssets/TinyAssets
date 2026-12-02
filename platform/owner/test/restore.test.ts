@@ -1032,6 +1032,44 @@ describe("a namespace of the owner its object does not adopt (restoreHold)", () 
   const holdsOf = async (ns: string) =>
     (await env.BLOBS.list({ prefix: `${objectPrefix(ns)}h/` })).objects.map((o) => o.key);
 
+  it.each(["selected", "undo"] as const)("keeps the completed %s namespace at the root when " +
+    "the other begin resumes", async (first) => {
+    const { o, gen, ns } = await source();
+    const op = platform(o.name);
+    const selected = { namespace: ns, gen: gen.gen };
+    let stub = await lose(o);
+    await stub.admissionSet(op, { admit: true });
+    await stub.fileWrite(o.bind(), { path: W + "/newer.txt", expected_etag: null, content: "undo" });
+    const [space] = await sqlIn(stub, "SELECT ns FROM file_space");
+    const own = space!.ns as string;
+    expect(own).not.toBe(ns);
+    let hold = await stub.restorePin(op, selected);
+    for (let n = 0; !hold.written && n < 50; n++) hold = await stub.restorePin(op, selected);
+    expect(hold.written).toBe(true);
+    const undo = { namespace: own, gen: hold.fresh! };
+    stub = await wipedWith(stub, o.name, hold.confirm!);
+    const winner = first === "selected" ? selected : undo;
+    const delayed = first === "selected" ? undo : selected;
+    const files = gateFor(env.FILES_GATE, delayed.namespace);
+    await files.arm("getManifestPart", { hold: "after" });
+    const late = failure(() => stub.restoreBegin(op, delayed));
+    try {
+      await files.held("getManifestPart");
+      await stub.restoreBegin(op, winner);
+      expect((await stepped(stub, o.name)).at(-1)).toMatchObject({
+        step: "done", gen: winner.gen, state: "admitted",
+      });
+      expect(await holdsOf(delayed.namespace)).toEqual([]);
+    } finally {
+      await files.release("getManifestPart");
+    }
+    expect((await late).code).toBe("refused");
+    expect(await holdsOf(winner.namespace)).toEqual([
+      `${objectPrefix(winner.namespace)}h/${delayed.namespace}`,
+    ]);
+    expect(await holdsOf(delayed.namespace)).toEqual([]);
+  });
+
   it("is held by the live owner's own, made for it, so the owner's erasure marks and deletes " +
      "both", async () => {
     const { o, gen, ns } = await source();
