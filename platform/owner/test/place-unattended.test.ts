@@ -11,6 +11,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { TIERS, writeControl } from "../../ci/fixtures";
 import { nativeId } from "../../contract/src/binding";
+import { handOffId } from "../../contract/src/ids";
 import type { Binding } from "../../contract/src/binding";
 import { DUE_PASSED, RESERVED_MESSAGE_ID } from "../src/ledger";
 import { HANDOFF_MISSES, type RunReceipt } from "../src/runs";
@@ -331,7 +332,6 @@ describe("the scheduled run and its hand-off are admitted together", () => {
                 "SELECT RAISE(ABORT, 'interrupted promotion'); END");
     await ownerPlaces(r.stub, r.bind(), () => ({}));
     await lanePass(r);
-    expect((await r.stub.mailboxRead(muse.client, { limit: 10 })).messages).toEqual([]);
     const pending = replay((await generate(r.stub)).lines);
     const [listed] = (await r.stub.runList(r.bind(), { limit: 1 })).runs;
     expect(listed?.run_id).toBe(run.run_id);
@@ -339,7 +339,9 @@ describe("the scheduled run and its hand-off are admitted together", () => {
     const request = JSON.stringify([run.run_id]);
     expect(JSON.parse(pending.runs![receipt]!)).toMatchObject({ id: run.run_id, state: "waiting" });
     expect(JSON.parse(pending.run_inputs![request]!)).toMatchObject({ prompt: input });
-    expect(Object.values(pending.ledger_messages!).some(line => line.includes(run.run_id))).toBe(false);
+    const mailIds = Object.values(pending.ledger_messages!).map(line => JSON.parse(line).client_message_id);
+    expect(mailIds).not.toContain(handOffId(run.run_id));
+    expect((await r.stub.mailboxRead(muse.client, { limit: 10 })).messages).toEqual([]);
 
     await r.sql("DROP TRIGGER interrupt_promotion");
     onTestFinished(() => { vi.useRealTimers(); });
