@@ -66,10 +66,11 @@ import { agentServers, connectorsOf, networkDocument, throughConnectors } from "
 import { type Notices, SAID_BESIDE, WAITING_ON_HOME } from "./notices";
 import type { Relay } from "./relay";
 import type { DeviceLink } from "./devices";
+import { canOf, kindFor } from "../../contract/src/wake-records";
 import { LINK_VERSION } from "../../contract/src/device";
 import {
-  type Ask, deviceOf, type DevicePlace, type LiveLease, type MailAnswer, mailConversation,
-  NO_SCHEDULE,
+  type Ask, deviceOf, type DevicePlace, handedRun, handOffId, type LiveLease, type MailAnswer,
+  type MainPlace, mailConversation, NO_SCHEDULE,
   type OpenedTokens, type RunHost, type RunReceipt, RUN_REFUSED, Runs, scheduleAuthority,
   type SpendCaps,
 } from "./runs";
@@ -198,7 +199,7 @@ export interface LauncherNeeds extends Pick<DoorUnits, "door" | "sync">,
     tiers(): Tiers | null;
     unadmitted(): Refusal | null;
   };
-  readonly bodies: Pick<Bodies, "begin" | "fetch" | "rereading">;
+  readonly bodies: Pick<Bodies, "begin" | "fetch" | "release" | "rereading" | "send">;
   readonly connections: {
     usable(): readonly Usable[];
     egressible(): readonly Egressible[];
@@ -210,9 +211,11 @@ export interface LauncherNeeds extends Pick<DoorUnits, "door" | "sync">,
   readonly grants: {
     standing(client: unknown, generation: unknown, authenticatedAt: number | null):
         StandingGrant;
+    actsAs(client: string): string | null;
   };
-  readonly ledger: Pick<Ledger, "answer" | "hold" | "mailDue" | "mailFor" | "nextMail" | "post"
-    | "release" | "roomOf" | "settled" | "taken" | "undeliverable">;
+  readonly ledger: Pick<Ledger, "agents" | "answer" | "callbacks" | "hold" | "mailDue" | "mailFor"
+    | "misses" | "nextMail" | "post" | "postedAs" | "release" | "roomOf" | "settled" | "taken"
+    | "undeliverable" | "withdraw">;
   readonly notices: Pick<Notices, "add" | "once" | "refused" | "state">;
   readonly policy: {
     egressGeneration(): number;
@@ -377,6 +380,26 @@ export class Launcher implements RunHost {
 
   nextEpoch(): number {
     return this.#o.files.nextEpoch();
+  }
+
+  mains(agent: string, now: number): readonly MainPlace[] {
+    return this.#o.ledger.agents(null).filter((main) => main.disabled_reason === null
+      && this.#o.grants.actsAs(main.outside_client) === agent).map((main) => {
+      const record = kindFor(main.delivery_method);
+      const push = record !== null && this.#o.ledger.callbacks(main.agent_id, now).length > 0;
+      return { agent_id: main.agent_id, kind: push ? "main_push" : "main_pull",
+               engine: record?.id ?? main.delivery_method, can: canOf(main.delivery_method),
+               misses: this.#o.ledger.misses(main.agent_id) };
+    });
+  }
+
+  handOff(run: string, agent: string, main: string, body: string, now: number): string {
+    return this.#o.ledger.post({ native: agent }, this.#o.ledger.roomOf(nativeId(agent), main),
+                               handOffId(run), body, null, now).message_id;
+  }
+
+  withdraw(mail: string, main: string, now: number): boolean {
+    return this.#o.ledger.withdraw(mail, main, now);
   }
 
   /** From a unit: each run's cancel sent to the sandbox once the unit is over (`stopAfter`). */
@@ -906,7 +929,10 @@ export class Launcher implements RunHost {
     // switched-on sign-ins the lane's runs take, moves though the owner makes no door call: a
     // source switched off stops powering a schedule's, a mail's or a waiting run at this pass.
     await this.#o.control().read();
-    await this.#o.door(() => this.runs.lost(clock()));
+    await this.#o.door(() => {
+      this.runs.lost(clock());
+      this.runs.offerOn(clock());
+    });
     await this.reapply();
     while (clock() < until) {
       const waiting = await this.#o.door(() => {
@@ -974,6 +1000,9 @@ export class Launcher implements RunHost {
         return;
       }
       let gone = false;
+      if (await this.#o.door(() => this.runs.caughtUp(row, clock()))) {
+        continue;  // its last run still waits: it stands as the one catch-up
+      }
       try {
         const read = await this.#laneAgent(row.agent);
         await this.#laneLaunch(read, () => {
@@ -985,6 +1014,7 @@ export class Launcher implements RunHost {
             initiator: "schedule", ...scheduleAuthority(row), agent: row.agent,
             conversation: null, request: null,
             tiers: this.#o.admission.numbers(), unattended: true,
+            due: row.due_s === null ? null : row.next_at! + row.due_s,
             prompt: row.input, mail: null };
         }, null, (run) => {
           this.runs.claim(row, clock());
@@ -1055,6 +1085,15 @@ export class Launcher implements RunHost {
       : { client: authority.client, generation: authority.generation,
           authenticated_at: authority.authenticated_at, universe: authority.universe,
           agent: mail.agent };
+    // A reply to a hand-off (the owner's agent's own mail under `handOffId`) is never a
+    // run's input, whatever its run's state.
+    const handed = mail.parent === null ? null : await this.#o.door(() =>
+      handedRun(this.#o.ledger.postedAs(mail.parent!, mail.agent_id))
+        ?? this.runs.handedIn(mail.parent!));
+    if (handed !== null) {
+      await this.#replied(mail, handed);
+      return;
+    }
     try {
       if (mail.body === null) {
         throw new Refusal(mail.integrity === "tampered" ? "mail_tampered" : "mail_missing",
@@ -1068,7 +1107,7 @@ export class Launcher implements RunHost {
         conversation: this.runs.kept(conversation, mail.agent, origin?.client ?? null)
           ? conversation : null,
         request: sha256Hex(`mail\0${mail.message_id}\0${mail.agent_id}`),
-        tiers: this.#o.admission.numbers(), unattended: !mail.attended,
+        tiers: this.#o.admission.numbers(), unattended: !mail.attended, due: null,
         prompt, mail: { message: mail.message_id, conversation } }), null,
                              () => this.#o.ledger.taken(mail.message_id, mail.agent_id, clock()));
     } catch (error) {
@@ -1090,6 +1129,35 @@ export class Launcher implements RunHost {
             SAID_BESIDE}.`, refusal.message, clock());
       });
     }
+  }
+
+  /**
+   * A reply to the hand-off of the run `run` (ADR-040 decision 3): taken, so it never starts
+   * a run of its own; and while that run is live and handed to the reply's sender, the run's
+   * result, its answer posted as any run's is (a long one placed in R2 first, ADR-035), and
+   * the run settled.
+   */
+  async #replied(mail: Delivery, run: string): Promise<void> {
+    const result = mail.body;
+    const placing = result === null ? null : await this.#o.door(() => {
+      const answer = this.runs.replyAnswer(run, mail.parent!, mail.sender_id, result);
+      return answer === null || utf8Bytes(answer.result) <= PLACE_BYTES ? null
+        : this.beginReply(answer);
+    });
+    const placed = placing === null ? null : await this.#o.bodies.send(placing);
+    try {
+      await this.#o.door(() => {
+        this.#o.ledger.taken(mail.message_id, mail.agent_id, clock());
+        this.#o.ledger.settled(mail.message_id, mail.agent);
+        if (result !== null) {
+          this.withReply(placed, () =>
+            this.runs.replied(run, mail.parent!, mail.sender_id, result, clock()));
+        }
+      });
+    } finally {
+      await this.#o.bodies.release(placed);
+    }
+    await this.#o.sync();
   }
 
   // -- THE SANDBOX'S LEASES ----------------------------------------------------------------

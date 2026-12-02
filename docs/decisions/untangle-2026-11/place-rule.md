@@ -189,10 +189,10 @@ their check living in the policy document; the ranking's `place`; the starter's 
 
 ## Owed
 
-- [ ] The vendors' own agents take runs: a run handed to a push main agent (attended) or offered
+- [x] The vendors' own agents take runs: a run handed to a push main agent (attended) or offered
   by the unattended orders, its reply the run's result, an unread delivery offered on at its
   `due`, each wake record's `can` beside it, after the #106037 probe for Claude's scheduled
-  tasks (`untangle/place-unattended`).
+  tasks (`untangle/place-unattended`). Done in `place-unattended.md`.
 - [x] A paired, present device is a place the rule enumerates, its sign-ins its own, and its
   arrival rings the held runs, once a run can live at one: #5877 (PL4) paired devices and their
   presence, and a device run's lease and commands are PL5's (`untangle/device-runner`). Done in

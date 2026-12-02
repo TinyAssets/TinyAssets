@@ -342,6 +342,16 @@ export class Grants {
       "SELECT mode FROM outside_clients WHERE client = ?", client).toArray()[0]?.mode === "full";
   }
 
+  /**
+   * The owner's agent `client` is with the whole of the owner's authority (a `full` grant's
+   * `agent`), or null for a client whose grant is scoped, revoked or gone: a vendor's own agent
+   * the owner's runs of that agent may be handed to (`runs.ts` `choose`). A read.
+   */
+  actsAs(client: string): string | null {
+    const row = this.#row(client);
+    return row?.mode === "full" ? row.agent : null;
+  }
+
   /** `outside_live`: whether a client's grant stands at all (a row, not revoked). */
   live(client: string): boolean {
     const row = this.#sql.exec<{ mode: string }>(

@@ -3303,6 +3303,44 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
     "ALTER TABLE device_pairings ADD COLUMN replaces TEXT CHECK (replaces IS NULL OR " +
       "(length(replaces) = 16 AND replaces NOT GLOB '*[^0-9a-f]*'))",
   ]),
+  // 43 (`runs.ts`; `untangle-2026-11/place-unattended.md`): a schedule's `due_s`, how long
+  // after each fire its work is due (null for none), exported with it; and `run_offers`, one
+  // row a run not settled that has a due (`due`, seconds since the epoch) or whose input was
+  // handed to a vendor's own agent as mail (`handed`, that mail's id, which a reply names as
+  // its parent), gone with its settle (`Runs.settle`). Not exported: a run's offer lives
+  // only while the run does. And the rings of a run held for a place (migration 38's) for
+  // what makes a vendor's own agent a place for it: an outside agent registered, enabled,
+  // disabled or moved to another delivery method; a subscription to ring it; its client's
+  // grant made, or changed in mode or in the agent it is; and its reading any mail, which
+  // ends its skip after hand-offs left unread (`HANDOFF_MISSES`).
+  Object.freeze([
+    "ALTER TABLE run_schedules ADD COLUMN due_s INTEGER CHECK (due_s IS NULL OR due_s >= 1)",
+    "DROP TRIGGER run_schedules_logged_insert",
+    "DROP TRIGGER run_schedules_logged_update",
+    "CREATE TRIGGER run_schedules_logged_insert AFTER INSERT ON run_schedules WHEN (SELECT capturing FROM log_capture) = 1 BEGIN " +
+      "INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', 'row', 'table', 'run_schedules', 'row', json_object('id', NEW.id, 'agent', NEW.agent, 'input', NEW.input, 'trigger', NEW.trigger, 'cron', NEW.cron, 'next_at', NEW.next_at, 'client', NEW.client, 'stamp', NEW.stamp, 'origin', NEW.origin, 'last_run', NEW.last_run, 'last_error', NEW.last_error, 'created_at', NEW.created_at, 'due_s', NEW.due_s)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168; " +
+      "UPDATE log_capture SET capturing = 0, overflow = 1 WHERE capturing = 1 AND (bytes >= 71303168 OR (SELECT line FROM change_log WHERE seq = log_capture.last) = '{\"t\":\"wide\"}'); END",
+    "CREATE TRIGGER run_schedules_logged_update AFTER UPDATE ON run_schedules WHEN (SELECT capturing FROM log_capture) = 1 BEGIN " +
+      "INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', 'gone', 'table', 'run_schedules', 'key', json_array(OLD.id)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168 AND NOT (OLD.id IS NEW.id); " +
+      "INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', 'row', 'table', 'run_schedules', 'row', json_object('id', NEW.id, 'agent', NEW.agent, 'input', NEW.input, 'trigger', NEW.trigger, 'cron', NEW.cron, 'next_at', NEW.next_at, 'client', NEW.client, 'stamp', NEW.stamp, 'origin', NEW.origin, 'last_run', NEW.last_run, 'last_error', NEW.last_error, 'created_at', NEW.created_at, 'due_s', NEW.due_s)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168; " +
+      "UPDATE log_capture SET capturing = 0, overflow = 1 WHERE capturing = 1 AND (bytes >= 71303168 OR (SELECT line FROM change_log WHERE seq = log_capture.last) = '{\"t\":\"wide\"}'); END",
+    "CREATE TABLE run_offers (run TEXT PRIMARY KEY CHECK (length(run) = 36), due REAL, " +
+      "handed TEXT CHECK (handed IS NULL OR length(handed) = 36), CHECK (due IS NOT NULL OR " +
+      "handed IS NOT NULL)) WITHOUT ROWID",
+    "CREATE UNIQUE INDEX run_offers_by_mail ON run_offers (handed) WHERE handed IS NOT NULL",
+    "CREATE TRIGGER runs_rung_by_outside_agent AFTER INSERT ON outside_agents " +
+      "BEGIN UPDATE runs SET held = NULL WHERE held = 'place'; END",
+    "CREATE TRIGGER runs_rung_by_outside_agent_again AFTER UPDATE OF disabled_reason, " +
+      "delivery_method ON outside_agents BEGIN UPDATE runs SET held = NULL WHERE held = " +
+      "'place'; END",
+    "CREATE TRIGGER runs_rung_by_callback AFTER INSERT ON wake_callbacks BEGIN UPDATE runs SET held = NULL WHERE held = 'place'; END",
+    "CREATE TRIGGER runs_rung_by_grant AFTER INSERT ON outside_clients BEGIN UPDATE runs SET held = NULL WHERE held = 'place'; END",
+    "CREATE TRIGGER runs_rung_by_grant_again AFTER UPDATE OF mode, agent ON outside_clients " +
+      "BEGIN UPDATE runs SET held = NULL WHERE held = 'place'; END",
+    "CREATE TRIGGER runs_rung_by_mail_read AFTER UPDATE OF read_at ON ledger_recipients WHEN " +
+      "OLD.read_at IS NULL AND NEW.read_at IS NOT NULL AND NEW.agent_id IN (SELECT agent_id " +
+      "FROM outside_agents) BEGIN UPDATE runs SET held = NULL WHERE held = 'place'; END",
+  ]),
 ]);
 
 /**
@@ -3393,6 +3431,13 @@ const LEASE_SYNC_MARKED = "before a restore could bring a generation forward: mi
   "though a schema-40 generation's lines are otherwise unchanged";
 
 /**
+ * Why no generation from before migration 43 can be brought forward. Declared before the
+ * cutover, when no owner keeps a generation (`untangle-2026-11/place-unattended.md`).
+ */
+const SCHEDULES_DUE = "before a restore could bring a generation forward: migration 43 adds " +
+  "a schedule's due, which a generation's schedule lines do not hold";
+
+/**
  * How a generation of an older schema is brought forward across each migration, one entry a
  * migration in `MIGRATIONS`' order (`restore.ts`; `untangle-2026-11/r-restore-schema.md`):
  * null where the migration changes no exported table (`export.ts` `exported`), so each line
@@ -3446,6 +3491,7 @@ export const FORWARD: readonly (string | null)[] = Object.freeze([
   RUNS_AWAY,  // 40
   LEASE_SYNC_MARKED,  // 41
   null,  // 42
+  SCHEDULES_DUE,  // 43
 ]);
 
 /**

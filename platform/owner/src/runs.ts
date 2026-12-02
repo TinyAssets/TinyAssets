@@ -30,8 +30,13 @@
  *    tier (`admission.ts`). A paired device is a place once present and reported at its
  *    attach (`devices.ts`), with room while its live runs are fewer than its report's
  *    capacity, its sign-ins its own report's, the conversation's warm one first
- *    (`warm_first`); its run's lease is its own row's. For an unattended run (a schedule's, a
- *    mail's) only a credential its record allows unattended at that place. No place able to
+ *    (`warm_first`); its run's lease is its own row's. A vendor's own agent that is this
+ *    agent (`RunHost.mains`: the owner's outside agent on a full grant naming it) takes an
+ *    owner's run as its agent's mail, held until it acks it (`handOff`), its reply the run's
+ *    result (`replied`), and the mail withdrawn and the run offered on if still unread at its
+ *    due (`HANDOFF_S`, or the work's own sooner: `offerOn`). For an unattended run (a
+ *    schedule's, a mail's) only a credential its record allows unattended at that place, and
+ *    a schedule's run that still waits is its one catch-up (`caughtUp`). No place able to
  *    take it now is never a refusal: the run is written `waiting`, unplaced, held for room
  *    at a place that would take it (`TIER_SANDBOXES`, `DEVICE_BUSY`, rung by migration 40's
  *    triggers and a device's arrival) or until what could place it changes (`PLACE_WAITING`,
@@ -84,6 +89,7 @@
 import type { HookKind } from "../../contract/src/acts";
 import { CONVERSATION_ID, randomHex, RUN_ID, SCHEDULE_ID } from "../../contract/src/ids";
 import { sha256Hex } from "../../contract/src/digest";
+import { whole } from "../../contract/src/checks";
 
 import { bundledSources } from "../../sources/src/catalog";
 import {
@@ -99,7 +105,8 @@ import {
   AGENT_DISABLED, type AgentFile, agentOfFile, AUTO, carriesHooks,
 } from "../../contract/src/agent-definition";
 import type { PlacesPolicy } from "../../contract/src/policy-document";
-import { type Can, orderFor, placeCan, platformOrders } from "../../contract/src/placement";
+import type { Can } from "../../contract/src/can";
+import { orderFor, placeCan, platformOrders } from "../../contract/src/placement";
 import { AGENTS_DIR, RANKING, WORKSPACE } from "../../contract/src/paths";
 import type { RunCapability } from "../../contract/src/capabilities";
 import { AUTHORITY_CHANGED, may, OWNER, type StandingGrant, type Stamped } from "./authority";
@@ -309,6 +316,89 @@ export interface RunHost {
   ruledKinds(engine: string): readonly HookKind[];
   /** In the unit: the next lease epoch, from the one counter every lease takes (`files.ts`). */
   nextEpoch(): number;
+  /**
+   * The vendors' own agents that are the owner's agent `agent` (ADR-040 decision 1): each an
+   * enabled outside agent whose client's grant is full and names it (`grants.ts` `actsAs`).
+   */
+  mains(agent: string, now: number): readonly MainPlace[];
+  /**
+   * In the unit: `run`'s input handed to the vendor's own agent `main` as its agent's mail,
+   * held until that agent acks it, once (a client message id of the run's). The mail's id.
+   */
+  handOff(run: string, agent: string, main: string, body: string, now: number): string;
+  /**
+   * In the unit: the hand-off `mail` withdrawn from `main` while unread (`ledger.ts`
+   * `withdraw`); whether it was.
+   */
+  withdraw(mail: string, main: string, now: number): boolean;
+}
+
+/**
+ * A vendor's own agent that is one of the owner's agents: a place (`main:<agent_id>`) of kind
+ * `main_push` when a push to it stands (its delivery method's record pushes, and a
+ * subscription to ring is live), else `main_pull`, which takes work at its own pass; what it
+ * can do is its wake record's (`wake-records.ts` `canOf`).
+ */
+export interface MainPlace {
+  readonly agent_id: string;
+  readonly kind: "main_push" | "main_pull";
+  /** What it runs on, as a run's engine names it: its wake record, or `pull`. */
+  readonly engine: string;
+  readonly can: readonly Can[];
+  /** Its hand-offs withdrawn unread since it last read any mail (`ledger.ts` `misses`). */
+  readonly misses: number;
+}
+
+/**
+ * How long a run handed to a vendor's own agent waits to be read before it is offered on to
+ * its next place (ADR-040 decision 3), when its own due is not sooner: a push agent starts in
+ * about a minute (ADR-040 decision 1), so fifteen minutes is many of its starts, and short
+ * enough that a run whose agent never reads it (a vendor's woken run that cannot reach the
+ * door, as claude-code #106037 reports of Claude's) waits little before its next place. A
+ * pull agent takes a run only when its own pass comes within it.
+ */
+export const HANDOFF_S = 15 * 60;
+/**
+ * The hand-offs in a row a vendor's own agent may leave unread before the rule hands it no
+ * more until it reads any mail (`MainPlace.misses`), so an agent that cannot reach the door
+ * adds `HANDOFF_S` to no more than this many runs.
+ */
+export const HANDOFF_MISSES = 3;
+
+/** The vendor's own agent whose place `place` is, or null for another place or none. */
+export function mainOf(place: string | null): string | null {
+  return place !== null && place.startsWith(MAIN_PLACE) ? place.slice(MAIN_PLACE.length) : null;
+}
+const MAIN_PLACE = "main:";
+
+/**
+ * Whether a run at `place` holds a lease of its own (its row's id and epoch): a device's,
+ * renewed by its heartbeat, and a vendor's own agent's, which has none; never a sandbox's.
+ */
+function ownLease(place: string | null): boolean {
+  return atDevice(place) || mainOf(place) !== null;
+}
+
+/** The client message id a run's hand-off is posted under: the run's answer takes its id. */
+export function handOffId(run: string): string {
+  return `${HAND_OFF}${run}`;
+}
+
+/** The run whose hand-off a client message id names (`handOffId`), or null for any other. */
+export function handedRun(clientMessageId: string | null): string | null {
+  return clientMessageId?.startsWith(HAND_OFF) === true
+    ? clientMessageId.slice(HAND_OFF.length) : null;
+}
+const HAND_OFF = "hand-off:";
+
+/**
+ * The mail a run's input is handed to a vendor's own agent in (ADR-040 decision 3): the run
+ * named, how it is answered, and the input. One inline body (`PLACE_BYTES`), so a longer
+ * input is not handed (owed: `untangle/place-handoff-body`).
+ */
+function handOffBody(run: string, prompt: string): string {
+  return `TinyAssets run ${run}: do this as this agent, then reply to this mail with the ` +
+    `result (your reply is the run's result) and ack it.\n\n${prompt}`;
 }
 
 /** A device that is a place now, and how many runs it takes at once (its report's). */
@@ -363,6 +453,12 @@ export interface Ask {
   readonly request: string | null;
   readonly tiers: Tiers;
   readonly unattended: boolean;
+  /**
+   * When its work is due, seconds since the epoch (a schedule's `due_s` after its fire), or
+   * null: a run with one takes the `unattended_due` order, and none past it is handed to a
+   * vendor's own agent (ADR-040 decision 3).
+   */
+  readonly due: number | null;
   /** The input: kept only while the run waits for its conversation's live run. */
   readonly prompt: string;
   /** The mail it answers, and its thread's conversation id, when mail started it; else null. */
@@ -430,8 +526,13 @@ function heldFor(code: Unplaced["code"]): "room" | "place" {
 interface Spot {
   /** Its name, as a run's `place` holds it. */
   readonly place: string;
-  /** Its kind, as an engine record's verdicts are keyed. */
-  readonly kind: EnginePlace;
+  /**
+   * Its kind, as an engine record's verdicts are keyed; `main` for a vendor's own agent, which
+   * runs no engine of ours.
+   */
+  readonly kind: EnginePlace | "main";
+  /** The vendor's own agent it is, which takes the run itself; null for another place. */
+  readonly main: MainPlace | null;
   /** Whether it has room for the run now: a sandbox to join, or one more of the tier's. */
   readonly room: boolean;
   /** Each engine signed in there, and when its sign-in last changed. */
@@ -455,7 +556,7 @@ function signedInOf(reported: readonly SignIn[]): ReadonlyMap<string, number> {
 /** A place in the owner's words: never a device's name, which the device chose. */
 function placeWords(place: string): string {
   return place === "sandbox" ? "your sandbox" : atDevice(place) ? "your computer"
-    : place.slice("main:".length);
+    : `your own AI app's agent (${mainOf(place)})`;
 }
 
 /**
@@ -478,8 +579,9 @@ interface Chosen {
 }
 
 /**
- * A request admitted before (its run, nothing new written), or a run that waits for its
- * conversation's live run (written `waiting`, its input kept): nothing to start now.
+ * A request admitted before (its run, nothing new written), a run that waits for its
+ * conversation's live run (written `waiting`, its input kept), or one handed to a vendor's own
+ * agent in its admission: nothing to start now.
  */
 interface Retried {
   readonly existing: true;
@@ -571,6 +673,8 @@ export interface RunSchedule {
   readonly next_at: number | null;
   readonly last_run: string | null;
   readonly last_error: string | null;
+  /** How long after each fire its work is due, or null for none. */
+  readonly due_s: number | null;
 }
 
 type RunRow = {
@@ -597,12 +701,16 @@ type ScheduleRow = {
   id: string; agent: string; input: string; trigger: RunSchedule["trigger"]; cron: string | null;
   next_at: number | null; client: string | null; stamp: string | null;
   origin: string | null; last_run: string | null; last_error: string | null;
+  due_s: number | null;
 };
 
 /** A run not settled and placed: queued, running, or a device's away. */
 const LIVE = "state IN ('queued', 'running', 'away')";
-/** A live run whose heartbeat is still read: every live one but an away one. */
-const BEATING = "state IN ('queued', 'running')";
+/**
+ * A live run whose heartbeat is still read: every live one but an away one, and one handed to
+ * a vendor's own agent, which has none (its reply settles it).
+ */
+const BEATING = "state IN ('queued', 'running') AND place NOT GLOB 'main:?*'";
 /** A live run's grant row, with its agent, its conversation and the lease it runs under. */
 const GRANTS = "SELECT g.*, r.agent, r.conversation, r.lease_id, r.epoch FROM run_grants g " +
   "JOIN runs r ON r.id = g.run";
@@ -938,7 +1046,8 @@ function grantOf(row: GrantRow): RunGrant {
 
 function scheduleOf(row: ScheduleRow): RunSchedule {
   return { schedule_id: row.id, agent: row.agent, trigger: row.trigger, cron: row.cron,
-           next_at: row.next_at, last_run: row.last_run, last_error: row.last_error };
+           next_at: row.next_at, last_run: row.last_run, last_error: row.last_error,
+           due_s: row.due_s };
 }
 
 /**
@@ -1057,16 +1166,27 @@ export class Runs {
     }
     const runId = waiting ?? id("run_");
     const secret = randomHex(32);
-    // The run's environment, before anything is written: a run its record refuses writes
-    // nothing.
-    const config = prepare({ run: runId, engine: chosen.engine, credential: chosen.credential,
-                             connection: chosen.connection, model: chosen.model, secret });
+    // A vendor's own agent runs no environment of ours: the run's input is handed to it as its
+    // agent's mail (ADR-040 decision 3), kept beside the run until it settles, so it can be
+    // offered on (`offerOn`). Else the run's environment. Either before anything else is
+    // written: a run its record refuses, or whose hand-off the ledger refuses, writes nothing.
+    const main = mainOf(chosen.place);
+    const kept = ask.mail === null ? ask.prompt : "";
+    if (main !== null && !this.queueRoom(utf8Bytes(kept))) {
+      throw new Refusal("run_inputs_full", QUEUE_FULL);
+    }
+    const handed = main === null ? null
+      : this.#host.handOff(runId, ask.agent, main, handOffBody(runId, ask.prompt), now);
+    const config = main !== null ? null
+      : prepare({ run: runId, engine: chosen.engine, credential: chosen.credential,
+                  connection: chosen.connection, model: chosen.model, secret });
     // Written from here: nothing above refused. A device's run's lease is its own (its row's
-    // id and epoch, renewed by its heartbeat); a sandbox's run joins its authority's.
-    const device = atDevice(chosen.place);
-    const live = device ? null : this.#host.lease(now, authority);
-    const opened = device || live !== null ? null : this.#host.openLease(now, authority);
-    const lease = device ? { lease_id: randomHex(16), epoch: this.#host.nextEpoch() }
+    // id and epoch, renewed by its heartbeat), as a vendor's own agent's is (it has none); a
+    // sandbox's run joins its authority's.
+    const own = ownLease(chosen.place);
+    const live = own ? null : this.#host.lease(now, authority);
+    const opened = own || live !== null ? null : this.#host.openLease(now, authority);
+    const lease = own ? { lease_id: randomHex(16), epoch: this.#host.nextEpoch() }
       : opened?.lease ?? live!;
     let conversationId: string;
     let session: string | null = null;
@@ -1115,6 +1235,14 @@ export class Runs {
       runId, sha256Hex(secret), ask.stamp === null ? null : JSON.stringify(ask.stamp),
       ask.origin === null ? null : JSON.stringify(ask.origin), JSON.stringify(scopes),
       chosen.connection, JSON.stringify(ask.connectors), now);
+    // Every hand-off is due within `HANDOFF_S`, or sooner by its work's own due.
+    this.#offer(runId, handed === null ? ask.due : Math.min(ask.due ?? Infinity, now + HANDOFF_S),
+                handed);
+    if (handed !== null) {
+      this.#sql.exec("INSERT INTO run_inputs (run, prompt, bytes, origin) VALUES (?, ?, ?, NULL)",
+                     runId, kept, utf8Bytes(kept));
+      this.started(runId, now);
+    }
     // A state of the agent's runs of this kind, read at every run: told when its model,
     // source or place moves.
     const as = runsOf(ask);
@@ -1135,6 +1263,9 @@ export class Runs {
         `plan, in ${placeWords(chosen.place)}.`);
     }
     this.#prune();
+    if (config === null) {
+      return { existing: true, run: runId, conversation: conversationId };
+    }
     return { run: runId, conversation: conversationId, existing: false, engine: chosen.engine,
              credential: chosen.credential, connection: chosen.connection, model: chosen.model,
              session_id: session, lease: { lease_id: lease.lease_id, epoch: lease.epoch },
@@ -1161,6 +1292,7 @@ export class Runs {
       held: code === null ? null : heldFor(code),
     }, ask.mail === null ? ask.prompt : "",
                                 ask.origin === null ? null : JSON.stringify(ask.origin), now);
+    this.#offer(runId, ask.due, null);
     return { existing: true, run: runId, conversation };
   }
 
@@ -1257,32 +1389,127 @@ export class Runs {
   }
 
   /**
-   * In a unit: a queued run that never started made `waiting` again, unplaced, held by `held`
-   * with `code`: its input kept again, its grant revoked and a sandbox's lease given back as a
-   * settle would. False when it was no longer queued.
+   * In a unit: a queued run that never started, or one handed to a vendor's own agent that
+   * never read it, made `waiting` again, unplaced, held by `held` with `code`: its input kept
+   * again (`prompt`; null when a handed run's is kept already), its grant revoked and a
+   * sandbox's lease given back as a settle would. False when it was no longer either.
    */
-  #unplace(runId: string, prompt: string, held: "line" | null, code: string | null): boolean {
+  #unplace(runId: string, prompt: string | null, held: "line" | null, code: string | null):
+      boolean {
     const row = this.#sql.exec<{ conversation: string; lease_id: string | null;
                                  epoch: number | null; place: string | null }>(
-      "SELECT conversation, lease_id, epoch, place FROM runs WHERE id = ? AND state = 'queued'",
-      runId).toArray()[0];
+      "SELECT conversation, lease_id, epoch, place FROM runs WHERE id = ? AND (state = 'queued' " +
+        "OR (state = 'running' AND place GLOB 'main:?*'))", runId).toArray()[0];
     if (row === undefined) {
       return false;
     }
     const origin = this.#sql.exec<{ origin: string | null }>(
       "SELECT origin FROM run_grants WHERE run = ?", runId).toArray()[0]?.origin ?? null;
     this.#sql.exec("UPDATE runs SET state = 'waiting', lease_id = NULL, epoch = NULL, " +
-                     "beat_at = NULL, held = ?, code = ? WHERE id = ?", held, code, runId);
+                     "beat_at = NULL, started_at = NULL, held = ?, code = ? WHERE id = ?", held,
+                   code, runId);
     // Waiting, it is not placed (a run's place changes only while it waits).
     this.#sql.exec("UPDATE runs SET source = NULL, credential = NULL, place = NULL, " +
                      "model = NULL WHERE id = ?", runId);
-    this.#sql.exec("INSERT INTO run_inputs (run, prompt, bytes, origin) VALUES (?, ?, ?, ?)",
-                   runId, prompt, utf8Bytes(prompt), origin);
+    if (prompt !== null) {
+      this.#sql.exec("INSERT INTO run_inputs (run, prompt, bytes, origin) VALUES (?, ?, ?, ?)",
+                     runId, prompt, utf8Bytes(prompt), origin);
+    }
     this.#sql.exec("DELETE FROM run_grants WHERE run = ?", runId);
-    if (row.lease_id !== null && !atDevice(row.place) && !this.holds(row.lease_id)) {
+    if (row.lease_id !== null && !ownLease(row.place) && !this.holds(row.lease_id)) {
       this.#host.releaseLease(row.lease_id, row.epoch!);
     }
     return true;
+  }
+
+  /**
+   * In a unit: `run`'s offer (ADR-040 decision 3): when its work is due, and the mail its input
+   * was handed to a vendor's own agent in; none when it has neither.
+   */
+  #offer(run: string, due: number | null, handed: string | null): void {
+    if (due === null && handed === null) {
+      this.#sql.exec("DELETE FROM run_offers WHERE run = ?", run);
+      return;
+    }
+    this.#sql.exec("INSERT INTO run_offers (run, due, handed) VALUES (?, ?, ?) ON CONFLICT " +
+                     "(run) DO UPDATE SET due = excluded.due, handed = excluded.handed", run, due,
+                   handed);
+  }
+
+  /**
+   * The run not settled whose input was handed in the mail `mail` (its offer's), or null. A
+   * read: a hand-off acked and archived before its reply is no longer read hot.
+   */
+  handedIn(mail: string): string | null {
+    return this.#sql.exec<{ run: string }>("SELECT run FROM run_offers WHERE handed = ?", mail)
+      .toArray()[0]?.run ?? null;
+  }
+
+  /**
+   * `runId` while it is live and its input handed in the mail `parent` to the vendor's own
+   * agent `sender`: the run that agent's reply to that mail answers. A read.
+   */
+  #handedTo(runId: string, parent: string, sender: string): RunRow | undefined {
+    return this.#sql.exec<RunRow>(
+      "SELECT r.* FROM runs r JOIN run_offers o ON o.run = r.id WHERE r.id = ? AND " +
+        `o.handed = ? AND r.place = ? AND r.${LIVE}`, runId, parent, `${MAIN_PLACE}${sender}`)
+      .toArray()[0];
+  }
+
+  /**
+   * The answer a reply `result` to `runId`'s hand-off `parent` from `sender` would post
+   * (`#answerOf`), or null: none while the run is not live and handed to that sender. A read,
+   * so a long one is placed in R2 first (ADR-035), as a runner's end is.
+   */
+  replyAnswer(runId: string, parent: string, sender: string, result: string):
+      MailAnswer | null {
+    const row = this.#handedTo(runId, parent, sender);
+    return row === undefined ? null : this.#answerOf(row, false, cut(result, RESULT_BYTES).text);
+  }
+
+  /**
+   * In a unit: a reply `result` from the vendor's own agent `sender` to `runId`'s hand-off
+   * `parent` (ADR-040 decision 3): while the run is live and handed to that agent, its result,
+   * posted as any run's answer is, and the run settled `succeeded`. False otherwise: a reply
+   * to a hand-off after its run settled, was offered on or was stopped settles nothing.
+   */
+  replied(runId: string, parent: string, sender: string, result: string, now: number):
+      boolean {
+    const row = this.#handedTo(runId, parent, sender);
+    if (row === undefined) {
+      return false;
+    }
+    const kept = cut(result, RESULT_BYTES);
+    this.#sql.exec("UPDATE runs SET result = ?, result_cut = ? WHERE id = ?", kept.text,
+                   kept.cut ? 1 : 0, runId);
+    const answer = this.#answerOf(row, false, kept.text);
+    if (answer !== null) {
+      this.#host.answer(answer);
+    }
+    return this.settle(runId, "succeeded", null, null, now);
+  }
+
+  /**
+   * In a unit: each live run handed to a vendor's own agent whose due has come (ADR-040
+   * decision 3): its hand-off withdrawn while still unread there, read from the mailbox's own
+   * record, never an elapsed window, and the run put back to `waiting`, unplaced, its input
+   * kept, for its turn to offer it on to its next place; one read stays with that agent, its
+   * due spent. How many were offered on.
+   */
+  offerOn(now: number): number {
+    let offered = 0;
+    for (const row of this.#sql.exec<{ run: string; handed: string; place: string }>(
+      "SELECT o.run, o.handed, r.place FROM run_offers o JOIN runs r ON r.id = o.run WHERE " +
+        `o.handed IS NOT NULL AND o.due <= ? AND r.${LIVE} ORDER BY o.due`, now).toArray()) {
+      if (this.#host.withdraw(row.handed, mainOf(row.place)!, now)) {
+        this.#unplace(row.run, null, null, null);
+        this.#sql.exec("UPDATE run_offers SET handed = NULL WHERE run = ?", row.run);
+        offered++;
+      } else {
+        this.#sql.exec("UPDATE run_offers SET due = NULL WHERE run = ?", row.run);
+      }
+    }
+    return offered;
   }
 
   /** How many runs wait for a sandbox now. A read. */
@@ -1308,14 +1535,17 @@ export class Runs {
    */
   waitingAsk(runId: string):
       Omit<Ask, "file" | "ranking" | "tiers" | "connectors" | "hooked"> | null {
-    const row = this.#sql.exec<RunRow & { prompt: string; origin: string | null }>(
-      "SELECT r.*, i.prompt, i.origin FROM runs r JOIN run_inputs i ON i.run = r.id " +
-        "WHERE r.id = ? AND r.state = 'waiting'", runId).toArray()[0];
+    const row = this.#sql.exec<RunRow & { prompt: string; origin: string | null;
+                                          due: number | null }>(
+      "SELECT r.*, i.prompt, i.origin, o.due FROM runs r JOIN run_inputs i ON i.run = r.id " +
+        "LEFT JOIN run_offers o ON o.run = r.id WHERE r.id = ? AND r.state = 'waiting'",
+      runId).toArray()[0];
     if (row === undefined) {
       return null;
     }
     return { initiator: row.initiator, agent: row.agent, conversation: row.conversation,
              request: row.request, unattended: row.unattended === 1, prompt: row.prompt,
+             due: row.due,
              stamp: row.stamp === null ? null : JSON.parse(row.stamp) as Stamped,
              origin: row.origin === null ? null : JSON.parse(row.origin) as Ask["origin"],
              mail: row.mail === null ? null
@@ -1446,7 +1676,7 @@ export class Runs {
    * no entry ranks, of a preference no acceptable source meets, and of why a run waits.
    */
   choose(ask: Pick<Ask, "agent" | "file" | "ranking" | "unattended" | "origin" | "tiers"
-                   | "conversation" | "hooked">,
+                   | "conversation" | "hooked" | "due" | "prompt">,
          now: number): Source | Unplaced {
     const picked = this.#pick(ask, ask.tiers, now);
     // Each a state of the agent's runs of this kind (`runsOf`), read at every placement and
@@ -1485,7 +1715,7 @@ export class Runs {
       { attended: ModelPreview; unattended: ModelPreview } {
     const one = (unattended: boolean): ModelPreview => {
       const picked = this.#pick({ agent, file, ranking, unattended, origin: null,
-                                  conversation: null, hooked },
+                                  conversation: null, hooked, due: null, prompt: "" },
                                 this.#host.tiers(), now);
       return "code" in picked ? { waits: picked.why }
         : { engine: picked.engine, model: picked.model,
@@ -1517,7 +1747,7 @@ export class Runs {
    * against (none kept: no room). A read.
    */
   #pick(ask: Pick<Ask, "agent" | "file" | "ranking" | "unattended" | "origin"
-                 | "conversation" | "hooked">,
+                 | "conversation" | "hooked" | "due" | "prompt">,
         tiers: Tiers | null, now: number): (Source & { readonly unranked: Candidate | null })
       | Unplaced {
     const { agent, file, unattended } = ask;
@@ -1530,8 +1760,18 @@ export class Runs {
     const abilities = placeCan();
     // The places of its order its name may use (a device and a vendor's own agent take only
     // the owner's own authority), each a place of that kind that can do what its work needs.
-    const kinds = orderFor(policy, agent, unattended ? "unattended" : "attended")
+    const kinds = orderFor(policy, agent, !unattended ? "attended"
+      : ask.due === null ? "unattended" : "unattended_due")
       .filter((kind) => !client || kind === "sandbox");
+    // The vendors' own agents that are this agent. One takes a run only before its due, as
+    // mail it reads and answers at the door (so it reaches the door), in one inline body, and
+    // never for an agent the owner pinned to a source.
+    const pin = policy?.sources?.[agent] ?? null;
+    const pastDue = ask.due !== null && now >= ask.due;
+    const handable = pin === null && !pastDue
+      && utf8Bytes(handOffBody(id("run_"), ask.prompt)) <= PLACE_BYTES;
+    const mains = kinds.some((kind) => kind === "main_push" || kind === "main_pull")
+      ? this.#host.mains(agent, now) : [];
     // The devices, the conversation's warm one first when the order says so (ADR-040
     // decision 3, `warm_first`): the place of its last placed run.
     const warm = (policy?.order?.warm_first ?? platformOrders().warm_first)
@@ -1556,32 +1796,37 @@ export class Runs {
     const devices = [...this.#host.devices(now)].sort((a, b) =>
       Number(devicePlace(b.device) === warm) - Number(devicePlace(a.device) === warm));
     const places: Spot[] = kinds.flatMap((kind): Spot[] => {
+      if (kind === "main_push" || kind === "main_pull") {
+        return !handable ? [] : mains.filter((main) => main.kind === kind && fits(main.can)
+          && main.can.includes("tinyassets") && main.misses < HANDOFF_MISSES).map((main) => ({
+          place: `${MAIN_PLACE}${main.agent_id}`, kind: "main", main, room: true,
+          signedIn: new Map(), known: () => true, takes: () => false }));
+      }
       if (kind === "device" && fits(abilities.device)) {
         // A device's report names every engine whose record signs in, so an engine it does
         // not name is known not signed in there: each engine's sign-in there is known.
         return devices.map(({ device, capacity, installed, hooks, parent_tier }) => {
           const place = devicePlace(device);
-          return { place, kind: "device", room: this.#at(place) < capacity,
+          return { place, kind: "device", main: null, room: this.#at(place) < capacity,
                    signedIn: signedInOf(this.signins(place)), known: () => true,
                    takes: (engine, credential) => installed.includes(engine)
                      && carriedAt(engine, credential, hooks, parent_tier) };
         });
       }
       if (kind !== "sandbox" || !fits(abilities.sandbox)) {
-        // No vendor's own agent takes a run yet (`untangle/place-unattended`).
         return [];
       }
       // The sandbox's sign-ins, each engine's as that sandbox's own runner last reported it:
       // the owner's own sandbox's, or an outside client's, never another's.
       const reported = client ? this.clientSignins(authority) : this.signins("sandbox");
       return [{
-        place: "sandbox", kind: "sandbox", room: this.#sandboxFor(authority, tiers, now),
+        place: "sandbox", kind: "sandbox", main: null,
+        room: this.#sandboxFor(authority, tiers, now),
         signedIn: signedInOf(reported),
         known: (engine) => reported.some((signin) => signin.engine === engine),
         takes: () => true,
       }];
     });
-    const pin = policy?.sources?.[agent] ?? null;
     const keyPin = pin?.connection ?? null;
     // A key is acceptable pinned, or by a fallback for a name with no pin: a pin to a
     // subscription runs only that subscription.
@@ -1590,7 +1835,7 @@ export class Runs {
     const allows = (engine: string, credential: CredentialKind, spot: Spot): boolean => {
       const cli = servedRecord(engine)?.cli;
       // A switched-off source's login is never used, even where it is signed in (review H1).
-      return cli !== undefined && cli.credential.includes(credential)
+      return cli !== undefined && spot.kind !== "main" && cli.credential.includes(credential)
         && (credential !== "vendor_login" || this.#signinOn(engine))
         && (!unattended || cli.unattended[spot.kind][credential]?.allowed === true)
         && spot.takes(engine, credential);
@@ -1606,7 +1851,11 @@ export class Runs {
     // the agent's file names is tried where its sign-in is not known, and the sandbox's start
     // checks it there (`SIGNIN_REQUIRED`): a subscription spends nothing of the owner's.
     const named = pin?.connection === undefined ? pin?.source ?? file.engine : null;
-    const plansAt = (spot: Spot) => ranked([], [
+    // A vendor's own agent is a subscription by what it is: it runs the run itself, on the
+    // vendor's model.
+    const plansAt = (spot: Spot) => [...(spot.main === null ? [] : [{
+      engine: spot.main.engine, credential: "vendor_login" as const, connection: null,
+      source: null, place: spot.place, model: AUTO, unranked: null }]), ...ranked([], [
       ...spot.signedIn,
       ...(named === null || spot.signedIn.has(named) || spot.known(named) ? []
         : [[named, 0] as const]),
@@ -1620,7 +1869,7 @@ export class Runs {
       engine: candidate.source, credential: "vendor_login" as const, connection: null,
       source: null, place: spot.place,
       model: (candidate.source === file.engine ? file.model : null) ?? candidate.model,
-      unranked: unranked(candidate) }));
+      unranked: unranked(candidate) }))];
     // Each connected key's model a run at `spot` may take, strongest first: a model its source
     // record marks `not_interactive` answers no run's turn, and a key that pays for nothing is
     // served only its source's free models, so neither is taken unless the agent names it.
@@ -1689,7 +1938,15 @@ export class Runs {
           : `no plan you connected runs it in the sandbox${alone} (a sign-in check under ` +
             `Model sources finds one signed in there)${metered
             ? ", nor a key you let it use (a key may list only models an agent names)" : ""}`
-        : `no ${kind === "main_push" ? "" : "pull-only "}main agent of yours takes runs yet`);
+        : `no ${kind === "main_push" ? "" : "pull-only "}main agent of yours ${
+          pastDue ? "took it before its due"
+          : !mains.some((main) => main.kind === kind) ? `is ${agent} (connect your AI app as it)`
+          : mains.every((main) => main.kind !== kind || main.misses >= HANDOFF_MISSES)
+            ? `left the last ${HANDOFF_MISSES} runs handed to it unread, so it is skipped ` +
+              "until it reads its mail again"
+          : pin !== null ? "runs it, since you pinned it to a source"
+          : !handable ? "takes an input this long"
+          : `can do all its work needs (${needs}) at the door`}`);
     // The key offered is for a name with no pin: a pin to a plan is the owner's one source.
     const offer = metered || pin !== null ? undefined : places.flatMap(keysAt)[0];
     return { code: PLACE_WAITING, why: `${agent} waits for a place that can run it: ${
@@ -1897,12 +2154,13 @@ export class Runs {
     }
     this.#sql.exec("DELETE FROM run_inputs WHERE run = ?", runId);
     this.#sql.exec("DELETE FROM run_grants WHERE run = ?", runId);
+    this.#sql.exec("DELETE FROM run_offers WHERE run = ?", runId);
     this.#sql.exec("UPDATE conversations SET last_at = ? WHERE id = ?", now,
                    lease.conversation);
     this.#host.ended(runId);
-    // A device's run's lease is its own row's, gone with its settle; a sandbox's is given back
-    // with its last run.
-    if (lease.lease_id !== null && !atDevice(lease.place) && !this.holds(lease.lease_id)) {
+    // A device's or a vendor's own agent's run's lease is its own row's, gone with its settle;
+    // a sandbox's is given back with its last run.
+    if (lease.lease_id !== null && !ownLease(lease.place) && !this.holds(lease.lease_id)) {
       this.#host.releaseLease(lease.lease_id, lease.epoch!);
     }
     this.#prune();
@@ -2071,6 +2329,17 @@ export class Runs {
     if (this.#sql.exec("SELECT 1 FROM runs WHERE id = ? AND state = 'waiting'", runId)
           .toArray().length === 1) {
       this.settle(runId, "failed", "cancelled", null, now);
+      return null;
+    }
+    // A run handed to a vendor's own agent has no runner to stop: the owner's Stop settles it
+    // at once, its hand-off withdrawn while unread (`failed`); one read is `unknown`, never
+    // replayed, as an away run's is.
+    const handed = this.#sql.exec<{ handed: string; place: string }>(
+      "SELECT o.handed, r.place FROM run_offers o JOIN runs r ON r.id = o.run WHERE r.id = ? " +
+        `AND o.handed IS NOT NULL AND r.${LIVE}`, runId).toArray()[0];
+    if (handed !== undefined) {
+      this.settle(runId, this.#host.withdraw(handed.handed, mainOf(handed.place)!, now)
+        ? "failed" : "unknown", "cancelled", null, now);
       return null;
     }
     // An away run's device cannot be told now: the owner's Stop settles it `unknown` at once,
@@ -2339,11 +2608,14 @@ export class Runs {
 
   /** In a unit: a schedule of `agent`'s input: at a time, or on a cron. */
   schedule(request: { agent: string; input: string; at: number | null; cron: string | null;
-                      stamp: Stamped | null;
+                      due_s: number | null; stamp: Stamped | null;
                       origin: { client: string; family: string } | null }, now: number):
       RunSchedule {
     if (utf8Bytes(request.input) > INPUT_BYTES) {
       throw new Refusal("invalid", `a scheduled input is at most ${INPUT_BYTES} bytes`);
+    }
+    if (request.due_s !== null && !whole(request.due_s, 1)) {
+      throw new Refusal("invalid", "due_s is a whole number of seconds after each fire");
     }
     if ((request.at === null) === (request.cron === null)) {
       throw new Refusal("invalid", "a schedule is one of at or cron");
@@ -2363,11 +2635,11 @@ export class Runs {
     const scheduleId = id("sch_");
     this.#sql.exec(
       "INSERT INTO run_schedules (id, agent, input, trigger, cron, next_at, client, " +
-        "stamp, origin, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "stamp, origin, created_at, due_s) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       scheduleId, request.agent, request.input, trigger, request.cron,
       next, request.origin?.client ?? null,
       request.stamp === null ? null : JSON.stringify(request.stamp),
-      request.origin === null ? null : JSON.stringify(request.origin), now);
+      request.origin === null ? null : JSON.stringify(request.origin), now, request.due_s);
     return this.scheduleView(scheduleId, request.origin?.client ?? null);
   }
 
@@ -2419,6 +2691,13 @@ export class Runs {
         : leases.get(`${row.lease_id}/${row.epoch}`) ?? now;
       times.push(Math.max(now, Math.min(expires, row.beat_at + LEASE_TTL_S)));
     }
+    // A handed run is looked at again at its due, to offer it on if its mail is unread.
+    const offered = this.#sql.exec<{ at: number | null }>(
+      "SELECT MIN(o.due) AS at FROM run_offers o JOIN runs r ON r.id = o.run WHERE o.handed IS " +
+        `NOT NULL AND r.${LIVE}`).one().at;
+    if (offered !== null) {
+      times.push(Math.max(now, offered));
+    }
     const bound = this.#host.places()?.away_s;
     if (bound !== undefined) {
       const away = this.#sql.exec<{ at: number | null }>(
@@ -2458,6 +2737,23 @@ export class Runs {
       this.#sql.exec("UPDATE run_schedules SET next_at = ? WHERE id = ?",
                      nextOccurrence(parseCron(row.cron), now), row.id);
     }
+    return true;
+  }
+
+  /**
+   * In a unit: `row`, as `due` read it, claimed with no new run while its last run still waits
+   * to be placed (its one place away, as a computer asleep): that run stands as the one
+   * catch-up, for the newest time missed (as Claude Desktop's own scheduled tasks catch up),
+   * its due moved to this fire's. False when its last run does not wait, or it no longer
+   * stands: nothing changes.
+   */
+  caughtUp(row: ScheduleRow, now: number): boolean {
+    if (row.last_run === null || this.#sql.exec(
+      "SELECT 1 FROM runs WHERE id = ? AND state = 'waiting'", row.last_run).toArray()
+      .length === 0 || !this.claim(row, now)) {
+      return false;
+    }
+    this.#offer(row.last_run, row.due_s === null ? null : row.next_at! + row.due_s, null);
     return true;
   }
 
@@ -2594,6 +2890,7 @@ export interface LaunchRequest {
   readonly input: string;
   readonly at?: number;
   readonly cron?: string;
+  readonly due_s?: number;
 }
 /** A run or a schedule, by its id, exactly one of the two (`agentStatus`, `agentCancel`). */
 export interface RunRequest {
@@ -2695,7 +2992,7 @@ export const runsDoors = Object.freeze({
       const { account, binding, universe } = door.check();
       return { ...initiated(binding, account, universe, asked.agent),
                agent: asked.agent, conversation: asked.conversation, request: asked.request,
-               tiers: o.admission.numbers(), unattended: false,
+               tiers: o.admission.numbers(), unattended: false, due: null,
                prompt: asked.prompt, mail: null };
     });
     return fittedRun(await o.launcher.settledWithin(run, asked.waitMs, asked.client));
@@ -2713,13 +3010,16 @@ export const runsDoors = Object.freeze({
       const client = account.origin?.client ?? null;
       const at = door.request.at ?? null;
       const cron = door.request.cron ?? null;
+      const dueS = door.request.due_s ?? null;
       if (at === null && cron === null) {
-        return { now: true as const, agent, input, client };
+        if (dueS !== null && !whole(dueS, 1)) {
+          throw new Refusal("invalid", "due_s is a whole number of seconds after the launch");
+        }
+        return { now: true as const, agent, input, client, dueS };
       }
       const { stamp, origin } = initiated(binding, account, universe, agent);
       return { now: false as const, schedule: o.runs.schedule({
-        agent, input, at, cron, stamp, origin },
-                                                                  clock()) };
+        agent, input, at, cron, due_s: dueS, stamp, origin }, clock()) };
     });
     if (!asked.now) {
       return asked.schedule;
@@ -2732,6 +3032,7 @@ export const runsDoors = Object.freeze({
       return { ...initiated(binding, account, universe, asked.agent),
                agent: asked.agent, conversation: null, request: null,
                tiers: o.admission.numbers(), unattended: account.run !== null,
+               due: asked.dueS === null ? null : clock() + asked.dueS,
                prompt: asked.input, mail: null };
     });
     return fittedRun(await o.launcher.settledWithin(run, 0, asked.client));
