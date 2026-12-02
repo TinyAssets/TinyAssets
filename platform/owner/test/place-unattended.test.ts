@@ -10,8 +10,10 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 
 import { TIERS, writeControl } from "../../ci/fixtures";
-import { nativeId } from "../../contract/src/binding";
+import { nativeId, PLATFORM_CALLER } from "../../contract/src/binding";
 import type { Binding } from "../../contract/src/binding";
+import { sqlIn } from "../../ci/workerd";
+import { generate } from "./generation-support";
 import { DUE_PASSED, RESERVED_MESSAGE_ID } from "../src/ledger";
 import { HANDOFF_MISSES, type RunReceipt } from "../src/runs";
 import { gated, type Gated } from "./gateway-support";
@@ -253,4 +255,64 @@ describe("a schedule whose run waits for its one place", () => {
     expect(await r.sql("SELECT id, state FROM runs")).toEqual(first);
     expect(await due()).toBeGreaterThan(before);
   });
+});
+
+describe("restoring a run handed to an outside agent", () => {
+  it.each(["unread", "acknowledged", "completed"] as const)(
+    "recovers the %s hand-off without issuing its old grant", async (cutoff) => {
+      const r = await gated();
+      await defineAgent(r.stub, r.bind(), "main", MAIN);
+      const muse = await ownMuse(r);
+      const run = await scheduled(r, "prepare the report");
+      expect(run).toMatchObject({ state: "running", place: `main:${muse.agent}` });
+      const read = async () => {
+        const [mail] = (await r.stub.mailboxRead(muse.client, { limit: 10 })).messages;
+        expect(mail!.body).toContain(run.run_id);
+        return mail!;
+      };
+      const complete = async (mail: Awaited<ReturnType<typeof read>>) => {
+        await r.stub.roomPost(muse.client, { room_id: mail.room_id, client_message_id: "reply",
+                                             body: "Prepared", parent_id: mail.message_id });
+        await lanePass(r);
+        expect(await status(r, run)).toMatchObject({ state: "succeeded", result: "Prepared" });
+      };
+      const received = cutoff === "unread" ? null : await read();
+      if (received !== null) {
+        if (cutoff === "completed") {
+          await complete(received);
+        }
+        await r.stub.mailboxAck(muse.client, { through: received.seq });
+      }
+      expect(await status(r, run)).toMatchObject({
+        state: cutoff === "completed" ? "succeeded" : "running",
+      });
+      const snapshot = await generate(r.stub);
+      expect(snapshot.e).toBeGreaterThanOrEqual(0);
+      if (cutoff !== "completed") {
+        // The recipient really did finish. Its reply fell after this generation's cutoff.
+        await complete(received ?? await read());
+      }
+      const [space] = await sqlIn(r.stub, "SELECT ns FROM file_space");
+      const selected = { namespace: space!.ns as string, gen: snapshot.gen };
+      const op: Binding = { owner: r.name, caller: PLATFORM_CALLER, origin: null };
+      let hold = await r.stub.restorePin(op, selected);
+      for (let pass = 0; pass < 50 && !hold.written; pass++) {
+        hold = await r.stub.restorePin(op, selected);
+      }
+      expect(hold.confirm).toBe(`wipe-${r.name}-${hold.fresh}`);
+      await failure(() => r.stub.restoreWipe(op, { confirm: hold.confirm! }));
+      const stub = env.OWNER.getByName(r.name);
+      expect((await stub.restoreSource(op)).restore?.step).toBe("wiped");
+      let answer = await stub.restoreBegin(op, selected);
+      for (let pass = 0; pass < 50 && !answer.done && answer.step !== "failed"; pass++) {
+        answer = await stub.restoreStep(op);
+      }
+      expect(answer).toMatchObject({ step: "done", gen: snapshot.gen, state: "admitted" });
+      await lanePass({ ...r, stub });
+      expect(await sqlIn(stub, "SELECT (SELECT count(*) FROM run_grants) AS grants, " +
+        "(SELECT count(*) FROM sandbox_leases) AS leases, (SELECT count(*) FROM run_offers) AS offers"))
+        .toEqual([{ grants: 0, leases: 0, offers: 0 }]);
+      expect(await stub.agentStatus(r.bind(), { run_id: run.run_id })).toMatchObject(
+        cutoff === "completed" ? { state: "succeeded", result: "Prepared" } : { state: "unknown" });
+    });
 });
