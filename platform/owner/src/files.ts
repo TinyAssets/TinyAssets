@@ -98,7 +98,7 @@ import type { OwnerStorage, Write } from "./gate";
 import { CLIENT_WRITER, CLIENTS, INDEX_BYTES } from "./manifest";
 import { OWNER, scopeOf } from "./authority";
 import { refuseErasing } from "./erasure";
-import { heldGenerations } from "./restore";
+import { heldGenerationCount } from "./restore";
 import { AGENTS_OWNER_ONLY, ownersOnly } from "./paths";
 import {
   ancestors, isRoot, MAX_NAME_BYTES, nameOf, parentOf, storedPath, unportable, within, WORKSPACE,
@@ -3873,7 +3873,7 @@ export const filesDoors = Object.freeze({
       // longer holds: while it holds the owner they are left (`left`), so no pass reads the
       // owner done and no kid is retired under the only roots that restore it. Said at once,
       // never refused, so one held owner never stops the other owners' sweep.
-      const holding = heldGenerations(o.storage).length;
+      const holding = heldGenerationCount(o.storage);
       return { held: holding === 0 ? null
                  : { rewrapped: false, roots: 0, left: holding, kid: o.files.keyKid() },
                gens: o.backups.manifests().map((manifest) => manifest.gen) };

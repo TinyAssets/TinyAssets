@@ -230,6 +230,10 @@ export const SEEDED: readonly string[] = Object.freeze(["owner_admission", "owne
 
 /** A restore's record (`owner_restore`), as its row holds it. */
 type Held = {
+  readonly selected_ns: string;
+  readonly selected_gen: string;
+  readonly undo_ns: string | null;
+  readonly active_undo_ns: string | null;
   readonly ns: string;
   readonly gen: string;
   readonly step: Step;
@@ -266,7 +270,10 @@ const ADMITS: readonly string[] = Object.freeze(["admitted", "suspended"]);
 
 /** The restore's record, or null when none was begun. A read. */
 function record(sql: Pick<SqlStorage, "exec">): Held | null {
-  return sql.exec<Held>("SELECT ns, gen, step, at, after, held, spans, failed, fresh, since, " +
+  return sql.exec<Held>("SELECT ns AS selected_ns, gen AS selected_gen, undo_ns, active_undo_ns, " +
+                          "coalesce(active_undo_ns, ns) AS ns, " +
+                          "CASE WHEN active_undo_ns IS NULL THEN gen ELSE fresh END AS gen, " +
+                          "step, at, after, held, spans, failed, fresh, since, " +
                           "staged, peak, schema, source FROM owner_restore").toArray()[0] ?? null;
 }
 
@@ -295,16 +302,21 @@ export function holdingStep(storage: OwnerStorage): Step | null {
 }
 
 /**
- * The generations a restore that holds the owner reads its roots from: its `gen`, and the
- * one its pin wrote (`fresh`), the undo; none when no restore holds it. A rotation's rewrap
- * counts them left (`files.ts` `dataKeyRewrap`): a wiped object names neither. A read.
+ * How many distinct roots a held restore keeps from key rotation, including its pin's
+ * original choice while an undo is active. A wiped Owner has no local backup inventory.
  */
-export function heldGenerations(storage: OwnerStorage): string[] {
-  if (holdingStep(storage) === null) {
-    return [];
+export function heldGenerationCount(storage: OwnerStorage): number {
+  const held = record(storage.sql);
+  if (held === null || held.step === "done") {
+    return 0;
   }
-  const { gen, fresh } = record(storage.sql)!;
-  return fresh === null || fresh === gen ? [gen] : [gen, fresh];
+  if (held.fresh === null) {
+    return 1;
+  }
+  const undoNamespace = held.undo_ns ?? held.active_undo_ns;
+  const same = held.selected_gen === held.fresh
+    && (undoNamespace === null || held.selected_ns === undoNamespace);
+  return same ? 1 : 2;
 }
 
 /**
@@ -333,7 +345,8 @@ export function refuseRestoring(storage: OwnerStorage): void {
  * (`Backups`' `pinned`); null otherwise. A read.
  */
 export function pinned(storage: OwnerStorage): string | null {
-  return restoring(storage) ? record(storage.sql)!.gen : null;
+  const held = record(storage.sql);
+  return held === null || held.step === "done" ? null : held.selected_gen;
 }
 
 /**
@@ -368,9 +381,8 @@ const refused = (why: string) => new Refusal("refused", why);
  * object's failed restore) for any generation of this owner's (`ownGeneration`).
  */
 function wipedFor(held: Held | null, ns: string, gen: string): void {
-  if (held?.step === "wiped" && held.fresh !== null && !(ns === held.ns && gen === held.gen)
-      && gen !== held.fresh) {
-    throw refused(`this object was wiped to restore generation ${held.gen} of ${held.ns}, or ` +
+  if (held?.step === "wiped" && held.fresh !== null && !pinChoice(held, ns, gen)) {
+    throw refused(`this object was wiped to restore generation ${held.selected_gen} of ${held.selected_ns}, or ` +
                   `${held.fresh}, the one its pin wrote`);
   }
 }
@@ -395,6 +407,14 @@ function pinnable(o: RestoreDoorNeeds, ns: string, gen: string): boolean {
   return own;
 }
 
+/** An old wipe can have lost the undo namespace. Its generation still needs the
+ * same-owner header check at begin. An attempted namespace never fills that missing pin.
+ */
+function pinChoice(held: Held, ns: string, gen: string): boolean {
+  return (ns === held.selected_ns && gen === held.selected_gen)
+    || (gen === held.fresh && (held.undo_ns === null || held.undo_ns === ns));
+}
+
 /**
  * The restore that holds the owner, for a pin of generation `gen` of `ns`: null when none holds
  * it; refused unless it is that pin's, its undo's, or a failed one no pin held (a lost object's,
@@ -405,7 +425,7 @@ function pinHeld(o: RestoreDoorNeeds, ns: string, gen: string): Held | null {
   if (now === null || now.step === "done") {
     return null;
   }
-  if (!(ns === now.ns && gen === now.gen) && gen !== now.fresh
+  if (!pinChoice(now, ns, gen)
       && (now.step !== "failed" || now.fresh !== null)) {
     throw refused(`a restore of this owner from generation ${now.gen} holds it: release it, ` +
                   "or restore that one");
@@ -1133,15 +1153,20 @@ export const restoreDoors = Object.freeze({
       if (why !== null) {
         throw refused(why);  // another call began one, or wrote, while the root was read
       }
-      wipedFor(record(o.storage.sql), ns, gen);
+      const held = record(o.storage.sql);
+      wipedFor(held, ns, gen);
+      const pin = held?.fresh ? held : null;
+      const undo = pin !== null && (ns !== pin.selected_ns || gen !== pin.selected_gen);
       o.files.adoptSpace(ns, root.key);
-      // A wiped object's record goes on, its pin's fresh generation kept: the undo.
-      o.storage.sql.exec("INSERT INTO owner_restore (only, ns, gen, step, at, since, schema, " +
-                           "source) VALUES (1, ?, ?, 'index', 0, ?, ?, ?) ON CONFLICT (only) DO " +
-                           "UPDATE SET ns = excluded.ns, gen = excluded.gen, step = 'index', " +
-                           "at = 0, staged = 0, peak = 0, schema = excluded.schema, source = " +
-                           "excluded.source", ns,
-                         gen, clock(), MIGRATIONS.length, schema);
+      // A pin keeps its selection across attempts. An unpinned lost object adopts any
+      // verified generation of this owner. The active pair is what progress reports.
+      o.storage.sql.exec("INSERT INTO owner_restore (only, ns, gen, fresh, active_undo_ns, step, at, " +
+                           "since, schema, source) VALUES (1, ?, ?, ?, ?, 'index', 0, ?, ?, ?) " +
+                           "ON CONFLICT (only) DO UPDATE SET ns = excluded.ns, gen = excluded.gen, " +
+                           "active_undo_ns = excluded.active_undo_ns, step = 'index', at = 0, " +
+                           "staged = 0, peak = 0, schema = excluded.schema, source = excluded.source",
+                         pin?.selected_ns ?? ns, pin?.selected_gen ?? gen, pin?.fresh ?? null, undo ? ns : null,
+                         clock(), MIGRATIONS.length, schema);
       return answer(o, record(o.storage.sql)!);
     });
   },
@@ -1224,12 +1249,13 @@ export const restoreDoors = Object.freeze({
         pinnable(o, asked.ns, asked.gen);
         // The hold, in the unit that pins: no door but the restore's from here on, and every
         // run and stream ended, as a suspension's prompt stop ends them (`admission.ts`).
-        o.storage.sql.exec("INSERT INTO owner_restore (only, ns, gen, step, at, since) VALUES " +
-                             "(1, ?, ?, 'pinned', 0, ?) ON CONFLICT (only) DO UPDATE SET ns = " +
+        o.storage.sql.exec("INSERT INTO owner_restore (only, ns, gen, step, at, since, undo_ns) VALUES " +
+                             "(1, ?, ?, 'pinned', 0, ?, ?) ON CONFLICT (only) DO UPDATE SET " +
+                             "undo_ns = excluded.undo_ns, active_undo_ns = NULL, ns = " +
                              "excluded.ns, gen = excluded.gen, step = 'pinned', at = 0, after = " +
                              "NULL, held = NULL, spans = NULL, failed = NULL, fresh = NULL, " +
                              "since = excluded.since, staged = 0, peak = 0, schema = NULL, " +
-                             "source = NULL", asked.ns, asked.gen, clock());
+                             "source = NULL", asked.ns, asked.gen, clock(), o.files.storedNamespace());
         o.egress.end("admission");
         o.launcher.endAll(clock());
         return { held: record(o.storage.sql)!, began: true };
@@ -1287,11 +1313,13 @@ export const restoreDoors = Object.freeze({
       }
       // A transaction of its own: a unit that throws keeps what it wrote (`gate.ts`), so a
       // wipe that throws part way would leave the object half made and its pin gone.
+      const undoNamespace = held!.undo_ns
+        ?? (held!.step === "pinned" ? o.files.storedNamespace() : null);
       o.storage.transactionSync(() => {
         remigrate(o.storage, MIGRATIONS, schemaTables());
-        o.storage.sql.exec("INSERT INTO owner_restore (only, ns, gen, step, at, fresh, since) " +
-                             "VALUES (1, ?, ?, 'wiped', 0, ?, ?)", held!.ns, held!.gen,
-                           held!.fresh, held!.since);
+        o.storage.sql.exec("INSERT INTO owner_restore (only, ns, gen, step, at, fresh, since, undo_ns, active_undo_ns) " +
+                             "VALUES (1, ?, ?, 'wiped', 0, ?, ?, ?, ?)", held!.selected_ns,
+                           held!.selected_gen, held!.fresh, held!.since, undoNamespace, held!.active_undo_ns);
       });
       return true;
     });

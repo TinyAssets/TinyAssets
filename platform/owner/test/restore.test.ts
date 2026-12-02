@@ -983,6 +983,50 @@ describe("a namespace of the owner its object does not adopt (restoreHold)", () 
   const holdsOf = async (ns: string) =>
     (await env.BLOBS.list({ prefix: `${objectPrefix(ns)}h/` })).objects.map((o) => o.key);
 
+  it("retains both namespaces through a failed undo, retry of the original and erasure", async () => {
+    const o = await owner();
+    const op = platform(o.name);
+    await o.stub.fileWrite(o.bind(), { path: W + "/kept.txt", expected_etag: null, content: "kept" });
+    const original = await generate(o.stub);
+    const [old] = await sqlIn(o.stub, "SELECT ns FROM file_space");
+    const selected = { namespace: old!.ns as string, gen: original.gen };
+
+    let stub = await lose(o);
+    await stub.admissionSet(op, { admit: true });
+    const data = filled(INLINE_BYTES + 5024, 49);
+    await stub.fileWrite(o.bind(), { path: W + "/later.bin", expected_etag: null, content: data });
+    const [space] = await sqlIn(stub, "SELECT ns, data_key FROM file_space");
+    const newer = space!.ns as string;
+    expect(newer).not.toBe(selected.namespace);
+    let hold = await stub.restorePin(op, selected);
+    for (let n = 0; !hold.written && n < 50; n++) hold = await stub.restorePin(op, selected);
+    expect(hold.written).toBe(true);
+    const undo = { namespace: newer, gen: hold.fresh! };
+    stub = await wipedWith(stub, o.name, hold.confirm!);
+    await env.FILES.deleteChunks(newer, space!.data_key as string, [sha256Hex(data)]);
+    await stub.restoreBegin(op, undo);
+    expect((await stepped(stub, o.name)).at(-1)).toMatchObject({
+      step: "failed", failed: expect.stringContaining("missing"),
+    });
+    expect(await stub.dataKeyRewrap(op)).toMatchObject({ roots: 0, left: 2 });
+    expect(await stub.restorePin(op, selected)).toMatchObject({ step: "failed", confirm: hold.confirm });
+    stub = await wipedWith(stub, o.name, hold.confirm!);
+    await stub.restoreBegin(op, selected);
+    expect((await stepped(stub, o.name)).at(-1)).toMatchObject({
+      step: "done", state: "admitted", gen: original.gen,
+    });
+    const kept = await stub.fileRead(o.bind(), { path: W + "/kept.txt" });
+    expect(new TextDecoder().decode(kept.inline!)).toBe("kept");
+    expect(await holdsOf(selected.namespace)).toEqual([`${objectPrefix(selected.namespace)}h/${newer}`]);
+    expect(await holdsOf(newer)).toEqual([]);
+    await stub.erasureBegin(op, { confirm: eraseWords(o.name) });
+    await finished(stub, o.name);
+    for (const ns of [selected.namespace, newer]) {
+      expect(await env.BLOBS.head(`e/${ns}`)).not.toBeNull();
+      expect((await env.BLOBS.list({ prefix: objectPrefix(ns) })).objects).toEqual([]);
+    }
+  });
+
   it("is held by the live owner's own, made for it, so the owner's erasure marks and deletes " +
      "both", async () => {
     const { o, gen, ns } = await source();
@@ -1909,4 +1953,56 @@ describe("what a copy back may write (restoreNames)", () => {
           : "invalid restore request: from is an integer");
     }
   });
+});
+
+describe("overlapping begins for a pin and its undo", () => {
+  it.each(["selected", "undo"] as const)("recovers the selected file when %s begins first",
+    async (first) => {
+      const o = await owner();
+      const op = platform(o.name);
+      await o.stub.fileWrite(o.bind(), { path: W + "/saved.txt", expected_etag: null,
+                                         content: "selected" });
+      const selected = await generate(o.stub);
+      const bytes = filled(INLINE_BYTES + 5000, 43);
+      await o.stub.fileWrite(o.bind(), { path: W + "/undo.bin", expected_etag: null,
+                                         content: bytes });
+      const [space] = await sqlIn(o.stub, "SELECT ns, data_key FROM file_space");
+      const namespace = space!.ns as string;
+      const hold = await pinnedTo(o.stub, o.name, selected.gen);
+      const original = { namespace, gen: selected.gen };
+      const undo = { namespace, gen: hold.fresh! };
+      let stub = await wipedWith(o.stub, o.name, hold.confirm!);
+      await env.FILES.deleteChunks(namespace, space!.data_key as string, [sha256Hex(bytes)]);
+
+      // Both begins pass the wiped-state check. The first header read waits for the
+      // competing begin to commit. Neither caller has started applying a page.
+      const winner = first === "selected" ? original : undo;
+      const delayed = first === "selected" ? undo : original;
+      const files = gateFor(env.FILES_GATE, namespace);
+      await files.arm("getManifestPart", { hold: "after" });
+      const refused = failure(() => stub.restoreBegin(op, delayed));
+      try {
+        await files.held("getManifestPart");
+        expect(await stub.restoreBegin(op, winner)).toMatchObject({ step: "index" });
+      } finally {
+        await files.release("getManifestPart");
+      }
+      expect((await refused).message).toContain("begun already");
+      await reset(stub);
+      stub = env.OWNER.getByName(o.name);
+      expect((await stub.restoreSource(op)).restore).toMatchObject({ step: "index", gen: winner.gen });
+      if (first === "undo") {
+        expect((await stepped(stub, o.name)).at(-1)).toMatchObject({
+          step: "failed", failed: expect.stringContaining("missing"),
+        });
+        stub = await wipedWith(stub, o.name, hold.confirm!);
+        expect(await env.FILES.getManifestRoot(namespace, original.gen)).not.toBeNull();
+        await stub.restoreBegin(op, original);
+      }
+      expect((await stepped(stub, o.name)).at(-1)).toMatchObject({
+        step: "done", state: "admitted", gen: original.gen,
+      });
+      const file = await stub.fileRead(o.bind(), { path: W + "/saved.txt" });
+      expect(new TextDecoder().decode(file.inline!)).toBe("selected");
+    });
 });

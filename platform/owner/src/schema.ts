@@ -3341,6 +3341,15 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
       "OLD.read_at IS NULL AND NEW.read_at IS NOT NULL AND NEW.agent_id IN (SELECT agent_id " +
       "FROM outside_agents) BEGIN UPDATE runs SET held = NULL WHERE held = 'place'; END",
   ]),
+  // 44: a pin's selected root stays in ns/gen. Keep the namespace which wrote the undo
+  // and the namespace read by an active undo. An old wipe may only attest the latter.
+  Object.freeze([
+    "ALTER TABLE owner_restore ADD COLUMN undo_ns TEXT CHECK (undo_ns IS NULL OR " +
+      "(length(undo_ns) = 32 AND undo_ns NOT GLOB '*[^0-9a-f]*'))",
+    "ALTER TABLE owner_restore ADD COLUMN active_undo_ns TEXT CHECK (active_undo_ns IS NULL " +
+      "OR (fresh IS NOT NULL AND length(active_undo_ns) = 32 AND active_undo_ns NOT GLOB " +
+      "'*[^0-9a-f]*' AND (undo_ns IS NULL OR active_undo_ns = undo_ns)))",
+  ]),
 ]);
 
 /**
@@ -3492,6 +3501,7 @@ export const FORWARD: readonly (string | null)[] = Object.freeze([
   LEASE_SYNC_MARKED,  // 41
   null,  // 42
   SCHEDULES_DUE,  // 43
+  null,  // 44: private restore choices
 ]);
 
 /**
