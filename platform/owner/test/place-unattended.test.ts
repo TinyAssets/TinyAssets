@@ -9,17 +9,18 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 
+import { BODY_BYTES_MAX } from "../../contract/src/limits";
 import { TIERS, writeControl } from "../../ci/fixtures";
 import { nativeId } from "../../contract/src/binding";
 import type { Binding } from "../../contract/src/binding";
-import { DUE_PASSED, RESERVED_MESSAGE_ID } from "../src/ledger";
+import { DUE_PASSED, LEDGER_LIMITS, RESERVED_MESSAGE_ID } from "../src/ledger";
 import { HANDOFF_MISSES, type RunReceipt } from "../src/runs";
 import { gated, type Gated } from "./gateway-support";
-import { dm, MCP, MUSE, signedIn, subscription } from "./ledger-support";
+import { ballast, dm, MCP, MUSE, signedIn, subscription } from "./ledger-support";
 import {
   ALL_SCOPES, defineAgent, OPEN_RECORD, ownerPlaces, ownerRun, runBinding,
 } from "./runs-support";
-import { drainDue, failure } from "./support";
+import { drainDue, failure, storesOn } from "./support";
 
 /** Claude Code on the owner's plan, which no sandbox here has signed in. */
 const MAIN = Object.freeze({ engine: "claude-code", scopes: ALL_SCOPES });
@@ -185,6 +186,59 @@ describe("a run handed to the owner's own AI app's agent", () => {
     await lanePass(r);
     expect(await status(r, run)).toMatchObject({ state: "unknown", result: null });
     expect((await r.stub.runList(r.bind(), {})).runs).toHaveLength(1);
+  });
+
+  it("keeps a late reply to an archived, stopped hand-off out of run intake",
+     { tags: ["large"] }, async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", MAIN);
+    const muse = await ownMuse(r);
+    const run = await scheduled(r, "morning report");
+    const [handed] = (await r.stub.mailboxRead(muse.client, { limit: 10 })).messages;
+    await r.stub.mailboxAck(muse.client, { through: handed!.seq });
+    await r.stub.agentCancel(r.bind(), { run_id: run.run_id });
+
+    // An ordinary message from the same native agent, in the same room.
+    const note = await r.in((_instance, state) => {
+      const stores = storesOn(state);
+      return stores.gate.write(() => stores.ledger.post({ native: "main" }, handed!.room_id,
+        "native-note", "Follow up here.", null));
+    });
+    const [ordinary] = (await r.stub.mailboxRead(muse.client, { limit: 1 })).messages;
+    expect(ordinary!.message_id).toBe(note.message_id);
+    await r.stub.mailboxAck(muse.client, { through: ordinary!.seq });
+
+    // The ballast and seal move both acknowledged parents through the ordinary archive lane.
+    await r.in((_instance, state) => {
+      const stores = storesOn(state);
+      const { maxMessages, maxUnacked } = LEDGER_LIMITS;
+      return stores.gate.write(() => ballast(stores, 1, maxMessages - maxUnacked + 1));
+    });
+    const seal = await r.stub.roomPost(r.bind(), { room_id: dm(muse.agent),
+      client_message_id: "seal", body: "s".repeat(BODY_BYTES_MAX), parent_id: null });
+    const [page] = (await r.stub.mailboxRead(muse.client, { limit: 1 })).messages;
+    expect(page!.message_id).toBe(seal.message_id);
+    await r.stub.mailboxAck(muse.client, { through: page!.seq });
+    await drainDue(r.stub);
+    expect(await r.sql("SELECT 1 FROM ledger_messages WHERE message_id = ?", handed!.message_id))
+      .toEqual([]);
+    const chain = await r.stub.mailChain(r.bind(), { message_id: handed!.message_id, limit: 1 });
+    expect(chain.messages[0]?.message_id).toBe(handed!.message_id);
+
+    expect(await r.sql("SELECT 1 FROM ledger_messages WHERE message_id = ?", note.message_id))
+      .toEqual([]);
+    await r.stub.roomPost(muse.client, { room_id: handed!.room_id, client_message_id: "late",
+                                         body: "Done anyway.", parent_id: handed!.message_id });
+    await lanePass(r);
+    expect(await status(r, run)).toMatchObject({ state: "unknown", result: null });
+    expect((await r.stub.runList(r.bind(), {})).runs.map(({ run_id }) => run_id))
+      .toEqual([run.run_id]);
+
+    const reply = await r.stub.roomPost(muse.client, { room_id: handed!.room_id,
+      client_message_id: "ordinary-reply", body: "New work.", parent_id: note.message_id });
+    await lanePass(r);
+    expect(await r.sql("SELECT initiator, mail FROM runs WHERE id != ?", run.run_id))
+      .toEqual([{ initiator: "mail", mail: reply.message_id }]);
   });
 
   it("held back by its agent's own wake cap is unread: withdrawn at its due, and offered on",

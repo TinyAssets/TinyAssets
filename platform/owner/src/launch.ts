@@ -51,6 +51,7 @@ import {
   type AgentMcp, agentMcp, agentPath, carriesHooks, type McpServer,
 } from "../../contract/src/agent-definition";
 import { OWNER, scopeOf, type Stamped, type StandingGrant } from "./authority";
+import type { Archive } from "./archive";
 import type { Bodies, Placed, Placing } from "./bodies";
 import type { DoorUnits, ObjectReads } from "./door";
 import type { Egress } from "./egress";
@@ -199,6 +200,7 @@ export interface LauncherNeeds extends Pick<DoorUnits, "door" | "sync">,
     tiers(): Tiers | null;
     unadmitted(): Refusal | null;
   };
+  readonly archive: Pick<Archive, "archived" | "archivedParent">;
   readonly bodies: Pick<Bodies, "begin" | "fetch" | "release" | "rereading" | "send">;
   readonly connections: {
     usable(): readonly Usable[];
@@ -1090,6 +1092,24 @@ export class Launcher implements RunHost {
     return mailInput(mail, mail.body);
   }
 
+  /** A reply's hand-off, including a settled or withdrawn one whose parent has moved to the archive. */
+  async #handoffParent(parent: string, agentId: string): Promise<string | null> {
+    const found = await this.#o.door(() => {
+      const posted = this.#o.ledger.postedAs(parent, agentId);
+      const run = handedRun(posted) ?? this.runs.handedIn(parent);
+      if (run !== null || posted !== null) {
+        return run;
+      }
+      return this.#o.archive.archivedParent({ parent_id: parent });
+    });
+    if (found === null || typeof found === "string") {
+      return found;
+    }
+    const archived = await this.#o.archive.archived(found.seq, found.id);
+    return archived?.message.sender_id === agentId ? handedRun(archived.message.client_message_id)
+      : null;
+  }
+
   /**
    * One mail to one of the owner's agents started as that agent's run, attended only when a
    * person sent it: its input the mail's envelope and body (`mailInput`), all the run needs
@@ -1113,9 +1133,7 @@ export class Launcher implements RunHost {
           agent: mail.agent };
     // A reply to a hand-off (the owner's agent's own mail under `handOffId`) is never a
     // run's input, whatever its run's state.
-    const handed = mail.parent === null ? null : await this.#o.door(() =>
-      handedRun(this.#o.ledger.postedAs(mail.parent!, mail.agent_id))
-        ?? this.runs.handedIn(mail.parent!));
+    const handed = mail.parent === null ? null : await this.#handoffParent(mail.parent, mail.agent_id);
     if (handed !== null) {
       await this.#replied(mail, handed);
       return;
