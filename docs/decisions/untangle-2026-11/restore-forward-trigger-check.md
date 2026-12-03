@@ -226,3 +226,17 @@ A separate schema-42 writer sealed three generations from one Owner. At the same
 | Same reader with AFTER predicates | Loaded, sent the completed run ID again | Loaded, sent the completed run ID again | Loaded, kept both successes |
 
 All nine comparisons passed in separate local Workerd processes. Each successful restore accepted a separate fresh device submission. The change log changes when the reader inserts the affected row relative to the wait. It changes the frozen trigger's verdict without changing the logical run rows. Loading either representation does not settle whether work already executed after that cutoff. Two native desktop controls on the preceding large fixture ran the original and replacement frames and observed two synthetic command writes. No historical forwarding rule was selected.
+
+### A schema-42 scheduled run after its success ages out
+
+One schema-42 Owner sealed a waiting scheduled device run, delivered it, accepted exit 0, and accepted a second successful command in the same conversation. Revocation followed by 1,999 ordinary submissions and cancellations brought the later settlements to 2,000. The original success was readable immediately before the last cancellation and its row was absent afterward. The Owner sealed that later state as well. The two backups had the same complete schedule row, including the original `last_run`.
+
+| Reader | Earlier wait, replacement paired before next fire | Later backup, replacement paired before next fire | When the next fire was made due before pairing |
+| --- | --- | --- | --- |
+| Schema 42 | Sent the completed ID on a new lease | Sent only the fresh control | Earlier backup sent the original ID and a distinct occurrence. Later backup sent one distinct occurrence. Each also sent the fresh control. |
+| Stock schema 43 | Refused at migration 43 | Refused at migration 43 | Restore stopped before scheduling. |
+| Experimental schema 43 forwarding | Sent the completed ID on a new lease | Sent only the fresh control | Earlier backup used the existing wait for the next fire and sent the original ID. Later backup created a distinct occurrence. Each also sent the fresh control. |
+
+The schema-42 writer passed. Both refusal checks, four successful pre-fire reader checks and four next-fire checks passed in local Workerd. Each next-fire fixture advanced the persisted deadline, then ran the ordinary lane through a directory write before pairing the device. The successful readers started with no run grant or sandbox lease. Four initial later-cutoff checks reused the already-admitted Owner from the earlier case and stopped before restore. Each passed when rerun in its own process.
+
+The persisted schedule identifies a previous occurrence after its receipt disappears. Its pointer alone carries neither the exit nor evidence that the device received the command. Reader version also changes how a genuinely new occurrence is handled when a waiting row survives. The [manual device regression and warm wipe comparisons](https://github.com/TinyAssets/TinyAssets/commit/2b10d990633a9c81b12de90de723d2f5628a95d4) cover a command without that schedule pointer. Historical forwarding and the disposition of an earlier waiting execution remain open.
