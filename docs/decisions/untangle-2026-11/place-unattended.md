@@ -97,9 +97,12 @@ answered.
 
 - Owner migration 43: `run_schedules.due_s` (its capture triggers remade with it);
   `run_offers (run, due, handed)`, one row a run not settled that has a due or a hand-off, gone
-  at its settle, not exported (a restored run is placed again with no due); and the rings
-  above. `run_schedules` is exported, so the migration is held to a reason, before real data
-  (`FORWARD`).
+  at settlement and omitted from the export; and the rings above. `run_schedules` is exported,
+  so the migration is held to a reason, before real data (`FORWARD`).
+  A recurring schedule can renew a restored waiting run's deadline at its next fire. An active
+  mailbox hand-off has a different recovery problem: the selected generation can predate the
+  recipient's read or reply. Its omitted offer gives no general rule for placing the run again.
+  The [restore decision](r-restore-schema.md) records the outcomes and the open choice.
 - `run_graph` gains `due_s`.
 - `wake-kinds.json` records gain `can`.
 
