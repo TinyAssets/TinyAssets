@@ -34,6 +34,7 @@ import {
   BURST, digest, type Generated, generate, type Line, objectsOf, type Owner, owner, PAGE, replay,
   standing, writtenAt,
 } from "./generation-support";
+import { defineAgent, ownerPlaces } from "./runs-support";
 import { MUSE, registerOn, signedIn, dm } from "./ledger-support";
 import {
   drainDue, failure, gateFor, laneAt, laneJobs, OPEN_RECORD, ownerObject, storesOn,
@@ -319,6 +320,51 @@ describe("a restore", () => {
     expect(await sqlIn(stub, "SELECT detail FROM owner_notices WHERE type = 'sync_unnamed'"))
       .toEqual([{ detail: "Your sandbox: files or folders in it have names that are not " +
                           "UTF-8." }]);
+  });
+
+  it("renews a restored waiting run at the next fire of its recurring schedule", async () => {
+    const o = await owner();
+    await defineAgent(o.stub, o.bind(), "desk", { engine: "claude-code", scopes: [] });
+    await ownerPlaces(o.stub, o.bind(), (places) => ({
+      ...places, agents: { ...places.agents, desk: { places: ["device"] } },
+    }));
+    const hour = (new Date().getUTCHours() + 12) % 24;
+    const { schedule_id } = await o.stub.agentRun(o.bind(), {
+      agent: "desk", input: "check the desk", cron: `0 ${hour} * * *`, due_s: 3600,
+    }) as { schedule_id: string };
+    const fire = async (stub: Stub, at: number) => {
+      await sqlIn(stub, "UPDATE run_schedules SET next_at = ? WHERE id = ?", at, schedule_id);
+      await stub.fileMkdir(o.bind(), { path: "/workspace/fire-" + at, expected_etag: null });
+      await drainDue(stub);
+    };
+    const now = Math.floor(Date.now() / 1000);
+    const receipts = "SELECT * FROM runs";
+    const schedules = "SELECT * FROM run_schedules";
+    const offers = "SELECT run, due FROM run_offers";
+    await fire(o.stub, now - 600);
+    const runs = await sqlIn(o.stub, receipts);
+    expect(runs).toMatchObject([{ state: "waiting" }]);
+    const run = runs[0]!["id"];
+    const before = await sqlIn(o.stub, schedules);
+    expect(before).toMatchObject([{ last_run: run, due_s: 3600 }]);
+    expect(await sqlIn(o.stub, offers)).toEqual([{ run, due: now + 3000 }]);
+    await fire(o.stub, now - 300);
+    expect(await sqlIn(o.stub, receipts)).toEqual(runs);
+    expect(await sqlIn(o.stub, schedules)).toEqual(before);
+    expect(await sqlIn(o.stub, offers)).toEqual([{ run, due: now + 3300 }]);
+
+    const gen = await generate(o.stub);
+    const [space] = await sqlIn(o.stub, "SELECT ns FROM file_space");
+    const stub = await lose(o);
+    await stub.restoreBegin(platform(o.name), { namespace: space!["ns"] as string, gen: gen.gen });
+    expect((await stepped(stub, o.name)).at(-1)).toMatchObject({ step: "done", gen: gen.gen });
+    await stub.admissionSet(platform(o.name), { admit: true });
+    expect(await sqlIn(stub, offers)).toEqual([]);
+    expect(await sqlIn(stub, receipts)).toEqual(runs);
+    expect(await sqlIn(stub, schedules)).toEqual(before);
+    await fire(stub, now - 1);
+    expect(await sqlIn(stub, receipts)).toEqual(runs);
+    expect(await sqlIn(stub, offers)).toEqual([{ run, due: now + 3599 }]);
   });
 
   it("keeps each schedule's due interval through a wipe and restore", async () => {
