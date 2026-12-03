@@ -234,8 +234,7 @@ export const NOT_EXPORTED: Readonly<Record<string, string>> = Object.freeze({
   owner_sessions: "the owner's session hashes",
   socket_tickets: "single-use socket ticket hashes",
   run_grants: "a live run's grant and its secret's hash",
-  run_offers: "a run's due and the mail its input was handed in, which live only while the " +
-    "run does: a restored run is placed again with no due",
+  run_offers: "the deadline and hand-off message ID for an active offer, removed at settlement",
   sandbox_leases: "the sandbox leases' token hashes",
   client_signins: "an outside client's sandbox's sign-ins, presence only, which its runner " +
     "reports again at its next run there",
