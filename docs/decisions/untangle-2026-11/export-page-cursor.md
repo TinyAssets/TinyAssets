@@ -34,3 +34,13 @@ A separate fixture used the connection model width from the existing large-row g
 | Log segment sizing | 8 | 7 | 46 | 61,061,458 | 15,929,076 |
 
 The counter wrapped the real SQLite cursor and counted string values returned through the remainder iterator. The original reader performed no explicit drain. Both sizing paths inspected 26 log rows in their ordinary loops, including the boundary rows. A drained row contained at most 671,789 bytes of text for the base and 1,327,423 for the log. Cumulative bytes include a row each time a later statement reads it again. They do not establish peak live heap. Mixed widths, query overhead and a measured memory bound still matter before selecting a reader.
+
+A disposable alternative started the first statement with one row, then chose the next limit from the remaining page bytes and the widest encoded line in the previous statement, capped at 16. A Node 24 native SQLite comparison ran the original base reader, the fixed window and this estimate on three synthetic connection tables. All nine runs produced identical serialized pages and cursors within each fixture, including the final cursor.
+
+| Base fixture | Fixed window | Width estimate |
+| --- | --- | --- |
+| 32 wide rows | 33 statements, 241,829,640 bytes of unused text | 33 statements, zero unused text |
+| 32 mixed rows | 12 statements, 21,496,280 bytes of unused text | 16 statements, 8,061,324 bytes of unused text |
+| 1,200 small rows | 76 statements, zero unused text | 76 statements, zero unused text |
+
+For comparison the original reader used 33, 12 and five connection statements respectively. The mixed fixture switched from narrow to wide rows within a statement. A width estimate cannot guarantee a byte bound across that change. The native fixtures populated only the connection fields needed to exercise the widths. The earlier Workerd comparison used the actual schema. The disposable alternative has no release or memory verdict.
