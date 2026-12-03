@@ -22,3 +22,9 @@ does not establish what the recipient executed, or what happened after a
 selected backup. Old-generation forwarding, a read without a result at the
 deadline, and evidence missing from both mail stores retain their existing
 dispositions. A local combination with admission branch c5c17b41 passed all 14 handoff Worker cases and full platform TypeScript. The test file required both branches’ helper imports. Both runtime changes applied cleanly.
+
+With the platform changes from [PR #5911 at 43bb872c](https://github.com/TinyAssets/TinyAssets/pull/5911), both placement files passed together (29 cases) and full platform TypeScript passed. The local combination kept the shared contract’s handoff ID helpers, the PR’s placement choices, and the test imports from both versions. On the standalone fix, all 59 selected ledger-boundary and write-gate guards passed.
+
+A separate local Worker replay on the staged runtime traced the older failed promotion through archival and successful admission. The recipient still received the replacement handoff with a fresh message ID. Replying to the archived original created zero additional runs. Replying to the current parent then settled the original run with that answer.
+
+Two further Worker cases sealed and restored different points in that same history. Each used pin, confirmed wipe, a fresh connection and the ordinary restore steps. Both recovered the first archived handoff under its exact message ID, native sender and run-derived client key. The earlier backup restored the single run waiting with a null result, and the replacement message was absent. The completed backup restored the single run succeeded with its answer and the replacement message present. Both restored an empty run-offers table. These cutoffs establish which records the generation contained. They do not establish recipient execution after a cutoff.
