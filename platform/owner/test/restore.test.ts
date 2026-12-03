@@ -1490,8 +1490,8 @@ describe("a restore into a live owner", () => {
     expect(launched(link)).toEqual([fresh.run.run_id]);
   });
 
-  it.each(["received", "missing"] as const)(
-    "keeps a %s device exit settled across an empty reattach report and restore", async (exit) => {
+  it.each(["received", "missing", "missing after cancellation"] as const)(
+    "preserves the device receipt across reattach and restore when its exit is %s", async (exit) => {
       const r = await gated();
       const device = await paired(r);
       const link = await attach(r, device);
@@ -1508,10 +1508,15 @@ describe("a restore into a live owner", () => {
         expect(await r.stub.runEvents(binding, end)).toMatchObject({ settled: "succeeded" });
       }
 
+      if (exit === "missing after cancellation") {
+        await r.stub.agentCancel(r.bind(), { run_id: run.run_id });
+        await until(() => link.frames.some((frame) => frame.type === "cancel"
+          && frame["run"] === run.run_id), "the cancel frame");
+      }
       link.ws.close(1000, "runner restarted");
       await report(r, device, await attach(r, device));
       const expected = exit === "received" ? { state: "succeeded", exit_code: 0 }
-        : { state: "unknown", code: DEVICE_LOST, exit_code: null };
+        : { state: "unknown", code: exit === "missing" ? DEVICE_LOST : "cancelled", exit_code: null };
       expect(await status(r, run)).toMatchObject(expected);
       expect((await failure(() => r.stub.runEvents(binding, end))).message).toBe(RUN_ENDED);
 
