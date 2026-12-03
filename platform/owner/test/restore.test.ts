@@ -18,6 +18,7 @@ import { GET_READS, objectPrefix } from "../../contract/src/files";
 import { HELD_WAIT_MS } from "../../ci/fixtures";
 import { DELETE_BATCH, INLINE_BYTES, LOG_BYTES, PLACE_BYTES } from "../../contract/src/limits";
 import { eraseWords, type RestoreAnswer, type RestoreHold } from "../../contract/src/owner";
+import { ChangeLog } from "../src/changelog";
 import { MANIFEST_UNRESTORABLE, RESTORABLE_LIFE_S } from "../src/backup";
 import { exported, NOT_EXPORTED } from "../src/export";
 import type { Files } from "../src/files";
@@ -34,9 +35,10 @@ import {
   BURST, digest, type Generated, generate, type Line, objectsOf, type Owner, owner, PAGE, replay,
   standing, writtenAt,
 } from "./generation-support";
+import { defineAgent, ownerRun, recorder, runnerBinding, scripted } from "./runs-support";
 import { MUSE, registerOn, signedIn, dm } from "./ledger-support";
 import {
-  drainDue, failure, gateFor, laneAt, laneJobs, OPEN_RECORD, ownerObject, storesOn,
+  drainDue, EVERY_SIGNIN_RECORD, failure, gateFor, laneAt, laneJobs, OPEN_RECORD, ownerObject, storesOn,
 } from "./support";
 
 type Stub = DurableObjectStub<OwnerDO>;
@@ -241,6 +243,62 @@ async function source(): Promise<{ o: Owner; gen: Generated; ns: string; rows: s
 }
 
 describe("a restore", () => {
+  it.each([
+    { timing: "captured together", states: ["succeeded"] },
+    { timing: "captured across a shipping boundary", states: ["running", "succeeded"] },
+    { timing: "capture begun after completion", states: [] },
+  ])("restores a completed run with $timing", async ({ timing, states }) => {
+    const o = await owner();
+    const binding = o.bind(null, { control: EVERY_SIGNIN_RECORD });
+    await defineAgent(o.stub, binding, "main", { engine: "claude-code", scopes: [] });
+    await scripted(o.stub, { answer: { started: true } });
+    const open = timing === "capture begun after completion" ? null : await generate(o.stub, { onePass: true });
+    const { run, start } = await ownerRun(o.stub, binding);
+    if (open !== null) {
+      const captured = await sqlIn(o.stub, "SELECT json_extract(line, '$.row.state') AS state " +
+        "FROM change_log WHERE json_extract(line, '$.table') = 'runs' AND " +
+        "json_extract(line, '$.row.id') = ? ORDER BY seq", run.run_id);
+      expect([...new Set(captured.map((row) => row.state))]).toEqual(["queued", "running"]);
+    }
+    if (timing === "captured across a shipping boundary") {
+      // Fix the first shipping span while the original start is still the latest run state.
+      const pending = await runInDurableObject(o.stub, (_instance: OwnerDO, state) => {
+        const log = new ChangeLog(state.storage);
+        return state.storage.transactionSync(() => log.pending(log.state().last));
+      });
+      expect(pending).not.toBeNull();
+    }
+    const runner = runnerBinding({
+      bind: (extra) => ({ owner: o.name, caller: o.name, origin: null, ...extra }),
+    }, start);
+    expect(await o.stub.runEvents(runner, { frames: [], end: { exit_code: 0 } }))
+      .toMatchObject({ settled: "succeeded" });
+    const sealed = await generate(o.stub);
+    if (open !== null) {
+      expect(open.e).toBe(-1);
+      expect(sealed.gen).toBe(open.gen);
+    }
+    const logged = sealed.lines.filter((line) =>
+      line.t === "row" && line["table"] === "runs" && typeof line["seq"] === "number")
+      .filter((line) => (line["row"] as { id: string }).id === run.run_id);
+    const sequence = logged.map((line) => Number(line["seq"]));
+    expect(sequence).toEqual([...new Set(sequence)].sort((a, b) => a - b));
+    const images = logged.map((line) => (line["row"] as { state: string }).state);
+    expect(images.filter((state, i) => state !== images[i - 1])).toEqual(states);
+
+    const [space] = await sqlIn(o.stub, "SELECT ns FROM file_space");
+    const stub = await lose(o);
+    await stub.restoreBegin(platform(o.name), { namespace: space!.ns as string, gen: sealed.gen });
+    expect((await stepped(stub, o.name)).at(-1)).toMatchObject({ step: "done" });
+    expect(await sqlIn(stub, "SELECT id, state FROM runs"))
+      .toEqual([{ id: run.run_id, state: "succeeded" }]);
+    expect(await sqlIn(stub, "SELECT run FROM run_grants")).toEqual([]);
+    expect(await sqlIn(stub, "SELECT lease_id FROM sandbox_leases")).toEqual([]);
+    await drainDue(stub);
+    expect((await recorder(stub)).starts.filter((request) => request.run === run.run_id))
+      .toHaveLength(1);
+  });
+
   it("reads a production-shaped owner back into its own object, every table and counter as " +
      "at E, every chunk read back, nothing put to R2 and no row in an answer", async () => {
     const { o, gen, ns, rows, counters, usage } = await source();
