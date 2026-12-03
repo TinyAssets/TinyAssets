@@ -44,3 +44,16 @@ A disposable alternative started the first statement with one row, then chose th
 | 1,200 small rows | 76 statements, zero unused text | 76 statements, zero unused text |
 
 For comparison the original reader used 33, 12 and five connection statements respectively. The mixed fixture switched from narrow to wide rows within a statement. A width estimate cannot guarantee a byte bound across that change. The native fixtures populated only the connection fields needed to exercise the widths. The earlier Workerd comparison used the actual schema. The disposable alternative has no release or memory verdict.
+
+All six Workerd comparisons of the disposable estimate then passed. The same actual schema and capture triggers supplied the original reader, the staged fixed window and the estimate in each case. All three produced the same page hashes and cursors, or the same segment hashes and sequence boundaries. The base measurement ended when every connection had been read. The small fixture used 1,000 connections. The wide and mixed fixtures each used 32.
+
+| Workerd fixture | Pages or segments | Fixed window statements / unused text bytes | Estimate statements / unused text bytes |
+| --- | ---: | ---: | ---: |
+| Wide base | 32 | 32 / 241,844,040 | 32 / 0 |
+| Mixed base | 11 | 11 / 21,498,600 | 15 / 8,062,924 |
+| Small base | 1 | 63 / 0 | 64 / 0 |
+| Wide log | 11 | 11 / 124,777,762 | 31 / 0 |
+| Mixed log | 4 | 5 / 15,929,076 | 12 / 9,291,961 |
+| Small log | 1 | 1 / 0 | 1 / 0 |
+
+An earlier repeat of the 20-row counts wrote its measurement files but was interrupted before exit. The first run of the estimate was interrupted as well. Passing the snapshot-update flag before the file caused unnecessary file workers to start. The six-case run above selected the single intended file. The estimate reduces repeated reads on the mixed fixtures but does not bound their bytes. Peak live memory and the decision on the production reader are still open.
