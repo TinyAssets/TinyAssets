@@ -1399,52 +1399,90 @@ describe("a restore into a live owner", () => {
             (await env.BLOBS.list({ prefix: objectPrefix(ns) })).objects]).toEqual([true, []]);
   });
 
+  async function scheduledMailboxHandoff() {
+    const o = await owner();
+    await defineAgent(o.stub, o.bind(), "main", { engine: "claude-code", scopes: [] });
+    const client = o.bind(MUSE);
+    await o.stub.outsideAgents(client);
+    const { card_id, digest } = await o.stub.registerPropose(client, {
+      command_center_id: "alpha", display_name: "Muse", delivery_method: "pull", recipe_id: null,
+    });
+    const { agent_id } = await o.stub.registerAgent(o.session(), { card_id, digest });
+    const { schedule_id } = await o.stub.agentRun(o.bind(), {
+      agent: "main", input: "check the mailbox", at: Math.floor(Date.now() / 1000) + 3600,
+    }) as { schedule_id: string };
+    await sqlIn(o.stub, "UPDATE run_schedules SET next_at = ? WHERE id = ?",
+                Math.floor(Date.now() / 1000) - 1, schedule_id);
+    await o.stub.fileMkdir(o.bind(), { path: W + "/wake", expected_etag: null });
+    await drainDue(o.stub);
+    const [run] = (await o.stub.runList(o.bind(), {})).runs;
+    expect(run).toMatchObject({ state: "running", place: "main:" + agent_id });
+    const offered = await generate(o.stub);
+    return { o, client, agent_id, runId: run!.run_id, offered };
+  }
+
   it.each([
     { delivery: "unread", state: "failed" },
     { delivery: "read", state: "unknown" },
     { delivery: "read then removed", state: "unknown" },
   ])("restores the pin's $delivery mailbox hand-off from its undo generation",
     async ({ delivery, state }) => {
-      const o = await owner();
-      await defineAgent(o.stub, o.bind(), "main", { engine: "claude-code", scopes: [] });
-      const client = o.bind(MUSE);
-      await o.stub.outsideAgents(client);
-      const { card_id, digest } = await o.stub.registerPropose(client, {
-        command_center_id: "alpha", display_name: "Muse", delivery_method: "pull", recipe_id: null,
-      });
-      const { agent_id } = await o.stub.registerAgent(o.session(), { card_id, digest });
-      const { schedule_id } = await o.stub.agentRun(o.bind(), {
-        agent: "main", input: "check the mailbox", at: Math.floor(Date.now() / 1000) + 3600,
-      }) as { schedule_id: string };
-      await sqlIn(o.stub, "UPDATE run_schedules SET next_at = ? WHERE id = ?",
-                  Math.floor(Date.now() / 1000) - 1, schedule_id);
-      await o.stub.fileMkdir(o.bind(), { path: W + "/wake", expected_etag: null });
-      await drainDue(o.stub);
-      const [run] = (await o.stub.runList(o.bind(), {})).runs;
-      expect(run).toMatchObject({ state: "running", place: "main:" + agent_id });
-      const offered = await generate(o.stub);
+      const { o, client, agent_id, runId, offered } = await scheduledMailboxHandoff();
       if (delivery !== "unread") {
         const [message] = (await o.stub.mailboxRead(client, { limit: 10 })).messages;
-        expect(message?.body).toContain(run!.run_id);
+        expect(message?.body).toContain(runId);
         if (delivery === "read then removed") {
           await o.stub.deleteAgent(o.session(), { agent_id });
           expect(await sqlIn(o.stub, "SELECT state FROM ledger_recipients WHERE message_id = ?",
                              message!.message_id)).toEqual([]);
-          expect(await o.stub.agentStatus(o.bind(), { run_id: run!.run_id }))
+          expect(await o.stub.agentStatus(o.bind(), { run_id: runId }))
             .toMatchObject({ state: "running" });
         }
       }
 
       const hold = await pinnedTo(o.stub, o.name, offered.gen);
       const expected = { state, code: "cancelled" };
-      const pinned = await sqlIn(o.stub, "SELECT state, code FROM runs WHERE id = ?", run!.run_id);
+      const pinned = await sqlIn(o.stub, "SELECT state, code FROM runs WHERE id = ?", runId);
       const stub = await wipedWith(o.stub, o.name, hold.confirm!);
       await stub.restoreBegin(platform(o.name), { namespace: hold.namespace, gen: hold.fresh! });
       expect((await stepped(stub, o.name)).at(-1)).toMatchObject({ step: "done", gen: hold.fresh });
       await drainDue(stub);
-      const restored = await stub.agentStatus(o.bind(), { run_id: run!.run_id });
+      const restored = await stub.agentStatus(o.bind(), { run_id: runId });
       expect([pinned[0], restored]).toMatchObject([expected, expected]);
       expect(await sqlIn(stub, "SELECT run FROM run_offers")).toEqual([]);
+    });
+
+  it.each([
+    { applied: false, storage: "inline" }, { applied: true, storage: "inline" },
+    { applied: false, storage: "placed" }, { applied: true, storage: "placed" },
+  ])("retains the accepted $storage reply and its parent through undo (applied: $applied)",
+    async ({ applied, storage }) => {
+      const { o, client, runId, offered } = await scheduledMailboxHandoff();
+      const [message] = (await o.stub.mailboxRead(client, { limit: 10 })).messages;
+      expect(message?.body).toContain(runId);
+      const [offer] = await sqlIn(o.stub, "SELECT due FROM run_offers WHERE run = ?", runId);
+      // Keep the deadline out of the comparison while choosing when to drive the runs lane.
+      vi.useFakeTimers({ toFake: ["Date"], now: (Number(offer!.due) - 120) * 1000 });
+      const body = storage === "inline" ? "answer before pin" : "q".repeat(PLACE_BYTES + 17);
+      const reply = await o.stub.roomPost(client, {
+        room_id: message!.room_id, client_message_id: "answer", parent_id: message!.message_id, body,
+      });
+      if (applied) await drainDue(o.stub);
+      expect(await o.stub.agentStatus(o.bind(), { run_id: runId }))
+        .toMatchObject({ state: applied ? "succeeded" : "running" });
+      const hold = await pinnedTo(o.stub, o.name, offered.gen);
+      const stub = await wipedWith(o.stub, o.name, hold.confirm!);
+      await stub.restoreBegin(platform(o.name), { namespace: hold.namespace, gen: hold.fresh! });
+      expect((await stepped(stub, o.name)).at(-1)).toMatchObject({ step: "done", gen: hold.fresh });
+      await drainDue(stub);
+      const chain = await stub.mailChain(o.bind(), { message_id: reply.message_id, limit: 10 });
+      expect(chain.root).toBe(message!.message_id);
+      expect(chain.messages.find(row => row.message_id === reply.message_id))
+        .toMatchObject({ body, parent_id: message!.message_id });
+      if (applied) {
+        expect(await stub.agentStatus(o.bind(), { run_id: runId }))
+          .toMatchObject({ state: "succeeded", result: body });
+      }
     });
 
   it("undoes to the generation its pin wrote, and wipes a failed restore again", async () => {
