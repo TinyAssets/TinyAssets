@@ -1399,9 +1399,12 @@ describe("a restore into a live owner", () => {
             (await env.BLOBS.list({ prefix: objectPrefix(ns) })).objects]).toEqual([true, []]);
   });
 
-  it.each(["unread", "read"] as const)(
-    "restores the pin's outcome for an %s mailbox hand-off from its undo generation",
-    async (delivery) => {
+  it.each([
+    { delivery: "unread", state: "failed" },
+    { delivery: "read", state: "unknown" },
+    { delivery: "read then removed", state: "unknown" },
+  ])("restores the pin's $delivery mailbox hand-off from its undo generation",
+    async ({ delivery, state }) => {
       const o = await owner();
       await defineAgent(o.stub, o.bind(), "main", { engine: "claude-code", scopes: [] });
       const client = o.bind(MUSE);
@@ -1420,20 +1423,27 @@ describe("a restore into a live owner", () => {
       const [run] = (await o.stub.runList(o.bind(), {})).runs;
       expect(run).toMatchObject({ state: "running", place: "main:" + agent_id });
       const offered = await generate(o.stub);
-      if (delivery === "read") {
+      if (delivery !== "unread") {
         const [message] = (await o.stub.mailboxRead(client, { limit: 10 })).messages;
         expect(message?.body).toContain(run!.run_id);
+        if (delivery === "read then removed") {
+          await o.stub.deleteAgent(o.session(), { agent_id });
+          expect(await sqlIn(o.stub, "SELECT state FROM ledger_recipients WHERE message_id = ?",
+                             message!.message_id)).toEqual([]);
+          expect(await o.stub.agentStatus(o.bind(), { run_id: run!.run_id }))
+            .toMatchObject({ state: "running" });
+        }
       }
 
       const hold = await pinnedTo(o.stub, o.name, offered.gen);
-      const expected = { state: delivery === "read" ? "unknown" : "failed", code: "cancelled" };
-      expect(await sqlIn(o.stub, "SELECT state, code FROM runs WHERE id = ?", run!.run_id))
-        .toEqual([expected]);
+      const expected = { state, code: "cancelled" };
+      const pinned = await sqlIn(o.stub, "SELECT state, code FROM runs WHERE id = ?", run!.run_id);
       const stub = await wipedWith(o.stub, o.name, hold.confirm!);
       await stub.restoreBegin(platform(o.name), { namespace: hold.namespace, gen: hold.fresh! });
       expect((await stepped(stub, o.name)).at(-1)).toMatchObject({ step: "done", gen: hold.fresh });
       await drainDue(stub);
-      expect(await stub.agentStatus(o.bind(), { run_id: run!.run_id })).toMatchObject(expected);
+      const restored = await stub.agentStatus(o.bind(), { run_id: run!.run_id });
+      expect([pinned[0], restored]).toMatchObject([expected, expected]);
       expect(await sqlIn(stub, "SELECT run FROM run_offers")).toEqual([]);
     });
 
