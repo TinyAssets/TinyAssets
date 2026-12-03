@@ -57,3 +57,18 @@ All six Workerd comparisons of the disposable estimate then passed. The same act
 | Small log | 1 | 1 / 0 | 1 / 0 |
 
 An earlier repeat of the 20-row counts wrote its measurement files but was interrupted before exit. The first run of the estimate was interrupted as well. Passing the snapshot-update flag before the file caused unnecessary file workers to start. The six-case run above selected the single intended file. The estimate reduces repeated reads on the mixed fixtures but does not bound their bytes. Peak live memory and the decision on the production reader are still open.
+
+## What remains live while the first page or segment is read
+
+A local Workerd inspector comparison used the schema from main `4e6d1ac7`, the three readers in the preceding comparison, and 32 synthetic connections per database. Each combination started a fresh Workerd process and ran twice. At each checkpoint the fixture requested garbage collection and read V8's used heap plus backing storage. The figures below are the largest sampled increases above the reading just before the first base page or the first log sizing call. Base samples covered obtaining a row, appending its encoded line, draining a raw row and returning the page. Log samples covered obtaining a row, sizing its line, draining a raw row and returning the sequence boundary. They exclude allocation between checkpoints, native SQLite memory, later pages and the eventual segment upload.
+
+| First read | Original | Fixed 16 | Width estimate |
+| --- | ---: | ---: | ---: |
+| Wide base | 1.94 MiB | 2.59 MiB | 1.94 MiB |
+| Mixed base | 1.94 MiB | 2.59 MiB | 2.59 MiB |
+| Wide log sizing | 2.54 MiB | 2.54 MiB | 2.54 MiB |
+| Mixed log sizing | 1.28 MiB | 2.55 MiB | 2.55 MiB |
+
+Both repetitions gave those figures rounded to two decimal places. Each base fixture gave the same first page hash and cursor across all three readers. Each log fixture gave the same first sequence boundary. The small-row control also matched those outputs. Its sampled increases varied between runs, ranging from about 14 KiB to 590 KiB across both paths and all readers. In 18 preliminary comparisons, wrapping the SQL iterator held an additional row while the caller was paused. The 36 runs above instead placed the checkpoints directly in the read loops and kept the native cursor.
+
+The estimate avoided the extra retained row on the uniform wide base. On the mixed base and mixed log it still reached the fixed window's sampled footprint. The observed cumulative transfer savings therefore establish neither a peak bound nor a reason to choose the estimate for production. The Owner's complete backup build and ship holds, including transient serialization and concurrent work, still need their own measurement.
