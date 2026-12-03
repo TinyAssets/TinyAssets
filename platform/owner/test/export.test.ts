@@ -247,6 +247,27 @@ describe("the owner export", () => {
 });
 
 describe("a generation", () => {
+  it("keeps a change made during the final base part's put for the next generation", async () => {
+    const o = await owner();
+    const [notice] = await sqlIn(o.stub, "INSERT INTO owner_notices (at, type, detail) " +
+      "VALUES (1, 'cutoff', 'before') RETURNING seq");
+    const key = JSON.stringify([notice!.seq]);
+    let changed = false;
+    const first = await generate(o.stub, { duringCall: async ({ kind, gate }) => {
+      if (kind === "part" && !changed) {
+        await gate.write(() => gate.storage.sql.exec(
+          "UPDATE owner_notices SET detail = 'after' WHERE seq = ?", notice!.seq));
+        changed = true;
+      }
+    } });
+    expect(changed).toBe(true);
+    const detail = (lines: Line[]) => JSON.parse(replay(lines)["owner_notices"]![key]!).detail;
+    expect(detail(first.lines)).toBe("before");
+    const second = await generate(o.stub);
+    expect(second.gen).not.toBe(first.gen);
+    expect(detail(second.lines)).toBe("after");
+  });
+
   it("ends as the owner at E though the owner writes at every outside call and after " +
      "every unit", async () => {
     const o = await owner();
