@@ -31,6 +31,7 @@ import { FORWARD, MIGRATIONS } from "../src/schema";
 
 const LOAD = loadOrder();
 import { gated } from "./gateway-support";
+import { RUNS_KEPT } from "../src/runs";
 import { DEVICE_REVOKED } from "../src/devices";
 import { attach, CLAUDE, lanePass, launched, paired, placedAt, report, status, submit } from "./device-support";
 import { defineAgent, later, ownerPlaces } from "./runs-support";
@@ -1376,31 +1377,40 @@ describe("a restore into a live owner", () => {
             (await env.BLOBS.list({ prefix: objectPrefix(ns) })).objects]).toEqual([true, []]);
   });
 
-  it.each(["release", "undo", "waiting"])(
-    "dispatches a completed device run only once across the %s pin choice", async (choice) => {
-      const r = await gated();
-      await defineAgent(r.stub, r.bind(), "desk", CLAUDE);
-      await ownerPlaces(r.stub, r.bind(), (places) => ({
-        ...places, agents: { desk: { places: ["device"] } },
-      }));
-      const device = await paired(r);
-      const run = await submit(r, "desk");
-      expect(run.state).toBe("waiting");
-      const waiting = await generate(r.stub);
+  async function completedDeviceWait() {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "desk", CLAUDE);
+    await ownerPlaces(r.stub, r.bind(), (places) => ({
+      ...places, agents: { desk: { places: ["device"] } },
+    }));
+    const device = await paired(r);
+    const run = await submit(r, "desk");
+    expect(run.state).toBe("waiting");
+    const waiting = await generate(r.stub);
 
-      const first = await attach(r, device);
-      await report(r, device, first);
-      await lanePass(r);
-      await until(() => launched(first).includes(run.run_id), "the original device launch");
-      const start = first.frames.find((frame) => frame.type === "launch")!["start"] as SandboxStart;
-      expect(start.run).toBe(run.run_id);
+    const first = await attach(r, device);
+    await report(r, device, first);
+    await lanePass(r);
+    await until(() => launched(first).includes(run.run_id), "the original device launch");
+    async function finish(id: string) {
+      const frame = first.frames.find((entry) =>
+        entry.type === "launch" && (entry["start"] as SandboxStart).run === id);
+      expect(frame).toBeDefined();
+      const start = frame!["start"] as SandboxStart;
       const binding: Binding = {
-        owner: r.name, caller: r.name, origin: null, run: run.run_id,
+        owner: r.name, caller: r.name, origin: null, run: id,
         sandbox: { kind: "device", device, token: "b".repeat(64), secret: sha256Hex(secretOf(start)) },
       };
       expect(await r.stub.runEvents(binding, { frames: [], end: { exit_code: 0 } }))
         .toMatchObject({ settled: "succeeded" });
+    }
+    await finish(run.run_id);
+    return { r, run, waiting, first, device, finish };
+  }
 
+  it.each(["release", "undo", "waiting"])(
+    "dispatches a completed device run only once across the %s pin choice", async (choice) => {
+      const { r, run, waiting, first, device } = await completedDeviceWait();
       const hold = await pinnedTo(r.stub, r.name, waiting.gen);
       if (choice === "release") {
         expect(await r.stub.restoreRelease(platform(r.name))).toEqual({ released: true });
@@ -1434,6 +1444,51 @@ describe("a restore into a live owner", () => {
         expect(await status(restored, run)).toMatchObject({ state: "succeeded", exit_code: 0 });
       }
     });
+
+  it("keeps an earlier device wait from starting again after its success receipt expires",
+     { tags: ["large"] }, async () => {
+    const { r, run, waiting, first, device, finish } = await completedDeviceWait();
+    later(2);
+    const second = await placedAt(r, device, first, "desk", run.conversation_id);
+    await finish(second.run.run_id);
+    expect(await r.stub.deviceRevoke(r.bind(), { device_id: device }))
+      .toMatchObject({ revoked: true, runs: 0 });
+
+    // The second success and these ordinary cancellations displace the original success.
+    const owner = r.bind();
+    const cancellations = RUNS_KEPT - 1;
+    for (let batch = 0; batch < cancellations; batch += 25) {
+      await r.in(async (instance) => {
+        for (let i = batch; i < Math.min(batch + 25, cancellations); i++) {
+          if (i === cancellations - 1) {
+            expect(await instance.agentStatus(owner, { run_id: run.run_id }))
+              .toMatchObject({ state: "succeeded" });
+          }
+          const receipt = await instance.agentSubmit(owner, {
+            agent_id: "desk", conversation_id: run.conversation_id,
+            message: "later", client_send_id: `cancel-${i}`,
+          });
+          await instance.agentCancel(owner, { run_id: receipt.run_id });
+        }
+      });
+    }
+    expect(await sqlIn(r.stub, "SELECT id FROM runs WHERE id = ?", run.run_id)).toEqual([]);
+    const hold = await pinnedTo(r.stub, r.name, waiting.gen);
+    await reset(r.stub);
+    const reopened = env.OWNER.getByName(r.name);
+    const stub = await wipedWith(reopened, r.name, hold.confirm!);
+    await stub.restoreBegin(platform(r.name), { namespace: hold.namespace, gen: waiting.gen });
+    expect((await stepped(stub, r.name)).at(-1)).toMatchObject({ step: "done", gen: waiting.gen });
+
+    later(120);
+    const restored = { ...r, stub };
+    const replacement = await paired(restored, "Replacement");
+    const link = await attach(restored, replacement);
+    await report(restored, replacement, link);
+    await lanePass(restored);
+    const fresh = await placedAt(restored, replacement, link, "desk");
+    expect(launched(link)).toEqual([fresh.run.run_id]);
+  });
 
   it("keeps an acknowledged device result with an unknown exit when undo revokes its device", async () => {
     const r = await gated();
