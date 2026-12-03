@@ -9,8 +9,9 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { sqlIn } from "../../ci/workerd";
+import { secretOf, sqlIn, until } from "../../ci/workerd";
 import { type Binding, PLATFORM_CALLER } from "../../contract/src/binding";
+import type { SandboxStart } from "../../contract/src/sandbox";
 import { migrate } from "../../contract/src/migrate";
 import { sha256Hex } from "../../contract/src/digest";
 import { randomHex } from "../../contract/src/ids";
@@ -31,8 +32,8 @@ import { FORWARD, MIGRATIONS } from "../src/schema";
 const LOAD = loadOrder();
 import { gated } from "./gateway-support";
 import { DEVICE_REVOKED } from "../src/devices";
-import { attach, CLAUDE, lanePass, launched, paired, placedAt, report, status } from "./device-support";
-import { defineAgent, later } from "./runs-support";
+import { attach, CLAUDE, lanePass, launched, paired, placedAt, report, status, submit } from "./device-support";
+import { defineAgent, later, ownerPlaces } from "./runs-support";
 import { erasedWhole, finished } from "./erasure-support";
 import {
   BURST, digest, type Generated, generate, type Line, objectsOf, type Owner, owner, PAGE, replay,
@@ -1374,6 +1375,65 @@ describe("a restore into a live owner", () => {
     expect([await env.BLOBS.head(`e/${ns}`) !== null,
             (await env.BLOBS.list({ prefix: objectPrefix(ns) })).objects]).toEqual([true, []]);
   });
+
+  it.each(["release", "undo", "waiting"])(
+    "dispatches a completed device run only once across the %s pin choice", async (choice) => {
+      const r = await gated();
+      await defineAgent(r.stub, r.bind(), "desk", CLAUDE);
+      await ownerPlaces(r.stub, r.bind(), (places) => ({
+        ...places, agents: { desk: { places: ["device"] } },
+      }));
+      const device = await paired(r);
+      const run = await submit(r, "desk");
+      expect(run.state).toBe("waiting");
+      const waiting = await generate(r.stub);
+
+      const first = await attach(r, device);
+      await report(r, device, first);
+      await lanePass(r);
+      await until(() => launched(first).includes(run.run_id), "the original device launch");
+      const start = first.frames.find((frame) => frame.type === "launch")!["start"] as SandboxStart;
+      expect(start.run).toBe(run.run_id);
+      const binding: Binding = {
+        owner: r.name, caller: r.name, origin: null, run: run.run_id,
+        sandbox: { kind: "device", device, token: "b".repeat(64), secret: sha256Hex(secretOf(start)) },
+      };
+      expect(await r.stub.runEvents(binding, { frames: [], end: { exit_code: 0 } }))
+        .toMatchObject({ settled: "succeeded" });
+
+      const hold = await pinnedTo(r.stub, r.name, waiting.gen);
+      if (choice === "release") {
+        expect(await r.stub.restoreRelease(platform(r.name))).toEqual({ released: true });
+        const back = await attach(r, device);
+        await report(r, device, back);
+        await lanePass(r);
+        const fresh = await placedAt(r, device, back, "desk");
+        expect(launched(first)).toEqual([run.run_id]);
+        expect(launched(back)).toEqual([fresh.run.run_id]);
+        expect(await status(r, run)).toMatchObject({ state: "succeeded", exit_code: 0 });
+        return;
+      }
+
+      const stub = await wipedWith(r.stub, r.name, hold.confirm!);
+      const gen = choice === "undo" ? hold.fresh! : waiting.gen;
+      await stub.restoreBegin(platform(r.name), { namespace: hold.namespace, gen });
+      expect((await stepped(stub, r.name)).at(-1)).toMatchObject({ step: "done", gen });
+      expect(await sqlIn(stub, "SELECT run FROM run_grants")).toEqual([]);
+      expect(await sqlIn(stub, "SELECT lease_id FROM sandbox_leases")).toEqual([]);
+
+      const restored = { ...r, stub };
+      later(120);
+      const replacement = await paired(restored, "Replacement");
+      const link = await attach(restored, replacement);
+      await report(restored, replacement, link);
+      await lanePass(restored);
+      const fresh = await placedAt(restored, replacement, link, "desk");
+      expect(launched(first)).toEqual([run.run_id]);
+      expect(launched(link)).toEqual([fresh.run.run_id]);
+      if (choice === "undo") {
+        expect(await status(restored, run)).toMatchObject({ state: "succeeded", exit_code: 0 });
+      }
+    });
 
   it("undoes to the generation its pin wrote, and wipes a failed restore again", async () => {
     const { o, gen, ns } = await source();
