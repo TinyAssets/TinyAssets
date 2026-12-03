@@ -35,7 +35,7 @@ import {
   BURST, digest, type Generated, generate, type Line, objectsOf, type Owner, owner, PAGE, replay,
   standing, writtenAt,
 } from "./generation-support";
-import { defineAgent, ownerRun, recorder, runnerBinding, scripted } from "./runs-support";
+import { defineAgent, ownerRun, recorder, runnerBinding, scripted, whileOut } from "./runs-support";
 import { MUSE, registerOn, signedIn, dm } from "./ledger-support";
 import {
   drainDue, EVERY_SIGNIN_RECORD, failure, gateFor, laneAt, laneJobs, OPEN_RECORD, ownerObject, storesOn,
@@ -243,6 +243,61 @@ async function source(): Promise<{ o: Owner; gen: Generated; ns: string; rows: s
 }
 
 describe("a restore", () => {
+  it.each(["before", "after"])("restores a runner end received %s the start answer", async (timing) => {
+    const o = await owner();
+    const binding = o.bind(null, { control: EVERY_SIGNIN_RECORD });
+    await defineAgent(o.stub, binding, "main", { engine: "claude-code", scopes: [] });
+    await scripted(o.stub, { answer: { started: true } });
+    const submit = () => o.stub.agentSubmit(binding, {
+      message: "finish", client_send_id: "finish",
+    });
+    const finish = async () => {
+      const [start] = (await recorder(o.stub)).starts;
+      const runner = runnerBinding({
+        bind: (extra) => ({ owner: o.name, caller: o.name, origin: null, ...extra }),
+      }, start!);
+      expect(await o.stub.runEvents(runner, { frames: [], end: { exit_code: 0 } }))
+        .toMatchObject({ settled: "succeeded" });
+    };
+    let earlier: string | undefined;
+    const receipt = timing === "after" ? await submit()
+      : await whileOut(o.name, "start", submit, async () => {
+        const [start] = (await recorder(o.stub)).starts;
+        const queued = await generate(o.stub);
+        const [image] = Object.values(replay(queued.lines)["runs"]!);
+        expect(JSON.parse(image!)).toMatchObject({
+          id: start!.run, state: "queued", started_at: null, settled_at: null,
+        });
+        earlier = queued.gen;
+        await finish();
+      });
+    if (timing === "after") {
+      await finish();
+    }
+    const query = "SELECT id, state, started_at, settled_at, exit_code FROM runs";
+    const [ended] = await sqlIn(o.stub, query);
+    expect(ended).toMatchObject({
+      id: receipt.run_id, state: "succeeded", exit_code: 0,
+      started_at: expect.any(Number), settled_at: expect.any(Number),
+    });
+    const sandbox = await recorder(o.stub);
+    expect(sandbox.starts.map((start) => start.run)).toEqual([receipt.run_id]);
+    const sealed = await generate(o.stub);
+    if (earlier !== undefined) {
+      expect(sealed.gen).not.toBe(earlier);
+    }
+    const [image] = Object.values(replay(sealed.lines)["runs"]!);
+    expect(JSON.parse(image!)).toMatchObject(ended!);
+
+    const [space] = await sqlIn(o.stub, "SELECT ns FROM file_space");
+    const stub = await lose(o);
+    await stub.restoreBegin(platform(o.name), { namespace: space!.ns as string, gen: sealed.gen });
+    expect((await stepped(stub, o.name)).at(-1)).toMatchObject({ step: "done" });
+    expect(await sqlIn(stub, query)).toEqual([ended]);
+    expect(await sqlIn(stub, "SELECT run FROM run_grants")).toEqual([]);
+    expect(await sqlIn(stub, "SELECT lease_id FROM sandbox_leases")).toEqual([]);
+  });
+
   it.each([
     { timing: "captured together", states: ["succeeded"] },
     { timing: "captured across a shipping boundary", states: ["running", "succeeded"] },
