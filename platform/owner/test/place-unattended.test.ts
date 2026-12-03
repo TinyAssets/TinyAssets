@@ -7,19 +7,20 @@
  * waits for its one place firing no second run.
  */
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { BODY_BYTES_MAX } from "../../contract/src/limits";
 import { TIERS, writeControl } from "../../ci/fixtures";
 import { nativeId } from "../../contract/src/binding";
 import type { Binding } from "../../contract/src/binding";
-import { DUE_PASSED, RESERVED_MESSAGE_ID } from "../src/ledger";
+import { DUE_PASSED, LEDGER_LIMITS, RESERVED_MESSAGE_ID } from "../src/ledger";
 import { HANDOFF_MISSES, type RunReceipt } from "../src/runs";
 import { gated, type Gated } from "./gateway-support";
-import { dm, MCP, MUSE, signedIn, subscription } from "./ledger-support";
+import { ballast, dm, MCP, MUSE, signedIn, subscription } from "./ledger-support";
 import {
-  ALL_SCOPES, defineAgent, OPEN_RECORD, ownerPlaces, ownerRun, runBinding,
+  ALL_SCOPES, defineAgent, OPEN_RECORD, ownerPlaces, ownerRun, recorder, runBinding,
 } from "./runs-support";
-import { drainDue, failure } from "./support";
+import { clockAt, drainDue, failure, storesOn } from "./support";
 
 /** Claude Code on the owner's plan, which no sandbox here has signed in. */
 const MAIN = Object.freeze({ engine: "claude-code", scopes: ALL_SCOPES });
@@ -186,6 +187,50 @@ describe("a run handed to the owner's own AI app's agent", () => {
     expect(await status(r, run)).toMatchObject({ state: "unknown", result: null });
     expect((await r.stub.runList(r.bind(), {})).runs).toHaveLength(1);
   });
+
+  it.each(["deadline", "Stop"])("remembers a live hand-off was read at %s after archival",
+    { tags: ["large"] }, async (action) => {
+      const r = await gated();
+      await defineAgent(r.stub, r.bind(), "main", MAIN);
+      const muse = await ownMuse(r);
+      const run = await scheduled(r, "a brief already read");
+      const [handed] = (await r.stub.mailboxRead(muse.client, { limit: 1 })).messages;
+      expect(handed!.body).toContain(run.run_id);
+      await r.stub.mailboxAck(muse.client, { through: handed!.seq });
+
+      // Cross the archive threshold with space left for the seal and a subsequent delivery.
+      await r.in((_instance, state) => {
+        const stores = storesOn(state);
+        const { maxMessages, maxUnacked } = LEDGER_LIMITS;
+        return stores.gate.write(() => ballast(stores, 2, maxMessages - maxUnacked));
+      });
+      const seal = await r.stub.roomPost(r.bind(), { room_id: dm(muse.agent),
+        client_message_id: "seal", body: "s".repeat(BODY_BYTES_MAX), parent_id: null });
+      const [page] = (await r.stub.mailboxRead(muse.client, { limit: 1 })).messages;
+      expect(page!.message_id).toBe(seal.message_id);
+      await r.stub.mailboxAck(muse.client, { through: page!.seq });
+      await drainDue(r.stub);
+      expect(await r.sql("SELECT 1 FROM ledger_recipients WHERE message_id = ?",
+                         handed!.message_id)).toEqual([]);
+      const archived = await r.in((_instance, state) =>
+        storesOn(state).archive.archived(handed!.seq, handed!.message_id));
+      expect(archived?.recipients).toContainEqual({ agent_id: muse.agent, state: "read" });
+      expect(await status(r, run)).toMatchObject({ state: "running", place: `main:${muse.agent}` });
+
+      if (action === "deadline") {
+        const [offer] = await r.sql("SELECT due FROM run_offers WHERE run = ? AND handed = ?",
+                                    run.run_id, handed!.message_id);
+        expect(offer?.due).toEqual(expect.any(Number));
+        onTestFinished(() => { vi.useRealTimers(); });
+        clockAt(Number(offer!.due) + 1);
+        await lanePass(r);
+        expect((await recorder(r.stub)).starts.filter(start => start.run === run.run_id))
+          .toHaveLength(0);
+      } else {
+        await r.stub.agentCancel(r.bind(), { run_id: run.run_id });
+        expect(await status(r, run)).toMatchObject({ state: "unknown", code: "cancelled" });
+      }
+    });
 
   it("held back by its agent's own wake cap is unread: withdrawn at its due, and offered on",
      async () => {
