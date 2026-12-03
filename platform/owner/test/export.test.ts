@@ -258,7 +258,7 @@ describe("a generation", () => {
     const key = JSON.stringify([notice!.seq]);
     let parts = 0;
     const first = await generate(o.stub, {
-      failAt: acknowledgement === "lost" ? { call: 1, when: "after" } : undefined,
+      ...(acknowledgement === "lost" ? { failAt: { call: 1, when: "after" as const } } : {}),
       duringCall: async ({ kind, gate }) => {
         if (kind === "part" && ++parts === 1) {
           await gate.write(() => gate.storage.sql.exec(
