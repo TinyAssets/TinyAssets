@@ -21,3 +21,16 @@ The second public restore regression at 5b2406ea updates one 12,000-byte input w
 The two-reader experiment used 16 rows per SQL statement and discarded the unused tail one row at a time. Five base cursor controls, both public wipes, all 13 Workerd change-log cases (including production sizes) and full Node 22 types passed locally. On Node 22 and 24 the pages and cursors matched the original for all four synthetic data sets. For 30,000 small notices the query count was 1,908 versus 150 on main and 30,034 for one-row reads. For the deliberately mixed-width input stream, eight pages needed 14 statements versus 13 on main, but the reader fetched 60 additional rows containing 722,160 bytes of text. The first mixed fixture exceeded the queue's row limit. The final fixture used 60 valid inputs. A first counting adapter restarted its exhausted native iterator; the corrected adapter kept its exhausted state throughout. The counts above are from the corrected run.
 
 The base and log regressions require a reader-lifetime fix. The bounded-batch proposal is still an experiment. Compare the I/O and memory envelope on production-sized rows and keep the existing export and change-log bounds intact. These tests involve synthetic data in local Workers.
+
+## Wide connection rows in Workerd
+
+The [device restore comparison](https://github.com/TinyAssets/TinyAssets/commit/2b10d990633a9c81b12de90de723d2f5628a95d4) combined the bounded base and log readers with two warm restore choices after 2,000 later settlements. Both completed the wipe. Loading the earlier wait still dispatched a completed command again.
+
+A separate fixture used the connection model width from the existing large-row guard. It inserted 20 distinct connection rows, each with 655,360 quote characters in the models field and 16,384 ASCII characters of egress text. The original and bounded readers ran against the same schema and fixture in local Workerd. Hashes and cursors matched for all 20 base pages. Hashes and sequence boundaries matched for all seven change-log segments.
+
+| Read | Original statements | Bounded statements | Extra raw rows drained | UTF-8 bytes of text in those rows | Most drained in one page or sizing pass |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Base connection table | 20 | 20 | 180 | 120,922,020 | 10,076,835 |
+| Log segment sizing | 8 | 7 | 46 | 61,061,458 | 15,929,076 |
+
+The counter wrapped the real SQLite cursor and counted string values returned through the remainder iterator. The original reader performed no explicit drain. Both sizing paths inspected 26 log rows in their ordinary loops, including the boundary rows. A drained row contained at most 671,789 bytes of text for the base and 1,327,423 for the log. Cumulative bytes include a row each time a later statement reads it again. They do not establish peak live heap. Mixed widths, query overhead and a measured memory bound still matter before selecting a reader.
