@@ -321,6 +321,27 @@ describe("a restore", () => {
                           "UTF-8." }]);
   });
 
+  it("keeps each schedule's due interval through a wipe and restore", async () => {
+    const o = await owner();
+    const at = Math.floor(Date.now() / 1000) + 86_400;
+    const inputs = [{ input: "hour", due_s: 3600 }, { input: "none" },
+                    { input: "second", due_s: 1 }];
+    for (const input of inputs) {
+      await o.stub.agentRun(o.bind(), { agent: "main", at, ...input });
+    }
+    const schedules = "SELECT input, next_at, due_s FROM run_schedules ORDER BY input";
+    const expected = inputs.map(({ input, due_s }) => ({ input, next_at: at, due_s: due_s ?? null }));
+    expect(await sqlIn(o.stub, schedules)).toEqual(expected);
+
+    const gen = await generate(o.stub);
+    const [space] = await sqlIn(o.stub, "SELECT ns FROM file_space");
+    const stub = await lose(o);
+    await stub.restoreBegin(platform(o.name), { namespace: space!["ns"] as string, gen: gen.gen });
+    expect((await stepped(stub, o.name)).at(-1)).toMatchObject({ step: "done", gen: gen.gen });
+    expect(await sqlIn(stub, schedules)).toEqual(expected);
+    expect(await sqlIn(stub, "SELECT count(*) n FROM run_offers")).toEqual([{ n: 0 }]);
+  });
+
   it("fences what the backup never held: clients, keys, grants, inbound routes, connections; " +
      "and gives no allocator's value again", async () => {
     const { o, gen, ns } = await source();
