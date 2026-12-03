@@ -6,9 +6,11 @@
  * that leaves hand-offs unread skipped until it reads its mail; and a schedule whose run
  * waits for its one place firing no second run.
  */
+import { evictDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { slotBusy } from "../../contract/src/slots";
 import { BODY_BYTES_MAX } from "../../contract/src/limits";
 import { TIERS, writeControl } from "../../ci/fixtures";
 import { nativeId } from "../../contract/src/binding";
@@ -20,7 +22,7 @@ import { ballast, dm, MCP, MUSE, signedIn, subscription } from "./ledger-support
 import {
   ALL_SCOPES, defineAgent, OPEN_RECORD, ownerPlaces, ownerRun, runBinding,
 } from "./runs-support";
-import { drainDue, failure, storesOn } from "./support";
+import { clockAt, drainDue, failure, gateFor, laneAt, spaceOf, storesOn } from "./support";
 
 /** Claude Code on the owner's plan, which no sandbox here has signed in. */
 const MAIN = Object.freeze({ engine: "claude-code", scopes: ALL_SCOPES });
@@ -227,16 +229,40 @@ describe("a run handed to the owner's own AI app's agent", () => {
 
     expect(await r.sql("SELECT 1 FROM ledger_messages WHERE message_id = ?", note.message_id))
       .toEqual([]);
-    await r.stub.roomPost(muse.client, { room_id: handed!.room_id, client_message_id: "late",
-                                         body: "Done anyway.", parent_id: handed!.message_id });
-    await lanePass(r);
+    const files = gateFor(env.FILES_GATE, await spaceOf(r.stub));
+    // Keep alarms on the test clock so the room can commit before the read refusal.
+    clockAt(Date.now() / 1000 + 600);
+    onTestFinished(() => { vi.useRealTimers(); });
+    const recipient = (message: string) => r.sql(
+      "SELECT state, unacked, read_at FROM ledger_recipients WHERE message_id = ? AND agent_id = ?",
+      message, nativeId("main"));
+    async function replyThroughOutage(parent: string, key: string, body: string) {
+      const reply = await r.stub.roomPost(muse.client, { room_id: handed!.room_id,
+        client_message_id: key, body, parent_id: parent });
+      const busy = slotBusy();
+      await files.arm("getChunks", { refuse: { code: busy.code, message: busy.message,
+                                               retryAfterS: 60 } });
+      await drainDue(r.stub);
+      const queued = [{ state: "queued", unacked: 1, read_at: null }];
+      expect(await recipient(reply.message_id)).toEqual(queued);
+      expect(await r.sql("SELECT id FROM runs")).toEqual([{ id: run.run_id }]);
+      const retry = Date.now() / 1000 + 60;
+      expect(await laneAt(r.stub, "runs")).toBeCloseTo(retry, 2);
+      await evictDurableObject(r.stub);
+      expect(await recipient(reply.message_id)).toEqual(queued);
+      expect(await laneAt(r.stub, "runs")).toBeCloseTo(retry, 2);
+      clockAt(retry + 1);
+      await drainDue(r.stub);
+      return reply;
+    }
+
+    const late = await replyThroughOutage(handed!.message_id, "late", "Done anyway.");
+    expect(await recipient(late.message_id)).toMatchObject([{ state: "read", unacked: 0 }]);
     expect(await status(r, run)).toMatchObject({ state: "unknown", result: null });
     expect((await r.stub.runList(r.bind(), {})).runs.map(({ run_id }) => run_id))
       .toEqual([run.run_id]);
 
-    const reply = await r.stub.roomPost(muse.client, { room_id: handed!.room_id,
-      client_message_id: "ordinary-reply", body: "New work.", parent_id: note.message_id });
-    await lanePass(r);
+    const reply = await replyThroughOutage(note.message_id, "ordinary-reply", "New work.");
     expect(await r.sql("SELECT initiator, mail FROM runs WHERE id != ?", run.run_id))
       .toEqual([{ initiator: "mail", mail: reply.message_id }]);
   });
