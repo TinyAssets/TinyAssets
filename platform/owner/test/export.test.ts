@@ -247,22 +247,28 @@ describe("the owner export", () => {
 });
 
 describe("a generation", () => {
-  it("keeps a change made during the final base part's put for the next generation", async () => {
+  it.each([
+    { acknowledgement: "received", firstValue: "before" },
+    { acknowledgement: "lost", firstValue: "after" },
+  ])("backs up the expected value when the final base part's acknowledgement is $acknowledgement",
+     async ({ acknowledgement, firstValue }) => {
     const o = await owner();
     const [notice] = await sqlIn(o.stub, "INSERT INTO owner_notices (at, type, detail) " +
       "VALUES (1, 'cutoff', 'before') RETURNING seq");
     const key = JSON.stringify([notice!.seq]);
-    let changed = false;
-    const first = await generate(o.stub, { duringCall: async ({ kind, gate }) => {
-      if (kind === "part" && !changed) {
-        await gate.write(() => gate.storage.sql.exec(
-          "UPDATE owner_notices SET detail = 'after' WHERE seq = ?", notice!.seq));
-        changed = true;
-      }
-    } });
-    expect(changed).toBe(true);
+    let parts = 0;
+    const first = await generate(o.stub, {
+      failAt: acknowledgement === "lost" ? { call: 1, when: "after" } : undefined,
+      duringCall: async ({ kind, gate }) => {
+        if (kind === "part" && ++parts === 1) {
+          await gate.write(() => gate.storage.sql.exec(
+            "UPDATE owner_notices SET detail = 'after' WHERE seq = ?", notice!.seq));
+        }
+      },
+    });
+    expect(parts).toBe(acknowledgement === "lost" ? 2 : 1);
     const detail = (lines: Line[]) => JSON.parse(replay(lines)["owner_notices"]![key]!).detail;
-    expect(detail(first.lines)).toBe("before");
+    expect(detail(first.lines)).toBe(firstValue);
     const second = await generate(o.stub);
     expect(second.gen).not.toBe(first.gen);
     expect(detail(second.lines)).toBe("after");
