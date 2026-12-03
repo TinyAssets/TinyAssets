@@ -2,6 +2,7 @@
  * The owner's paired devices in its object (`devices.ts`): a revoke settles the device's live
  * runs `unknown` (ADR-040 decision 7) and fences its key at once.
  */
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 
@@ -9,7 +10,8 @@ import { DEVICE_SOCKET_URL, PAIR_STATES } from "../../contract/src/device";
 import { BINDING_HEADER } from "../../contract/src/socket-shape";
 import { randomHex } from "../../contract/src/ids";
 import { verifyToken } from "../../contract/src/routing-mac";
-import { DEVICE_REVOKED, NOT_DEVICE } from "../src/devices";
+import { DEVICE_REVOKED, Devices, NOT_DEVICE } from "../src/devices";
+import type { OwnerDO } from "../src/owner-do";
 import { rig, type Rig } from "./ledger-support";
 import { failure, inFiles } from "./support";
 
@@ -47,6 +49,18 @@ async function liveAt(r: Rig, device: string): Promise<string> {
 }
 
 describe("a device's revoke", () => {
+  it("includes already revoked devices in restore settlement and keeps their revocation time", async () => {
+    const r = await rig();
+    const old = await paired(r);
+    const fence = (now: number) => runInDurableObject(r.stub, (_instance: OwnerDO, state) =>
+      state.storage.transactionSync(() => new Devices(state.storage).fenced(now)));
+    expect(await fence(100)).toEqual([old]);
+    const fresh = await paired(r);
+    expect((await fence(200)).sort()).toEqual([old, fresh].sort());
+    expect(await r.sql("SELECT key_id, revoked_at FROM devices ORDER BY revoked_at"))
+      .toEqual([{ key_id: old, revoked_at: 100 }, { key_id: fresh, revoked_at: 200 }]);
+  });
+
   it("settles its live runs unknown, and no other place's, and fences its key", async () => {
     const r = await rig();
     const device = await paired(r);

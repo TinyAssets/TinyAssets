@@ -290,6 +290,28 @@ describe("a restore", () => {
       expect(launched(fresh)).toEqual([next.run.run_id]);
     });
 
+  it("settles a queued receipt whose device was already revoked in the saved generation", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+    const device = await paired(r);
+    const link = await attach(r, device);
+    await report(r, device, link);
+    const { run } = await placedAt(r, device, link);
+    // A previous restore could load the live receipt and fence its device without settling it.
+    const revokedAt = Math.floor(Date.now() / 1000) - 60;
+    await sqlIn(r.stub, "UPDATE devices SET revoked_at = ? WHERE key_id = ?", revokedAt, device);
+    const gen = await generate(r.stub);
+    const [space] = await sqlIn(r.stub, "SELECT ns FROM file_space");
+    const stub = await lose(r);
+    await stub.restoreBegin(platform(r.name), { namespace: String(space!.ns), gen: gen.gen });
+    expect((await stepped(stub, r.name)).at(-1)).toMatchObject({ step: "done" });
+    expect(await status({ ...r, stub }, run)).toMatchObject({ state: "unknown", code: DEVICE_REVOKED });
+    expect(await sqlIn(stub, "SELECT revoked_at FROM devices WHERE key_id = ?", device))
+      .toEqual([{ revoked_at: revokedAt }]);
+    expect(await sqlIn(stub, "SELECT run FROM run_grants")).toEqual([]);
+    expect(await sqlIn(stub, "SELECT lease_id FROM sandbox_leases")).toEqual([]);
+  });
+
   it("reads a production-shaped owner back into its own object, every table and counter as " +
      "at E, every chunk read back, nothing put to R2 and no row in an answer", async () => {
     const { o, gen, ns, rows, counters, usage } = await source();

@@ -344,12 +344,13 @@ export class Devices {
   /**
    * In a restore's fence: every device revoked, its row kept for the owner to see, since the
    * doors delete its key from the directory (`Keys.ids`): each must pair again. The owner's
-   * revoke then removes its row. The fence returns the newly revoked IDs for run settlement.
+   * revoke then removes its row. An earlier restore may have revoked a device while leaving a live receipt,
+   * so every saved device participates in run settlement.
    */
   fenced(now: number): string[] {
-    return this.#storage.sql.exec<{ key_id: string }>(
-      "UPDATE devices SET revoked_at = ? WHERE revoked_at IS NULL RETURNING key_id",
-      Math.floor(now)).toArray().map((row) => row.key_id);
+    this.#storage.sql.exec("UPDATE devices SET revoked_at = ? WHERE revoked_at IS NULL",
+                           Math.floor(now));
+    return this.ids();
   }
 
   /** In a unit: the device seen, at most once a `SEEN_INTERVAL_S`. */
