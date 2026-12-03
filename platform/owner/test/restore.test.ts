@@ -1435,6 +1435,38 @@ describe("a restore into a live owner", () => {
       }
     });
 
+  it("keeps an acknowledged device result with an unknown exit when undo revokes its device", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+    const device = await paired(r);
+    const selected = await generate(r.stub);
+    const link = await attach(r, device);
+    await report(r, device, link);
+    const { run } = await placedAt(r, device, link);
+    const start = link.frames.find((frame) => frame.type === "launch")!["start"] as SandboxStart;
+    const text = "the device reported this output before exiting";
+    const binding: Binding = {
+      owner: r.name, caller: r.name, origin: null, run: run.run_id,
+      sandbox: { kind: "device", device, token: "b".repeat(64), secret: sha256Hex(secretOf(start)) },
+    };
+    expect(await r.stub.runEvents(binding, { frames: [{
+      seq: 1, at: Math.floor(Date.now() / 1000), event: { type: "result", result: text },
+    }] })).toMatchObject({ settled: null });
+    expect(await status(r, run)).toMatchObject({ state: "running", result: text, exit_code: null });
+
+    const hold = await pinnedTo(r.stub, r.name, selected.gen);
+    const stub = await wipedWith(r.stub, r.name, hold.confirm!);
+    await stub.restoreBegin(platform(r.name), { namespace: hold.namespace, gen: hold.fresh! });
+    expect((await stepped(stub, r.name)).at(-1)).toMatchObject({ step: "done", gen: hold.fresh });
+    expect(await status({ ...r, stub }, run)).toMatchObject({
+      state: "unknown", code: DEVICE_REVOKED, result: text, exit_code: null,
+    });
+    expect(await sqlIn(stub, "SELECT last_seq FROM runs WHERE id = ?", run.run_id))
+      .toEqual([{ last_seq: 1 }]);
+    expect(await sqlIn(stub, "SELECT run FROM run_grants")).toEqual([]);
+    expect(await sqlIn(stub, "SELECT lease_id FROM sandbox_leases")).toEqual([]);
+  });
+
   it("undoes to the generation its pin wrote, and wipes a failed restore again", async () => {
     const { o, gen, ns } = await source();
     await o.stub.fileWrite(o.bind(), { path: `${W}/after.txt`, expected_etag: null,
