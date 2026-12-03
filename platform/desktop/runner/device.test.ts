@@ -353,6 +353,43 @@ describe("this computer's runner", () => {
     await closed(device);
   });
 
+  it("keeps one execution while a device run's terminal post awaits acknowledgment", async () => {
+    const count = join(root, "executions");
+    writeFileSync(count, "");
+    installPi(`require("node:fs").appendFileSync(${JSON.stringify(count)}, "x");`);
+    const reply = Promise.withResolvers<void>();
+    const device = await DeviceRunner.open({
+      layout, key: KEY, program: PROGRAM, install: "proven", reattach: () => {},
+      fetch: async (url, init) => {
+        const response = await fetchHere(url, init);
+        if (url.endsWith("/events") && JSON.parse(String(init.body)).end !== undefined) {
+          await reply.promise;
+        }
+        return response;
+      },
+    });
+    try {
+      device.link(true);
+      const start = piStart();
+      await device.frame(launch(start));
+      await until(() => posted().end !== undefined);
+      expect(readFileSync(count, "utf8")).toBe("x");
+      const original = device.runs.get(RUN);
+      expect(original).toBeDefined();
+      await device.frame(launch(start));
+      await device.frame(launch(piStart({ lease: { lease_id: "c".repeat(32), epoch: 8 } })));
+      expect(device.runs.get(RUN)).toBe(original);
+      reply.resolve();
+      await until(() => device.runs.size === 0);
+      expect(readFileSync(count, "utf8")).toBe("x");
+      expect(posted().end).toEqual({ exit_code: 0 });
+      expect(posted().frames.filter((frame) => frame.event["type"] === "seen")).toHaveLength(1);
+    } finally {
+      reply.resolve();
+      await closed(device);
+    }
+  });
+
   it("holds its posts while the link is down, and sends them once it is up", async () => {
     installPi();
     const { device } = await runner();
