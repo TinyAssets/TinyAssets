@@ -31,8 +31,8 @@ import { FORWARD, MIGRATIONS } from "../src/schema";
 
 const LOAD = loadOrder();
 import { gated } from "./gateway-support";
-import { RUNS_KEPT } from "../src/runs";
-import { DEVICE_REVOKED } from "../src/devices";
+import { DEVICE_LOST, RUN_ENDED, RUNS_KEPT } from "../src/runs";
+import { DEVICE_REVOKED, NOT_DEVICE } from "../src/devices";
 import { attach, CLAUDE, lanePass, launched, paired, placedAt, report, status, submit } from "./device-support";
 import { defineAgent, later, ownerPlaces } from "./runs-support";
 import { erasedWhole, finished } from "./erasure-support";
@@ -1489,6 +1489,42 @@ describe("a restore into a live owner", () => {
     const fresh = await placedAt(restored, replacement, link, "desk");
     expect(launched(link)).toEqual([fresh.run.run_id]);
   });
+
+  it.each(["received", "missing"] as const)(
+    "keeps a %s device exit settled across an empty reattach report and restore", async (exit) => {
+      const r = await gated();
+      const device = await paired(r);
+      const link = await attach(r, device);
+      await report(r, device, link);
+      const { run } = await placedAt(r, device, link);
+      const start = link.frames.find((frame) => frame.type === "launch")!["start"] as SandboxStart;
+      const binding: Binding = {
+        owner: r.name, caller: r.name, origin: null, run: run.run_id,
+        sandbox: { kind: "device", device, token: "b".repeat(64), secret: sha256Hex(secretOf(start)) },
+      };
+      await r.stub.runEvents(binding, { frames: [] });
+      const end = { frames: [], end: { exit_code: 0 } };
+      if (exit === "received") {
+        expect(await r.stub.runEvents(binding, end)).toMatchObject({ settled: "succeeded" });
+      }
+
+      link.ws.close(1000, "runner restarted");
+      await report(r, device, await attach(r, device));
+      const expected = exit === "received" ? { state: "succeeded", exit_code: 0 }
+        : { state: "unknown", code: DEVICE_LOST, exit_code: null };
+      expect(await status(r, run)).toMatchObject(expected);
+      expect((await failure(() => r.stub.runEvents(binding, end))).message).toBe(RUN_ENDED);
+
+      const saved = await generate(r.stub);
+      const hold = await pinnedTo(r.stub, r.name, saved.gen);
+      const stub = await wipedWith(r.stub, r.name, hold.confirm!);
+      await stub.restoreBegin(platform(r.name), { namespace: hold.namespace, gen: saved.gen });
+      expect((await stepped(stub, r.name)).at(-1)).toMatchObject({ step: "done", gen: saved.gen });
+      expect(await sqlIn(stub, "SELECT run FROM run_grants")).toEqual([]);
+      expect(await sqlIn(stub, "SELECT lease_id FROM sandbox_leases")).toEqual([]);
+      expect((await failure(() => stub.runEvents(binding, end))).message).toBe(NOT_DEVICE);
+      expect(await status({ ...r, stub }, run)).toMatchObject(expected);
+    });
 
   it("keeps an acknowledged device result with an unknown exit when undo revokes its device", async () => {
     const r = await gated();
