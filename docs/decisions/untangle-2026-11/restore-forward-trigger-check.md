@@ -260,3 +260,19 @@ The [schema-43 ordinary regression and native restart controls](https://github.c
 A local schema-42 Workerd writer sealed the device run while its stored base row still said `running`. After the ordinary device report acknowledged zero runs, the writer sealed another generation containing only the `unknown` row for that ID. Its schedule and run identity survived the transition. The same schedule frame had been used in two isolated Linux runner histories, one with command execution and one without. Both delivered the same heartbeat and returned the same empty report after restart.
 
 The native schema-42 reader and the experimental schema-43 reader both failed applying the running generation at the SQLite constraint requiring a lease ID, epoch and heartbeat for an active row. In the first paired invocation the next restore request on each was refused because the failed restore was still open. Using fresh storage, the experimental reader restored the later unknown receipt, refused the old callback and accepted a fresh completion. A separate capture-hook attempt initially failed to transform and then failed to produce a running-to-unknown overlay. The sealed base images establish the reader difference across cutoffs. The hook timing is a separate question. Recovery must preserve the old receipt without reviving its authority. Eligibility to forward historical generations and evidence of physical execution remain open.
+
+### Where the backup cuts off a device settlement
+
+Three local schema-42 Workerd writer cases used the same device-report path with a native Node 24 runner. In each, the report recorded the change to `unknown` at sequence 4. During the reporting hook the database still showed capture enabled and the saved end unset.
+
+| Position of the device report | End selected by the base scan | Sealed result |
+| --- | --- | --- |
+| First part put, after the last base page was read | 0 | End 0, run still running |
+| After the run's base page, with another page to read | 5 | End 5, running base plus unknown overlay |
+| First part put, followed by loss of its acknowledgement | 0 on the first scan, 5 on retry | End 5, unknown receipt included |
+
+The middle fixture added 2,800 synthetic conversations after the run in export order. The final-page read picks the end in the same storage unit as the read. The part acknowledgement allows the writer to **record** that end. An unacknowledged final part can be read again. Looking only at the capture flag or persisted end during the put conflates these points.
+
+In four fresh Owner processes the native schema-42 reader and the experimental schema-43 reader each restored both the running base with its unknown overlay and the later unknown base. Each retained the original unknown receipt, began with zero run grants and sandbox leases, refused the old device callback, and accepted the new occurrence's completion. A running base without the overlay still encounters the lease constraint described above. The two sealed histories that restore successfully have the same outcome for the original run. Neither provides evidence that its physical command terminated.
+
+The [ordinary regression](https://github.com/TinyAssets/TinyAssets/commit/857471d6b6ffe1ed54c97fd57e2ff1ff6ba7d9e5) and full platform types passed. Changing only the log's end after the backup row recorded its own end left the regression green. Moving the backup's own cutoff to after the part put failed the regression: the first generation contained the later value. Historical generation forwarding remains open.
