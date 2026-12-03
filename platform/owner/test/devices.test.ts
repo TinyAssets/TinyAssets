@@ -54,11 +54,13 @@ describe("a device's revoke", () => {
     const old = await paired(r);
     const fence = (now: number) => runInDurableObject(r.stub, (_instance: OwnerDO, state) =>
       state.storage.transactionSync(() => new Devices(state.storage).fenced(now)));
-    expect(await fence(100)).toEqual([old]);
+    const first = Math.floor(Date.now() / 1000);
+    expect(await fence(first)).toEqual([old]);
     const fresh = await paired(r);
-    expect((await fence(200)).sort()).toEqual([old, fresh].sort());
+    const second = Math.floor(Date.now() / 1000) + 1;
+    expect((await fence(second)).sort()).toEqual([old, fresh].sort());
     expect(await r.sql("SELECT key_id, revoked_at FROM devices ORDER BY revoked_at"))
-      .toEqual([{ key_id: old, revoked_at: 100 }, { key_id: fresh, revoked_at: 200 }]);
+      .toEqual([{ key_id: old, revoked_at: first }, { key_id: fresh, revoked_at: second }]);
   });
 
   it("settles its live runs unknown, and no other place's, and fences its key", async () => {

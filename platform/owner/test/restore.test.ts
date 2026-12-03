@@ -298,10 +298,11 @@ describe("a restore", () => {
     await report(r, device, link);
     const { run } = await placedAt(r, device, link);
     // A previous restore could load the live receipt and fence its device without settling it.
-    const revokedAt = Math.floor(Date.now() / 1000) - 60;
+    const revokedAt = Math.floor(Date.now() / 1000);
     await sqlIn(r.stub, "UPDATE devices SET revoked_at = ? WHERE key_id = ?", revokedAt, device);
     const gen = await generate(r.stub);
     const [space] = await sqlIn(r.stub, "SELECT ns FROM file_space");
+    later(2);
     const stub = await lose(r);
     await stub.restoreBegin(platform(r.name), { namespace: String(space!.ns), gen: gen.gen });
     expect((await stepped(stub, r.name)).at(-1)).toMatchObject({ step: "done" });
