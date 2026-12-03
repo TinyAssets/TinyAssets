@@ -116,12 +116,12 @@ answered.
   R2 as a reply does; until then such a run goes to the next place (`untangle/place-handoff-body`).
 - [ ] A delivery read but not answered at its due settles `unknown`, the owner deciding, and a
   run whose hand-off was acked with no reply settles (`untangle/place-handoff-unknown`).
-- [ ] A reply to a hand-off that was acked and moved to the archive, and whose run has settled,
+- [x] A reply to a hand-off that was acked and moved to the archive, and whose run has settled,
   is known as a hand-off's reply: the lane reads its parent from the archive as a door does
-  (`untangle/place-handoff-unknown`).
-- [ ] A reply to a hand-off that was withdrawn, then archived, is known as a hand-off's reply
+  (`untangle/place-handoff-unknown`). Verified on the [staged archive branch](https://github.com/TinyAssets/TinyAssets/commit/9cf9bc4d12bdbd461d58e1db1e09756e072a9a5f).
+- [x] A reply to a hand-off that was withdrawn, then archived, is known as a hand-off's reply
   too, whatever its run's state (the run's offer no longer names it): the same archive read
-  (`untangle/place-handoff-unknown`).
+  (`untangle/place-handoff-unknown`). Verified on the [staged archive branch](https://github.com/TinyAssets/TinyAssets/commit/9cf9bc4d12bdbd461d58e1db1e09756e072a9a5f).
 - [ ] A hand-off window per kind of main place, if pull agents' passes prove longer than
   `HANDOFF_S` (`untangle/place-handoff-window`, after the live checks above).
 - [ ] Mail carries a `due` as schedules do (`untangle/place-mail-due`).
