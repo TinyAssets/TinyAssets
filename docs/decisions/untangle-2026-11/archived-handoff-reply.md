@@ -3,7 +3,8 @@
 The runs lane recognizes a reply to a retained handoff even after the original
 message moves into a mail archive and its run has settled. It uses the same
 archive reader as the room door. That reader locates the exact message and
-reads its metadata without loading the body. The original native sender and
+returns its metadata. The reader can fetch a whole small record and discard
+its body before returning. The original native sender and
 the handoff client message ID identify the message. Only the current offer
 can accept the recipient’s reply as a result.
 
@@ -30,3 +31,5 @@ A separate local Worker replay on the staged runtime traced the older failed pro
 Two further Worker cases sealed and restored different points in that same history. Each used pin, confirmed wipe, a fresh connection and the ordinary restore steps. Both recovered the first archived handoff under its exact message ID, native sender and run-derived client key. The earlier backup restored the single run waiting with a null result, and the replacement message was absent. The completed backup restored the single run succeeded with its answer and the replacement message present. Both restored an empty run-offers table. These cutoffs establish which records the generation contained. They do not establish recipient execution after a cutoff.
 
 A separate withdrawal check moved an unread handoff past its due and observed the original run continue in the synthetic sandbox. Its recipient’s later reply to the archived parent created a second run on main, failing the one-run assertion. On the staged source the same check passed. The original continued in the sandbox with a null result. An ordinary archived note in that room still accepted a reply as new mail work. The separate decision about a delivery read without an answer at its due remains open.
+
+On the staged source, a local Worker accepted a late reply through the room door before Files refused the runs lane’s archive read. The reply remained unread and unacknowledged and the Owner kept only the original run. The runs job was due later. Evicting the Owner preserved the reply. After advancing the test clock to retry, the Owner consumed it and the stopped run remained unknown. A reply to an ordinary archived note then started one new mail run. The test command passed one case and the Files gate logged its injected busy refusal. This checks a temporary refusal with the original archive still present.
