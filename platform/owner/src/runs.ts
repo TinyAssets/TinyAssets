@@ -330,9 +330,9 @@ export interface RunHost {
   handOff(run: string, agent: string, main: string, body: string, now: number): string;
   /**
    * In the unit: the hand-off `mail` withdrawn from `main` while unread (`ledger.ts`
-   * `withdraw`); whether it was.
+   * `withdraw`); whether it was, or null when its recipient is gone from the hot ledger.
    */
-  withdraw(mail: string, main: string, now: number): boolean;
+  withdraw(mail: string, main: string, now: number): boolean | null;
 }
 
 /**
@@ -1448,6 +1448,11 @@ export class Runs {
                    handed);
   }
 
+  /** When the recipient is gone, a spent deadline records that the earlier withdrawal failed. */
+  #withdraw(offer: { handed: string; place: string; due: number | null }, now: number): boolean {
+    return this.#host.withdraw(offer.handed, mainOf(offer.place)!, now) ?? (offer.due !== null);
+  }
+
   /**
    * The run not settled whose input was handed in the mail `mail` (its offer's), or null. A
    * read: a hand-off acked and archived before its reply is no longer read hot.
@@ -1510,10 +1515,10 @@ export class Runs {
    */
   offerOn(now: number): number {
     let offered = 0;
-    for (const row of this.#sql.exec<{ run: string; handed: string; place: string }>(
-      "SELECT o.run, o.handed, r.place FROM run_offers o JOIN runs r ON r.id = o.run WHERE " +
+    for (const row of this.#sql.exec<{ run: string; handed: string; place: string; due: number }>(
+      "SELECT o.run, o.handed, r.place, o.due FROM run_offers o JOIN runs r ON r.id = o.run WHERE " +
         `o.handed IS NOT NULL AND o.due <= ? AND r.${LIVE} ORDER BY o.due`, now).toArray()) {
-      if (this.#host.withdraw(row.handed, mainOf(row.place)!, now)) {
+      if (this.#withdraw(row, now)) {
         this.#unplace(row.run, null, null, null);
         this.#sql.exec("UPDATE run_offers SET handed = NULL WHERE run = ?", row.run);
         offered++;
@@ -2374,12 +2379,11 @@ export class Runs {
     // A run handed to a vendor's own agent has no runner to stop: the owner's Stop settles it
     // at once, its hand-off withdrawn while unread (`failed`); one read is `unknown`, never
     // replayed, as an away run's is.
-    const handed = this.#sql.exec<{ handed: string; place: string }>(
-      "SELECT o.handed, r.place FROM run_offers o JOIN runs r ON r.id = o.run WHERE r.id = ? " +
+    const handed = this.#sql.exec<{ handed: string; due: number | null; place: string }>(
+      "SELECT o.handed, o.due, r.place FROM run_offers o JOIN runs r ON r.id = o.run WHERE r.id = ? " +
         `AND o.handed IS NOT NULL AND r.${LIVE}`, runId).toArray()[0];
     if (handed !== undefined) {
-      this.settle(runId, this.#host.withdraw(handed.handed, mainOf(handed.place)!, now)
-        ? "failed" : "unknown", "cancelled", null, now);
+      this.settle(runId, this.#withdraw(handed, now) ? "failed" : "unknown", "cancelled", null, now);
       return null;
     }
     // An away run's device cannot be told now: the owner's Stop settles it `unknown` at once,

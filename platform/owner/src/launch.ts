@@ -398,7 +398,7 @@ export class Launcher implements RunHost {
                                handOffId(run), body, null, now).message_id;
   }
 
-  withdraw(mail: string, main: string, now: number): boolean {
+  withdraw(mail: string, main: string, now: number): boolean | null {
     return this.#o.ledger.withdraw(mail, main, now);
   }
 

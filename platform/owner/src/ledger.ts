@@ -2527,16 +2527,19 @@ export class Ledger {
   /**
    * In a unit: a run's hand-off (`messageId`, the owner's agent's mail to the vendor's own
    * agent `agentId`) withdrawn while that agent has not read it: failed (`due_passed`), no
-   * longer held, and no page of its mailbox returns it. Whether it was not read: withdrawn
-   * now, or gone with its agent; one read stays the reader's.
+   * longer held, and no page of its mailbox returns it. True when withdrawn, false when
+   * retained, null when the hot ledger no longer holds this recipient.
    */
-  withdraw(messageId: string, agentId: string, now: number = clock()): boolean {
+  withdraw(messageId: string, agentId: string, now: number = clock()): boolean | null {
     const state = this.#sql.exec<{ state: string }>(
       "SELECT state FROM ledger_recipients WHERE message_id = ? AND agent_id = ?", messageId,
       agentId).toArray()[0]?.state;
     // Unread: queued, rung (`woken`), or held back by the agent's own wake cap (`held_cap`).
-    const unread = state === undefined || ["queued", "woken", "held_cap"].includes(state);
-    if (state !== undefined && unread) {
+    if (state === undefined) {
+      return null;
+    }
+    const unread = ["queued", "woken", "held_cap"].includes(state);
+    if (unread) {
       this.#restate("UPDATE ledger_recipients SET state = 'failed', unacked = 0, changed_at = " +
                       "?, failed_reason = ? WHERE message_id = ? AND agent_id = ?", now,
                     DUE_PASSED, messageId, agentId);

@@ -188,6 +188,25 @@ describe("a run handed to the owner's own AI app's agent", () => {
     expect((await r.stub.runList(r.bind(), {})).runs).toHaveLength(1);
   });
 
+  it("keeps the spent hand-off decision when the owner removes its reader before Stop",
+     async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", MAIN);
+    const muse = await ownMuse(r);
+    const run = await scheduled(r, "a brief accepted by its reader");
+    const [handed] = (await r.stub.mailboxRead(muse.client, { limit: 1 })).messages;
+    expect(handed!.body).toContain(run.run_id);
+    await dueNow(r, run);
+    expect(await status(r, run)).toMatchObject({ state: "running", place: `main:${muse.agent}` });
+    expect(await r.sql("SELECT due FROM run_offers WHERE run = ? AND handed = ?",
+                       run.run_id, handed!.message_id)).toEqual([{ due: null }]);
+    await r.stub.deleteAgent(r.session(), { agent_id: muse.agent });
+    await r.stub.agentCancel(r.bind(), { run_id: run.run_id });
+    expect(await status(r, run)).toMatchObject({ state: "unknown", code: "cancelled" });
+    expect((await recorder(r.stub)).starts.filter(start => start.run === run.run_id))
+      .toHaveLength(0);
+  });
+
   it.each(["deadline", "Stop"])("remembers a live hand-off was read at %s after archival",
     { tags: ["large"] }, async (action) => {
       const r = await gated();
@@ -232,8 +251,8 @@ describe("a run handed to the owner's own AI app's agent", () => {
       }
     });
 
-  it("held back by its agent's own wake cap is unread: withdrawn at its due, and offered on",
-     async () => {
+  it.each(["deadline", "Stop after a historical spent deadline"])(
+    "withdraws a still-unread hand-off held by the agent's wake cap at %s", async (action) => {
     const r = await gated();
     await writeControl(env.CONTROL, { outside: "on", ordinary: "canary", canary: [r.name],
                                       inbound: false, tiers: TIERS });
@@ -254,9 +273,16 @@ describe("a run handed to the owner's own AI app's agent", () => {
       "SELECT r.state, r.failed_reason FROM ledger_recipients r JOIN ledger_messages m ON " +
         "m.message_id = r.message_id WHERE m.client_message_id = ?", `hand-off:${run.run_id}`);
     expect(await handOff(second)).toEqual([{ state: "held_cap", failed_reason: null }]);
-    await dueNow(r, second);
+    if (action === "deadline") {
+      await dueNow(r, second);
+      expect((await status(r, second)).place).toBe("sandbox");
+    } else {
+      // The initial writer spent the deadline on held_cap while the unread mail stayed hot.
+      await r.sql("UPDATE run_offers SET due = NULL WHERE run = ?", second.run_id);
+      await r.stub.agentCancel(r.bind(), { run_id: second.run_id });
+      expect(await status(r, second)).toMatchObject({ state: "failed", code: "cancelled" });
+    }
     expect(await handOff(second)).toEqual([{ state: "failed", failed_reason: DUE_PASSED }]);
-    expect((await status(r, second)).place).toBe("sandbox");
   });
 
   it("is the only post under a hand-off's client message id: a run's own is refused",
