@@ -68,14 +68,18 @@ chosen from it, the words, and what is owed.
    `runMove` and `runList`, declared in `contract/doors.json`; reviews 6142784227 and
    6143626661): `movable`, each place a move to it alone would place the run at now, which
    is the rule itself given that move (`Runs.choices` runs `#pick` per place, on the run's
-   turn as the lane would take it: its agent's definition and its input read again,
-   `Launcher.chosen`), so what its work needs, its due, its input's length, the owner's
-   settings and what is there now all count, as at the move; and `key_offer`, while its
-   code is `key_offered`: `#pick` found no place on what the owner allows and a key that
+   turn as the lane would take it: its agent's definition read once an agent, its input as
+   kept, `Launcher.chosen`), so what its work needs, its due, its input's length, the
+   owner's settings and what is there now all count, as at the move; and `key_offer`, while
+   its code is `key_offered`: `#pick` found no place on what the owner allows and a key that
    could run it, for a name with neither a pin nor a fallback, the offer its notice names.
-   Both are empty for an outside client's read (it moves nothing) and for a run whose turn
-   would be refused (its definition or its mail no longer reads). A start's and a Stop's
-   answer carry none: the app reads them at its next status read.
+   Both are empty for an outside client's read (it moves nothing) and for a run whose
+   definition no longer reads. A start's and a Stop's answer carry none: the app reads them
+   at its next status read. A mail's run keeps only its mail's reference, and the list does
+   not read each mail again (an R2 read per run, every list; review 6143900820): its AI app
+   is listed by its kept input, and a move there checks the mail itself, refused, saying why,
+   when it is past one inline body, which `place-unattended.md`'s
+   `untangle/place-handoff-body` lifts.
 4. **The app's "Move to…"** on a run, as its answer's `movable` lists them: "Move to your AI
    app" (a vendor's own agent of either kind, PL7's hand-off), "Move to your computer" and
    "Move to your TinyAssets sandbox", each the door with that place. A run that runs shows

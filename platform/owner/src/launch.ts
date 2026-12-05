@@ -591,14 +591,16 @@ export class Launcher implements RunHost {
   /**
    * `views` with the owner's choices for each (`Choices`): for the owner's read of a run that
    * waits for a place, `Runs.choices` on its turn as the lane would take it now (`waitingAsk`,
-   * its agent's definition, read once an agent, and its input, a mail's read again). None for
-   * an outside client's read, which moves nothing, and none for a run whose turn would be
-   * refused (its definition or its mail no longer reads): no move places it, and that turn
-   * settles it, saying why. A read.
+   * and its agent's definition, read once an agent), on its input as kept (a mail's run keeps
+   * only its mail's reference, never re-read here: one R2 read a run would make every list
+   * pay for it, and the hand-off's length the move then checks on the mail itself, saying why
+   * if it is too long, owed in `place-unattended.md`'s `untangle/place-handoff-body`). None for
+   * an outside client's read, which moves nothing, and none for a run whose definition no
+   * longer reads: no move places it, and its turn settles it, saying why. A read.
    */
   async chosen<T extends Pick<RunReceipt, "run_id" | "agent" | "state" | "code">>(
       views: readonly T[], client: string | null): Promise<(T & Choices)[]> {
-    const reads = new Map<string, AgentRead>();
+    const reads = new Map<string, AgentRead | null>();
     const chosen: (T & Choices)[] = [];
     for (const view of views) {
       chosen.push({ ...view, ...client === null && waitsForPlace(view)
@@ -607,26 +609,23 @@ export class Launcher implements RunHost {
     return chosen;
   }
 
-  async #choices(run: string, agent: string, reads: Map<string, AgentRead>): Promise<Choices> {
-    const ask = await this.#o.door(() => this.runs.waitingAsk(run));
-    if (ask === null) {
-      return NO_CHOICES;
+  async #choices(run: string, agent: string, reads: Map<string, AgentRead | null>):
+      Promise<Choices> {
+    if (!reads.has(agent)) {
+      reads.set(agent, await this.readAgent(agent).catch((error: unknown) => {
+        if (error instanceof Refusal) {
+          return null;
+        }
+        throw error;
+      }));
     }
-    let read: AgentRead;
-    let prompt: string;
-    try {
-      read = reads.get(agent) ?? await this.readAgent(agent);
-      prompt = await this.#waitingPrompt(ask);
-    } catch (error) {
-      if (error instanceof Refusal) {
-        return NO_CHOICES;
-      }
-      throw error;
-    }
-    reads.set(agent, read);
-    return this.#o.door(() => this.runs.choices(run, {
-      ...ask, prompt, file: read.file, ranking: read.ranking, hooked: carriesHooks(read.hooks),
-    }, clock()));
+    const read = reads.get(agent)!;
+    return read === null ? NO_CHOICES : this.#o.door(() => {
+      const ask = this.runs.waitingAsk(run);
+      return ask === null ? NO_CHOICES : this.runs.choices(run, {
+        ...ask, file: read.file, ranking: read.ranking, hooked: carriesHooks(read.hooks),
+      }, clock());
+    });
   }
 
   /** `launch`, or a waiting run's turn (`turn`) taken at the owner's word (`move`). */
