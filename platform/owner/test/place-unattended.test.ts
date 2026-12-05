@@ -12,11 +12,13 @@ import { describe, expect, it } from "vitest";
 import { TIERS, writeControl } from "../../ci/fixtures";
 import { nativeId } from "../../contract/src/binding";
 import type { Binding } from "../../contract/src/binding";
-import { DUE_PASSED } from "../src/ledger";
+import { DUE_PASSED, RESERVED_MESSAGE_ID } from "../src/ledger";
 import { HANDOFF_MISSES, type RunReceipt } from "../src/runs";
 import { gated, type Gated } from "./gateway-support";
 import { dm, MCP, MUSE, signedIn, subscription } from "./ledger-support";
-import { ALL_SCOPES, defineAgent, OPEN_RECORD, ownerPlaces, ownerWaits } from "./runs-support";
+import {
+  ALL_SCOPES, defineAgent, OPEN_RECORD, ownerPlaces, ownerRun, ownerWaits, runBinding,
+} from "./runs-support";
 import { drainDue, failure } from "./support";
 
 /** Claude Code on the owner's plan, which no sandbox here has signed in. */
@@ -146,6 +148,16 @@ describe("a run handed to the owner's own AI app's agent", () => {
     const [hello] = (await r.stub.mailboxRead(muse.client, { limit: 10 })).messages;
     expect(hello!.body).toBe("still there?");
     expect(await unattended()).toMatchObject({ place: `main:${muse.agent}` });
+    // Replies to its withdrawn hand-offs are no misses: it stays a place.
+    const withdrawn = await r.sql("SELECT m.message_id, m.room_id FROM ledger_messages m JOIN " +
+      "ledger_recipients r ON r.message_id = m.message_id WHERE r.failed_reason = ?",
+                                  DUE_PASSED) as { message_id: string; room_id: string }[];
+    expect(withdrawn).toHaveLength(HANDOFF_MISSES);
+    for (const [n, mail] of withdrawn.entries()) {
+      await r.stub.roomPost(muse.client, { room_id: mail.room_id, client_message_id: `late-${n}`,
+                                           body: "late", parent_id: mail.message_id });
+    }
+    expect(await unattended()).toMatchObject({ place: `main:${muse.agent}` });
   });
 
   it("is settled at once by the owner's Stop, its unread hand-off withdrawn", async () => {
@@ -200,6 +212,15 @@ describe("a run handed to the owner's own AI app's agent", () => {
     await dueNow(r, second);
     expect(await handOff(second)).toEqual([{ state: "failed", failed_reason: DUE_PASSED }]);
     expect((await status(r, second)).place).toBe("sandbox");
+  });
+
+  it("is the only post under a hand-off's client message id: a run's own is refused",
+     async () => {
+    const r = await gated();
+    const { start } = await ownerRun(r.stub, r.bind(), MAIN, "main");
+    expect((await failure(() => r.stub.roomPost(runBinding(r, start), {
+      room_id: dm(nativeId("main")), client_message_id: "hand-off:x", body: "a fake hand-off",
+      parent_id: null }))).message).toBe(RESERVED_MESSAGE_ID);
   });
 
   it("is never made for attended work by a pull-only agent", async () => {

@@ -98,7 +98,9 @@ import { sha256Hex } from "../../contract/src/digest";
 import { canonical } from "../../contract/src/canonical";
 import { keyed, whole } from "../../contract/src/checks";
 import { taken } from "../../contract/src/handed";
-import { HEX16, HEX64, randomHex, SUBSCRIPTION_ID } from "../../contract/src/ids";
+import {
+  handedRun, HEX16, HEX64, randomHex, SUBSCRIPTION_ID,
+} from "../../contract/src/ids";
 import { Buffer } from "node:buffer";
 
 import { filerOf, may, NOT_GRANTED, OWNER, scopeOf } from "./authority";
@@ -169,6 +171,9 @@ type FailedReason = RefusalCode | "sender_gone" | typeof DUE_PASSED;
  * run's due, so the run was offered on to its next place (`withdraw`).
  */
 export const DUE_PASSED = "due_passed";
+/** A door's post under a run's hand-off's client message id (`handOffId`), the platform's own. */
+export const RESERVED_MESSAGE_ID = "reserved_message_id: a client message id that begins " +
+  "hand-off: is the platform's own, for a run handed to an agent";
 /** A run's mail is its input: it reads and acks no mailbox. */
 export const RUN_NO_MAILBOX = "run_no_mailbox: a run's mail is its input; it reads and acks " +
   "no mailbox";
@@ -2546,8 +2551,8 @@ export class Ledger {
    */
   misses(agentId: string): number {
     return this.#sql.exec<{ n: number }>(
-      "SELECT COUNT(*) AS n FROM ledger_recipients WHERE agent_id = ? AND failed_reason = ? " +
-        "AND changed_at > coalesce((SELECT MAX(read_at) FROM ledger_recipients WHERE " +
+      "SELECT COUNT(*) AS n FROM ledger_recipients WHERE agent_id = ? AND state = 'failed' " +
+        "AND failed_reason = ? AND changed_at > coalesce((SELECT MAX(read_at) FROM ledger_recipients WHERE " +
         "agent_id = ?), 0)", agentId, DUE_PASSED, agentId).one().n;
   }
 
@@ -3587,6 +3592,10 @@ export const ledgerDoors = Object.freeze({
           const { r, account } = call;
           const { actor } = poster(o, call);
           kept();
+          if (handedRun(typeof r["client_message_id"] === "string" ? r["client_message_id"]
+            : null) !== null) {
+            throw new Refusal("reserved_message_id", RESERVED_MESSAGE_ID);
+          }
           // The room, the sender, the parent, the caps and a resend, before any byte is placed.
           const resend = o.ledger.prepare(actor, r["room_id"], r["client_message_id"],
                                               r["body"], r["parent_id"], archived);

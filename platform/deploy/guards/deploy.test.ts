@@ -77,7 +77,7 @@ import { INPUTS as CANARY_INPUTS } from "../canary";
 import { INPUTS as H2_INPUTS } from "../h2-probes";
 import { BACK_INPUTS, RESTORE_KEY } from "../offsite";
 import {
-  ERASE_LOSES, keyHashes, POLL_MS, RESTORE_LOSES, rotationKey, RUN_MS,
+  controlEdits, edited, ERASE_LOSES, keyHashes, POLL_MS, RESTORE_LOSES, rotationKey, RUN_MS,
 } from "../operator";
 import platform from "../platform.json" with { type: "json" };
 import { night, nightsAnswer } from "./copy-nights";
@@ -4498,6 +4498,16 @@ describe("the operator path's modes", () => {
                                   "outside=off canary-=user_bob canary-=user_eve signins.claude=false"]);
     expect(live(w, KEPT)).toEqual(DARK);
     expect(live(w)).toEqual({ ...OPENED, outside: "off", canary: [], signins: { claude: false } });
+  });
+
+  it("control adds an owner already listed in its place, so a re-add keeps the canary owner " +
+     "first; only a take then an add moves one to the end", () => {
+    const listed = { canary: ["user_a", "user_b"] };
+    const after = (edits: string) => edited(listed, controlEdits(edits))["canary"];
+    expect([after("canary+=user_a"), after("canary+=user_c"),
+            after("canary-=user_a canary+=user_a")]).toEqual([
+      ["user_a", "user_b"], ["user_a", "user_b", "user_c"], ["user_b", "user_a"]]);
+    expect(listed).toEqual({ canary: ["user_a", "user_b"] });
   });
 
   it.each([
