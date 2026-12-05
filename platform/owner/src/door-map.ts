@@ -68,7 +68,7 @@ export interface DoorRows {
   readonly agentRun:
     { readonly module: "runs"; readonly caller: "account"; readonly gate: "units" };
   readonly agentStatus:
-    { readonly module: "runs"; readonly caller: "account"; readonly gate: "door" };
+    { readonly module: "runs"; readonly caller: "account"; readonly gate: "units" };
   readonly agentCancel:
     { readonly module: "runs"; readonly caller: "account"; readonly gate: "units" };
   readonly codeRun:
@@ -248,7 +248,7 @@ export interface DoorRows {
   readonly runMove:
     { readonly module: "runs"; readonly caller: "session"; readonly gate: "units" };
   readonly runList:
-    { readonly module: "runs"; readonly caller: "account"; readonly gate: "door" };
+    { readonly module: "runs"; readonly caller: "account"; readonly gate: "units" };
   readonly agentModel:
     { readonly module: "runs"; readonly caller: "owner"; readonly gate: "units" };
   readonly signinReport:
