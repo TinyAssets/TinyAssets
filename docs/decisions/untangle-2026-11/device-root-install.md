@@ -499,7 +499,7 @@ can't tell it from the helper's (§7 said the helper *signs* the report).
   Only Linux's entry is in `helperFingerprintFile`'s table today; a new system's entry, its
   root-owned file in place, is what opens helper pairings there.
 - **The limit that remains.** The window is the app's, so a tampered copy of the app can show a
-  false fingerprint there until §13's signed releases. The installer's output and the root
+  false fingerprint there until §13's attested releases. The installer's output and the root
   file can't be forged by the user's processes: the window says to read the file too. A forged
   key is also one the owner must approve against a mismatch, on their own session.
 - **A cancelled move ends its claim.** A claim now runs only while it is the user's latest: a
@@ -520,14 +520,14 @@ Node on the system, `--runtime` is never passed, so Install fails.
 
 **Options weighed:**
 
-| | A signed distribution package (`.deb`/`.rpm` from our own repo) | A signed release manifest the helper checks |
+| | A signed distribution package (`.deb`/`.rpm` from our own repo) | An attested release manifest the helper checks |
 |---|---|---|
-| What checks it | apt or dnf, against a key in a root-owned keyring | the installer and then the helper, against a public key in a root-owned file |
+| What checks it | apt or dnf, against a key in a root-owned keyring | the installer and then the helper, against the release workflow's identity and Sigstore's trusted root, built into each |
 | Coverage | one package format and repo per family (Debian, Fedora); others none | every Linux, and the same mechanism on macOS's dev path (§14) |
 | Updates | the OS's own update | the helper's (§10's plan) |
-| New secrets and hosting | a GPG key, and an apt and a dnf repo to host | one Ed25519 key; the artifacts on GitHub Releases (the repo is public) |
+| New secrets and hosting | a GPG key, and an apt and a dnf repo to host | none: no key (keyless attestation, "§13, keyless"); the artifacts on GitHub Releases (the repo is public) |
 
-**Chosen: the signed release manifest**, because it is one mechanism for every Linux and the
+**Chosen: the attested release manifest**, because it is one mechanism for every Linux and the
 macOS dev path, and needs no repo hosting.
 - **A release** publishes `release.json`: for each file of the install, its path, size and
   SHA-256:
@@ -535,34 +535,30 @@ macOS dev path, and needs no repo hosting.
   - the helper and runner bundles;
   - each engine's record and lock.
 
-  CI signs it with an Ed25519 key (`release.json.sig`). Its public key is compiled into the
-  installer.
+  The release workflow attests it (`release.json.sigstore.json`, "§13, keyless"). The
+  workflow's identity and Sigstore's trusted root are compiled into the installer.
 - **The first install** is a fresh download, like any app: the user runs the installer they
   downloaded (a small `tinyassets-install` from the release page). What it must trust is that
-  download, over TLS from GitHub, and the key in it. It never runs code from the user's app
+  download, over TLS from GitHub, and the identity and trusted root in it. It never runs code from the user's app
   copy. The app's Install button opens that page and says why, instead of running `pkexec`
   on its own files.
-- **Fetched and checked.** The installer fetches `release.json` and its signature over TLS,
-  verifies the signature, then fetches each file into a root-owned staging folder and checks
-  its digest. It installs only what verified, and writes the public key into the install
-  (`keys/release.pub`, under the manifest like the rest). Each engine's `npm ci` runs from its
+- **Fetched and checked.** The installer fetches `release.json` and its attestation over
+  TLS, verifies the attestation, then fetches each file into a root-owned staging folder and
+  checks its digest. It installs only what verified, and keeps the attestation in the install
+  (under the manifest like the rest). Each engine's `npm ci` runs from its
   verified lock: npm checks every package's integrity hash in the lock. The lock's lifecycle
   scripts run as an unprivileged system user in staging, not as root, and the tree is then
   made root's.
-- **Later installs and updates** are the helper's: it fetches and checks the same way, with
-  the root-owned public key. An agent that tampered with the user's app copy changes nothing
+- **Later installs and updates** are the helper's: it fetches and checks the same way, by
+  the identity and trusted root built into the installed helper, which only root writes. An agent that tampered with the user's app copy changes nothing
   the helper reads: the app can only ask the helper to update, never hand it a file or a
   path. A tampered install itself (only root can write it) is repaired by a fresh download.
 - **The runtime** is the release's Node. Slice 1 already fetches a pinned Node, so no system
   Node is needed (`install/runtime.ts`). §13 moves that pin from this app's files into the
-  signed release, and `--runtime` goes.
-- **The secret:** one Ed25519 signing key, made once, stored as `TA_RELEASE_SIGNING_KEY` in
-  the `production` environment, with its public half committed beside the installer. This is
-  a founder ask: making it is free, but it is a secret, so the founder makes and stores it
-  (Fact 4). If it is lost, the next release ships a new public key inside a fresh-download
-  installer: the owner runs it, it installs under the key it carries, says the key changes
-  with both keys' fingerprints, and the install holds the new key from then on. The helper's
-  own updates never take a key a download carries ("§13, as built").
+  attested release, and `--runtime` goes.
+- **No secret.** The first design had one Ed25519 signing key, a founder ask to make and
+  store. "§13, keyless" replaced it before any release was published: nobody holds a release
+  key, so none can be lost, leaked or rotated.
 - **Size:** its own PR (`untangle/device-release-manifest`), after §12's.
 
 **§13, research before building** (2026-12-01):
@@ -582,27 +578,28 @@ macOS dev path, and needs no repo hosting.
   runs as that account even with no passwd entry, but the account makes that moot. A proxy's
   certificates root may read and the account may not (one under root's home) are copied into
   the account's npm home for it.
-- **The key's making:** the founder's ask uses Node (`node:crypto`), so no `openssl` (macOS's
-  LibreSSL) question is left.
 
 **§13, as built (the release manifest and the fresh-download installer; the helper's
-verified updates are the next PR):**
+verified updates are the next PR), keyless since 2026-12-06 ("§13, keyless"):**
 - **What a first download trusts, plainly:** `tinyassets-install` as downloaded over TLS from
   GitHub's release page, and what it carries: the SHA-256 of each system's Node tarball and of
-  `installer.mjs`, which carries the release key built into it. Nothing else is trusted: not
-  this app's files, not the user's environment. The release page's notes list every file's
-  SHA-256, the installer's first. That catches a download corrupted on its way, not a release
-  someone changed: whoever could change a release's files could change its notes too, and
-  nothing signs `tinyassets-install` itself. No other channel for its digest is in this PR.
-- **The release** (`install/release.ts`, `install/build-release.mjs`, `install/
-  sign-release.mjs`, the founder's ask): a manifest (`release.json`: `format`, a whole rising
-  `version`, each file's size and SHA-256, each system's Node tarball URL and SHA-256, and
-  `next_key`), its Ed25519 signature over the exact bytes (`release.json.sig`), the bundles,
-  the engines' locks, `tinyassets-install` and `SHA256SUMS`. The builder builds the bundles,
-  with the committed public half built into the installer, and writes the manifest, holding no
-  secret. The signer signs the manifest the builder wrote, building nothing, and fails, signing
-  nothing, when `TA_RELEASE_SIGNING_KEY` is absent or empty, when its public half is not
-  `release-signing.pub.pem`, or when the signature does not verify against it.
+  `installer.mjs`, which carries the release workflow's identity and Sigstore's trusted root.
+  Nothing else is trusted: not this app's files, not the user's environment. The release
+  page's notes list every file's SHA-256, the installer's first. That catches a download
+  corrupted on its way, not a release someone changed: whoever could change a release's files
+  could change its notes too. The release's attestation names `tinyassets-install` too, so
+  `gh attestation verify tinyassets-install -R TinyAssets/TinyAssets` checks a download for
+  anyone with `gh`; nothing on the device checks the script that starts it.
+- **The release** (`install/release.ts`, `install/verify.ts`, `install/build-release.mjs`,
+  `install/check-release.mjs`, `install/verify-release.mjs`): a manifest (`release.json`:
+  `format`, a `version` one above the last release's, each file's size and SHA-256, and each
+  system's Node tarball URL and SHA-256), the release workflow's attestation over every file
+  (`release.json.sigstore.json`, a Sigstore bundle), the bundles, the engines' locks,
+  `tinyassets-install` and `SHA256SUMS`. The builder builds the bundles, with the committed
+  Sigstore trusted root (`install/sigstore-trusted-root.json`) built into each
+  (`TA_TRUSTED_ROOT`), and writes the manifest, holding no secret and no token. The checker
+  checks each file against the manifest and the manifest's version, writes `SHA256SUMS`, and
+  loads no dependency. The verifier verifies the attestation as a device does.
 - **The installer** (`install/tinyassets-install.sh`, filled in for each release by
   `build-release.mjs`; `install/main.ts`): every command it runs, the installer's Node among
   them, runs on a clean environment. It fetches only under root's own state, never `TMPDIR`,
@@ -610,50 +607,70 @@ verified updates are the next PR):**
   alone, redirects too, each fetch bounded by ten minutes and by the file's size it carries
   (curl's `--max-filesize`, and, on any curl, the file size limit `ulimit -f` within a block),
   and checks Node's tarball and the installer by their size, then their SHA-256. The
-  installer checks the manifest's signature against the key built into it, refuses a manifest
-  that names another release than the tag it was fetched from (`desktop-v<N>`, which
+  installer verifies the manifest's attestation (`verify.ts` `verifiedRelease`), refuses a
+  manifest that names another release than the tag it was fetched from (`desktop-v<N>`, which
   `tinyassets-install` carries) and a release older than the one installed, fetches and checks
-  each file, and installs only those. `installer.sh`, `--runtime` and the app's `pkexec`
-  install from its own files are gone. The app's Install button opens the release page and
-  says why.
-- **Which key checks a release** (round 1 of its review):
-  - **A fresh download**, which the owner runs as root, checks by the key built into its
-    installer, whatever the install holds (`installerKey`). The download is the root of trust
-    already: run as root, it could change the install anyway. So a new key, after one is lost,
-    reaches every computer by its owner's next fresh download. When it differs from the
-    install's `keys/release.pub`, the installer says the key is changing, with both keys'
-    fingerprints, and the new key replaces it in the same rename as the install's files.
-  - **The helper's own updates (§13's next PR)** trust only the install's `keys/release.pub`,
-    which only root writes, and the `next_key` a release they trust names; never a key a
-    download carries (`installedKey`). By that key, once a release has moved the install on, a
-    manifest the old key signed is refused.
-  - **Either way:** a release naming `next_key` moves the install to that key the moment it is
-    installed, in the same swap as its files, and a release older than the one installed is
-    refused, so neither an old release nor the one that rotated the key can be served again.
-- **The workflow** (`platform-desktop-release.yml`): dispatched by hand from `main` only.
-  Publishing is outward-facing, so nothing else runs it, and no pull request publishes: the
-  root trials build and sign with throwaway keys and serve the release from the machine
-  itself. It is two jobs on two runners, so nothing the build ran, no process left behind and
-  no checkout file rewritten, is anywhere near the key:
-  - **`build`**, with no secret and no environment, pins every action by SHA, keeps no token
-    in its checkout and installs with `--ignore-scripts` (as `desktop-chat-release.yml`),
-    builds the release's files by esbuild (`build-release.mjs`), and uploads them as the
-    run's artifact. Its output is trusted for that release's content: the signature covers
-    what it built, as it built it.
-  - **`sign`** (`needs: build`), the only job in `production` and the only one the key
-    reaches, checks out keeping no token and installs nothing: the signer loads only `node:`
-    modules and the repository's own signing code, TypeScript Node 22 runs as it is (its type
-    stripping), no esbuild and no build (`sign-release.mjs`). It downloads the built files,
-    checks each against `release.json`'s size and SHA-256 and the manifest's version against
-    the dispatch's, signs, and publishes once the version is above every `desktop-v` release.
-  - The builder takes the version as given and refuses any but a whole number in digits
-    (`^[1-9][0-9]*$`), as the tag spells it. `ci/guards/release-signing.test.ts` holds the
-    signing step unskippable, the key and `production` the signing job's alone, that job free
-    of any install, the signer's imports free of esbuild and the build, every job's pins,
-    checkouts and installs, and the workflow the only signer and publisher.
-- **Every fetch is bounded:** the manifest and its signature by small fixed sizes (1 MiB,
-  1 KiB), each file by the size the signed manifest gives it, cut off as soon as the body
-  passes it, and each by a deadline (`RELEASE_FETCH_MS`), all failing loudly.
+  each file, and installs only those, the manifest and its attestation kept in the install.
+  `installer.sh`, `--runtime` and the app's `pkexec` install from its own files are gone. The
+  app's Install button opens the release page and says why.
+- **What verifies a release** (`verify.ts`): the attestation, offline, against the trusted root
+  built into the verifying bundle, by `@sigstore/verify` (bundled, so nothing is fetched and no
+  `node_modules` is on the device), with at least one Rekor entry, one CT log timestamp and
+  one verified time, and an exact policy, `RELEASE_SIGNER`:
+  - the certificate's one SAN is
+    `https://github.com/TinyAssets/TinyAssets/.github/workflows/platform-desktop-release.yml@refs/heads/main`,
+    matched whole;
+  - its issuer (`…57264.1.8`) is `https://token.actions.githubusercontent.com`;
+  - its source repository ref (`.1.14`) is `refs/heads/main`, its source repository id
+    (`.1.15`) this repository's, `1208233481` (no renamed or reused name carries it), its
+    runner environment (`.1.11`) `github-hosted`, and its build trigger (`.1.20`)
+    `workflow_dispatch`;
+  - the bundle is a DSSE envelope over an in-toto v1 statement of SLSA provenance v1, naming
+    `release.json` once, with these exact bytes' SHA-256.
+  Only then is `release.json` parsed. Its version, rollback and file checks are as before:
+  keyless changes only who vouches for it.
+- **Which identity and trusted root check a release:** a fresh download's, the ones built into
+  its installer; the helper's own updates (§13's next PR), the ones built into the installed
+  helper, which only root writes. Each release builds in the trusted root current at its build,
+  so each passes the next one on, as `next_key` did. No install file holds trust: `keys/` is
+  gone.
+- **The workflow** (`platform-desktop-release.yml`): dispatched by hand from `main` only, with
+  no input. Publishing is outward-facing, so nothing else runs it, and no pull request
+  publishes: the root trials build, check, attest with a stand-in Sigstore and verify, and
+  serve the release from the machine itself. Four jobs, each on its own runner:
+  - **`build`**, with no secret and no environment: it finds the version, one above the last
+    `desktop-v` release, pins every action by SHA, keeps no token in its checkout, installs
+    with `--ignore-scripts` (as `desktop-chat-release.yml`), builds the release's files by
+    esbuild, and uploads them as the run's artifact. Its output is trusted for that release's
+    content: the attestation covers what it built, as it built it.
+  - **`attest`** (`needs: build`), in the main-only `production` environment (no longer where
+    trust lives, but a second, server-side refusal of any ref but `main`), the only job with
+    `id-token: write` and `attestations: write`. Every step of a job that can mint the token
+    could attest as the release (the certificate names the workflow, not the job), so it
+    installs nothing and runs only GitHub's own SHA-pinned actions and the checker. It checks
+    the built files, writes `SHA256SUMS`, attests every file (`actions/attest`), and keeps the
+    attestation beside them.
+  - **`verify`** (`needs: attest`), no token beyond reading: it verifies the attestation as a
+    device does, so a certificate a device would refuse fails the release before it is
+    published.
+  - **`publish`** (`needs: verify`), the only job that may write a release, installs nothing,
+    holds the version one above the last `desktop-v` release again, and publishes.
+  `ci/guards/release-signing.test.ts` holds all of it: `id-token: write` the attesting job's
+  alone, no workflow naming the old key, the pins, installs and artifact paths, the order of
+  the jobs, the checker's imports free of esbuild, the build and the verifier, the version
+  rule, and the workflow the only attester and publisher. `release.test.ts` holds the policy's
+  workflow the one that attests.
+- **The version is not an input.** The keyed design took `version` and `next_key` from whoever
+  dispatched it. Dispatching needs write access, not a merge, and a dispatch *on* `main`
+  passes `production`'s rule, so `next_key` was a key-takeover input (name your own key, and
+  every install that took the release trusted only yours), and a `version` of
+  9007199254740991 would have frozen every later release. Both are gone: `next_key` with the
+  key, and the version found by the workflow. No release had been published (the public half
+  of the key was never committed), so no device was exposed.
+- **Every fetch is bounded:** the manifest by 1 MiB and its attestation by 64 KiB (a real one
+  is about 11 KB) before either is parsed, each file by the size the attested manifest gives
+  it, cut off as soon as the body passes it, and each by a deadline (`RELEASE_FETCH_MS`), all
+  failing loudly.
 - **The network's certificates for the build account:** only the PEM `CERTIFICATE` blocks of
   the file `NODE_EXTRA_CA_CERTS` or `SSL_CERT_FILE` names, which under `sudo -E` the user
   names: never a file in the helper's state, never anything but a regular file, and none at
@@ -661,14 +678,76 @@ verified updates are the next PR):**
   its open led (`/proc/self/fd`) and its bytes are all of that descriptor, so a path swapped
   between a check and the read (a folder above it made a link into the state) changes
   nothing.
-- **Trials, with throwaway keys:** a release one of whose files changed after its signing
-  installs nothing; release 1 installs under a `sudo -E` environment (`NODE_OPTIONS`,
-  `TAR_OPTIONS`, `XZ_DEFAULTS`, the user's `TMPDIR`) with none of it running; release 2, naming
-  the next key, moves the install to it; by the install's own key, the old key's release 3 is
-  then refused and a release the new key signed verifies; the owner's fresh download of
-  release 5, carrying a third key, installs under it, saying the key changes, and release 1's
-  installer, older, is refused; a lock's scripts run as the build account, and what they start
-  ends with them.
+- **Trials, with a stand-in Sigstore** (`test/sigstore.ts`: `@sigstore/mock`'s Fulcio, CT log
+  and Rekor, under keys of the trial's own, its trusted root built into the trial's installer;
+  `test/made-release.ts` runs the workflow's own scripts): a release one of whose files changed
+  after its attestation installs nothing; an installer sent past its size installs nothing;
+  release 1 attested by another workflow, on another branch, in another repository (by id) or
+  by another issuer installs nothing, and the workflow's verifying step refuses it; nor with
+  its `release.json` changed after its attestation, or its attestation past 64 KiB; release 1
+  as attested passes the verifying step and installs under a `sudo -E` environment
+  (`NODE_OPTIONS`, `TAR_OPTIONS`, `XZ_DEFAULTS`, the user's `TMPDIR`) with none of it running;
+  release 2 installs over it, and release 1's installer, older, is then refused; a lock's
+  scripts run as the build account, and what they start ends with them. The unit tests
+  (`runner/release.test.ts`) hold each field of the policy, an attestation over other bytes or
+  under another trusted root, and the fetch bounds. The macOS trial makes its release the same
+  way.
+
+**§13, keyless (research and design, 2026-12-06).** The release key, its `production` secret,
+the founder's ask to make and store it, its backup and its lost-key recovery are gone: a release
+is attested by its workflow with a GitHub artifact attestation (Sigstore keyless, the
+public-good instance, which a public repository gets on every current plan with no setting).
+- **Evidence, each read 2026-12-06:**
+  - GitHub's artifact attestation docs and `actions/attest` v4.2.2 (`1e69f48a`, 2026-08-04),
+    its `action.yml` and README: `subject-path` (a glob, up to 1024 subjects), the output
+    `bundle-path` (the Sigstore bundle, JSON), `id-token: write` and `attestations: write`
+    (`artifact-metadata: write` only for a registry's storage record), SLSA provenance by
+    default, the public-good instance for a public repository [K1, K2, K3].
+  - Fulcio's `docs/oid-info.md` and identity config: the SAN is the job's `job_workflow_ref` at
+    `https://github.com`, and the OIDs above, with `.1.23`, Deployment Environment, the newest
+    [K4]. A real public-good certificate (npm's provenance for `@sigstore/verify@4.1.3`, built
+    by sigstore-js's release workflow) shows each v2 extension's value as a DER UTF8String and
+    no `.1.23`, its job naming no environment.
+  - `@sigstore/verify` 4.1.3's source [K5]: `new Verifier(toTrustMaterial(root), thresholds)`
+    and `verify(toSignedEntity(bundle), policy)` fetch nothing; a policy's SAN is matched as a
+    regular expression (so ours is anchored and escaped), and each OID's value as the
+    extension's raw bytes. That real bundle verified offline against the committed root with
+    its own identity, and was refused with another repository id or trigger.
+  - The trusted root: `install/sigstore-trusted-root.json` is verbatim from
+    `https://tuf-repo-cdn.sigstore.dev/targets/6494e21ea73fa7ee769f85f57d5a3e6a08725eae1e38c755fc3517c9e6bc0b66.trusted_root.json`,
+    as Sigstore's TUF targets metadata v14 names it (snapshot v166, timestamp v853), fetched
+    2026-12-06; the same bytes as `@sigstore/tuf` 5.0.2's seed. A refresh is an ordinary PR
+    from the same place, recorded here the same way.
+  - Pinned: `@sigstore/verify` 4.1.3, `@sigstore/bundle` 5.0.1, `@sigstore/protobuf-specs`
+    0.5.2 (with `@sigstore/core` 4.0.1), and, for tests, `@sigstore/mock` 0.13.1: each
+    published before 2026-11-22 (installed with `npm install --before`), none with an install
+    script.
+- **What is trusted beyond GitHub:** Sigstore's Fulcio, to issue a certificate only to the
+  identity a GitHub token proves; Rekor and the CT log, whose public records make a wrongly
+  issued certificate, or a release attested while `main` was in an attacker's hands, seen by
+  anyone. Such an attacker attests only while in control, publicly, and leaves nothing to steal
+  or revoke; the keyed design's key, once taken, signed offline, silently, for good.
+- **Offline, and a stale trusted root:** verifying fetches nothing: no Rekor, no TUF, no GitHub
+  API. A trusted root has no built-in expiry, and an old one verifies new attestations until
+  Sigstore rotates the keys they need [K3]. A device that missed every release across a
+  rotation fails closed, refusing the new release and keeping what it has, and is recovered by
+  a fresh download. If rotations prove frequent, the helper's updater may add a TUF refresh,
+  its built-in root the floor (§13(b)).
+- **The cost:** the verifier parses X.509, ASN.1, DSSE and protobuf JSON as root over bytes a
+  release page serves, before verification succeeds, where a key's check parsed 64 bytes. It
+  is bounded by the 64 KiB cap and by parsing nothing else first.
+- **What it does not remove:** Apple's Developer ID and notarization, and a Windows
+  Authenticode identity (Founder asks 1 and 2): platform trust Sigstore cannot stand in for.
+- **The helper does not verify releases yet:** its updater is §13's next PR
+  (`untangle/device-release-updates`). The trusted root is already built into every bundle,
+  the helper's included, and the updater verifies by `verify.ts` as the installer does.
+- [ ] `live:` the first release (research point 11). From its attestation's certificate,
+  confirm the SAN (a workflow that is not reusable: `job_workflow_ref` names the workflow
+  itself) and `.1.14`, `.1.15`, `.1.11` and `.1.20` match `RELEASE_SIGNER`, and whether
+  `.1.23` is set: only if it is, pin it to `production` in `RELEASE_SIGNER`, which until then
+  must not require it. Record the bundle's log form (Rekor v1 with its signed entry timestamp,
+  or v2 with a timestamp authority's) and that the `verify` job accepted it. A skip is not a
+  pass; if anything differs, `verify` fails the release and nothing is published.
 
 ### 14. Slice 2 (macOS): a dev path the founder can install now, then the signed path
 
@@ -737,7 +816,7 @@ certificates aren't in hand. The question was whether a path without them can ho
 
 **The plan:**
 1. **The dev path first, for the founder's first hooked device run.** It uses:
-   - §13's installer and signed release;
+   - §13's installer and attested release;
    - §12's helper identity;
    - the re-signed Node;
    - the legacy daemon;
@@ -796,9 +875,9 @@ only.
 - **Owner checks on APFS:** unchanged from §14: root's, no group or other write; the group may
   be `admin` (`/Library/Application Support`) or `wheel`, and is not read.
 
-**Chosen: §13's signed-manifest shell installer, not a `.pkg`.** One reason is enough, and
+**Chosen: §13's attested-manifest shell installer, not a `.pkg`.** One reason is enough, and
 there are four:
-- The trust root is the signed release manifest on both systems. An unsigned `.pkg` would carry
+- The trust root is the attested release manifest on both systems. An unsigned `.pkg` would carry
   or fetch the same release and add no trust, since nothing checks an unsigned package.
 - Gatekeeper evaluates a downloaded package at its open, so an unsigned one costs the owner
   Open Anyway. `sudo sh tinyassets-install` hands the script to the shell as input, which is
@@ -882,7 +961,7 @@ sandbox. The owner now takes a macOS helper's pairing: `helperFingerprintFile("m
 **Shown in CI:** `platform-desktop-macos.yml` runs the macOS root trial (`test/root-macos.ts`)
 on a throwaway `macos-15` runner, for a pull request that changes the protected install. macOS
 has no mount namespace, so the trial writes the machine's own paths, and `root.mjs` refuses it
-anywhere but CI. A release built and signed with a throwaway key installs by its own
+anywhere but CI. A release attested by a stand-in Sigstore installs by its own
 `tinyassets-install`, launch daemon included. Then it checks:
 - the proof (`unprotected` for SIP alone where the runner runs with SIP off), every path
   `root:wheel`;
@@ -905,7 +984,7 @@ Its first passing run (job 143081816955, on `macos-15`) answered §14's unprobed
   show.
 
 **The founder's first install (the `live:` check), exactly:**
-1. Once a release is published (Founder ask 3, then the release workflow on the founder's go),
+1. Once a release is published (the release workflow, on the founder's go),
    download `tinyassets-install` from the release page.
 2. In Terminal: `cd ~/Downloads && sudo sh tinyassets-install`, with the Mac's admin password.
    It ends by printing the helper's key.
@@ -955,15 +1034,9 @@ Its first passing run (job 143081816955, on `macos-15`) answered §14's unprobed
    monthly subscription) or an OV or EV certificate. It is the same identity
    `docs/host-actions.md`'s "Signed desktop updates" row awaits. Needed only when
    `untangle/device-windows` builds.
-3. **Linux and macOS's dev path (no spending):** make one Ed25519 release-signing key and store
-   it as `TA_RELEASE_SIGNING_KEY` in the `production` environment, with its public half
-   committed beside the installer (§13). The key is a secret, so making and storing it is the
-   founder's. A signed package repository is not needed. Exactly as sent to the founder: the
-   Node one-liner writes `ta-release-signing.pem` (PKCS8, 0600) and `release-signing.pub.pem`
-   (SPKI); `gh secret set TA_RELEASE_SIGNING_KEY --env production --repo
-   TinyAssets/TinyAssets < ta-release-signing.pem` stores the private half; the public half is
-   committed at `platform/desktop/install/release-signing.pub.pem`. Until then a dev build's
-   installer installs nothing, and the release workflow fails at its signing step.
+
+Linux and macOS's dev path need no ask: a release is attested keyless ("§13, keyless"), so
+there is no release-signing key to make or store.
 
 ## Sources
 
@@ -1028,3 +1101,16 @@ Its first passing run (job 143081816955, on `macos-15`) answered §14's unprobed
   2026-11-30)
 - `desktop-app.md` [E3] (Windows signing options), `device-shell.md` §10 (signing),
   `device-managed-settings.md` §4 (the earlier admin-install sketch, which this replaces).
+- [K1] GitHub Docs, "Artifact attestations":
+  https://docs.github.com/en/actions/concepts/security/artifact-attestations (read 2026-12-06)
+- [K2] `actions/attest` v4.2.2, `action.yml` and README:
+  https://github.com/actions/attest/tree/1e69f48acb82d1966a394da916b4c1698aa569d6 (read
+  2026-12-06)
+- [K3] GitHub Docs, "Verifying attestations offline":
+  https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/verify-attestations-offline
+  (read 2026-12-06)
+- [K4] Fulcio, `docs/oid-info.md` and `config/identity/config.yaml`:
+  https://github.com/sigstore/fulcio/blob/main/docs/oid-info.md (read 2026-12-06)
+- [K5] sigstore-js, `@sigstore/verify` 4.1.3's source:
+  https://github.com/sigstore/sigstore-js/tree/%40sigstore/verify%404.1.3/packages/verify/src
+  (read 2026-12-06)

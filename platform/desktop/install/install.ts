@@ -3,7 +3,7 @@
  * device-root-install.md` §3-§5, §14): the same on Linux and macOS, each system's ways read from
  * its entry in `system.ts`.
  *
- * Into the install's root, every file root's and writable by no one else, each from a signed
+ * Into the install's root, every file root's and writable by no one else, each from an attested
  * release, fetched and checked (`release.ts`, §13), never from this app's own files:
  * - `runtime/node`, the Node the helper, the runner and the hooks run on (on macOS re-signed
  *   ad hoc with the hardened runtime and no `get-task-allow`, `system.ts`);
@@ -14,8 +14,7 @@
  *   own (`BUILD_USER`), never root, and nothing they start outlives them (Linux's PID
  *   namespace; on macOS, every process of the account's killed after); the tree is made
  *   root's after, and on macOS its ACLs cleared;
- * - `release.json` and its signature, the release installed, and `keys/release.pub`, the key
- *   the next release must be signed by;
+ * - `release.json` and its attestation (`release.json.sigstore.json`), the release installed;
  * - `manifest.json`, each file's SHA-256, which the start proof checks (`proof.ts`).
  *
  * Then the user who asked is registered with the helper (`<state>/users/<uid>`), and, as a
@@ -36,7 +35,7 @@ import { engineBin } from "../../sandbox/runner/core/layout.ts";
 import { helperIdentity, stateFolder } from "../helper/identity.ts";
 import { SYSTEM_PATH } from "./env.ts";
 import { fileDigest, MANIFEST, type Manifest, PROVEN } from "./proof.ts";
-import { RELEASE_JSON, RELEASE_KEY, RELEASE_SIG } from "./release.ts";
+import { RELEASE_BUNDLE, RELEASE_JSON } from "./release.ts";
 import { entitlementsPlist, type Ids, installSystem, rootEnv } from "./system.ts";
 
 /** What the installer installs, from where, for whom. */
@@ -56,12 +55,8 @@ export interface InstallOptions {
   readonly bundles: { readonly helper: string; readonly runner: string };
   /** The engines to install, each from the release's copy of its record's lock folder. */
   readonly engines: readonly { readonly record: Served; readonly locks: string }[];
-  /**
-   * The release installed: its manifest's bytes and signature, and the key the install trusts
-   * from now on (its `next_key`, else the key it was checked by).
-   */
-  readonly release: { readonly json: Uint8Array; readonly signature: string;
-                      readonly key: string };
+  /** The release installed: its manifest's bytes and its attestation's. */
+  readonly release: { readonly json: Uint8Array; readonly bundle: Uint8Array };
   /** Whether the helper's service is written and (re)started: a trial's install has none. */
   readonly service: boolean;
 }
@@ -295,9 +290,7 @@ export function install(o: InstallOptions): void {
   }
   rmSync(join(next, ".npm"), { recursive: true, force: true });
   writeFileSync(join(next, RELEASE_JSON), o.release.json, { mode: 0o644 });
-  writeFileSync(join(next, RELEASE_SIG), o.release.signature, { mode: 0o644 });
-  mkdirSync(dirname(join(next, RELEASE_KEY)), { mode: 0o755 });
-  writeFileSync(join(next, RELEASE_KEY), o.release.key, { mode: 0o644 });
+  writeFileSync(join(next, RELEASE_BUNDLE), o.release.bundle, { mode: 0o644 });
   const manifest: Manifest = { version: 1, files: Object.fromEntries(
     filesUnder(next).map((rel) => [rel, fileDigest(join(next, rel))])) };
   writeFileSync(join(next, MANIFEST), `${JSON.stringify(manifest, null, 1)}\n`, { mode: 0o644 });

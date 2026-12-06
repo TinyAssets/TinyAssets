@@ -1,21 +1,24 @@
 #!/bin/sh
 # TinyAssets' protected install, release @VERSION@: the fresh-download installer
 # (`docs/decisions/untangle-2026-11/device-root-install.md` §13), filled in by
-# `install/build-release.mjs` for each release. `install/sign-release.mjs` lists it in
-# SHA256SUMS but does not sign it: the manifest it signs names the installer it runs, not this.
+# `install/build-release.mjs` for each release. `install/check-release.mjs` lists it in
+# SHA256SUMS, and the release workflow's attestation names it too, so
+# `gh attestation verify tinyassets-install -R TinyAssets/TinyAssets` checks a download, but
+# nothing here can check itself: the manifest the installer verifies names the installer it
+# runs, not this.
 # Run it as root, as the user it is for, on Linux or macOS:
 #
 #   sudo sh tinyassets-install [--uid <uid>] [--no-unit]
 #
 # It trusts itself, as downloaded over TLS from the release page, and what it carries: the
 # size and SHA-256 of Node's tarball for each system and of the release's installer, which
-# carries the release key. (The page's notes list its SHA-256 too: that catches a download
-# corrupted on its way, not a release someone changed, who could change the notes as well.) It
-# fetches both into a folder only root can write, over HTTPS alone (redirects too), each
-# fetch bounded by its size and a time, checks each one's size and then its SHA-256, unpacks
-# Node, and runs the installer, which installs only what the release's signed manifest names,
-# checked by the key it carries. It needs curl: wget can bound neither a file's size nor every
-# redirect's scheme.
+# carries the Sigstore trusted root and the release workflow's identity. (The page's notes list
+# its SHA-256 too: that catches a download corrupted on its way, not a release someone changed,
+# who could change the notes as well.) It fetches both into a folder only root can write, over
+# HTTPS alone (redirects too), each fetch bounded by its size and a time, checks each one's size
+# and then its SHA-256, unpacks Node, and runs the installer, which installs only what the
+# release's attested manifest names, verified as the release workflow's own. It needs curl:
+# wget can bound neither a file's size nor every redirect's scheme.
 #
 # Every command runs on a clean environment (`c`): of the caller's variables, only who asked
 # and the network's way out pass, so nothing a `sudo -E` carries (TAR_OPTIONS, XZ_DEFAULTS,

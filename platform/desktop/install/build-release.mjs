@@ -1,19 +1,21 @@
 // A release of the protected install, built (`docs/decisions/untangle-2026-11/
-// device-root-install.md` §13): the release workflow's build step, which holds no secret, and
-// the root trials'. It builds the release's bundles with the committed public half of the
-// release key built into the installer, and writes beside them each engine's lock, the
-// manifest (`release.json`) naming every file, and the fresh-download installer. It signs
-// nothing: `sign-release.mjs` signs what it wrote, in a step of its own that loads no build
-// tool, so no code of esbuild's runs with the key in scope.
+// device-root-install.md` §13): the release workflow's build step, which holds no secret and
+// no identity token, and the root trials'. It builds the release's bundles with a Sigstore
+// trusted root built into each (`TA_TRUSTED_ROOT`: the committed public-good one,
+// `sigstore-trusted-root.json`), which the installer, and the helper's updates, verify the
+// next release's attestation against (`verify.ts`), and writes beside them each engine's lock,
+// the manifest (`release.json`) naming every file, and the fresh-download installer. It
+// attests nothing: the workflow checks what it wrote (`check-release.mjs`) and attests it in a
+// job of its own, which loads no build tool, so no code of esbuild's runs where the job's
+// identity token can be minted.
 //
-//   node desktop/install/build-release.mjs --version <n> [--next-key <SPKI PEM file>]
-//     [--out <folder>]
+//   node desktop/install/build-release.mjs --version <n> [--out <folder>]
 //
-// The version is taken as given and refused unless it is a whole number in digits, as the
-// release's tag spells it. The trials alone name another public half, base and Node base
-// (`--public-key`, `--base`, `--node-base`); the release workflow names none
-// (`ci/guards/release-signing.test.ts`).
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync }
+// The version is the workflow's (one above the last `desktop-v` release), refused unless it is
+// a whole number in digits, as the release's tag spells it. The trials alone name another
+// trusted root, base and Node base (`--trusted-root`, `--base`, `--node-base`); the release
+// workflow names none (`ci/guards/release-signing.test.ts`).
+import { mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync }
   from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -21,10 +23,10 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { HELPER_STATES } from "../../contract/src/device.ts";
 import { sha256Hex } from "../../contract/src/digest.ts";
 import { build } from "../build/runner.mjs";
-import { INSTALLER_SCRIPT, lockFiles, RELEASE_JSON, releaseBase, releaseKey } from "./release.ts";
+import { COMMITTED_ROOT, NOT_PUBLISHED, Unpublished } from "./check-release.mjs";
+import { INSTALLER_SCRIPT, lockFiles, RELEASE_JSON, releaseBase } from "./release.ts";
 import { NODE_RELEASE, nodeTarballs } from "./runtime.ts";
 import { SYSTEMS } from "./system.ts";
-import { COMMITTED, COMMITTED_KEY, NOT_PUBLISHED, Unsigned } from "./sign-release.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const platform = join(here, "..", "..");
@@ -41,24 +43,17 @@ const VERSION = /^[1-9][0-9]*$/;
 
 /**
  * The release `version` (as given: `10`, never `010`, `1e1` or ` 10`, since the workflow tags
- * the release with it as given), built into `out`: its bundles, `publicKey` (SPKI PEM, the
- * committed one unless a trial names its own) built into the installer; the engines' locks;
- * the manifest; and the fresh-download installer. Unsigned.
+ * the release with it as given), built into `out`: its bundles, `trustedRoot` (a Sigstore
+ * trusted root, as JSON: the committed one unless a trial names its own) built into each; the
+ * engines' locks; the manifest; and the fresh-download installer. Unattested.
  */
-export async function buildRelease({ version: given, publicKey, out, nextKey = null,
-                                     base = undefined, nodeBase = undefined }) {
+export async function buildRelease({ version: given, trustedRoot, out, base = undefined,
+                                     nodeBase = undefined }) {
   if (typeof given !== "string" || !VERSION.test(given) || !Number.isSafeInteger(Number(given))) {
-    throw new Unsigned(`a release's version is a whole number from 1, in digits alone (not ${
+    throw new Unpublished(`a release's version is a whole number from 1, in digits alone (not ${
       JSON.stringify(given)}), ${NOT_PUBLISHED}`);
   }
-  if (publicKey === null) {
-    throw new Unsigned(`${COMMITTED} is not committed yet (the founder's ask), ${NOT_PUBLISHED}`);
-  }
   const version = Number(given);
-  releaseKey(publicKey);
-  if (nextKey !== null) {
-    releaseKey(nextKey);
-  }
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
   const files = {};
@@ -67,7 +62,7 @@ export async function buildRelease({ version: given, publicKey, out, nextKey = n
     files[name] = { size: bytes.length, sha256: sha256Hex(bytes) };
   };
   for (const [entry, name] of Object.entries(BUNDLED)) {
-    put(name, (await build(entry, { releaseKey: publicKey })).bytes);
+    put(name, (await build(entry, { trustedRoot })).bytes);
   }
   const locks = join(platform, "sources", "locks");
   for (const id of readdirSync(locks).sort()) {
@@ -76,8 +71,7 @@ export async function buildRelease({ version: given, publicKey, out, nextKey = n
     put(named.lock, readFileSync(join(locks, id, "package-lock.json")));
   }
   const tarballs = nodeTarballs(nodeBase);
-  const release = { format: 1, version, files,
-                    node: { version: NODE_RELEASE.version, tarballs }, next_key: nextKey };
+  const release = { format: 1, version, files, node: { version: NODE_RELEASE.version, tarballs } };
   writeFileSync(join(out, RELEASE_JSON), `${JSON.stringify(release, null, 1)}\n`);
   // Each system's Node tarball (`darwin-arm64` fills `@NODE_URL_DARWIN_ARM64@`), each system's
   // helper state as the contract names it (`HELPER_STATES`), and its locale (`system.ts`).
@@ -98,13 +92,13 @@ export async function buildRelease({ version: given, publicKey, out, nextKey = n
   let script = readFileSync(join(here, "tinyassets-install.sh"), "utf8");
   for (const [mark, value] of Object.entries(fill)) {
     if (!/^[\w.:/@-]+$/.test(value)) {
-      throw new Unsigned(`${mark} would be ${JSON.stringify(value)}, not a plain word, ${
+      throw new Unpublished(`${mark} would be ${JSON.stringify(value)}, not a plain word, ${
         NOT_PUBLISHED}`);
     }
     script = script.replaceAll(mark, value);
   }
   if (/@[A-Z0-9_]+@/.test(script)) {
-    throw new Unsigned(`tinyassets-install keeps a mark unfilled, ${NOT_PUBLISHED}`);
+    throw new Unpublished(`tinyassets-install keeps a mark unfilled, ${NOT_PUBLISHED}`);
   }
   writeFileSync(join(out, INSTALLER_SCRIPT), script, { mode: 0o755 });
   return release;
@@ -117,21 +111,17 @@ if (process.argv[1] !== undefined
     const at = args.indexOf(name);
     return at >= 0 ? args[at + 1] : undefined;
   };
-  const named = flag("--public-key");
-  const next = flag("--next-key");
   try {
     const release = await buildRelease({
       version: flag("--version"),
-      publicKey: named !== undefined ? readFileSync(named, "utf8")
-        : existsSync(COMMITTED_KEY) ? readFileSync(COMMITTED_KEY, "utf8") : null,
+      trustedRoot: readFileSync(flag("--trusted-root") ?? COMMITTED_ROOT, "utf8"),
       out: flag("--out") ?? join(here, "..", "out", "release"),
-      nextKey: next === undefined ? null : readFileSync(next, "utf8"),
       ...flag("--base") === undefined ? {} : { base: flag("--base") },
       ...flag("--node-base") === undefined ? {} : { nodeBase: flag("--node-base") },
     });
-    console.log(`release ${release.version} built, unsigned`);
+    console.log(`release ${release.version} built, unattested`);
   } catch (error) {
-    console.error(error instanceof Unsigned ? error.message
+    console.error(error instanceof Unpublished ? error.message
       : `the release could not be built, ${NOT_PUBLISHED}: ${error.message}`);
     process.exit(1);
   }

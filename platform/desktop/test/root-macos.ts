@@ -5,9 +5,9 @@
  * machine's own paths (the install, the helper's state, its launch daemon, the build account),
  * and `root.mjs` refuses to run it anywhere else.
  *
- * A release built and signed with a throwaway key (`build-release.mjs`, `sign-release.mjs`),
- * served here over HTTPS, is installed by its fresh-download installer as `sudo` runs it for
- * the runner's user, its launch daemon too. Then:
+ * A release made as the release workflow makes one, attested by a stand-in Sigstore
+ * (`made-release.ts`), served here over HTTPS, is installed by its fresh-download installer as
+ * `sudo` runs it for the runner's user, its launch daemon too. Then:
  *
  * - the install proves, or is `unprotected` for SIP alone where this runner runs with it off,
  *   and every path in it is root's;
@@ -25,7 +25,6 @@
  * It prints one JSON line a trial and exits 0 only when every trial holds.
  */
 import { spawn, spawnSync } from "node:child_process";
-import { generateKeyPairSync } from "node:crypto";
 import {
   chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync,
   writeFileSync,
@@ -41,6 +40,7 @@ import { BUILD_USER } from "../install/install.ts";
 import { PROVEN, proveInstall } from "../install/proof.ts";
 import { NODE_RELEASE, nodeSystem, nodeTarball } from "../install/runtime.ts";
 import { accountOf, DAEMON_LABEL, runtimeOpen, sipHeld, SYSTEMS } from "../install/system.ts";
+import { madeRelease } from "./made-release.ts";
 
 const PLATFORM = process.env["TA_PLATFORM"] ?? "";
 const UID = Number(process.env["SUDO_UID"]);
@@ -105,23 +105,10 @@ const server = createServer({ key: readFileSync(`${WORK}/key.pem`), cert }, (req
 await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
 const origin = `https://127.0.0.1:${(server.address() as { port: number }).port}`;
 
-// Release 1, built and signed as the workflow's two steps do, with a throwaway key.
-const key = generateKeyPairSync("ed25519");
-writeFileSync(`${WORK}/k1.pub.pem`, key.publicKey.export({ type: "spki", format: "pem" }));
-for (const [entry, args, extra] of [
-  ["build-release.mjs", ["--version", "1", "--public-key", `${WORK}/k1.pub.pem`,
-                         "--base", `${origin}/r1`, "--node-base", `${origin}/node`], {}],
-  ["sign-release.mjs", ["--version", "1", "--public-key", `${WORK}/k1.pub.pem`],
-   { TA_RELEASE_SIGNING_KEY: key.privateKey.export({ type: "pkcs8", format: "pem" }) }],
-] as const) {
-  const done = spawnSync(process.execPath, [join(PLATFORM, "desktop", "install", entry), ...args,
-                                            "--out", `${releases}/r1`],
-                         { env: { PATH: process.env["PATH"] ?? "/usr/bin:/bin", HOME: WORK,
-                                  ...extra }, encoding: "utf8" });
-  if (done.status !== 0) {
-    throw new Error(`release 1 was not made (${entry}): ${done.stderr}`);
-  }
-}
+// Release 1, made as the workflow makes it, attested by the stand-in Sigstore.
+madeRelease({ platform: PLATFORM, keys: `${WORK}/sigstore`, version: 1, out: `${releases}/r1`,
+              base: `${origin}/r1`, nodeBase: `${origin}/node`,
+              env: { PATH: process.env["PATH"] ?? "/usr/bin:/bin", HOME: WORK } });
 
 // Its fresh-download installer, as `sudo sh tinyassets-install` runs it for this runner's user,
 // trusting the trial's certificate as the network's.
