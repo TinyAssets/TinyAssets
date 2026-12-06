@@ -17,6 +17,8 @@ import type { Origin } from "../../contract/src/binding";
 import type { OwnerDO } from "../src/owner-do";
 import { AGENTS_OWNER_ONLY } from "../src/paths";
 import { MUSE, rig, type Rig, unseededRig } from "./ledger-support";
+import { connectUrl } from "../../contract/src/apps";
+import { APPS_PAGE } from "../../contract/src/identity";
 import { failure, text } from "./support";
 
 const NOTES = "/workspace/notes.md";
@@ -270,9 +272,9 @@ describe("the owner's connected apps (agents_list's apps)", () => {
     expect(by("muse")).toMatchObject({ name: "Meta Muse", connected: true, connections: 1,
                                        verified: false });
     expect(by("claude")).toMatchObject({ connected: true, verified: true,
-                                         connect_url: "https://tinyassets.io/connect/#claude" });
+                                         connect_url: connectUrl("claude") });
     expect(by("grok")).toMatchObject({ connected: false, connections: 0, last_used: null,
-                                       connect_url: "https://tinyassets.io/connect/#grok" });
+                                       connect_url: connectUrl("grok") });
     expect(by("muse")!.last_used).toMatch(/^\d{4}-\d{2}-\d{2}T/);
     expect(by(null)).toMatchObject({ name: "Other apps", connected: true, connections: 1,
                                      connect_url: null });
@@ -289,6 +291,19 @@ describe("the owner's connected apps (agents_list's apps)", () => {
     await r.stub.grantRevoke(r.bind(null), { client: MUSE.client });
     const after = (await r.stub.outsideAgents(r.bind(OTHER))).apps;
     expect(after.find((app) => app.id === "muse")).toMatchObject({ connected: false });
+  });
+
+  it("names the connect page on every answer, one that lists no app too, for an app with no " +
+     "connect_url", async () => {
+    const r = await rig();
+    await r.stub.outsideAgents(r.bind(THIRD));  // a client no app matched: "Other apps"
+    const all = await r.stub.outsideAgents(r.bind(MUSE));
+    expect(all.connect_page).toBe(APPS_PAGE);
+    expect(all.apps.find((app) => app.id === null)!.connect_url).toBeNull();
+    // A page read on past every app lists none, and still names the page.
+    const past = await r.stub.outsideAgents(r.bind(MUSE), { after: "apps:￿" });
+    expect(past).toEqual({ agents: [], owner_agents: [], apps: [], connect_page: APPS_PAGE });
+    expect(new URL(connectUrl("grok")).href.startsWith(`${past.connect_page}#`)).toBe(true);
   });
 
   it("refuses a vendor apps.json does not name, or one not shaped as one", async () => {

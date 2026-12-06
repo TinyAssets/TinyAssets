@@ -24,7 +24,8 @@ import {
   claimMessage, helperFingerprint, helperFingerprintFile,
 } from "../../contract/src/device.ts";
 import { heldTokenHash } from "../../contract/src/routing-mac.ts";
-import { HOST, ORIGIN, waitingPage } from "../../contract/src/identity.ts";
+import { appList, connectUrl } from "../../contract/src/apps.ts";
+import { HOST, MCP_RESOURCE, ORIGIN, waitingPage } from "../../contract/src/identity.ts";
 import { unportable } from "../../contract/src/paths.ts";
 import { ERASED_SIGN_IN, STALE_SIGN_IN } from "../../contract/src/signin.ts";
 import { HAND_OFF_HOSTS, startDoors } from "./e2e-doors.mjs";
@@ -857,6 +858,29 @@ test("every screen opens on the doors' answers, and says plainly what is not her
   assert.equal(await page.getByRole("button", { name: /Export/ }).count(), 0);
   await page.goto(`${ORIGIN}/app#agents/helper`);
   await page.getByText(/not kept across reloads/).waitFor();
+});
+
+test("an assistant not connected links to its steps on the connect page, which names this " +
+     "host's MCP door alone", { timeout: 60_000 }, async () => {
+  await page.goto(`${ORIGIN}/app#apps`);
+  const link = page.getByRole("link", { name: /^Connect .*Claude/ });
+  assert.equal(await link.getAttribute("href"), connectUrl("claude"));
+  assert.equal(new URL(connectUrl("claude")).host, HOST);
+  await page.goto(connectUrl("claude"));
+  await page.getByRole("heading", { name: "Add TinyAssets to your AI apps" }).waitFor();
+  assert.equal(await page.locator("#address pre.copy").innerText(), MCP_RESOURCE);
+  for (const app of appList()) {
+    const section = page.locator(`section#${app.id}`);
+    assert.equal(await section.getByRole("heading").innerText(), app.name);
+    assert.equal(await section.locator("li").count(), app.connect.steps.length);
+  }
+  const claude = await page.locator("section#claude a").getAttribute("href");
+  assert.equal(new URL(claude).searchParams.get("connectorUrl"), MCP_RESOURCE);
+  const named = (await page.locator("main").innerText()).match(/https:\/\/\S*\/mcp\b/g);
+  assert.ok(named.length > appList().length);
+  assert.deepEqual([...new Set(named)], [MCP_RESOURCE]);
+  await shot("connect");
+  assert.deepEqual(errors, []);
 });
 
 test("a connected app whose agent was deleted says so on its row, and its save names the " +

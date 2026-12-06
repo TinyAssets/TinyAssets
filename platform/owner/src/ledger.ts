@@ -3418,7 +3418,7 @@ export interface LedgerDoorNeeds extends Pick<DoorUnits, "door" | "sync">,
 /** The agents a caller sees, a page of them (`outsideAgents`). */
 function agentsListed(o: LedgerDoorNeeds, { account, r }: Call):
     { agents: Roomed<Agent>[]; owner_agents: Roomed<NativeAgent>[]; apps: ConnectedApp[];
-      next?: string } {
+      connect_page: string; next?: string } {
   const own = account.origin === null && account.run === null;
   let natives = o.ledger.natives(own);
   const grant = account.grant;
@@ -3639,7 +3639,7 @@ export const ledgerDoors = Object.freeze({
    */
   async outsideAgents(o: LedgerDoorNeeds, door: Door<AgentsRequest>):
       Promise<{ agents: Roomed<Agent>[]; owner_agents: Roomed<NativeAgent>[];
-                apps: ConnectedApp[]; next?: string }> {
+                apps: ConnectedApp[]; connect_page: string; next?: string }> {
     return o.door(() => agentsListed(o, door.check()));
   },
   /**

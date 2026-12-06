@@ -10,7 +10,8 @@
  * sign-in starts and where the upstream returns it (`signin`); the doors' own apps' client
  * documents and redirects, the owner's web app's and the desktop app's, and their resource
  * (`first_party`); where a model source's OAuth flow returns
- * (`connect_callback`) and the app's page that finishes it (`connected`); E2B's lifecycle
+ * (`connect_callback`) and the app's page that finishes it (`connected`); the public page
+ * that says how to add TinyAssets to each AI app (`apps_page`); E2B's lifecycle
  * webhook (`hook`). The URLs the deploy kit reads too are the contract's
  * (`contract/src/identity.ts`), `ZONE` and `HOST` among them. The egress host, the sandbox's
  * door and a custom domain of this Worker, is `contract/egress.json`'s, read as
@@ -46,6 +47,8 @@ export const CONNECT_CALLBACK = `${ORIGIN}${CONNECT_CALLBACK_PATH}`;
 export const APP_PATH = `${identity.first_party.resource}`;
 export const SIGNED_IN_PATH = `${identity.first_party.clients.web.redirect}`;
 export const CONNECTED_PATH = `${identity.connected}`;
+/** The public page that says how to add TinyAssets to each AI app (`pages.ts` `appsPage`). */
+export const APPS_PAGE_PATH = `${identity.apps_page}`;
 /**
  * The owner app's page that finishes a connect: the callback hands it the code and
  * state in the URL fragment, which no server sees, and the page posts them back with the

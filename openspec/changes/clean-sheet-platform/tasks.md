@@ -218,8 +218,10 @@ d3 §A10), held to the tree by `ci/guards/cutover.test.ts`.
   untouched volumes, then `handles-canary.yml`. Writes made on the new platform since `routes`
   are lost unless exported (decided at verify).
 - [ ] **The public `/connect` page,** right after `routes`, in the site-at-the-cutover PR
-  (d3 §C6 F2): branch `platform-brain-site` no longer builds, so the page is rebuilt from
-  `contract/apps.json`, and its sweep checks one section per app.
+  (d3 §C6 F2): the page itself is the doors' (`identity.json` `apps_page`, built from
+  `contract/apps.json` with the host's MCP door, one section per app; `fix/connect-page-host`,
+  `untangle-2026-11/connect-page.md`), so the site's `/connect/` links or redirects to it
+  rather than rebuilding a copy.
 - [ ] **Step 14. The gates opened through the operator path's `control` mode** (d3 §G): canary
   owners, then everyone.
 - [ ] **Step 15. Manifest phase 2, the deletion** (Direction 5): two or three PRs in one window,
@@ -768,9 +770,10 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     before the window's backup (`live:` §9 step 10), and `routes` hands them to the doors
     (`i-deletion-withhold.md`).
 - [ ] The site at the cutover, one PR (d3 §C6 F2): the site reads `identity.json`,
-  `contract/apps.json` and `profiles.json`; the `/connect` page rebuilt (§9); the privacy and
-  account-deletion pages corrected, in the founder's copy; its links to the deleted specs and its
-  old public-read surface gone or rebuilt on a platform door (`founder-answers.md` call 18).
+  `contract/apps.json` and `profiles.json`; the `/connect` page sent to the doors' (§9); the
+  privacy and account-deletion pages corrected, in the founder's copy; its links to the deleted
+  specs and its old public-read surface gone or rebuilt on a platform door (`founder-answers.md`
+  call 18).
 - [x] The mark's source is `WebSite/brand/mark.py`; the cutover manifest lists the old copy
   and the retired tray and onboarding exports and checks (d3 §C6 F4, `site-mark.md`).
 - [ ] The live stage's four PRs (d3 §H), in order, as cut in `untangle-2026-11/stage.md`: the
