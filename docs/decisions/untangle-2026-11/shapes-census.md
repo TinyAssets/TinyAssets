@@ -20,10 +20,15 @@ Read at `origin/main` `4e6d1ac7a`:
   bytes, `begin` the chunk rows and the scope's references, `#commit` the entry, the history
   row and the content's references. `#change` runs each write in one transaction and
   `#bounds` refuses it past `INDEX_BYTES` (the index first, then the tier's storage).
-- **How the import writes.** `owner/src/import.ts`: `importFiles` makes folders
-  (`mkdir`, parents) and small files (`writeSmall`); a larger file is `begin`, `stored`,
-  `commit`; every write the owner's (`OWNER`). `Files` needs only `OwnerStorage` (SQL and
-  `transactionSync`, `gate.ts`), a chunk store, its limits and four callbacks.
+- **How the import writes.** `owner/src/import.ts`, in the window's order: `importRows`
+  writes each collection row through `Bodies.placing`, so a body past `PLACE_BYTES` (2,048)
+  is begun as an upload (`Files.begin`), sent, and adopted by the row's write
+  (`Files.adopt`, `bodies.ts`), its content, chunks and the scope's references charged in
+  the index like a file's; then `importFiles` makes folders (`mkdir`, parents) and small
+  files (`writeSmall`); a larger file is `begin`, `stored`, `commit`; every write the
+  owner's (`OWNER`). `Files` needs only `OwnerStorage` (SQL and `transactionSync`,
+  `gate.ts`), a chunk store, its limits and four callbacks; `Bodies` and `Collections` need
+  `Files`, the storage and a unit runner.
 - **The importer.** `import/build.ts` makes each owner's tree once for the census and the
   bundle builder (`buildTree`, `Store`); `census.ts` `measure` holds it to the limits
   (`fitOf`); `survey.ts` names the problem codes; `bundle.ts` refuses an owner `measure`
@@ -35,11 +40,16 @@ Read at `origin/main` `4e6d1ac7a`:
 
 ## The choice: (a), the object's own write path
 
-- **(a) Replay through `Files` over the census's `node:sqlite`, with `MIGRATIONS`.** The
-  object is then the only source of its accounting: the triggers charge, `Files` refuses at
-  the ceiling, and the census reads the refusal and the object's own counter. It touches
-  only `import/` (and the guard kit, below), and no file of the open PRs #5911 to #5917
-  but `ci/kit/layers.ts`, whose hunk is #5914's desktop layer, not the importer's.
+- **(a) Replay through the object's own write path over the census's `node:sqlite`, with
+  `MIGRATIONS`**: every write the import makes that the index charges, the rows' placed
+  bodies (`Bodies`, `Collections`) as well as the tree (`Files`). The object is then the only
+  source of its accounting: the triggers charge, `Files` refuses at the ceiling, and the
+  census reads the refusal and the object's own counter. A replay of the tree alone (this
+  PR's first head) missed the rows' placed bodies, which the review found. It touches
+  `import/`, the guard kit (below) and the import's row history op, moved to the contract's
+  `import-message.ts` (`IMPORT_HISTORY_OP`) for both to read, and
+  no file of the open PRs #5911 to #5917 but `ci/kit/layers.ts`, whose hunk is #5914's
+  desktop layer, not the importer's.
 - **(b) One TypeScript form of each row's charge and of a write's row set, the SQL generated
   from it.** Rejected. The charge is frozen trigger text, so generating it means a migration
   rewriting the triggers, or a guard holding TypeScript equal to the frozen text; and a
@@ -56,22 +66,44 @@ Read at `origin/main` `4e6d1ac7a`:
 - **`import/object.ts`, the owner's object in the job's memory.** A `node:sqlite` database
   behind `OwnerStorage` (rows by column, a blob as an `ArrayBuffer` as the runtime answers
   it, `transactionSync` nested by savepoints), the owner's `MIGRATIONS` applied by the
-  contract's `migrate`, and `Files` over it at the tier's storage. Its chunk store refuses
-  every call: these writes record chunks as rows and never reach one. `dir` and `file` write
-  as the import doors do; the first refusal at one of the object's two walls
+  contract's `migrate`, and `Files`, `Bodies` and `Collections` over it at the tier's
+  storage. Its chunk store refuses every call: these writes record chunks as rows and never
+  reach one. `row`, `dir` and `file` write as the import doors do (`row` as `importRows`
+  through `Bodies.placing`: a placed body begun, its chunks reported stored where the window
+  sends them, adopted by `Collections.write` held to the storage, its upload released);
+  the policy row and the notice charge nothing in the files plane and are not written. The
+  first refusal at one of the object's two walls
   (`file_index_full`, `storage_full`) ends the writes, as it would end the window's, and
   `written()` answers the object's own `manifest_bytes`, how many writes it took of how
   many, and the wall, as the census's problem (`over_file_index`, `over_storage`). Any
-  other refusal is thrown: it would be the census's own fault.
+  other refusal is thrown: it would be the census's own fault, or a limit the census does
+  not yet name (a row past the collections' own bound, `maxRowsCharge`), which stops the
+  census loudly rather than pass the owner.
 - **Migrated once a process.** The 43 migrations take about a second in Node (their table
   rebuilds), so the database is migrated once and each object runs in a transaction of its
   own that `close` rolls back. One object at a time; a second is refused loudly. A small
   write takes about 0.35 ms, so an owner at the ceiling (about 500,000 small files) takes
   about three minutes; the old stack's owners are small (`import_research.md` §1).
-- **Written as it is built.** `buildTree` takes the object and writes each folder and file
-  into it as it makes them (`Store.file` hands the bytes of a small file, read once), so no
-  tree's bytes are held whole. Both the census and the bundle builder measure through it,
-  so the bundle step refuses the same owner.
+- **Memory.** The object is in memory, as the real one is on its disk: up to about
+  `INDEX_BYTES` (512 MiB) of index, plus the rows the object keeps (bounded by its own
+  `maxRowsCharge`, 256 MiB, and their history's), plus SQLite's own pages and the open
+  transaction's journal, for the one owner measured at a time; it is given back at `close`.
+  The import host needs that much free beside the job: about 1 GiB for an owner at the
+  ceilings, far less for the old stack's.
+- **Written as it is built.** `buildTree` takes the object and writes the rows, then each
+  folder and file as it makes them (`Store.file` hands the bytes of a small file, read
+  once). The job holds no file's bytes past its write, only what the object keeps of them:
+  the small files' bytes inline in the index, within `INDEX_BYTES`. Both the census and the
+  bundle builder measure through it, so the bundle step refuses the same owner.
+- **Measured twice: the census, then the bundle step.** Each owner is replayed once by
+  `census` and again by `bundle` (`bundle.ts`), each its own process on the run's one copy,
+  so the replay's time is paid twice, the second time in the window: about three minutes
+  more for an owner at the ceiling, a second per run for the migrations. The census's result
+  is not carried into the bundle step: the bundle step is the last check on the bytes it
+  bundles, and trusting the census's table (a 0600 file the operator may rerun, under other
+  tiers or another job's code) would make its refusal depend on a file it does not read
+  itself. Carrying it safely means binding each figure to the copy's manifest digest, the
+  tiers and the job's own digest, more than the old stack's small owners' few seconds cost.
 - **The refusal.** `fitOf` takes `written` and adds its wall to the owner's problems; the
   census's table gets `index_bytes` and `index_writes` for each owner, and its report
   `fit.most_index_bytes` and `refusals`: the operator's words for each limit refusal it
@@ -79,17 +111,26 @@ Read at `origin/main` `4e6d1ac7a`:
   the owner. `survey.ts` adds the code `over_file_index`.
 - **The guard that it is the object's, not a copy.** The importer's layer
   (`ci/kit/layers.ts`) may take from the owner's `src` only `Files` and `FILE_INDEX_FULL`,
-  `MIGRATIONS`, `INDEX_BYTES`, `OWNER`, `OwnerStorage` and `STORAGE_FULL`, each by name;
+  `Bodies`, `Collections`, `MIGRATIONS`, `INDEX_BYTES`, `OWNER`, `OwnerStorage`
+  and `STORAGE_FULL`, each by name;
   `ci/guards/isolation.test.ts` sees an importer taking `recordBytes` (a charge) refused.
   `import/guards/index-ceiling.test.ts` moves the object's ceiling to the fixture's largest
   measured tree: at it the census is ready; a byte under, that owner alone is refused
   `over_file_index`, in the census and in the bundle builder's dry run, its words naming the
   ceiling. A census that counted by its own rule would not move with the object's ceiling.
+  Three rows with bodies past `PLACE_BYTES` added to the tree that just fits are refused: the
+  rows' placed bodies are charged by the object (without `row`, that test fails).
 - **The isolation rule.** The importer's closure now holds the owner's files plane, which
   names `fetch` as members (`Files.fetch`, `Bodies.fetch`, `o.files.fetch`). A banned name
   may now be a runtime's global alone (`BannedName.global`, `ci/kit/imports.ts`): a member's
-  name is not it, `globalThis.fetch` is. `owner/src/bodies.ts`'s `rereading` parameter
-  `fetch`, a local that read as the global, is `load`.
+  declared name, and a read from an object that is not the global object, are not it. A
+  read from the global object is, its wrappers taken off (`(globalThis).fetch`,
+  `(global as T).fetch`, `self["fetch"]`), and so is the global object (`globalThis`,
+  `global`, `self`, `window`) handed on anywhere but as the object read from
+  (`const g = globalThis`), since an alias would hide the read; a file's own binding of one
+  of those names (a time `window`) is its own. A tripwire, as the kit's other checks: it reads
+  no scopes. `owner/src/bodies.ts`'s `rereading` parameter `fetch`, a local that read as the
+  global, is `load`.
 
 ## Not done, and why
 

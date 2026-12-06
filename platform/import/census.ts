@@ -137,7 +137,8 @@ export function measure(owner: Owner, copy: Copy, tiers: Tiers | null, dir: stri
     return { built: null, fit: null, problems: first };
   }
   const tier = tiers === null ? undefined : tierOf(owner, tiers);
-  const object = tier === undefined ? null : new OwnerObject(tier.storage_bytes);
+  const object = tier === undefined ? null
+    : new OwnerObject(owner.principal, tier.storage_bytes);
   try {
     const built = buildTree(owner, copy, dir, object);
     if (tiers === null) {

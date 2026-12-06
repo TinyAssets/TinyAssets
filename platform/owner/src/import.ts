@@ -56,8 +56,8 @@ import { keyed, object } from "../../contract/src/checks";
 import { HEX32, HEX64 } from "../../contract/src/ids";
 import {
   bodyId, CHECK_CHUNKS, CHECK_FILES, CHECK_PARTS, CHECK_ROWS, type CheckChunk, type CheckEntry,
-  type CheckPart, type CheckState, IMPORT_BATCH_BYTES, IMPORT_FILES, IMPORT_INTENTS, IMPORT_ROWS,
-  NO_ROWS, rowLeaf, rowsSum,
+  type CheckPart, type CheckState, IMPORT_BATCH_BYTES, IMPORT_FILES, IMPORT_HISTORY_OP,
+  IMPORT_INTENTS, IMPORT_ROWS, NO_ROWS, rowLeaf, rowsSum,
 } from "../../contract/src/import-message";
 import { INLINE_BYTES, MAX_INTENT_CHUNKS, NOTICE_DETAIL } from "../../contract/src/limits";
 import { IMPORTED, storedPath, within } from "../../contract/src/paths";
@@ -73,8 +73,7 @@ import type { Call, Door, DoorUnits, ImportLine, ObjectReads } from "./door";
 import type { Files } from "./files";
 import type { Notices } from "./notices";
 
-/** The imported rows' history op, and the notice's type. */
-const IMPORT_OP = "import";
+/** The notice's type. */
 export const IMPORT_NOTICE = "imported";
 
 const NOT_IMPORTED = "the import writes the imported tree alone";
@@ -368,7 +367,7 @@ export const importDoors = Object.freeze({
           }, (placed) => {
             const { account } = door.check();
             o.collections.write(account.owner, account.owner, row.collection, row.row_id,
-                                row.body, "", row.private === 1, IMPORT_OP, placed, OWNER);
+                                row.body, "", row.private === 1, IMPORT_HISTORY_OP, placed, OWNER);
             return true;
           });
         written += wrote ? 1 : 0;

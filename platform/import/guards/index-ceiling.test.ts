@@ -1,8 +1,9 @@
 /**
  * The file index's ceiling, held before the window (`shapes-census.md`): the census writes
- * each owner's tree through the owner's own object (`object.ts`), so the object's refusal at
- * its ceiling (`file_index_full`) refuses the owner, loudly, in the census and in the bundle
- * builder alike, with the owner, the measure and the ceiling named.
+ * each owner's rows and tree through the owner's own object (`object.ts`), so the object's
+ * refusal at its ceiling (`file_index_full`) refuses the owner, loudly, in the census and in
+ * the bundle builder alike, with the owner, the measure and the ceiling named; a row's body
+ * placed in the files plane is charged in the index as the window's write charges it.
  *
  * The ceiling is the object's constant (`owner/src/manifest.ts` `INDEX_BYTES`, 512 MiB of
  * index charge, a quarter of a million small files); here it is moved to the fixture's own
@@ -11,10 +12,13 @@
  * words do.
  */
 import { rmSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { TIERS } from "../../ci/fixtures";
+import { PLACE_BYTES } from "../../contract/src/limits";
 import { buildBundles } from "../bundle";
 import { census } from "../census";
 import { type Fixture, fixture, FOUNDER, keyOf, ALICE } from "./fixture";
@@ -89,5 +93,30 @@ describe("the file index's ceiling, held by the owner's own object", () => {
     const dry = buildBundles(f.copy, { out: null, private: null, exclude: new Set([FOUNDER]),
                                        tiers: TIERS });
     expect(dry.refused).toEqual({ over_file_index: 1 });
+  });
+
+  it("charges a row's placed body in the index: a tree just under it with such rows is " +
+     "refused", () => {
+    const { f, key, bytes } = largest();
+    expect(key).toBe(keyOf(ALICE));
+    // Three of alice's rows whose bodies are past `PLACE_BYTES`, so each is placed: begun,
+    // stored and adopted by the row's write, its content and chunk charged in the index.
+    const db = new DatabaseSync(join(f.account(ALICE), "conversations.db"));
+    try {
+      for (const n of [3, 4, 5]) {
+        db.prepare("INSERT INTO collection_rows VALUES (?, ?, 1, ?, ?, ?, 0, ?, 3.0, ?)")
+          .run("notes", `n${n}`, n, `e${n}`, ALICE,
+               JSON.stringify({ t: String(n).repeat(4 * PLACE_BYTES) }), ALICE);
+      }
+    } finally {
+      db.close();
+    }
+    const placed = census(f.copy, TIERS);
+    expect(placed.ready).toBe(true);
+    expect(Number(field(placed.table, key, "index_bytes"))).toBeGreaterThan(bytes);
+    ceiling.bytes = bytes;
+    const { report, table } = census(f.copy, TIERS);
+    expect(report["problems"]).toEqual({ over_file_index: 1 });
+    expect(field(table, key, "problem over_file_index")).toBe(`owner/${key}`);
   });
 });

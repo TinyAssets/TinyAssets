@@ -49,30 +49,103 @@ export interface BannedName {
   /** The sources that may name it, if any. */
   readonly homes?: readonly string[];
   /**
-   * The runtime's global of the name alone (`fetch`): an object's own member of that name (a
-   * method, a property, a key, `files.fetch`) is not it, but the global's is
-   * (`globalThis.fetch`).
+   * The runtime's global of the name alone (`fetch`): a member's declared name (a method, a
+   * property, a key) and a read of a member of an object that is not the global object
+   * (`files.fetch`) are not it; a read of the global object's (`globalThis.fetch`,
+   * `(globalThis).fetch`) is, and so is the global object itself anywhere but as the object a
+   * member is read from (`const g = globalThis`), since an alias would hide the read.
    */
   readonly global?: boolean;
   readonly says: string;
 }
 
-/** The objects whose members are the runtime's globals. */
-const GLOBAL_OBJECTS: ReadonlySet<string> = new Set(["globalThis", "self", "window"]);
+/** The names of the global object, whose members are the runtime's globals. */
+const GLOBAL_OBJECTS: ReadonlySet<string> = new Set(["globalThis", "global", "self", "window"]);
 
-/** Whether `node` names an object's own member, not a global: `x.name`, or a member's name. */
-function memberName(node: ts.Node): boolean {
+/**
+ * The names `file` declares anywhere (a variable, a parameter, a function, a class, an
+ * import): where it declares one of `GLOBAL_OBJECTS` (a time `window`, say), that name is its
+ * own and not the global object. A tripwire, as the rest: it reads no scopes.
+ */
+function declaredNames(file: ts.SourceFile): ReadonlySet<string> {
+  const found = new Set<string>();
+  const visit = (node: ts.Node): void => {
+    if ((ts.isVariableDeclaration(node) || ts.isParameter(node) || ts.isBindingElement(node)
+         || ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node)
+         || ts.isImportSpecifier(node) || ts.isImportClause(node)
+         || ts.isNamespaceImport(node)) && node.name !== undefined && ts.isIdentifier(node.name)) {
+      found.add(node.name.text);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return found;
+}
+
+/** Whether `node` wraps one expression and only changes its type or grouping. */
+function wrapper(node: ts.Node): node is ts.ParenthesizedExpression | ts.AsExpression
+    | ts.NonNullExpression | ts.TypeAssertion | ts.SatisfiesExpression {
+  return ts.isParenthesizedExpression(node) || ts.isAsExpression(node)
+    || ts.isNonNullExpression(node) || ts.isTypeAssertionExpression(node)
+    || ts.isSatisfiesExpression(node);
+}
+
+/** `node` with its wrappers taken off. */
+function unwrapped(node: ts.Expression): ts.Expression {
+  return wrapper(node) ? unwrapped(node.expression) : node;
+}
+
+/** Whether `node` is the global object, its wrappers taken off, unless `own` declares it. */
+function globalObject(node: ts.Expression, own: ReadonlySet<string>): boolean {
+  const inner = unwrapped(node);
+  return ts.isIdentifier(inner) && GLOBAL_OBJECTS.has(inner.text) && !own.has(inner.text);
+}
+
+/**
+ * Whether `node` names a member, not the global: a member's declared name, or the name read
+ * from an object that is not the global object.
+ */
+function memberName(node: ts.Node, own: ReadonlySet<string>): boolean {
   const parent = node.parent;
-  if (parent === undefined) {
-    return false;
-  }
   if (ts.isPropertyAccessExpression(parent) && parent.name === node) {
-    return !(ts.isIdentifier(parent.expression) && GLOBAL_OBJECTS.has(parent.expression.text));
+    return !globalObject(parent.expression, own);
   }
   return (ts.isMethodDeclaration(parent) || ts.isMethodSignature(parent)
           || ts.isPropertyDeclaration(parent) || ts.isPropertySignature(parent)
           || ts.isPropertyAssignment(parent) || ts.isGetAccessorDeclaration(parent)
           || ts.isSetAccessorDeclaration(parent)) && parent.name === node;
+}
+
+/**
+ * Whether `node` is the global object handed on rather than read from: anywhere but as the
+ * object a member is read from (`globalThis.x`, `(self)["x"]`), a name it declares, a member's
+ * name, a type or `typeof`. An alias of it would hide a read of a global.
+ */
+function globalAlias(node: ts.Node, own: ReadonlySet<string>): boolean {
+  if (!ts.isIdentifier(node) || !GLOBAL_OBJECTS.has(node.text) || own.has(node.text)) {
+    return false;
+  }
+  let at: ts.Node = node;
+  while (wrapper(at.parent)) {
+    at = at.parent;
+  }
+  const parent = at.parent;
+  if ((ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent))
+      && parent.expression === at) {
+    return false;
+  }
+  if (at !== node) {
+    return true;
+  }
+  const named = (ts.isVariableDeclaration(parent) || ts.isParameter(parent)
+                 || ts.isBindingElement(parent) || ts.isFunctionDeclaration(parent)
+                 || ts.isClassDeclaration(parent) || ts.isPropertyAccessExpression(parent)
+                 || ts.isPropertyAssignment(parent) || ts.isPropertyDeclaration(parent)
+                 || ts.isPropertySignature(parent) || ts.isMethodDeclaration(parent)
+                 || ts.isMethodSignature(parent) || ts.isImportSpecifier(parent)
+                 || ts.isExportSpecifier(parent)) && parent.name === node;
+  return !named && !ts.isTypeNode(parent) && !ts.isQualifiedName(parent)
+    && !ts.isTypeOfExpression(parent);
 }
 
 export interface ImportRules {
@@ -125,6 +198,7 @@ export function isolationProblems(rules: ImportRules, path: string, source: stri
   const file = parse(path, source);
   const problems: string[] = [];
   const report = reporter(file, problems);
+  const own = declaredNames(file);
   const visit = (node: ts.Node, typed = false): void => {
     typed ||= ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node);
     if (!typed && (ts.isIdentifier(node) || ts.isPrivateIdentifier(node)
@@ -133,8 +207,12 @@ export function isolationProblems(rules: ImportRules, path: string, source: stri
       for (const name of rules.banned) {
         const match = name.pattern.exec(node.text);
         if (match !== null && !(name.homes ?? []).includes(path)
-            && !(name.global === true && memberName(node))) {
+            && !(name.global === true && memberName(node, own))) {
           report(node, name.says.replace("%s", match[0]));
+        } else if (name.global === true && !(name.homes ?? []).includes(path)
+                   && globalAlias(node, own)) {
+          report(node, name.says.replace("%s", `${node.getText(file)}, an alias of the global ` +
+                                               "object, which hides a read of a global"));
         }
       }
     }

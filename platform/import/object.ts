@@ -1,27 +1,35 @@
 /**
  * The owner's object as the cutover's import writes it, made in the job's own memory: a new
  * database in Node's SQLite with the owner's own schema (`MIGRATIONS`, applied by the
- * contract's `migrate`), the files plane (`Files`) over it, and the owner's tree written
- * through the files plane's own writes as the import doors write it (`owner/src/import.ts`):
- * each folder made, each small file written inline, each larger one begun, its chunks
- * reported stored and committed, every one the owner's, at the tier's storage.
+ * contract's `migrate`), the files plane (`Files`), the bodies' placement (`Bodies`) and the
+ * collections (`Collections`) over it, and the owner's rows and tree written through them as
+ * the import doors write them (`owner/src/import.ts`), at the tier's storage: each collection
+ * row, its body placed past `PLACE_BYTES` (begun, its chunks reported stored, adopted by the
+ * row's write); then each folder made, each small file written inline, each larger one begun,
+ * its chunks reported stored and committed, every one the owner's.
  *
- * So what the tree takes of the file index, and the refusal at its ceiling
- * (`file_index_full`, at `INDEX_BYTES`), are the object's own: the schema's triggers charge
- * every row a write makes, `Files` holds each change to the ceiling, and nothing in the
- * importer counts the charge or copies it (`shapes-census.md`). The first refusal ends the
- * writes, as it would end the window's; what the object holds by then is the measure.
+ * So what the import takes of the file index (a placed body's content and chunks are charged
+ * in it too), and the refusal at its ceiling (`file_index_full`, at `INDEX_BYTES`), are the
+ * object's own: the schema's triggers charge every row a write makes, `Files` holds each
+ * change to the ceiling, and nothing in the importer counts the charge or copies it
+ * (`shapes-census.md`). The first refusal ends the writes, as it would end the window's; what
+ * the object holds by then is the measure.
  *
  * No byte reaches a bucket: these writes record chunks as rows, and the chunk store the
  * files plane is handed here refuses every call, so a path that would reach one fails loudly.
+ * The database holds what the object would: up to `INDEX_BYTES` of index and the rows'
+ * bounded charge, with SQLite's own pages, one owner at a time.
  */
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 
 import type { ChunkStore } from "../contract/src/files";
 import { FILE_DEFAULTS } from "../contract/src/file-defaults";
+import { IMPORT_HISTORY_OP, type Row } from "../contract/src/import-message";
 import { migrate } from "../contract/src/migrate";
 import { Refusal, type RefusalCode } from "../contract/src/refusal";
 import { OWNER } from "../owner/src/authority";
+import { Bodies } from "../owner/src/bodies";
+import { Collections } from "../owner/src/collections";
 import { FILE_INDEX_FULL, Files } from "../owner/src/files";
 import type { OwnerStorage } from "../owner/src/gate";
 import { MIGRATIONS } from "../owner/src/schema";
@@ -170,7 +178,9 @@ export type Body = { readonly inline: Uint8Array }
 /**
  * A new object's database: the owner's schema, migrated once a process (its migrations
  * rebuild tables, about a second in all), which every object starts from in a transaction of
- * its own and leaves as it found it (`close`). One object at a time.
+ * its own and leaves as it found it (`close`). One object at a time, so the job holds one
+ * owner's object at once: up to about `INDEX_BYTES` of index and the rows' bounded charge,
+ * with SQLite's pages and the transaction's journal, given back at `close`.
  */
 let schema: { readonly db: DatabaseSync; readonly storage: OwnerStorage; open: boolean } | null =
   null;
@@ -191,20 +201,31 @@ function fresh(): OwnerStorage {
 }
 
 /**
- * A new owner object in memory, that the tree is written into, each folder and file as it is
+ * A new owner object in memory, that the rows and the tree are written into, each as it is
  * made (`build.ts`); then what it holds (`written`), and `close`, which takes back every write.
  */
 export class OwnerObject {
+  /** The owner the object is named for: its rows' owner and caller, as the import's binding. */
+  readonly #owner: string;
   readonly #files: Files;
+  readonly #bodies: Bodies;
+  readonly #collections: Collections;
   #writes = 0;
   #written = 0;
   #refused: Written["refused"] = null;
 
-  /** The object, its storage the tier's figure (`storage`), as the import's binding carries it. */
-  constructor(storage: number) {
-    this.#files = new Files(fresh(), NO_BUCKET, () => ({ ...FILE_DEFAULTS, max_bytes: storage }),
-                            (unit) => Promise.resolve(unit()), () => new Refusal(STORAGE_FULL),
-                            () => [], () => null);
+  /**
+   * The object of `owner` (its principal), its storage the tier's figure (`storage`), as the
+   * import's binding carries them.
+   */
+  constructor(owner: string, storage: number) {
+    const store = fresh();
+    const write = <T>(unit: () => T) => Promise.resolve(unit());
+    this.#owner = owner;
+    this.#files = new Files(store, NO_BUCKET, () => ({ ...FILE_DEFAULTS, max_bytes: storage }),
+                            write, () => new Refusal(STORAGE_FULL), () => [], () => null);
+    this.#bodies = new Bodies(this.#files, store, write);
+    this.#collections = new Collections(store, this.#bodies.adopt, () => FILE_DEFAULTS);
   }
 
   /** One write, unless the object refused an earlier one; its two walls end the writes. */
@@ -224,6 +245,32 @@ export class OwnerObject {
       }
       this.#refused = wall;
     }
+  }
+
+  /**
+   * A collection row, as `importRows` writes it through the bodies' placement: a body past
+   * `PLACE_BYTES` begun as the owner's upload, its chunks reported stored (where the window
+   * sends them to `FILES`), adopted by the row's write, held to the storage, and its upload
+   * released after, whatever the write did.
+   */
+  row(row: Extract<Row, { kind: "collection" }>): void {
+    this.#write(() => {
+      const placing = this.#bodies.begin(row.body, OWNER);
+      if (placing !== null && placing.missing.length > 0) {
+        this.#files.stored(placing.intent_id, placing.missing);
+      }
+      const placed = placing === null ? null
+        : { intent_id: placing.intent_id, chunks: placing.chunks, bytes: placing.bytes };
+      try {
+        this.#files.held(OWNER, () => this.#collections.write(
+          this.#owner, this.#owner, row.collection, row.row_id, row.body, "", row.private === 1,
+          IMPORT_HISTORY_OP, placed, OWNER));
+      } finally {
+        if (placed !== null) {
+          this.#files.abort(placed.intent_id);
+        }
+      }
+    });
   }
 
   /** A folder, made where none is (a file's write makes its parents). */

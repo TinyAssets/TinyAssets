@@ -255,20 +255,23 @@ export const LAYERS: readonly Layer[] = Object.freeze([
   },
   {
     // The starter's package, to count what it seeds, as the owner reads it; and the owner's
-    // files plane, its schema and its index's ceiling, which the census writes each owner's
-    // tree through, so what the tree takes of the index is the object's own measure and never
-    // a copy of its charge (`shapes-census.md`).
+    // files plane, bodies and collections, its schema and its index's ceiling, which the census
+    // writes each owner's rows and tree through, so what they take of the index is the object's
+    // own measure and never a copy of its charge (`shapes-census.md`).
     name: "the importer",
     files: ["platform/import/**", "!platform/import/guards/**",
             "!platform/import/vitest.config.ts", ...NOT_TESTS],
     may: ["platform/import/**", "!platform/import/guards/**", ...CONTRACT,
           "platform/deploy/{facts,cloudflare}.ts", "platform/ci/paths.ts",
           "platform/owner/src/starter-package.ts",
-          "platform/owner/src/{authority,files,gate,manifest,schema,storage-full}.ts",
+          "platform/owner/src/{authority,bodies,collections,files,gate,manifest}.ts",
+          "platform/owner/src/{schema,storage-full}.ts",
           ...NOT_TESTS],
     // Node's file system and SQLite: no process, no socket, no package.
     packages: ["node:crypto", "node:fs", "node:os", "node:path", "node:sqlite"],
     names: { "platform/owner/src/authority.ts": ["OWNER"],
+             "platform/owner/src/bodies.ts": ["Bodies"],
+             "platform/owner/src/collections.ts": ["Collections"],
              "platform/owner/src/files.ts": ["FILE_INDEX_FULL", "Files"],
              "platform/owner/src/gate.ts": ["OwnerStorage"],
              "platform/owner/src/manifest.ts": ["INDEX_BYTES"],

@@ -331,8 +331,9 @@ export interface Built {
  * The owner's tree made: every entry with its content id, every content and chunk stored
  * in `dir`'s `inline/` and `chunks/` (or, with `dir` null, counted and not kept), and the
  * live rows. The files the import makes are made in `dir`'s `.work/` (or a temporary folder
- * of the job's own) and deleted after. Each folder and file is written into `object` as it
- * is made, when the tree is imported (`object.ts`).
+ * of the job's own) and deleted after. When the tree is imported, its collection rows, then
+ * each folder and file as it is made, are written into `object`, in the window's order: the
+ * rows first (`object.ts`).
  */
 export function buildTree(owner: Owner, copy: Copy, dir: string | null,
                           object: OwnerObject | null): Built {
@@ -347,6 +348,12 @@ export function buildTree(owner: Owner, copy: Copy, dir: string | null,
   try {
     const entries = new Map<string, Entry>();
     const made = backupTime(copy);
+    const { rows, policy } = rowsOf(owner, copy);
+    for (const row of rows) {
+      if (row.kind === "collection") {
+        object?.row(row);
+      }
+    }
     const file = (path: string, source: Buffer | string, size: number, mode: 0 | 1,
                   mtime: number) => {
       const { content, body } = store.file(source, size);
@@ -388,7 +395,6 @@ export function buildTree(owner: Owner, copy: Copy, dir: string | null,
     if (owner.tree.ignoredTrees.length > 0) {
       make(IGNORED, (at) => tarOf(at, owner.tree.ignoredTrees));
     }
-    const { rows, policy } = rowsOf(owner, copy);
     if (policy.old !== null) {
       make(POLICY_ARCHIVE, (at) => writeFileSync(at, policy.old!, { flag: "wx" }));
     }
