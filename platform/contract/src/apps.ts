@@ -18,7 +18,7 @@
  *   vendor. A `dcr` app with no redirects recorded has dynamic registration off.
  * - **Connect** (`connectUrl`): the app's anchor on the connect page (`identity.ts`
  *   `APPS_PAGE`), which the doors build from this file and serve on their own host
- *   (`doors/src/apps-page.ts`), so it shows that host's MCP door and the current steps;
+ *   (`doors/src/pages.ts` `appsPage`), so it shows that host's MCP door and the current steps;
  *   agents hand the link, never copied steps.
  * - **Cuts** (`cutsPassed`): where a vendor documents that one of its surfaces cuts a
  *   server's MCP instructions, how many characters it keeps, from the vendor's page

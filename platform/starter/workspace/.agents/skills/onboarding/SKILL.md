@@ -41,11 +41,11 @@ screens.
    TinyAssets; if `agents_list` lists no apps, ask which are already connected. For each of
    the rest, offer to connect it, with its connect step: its `connect_url` from `agents_list`,
    its place on the connect page, which says how to add TinyAssets to each app. For an app
-   `agents_list` does not list, give that page without the `#` and what follows it: its last
-   part covers any other app. Connecting is their act, in that app; once it is connected, it
-   shares this same workspace. Write `- Offered to connect <app>` as a directive for each one
-   you offered, `<app>` its id as `agents_list` gives it, lower-case (the `shared-brain`
-   skill, rule 5).
+   with no `connect_url`, or when `agents_list` lists no apps, give its `connect_page`: that
+   page, whose last part covers any other app. Connecting is their act, in that app; once it
+   is connected, it shares this same workspace. Write `- Offered to connect <app>` as a
+   directive for each one you offered, `<app>` its id as `agents_list` gives it, lower-case
+   (the `shared-brain` skill, rule 5).
 4. Offer the pass and brief (the `schedule` skill). On a yes, make it at the times they
    pick, check it exists, and say when it runs in their time and in UTC.
 5. **Fill in the Profile's Onboarded line with today's date.** Write

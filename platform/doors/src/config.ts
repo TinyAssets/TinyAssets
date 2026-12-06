@@ -47,7 +47,7 @@ export const CONNECT_CALLBACK = `${ORIGIN}${CONNECT_CALLBACK_PATH}`;
 export const APP_PATH = `${identity.first_party.resource}`;
 export const SIGNED_IN_PATH = `${identity.first_party.clients.web.redirect}`;
 export const CONNECTED_PATH = `${identity.connected}`;
-/** The public page that says how to add TinyAssets to each AI app (`apps-page.ts`). */
+/** The public page that says how to add TinyAssets to each AI app (`pages.ts` `appsPage`). */
 export const APPS_PAGE_PATH = `${identity.apps_page}`;
 /**
  * The owner app's page that finishes a connect: the callback hands it the code and

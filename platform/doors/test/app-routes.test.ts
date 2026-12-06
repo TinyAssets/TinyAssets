@@ -14,7 +14,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { until } from "../../ci/workerd";
 import { RUN_CAPABILITIES } from "../../contract/src/capabilities";
-import { APP_RESOURCE, DESKTOP_CLIENT, waitingPage } from "../../contract/src/identity";
+import { APP_RESOURCE, APPS_PAGE, DESKTOP_CLIENT, waitingPage } from "../../contract/src/identity";
 import { NAVIGATE } from "../../contract/src/navigation";
 import { NOT_AN_AGENT } from "../../contract/src/refusal";
 import { wakeKinds } from "../../contract/src/wake-records";
@@ -406,7 +406,8 @@ describe("the owner app's sources and tools routes", () => {
     const app = await signInApp({ owner: owner() });
     // The list waits for the new owner's seed, so the starter's main is there.
     const listed = await answered(await appPost("tools/agents_list", app.access_token, null, {}));
-    expect(listed).toEqual({ agents: [], owner_agents: expect.any(Array), apps: expect.any(Array) });
+    expect(listed).toEqual({ agents: [], owner_agents: expect.any(Array), apps: expect.any(Array),
+                             connect_page: APPS_PAGE });
     expect((listed["owner_agents"] as { agent: string }[]).map((a) => a.agent)).toEqual(["main"]);
     expect(await answered(await appPost("tools/inbox_digest", app.access_token, null,
                                         { limit: 10 })))
