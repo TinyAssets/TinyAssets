@@ -79,6 +79,7 @@ import { newKey } from "../contract/src/api-key.ts";
 import { DISPATCH } from "../contract/src/canary.ts";
 import { closedToAll, type Control, CONTROL_KEY, servedOf } from "../contract/src/control.ts";
 import { EGRESS_HOST } from "../contract/src/egress.ts";
+import { RUN_WAIT_MS } from "../contract/src/limits.ts";
 import { NAVIGATE } from "../contract/src/navigation.ts";
 import { OPERATOR_KEYRING } from "../contract/src/operator-message.ts";
 import { E2bAdmin } from "../sandbox/e2b/admin.ts";
@@ -185,10 +186,13 @@ const BEAT = "/workspace/canary-beat.txt";
 export const FULL_RUN = "/workspace/canary-full-run.json";
 /** How often the full run runs. */
 const FULL_RUN_EVERY_MS = 24 * 3600_000;
-/** The full run's turn, and how many times its run is waited on (`converse`'s own wait). */
+/**
+ * The full run's turn, and how many times its run is waited on, each `converse` held for the
+ * contract's longest wait (`RUN_WAIT_MS`): 10 minutes in all, a cold sandbox's start and one
+ * short model turn with room to spare.
+ */
 const FULL_RUN_MESSAGE = "This is the TinyAssets canary. Answer with the one word: ok";
-const FULL_RUN_WAITS = 10;
-const WAIT_MS = 60_000;
+const FULL_RUN_WAITS = 10 * 60_000 / RUN_WAIT_MS;
 /** How long the clock may go without dispatching a run: three of its ticks. */
 export const CLOCK_MS = 30 * 60_000;
 
@@ -679,7 +683,7 @@ async function fullRun(world: Keyed, forced: boolean): Promise<string> {
     return `the full run of ${held.at} passed: ${held.line}`;
   }
   const turn = { message: FULL_RUN_MESSAGE, client_send_id: `canary-${now.getTime()}`,
-                 wait_ms: WAIT_MS };
+                 wait_ms: RUN_WAIT_MS };
   let run: Json = {};
   for (let wait = 0; wait < FULL_RUN_WAITS; wait += 1) {
     run = await called(world, "converse", turn, 13);

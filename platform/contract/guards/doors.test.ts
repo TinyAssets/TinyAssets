@@ -16,6 +16,7 @@ import raw from "../doors.json" with { type: "json" };
 import {
   type Args, argsSchema, doorProblems, doorRow, doorTable, requestFields, requestFor, toolTable,
 } from "../src/doors";
+import { CLIENT_WAIT_MS, RUN_WAIT_MS, SLOT_WAIT_MS } from "../src/limits";
 
 /** What `act` threw: a refusal, or a test failure when it threw nothing. */
 function refusalOf(act: () => unknown): Error & { code?: string } {
@@ -252,12 +253,34 @@ describe("the door table", () => {
   });
 
   it("serves each tool its door's capability and arguments", () => {
+    // Each field's type and the schema's shape are its door's; its words may spell a limit.
+    const shape = (schema: unknown) => JSON.parse(JSON.stringify(schema),
+      (key, value: unknown) => key === "description" ? undefined : value) as unknown;
     for (const tool of toolTable()) {
       const door = doorRow(tool.door);
       expect(tool.capability).toBe(door.capability);
-      expect(tool.input).toEqual(argsSchema(door.args));
+      expect(shape(tool.input)).toEqual(shape(argsSchema(door.args)));
       expect(tool.name).toBe(door.tool?.name);
     }
+  });
+
+  it("tells clients the run wait the owner holds a run door to", () => {
+    const converse = toolTable().find((tool) => tool.door === "agentSubmit")!;
+    const fields = converse.input["properties"] as Record<string, { description: string }>;
+    expect(fields["wait_ms"]!.description).toMatch(new RegExp(`at most ${RUN_WAIT_MS}$`));
+  });
+
+  it("answers a run door's longest hold while the shortest client still waits", () => {
+    // A call may wait for its pool units, then for its run; a third of the client's wait is
+    // left for the doors' own path and the network.
+    expect(SLOT_WAIT_MS + RUN_WAIT_MS).toBeLessThanOrEqual(CLIENT_WAIT_MS * 2 / 3);
+  });
+
+  it("refuses a row naming a limit the contract has not", () => {
+    const tool = { ...row("agentSubmit")["tool"] as Record<string, unknown>,
+                   description: "Waits at most {NO_SUCH_LIMIT} ms" };
+    expect(doorProblems(changed("agentSubmit", { tool })))
+      .toEqual(["agentSubmit: a {NO_SUCH_LIMIT}, which names no limit of the contract's"]);
   });
 
   it("classes each door as admission reads it", () => {

@@ -114,15 +114,32 @@ export const HOOK_BODY_MAX = 64 * 1024;
 export const SESSION_TTL_S = 28_800;
 
 /**
- * How long a call waits for an isolate's pool units before it is refused `busy`: the queue's
- * own term. Neither Claude's nor ChatGPT's connectors document how long they wait for a tool
- * call (users report about 60 s to 5 minutes, 2026-11-04); the MCP SDK's default request
- * timeout is 60 s (`DEFAULT_REQUEST_TIMEOUT_MSEC`), the shortest a client is known to keep.
- * A waiting call is answered within a sixth of it, so the refusal is told and retried while
- * the client still waits, the rest left to the call's own work. The memory leg checks that a
- * full queue turns over well within it at the measured step.
+ * The shortest a client is known to wait for one tool call's answer, in ms: the MCP SDK's
+ * default request timeout (TypeScript's `DEFAULT_REQUEST_TIMEOUT_MSEC`, which progress
+ * notifications reset only when the caller asks), Claude Code's per-request timer to a remote
+ * server's first byte, and ChatGPT's connectors as reported (undocumented). Every wait a call
+ * may meet answers well within it, so the caller hears "busy" or "still running" while it
+ * still waits (`docs/decisions/untangle-2026-11/run-wait.md`, the sources and their dates).
  */
-export const SLOT_WAIT_MS = 10_000;
+export const CLIENT_WAIT_MS = 60_000;
+
+/**
+ * How long a call waits for an isolate's pool units before it is refused `busy`: the queue's
+ * own term, a sixth of the shortest client wait (`CLIENT_WAIT_MS`), so the refusal is told and
+ * retried while the client still waits, the rest left to the call's own work. The memory leg
+ * checks that a full queue turns over well within it at the measured step.
+ */
+export const SLOT_WAIT_MS = CLIENT_WAIT_MS / 6;
+
+/**
+ * The longest a run door (`converse`) waits for its run to settle before it answers the run
+ * as it stands, in ms: half the shortest client wait (`CLIENT_WAIT_MS`), so a call that waits
+ * its pool units and then its run still answers with a third of that wait to spare for the
+ * doors' own path and the network (`contract/guards/doors.test.ts`). The run itself has no
+ * deadline: a caller reads one still running with `run_status`. The owner refuses a longer
+ * `wait_ms`, and the tool's description names it (`{RUN_WAIT_MS}` in `doors.json`).
+ */
+export const RUN_WAIT_MS = CLIENT_WAIT_MS / 2;
 
 /**
  * The live API keys an owner holds at most: its owner-set clients' bound
