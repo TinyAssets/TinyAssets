@@ -898,7 +898,7 @@
       },
       "answer": {
         "required": {
-          "key_id": { "type": "string" }, "revoked_at": { "type": "integer" }
+          "key_id": { "type": "string" }, "revoked_at_ms": { "type": "integer" }
         },
         "optional": {}
       }

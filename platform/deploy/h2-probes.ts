@@ -37,9 +37,9 @@ import { fileURLToPath } from "node:url";
 
 import { closedToAll } from "../contract/src/control.ts";
 import { ORIGIN } from "../contract/src/identity.ts";
-import { controlOf, mintProbeKey, platformOf, revokeProbeKey } from "./probe-keys.ts";
-
-const BASE = (process.env["TA_DOORS_URL"] ?? ORIGIN).replace(/\/$/, "");
+import {
+  controlOf, mintProbeKey, platformOf, type ProbeWorld, revokeProbeKey,
+} from "./probe-keys.ts";
 
 interface Answer {
   readonly status: number;
@@ -47,25 +47,36 @@ interface Answer {
   readonly body: unknown;
 }
 
-/** One `/api` tool call with `key`, timed. */
-async function call(key: string, name: string, args: unknown, signal?: AbortSignal):
-    Promise<Answer> {
-  const started = Date.now();
-  const response = await fetch(`${BASE}/api/tools/${name}`, {
-    method: "POST", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-    body: JSON.stringify(args), ...signal === undefined ? {} : { signal } });
-  const text = await response.text();
-  let body: unknown = text;
-  try {
-    body = JSON.parse(text);
-  } catch {
-    // a non-JSON answer is reported as its text
-  }
-  return { status: response.status, ms: Date.now() - started, body };
+/** One `/api` tool call: with a key, its name, its args, and a signal that stops it. */
+type Call = (key: string, name: string, args: unknown, signal?: AbortSignal) => Promise<Answer>;
+
+/** `world`'s `/api` tool calls, each timed, at the doors `TA_DOORS_URL` names, else `ORIGIN`. */
+function caller(world: ProbeWorld): Call {
+  const base = (world.env["TA_DOORS_URL"] ?? ORIGIN).replace(/\/$/, "");
+  return async (key, name, args, signal) => {
+    const started = Date.now();
+    const response = await world.fetch(`${base}/api/tools/${name}`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify(args), ...signal === undefined ? {} : { signal } });
+    const text = await response.text();
+    let body: unknown = text;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      // a non-JSON answer is reported as its text
+    }
+    return { status: response.status, ms: Date.now() - started, body };
+  };
 }
 
-function code(key: string, script: string, signal?: AbortSignal): Promise<Answer> {
-  return call(key, "code", { script }, signal);
+/**
+ * A script started now and awaited later: should an await between throw first, its own
+ * failure is already handled, so it never ends the process while the run's keys are revoked.
+ */
+function started(answer: Promise<Answer>): Promise<Answer> {
+  answer.catch(() => undefined);
+  return answer;
 }
 
 function row(probe: string, answer: Answer): void {
@@ -73,13 +84,24 @@ function row(probe: string, answer: Answer): void {
   console.log(`| ${probe} | ${answer.status} | ${answer.ms} ms | ${detail} |`);
 }
 
-/** The probes, with A's probe key, A's reader key, B's key, and A's probe key's revoke. */
-async function probes(a: string, reader: string, b: string,
-                      revokeA: () => Promise<{ revokedAt: number }>): Promise<void> {
+/** The probes' keys: A's probe key, A's reader key, B's key, and A's probe key's revoke. */
+interface ProbeKeys {
+  readonly a: string;
+  readonly reader: string;
+  readonly b: string;
+  readonly revokeA: () => Promise<{ revokedAt: number }>;
+}
+
+/** The probes, in `world`, with `keys`. */
+async function probes(world: ProbeWorld, { a, reader, b, revokeA }: ProbeKeys): Promise<void> {
+  const call = caller(world);
+  const code = (key: string, script: string, signal?: AbortSignal) =>
+    call(key, "code", { script }, signal);
   console.log("| probe | status | time | answer |\n|---|---|---|---|");
   row("1 interrupt budget vs cpu_ms", await code(a, "let i = 0; for (;;) { i++; }"));
-  const busy = code(a, "const t = Date.now(); while (Date.now() - t < 10000) {} return 1;");
-  await new Promise((done) => setTimeout(done, 500));
+  const busy = started(code(a,
+    "const t = Date.now(); while (Date.now() - t < 10000) {} return 1;"));
+  await world.sleep(500);
   row("2 another owner's call during A's compute", await code(b, "return 1;"));
   row("2 A's script, to its interrupt budget", await busy);
   row("3 1,100 tool calls in one script", await code(a,
@@ -87,10 +109,10 @@ async function probes(a: string, reader: string, b: string,
   row("4 tool calls back to back for 10 minutes, the caller waiting", await code(a,
     "const t = Date.now(); let n = 0; while (Date.now() - t < 600000) " +
     "{ await tools.agents_list({}); n++; } return { n, ms: Date.now() - t };"));
-  const held = Array.from({ length: 8 }, () => code(a,
+  const held = Array.from({ length: 8 }, () => started(code(a,
     "const kept = []; for (let i = 0; i < 30; i++) { kept.push(new Uint8Array(1 << 20)); } " +
-    "for (let i = 0; i < 20; i++) { await tools.agents_list({}); } return kept.length;"));
-  await new Promise((done) => setTimeout(done, 1000));
+    "for (let i = 0; i < 20; i++) { await tools.agents_list({}); } return kept.length;")));
+  await world.sleep(1000);
   row("6 another owner's call while eight scripts hold memory", await code(b, "return 1;"));
   for (const [i, answer] of (await Promise.all(held)).entries()) {
     row(`6 the memory script ${i + 1}`, answer);
@@ -102,22 +124,26 @@ async function probes(a: string, reader: string, b: string,
     (error: Error) => error.name);
   console.log(`| 7 a script whose caller left after 5 s | ${left} | | its stop line is in the ` +
               `owner Worker's log at ${new Date().toISOString()} |`);
-  const looping = code(a, "const t = Date.now(); let n = 0; const errors = []; " +
+  const looping = started(code(a, "const t = Date.now(); let n = 0; const errors = []; " +
     "while (Date.now() - t < 60000) { try { await tools.agents_list({}); n++; } " +
-    "catch (e) { errors.push([Date.now(), String(e)]); break; } } return { n, errors };");
-  await new Promise((done) => setTimeout(done, 3000));
+    "catch (e) { errors.push([Date.now(), String(e)]); break; } } return { n, errors };"));
+  await world.sleep(3000);
   row("5 a read of A's object by another of its clients during the script",
       await call(reader, "agents_list", {}));
   const asked = Date.now();
   const { revokedAt } = await revokeA();
   console.log(`| 5 A's key revoked during the script | asked ${asked} ms epoch | ` +
-              `${Date.now() - asked} ms | the object revoked it at ${revokedAt} s epoch |`);
+              `${Date.now() - asked} ms | the object revoked it at ${revokedAt} ms epoch |`);
   row("5 the script after the revoke (its errors at ms epoch)", await looping);
 }
 
-async function main(): Promise<void> {
-  const platform = await platformOf({ env: process.env, fetch, now: () => new Date(),
-                                     sleep: (ms) => new Promise((done) => setTimeout(done, ms)) });
+/**
+ * H2 in `world`: its keys minted for the control record's first two canary owners, the probes
+ * run with them, and every key minted revoked, whatever failed. A key left live sets exit code
+ * 1; what failed first still ends the run.
+ */
+export async function main(world: ProbeWorld): Promise<void> {
+  const platform = await platformOf(world);
   const control = await controlOf(platform);
   const [ownerA, ownerB] = control === null || closedToAll(control) ? [] : control.canary;
   if (ownerA === undefined || ownerB === undefined) {
@@ -139,7 +165,7 @@ async function main(): Promise<void> {
     const a = await mint(ownerA);
     const reader = await mint(ownerA);
     const b = await mint(ownerB);
-    await probes(a.key, reader.key, b.key, () => revoke(a.keyId));
+    await probes(world, { a: a.key, reader: reader.key, b: b.key, revokeA: () => revoke(a.keyId) });
   } finally {
     // Each key is revoked whatever failed before, and a key left live fails the run, without
     // hiding what failed first.
@@ -154,8 +180,10 @@ async function main(): Promise<void> {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch((error: Error) => {
-    console.error(`H2 stopped: ${error.message}`);
-    process.exit(1);
-  });
+  main({ env: process.env, fetch, now: () => new Date(),
+         sleep: (ms) => new Promise((done) => setTimeout(done, ms)) })
+    .catch((error: Error) => {
+      console.error(`H2 stopped: ${error.message}`);
+      process.exit(1);
+    });
 }

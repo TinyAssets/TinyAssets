@@ -425,7 +425,7 @@ export interface DoorAnswers {
     readonly created_at: number;
     readonly retired: readonly (string | number | boolean | object | null)[];
   };
-  readonly probeKeyRevoke: { readonly key_id: string; readonly revoked_at: number };
+  readonly probeKeyRevoke: { readonly key_id: string; readonly revoked_at_ms: number };
   readonly devicePair: {
     readonly device_code: string;
     readonly user_code: string;

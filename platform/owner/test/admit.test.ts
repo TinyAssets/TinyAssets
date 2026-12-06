@@ -206,7 +206,7 @@ describe("the platform canary's key", () => {
     await r.stub.keyMint(r.session(null), { key_id: id(9), name: "mine", scopes: [] });
     const revoke = (n: number) => r.stub.probeKeyRevoke(platform(r.owner), { key_id: id(n) });
     const revoked = await atClock(start + 5, () => revoke(1));
-    expect(revoked).toEqual({ key_id: id(1), revoked_at: start + 5 });
+    expect(revoked).toEqual({ key_id: id(1), revoked_at_ms: (start + 5) * 1000 });
     // Its redelivery revokes nothing again and answers the same time.
     expect(await atClock(start + 9, () => revoke(1))).toEqual(revoked);
     const grants = new Map((await r.stub.grantList(r.bind(null))).clients

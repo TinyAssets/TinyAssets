@@ -512,7 +512,7 @@ describe("the probe keys, canary.key and canary.revoke, on a real owner object",
     await asked(owner, "canary.key", { key_id: minted.keyId, hash: minted.hash });
     expect(await tool(minted.key, "agents_list", {})).toBe(200);
     expect(await asked(owner, "canary.revoke", { key_id: minted.keyId })).toMatchObject({
-      result: { key_id: minted.keyId, revoked_at: expect.any(Number) } });
+      result: { key_id: minted.keyId, revoked_at_ms: expect.any(Number) } });
     expect(await readKey(doorsEnv, minted.keyId)).toBeNull();
     expect(await tool(minted.key, "agents_list", {})).toBe(401);
     const other = newKey();

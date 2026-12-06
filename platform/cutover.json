@@ -415,6 +415,7 @@
         { "live": "record", "name": "deploy:routes:", "in": "platform/deploy/deploy.ts", "what": "each route record routes kept in the control namespace, the live stage's among them, deleted with mode handback" },
         { "live": "redirect", "name": "https://stage.tinyassets.io/oauth/upstream/callback", "in": "openspec/changes/clean-sheet-platform/tasks.md", "what": "the live stage's WorkOS redirect URI, which its routes run registered at the production application: deleted at its Redirects by hand (the kit never deletes one)" },
         { "delete": "platform/deploy/h2-probes.ts", "what": "H2's probes, run once on the stage (§10 step 8), with mode h2 (d3 §A5)" },
+        { "delete": "platform/deploy/guards/h2-probes.test.ts", "what": "H2's run's guard, with its probes" },
         { "edit": "AGENTS.md", "names": ["`mcp.`"], "what": "Fact 11's old proxy: from the hold's end the doors alone serve the doors, and the handles canary is the platform's" },
         { "edit": "docs/host-actions.md", "names": ["## Rotate the production Cloudflare tunnel token (2026-09-24)"], "what": "the tunnel's token, deleted with the tunnel" },
         { "edit": "docs/reference/executable-gates.md", "names": ["| Public MCP handles | `scripts/mcp_public_canary.py --assert-handles` |"], "what": "the old handles canary's row: the platform's canary (platform-canary.yml) is the handles check" },

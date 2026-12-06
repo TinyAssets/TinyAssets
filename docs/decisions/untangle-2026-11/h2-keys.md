@@ -60,21 +60,29 @@ plumbing. The canary already mints its own key each run (`canary-key.md`).
    `canary.key`; the object's `probeKeyRevoke` (the reserved caller's, class `admission`)
    refuses any key not named `PROBE_KEY_NAME`, so the platform revokes only its own probe keys,
    and revokes it as the owner's revoke does (`revokeClient`); the doors delete its directory
-   entry. Its answer is the key's id and the object's own `revoked_at`, so the row reads when
-   the revoke landed in the object, not when the queue answered. A redelivery revokes nothing
-   again and answers the same time. Its args are the key's id alone.
+   entry. Its answer is the key's id and the object's own revoke time in ms (`revoked_at_ms`,
+   from the grant's stamp, the one each call's admission is held to; the key row's is whole
+   seconds), so the row reads when the revoke landed in the object, to the millisecond as the
+   old probe's own clock did, not when the queue answered. A redelivery revokes nothing again
+   and answers the same time. Its args are the key's id alone.
 3. **The app read becomes a read by A's second key**, timed during A's script: one read of the
    same object by another client.
 4. **H2 revokes every key it minted when it ends**, pass or fail (A's is revoked by probe 5
-   already, and a second revoke answers the same). A run that crashes leaves keys the next mint
-   for that owner retires once an hour old (`PROBE_KEY_S`), as the canary's.
+   already, and a second revoke answers the same). A key it cannot revoke sets exit code 1, and
+   what failed first still ends the run. A script started and awaited later has its failure
+   handled when it starts, so an earlier failure never ends the process mid-cleanup. A run that
+   crashes leaves keys the next mint for that owner retires once an hour old (`PROBE_KEY_S`), as
+   the canary's. A guard runs `main` over a fake account (`deploy/guards/h2-probes.test.ts`).
 5. **One module mints and revokes the platform's probe keys** (`deploy/probe-keys.ts`): the
    platform's account from the Cloudflare token, the control record, `canary.key` and
    `canary.revoke`. The canary and H2 both use it; the canary's three private copies go
    (`canary.ts`'s one edit, kept to its key section and imports beside the open #5912's hunks).
 6. **Mode `h2` reads the Cloudflare token and `OPERATOR_KEYRING`**, as every other mode that asks
    the operator channel (`owner`, `restore`, `erase`), and the kit no longer imports
-   `h2-probes.ts` for its row: the probes import the kit's helpers, as the canary does.
+   `h2-probes.ts` for its row: the probes import the kit's helpers, as the canary does. The
+   token's name has one owner, the kit's `CLOUDFLARE_TOKEN` (`deploy.ts`), which every mode's
+   row, the canary's `INPUTS` and `probe-keys.ts` read: `probe-keys.ts` cannot own it, since
+   the kit cannot import a module that imports the kit while `h2-probes.ts` is the entry.
 
 ### Weighed and not built
 
@@ -110,13 +118,15 @@ plumbing. The canary already mints its own key each run (`canary-key.md`).
   `door-map.ts` regenerated.
 - `owner/src/grants.ts`: `probeKeyRevoke`.
 - `doors/src/operator.ts`: `canary.revoke`; `canaryOwner`, the two ops' one scope check.
-- `deploy/probe-keys.ts`: `platformOf`, `controlOf`, `mintProbeKey`, `revokeProbeKey`.
+- `deploy/probe-keys.ts`: `platformOf`, `controlOf`, `mintProbeKey`, `revokeProbeKey`, over a
+  `ProbeWorld` (env, fetch, clock). `deploy.ts`: `CLOUDFLARE_TOKEN`.
 - `deploy/canary.ts`: its key section uses them.
 - `deploy/h2-probes.ts`: mints its three keys, probes, revokes them; no stored input.
 - `deploy/deploy.ts`: mode `h2` reads the token and the ring; no import of `h2-probes.ts`.
 - `platform-deploy.yml`: the four secrets go. `ci/guards/environment.test.ts`:
   `RETIRED_SECRETS`.
-- `cutover.json`: the two edits' import names go with the import.
+- `cutover.json`: the two edits' import names go with the import; H2's guard is deleted with
+  its probes.
 - `checklist.md`, `tasks.md`: H2 stores nothing. The owner-object spec's grant rule: the
   reserved caller may revoke its own probe keys.
 - Tests: `owner/test/admit.test.ts` (the revoke, by the platform's line alone, of its own
@@ -127,7 +137,7 @@ plumbing. The canary already mints its own key each run (`canary-key.md`).
 ## Owed
 
 - [ ] live: H2 on the stage (Step 8 item 1) mints its three keys and revokes them, and its
-  revoke row names the object's `revoked_at`.
+  revoke row names the object's revoke time in ms.
 - [ ] `untangle/h2-codemode`: research first whether the platform should turn the probe
   owners' code mode on itself (the founder's call), or leave it the owner's one setting at the
   stage's first sign-in, as "Weighed and not built" leaves it.

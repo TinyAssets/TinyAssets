@@ -12,11 +12,8 @@ import { type Control, CONTROL_KEY, servedOf } from "../contract/src/control.ts"
 import { ZONE } from "../contract/src/identity.ts";
 import { type OperatorArgs, OPERATOR_KEYRING } from "../contract/src/operator-message.ts";
 import { Cloudflare } from "./cloudflare.ts";
-import { controlNamespace, keyring } from "./deploy.ts";
+import { CLOUDFLARE_TOKEN, controlNamespace, keyring } from "./deploy.ts";
 import { askOperator, type Waiting } from "./operator.ts";
-
-/** The Cloudflare token's name: it reads the control record and reaches the operator queue. */
-const TOKEN = "CLOUDFLARE_API_TOKEN";
 
 /** What a probe reaches the platform with: its environment, its fetch, its clock. */
 export interface ProbeWorld extends Waiting {
@@ -33,10 +30,10 @@ export interface Platform {
 
 /** The platform's account, reached with the deploy kit's Cloudflare token. */
 export async function platformOf(world: ProbeWorld): Promise<Platform> {
-  const token = world.env[TOKEN];
+  const token = world.env[CLOUDFLARE_TOKEN];
   if (token === undefined || token === "") {
-    throw new Error(`${TOKEN} is not set: the platform's probes read the control record and ` +
-                    "mint their keys with it");
+    throw new Error(`${CLOUDFLARE_TOKEN} is not set: the platform's probes read the control ` +
+                    "record and mint their keys with it");
   }
   const cloudflare = new Cloudflare(token, world.fetch);
   return { world, cloudflare, account: (await cloudflare.zone(ZONE)).account };
@@ -75,9 +72,9 @@ export async function mintProbeKey(platform: Platform, owner: string):
   return { key: minted.key, keyId: minted.keyId, retired: Number(result["retired"]) };
 }
 
-/** The probe key `keyId` of `owner`'s revoked now: when the owner's object revoked it, in s. */
+/** The probe key `keyId` of `owner`'s revoked now: when the owner's object revoked it, in ms. */
 export async function revokeProbeKey(platform: Platform, owner: string, keyId: string):
     Promise<{ revokedAt: number }> {
   const result = await asked(platform, "canary.revoke", owner, { key_id: keyId });
-  return { revokedAt: Number(result["revoked_at"]) };
+  return { revokedAt: Number(result["revoked_at_ms"]) };
 }

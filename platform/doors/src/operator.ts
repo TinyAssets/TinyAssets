@@ -110,7 +110,7 @@ async function canaryKey(env: DoorsEnv, owner: string, { key_id, hash }: Operato
  * object's revoke, then the key's directory entry, as the owner's `keys/revoke` does.
  */
 async function canaryRevoke(env: DoorsEnv, owner: string, { key_id }: OperatorArgs):
-    Promise<{ key_id: string; revoked_at: number }> {
+    Promise<{ key_id: string; revoked_at_ms: number }> {
   const { binding, stub } = await canaryOwner(env, owner);
   const revoked = await stub.probeKeyRevoke(binding, { key_id: key_id as string });
   await deleteKey(env, revoked.key_id);

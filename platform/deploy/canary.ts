@@ -84,7 +84,8 @@ import { E2bAdmin } from "../sandbox/e2b/admin.ts";
 import { pinned } from "../sandbox/template/pair.ts";
 import { github, type Reach, TOKEN } from "./actions.ts";
 import {
-  authorizeCheck, egressRefusal, fetchFailure, firstPartyLink, heldHook, upstreamFrom,
+  authorizeCheck, CLOUDFLARE_TOKEN, egressRefusal, fetchFailure, firstPartyLink, heldHook,
+  upstreamFrom,
 } from "./deploy.ts";
 import identity from "../contract/identity.json" with { type: "json" };
 import {
@@ -157,7 +158,7 @@ export class Failure extends Error {
  * off-account copy's.
  */
 export const INPUTS = Object.freeze({
-  cloudflare: "CLOUDFLARE_API_TOKEN", operator: OPERATOR_KEYRING,
+  cloudflare: CLOUDFLARE_TOKEN, operator: OPERATOR_KEYRING,
   e2b: "E2B_API_KEY", issuer: "OWNER_ISSUER", client: "WORKOS_CLIENT_ID", github: TOKEN });
 
 /**
