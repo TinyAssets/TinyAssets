@@ -1,19 +1,19 @@
 /**
- * Every decision about a pull request runs on `workflow_run`, after pr-signal.yml names the
+ * Every decision about a pull request runs on `workflow_run`, after review-signal.yml names the
  * PR (docs/decisions/untangle-2026-11/actions-target.md). Since 2026-12-02 GitHub starts a
  * `pull_request_target` run in a public repository only when an Actions setting allows it,
  * and every such run here ended in `startup_failure`; `pull_request` runs the PR's own copy
  * of a workflow, so only `workflow_run` runs main's copy with a token or environment that
  * can act. The signal is the PR's own copy, so a decision takes from it only a PR number,
- * checked against the signal run's own branch (`.github/actions/pr-signal`), and it never
+ * checked against the signal run's own branch (`.github/actions/review-signal`), and it never
  * runs the PR's code.
  */
 import { describe, expect, it } from "vitest";
 
 import { type Data, workflow, workflowNames } from "../workflows";
 
-const SIGNAL = "pr-signal.yml";
-const VERIFY = "./.github/actions/pr-signal";
+const SIGNAL = "review-signal.yml";
+const VERIFY = "./.github/actions/review-signal";
 const TITLE = String.raw`github\.event\.workflow_run\.display_title`;
 // `contains(fromJSON('[...]'), <title>)` and `<title> == '...'`, in a job's `if:`.
 const ACTION_LIST = new RegExp(String.raw`fromJSON\('(\[[^']*\])'\),\s*${TITLE}`, "g");

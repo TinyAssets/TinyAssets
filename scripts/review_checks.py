@@ -790,9 +790,9 @@ def _review_check(argv: list[str]) -> int:
 
 
 def signal_pr(text: str, pull: object, *, run_repo: str, run_branch: str) -> int:
-    """The PR a pr-signal names, once GitHub's data says the signal is that PR's.
+    """The PR a signal names, once GitHub's data says the signal is that PR's.
 
-    The signal comes from the PR's own copy of pr-signal.yml, so it is untrusted:
+    The signal comes from the PR's own copy of review-signal.yml, so it is untrusted:
     the PR it names must be the one whose branch the signal run ran on (the
     `workflow_run`'s head repository and branch, which GitHub sets). Otherwise one PR's
     copy could make another PR decide. Raises when they differ.
@@ -808,7 +808,7 @@ def signal_pr(text: str, pull: object, *, run_repo: str, run_branch: str) -> int
 
 
 def _signal_pr(argv: list[str]) -> int:
-    """`--signal-pr`: print the PR a pr-signal names, verified (`signal_pr`)."""
+    """`--signal-pr`: print the PR a signal names, verified (`signal_pr`)."""
     parser = argparse.ArgumentParser(prog="review_checks.py --signal-pr")
     parser.add_argument("--signal-file", type=Path, required=True)
     parser.add_argument("--repo", required=True)

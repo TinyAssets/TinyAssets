@@ -16,12 +16,12 @@ name: Auto-enroll merge
 # #5709, which each push re-armed). A removal from the queue records no disable,
 # so a fix pushed after a queue failure is armed again.
 
-# It runs after pr-signal.yml names the PR (workflow_run), so it is always the default
+# It runs after review-signal.yml names the PR (workflow_run), so it is always the default
 # branch's copy, with a token that can enrol; that file has no permissions, because
 # pull_request runs the PR's own copy. We never check out or execute PR code.
 on:
   workflow_run:
-    workflows: [pr-signal]
+    workflows: [review-signal]
     types: [completed]
 
 permissions:
@@ -51,7 +51,7 @@ jobs:
 
       - name: The PR the signal names, verified
         id: signal
-        uses: ./.github/actions/pr-signal
+        uses: ./.github/actions/review-signal
 
       # Forks are excluded deliberately: a fork PR is untrusted contribution and
       # should not carry a standing merge instruction. Drafts are excluded because

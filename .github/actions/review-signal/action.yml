@@ -1,6 +1,6 @@
-name: pr-signal
+name: review-signal
 description: >-
-  The PR a pr-signal.yml run names, for a decision on `workflow_run`: read from the run's
+  The PR a review-signal.yml run names, for a decision on `workflow_run`: read from the run's
   artifact and checked against GitHub's own data (scripts/review_checks.py `signal_pr`), so
   a PR's edited copy of the signal can name only a PR whose branch the signal ran on. The
   job needs `actions: read` and `pull-requests: read`, and a checkout of the default branch.
@@ -14,7 +14,7 @@ runs:
     - name: Read which PR the signal names
       uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
       with:
-        name: pr-signal
+        name: review-signal
         path: ${{ runner.temp }}/signal
         run-id: ${{ github.event.workflow_run.id }}
         github-token: ${{ github.token }}

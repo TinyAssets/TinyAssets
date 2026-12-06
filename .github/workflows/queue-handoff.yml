@@ -14,13 +14,13 @@ name: Queue handoff
 #
 # Not required and not a gate on anything: it only stops a retry loop.
 
-# It runs after pr-signal.yml names a dequeued PR (workflow_run), so it is always the
+# It runs after review-signal.yml names a dequeued PR (workflow_run), so it is always the
 # default branch's copy, with a token that can label and comment; that file has no
 # permissions, because pull_request runs the PR's own copy. It never checks out or
 # executes PR code.
 on:
   workflow_run:
-    workflows: [pr-signal]
+    workflows: [review-signal]
     types: [completed]
   workflow_dispatch:
     inputs:
@@ -59,7 +59,7 @@ jobs:
       - name: The PR the signal names, verified
         id: signal
         if: github.event_name == 'workflow_run'
-        uses: ./.github/actions/pr-signal
+        uses: ./.github/actions/review-signal
 
       # The dequeued head is the signal run's, which GitHub sets.
       - name: The PR and its dequeued head, from the signal or the dispatch

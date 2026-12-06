@@ -1298,7 +1298,7 @@ _NON_CODE_TYPES = frozenset({"edited", "labeled", "unlabeled"})
 _NON_CODE_WORKFLOWS = frozenset({
     "pr-scope-guard.yml",
     # A retarget is an `edited` event, and it changes what a review read.
-    "pr-signal.yml",
+    "review-signal.yml",
 })
 
 

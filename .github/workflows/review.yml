@@ -27,10 +27,10 @@ name: review
 # a check run lives on a commit two PRs may share.
 #
 # Triggers, both workflow_run, so the default branch's copy of this file:
-#   * pr-signal.yml (a new head, an edit, a retarget among them, or a review; that file
+#   * review-signal.yml (a new head, an edit, a retarget among them, or a review; that file
 #     has no permissions, because pull_request runs the PR's own copy), checked
 #     against the signal run's own branch so one PR's copy cannot decide another PR
-#     (.github/actions/pr-signal);
+#     (.github/actions/review-signal);
 #   * review-queue.yml (a merge group; same reason): the group's `review` is its PR
 #     decided afresh at its head, posted on the group.
 # Nothing here checks out or executes the PR's code: the checkout is the default
@@ -39,7 +39,7 @@ name: review
 
 on:
   workflow_run:
-    workflows: [pr-signal, "review (merge queue)"]
+    workflows: [review-signal, "review (merge queue)"]
     types: [completed]
 
 permissions:
@@ -71,7 +71,7 @@ jobs:
       - name: The PR a signal names, verified
         id: signal
         if: github.event.workflow_run.event != 'merge_group'
-        uses: ./.github/actions/pr-signal
+        uses: ./.github/actions/review-signal
 
       - name: The PR, from a verified signal or the merge group
         id: pr
