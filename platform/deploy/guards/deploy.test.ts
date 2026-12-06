@@ -74,7 +74,6 @@ import {
   retiredWorkers, ROUTES, SECRET_INPUTS, SECRETS, STAGES, stagesOf, WORKERS, workerNames,
 } from "../facts";
 import { INPUTS as CANARY_INPUTS } from "../canary";
-import { INPUTS as H2_INPUTS } from "../h2-probes";
 import { BACK_INPUTS, RESTORE_KEY } from "../offsite";
 import {
   controlEdits, edited, ERASE_LOSES, keyHashes, POLL_MS, RESTORE_LOSES, rotationKey, RUN_MS,
@@ -915,8 +914,9 @@ function world(options: WorldOptions = {}) {
   }) as unknown as Io["spawn"];
   const exec = ((_command: string, argv: readonly string[] = [],
                  options_: { env?: Record<string, string> } = {}) => {
-    events.push(`exec ${basename(String(argv.at(-1)))} env has ${[...H2_INPUTS_LIST, "E2B_API_KEY"]
-      .filter((name) => options_.env?.[name] !== undefined).join(",")}`);
+    events.push(`exec ${basename(String(argv.at(-1)))} env has ${
+      ["CLOUDFLARE_API_TOKEN", "OPERATOR_KEYRING", "E2B_API_KEY"]
+        .filter((name) => options_.env?.[name] !== undefined).join(",")}`);
     return "";
   }) as unknown as Io["exec"];
   const bundles = (): Bundles => {
@@ -948,8 +948,6 @@ function world(options: WorldOptions = {}) {
   return { io, events, logs, secretsPut, secretFiles, secrets, routes, hooks, accounts, kv, tables,
            kill, domains, inert, dns, created, sent, deployments, versions, custom };
 }
-
-const H2_INPUTS_LIST = Object.values(H2_INPUTS);
 
 /** The kit's two entries a run goes through: this file's, or one loaded over other data. */
 type Kit = Pick<typeof import("../deploy"), "perform" | "parse">;
@@ -1523,8 +1521,6 @@ describe("a dark run", () => {
   it("stops before anything without an input its row reads, naming where it comes from",
      async () => {
     const w = world();
-    const full: Record<string, string> = { ...ENV, [H2_INPUTS.a]: "probe-key",
-                                           [H2_INPUTS.b]: "probe-key-b" };
     for (const mode of Object.keys(MODES) as Mode[]) {
       const { inputs } = MODES[mode];
       const record = needed(mode);
@@ -1532,7 +1528,7 @@ describe("a dark run", () => {
         [inputs.public, ["--public"], "the workflow's inputs"],
         [inputs.secret, [], "the production environment's secrets"]] as const) {
         for (const name of names) {
-          const { [name]: _dropped, ...without } = full;
+          const { [name]: _dropped, ...without } = ENV;
           await expect(runMode(w, mode, [...flags, ...record], without), `${mode} ${name}`)
             .rejects.toThrow(`${name} is not set (${where})`);
         }
@@ -3604,16 +3600,16 @@ describe("the pair and h2 modes", () => {
       .rejects.toThrow("E2B_API_KEY is not set (the production environment's secrets)");
   });
 
-  it("runs H2's probes with the environment once it holds their keys, and in the plan job " +
-     "runs nothing", async () => {
-    const keys = { [H2_INPUTS.a]: "probe-key", [H2_INPUTS.b]: "probe-key-b" };
+  it("runs H2's probes with the token and the ring they mint their keys with, and in the " +
+     "plan job runs nothing", async () => {
     const w = world();
-    await runMode(w, "h2", ["--yes"], { ...ENV, ...keys });
+    await runMode(w, "h2", ["--yes"], ENV);
     expect(w.events).toEqual([
-      "exec h2-probes.ts env has TA_PROBE_KEY,TA_PROBE_KEY_B,E2B_API_KEY"]);
+      "exec h2-probes.ts env has CLOUDFLARE_API_TOKEN,OPERATOR_KEYRING,E2B_API_KEY"]);
+    const { OPERATOR_KEYRING: _ring, ...ringless } = ENV;
     const keyless = world();
-    await expect(runMode(keyless, "h2", ["--yes"], { ...ENV, [H2_INPUTS.a]: "probe-key" }))
-      .rejects.toThrow(`${H2_INPUTS.b} is not set (the production environment's secrets)`);
+    await expect(runMode(keyless, "h2", ["--yes"], ringless))
+      .rejects.toThrow("OPERATOR_KEYRING is not set (the production environment's secrets)");
     expect(keyless.events).toEqual([]);
     const plan = world();
     await runMode(plan, "h2", ["--public"], PUBLIC);

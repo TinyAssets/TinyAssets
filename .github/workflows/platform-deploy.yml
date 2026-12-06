@@ -285,10 +285,6 @@ jobs:
       PLATFORM_CANARY_TOKEN: ${{ secrets.PLATFORM_CANARY_TOKEN }}
       PUSHOVER_USER_KEY: ${{ secrets.PUSHOVER_USER_KEY }}
       PUSHOVER_APP_TOKEN: ${{ secrets.PUSHOVER_APP_TOKEN }}
-      TA_PROBE_KEY: ${{ secrets.TA_PROBE_KEY }}
-      TA_PROBE_KEY_B: ${{ secrets.TA_PROBE_KEY_B }}
-      TA_PROBE_APP_TOKEN: ${{ secrets.TA_PROBE_APP_TOKEN }}
-      TA_PROBE_KEY_ID: ${{ secrets.TA_PROBE_KEY_ID }}
       OFFSITE_B2_READ_KEY_ID: ${{ secrets.OFFSITE_B2_READ_KEY_ID }}
       OFFSITE_B2_READ_KEY: ${{ secrets.OFFSITE_B2_READ_KEY }}
       OFFSITE_R2_WRITE_ACCESS_KEY_ID: ${{ secrets.OFFSITE_R2_WRITE_ACCESS_KEY_ID }}

@@ -73,6 +73,20 @@ const ENVIRONMENT_SECRETS: Record<string, string> = {
   AWS_DEVICEFARM_PROJECT_ARN: "app-store",
 };
 
+/**
+ * Secrets the platform retired: a person made each, and the platform now makes what it held
+ * itself, each run, so no workflow or action may name one again. Each entry says what replaced
+ * it.
+ */
+const RETIRED_SECRETS: Record<string, string> = {
+  TA_PROBE_KEY: "the canary's and H2's probe keys, minted each run through the operator " +
+    "channel (platform/deploy/probe-keys.ts; canary-key.md, h2-keys.md)",
+  TA_PROBE_KEY_B: "H2's second owner's key, minted each run likewise (h2-keys.md)",
+  TA_PROBE_KEY_ID: "the id of H2's first key, which the run makes itself (h2-keys.md)",
+  TA_PROBE_APP_TOKEN: "an owner's app token for H2's revoke probe, which revokes the key " +
+    "through the operator channel instead (canary.revoke, h2-keys.md)",
+};
+
 // The step shapes that take a pull request's own code into a run (GitHub's "Securely using
 // pull_request_target"): a checkout of its head, merge ref or repository, or `gh pr checkout`.
 // Fetching the head to read a diff (pr-scope-guard.yml, review.yml) runs nothing.
@@ -326,6 +340,16 @@ describe("production workflows", () => {
     expect(Object.keys(HARMLESS_SECRETS).filter((name) => !used.has(name)),
            "allowlisted secrets no workflow reads any more: delete them").toEqual([]);
     expect(Object.values(HARMLESS_SECRETS).every((why) => why.trim())).toBe(true);
+  });
+
+  it("no workflow or action names a retired secret", () => {
+    const texts: [string, string][] = [
+      ...workflowNames().map((file): [string, string] =>
+        [file, readFileSync(join(WORKFLOWS, file), "utf8")]),
+      ...actionTexts()];
+    expect(texts.flatMap(([file, text]) => Object.keys(RETIRED_SECRETS)
+      .filter((name) => new RegExp(`\\b${name}\\b`).test(text))
+      .map((name) => `${file} names ${name}: ${RETIRED_SECRETS[name]}`))).toEqual([]);
   });
 
   it("an environment's own secret is read only inside that environment", () => {

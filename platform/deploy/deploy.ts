@@ -215,7 +215,6 @@ import {
   WORKER_FACTS, WORKERS,
 } from "./facts.ts";
 import { type Before, handedHold, sideAt, TREE } from "./handed.ts";
-import { INPUTS as H2_INPUTS } from "./h2-probes.ts";
 import { FILTER_MAX, MINUTES, MINUTES_MAX, workerLogs } from "./logs.ts";
 import {
   BACK_INPUTS, backFrom, type Begin, copyBack, firstNightAfter, KEEP_DAYS, readableAt, recover,
@@ -3295,7 +3294,7 @@ function canaryExit(run: Run, args: readonly string[]): number | null {
                       { stdio: "inherit", cwd: REPO }).status;
 }
 
-/** H2's probes alone: they change nothing, and need a routed door and a probe owner. */
+/** H2's probes alone: they deploy nothing, and need a routed door and two canary owners. */
 const h2 = step(({ run }) => {
   run.io.exec(process.execPath, ["--experimental-strip-types",
                                  join(PLATFORM, "deploy", "h2-probes.ts")],
@@ -3909,10 +3908,9 @@ export const MODES: Readonly<Record<Mode, Row>> = Object.freeze({
     steps: { public: ROUTES_LATER.list, secrets: ROUTED.list },
     report: { unchanged: NOTHING, after: canary("--side", "doors") },
   },
-  // H2's probes read their own keys (`h2-probes.ts`), the revoke probe's two only if given.
+  // H2's probes mint and revoke their own keys through the operator channel (`h2-probes.ts`).
   h2: {
-    inputs: { public: [], secret: [H2_INPUTS.a, H2_INPUTS.b],
-              optional: [H2_INPUTS.token, H2_INPUTS.keyId] },
+    inputs: { public: ["CLOUDFLARE_API_TOKEN"], secret: [OPERATOR_KEYRING], optional: [] },
     deploys: false, applies: true, own: [],
     steps: { public: [], secrets: [h2] }, report: null,
   },

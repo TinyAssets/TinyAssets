@@ -26,7 +26,7 @@
  *   doors' hook; the off-account copy, a night of which must have passed inside two nights
  *   once it is configured (`offsite.ts` `watch`: an erased owner's hide there is owed within
  *   a week; it says so while unconfigured). Then the keyed checks, with a key of the canary
- *   owner's this run mints itself (`probeKey`): the handle set (one
+ *   owner's this run mints itself (`probe-keys.ts`): the handle set (one
  *   read-only `GET /api/tools/<name>` a name: each doors tool `405`, each old-only one and an
  *   unknown name `404`); a file written, read and removed in the owner's workspace; and the
  *   full run.
@@ -75,19 +75,16 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { REPO } from "../ci/paths.ts";
-import { newKey } from "../contract/src/api-key.ts";
 import { DISPATCH } from "../contract/src/canary.ts";
-import { closedToAll, type Control, CONTROL_KEY, servedOf } from "../contract/src/control.ts";
+import { closedToAll } from "../contract/src/control.ts";
 import { EGRESS_HOST } from "../contract/src/egress.ts";
 import { NAVIGATE } from "../contract/src/navigation.ts";
 import { OPERATOR_KEYRING } from "../contract/src/operator-message.ts";
 import { E2bAdmin } from "../sandbox/e2b/admin.ts";
 import { pinned } from "../sandbox/template/pair.ts";
 import { github, type Reach, TOKEN } from "./actions.ts";
-import { Cloudflare } from "./cloudflare.ts";
 import {
-  authorizeCheck, controlNamespace, egressRefusal, fetchFailure, firstPartyLink, heldHook,
-  keyring, upstreamFrom,
+  authorizeCheck, egressRefusal, fetchFailure, firstPartyLink, heldHook, upstreamFrom,
 } from "./deploy.ts";
 import identity from "../contract/identity.json" with { type: "json" };
 import {
@@ -95,7 +92,7 @@ import {
 } from "../contract/src/identity.ts";
 import { AUTHORIZE, DOORS, E2B_HOOK_URL } from "./facts.ts";
 import { watch } from "./offsite.ts";
-import { askOperator } from "./operator.ts";
+import { controlOf, mintProbeKey, platformOf } from "./probe-keys.ts";
 
 type Json = Record<string, unknown>;
 
@@ -155,7 +152,7 @@ export class Failure extends Error {
 
 /**
  * What the checks read: the deploy kit's Cloudflare token and operator ring, which read the
- * control record and mint its canary owner's key (`probeKey`); E2B's
+ * control record and mint its canary owner's key (`probe-keys.ts`); E2B's
  * key, the issuer and the client; and the job's own token, which reads the clock's runs and the
  * off-account copy's.
  */
@@ -493,48 +490,6 @@ async function offsiteCopy(world: World): Promise<Ending> {
   return watched.state === "waiting" ? { waits: watched.line } : watched.line;
 }
 
-/** The platform's Cloudflare account, which holds the control record and the operator queue. */
-async function platformOf(world: World): Promise<{ cloudflare: Cloudflare; account: string }> {
-  const token = world.env[INPUTS.cloudflare];
-  if (token === undefined || token === "") {
-    throw new Failure(7, `${INPUTS.cloudflare} is not set: the canary reads the control ` +
-                         "record and mints its key with it");
-  }
-  const cloudflare = new Cloudflare(token, bounded(world).fetch);
-  return { cloudflare, account: (await cloudflare.zone(ZONE)).account };
-}
-
-/**
- * The control record as every reader serves it (`servedOf`), or null: a text that is no record,
- * or none, holds no gate to read (each reader serves its own copy) and names no canary owner.
- */
-async function recordOf({ cloudflare, account }: Awaited<ReturnType<typeof platformOf>>):
-    Promise<Control | null> {
-  const namespace = await controlNamespace(cloudflare, account);
-  const held = namespace === undefined ? undefined
-    : await cloudflare.text(account, namespace, CONTROL_KEY);
-  return held === undefined ? null : servedOf(held, null)?.control ?? null;
-}
-
-/**
- * This run's key of the canary owner's, minted through the operator channel (`canary.key`):
- * made here, the doors given its id and its secret's hash alone, the secret kept in memory.
- */
-async function probeKey(world: World, { cloudflare, account }: Awaited<ReturnType<
-                          typeof platformOf>>, owner: string):
-    Promise<{ key: string; retired: number }> {
-  const minted = newKey();
-  const answer = await askOperator(cloudflare, account,
-                                   keyring(world.env[INPUTS.operator], INPUTS.operator),
-                                   "canary.key", owner,
-                                   { key_id: minted.keyId, hash: minted.hash }, world);
-  if ("refused" in answer) {
-    throw new Failure(7, `the doors refused the canary owner's key (${answer.refused.code}): ${
-      answer.refused.message}`);
-  }
-  return { key: minted.key, retired: Number((answer.result as Json)["retired"]) };
-}
-
 /**
  * The keyed checks: they wait while the control record admits no owner; otherwise this run's
  * key is minted first, and each runs with it.
@@ -543,8 +498,8 @@ async function keyedChecks(world: World, run: (checks: readonly Check[]) => Prom
                            full: boolean): Promise<Outcome[]> {
   const minted: { key?: string } = {};
   const keyed = await outcome(["the canary owner's key", () => failingAs(7, async () => {
-    const platform = await platformOf(world);
-    const control = await recordOf(platform);
+    const platform = await platformOf({ ...world, fetch: bounded(world).fetch });
+    const control = await controlOf(platform);
     if (control !== null && closedToAll(control)) {
       return { waits: "the handle set, the owner's files and the full run wait for a canary " +
                       "owner: the control record admits no owner" };
@@ -554,7 +509,7 @@ async function keyedChecks(world: World, run: (checks: readonly Check[]) => Prom
       throw new Failure(7, "the control record names no canary owner (its canary list) to " +
                            "mint a key for");
     }
-    const { key, retired } = await probeKey(world, platform, owner);
+    const { key, retired } = await mintProbeKey(platform, owner);
     minted.key = key;
     return `minted for …${owner.slice(-OWNER_SHOWN)}, the control record's first canary ` +
       `owner, through the operator channel, ${retired} an hour old retired`;

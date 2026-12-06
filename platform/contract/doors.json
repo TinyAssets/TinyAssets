@@ -891,6 +891,19 @@
       }
     },
     {
+      "door": "probeKeyRevoke", "class": "admission", "capability": null,
+      "args": {
+        "refused": "invalid policy request", "required": { "key_id": { "type": "string" } },
+        "optional": {}
+      },
+      "answer": {
+        "required": {
+          "key_id": { "type": "string" }, "revoked_at": { "type": "integer" }
+        },
+        "optional": {}
+      }
+    },
+    {
       "door": "devicePair", "class": "work", "capability": null,
       "args": {
         "refused": "invalid device request",

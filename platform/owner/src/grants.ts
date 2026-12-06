@@ -807,6 +807,24 @@ export const grantsDoors = Object.freeze({
     });
   },
   /**
+   * One of the platform's probe keys revoked now (`canary.revoke`, `doors/src/operator.ts`,
+   * which takes it only for a canary owner), as the owner's revoke revokes one, in one unit:
+   * H2's revoke probe. Only a key named `PROBE_KEY_NAME` is the platform's to revoke. Its
+   * answer is when the object revoked it, which a redelivery answers again.
+   */
+  probeKeyRevoke(o: GrantsDoorNeeds,
+                 { r }: Call<DoorRequests["probeKeyRevoke"], "reserved">):
+      { key_id: string; revoked_at: number } {
+    const key = keyId(r["key_id"]);
+    return o.storage.transactionSync(() => {
+      if (o.keys.row(key)?.name !== PROBE_KEY_NAME) {
+        throw new Refusal("not_found", "the platform holds no probe key of this id");
+      }
+      revokeClient(o, apiKeyOrigin(key).client);
+      return { key_id: key, revoked_at: o.keys.row(key)!.revoked_at! };
+    });
+  },
+  /**
    * The owner, in its session, forgets revoked clients to make room under its bound: a
    * widening, so it is the only act that lifts an MCP revoke, and even then a forgotten
    * MCP client comes back only from a sign-in after the revoke (`grants.ts`).
