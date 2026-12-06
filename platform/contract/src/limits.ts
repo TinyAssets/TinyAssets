@@ -125,6 +125,14 @@ export const SESSION_TTL_S = 28_800;
 export const SLOT_WAIT_MS = 10_000;
 
 /**
+ * The longest a run door (`converse`) waits for its run to settle before it answers the run
+ * as it stands, in ms: a call's own bound (a convention; the run itself has no deadline). The
+ * owner refuses a longer `wait_ms`, `doors.json` tells clients it (`guards/doors.test.ts`),
+ * and the platform canary's full run asks for it, its request bounded past it.
+ */
+export const RUN_WAIT_MS = 60_000;
+
+/**
  * The live API keys an owner holds at most: its owner-set clients' bound
  * (`GRANT_LIMITS.maxOwnerClients`, which a test holds equal); the doors refuse a key past
  * it before they reach the owner's object.

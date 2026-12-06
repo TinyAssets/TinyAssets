@@ -16,6 +16,7 @@ import raw from "../doors.json" with { type: "json" };
 import {
   type Args, argsSchema, doorProblems, doorRow, doorTable, requestFields, requestFor, toolTable,
 } from "../src/doors";
+import { RUN_WAIT_MS } from "../src/limits";
 
 /** What `act` threw: a refusal, or a test failure when it threw nothing. */
 function refusalOf(act: () => unknown): Error & { code?: string } {
@@ -258,6 +259,12 @@ describe("the door table", () => {
       expect(tool.input).toEqual(argsSchema(door.args));
       expect(tool.name).toBe(door.tool?.name);
     }
+  });
+
+  it("tells clients the run wait the owner holds a run door to", () => {
+    const fields = argsSchema(doorRow("agentSubmit").args)["properties"] as
+      Record<string, { description: string }>;
+    expect(fields["wait_ms"]!.description).toMatch(new RegExp(`at most ${RUN_WAIT_MS}$`));
   });
 
   it("classes each door as admission reads it", () => {

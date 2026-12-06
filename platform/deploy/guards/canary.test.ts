@@ -22,7 +22,7 @@ import { parseKey, secretHash } from "../../contract/src/api-key";
 import { DISPATCH, PAGER } from "../../contract/src/canary";
 import { CONTROL_KEY } from "../../contract/src/control";
 import { parseRing } from "../../contract/src/envelope";
-import { PROBE_KEY_S } from "../../contract/src/limits";
+import { PROBE_KEY_S, RUN_WAIT_MS } from "../../contract/src/limits";
 import {
   answerKey, answerOf, macHolds, type OperatorMessage, operatorMessage,
 } from "../../contract/src/operator-message";
@@ -92,7 +92,21 @@ interface Platform {
   /** Each operator message the canary sent, and each key the doors minted: its id's hash. */
   asked: OperatorMessage[];
   minted: Map<string, string>;
+  /** Each `converse`'s `wait_ms`, which the doors hold its answer for. */
+  waits: number[];
 }
+
+/**
+ * Each request signal's bound in ms, as `AbortSignal.timeout` makes it: so the fake doors
+ * abort a request whose bound falls within the wait it asked them to hold its answer for.
+ */
+const BOUNDS = new WeakMap<AbortSignal, number>();
+const timeout = AbortSignal.timeout.bind(AbortSignal);
+vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+  const signal = timeout(ms);
+  BOUNDS.set(signal, ms);
+  return signal;
+});
 
 const LAST_NIGHT = night("2026-11-14T05:40:00Z", "success");
 
@@ -101,7 +115,8 @@ function platform(change: Partial<Platform> = {}): Platform {
            oldBody: '{"error":"authentication_required"}',
            served: new Set(HANDLES.new.handles), record: null, runState: "succeeded",
            lastDispatch: "2026-11-14T08:50:00Z", nights: [LAST_NIGHT], nightsStatus: 200,
-           control: ADMITTING, answering: true, refusing: false, asked: [], minted: new Map(), ...change };
+           control: ADMITTING, answering: true, refusing: false, asked: [], minted: new Map(), waits: [],
+           ...change };
 }
 
 const CF_API = "https://api.cloudflare.com/client/v4";
@@ -269,6 +284,14 @@ function world(p: Platform, env: Record<string, string> = KEYED,
         return json({ entry: null });
       }
       if (name === "converse") {
+        // The run settles only as the wait it asks for ends: the doors hold the answer that
+        // long, and a request bounded within it is aborted as a live one is.
+        const held = typeof body?.["wait_ms"] === "number" ? body["wait_ms"] : 0;
+        p.waits.push(held);
+        const bound = init?.signal ? BOUNDS.get(init.signal) : undefined;
+        if (bound !== undefined && bound <= held) {
+          throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+        }
         return json({ run_id: "r1", engine: "pi", state: p.runState, code: null,
                       result: p.runState === "succeeded" ? "ok" : null, error: null });
       }
@@ -378,6 +401,14 @@ describe("the platform canary", () => {
     p.record = { ...failed, at: "2026-11-13T08:59:00Z" };
     expect(exitOf(await canary(w, AUTO))).toBe(0);
     expect(w.sent).toContain(`POST ${ORIGIN}/api/tools/converse`);
+  });
+
+  it("waits out a run that settles only as the contract's longest wait ends, its request " +
+     "bounded past the wait it asks the doors to hold it", async () => {
+    const p = platform();
+    const result = await canary(world(p), AUTO);
+    expect([p.waits, result.outcomes.at(-1)!.state, exitOf(result)])
+      .toEqual([[RUN_WAIT_MS], "passed", 0]);
   });
 
   it("fails a full run that does not succeed, and records it", async () => {
