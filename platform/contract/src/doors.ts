@@ -532,7 +532,7 @@ export interface Tool extends ToolInfo {
 /** The tools, in the order `tools/list` serves them, each a fresh copy. */
 export function toolTable(): readonly Tool[] {
   return doorTable().flatMap((row) => row.tool === undefined ? [] : [{
-    ...row.tool, description: spelled(row.tool.description), door: row.door,
+    ...JSON.parse(spelled(JSON.stringify(row.tool))) as ToolInfo, door: row.door,
     capability: row.capability,
     input: JSON.parse(spelled(JSON.stringify(argsSchema(row.args)))) as JsonSchema }]);
 }

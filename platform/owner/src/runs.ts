@@ -2899,15 +2899,19 @@ function movedOf(r: Readonly<Record<string, unknown>>): Moved {
   return { place, key: r["key"] === true };
 }
 
+/**
+ * A run door's wait: none when omitted, else at most `RUN_WAIT_MS`. A longer one is served at
+ * the bound, never refused: a client may list the tools from before the bound was lowered
+ * (Claude's and ChatGPT's connectors cache the list) and ask the old one.
+ */
 function waitOf(value: unknown): number {
   if (value === undefined) {
     return 0;
   }
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0
-      || value > RUN_WAIT_MS) {
-    throw new Refusal("invalid", `wait_ms is 0 to ${RUN_WAIT_MS}`);
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
+    throw new Refusal("invalid", "wait_ms is a whole number of ms, 0 or more");
   }
-  return value;
+  return Math.min(value, RUN_WAIT_MS);
 }
 
 const SEND_ID = /^[A-Za-z0-9_-]{1,128}$/;

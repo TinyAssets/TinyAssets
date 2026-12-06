@@ -136,8 +136,9 @@ export const SLOT_WAIT_MS = CLIENT_WAIT_MS / 6;
  * as it stands, in ms: half the shortest client wait (`CLIENT_WAIT_MS`), so a call that waits
  * its pool units and then its run still answers with a third of that wait to spare for the
  * doors' own path and the network (`contract/guards/doors.test.ts`). The run itself has no
- * deadline: a caller reads one still running with `run_status`. The owner refuses a longer
- * `wait_ms`, and the tool's description names it (`{RUN_WAIT_MS}` in `doors.json`).
+ * deadline: a caller reads one still running with `run_status`. The owner serves a longer
+ * `wait_ms` at this bound, and the tool's description names it (`{RUN_WAIT_MS}` in
+ * `doors.json`).
  */
 export const RUN_WAIT_MS = CLIENT_WAIT_MS / 2;
 

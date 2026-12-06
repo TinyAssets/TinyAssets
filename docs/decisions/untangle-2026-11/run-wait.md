@@ -39,14 +39,20 @@ Cap the wait, from one constant (the first option of the brief, the simpler and 
   A call that waits its pool units (`SLOT_WAIT_MS`) and then its run still answers with 20 s, a
   third of the client's wait, to spare for the doors' own path and the network. The guard
   `contract/guards/doors.test.ts` holds `SLOT_WAIT_MS + RUN_WAIT_MS <= CLIENT_WAIT_MS * 2 / 3`.
+- The owner serves a `wait_ms` past the bound at the bound (`min(wait_ms, RUN_WAIT_MS)`), and
+  still refuses a negative or fractional one. A refusal would break a call that worked: Claude's
+  and ChatGPT's connectors cache a server's tool list, so a client may still read "at most
+  60000" from before this change and ask for 60000. The bound stays the owner's own, and the
+  description still names it (`owner/test/runs-authority.test.ts` serves 60000 at the bound).
 - A tool's text in `doors.json` names a contract limit as `{NAME}`. `toolTable()` spells it
-  from `limits.ts`, so `converse`'s `wait_ms` says `at most {RUN_WAIT_MS}`, not a copied number.
-  `doorProblems` refuses a `{NAME}` that names no limit. The guard holds the served text to the
-  bound the owner refuses past.
+  from `limits.ts` across the whole tool (name, title, hints, description) and its arguments,
+  so `converse`'s `wait_ms` says `at most {RUN_WAIT_MS}`, not a copied number, and no `{NAME}`
+  is ever served as written. `doorProblems` refuses a `{NAME}` that names no limit, anywhere in
+  the row. The guard holds each served tool and its arguments to its row with each limit
+  filled, and the `wait_ms` text to the bound the owner serves.
 - `converse`'s description tells the caller what to do with a run not ended yet: "read one not
   ended yet with run_status, by its run_id".
-- The platform canary's full run asks for `RUN_WAIT_MS` (the owner now refuses its old 60 000)
-  and waits as many times as keep its 10 minutes in all (`10 * 60_000 / RUN_WAIT_MS`, 20).
+- The platform canary's full run asks for `RUN_WAIT_MS`, not its own 60 000, and waits as many times as keep its 10 minutes in all (`10 * 60_000 / RUN_WAIT_MS`, 20).
 
 ## Owed
 
@@ -58,8 +64,10 @@ Cap the wait, from one constant (the first option of the brief, the simpler and 
   `REQUEST_MS` plus its `wait_ms`.
 - [ ] The other limits `doors.json` copies as numbers: "at most 50000 characters" four times
   (`contract/src/encoded.ts` `RESULT_CHARS`), `file_read`'s 65536 and 4194304 and the writes'
-  "4 MiB" (the owner's file bounds). Each to be named `{NAME}` from a contract limit, moving the
-  owner's into `limits.ts`: `untangle/door-text-limits`.
+  "4 MiB" (the owner's file bounds), and `head_chars`' "(512 when omitted)" twice
+  (`inbox_digest` and `board_digest`, the owner's `HEAD_CHARS`, `owner/src/pages.ts`). Each to
+  be named `{NAME}` from a contract limit, moving the owner's into `limits.ts`:
+  `untangle/door-text-limits`.
 
 Left, with its reason: `code` (code mode) holds no wait of its own. Its script runs while its
 caller waits and is stopped once the caller leaves (`owner/src/codemode.ts`), and its tool says

@@ -16,6 +16,7 @@ import raw from "../doors.json" with { type: "json" };
 import {
   type Args, argsSchema, doorProblems, doorRow, doorTable, requestFields, requestFor, toolTable,
 } from "../src/doors";
+import * as LIMITS from "../src/limits";
 import { CLIENT_WAIT_MS, RUN_WAIT_MS, SLOT_WAIT_MS } from "../src/limits";
 
 /** What `act` threw: a refusal, or a test failure when it threw nothing. */
@@ -252,15 +253,18 @@ describe("the door table", () => {
       .toHaveProperty("expected_etag", null);
   });
 
-  it("serves each tool its door's capability and arguments", () => {
-    // Each field's type and the schema's shape are its door's; its words may spell a limit.
-    const shape = (schema: unknown) => JSON.parse(JSON.stringify(schema),
-      (key, value: unknown) => key === "description" ? undefined : value) as unknown;
-    for (const tool of toolTable()) {
-      const door = doorRow(tool.door);
-      expect(tool.capability).toBe(door.capability);
-      expect(shape(tool.input)).toEqual(shape(argsSchema(door.args)));
-      expect(tool.name).toBe(door.tool?.name);
+  it("serves each tool its door's tool, capability and arguments, each limit it names filled",
+     () => {
+    // The row as written, each `{NAME}` in it the contract limit of that name.
+    const filled = (value: unknown): unknown => JSON.parse(JSON.stringify(value).replace(
+      /\{([A-Z][A-Z0-9_]*)\}/g, (_, name: string) => String(
+        (LIMITS as Readonly<Record<string, unknown>>)[name])));
+    for (const { door: name, capability, input, ...tool } of toolTable()) {
+      const door = doorRow(name);
+      expect(capability).toBe(door.capability);
+      expect(input).toEqual(filled(argsSchema(door.args)));
+      expect(tool).toEqual(filled(door.tool));
+      expect(JSON.stringify({ input, tool })).not.toMatch(/\{[A-Z][A-Z0-9_]*\}/);
     }
   });
 

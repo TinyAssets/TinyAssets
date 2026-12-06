@@ -5,6 +5,7 @@
  * numbers' hand-off, and cases no other test holds. The rest of the runs' tests are
  * `runs.test.ts`.
  */
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -15,7 +16,7 @@ import {
 } from "../../contract/src/socket-shape";
 import { AGENT_DISABLED, AGENT_FILES, agentPath } from "../../contract/src/agent-definition";
 import { AGENT_CHANGED } from "../src/launch";
-import { INLINE_BYTES } from "../../contract/src/limits";
+import { INLINE_BYTES, RUN_WAIT_MS } from "../../contract/src/limits";
 import { SAID_BESIDE } from "../src/notices";
 import { SIGNIN_REQUIRED } from "../../contract/src/sandbox";
 import { NO_CONVERSATION, RUN_ENDED, RUNS_KEPT } from "../src/runs";
@@ -35,7 +36,7 @@ import {
   syncOf,
 } from "./runs-support";
 import { OPEN, writeControl } from "../../ci/fixtures";
-import { secretOf } from "../../ci/workerd";
+import { secretOf, until } from "../../ci/workerd";
 import { drainDue, failure, gateFor, laneAt, spaceOf, storesOn } from "./support";
 
 afterEach(() => {
@@ -901,6 +902,28 @@ describe("a run door's wait", () => {
     await r.stub.runEvents(runnerBinding(r, start), { frames: [], end: { exit_code: 0 } });
     expect(await asked).toMatchObject({ run_id: start.run, state: "succeeded" });
     expect(Date.now() - began).toBeLessThan(15_000);
+  });
+
+  it("serves a wait past its bound at the bound, as a client's older tool list asks it",
+     async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", SIGNED_IN);
+    // The wait passes on the fake clock, advanced inside the object (workerd resolves a timer
+    // it set only in its own context).
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    let answered = false;
+    const asked = r.stub.agentSubmit(r.bind(), {
+      message: "go", client_send_id: "w-2", wait_ms: 2 * RUN_WAIT_MS });
+    void asked.finally(() => {
+      answered = true;
+    });
+    await until(async () => await runInDurableObject(r.stub, () => vi.getTimerCount()) > 0,
+                "the run's wait");
+    await runInDurableObject(r.stub, () => vi.advanceTimersByTimeAsync(RUN_WAIT_MS - 1));
+    expect(answered).toBe(false);
+    await runInDurableObject(r.stub, () => vi.advanceTimersByTimeAsync(1));
+    await until(() => answered, "the answer at the bound");
+    expect(["waiting", "queued", "running"]).toContain((await asked).state);
   });
 });
 
