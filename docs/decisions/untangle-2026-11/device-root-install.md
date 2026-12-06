@@ -620,6 +620,9 @@ verified updates are the next PR), keyless since 2026-12-06 ("§13, keyless"):**
   - the certificate's one SAN is
     `https://github.com/TinyAssets/TinyAssets/.github/workflows/platform-desktop-release.yml@refs/heads/main`,
     matched whole;
+  - its Build Config URI (`…57264.1.18`, the run's top-level `workflow_ref`) is that same
+    URL, so a certificate for this workflow called by another as a reusable one is refused on
+    the device, not only by the guard that holds `on` to `workflow_dispatch`;
   - its issuer (`…57264.1.8`) is `https://token.actions.githubusercontent.com`;
   - its source repository ref (`.1.14`) is `refs/heads/main`, its source repository id
     (`.1.15`) this repository's, `1208233481` (no renamed or reused name carries it), its
@@ -682,8 +685,10 @@ verified updates are the next PR), keyless since 2026-12-06 ("§13, keyless"):**
   and Rekor, under keys of the trial's own, its trusted root built into the trial's installer;
   `test/made-release.ts` runs the workflow's own scripts): a release one of whose files changed
   after its attestation installs nothing; an installer sent past its size installs nothing;
-  release 1 attested by another workflow, on another branch, in another repository (by id) or
-  by another issuer installs nothing, and the workflow's verifying step refuses it; nor with
+  release 1 attested by another workflow, on another branch, in another repository (by id),
+  by another issuer, on a self-hosted runner, for a `push`, with another workflow calling
+  this one, or building another ref than its SAN's, installs nothing, each certificate field
+  held on its own, and the workflow's verifying step refuses it; nor with
   its `release.json` changed after its attestation, or its attestation past 64 KiB; release 1
   as attested passes the verifying step and installs under a `sudo -E` environment
   (`NODE_OPTIONS`, `TAR_OPTIONS`, `XZ_DEFAULTS`, the user's `TMPDIR`) with none of it running;
@@ -707,7 +712,10 @@ public-good instance, which a public repository gets on every current plan with 
     `https://github.com`, and the OIDs above, with `.1.23`, Deployment Environment, the newest
     [K4]. A real public-good certificate (npm's provenance for `@sigstore/verify@4.1.3`, built
     by sigstore-js's release workflow) shows each v2 extension's value as a DER UTF8String and
-    no `.1.23`, its job naming no environment.
+    no `.1.23`, its job naming no environment. Its `.1.18` is
+    `https://github.com/sigstore/sigstore-js/.github/workflows/release.yml@refs/heads/main`, the
+    same as its SAN, as Fulcio's `build-config-uri: "{{ .url }}/{{ .workflow_ref }}"` gives it
+    for a workflow no other calls.
   - `@sigstore/verify` 4.1.3's source [K5]: `new Verifier(toTrustMaterial(root), thresholds)`
     and `verify(toSignedEntity(bundle), policy)` fetch nothing; a policy's SAN is matched as a
     regular expression (so ours is anchored and escaped), and each OID's value as the
@@ -743,7 +751,7 @@ public-good instance, which a public repository gets on every current plan with 
   the helper's included, and the updater verifies by `verify.ts` as the installer does.
 - [ ] `live:` the first release (research point 11). From its attestation's certificate,
   confirm the SAN (a workflow that is not reusable: `job_workflow_ref` names the workflow
-  itself) and `.1.14`, `.1.15`, `.1.11` and `.1.20` match `RELEASE_SIGNER`, and whether
+  itself) and `.1.14`, `.1.15`, `.1.18`, `.1.11` and `.1.20` match `RELEASE_SIGNER`, and whether
   `.1.23` is set: only if it is, pin it to `production` in `RELEASE_SIGNER`, which until then
   must not require it. Record the bundle's log form (Rekor v1 with its signed entry timestamp,
   or v2 with a timestamp authority's) and that the `verify` job accepted it. A skip is not a

@@ -13,8 +13,10 @@
  * - its certificate chains to Fulcio, carries a CT log's timestamp, and was valid when Rekor
  *   logged it, and its signature verifies (`@sigstore/verify`);
  * - its certificate names this repository's release workflow on `main` (`RELEASE_SIGNER`): the
- *   workflow's path and ref (its SAN), GitHub's token issuer, the repository's numeric id (so
- *   no renamed or reused name passes), a GitHub-hosted runner, and a `workflow_dispatch` run;
+ *   workflow's path and ref (its SAN), the same workflow as the run's top-level one (so no other
+ *   workflow calling it passes), `main` as the ref built, GitHub's token issuer, the
+ *   repository's numeric id (so no renamed or reused name passes), a GitHub-hosted runner, and
+ *   a `workflow_dispatch` run;
  * - the in-toto statement it signs names `release.json` with these exact bytes' SHA-256.
  * Nothing is fetched to verify it: no Rekor, no TUF, no GitHub API. What is trusted beyond
  * GitHub is Sigstore's Fulcio, to issue certificates only to the identity a token proves, and
@@ -40,12 +42,21 @@ import {
 /** The workflow that builds and attests every release, by its path in the repository. */
 export const RELEASE_WORKFLOW = ".github/workflows/platform-desktop-release.yml";
 
-/** Who a release's attestation must name, as a GitHub Actions job's certificate says it. */
+/**
+ * Who a release's attestation must name, field by field as a GitHub Actions job's certificate
+ * carries it: each held on its own, so none stands in for another.
+ */
 export interface ReleaseSigner {
-  /** The workflow's path in the repository: with `ref`, the certificate's one SAN. */
-  readonly workflow: string;
+  /**
+   * The certificate's one SAN: the job's own workflow at its ref (`job_workflow_ref`), which
+   * another workflow calling this one would not change.
+   */
+  readonly san: string;
+  /** Its Build Config URI: the run's top-level workflow at its ref (`workflow_ref`). */
+  readonly config: string;
   /** The OIDC issuer whose token Fulcio checked. */
   readonly issuer: string;
+  /** The ref the run built (`ref`). */
   readonly ref: string;
   /** The repository's numeric id, which no rename or reuse of its name carries. */
   readonly repositoryId: string;
@@ -54,20 +65,25 @@ export interface ReleaseSigner {
   readonly trigger: string;
 }
 
-/** The release workflow, dispatched on `main`, on a GitHub-hosted runner. */
+/** The branch every release is built from. */
+const MAIN = "refs/heads/main";
+
+/** The release workflow's URL on `main`, as Fulcio writes a workflow at a ref. */
+const RELEASE_URL = `${REPOSITORY}/${RELEASE_WORKFLOW}@${MAIN}`;
+
+/**
+ * The release workflow, dispatched on `main` as the top-level workflow, building `main`, on a
+ * GitHub-hosted runner.
+ */
 export const RELEASE_SIGNER: ReleaseSigner = Object.freeze({
-  workflow: RELEASE_WORKFLOW,
+  san: RELEASE_URL,
+  config: RELEASE_URL,
   issuer: "https://token.actions.githubusercontent.com",
-  ref: "refs/heads/main",
+  ref: MAIN,
   repositoryId: "1208233481",
   runner: "github-hosted",
   trigger: "workflow_dispatch",
 });
-
-/** A signer's certificate SAN: its workflow's URL at its ref, as Fulcio writes it. */
-export function signerName(signer: ReleaseSigner): string {
-  return `${REPOSITORY}/${signer.workflow}@${signer.ref}`;
-}
 
 /**
  * Fulcio's certificate extensions a signer is held to, by the signer's field: each OID
@@ -77,6 +93,7 @@ export const SIGNER_OIDS = Object.freeze({
   runner: "1.3.6.1.4.1.57264.1.11",
   ref: "1.3.6.1.4.1.57264.1.14",
   repositoryId: "1.3.6.1.4.1.57264.1.15",
+  config: "1.3.6.1.4.1.57264.1.18",
   trigger: "1.3.6.1.4.1.57264.1.20",
 } satisfies Partial<Record<keyof ReleaseSigner, string>>);
 
@@ -118,7 +135,7 @@ export function verifiedRelease(json: Uint8Array, bundle: Uint8Array,
       toTrustMaterial(TrustedRoot.fromJSON(JSON.parse(trustedRoot))),
       { tlogThreshold: 1, ctlogThreshold: 1, timestampThreshold: 1 });
     verifier.verify(toSignedEntity(parsed), {
-      subjectAlternativeName: exactly(signerName(RELEASE_SIGNER)),
+      subjectAlternativeName: exactly(RELEASE_SIGNER.san),
       extensions: { issuer: RELEASE_SIGNER.issuer },
       oids: Object.entries(SIGNER_OIDS).map(([field, oid]) => ({
         oid: { id: oid.split(".").map(Number) },

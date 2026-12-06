@@ -23,7 +23,7 @@ import {
 import { nodeTarballs } from "../install/runtime.ts";
 import { installSystem, SYSTEMS } from "../install/system.ts";
 import {
-  fetchRelease, RELEASE_SIGNER, type ReleaseSigner, verifiedRelease,
+  fetchRelease, RELEASE_SIGNER, RELEASE_WORKFLOW, type ReleaseSigner, verifiedRelease,
 } from "../install/verify.ts";
 import { standIn, type StandIn } from "../test/sigstore.ts";
 
@@ -104,8 +104,12 @@ describe("a release's manifest", () => {
 
   it("is refused when its attestation names any signer but the release workflow on main",
      async () => {
+    const at = (workflow: string, ref = "refs/heads/main") =>
+      `https://github.com/TinyAssets/TinyAssets/.github/workflows/${workflow}@${ref}`;
     const others: Partial<ReleaseSigner>[] = [
-      { workflow: ".github/workflows/tests.yml" }, { ref: "refs/heads/feature" },
+      { san: at("tests.yml"), config: at("tests.yml") },
+      { config: at("tests.yml") },
+      { ref: "refs/heads/feature" },
       { repositoryId: "1" }, { issuer: "https://issuer.example" }, { runner: "self-hosted" },
       { trigger: "push" }];
     expect(new Set(others.flatMap(Object.keys)))
@@ -119,8 +123,12 @@ describe("a release's manifest", () => {
 
   it("names, as its signer, the workflow that attests a release", () => {
     const text = readFileSync(join(import.meta.dirname, "..", "..", "..",
-                                   RELEASE_SIGNER.workflow), "utf8");
+                                   RELEASE_WORKFLOW), "utf8");
     expect(text).toMatch(/^\s+uses: actions\/attest@[0-9a-f]{40}/m);
+    // As the top-level workflow too: no other workflow calls it.
+    expect(RELEASE_SIGNER.san).toBe(
+      `https://github.com/TinyAssets/TinyAssets/${RELEASE_WORKFLOW}@refs/heads/main`);
+    expect(RELEASE_SIGNER.config).toBe(RELEASE_SIGNER.san);
   });
 
   it("is refused when any field is not of its shape", () => {

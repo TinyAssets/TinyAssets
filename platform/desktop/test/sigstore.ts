@@ -24,7 +24,7 @@ import { pathToFileURL } from "node:url";
 import { initializeCA, initializeCTLog, initializeTLog } from "@sigstore/mock";
 
 import { RELEASE_BUNDLE } from "../install/release.ts";
-import { RELEASE_SIGNER, type ReleaseSigner, SIGNER_OIDS, signerName } from "../install/verify.ts";
+import { RELEASE_SIGNER, type ReleaseSigner, SIGNER_OIDS } from "../install/verify.ts";
 
 interface KeyPair {
   readonly publicKey: KeyObject;
@@ -120,7 +120,7 @@ export async function standIn(keys: Keys = { ca: p256(), ct: p256(), tlog: p256(
       const ephemeral = p256();
       const certificate = Buffer.from(await ca.issueCertificate({
         publicKey: new Uint8Array(der(ephemeral.publicKey)),
-        subjectAltName: signerName(signer),
+        subjectAltName: signer.san,
         extensions: [
           { oid: FULCIO_ISSUER_V1, value: signer.issuer, legacy: true },
           { oid: FULCIO_ISSUER, value: signer.issuer },

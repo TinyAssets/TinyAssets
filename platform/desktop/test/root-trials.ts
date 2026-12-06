@@ -43,7 +43,9 @@ import { helperSocket } from "../helper/paths.ts";
 import { asBuildAccount, BUILD_USER, buildAccount, install } from "../install/install.ts";
 import { SYSTEM_PATH } from "../install/env.ts";
 import { PROVEN, proveInstall } from "../install/proof.ts";
-import { RELEASE_BUNDLE, RELEASE_BUNDLE_MAX, RELEASE_JSON } from "../install/release.ts";
+import {
+  RELEASE_BUNDLE, RELEASE_BUNDLE_MAX, RELEASE_JSON, REPOSITORY,
+} from "../install/release.ts";
 import { NODE_RELEASE, nodeSystem, nodeTarball, nodeTarballs } from "../install/runtime.ts";
 import { type Account, installSystem } from "../install/system.ts";
 import type { ReleaseSigner } from "../install/verify.ts";
@@ -505,7 +507,8 @@ function said(trial: string, ok: boolean, ran: unknown): void {
 //   the file size limit alone, as with a curl older than 8.4.0, stops it within a block past
 //   its size.
 // - Release 1, attested by another workflow, on another branch, in another repository (by its
-//   id) or by another issuer, installs nothing; nor does it with its `release.json` changed
+//   id), by another issuer, on a self-hosted runner, for a `push`, with this workflow called by
+//   another, or building another ref than its SAN's, installs nothing; nor does it with its `release.json` changed
 //   after it was attested, or its attestation past its most. The release workflow's own
 //   verifying step refuses the first as the installer does, and passes the release as made.
 // - Release 1, attested by the release workflow, installs; release 2 installs over it; then
@@ -649,11 +652,21 @@ writeFileSync(${JSON.stringify(ran.node)}, "ran as root");
       attestedBy(PLATFORM, SIGSTORE, other, TOOL_ENV, signer);
       copied(join(other, RELEASE_BUNDLE), join(r1, RELEASE_BUNDLE));
     };
+    /** A workflow of the repository's, at `ref`, as a certificate names it. */
+    const at = (workflow: string, ref = "refs/heads/main") =>
+      `${REPOSITORY}/.github/workflows/${workflow}@${ref}`;
+    const feature = "refs/heads/feature";
     const others: Record<string, Partial<ReleaseSigner>> = {
-      workflow: { workflow: ".github/workflows/tests.yml" },
-      branch: { ref: "refs/heads/feature" },
+      workflow: { san: at("tests.yml"), config: at("tests.yml") },
+      branch: { san: at("platform-desktop-release.yml", feature),
+                config: at("platform-desktop-release.yml", feature), ref: feature },
+      // This workflow, at `main`, called by another, or building another ref.
+      caller: { config: at("tests.yml") },
+      source: { ref: feature },
       repository: { repositoryId: "1" },
       issuer: { issuer: "https://issuer.example" },
+      runner: { runner: "self-hosted" },
+      trigger: { trigger: "push" },
     };
     const byOthers: Record<string, unknown> = {};
     for (const [what, signer] of Object.entries(others)) {
@@ -666,8 +679,9 @@ writeFileSync(${JSON.stringify(ran.node)}, "ran as root");
     const gate = verifyRefused({ platform: PLATFORM, keys: SIGSTORE, version: 1, out: r1,
                                  env: TOOL_ENV });
     writeFileSync(join(r1, RELEASE_BUNDLE), attestation);
-    said("a release attested by another workflow, branch, repository or issuer installs " +
-         "nothing, and the release workflow's own verifying step refuses it",
+    said("a release attested by another workflow, branch, repository, issuer, runner, " +
+         "trigger, calling workflow or ref built installs nothing, and the release " +
+         "workflow's own verifying step refuses it",
          Object.values(byOthers).every((each) => each === true)
          && /is not attested by .* so this release is not published/.test(gate ?? ""),
          { byOthers, gate });
