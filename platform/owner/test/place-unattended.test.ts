@@ -148,16 +148,23 @@ describe("a run handed to the owner's own AI app's agent", () => {
     const [hello] = (await r.stub.mailboxRead(muse.client, { limit: 10 })).messages;
     expect(hello!.body).toBe("still there?");
     expect(await unattended()).toMatchObject({ place: `main:${muse.agent}` });
-    // Replies to its withdrawn hand-offs are no misses: it stays a place.
+    // Replies to its withdrawn hand-offs, a minute after its read, are no misses: it stays a
+    // place, and their rows keep no failure's reason.
     const withdrawn = await r.sql("SELECT m.message_id, m.room_id FROM ledger_messages m JOIN " +
       "ledger_recipients r ON r.message_id = m.message_id WHERE r.failed_reason = ?",
                                   DUE_PASSED) as { message_id: string; room_id: string }[];
     expect(withdrawn).toHaveLength(HANDOFF_MISSES);
+    await r.sql("UPDATE ledger_recipients SET changed_at = changed_at - 60, " +
+                "read_at = read_at - 60");
     for (const [n, mail] of withdrawn.entries()) {
       await r.stub.roomPost(muse.client, { room_id: mail.room_id, client_message_id: `late-${n}`,
                                            body: "late", parent_id: mail.message_id });
     }
     expect(await unattended()).toMatchObject({ place: `main:${muse.agent}` });
+    expect(await r.sql("SELECT DISTINCT state, failed_reason FROM ledger_recipients WHERE " +
+                       `message_id IN (${withdrawn.map(() => "?").join(", ")})`,
+                       ...withdrawn.map((mail) => mail.message_id)))
+      .toEqual([{ state: "replied", failed_reason: null }]);
   });
 
   it("is settled at once by the owner's Stop, its unread hand-off withdrawn", async () => {

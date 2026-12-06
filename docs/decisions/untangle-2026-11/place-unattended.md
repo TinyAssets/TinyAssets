@@ -76,7 +76,8 @@ one still unread by then is offered on, whatever the reason.
    stays where it is.
    **An agent that leaves hand-offs unread is skipped** (the founder, 2026-12-01): one with
    `HANDOFF_MISSES` (3) hand-offs withdrawn unread since it last read any mail
-   (`ledger.ts` `misses`: withdrawals newer than its newest read, by time) is no place until
+   (`ledger.ts` `misses`: withdrawals newer than its newest read, by time; a reply to one
+   answers it and clears its `failed_reason`) is no place until
    it reads its mail again; a `held_cap` row, mail its own wake cap held back, is unread too,
    so a capped agent's hand-off is withdrawn at its due, and a Stop withdraws it, so a vendor that cannot reach the door adds the window to at most three runs.
    What makes a vendor's own agent a place rings a run held for one (migration 43's
