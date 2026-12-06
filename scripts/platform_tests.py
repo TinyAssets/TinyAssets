@@ -1,6 +1,6 @@
 """What a platform test file holds, counted as text: its cases, its expectations, its skips.
 
-The tamper check (``test_hygiene_gate.py``) runs inside ``pull_request_target`` and
+The tamper check (``test_hygiene_gate.py``) runs from the base commit in the scope guard and
 executes nothing from the pull request, so it cannot load a TypeScript file. It reads
 the text instead. Comments, string and template contents and regular-expression
 literals are blanked first, so a word in a test's title or a comment is never counted;
