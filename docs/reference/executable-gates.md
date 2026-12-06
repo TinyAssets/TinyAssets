@@ -12,7 +12,7 @@ names runs `guards/cutover.test.ts`.
 To land, a review as `REVIEW.md` says; auto-merge, armed at open, queues
 it. A verdict carries across only the same change. Two counted queue failures on one head
 disarm auto-merge (`queue-handoff`): fix the head or drop the label.
-Rerunning a `pull_request_target` run (scope guard) replays its old body:
+Rerunning a scope guard run replays its old body:
 edit the body instead.
 
 | Gate | Entry point |
