@@ -44,7 +44,8 @@ the result with `run_status`.
 
 ## When it cannot run
 A scheduled run needs a place and a plan that may run unattended. If its run waits for one
-(`place_waiting`), your owner's notices say what it waits for: tell them which plan to
-connect, or that they can let a key run it when no plan can. If `run_graph` is
+(`place_waiting`, or `key_offered` when a key they connected could run it), your owner's
+notices say what it waits for: tell them which plan to connect, or that they can let a key
+run it when no plan can. If `run_graph` is
 refused for your grant, tell your owner the exact schedule to make for you, and confirm it
 once it exists.
