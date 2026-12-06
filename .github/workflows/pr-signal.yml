@@ -1,0 +1,51 @@
+name: pr-signal
+
+# A pull request changed, or a review of it did: name the PR, so the decisions that
+# run after this one (review.yml, auto-enroll-merge.yml, queue-handoff.yml) act on it.
+# Nothing else.
+#
+# `pull_request` and `pull_request_review` run the PR's OWN copy of this file (GITHUB_REF
+# is the PR's merge ref), so it gets no permissions and decides nothing. Each decision
+# runs on `workflow_run`, the default branch's copy (GitHub Security Lab, "Preventing
+# pwn requests"), and checks the named PR against the signal run's own branch
+# (.github/actions/pr-signal). A PR that edits this file can only name a different PR,
+# which a decision then refuses, signal a change that did not happen, which a decision
+# reads from GitHub's data alone, or send no signal: a new head then has no `review`
+# check and cannot merge, and the merge group decides `review` afresh in any case.
+#
+# The run's name is the event's action. A decision starts only for the actions it takes
+# (`github.event.workflow_run.display_title`), so it spends no runner on the others.
+# `pull_request_target` would run main's copy without the hop, but since 2026-12-02 GitHub
+# starts it in a public repository only when an Actions setting allows it
+# (docs/decisions/untangle-2026-11/actions-target.md).
+
+run-name: ${{ github.event.action }}
+
+on:
+  pull_request:
+    # Every action some decision takes, and no other (platform/ci/guards/pr-signal.test.ts).
+    types: [opened, reopened, synchronize, edited, ready_for_review, labeled, unlabeled,
+            dequeued]
+  pull_request_review:
+    types: [submitted, edited, dismissed]
+
+permissions: {}
+
+jobs:
+  signal:
+    name: signal
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Name the PR
+        env:
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          mkdir -p signal
+          printf '%s\n' "$PR" > signal/pr
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pr-signal
+          path: signal/
+          retention-days: 1
+          if-no-files-found: error

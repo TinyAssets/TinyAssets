@@ -22,26 +22,24 @@ name: review
 # check is therefore created only by the review GitHub App (`vars.REVIEW_APP_ID`),
 # whose private key is a secret of the `review` environment, deployable from `main`
 # alone; the ruleset pins the `review` context to that App as its expected source,
-# which GitHub enforces. pull_request_target and workflow_run both run on the
-# default branch, so they reach the environment; no PR's own workflow can. Every run
-# names its PR (`external_id`), since a check run lives on a commit two PRs may share.
+# which GitHub enforces. A workflow_run run is the default branch's, so it reaches the
+# environment; no PR's own workflow can. Every run names its PR (`external_id`), since
+# a check run lives on a commit two PRs may share.
 #
-# Triggers, all the default branch's copy of this file:
-#   * pull_request_target on a new head, or an edit (a retarget among them);
-#   * workflow_run of review-signal.yml (a review; that file has no permissions,
-#     because pull_request_review runs the PR's own copy), checked against the
-#     signal run's own branch so one PR's copy cannot decide another PR;
-#   * workflow_run of review-queue.yml (a merge group; same reason): the group's
-#     `review` is its PR decided afresh at its head, posted on the group.
+# Triggers, both workflow_run, so the default branch's copy of this file:
+#   * pr-signal.yml (a new head, an edit, a retarget among them, or a review; that file
+#     has no permissions, because pull_request runs the PR's own copy), checked
+#     against the signal run's own branch so one PR's copy cannot decide another PR
+#     (.github/actions/pr-signal);
+#   * review-queue.yml (a merge group; same reason): the group's `review` is its PR
+#     decided afresh at its head, posted on the group.
 # Nothing here checks out or executes the PR's code: the checkout is the default
 # branch, and the PR's commits are only read as git objects for `carries` and
 # their ancestry.
 
 on:
-  pull_request_target:
-    types: [opened, reopened, synchronize, edited]
   workflow_run:
-    workflows: [review-signal, "review (merge queue)"]
+    workflows: [pr-signal, "review (merge queue)"]
     types: [completed]
 
 permissions:
@@ -54,10 +52,12 @@ jobs:
   resolve:
     name: resolve the PR
     if: >-
-      github.event_name == 'pull_request_target' ||
-      (github.event.workflow_run.conclusion == 'success' &&
-       (github.event.workflow_run.event == 'pull_request_review' ||
-        github.event.workflow_run.event == 'merge_group'))
+      github.event.workflow_run.conclusion == 'success' &&
+      (github.event.workflow_run.event == 'merge_group' ||
+       github.event.workflow_run.event == 'pull_request_review' ||
+       (github.event.workflow_run.event == 'pull_request' &&
+        contains(fromJSON('["opened", "reopened", "synchronize", "edited"]'),
+                 github.event.workflow_run.display_title)))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -68,36 +68,25 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Read which PR was reviewed
-        if: github.event.workflow_run.event == 'pull_request_review'
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: review-signal
-          path: ${{ runner.temp }}/signal
-          run-id: ${{ github.event.workflow_run.id }}
-          github-token: ${{ github.token }}
+      - name: The PR a signal names, verified
+        id: signal
+        if: github.event.workflow_run.event != 'merge_group'
+        uses: ./.github/actions/pr-signal
 
-      - name: The PR, from the event or a verified signal
+      - name: The PR, from a verified signal or the merge group
         id: pr
         env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          EVENT_PR: ${{ github.event.pull_request.number }}
+          SIGNAL_PR: ${{ steps.signal.outputs.pr }}
           RUN_EVENT: ${{ github.event.workflow_run.event }}
-          RUN_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
           RUN_BRANCH: ${{ github.event.workflow_run.head_branch }}
         shell: bash
         run: |
           set -euo pipefail
-          if [ -n "${EVENT_PR:-}" ]; then
-            PR="$EVENT_PR"; KIND="pr"
-          elif [ "$RUN_EVENT" = merge_group ]; then
+          if [ "$RUN_EVENT" = merge_group ]; then
             PR="$(python -c 'import sys; from scripts.review_checks import queued_pr; print(queued_pr(sys.argv[1]) or "")' "$RUN_BRANCH")"
             KIND="queue"
           else
-            PR="$(python scripts/review_checks.py --signal-pr \
-              --signal-file "$RUNNER_TEMP/signal/pr" --repo "$REPO" \
-              --run-repo "$RUN_REPO" --run-branch "$RUN_BRANCH")"
+            PR="$SIGNAL_PR"
             KIND="pr"
           fi
           if ! [[ "$PR" =~ ^[1-9][0-9]{0,8}$ ]]; then

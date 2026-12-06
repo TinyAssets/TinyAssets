@@ -46,8 +46,8 @@ jobs:
           # read from the release's actionlint_<version>_checksums.txt
           # and independently verified by downloading + sha256sum-ing
           # the tarball. 1.7.8 is the first release that knows the
-          # pull_request_target `enqueued` and `dequeued` types
-          # (queue-handoff.yml fires on `dequeued`).
+          # pull request `enqueued` and `dequeued` types
+          # (pr-signal.yml listens for `dequeued`).
           ACTIONLINT_VERSION="1.7.12"
           ACTIONLINT_SHA256="8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
           curl -fsSL -o /tmp/actionlint.tgz \

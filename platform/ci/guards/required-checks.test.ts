@@ -31,8 +31,7 @@ import { REPO } from "../paths";
 import { type Data, workflow, workflowNames } from "../workflows";
 
 const RULESET = join(REPO, "docs", "ops", "merge-queue-ruleset.json");
-const PULL_REQUEST = ["pull_request", "pull_request_target"];
-const REPORTING = ["merge_group", ...PULL_REQUEST];
+const REPORTING = ["merge_group", "pull_request"];
 /** GitHub Actions' App id: the `integration_id` of a job's check run. */
 const ACTIONS = 15368;
 /** The watchdog GitHub gives a job that sets none, in minutes. */
@@ -125,7 +124,7 @@ function requiredCheckProblems(required: Check[], workflows: Record<string, Data
     const { file, starts } = found;
     const reporting = starts.filter(({ event }) => REPORTING.includes(event));
     const events = reporting.map(({ event }) => event);
-    if (!events.includes("merge_group") || !events.some((event) => PULL_REQUEST.includes(event))) {
+    if (!events.includes("merge_group") || !events.includes("pull_request")) {
       problems.push(`${file} (\`${check.context}\`) is started by ` +
                     `${events.join(", ") || "neither"}, not by the merge group and a pull request`);
     }

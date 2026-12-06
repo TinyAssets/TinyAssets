@@ -48,7 +48,7 @@ The repo-side fix follows. A branch can always write a new job, so the only real
 5. **`android-build.yml`** names `production` for the debug keystore. The `feat/android-app` trigger goes (no such branch), and so does the step's main-only `if:`. A branch dispatch is now refused; a PR gets the release check's unsigned build.
 6. **The other readers name `production`:**
    - `emergency-dns`, `store-probe`, `secrets-expiry-check` and the `platform-deploy` plan job, for the Cloudflare token. The deploy kit still holds the plan job to that token alone.
-   - `auto-enroll-merge`, `enqueue-merge` and `okf-watch`, for the merge PAT. They run from main through `pull_request_target`, `workflow_run` and `schedule`.
+   - `auto-enroll-merge`, `enqueue-merge` and `okf-watch`, for the merge PAT. They run from main through `workflow_run` (auto-enroll, after `pr-signal` since actions-target.md; it was `pull_request_target`) and `schedule`.
    - `okf-watch`, `pushover-test` and `uptime-canary`'s `alarm-sink`, for Pushover.
 
    Cost: each `auto-enroll-merge` run now records a `production` deployment, as `review.yml` does for `review`. Nothing reads deployment records.

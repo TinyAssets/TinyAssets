@@ -516,8 +516,6 @@ def test_review_yml_decides_per_pr_with_the_app_in_its_environment():
     import yaml
 
     wf = yaml.safe_load((_ROOT / ".github" / "workflows" / "review.yml").read_text())
-    on = wf[True] if True in wf else wf["on"]
-    assert "edited" in on["pull_request_target"]["types"]
     decide = wf["jobs"]["decide"]
     assert decide["environment"] == "review"
     # The kind is in the group, so a merge group's decision never replaces a pending
@@ -528,7 +526,7 @@ def test_review_yml_decides_per_pr_with_the_app_in_its_environment():
     assert decide["concurrency"]["cancel-in-progress"] is False
     assert "concurrency" not in wf
     assert all("concurrency" not in job for name, job in wf["jobs"].items() if name != "decide")
-    for name in ("review-signal.yml", "review-queue.yml"):
+    for name in ("pr-signal.yml", "review-queue.yml"):
         signal = yaml.safe_load((_ROOT / ".github" / "workflows" / name).read_text())
         assert "concurrency" not in signal
         assert all("concurrency" not in job for job in signal["jobs"].values())
@@ -621,43 +619,51 @@ def test_the_app_token_is_minted_in_the_review_environment_with_no_more_than_the
 
 
 def test_the_triggers_and_conditions_are_exactly_these():
-    """Each one is load-bearing: a head with no `synchronize` gets no check; a resolve
-    that took any workflow_run event, or a failed signal, would decide on noise."""
+    """Each one is load-bearing: a head with no `synchronize` gets no check, and a retarget
+    with no `edited` keeps a verdict on what it no longer changes; a resolve that took any
+    workflow_run event, or a failed signal, would decide on noise."""
     wf = _review_workflow()
     on = wf[True] if True in wf else wf["on"]
     assert on == {
-        "pull_request_target": {"types": ["opened", "reopened", "synchronize", "edited"]},
-        "workflow_run": {"workflows": ["review-signal", "review (merge queue)"],
+        "workflow_run": {"workflows": ["pr-signal", "review (merge queue)"],
                          "types": ["completed"]},
     }
     assert wf["permissions"] == {"contents": "read", "pull-requests": "read", "actions": "read"}
     assert set(wf["jobs"]) == {"resolve", "decide"}
     assert " ".join(wf["jobs"]["resolve"]["if"].split()) == (
-        "github.event_name == 'pull_request_target' || "
-        "(github.event.workflow_run.conclusion == 'success' && "
-        "(github.event.workflow_run.event == 'pull_request_review' || "
-        "github.event.workflow_run.event == 'merge_group'))")
+        "github.event.workflow_run.conclusion == 'success' && "
+        "(github.event.workflow_run.event == 'merge_group' || "
+        "github.event.workflow_run.event == 'pull_request_review' || "
+        "(github.event.workflow_run.event == 'pull_request' && "
+        """contains(fromJSON('["opened", "reopened", "synchronize", "edited"]'), """
+        "github.event.workflow_run.display_title)))")
+    # A PR's signal counts only once checked against the signal run's own branch.
+    assert [step.get("uses") for step in wf["jobs"]["resolve"]["steps"]
+            if step.get("id") == "signal"] == ["./.github/actions/pr-signal"]
     # No App, no decision, and no environment GitHub would make with no branch policy.
     assert wf["jobs"]["decide"]["if"] == "vars.REVIEW_APP_ID != ''"
     assert wf["jobs"]["decide"]["needs"] == "resolve"
-    for name, signal in (("review-signal.yml", "review-signal"),
+    for name, signal in (("pr-signal.yml", "pr-signal"),
                          ("review-queue.yml", "review (merge queue)")):
         data = yaml.safe_load((_WORKFLOWS / name).read_text())
         assert data["name"] == signal
         assert data["permissions"] == {}, name
         assert all("permissions" not in job for job in data["jobs"].values()), name
-    signal_on = yaml.safe_load((_WORKFLOWS / "review-signal.yml").read_text())
-    assert signal_on[True] == {
-        "pull_request_review": {"types": ["submitted", "edited", "dismissed"]}}
+    signal = yaml.safe_load((_WORKFLOWS / "pr-signal.yml").read_text())
+    assert signal["run-name"] == "${{ github.event.action }}"
+    assert signal[True]["pull_request_review"] == {"types": ["submitted", "edited", "dismissed"]}
+    assert {"opened", "reopened", "synchronize", "edited"} <= set(
+        signal[True]["pull_request"]["types"])
     queue_on = yaml.safe_load((_WORKFLOWS / "review-queue.yml").read_text())
     assert queue_on[True] == {"merge_group": {"types": ["checks_requested"]}}
 
 
-@pytest.mark.parametrize("name", ["review.yml", "review-signal.yml", "review-queue.yml"])
+@pytest.mark.parametrize("name", ["workflows/review.yml", "workflows/pr-signal.yml",
+                                  "workflows/review-queue.yml", "actions/pr-signal/action.yml"])
 def test_no_review_workflow_script_expands_an_expression(name):
     """Event data reaches a script only through `env:`, never spliced into its text."""
-    wf = yaml.safe_load((_WORKFLOWS / name).read_text())
-    for job in wf["jobs"].values():
+    wf = yaml.safe_load((_WORKFLOWS.parent / name).read_text())
+    for job in wf["jobs"].values() if "jobs" in wf else [wf["runs"]]:
         for step in job.get("steps") or []:
             assert "${{" not in str(step.get("run", "")), (name, step.get("name"))
 

@@ -57,7 +57,7 @@ default token:
 
 So such an updater wedges a PR twice over: `required-tests` (`tests.yml`,
 `pull_request: synchronize`) parks awaiting a human approval, and
-`Diff scope declared` (`pull_request_target`) never runs. Required checks must
+`Diff scope declared` (on `pull_request` since #5919) parks the same way. Required checks must
 pass for the **latest** sha, so nothing carries over. Two manual interventions
 where there had been one.
 

@@ -16,39 +16,76 @@ name: Auto-enroll merge
 # #5709, which each push re-armed). A removal from the queue records no disable,
 # so a fix pushed after a queue failure is armed again.
 
+# It runs after pr-signal.yml names the PR (workflow_run), so it is always the default
+# branch's copy, with a token that can enrol; that file has no permissions, because
+# pull_request runs the PR's own copy. We never check out or execute PR code.
 on:
-  # pull_request_target so this always runs the trusted copy from the default
-  # branch and has a token that can enrol. We never check out or execute PR code.
-  pull_request_target:
-    types: [opened, reopened, ready_for_review, synchronize, edited, labeled, unlabeled]
+  workflow_run:
+    workflows: [pr-signal]
+    types: [completed]
 
 permissions:
   contents: write
   pull-requests: write
-
-concurrency:
-  group: auto-enroll-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  # The signal's artifact.
+  actions: read
 
 jobs:
+  resolve:
+    name: resolve the PR
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      contains(fromJSON('["opened", "reopened", "ready_for_review", "synchronize", "edited",
+                          "labeled", "unlabeled"]'),
+               github.event.workflow_run.display_title)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      pr: ${{ steps.signal.outputs.pr }}
+      eligible: ${{ steps.eligible.outputs.eligible }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - name: The PR the signal names, verified
+        id: signal
+        uses: ./.github/actions/pr-signal
+
+      # Forks are excluded deliberately: a fork PR is untrusted contribution and
+      # should not carry a standing merge instruction. Drafts are excluded because
+      # draft means "not finished" — marking ready signals `ready_for_review` and
+      # enrols it then. Read from GitHub, never from the signal.
+      - name: Is it eligible
+        id: eligible
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ steps.signal.outputs.pr }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          ELIGIBLE="$(gh api "repos/${REPO}/pulls/${PR}" | jq --arg repo "$REPO" \
+            '.draft == false and .head.repo.full_name == $repo and .base.ref == "main"')"
+          echo "PR #${PR} eligible: ${ELIGIBLE}"
+          echo "eligible=${ELIGIBLE}" >> "$GITHUB_OUTPUT"
+
   enroll:
     environment: production
     name: Enroll for auto-merge
+    needs: resolve
+    if: needs.resolve.outputs.eligible == 'true'
+    # One enrolment per PR, the newest signal's.
+    concurrency:
+      group: auto-enroll-${{ needs.resolve.outputs.pr }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    # Forks are excluded deliberately: a fork PR is untrusted contribution and
-    # should not carry a standing merge instruction. Drafts are excluded because
-    # draft means "not finished" — marking ready fires `ready_for_review` and
-    # enrols it then.
-    if: >-
-      github.event.pull_request.draft == false &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      github.event.pull_request.base.ref == 'main'
     steps:
       - name: Check out trusted enrollment policy
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
           persist-credentials: false
 
       - name: Require the merge-attribution token
@@ -84,7 +121,7 @@ jobs:
           GH_TOKEN: ${{ secrets.MERGE_ATTRIBUTION_TOKEN }}
           # Every disarm's: the bot's, so none reads as a person's pause.
           BOT_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
+          PR: ${{ needs.resolve.outputs.pr }}
           REPO: ${{ github.repository }}
         shell: bash
         run: |

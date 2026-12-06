@@ -1,0 +1,35 @@
+name: pr-signal
+description: >-
+  The PR a pr-signal.yml run names, for a decision on `workflow_run`: read from the run's
+  artifact and checked against GitHub's own data (scripts/review_checks.py `signal_pr`), so
+  a PR's edited copy of the signal can name only a PR whose branch the signal ran on. The
+  job needs `actions: read` and `pull-requests: read`, and a checkout of the default branch.
+outputs:
+  pr:
+    description: The PR's number.
+    value: ${{ steps.pr.outputs.pr }}
+runs:
+  using: composite
+  steps:
+    - name: Read which PR the signal names
+      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      with:
+        name: pr-signal
+        path: ${{ runner.temp }}/signal
+        run-id: ${{ github.event.workflow_run.id }}
+        github-token: ${{ github.token }}
+
+    - name: Check it against the signal run's branch
+      id: pr
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        REPO: ${{ github.repository }}
+        RUN_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+        RUN_BRANCH: ${{ github.event.workflow_run.head_branch }}
+      run: |
+        set -euo pipefail
+        PR="$(python scripts/review_checks.py --signal-pr \
+          --signal-file "$RUNNER_TEMP/signal/pr" --repo "$REPO" \
+          --run-repo "$RUN_REPO" --run-branch "$RUN_BRANCH")"
+        echo "pr=$PR" >> "$GITHUB_OUTPUT"

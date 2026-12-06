@@ -14,11 +14,14 @@ name: Queue handoff
 #
 # Not required and not a gate on anything: it only stops a retry loop.
 
+# It runs after pr-signal.yml names a dequeued PR (workflow_run), so it is always the
+# default branch's copy, with a token that can label and comment; that file has no
+# permissions, because pull_request runs the PR's own copy. It never checks out or
+# executes PR code.
 on:
-  # _target: runs the trusted default-branch copy with a token that can label
-  # and comment. It never checks out or executes PR code.
-  pull_request_target:
-    types: [dequeued]
+  workflow_run:
+    workflows: [pr-signal]
+    types: [completed]
   workflow_dispatch:
     inputs:
       pr:
@@ -30,17 +33,57 @@ on:
 
 permissions:
   contents: read
+  # The signal's artifact.
   actions: read
   pull-requests: write
   issues: write
 
-concurrency:
-  group: queue-handoff-${{ github.event.pull_request.number || inputs.pr }}
-  cancel-in-progress: false
-
 jobs:
+  resolve:
+    name: resolve the PR
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'pull_request' &&
+       github.event.workflow_run.display_title == 'dequeued')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      pr: ${{ steps.pr.outputs.pr }}
+      head: ${{ steps.pr.outputs.head }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - name: The PR the signal names, verified
+        id: signal
+        if: github.event_name == 'workflow_run'
+        uses: ./.github/actions/pr-signal
+
+      # The dequeued head is the signal run's, which GitHub sets.
+      - name: The PR and its dequeued head, from the signal or the dispatch
+        id: pr
+        env:
+          PR: ${{ steps.signal.outputs.pr || inputs.pr }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha || inputs.head }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! [[ "$PR" =~ ^[1-9][0-9]{0,8}$ && "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::no PR and head to hand off"
+            exit 1
+          fi
+          echo "pr=$PR" >> "$GITHUB_OUTPUT"
+          echo "head=$HEAD_SHA" >> "$GITHUB_OUTPUT"
+
   handoff:
     name: queue-handoff
+    needs: resolve
+    # One handoff at a time per PR.
+    concurrency:
+      group: queue-handoff-${{ needs.resolve.outputs.pr }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -58,6 +101,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number || inputs.pr }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || inputs.head }}
+          PR: ${{ needs.resolve.outputs.pr }}
+          HEAD_SHA: ${{ needs.resolve.outputs.head }}
         run: python scripts/queue_attempts.py handoff --repo "$REPO" --pr "$PR" --head "$HEAD_SHA"
