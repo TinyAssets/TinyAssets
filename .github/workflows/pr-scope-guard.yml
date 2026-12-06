@@ -239,8 +239,9 @@ jobs:
           # because its branch dragged an unmerged lineage; the review stops that
           # now, since every PR's diff is reviewed against main. A hard cap of 8
           # would also refuse the cutover's deletion, which is meant to be that
-          # broad, and this file runs from the base, so no PR could lift it for
-          # itself (REVIEW.md, "What Important means here").
+          # broad. A PR's run takes the PR's own copy of this file, so a PR could
+          # lift a threshold here for itself; .github/workflows/ is release-critical,
+          # so its review catches that (REVIEW.md, "What Important means here").
           REVIEW_NOTE_SENSITIVE=8
           LARGE_TOTAL=150
           {

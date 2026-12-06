@@ -1292,13 +1292,13 @@ def test_npm_settings_guard_catches_each_mutation(path, text):
 
 
 # Events that do not change the head. A workflow that listens to them must be
-# the body's gate, auto-enroll or review, never the build or the test jobs.
+# the body's gate or the signal to auto-enroll and review, never the build or the
+# test jobs.
 _NON_CODE_TYPES = frozenset({"edited", "labeled", "unlabeled"})
 _NON_CODE_WORKFLOWS = frozenset({
     "pr-scope-guard.yml",
-    "auto-enroll-merge.yml",
     # A retarget is an `edited` event, and it changes what a review read.
-    "review.yml",
+    "review-signal.yml",
 })
 
 
@@ -1322,23 +1322,22 @@ def test_comment_and_label_events_do_not_start_tests() -> None:
         if not isinstance(on, dict):
             continue
         assert "issue_comment" not in on, path.name
-        for event in ("pull_request", "pull_request_target"):
-            declared = set((on.get(event) or {}).get("types") or [])
-            noisy = declared & _NON_CODE_TYPES
-            if path.name == "tests.yml":
-                assert not noisy, noisy
-            elif noisy:
-                assert path.name in _NON_CODE_WORKFLOWS, (path.name, noisy)
-                jobs = loaded.get("jobs") or {}
-                for job in jobs.values():
-                    for step in job.get("steps") or []:
-                        code = "\n".join(
-                            line for line in str(step.get("run") or "").splitlines()
-                            if not line.lstrip().startswith("#")
-                        )
-                        assert "pytest" not in code
-                        assert "ci_required_tests.py" not in code
-                        assert "linux_oracle.py" not in code
+        declared = set((on.get("pull_request") or {}).get("types") or [])
+        noisy = declared & _NON_CODE_TYPES
+        if path.name == "tests.yml":
+            assert not noisy, noisy
+        elif noisy:
+            assert path.name in _NON_CODE_WORKFLOWS, (path.name, noisy)
+            jobs = loaded.get("jobs") or {}
+            for job in jobs.values():
+                for step in job.get("steps") or []:
+                    code = "\n".join(
+                        line for line in str(step.get("run") or "").splitlines()
+                        if not line.lstrip().startswith("#")
+                    )
+                    assert "pytest" not in code
+                    assert "ci_required_tests.py" not in code
+                    assert "linux_oracle.py" not in code
 
 
 def test_every_shard_runs_its_user_venue_and_plans_within_half_its_watchdog() -> None:
