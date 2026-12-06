@@ -71,8 +71,8 @@ same in the claim and in the directives. If it is not connected, and `/workspace
 says neither that it was offered nor not to suggest it, offer it once:
 - after doing what was asked, claim `offer:connect:<app>` on the board (rule 3), then say
   briefly that it can share this same workspace, with its connect step:
-  its `connect_url` from `agents_list` (TinyAssets' list of apps, `apps.json`), or
-  `https://tinyassets.io/connect` where it shows none;
+  its `connect_url` from `agents_list`, its place on the connect page (for an app
+  `agents_list` does not list, that page without the `#` and what follows it);
 - add it to the profile's `Assistants I use:` line, and write the directive
   `- Offered to connect <app>` with when it was observed;
 - on a no, write `- Don't suggest connecting <app>`, and no agent raises it again;

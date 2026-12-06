@@ -17,6 +17,7 @@ import type { Origin } from "../../contract/src/binding";
 import type { OwnerDO } from "../src/owner-do";
 import { AGENTS_OWNER_ONLY } from "../src/paths";
 import { MUSE, rig, type Rig, unseededRig } from "./ledger-support";
+import { connectUrl } from "../../contract/src/apps";
 import { failure, text } from "./support";
 
 const NOTES = "/workspace/notes.md";
@@ -270,9 +271,9 @@ describe("the owner's connected apps (agents_list's apps)", () => {
     expect(by("muse")).toMatchObject({ name: "Meta Muse", connected: true, connections: 1,
                                        verified: false });
     expect(by("claude")).toMatchObject({ connected: true, verified: true,
-                                         connect_url: "https://tinyassets.io/connect/#claude" });
+                                         connect_url: connectUrl("claude") });
     expect(by("grok")).toMatchObject({ connected: false, connections: 0, last_used: null,
-                                       connect_url: "https://tinyassets.io/connect/#grok" });
+                                       connect_url: connectUrl("grok") });
     expect(by("muse")!.last_used).toMatch(/^\d{4}-\d{2}-\d{2}T/);
     expect(by(null)).toMatchObject({ name: "Other apps", connected: true, connections: 1,
                                      connect_url: null });

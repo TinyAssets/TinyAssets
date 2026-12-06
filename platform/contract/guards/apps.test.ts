@@ -7,9 +7,10 @@
 import { describe, expect, it } from "vitest";
 
 import raw from "../apps.json" with { type: "json" };
+import identity from "../identity.json" with { type: "json" };
 import { appList, checkedApps, connectUrl, refusedRegistrationLine, registrationRefusal,
          vendorOf } from "../src/apps";
-import { MCP_RESOURCE, ZONE } from "../src/identity";
+import { HOST, MCP_RESOURCE, ZONE } from "../src/identity";
 
 describe("apps.json", () => {
   it("holds each app to its shape: an id, its registration, match data, a connect step " +
@@ -153,7 +154,11 @@ describe("apps.json", () => {
     expect(appList().find((app) => app.id === "cursor")!.connect.code).toContain(MCP_RESOURCE);
   });
 
-  it("points each app at its place on the public connect page", () => {
-    expect(connectUrl("grok")).toBe("https://tinyassets.io/connect/#grok");
+  it("points each app at its place on the connect page the doors serve on their own host", () => {
+    const url = new URL(connectUrl("grok"));
+    expect([url.host, url.pathname, url.hash]).toEqual([HOST, identity.apps_page, "#grok"]);
+    // The page's address is the identity's alone: a copy of it in the file is refused.
+    expect(() => checkedApps({ ...raw, page: "https://example.com/connect/" }))
+      .toThrow("apps.json: an object with exactly about and apps");
   });
 });

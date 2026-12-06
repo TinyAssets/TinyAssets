@@ -16,9 +16,10 @@
  *   taken only when its `client_name` names a `dcr` app and every one of its `redirect_uris`
  *   is that app's: an approval under a vendor's name sends codes only to that
  *   vendor. A `dcr` app with no redirects recorded has dynamic registration off.
- * - **Connect** (`connectUrl`): the public connect page's anchor for the app, which shows
- *   its current steps; agents hand the link, never copied steps. The page is built from this
- *   file in the site's cutover PR (`tasks.md`, the public `/connect` page).
+ * - **Connect** (`connectUrl`): the app's anchor on the connect page (`identity.ts`
+ *   `APPS_PAGE`), which the doors build from this file and serve on their own host
+ *   (`doors/src/apps-page.ts`), so it shows that host's MCP door and the current steps;
+ *   agents hand the link, never copied steps.
  * - **Cuts** (`cutsPassed`): where a vendor documents that one of its surfaces cuts a
  *   server's MCP instructions, how many characters it keeps, from the vendor's page
  *   (`record-instructions.md`).
@@ -27,8 +28,8 @@
  */
 import raw from "../apps.json" with { type: "json" };
 
-import { keyed, object } from "./checks.ts";
-import { MCP_RESOURCE } from "./identity.ts";
+import { keyed } from "./checks.ts";
+import { APPS_PAGE, MCP_RESOURCE } from "./identity.ts";
 
 export interface AppConnect {
   /** A deep link where the vendor has one. */
@@ -68,7 +69,6 @@ export interface App {
 }
 
 export interface Apps {
-  readonly page: string;
   readonly apps: readonly App[];
 }
 
@@ -205,8 +205,8 @@ function cutsOf(value: unknown, id: string, surfaces: readonly string[]):
 
 /** The file, held to its shape: each app's every field, ids, hosts and names distinct. */
 export function checkedApps(value: unknown = raw): Apps {
-  if (!object(value) || !Array.isArray(value["apps"])) {
-    throw new Error("apps.json: an object with apps");
+  if (!keyed(value, ["about", "apps"]) || !Array.isArray(value["apps"])) {
+    throw new Error("apps.json: an object with exactly about and apps");
   }
   const apps = (value["apps"] as unknown[]).map((app, at): App => {
     const where = `apps[${at}]`;
@@ -271,7 +271,7 @@ export function checkedApps(value: unknown = raw): Apps {
   seen("id", apps.map((app) => app.id));
   seen("host", apps.flatMap((app) => app.match.hosts));
   seen("name", apps.flatMap((app) => app.match.names.map((name) => name.toLowerCase())));
-  return Object.freeze({ page: https(value["page"], "page"), apps: Object.freeze(apps) });
+  return Object.freeze({ apps: Object.freeze(apps) });
 }
 
 /** The apps, as `apps.json` holds them, checked. */
@@ -289,9 +289,9 @@ export function cutsPassed(text: string, apps: readonly App[]):
     .map((cut) => ({ app, cut, past: text.length - cut.characters })));
 }
 
-/** The public connect page's place for an app: its current steps. */
+/** The connect page's place for an app: its current steps. */
 export function connectUrl(id: string): string {
-  return `${checkedApps().page}#${id}`;
+  return `${APPS_PAGE}#${id}`;
 }
 
 /** The app a host is, or is under (`chat.example.com` is `example.com`'s). */

@@ -1,18 +1,21 @@
 /**
  * The owner app's pages (`pages.ts`), served by the doors from their own files: only the
  * named pages and files, each with the strict CSP, no referrer and no sniffing; the return
- * pages' first script is their own, a classic one, and no page holds an inline script or a
- * third-party URL.
+ * pages' first script is their own, a classic one, and no page holds an inline script or
+ * loads a third-party URL. The connect page, built from `apps.json`, holds every app's steps
+ * at its anchor and names this host's MCP door alone.
  */
 import { describe, expect, it } from "vitest";
-import { HOST } from "../../contract/src/identity";
+import { appList } from "../../contract/src/apps";
+import { APPS_PAGE, HOST, MCP_RESOURCE } from "../../contract/src/identity";
 import { START_CODES } from "../../contract/src/sandbox";
 
+import { APPS_PAGE_PATH } from "../src/config";
 import { CSP } from "../src/pages";
 import { SIGNIN_REFUSALS, SIGNIN_STATES } from "../../sources/src/signin";
 import { call, url } from "./support";
 
-const PAGES = ["/app", "/app/signed-in", "/app/connected"];
+const PAGES = ["/app", "/app/signed-in", "/app/connected", APPS_PAGE_PATH];
 const STATIC = ["app.js", "api.js", "view.js", "signed-in.js", "connected.js", "app.css"];
 
 function get(path: string, init: RequestInit = {}): Promise<Response> {
@@ -105,11 +108,36 @@ describe("the owner app's pages", () => {
     }
     const shell = await (await get("/app")).text();
     expect(scripts(shell)).toEqual(['<script type="module" src="/app/static/app.js">']);
+    expect(scripts(await (await get(APPS_PAGE_PATH)).text())).toEqual([]);
     for (const path of PAGES) {
       const html = await (await get(path)).text();
       expect(html, path).not.toMatch(/<script\b[^>]*>[^<\s]/);
       expect(html, path).not.toMatch(/\son[a-z]+=/i);
       expect(html, path).not.toMatch(/style=/);
     }
+  });
+
+  it("serve the connect page: each app's steps at its connect_url's anchor, with this " +
+     "host's MCP door alone", async () => {
+    expect(APPS_PAGE).toBe(`https://${HOST}${APPS_PAGE_PATH}`);
+    const html = await (await get(APPS_PAGE_PATH)).text();
+    const escaped = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;").replaceAll("\"", "&quot;").replaceAll("'", "&#39;");
+    expect(html).toContain(`<pre class="copy">${MCP_RESOURCE}</pre>`);
+    for (const app of appList()) {
+      const from = html.indexOf(`<section id="${app.id}">`);
+      expect(from, app.id).toBeGreaterThan(0);
+      const own = html.slice(from, html.indexOf("</section>", from));
+      for (const text of [app.name, ...app.connect.steps, app.connect.say ?? "",
+                          app.connect.code ?? "", app.connect.link ?? ""]) {
+        expect(own, app.id).toContain(escaped(text));
+      }
+    }
+    expect(html).toContain('<section id="other">');
+    // Every address of the MCP door the page names, as text or in a link, is this host's.
+    const named = [...decodeURIComponent(html).matchAll(/https:\/\/[^\s"<&]*\/mcp\b/g)]
+      .map((match) => match[0]);
+    expect(named.length).toBeGreaterThan(appList().length);
+    expect(new Set(named)).toEqual(new Set([MCP_RESOURCE]));
   });
 });

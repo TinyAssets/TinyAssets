@@ -6,7 +6,8 @@
  * web app's, which the deploy kit's probe signs in with, and the desktop app's; the first-party
  * resource, where the owner's own app is,
  * whose tokens the doors take for `/app/api/*` and whose pages the owner's object links the
- * owner to (`appPage`, `waitingPage`); the header every doors answer names its version in; the
+ * owner to (`appPage`, `waitingPage`); the public page that says how to add TinyAssets to
+ * each AI app (`APPS_PAGE`); the header every doors answer names its version in; the
  * events E2B's lifecycle hook takes; and how a route of its `routes` takes a URL.
  */
 import identity from "../identity.json" with { type: "json" };
@@ -42,6 +43,11 @@ export const DESKTOP_REDIRECT = `${identity.first_party.clients.desktop.redirect
 export const MCP_RESOURCE = `${ORIGIN}${identity.mcp}`;
 /** The first-party resource: the owner's own app, and its tokens' audience. */
 export const APP_RESOURCE = `${ORIGIN}${identity.first_party.resource}`;
+/**
+ * The public page that says how to add TinyAssets to each AI app (`apps.json`), with this
+ * host's MCP door: the doors serve it, and each app's `connect_url` is an anchor of it.
+ */
+export const APPS_PAGE = `${ORIGIN}${identity.apps_page}`;
 
 /**
  * The owner app's page of `section` at `arg`, as the app reads its address (`doors/app/app.js`
