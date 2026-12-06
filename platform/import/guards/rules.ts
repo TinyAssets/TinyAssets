@@ -1,10 +1,12 @@
 /**
  * The importer's banned names, checked by the platform's guard kit (`ci/kit/`) over its
- * TypeScript: the job's own scripts and the contract modules they reach.
+ * TypeScript: the job's own scripts and the modules they reach.
  *
  * The importer is a job, not a Worker (untangle A1): it reads the platform's vocabulary
  * from the contract, so its expected content ids, path rules and limits are the platform's
- * own, and no Worker's `src`; what it may import is the layer table's (`ci/kit/layers.ts`).
+ * own; of the owner Worker's `src` it takes the starter's package and the files plane its
+ * census writes each tree through (`object.ts`), named one by one; what it may import is the
+ * layer table's (`ci/kit/layers.ts`).
  * It maps each old policy to the new rules and holds what it writes to the platform's own
  * validator (`contract/src/policy-document.ts`). Its TypeScript is Node's file system and
  * SQLite: it starts no child process and opens no socket of its own, and its one network is
@@ -23,7 +25,10 @@ export const IMPORTS: ImportRules = Object.freeze({
   job: "import",
   called: "the importer",
   banned: Object.freeze([{
+    // The global alone: the owner's files plane, which the census runs (`object.ts`), reads
+    // chunks by its own `fetch`, through the chunk store it is handed, which refuses every call.
     pattern: /^fetch$/,
+    global: true,
     homes: ["import/stage.ts"],
     says: "names %s: the importer's network is stage.ts's alone",
   }, {

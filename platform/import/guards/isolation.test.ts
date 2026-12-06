@@ -1,9 +1,10 @@
 /**
  * The importer reaches no Worker, starts no process and opens no socket of its own: its banned
  * names (`rules.ts`), held over its whole import closure by the platform's isolation checker
- * (`ci/kit/imports.ts`). That it reads the contract and no Worker's `src` is the layer
- * table's (`ci/kit/layers.ts`). It is a job: no Worker's source guard walks it, and it walks
- * none.
+ * (`ci/kit/imports.ts`). That it reads the contract, and of a Worker's `src` only the owner's
+ * names its layer lists (the starter's package, and the files plane its census writes each tree
+ * through, never the index's charge), is the layer table's (`ci/kit/layers.ts`). It is a job: no
+ * Worker's source guard walks it, and it walks none.
  */
 import { describe, expect, it } from "vitest";
 
@@ -15,6 +16,8 @@ import { IMPORTS } from "./rules";
 isolationTests(IMPORTS, {
   sees: [
     ["the network", "export const f = () => fetch('https://example.com');"],
+    ["the network as the global's member",
+     "export const f = () => globalThis.fetch('https://example.com');"],
     ["an owner's object", "export const f = (n: { getByName: unknown }) => n.getByName;"],
     ["a Node module it has no use for", "import { request } from 'node:https';"],
     ["child processes", "import { spawnSync } from 'node:child_process';"],
@@ -31,6 +34,12 @@ isolationTests(IMPORTS, {
      ].join("\n")],
     ["the network in its staging step alone", "import/stage.ts",
      "export const f = (r: Request) => fetch(r);"],
+    ["an object's own member named as the global (the files plane's chunk read)",
+     "import/probe.ts", [
+       "export class C { fetch(): number { return 1; } }",
+       "export const f = (c: C) => c.fetch();",
+       "export const g = { fetch: 1 };",
+     ].join("\n")],
   ],
 });
 

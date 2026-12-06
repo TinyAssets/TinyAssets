@@ -254,15 +254,26 @@ export const LAYERS: readonly Layer[] = Object.freeze([
           ...NOT_TESTS],
   },
   {
-    // The starter's package, to count what it seeds, as the owner reads it.
+    // The starter's package, to count what it seeds, as the owner reads it; and the owner's
+    // files plane, its schema and its index's ceiling, which the census writes each owner's
+    // tree through, so what the tree takes of the index is the object's own measure and never
+    // a copy of its charge (`shapes-census.md`).
     name: "the importer",
     files: ["platform/import/**", "!platform/import/guards/**",
             "!platform/import/vitest.config.ts", ...NOT_TESTS],
     may: ["platform/import/**", "!platform/import/guards/**", ...CONTRACT,
           "platform/deploy/{facts,cloudflare}.ts", "platform/ci/paths.ts",
-          "platform/owner/src/starter-package.ts", ...NOT_TESTS],
+          "platform/owner/src/starter-package.ts",
+          "platform/owner/src/{authority,files,gate,manifest,schema,storage-full}.ts",
+          ...NOT_TESTS],
     // Node's file system and SQLite: no process, no socket, no package.
     packages: ["node:crypto", "node:fs", "node:os", "node:path", "node:sqlite"],
+    names: { "platform/owner/src/authority.ts": ["OWNER"],
+             "platform/owner/src/files.ts": ["FILE_INDEX_FULL", "Files"],
+             "platform/owner/src/gate.ts": ["OwnerStorage"],
+             "platform/owner/src/manifest.ts": ["INDEX_BYTES"],
+             "platform/owner/src/schema.ts": ["MIGRATIONS"],
+             "platform/owner/src/storage-full.ts": ["STORAGE_FULL"] },
   },
   {
     // What the deploy kit and the generators take of the ci kit: where things are, and the

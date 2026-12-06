@@ -877,7 +877,8 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     history stream, bounding the deleter's name or taking the factor into the guard's term;
   - conversation ids carrying the order key, idle conversations to segments, after T1b4 and
     on S1's stream module (§P item 3);
-  - files: F1's owed census refusal at the index's ceiling (lane I; #5548's body); F2
+  - files: F1's census refusal at the index's ceiling, built (lane I, `untangle/shapes-census`,
+    `shapes-census.md`); F2
     (file versions to segments, with mark-and-sweep) after R1 and §P item 3; F3 (the live
     index's R2 level) later, and whether it comes before the cutover is an open founder
     question;

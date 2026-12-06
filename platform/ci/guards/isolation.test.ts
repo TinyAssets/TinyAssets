@@ -197,8 +197,14 @@ describe("the import layers", () => {
      ["platform/deploy/probe.ts imports platform/doors/src/config.ts",
       "platform/deploy/probe.ts imports platform/ci/workers.ts"]],
     ["the importer reaching a Worker's source", {
-      "platform/import/probe.ts": 'import { x } from "../owner/src/files";' },
-     ["platform/import/probe.ts imports platform/owner/src/files.ts"]],
+      "platform/import/probe.ts": 'import { x } from "../owner/src/ledger";' },
+     ["platform/import/probe.ts imports platform/owner/src/ledger.ts"]],
+    ["the importer taking the file index's charge, not the object that keeps it", {
+      "platform/import/probe.ts":
+        'import { INDEX_BYTES, recordBytes } from "../owner/src/manifest";\n' +
+        'import { Files, INDEX_FULL } from "../owner/src/files";' },
+     ["platform/import/probe.ts imports recordBytes from platform/owner/src/manifest.ts",
+      "platform/import/probe.ts imports INDEX_FULL from platform/owner/src/files.ts"]],
     ["the ci kit reaching a Worker's source, and its guards one", {
       "platform/ci/probe.ts": 'import { x } from "../owner/src/text";',
       "platform/ci/guards/probe.test.ts": 'import { x } from "../../owner/src/text";' },

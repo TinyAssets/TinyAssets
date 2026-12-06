@@ -15,7 +15,8 @@
  *
  * **Banned names** (`<workspace>/guards/rules.ts`, `ImportRules`). A workspace names what no
  * source of its own may use (an identifier, a private name or any string, template parts
- * included), anywhere or outside one file; absolute specifiers, dynamic `import()`,
+ * included), anywhere or outside one file, or a runtime's global alone (`global`: an
+ * object's own member of its name is not it); absolute specifiers, dynamic `import()`,
  * `require` and type imports by path are refused. The rules hold over the import closure: each
  * module a source reaches by a relative specifier, however deep, is checked as the
  * workspace's own source is, a module outside every Worker's `src/` on the way read from disk.
@@ -47,7 +48,31 @@ export interface BannedName {
   readonly pattern: RegExp;
   /** The sources that may name it, if any. */
   readonly homes?: readonly string[];
+  /**
+   * The runtime's global of the name alone (`fetch`): an object's own member of that name (a
+   * method, a property, a key, `files.fetch`) is not it, but the global's is
+   * (`globalThis.fetch`).
+   */
+  readonly global?: boolean;
   readonly says: string;
+}
+
+/** The objects whose members are the runtime's globals. */
+const GLOBAL_OBJECTS: ReadonlySet<string> = new Set(["globalThis", "self", "window"]);
+
+/** Whether `node` names an object's own member, not a global: `x.name`, or a member's name. */
+function memberName(node: ts.Node): boolean {
+  const parent = node.parent;
+  if (parent === undefined) {
+    return false;
+  }
+  if (ts.isPropertyAccessExpression(parent) && parent.name === node) {
+    return !(ts.isIdentifier(parent.expression) && GLOBAL_OBJECTS.has(parent.expression.text));
+  }
+  return (ts.isMethodDeclaration(parent) || ts.isMethodSignature(parent)
+          || ts.isPropertyDeclaration(parent) || ts.isPropertySignature(parent)
+          || ts.isPropertyAssignment(parent) || ts.isGetAccessorDeclaration(parent)
+          || ts.isSetAccessorDeclaration(parent)) && parent.name === node;
 }
 
 export interface ImportRules {
@@ -107,7 +132,8 @@ export function isolationProblems(rules: ImportRules, path: string, source: stri
         || ts.isTemplateTail(node))) {
       for (const name of rules.banned) {
         const match = name.pattern.exec(node.text);
-        if (match !== null && !(name.homes ?? []).includes(path)) {
+        if (match !== null && !(name.homes ?? []).includes(path)
+            && !(name.global === true && memberName(node))) {
           report(node, name.says.replace("%s", match[0]));
         }
       }
