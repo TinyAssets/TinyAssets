@@ -121,6 +121,5 @@ own `tasks.md` line, which builds them.
 - [ ] `live:` owner migration 19's pin (`node ci/kit/locks.ts pin owner <commit>`), at the
   deploy that ships it.
 - [ ] S1, the stream extraction, on this module once this merges (`untangle/shapes-s1`).
-- [x] The census refusal's design chosen, then built (`untangle/shapes-census`,
-  `shapes-census.md`).
+- [x] The census refusal's design chosen, then built (`untangle/shapes-census`).
 - [ ] The chain-depth stop after #5707 and #5714 (`untangle/shapes-chain-depth`).
