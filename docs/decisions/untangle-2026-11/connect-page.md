@@ -54,9 +54,13 @@ production's, and no website deploy carries a copy.
 - **Why server-built, with no script.** The page is public, reads nothing of any owner and
   is the same for every visitor on a host; built from the checked data at each request it
   needs no asset to keep in step, and with no script the app's CSP holds unchanged.
-- **The fallback for an app `agents_list` does not list** is the same page without its `#`
-  part, whose last section covers any app that can add a remote MCP server. No new field on
-  `agents_list`'s answer.
+- **The fallback for an app with no `connect_url`** (the "Other apps" row), or when a page of
+  `agents_list` lists no apps, is `agents_list`'s `connect_page`, the page itself, on every
+  answer (`owner/src/pages.ts` `agentsPage`), whose last section covers any app that can add
+  a remote MCP server. The first head told agents to strip another app's anchor, which left
+  them nothing when no app was listed (review of #5916). `connect_page` is named in the
+  tool's description, not in `doors.json`'s `answer`, which declares only what the doors
+  themselves read (`doors/guards/answer-reads.test.ts`).
 
 ## Untangle check
 
