@@ -114,7 +114,7 @@ import type { RunCapability } from "../../contract/src/capabilities";
 import { AUTHORITY_CHANGED, may, OWNER, type StandingGrant, type Stamped } from "./authority";
 import {
   CONVERSATIONS_KEPT, ERROR_BYTES, INPUT_BYTES, LEASE_TTL_S, MAX_LIST, PLACE_BYTES, QUEUE_BYTES,
-  QUEUE_ROWS, RESULT_BYTES,
+  QUEUE_ROWS, RESULT_BYTES, RUN_WAIT_MS,
 } from "../../contract/src/limits";
 import { type Candidate, type Plan, ranked, type Usable } from "./auto";
 import { pickable, type Ranking } from "../../sources/src/ranking";
@@ -2938,12 +2938,6 @@ export function mailConversation(agent: string, thread: string, client: string |
     string {
   return "cv_" + sha256Hex(`tinyassets-mail-conversation\0${agent}\0${thread}\0${client ?? ""}`).slice(0, 32);
 }
-
-/**
- * The longest a run door waits for its run to settle before it answers the run as it
- * stands, in ms: a call's own bound (a convention; the run itself has no deadline).
- */
-const RUN_WAIT_MS = 60_000;
 
 /** A run's input: well-formed text, at least a character; its size is the door's bound. */
 function runText(value: unknown, what: string): string {
