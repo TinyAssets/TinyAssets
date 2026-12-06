@@ -25,8 +25,10 @@
 set -eu
 base='@BASE@'
 system_path=/usr/sbin:/usr/bin:/sbin:/bin
+unset lang
 
-# `c` runs on the system's own locale (`$lang`) once the system is known; before, on none.
+# `c` runs on the system's own locale (`$lang`) once the system is known; before, on none,
+# never on a caller's `lang`, which `sudo -E` would pass.
 c() {
   /usr/bin/env -i PATH="$system_path" HOME=/root ${lang+"LANG=$lang"} \
     ${SUDO_UID+"SUDO_UID=$SUDO_UID"} \
@@ -79,14 +81,15 @@ if [ ! -x /usr/bin/curl ]; then
   echo "curl is not installed, so nothing can be fetched: install curl, then run this again" >&2
   exit 1
 fi
-# `$1` into `$2`: over HTTPS alone, redirects too, within ten minutes, and never more than one
-# file-size block past `$3`, its size, whatever curl does. `--max-filesize` stops a body that
-# says its length, and, from curl 8.4.0, one that doesn't. The file size limit (`ulimit -f`, in
-# blocks the first past `$3` ends) stops any other, on every curl: a block is 512 bytes under
-# `sh`, as POSIX counts it, and 1024 in bash's own mode, should this be run by `bash`. (A pipe
-# through `head` would bound it too, but `sh` here is POSIX's, with no `pipefail`: curl's
-# failure would be lost, or read before it is known.) Every failure of curl's fails here; a
-# body that ends short of `$3`, or past it within that block, is `checked`'s to refuse.
+# `$1` into `$2`: over HTTPS alone, redirects too, within ten minutes, and bounded near `$3`,
+# its size, whatever curl does. `--max-filesize` stops a body that says its length, and, from
+# curl 8.4.0, one that doesn't. The file size limit (`ulimit -f`, a count of blocks, the first
+# past `$3` the last) stops any other, on every curl: one 512-byte block past `$3` under `sh`,
+# as POSIX counts blocks, and about twice `$3` in bash's own mode, should this be run by
+# `bash`, whose blocks are 1024 bytes. (A pipe through `head` would bound it too, but `sh` here
+# is POSIX's, with no `pipefail`: curl's failure would be lost, or read before it is known.)
+# Every failure of curl's fails here; a body that ends short of `$3`, or past it within that
+# bound, is `checked`'s to refuse.
 fetched() {
   if ! ( ulimit -f "$(($3 / 512 + 1))"
          c curl -fsSL --proto =https --proto-redir =https --max-time 600 --max-filesize "$3" \

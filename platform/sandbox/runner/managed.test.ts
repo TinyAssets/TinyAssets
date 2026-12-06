@@ -21,8 +21,6 @@ import { afterAll, describe, expect, it } from "vitest";
 
 // @ts-expect-error: the probe's shared module is plain JavaScript, typed by its use here
 import { cli, decide, origin, pinned, server, template } from "../../sources/test/claude-fake.mjs";
-// @ts-expect-error: the same, its temporary folders' module
-import { removeTemporaryFolders } from "../../sources/test/temporary.mjs";
 import { Box } from "./test/harness";
 import { POOL_GIDS, POOL_UIDS } from "./test/layout";
 import { asUser } from "./users";
@@ -50,7 +48,6 @@ function binaryOf(): string {
 
 afterAll(() => {
   (server as { close(): void }).close();
-  removeTemporaryFolders();
 });
 
 /**

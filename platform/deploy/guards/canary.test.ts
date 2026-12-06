@@ -48,8 +48,10 @@ const HANDLES = JSON.parse(readFileSync(join(REPO, "scripts", "canary_handles.js
 const NOW = new Date("2026-11-14T09:00:00Z");
 const ISSUER = "https://auth.test";
 const WORKOS_AUTHORIZE = "https://api.workos.com/user_management/authorize";
-/** The canary owner, the platform's Cloudflare account, and the operator's ring. */
-/** Shaped as WorkOS names an owner: `user_` and a ULID, its first ten characters its time. */
+/**
+ * The canary owner, the platform's Cloudflare account, and the operator's ring. The owner is
+ * shaped as WorkOS names one: `user_` and a ULID, its first ten characters its time.
+ */
 const OWNER = "user_01JD5K2N8QW7Y3ZB6C4XHTMRVP";
 const ACCOUNT = "a".repeat(32);
 const RING_TEXT = keyring("k2", ["k1", "k2"]);

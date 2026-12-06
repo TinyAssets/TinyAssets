@@ -13,8 +13,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DEVICE_OSES, helperFingerprintFile } from "../../contract/src/device.ts";
 import { carried } from "../install/env.ts";
 import {
-  accountOf, aclWrite, DAEMON_LABEL, DEVICE_OS, entitlementsPlist, helperDaemon, helperUnit,
-  rootEnv, runtimeOpen, sipHeld, SYSTEMS,
+  accountId, accountOf, aclWrite, DAEMON_LABEL, DEVICE_OS, entitlementsPlist, helperDaemon,
+  helperUnit, rootEnv, runtimeOpen, sipHeld, SYSTEMS,
 } from "../install/system.ts";
 
 let dir = "";
@@ -101,6 +101,17 @@ describe("each system's protected install", () => {
   it("on Linux, makes the build account only where there is none", () => {
     expect(SYSTEMS.linux.makeAccount("root")).toEqual([]);
     expect(SYSTEMS.linux.makeAccount("ta-no-such-account")[0]?.[0]).toBe("useradd");
+  });
+
+  it("on macOS, finishes a half-made account on the id it has, and refuses another's", () => {
+    // A group with an id and a user with none, as a making cut short leaves them: the group's.
+    expect(accountId("tinyassets-build", null, 401)).toBe(401);
+    expect(accountId("tinyassets-build", 401, null)).toBe(401);
+    expect(accountId("tinyassets-build", 401, 401)).toBe(401);
+    expect(accountId("tinyassets-build", null, null)).toBeNull();
+    // Two ids no making of the install's leaves: neither is renumbered.
+    expect(() => accountId("tinyassets-build", 401, 402)).toThrow(
+      "the tinyassets-build user's UniqueID (401) and its group's PrimaryGroupID (402) differ");
   });
 
   it("on Linux, needs Yama's ptrace scope of 1 or more", () => {
