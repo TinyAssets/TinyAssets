@@ -150,11 +150,16 @@ Read at `origin/main` `4e6d1ac7a`:
   (`allowExtension`, `enableLoadExtension`), and Node's `process` outside `cli.ts`, whose other
   doors (`binding`, `dlopen`) are on the same object. The method is SQLite's door, banned
   however the options are built (`JSON.parse('{"allowExtension":true}')` passed the option's
-  ban alone, `untangle/import-sqlite-door`); the switches stay for SQL's `load_extension()`,
-  which Node's docs say they open and Node 22 keeps `not authorized`. Its isolation test
-  sees each form. These bans catch the names, not code built from text, so what spells none
-  of them stays a known limit with the next: a split spelling (`o["constr" + "uctor"]`), and
-  what `cli.ts` does with `process` or hands on of it. The
+  ban alone, `untangle/import-sqlite-door`). Its isolation test sees each form. These bans
+  catch the names, not code built from text, so what spells none of them stays a known limit
+  with the next: a split spelling (`o["constr" + "uctor"]`), what `cli.ts` does with
+  `process` or hands on of it, and SQL's `load_extension()`. The switches' bans catch a
+  plain switch, not that: an option built from text names neither, and SQL is text. Node's
+  behaviour holds it, not the bans: Node's switches set `SQLITE_DBCONFIG_ENABLE_LOAD_EXTENSION`
+  (`src/node_sqlite.cc`), which opens SQLite's C call alone, so the SQL function answers
+  `not authorized`, though Node's docs say both open. The isolation test pins that on the
+  job's Node (its major held to `window.sh`'s `NODE_TAG`), so a Node that opens it fails CI
+  (`untangle/import-sql-load-pin`). The
   other stays, a known limit: a file's own binding of a global object's name is read
   file-wide, not by scope (`declaredNames`), so a file that declares a parameter `global` or
   `self` in one function may write `global.fetch(u)` in another unreported. Why both stay:

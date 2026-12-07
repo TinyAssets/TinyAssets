@@ -26,7 +26,8 @@
  * These are names, as all the kit's checks are: deliberate code that spells none of them passes
  * unseen, a known limit (`docs/decisions/untangle-2026-11/shapes-census.md`): a split spelling
  * (`o["constr" + "uctor"]`), what `cli.ts` does with `process` or hands on of it
- * (`process.binding`), and a global object's name bound elsewhere in the same file.
+ * (`process.binding`), and a global object's name bound elsewhere in the same file. SQL's
+ * `load_extension()` is text too: Node's behaviour holds it closed, not these bans (below).
  *
  * Outside this guard, as it is outside the TypeScript: the host script (`host.py`) and the
  * window's shell (`window.sh`), which make the copy, mount its images and run the job.
@@ -56,9 +57,12 @@ export const IMPORTS: ImportRules = Object.freeze({
           "and sqlite alone",
   }, {
     // SQLite's door to a native library is the database's `loadExtension`, named however its
-    // options are built (`JSON.parse`). Node's docs say its switches, the `allowExtension`
-    // option and `enableLoadExtension`, also open SQL's `load_extension()`, text no name ban
-    // sees; Node 22 keeps that closed (`not authorized`), and a later one may not.
+    // options are built (`JSON.parse`). The switches' bans (`allowExtension`,
+    // `enableLoadExtension`) do not hold SQL's `load_extension()`: options built from text
+    // name neither, and SQL is text no name ban sees. Node holds it: its switches set
+    // `SQLITE_DBCONFIG_ENABLE_LOAD_EXTENSION`, which opens SQLite's C call alone, so the SQL
+    // function answers `not authorized`, though Node's docs say both open. The isolation test
+    // pins that on the job's Node, so a Node that opens it fails CI.
     pattern: /^(?:getBuiltinModule|allowExtension|enableLoadExtension|loadExtension)$/,
     says: "names %s: the importer loads no module or native library at run time",
   }, {
