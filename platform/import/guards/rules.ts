@@ -13,8 +13,9 @@
  * `fs`, `os`, `path` and `sqlite`: every other is refused, so no process, socket, DNS, `vm`,
  * worker, inspector or module loader (`module`'s `createRequire`) is imported; packages are the
  * layer table's, which gives its own files none. It loads no module or native library at run
- * time (`getBuiltinModule`, SQLite's `allowExtension`, and Node's `process`, whose other doors
- * to the runtime, `binding` and `dlopen`, are `cli.ts`'s alone). It names nothing that builds
+ * time (`getBuiltinModule`; SQLite's `loadExtension` and its switches, `allowExtension` and
+ * `enableLoadExtension`; and Node's `process`, whose other doors to the runtime, `binding` and
+ * `dlopen`, are `cli.ts`'s alone). It names nothing that builds
  * code from text or reaches the Function constructor without its name (`eval`, `Function`, a
  * `constructor` read), which would also reach the global object by code, past `fetch`'s rule.
  * Its one network is `fetch`, named in `stage.ts` alone (`NETWORK`), which its staging and
@@ -25,7 +26,8 @@
  * These are names, as all the kit's checks are: deliberate code that spells none of them passes
  * unseen, a known limit (`docs/decisions/untangle-2026-11/shapes-census.md`): a split spelling
  * (`o["constr" + "uctor"]`), what `cli.ts` does with `process` or hands on of it
- * (`process.binding`), and a global object's name bound elsewhere in the same file.
+ * (`process.binding`), and a global object's name bound elsewhere in the same file. SQL's
+ * `load_extension()` is text too: Node's behaviour holds it closed, not these bans (below).
  *
  * Outside this guard, as it is outside the TypeScript: the host script (`host.py`) and the
  * window's shell (`window.sh`), which make the copy, mount its images and run the job.
@@ -54,7 +56,14 @@ export const IMPORTS: ImportRules = Object.freeze({
     says: "names %s: of Node's own modules the importer names buffer, crypto, fs, os, path " +
           "and sqlite alone",
   }, {
-    pattern: /^(?:getBuiltinModule|allowExtension)$/,
+    // SQLite's door to a native library is the database's `loadExtension`, named however its
+    // options are built (`JSON.parse`). The switches' bans (`allowExtension`,
+    // `enableLoadExtension`) do not hold SQL's `load_extension()`: options built from text
+    // name neither, and SQL is text no name ban sees. Node holds it: its switches set
+    // `SQLITE_DBCONFIG_ENABLE_LOAD_EXTENSION`, which opens SQLite's C call alone, so the SQL
+    // function answers `not authorized`, though Node's docs say both open. The isolation test
+    // pins that on the job's Node, so a Node that opens it fails CI.
+    pattern: /^(?:getBuiltinModule|allowExtension|enableLoadExtension|loadExtension)$/,
     says: "names %s: the importer loads no module or native library at run time",
   }, {
     // Its entry script reads its arguments, streams and exit code; the runtime's other doors

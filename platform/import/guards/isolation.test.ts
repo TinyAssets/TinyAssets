@@ -6,7 +6,14 @@
  * Worker's `src` only the owner's names its layer lists (the starter's package, and the files
  * plane its census writes each tree through, never the index's charge), is the layer table's
  * (`ci/kit/layers.ts`). It is a job: no Worker's source guard walks it, and it walks none.
+ * SQL's `load_extension()` is text no name ban sees: Node keeps it closed, held below on the
+ * job's Node.
  */
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { fileURLToPath } from "node:url";
+
 import { describe, expect, it } from "vitest";
 
 import { reach, isolationTests } from "../../ci/kit/imports";
@@ -58,6 +65,14 @@ isolationTests(IMPORTS, {
       "export const f = (p: string) => new DatabaseSync(':memory:', { allowExtension: true })",
       "  .loadExtension(p);",
     ].join("\n")],
+    ["a native library loaded into SQLite, its option built from text", [
+      "import { DatabaseSync } from 'node:sqlite';",
+      "export const f = (p: string) =>",
+      "  new DatabaseSync(':memory:', JSON.parse('{\"allowExtension\":true}')).loadExtension(p);",
+    ].join("\n")],
+    ["SQLite's extension loading switched on, on an open database",
+     "export const f = (d: { enableLoadExtension(on: boolean): void }) => " +
+     "d.enableLoadExtension(true);"],
     ["a socket module loaded by its name at run time",
      "export const f = (u: string) => process.getBuiltinModule('https').request(u);"],
     ["a module loaded by its name at run time, off a process object it is handed",
@@ -137,4 +152,38 @@ describe("the importer", () => {
       .toEqual([]);
     expect([...workerSources().keys()].filter((path) => path.startsWith("import/"))).toEqual([]);
   });
+});
+
+// Node switches extension loading on by `SQLITE_DBCONFIG_ENABLE_LOAD_EXTENSION`, which opens
+// SQLite's C call alone (`loadExtension`), whatever Node's docs say of the SQL function.
+describe("SQL's load_extension(), with SQLite's extension loading switched on", () => {
+  const MISSING = "/nonexistent/ta-import-probe.so";
+  const opened = {
+    "by the option": () => new DatabaseSync(":memory:", { allowExtension: true }),
+    "by the option and enableLoadExtension": () => {
+      const db = new DatabaseSync(":memory:", { allowExtension: true });
+      db.enableLoadExtension(true);
+      return db;
+    },
+  };
+
+  it("runs on the job's Node (window.sh's image)", () => {
+    const script = join(dirname(fileURLToPath(import.meta.url)), "..", "window.sh");
+    const tag = /^readonly NODE_TAG="node:(\d+)"$/m.exec(readFileSync(script, "utf8"))?.[1];
+    expect(tag, "window.sh's NODE_TAG").toBeDefined();
+    expect(process.versions.node.split(".")[0]).toBe(tag);
+  });
+
+  for (const [how, open] of Object.entries(opened)) {
+    it(`is not authorized, switched on ${how}`, () => {
+      const db = open();
+      try {
+        // The switch is on: the method reaches the file system, and misses the file.
+        expect(() => db.loadExtension(MISSING)).toThrow(/cannot open shared object/);
+        expect(() => db.exec(`SELECT load_extension('${MISSING}')`)).toThrow(/^not authorized$/);
+      } finally {
+        db.close();
+      }
+    });
+  }
 });
