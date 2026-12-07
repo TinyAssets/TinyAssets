@@ -10,8 +10,9 @@
  *
  * Under a client's stamp each check reads, synchronously, that the client's grant still
  * stands at the stamped generation (`Grants.standing`: not changed, not revoked, no revoke
- * after the sign-in) and, for a scoped grant, that it holds each capability as that agent. A full grant holds every capability, as at the doors. Code mode is no capability:
- * the owner chooses it by the client's tool profile (`grants.ts`).
+ * after the sign-in) and, for a scoped grant, that it holds each capability as that agent. A
+ * full grant holds every capability, as at the doors. Code mode is no capability: the owner
+ * chooses it by the client's tool profile (`grants.ts`).
  * Every check is refused while the owner is not admitted, the owner's own too.
  *
  * The runs slice (R) mints a run's grant from this, and checks it at every call the run

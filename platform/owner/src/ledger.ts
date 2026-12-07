@@ -2770,7 +2770,10 @@ export class Ledger {
     });
   }
 
-  /** An outside identity's agent, enabled, whose wake kind its client subscribes (MCP Events), or none. */
+  /**
+   * An outside identity's agent, enabled, whose wake kind its client subscribes (MCP Events),
+   * or none.
+   */
   subscriber(origin: Origin): Agent | undefined {
     const agent = this.#sql.exec<Agent>(
       "SELECT * FROM outside_agents WHERE outside_client = ? AND outside_family = ? " +

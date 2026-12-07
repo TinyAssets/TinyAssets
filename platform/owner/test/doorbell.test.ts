@@ -481,7 +481,8 @@ describe("a revoke is never outlived", () => {
       const { ledger } = stores;
       const gate = stores.gate.write;
       const muse = await gate(() => {
-        const id = registerOn(stores, MUSE, { display_name: "Muse", delivery_method: "mcp_event" }).agent_id;
+        const id = registerOn(stores, MUSE, { display_name: "Muse",
+                                              delivery_method: "mcp_event" }).agent_id;
         ledger.subscribe(MUSE, ledgerSubscription(), t);
         ledger.post(null, dm(id), "c1", "hello", null, t - 100);
         return id;
@@ -659,7 +660,8 @@ describe("a send's answer", () => {
       const write = stores.gate.write;
       const [taken, limited, gone] = ["a", "b", "c"].map((n) => "sub_" + n.repeat(32));
       await write(() => {
-        const muse = registerOn(stores, MUSE, { display_name: "Muse", delivery_method: "mcp_event" }).agent_id;
+        const muse = registerOn(stores, MUSE, { display_name: "Muse",
+                                                delivery_method: "mcp_event" }).agent_id;
         for (const id of [taken!, limited!, gone!]) {
           ledger.subscribe(MUSE, { ...ledgerSubscription(), subscription_id: id }, t);
         }
@@ -730,7 +732,8 @@ describe("a send's answer", () => {
       const { ledger } = stores;
       const write = stores.gate.write;
       await write(() => {
-        const muse = registerOn(stores, MUSE, { display_name: "Muse", delivery_method: "mcp_event" }).agent_id;
+        const muse = registerOn(stores, MUSE, { display_name: "Muse",
+                                                delivery_method: "mcp_event" }).agent_id;
         ledger.subscribe(MUSE, ledgerSubscription(), t);
         ledger.post(null, dm(muse), "c1", "hello", null, t - 100);
       });

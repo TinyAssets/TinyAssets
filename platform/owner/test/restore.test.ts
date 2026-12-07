@@ -362,7 +362,8 @@ describe("a restore", () => {
       scopes: [{ agent: "main", capability: "read_graph" }] });
     await runInDurableObject(o.stub, async (_instance: OwnerDO, state) => {
       const s = storesOn(state);
-      await s.gate.write(() => registerOn(s, MUSE, { display_name: "Muse", delivery_method: "pull" }));
+      await s.gate.write(() => registerOn(s, MUSE, { display_name: "Muse",
+                                                     delivery_method: "pull" }));
     });
     const agents = (stub: Stub) => sqlIn(stub, "SELECT source FROM outside_agents ORDER BY 1");
     expect(await agents(o.stub)).toEqual([{ source: "api_key" }, { source: "mcp" }]);

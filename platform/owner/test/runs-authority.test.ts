@@ -238,7 +238,8 @@ describe("one sandbox an authority", () => {
                                            content: "mine" })).toHaveProperty("entry");
     // A client's run files no card: only the client's own verified call does.
     expect(await failure(() => r.stub.registerPropose(tools, {
-      display_name: "Muse", delivery_method: "pull" }))).toMatchObject({ code: "refused", message: OWN_CARD });
+      display_name: "Muse", delivery_method: "pull" })))
+      .toMatchObject({ code: "refused", message: OWN_CARD });
   });
 
   it("let the owner's own run edit an agent's agent.json and skills by default", async () => {
