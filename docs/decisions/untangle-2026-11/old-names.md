@@ -76,8 +76,12 @@ itself is unchanged).
   any longer key, value or matcher matches too. #5933's review asked to narrow it; that would
   change the pinned migration, which the stage has applied, so it stays. The default document
   (`DEFAULT_POLICY_JSON`) names none of the five, so only an owner who wrote one into their
-  policy is stopped. A stopped object never wakes for its owner to clear the policy, so a
-  stopped stage owner is fixed forward in code, by a new migration.
+  policy is stopped. A stopped object never wakes for its owner to clear the policy, and no
+  new migration can fix it: `migrate` (`contract/src/migrate.ts`) runs 45 first on every wake,
+  so 46 is never reached, and replacing 45's text trips `MIGRATION_CHANGED` for every object
+  that applied it. So a stopped stage owner is fixed forward in code that runs in the owner's
+  start before `migrate` (`owner-do.ts`, its `blockConcurrencyWhile`). Nothing is built for
+  it yet.
 - **`agent.json`** in the owner's files is not migrated (§3.2): the old file no longer parses,
   so starter 15's new one arrives as `.ta-new` with a notice, as PL1's did. That left every
   owner's agent unable to run; starter 16 fixes it (§4).

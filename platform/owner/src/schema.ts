@@ -3562,8 +3562,8 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
   // policy document's digest binds its text, which SQL cannot hash again, so a pending
   // proposal naming an old setting, tool or source goes (its agent proposes again), and a
   // policy that still names one stops the object loudly rather than be refused on its next
-  // read: the owner clears it first. Both match a name as a substring anywhere in the
-  // document's text, not only at a key. Exported, its lines change, so no generation from
+  // read. Both match a name as a substring anywhere in the document's text, not only at a
+  // key. Exported, its lines change, so no generation from
   // before is brought forward (`NAMES_RENAMED`).
   Object.freeze([
     "CREATE TABLE renamed_capabilities (old TEXT PRIMARY KEY, new TEXT NOT NULL) " +
