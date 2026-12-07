@@ -40,6 +40,8 @@ import { principal } from "./text.ts";
  * (`bundlePages`), since the consumer hands a rows page to `importRows` as one call.
  */
 export const IMPORT_ROWS = 256;
+/** The history op of every collection row the import writes (`importRows`). */
+export const IMPORT_HISTORY_OP = "import";
 export const IMPORT_BATCH_BYTES = 1024 * 1024;
 export const IMPORT_FILES = 256;
 export const IMPORT_INTENTS = 8;

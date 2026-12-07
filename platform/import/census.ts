@@ -2,10 +2,11 @@
  * The census (`import_research.md` §1, slice 1): read-only counts of a backup copy, rule 0
  * held over every store, table and entry (`rules.ts`), and each owner's fit against the new
  * platform's own limits: `FILE_DEFAULTS` (`max_file_bytes`), the stored-path rules
- * (`contract/src/paths.ts`, read by the survey) and the tier's storage from the control
- * record, each counted by the files plane's own rule on
- * the tree the bundle builder would make (`build.ts`). Every later choice is made from its
- * numbers.
+ * (`contract/src/paths.ts`, read by the survey), the tier's storage from the control
+ * record, and the file index's ceiling, each counted by the files plane's own rule on
+ * the tree the bundle builder would make (`build.ts`), the index by the owner's object itself
+ * taking the tree (`object.ts`). Every later choice is made from its numbers; each refusal at a
+ * limit is told in words (`limitWords`).
  *
  * Its report is counts only: no principal, no name an owner chose, no secret, no key. The
  * per-owner table is keyed by `sha256(principal)[:16]` and is the caller's to keep 0600.
@@ -15,11 +16,14 @@ import { lstatSync, readdirSync } from "node:fs";
 import type { Tiers } from "../contract/src/control";
 import { INLINE_BYTES } from "../contract/src/limits";
 import { FILE_DEFAULTS } from "../contract/src/file-defaults";
-import { carried } from "../owner/src/starter-package";
+import { INDEX_BYTES } from "../owner/src/manifest";
 
 import { fileSha256, layout } from "./backup";
+import { OwnerObject } from "./object";
 import { type Built, buildTree, type Fit, fitOf, type PolicyImport, tierOf } from "./build";
-import { type Copy, type Fleet, type Owner, type Problem, type Refusal, survey } from "./survey";
+import {
+  type Code, type Copy, type Fleet, type Owner, type Problem, type Refusal, survey,
+} from "./survey";
 import { TAR_MEMBER_MAX } from "./tar";
 
 /**
@@ -120,9 +124,10 @@ export function precheck(owner: Owner, tiers: Tiers | null): Problem[] {
 
 /**
  * The owner's fit, measured on its tree as the bundle builder makes it (written to `dir`,
- * or counted and not kept), once nothing refuses it first; and its old policy, refused when it
- * does not map (`policy.ts`). With `tiers` null (a backup, which neither the limits nor the
- * new rules bind, its old policy kept verbatim) only what a tar cannot hold refuses it.
+ * or counted and not kept) and as the owner's object takes it (`object.ts`), once nothing
+ * refuses it first; and its old policy, refused when it does not map (`policy.ts`). With
+ * `tiers` null (a backup, which neither the limits nor the new rules bind, its old policy
+ * kept verbatim) only what a tar cannot hold refuses it.
  */
 export function measure(owner: Owner, copy: Copy, tiers: Tiers | null, dir: string | null):
     { built: Built | null; fit: Fit | null; problems: Problem[] } {
@@ -131,15 +136,43 @@ export function measure(owner: Owner, copy: Copy, tiers: Tiers | null, dir: stri
   if (first.length > 0) {
     return { built: null, fit: null, problems: first };
   }
-  const built = buildTree(owner, copy, dir);
-  if (tiers === null) {
-    return { built, fit: null, problems: [] };
+  const tier = tiers === null ? undefined : tierOf(owner, tiers);
+  const object = tier === undefined ? null
+    : new OwnerObject(owner.principal, tier.storage_bytes);
+  try {
+    const built = buildTree(owner, copy, dir, object);
+    if (tiers === null) {
+      return { built, fit: null, problems: [] };
+    }
+    const fit = fitOf(owner, built, tiers, object?.written() ?? null);
+    const mapped = built.policy.mapped;
+    return { built, fit, problems: [...fit.problems, ...("problem" in mapped
+      ? [{ code: mapped.problem, at: `owner/${owner.key}` }] : [])] };
+  } finally {
+    object?.close();
   }
-  const fit = fitOf(owner, built, tiers);
-  const mapped = built.policy.mapped;
-  return { built, fit, problems: [...fit.problems, ...("problem" in mapped
-    ? [{ code: mapped.problem, at: `owner/${owner.key}` }] : [])] };
 }
+
+/**
+ * The operator's words for each refusal at one of the platform's limits: the measure, its
+ * ceiling, and the fix, which is the owner's (research §3: the import never raises a setting).
+ * The per-owner table names the owner and its measure.
+ */
+const limitWords = (): Partial<Record<Code, string>> => ({
+  over_file_bytes: `a file larger than the platform's largest, ${FILE_DEFAULTS.max_file_bytes} ` +
+    "bytes (the table's `largest`): ask the owner to remove it, then run the census again",
+  over_storage: "more bytes in files and rows than the owner's tier stores (the table's " +
+    "`stored`; each tier's figure is the control record's): ask the owner to delete what they " +
+    "no longer need, then run the census again",
+  over_file_index: "more files and versions than one owner's file index holds: the owner's " +
+    `object refused the tree's writes at the index's ceiling, ${INDEX_BYTES} bytes ` +
+    "(`file_index_full`; the table's `index_bytes` is what the index held then, after " +
+    "`index_writes` of the tree's writes): ask the owner to delete files they no longer need, " +
+    "then run the census again",
+  over_tar_member: "a refused name or an ignored folder holding a file larger than one tar " +
+    `member holds, ${TAR_MEMBER_MAX} bytes: ask the owner to remove it, then run the census ` +
+    "again",
+});
 
 const tally = <T extends string>(items: readonly T[]): Record<string, number> => {
   const found: Record<string, number> = {};
@@ -242,6 +275,7 @@ export function census(copy: Copy, tiers: Tiers): Census {
     fit: {
       most_entries: most((fit) => fit.entries),
       most_stored: most((fit) => fit.stored),
+      most_index_bytes: most((fit) => fit.index?.index_bytes ?? 0),
     },
     // The old policies mapped (d3 §N7): who had none or never set a rule (the old defaults
     // written), who set some, and egress `ask`. A spend cap or an unreadable document is a
@@ -256,6 +290,10 @@ export function census(copy: Copy, tiers: Tiers): Census {
     },
     stores,
     problems: tally(problems.map((problem) => problem.code)),
+    // What each refusal at a limit means, for the operator: the table names each owner and
+    // its measure.
+    refusals: Object.fromEntries(Object.entries(limitWords())
+      .filter(([code]) => problems.some((problem) => problem.code === code))),
     ready: problems.length === 0,
   };
   const lines = ["key\tfield\tvalue"];
@@ -275,6 +313,10 @@ export function census(copy: Copy, tiers: Tiers): Census {
       row("inline_bytes", fit.inline_bytes);
       row("largest", fit.largest);
       row("stored", fit.stored);
+      if (fit.index !== null) {
+        row("index_bytes", fit.index.index_bytes);
+        row("index_writes", `${fit.index.written} of ${fit.index.writes}`);
+      }
     }
     row("links", owner.tree.links.length);
     row("refused_names", owner.tree.refused.length);

@@ -37,6 +37,7 @@ import { ancestors, IMPORTED, PROFILE, WORKSPACE } from "../contract/src/paths";
 import { carried } from "../owner/src/starter-package";
 
 import { layout, openFile, openStore, quoted, storeUri } from "./backup";
+import type { Body, OwnerObject, Written } from "./object";
 import { type Mapped, mapPolicy, readmeLines } from "./policy";
 import { type Archived, type Copy, type Owner, type Problem, type Refusal } from "./survey";
 import { TarWriter } from "./tar";
@@ -138,10 +139,12 @@ export class Store {
   }
 
   /**
-   * The file at `source`, its content id and chunks computed as the files plane does. Its
-   * size is held to what the survey read, so a file that changed under it fails loudly.
+   * The file at `source`, its content id and chunks computed as the files plane does, and its
+   * body as the import hands it to the owner's object (`object.ts`). Its size is held to what
+   * the survey read, so a file that changed under it fails loudly.
    */
-  file(source: Buffer | string, size: number): { content_id: string; chunks?: string[] } {
+  file(source: Buffer | string, size: number):
+      { content: { content_id: string; chunks?: string[] }; body: Body } {
     const fd = openFile(source);
     try {
       if (size <= INLINE_BYTES) {
@@ -154,7 +157,7 @@ export class Store {
           this.inline += 1;
           this.inlineBytes += size;
         }
-        return { content_id: id };
+        return { content: { content_id: id }, body: { inline: bytes } };
       }
       const shas: string[] = [];
       const buffer = Buffer.allocUnsafe(CHUNK_BYTES);
@@ -174,7 +177,8 @@ export class Store {
       if (readSync(fd, Buffer.alloc(1), 0, 1, size) !== 0) {
         throw new Error("a file changed size while the import read it");
       }
-      return { content_id: chunkedId(size, shas), chunks: shas };
+      return { content: { content_id: chunkedId(size, shas), chunks: shas },
+               body: { size, chunks: shas } };
     } finally {
       closeSync(fd);
     }
@@ -327,9 +331,12 @@ export interface Built {
  * The owner's tree made: every entry with its content id, every content and chunk stored
  * in `dir`'s `inline/` and `chunks/` (or, with `dir` null, counted and not kept), and the
  * live rows. The files the import makes are made in `dir`'s `.work/` (or a temporary folder
- * of the job's own) and deleted after.
+ * of the job's own) and deleted after. When the tree is imported, its collection rows, then
+ * each folder and file as it is made, are written into `object`, in the window's order: the
+ * rows first (`object.ts`).
  */
-export function buildTree(owner: Owner, copy: Copy, dir: string | null): Built {
+export function buildTree(owner: Owner, copy: Copy, dir: string | null,
+                          object: OwnerObject | null): Built {
   const store = new Store(dir);
   const work = dir === null ? mkdtempSync(join(tmpdir(), "ta-import-work-"))
     : join(dir, ".work");
@@ -341,14 +348,22 @@ export function buildTree(owner: Owner, copy: Copy, dir: string | null): Built {
   try {
     const entries = new Map<string, Entry>();
     const made = backupTime(copy);
+    const { rows, policy } = rowsOf(owner, copy);
+    for (const row of rows) {
+      if (row.kind === "collection") {
+        object?.row(row);
+      }
+    }
     const file = (path: string, source: Buffer | string, size: number, mode: 0 | 1,
                   mtime: number) => {
-      entries.set(path, { path, kind: "file", size, mode, mtime_ms: mtime,
-                          ...store.file(source, size) });
+      const { content, body } = store.file(source, size);
+      entries.set(path, { path, kind: "file", size, mode, mtime_ms: mtime, ...content });
+      object?.file(path, mode, mtime, body);
     };
     for (const item of owner.tree.carried) {
       if (item.kind === "dir") {
         entries.set(item.path, { path: item.path, kind: "dir" });
+        object?.dir(item.path);
       } else {
         file(item.path, item.source!, item.size, item.mode, item.mtime_ms);
       }
@@ -380,7 +395,6 @@ export function buildTree(owner: Owner, copy: Copy, dir: string | null): Built {
     if (owner.tree.ignoredTrees.length > 0) {
       make(IGNORED, (at) => tarOf(at, owner.tree.ignoredTrees));
     }
-    const { rows, policy } = rowsOf(owner, copy);
     if (policy.old !== null) {
       make(POLICY_ARCHIVE, (at) => writeFileSync(at, policy.old!, { flag: "wx" }));
     }
@@ -390,6 +404,7 @@ export function buildTree(owner: Owner, copy: Copy, dir: string | null): Built {
       for (const parent of ancestors(path)) {
         if (!entries.has(parent)) {
           entries.set(parent, { path: parent, kind: "dir" });
+          object?.dir(parent);
         }
       }
     }
@@ -405,6 +420,8 @@ export interface Fit {
   readonly inline_bytes: number;
   readonly largest: number;
   readonly stored: number;
+  /** What the owner's object made of the tree (`object.ts`), or null with no tier to hold. */
+  readonly index: Written | null;
   readonly problems: Problem[];
 }
 
@@ -412,12 +429,12 @@ export interface Fit {
  * The owner's fit against the platform's own limits, on the tree as the files plane would
  * hold it: its entries (folders count, and the starter's seed with them) and its small files'
  * unique bytes inline, counted for the report; its largest file (`max_file_bytes`), and
- * every byte stored against the tier's storage. An owner past one is refused before the
- * window (research §3: the import never raises a setting; the fix is the owner's, told).
- * The file index's ceiling (`owner/src/manifest.ts` `INDEX_BYTES`) is the object's, which
- * refuses past it loudly as the import writes (`file_index_full`).
+ * every byte stored against the tier's storage; and the file index's ceiling, which the
+ * owner's object holds the tree to as `written` says it wrote it (`object.ts`): refused there
+ * (`file_index_full`), it is refused here. An owner past one is refused before the window
+ * (research §3: the import never raises a setting; the fix is the owner's, told).
  */
-export function fitOf(owner: Owner, built: Built, tiers: Tiers): Fit {
+export function fitOf(owner: Owner, built: Built, tiers: Tiers, written: Written | null): Fit {
   const seeded = carried().files.map((file) => file.path);
   const all = new Set<string>([...built.entries.map((entry) => entry.path), ...seeded]);
   for (const path of seeded) {
@@ -429,6 +446,7 @@ export function fitOf(owner: Owner, built: Built, tiers: Tiers): Fit {
     inline_bytes: built.store.inlineBytes,
     largest: built.entries.reduce((a, entry) => Math.max(a, entry.size ?? 0), 0),
     stored: built.store.chunkBytes + built.store.inlineBytes + owner.tree.rows.body_bytes,
+    index: written,
     problems: [] as Problem[],
   };
   const at = `owner/${owner.key}`;
@@ -443,6 +461,10 @@ export function fitOf(owner: Owner, built: Built, tiers: Tiers): Fit {
     fit.problems.push({ code: "no_tier", at });
   } else {
     over("over_storage", fit.stored, tier.storage_bytes);
+  }
+  const wall = written?.refused ?? null;
+  if (wall !== null && !fit.problems.some((problem) => problem.code === wall)) {
+    fit.problems.push({ code: wall, at });
   }
   return fit;
 }
