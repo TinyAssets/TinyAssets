@@ -65,7 +65,8 @@
  * challenge, the app, the client document, the egress host and the sign-in's start), each
  * request to the doors' host or the egress host carrying Cloudflare's version override for
  * that version and each answer held to it (`VERSION_HEADER`). An override Cloudflare ignores
- * still answers, from the version the shares pick: exit 16, never a pass.
+ * still answers, from the version the shares pick: exit 16, never a pass. An answer naming no
+ * version is none of the doors' code (it threw, and Cloudflare answered): exit 17.
  *
  * Exit codes: 0 every check passed, or the platform dark; 2 unreachable; 4 handle drift; 5 the
  * sign-in's start; 6 an authentication boundary or a gate refused; 7 the keyed checks
@@ -73,7 +74,8 @@
  * the side asked for is not serving; 9 neither side's
  * resource document; 10 a split, the doors and the old stack each serving a part; 11 E2B; 12
  * the owner's files; 13 the full run; 14 the clock stopped; 15 the off-account copy; 16 the
- * smoke answered by another version than its own; 1 the canary itself stopped. GitHub is read
+ * smoke answered by another version than its own; 17 a smoke answer naming no version; 1 the
+ * canary itself stopped. GitHub is read
  * with the job's own token (`actions.ts` `github`).
  */
 import { readFileSync, writeFileSync } from "node:fs";
@@ -101,7 +103,7 @@ import identity from "../contract/identity.json" with { type: "json" };
 import {
   APP_RESOURCE, MCP_RESOURCE, ORIGIN, UPSTREAM_CALLBACK, VERSION_HEADER, WEB_CLIENT, ZONE,
 } from "../contract/src/identity.ts";
-import { AUTHORIZE, DOORS, E2B_HOOK_URL } from "./facts.ts";
+import { AUTHORIZE, DOORS, E2B_HOOK_URL, IGNORED_OVERRIDE, UNVERSIONED } from "./facts.ts";
 import { watch } from "./offsite.ts";
 import {
   controlOf, mintProbeKey, moveProbeRun, type Platform, platformOf,
@@ -320,10 +322,15 @@ function smoked(world: World, version: string): World {
     headers.set(OVERRIDE, `${DOORS}="${version}"`);
     const answer = await client(url, { ...init, headers });
     const by = answer.headers.get(VERSION_HEADER);
+    if (by === null) {
+      throw new Failure(UNVERSIONED, `${init.method ?? "GET"} ${url} answered ${
+        answer.status} naming no version, so not from the doors' code, which names its version ` +
+        "on every answer: the version threw and Cloudflare answered with its own error page");
+    }
     if (by !== version) {
-      throw new Failure(16, `${init.method ?? "GET"} ${url} was answered by ${by === null
-        ? "no version it names" : `the version ${by}`}, not ${version}: Cloudflare ignored the ` +
-        "override (a location without the deployment yet, or one that does not hold it)");
+      throw new Failure(IGNORED_OVERRIDE, `${init.method ?? "GET"} ${url} was answered by the ` +
+        `version ${by}, not ${version}: Cloudflare ignored the override (a location without ` +
+        "the deployment yet, or one that does not hold it)");
     }
     return answer;
   };
