@@ -164,6 +164,24 @@ export async function recorder(stub: DurableObjectStub<OwnerDO>): Promise<Record
   return await env.SANDBOX_LOG.recorded(ownerOf(stub)) as Recorded;
 }
 
+/**
+ * The runs `stub`'s object had cancelled in the sandbox (only `run`'s, if named), once at least
+ * `count` of them have reached it. A run's cancel is sent after the call that ended the run is
+ * over (`Launcher.stopAfter`), so that call's answer can come before the cancel lands. Waits up
+ * to about two seconds, then answers what is there, for the assertion to name.
+ */
+export async function cancelled(stub: DurableObjectStub<OwnerDO>, count: number,
+                                run?: string): Promise<string[]> {
+  for (let tries = 0; ; tries += 1) {
+    const runs = (await recorder(stub)).cancels.map((cancel) => cancel.run)
+      .filter((one) => run === undefined || one === run);
+    if (runs.length >= count || tries === 200) {
+      return runs;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
 /** How the sandbox answers `stub`'s object from now on: what `script` names, the rest kept. */
 export async function scripted(stub: DurableObjectStub<OwnerDO>, script: Partial<Script>):
     Promise<void> {
