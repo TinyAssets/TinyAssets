@@ -21,6 +21,9 @@ releases before it, it kept:
 | a scope in the old spelling, read as one row | `egressScope` | the owner's stored scopes (`connections.egress`), and a handed one from the gateway before |
 | a model record naming no API, read as its scope's one API | `ModelRecord.api` optional, `modelApi` | the owner's stored commit records (`connections.models`) and a declared endpoint's own |
 
+Since `sealed-scope-forward.md`, the last row reads a declared endpoint's records alone: a
+built-in source's stored record naming no API is refused at a run (`run_config_invalid`).
+
 ### What the stage serves, and what a rollback can reach
 
 - The stage serves main 8c80b02c8 on all six Workers (deploy run 45281806227, the
