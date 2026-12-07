@@ -24,6 +24,8 @@ import { steer } from "./fake-upstream";
 import type { Reserve } from "../../contract/src/gateway";
 import { serviceSource, type Source, type Upstream } from "../../contract/src/egress-scope";
 import { builtinCatalog } from "../src/catalog";
+import { bundledSources } from "../../sources/src/catalog";
+import { sealedValues } from "../../sources/src/check";
 import { isModelType } from "@earendil-works/pi-ai/models";
 
 const gateway = (exports as unknown as { default: Service<Gateway> }).default;
@@ -453,17 +455,8 @@ describe("the gateway Worker", () => {
       .toBe("unsupported_source");
   });
 
-  /** The same record since #5819 and #5837: its key read, and Claude on the Messages API. */
-  const SEALED_NOW: Source = Object.freeze({
-    upstream: { ...OPENROUTER_FIRST.upstream,
-                apis: [{ api: "openai-completions", base_url: "https://openrouter.ai/api/v1" },
-                       { api: "anthropic-messages", base_url: "https://openrouter.ai/api" }] },
-    endpoints: [{ origin: "https://openrouter.ai",
-                  paths: ["/api/v1/chat/completions", "/api/v1/messages"], methods: ["POST"] },
-                { origin: "https://openrouter.ai",
-                  paths: ["/api/v1/models/user", "/api/v1/benchmarks", "/api/v1/key"],
-                  methods: ["GET"] }],
-  });
+  /** The same record now (#5819 and #5837 since): its key read, and Claude on Messages. */
+  const SEALED_NOW: Source = sealedValues(bundledSources().get("openrouter")!);
   const KEY_READ = { url: "https://openrouter.ai/api/v1/key", none_when: [
     { path: ["data", "is_free_tier"], equals: true },
     { path: ["data", "limit_remaining"], at_most: 0 }] };
@@ -505,26 +498,38 @@ describe("the gateway Worker", () => {
       .toBe("upstream_unauthorized");
   });
 
-  it("never brings a blob forward to a site, provider or auth it was not sealed for",
-     async () => {
-    const blob = (await connect.seal("alice", C1, 1, "sk-good", OPENROUTER_FIRST)).blob;
+  it("never brings a blob forward to a site, provider or auth it was not sealed for, nor to " +
+     "values no platform record seals", async () => {
+    // Sealed at another site, for another provider, or with its key sent another way: its
+    // record now reaches further than it was sealed for.
     const elsewhere = (text: string) => text.replace("https://openrouter.ai", "https://evil.test");
-    const [, reads] = SEALED_NOW.endpoints;
-    for (const further of [
-      { upstream: { ...SEALED_NOW.upstream,
-                    apis: SEALED_NOW.upstream.apis.map((row) => ({
+    for (const sealed of [
+      { upstream: { ...OPENROUTER_FIRST.upstream,
+                    apis: OPENROUTER_FIRST.upstream.apis.map((row) => ({
                       ...row, base_url: elsewhere(row.base_url) })),
-                    verify_url: elsewhere(SEALED_NOW.upstream.verify_url!) },
-        endpoints: SEALED_NOW.endpoints.map((entry) => ({ ...entry,
-                                                          origin: elsewhere(entry.origin) })) },
+                    verify_url: elsewhere(OPENROUTER_FIRST.upstream.verify_url!) },
+        endpoints: OPENROUTER_FIRST.endpoints.map((entry) => ({
+          ...entry, origin: elsewhere(entry.origin) })) },
+      { ...OPENROUTER_FIRST, upstream: { ...OPENROUTER_FIRST.upstream, provider: "openai" } },
+      { ...OPENROUTER_FIRST, upstream: { ...OPENROUTER_FIRST.upstream,
+                                         auth: { header: "x-api-key", scheme: "" } } },
+    ]) {
+      const blob = (await connect.seal("alice", C1, 1, "sk-good", sealed)).blob;
+      expect(await rejected(() => gateway.models("alice", C1, 1, blob, SEALED_NOW)),
+             JSON.stringify(sealed)).toBe("source_reach_changed");
+    }
+    // At its own site, values an owner's object hands that no platform record seals: every path
+    // and method there, or one more site.
+    const blob = (await connect.seal("alice", C1, 1, "sk-good", OPENROUTER_FIRST)).blob;
+    const [, reads] = SEALED_NOW.endpoints;
+    for (const handed of [
+      { ...SEALED_NOW, endpoints: [{ origin: "https://openrouter.ai", paths: ["/*"],
+                                     methods: ["GET", "POST", "DELETE"] }] },
       { ...SEALED_NOW, endpoints: [...SEALED_NOW.endpoints, { ...reads!,
                                                               origin: "https://evil.test" }] },
-      { ...SEALED_NOW, upstream: { ...SEALED_NOW.upstream, provider: "openai" } },
-      { ...SEALED_NOW, upstream: { ...SEALED_NOW.upstream,
-                                   auth: { header: "x-api-key", scheme: "" } } },
     ]) {
-      expect(await rejected(() => gateway.models("alice", C1, 1, blob, further)),
-             JSON.stringify(further)).toBe("source_reach_changed");
+      expect(await rejected(() => gateway.models("alice", C1, 1, blob, handed)),
+             JSON.stringify(handed)).toBe("invalid_source");
     }
   });
 

@@ -34,7 +34,7 @@ import { bearer, type Credential } from "./credential";
 import {
   allows, creditRead, egressHeaders, type EgressScope, egressTarget, freeOn, isService,
   listedBy, listingRead, type Meter, meteredModel, type ModelScope, paysBy, sameReach,
-  sameSealing, scopeApi, type ScopeApi, source as recordValues, type Upstream,
+  sameSealing, scopeApi, type ScopeApi, type Source, source as recordValues, type Upstream,
 } from "../../contract/src/egress-scope";
 import {
   type KeyCredit, metering, MODEL_NAME, type MeterOutcome, type ModelListing, type Resealed,
@@ -53,6 +53,8 @@ import {
   clamped, meteredRecord, meteredUsage, Meters, type Pricing,
 } from "./meter";
 import { type Binding, type KeyringEnv, open, type Opened, reseal } from "./keyring";
+import { bundledSources } from "../../sources/src/catalog";
+import { sealedValues } from "../../sources/src/check";
 import {
   gatewaySlots, heldDeadlineMs, Hold, raced, weighedBody, weightSlots,
 } from "./held";
@@ -658,11 +660,14 @@ async function checked(credential: Credential, upstream: Upstream, catalog: Cata
  * moved since. A service's key has none (`unsupported_source`).
  *
  * `handed` is its source record's sealed values now (`source`). The same as the blob's: no call
- * leaves the gateway. Moved at the same reach (`sameReach`: its provider, its auth, no new
- * origin): the key is checked at the record's `verify_url`, then the blob is resealed with
- * them at the next version, its scope learned and its models listed by them, for the owner's
- * object to store together. Reaching further: `source_reach_changed`, nothing resealed (only a
- * reconnect adds a site). The owner's version before hands none, and is answered as it was.
+ * leaves the gateway. Values no platform source record seals (`recorded`) are refused
+ * `invalid_source`: the paths and methods a blob is brought forward to are the platform's
+ * reviewed records, never the owner object's word, as its sites are never. Moved at the same
+ * reach (`sameReach`: its provider, its auth, no new origin): the key is checked at the
+ * record's `verify_url`, then the blob is resealed with them at the next version, its scope
+ * learned and its models listed by them, for the owner's object to store together. Reaching
+ * further: `source_reach_changed`, nothing resealed (only a reconnect adds a site). The owner's
+ * version before hands none, and is answered as it was.
  */
 export async function models(env: KeyringEnv, bound: Binding, blob: unknown, catalog: Catalog,
                              handed: unknown): Promise<SealedModels> {
@@ -677,6 +682,9 @@ export async function models(env: KeyringEnv, bound: Binding, blob: unknown, cat
                   { apis: now.upstream.apis, endpoints: now.endpoints })) {
     return Object.freeze({ models: Object.freeze(modelInfos(catalog, upstream)) });
   }
+  if (!recorded(now)) {
+    throw new Refusal("invalid_source");
+  }
   if (!sameReach(sealed, now)) {
     throw new Refusal("source_reach_changed");
   }
@@ -684,6 +692,22 @@ export async function models(env: KeyringEnv, bound: Binding, blob: unknown, cat
                                             endpoints: now.endpoints });
   const learned = await checked(moved, now.upstream, catalog);
   return Object.freeze({ ...learned, resealed: await reseal(env, bound, moved) });
+}
+
+/**
+ * Whether `values` are one platform source record's sealed values (`sources/src/check.ts`
+ * `sealedValues`), each read by the gateway's own rule (`source`): the only values `models`
+ * brings a blob forward to. A declared endpoint's connection has no record, and its owner's
+ * lane hands it none.
+ */
+function recorded(values: Source): boolean {
+  const written = JSON.stringify(values);
+  const records = bundledSources();
+  return records.ids().some((id) => {
+    const record = records.get(id);
+    return record?.upstream !== undefined && record.endpoints !== undefined
+      && JSON.stringify(sealedValues(record)) === written;
+  });
 }
 
 /** The most of a key's limits answer read (`credit`). */
