@@ -86,6 +86,5 @@ export const DIRS: readonly LayoutDir[] = Object.freeze([
     group: IMAGE.group },
 ]);
 
-/** Node, under the image's prefix, and E2B's egress CA, where the loader trusts it. */
+/** Node, under the image's prefix. */
 export const NODE = `${IMAGE.node.prefix}/bin/node`;
-export const EGRESS_CA = "/usr/local/share/ca-certificates/e2b-ca.crt";

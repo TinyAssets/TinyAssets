@@ -15,7 +15,7 @@ import {
   EVENT_FRAMES_MAX, EVENTS_BODY_MAX, FRAME_UNITS_MAX,
 } from "../../../contract/src/run-events";
 
-import type { Send } from "./send";
+import { failureOf, type Send } from "./send";
 
 /**
  * The runner's heartbeat: the lease's renewal cadence, a post at least every 20 s
@@ -162,6 +162,8 @@ export class Poster {
   #busy = false;
   #wait = FLUSH_MS;
   #refused: string | null = null;
+  /** Why its posts failed to be sent, each logged once (`failureOf`). */
+  readonly #failures = new Set<string>();
   readonly #lapsed = Promise.withResolvers<void>();
   readonly url: string;
   /** How its posts go, with the place's credential (`send.ts`). */
@@ -222,7 +224,15 @@ export class Poster {
       response = await this.send(this.url, {
         method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ frames, ...(last ? { end } : {}) }) });
-    } catch {
+    } catch (error) {
+      // In the job's log, once a kind: a post that cannot reach the door (a trust the proxy's
+      // CA is not in, a refused connection) says why, long before its job lapses.
+      const failure = failureOf(error);
+      if (!this.#failures.has(failure)) {
+        this.#failures.add(failure);
+        console.error(`a post to the event door failed: ${failure}; retried until taken or ` +
+                      "lapsed");
+      }
       await new Promise((resolve) => setTimeout(resolve, this.#wait));
       return "retry";
     }

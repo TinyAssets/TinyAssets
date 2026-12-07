@@ -42,8 +42,8 @@ import { SCRATCH_ENV } from "./scratch";
 import { CARRY_FILE, COMMAND, HOOK_COMMANDS, hookProgram, inboxCode, JOB_FILES, LOADER,
          PROTOCOL, RUNNERS, type StartDoc } from "./protocol";
 import { READS, STATE_FORMAT } from "./state-format";
-import { Doors, POOL_GIDS, POOL_UIDS, probesBundle, runnerBundle, Sandbox, simulated, startDoc,
-         SYNC_UID, TA_GID } from "./test/harness";
+import { authority, Doors, POOL_GIDS, POOL_UIDS, probesBundle, runnerBundle, Sandbox, simulated,
+         startDoc, SYNC_UID, TA_GID } from "./test/harness";
 import { NODE } from "./test/layout";
 import { openMirror } from "./core/sync";
 import { SANDBOX, SYNC_HOME, SYSTEM } from "./sandbox";
@@ -2989,6 +2989,32 @@ describe("renewal", () => {
     expect(types).toEqual(expect.arrayContaining(["ta.renewing", "ta.renewed", "ta.resumed"]));
     expect(types.indexOf("ta.renewing")).toBeLessThan(types.indexOf("ta.renewed"));
     expect(box.ran("claude-code").at(-1)!.argv.slice(-2)).toEqual(["--resume", "cs-r"]);
+  });
+
+  it("trusts the bundle E2B rewrote at the resume once renewed: its posts verify the new " +
+     "node's proxy CA", async () => {
+    // The door behind a node's re-signing proxy, its CA the one the box's bundle holds.
+    const [first, next] = [authority("first node"), authority("next node")];
+    const files = doors.files;
+    doors.close();
+    doors = new Doors();
+    doors.files = files;
+    await doors.listen(first.tls);
+    box.trust(first.ca);
+    const release = "/release-trust";
+    box.cli("codex", { lines: [], holdUntil: release });
+    const start = startDoc(doors, "codex", { config: config("codex") });
+    box.start(start);
+    expect(box.runner("launch", start.run).code).toBe(0);
+    await waitFor(() => doors.events().length > 0);
+    expect(await box.runnerAsync("renew-wait", String(Date.now() + 10_000))).toBe(0);
+    // Resumed on another node: E2B rewrote the bundle, and the proxy signs with that node's CA.
+    box.trust(next.ca);
+    doors.secure(next.tls);
+    expect(box.runner("renewed").code).toBe(0);
+    await waitFor(() => doors.frames().some((event) => event["type"] === "ta.renewed"));
+    box.write(release, "");
+    expect((await doors.ended_(25_000, start.run)).body["end"]).toEqual({ exit_code: 0 });
   });
 
   it("tells a run that is not quiet at once, and is back at its deadline when the run " +

@@ -3,7 +3,8 @@
  * heartbeat, so once none is taken for a lease's TTL its job is refused, whether the owner's
  * object cannot be reached, answers busy, or the posts are held (a renewal never ended), and
  * a heartbeat taken within it keeps the job going however long it runs. A device's job never
- * lapses: its run is `away` while its link is down, and its frames post at the reattach.
+ * lapses: its run is `away` while its link is down, and its frames post at the reattach. A
+ * post that could not be sent is named in the job's log by its code.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -108,6 +109,33 @@ describe("a job's posts", () => {
     expect(await finished).toBe(true);
     expect(poster.outbox.pending).toBe(0);
     expect(refused).toEqual([]);
+  });
+
+  it("name why a post was not sent in the job's log, once a kind, and nothing of the request",
+     async () => {
+    const door = { answer: taken as () => Promise<Response> };
+    const { poster } = await posting(door);
+    const failing = (code: string) => async () => {
+      throw new TypeError("fetch failed", { cause: Object.assign(
+        new Error(`${code} on ${poster.url}`), { code }) });
+    };
+    for (const code of ["UNABLE_TO_VERIFY_LEAF_SIGNATURE", "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+                        "ECONNREFUSED", "UNABLE_TO_VERIFY_LEAF_SIGNATURE"]) {
+      door.answer = failing(code);
+      poster.outbox.push({ type: "ta.line", text: "waiting" });
+      const ticked = poster.tick();
+      await vi.advanceTimersByTimeAsync(HEARTBEAT_MS / 4);  // past its retry's wait
+      await ticked;
+    }
+    const logged = vi.mocked(console.error).mock.calls.map((call) => String(call[0]));
+    expect(logged).toHaveLength(2);
+    expect(logged[0]).toContain("UNABLE_TO_VERIFY_LEAF_SIGNATURE");
+    expect(logged[1]).toContain("ECONNREFUSED");
+    for (const line of logged) {
+      expect(line).not.toContain(poster.url);
+      expect(line).not.toContain("token");
+    }
+    expect(poster.refused).toBeNull();
   });
 
   it("put the place's credential on each post", async () => {

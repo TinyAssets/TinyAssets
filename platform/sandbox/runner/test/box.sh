@@ -1,10 +1,11 @@
 #!/bin/sh
 # One test sandbox's root (`harness.ts`, `Box`): run as root under
 #   unshare --mount --pid --fork --uts --propagation private -- /bin/sh box.sh \
-#     <root> <ready> <loader> <loader at> <node> <node at> <ca at> [<from>=<at>...]
-# (its /etc and /usr already the harness's overlays of the host's, `harness.ts`), it binds
+#     <root> <ready> <loader> <loader at> <node> <node at> [<from>=<at>...]
+# (its /etc and /usr already the harness's overlays of the host's, `harness.ts`, so the
+# trust bundle the loader names is the host's, which a test may replace in the box), it binds
 # the host's other system directories into <root> read-only, gives the box a /usr/local,
-# a /dev and a /proc of its own (the template's Node, loader and CA at the layout's paths,
+# a /dev and a /proc of its own (the template's Node and loader at the layout's paths,
 # `layout.ts`), then pivots into <root>, so the runner runs at the sandbox's real paths and
 # no host path it can see is writable. Its host pid is written to <ready> once the box is
 # ready; it then stays up
@@ -17,8 +18,7 @@ LOADER=$3
 LOADER_AT=$4
 NODE=$5
 NODE_AT=$6
-CA_AT=$7
-shift 7
+shift 6
 # Host folders a test binds in read-only (`Box`'s `binds`), each `<from>=<at>`.
 BINDS="$*"
 exec 9>"$READY"
@@ -35,16 +35,12 @@ for dir in bin lib lib32 lib64 libx32 sbin; do
 done
 # The template's /usr/local: Node v22 and the loader, root's alone.
 mount -t tmpfs -o mode=0755,size=16m tmpfs "$ROOT/usr/local"
-mkdir -p "$ROOT$(dirname "$NODE_AT")" "$ROOT$(dirname "$LOADER_AT")" "$ROOT$(dirname "$CA_AT")"
+mkdir -p "$ROOT$(dirname "$NODE_AT")" "$ROOT$(dirname "$LOADER_AT")"
 : > "$ROOT$NODE_AT"
 mount --bind "$NODE" "$ROOT$NODE_AT"
 mount -o remount,bind,ro "$ROOT$NODE_AT"
 cp "$LOADER" "$ROOT$LOADER_AT"
 chmod 0700 "$ROOT$LOADER_AT"
-# The loader trusts E2B's egress CA beside the system's; the box's is the system's bundle.
-if [ -f /etc/ssl/certs/ca-certificates.crt ]; then
-  cp /etc/ssl/certs/ca-certificates.crt "$ROOT$CA_AT"
-fi
 # A minimal /dev of its own: its nodes, a terminal instance, a private /dev/shm.
 mkdir -p "$ROOT/dev"
 mount -t tmpfs -o mode=0755,nosuid,size=1m tmpfs "$ROOT/dev"

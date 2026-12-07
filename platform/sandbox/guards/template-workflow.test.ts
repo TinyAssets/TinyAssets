@@ -66,6 +66,10 @@ const answered = (argv) => {
       reason: failed ? "no sign-in URL shown" : null, host: "vendor.example",
       code_shown: false })];
   }
+  if (command === "door-probe") {
+    return [failed ? 3 : 0, JSON.stringify({ ok: !failed, ms: 120,
+      reason: failed ? "the post reached no door: UNABLE_TO_VERIFY_LEAF_SIGNATURE" : null })];
+  }
   if (command === "route-probe") {
     return [failed ? 3 : 0, JSON.stringify({ engine: rest[0], provider: rest[1], api: rest[2],
       model: rest[3], ok: !failed,
@@ -103,7 +107,9 @@ globalThis.fetch = async (input, init = {}) => {
     }
     if (url.pathname.endsWith("/network") && method === "PUT") {
       const body = JSON.parse(init.body);
-      log("network " + url.pathname.split("/")[2] + " " + (body.allowOut.join(",") || "none"));
+      const rules = Object.keys(body.rules ?? {});
+      log("network " + url.pathname.split("/")[2] + " " + (body.allowOut.join(",") || "none") +
+          (rules.length === 0 ? "" : " rules=" + rules.join(",")));
       return new Response(null, { status: 204 });
     }
     if (url.pathname.startsWith("/sandboxes/") && method === "DELETE") {
@@ -212,8 +218,13 @@ describe("the template's checks", () => {
       expect(steps.every((call) => call.endsWith("(keepalive)"))).toBe(true);
       expect(box.at(-1)).toBe("kill");
     }
-    // The sign-ins under their own networks, the routes after the network closed.
+    // The door's post first, under a transform on the egress door; the sign-ins under their
+    // own networks; the routes after the network closed.
     expect(boxes[0]![0]).toContain("network=egress.tinyassets.io");
+    const door = boxes[0]!.findIndex((call) => / door-probe$/.test(call.replace(/ \(.*/, "")));
+    expect(boxes[0]![door - 1]).toBe(
+      "network egress.tinyassets.io rules=egress.tinyassets.io");
+    expect(door).toBeLessThan(boxes[0]!.findIndex((call) => / login-probe /.test(call)));
     expect(boxes[0]!.filter((call) => / login-probe /.test(call)).length).toBeGreaterThan(0);
     expect(boxes[1]!.indexOf("network none")).toBeGreaterThan(
       boxes[1]!.findIndex((call) => / prepare /.test(call)));
@@ -231,10 +242,12 @@ describe("the template's checks", () => {
     expect(routes.every((route) => route.model.length > 0)).toBe(true);
     expect(routes.filter((route) => route.provider === "openrouter").map((route) => route.api))
       .toEqual(["openai-completions", "anthropic-messages"]);
+    // The door's post recorded with its round trip.
+    expect(entry!["door"]).toEqual([{ ok: true, ms: 120 }]);
   });
 
-  it.each([["a sign-in", "login-probe"], ["a route", "route-probe"],
-           ["the runner's prepare", "prepare"]])(
+  it.each([["the door's post", "door-probe"], ["a sign-in", "login-probe"],
+           ["a route", "route-probe"], ["the runner's prepare", "prepare"]])(
     "record and tag nothing when %s fails, and kill every sandbox they made", (_what, fail) => {
       const ran = checks("pair", { E2B_FAIL: fail });
       expect(ran.status).toBe(1);

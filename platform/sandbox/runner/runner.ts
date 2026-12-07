@@ -90,6 +90,7 @@ import { chmodSync, closeSync, existsSync, lchownSync, lstatSync, mkdirSync, mkd
 import { join, relative } from "node:path";
 import { createConnection, createServer, type Server } from "node:net";
 import { createInterface } from "node:readline";
+import { getCACertificates, setDefaultCACertificates } from "node:tls";
 
 import { CODE_LOADING_ENV, RUN_BASICS } from "../../sources/src/run-env";
 import type { Definition } from "../../sources/src/schema";
@@ -1561,6 +1562,28 @@ function checkAt(as: { uid: number; gid: number }): CheckAt {
   return { layout: SANDBOX, digest: ownDigest(), as: (argv) => asUser(as, [shared()], argv) };
 }
 
+/**
+ * The trust the loader gave this process (`NODE_EXTRA_CA_CERTS`, E2B's bundle) read again,
+ * for this process's later connections: Node's own CAs and the bundle's. E2B rewrites the
+ * bundle at every resume, and its proxy's CA changes when a sandbox resumes on another node or
+ * its proxy restarts, so a process that lives across a resume reloads it (E2B's "Proxy CA
+ * certificate after resume"). One that cannot be read is said in the job's log, as Node says
+ * it at a start, and the trust it had kept: its posts then name their failure (`Poster`).
+ */
+function reloadTrust(): void {
+  const bundle = process.env["NODE_EXTRA_CA_CERTS"] ?? "";
+  try {
+    const pems = readFileSync(bundle, "utf8")
+      .match(/-----BEGIN CERTIFICATE-----[^-]+-----END CERTIFICATE-----/g) ?? [];
+    if (pems.length === 0) {
+      throw new Error("it holds no certificate");
+    }
+    setDefaultCACertificates([...getCACertificates("bundled"), ...pems]);
+  } catch (error) {
+    console.error(`the trust bundle ${bundle} was not read again: ${String(error)}`);
+  }
+}
+
 async function runCommand(run: string, recovering: boolean): Promise<number> {
   const dir = jobDir("run", run);
   const start = readJson<StartDoc>(`${dir}/${JOB_FILES.start}`);
@@ -1591,6 +1614,7 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
       state.renewing = true;
       save();
     } else if (verb === VERB.renewed) {
+      reloadTrust();
       poster.holding = false;
       state.renewing = false;
       renewed = work.cli !== null && work.cli.child.exitCode === null;

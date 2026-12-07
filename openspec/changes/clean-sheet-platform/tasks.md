@@ -1064,8 +1064,9 @@ account, the founder's own test (§8) too.
   sandbox resolves only through the pinned resolver; whether the VM has IPv6; whether Gemini's
   `thinkingBudget` counts inside `maxOutputTokens`; that a request in flight across
   `updateNetwork` carries the old generation; each CLI's base-URL variables against the CLI;
-  E2B's transform on `/r/<run>/<secret>/mcp` and `/r/<run>/events`; whether a WebSocket would
-  carry the frames.
+  E2B's transform on `/r/<run>/<secret>/mcp`; whether a WebSocket would carry the frames.
+  Closed: E2B's transform on `/r/<run>/events` to the real door, the runner's own post under
+  the loader's trust, is every pair check's `door-probe` (`untangle/runner-trust`).
 - [ ] 5. The connector tests (`ui-test`): Claude and ChatGPT each add TinyAssets as a custom
   connector, see exactly the custom profile with `code` among it, and run one script of two
   tool calls; a client the owner names `directory` lists no `code`; each calls `inbox_digest`
