@@ -60,6 +60,15 @@ describe("agent.json", () => {
     }
   });
 
+  it("refuses a scope's old name, naming its new one: never taken as it", () => {
+    const listed = "agent.json: its scopes are distinct capabilities of read_collections, " +
+      "write_collections, propose_policy, read_files, write_files, converse, run_agents";
+    expect(refusal(agentFile, { engine: "auto", scopes: ["read_graph", "read_files",
+                                                         "run_graph"] }))
+      .toBe(`${listed} (read_graph is now read_collections, run_graph is now run_agents)`);
+    expect(refusal(agentFile, { engine: "auto", scopes: ["admin"] })).toBe(listed);
+  });
+
   it.each<readonly [string, unknown]>([
     ["not JSON", "{"],
     ["a list", []],
@@ -236,6 +245,17 @@ describe("what a new version of a definition file adds", () => {
     ["a scope", "agent.json", JSON.stringify({ engine: "auto", scopes: ["read_files"] }),
      JSON.stringify({ engine: "auto", scopes: ["read_files", "run_agents"] }),
      "agent.json adds the scopes run_agents"],
+    ["no scope, over a file holding the old names", "agent.json",
+     JSON.stringify({ engine: "auto", scopes: ["read_graph", "write_graph", "run_graph"] }),
+     JSON.stringify({ engine: "auto", scopes: ["read_collections", "write_collections",
+                                               "run_agents"] }), null],
+    ["a scope beside the renamed ones", "agent.json",
+     JSON.stringify({ engine: "auto", scopes: ["read_graph"] }),
+     JSON.stringify({ engine: "auto", scopes: ["read_collections", "write_files"] }),
+     "agent.json adds the scopes write_files"],
+    ["every scope, over a file that does not read", "agent.json", "{",
+     JSON.stringify({ engine: "auto", scopes: ["read_collections"] }),
+     "agent.json adds the scopes read_collections"],
     ["no server, from none", "mcp.json", null, mcp({}), null],
     ["a server dropped", "mcp.json", mcp({ a: { url: "https://a.example/mcp" } }), mcp({}),
      null],

@@ -478,12 +478,12 @@ export class Launcher implements RunHost {
   // -- A LAUNCH --------------------------------------------------------------------------
 
   /**
-   * A new owner's starter seed, awaited before a door reads an agent: its first `converse`
-   * finds `main` however soon it comes, the lane's pass joined if it runs.
+   * The starter's due pass, awaited before a door reads an agent (`Starter.seeded`): a new
+   * owner's first `converse` finds `main`, and the first after a deploy reads the updated
+   * files, however soon it comes; the lanes set again after a pass.
    */
   async seeded(): Promise<void> {
-    if (this.#o.starter.version() === 0) {
-      await this.#o.starter.seeded(clock());
+    if (await this.#o.starter.seeded(clock())) {
       await this.#o.sync();
     }
   }
