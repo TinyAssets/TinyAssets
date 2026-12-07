@@ -736,16 +736,18 @@ describe("the doors' smoke at a share below 100", () => {
   const DOORS_HOSTS = [new URL(ORIGIN).host, EGRESS_HOST];
   /**
    * `w` with each doors answer naming the version that served it: the override's, where it
-   * names the doors and `taken` takes the request, else the version the shares pick. Each
-   * request's override is kept, by method and URL, through either client.
+   * names the doors and `taken` takes the request, else the version the shares pick; none
+   * where `unnamed` holds the request. Each request's override is kept, by method and URL,
+   * through either client.
    */
-  const versioned = (w: World & { sent: string[] }, taken = (_url: string) => true) => {
+  const versioned = (w: World & { sent: string[] }, taken = (_url: string) => true,
+                     unnamed = (_url: string) => false) => {
     const overrides: string[] = [];
     const named = (client: World["fetch"]): World["fetch"] => async (url, init) => {
       const asked = new Headers(init?.headers).get("Cloudflare-Workers-Version-Overrides");
       overrides.push(`${init?.method ?? "GET"} ${url} ${asked}`);
       const answer = await client(url, init);
-      if (!DOORS_HOSTS.includes(new URL(url).host)) {
+      if (!DOORS_HOSTS.includes(new URL(url).host) || unnamed(url)) {
         return answer;
       }
       const by = new Response(answer.body, answer);
@@ -786,6 +788,17 @@ describe("the doors' smoke at a share below 100", () => {
     // Ignored on the first request, the side itself is unread.
     const ignored = await canary(versioned(world(platform()), () => false), SMOKE);
     expect([ignored.side, exitOf(ignored)]).toEqual([null, 16]);
+  });
+
+  it("fails an answer naming no version, none of the doors' code, as exit 17", async () => {
+    const result = await canary(versioned(world(platform()), () => true, (url) =>
+      url.startsWith(IDENTITY.APP_RESOURCE)), SMOKE);
+    expect(exitOf(result)).toBe(17);
+    expect(result.outcomes.find((each) => each.check === "the app")).toEqual({
+      check: "the app", state: "failed", code: 17, alone: false,
+      line: `GET ${IDENTITY.APP_RESOURCE} answered 200 naming no version, so not from the ` +
+        "doors' code, which names its version on every answer: the version threw and " +
+        "Cloudflare answered with its own error page" });
   });
 
   it("asks for the doors' side: the old stack serving fails it", async () => {

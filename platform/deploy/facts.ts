@@ -156,25 +156,44 @@ export interface Stages {
   readonly shares: readonly number[];
   /** How long the doors' share below 100 is held before its smoke. */
   readonly soakMs: number;
+  /** How many times a smoke `IGNORED_OVERRIDE` fails is held `soakMs` again and run again. */
+  readonly smokeRetries: number;
 }
 
 /**
  * `stages`, as `platform.json` writes them, read: shares rising from 0 or more, the last 100,
- * and a soak of whole seconds above 0. Anything else throws.
+ * a soak of whole seconds above 0, and a whole number of smoke retries, 0 or more. Anything
+ * else throws.
  */
-export function stagesOf(stages: { readonly shares?: unknown; readonly soak_s?: unknown }):
-    Stages {
-  const { shares, soak_s: soak } = stages;
+export function stagesOf(stages: { readonly shares?: unknown; readonly soak_s?: unknown;
+                                   readonly smoke_retries?: unknown }): Stages {
+  const { shares, soak_s: soak, smoke_retries: retries } = stages;
   if (!Array.isArray(shares) || shares.at(-1) !== 100
       || !shares.every((share, at) => typeof share === "number" && share >= 0
         && (at === 0 || share > shares[at - 1]))
-      || !Number.isInteger(soak) || Number(soak) <= 0) {
+      || !Number.isInteger(soak) || Number(soak) <= 0
+      || !Number.isInteger(retries) || Number(retries) < 0) {
     throw new Error("platform.json's stages are no shares rising from 0 up to 100 with a soak " +
-                    "of whole seconds above 0");
+                    "of whole seconds above 0 and whole smoke retries of 0 or more");
   }
   return Object.freeze({ shares: Object.freeze([...shares as number[]]),
-                         soakMs: Number(soak) * 1000 });
+                         soakMs: Number(soak) * 1000, smokeRetries: Number(retries) });
 }
+
+/**
+ * The canary's exit when Cloudflare ignored its smoke's version override (`canary.ts`
+ * `smoked`): an answer naming another version, from a location the deployment had not reached
+ * yet, which the deploy kit holds and smokes again (`STAGES.smokeRetries`), never a pass.
+ */
+export const IGNORED_OVERRIDE = 16;
+
+/**
+ * The canary's exit when a smoke's doors answer names no version (`canary.ts` `smoked`): the
+ * doors name their version on every answer they make (`doors/src/index.ts`, `versioned`), so
+ * it is no answer of the doors' code (the version threw, and Cloudflare answered with its own
+ * error page). The deploy kit stops at once.
+ */
+export const UNVERSIONED = 17;
 
 /** The deploy's stages (`stagesOf`). */
 export const STAGES = stagesOf(platform.stages);

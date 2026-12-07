@@ -3,25 +3,93 @@
  * sees is writable from it (its runner, as root, `chmod`s under `find /` at `prepare` and
  * deletes a run user's files under `/tmp`, `/var/tmp` and `/dev/shm`, so a writable host
  * path would be the host's files changed), nor does the making of one write through the
- * host's `/etc`; its teardown leaves nothing; and the suite refuses loudly, never skips, on a
- * host where a sandbox cannot be made (`root-tests.mjs`).
+ * host's `/etc`; its network is its own, as a sandbox's is; its teardown leaves nothing; and
+ * the suite refuses loudly, never skips, on a host where a sandbox cannot be made
+ * (`root-tests.mjs`).
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync,
          writeFileSync } from "node:fs";
+import { createServer as createTlsServer } from "node:https";
+import { createServer as createNetServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { Box, mountsOf, simulated } from "./harness";
-import { NODE } from "./layout";
+import { EGRESS_HOST, EGRESS_ORIGIN } from "../../../contract/src/egress";
+import { authority, Box, mountsOf, simulated, TRUST } from "./harness";
+import { NODE, POOL_GIDS, POOL_UIDS } from "./layout";
 
 let box: Box | null = null;
+let other: Box | null = null;
 afterEach(() => {
   box?.remove();
   box = null;
+  other?.remove();
+  other = null;
+});
+
+/** `server` listening on the host's loopback, at a port of the system's choice. */
+async function listening<S extends Server>(server: S): Promise<S> {
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return server;
+}
+
+describe("a test sandbox's network", () => {
+  it("is its own: the egress host on its loopback, served there by the test alone, under the " +
+     "box's trust; the host's listeners out of reach; its low ports root's, in each box at once",
+     async () => {
+    const node = authority("a box's node");
+    box = new Box();
+    other = new Box();
+    expect(box.exec(["getent", "hosts", EGRESS_HOST]).stdout.split(/\s+/)[0]).toBe("127.0.0.1");
+    // Each box's doors, a server of the test's, at the egress origin's port in each at once.
+    const seen: string[] = [];
+    const doors = (name: string) => listening(createTlsServer(node.tls, (request, response) => {
+      seen.push(`${name} ${request.method} ${request.headers.host} ${request.url}`);
+      response.end(name);
+    }));
+    const [mine, theirs] = await Promise.all([doors("mine"), doors("theirs")]);
+    const host = await listening(createNetServer());
+    try {
+      await box.serve(443, mine);
+      await other.serve(443, theirs);
+      // A fetch in the box, by its trust bundle as the runner's is: 0 where `argv[1]`
+      // answered, 5 where the certificate was refused, 4 where nothing answered.
+      const fetched = (sandbox: Box, name: string) => sandbox.execAsync([
+        "/usr/bin/env", `NODE_EXTRA_CA_CERTS=${TRUST}`, NODE, "-e",
+        `fetch("${EGRESS_ORIGIN}/x").then(async (r) => process.exit(` +
+        "await r.text() === process.argv[1] ? 0 : 3), (e) => process.exit(" +
+        "/CERT|VERIFY|SIGNATURE/.test(String(e.cause?.code)) ? 5 : 4))", name]);
+      box.trust(node.ca);
+      other.trust(node.ca);
+      expect(await fetched(box, "mine")).toBe(0);
+      expect(await fetched(other, "theirs")).toBe(0);
+      expect(seen).toEqual([`mine GET ${EGRESS_HOST} /x`, `theirs GET ${EGRESS_HOST} /x`]);
+      rmSync(box.path(TRUST));
+      expect(await fetched(box, "mine")).toBe(5);
+      // A listener of the host's that no test served in: the host's loopback is not the box's.
+      const port = (host.address() as { port: number }).port;
+      expect(box.exec([NODE, "-e", `require("node:net").connect(${port}, "127.0.0.1")` +
+                       '.on("connect", () => process.exit(3))' +
+                       '.on("error", (e) => console.log(e.code))']).stdout.trim())
+        .toBe("ECONNREFUSED");
+      // A fresh network's own sysctl, as the sandbox's: a run user binds no port below it.
+      expect(box.exec(["cat", "/proc/sys/net/ipv4/ip_unprivileged_port_start"]).stdout.trim())
+        .toBe("1024");
+      const bind = `require("node:net").createServer().on("error", (e) => console.log(e.code))` +
+        '.listen(711, "127.0.0.1", () => { console.log("bound"); process.exit(0); })';
+      expect(box.exec(["setpriv", `--reuid=${POOL_UIDS[0]}`, `--regid=${POOL_GIDS[0]}`,
+                       "--clear-groups", NODE, "-e", bind]).stdout.trim()).toBe("EACCES");
+      expect(box.exec([NODE, "-e", bind]).stdout.trim()).toBe("bound");
+    } finally {
+      for (const server of [mine, theirs, host]) {
+        server.close();
+      }
+    }
+  });
 });
 
 describe("a test sandbox", () => {
@@ -63,7 +131,7 @@ describe("a test sandbox", () => {
       expect(existsSync(`${tree}/.ta-guard`), tree).toBe(false);
     }
     // Its /etc's files are its own: regular files, never a link out of the copy.
-    for (const file of ["passwd", "group", "gshadow", "resolv.conf"]) {
+    for (const file of ["passwd", "group", "gshadow", "resolv.conf", "hosts"]) {
       expect(box.exec(["/bin/sh", "-c", '[ -f "$0" ] && [ ! -L "$0" ]', `/etc/${file}`]).status,
              file).toBe(0);
     }
@@ -147,6 +215,8 @@ describe("the suite", () => {
     ["pivot_root", "the pivot", "true", "exit 1"],
     ["mount", "a read-only bind", 'echo " $* " | grep -q -- "remount,bind,ro"', "exit 0"],
     ["mount", "an overlay", 'echo " $* " | grep -q -- " overlay "', "exit 32"],
+    // A host that lets root make a network but not set it up (no CAP_NET_ADMIN).
+    ["perl", "the loopback", 'echo " $* " | grep -q -- "/loopback.pl "', "exit 1"],
   ])("refuses loudly, exit 2, where %s refuses %s", (tool, _step, when, then) => {
     const shims = mkdtempSync(join(tmpdir(), "ta-shims-"));
     try {
