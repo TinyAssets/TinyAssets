@@ -53,8 +53,7 @@ describe("doorbellInput", () => {
 });
 
 describe("ringRequest", () => {
-  const wake: WakeContent = { agent_id: "a1", command_center_id: "cc1", changes: [], cursor: 0,
-                              after: "0".repeat(64), read: [] };
+  const wake: WakeContent = { agent_id: "a1", changes: [], after: "0".repeat(64), read: [] };
   const pushing = wakeKinds().filter((kind) => kind.push !== null);
   it("takes what doorbellRequest builds for every kind that pushes", () => {
     expect(pushing.length).toBeGreaterThan(0);
@@ -98,7 +97,7 @@ describe("subscriptionId", () => {
                           { rooms: ["room:app:r"], board: false, agent_id: "a" })).toBe(id);
     expect(subscriptionId("owner", "https://x.test/fire", "claude_routine_fire",
                           { rooms: ["room:app:r"], board: false, agent_id: "a",
-                            command_center_id: undefined })).toBe(id);
+                            kind: undefined })).toBe(id);
   });
 });
 

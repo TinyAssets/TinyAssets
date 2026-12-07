@@ -18,7 +18,7 @@
         "token_dead": [],
         "events": {
           "name": "tinyassets.changed",
-          "description": "Something changed for your registered agent: mail to it, or a board or room row it follows. Carries IDs, cursors and the kind of change only, never content; read just the change with the digest the event names (inbox_digest or board_digest, after its cursor).",
+          "description": "Something changed for your registered agent: mail to it, or a board or room row it follows. Carries its agent's ID, the kind of change and the cursor to read after only, never content; read just the change with the digest the event names (inbox_digest or board_digest, after its cursor).",
           "verify_error_code": -32015,
           "verify_timeout_ms": 10000,
           "default_ttl_ms": 86400000,

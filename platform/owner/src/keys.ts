@@ -11,11 +11,10 @@
  *   so two concurrent mints cannot pass the count by one. The count is the owner's set clients' own bound
  *   (`GRANT_LIMITS.maxOwnerClients`, the 10 GB's share: each key's grant is an owner-set
  *   client), held equal by a test.
- * - **A scoped key's agent**: a narrowed grant acts where its one enabled agent is registered
- *   (`OwnerDO.#universe`), so a key minted naming scopes is registered there in the mint's
- *   unit, by the one rule every agent registers by (`Ledger.register`): the key's own origin
- *   and source, the space its scopes name (`centerOf`), the key's name as its display name,
- *   `pull` delivery and no recipe. The owner minting it in session is the owner's approval,
+ * - **A scoped key's agent**: a key minted naming scopes is registered in the mint's unit, so
+ *   its mailbox and rooms are there from the start, by the one rule every agent registers by
+ *   (`Ledger.register`): the key's own origin and source, the key's name as its display name,
+ *   and `pull` delivery. The owner minting it in session is the owner's approval,
  *   as applying a client's card is. A refused registration refuses the mint. A full key's
  *   grant holds everywhere, so it registers none: a mailbox is its own ask, the card the key
  *   files (`agent_register`), as for an MCP client's full grant. A key's agent goes with its
@@ -37,7 +36,7 @@ import { KEY_NAME_MAX, MAX_KEYS } from "../../contract/src/limits";
 import { Refusal } from "../../contract/src/refusal";
 import type { OwnerStorage } from "./gate";
 import { codePoints } from "../../contract/src/text";
-import { centerOf, type Scope } from "./authority";
+import type { Scope } from "./authority";
 import { type Call, type LiveSession, type ObjectReads, type PlatformLine, widened } from "./door";
 import { apiKeyOrigin } from "../../contract/src/binding";
 import { clock } from "./clock";
@@ -194,8 +193,8 @@ export interface KeysDoorNeeds extends Pick<ObjectReads, "storage"> {
   };
   readonly ledger: {
     register(origin: { client: string; family: string }, source: unknown,
-             request: { command_center_id: unknown; display_name: unknown;
-                        delivery_method: unknown; recipe_id: unknown }, now: number): unknown;
+             request: { display_name: unknown; delivery_method: unknown }, now: number):
+        unknown;
   };
 }
 
@@ -203,8 +202,8 @@ export const keysDoors = Object.freeze({
   /**
    * Mint an API key's record and its grant, in the owner's session, in one unit: the live
    * keys counted there (`MAX_KEYS`, strict), the grant set (source `api_key`, revision 0;
-   * scoped when it names scopes, else full), a scoped key's agent registered where its
-   * scopes act, and the key's row. The binder then writes the key's
+   * scoped when it names scopes, else full), a scoped key's agent registered, and the key's
+   * row. The binder then writes the key's
    * directory entry and shows its secret once (`doors/src/api-keys.ts`); the object never
    * sees the secret.
    */
@@ -223,9 +222,8 @@ export const keysDoors = Object.freeze({
         expected_revision: 0, name,
       }, now);
       if (set.mode === "scoped") {
-        o.ledger.register(origin, { kind: "api_key", ref: key }, {
-          command_center_id: centerOf(set, undefined), display_name: name,
-          delivery_method: "pull", recipe_id: null }, now);
+        o.ledger.register(origin, { kind: "api_key", ref: key },
+                          { display_name: name, delivery_method: "pull" }, now);
       }
       return { ...row, scopes: set.scopes, revision: set.revision };
     });

@@ -147,7 +147,7 @@ async function subscribed(r: Rung, from: Origin = MUSE, follows: { board?: boole
                             = {}, path = "chat", ttlMs: number | null = null,
                           older = false) {
   const url = `https://doorbell.test/${r.path}/${path}`;
-  const args = { command_center_id: "alpha", board: follows.board ?? false,
+  const args = { board: follows.board ?? false,
                  rooms: follows.rooms ?? [] };
   const id = subscriptionId(from.client, url, EVENT, args);
   const sealed = await connectAt(older ? "k1" : "k2").sealDoorbell(
@@ -206,8 +206,8 @@ describe("each wake kind sends its own record's shape, its secret the gateway's 
     expect(JSON.parse(sent!.body)).toEqual({
       eventId: wake!["wake_id"], name: EVENT, cursor: null,
       timestamp: new Date(Math.floor((wake!["created_at"] as number) * 1000)).toISOString(),
-      data: { agent_id: muse, command_center_id: "alpha", changes: ["mail"], cursor: 0,
-              after: expect.stringMatching(CURSOR), read: ["inbox_digest"] },
+      data: { agent_id: muse, changes: ["mail"], after: expect.stringMatching(CURSOR),
+              read: ["inbox_digest"] },
     });
     expect(sent!.body).not.toContain("secret plan");
   });
@@ -236,8 +236,8 @@ describe("each wake kind sends its own record's shape, its secret the gateway's 
       "anthropic-beta": "experimental-cc-routine-2026-04-01", "anthropic-version": "2023-06-01",
     });
     expect(JSON.parse(sent!.body)).toEqual({
-      text: expect.stringMatching(new RegExp(`^TinyAssets: new board for agent ${claude} in ` +
-        `alpha. Read just the change: board_digest with after=[0-9a-f]{64}[.]$`)) });
+      text: expect.stringMatching(new RegExp(`^TinyAssets: new board for agent ${claude}. ` +
+        `Read just the change: board_digest with after=[0-9a-f]{64}[.]$`)) });
   });
 
   it("Grok's webhook routine: the routine's key as a bearer, the wake as JSON", async () => {
@@ -253,8 +253,7 @@ describe("each wake kind sends its own record's shape, its secret the gateway's 
     const [sent] = await received(r);
     expect(sent!.headers["authorization"]).toBe(`Bearer ${TOKEN}`);
     expect(JSON.parse(sent!.body)).toEqual({
-      agent_id: grok, command_center_id: "alpha", changes: ["rooms"], cursor: 0,
-      after: expect.stringMatching(CURSOR),
+      agent_id: grok, changes: ["rooms"], after: expect.stringMatching(CURSOR),
       read: ["inbox_digest"] });
   });
 
@@ -396,7 +395,7 @@ describe("a write rings only who follows it and may read it, and never on an age
     await control([r.owner]);
     await r.register(DOT, "Dot", "mcp_event");
     await subscribed(r, DOT, { board: true }, "dot");
-    const scope = (capability: string) => ({ universe: "alpha", agent: "main", capability });
+    const scope = (capability: string) => ({ agent: "main", capability });
     await r.stub.grantSet(r.session(null), {
       client: DOT.client, source: "mcp", mode: "scoped", scopes: [scope("write_graph")],
       expected_revision: (await r.stub.grantList(r.bind(null))).clients
@@ -482,9 +481,7 @@ describe("a revoke is never outlived", () => {
       const { ledger } = stores;
       const gate = stores.gate.write;
       const muse = await gate(() => {
-        const id = registerOn(stores, MUSE, { command_center_id: "alpha",
-                                       display_name: "Muse", delivery_method: "mcp_event",
-                                       recipe_id: null }).agent_id;
+        const id = registerOn(stores, MUSE, { display_name: "Muse", delivery_method: "mcp_event" }).agent_id;
         ledger.subscribe(MUSE, ledgerSubscription(), t);
         ledger.post(null, dm(id), "c1", "hello", null, t - 100);
         return id;
@@ -524,7 +521,7 @@ describe("a revoke is never outlived", () => {
                  `https://api.anthropic.com/v1/claude_code/routines/trig_${r.path}/fire`);
     await r.stub.grantSet(r.session(null), {
       client: MUSE.client, source: "mcp", mode: "scoped",
-      scopes: [{ universe: "alpha", agent: "main", capability: "read_graph" }],
+      scopes: [{ agent: "main", capability: "read_graph" }],
       expected_revision: (await r.stub.grantList(r.bind(null))).clients
         .find((c: { client: string }) => c.client === MUSE.client)!.revision, name: "",
     } as never);
@@ -569,12 +566,10 @@ describe("a revoke is never outlived", () => {
     const r = await rung();
     const t = clock();
     const out = await r.inLedger((ledger, stores) => {
-      registerOn(stores, MUSE, { command_center_id: "alpha", display_name: "Muse",
-                                   delivery_method: "mcp_event", recipe_id: null });
-      const claude = registerOn(stores, DOT, { command_center_id: "alpha",
-                                                 display_name: "Claude",
-                                                 delivery_method: "routine_fire",
-                                                 recipe_id: null }).agent_id;
+      registerOn(stores, MUSE, { display_name: "Muse",
+                                   delivery_method: "mcp_event" });
+      const claude = registerOn(stores, DOT, { display_name: "Claude",
+                                                 delivery_method: "routine_fire" }).agent_id;
       const id = (n: number) => "sub_" + n.toString(16).padStart(32, "0");
       const attempt = (act: () => unknown) => {
         try {
@@ -617,7 +612,7 @@ describe("a revoke is never outlived", () => {
     const grok = await r.register(DOT, "Grok", "webhook");
     await r.stub.grantSet(r.session(null), {
       client: DOT.client, source: "mcp", mode: "scoped",
-      scopes: [{ universe: "alpha", agent: "main", capability: "write_graph" }],
+      scopes: [{ agent: "main", capability: "write_graph" }],
       expected_revision: (await r.stub.grantList(r.bind(null))).clients
         .find((c: { client: string }) => c.client === DOT.client)!.revision, name: "",
     } as never);
@@ -664,9 +659,7 @@ describe("a send's answer", () => {
       const write = stores.gate.write;
       const [taken, limited, gone] = ["a", "b", "c"].map((n) => "sub_" + n.repeat(32));
       await write(() => {
-        const muse = registerOn(stores, MUSE, { command_center_id: "alpha",
-                                       display_name: "Muse", delivery_method: "mcp_event",
-                                       recipe_id: null }).agent_id;
+        const muse = registerOn(stores, MUSE, { display_name: "Muse", delivery_method: "mcp_event" }).agent_id;
         for (const id of [taken!, limited!, gone!]) {
           ledger.subscribe(MUSE, { ...ledgerSubscription(), subscription_id: id }, t);
         }
@@ -737,9 +730,7 @@ describe("a send's answer", () => {
       const { ledger } = stores;
       const write = stores.gate.write;
       await write(() => {
-        const muse = registerOn(stores, MUSE, { command_center_id: "alpha",
-                                       display_name: "Muse", delivery_method: "mcp_event",
-                                       recipe_id: null }).agent_id;
+        const muse = registerOn(stores, MUSE, { display_name: "Muse", delivery_method: "mcp_event" }).agent_id;
         ledger.subscribe(MUSE, ledgerSubscription(), t);
         ledger.post(null, dm(muse), "c1", "hello", null, t - 100);
       });
@@ -928,8 +919,8 @@ it("answers closed from the pass itself when the switch is closed, fails or neve
     const { ledger } = stores;
     const write = stores.gate.write;
     await write(() => {
-      const muse = registerOn(stores, MUSE, { command_center_id: "alpha", display_name: "Muse",
-                                              delivery_method: "mcp_event", recipe_id: null })
+      const muse = registerOn(stores, MUSE, { display_name: "Muse",
+                                              delivery_method: "mcp_event" })
         .agent_id;
       ledger.post(null, dm(muse), "c1", "hello", null, t - 100);
     });

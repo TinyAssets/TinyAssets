@@ -916,10 +916,10 @@ export interface CollectionsDoorNeeds extends Pick<DoorUnits, "sync"> {
   readonly bodies: Pick<Bodies, "placing" | "reading">;
   readonly ledger: {
     followers(collection: string, board: boolean, now: number):
-        { agent_id: string; client: string; command_center_id: string }[];
+        { agent_id: string; client: string }[];
     changed(change: "board" | "rooms", after: number, agentIds: readonly string[]): void;
   };
-  readonly grants: { reads(client: string, universe: string, capability: string): boolean };
+  readonly grants: { reads(client: string, capability: string): boolean };
 }
 
 /**
@@ -927,7 +927,7 @@ export interface CollectionsDoorNeeds extends Pick<DoorUnits, "sync"> {
  * own act (an outside client's write, or a run's, rings no agent, so no two agents wake each
  * other without end, as mail rings only the agent it addresses), only for the board or a room, only
  * for a change anyone may see, and only agents with a live subscription following it whose grant
- * reads their command center. Each wake says what changed and the clock before it, so its
+ * reads the collections. Each wake says what changed and the clock before it, so its
  * digest is just the change.
  */
 function ring(o: CollectionsDoorNeeds, account: Account, collection: string, after: number):
@@ -939,7 +939,7 @@ function ring(o: CollectionsDoorNeeds, account: Account, collection: string, aft
     return;
   }
   const agents = o.ledger.followers(collection, change === "board", clock())
-    .filter((agent) => o.grants.reads(agent.client, agent.command_center_id, "read_graph"));
+    .filter((agent) => o.grants.reads(agent.client, "read_graph"));
   if (agents.length) {
     o.ledger.changed(change, after, agents.map((agent) => agent.agent_id));
   }

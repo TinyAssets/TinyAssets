@@ -260,7 +260,7 @@ describe("a run's own doors on the egress host", () => {
                                     Accept: "application/json, text/event-stream",
                                     "MCP-Protocol-Version": "2025-11-25" } })));
     expect((await post("events/list", {}))["result"]).toEqual({ events: [] });
-    const args = { command_center_id: "alpha", board: true };
+    const args = { board: true };
     const delivery = { mode: "webhook", url: "https://callback.test/echo/run",
                        secret: "whsec_" + btoa("k".repeat(32)) };
     for (const [method, params] of [

@@ -285,7 +285,7 @@ Each vendor's wake mechanism SHALL be one record of `contract/wake-kinds.json`, 
 - **THEN** each is sent its own record's shape, naming `board_digest` and the cursor before the change, and that digest after it returns just the row
 
 #### Scenario: A write no one follows, or no grant reads
-- **WHEN** the owner writes a room that one subscribed agent does not follow, and another follows it but its client's grant no longer reads that command center
+- **WHEN** the owner writes a room that one subscribed agent does not follow, and another follows it but its client's grant no longer reads as its agent
 - **THEN** neither is rung
 
 #### Scenario: An outside client or a run writes the board
@@ -545,10 +545,10 @@ Each outside client's grant SHALL name its tool profile (`contract/profiles.json
 - **THEN** it is refused with "outside client capability not granted"
 
 ### Requirement: A scoped grant names the capabilities the doors check
-A scoped grant SHALL hold exact `{universe, agent, capability}` triples naming only the capabilities the object's doors check: `read_graph` and `write_graph` at the mailbox, its doorbell subscription and the collections; `propose_policy` at an agent's policy proposal; and `read_files` and `write_files` at the file doors.
+A scoped grant SHALL hold exact `{agent, capability}` pairs naming only the capabilities the object's doors check: `read_graph` and `write_graph` at the mailbox, its doorbell subscription and the collections; `propose_policy` at an agent's policy proposal; and `read_files` and `write_files` at the file doors.
 
 #### Scenario: A scoped client proposes a policy change
-- **WHEN** a client scoped to `read_graph` in its agent's command center proposes a policy change
+- **WHEN** a client scoped to `read_graph` for its agent proposes a policy change
 - **THEN** the proposal is refused with "outside client capability not granted", and with `propose_policy` granted there it is held
 
 ### Requirement: An outside client's call never carries the owner's session

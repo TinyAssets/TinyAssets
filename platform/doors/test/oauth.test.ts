@@ -27,8 +27,8 @@ function owner(): string {
 
 /** An MCP call that files the client's agent card, which records the binding it came with. */
 function fileCard(token: string): Promise<ToolResult> {
-  return legacyTool(token, "agent_register", { command_center_id: "cc", display_name: "Muse",
-                                               delivery_method: "pull", recipe_id: null });
+  return legacyTool(token, "agent_register", { display_name: "Muse",
+                                               delivery_method: "pull" });
 }
 
 beforeEach(async () => {

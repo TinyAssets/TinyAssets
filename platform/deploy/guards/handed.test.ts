@@ -218,13 +218,13 @@ describe("the door table, the doors' requests to the owner", () => {
 
   it("holds a request split by who asks side by side, and either side to one list", () => {
     const split = table(door({ owner: fields(["card_id", "digest"], []),
-                               outside: fields(["command_center_id"], []) }));
+                               outside: fields(["display_name"], []) }));
     expect(held(split, split)).toEqual([]);
-    expect(held(split, table(door({ owner: fields(["command_center_id"], []),
-                                    outside: fields(["command_center_id"], []) }))))
+    expect(held(split, table(door({ owner: fields(["display_name"], []),
+                                    outside: fields(["display_name"], []) }))))
       .toHaveLength(3);
     // One list for both sides takes what either side hands.
-    const both = table(door(fields([], ["card_id", "digest", "command_center_id"])));
+    const both = table(door(fields([], ["card_id", "digest", "display_name"])));
     expect(held(split, both)).toEqual([]);
     // Split from one list, each side is held to all of it.
     expect(held(both, split)).toHaveLength(6);

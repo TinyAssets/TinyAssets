@@ -39,7 +39,7 @@ import {
 } from "./support";
 import { NAVIGATE } from "../../contract/src/navigation";
 
-const SCOPES = [{ universe: "cc", agent: "main", capability: "read_graph" }];
+const SCOPES = [{ agent: "main", capability: "read_graph" }];
 const SIGNED_IN = Object.freeze({ engine: "claude-code",
                                   scopes: ["read_files", "read_graph"] });
 const SLACK = sharedApps().find((app) => app.id === "slack")!;

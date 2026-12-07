@@ -128,7 +128,7 @@ import {
   admittedMethods, eventKind, kindFor, ringingMethods, wakeKinds,
 } from "../../contract/src/wake-records";
 import {
-  BODY_BYTES_MAX, COMMAND_CENTER_MAX, SUBSCRIPTIONS_PER_AGENT,
+  BODY_BYTES_MAX, SUBSCRIPTIONS_PER_AGENT,
 } from "../../contract/src/limits";
 import { type Change, CHANGES, type Follows, follows } from "../../contract/src/wake-kinds";
 import type { Archive } from "./archive";
@@ -220,8 +220,6 @@ export const AGENT_RETIRED = "agent_retired: this agent's agent.json was removed
   "acts as it and no new mail goes to or from it; its mail is kept, and it is back when the " +
   "file is";
 export const NO_AGENT = "no_agent: no such agent of the owner's";
-const DELIVERY_METHODS: readonly string[] =
-  Object.freeze(["mcp_event", "routine_fire", "webhook", "a2a", "pull"]);
 /** A wake's `changes` bits, in `CHANGES` order. */
 const CHANGE_BIT: Readonly<Record<Change, number>> = Object.freeze({ mail: 1, rooms: 2,
                                                                      board: 4 });
@@ -444,15 +442,13 @@ function isNative(actor: Actor): actor is Native {
 
 /**
  * The authority mail is sent under: an outside client's grant at its generation and the
- * sign-in it was verified by, and where a scoped grant acts (its universe, null for a full
- * grant's). None (null) is the owner's own.
+ * sign-in it was verified by. None (null) is the owner's own.
  */
 export interface MailAuthority {
   readonly client: string;
   readonly family: string;
   readonly generation: number;
   readonly authenticated_at: number | null;
-  readonly universe: string | null;
 }
 
 /** One of the owner's own agents as the ledger knows it. */
@@ -493,14 +489,12 @@ export type ChainMail = ReadMail & {
 
 export type Agent = {
   readonly agent_id: string;
-  readonly command_center_id: string;
   readonly outside_client: string;
   readonly outside_family: string;
   readonly source: string;
   readonly source_ref: string;
   readonly display_name: string;
   readonly delivery_method: string;
-  readonly recipe_id: string | null;
   readonly revision: number;
   readonly disabled_reason: string | null;
   readonly created_at: number;
@@ -515,18 +509,14 @@ export type Agent = {
 
 /** An agent's registration, as a held card holds it (`registerAgent` applies one). */
 interface Registration {
-  readonly command_center_id: unknown;
   readonly display_name: unknown;
   readonly delivery_method: unknown;
-  readonly recipe_id: unknown;
 }
 
 /** A registration as an agent registers with it: each field checked, its name as kept. */
 export type Registered = {
-  readonly command_center_id: string;
   readonly display_name: string;
   readonly delivery_method: string;
-  readonly recipe_id: string | null;
 };
 
 export interface Posted {
@@ -575,17 +565,15 @@ export type Wake = {
 };
 
 /**
- * What a doorbell may carry: identifiers, the mailbox cursor, what kind of change it is
- * and the change cursor it is after; never a body.
+ * What a doorbell may carry: identifiers, what kind of change it is and the change cursor it
+ * is after; never a body.
  */
 export interface WakeTarget {
   readonly wake_id: string;
   readonly claim_id: string;
   readonly agent_id: string;
-  readonly command_center_id: string;
   readonly client: string;
   readonly family: string;
-  readonly cursor: number;
   readonly through: number;
   readonly changes: readonly Change[];
   /** The collections' clock before the first change: what `touched` reads past. */
@@ -618,13 +606,11 @@ export interface LiveCallback extends Follows {
 /**
  * A subscription to store, from the binder: its server-derived id (from the caller, URL,
  * event and arguments), what it follows, the blob the gateway sealed for it (`kid`,
- * `version`), and when it lapses (seconds, or null for no expiry). From an agent's client,
- * its `command_center_id` names the agent; from the owner, `agent_id` and the `kind` it
- * pasted a token for.
+ * `version`), and when it lapses (seconds, or null for no expiry). From an agent's client, for
+ * its one enabled agent; from the owner, `agent_id` and the `kind` it pasted a token for.
  */
 export interface Subscription extends Follows {
   readonly subscription_id: string;
-  readonly command_center_id?: string;
   readonly agent_id?: string;
   readonly kind?: string;
   readonly blob: string;
@@ -688,7 +674,6 @@ type Usage = {
 type StoredMessage = {
   seq: number;
   message_id: string;
-  command_center_id: string;
   room_id: string;
   sender_kind: string;
   sender_id: string;
@@ -737,13 +722,9 @@ function round3(value: number): number {
   return Math.round(value * 1000) / 1000;
 }
 
-/** A mail authority as kept with its message, or null; `universe` is its message's own. */
-function authorityOf(stored: string | null, universe: string): MailAuthority | null {
-  if (stored === null) {
-    return null;
-  }
-  const kept = JSON.parse(stored) as Omit<MailAuthority, "universe">;
-  return { ...kept, universe: universe === "" ? null : universe };
+/** A mail authority as kept with its message, or null. */
+function authorityOf(stored: string | null): MailAuthority | null {
+  return stored === null ? null : JSON.parse(stored) as MailAuthority;
 }
 
 /** An enabled agent that rings: the only kind a wake is sent to. */
@@ -751,7 +732,7 @@ function rings(agent: Agent): boolean {
   return agent.disabled_reason === null && ringingMethods().includes(agent.delivery_method);
 }
 
-/** `connected_agents.display_name`: untrusted metadata, never a place to keep a secret. */
+/** An outside agent's display name: untrusted metadata, never a place to keep a secret. */
 export function displayName(value: unknown): string {
   if (typeof value !== "string" || codePoints(value) > 80 || SECRETISH.test(value)) {
     return "";
@@ -1295,25 +1276,17 @@ export class Ledger {
    * only a card that applies. A read of nothing.
    */
   registration(request: Registration): Registered {
-    const commandCenter = printable(request.command_center_id, COMMAND_CENTER_MAX,
-                                    "command_center_id");
-    const recipe = request.recipe_id === null ? null
-      : printable(request.recipe_id, 128, "recipe_id");
     const name = displayName(request.display_name);
     if (!name) {
       throw new Refusal("invalid",
                         "display_name is required: letters, digits, spaces, dots, dashes");
     }
     const method = request.delivery_method;
-    if (typeof method !== "string" || !DELIVERY_METHODS.includes(method)) {
-      throw new Refusal("invalid", "unknown delivery method");
+    if (typeof method !== "string" || !admittedMethods().includes(method)) {
+      throw new Refusal("invalid",
+                        `delivery_method is one of ${admittedMethods().join(", ")}`);
     }
-    if (!admittedMethods().includes(method)) {
-      throw new Refusal("refused",
-                        `only ${admittedMethods().join(", ")} delivery are available yet`);
-    }
-    return { command_center_id: commandCenter, display_name: name, delivery_method: method,
-             recipe_id: recipe };
+    return { display_name: name, delivery_method: method };
   }
 
   register(origin: Origin | null, source: unknown, request: Registration,
@@ -1321,28 +1294,21 @@ export class Ledger {
     const verified = registrant(source, origin);
     const client = origin!.client;
     const family = origin!.family;
-    const { command_center_id: commandCenter, display_name: name, delivery_method: method,
-            recipe_id: recipe } = this.registration(request);
+    const { display_name: name, delivery_method: method } = this.registration(request);
     const sql = this.#sql;
     return this.#storage.transactionSync(() => {
+      // One outside identity is one agent (the registry's key): filing again re-registers it.
       const row = sql.exec<Agent>(
-        "SELECT * FROM outside_agents WHERE command_center_id = ? " +
-          "AND outside_client = ? AND outside_family = ?", commandCenter, client, family,
+        "SELECT * FROM outside_agents WHERE outside_client = ? AND outside_family = ?",
+        client, family,
       ).toArray()[0];
-      // One outside identity is one enabled agent; a second would lock both out.
-      if (sql.exec(
-        "SELECT 1 FROM outside_agents WHERE outside_client = ? AND outside_family = ? " +
-          "AND disabled_reason IS NULL AND command_center_id != ?", client, family, commandCenter,
-      ).toArray().length) {
-        throw new Refusal("refused", "this outside identity is already an enabled agent");
-      }
       const usage = this.#usage();
       if ((row === undefined || row.disabled_reason !== null)
           && usage.enabled_agents >= LEDGER_LIMITS.maxAgents) {
         throw new Refusal("refused", "the owner's enabled agents are at their limit");
       }
       // A registration never sets wake limits: they are owner policy (`policyWakeLimits`).
-      const fields = [verified.kind, verified.ref, name, method, recipe];
+      const fields = [verified.kind, verified.ref, name, method];
       let agentId: string;
       if (row === undefined) {
         if (usage.agents >= LEDGER_LIMITS.maxAgentRows) {
@@ -1352,10 +1318,10 @@ export class Ledger {
         }
         agentId = "agent_" + randomHex(8);
         sql.exec(
-          "INSERT INTO outside_agents (agent_id, command_center_id, outside_client, " +
-            "outside_family, source, source_ref, display_name, delivery_method, recipe_id, " +
-            "revision, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)",
-          agentId, commandCenter, client, family, ...fields, now,
+          "INSERT INTO outside_agents (agent_id, outside_client, outside_family, source, " +
+            "source_ref, display_name, delivery_method, revision, created_at) " +
+            "VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)",
+          agentId, client, family, ...fields, now,
         );
       } else {
         // The same outside identity again: re-enabled, one revision on.
@@ -1365,7 +1331,7 @@ export class Ledger {
         }
         sql.exec(
           "UPDATE outside_agents SET source = ?, source_ref = ?, display_name = ?, " +
-            "delivery_method = ?, recipe_id = ?, disabled_reason = NULL, " +
+            "delivery_method = ?, disabled_reason = NULL, " +
             "revision = revision + 1 WHERE agent_id = ?",
           ...fields, agentId,
         );
@@ -1771,16 +1737,11 @@ export class Ledger {
           "ledger_messages), 0)) + 1 RETURNING last_seq").one().last_seq;
       const messageId = "msg_" + orderedId(heldIdKey(this.#sql), seq);
       const depth = kind === OWNER ? 0 : (parent?.chain_depth ?? 0) + 1;
-      // The owner's dm with an outside agent is in that agent's command center; any other
-      // room's mail, in the universe its authority acts in.
-      const outside = members.find((m) => m.kind === "outside");
-      const center = members[0].kind === "owner" && outside?.kind === "outside"
-        ? outside.agent.command_center_id : authority?.universe ?? "";
       const kept = authority === null ? null : JSON.stringify({
         authenticated_at: authority.authenticated_at, client: authority.client,
         family: authority.family, generation: authority.generation });
       const message = {
-        seq, message_id: messageId, command_center_id: center, room_id: room,
+        seq, message_id: messageId, room_id: room,
         sender_kind: kind, sender_id: sender, client_message_id: cmid, body_sha256: sha,
         parent_id: parentKey, chain_root: parent?.chain_root ?? messageId, chain_depth: depth,
         created_at: now, body_bytes: size, unacked: 0, authority: kept,
@@ -1792,11 +1753,11 @@ export class Ledger {
                                       [{ message_id: messageId, agent_id: recipient, seq,
                                          state: "queued", changed_at: now, unacked: 1 }]);
       sql.exec(
-        "INSERT INTO ledger_messages (seq, message_id, command_center_id, room_id, " +
-          "sender_kind, sender_id, client_message_id, body_sha256, parent_id, chain_root, " +
-          "chain_depth, created_at, body_bytes, authority, attended, line_bytes, reply_s) " +
-          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        seq, messageId, center, room, kind, sender, cmid, sha, parentKey, message.chain_root,
+        "INSERT INTO ledger_messages (seq, message_id, room_id, sender_kind, sender_id, " +
+          "client_message_id, body_sha256, parent_id, chain_root, chain_depth, created_at, " +
+          "body_bytes, authority, attended, line_bytes, reply_s) " +
+          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        seq, messageId, room, kind, sender, cmid, sha, parentKey, message.chain_root,
         depth, now, size, kept, message.attended, lineBytes, message.reply_s);
       sql.exec("INSERT INTO message_bodies (message_id, room_id, body, created_at, " +
                  "body_bytes, content_id, filer, meta_bytes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -2496,7 +2457,7 @@ export class Ledger {
              agent_id: row.recipient, room_id: row.room_id, thread: row.chain_root,
              sender_id: row.sender_id, sender_kind: row.sender_kind,
              sender_name: row.sender_kind === OWNER ? OWNER : row.sender_name ?? "", body,
-             integrity, authority: authorityOf(row.authority, row.command_center_id),
+             integrity, authority: authorityOf(row.authority),
              attended: row.attended === 1, parent: row.parent_id };
   }
 
@@ -2809,15 +2770,11 @@ export class Ledger {
     });
   }
 
-  /**
-   * A client's one enabled agent in a command center whose wake kind its client subscribes
-   * (MCP Events), or none.
-   */
-  subscriber(origin: Origin, commandCenter: string): Agent | undefined {
+  /** An outside identity's agent, enabled, whose wake kind its client subscribes (MCP Events), or none. */
+  subscriber(origin: Origin): Agent | undefined {
     const agent = this.#sql.exec<Agent>(
-      "SELECT * FROM outside_agents WHERE command_center_id = ? AND outside_client = ? " +
-        "AND outside_family = ? AND disabled_reason IS NULL", commandCenter,
-      origin.client, origin.family,
+      "SELECT * FROM outside_agents WHERE outside_client = ? AND outside_family = ? " +
+        "AND disabled_reason IS NULL", origin.client, origin.family,
     ).toArray()[0];
     return agent !== undefined && kindFor(agent.delivery_method)?.push?.callback === "subscribe"
       ? agent : undefined;
@@ -2825,8 +2782,8 @@ export class Ledger {
 
   /**
    * Store one doorbell subscription: from an agent's own client (`origin`, MCP
-   * Events, after the binder verified its callback), for its one enabled agent in the
-   * command center it names, whose wake kind its client subscribes; or from the owner
+   * Events, after the binder verified its callback), for its one enabled agent, whose wake
+   * kind its client subscribes; or from the owner
    * (`origin` null), for the agent and the kind it pasted a token for, which must be the
    * agent's own kind and one whose record has the owner hand it over. Keyed by the id the
    * binder derived (never the caller's): a repeat refreshes it (the blob replaced, the
@@ -2855,7 +2812,7 @@ export class Ledger {
     return this.#storage.transactionSync(() => {
       const agent = origin === null
         ? (typeof request.agent_id === "string" ? this.#agent(request.agent_id) : undefined)
-        : this.subscriber(origin, request.command_center_id ?? "");
+        : this.subscriber(origin);
       const kind = agent === undefined ? null : kindFor(agent.delivery_method);
       const push = kind?.push ?? null;
       const mine = origin === null ? push?.callback === "owner" && request.kind === kind!.id
@@ -2987,13 +2944,13 @@ export class Ledger {
 
   /**
    * The agents a board or room write rings: each enabled ringing agent with a live
-   * subscription that follows `collection` (`board`, or the room named), with its client
-   * and command center, for the object to hold to its grant.
+   * subscription that follows `collection` (`board`, or the room named), with its client,
+   * for the object to hold to its grant.
    */
   followers(collection: string, board: boolean, now: number):
-      { agent_id: string; client: string; command_center_id: string }[] {
-    return this.#sql.exec<{ agent_id: string; client: string; command_center_id: string }>(
-      "SELECT DISTINCT a.agent_id, a.outside_client AS client, a.command_center_id " +
+      { agent_id: string; client: string }[] {
+    return this.#sql.exec<{ agent_id: string; client: string }>(
+      "SELECT DISTINCT a.agent_id, a.outside_client AS client " +
         "FROM wake_callbacks c JOIN outside_agents a ON a.agent_id = c.agent_id " +
         "WHERE a.disabled_reason IS NULL AND (c.expires_at IS NULL OR c.expires_at > ?) AND " +
         (board ? "c.board = 1" : "EXISTS (SELECT 1 FROM json_each(c.rooms) WHERE value = ?)") +
@@ -3148,7 +3105,6 @@ export class Ledger {
                  agent.agent_id);
       }
       const claimId = "claim_" + randomHex(16);
-      const cursor = this.#cursor(agent.agent_id);
       const through = this.#newest(agent.agent_id);
       sql.exec(
         "UPDATE ledger_wakes SET state = 'sending', claim_id = ?, attempts = attempts + 1, " +
@@ -3159,8 +3115,7 @@ export class Ledger {
         outcome: "claimed",
         target: {
           wake_id: wakeId, claim_id: claimId, agent_id: agent.agent_id,
-          command_center_id: agent.command_center_id, client: agent.outside_client,
-          family: agent.outside_family, cursor, through,
+          client: agent.outside_client, family: agent.outside_family, through,
           changes: CHANGES.filter((change) => (wake.changes & CHANGE_BIT[change]) !== 0),
           after: wake.after, after_cursor: changeCursor(sql, wake.after), at: wake.created_at,
           fold: wake.fold,
@@ -3340,14 +3295,13 @@ export interface InboxDigestRequest {
 /**
  * An agent's client's MCP Events subscription, as the MCP door hands it once it verified
  * the callback and the gateway sealed it: the id the door derived (from the caller, URL,
- * event and arguments; never the client's), the event, the arguments (its command center,
- * and the board or rooms it follows), the sealed blob, and when it lapses (seconds, or null).
+ * event and arguments; never the client's), the event, the arguments (the board or rooms it
+ * follows), the sealed blob, and when it lapses (seconds, or null).
  */
 export interface SubscribeRequest {
   readonly subscription_id: string;
   readonly name: string;
-  readonly arguments: { readonly command_center_id: string; readonly board?: boolean;
-                        readonly rooms?: readonly string[] };
+  readonly arguments: { readonly board?: boolean; readonly rooms?: readonly string[] };
   readonly blob: string;
   readonly kid: string;
   readonly version: number;
@@ -3423,14 +3377,7 @@ function agentsListed(o: LedgerDoorNeeds, { account, r }: Call):
   let natives = o.ledger.natives(own);
   const grant = account.grant;
   if (!own && grant !== null && grant.mode === "scoped") {
-    // Where it acts: a run's stamp's universe, or the command center of a client's one
-    // enabled agent; none (no agent registered yet) covers none of them.
-    const mine = account.origin === null ? [] : o.ledger.agents(account.origin)
-      .filter((agent) => agent.disabled_reason === null);
-    const universe = account.run !== null ? account.run.stamp?.universe ?? null
-      : mine.length === 1 ? mine[0]!.command_center_id : null;
-    natives = natives.filter((native) => may(grant, "converse",
-                                             { universe, agent: native.agent }));
+    natives = natives.filter((native) => may(grant, "converse", { agent: native.agent }));
   }
   // The owner's connected AI apps, to every caller, a narrowed grant's and a run's too:
   // names and dates, no data, so any agent can offer an
@@ -3467,28 +3414,27 @@ export function actorOf(account: Account): Actor {
 /**
  * The authority a caller's mail goes under: none for the owner's own work (the owner's,
  * or an owner-started run's), else the client's grant at its generation, as the binding
- * verified it or the run's stamp holds it, and where a scoped grant acts.
+ * verified it or the run's stamp holds it.
  */
-function mailAuthority({ account, binding, universeOf }: Call): MailAuthority | null {
+function mailAuthority({ account, binding }: Call): MailAuthority | null {
   if (account.run !== null) {
     const stamp = account.run.stamp;
     return stamp === null || account.origin === null ? null
       : { client: stamp.client, family: account.origin.family, generation: stamp.generation,
-          authenticated_at: stamp.authenticated_at, universe: stamp.universe };
+          authenticated_at: stamp.authenticated_at };
   }
   if (account.origin === null || account.grant === null) {
     return null;
   }
   return { client: account.origin.client, family: account.origin.family,
            generation: account.grant.generation,
-           authenticated_at: binding.authenticated_at ?? null,
-           universe: universeOf() };
+           authenticated_at: binding.authenticated_at ?? null };
 }
 
 /**
  * That a caller may start `agent`'s run by mail: a run holds `converse` among its scopes;
- * a client's scoped grant (a run's stamp's too) holds `converse` for that agent where it
- * acts. The owner's own work may.
+ * a client's scoped grant (a run's stamp's too) holds `converse` as that agent. The owner's
+ * own work may.
  */
 function mailsAgent({ account, scope }: Call, authority: MailAuthority | null,
                     agent: string): void {
@@ -3498,7 +3444,7 @@ function mailsAgent({ account, scope }: Call, authority: MailAuthority | null,
   if (authority === null || account.grant?.mode !== "scoped") {
     return;
   }
-  if (!may(account.grant, "converse", { universe: authority.universe, agent })) {
+  if (!may(account.grant, "converse", { agent })) {
     throw new Refusal("not_granted", NOT_GRANTED);
   }
 }
@@ -3714,29 +3660,27 @@ export const ledgerDoors = Object.freeze({
   },
   /**
    * The events this caller's client may subscribe (MCP Events `events/list`): each
-   * subscribing wake kind's, to an outside client (never a run) whose grant reads somewhere.
-   * Asked for a command center (`events/subscribe`, before the door sends its callback a
-   * byte), only its one enabled subscribing agent's there, where it holds `read_graph`; a
-   * caller with none is refused.
+   * subscribing wake kind's, to an outside client (never a run) whose grant reads as any
+   * agent. Asked as it subscribes (`events/subscribe`, before the door sends its callback a
+   * byte), only its one enabled subscribing agent's, where it holds `read_graph`; a caller
+   * with none is refused. The doors' version before handed its command center there, which
+   * asks the same (`ledger-shape.md`'s owed line).
    */
-  wakeEvents(o: LedgerDoorNeeds, { account, held, request: commandCenter }: Call<string | undefined>):
+  wakeEvents(o: LedgerDoorNeeds, { account, held, request: subscribing }: Call<unknown>):
       { events: Events[] } {
     const grant = account.grant;
     if (account.origin === null || account.run !== null || grant === null) {
-      if (commandCenter !== undefined) {
+      if (subscribing !== undefined) {
         throw new Refusal("refused", "only an agent's own client subscribes its doorbell");
       }
       return { events: [] };
     }
-    if (commandCenter === undefined) {
+    if (subscribing === undefined) {
       const reads = may(grant, "read_graph", "anywhere");
       return { events: reads ? wakeKinds().flatMap((kind) => kind.push?.events ?? []) : [] };
     }
-    if (typeof commandCenter !== "string") {
-      throw new Refusal("invalid", "invalid subscription arguments");
-    }
-    held(commandCenter);
-    const agent = o.ledger.subscriber(account.origin, commandCenter);
+    held();
+    const agent = o.ledger.subscriber(account.origin);
     if (agent === undefined) {
       throw new Refusal("refused", "not this caller's subscribing agent");
     }
@@ -3744,8 +3688,8 @@ export const ledgerDoors = Object.freeze({
   },
   /**
    * An agent's own client subscribes (MCP Events `events/subscribe`), once the MCP door
-   * verified its callback and the gateway sealed it: for its one enabled agent in the command
-   * center its arguments name, where a scoped client needs `read_graph`. A run is refused.
+   * verified its callback and the gateway sealed it: for its one enabled agent, where a scoped
+   * client needs `read_graph`. A run is refused.
    * The subscription is stored under the id the door derived, its lifetime as granted. The
    * answer never holds the callback.
    */
@@ -3757,15 +3701,14 @@ export const ledgerDoors = Object.freeze({
     if (eventKind(request.name) === null) {
       throw new Refusal("invalid", "unknown event");
     }
-    const args = r["arguments"] as Readonly<Record<string, unknown>>;
-    const follow = follows(args, ["command_center_id"]);
-    const center = args["command_center_id"];
-    if (typeof center !== "string") {
-      throw new Refusal("invalid", "invalid subscription arguments");
-    }
-    held(center);
+    // The doors' version before still names a command center, taken and left out
+    // (`ledger-shape.md`'s owed line).
+    const { command_center_id: _dropped, ...args } =
+      r["arguments"] as Readonly<Record<string, unknown>>;
+    const follow = follows(args);
+    held();
     const stored = o.ledger.subscribe(account.origin, {
-      subscription_id: r["subscription_id"] as string, command_center_id: center,
+      subscription_id: r["subscription_id"] as string,
       board: follow.board, rooms: follow.rooms, blob: r["blob"] as string,
       kid: r["kid"] as string, version: r["version"] as number,
       expires_at: r["expires_at"] as number | null,

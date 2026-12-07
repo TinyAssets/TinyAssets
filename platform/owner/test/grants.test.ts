@@ -17,7 +17,7 @@ import { atClock, failure, inStores } from "./support";
 
 const CHATGPT: Origin = Object.freeze({ client: "1".repeat(64), family: "2".repeat(64) });
 const CLAUDE: Origin = Object.freeze({ client: "3".repeat(64), family: "4".repeat(64) });
-const READ = Object.freeze({ universe: "alpha", agent: "main", capability: "read_graph" });
+const READ = Object.freeze({ agent: "main", capability: "read_graph" });
 /** The `n`th of the many clients a test fills a bound with; none of the named ones. */
 const filler = (n: number) => n.toString(16).padStart(64, "0");
 const WRITE = Object.freeze({ ...READ, capability: "write_graph" });
@@ -92,25 +92,24 @@ describe("an outside client's grant", () => {
     expect(await outcome()).toEqual({ read: "ok", ack: denied, post: denied });
     await grant(r, CHATGPT, "scoped", [WRITE]);
     expect(await outcome()).toEqual({ read: denied, ack: "ok", post: "ok" });
-    await grant(r, CHATGPT, "scoped", [{ ...READ, universe: "beta" }, { ...WRITE, agent: "x" }]);
+    await grant(r, CHATGPT, "scoped", [{ ...READ, agent: "x" }, { ...WRITE, agent: "x" }]);
     expect(await outcome()).toEqual({ read: denied, ack: denied, post: denied });
     await grant(r, CHATGPT, "full");
     expect(await outcome()).toEqual({ read: "ok", ack: "ok", post: "ok" });
   });
 
-  it("lets a scoped client subscribe only with read_graph in that command center",
-     async () => {
+  it("lets a scoped client subscribe only with read_graph as its agent", async () => {
     const r = await rig();
     const agent = await r.register(CHATGPT, "Muse", "mcp_event");
-    void agent;
-    const subscribe = (center = "alpha") => r.stub.wakeSubscribe(
-      r.bind(CHATGPT), subscription(center, { client: CHATGPT.client }));
+    const subscribe = () => r.stub.wakeSubscribe(
+      r.bind(CHATGPT), subscription({ client: CHATGPT.client }));
     await grant(r, CHATGPT, "scoped", [WRITE]);
     expect((await failure(() => subscribe())).message)
       .toBe("outside client capability not granted");
     await grant(r, CHATGPT, "scoped", [READ]);
     expect((await subscribe()).agent_id).toBe(agent);
-    expect((await failure(() => subscribe("beta"))).message)
+    await grant(r, CHATGPT, "scoped", [{ ...READ, agent: "x" }]);
+    expect((await failure(() => subscribe())).message)
       .toBe("outside client capability not granted");
   });
 
@@ -167,10 +166,10 @@ describe("an outside client's grant", () => {
       [{ mode: "scoped" }, "invalid", "a scoped grant, and only a scoped one, names scopes"],
       [{ mode: "full", scopes: [READ] }, "invalid",
         "a scoped grant, and only a scoped one, names scopes"],
-      [{ mode: "scoped", scopes: [{ ...READ, universe: "*" }] }, "invalid",
-        "outside scopes require exact universe, agent and capability"],
-      [{ mode: "scoped", scopes: [{ ...READ, extra: "x" }] }, "invalid",
-        "outside scopes require exact universe, agent and capability"],
+      [{ mode: "scoped", scopes: [{ ...READ, universe: "alpha" }] }, "invalid",
+        "outside scopes require exact agent and capability"],
+      [{ mode: "scoped", scopes: [{ capability: "read_graph" }] }, "invalid",
+        "outside scopes require exact agent and capability"],
       [{ mode: "scoped", scopes: Array.from({ length: 2_000 }, () => READ) },
         "invalid", `a grant's scopes are at most ${GRANT_LIMITS.maxScopesBytes} bytes of JSON`],
       [{ expected_revision: -1 }, "invalid", "expected outside grant revision required"],
@@ -281,8 +280,8 @@ describe("an outside client's grant", () => {
     // A client recorded after an agent of it was (as a store change could leave it)
     // still counts that agent, so its row is held, not free.
     await inStores(r.stub, ({ grants, ledger }) => {
-      ledger.register(DOT, MCP, { command_center_id: "alpha", display_name: "Dot",
-                                  delivery_method: "pull", recipe_id: null });
+      ledger.register(DOT, MCP, { display_name: "Dot",
+                                  delivery_method: "pull" });
       grants.admit(DOT.client, "mcp", null, clock());
     });
     expect((await rows())[DOT.client]).toEqual([0, 1]);
@@ -410,7 +409,7 @@ describe("a changed or revoked grant ends its agents' wakes", () => {
     const dot = await r.register(DOT, "Dot", "mcp_event", { batch_window_s: 0 });
     await ownAgent(r, "work");
     await scopedAs(r, DOT, [{ ...READ, agent: "work" }], "work");
-    await r.subscribe(DOT, "alpha", { board: true });
+    await r.subscribe(DOT, { board: true });
     await r.stub.collectionWrite(r.bind(null), { collection: "board", row_id: "t1", body: "x",
                                                  expected_etag: "", private: false });
     expect((await r.table("ledger_wakes")).map((wake) => wake["agent_id"])).toEqual([dot]);
@@ -465,7 +464,7 @@ describe("every door admits an outside client against its grant", () => {
     await grant(r, CHATGPT, "scoped", [WRITE]);
     expect(await collectionDoors(r, r.bind(CHATGPT))).toEqual({
       write: "ok", pull: denied, get: denied, history: denied, delete: "ok", clear: "ok" });
-    await grant(r, CHATGPT, "scoped", [{ ...READ, universe: "beta" }, { ...WRITE, agent: "x" }]);
+    await grant(r, CHATGPT, "scoped", [{ ...READ, agent: "x" }, { ...WRITE, agent: "x" }]);
     expect(await collectionDoors(r, r.bind(CHATGPT))).toEqual(all(denied));
     await grant(r, CHATGPT, "revoked");
     expect(await collectionDoors(r, r.bind(CHATGPT))).toEqual(all("outside client revoked"));
@@ -495,7 +494,7 @@ describe("every door admits an outside client against its grant", () => {
     await r.register(CHATGPT);
     const propose = (request_id: string) => r.stub.policyPropose(r.bind(CHATGPT), {
       change: asking(), request_id });
-    await grant(r, CHATGPT, "scoped", [{ ...READ, universe: "u" }]);
+    await grant(r, CHATGPT, "scoped", [{ ...READ, agent: "u" }]);
     expect((await failure(() => propose("card-x"))).message)
       .toBe("outside client capability not granted");
     await grant(r, CHATGPT, "scoped", [{ ...READ, capability: "propose_policy" }]);

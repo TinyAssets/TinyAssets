@@ -280,8 +280,7 @@ describe("a run's call", () => {
     await mkdir(r.stub, client, "/workspace/muse-again");
     // A message to another party: the run's post to an outside agent, never to the owner.
     const muse = await inStores(r.stub, (stores) => registerOn(stores, MUSE, {
-      command_center_id: "alpha", display_name: "Muse", delivery_method: "pull",
-      recipe_id: null }).agent_id);
+      display_name: "Muse", delivery_method: "pull" }).agent_id);
     const main = (await r.stub.outsideAgents(r.bind())).owner_agents
       .find((agent) => agent.agent === "main")!.agent_id;
     await ruled(o, [{ act: "people.message", do: "ask", agent: "main" }]);
@@ -507,11 +506,10 @@ describe("a run's held call (R5 P-resume)", () => {
       .find((entry) => entry.client === MUSE.client)!;
     await r.stub.grantSet(r.session(), { client: MUSE.client, source: "mcp", mode: "scoped",
       scopes: ["converse", "write_files"].map((capability) => ({
-        universe: "alpha", agent: "main", capability })),
+        agent: "main", capability })),
       expected_revision: revision, name: "Muse" });
     const { card_id: registration, digest: shown } = await r.stub.registerPropose(client, {
-      command_center_id: "alpha", display_name: "Muse", delivery_method: "pull",
-      recipe_id: null });
+      display_name: "Muse", delivery_method: "pull" });
     await r.stub.registerAgent(r.session(), { card_id: registration, digest: shown });
     const asked = await r.stub.agentSubmit({ ...client, control: OPEN_RECORD },
                                            { message: "hi", client_send_id: "c-1" });

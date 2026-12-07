@@ -102,8 +102,8 @@ async function shaped(o: Owner): Promise<void> {
   await runInDurableObject(o.stub, async (_instance: OwnerDO, state) => {
     const s = storesOn(state);
     await s.gate.write(() => {
-      const agent = registerOn(s, MUSE, { command_center_id: "alpha", display_name: "Muse",
-                                          delivery_method: "pull", recipe_id: null }).agent_id;
+      const agent = registerOn(s, MUSE, { display_name: "Muse",
+                                          delivery_method: "pull" }).agent_id;
       let last = 0;
       for (let n = 0; n < 6; n++) {
         last = s.ledger.seqOf(s.ledger.post(null, dm(agent), `m${n}`, `${PLAIN} ${n}`,
@@ -359,11 +359,10 @@ describe("a restore", () => {
      async () => {
     const o = await owner();
     await o.stub.keyMint(o.session(), { key_id: "0123456789abcdef", name: "laptop",
-      scopes: [{ universe: "cc", agent: "main", capability: "read_graph" }] });
+      scopes: [{ agent: "main", capability: "read_graph" }] });
     await runInDurableObject(o.stub, async (_instance: OwnerDO, state) => {
       const s = storesOn(state);
-      await s.gate.write(() => registerOn(s, MUSE, { command_center_id: "alpha",
-        display_name: "Muse", delivery_method: "pull", recipe_id: null }));
+      await s.gate.write(() => registerOn(s, MUSE, { display_name: "Muse", delivery_method: "pull" }));
     });
     const agents = (stub: Stub) => sqlIn(stub, "SELECT source FROM outside_agents ORDER BY 1");
     expect(await agents(o.stub)).toEqual([{ source: "api_key" }, { source: "mcp" }]);

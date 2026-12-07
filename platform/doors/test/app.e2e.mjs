@@ -920,7 +920,7 @@ test("a main agent is turned off or deleted from its card, and a disconnected ap
   // No app connects in this harness, so the doors' lists are answered with a main agent on,
   // one off and a disconnected app; each answer goes to the real doors.
   const agent = (agent_id, display_name, disabled_reason) => ({ agent_id, display_name,
-    disabled_reason, command_center_id: "main", delivery_method: "pull", room_id: null });
+    disabled_reason, delivery_method: "pull", room_id: null });
   const mains = { agents: [agent("agent_on", "Muse", null),
                            agent("agent_off", "Dot", "turned off by the owner")],
                   owner_agents: [], apps: [] };
@@ -1026,14 +1026,14 @@ test("every card waiting on the owner is on Home, and its page, where a refusal,
   // No app connects in this harness, so the doors' cards, grants and notices are answered with
   // one app's; each answer goes to the real doors, which hold no such card.
   const client = { client: "c".repeat(64), source: "mcp", mode: "scoped", revision: 1,
-                   scopes: [{ universe: "work", agent: "main", capability: "read_graph" }],
+                   scopes: [{ agent: "main", capability: "read_graph" }],
                    revoked_at: null, vendor: null, vendor_verified: 0, name: "Muse",
                    profile: "custom", agent: "main", agent_live: true, first_seen: 0,
                    last_seen: 0 };
   const card = { card_id: `card_${"1".repeat(32)}`, digest: "d".repeat(64), client: client.client,
                  family: "f".repeat(64), source_ref: "conn", filed_at: 1_700_000_000,
-                 request: { command_center_id: "work", display_name: "Muse Agent",
-                            delivery_method: "pull", recipe_id: null } };
+                 request: { display_name: "Muse Agent",
+                            delivery_method: "pull" } };
   const held = { card_id: `act_${"2".repeat(32)}`, digest: "e".repeat(64), act: "workspace.files",
                  says: "Changing the owner's files.", door: "fileMkdir", agent: "main",
                  client: client.client, conversation: "conv-1",
@@ -1088,8 +1088,7 @@ test("every card waiting on the owner is on Home, and its page, where a refusal,
     assert.deepEqual(drawn, { facts: [refused.replace(rlo, "\\u202e")], raw: false,
                               after: true });
     for (const [shown, lines, answers] of [
-      [card, ["asked by Muse", "Gets its mail by: pull", "Recipe: none", "Space: work",
-              "What its app may do: read_graph in work as main"],
+      [card, ["asked by Muse", "Gets its mail by: pull", "What its app may do: read_graph as main"],
        [["Apply", "registrations/apply"], ["Decline", "registrations/decline"]]],
       [held, ["asked by main, started by Muse", "Act: workspace.files", "At: fileMkdir",
               "In conversation: conv-1", '"path":"/workspace/held"', "resumes its run"],

@@ -145,7 +145,7 @@ describe("segments", () => {
 
   it("hold no record smaller than MIN_RECORD_BYTES: the least mail's three rows", () => {
     const least = mailRecord(
-      { seq: 1, message_id: `msg_${"0".repeat(32)}`, command_center_id: "", room_id: "dm:x",
+      { seq: 1, message_id: `msg_${"0".repeat(32)}`, room_id: "dm:x",
         sender_kind: "owner", sender_id: "owner", client_message_id: "c",
         body_sha256: "0".repeat(64), parent_id: null, chain_root: `msg_${"0".repeat(32)}`,
         chain_depth: 0, created_at: 1, body_bytes: 1, unacked: 0, authority: null,

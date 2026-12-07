@@ -77,7 +77,7 @@ describe("the owner's agent definitions", () => {
     // changes nothing under the agent trees, and still writes the rest of the workspace.
     const [row] = (await r.stub.grantList(r.bind(null))).clients;
     await r.stub.grantSet(r.session(null), { client: MUSE.client, source: "mcp", mode: "scoped",
-      scopes: [{ universe: "alpha", agent: "main", capability: "write_files" }],
+      scopes: [{ agent: "main", capability: "write_files" }],
       expected_revision: row!.revision, name: "" });
     const now = (await r.stub.fileStat(r.bind(null), { path: OTHER })).entry!.etag;
     for (const call of [
@@ -167,7 +167,7 @@ describe("the owner's agent definitions", () => {
     // what agents may do unasked), and still writes the rest of the workspace.
     const [row] = (await r.stub.grantList(r.bind(null))).clients;
     await r.stub.grantSet(r.session(null), { client: MUSE.client, source: "mcp", mode: "scoped",
-      scopes: [{ universe: "alpha", agent: "main", capability: "write_files" }],
+      scopes: [{ agent: "main", capability: "write_files" }],
       expected_revision: row!.revision, name: "" });
     const etag = (await r.stub.fileStat(r.bind(null), { path: GOAL })).entry!.etag;
     expect(await r.stub.fileWrite(client, { path: "/workspace/mine.md", expected_etag: "",
@@ -213,7 +213,7 @@ describe("the owner's agent definitions", () => {
   });
 
   it("tell a connection the instructions its profile names: its agent's AGENTS.md as stored, " +
-     "a directory's fixed text, none where its grant reads no files outside a center or its " +
+     "a directory's fixed text, none where its grant reads not that agent's files or its " +
      "agent is gone; and none of a file it cannot be told, the owner told once a version, its " +
      "tools served still", async () => {
     const r = await ledgerRig();
@@ -268,11 +268,14 @@ describe("the owner's agent definitions", () => {
     // A directory's client: the listing's fixed text.
     await set({ profile: "directory" });
     expect(await told()).toBe((profileInstructions("directory") as { text: string }).text);
-    // A grant scoped to a command center reads no agent's files outside it: none, tools still.
+    // A narrowed grant reads its agent's AGENTS.md only holding read_files for it: none
+    // without, its tools still served.
     await set({ profile: "custom", mode: "scoped",
-                scopes: [{ universe: "alpha", agent: "main", capability: "read_files" }] });
+                scopes: [{ agent: "main", capability: "read_graph" }] });
     expect(await told()).toBeNull();
     expect((await r.stub.toolProfile(r.bind(MUSE))).tools).toContain("file_read");
+    await set({ scopes: [{ agent: "main", capability: "read_files" }] });
+    expect(await told()).toBe("Be brief.");
     // An agent that is gone tells none, while its folder's AGENTS.md is still there.
     const work = `${AGENTS_DIR}/work`;
     await r.stub.fileMkdir(r.session(null), { path: work, expected_etag: null });

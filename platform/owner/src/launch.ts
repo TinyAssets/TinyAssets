@@ -339,8 +339,7 @@ export class Launcher implements RunHost {
     const authority: MailAuthority | null = answer.stamp === null || answer.origin === null
       ? null : { client: answer.stamp.client, family: answer.origin.family,
                  generation: answer.stamp.generation,
-                 authenticated_at: answer.stamp.authenticated_at,
-                 universe: answer.stamp.universe };
+                 authenticated_at: answer.stamp.authenticated_at };
     // Past the placement threshold its body was placed before this unit (`runEvents`).
     this.#reply(answer, authority,
                 utf8Bytes(answer.result) > PLACE_BYTES ? this.#replyPlaced : null);
@@ -1149,8 +1148,7 @@ export class Launcher implements RunHost {
       : { client: authority.client, family: authority.family };
     const stamp: Stamped | null = authority === null ? null
       : { client: authority.client, generation: authority.generation,
-          authenticated_at: authority.authenticated_at, universe: authority.universe,
-          agent: mail.agent };
+          authenticated_at: authority.authenticated_at, agent: mail.agent };
     // A reply to a hand-off (the owner's agent's own mail under `handOffId`) is never a
     // run's input, whatever its run's state.
     const handed = mail.parent === null ? null : await this.#o.door(() =>

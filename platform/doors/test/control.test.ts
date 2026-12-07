@@ -290,7 +290,7 @@ describe("the record unreadable, served from the doors' kept copy", () => {
     const app = await signInApp({ owner: owner() });
     expect((await ownerPost("session/extend", app, {}, unreadable())).status).toBe(200);
     expect(await refusedFor(await ownerPost("keys", app, {
-      name: "test", scopes: [{ universe: "cc", agent: "main", capability: "read_graph" }] },
+      name: "test", scopes: [{ agent: "main", capability: "read_graph" }] },
                                             unreadable())))
       .toEqual([503, "60", { error: staleRefusal("key").message }]);
     expect(await refusedFor(await ownerPost("signin/start", app, { engine: "codex" },
@@ -351,7 +351,7 @@ describe("a malformed record whose gates read, as after a schema move (place-sha
     expect(new URL(first.back.headers.get("Location")!).searchParams.get("error"))
       .toBe("temporarily_unavailable");
     expect(await refusedFor(await ownerPost("keys", app, {
-      name: "test", scopes: [{ universe: "cc", agent: "main", capability: "read_graph" }] },
+      name: "test", scopes: [{ agent: "main", capability: "read_graph" }] },
                                             doorsEnv)))
       .toEqual([503, "60", { error: staleRefusal("key").message }]);
     expect(await refusedFor(await ownerPost("signin/start", app, { engine: "codex" },

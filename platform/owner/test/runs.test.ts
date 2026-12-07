@@ -1081,12 +1081,11 @@ describe("a client's run doors", () => {
     const { revision } = (await r.stub.grantList(r.bind())).clients
       .find((entry) => entry.client === MUSE.client)!;
     await r.stub.grantSet(r.session(), { client: MUSE.client, source: "mcp", mode: "scoped",
-                                         scopes: [{ universe: "alpha", agent: "main",
+                                         scopes: [{ agent: "main",
                                                     capability: "read_graph" }],
                                          expected_revision: revision, name: "Muse" });
     const { card_id, digest } = await r.stub.registerPropose(client, {
-      command_center_id: "alpha", display_name: "Muse", delivery_method: "pull",
-      recipe_id: null });
+      display_name: "Muse", delivery_method: "pull" });
     await r.stub.registerAgent(r.session(), { card_id, digest });
     expect(await failure(() => r.stub.agentSubmit({ ...client, control: OPEN_RECORD }, {
       message: "hi", client_send_id: "n-1" })))
@@ -1775,14 +1774,13 @@ describe("a run's own calls", () => {
     const { revision } = (await r.stub.grantList(r.bind())).clients
       .find((entry) => entry.client === MUSE.client)!;
     await r.stub.grantSet(r.session(), { client: MUSE.client, source: "mcp", mode: "scoped",
-                                         scopes: [{ universe: "alpha", agent: "main",
+                                         scopes: [{ agent: "main",
                                                     capability: "converse" },
-                                                  { universe: "alpha", agent: "main",
+                                                  { agent: "main",
                                                     capability: "read_graph" }],
                                          expected_revision: revision, name: "Muse" });
     const { card_id, digest } = await r.stub.registerPropose(client, {
-      command_center_id: "alpha", display_name: "Muse", delivery_method: "pull",
-      recipe_id: null });
+      display_name: "Muse", delivery_method: "pull" });
     await r.stub.registerAgent(r.session(), { card_id, digest });
     const run = await r.stub.agentSubmit({ ...client, control: OPEN_RECORD },
                                          { message: "hi", client_send_id: "c-1" });

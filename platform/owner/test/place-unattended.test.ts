@@ -37,8 +37,7 @@ async function ownMuse(r: Gated, method = "pull"): Promise<{ client: Binding; ag
   await r.stub.grantSet(r.session(), { client: MUSE.client, source: "mcp", mode: "full",
                                        scopes: [], expected_revision: revision, name: "Muse" });
   const { card_id, digest } = await r.stub.registerPropose(admitted, {
-    command_center_id: "alpha", display_name: "Muse", delivery_method: method,
-    recipe_id: null });
+    display_name: "Muse", delivery_method: method });
   const agent = await r.stub.registerAgent(r.session(), { card_id, digest });
   return { client: r.bind({ origin: MUSE, source: MCP, authenticated_at: signedIn(),
                             control: OPEN_RECORD }), agent: agent.agent_id };
@@ -201,7 +200,7 @@ describe("a run handed to the owner's own AI app's agent", () => {
                                       inbound: false, tiers: TIERS });
     await defineAgent(r.stub, r.bind(), "main", MAIN);
     const muse = await ownMuse(r, "mcp_event");
-    await r.stub.wakeSubscribe(muse.client, subscription("alpha", { client: MUSE.client }));
+    await r.stub.wakeSubscribe(muse.client, subscription({ client: MUSE.client }));
     const { generation } = await r.stub.policyRead(r.bind());
     await r.stub.policyWakeLimits(r.session(), { agent_id: muse.agent, max_wakes_per_hour: 1,
                                                  batch_window_s: 0,

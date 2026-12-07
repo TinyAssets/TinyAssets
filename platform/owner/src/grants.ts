@@ -1,9 +1,10 @@
 /**
  * Outside-client grants, in the owner's own object (ADR-032). An outside client has the
- * owner's normal authority by default (`full`), or exact `{universe, agent, capability}`
- * triples (`scoped`), or none (`revoked`).
+ * owner's normal authority by default (`full`), or exact `{agent, capability}` pairs
+ * (`scoped`), or none (`revoked`).
  *
- * A scoped grant holds exact `{universe, agent, capability}` triples. The capabilities
+ * A scoped grant holds exact `{agent, capability}` pairs: each capability, as that agent of
+ * the owner's. The capabilities
  * the object's doors check (`RUN_CAPABILITIES`): `read_graph` and `write_graph` (the mailbox,
  * its doorbell subscription and the collections), `propose_policy` (an agent's policy
  * proposal), `read_files` and `write_files` (the file doors), `converse` and `run_graph`
@@ -189,15 +190,15 @@ function authority(mode: string, held: readonly Scope[], profile: string, agent:
 }
 
 /**
- * `outside_scopes`: exact triples; a wildcard is never a scope, and a capability is one a
+ * `outside_scopes`: exact pairs; a wildcard is never a scope, and a capability is one a
  * door checks (`RUN_CAPABILITIES`), so a grant never names one that nothing would hold.
  */
 export function scopes(value: unknown): Scope[] {
   if (!Array.isArray(value) || value.some((scope) =>
-    !keyed(scope, ["agent", "capability", "universe"])
+    !keyed(scope, ["agent", "capability"])
     || Object.values(scope).some((v) => typeof v !== "string" || !v || v === "*"
                                         || codePoints(v) > 512))) {
-    throw new Refusal("invalid", "outside scopes require exact universe, agent and capability");
+    throw new Refusal("invalid", "outside scopes require exact agent and capability");
   }
   if (value.some((scope) => !(RUN_CAPABILITIES as readonly string[]).includes(
     (scope as Record<string, string>)["capability"]!))) {
@@ -363,15 +364,15 @@ export class Grants {
   }
 
   /**
-   * Whether a client's grant, as it stands, holds `capability` in `universe` as the agent it
+   * Whether a client's grant, as it stands, holds `capability` as the agent it
    * names (a full grant holds every one): what a wake is held to before it rings. A read: it
    * never records a client.
    */
-  reads(client: string, universe: string, capability: string): boolean {
+  reads(client: string, capability: string): boolean {
     const row = this.#row(client);
     return row !== undefined && row.mode !== "revoked"
       && may({ mode: row.mode, scopes: JSON.parse(row.scopes) as Scope[] }, capability,
-             { universe, agent: row.agent });
+             { agent: row.agent });
   }
 
   /**

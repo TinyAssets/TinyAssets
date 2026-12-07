@@ -21,7 +21,7 @@ import {
   registerClient, serveFirstPartyDocument, setControl, signInApp, TIERS, url,
 } from "./support";
 
-const SCOPES = [{ universe: "cc", agent: "main", capability: "read_graph" }];
+const SCOPES = [{ agent: "main", capability: "read_graph" }];
 
 function owner(): string {
   return `user_${crypto.randomUUID().replace(/-/g, "")}`;
@@ -251,37 +251,22 @@ describe("a mint", () => {
     const o = await signedIn();
     const { key, key_id } = await (await appPost("keys", o.token, o.session, { name: "laptop",
       scopes: ["read_files", "write_files", "read_graph"].map((capability) =>
-        ({ universe: "cc", agent: "main", capability })) })).json<
+        ({ agent: "main", capability })) })).json<
       { key: string; key_id: string }>();
     expect((await api(key, "file_write", { path: "/workspace/beat.txt", expected_etag: "",
                                            content: "beat" })).status).toBe(200);
     expect((await api(key, "mailbox_read", { limit: 5 })).status).toBe(200);
     const agents = async () => (await (await appPost("tools/agents_list", o.token, o.session,
                                                      {})).json<{ agents: {
-      outside_client: string; command_center_id: string; display_name: string;
+      outside_client: string; display_name: string;
       source: string; delivery_method: string }[] }>()).agents
       .filter((agent) => agent.outside_client === apiKeyOrigin(key_id).client);
     expect(await agents()).toEqual([expect.objectContaining({
-      command_center_id: "cc", display_name: "laptop", source: "api_key",
+      display_name: "laptop", source: "api_key",
       delivery_method: "pull" })]);
     expect((await appPost("grants/revoke", o.token, null,
                           { client: apiKeyOrigin(key_id).client })).status).toBe(200);
     expect(await agents()).toEqual([]);
-  });
-
-  it("refuses a scoped mint whose agent cannot register, keeping nothing of it", async () => {
-    const o = await signedIn();
-    let puts = 0;
-    const counted = directoryWith({ put: async () => { puts++; } });
-    const response = await call(new Request(url("/app/api/keys"), {
-      method: "POST", headers: { "Content-Type": "application/json", Origin: ORIGIN,
-                                 Authorization: `Bearer ${o.token}`,
-                                 Cookie: `__Host-ta-owner=${o.session}` },
-      body: JSON.stringify({ name: "laptop", scopes: ["cc", "dd"].map((universe) =>
-        ({ universe, agent: "main", capability: "read_graph" })) }) }), counted);
-    expect(response.status).toBe(400);
-    expect(puts).toBe(0);
-    expect((await grantsOf(o.owner)).filter((row) => row.source === "api_key")).toEqual([]);
   });
 
   it("writes no entry when the grant is refused", async () => {
@@ -292,8 +277,7 @@ describe("a mint", () => {
       method: "POST", headers: { "Content-Type": "application/json", Origin: ORIGIN,
                                  Authorization: `Bearer ${o.token}`,
                                  Cookie: `__Host-ta-owner=${o.session}` },
-      body: JSON.stringify({ name: "laptop", scopes: [{ universe: "*", agent: "main",
-                                                        capability: "read_graph" }] }) }), counted);
+      body: JSON.stringify({ name: "laptop", scopes: [{ agent: "main" }] }) }), counted);
     expect(response.status).toBe(400);
     expect(puts).toBe(0);
   });
@@ -508,7 +492,7 @@ describe("a delete", () => {
 });
 
 describe("a key's own agent", () => {
-  const AGENT = { display_name: "Muse", delivery_method: "pull", recipe_id: null };
+  const AGENT = { display_name: "Muse", delivery_method: "pull" };
 
   /** The key's card filed on its own call, then the owner's apply of it on Home's route. */
   async function filedAndApplied(o: Owner, key: string, request: object) {
@@ -522,7 +506,7 @@ describe("a key's own agent", () => {
                                   { card_id, digest: card.digest });
     expect(applied.status).toBe(200);
     return applied.json<{ agent_id: string; delivery_method: string; revision: number;
-                          source: string; command_center_id: string }>();
+                          source: string }>();
   }
 
   it("is the card a full key files, which the owner applies on Home: its mailbox opens, " +
@@ -534,8 +518,7 @@ describe("a key's own agent", () => {
     const refused = await api(key, "mailbox_read", { limit: 5 });
     expect([refused.status, await refused.json()]).toEqual([403, { error: NOT_AN_AGENT }]);
     const agent = await filedAndApplied(o, key, AGENT);
-    expect(agent).toMatchObject({ source: "api_key", command_center_id: "main",
-                                  delivery_method: "pull", revision: 1 });
+    expect(agent).toMatchObject({ source: "api_key", delivery_method: "pull", revision: 1 });
     expect((await api(key, "mailbox_read", { limit: 5 })).status).toBe(200);
     expect(await filedAndApplied(o, key, { ...AGENT, delivery_method: "mcp_event" }))
       .toMatchObject({ agent_id: agent.agent_id, delivery_method: "mcp_event", revision: 2 });

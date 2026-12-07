@@ -7,8 +7,8 @@
  * verified call carries: the owner's browser has no source for it. So the client files a
  * card through its own call (`file`), and the object captures the origin the binder
  * verified, the call's source reference and the grant authority it was admitted under.
- * The filing is held to the rule every registration is (`Ledger.registration`), in the place
- * the client's grant acts (`centerOf`), so the owner is shown only a card that applies. Its
+ * The filing is held to the rule every registration is (`Ledger.registration`), so the owner
+ * is shown only a card that applies. Its
  * answer names the owner app's page of the card (`waitingPage`), which the client hands its
  * user, and the owner is told of it on Home (`agent_registration`). The owner reads the
  * cards (`list`) and applies one in session by its id and the digest it was shown (`take`,
@@ -39,7 +39,6 @@ import type { OwnerStorage } from "./gate";
 import { codePoints } from "../../contract/src/text";
 import { type Call, type LiveSession, proven } from "./door";
 import type { Source } from "../../contract/src/binding";
-import { centerOf } from "./authority";
 import { clock } from "./clock";
 import { type Notices, WAITING_ON_HOME } from "./notices";
 
@@ -67,7 +66,7 @@ export const CARD_LIMITS: CardLimits = Object.freeze({
 });
 
 /** What a registration asks for: the fields of every registration's request. */
-type Asked = "command_center_id" | "display_name" | "delivery_method" | "recipe_id";
+type Asked = "display_name" | "delivery_method";
 
 /** A registration request's flat fields, as the door took them. */
 export type Fields = Readonly<Record<string, string | number | boolean | null>>;
@@ -237,7 +236,7 @@ export interface RegistrationsDoorNeeds {
 export const registrationsDoors = Object.freeze({
   /**
    * An outside client files the registration of its agent on its own verified call, so the
-   * object captures the origin the binder verified, in the place its grant acts; the owner
+   * object captures the origin the binder verified; the owner
    * applies it in session (`registerAgent`) at the page its answer names. Never applied
    * here. Filing again replaces the identity's card.
    */
@@ -245,10 +244,8 @@ export const registrationsDoors = Object.freeze({
                   { account, r, binding }: Call<Readonly<Record<string, unknown>>>):
       { card_id: string; digest: string; approve_url: string } {
     const grant = account.grant!;
-    const request = o.ledger.registration({
-      command_center_id: centerOf(grant, r["command_center_id"]),
-      display_name: r["display_name"], delivery_method: r["delivery_method"],
-      recipe_id: r["recipe_id"] });
+    const request = o.ledger.registration({ display_name: r["display_name"],
+                                            delivery_method: r["delivery_method"] });
     const filed = o.registrations.file(account.origin!, (binding.source as Source).ref, {
       client: account.origin!.client, generation: grant.generation,
       authenticated_at: binding.authenticated_at ?? null }, request, clock());

@@ -240,7 +240,8 @@ function readme(owner: Owner, policy: PolicyImport): string {
     "",
   ];
   if (owner.centers.length > 0) {
-    lines.push("Each command center you had is a folder here:", "",
+    lines.push("Each workspace you had in the old TinyAssets (a \"command center\" there) is a " +
+               "folder here:", "",
                ...owner.centers.map((center) => `- \`${center.name}/\`` +
                                                (center.retired ? " (retired)" : "")), "");
   }

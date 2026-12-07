@@ -34,7 +34,7 @@ function rows(seq: number, body: string) {
   const id = `msg_${hex(seq, 32)}`;
   const bytes = new TextEncoder().encode(body).byteLength;
   return {
-    message: { seq, message_id: id, command_center_id: "", room_id: "dm:x",
+    message: { seq, message_id: id, room_id: "dm:x",
                sender_kind: "owner", sender_id: "owner", client_message_id: "c",
                body_sha256: createHash("sha256").update(body).digest("hex"), parent_id: null,
                chain_root: id, chain_depth: 0, created_at: 1, body_bytes: bytes, unacked: 0,

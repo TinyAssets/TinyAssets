@@ -257,15 +257,16 @@ describe("the placement rule", () => {
     expect((await r.read(MUSE)).messages[0]).toMatchObject({ body_bytes: BODY_BYTES_MAX,
                                                              truncated: true });
     // A grant's scopes: as many as their JSON's bytes hold, counted to the byte.
-    const scope = (n: number) => ({ universe: `u${n}`, agent: "main", capability: "read_graph" });
+    const scope = (n: number) => ({ agent: `a${n}`, capability: "read_graph" });
     expect(scopes(Array.from({ length: 1000 }, (_, n) => scope(n)))).toHaveLength(1000);
     const bytesOf = (list: object[]) => new TextEncoder().encode(JSON.stringify(list)).byteLength;
-    const exact: { universe: string; agent: string; capability: string }[] = [];
+    const exact: { agent: string; capability: string }[] = [];
     for (let n = 0; bytesOf([...exact, scope(n)]) <= GRANT_LIMITS.maxScopesBytes; n++) {
       exact.push(scope(n));
       const last = exact.at(-1)!;
-      last.universe += "p".repeat(Math.min(512 - last.universe.length,
-                                           GRANT_LIMITS.maxScopesBytes - bytesOf(exact)));
+      // Each held under the 512 an agent may be, so the last one takes what is left.
+      last.agent += "p".repeat(Math.min(448 - last.agent.length,
+                                        GRANT_LIMITS.maxScopesBytes - bytesOf(exact)));
     }
     const last = exact.at(-1)!;
     last.agent += "a".repeat(GRANT_LIMITS.maxScopesBytes - bytesOf(exact));
