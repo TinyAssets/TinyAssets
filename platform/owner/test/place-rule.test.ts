@@ -659,6 +659,35 @@ describe("the owner's Move to… of one waiting run (place-app.md)", () => {
     expect((await recorder(r.stub)).starts.map((one) => one.run)).not.toContain(waiting.run_id);
   });
 
+  it("refuses the platform's move in its admission when the run's wait changed after the door " +
+     "read it: a key offer become a pinned plan's wait is the owner's to move", async () => {
+    const r = await gated();
+    await r.connect("sk-good");
+    await claudeSignin(r, await claudePlan(r), false);
+    await defineAgent(r.stub, r.bind(), "mover", { engine: "auto", scopes: [] });
+    // Past an inline file, so the move's read of the agent reaches the files plane.
+    await ownerFile(r.stub, r.bind(), "/workspace/agents/mover/agent.json",
+                    JSON.stringify({ engine: "auto", scopes: [] }) + " ".repeat(INLINE_BYTES));
+    const waiting = await ownerWaits(r.stub, r.bind(), "mover");
+    await drainDue(r.stub);
+    expect(await status(r, waiting)).toMatchObject({ state: "waiting", code: KEY_OFFERED });
+    // The door reads the key's offer; its agent's read is held while the owner pins the agent
+    // to their lapsed plan and the lane's turn writes the run waiting for it.
+    const files = gateFor(env.FILES_GATE, await spaceOf(r.stub));
+    await files.arm("getChunks", { hold: "before" });
+    const platform: Binding = { owner: r.name, caller: PLATFORM_CALLER, origin: null };
+    const move = failure(() => r.stub.probeRunMove(platform, { run_id: waiting.run_id }));
+    await files.held("getChunks");
+    await ownerPlaces(r.stub, r.bind(), (places) => ({
+      ...places, sources: { mover: { source: "claude-code" } } }));
+    await lanePass(r);
+    expect(await status(r, waiting)).toMatchObject({ state: "waiting", code: PLACE_WAITING });
+    await files.release("getChunks");
+    expect((await move).code).toBe("run_not_movable");
+    expect(await status(r, waiting)).toMatchObject({ state: "waiting", code: PLACE_WAITING });
+    expect((await recorder(r.stub)).starts.map((one) => one.run)).not.toContain(waiting.run_id);
+  });
+
   it("fails a read whose agent's definition is refused for the moment, and lists no move for a " +
      "run whose definition no longer reads", async () => {
     const r = await gated();

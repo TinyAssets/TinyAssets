@@ -50,7 +50,9 @@
  *   a day: its record (`FULL_RUN`, in the owner's workspace) says when it last ran and how it
  *   ended, and every run in between carries that ending, so a failed day stays red until a
  *   full run passes. `--full` runs it now: the kit passes it after every mode (`deploy.ts`
- *   `canary`), so a deploy proves its own code's full run, never a held day's red.
+ *   `canary`), so a deploy proves its own code's full run, never a held day's red. A failed
+ *   one's line is its receipt's (`run_status`): its state, code and error, the move's answer,
+ *   and when it was created, started and settled.
  *
  * `--side` holds the side asked for (exit 8 if the other serves). `--clock` (the workflow's own
  * schedule, the watchdog) checks that the clock dispatched a run in the last 30 minutes.
@@ -643,6 +645,30 @@ interface FullRun {
   readonly line: string;
 }
 
+/**
+ * A failed full run's line: the run as its receipt holds it (`run_status`, with this run's
+ * key), what its move onto the key answered, and when the run was created, started and
+ * settled, each time after its creation. Its error is its engine's, or which rule found it
+ * lost (`owner/src/runs.ts` `LOST_WHY`); never its result.
+ */
+async function failedLine(world: Keyed, answered: Json, move: string | null): Promise<string> {
+  const { status, body } = await tool(world, "run_status", { run_id: answered["run_id"] });
+  const created = body?.["created_at"];
+  const run = status === 200 && typeof created === "number" ? body! : answered;
+  const after = (name: "started" | "settled") => {
+    const at = run[`${name}_at`];
+    return typeof at === "number" ? `${name} +${Math.round(at - Number(created))} s`
+      : `not ${name}`;
+  };
+  return `run ${String(run["run_id"])} ended ${String(run["state"])}${
+    run["code"] === null || run["code"] === undefined ? "" : ` (${String(run["code"])})`}${
+    typeof run["error"] === "string" ? `: ${run["error"]}` : ""}${
+    move === null ? "" : `; its move onto the canary owner's key: ${move}`}; ${run === body
+    ? `created ${new Date(Number(created) * 1000).toISOString()}, ${after("started")}, ${
+      after("settled")}`
+    : `its receipt unread (run_status answered ${status})`}`;
+}
+
 async function fullRun(world: Keyed, forced: boolean): Promise<string> {
   const now = world.now();
   const { status, body } = await tool(world, "file_read", { path: FULL_RUN });
@@ -660,18 +686,19 @@ async function fullRun(world: Keyed, forced: boolean): Promise<string> {
   const turn = { message: FULL_RUN_MESSAGE, client_send_id: `canary-${now.getTime()}`,
                  wait_ms: RUN_WAIT_MS };
   let run: Json = {};
-  let moved = false;
-  let refused: string | null = null;
+  /** What the move onto the key answered, once it was made: where it left the run, or why not. */
+  let move: string | null = null;
   for (let wait = 0; wait < FULL_RUN_WAITS; wait += 1) {
     run = await called(world, "converse", turn, 13);
-    if (!moved && run["state"] === "waiting" && run["code"] === KEY_OFFERED) {
+    if (move === null && run["state"] === "waiting" && run["code"] === KEY_OFFERED) {
       // No person answers a test account's key offer: the platform answers it for this run
       // alone, as the owner's "This run" would, and the run goes on.
-      moved = true;
       try {
-        await moveProbeRun(world.platform, world.owner, String(run["run_id"]));
+        const { state, place } = await moveProbeRun(world.platform, world.owner,
+                                                    String(run["run_id"]));
+        move = `${state} in ${place ?? "no place"}`;
       } catch (error) {
-        refused = (error as Error).message;
+        move = (error as Error).message;
         break;
       }
       // The run is asked again after its move, on a wait not counted: what it answered before
@@ -684,11 +711,8 @@ async function fullRun(world: Keyed, forced: boolean): Promise<string> {
   const passed = run["state"] === "succeeded" && typeof run["result"] === "string"
     && run["result"].trim() !== "";
   const line = passed ? `run ${String(run["run_id"])} answered on ${String(run["engine"])}${
-      moved ? ", moved onto the canary owner's key" : ""}`
-    : `run ${String(run["run_id"])} ended ${String(run["state"])}${
-      run["code"] === null || run["code"] === undefined ? "" : ` (${String(run["code"])})`}${
-      typeof run["error"] === "string" ? `: ${run["error"]}` : ""}${
-      refused === null ? "" : `; its move onto the canary owner's key: ${refused}`}`;
+      move === null ? "" : ", moved onto the canary owner's key"}`
+    : await failedLine(world, run, move);
   const record: FullRun = { at: now.toISOString(), passed, line };
   await called(world, "file_write", {
     path: FULL_RUN, content: JSON.stringify(record),

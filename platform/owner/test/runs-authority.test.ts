@@ -19,7 +19,7 @@ import { AGENT_CHANGED } from "../src/launch";
 import { INLINE_BYTES, RUN_WAIT_MS } from "../../contract/src/limits";
 import { SAID_BESIDE } from "../src/notices";
 import { SIGNIN_REQUIRED } from "../../contract/src/sandbox";
-import { NO_CONVERSATION, RUN_ENDED, RUNS_KEPT } from "../src/runs";
+import { LOST_WHY, NO_CONVERSATION, RUN_ENDED, type RunReceipt, RUNS_KEPT } from "../src/runs";
 import { AGENTS_OWNER_ONLY } from "../src/paths";
 import { OWNER } from "../src/authority";
 import { OWN_CARD } from "../src/owner-do";
@@ -713,6 +713,31 @@ describe("a run's cancel and its heartbeat", () => {
     expect(await r.stub.agentStatus(r.bind(), { run_id: busy.run.run_id }))
       .toMatchObject({ state: "running" });
     expect(await cancelled(r.stub, 1)).toEqual([quiet.run.run_id]);
+  });
+
+  it("says which rule settled each lost run: its runner never heard, its reports stopped, its " +
+     "cancel never ended, or its lease lapsed under it", async () => {
+    const r = await gated();
+    const silent = await ownerRun(r.stub, r.bind(), SIGNED_IN, "silent");
+    const stopped = await ownerRun(r.stub, r.bind(), SIGNED_IN, "stopped");
+    const halted = await ownerRun(r.stub, r.bind(), SIGNED_IN, "halted");
+    // 30 s on, one runner reports (renewing the lease), and the owner cancels another.
+    later(30);
+    await r.stub.runEvents(runnerBinding(r, stopped.start), { frames: [] });
+    await r.stub.agentCancel(r.bind(), { run_id: halted.run.run_id });
+    // 80 s on, a run joins the lease, whose life ends 90 s on: none of its runner's reports
+    // is due before it does.
+    later(50);
+    const joined = await ownerRun(r.stub, r.bind(), SIGNED_IN, "joined");
+    expect(joined.start.lease).toEqual(silent.start.lease);
+    later(11);
+    await laneRuns(r);
+    const settled = async (run: RunReceipt) =>
+      await r.stub.agentStatus(r.bind(), { run_id: run.run_id });
+    for (const [run, why] of [[silent, LOST_WHY.silent], [stopped, LOST_WHY.stopped],
+                              [halted, LOST_WHY.cancelled], [joined, LOST_WHY.lease]] as const) {
+      expect(await settled(run.run)).toMatchObject({ state: "unknown", code: "lost", error: why });
+    }
   });
 
   it("settles every run unknown from the lane alone once their lease lapsed", async () => {
