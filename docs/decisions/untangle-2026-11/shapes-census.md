@@ -146,8 +146,12 @@ Read at `origin/main` `4e6d1ac7a`:
   both spellings (`https`, `node:https`), since the bare names are words its data holds
   (`check.https`, `way === "http"`). Packages stay the layer table's, which gives the
   importer's own files none. A module or native library loaded at run time was not seen
-  either: it bans `getBuiltinModule`, SQLite's `allowExtension`, and Node's `process` outside
-  `cli.ts`, whose other doors (`binding`, `dlopen`) are on the same object. Its isolation test
+  either: it bans `getBuiltinModule`, SQLite's `loadExtension` with its switches
+  (`allowExtension`, `enableLoadExtension`), and Node's `process` outside `cli.ts`, whose other
+  doors (`binding`, `dlopen`) are on the same object. The method is SQLite's door, banned
+  however the options are built (`JSON.parse('{"allowExtension":true}')` passed the option's
+  ban alone, `untangle/import-sqlite-door`); the switches stay for SQL's `load_extension()`,
+  which Node's docs say they open and Node 22 keeps `not authorized`. Its isolation test
   sees each form. These bans catch the names, not code built from text, so what spells none
   of them stays a known limit with the next: a split spelling (`o["constr" + "uctor"]`), and
   what `cli.ts` does with `process` or hands on of it. The

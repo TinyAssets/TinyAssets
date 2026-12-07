@@ -58,6 +58,14 @@ isolationTests(IMPORTS, {
       "export const f = (p: string) => new DatabaseSync(':memory:', { allowExtension: true })",
       "  .loadExtension(p);",
     ].join("\n")],
+    ["a native library loaded into SQLite, its option built from text", [
+      "import { DatabaseSync } from 'node:sqlite';",
+      "export const f = (p: string) =>",
+      "  new DatabaseSync(':memory:', JSON.parse('{\"allowExtension\":true}')).loadExtension(p);",
+    ].join("\n")],
+    ["SQLite's extension loading switched on, on an open database",
+     "export const f = (d: { enableLoadExtension(on: boolean): void }) => " +
+     "d.enableLoadExtension(true);"],
     ["a socket module loaded by its name at run time",
      "export const f = (u: string) => process.getBuiltinModule('https').request(u);"],
     ["a module loaded by its name at run time, off a process object it is handed",
