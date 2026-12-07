@@ -1519,7 +1519,7 @@
           "reservation": { "type": "string" }, "blob": { "type": "string" },
           "version": { "type": "integer" }, "metered": { "type": "boolean" },
           "ended": { "type": "stream" }, "code": { "type": "string" },
-          "receipt": { "type": ["string", "null"] }
+          "message": { "type": "string" }, "receipt": { "type": ["string", "null"] }
         }
       }
     },
@@ -1529,7 +1529,7 @@
         "required": { "ok": { "type": "boolean" } },
         "optional": {
           "metering": { "type": "object" }, "code": { "type": "string" },
-          "receipt": { "type": ["string", "null"] }
+          "message": { "type": "string" }, "receipt": { "type": ["string", "null"] }
         }
       }
     },

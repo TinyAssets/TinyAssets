@@ -701,6 +701,19 @@ describe("a refused call", () => {
       .map(({ path }) => path)).toEqual(["/openai/v1/files",
                                          "/openai/v1/chat/completions%2F..%2Fadmin",
                                          "/openai/v1/models", COMPLETIONS]);
+    // Its answer names the call as the door received it, a query value hidden beside its
+    // name, and what the connection is sealed for, as a provider SDK shows the message.
+    const sealed = "\\(POST /openai/v1/chat/completions; GET /openai/v1/models\\)$";
+    for (const [path, shown] of [
+      ["/openai/v1/files", "POST /openai/v1/files"],
+      [`${COMPLETIONS}?stream=true&n=2`, `POST ${COMPLETIONS}\\?stream=…&n=…`],
+    ] as const) {
+      const response = await call(egressRequest(box, path));
+      const { error } = await response.json<{ error: { code: string; message: string } }>();
+      expect(error.code).toBe("egress_endpoint_refused");
+      expect(error.message)
+        .toMatch(new RegExp(`^${shown} is not a call this connection is sealed for ${sealed}`));
+    }
   });
 
   it("past the owner's spend caps is refused before any forward, its receipt kept",

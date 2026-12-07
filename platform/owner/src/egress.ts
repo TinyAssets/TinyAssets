@@ -28,7 +28,7 @@
  * - the connection is the owner's, active, its credential usable and its scope stored
  *   (`egress_connection_refused`), and the method and path are among its sealed endpoints,
  *   by the gateway's own rule, and a connector's server one the owner's egress policy still
- *   lets out (`egress_endpoint_refused`);
+ *   lets out (`egress_endpoint_refused`, its message the call it refused, and why);
  * - a service's every call on its sealed URL is free (it reaches no model), a read (`GET`,
  *   `HEAD`: a model list) is free, as is a call its API's rules cite as free
  *   (`freeOn`: a token count); any other call must be one of its source's model
@@ -88,7 +88,8 @@ import { CONNECTION_ID, HEX32, randomHex, RUN_ID } from "../../contract/src/ids"
 
 import { apiRules, tierMultiplier } from "../../contract/src/api-rules";
 import {
-  type EgressScope, egressTarget, freeOn, meteredCall, meteredModel, modelApi, scopeApi,
+  type EgressScope, egressTarget, freeOn, meteredCall, meteredModel, modelApi, refusedCall,
+  scopeApi, shownCall,
 } from "../../contract/src/egress-scope";
 
 import type { OwnerStorage } from "./gate";
@@ -432,9 +433,9 @@ export class Egress {
     this.#recover(now);
     const lease = this.lease(sandbox, request.run, now);
     const generation = this.#deps.generation();
-    const refuse = (code: EgressCode): EgressRefusal =>
-      ({ ok: false, code, receipt: this.#record(sandbox, request, lease, generation, now,
-                                                { code }) });
+    const refuse = (code: EgressCode, message: string = code): EgressRefusal =>
+      ({ ok: false, code, message,
+         receipt: this.#record(sandbox, request, lease, generation, now, { code }) });
     if (lease === null || (sandbox.kind !== "egress" && sandbox.kind !== "device")) {
       return refuse("egress_lease_closed");
     }
@@ -472,11 +473,18 @@ export class Egress {
     if (connector !== ("kind" in scope)) {
       return refuse("egress_run_connection");
     }
+    // Each names the call it refused, so a refusal read where the call was made says why.
+    const target = egressTarget(scope, request.method, request.path);
+    if (target === null) {
+      return refuse("egress_endpoint_refused",
+                    refusedCall(scope, request.method, request.path));
+    }
     // A connector's server only while the owner's egress lets it out, as at the run's
     // admission (`agentServers`): a narrowed policy holds a live run's server too.
-    const target = egressTarget(scope, request.method, request.path);
-    if (target === null || ("kind" in scope && !this.#deps.reaches(scope.base_url))) {
-      return refuse("egress_endpoint_refused");
+    if ("kind" in scope && !this.#deps.reaches(scope.base_url)) {
+      return refuse("egress_endpoint_refused",
+                    `${shownCall(request.method, request.path)}: the owner's egress policy ` +
+                      `does not let out ${target.host}`);
     }
     // A service's call reaches no model; nor does a read of a sealed endpoint, or a call an
     // API's rules cite as free (a token count); every other call must be one of the source's
@@ -529,7 +537,7 @@ export class Egress {
                        "settled_at = ? WHERE id = ?", code, rule ?? null, now, row.id);
       this.#release(row.id);
       this.#prune();
-      return { ok: false, code, receipt: row.id };
+      return { ok: false, code, message: code, receipt: row.id };
     };
     const connection = this.#deps.connection(row.connection_id);
     const scope = connection === null || "kind" in connection.scope ? null : connection.scope;

@@ -515,7 +515,7 @@ async function egress(request: Request, env: DoorsEnv, ctx: ExecutionContext,
   const opened = await stub.egressOpen(binding, {
     run, connection, method: request.method, path, bytes_hint: bytesHint });
   if (!opened.ok) {
-    return asEgress(refused(opened.code), opened.receipt);
+    return asEgress(new Refusal(opened.code, opened.message), opened.receipt);
   }
   const { reservation, blob, version } = opened;
 
@@ -593,7 +593,8 @@ async function egress(request: Request, env: DoorsEnv, ctx: ExecutionContext,
         if (reserved.ok) {
           return { metering: reserved.metering };
         }
-        kept.rejected = asEgress(refused(reserved.code), reserved.receipt);
+        kept.rejected = asEgress(new Refusal(reserved.code, reserved.message),
+                                 reserved.receipt);
         return { refused: reserved.code };
       }, (error: unknown): Reservation => {
         const answer = refusalOf(error);

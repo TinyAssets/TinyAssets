@@ -83,6 +83,11 @@ export interface EgressOpened {
 export interface EgressRefusal {
   readonly ok: false;
   readonly code: EgressCode;
+  /**
+   * For people, as a `Refusal`'s: its code, or what it refused where the code alone cannot
+   * say (`egress_endpoint_refused`: the call and what its connection is sealed for).
+   */
+  readonly message: string;
   /** The refusal's receipt row; null past the minute's refusal receipts. */
   readonly receipt: string | null;
 }

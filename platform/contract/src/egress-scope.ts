@@ -861,6 +861,40 @@ export function egressTarget(scope: EgressScope, method: string, path: string): 
   return target;
 }
 
+/** The most of a call, or of a scope's endpoints, a refusal shows (`shownCall`, `refusedCall`). */
+const SHOWN_MAX = 256;
+
+function bounded(text: string): string {
+  return text.length <= SHOWN_MAX ? text : `${text.slice(0, SHOWN_MAX - 1)}…`;
+}
+
+/**
+ * A sandbox call as a refusal shows it: `method path` as the egress door handed it on (its
+ * path unchanged, an encoded `%3F` included), each query value shown as `…` beside its name.
+ * No path holds a secret: a key is sealed and sent as a header (`AuthTemplate`), a sandbox
+ * holds a placeholder for it, and a connector's path is its server's URL, written in the
+ * agent's own files. A query value may name a key (`CREDENTIAL_PARAMS`), so none is shown.
+ */
+export function shownCall(method: string, path: string): string {
+  const at = path.indexOf("?");
+  const query = at === -1 ? "" : `?${path.slice(at + 1).split("&").map((part) =>
+    (part.includes("=") ? `${part.slice(0, part.indexOf("="))}=…` : part)).join("&")}`;
+  return bounded(`${method} ${at === -1 ? path : path.slice(0, at)}${query}`);
+}
+
+/**
+ * Why `egressTarget` refused `method path` on `scope`, for a person: the call (`shownCall`)
+ * and what the scope is sealed for at its origin, `METHODS paths` an endpoint, so a call at a
+ * path not sealed reads apart from one whose query or method is not allowed.
+ */
+export function refusedCall(scope: EgressScope, method: string, path: string): string {
+  const origin = scopeOrigin(scope);
+  const sealed = scope.endpoints.filter((entry) => entry.origin === origin)
+    .map((entry) => `${entry.methods.join("|")} ${entry.paths.join(" ")}`).join("; ");
+  return `${shownCall(method, path)} is not a call this connection is sealed for ` +
+    `(${bounded(sealed)})`;
+}
+
 /**
  * HTTP's own headers, which every API and the transport take: `content-type` held to JSON in
  * UTF-8, since a metered body is the gateway's own UTF-8 JSON and the provider must read it as
