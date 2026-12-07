@@ -210,9 +210,9 @@ import {
 } from "./cloudflare.ts";
 import {
   AUTHORIZE, BUCKET_LOCKS, BUCKETS, CONFIGS, DOORS, E2B_HOOK_URL, EDGE_RULES, type EdgeRule,
-  FILES_BUCKET, FORWARD, IDENTITY, KEYRINGS, MIGRATES, NAMES, NAMESPACES, OPTIONAL, QUEUES,
-  RETIRED, RETIRES, ROTATED, ROUTES, SANDBOXED, SECRET_INPUTS, SECRETS, SHARED, STAGES,
-  WORKER_FACTS, WORKERS,
+  FILES_BUCKET, FORWARD, IDENTITY, IGNORED_OVERRIDE, KEYRINGS, MIGRATES, NAMES, NAMESPACES,
+  OPTIONAL, QUEUES, RETIRED, RETIRES, ROTATED, ROUTES, SANDBOXED, SECRET_INPUTS, SECRETS, SHARED,
+  STAGES, WORKER_FACTS, WORKERS,
 } from "./facts.ts";
 import { type Before, handedHold, sideAt, TREE } from "./handed.ts";
 import { FILTER_MAX, MINUTES, MINUTES_MAX, workerLogs } from "./logs.ts";
@@ -2040,7 +2040,9 @@ const SMOKE = "the canary's doors checks, each request with Cloudflare's version
 type Reach = "smoked" | "unrouted" | "bound";
 
 const REACH: Readonly<Record<Reach, string>> = Object.freeze({
-  smoked: `held ${STAGES.soakMs / 1000} s and smoked there (${SMOKE})`,
+  smoked: `held ${STAGES.soakMs / 1000} s and smoked there (${SMOKE}); a smoke failed by an ` +
+    `ignored override (exit ${IGNORED_OVERRIDE}) is held and smoked again (smoke_retries ${
+      STAGES.smokeRetries})`,
   unrouted: "not smoked: the doors do not hold their routes yet, so no request reaches them",
   bound: "not smoked: only RPC reaches it, and no version override reaches RPC",
 });
@@ -2147,7 +2149,7 @@ function deployLine(rolled: Rolled, setting: readonly Setting[], reach: Reach): 
  * at 100%. Each is `wrangler versions deploy`, which leaves the Worker's
  * routes as they are and syncs the settings its config gives that no version carries
  * (logpush, tail consumers, observability). At each share below 100 the doors, once they hold
- * their routes (`routed`), are held `soak_s`, then smoked (`canary.ts --smoke`); a failed
+ * their routes (`routed`), are held `soak_s`, then smoked (`smoke`); a failed
  * smoke stops the run there, every request but an override's still served by their version
  * before, which a rollback takes them back to. Worker by Worker, so each is uploaded only once
  * the Workers it binds serve their new versions. A Worker that cannot serve beside its version
@@ -2192,17 +2194,36 @@ const workers = step<"cloudflare" | "account" | "wrangler" | "stage" | "setting"
       await deploy([{ version: id, percentage: share },
                     { version: rolled.before.version, percentage: 100 - share }]);
       if (reach === "smoked") {
-        await run.io.sleep(STAGES.soakMs);
-        const exit = canaryExit(run, ["--smoke", id]);
-        if (exit !== 0) {
-          throw new Error(`the doors' smoke of ${id} at ${share}% failed (exit ${exit})${stop}`);
-        }
-        did(`the doors' smoke of ${id} at ${share}% passed`);
+        await smoke(run, did, id, share, stop);
       }
     }
     await deploy([{ version: id, percentage: 100 }]);
   }
 });
+
+/**
+ * The doors' version `id`, at `share`, held `soak_s`, then smoked whole (`canary.ts --smoke`);
+ * a smoke failed by an ignored override (`IGNORED_OVERRIDE`) is held and smoked whole again,
+ * up to `smoke_retries` times (`platform.json` `stages` says why). Any other exit, or the
+ * last retry's, throws, `stop` after it.
+ */
+async function smoke(run: Run, did: Reporter["did"], id: string, share: number, stop: string):
+    Promise<void> {
+  const what = `the doors' smoke of ${id} at ${share}%`;
+  for (let left = STAGES.smokeRetries; ; left -= 1) {
+    await run.io.sleep(STAGES.soakMs);
+    const exit = canaryExit(run, ["--smoke", id]);
+    if (exit === 0) {
+      did(`${what} passed`);
+      return;
+    }
+    if (exit !== IGNORED_OVERRIDE || left === 0) {
+      throw new Error(`${what} failed (exit ${exit})${stop}`);
+    }
+    did(`${what} failed (exit ${exit}): Cloudflare ignored its override, so it is held ${
+      STAGES.soakMs / 1000} s and smoked again`);
+  }
+}
 
 /**
  * The `--secrets-file` of the secrets `setting` names on `worker`, their values the run's, or

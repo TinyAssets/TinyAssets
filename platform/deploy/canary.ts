@@ -101,7 +101,7 @@ import identity from "../contract/identity.json" with { type: "json" };
 import {
   APP_RESOURCE, MCP_RESOURCE, ORIGIN, UPSTREAM_CALLBACK, VERSION_HEADER, WEB_CLIENT, ZONE,
 } from "../contract/src/identity.ts";
-import { AUTHORIZE, DOORS, E2B_HOOK_URL } from "./facts.ts";
+import { AUTHORIZE, DOORS, E2B_HOOK_URL, IGNORED_OVERRIDE } from "./facts.ts";
 import { watch } from "./offsite.ts";
 import {
   controlOf, mintProbeKey, moveProbeRun, type Platform, platformOf,
@@ -321,9 +321,10 @@ function smoked(world: World, version: string): World {
     const answer = await client(url, { ...init, headers });
     const by = answer.headers.get(VERSION_HEADER);
     if (by !== version) {
-      throw new Failure(16, `${init.method ?? "GET"} ${url} was answered by ${by === null
-        ? "no version it names" : `the version ${by}`}, not ${version}: Cloudflare ignored the ` +
-        "override (a location without the deployment yet, or one that does not hold it)");
+      throw new Failure(IGNORED_OVERRIDE, `${init.method ?? "GET"} ${url} was answered by ${
+        by === null ? "no version it names" : `the version ${by}`}, not ${version}: Cloudflare ` +
+        "ignored the override (a location without the deployment yet, or one that does not " +
+        "hold it)");
     }
     return answer;
   };

@@ -282,8 +282,8 @@ interface WorldOptions {
   readonly sandboxes?: readonly (readonly Json[])[];
   /** Secrets a held account's Workers lack: optional ones the founder never stored. */
   readonly lacking?: readonly string[];
-  /** The exit of the doors' smoke (`canary.ts --smoke`): 0 by default. */
-  readonly smoke?: number;
+  /** The exits of the doors' smokes (`canary.ts --smoke`), one a smoke in turn; 0 past them. */
+  readonly smokes?: readonly number[];
   /**
    * The files the held versions' commit (`BEFORE`) holds, by repo path, in place of this
    * tree's; null, a file it lacks.
@@ -370,6 +370,7 @@ function world(options: WorldOptions = {}) {
   /** The account each wrangler command was given, in order. */
   const accounts: (string | undefined)[] = [];
   let pairPassed = options.paired !== false;
+  const smokes = [...options.smokes ?? []];
   const namespaces = new Map(held ? Object.values(NAMESPACES).map((title) => [title, `ns-${title}`])
     : []);
   const secrets = new Map<string, string[]>(held ? Object.entries(SECRETS).map(([worker, names]) =>
@@ -884,7 +885,7 @@ function world(options: WorldOptions = {}) {
     if (command === process.execPath && argv.some((arg) => arg.endsWith("canary.ts"))) {
       events.push(["node", ...argv.slice(argv.findIndex((arg) => arg.endsWith("canary.ts")))
         .map((arg) => basename(arg))].join(" "));
-      return { status: argv.includes("--smoke") ? options.smoke ?? 0 : 0, stdout: "", stderr: "" };
+      return { status: argv.includes("--smoke") ? smokes.shift() ?? 0 : 0, stdout: "", stderr: "" };
     }
     if (command === process.execPath && argv.some((arg) => arg.endsWith("checks.ts"))) {
       events.push(`node ${argv.slice(argv.findIndex((arg) => arg.endsWith("checks.ts")))
@@ -1049,17 +1050,28 @@ describe("the deploy kit's facts", () => {
       .toThrow(`platform.json retires ${NAMES["owner"]}, which a config still names`);
   });
 
-  it("reads the stages as shares rising to 100 and a soak of whole seconds", () => {
+  it("reads the stages as shares rising to 100, a soak of whole seconds and whole smoke " +
+     "retries", () => {
     expect(STAGES).toEqual(stagesOf(platform.stages));
-    expect(stagesOf({ shares: [0, 10, 50, 100], soak_s: 300 }))
-      .toEqual({ shares: [0, 10, 50, 100], soakMs: 300_000 });
-    expect(stagesOf({ shares: [100], soak_s: 1 })).toEqual({ shares: [100], soakMs: 1000 });
-    for (const bad of [{ shares: [0, 50], soak_s: 30 }, { shares: [50, 0, 100], soak_s: 30 },
-                       { shares: [0, 0, 100], soak_s: 30 }, { shares: [-1, 100], soak_s: 30 },
-                       { shares: ["0", 100], soak_s: 30 }, { shares: [0, 100], soak_s: 0 },
-                       { shares: [0, 100], soak_s: 1.5 }, { shares: [0, 100] }, { soak_s: 30 }]) {
+    expect(stagesOf({ shares: [0, 10, 50, 100], soak_s: 300, smoke_retries: 2 }))
+      .toEqual({ shares: [0, 10, 50, 100], soakMs: 300_000, smokeRetries: 2 });
+    expect(stagesOf({ shares: [100], soak_s: 1, smoke_retries: 0 }))
+      .toEqual({ shares: [100], soakMs: 1000, smokeRetries: 0 });
+    const ok = { smoke_retries: 1 };
+    for (const bad of [{ ...ok, shares: [0, 50], soak_s: 30 },
+                       { ...ok, shares: [50, 0, 100], soak_s: 30 },
+                       { ...ok, shares: [0, 0, 100], soak_s: 30 },
+                       { ...ok, shares: [-1, 100], soak_s: 30 },
+                       { ...ok, shares: ["0", 100], soak_s: 30 },
+                       { ...ok, shares: [0, 100], soak_s: 0 },
+                       { ...ok, shares: [0, 100], soak_s: 1.5 }, { ...ok, shares: [0, 100] },
+                       { ...ok, soak_s: 30 }, { shares: [0, 100], soak_s: 30 },
+                       { shares: [0, 100], soak_s: 30, smoke_retries: -1 },
+                       { shares: [0, 100], soak_s: 30, smoke_retries: 0.5 },
+                       { shares: [0, 100], soak_s: 30, smoke_retries: "1" }]) {
       expect(() => stagesOf(bad), JSON.stringify(bad)).toThrow("platform.json's stages are no " +
-        "shares rising from 0 up to 100 with a soak of whole seconds above 0");
+        "shares rising from 0 up to 100 with a soak of whole seconds above 0 and whole smoke " +
+        "retries of 0 or more");
     }
   });
 
@@ -3387,7 +3399,8 @@ describe("the rollout record and mode rollback", () => {
     });
 
     it("once the doors hold their routes, holds their 0% for the soak, then smokes it; a " +
-       "failed smoke stops the run there, and a rollback takes them back", async () => {
+       "smoke failed otherwise than by an ignored override stops the run there at once, and a " +
+       "rollback takes them back", async () => {
       const again = { ...RUN, GITHUB_RUN_ID: "7002" };
       const ours = MADE_ID(WORKERS.length + DOORS_AT + 1);
       const theirs = MADE_ID(DOORS_AT + 1);
@@ -3403,13 +3416,17 @@ describe("the rollout record and mode rollback", () => {
         .toEqual([`sleep ${STAGES.soakMs}`, `node canary.ts --smoke ${ours}`]);
       expect(work.plan).toEqual(expect.arrayContaining([
         stagedLine("doors", SMOKED), stagedLine("owner"), `the doors' smoke of ${ours} at 0% passed`]));
-      // Failed, the doors stay at 0% beside their version before, and nothing follows.
-      const failed = world({ held: true, smoke: 16 });
+      // Failed, the doors stay at 0% beside their version before, and nothing follows: the
+      // sign-in's start (exit 5) is smoked once, never again.
+      const failed = world({ held: true, smokes: [5] });
       await runMode(failed, "routes", ["--yes"], RUN);
+      waited(failed);
       failed.events.splice(0);
       await expect(runMode(failed, "dark", ["--yes"], again)).rejects.toThrow(
-        `the doors' smoke of ${ours} at 0% failed (exit 16): the run stops here (--mode ` +
+        `the doors' smoke of ${ours} at 0% failed (exit 5): the run stops here (--mode ` +
         "rollback --record 7002 takes it back)");
+      expect(failed.events.filter((event) => /^(sleep|node canary.ts --smoke)/.test(event)))
+        .toEqual([`sleep ${STAGES.soakMs}`, `node canary.ts --smoke ${ours}`]);
       expect(serving(failed)[DOORS]).toBe(`${ours}@0,${theirs}@100`);
       expect(failed.events.some((event) => event.startsWith(`wrangler versions deploy ${ours}@100`)))
         .toBe(false);
@@ -3420,6 +3437,40 @@ describe("the rollout record and mode rollback", () => {
       expect(back.plan).toContain(`roll ${DOORS} back to ${theirs} (${OURS}) at 100%, from ${
         ours} (${OURS}) at 0% and ${theirs} (${OURS}) at 100%: its run's version at 0% served ` +
         "no request but an override's");
+    });
+
+    it("holds and smokes the doors' 0% again, whole, while Cloudflare ignored the override " +
+       "(exit 16), up to smoke_retries times; an ignored override past them stops the run",
+       async () => {
+      const again = { ...RUN, GITHUB_RUN_ID: "7002" };
+      const ours = MADE_ID(WORKERS.length + DOORS_AT + 1);
+      const theirs = MADE_ID(DOORS_AT + 1);
+      const smoked = (w: ReturnType<typeof world>) =>
+        w.events.filter((event) => /^(sleep|node canary.ts --smoke)/.test(event));
+      const each = [`sleep ${STAGES.soakMs}`, `node canary.ts --smoke ${ours}`];
+      const ignored = Array<number>(STAGES.smokeRetries).fill(16);
+      const retried = `the doors' smoke of ${ours} at 0% failed (exit 16): Cloudflare ignored ` +
+        `its override, so it is held ${STAGES.soakMs / 1000} s and smoked again`;
+      const passing = world({ held: true, smokes: [...ignored, 0] });
+      await runMode(passing, "routes", ["--yes"], RUN);
+      waited(passing);
+      passing.events.splice(0);
+      const work = await runMode(passing, "dark", ["--yes"], again);
+      expect(smoked(passing)).toEqual(Array(STAGES.smokeRetries + 1).fill(each).flat());
+      expect(STAGES.smokeRetries).toBeGreaterThan(0);
+      expect(work.plan.filter((line) => line.startsWith(`the doors' smoke of ${ours}`)))
+        .toEqual([...Array<string>(STAGES.smokeRetries).fill(retried),
+                  `the doors' smoke of ${ours} at 0% passed`]);
+      expect(serving(passing)[DOORS]).toBe(`${ours}@100`);
+      const stopped = world({ held: true, smokes: [...ignored, 16, 0] });
+      await runMode(stopped, "routes", ["--yes"], RUN);
+      waited(stopped);
+      stopped.events.splice(0);
+      await expect(runMode(stopped, "dark", ["--yes"], again)).rejects.toThrow(
+        `the doors' smoke of ${ours} at 0% failed (exit 16): the run stops here (--mode ` +
+        "rollback --record 7002 takes it back)");
+      expect(smoked(stopped)).toEqual(Array(STAGES.smokeRetries + 1).fill(each).flat());
+      expect(serving(stopped)[DOORS]).toBe(`${ours}@0,${theirs}@100`);
     });
 
     it("lets a rollback end a 0% split that a migration would stop at 100%", async () => {
@@ -6012,7 +6063,8 @@ const readBack = (worker: string, ...serving: [string, number][]) =>
 /** The doors' smoke, as a plan names it. */
 const SMOKED = `held ${STAGES.soakMs / 1000} s and smoked there (the canary's doors checks, ` +
   "each request with Cloudflare's version override for it and each answer held to name it in " +
-  `${VERSION_HEADER})`;
+  `${VERSION_HEADER}); a smoke failed by an ignored override (exit 16) is held and smoked again ` +
+  `(smoke_retries ${STAGES.smokeRetries})`;
 /** What a plan says of a Worker no smoke reaches at 0%: the doors before their routes, or RPC. */
 const UNSMOKED = (worker: string) => worker === "doors"
   ? "not smoked: the doors do not hold their routes yet, so no request reaches them"

@@ -144,7 +144,8 @@ fetched 2026-11-22: `workers/versions-and-deployments/version-overrides.mdx`,
 
 - **The soak is a fixed wait,** as Cloudflare's own flowchart has it, and proves nothing alone:
   the smoke holds every answer, so a location still without the deployment fails loudly
-  (exit 16), never a false pass.
+  (exit 16), never a false pass. Since `untangle/smoke-propagation` (below), an exit 16 is
+  held and smoked again, never passed.
 - **Only the doors are smoked.** No override reaches RPC (research 5): the other Workers' new
   versions meet traffic first at 100% until `untangle/deploy-splits`' splits.
 - **A run stopped between stages is not resumed.** A re-run attempt stops at the split check;
@@ -162,3 +163,46 @@ fetched 2026-11-22: `workers/versions-and-deployments/version-overrides.mdx`,
 - [ ] live: the first deploy after the cutover's `routes` (the doors hold their routes) says
   the doors are "held 30 s and smoked there", and the smoke passes with every doors answer
   naming the new version in `x-tinyassets-version`.
+
+## untangle/smoke-propagation as built (2026-12-07)
+
+Stage deploy run 47860048708 (main `267da4d98`) held the doors' 0% for the 30 s soak, then
+smoked it: the first four checks were answered by the new version, and the sign-in's
+`GET /authorize` by the version before ("Cloudflare ignored the override (a location without
+the deployment yet, or one that does not hold it)", exit 16). The run stopped with the doors
+split at 0%; the next `routes` run's plan refused the split, so it took a `rollback` run and
+a third `routes` run (47862672335, whose smoke passed) to get through. Cloudflare's docs give a
+deployment "up to a few seconds" to propagate, and no read says when it has.
+
+- **The shape.** A smoke that ends exit 16, the canary's ignored override, is held `soak_s`
+  again and run again, whole, up to `platform.json` `stages` `smoke_retries` (1) times, its
+  reason in `stages`' `why`; a second exit 16, or any other exit, stops the run as before
+  (`deploy.ts` `smoke`). Exit 16 is still never a pass: only a whole smoke with every doors
+  answer naming the new version passes.
+- **Whole, not per request.** Each smoke's checks are the canary's doors checks: the side's
+  resource documents, an anonymous `initialize` the doors answer 401 with no session, the app
+  page, the client document and the egress host's refusal (all reads), and the sign-in's start,
+  whose `GET /authorize` calls the OAuth provider's `beginUpstream`, which keeps one expiring
+  upstream record whose PKCE verifier the canary drops (`throwaway`), so nothing it starts is
+  ever redeemable, as every smoke and canary run already does. Running the smoke twice repeats
+  only that, so no request is retried alone.
+- **One name for exit 16.** The canary's exit for an ignored override is `facts.ts`
+  `IGNORED_OVERRIDE`, which `canary.ts` `smoked` throws and the kit's smoke reads: `canary.ts`
+  imports `deploy.ts` and reads one of its exports as it loads, so `deploy.ts` cannot import
+  `canary.ts`, and both already read `facts.ts`.
+- **Lines.** The canary prints its own `FAILED (exit 16)` line (the job's output); the kit then
+  reports "the doors' smoke of <id> at <share>% failed (exit 16): Cloudflare ignored its
+  override, so it is held <soak_s> s and smoked again", then the second smoke's pass or the
+  stop. The plan's doors line says a smoke an ignored override fails is held and smoked again
+  (`smoke_retries`).
+
+### Behaviour changed on purpose
+
+- A doors smoke at a share below 100 that ends exit 16 is held `soak_s` and smoked again, up to
+  `smoke_retries` times, before it stops the run; every other exit stops at once, as before.
+- The doors' plan line gains the retry clause.
+
+### Owed
+
+- [ ] live: the next deploy whose first doors smoke ends exit 16 reports the retry line and
+  the second smoke's pass or stop.

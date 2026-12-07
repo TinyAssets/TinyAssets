@@ -156,7 +156,11 @@ It never counts as "absent".
    are smoked there: once they hold their routes, the kit waits `soak_s` (a deployment takes a
    few seconds to reach every location) and runs the platform canary's doors checks with the
    override (`canary.ts --smoke`), each answer held to name the new version in
-   `x-tinyassets-version`. Before `routes` hands the doors their routes (every `dark` run until
+   `x-tinyassets-version`. A smoke failed by an override Cloudflare ignored (exit 16: a
+   location the deployment had not reached yet) is held `soak_s` again and run again, whole,
+   up to `smoke_retries` times; any other failure, or an ignored override past them, stops
+   the run with the doors split, which `--mode rollback --record <run id>` ends.
+   Before `routes` hands the doors their routes (every `dark` run until
    the cutover, and the cutover's own `routes` run, which hands them over after the Workers)
    no request reaches them, so the plan says each Worker is not smoked and the run goes from
    0% to 100% with no wait. A Worker the run deploys first or whole, sets a secret on, or
