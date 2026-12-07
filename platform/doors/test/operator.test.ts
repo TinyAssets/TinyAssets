@@ -430,7 +430,7 @@ describe("a key rotation's owner.rewrap and owner.reseal, on a real owner object
     });
 });
 
-describe("the platform canary's key, canary.key, on a real owner object", () => {
+describe("the probe keys, canary.key and canary.revoke, on a real owner object", () => {
   afterEach(async () => {
     await setControl(OPEN);
   });
@@ -472,8 +472,9 @@ describe("the platform canary's key, canary.key, on a real owner object", () => 
 
   it.each([
     ["an owner the record names no canary owner", OPEN, (minted: ReturnType<typeof newKey>) =>
-      minted.hash, { code: "refused", message: "the platform mints a key only for an owner " +
-                                               "the control record names a canary owner" }],
+      minted.hash, { code: "refused", message: "the platform mints or revokes a key only for " +
+                                               "an owner the control record names a canary " +
+                                               "owner" }],
     ["a record that admits no owner", DARK, (minted: ReturnType<typeof newKey>) => minted.hash,
      { code: "refused" }],
     ["a hash that is no SHA-256", null, () => "h".repeat(64), { code: "invalid" }],
@@ -501,6 +502,25 @@ describe("the platform canary's key, canary.key, on a real owner object", () => 
       .toMatchObject({ result: { key_id: minted.keyId, retired: 1 } });
     expect(await readKey(doorsEnv, old)).toBeNull();
     expect(await readKey(doorsEnv, minted.keyId)).toMatchObject({ o: owner, h: minted.hash });
+  });
+
+  it("canary.revoke revokes a canary owner's probe key now, its entry deleted, answering " +
+     "when the object revoked it; refused for an owner the record no longer names",
+     async () => {
+    const owner = await canaryOwner();
+    const minted = newKey();
+    await asked(owner, "canary.key", { key_id: minted.keyId, hash: minted.hash });
+    expect(await tool(minted.key, "agents_list", {})).toBe(200);
+    expect(await asked(owner, "canary.revoke", { key_id: minted.keyId })).toMatchObject({
+      result: { key_id: minted.keyId, revoked_at_ms: expect.any(Number) } });
+    expect(await readKey(doorsEnv, minted.keyId)).toBeNull();
+    expect(await tool(minted.key, "agents_list", {})).toBe(401);
+    const other = newKey();
+    await asked(owner, "canary.key", { key_id: other.keyId, hash: other.hash });
+    await setControl(OPEN);
+    expect(refusedOf(await asked(owner, "canary.revoke", { key_id: other.keyId })))
+      .toMatchObject({ code: "refused" });
+    expect(await readKey(doorsEnv, other.keyId)).toMatchObject({ o: owner, h: other.hash });
   });
 });
 

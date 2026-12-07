@@ -1013,7 +1013,7 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
 `identity.json`'s `host` is `stage.tinyassets.io` (`untangle/stage-host`). The stage opens in
 `deploy/checklist.md`'s order: `routes` (plan, then apply), `handback`'s plan job, the first
 sign-in with the gate closed, the gate opened to the two stage accounts alone through mode
-`control`, then their API keys and the probe secrets. Every step below signs in with a stage
+`control`; the canary and H2 mint their own keys. Every step below signs in with a stage
 account, the founder's own test (§8) too.
 
 - [ ] 1. H2 (§5).

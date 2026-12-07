@@ -164,7 +164,8 @@ async function account(p: Platform, method: string, path: string, init?: Request
       ? (JSON.parse(p.control) as { canary?: string[] }).canary ?? [] : [];
     if (message.op !== "canary.key" || !canary.includes(message.owner) || p.refusing) {
       return json(answerOf(message, 1, { refused: { code: "refused", message:
-        "the platform mints a key only for an owner the control record names a canary owner" } }));
+        "the platform mints or revokes a key only for an owner the control record names a " +
+        "canary owner" } }));
     }
     p.minted.set(String(message.args["key_id"]), String(message.args["hash"]));
     return json(answerOf(message, 1, { result: {
@@ -470,11 +471,12 @@ describe("the platform canary", () => {
     for (const [env, change, line] of [
       [KEYED, { control: JSON.stringify({ ...DARK, outside: "on", ordinary: "all" }) },
        "the control record names no canary owner"],
-      [without("CLOUDFLARE_API_TOKEN"), {}, "CLOUDFLARE_API_TOKEN is not set: the canary reads " +
-                                            "the control record and mints its key with it"],
+      [without("CLOUDFLARE_API_TOKEN"), {}, "CLOUDFLARE_API_TOKEN is not set: the platform's " +
+                                            "probes read the control record and mint their " +
+                                            "keys with it"],
       [without("OPERATOR_KEYRING"), {}, "OPERATOR_KEYRING is {active, keys} as JSON"],
-      [KEYED, { refusing: true }, "the doors refused the canary owner's key (refused): the " +
-       "platform mints a key only for an owner the control record names a canary owner"],
+      [KEYED, { refusing: true }, "the doors refused canary.key (refused): the platform mints " +
+       "or revokes a key only for an owner the control record names a canary owner"],
       [KEYED, { answering: false }, "the doors did not answer the operator message"],
     ] as const) {
       const w = world(platform(change), env);

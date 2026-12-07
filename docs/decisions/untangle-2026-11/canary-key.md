@@ -161,6 +161,6 @@ checks.
 
 - [ ] live: after the next `dark` deploys the owner and the doors, the stage's Platform canary
   passes its keyed checks with a key it minted for the record's first canary owner.
-- [ ] `untangle/h2-keys`: H2's probes mint their two owners' keys through `canary.key` as the
+- [x] `untangle/h2-keys`: H2's probes mint their two owners' keys through `canary.key` as the
   canary does, so `TA_PROBE_KEY`, `TA_PROBE_KEY_B` and `TA_PROBE_KEY_ID` go; its revoke probe's
-  owner app session (`TA_PROBE_APP_TOKEN`) needs its own research.
+  owner app session (`TA_PROBE_APP_TOKEN`) needs its own research. Done (`h2-keys.md`).

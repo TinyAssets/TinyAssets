@@ -28,11 +28,11 @@
  * answered by the state its first delivery left, `erasing`, or `owner_erased` once the
  * outside step wrote the directory's record.
  *
- * `canary.key` is the platform canary's own key (`deploy/canary.ts`), for an owner the control
- * record, read fresh, names among its `canary` owners alone: a key reads the owner's files, a
- * power the channel holds for the platform's own test accounts and no other owner. Its args are
- * the key's id and its secret's hash, which the answer keeps; the secret never reaches the
- * doors.
+ * `canary.key` and `canary.revoke` are the platform's own probe keys (`deploy/probe-keys.ts`:
+ * the canary's, H2's), minted and revoked for an owner the control record, read fresh, names
+ * among its `canary` owners alone: a key reads the owner's files, a power the channel holds for
+ * the platform's own test accounts and no other owner. A mint's args are the key's id and its
+ * secret's hash, which the answer keeps; the secret never reaches the doors.
  */
 import {
   acceptance, acceptanceKey, acceptanceOf, addressed, answerKey, answerOf, locatedNamespaces,
@@ -72,29 +72,49 @@ function suspension(env: DoorsEnv, owner: string, { reason }: OperatorArgs,
 }
 
 /**
- * The platform canary's key for `owner` (`canary.key`): refused unless the control record, read
- * fresh, names the owner a canary owner; then the object's mint, the retired keys' directory
- * entries deleted, and the new key's written with the hash the canary sent. A redelivery writes
+ * The platform's reach into `owner` for its probe keys (`canary.key`, `canary.revoke`): refused
+ * unless the control record, read fresh, names the owner a canary owner.
+ */
+async function canaryOwner(env: DoorsEnv, owner: string): Promise<ReturnType<
+                             typeof bindPlatformFor>> {
+  const read = await controlRead(env);
+  requireFresh(read, "key");
+  if (read.kind !== "read" || !read.control.canary.includes(owner)) {
+    throw new Refusal("refused", "the platform mints or revokes a key only for an owner the " +
+                                 "control record names a canary owner");
+  }
+  return bindPlatformFor(env, owner);
+}
+
+/**
+ * A probe key for a canary owner (`canary.key`): the object's mint, the retired keys' directory
+ * entries deleted, and the new key's written with the hash the probe sent. A redelivery writes
  * the same again.
  */
 async function canaryKey(env: DoorsEnv, owner: string, { key_id, hash }: OperatorArgs):
     Promise<{ key_id: string; created_at: number; retired: number }> {
-  const read = await controlRead(env);
-  requireFresh(read, "key");
-  if (read.kind !== "read" || !read.control.canary.includes(owner)) {
-    throw new Refusal("refused", "the platform mints a key only for an owner the control " +
-                                 "record names a canary owner");
-  }
+  const { binding, stub } = await canaryOwner(env, owner);
   if (typeof hash !== "string" || !HEX64.test(hash)) {
     throw new Refusal("invalid", "canary.key's hash is the SHA-256 of the key's secret, as hex");
   }
-  const { binding, stub } = bindPlatformFor(env, owner);
   const minted = await stub.probeKeyMint(binding, { key_id: key_id as string });
   for (const retired of minted.retired) {
     await deleteKey(env, retired as string);
   }
   await putKey(env, minted.key_id, { o: owner, h: hash, c: minted.created_at });
   return { key_id: minted.key_id, created_at: minted.created_at, retired: minted.retired.length };
+}
+
+/**
+ * One of a canary owner's probe keys revoked now (`canary.revoke`, H2's revoke probe): the
+ * object's revoke, then the key's directory entry, as the owner's `keys/revoke` does.
+ */
+async function canaryRevoke(env: DoorsEnv, owner: string, { key_id }: OperatorArgs):
+    Promise<{ key_id: string; revoked_at_ms: number }> {
+  const { binding, stub } = await canaryOwner(env, owner);
+  const revoked = await stub.probeKeyRevoke(binding, { key_id: key_id as string });
+  await deleteKey(env, revoked.key_id);
+  return revoked;
 }
 
 /**
@@ -137,6 +157,7 @@ const OPS: Readonly<Record<OperatorOp, Op>> = Object.freeze({
     return stub.gatewayReseal(binding);
   },
   "canary.key": canaryKey,
+  "canary.revoke": canaryRevoke,
   "restore.source": (env, owner) => {
     const { binding, stub } = bindPlatformFor(env, owner);
     return stub.restoreSource(binding);

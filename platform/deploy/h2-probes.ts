@@ -1,14 +1,16 @@
 /**
- * H2's live probes, narrowed to code mode (the founder runs them after the dark deploy, once
- * the doors are routed and a probe owner exists): what workerd cannot show about a `code`
- * script in production. Each probe is a measurement printed as a row, never a pass a mock could
- * fake; a probe whose answer is a transport failure stops the run loudly.
+ * H2's live probes, narrowed to code mode (mode `h2`, once the doors are routed and the control
+ * record names two canary owners): what workerd cannot show about a `code` script in
+ * production. Each probe is a measurement printed as a row, never a pass a mock could fake; a
+ * probe whose answer is a transport failure stops the run loudly.
  *
- * Inputs (environment): TA_DOORS_URL (default the doors' `ORIGIN`); TA_PROBE_KEY, an API
- * key of probe owner A whose grant holds read_graph; TA_PROBE_KEY_B, owner B's (each owner
- * turns code mode on first, in its owner app: it is off by default until H2 passes); and, for the revoke probe, TA_PROBE_APP_TOKEN (owner A's
- * first-party token) and TA_PROBE_KEY_ID (the id of TA_PROBE_KEY, which that probe
- * revokes, so it runs last).
+ * Inputs (environment): TA_DOORS_URL (default the doors' `ORIGIN`); the deploy kit's
+ * CLOUDFLARE_API_TOKEN and OPERATOR_KEYRING, with which the run mints its own keys through the
+ * operator channel (`probe-keys.ts`, `h2-keys.md`): for owner A, the control record's first
+ * canary owner, a probe key and a reader key; for owner B, its second, one key. No person mints
+ * or stores one: each secret lives in this run's memory alone, and the run revokes every key it
+ * minted when it ends. Each owner turns code mode on first, in its owner app: it is off by
+ * default until H2 passes.
  *
  * 1. A script past its interrupt budget, against the codemode Worker's `cpu_ms`: when and how
  *    it is stopped.
@@ -18,9 +20,11 @@
  * 4. A script whose caller waits, calling tools back to back for 10 minutes: it ends with its
  *    value, no clock of ours ending it, or the owner object's limit on one invocation shows,
  *    should a script's calls count as one.
- * 5. While A's script loops tool calls: an owner app read's latency, and a revoke's reach
- *    (the script's next call refused); the alarm's reach is read from the owner Worker's
- *    logs for that minute.
+ * 5. While A's script loops tool calls: a read of A's object by A's reader key (another client,
+ *    as the owner app is), timed, and a revoke's reach: A's probe key revoked through the
+ *    operator channel (`canary.revoke`), the same revoke as the owner's own, its row naming
+ *    when the object revoked it, and the script's next call refused. The alarm's reach is read
+ *    from the owner Worker's logs for that minute.
  * 6. The VM memory cap against the isolate's 128 MB (run before 5, which revokes A's key):
  *    eight of A's scripts at once, each holding just under its cap, and B's one call
  *    meanwhile. Each ends with its own value or its own `out of memory`, never another's
@@ -31,20 +35,11 @@
  */
 import { fileURLToPath } from "node:url";
 
+import { closedToAll } from "../contract/src/control.ts";
 import { ORIGIN } from "../contract/src/identity.ts";
-
-/** The probe owners' keys the probes need, by the names the workflow's apply job sets. */
-export const INPUTS = Object.freeze({ a: "TA_PROBE_KEY", b: "TA_PROBE_KEY_B",
-                                      token: "TA_PROBE_APP_TOKEN", keyId: "TA_PROBE_KEY_ID" });
-const BASE = (process.env["TA_DOORS_URL"] ?? ORIGIN).replace(/\/$/, "");
-
-function need(name: string): string {
-  const value = process.env[name];
-  if (!value) {
-    throw new Error(`${name} is not set (h2-probes.ts names what each probe needs)`);
-  }
-  return value;
-}
+import {
+  controlOf, mintProbeKey, platformOf, type ProbeWorld, revokeProbeKey,
+} from "./probe-keys.ts";
 
 interface Answer {
   readonly status: number;
@@ -52,19 +47,36 @@ interface Answer {
   readonly body: unknown;
 }
 
-async function code(key: string, script: string, signal?: AbortSignal): Promise<Answer> {
-  const started = Date.now();
-  const response = await fetch(`${BASE}/api/tools/code`, {
-    method: "POST", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ script }), ...signal === undefined ? {} : { signal } });
-  const text = await response.text();
-  let body: unknown = text;
-  try {
-    body = JSON.parse(text);
-  } catch {
-    // a non-JSON answer is reported as its text
-  }
-  return { status: response.status, ms: Date.now() - started, body };
+/** One `/api` tool call: with a key, its name, its args, and a signal that stops it. */
+type Call = (key: string, name: string, args: unknown, signal?: AbortSignal) => Promise<Answer>;
+
+/** `world`'s `/api` tool calls, each timed, at the doors `TA_DOORS_URL` names, else `ORIGIN`. */
+function caller(world: ProbeWorld): Call {
+  const base = (world.env["TA_DOORS_URL"] ?? ORIGIN).replace(/\/$/, "");
+  return async (key, name, args, signal) => {
+    const started = Date.now();
+    const response = await world.fetch(`${base}/api/tools/${name}`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify(args), ...signal === undefined ? {} : { signal } });
+    const text = await response.text();
+    let body: unknown = text;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      // a non-JSON answer is reported as its text
+    }
+    return { status: response.status, ms: Date.now() - started, body };
+  };
+}
+
+/**
+ * A script started now and awaited later: should an await between throw first, its own
+ * failure is already handled, so it never ends the process while the run's keys are revoked.
+ */
+function started(answer: Promise<Answer>): Promise<Answer> {
+  answer.catch(() => undefined);
+  return answer;
 }
 
 function row(probe: string, answer: Answer): void {
@@ -72,13 +84,24 @@ function row(probe: string, answer: Answer): void {
   console.log(`| ${probe} | ${answer.status} | ${answer.ms} ms | ${detail} |`);
 }
 
-async function main(): Promise<void> {
-  const a = need(INPUTS.a);
-  const b = need(INPUTS.b);
+/** The probes' keys: A's probe key, A's reader key, B's key, and A's probe key's revoke. */
+interface ProbeKeys {
+  readonly a: string;
+  readonly reader: string;
+  readonly b: string;
+  readonly revokeA: () => Promise<{ revokedAt: number }>;
+}
+
+/** The probes, in `world`, with `keys`. */
+async function probes(world: ProbeWorld, { a, reader, b, revokeA }: ProbeKeys): Promise<void> {
+  const call = caller(world);
+  const code = (key: string, script: string, signal?: AbortSignal) =>
+    call(key, "code", { script }, signal);
   console.log("| probe | status | time | answer |\n|---|---|---|---|");
   row("1 interrupt budget vs cpu_ms", await code(a, "let i = 0; for (;;) { i++; }"));
-  const busy = code(a, "const t = Date.now(); while (Date.now() - t < 10000) {} return 1;");
-  await new Promise((done) => setTimeout(done, 500));
+  const busy = started(code(a,
+    "const t = Date.now(); while (Date.now() - t < 10000) {} return 1;"));
+  await world.sleep(500);
   row("2 another owner's call during A's compute", await code(b, "return 1;"));
   row("2 A's script, to its interrupt budget", await busy);
   row("3 1,100 tool calls in one script", await code(a,
@@ -86,10 +109,10 @@ async function main(): Promise<void> {
   row("4 tool calls back to back for 10 minutes, the caller waiting", await code(a,
     "const t = Date.now(); let n = 0; while (Date.now() - t < 600000) " +
     "{ await tools.agents_list({}); n++; } return { n, ms: Date.now() - t };"));
-  const held = Array.from({ length: 8 }, () => code(a,
+  const held = Array.from({ length: 8 }, () => started(code(a,
     "const kept = []; for (let i = 0; i < 30; i++) { kept.push(new Uint8Array(1 << 20)); } " +
-    "for (let i = 0; i < 20; i++) { await tools.agents_list({}); } return kept.length;"));
-  await new Promise((done) => setTimeout(done, 1000));
+    "for (let i = 0; i < 20; i++) { await tools.agents_list({}); } return kept.length;")));
+  await world.sleep(1000);
   row("6 another owner's call while eight scripts hold memory", await code(b, "return 1;"));
   for (const [i, answer] of (await Promise.all(held)).entries()) {
     row(`6 the memory script ${i + 1}`, answer);
@@ -101,35 +124,66 @@ async function main(): Promise<void> {
     (error: Error) => error.name);
   console.log(`| 7 a script whose caller left after 5 s | ${left} | | its stop line is in the ` +
               `owner Worker's log at ${new Date().toISOString()} |`);
-  const token = process.env[INPUTS.token];
-  const keyId = process.env[INPUTS.keyId];
-  if (!token || !keyId) {
-    console.log(`| 5 revoke and app read during a script | skipped | | ${INPUTS.token} and ` +
-                `${INPUTS.keyId} unset |`);
-    return;
-  }
-  const looping = code(a, "const t = Date.now(); let n = 0; const errors = []; " +
+  const looping = started(code(a, "const t = Date.now(); let n = 0; const errors = []; " +
     "while (Date.now() - t < 60000) { try { await tools.agents_list({}); n++; } " +
-    "catch (e) { errors.push([Date.now() - t, String(e)]); break; } } return { n, errors };");
-  await new Promise((done) => setTimeout(done, 3000));
-  const app = async (path: string, body: unknown): Promise<Answer> => {
-    const started = Date.now();
-    const response = await fetch(`${BASE}/app/api/${path}`, {
-      method: "POST", headers: { Authorization: `Bearer ${token}`, Origin: BASE,
-                                 "Content-Type": "application/json" },
-      body: JSON.stringify(body) });
-    return { status: response.status, ms: Date.now() - started, body: await response.json() };
+    "catch (e) { errors.push([Date.now(), String(e)]); break; } } return { n, errors };"));
+  await world.sleep(3000);
+  row("5 a read of A's object by another of its clients during the script",
+      await call(reader, "agents_list", {}));
+  const asked = Date.now();
+  const { revokedAt } = await revokeA();
+  console.log(`| 5 A's key revoked during the script | asked ${asked} ms epoch | ` +
+              `${Date.now() - asked} ms | the object revoked it at ${revokedAt} ms epoch |`);
+  row("5 the script after the revoke (its errors at ms epoch)", await looping);
+}
+
+/**
+ * H2 in `world`: its keys minted for the control record's first two canary owners, the probes
+ * run with them, and every key minted revoked, whatever failed. A key left live sets exit code
+ * 1; what failed first still ends the run.
+ */
+export async function main(world: ProbeWorld): Promise<void> {
+  const platform = await platformOf(world);
+  const control = await controlOf(platform);
+  const [ownerA, ownerB] = control === null || closedToAll(control) ? [] : control.canary;
+  if (ownerA === undefined || ownerB === undefined) {
+    throw new Error("H2 runs as the control record's first two canary owners: the record " +
+                    "admits no owner, or names fewer (mode control, canary+=)");
+  }
+  const live = new Map<string, string>();
+  const mint = async (owner: string) => {
+    const { key, keyId } = await mintProbeKey(platform, owner);
+    live.set(keyId, owner);
+    return { key, keyId };
   };
-  row("5 owner app read during the script", await app("keys/list", {}));
-  const revokedAt = Date.now();
-  row("5 the key's revoke during the script", await app("keys/revoke", { key_id: keyId }));
-  const ended = await looping;
-  row(`5 the script after the revoke (revoked ${revokedAt} ms epoch)`, ended);
+  const revoke = async (keyId: string) => {
+    const revoked = await revokeProbeKey(platform, live.get(keyId)!, keyId);
+    live.delete(keyId);
+    return revoked;
+  };
+  try {
+    const a = await mint(ownerA);
+    const reader = await mint(ownerA);
+    const b = await mint(ownerB);
+    await probes(world, { a: a.key, reader: reader.key, b: b.key, revokeA: () => revoke(a.keyId) });
+  } finally {
+    // Each key is revoked whatever failed before, and a key left live fails the run, without
+    // hiding what failed first.
+    for (const keyId of [...live.keys()]) {
+      await revoke(keyId).catch((error: Error) => {
+        console.error(`H2 left its key ${keyId} live (${error.message}): the owner's next ` +
+                      "probe key mint retires it an hour old");
+        process.exitCode = 1;
+      });
+    }
+  }
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch((error: Error) => {
-    console.error(`H2 stopped: ${error.message}`);
-    process.exit(1);
-  });
+  main({ env: process.env, fetch, now: () => new Date(),
+         sleep: (ms) => new Promise((done) => setTimeout(done, ms)) })
+    .catch((error: Error) => {
+      console.error(`H2 stopped: ${error.message}`);
+      process.exit(1);
+    });
 }

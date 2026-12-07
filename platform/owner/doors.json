@@ -115,6 +115,8 @@
       "gate": "door" },
     { "door": "probeKeyMint", "caller": "reserved", "action": "admission", "handler": "grants",
       "gate": "synced" },
+    { "door": "probeKeyRevoke", "caller": "reserved", "action": "admission",
+      "handler": "grants", "gate": "synced" },
     { "door": "devicePair", "caller": "owner", "action": "pair a device", "handler": "devices",
       "gate": "door" },
     { "door": "deviceList", "caller": "owner", "action": "read its devices", "handler": "devices",
