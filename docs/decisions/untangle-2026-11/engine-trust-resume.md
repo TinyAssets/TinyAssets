@@ -24,18 +24,33 @@ after `runner-trust.md` (#5941), and that PR's review notes (review 6221485303).
 
 - A run's job notes the trust bundle's digest (`core/send.ts` `trustDigest`: the certificates
   in the file `NODE_EXTRA_CA_CERTS` names, the loader's one path, which the CLI is handed by
-  `RUN_BASICS`) as it starts each CLI. At `renewed`, a live CLI whose bundle changed is
-  stopped (`Bounded.stop`, as a cancel stops it, but not cancelled), and the attempt loop's
-  existing rule takes over: cut by the renewal, it is resumed once from its session in a new
-  process, which reads the new bundle (`ta.resumed`). Runner-only: no protocol, contract or
-  state-format change, and the same for every engine, so the research's unverified engine
-  rows do not matter to it.
-- A CLI whose last event at `renewed` is its answer (a result or usage report, `answered`, as
-  `quiet` reads it) may only be exiting, its task done (review 6222473439): it is left to
-  exit, and stopped at its next event of another kind, the next step it goes on to. Each
-  engine's answer matchers also meet answers mid-task (codex's message, gemini's streamed
-  text, pi's each message), and the renewal waits for such quiet moments, so "its answer
-  is in" alone would leave those CLIs on the old trust; their next step is what says so.
+  `RUN_BASICS`) as it starts each CLI. At `renewed`, a live CLI whose bundle changed is stale,
+  and one back on the bundle it started under is stale no more. A stale CLI is stopped
+  (`Bounded.stop`, as a cancel stops it, but not cancelled) between a tool's end and its next
+  model call, and the attempt loop's existing rule takes over: cut by the renewal, it is
+  resumed once from its session in a new process, which reads the new bundle (`ta.resumed`).
+  Runner-only: no protocol, contract, record or state-format change.
+- The rule, the same for every engine (`stepEnded`, reviews 6222473439 and 6222837512): the
+  stop is at the first line after a tool call that is neither another tool call nor the
+  model's answer (a result or a usage report). A CLI that answers after its tool call is
+  finishing, and exits untouched whatever lines then close it (pi's `agent_end`); one that
+  never calls a tool again is never stopped, its model calls on the old CA failing loudly by
+  themselves (the existing resume rule). Each engine's stop line, by its record's matchers:
+  - Claude Code: every assistant line reads as a tool call (`type: assistant`), its text and
+    its answer too, and a record's path cannot look inside its content (`valueAt`); its
+    tool's result is a `user` line, so the stop is there, after the tool ran. Its answer is
+    followed by `result`, never stopped; its text before a tool call is skipped over.
+  - codex: its tool call is an item's `item.completed`, printed once the item ran; the line
+    after it (the next item's `item.started`) is the stop. A message between (its answer's
+    kind) puts the stop after its next tool call.
+  - gemini: `tool_use`, then the stop at its `tool_result`.
+  - pi: `tool_execution_start`, then the stop at `tool_execution_end`, or at its first
+    `tool_execution_update` when its tool streams partial results (Left).
+- The cost: the tool call the CLI made since the renewal, on the old CA, failed loudly at TLS
+  before reaching the door, a tool's error its resumed session sees in its history.
+- No CLI starts while a renewal pauses the sandbox (`state.renewing`, set as `renewing` is
+  heard, to `renewed`; the job's log says it waits), so the bundle its digest is taken of is
+  the one it reads as it starts.
 - A run it stopped that cannot resume (a hooked run's CLI never starts again; nor one resumed
   once already, or with no session) ends with a fixed text, `trust_moved: ...`
   (`runner.ts` `TRUST_MOVED`), as its `ta.runner_error` event, the run settling `failed`
@@ -56,13 +71,16 @@ after `runner-trust.md` (#5941), and that PR's review notes (review 6221485303).
   its CLI. `platform/package.json` `engines` is `>=22.19` (`setDefaultCACertificates`), with
   the lockfile's root entry and `platform/deploy/checklist.md`'s floor. The sync agent's
   failure names its status alone; its stderr is in the job's log as it comes.
-- Box tests ("the egress proxy's CA across a resume"): a long-lived Claude Code CLI posts to
-  the run's MCP door after the renewal (`FakeCli.late`). Across another node's CA it is
-  stopped and resumed, and its post is taken; hooked, the run ends by `trust_moved` and the
-  CLI never starts again; across the same bundle it is left alone. A CLI whose result is in
-  exits on its own, its run completing, never resumed; one that goes on past its answer is
-  stopped at its next step and resumed (`FakeCli.lateLines`). The run's job's posts
-  reload across a CA of another name and across one of the same name.
+- Box tests ("the egress proxy's CA across a resume"): a long-lived Claude Code CLI held at
+  its tool's call to the run's MCP door across the renewal, then making it (`FakeCli.late`)
+  and printing its result (`FakeCli.lateLines`). Across another node's CA it is stopped at
+  that result and resumed, and its call is taken; hooked, the run ends by `trust_moved` and
+  the CLI never starts again; across the same bundle, or back on it at a second renewal, it
+  is left alone. A Claude Code, codex, gemini or pi CLI that answers across the CA exits
+  untouched, its run completing; a codex, gemini or pi CLI that goes on to a tool is stopped
+  at the line after its tool call and resumed; Claude Code's text before its tool call is
+  no stop. No CLI starts between `renewing` and `renewed`. The run's job's posts reload
+  across a CA of another name and across one of the same name.
 
 ## Problems, under the fix that removes each
 
@@ -70,6 +88,17 @@ after `runner-trust.md` (#5941), and that PR's review notes (review 6221485303).
   rest.
   - `runner.ts` `runCommand`: a live CLI kept the old node's CA for the rest of its run, its
     MCP and connector calls failing verification silently.
+- A CLI is stopped only between a tool's end and its next model call.
+  - At `renewed`, a CLI only exiting was stopped and resumed for a turn nobody asked for, or
+    its hooked run failed by `trust_moved` (review 6222473439). Stopped instead at its next
+    event of a kind other than an answer, a finished pi run was stopped at its `agent_end`
+    (review 6222837512). At its next tool call, a finished Claude Code run would have been
+    stopped at its answer, an assistant line its record reads as a tool call.
+- A stale CLI back on the bundle it started under is stale no more.
+  - `stale` was only ever set, never cleared at a later renewal (review 6222837512).
+- No CLI starts across a pause.
+  - `trusted` was read before the CLI's spawn, the CLI reading the bundle later: a pause
+    between left its digest of the old bundle while it read the new one (review 6222837512).
 - Every call of the run's job to the doors goes by its own send.
   - `core/decide.ts:85` `hookTools(..., send: Send = fetch)`: an optional binding three of its
     four callers took, among them `core/checks.ts:40`'s start check inside the job.
@@ -96,10 +125,12 @@ after `runner-trust.md` (#5941), and that PR's review notes (review 6221485303).
   compare at; the runner's own sends reload on a verify failure, a CLI does not. E2B's
   `envd` writes the bundle only at a start or resume, so no process can trust that CA until
   the next resume anyway: E2B's to fix (Owed, below).
-- The stop cuts wider than a model call: a tool the CLI was running (a shell command, a
-  connector call) is killed partway, and its resumed session does not know whether that
-  step's side effect happened. Kept: the trade for a CLI that would otherwise lose its doors
-  for the rest of the run (review 6222473439).
+- Where a stream shows no tool's end, the stop can cut a tool partway, its side effect
+  unknown to the resumed session: pi's tool that streams partial results (its `bash`) prints
+  `tool_execution_update` before its end (pi-mono `packages/agent/src/types.ts`, read
+  2026-12-07), and a step of several tools at once is stopped at the first one's result. No
+  record names a tool's end; kept, for a CLI that would otherwise lose its doors for the rest
+  of the run.
 - `harness.ts` `startDoc`'s default `config.inherit` (`PATH`, `LANG`) is a minimal fixture,
   never claimed as the lease's; tests that need the lease's environment use `config()`.
 
@@ -109,3 +140,6 @@ after `runner-trust.md` (#5941), and that PR's review notes (review 6221485303).
   not sent): "Please keep a sandbox's egress-proxy CA the same across its pauses and resumes
   (one per team or per sandbox, not per node), so a process in it never meets a CA it did not
   start under."
+- [ ] `untangle/runner-reason-receipt`: carry the runner's fixed `trust_moved` reason into
+  the run's receipt error, so `run_status` and the canary's failed line (`deploy/canary.ts`
+  `failedLine`) show it, not `ended failed (exit)` alone (review 6222837512).

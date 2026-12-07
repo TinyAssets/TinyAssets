@@ -456,11 +456,14 @@ export interface FakeCli {
    */
   readonly requests?: readonly FakeRequest[];
   /**
-   * HTTP requests it makes as its last act, once its hold is over (`holdUntil`), as
-   * `requests`: a call late in a long run, by the trust it started with.
+   * HTTP requests it makes once its hold is over (`holdUntil`), as `requests`: a tool's call
+   * late in a long run, by the trust it started with, its failure the tool's own.
    */
   readonly late?: readonly FakeRequest[];
-  /** Lines it prints once its hold is over, before `late`: a step it goes on to. */
+  /**
+   * Lines it prints after `late`, before it exits: its tool's result, what it goes on to. An
+   * entry `{ holdUntil }` prints nothing, and holds it there until that path exists.
+   */
   readonly lateLines?: readonly unknown[];
   /**
    * A file (`~/...`, one a resume of its session reads, the record's `resume_paths`) its
@@ -609,9 +612,20 @@ const done = () => {
   if (plan.stderr) {
     process.stderr.write(plan.stderr + "\n");
   }
+  const printHeld = async (lines) => {
+    for (const line of lines || []) {
+      if (line !== null && typeof line === "object" && typeof line.holdUntil === "string") {
+        while (!fs.existsSync(line.holdUntil)) {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+      } else {
+        print([line]);
+      }
+    }
+  };
   const exit = () => setTimeout(() => {
-    print(plan.lateLines);
-    send(plan.late).then(() => process.exit(plan.exit || 0));
+    send(plan.late).then(() => printHeld(plan.lateLines))
+      .then(() => process.exit(plan.exit || 0));
   }, plan.sleepMs || 0);
   if (plan.holdUntil) {
     const poll = () => fs.existsSync(plan.holdUntil) ? exit() : setTimeout(poll, 20);
@@ -709,6 +723,12 @@ export function authority(name: string): { readonly ca: string; readonly tls: Tl
   }
 }
 
+/** The decide door's answer: its status and body. */
+interface DecideAnswer {
+  readonly status: number;
+  readonly value: unknown;
+}
+
 /** The fake doors: what the runner posted, and how the doors answer. */
 export class Doors {
   readonly posts: Posted[] = [];
@@ -738,9 +758,9 @@ export class Doors {
   #heldCommit: (() => void) | null = null;
   /**
    * The decide door's answer, by the helper's or the runner's body: the tools a hook matches
-   * for a check (none, so no hook is written), and a call let be.
+   * for a check (none, so no hook is written), and a call let be; a promise holds it.
    */
-  decide: (body: Record<string, unknown>) => { status: number; value: unknown } = (body) =>
+  decide: (body: Record<string, unknown>) => DecideAnswer | Promise<DecideAnswer> = (body) =>
     ({ status: 200, value: body["check"] === true ? { tools: [], generation: 1 }
       : { allow: true } });
   /** Uploads the sync agent aborted, by intent id. */
@@ -784,8 +804,9 @@ export class Doors {
           return;
         }
         if (door === "decide") {
-          const answer = this.decide(body);
-          return json(answer.status, answer.value);
+          void Promise.resolve(this.decide(body)).then((answer) =>
+            json(answer.status, answer.value));
+          return;
         }
         if (path === "/signin") {
           return json(200, { reported: true });
