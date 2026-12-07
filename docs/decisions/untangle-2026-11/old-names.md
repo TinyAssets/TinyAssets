@@ -73,7 +73,8 @@ itself is unchanged).
   matching silently after the rename. A false match stops loudly and the owner clears it; a
   missed one would be silent. The trigger writes nothing when no document names one.
 - **`agent.json`** in the owner's files is not migrated (§3.2): the old file no longer parses,
-  so starter 15's new one arrives as `.ta-new` with a notice, as PL1's did.
+  so starter 15's new one arrives as `.ta-new` with a notice, as PL1's did. That left every
+  owner's agent unable to run; starter 16 fixes it (§4).
 - **`FORWARD[45]` refuses** (`NAMES_RENAMED`), declared before the cutover as 44's was: it
   changes exported lines, and no line-local form is built.
 - A scoped grant within a few bytes of its 65,536-byte bound would pass it once renamed (each
@@ -99,6 +100,49 @@ undoing the capability rewrite fails it.
   `profiles.json` for the tools, and its old public-read surface goes or is rebuilt on a
   platform door. Not edited here.
 
+## 4. What the research missed: starter 16 (`untangle/starter-renames`)
+
+The stage deploy of this PR (run 47760137755, main a64d97bcf) promoted every Worker, and the
+canary's full run then failed: `converse answered 400: agent.json: its scopes are distinct
+capabilities of read_collections, ..., run_agents`. Research §3.2 assumed the owner's old
+`agent.json` kept working until the owner adopted the `.ta-new`. It does not: `agentFile`
+refuses the old names, so every owner seeded before this PR has an agent that cannot run.
+Starter 15 could not repair it either. `definitionWidening` read the old file as no scopes, so
+every scope counted as added, and an unedited file got a proposal instead of the update.
+
+- **The rename is data, read in one place:** `contract/src/capabilities.ts`
+  `RENAMED_CAPABILITIES`, the three pairs migration 45 rewrote the grants by. The migrations
+  guard holds it equal to migration 45's SQL, so the two copies cannot drift; the migration is
+  unchanged. `definitionWidening` reads the old file's scopes through it, so a renamed scope is
+  the same consent. It is no alias: `agentFile` still refuses every old name, and its refusal
+  now names the new one (`read_graph is now read_collections`), which is what an owner with an
+  edited file, or an engine, reads.
+- **Starter 16** carries the same `agent.json`, so the owners starter 15 left `proposed` run a
+  pass again (the plugins are 1.0.16, by the build). Their file is still the one the starter
+  installed, the update no longer widens it, and it is installed. The `.ta-new` copy then
+  holds exactly what was installed, a case `#withdraw` leaves alone (it is for an update that
+  installs something other than the offer). So the starter takes the copy back while it still
+  holds the offered text and tells the owner once (`starter_applied`). A copy the owner changed
+  is theirs and stays; the file is still installed.
+- **A door that reads an agent waits for a due pass.** `Starter.seeded` used to run a pass only
+  for a new owner, and `Launcher.seeded` held its own copy of that check. Now the starter alone
+  decides: a pass runs (or is joined) whenever one is due, and the launcher syncs the lanes only
+  after one. So the first `converse` or `run_start` after a deploy never reads the old file
+  before the lane's alarm runs. Every door sharing that wait (file reads, `agents_list`) waits
+  for it too: one pass per deploy per owner, on the first such door; a pass waiting its retry
+  stays waiting.
+- **Owners who edited `agent.json` stay stuck until they act.** Starter 15 offered them the new
+  file; starter 16's text is the same, so it offers nothing new, and their own file, still
+  holding an old name, is refused. The refusal's message names each rename: that is their
+  pointer to the fix (adopt the `.ta-new` copy, or rename the scope in their file).
+  The owed `live:` line's last check (the stage's `.ta-new` adopted) is then met for an
+  unedited `agent.json` by starter 16's install, and holds as written for an edited one.
+
+Tested in `owner/test/starter-renames.test.ts` (each owner set back to the stored state the
+deploy met) and `contract/guards/agent-definition.test.ts`. The mutations: reading the old file
+without the table fails all six starter tests; `Launcher.seeded`'s old version-0 check fails
+the converse-after-deploy test; dropping the `starter_applied` branch fails its test.
+
 ## Owed
 
 Moved here from `ledger-shape.md`, as written there: both wait on this PR's deploy. The policy
@@ -111,5 +155,10 @@ read looks for each of the migration's five names anywhere in a document, as its
 - [ ] Before B deploys: the stage's owner policies read for `turn_*`, `tools.custom`
   `run_graph` and the OpenRouter source id (B's migration refuses otherwise)
   (`untangle/old-names`).
+
+- [ ] live: once no stage owner's starter is reconciled below 16 (each owner's
+  `starterReceipts` `version`, read on the operator path), delete `RENAMED_CAPABILITIES`, its
+  two readers in `contract/src/agent-definition.ts`, `owner/test/starter-renames.test.ts` and
+  the migrations guard's pairs test (`untangle/starter-renames`).
 
 Retro-check (Fact 17): no process change here.

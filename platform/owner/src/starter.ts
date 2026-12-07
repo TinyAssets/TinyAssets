@@ -18,7 +18,8 @@
  * overwritten.
  *
  * **Updates**, when the carried version is newer than the reconciled one (once a deploy, at
- * the owner's next wake), the dpkg conffile rule:
+ * the owner's next wake or its first door that reads an agent, whichever comes first), the
+ * dpkg conffile rule:
  * - a managed file whose content is still what was installed is replaced (a compare-and-swap
  *   on its etag, so an edit made meanwhile is never lost);
  * - an edited one is never overwritten: the new version is written beside it as
@@ -29,7 +30,9 @@
  *   `widens` for that version) arrives as a proposal even when unedited: written beside it as
  *   `.ta-new`, with a notice, applied only by the owner moving it over the file;
  * - the owner adopting an offered `.ta-new` (the file's content now the offered one) is
- *   taken as installed.
+ *   taken as installed;
+ * - a proposal a later version installs as it was offered (no longer a widening, as a renamed
+ *   scope is not) takes its `.ta-new` back while it still holds the offer, with a notice.
  * Undo is the files plane's own history: every write here is a version, and `file_restore`
  * brings the last one back (the file is then the owner's edit, never replaced again).
  *
@@ -155,16 +158,23 @@ export class Starter {
   }
 
   /**
-   * The seed, awaited by a door that needs an agent (`converse`, `run_start`): a pass now when
-   * the owner has none reconciled, joined if one runs; nothing once seeded, or while a failed
-   * pass waits its retry (its notice says why).
+   * The owner's files reconciled to the carried version, awaited by a door that reads an agent
+   * or its files (`converse`, `run_start`, a file read, `agents_list`): a pass now when one is
+   * due (a new owner's seed, or the first door after a deploy carrying a newer version, before
+   * the lane's alarm), joined if one runs; nothing when none is due, or while a failed pass
+   * waits its retry (its notice says why). True when it waited on a pass.
    */
-  async seeded(now: number): Promise<void> {
+  async seeded(now: number): Promise<boolean> {
     if (this.#running !== null) {
       await this.#running;
-    } else if (this.version() === 0) {
-      await this.run(now);
+      return true;
     }
+    const next = this.next(now);
+    if (next === null || next > now) {
+      return false;
+    }
+    await this.run(now);
+    return true;
   }
 
   /** One pass, single-flight: the lane's and a door's share it. */
@@ -210,6 +220,7 @@ export class Starter {
     const edited: string[] = [];
     const proposed: string[] = [];
     const withdrawn: string[] = [];
+    const applied: string[] = [];
     const moved: string[] = [];
     for (const file of pkg.files) {
       const bytes = new TextEncoder().encode(file.text);
@@ -287,6 +298,12 @@ export class Starter {
         } else if (!await this.#install(file, bytes, content.entry.etag)) {
           await this.#offer(file, bytes, receipt, "edited", base, id);
           edited.push(file.path);
+        } else if (receipt.state === "proposed" && receipt.offered === id) {
+          // The very text it had proposed, which no longer widens (a renamed scope): installed,
+          // so its copy goes too.
+          if (await this.#takeBack(file, id)) {
+            applied.push(file.path);
+          }
         } else {
           await this.#withdraw(file, receipt, id, withdrawn);
         }
@@ -357,6 +374,14 @@ export class Starter {
           `takes back what it had proposed for ${withdrawn.join(", ")}: the ${NEWER} ` +
           `${withdrawn.length === 1 ? "copy is" : "copies are"} gone, and nothing you have ` +
           "was changed by it.");
+      }
+      if (applied.length > 0) {
+        const one = applied.length === 1;
+        this.#deps.notice("starter_applied", `A TinyAssets update (version ${pkg.version}) ` +
+          `installed what it had proposed for ${applied.join(", ")}: it no longer widens what ` +
+          `your agent may do (its scopes were renamed), so the ${NEWER} ${one ? "copy is" :
+          "copies are"} gone. Your earlier ${one ? "file is in its" : "files are in their"} ` +
+          "history (file_restore).");
       }
       if (proposed.length > 0) {
         this.#deps.notice("starter_proposal", `A TinyAssets update (version ${pkg.version}) ` +
@@ -436,24 +461,34 @@ export class Starter {
         || receipt.offered === installed) {
       return;
     }
+    if (await this.#takeBack(file, receipt.offered)) {
+      withdrawn.push(file.path);
+    }
+  }
+
+  /**
+   * The `.ta-new` copy beside `file` removed while it still holds `offered`, the bytes the
+   * starter wrote there; false when it is gone, or the owner changed it (theirs, and kept).
+   */
+  async #takeBack(file: StarterFile, offered: string): Promise<boolean> {
     const path = `${file.path}${NEWER}`;
     const copy = await this.#deps.write(() => {
       const entry = this.#deps.files.stat(path);
       return entry?.kind === "file" ? this.#deps.files.open(path) : null;
     });
-    if (copy === null || copy.content_id !== receipt.offered) {
-      return;
+    if (copy === null || copy.content_id !== offered) {
+      return false;
     }
     try {
       await this.#deps.write(() => this.#deps.files.remove(path, {
         expected: copy.entry.etag, recursive: false, writer: OWNER }));
     } catch (error) {
       if (lostSwap(error)) {
-        return;  // changed as the pass ran: the owner's now
+        return false;  // changed as the pass ran: the owner's now
       }
       throw error;
     }
-    withdrawn.push(file.path);
+    return true;
   }
 
   /** The version written beside the file as `.ta-new`, and the receipt that says so. */

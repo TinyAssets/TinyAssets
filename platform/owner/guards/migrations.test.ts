@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 
 import { exported, NOT_EXPORTED } from "../src/export";
+import { RENAMED_CAPABILITIES } from "../../contract/src/capabilities";
 import type { Migration } from "../../contract/src/migrate";
 import { FORWARD, MIGRATIONS, unforwardable } from "../src/schema";
 import { holdLocks } from "../../ci/kit/locks";
@@ -16,6 +17,14 @@ import { LOCKS } from "./locks";
 describe("append-only migrations", () => {
   it("hold every migration to its pin", () => {
     expect(holdLocks(LOCKS)).toEqual([]);
+  });
+
+  it("rename the capabilities by the contract's one table, which reads an agent.json from " +
+     "before migration 45 by the same pairs", () => {
+    const insert = MIGRATIONS[45 - 1]!.find((statement) =>
+      statement.startsWith("INSERT INTO renamed_capabilities VALUES "))!;
+    expect(Object.fromEntries([...insert.matchAll(/\('([a-z_]+)', '([a-z_]+)'\)/g)]
+      .map(([, old, now]) => [old, now]))).toEqual(RENAMED_CAPABILITIES);
   });
 });
 

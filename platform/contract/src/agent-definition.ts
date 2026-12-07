@@ -19,7 +19,7 @@
  * (`agent_file_invalid`, naming the file), never half-read (Fact 8).
  */
 import { isHookKind, type HookKind, TOOL_MATCHER } from "./acts.ts";
-import { RUN_CAPABILITIES, type RunCapability } from "./capabilities.ts";
+import { RENAMED_CAPABILITIES, RUN_CAPABILITIES, type RunCapability } from "./capabilities.ts";
 import { CAN, type Can, canList } from "./can.ts";
 import { DEFAULT_NEEDS } from "./placement.ts";
 import { keyed, object, whole } from "./checks.ts";
@@ -200,7 +200,10 @@ export function agentFile(text: string): AgentFile {
   }
   if (!Array.isArray(scopes) || new Set(scopes).size !== scopes.length
       || !scopes.every((scope) => (RUN_CAPABILITIES as readonly unknown[]).includes(scope))) {
-    refuse(name, `its scopes are distinct capabilities of ${RUN_CAPABILITIES.join(", ")}`);
+    const renamed = (Array.isArray(scopes) ? scopes : []).filter(isRenamed)
+      .map((scope) => `${scope} is now ${RENAMED_CAPABILITIES[scope]}`);
+    refuse(name, `its scopes are distinct capabilities of ${RUN_CAPABILITIES.join(", ")}${
+      renamed.length === 0 ? "" : ` (${renamed.join(", ")})`}`);
   }
   if (enabled !== undefined && typeof enabled !== "boolean") {
     refuse(name, "its enabled is true or false");
@@ -215,6 +218,28 @@ export function agentFile(text: string): AgentFile {
     scopes: Object.freeze([...scopes] as RunCapability[]),
     enabled: (enabled as boolean | undefined) ?? true,
   });
+}
+
+function isRenamed(scope: unknown): scope is string {
+  return typeof scope === "string" && Object.hasOwn(RENAMED_CAPABILITIES, scope);
+}
+
+/**
+ * `agent.json`'s text with each old name in its scopes as its new one (`RENAMED_CAPABILITIES`),
+ * for comparing a file from before the rename with its update; any other text as it is.
+ */
+function renamedScopes(text: string): string {
+  let file: unknown;
+  try {
+    file = JSON.parse(text);
+  } catch {
+    return text;
+  }
+  if (!object(file) || !Array.isArray(file["scopes"])) {
+    return text;
+  }
+  return JSON.stringify({ ...file, scopes: file["scopes"].map((scope: unknown) =>
+    isRenamed(scope) ? RENAMED_CAPABILITIES[scope] : scope) });
 }
 
 // ---- values every engine takes as they are ----
@@ -528,8 +553,9 @@ export function checkDefinitionFile(path: string, text: string): void {
 
 /**
  * What replacing a definition file's `before` (null when there was none, and so when it does not
- * read) with `after` adds to what the agent may do, or null: scopes `agent.json` adds, servers
- * `mcp.json` adds or changes, hooks `hooks.json` adds or changes.
+ * read) with `after` adds to what the agent may do, or null: scopes `agent.json` adds (a
+ * renamed scope in `before` read as its new name, the same consent), servers `mcp.json` adds
+ * or changes, hooks `hooks.json` adds or changes.
  */
 export function definitionWidening(file: string, before: string | null, after: string):
     string | null {
@@ -543,7 +569,8 @@ export function definitionWidening(file: string, before: string | null, after: s
   const added = (had: readonly string[], has: readonly string[]) =>
     has.filter((item) => !had.includes(item));
   if (file === AGENT_FILES.agent) {
-    const scopes = added(read(agentFile, null)?.scopes ?? [], agentFile(after).scopes);
+    const scopes = added(read((text) => agentFile(renamedScopes(text)), null)?.scopes ?? [],
+                         agentFile(after).scopes);
     return scopes.length === 0 ? null : `agent.json adds the scopes ${scopes.join(", ")}`;
   }
   if (file === AGENT_FILES.mcp) {
