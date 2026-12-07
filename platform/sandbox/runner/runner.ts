@@ -90,7 +90,6 @@ import { chmodSync, closeSync, existsSync, lchownSync, lstatSync, mkdirSync, mkd
 import { join, relative } from "node:path";
 import { createConnection, createServer, type Server } from "node:net";
 import { createInterface } from "node:readline";
-import { getCACertificates, setDefaultCACertificates } from "node:tls";
 
 import { CODE_LOADING_ENV, RUN_BASICS } from "../../sources/src/run-env";
 import type { Definition } from "../../sources/src/schema";
@@ -1301,7 +1300,9 @@ async function syncAgent(job: SyncJob | CarryJob, lapse: Promise<unknown>):
   const out: Buffer[] = [];
   const err: Buffer[] = [];
   child.stdout!.on("data", (chunk: Buffer) => { out.push(chunk); });
-  child.stderr!.on("data", (chunk: Buffer) => { err.push(chunk); });
+  // Its log in the job's as it comes: a sync that cannot reach the doors says why while it
+  // waits (`SyncClient`), though the job's heartbeats keep its lease.
+  child.stderr!.on("data", (chunk: Buffer) => { err.push(chunk); process.stderr.write(chunk); });
   // A child that dies before reading its whole job closes its stdin under the write: the
   // write's EPIPE is let go here, and the child's exit status says what happened.
   child.stdin!.on("error", () => undefined);
@@ -1562,28 +1563,6 @@ function checkAt(as: { uid: number; gid: number }): CheckAt {
   return { layout: SANDBOX, digest: ownDigest(), as: (argv) => asUser(as, [shared()], argv) };
 }
 
-/**
- * The trust the loader gave this process (`NODE_EXTRA_CA_CERTS`, E2B's bundle) read again,
- * for this process's later connections: Node's own CAs and the bundle's. E2B rewrites the
- * bundle at every resume, and its proxy's CA changes when a sandbox resumes on another node or
- * its proxy restarts, so a process that lives across a resume reloads it (E2B's "Proxy CA
- * certificate after resume"). One that cannot be read is said in the job's log, as Node says
- * it at a start, and the trust it had kept: its posts then name their failure (`Poster`).
- */
-function reloadTrust(): void {
-  const bundle = process.env["NODE_EXTRA_CA_CERTS"] ?? "";
-  try {
-    const pems = readFileSync(bundle, "utf8")
-      .match(/-----BEGIN CERTIFICATE-----[^-]+-----END CERTIFICATE-----/g) ?? [];
-    if (pems.length === 0) {
-      throw new Error("it holds no certificate");
-    }
-    setDefaultCACertificates([...getCACertificates("bundled"), ...pems]);
-  } catch (error) {
-    console.error(`the trust bundle ${bundle} was not read again: ${String(error)}`);
-  }
-}
-
 async function runCommand(run: string, recovering: boolean): Promise<number> {
   const dir = jobDir("run", run);
   const start = readJson<StartDoc>(`${dir}/${JOB_FILES.start}`);
@@ -1614,7 +1593,6 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
       state.renewing = true;
       save();
     } else if (verb === VERB.renewed) {
-      reloadTrust();
       poster.holding = false;
       state.renewing = false;
       renewed = work.cli !== null && work.cli.child.exitCode === null;
@@ -1668,7 +1646,8 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
     // file is written only for those.
     const decide = "unsupported" in cli.decide ? null : cli.decide;
     const door = decide === null ? null : decideDoor(start.urls.mcp);
-    const asked = door === null ? null : await hookTools(door.url, door.credential);
+    const asked = door === null ? null
+      : await hookTools(door.url, door.credential, sendWith({}));
     const hook = asked === null ? {} : { hook: { tools: asked.tools, digest: ownDigest() } };
     const hooked = asked !== null && asked.tools.length > 0;
     const skills = [...skillsOf(WORKSPACE, start.agent).values()];
@@ -1830,10 +1809,9 @@ async function postSignins(url: string, lease: LeaseFile,
                            signins: readonly { engine: string; signed_in: boolean }[]):
     Promise<void> {
   try {
-    await fetch(url, {
+    await sendWith({ [RUNNER_HEADER]: lease.tokens.runner_token })(url, {
       method: "POST", body: JSON.stringify({ signins }),
-      headers: { "content-type": "application/json",
-                 [RUNNER_HEADER]: lease.tokens.runner_token } });
+      headers: { "content-type": "application/json" } });
   } catch {
     // a report that did not land is made again at the next start
   }

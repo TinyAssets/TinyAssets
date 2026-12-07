@@ -30,23 +30,39 @@ Research cause 1a: Node's TLS through E2B's re-signing proxy to `egress.tinyasse
 
 ## Built
 
-- The loader trusts E2B's documented bundle; the run's job reloads it at `renewed` (Node's
-  bundled CAs and the file's), the one process that lives across a resume.
-- `Poster`'s `#post` names a send's failure by its code (`failureOf`, `core/send.ts`) in the
-  job's log, once a kind, and nothing of the request.
+- The loader trusts E2B's documented bundle. The runner's own send (`core/send.ts`
+  `sendWith`) reloads it (Node's bundled CAs and the file's) when a call's peer fails to
+  verify, by its `failureOf` code, and sends that call once more: a verify failure comes before
+  any byte of the request is sent, so the retry is the first the door sees. Every call to the
+  doors goes by it: the run's and the sign-in's jobs' posts (`Poster`), their `/signin`
+  reports (`postSignins`, a bare `fetch` before), the sync agent's calls (`SyncClient`), the
+  run's job's decide check (`core/decide.ts` `hookTools`, made again as the job resumes its CLI
+  after a renewal; a bare `fetch` before), and `door-probe`.
+- One place, not two: the reload at `renewed` (review 6220932322) is gone. It reached only the
+  run's job (`told` tells live runs), never the sync agent (its own process, spawned per sync),
+  the sign-in's job, or the decide check the run's job makes again as it resumes its CLI. The
+  send's reload covers each, and also a CA changed with no renewal (a proxy restart).
+- `Poster`'s `#post` and `SyncClient`'s `post` name a send's failure by its code
+  (`failureOf`) in the log, once a kind, and nothing of the request. The sync agent's log goes
+  into its job's as it comes (`syncAgent`), not only at its failure, so a sync that waits on
+  the doors says why while the job's heartbeats keep its lease.
 - The pair check's `door-probe`, first in the `logins` sandbox: one heartbeat by the runner's
   own send, under the loader's trust, to the real event door through a transform setting a
   value that is no token; it passes on 401 `egress_token_unknown` alone (`doors/src/egress.ts`
   `sandboxToken` refuses it at the MAC check, before any object), and `passed.json` records
   its round trip (Q2's bound).
 - Verified here, which the research left open: `setDefaultCACertificates` reaches the global
-  `fetch`. The renewal test's posts verify the second CA with the reload and time out without
-  it.
+  `fetch`. Box tests (`runner.test.ts`, "the egress proxy's CA across a resume") swap the doors'
+  CA and the box's bundle at a renewal: a run's job, a sync agent held across it (its commit's
+  connection closed), and a sign-in each end with every call taken. Without the send's reload
+  each times out.
+- Removing the reload's check of a bundle with no certificate, or letting its error out of
+  `sendWith`, fails `core/send.test.ts` and the box test of a spoiled bundle.
 
 ## Problems, under the fix that removes each
 
-- Trust E2B's documented bundle, named once (the loader), reloaded where a process outlives a
-  resume.
+- Trust E2B's documented bundle, named once (the loader), reloaded in the one send every call
+  to the doors takes.
   - `sandbox/template/ta-runner:78` trusted the legacy CA file envd no longer writes.
   - `runner/test/layout.ts:91` (`EGRESS_CA`) copied that path, threaded through
     `test/harness.ts:251` into `test/box.sh` (`CA_AT`): a hidden link. The harness now reads
@@ -54,8 +70,11 @@ Research cause 1a: Node's TLS through E2B's re-signing proxy to `egress.tinyasse
   - `test/box.sh:45` copied a bundle only `if [ -f ... ]`: a box without one passed silently.
     The box's `/etc` is already an overlay of the host's, so the copy goes; a test that needs a
     CA writes the box's bundle (`Box.trust`).
+  - Two calls to the doors bypassed the runner's send: `postSignins` and decide's `ask`, each
+    a bare `fetch` with its credential header set by hand.
   - Stale comments: `sources/src/run-env.ts:13`, the loader's header.
-- Name every failed send: `core/frames.ts` `#post`'s bare `catch {}` swallowed the TLS code.
+- Name every failed send: `core/frames.ts` `#post`'s and `core/sync.ts` `post`'s bare
+  `catch {}` swallowed the TLS code; the sync agent's stderr was read only at its failure.
 - Probe the real hop at every pair: no check crossed VM, proxy and real door (the `logins` and
   `routes` networks carry no transform, and the route probe's door is a loopback server).
 
@@ -68,8 +87,14 @@ Research cause 1a: Node's TLS through E2B's re-signing proxy to `egress.tinyasse
 - A CLI process that lives across a renewal onto another node keeps the trust it started with.
   A CLI that fails across a renewal is resumed once from its session in a new process (which
   reads the new bundle), but a hooked run's is not. Owed below, research first.
-- `reloadTrust` logs an unreadable bundle and keeps the trust it had, as Node does at a start:
-  its posts then fail by name and the job lapses, rather than its runner dying mid-run.
+- Processes started per call read the bundle at their launch. The decide helper, one per
+  hooked call, sends by `fetch`: its hook program loads only the built-ins its commands use
+  (`guards/template.test.ts`, a measured start cost), and `node:tls` would be another.
+- A bundle with no certificate, or none at all, at the reload keeps the trust the process had,
+  named once in its log, as Node does at a start: its calls then fail by their own code until
+  E2B has written it, and a job lapses rather than its runner dying mid-run.
+- The desktop's sends (`place.send`, and its decide check's `fetch`) do not reload: its
+  runner reaches the doors over its own network, with no re-signing proxy.
 
 ## Owed
 

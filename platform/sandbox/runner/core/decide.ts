@@ -21,6 +21,7 @@ import type { RelayedAnswer } from "../../../contract/src/owner";
 import { COMMAND } from "../protocol";
 
 import type { Layout } from "./layout";
+import type { Send } from "./send";
 
 /** The variable a run's CLI's environment carries its decide credential in. */
 export const DECIDE_ENV = "TA_DECIDE";
@@ -47,16 +48,19 @@ function isDoor(url: string): boolean {
   }
 }
 
-/** The door's answer, or why there is none: its refusal's message, or what failed. */
-async function ask(url: string, credential: string, body: unknown):
+/**
+ * The door's answer, or why there is none: its refusal's message, or what failed. Sent by
+ * `send`: `fetch` in a process started for the call (the helper, which reads the trust at its
+ * launch and loads no more than its commands use), the runner's own in its job, which lives
+ * across a resume (`sendWith`).
+ */
+async function ask(url: string, credential: string, body: unknown, send: Send):
     Promise<{ answer: Answer | null } | { reason: string }> {
   let response: Response;
   try {
-    response = await fetch(url, { method: "POST",
-                                  headers: { "content-type": "application/json",
-                                             [DECIDE_HEADER]: credential },
-                                  body: JSON.stringify(body),
-                                  signal: AbortSignal.timeout(DECIDE_MS) });
+    response = await send(url, {
+      method: "POST", headers: { "content-type": "application/json", [DECIDE_HEADER]: credential },
+      body: JSON.stringify(body), signal: AbortSignal.timeout(DECIDE_MS) });
   } catch (error) {
     return { reason: `the owner's rules could not be checked: ${String(error)}` };
   }
@@ -78,9 +82,9 @@ async function ask(url: string, credential: string, body: unknown):
  * The patterns of the CLI's tool names its hook matches for the owner's rules, and the
  * policy generation they are of: the door's check.
  */
-export async function hookTools(url: string, credential: string):
+export async function hookTools(url: string, credential: string, send: Send = fetch):
     Promise<{ tools: string[]; generation: number }> {
-  const asked = await ask(url, credential, { check: true });
+  const asked = await ask(url, credential, { check: true }, send);
   const tools = "answer" in asked ? asked.answer?.tools : null;
   const generation = "answer" in asked ? asked.answer?.generation : null;
   if (!Array.isArray(tools) || !tools.every((tool) => typeof tool === "string")
@@ -150,7 +154,7 @@ export async function decideCommand(args: readonly string[],
     return refuse("the owner's rules could not be checked: the hook's call is unreadable");
   }
   const asked = await ask(door, credential!,
-                          { tool_name: call.tool_name, tool_input: call.tool_input });
+                          { tool_name: call.tool_name, tool_input: call.tool_input }, fetch);
   if ("reason" in asked) {
     return refuse(asked.reason);
   }

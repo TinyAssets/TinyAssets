@@ -840,12 +840,14 @@ export class Doors {
   }
 
   /**
-   * Its HTTPS answered with `tls`'s certificate from now, every open connection closed, as a
-   * sandbox's resume onto another node meets another proxy CA on new connections.
+   * Its HTTPS answered with `tls`'s certificate from now, every open connection closed (a held
+   * commit's among them, never answered), as a sandbox's resume onto another node meets
+   * another proxy CA on new connections.
    */
   secure(tls: Tls): void {
     const server = this.#server as TlsServer;
     server.setSecureContext(tls);
+    this.#heldCommit = null;
     server.closeAllConnections();
   }
 

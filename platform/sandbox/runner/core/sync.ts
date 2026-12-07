@@ -66,7 +66,7 @@ import { heldSecret } from "./guards";
 import type { Layout } from "./layout";
 import { readJson, storeDir, withStore } from "./session";
 import type { Outbox } from "./frames";
-import type { Send } from "./send";
+import { failureOf, type Send } from "./send";
 import { type SYNC_DOORS, type SyncDoor } from "../../../contract/src/egress";
 import type { RelayedAnswer } from "../../../contract/src/owner";
 import { CLIENT_READ_ONLY, WORKSPACE } from "../../../contract/src/paths";
@@ -288,9 +288,12 @@ type SyncAnswer<D extends SyncDoor> = RelayedAnswer<(typeof SYNC_DOORS)[D]>;
  * report is never held longer than one). A lost lease (`401`, or the code `sync_fenced`) is
  * `SyncFenced`; any other refusal is `SyncRefused`, with the object's whole message, for the
  * caller to report as that call's own (a full storage's used and total among it, a path
- * gone's `404`).
+ * gone's `404`). A call that could not be sent is named in the log by its code, once a kind,
+ * as the job's posts are (`Poster`): never its URL or anything of the request.
  */
 export class SyncClient {
+  readonly #failures = new Set<string>();
+
   constructor(readonly origin: string, readonly send: Send, readonly firstMs: number,
               readonly ceilingMs: number) {}
 
@@ -301,7 +304,12 @@ export class SyncClient {
         response = await this.send(`${this.origin}/sync/${door}`, {
           method: "POST", body: JSON.stringify(body),
           headers: { "content-type": "application/json" } });
-      } catch {
+      } catch (error) {
+        const failure = failureOf(error);
+        if (!this.#failures.has(failure)) {
+          this.#failures.add(failure);
+          console.error(`a call to the sync door failed: ${failure}; asked again until answered`);
+        }
         await new Promise((resolve) => setTimeout(resolve, wait));
         continue;
       }

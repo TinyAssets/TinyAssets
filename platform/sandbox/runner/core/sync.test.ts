@@ -154,6 +154,37 @@ const FULL = "storage_full: your storage is full: 24.5 GB of 25.0 GB used, and t
   "2.0 GB more (500 MB free). Free some space (delete files you no longer need) or upgrade " +
   "to paid for 250 GB. {}";
 
+describe("the sync client's calls", () => {
+  it("are asked again until answered, why one was not sent named in the log once a kind, and " +
+     "nothing of the request", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const failed = (code: string) => new TypeError("fetch failed", {
+      cause: Object.assign(new Error(`${code} at https://egress.test/sync/commit`), { code }) });
+    const answers: (Error | Response)[] = [
+      failed("UND_ERR_SOCKET"), failed("ECONNREFUSED"), failed("UND_ERR_SOCKET"),
+      new Response(JSON.stringify({ outcomes: [] }), { status: 200 })];
+    const client = new SyncClient("https://egress.test", async () => {
+      const next = answers.shift()!;
+      if (next instanceof Error) {
+        throw next;
+      }
+      return next;
+    }, 1, 2);
+    try {
+      expect(await client.post("commit", { ops: [] })).toEqual({ outcomes: [] });
+      const lines = logged.mock.calls.map((call) => String(call[0]));
+      expect(lines).toHaveLength(2);
+      expect(lines[0]).toContain("UND_ERR_SOCKET");
+      expect(lines[1]).toContain("ECONNREFUSED");
+      for (const line of lines) {
+        expect(line).not.toContain("egress.test");
+      }
+    } finally {
+      logged.mockRestore();
+    }
+  });
+});
+
 describe("a refusal of one file", () => {
   it("at an upload's begin (the storage full) is that file's, the sync going on", async () => {
     const { place: p, local } = place();

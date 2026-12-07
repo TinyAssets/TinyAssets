@@ -79,7 +79,7 @@ fi
 # E2B's documented trust store (docs.e2b.dev/network/internet-access, "TLS certificates"):
 # envd rewrites it before a start or resume answers, at every one; its other CA files come
 # later or go (envd deletes its legacy CA file since 2026-10-23). A process living across
-# a resume reads it again then (the runner's `renewed`).
+# a resume reads it again when the new node's CA fails a call (the runner's `sendWith`).
 export NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt
 export TA_RUNNER_DIGEST="$want"
 exec "$NODE" "$file" "$@"

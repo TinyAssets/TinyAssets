@@ -44,7 +44,7 @@ const SDK_RELEASE = "2.62.0";
  * copies' hashes take each staged file's mode: git's, 0644 (`image.ts` stages so). A new
  * recipe is a new image: a paid build, then the pin PR.
  */
-const RECIPE = "696a4be9d7dbaed66a88c200734824324336f6d22f62c7ccfb3e9ddb7ac63855";
+const RECIPE = "90c59a8b9dc140c2a7d2384219dbe5623053585b6180a6e77a3171a221a818f7";
 
 /**
  * E2B's SDK as far as the image's steps reach it (`Template`, `Template.to_json`), written

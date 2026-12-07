@@ -127,7 +127,9 @@ describe("a job's posts", () => {
       await vi.advanceTimersByTimeAsync(HEARTBEAT_MS / 4);  // past its retry's wait
       await ticked;
     }
-    const logged = vi.mocked(console.error).mock.calls.map((call) => String(call[0]));
+    // The send's own reload of the trust names its line apart (`send.ts`).
+    const logged = vi.mocked(console.error).mock.calls.map((call) => String(call[0]))
+      .filter((line) => line.startsWith("a post to the event door failed"));
     expect(logged).toHaveLength(2);
     expect(logged[0]).toContain("UNABLE_TO_VERIFY_LEAF_SIGNATURE");
     expect(logged[1]).toContain("ECONNREFUSED");

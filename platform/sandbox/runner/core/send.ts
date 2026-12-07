@@ -7,19 +7,85 @@
  * names no place's header, and a place's calls all carry what that place's doors admit.
  */
 
-/** One call as the core makes it: a method, a JSON body and its own headers. */
+import { readFileSync } from "node:fs";
+import { getCACertificates, setDefaultCACertificates } from "node:tls";
+
+/** One call as the core makes it: a method, a JSON body, its own headers, and its deadline. */
 export interface SendInit {
   readonly method: "POST";
   readonly body: string;
   readonly headers: Readonly<Record<string, string>>;
+  readonly signal?: AbortSignal;
 }
 
 /** A call sent with the place's credential put on, answered as `fetch` answers. */
 export type Send = (url: string, init: SendInit) => Promise<Response>;
 
-/** Calls by the runtime's own `fetch`, each with `headers` (a credential) put on. */
+/**
+ * A TLS verify failure's codes, by `failureOf`: the peer's chain ends at no CA this process
+ * trusts, or at one whose name it trusts but whose key signed none of it (a proxy CA another
+ * node made under the same name).
+ */
+const UNTRUSTED: ReadonlySet<string> = new Set([
+  "UNABLE_TO_VERIFY_LEAF_SIGNATURE", "UNABLE_TO_GET_ISSUER_CERT",
+  "UNABLE_TO_GET_ISSUER_CERT_LOCALLY", "SELF_SIGNED_CERT_IN_CHAIN",
+  "DEPTH_ZERO_SELF_SIGNED_CERT", "CERT_UNTRUSTED", "CERT_SIGNATURE_FAILURE"]);
+
+/**
+ * Calls by the runtime's own `fetch`, each with `headers` (a credential) put on. One its peer's
+ * certificate failed to verify reloads this process's trust (`reloadTrust`) and is sent once
+ * more: a verify failure comes before any byte of the request is sent, so the retry is the
+ * first the door sees. It is the one place a process living across a resume meets the new
+ * node's proxy CA (E2B rewrites the bundle at each resume; Node read it only at launch), so
+ * every such process's call to the doors is sent by it: the run's and the sign-in's jobs'
+ * posts and their sign-in reports, the sync agent's, and the decide door's check, which a
+ * run's job makes again as it resumes its CLI.
+ */
 export function sendWith(headers: Readonly<Record<string, string>>): Send {
-  return (url, init) => fetch(url, { ...init, headers: { ...init.headers, ...headers } });
+  const send: Send = (url, init) =>
+    fetch(url, { ...init, headers: { ...init.headers, ...headers } });
+  return async (url, init) => {
+    try {
+      return await send(url, init);
+    } catch (error) {
+      if (!UNTRUSTED.has(failureOf(error))) {
+        throw error;
+      }
+      reloadTrust();
+      return await send(url, init);
+    }
+  };
+}
+
+/** The reasons a reload failed already named in the process's log. */
+const unreloaded = new Set<string>();
+
+/**
+ * This process's default trust made again: Node's bundled CAs and those in the file
+ * `NODE_EXTRA_CA_CERTS` names (the loader's: the bundle E2B rewrites at each start and
+ * resume). A bundle that cannot be read, or holds no certificate, keeps the trust as it was,
+ * named in the log once a reason, never thrown: the call's own failure is the send's.
+ */
+function reloadTrust(): void {
+  const bundle = process.env["NODE_EXTRA_CA_CERTS"] ?? "";
+  try {
+    if (bundle === "") {
+      throw new Error("NODE_EXTRA_CA_CERTS names none");
+    }
+    const pems = readFileSync(bundle, "utf8")
+      .match(/-----BEGIN CERTIFICATE-----[^-]+-----END CERTIFICATE-----/g) ?? [];
+    if (pems.length === 0) {
+      throw new Error("it holds no certificate");
+    }
+    setDefaultCACertificates([...getCACertificates("bundled"), ...pems]);
+  } catch (error) {
+    const line = `the trust bundle ${bundle} was not read again, the old trust kept: ` +
+      String(error);
+    if (!unreloaded.has(line)) {
+      unreloaded.add(line);
+      console.error(line);
+    }
+  }
 }
 
 /**
