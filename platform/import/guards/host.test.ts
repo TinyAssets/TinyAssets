@@ -441,7 +441,8 @@ describe("the egress check", () => {
 
   it("refuses census's check on a .node-version that is no exact version, as window.sh does",
      () => {
-    for (const version of ["22\n", "lts/*\n", " 22.23.5\n", "22.23.5\r\n", null]) {
+    for (const version of ["22\n", "lts/*\n", " 22.23.5\n", "22.23.5\r\n", "22.23.5\u0000\n",
+                           null]) {
       const dir = mkdtempSync(join(tmpdir(), "ta-node-version-"));
       temps.push(dir);
       const file = join(dir, ".node-version");

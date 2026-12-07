@@ -66,7 +66,8 @@ Read at `origin/main` `4e6d1ac7a`:
 - **`import/object.ts`, the owner's object in the job's memory.** A `node:sqlite` database
   behind `OwnerStorage` (rows by column, a blob as an `ArrayBuffer` as the runtime answers
   it, `transactionSync` nested by savepoints), the owner's `MIGRATIONS` applied by the
-  contract's `migrate`, and `Files`, `Bodies` and `Collections` over it at the tier's
+  contract's `migrate` (`import/sqlite.ts` since `untangle/census-index-check`, below), and
+  `Files`, `Bodies` and `Collections` over it at the tier's
   storage. Its chunk store refuses every call: these writes record chunks as rows and never
   reach one. `row`, `dir` and `file` write as the import doors do (`row` as `importRows`
   through `Bodies.placing`: a placed body begun, its chunks reported stored where the window
@@ -81,13 +82,14 @@ Read at `origin/main` `4e6d1ac7a`:
   census loudly rather than pass the owner.
 - **Migrated once a process.** The 43 migrations take about a second in Node (their table
   rebuilds), so the database is migrated once and each object runs in a transaction of its
-  own that `close` rolls back. One object at a time; a second is refused loudly. A small
-  write takes about 0.35 ms, so an owner at the ceiling (about 500,000 small files) takes
-  about three minutes; the old stack's owners are small (`import_research.md` §1).
+  own that is rolled back after (`sqlite.ts` `inMemory`). One object at a time; a second is
+  refused loudly. A small write takes about 0.35 ms, so an owner at the ceiling (about
+  500,000 small files) takes about three minutes; the old stack's owners are small
+  (`import_research.md` §1).
 - **Memory.** The object is in memory, as the real one is on its disk: up to about
   `INDEX_BYTES` (512 MiB) of index, plus the rows the object keeps (bounded by its own
   `maxRowsCharge`, 256 MiB, and their history's), plus SQLite's own pages and the open
-  transaction's journal, for the one owner measured at a time; it is given back at `close`.
+  transaction's journal, for the one owner measured at a time; it is given back once measured.
   The import host needs that much free beside the job: about 1 GiB for an owner at the
   ceilings, far less for the old stack's.
 - **Written as it is built.** `buildTree` takes the object and writes the rows, then each
@@ -215,6 +217,68 @@ bundle carries. `census.test.ts` sets Alice's tier to her `stored`, and she fits
 under, her object refuses her (`over_storage`, `index_writes` short of all), which the
 importer's sum fails, being under the object's by her rows' history.
 
+## The census's writes held to the doors' (`untangle/census-index-check`, 2026-12-07)
+
+Read at `origin/main` `a64d97bcf`. The owed line names two places for the check; what each
+needs, and what it costs:
+
+- **The window's verify.** `importCheck`'s `state` part answers the object's `used_bytes`
+  (`usage.stored`) and no index figure; `import/window.ts` `verify` holds the check's pages to
+  the bundle through `check.ts` `differences`, and the bundle (`bundle.json` `counts`) carries
+  `Store`'s counts, not the bundle step's `Written`. So it needs a field in the contract's
+  `CheckState`, one in `BundleIndex.counts` and a comparison in `differences`. It runs only in
+  a rehearsal or the window. And it has a special case: an upload left open is charged to the
+  index and the stored bytes (probed on the census's object: a 5 MB upload begun took the
+  index from 480 to 1,722 bytes and stored from 0 to 5,000,000), and a delivery killed inside
+  `Bodies.placing` between its begin and the row's write (which adopts it) leaves one, which a
+  retry does not resume (it begins again; only `importFileBegin` resumes, by `openUploads`).
+  Verify cannot
+  see one today (`chunksPage` lists the contents' chunks alone), and it lapses only after
+  `INTENT_TTL_S` (a day). Held exactly, the index would refuse a clean window after such a
+  kill; held net of open uploads, verify would restate their charge.
+- **The doors' import test after its import.** Two tests import through the real doors.
+  `doors/test/import.test.ts` (the consumer's) takes the bundle the importer built in Node
+  (`import-setup.ts`, about 1.3 s, paid already), but its `OWNER` is a gate Worker's, so
+  `runInDurableObject` does not reach the object, and no door answers a pending owner's
+  index: `fileUsage` is refused (`owner_unadmitted`), and admitting it awaits the starter's
+  seed first. Only a new `CheckState` field would carry it there, read by a test alone.
+  `owner/test/import.test.ts` (the import doors' own) runs on the real object in workerd,
+  where `runInDurableObject` reads its counters; it cannot open `node:sqlite`, which
+  `object.ts` opens at its top. Handing it the census's figure from Node means a global setup
+  in the owner's workerd project, about 1.3 s on every owner shard and recorder run, for one
+  test.
+- **What the census's writes need.** `OwnerObject`'s writes (`row`, `dir`, `file`,
+  `written`) need only an `OwnerStorage`; `node:sqlite`, the migrations and the one-at-a-time
+  transaction are where that storage comes from, a second reason to change in the same file.
+  The cutover layer lets what the manifest deletes import itself (`ci/kit/imports.ts`), so
+  the doors' test (deleted) may import the importer (deleted).
+
+The choice: **the import doors' test, the census's writes run there on a fresh object of
+their own.** `object.ts` keeps the writes over any `OwnerStorage`; `node:sqlite`'s storage,
+migrated once a process, one at a time, moves to `import/sqlite.ts`, which `measure` opens and
+closes. `owner/test/import.test.ts` writes one tree (a row with a small body and one past
+`PLACE_BYTES`, nested folders, inline files, a chunked file) through the doors into one
+pending object, and the same tree through `OwnerObject` over a second pending object's own
+storage, and holds the first's counters (`file_space`, as `Files.usage` reads them) to the
+second's `written()`: its `index_bytes` and its `stored`. It fails in CI, on any PR touching
+either side; it costs the window nothing and CI one test, with no field, no setup and no
+tolerance. Rejected: the window's verify (above: later, three fields, and the open-upload
+case), a `CheckState` field for the consumer's test (a product field a test alone reads), and
+the owner's global setup (its cost on every owner run). What it does not hold: the consumer's
+own walk of a bundle into the doors (`doors/src/import`), which the consumer's test holds to
+the bundle through `differences`, and `buildTree`'s walk of a backup into the census's writes,
+which `index-ceiling.test.ts` and `census.test.ts` hold.
+
+As built: `import/sqlite.ts` `inMemory(use)` hands `use` the migrated database's storage in a
+transaction of its own and rolls it back after, one at a time; `OwnerObject` takes its
+`store` and has no `close`; `measure` runs the object in `inMemory`. The test's doors side
+also imports the policy row and the notice, which the census does not write, so it holds that
+they charge nothing in the files plane. Mutations, each reverted: the doors writing an inline
+file as writer `owner:imported` (index 8,871 against the census's 8,822), `object.ts` making a
+folder so (8,822 against 8,896), and `object.ts` writing an inline file a byte short (stored
+4,196,504 against 4,196,502) each fail it. `object.ts` not releasing a placed body's upload
+after the row's write fails nothing: the write's adoption has taken the upload by then.
+
 ## Not done, and why
 
 - **The starter's seed** is not written into the census's object: it is the object's own
@@ -227,12 +291,14 @@ importer's sum fails, being under the object's by her rows' history.
 
 ## Owed
 
-- [ ] The census's figure held to the real object's: `object.ts` writes the tree as
+- [x] The census's figure held to the real object's: `object.ts` writes the tree as
   `owner/src/import.ts`'s doors do, and nothing yet compares the two. The window's verify
   (`importCheck`'s state part answering the object's `manifest_bytes`, `import/window.ts`
   holding it to the census's `index_bytes`), or the doors' import test after its import,
   so a change to the doors' writes that the census does not follow fails
-  (`untangle/census-index-check`).
+  (`untangle/census-index-check`). Done in the doors' import test, as "The census's writes
+  held to the doors'" above says: the window's verify would refuse a clean window after a
+  killed placement.
 - [x] The census's `stored` from the object too, the rows written through the object's
   `Collections` (a body past `PLACE_BYTES` placed), so `Store`'s counters and `fitOf`'s sum
   go: today `fitOf` counts chunk, inline and body bytes by its own rule, which the bundle
