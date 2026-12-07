@@ -98,12 +98,16 @@ Research cause 1a: Node's TLS through E2B's re-signing proxy to `egress.tinyasse
 
 ## Owed
 
-- [x] live: `sandbox-template.yml` `build` of this tree's image (run 47825964697, main
-  4b32a89f0) passed every standing check, `door-probe` among them (401 `egress_token_unknown`
-  through E2B's proxy in 353 ms), and its pin PR (`wrangler.jsonc` `E2B_TEMPLATE`,
-  `passed.json`, `template-pin.md`) carries the tag. The pair check on the old pin was not run
-  first: the build ran straight away, so cause 1a's confirming read is the stage canary's full
-  run after the pin deploys, which `template-pin.md` owes.
+- [x] live: the next pair check on the current pin (the old loader) fails `door-probe` with a
+  TLS code, the confirming read of run-lost's cause 1a; then `sandbox-template.yml` `build`
+  of this tree's image passes every standing check, `door-probe` among them, and its pin PR
+  (`wrangler.jsonc` `E2B_TEMPLATE`, `passed.json`) lands. Until then an apply refuses, as for
+  any image change (`deploy.ts` `pinnedTree`).
+  - Done 2026-12-07: the build (run 47825964697, main 4b32a89f0) passed every standing check,
+    `door-probe` among them (401 `egress_token_unknown` through E2B's proxy in 353 ms), and
+    the pin PR carries the tag. The old-pin pair read was not run (the build went straight
+    away), so cause 1a's confirming read is the stage canary's full run after the pin deploys,
+    which `template-pin.md` owes.
 - [ ] untangle/runner-first-post: research Q2, `launch` answers the job's first post, its bound
   from `passed.json`'s `door` round trip; a runner protocol bump in two deploys.
 - [ ] untangle/engine-trust-resume: research, then build, how an engine's CLI that lives
