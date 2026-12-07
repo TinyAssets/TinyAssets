@@ -190,6 +190,12 @@ deployment "up to a few seconds" to propagate, and no read says when it has.
   `IGNORED_OVERRIDE`, which `canary.ts` `smoked` throws and the kit's smoke reads: `canary.ts`
   imports `deploy.ts` and reads one of its exports as it loads, so `deploy.ts` cannot import
   `canary.ts`, and both already read `facts.ts`.
+- **An answer naming no version is not an ignored override** (review 6226980122). The doors
+  name their version on every answer (`doors/src/index.ts` wraps `serve` in `versioned`), so
+  an answer with no `x-tinyassets-version` is none of the doors' code: the version threw and
+  Cloudflare answered with its own error page. Before, the canary counted it as exit 16, which
+  the retry would have held and smoked again. It is now `facts.ts` `UNVERSIONED` (exit 17), and
+  the run stops at once. Only an answer naming another version is `IGNORED_OVERRIDE`.
 - **Lines.** The canary prints its own `FAILED (exit 16)` line (the job's output); the kit then
   reports "the doors' smoke of <id> at <share>% failed (exit 16): Cloudflare ignored its
   override, so it is held <soak_s> s and smoked again", then the second smoke's pass or the
@@ -200,6 +206,7 @@ deployment "up to a few seconds" to propagate, and no read says when it has.
 
 - A doors smoke at a share below 100 that ends exit 16 is held `soak_s` and smoked again, up to
   `smoke_retries` times, before it stops the run; every other exit stops at once, as before.
+- A smoke's doors answer naming no version fails as exit 17, not 16.
 - The doors' plan line gains the retry clause.
 
 ### Owed

@@ -182,10 +182,18 @@ export function stagesOf(stages: { readonly shares?: unknown; readonly soak_s?: 
 
 /**
  * The canary's exit when Cloudflare ignored its smoke's version override (`canary.ts`
- * `smoked`): an answer from a location the deployment had not reached yet, which the deploy
- * kit holds and smokes again (`STAGES.smokeRetries`), never a pass.
+ * `smoked`): an answer naming another version, from a location the deployment had not reached
+ * yet, which the deploy kit holds and smokes again (`STAGES.smokeRetries`), never a pass.
  */
 export const IGNORED_OVERRIDE = 16;
+
+/**
+ * The canary's exit when a smoke's doors answer names no version (`canary.ts` `smoked`): the
+ * doors name their version on every answer they make (`doors/src/index.ts`, `versioned`), so
+ * it is no answer of the doors' code (the version threw, and Cloudflare answered with its own
+ * error page). The deploy kit stops at once.
+ */
+export const UNVERSIONED = 17;
 
 /** The deploy's stages (`stagesOf`). */
 export const STAGES = stagesOf(platform.stages);

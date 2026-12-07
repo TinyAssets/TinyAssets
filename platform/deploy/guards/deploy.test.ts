@@ -93,11 +93,13 @@ const TREE = vi.hoisted(() => ({
     const { default: real } = await actual() as { default: { zone: string } };
     return { default: { ...real, host: host ?? real.zone } };
   },
-  /** platform.json with the forward list `changes`. */
-  platform: (changes: readonly unknown[] = []) => async (actual: () => Promise<unknown>) => {
-    const { default: real } = await actual() as { default: { forward: object } };
-    return { default: { ...real, forward: { ...real.forward, changes } } };
-  },
+  /** platform.json with the forward list `changes`, and `stages` when given. */
+  platform: ({ changes = [], stages }: { changes?: readonly unknown[]; stages?: object } = {}) =>
+    async (actual: () => Promise<unknown>) => {
+      const { default: real } = await actual() as { default: { forward: object; stages: object } };
+      return { default: { ...real, forward: { ...real.forward, changes },
+                          stages: stages ?? real.stages } };
+    },
 }));
 vi.mock("../../contract/identity.json", TREE.identity());
 vi.mock("../platform.json", TREE.platform());
@@ -953,11 +955,15 @@ function world(options: WorldOptions = {}) {
 /** The kit's two entries a run goes through: this file's, or one loaded over other data. */
 type Kit = Pick<typeof import("../deploy"), "perform" | "parse">;
 
-/** The kit loaded afresh over the doors' host `host` and the forward list `changes` (`TREE`). */
-async function kitOver(over: { host?: string; changes?: readonly unknown[] }): Promise<Kit> {
+/**
+ * The kit loaded afresh over the doors' host `host`, the forward list `changes` and the stages
+ * `stages` (`TREE`).
+ */
+async function kitOver(over: { host?: string; changes?: readonly unknown[]; stages?: object }):
+    Promise<Kit> {
   vi.resetModules();
   vi.doMock("../../contract/identity.json", TREE.identity(over.host));
-  vi.doMock("../platform.json", TREE.platform(over.changes));
+  vi.doMock("../platform.json", TREE.platform(over));
   const kit = await import("../deploy");
   vi.resetModules();
   return kit;
@@ -3440,37 +3446,45 @@ describe("the rollout record and mode rollback", () => {
     });
 
     it("holds and smokes the doors' 0% again, whole, while Cloudflare ignored the override " +
-       "(exit 16), up to smoke_retries times; an ignored override past them stops the run",
-       async () => {
+       "(exit 16), up to smoke_retries times; past them, or on an answer naming no version " +
+       "(exit 17), the run stops at once", async () => {
       const again = { ...RUN, GITHUB_RUN_ID: "7002" };
       const ours = MADE_ID(WORKERS.length + DOORS_AT + 1);
       const theirs = MADE_ID(DOORS_AT + 1);
-      const smoked = (w: ReturnType<typeof world>) =>
-        w.events.filter((event) => /^(sleep|node canary.ts --smoke)/.test(event));
-      const each = [`sleep ${STAGES.soakMs}`, `node canary.ts --smoke ${ours}`];
-      const ignored = Array<number>(STAGES.smokeRetries).fill(16);
-      const retried = `the doors' smoke of ${ours} at 0% failed (exit 16): Cloudflare ignored ` +
-        `its override, so it is held ${STAGES.soakMs / 1000} s and smoked again`;
-      const passing = world({ held: true, smokes: [...ignored, 0] });
-      await runMode(passing, "routes", ["--yes"], RUN);
-      waited(passing);
-      passing.events.splice(0);
-      const work = await runMode(passing, "dark", ["--yes"], again);
-      expect(smoked(passing)).toEqual(Array(STAGES.smokeRetries + 1).fill(each).flat());
-      expect(STAGES.smokeRetries).toBeGreaterThan(0);
-      expect(work.plan.filter((line) => line.startsWith(`the doors' smoke of ${ours}`)))
-        .toEqual([...Array<string>(STAGES.smokeRetries).fill(retried),
-                  `the doors' smoke of ${ours} at 0% passed`]);
-      expect(serving(passing)[DOORS]).toBe(`${ours}@100`);
-      const stopped = world({ held: true, smokes: [...ignored, 16, 0] });
-      await runMode(stopped, "routes", ["--yes"], RUN);
-      waited(stopped);
-      stopped.events.splice(0);
-      await expect(runMode(stopped, "dark", ["--yes"], again)).rejects.toThrow(
-        `the doors' smoke of ${ours} at 0% failed (exit 16): the run stops here (--mode ` +
-        "rollback --record 7002 takes it back)");
-      expect(smoked(stopped)).toEqual(Array(STAGES.smokeRetries + 1).fill(each).flat());
-      expect(serving(stopped)[DOORS]).toBe(`${ours}@0,${theirs}@100`);
+      const soakMs = 5000;
+      const kit = (retries: number) => kitOver({ stages: {
+        shares: [0, 100], soak_s: soakMs / 1000, smoke_retries: retries } });
+      const [once, never] = [await kit(1), await kit(0)];
+      /** The world, its doors routed, and its dark run with its smokes' `exits`, by `over`. */
+      const deploying = async (over: Kit, exits: number[]) => {
+        const w = world({ held: true, smokes: exits });
+        await runMode(w, "routes", ["--yes"], RUN, over);
+        waited(w);
+        w.events.splice(0);
+        return { w, run: runMode(w, "dark", ["--yes"], again, over) };
+      };
+      const smoked = (w: ReturnType<typeof world>, times: number) => {
+        expect(w.events.filter((event) => /^(sleep|node canary.ts --smoke)/.test(event)))
+          .toEqual(Array(times).fill([`sleep ${soakMs}`, `node canary.ts --smoke ${ours}`]).flat());
+      };
+      const stops = async (over: Kit, exits: number[], exit: number, times: number) => {
+        const { w, run } = await deploying(over, exits);
+        await expect(run).rejects.toThrow(`the doors' smoke of ${ours} at 0% failed (exit ${
+          exit}): the run stops here (--mode rollback --record 7002 takes it back)`);
+        smoked(w, times);
+        expect(serving(w)[DOORS]).toBe(`${ours}@0,${theirs}@100`);
+      };
+      const passing = await deploying(once, [16, 0]);
+      const work = await passing.run;
+      smoked(passing.w, 2);
+      expect(work.plan.filter((line) => line.startsWith(`the doors' smoke of ${ours}`))).toEqual([
+        `the doors' smoke of ${ours} at 0% failed (exit 16): Cloudflare ignored its override, ` +
+        `so it is held ${soakMs / 1000} s and smoked again`,
+        `the doors' smoke of ${ours} at 0% passed`]);
+      expect(serving(passing.w)[DOORS]).toBe(`${ours}@100`);
+      await stops(once, [16, 16, 0], 16, 2);
+      await stops(never, [16, 0], 16, 1);
+      await stops(once, [17, 0], 17, 1);
     });
 
     it("lets a rollback end a 0% split that a migration would stop at 100%", async () => {
