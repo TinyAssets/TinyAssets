@@ -16,7 +16,9 @@
  * **Banned names** (`<workspace>/guards/rules.ts`, `ImportRules`). A workspace names what no
  * source of its own may use (an identifier, a private name or any string, template parts
  * included), anywhere or outside one file, or a runtime's global alone (`global`: an
- * object's own member of its name is not it); absolute specifiers, dynamic `import()`,
+ * object's own member of its name is not it). An import's or re-export's module, where it is
+ * one of Node's own, is held in both its spellings (`https` and `node:https`). Absolute
+ * specifiers, dynamic `import()`,
  * `require` and type imports by path are refused. The rules hold over the import closure: each
  * module a source reaches by a relative specifier, however deep, is checked as the
  * workspace's own source is, a module outside every Worker's `src/` on the way read from disk.
@@ -28,6 +30,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { isBuiltin } from "node:module";
 import { join, posix } from "node:path";
 
 import ts from "typescript";
@@ -188,6 +191,19 @@ export function owns(rules: ImportRules, path: string): boolean {
     : posix.dirname(path) === rules.job && !/\.config(?:\.[cm]?[jt]s)?$/.test(path);
 }
 
+/**
+ * The texts a banned name is matched against in `node`: its own, and where an import or
+ * re-export names one of Node's own modules by it, both that module's spellings, as Node loads
+ * `https` and `node:https` as one module (`node:sqlite` has no bare one; `./net` is no module
+ * of Node's).
+ */
+function spellings(node: ts.Node, text: string): string[] {
+  const parent = node.parent;
+  const bare = text.startsWith("node:") ? text.slice("node:".length) : text;
+  return (ts.isImportDeclaration(parent) || ts.isExportDeclaration(parent))
+      && parent.moduleSpecifier === node && isBuiltin(bare) ? [bare, `node:${bare}`] : [text];
+}
+
 /** A specifier that names a place, not a package: an absolute path or a URL. */
 const ABSOLUTE = /^(?:\/|file:|[a-z][a-z0-9+.-]*:\/\/)/i;
 
@@ -206,8 +222,10 @@ export function isolationProblems(rules: ImportRules, path: string, source: stri
     if (!typed && (ts.isIdentifier(node) || ts.isPrivateIdentifier(node)
         || ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node)
         || ts.isTemplateTail(node))) {
+      const texts = spellings(node, node.text);
       for (const name of rules.banned) {
-        const match = name.pattern.exec(node.text);
+        const match = texts.map((text) => name.pattern.exec(text))
+          .find((each) => each !== null) ?? null;
         if (match !== null && !(name.homes ?? []).includes(path)
             && !(name.global === true && memberName(node, own))) {
           report(node, name.says.replace("%s", match[0]));
