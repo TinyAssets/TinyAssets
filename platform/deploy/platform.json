@@ -51,6 +51,10 @@
       {
         "workers": ["sandbox"],
         "why": "the owner hands each start's credential as vendor_login, not vendor_login_in_sandbox (untangle-2026-11/place-shapes.md): a sandbox Worker from before would skip the sign-in check and hand its runner a word its records do not hold"
+      },
+      {
+        "workers": ["sandbox"],
+        "why": "the image moves to tinyassets-sandbox:s17d0baa06d4a3de1 (the loader trusts the system CA bundle, untangle-2026-11/runner-trust.md): a sandbox created from it reaches the doors only with this runner's send path, and a sandbox Worker from before would resume it with its older runner"
       }
     ]
   },
