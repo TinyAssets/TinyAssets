@@ -224,7 +224,7 @@ export interface LauncherNeeds extends Pick<DoorUnits, "door" | "sync">,
   };
   readonly relay: Pick<Relay, "settled">;
   readonly signins: Pick<Signins, "end" | "holds" | "list">;
-  readonly starter: Pick<Starter, "seeded" | "version">;
+  readonly starter: Pick<Starter, "seeded">;
   /** The owner's devices' links: the places they are, and the commands down them. */
   readonly link: Pick<DeviceLink, "command" | "places">;
 }

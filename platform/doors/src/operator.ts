@@ -160,7 +160,8 @@ const OPS: Readonly<Record<OperatorOp, Op>> = Object.freeze({
   },
   "canary.key": canaryKey,
   "canary.revoke": canaryRevoke,
-  // The object's move of a canary owner's waiting run onto its key (`probeRunMove`).
+  // The object's move onto its key of a canary owner's run that waits for that key's offer
+  // alone (`probeRunMove`).
   "canary.move": async (env, owner, { run_id }) => {
     const { binding, stub } = await canaryOwner(env, owner);
     return stub.probeRunMove(binding, { run_id: run_id as string });

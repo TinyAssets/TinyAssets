@@ -49,7 +49,8 @@
  *   kept, so the canary owner's other runs never use it (`canary-key-choice.md`). It runs once
  *   a day: its record (`FULL_RUN`, in the owner's workspace) says when it last ran and how it
  *   ended, and every run in between carries that ending, so a failed day stays red until a
- *   full run passes. `--full` runs it now.
+ *   full run passes. `--full` runs it now: the kit passes it after every mode (`deploy.ts`
+ *   `canary`), so a deploy proves its own code's full run, never a held day's red.
  *
  * `--side` holds the side asked for (exit 8 if the other serves). `--clock` (the workflow's own
  * schedule, the watchdog) checks that the clock dispatched a run in the last 30 minutes.
@@ -201,10 +202,10 @@ const FULL_RUN_EVERY_MS = 24 * 3600_000;
 /**
  * The full run's turn, and how many times its run is waited on, each `converse` held for the
  * contract's longest wait (`RUN_WAIT_MS`): 10 minutes in all, a cold sandbox's start and one
- * short model turn with room to spare.
+ * short model turn with room to spare, and the one wait whose answer its move made stale.
  */
 const FULL_RUN_MESSAGE = "This is the TinyAssets canary. Answer with the one word: ok";
-const FULL_RUN_WAITS = 10 * 60_000 / RUN_WAIT_MS;
+export const FULL_RUN_WAITS = 10 * 60_000 / RUN_WAIT_MS;
 /** How long the clock may go without dispatching a run: three of its ticks. */
 export const CLOCK_MS = 30 * 60_000;
 
@@ -673,6 +674,9 @@ async function fullRun(world: Keyed, forced: boolean): Promise<string> {
         refused = (error as Error).message;
         break;
       }
+      // The run is asked again after its move, on a wait not counted: what it answered before
+      // the move is never the line, even when the offer came on the last wait.
+      wait -= 1;
     } else if (!["waiting", "queued", "running"].includes(String(run["state"]))) {
       break;
     }

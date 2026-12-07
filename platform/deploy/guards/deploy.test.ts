@@ -1486,7 +1486,7 @@ describe("a dark run", () => {
       `cf POST /accounts/${ACCOUNT}/r2/buckets`, `cf POST /accounts/${ACCOUNT}/queues`,
       `cf POST /accounts/${ACCOUNT}/queues`,
       "wrangler deploy --config files/", "wrangler deploy --config doors/", "cf PUT /accounts",
-      "e2b POST /events/webhooks", "log Run ", "node canary.ts"]);
+      "e2b POST /events/webhooks", "log Run ", "node canary.ts --full"]);
     const first = w.events.findIndex((event) =>
       /^(cf POST|wrangler secret|cf PUT)/.test(event));
     expect(at[11]).toBeLessThan(first);
@@ -1848,7 +1848,7 @@ describe("a routes run", () => {
                      "cf PUT /zones/z/workers/routes/r1", "cf POST /zones/z/workers/routes",
                      "cf DELETE /zones/z/workers/routes/r4", "wrangler triggers deploy",
                      "e2b PATCH /events/webhooks/w1 {\"enabled\":true}", "log Run ",
-                     "node canary.ts --side doors"]);
+                     "node canary.ts --side doors --full"]);
     // The routes are read once, before any change; the doors' last version is deployed before
     // a route moves; the hook is enabled only after the last route and the custom domain.
     expect(w.events.filter((event) => event === "cf GET /zones/z/workers/routes")).toHaveLength(1);
@@ -1888,7 +1888,7 @@ describe("a routes run", () => {
     expect(after.lastIndexOf(asked)).toBeLessThan(after.indexOf(
       "e2b PATCH /events/webhooks/w1 {\"enabled\":true}"));
     expect(after.lastIndexOf(asked)).toBeLessThan(after.indexOf(
-      "node canary.ts --side doors"));
+      "node canary.ts --side doors --full"));
     expect(work.plan).toContain(`https://${EGRESS_HOST}/ answers with the egress door's refusal`);
   });
 
@@ -3002,7 +3002,7 @@ describe("the rollout record and mode rollback", () => {
     order(w.events, [`cf POST /accounts/${ACCOUNT}/workers/scripts/${name}/deployments`,
                      `cf GET /accounts/${ACCOUNT}/workers/scripts/${name}/deployments`,
                      `cf POST /accounts/${ACCOUNT}/workers/scripts/${NAMES["owner"]}/deployments`,
-                     "log Run ", "node canary.ts"]);
+                     "log Run ", "node canary.ts --full"]);
     w.events.splice(0);
     const again = await runMode(w, "rollback", ["--yes", "--record", "7001"], RUN);
     expect(deployed(w)).toEqual([]);
@@ -3030,13 +3030,14 @@ describe("the rollout record and mode rollback", () => {
     expect(serving(w)).toEqual(ran);
   });
 
-  it("runs the canary after every mode with its side alone: the canary reads the control " +
-     "record itself (rollback run 45071780667 judged it apart from routes)", async () => {
+  it("runs the canary after every mode with its side and the full run (--full) alone: the " +
+     "canary reads the control record itself (rollback run 45071780667 judged it apart from " +
+     "routes), and a deploy proves its own full run, never a held day's red", async () => {
     const canaries = (w: ReturnType<typeof world>) =>
       w.events.filter((event) => event.startsWith("node canary.ts"));
     const admitting = JSON.stringify({ ...DARK, outside: "on", canary: ["user_canary"] });
     // Whatever the record holds, closed, admitting or read part by part, the kit passes the
-    // canary its side alone: the canary's own tests hold how it reads each.
+    // canary its side and `--full` alone: the canary's own tests hold how it reads each.
     for (const record of [JSON.stringify(DARK), admitting]) {
       const w = world({ held: true });
       w.kv.set(`${CONTROL_NS}/${CONTROL_KEY}`, record);
@@ -3046,14 +3047,14 @@ describe("the rollout record and mode rollback", () => {
       routed.kv.set(`${CONTROL_NS}/${CONTROL_KEY}`, record);
       await runMode(routed, "routes", ["--yes"]);
       expect([...canaries(w), ...canaries(routed)]).toEqual([
-        "node canary.ts", "node canary.ts", "node canary.ts --side doors"]);
+        "node canary.ts --full", "node canary.ts --full", "node canary.ts --side doors --full"]);
     }
     const w = world({ held: true });
     await runMode(w, "dark", ["--yes"], RUN);
     w.events.splice(0);
     w.kv.set(`${CONTROL_NS}/${CONTROL_KEY}`, JSON.stringify({ ...DARK, tiers: { free: 5 } }));
     await runMode(w, "rollback", ["--yes", "--record", "7001"], RUN);
-    expect(canaries(w)).toEqual(["node canary.ts"]);
+    expect(canaries(w)).toEqual(["node canary.ts --full"]);
     for (const record of ["off\n", undefined]) {
       w.events.splice(0);
       if (record === undefined) {
@@ -3062,7 +3063,7 @@ describe("the rollout record and mode rollback", () => {
         w.kv.set(`${CONTROL_NS}/${CONTROL_KEY}`, record);
       }
       await runMode(w, "rollback", ["--yes", "--record", "7001"], RUN);
-      expect(canaries(w)).toEqual(["node canary.ts"]);
+      expect(canaries(w)).toEqual(["node canary.ts --full"]);
     }
   });
 
@@ -3072,7 +3073,7 @@ describe("the rollout record and mode rollback", () => {
     lagging(w, 2);
     await runMode(w, "dark", ["--yes"]);
     expect(w.events.filter((event) => /^(sleep|node canary.ts)/.test(event))).toEqual(
-      ["sleep 5000", "sleep 5000", "node canary.ts"]);
+      ["sleep 5000", "sleep 5000", "node canary.ts --full"]);
   });
 
   it("plans with the token alone and changes nothing without --yes", async () => {
