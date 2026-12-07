@@ -1,37 +1,46 @@
 /**
- * The device's loopback forwarder (`device-egress.md` §2, `device-shell.md`): a run's CLI
- * calls its doors on the egress host (its MCP door, its model calls, decide) as the sandbox's
- * does, but at `127.0.0.1`, and the forwarder sends each on to the egress host with the
- * device's key added (`DEVICE_HEADER`). The key never reaches a CLI's process, environment or
- * files: the CLI holds only its run's own URLs and secret, and the forwarder, in the runner's
- * own process, the key.
+ * A place's loopback forwarder (`device-shell.md` §6, `untangle-2026-11/door-forwarder.md`): a
+ * run's CLI calls its doors on the egress host (its MCP door, its model calls, decide) at
+ * `127.0.0.1`, and the forwarder sends each on to the egress host with the place's credential
+ * put on (`headers`: the device's key; none on the sandbox, where E2B's transform adds the
+ * egress token outside the VM). So no CLI ever speaks TLS to the doors, and the credential
+ * never reaches a CLI's process, environment or files: the CLI holds only its run's own URLs
+ * and secret, and the forwarder, in the runner's own process, the credential.
  *
  * - **Only a run's own doors**, of a run live here (`live`): a run's MCP door and model calls
  *   by the run in their path, decide by the run its credential names. Anything else is `404`,
- *   so the forwarder is no way to the egress host's other doors, nor to any other host. What
- *   a call may do is the doors': each takes the key only beside the run's own secret.
+ *   so the forwarder is no way to the egress host's other doors (the runner's events, sync and
+ *   sign-in), nor to any other host. What a call may do is the doors': each takes a place's
+ *   credential only beside the run's own secret.
  * - **No page's call.** A call with an `Origin` is refused (`403`): a CLI sends none, and a
  *   web page the user opens could otherwise reach the loopback.
- * - **Bounded** at the egress door's own body bound (`EGRESS_BODY_MAX`, `413` past it); the
- *   answer streams back as it comes (a model's server-sent events).
- * - **Over the app's network** (`send`): the desktop app's Chromium stack in its utility
- *   process (`net.fetch`), so the owner's system proxy and certificate store apply.
+ * - **Any method**, as the pinned CLIs call an MCP door: `POST`, a standing `GET` whose answer
+ *   is a server-sent event stream, and `DELETE` at the end of a session.
+ * - **A body whole, an answer as it comes.** A call's body is read whole, bounded at the egress
+ *   door's own bound (`EGRESS_BODY_MAX`, `413` past it), so a send can send it again after a
+ *   verify failure (`send.ts` `trustedFetch`); its answer streams back as the doors send it.
+ * - **No deadline of its own**, the CLI's: a call whose CLI hangs up is aborted upstream.
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 
 import {
-  decideCredential, DECIDE_HEADER, DEVICE_HEADER, EGRESS_ORIGIN, egressDoor, SANDBOX_HEADER,
-} from "../../contract/src/egress.ts";
-import { EGRESS_BODY_MAX } from "../../contract/src/limits.ts";
+  decideCredential, DECIDE_HEADER, DEVICE_HEADER, EGRESS_ORIGIN, egressDoor, GENERATION_HEADER,
+  RUNNER_HEADER, SANDBOX_HEADER, SYNC_HEADER,
+} from "../../../contract/src/egress";
+import { EGRESS_BODY_MAX } from "../../../contract/src/limits";
 
-/** A call out, as `fetch` makes one: the app's network in the app, the runtime's in a test. */
-export type Fetch = (url: string, init: RequestInit) => Promise<Response>;
+import type { Fetch } from "./send";
 
-/** Headers a hop holds for itself, or the forwarder sets: never passed on either way. */
+/**
+ * Headers a hop holds for itself, or a place's credential (any place's, so a CLI can forge
+ * none of them): never passed on.
+ */
 const HOP = new Set(["connection", "keep-alive", "transfer-encoding", "te", "trailer", "upgrade",
                      "proxy-authorization", "proxy-connection", "host", "content-length",
-                     DEVICE_HEADER, SANDBOX_HEADER]);
+                     DEVICE_HEADER, SANDBOX_HEADER, GENERATION_HEADER, RUNNER_HEADER,
+                     SYNC_HEADER]);
 /** What `fetch` undid of an answer (its encoding, decoded) is not said again to the CLI. */
 const DECODED = new Set(["content-encoding", "content-length", "transfer-encoding",
                          "connection", "keep-alive"]);
@@ -51,23 +60,24 @@ export function callRun(path: string, headers: IncomingMessage["headers"]): stri
 
 export class Forwarder {
   readonly #server: Server;
-  readonly #key: string;
+  readonly #headers: Readonly<Record<string, string>>;
   readonly #send: Fetch;
   readonly #live: (run: string) => boolean;
 
-  private constructor(server: Server, key: string, send: Fetch, live: (run: string) => boolean) {
+  private constructor(server: Server, headers: Readonly<Record<string, string>>, send: Fetch,
+                      live: (run: string) => boolean) {
     this.#server = server;
-    this.#key = key;
+    this.#headers = headers;
     this.#send = send;
     this.#live = live;
   }
 
   /**
-   * The forwarder listening on a loopback port of the system's choosing, adding `key` to each
-   * call of a run `live` names, sent by `send` to the egress host.
+   * The forwarder listening on a loopback port of the system's choosing, putting `headers` (the
+   * place's credential) on each call of a run `live` names, sent by `send` to the egress host.
    */
-  static async open(key: string, send: Fetch, live: (run: string) => boolean):
-      Promise<Forwarder> {
+  static async open(headers: Readonly<Record<string, string>>, send: Fetch,
+                    live: (run: string) => boolean): Promise<Forwarder> {
     let forwarder: Forwarder | null = null;
     const server = createServer((request, response) => {
       void forwarder!.#forward(request, response).catch(() => {
@@ -77,7 +87,7 @@ export class Forwarder {
         response.end();
       });
     });
-    forwarder = new Forwarder(server, key, send, live);
+    forwarder = new Forwarder(server, headers, send, live);
     await new Promise<void>((resolve, reject) => {
       server.once("error", reject);
       server.listen(0, "127.0.0.1", () => resolve());
@@ -114,11 +124,13 @@ export class Forwarder {
         headers[name] = Array.isArray(value) ? value.join(", ") : value;
       }
     }
-    headers[DEVICE_HEADER] = this.#key;
+    // The CLI hung up (its answer's connection closed before its end): the call upstream goes.
+    const hungUp = new AbortController();
+    response.once("close", () => hungUp.abort());
     const method = request.method ?? "GET";
     const answer = await this.#send(`${EGRESS_ORIGIN}${url.pathname}${url.search}`, {
-      method, headers, redirect: "manual",
-      ...(method === "GET" || method === "HEAD" ? {} : { body }) });
+      method, headers: { ...headers, ...this.#headers }, redirect: "manual",
+      signal: hungUp.signal, ...(method === "GET" || method === "HEAD" ? {} : { body }) });
     const out: Record<string, string> = {};
     answer.headers.forEach((value, name) => {
       if (!DECODED.has(name)) {
@@ -131,10 +143,7 @@ export class Forwarder {
       return;
     }
     const web = answer.body as unknown as Parameters<typeof Readable.fromWeb>[0];
-    const stream = Readable.fromWeb(web);
-    request.socket.once("close", () => stream.destroy());
-    stream.on("error", () => response.destroy());
-    stream.pipe(response);
+    await pipeline(Readable.fromWeb(web), response);
   }
 }
 
@@ -162,8 +171,8 @@ async function bodyOf(request: IncomingMessage): Promise<Buffer | null> {
  * A run's start with its CLI's doors moved to the forwarder (`origin`): its MCP doors, each
  * variable its config sets to an egress-host URL (a model's base URL) and each of its own MCP
  * servers reached through the egress door (a connector's). Its event and sign-in doors stay:
- * the runner posts those itself, the key put on by its own `Send`. Only a value that is an
- * egress-host URL moves, never one that merely holds the host's name.
+ * the runner posts those itself, with its place's credential put on by its own `Send`. Only a
+ * value that is an egress-host URL moves, never one that merely holds the host's name.
  */
 export function relocated<Start extends {
   readonly urls: { readonly mcp: string; readonly mcp_bare: string };

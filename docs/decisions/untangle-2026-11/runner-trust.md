@@ -41,8 +41,9 @@ Research cause 1a: Node's TLS through E2B's re-signing proxy to `egress.tinyasse
   before its CLI starts, never again at a resume; and `door-probe`.
 - One place, not two: the reload at `renewed` (review 6220932322) is gone. It reached only the
   run's job (`told` tells live runs), never the sync agent (its own process, spawned per sync)
-  or the sign-in's job. The send's reload covers each, and also a CA changed with no renewal
-  (a proxy restart).
+  or the sign-in's job. The send's reload covers each. A CA changed with no renewal (a proxy
+  restart) it covers only once E2B has rewritten the bundle, which E2B does only at a start
+  or resume: until then no reload can read the new CA (`engine-trust-resume.md`, Left).
 - `Poster`'s `#post` and `SyncClient`'s `post` name a send's failure by its code
   (`failureOf`) in the log, once a kind, and nothing of the request. The sync agent's log goes
   into its job's as it comes (`syncAgent`), not only at its failure, so a sync that waits on
@@ -112,6 +113,8 @@ Research cause 1a: Node's TLS through E2B's re-signing proxy to `egress.tinyasse
     (run 47825964697, 353 ms).
 - [ ] untangle/runner-first-post: research Q2, `launch` answers the job's first post, its bound
   from `passed.json`'s `door` round trip; a runner protocol bump in two deploys.
-- [ ] untangle/engine-trust-resume: research, then build, how an engine's CLI that lives
+- [x] untangle/engine-trust-resume: research, then build, how an engine's CLI that lives
   across a renewal onto another node trusts that node's proxy CA (a hooked run's CLI is never
-  restarted).
+  restarted). Superseded: #5943 withdrew this shape; the forwarder builds it,
+  untangle/door-forwarder-core (#5945) then untangle/sandbox-door-forwarder, whose one open
+  line is `door-forwarder.md`'s.

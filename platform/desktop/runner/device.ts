@@ -28,9 +28,9 @@ import { DEVICE_HEADER, RUN_HEADER } from "../../contract/src/egress.ts";
 import { ORIGIN } from "../../contract/src/identity.ts";
 import { HEARTBEAT_MS } from "../../sandbox/runner/core/frames.ts";
 import type { StartDoc } from "../../sandbox/runner/protocol.ts";
-import type { Send } from "../../sandbox/runner/core/send.ts";
+import { Forwarder } from "../../sandbox/runner/core/forwarder.ts";
+import type { Fetch, Send } from "../../sandbox/runner/core/send.ts";
 
-import { type Fetch, Forwarder } from "./forwarder.ts";
 import { type DeviceLayout, deviceSystem } from "./layout.ts";
 import { DeviceRun, type HookProgram, runSecret, Serial } from "./run.ts";
 import { launchStart } from "./start.ts";
@@ -83,7 +83,8 @@ export class DeviceRunner {
 
   static async open(o: DeviceOptions): Promise<DeviceRunner> {
     let runner: DeviceRunner | null = null;
-    const forwarder = await Forwarder.open(o.key, o.fetch, (run) => runner!.#runs.has(run));
+    const forwarder = await Forwarder.open({ [DEVICE_HEADER]: o.key }, o.fetch,
+                                           (run) => runner!.#runs.has(run));
     runner = new DeviceRunner(o, forwarder);
     return runner;
   }
