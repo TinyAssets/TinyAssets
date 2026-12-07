@@ -3,9 +3,9 @@
  * held over every store, table and entry (`rules.ts`), and each owner's fit against the new
  * platform's own limits: `FILE_DEFAULTS` (`max_file_bytes`), the stored-path rules
  * (`contract/src/paths.ts`, read by the survey), the tier's storage from the control
- * record, and the file index's ceiling, each counted by the files plane's own rule on
- * the tree the bundle builder would make (`build.ts`), the index by the owner's object itself
- * taking the tree (`object.ts`). Every later choice is made from its numbers; each refusal at a
+ * record, and the file index's ceiling, each on the tree the bundle builder would make
+ * (`build.ts`): both the storage and the index measured by the owner's object itself taking
+ * the tree (`object.ts`). Every later choice is made from its numbers; each refusal at a
  * limit is told in words (`limitWords`).
  *
  * Its report is counts only: no principal, no name an owner chose, no secret, no key. The
@@ -20,6 +20,7 @@ import { INDEX_BYTES } from "../owner/src/manifest";
 
 import { fileSha256, layout } from "./backup";
 import { OwnerObject } from "./object";
+import { inMemory } from "./sqlite";
 import { type Built, buildTree, type Fit, fitOf, type PolicyImport, tierOf } from "./build";
 import {
   type Code, type Copy, type Fleet, type Owner, type Problem, type Refusal, survey,
@@ -136,10 +137,7 @@ export function measure(owner: Owner, copy: Copy, tiers: Tiers | null, dir: stri
   if (first.length > 0) {
     return { built: null, fit: null, problems: first };
   }
-  const tier = tiers === null ? undefined : tierOf(owner, tiers);
-  const object = tier === undefined ? null
-    : new OwnerObject(owner.principal, tier.storage_bytes);
-  try {
+  const measured = (object: OwnerObject | null) => {
     const built = buildTree(owner, copy, dir, object);
     if (tiers === null) {
       return { built, fit: null, problems: [] };
@@ -148,9 +146,10 @@ export function measure(owner: Owner, copy: Copy, tiers: Tiers | null, dir: stri
     const mapped = built.policy.mapped;
     return { built, fit, problems: [...fit.problems, ...("problem" in mapped
       ? [{ code: mapped.problem, at: `owner/${owner.key}` }] : [])] };
-  } finally {
-    object?.close();
-  }
+  };
+  const tier = tiers === null ? undefined : tierOf(owner, tiers);
+  return tier === undefined ? measured(null) : inMemory((store) =>
+    measured(new OwnerObject(owner.principal, tier.storage_bytes, store)));
 }
 
 /**

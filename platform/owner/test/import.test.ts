@@ -10,7 +10,9 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 
-import { until } from "../../ci/workerd";
+import { TIERS } from "../../ci/fixtures";
+import { sqlIn, until } from "../../ci/workerd";
+import { OwnerObject } from "../../import/object";
 import { chunkedId, cut, inlineId } from "../../contract/src/content";
 import {
   bodyId, CHECK_CHUNKS, CHECK_FILES, IMPORT_BATCH_BYTES, IMPORT_FILES, IMPORT_INTENTS,
@@ -22,6 +24,7 @@ import {
   DISCARDED, IMPORT_DOORS_ONLY, IMPORT_PENDING_ONLY, IMPORT_PLATFORM_ONLY,
 } from "../src/admission";
 import { MAX_OPEN_INTENTS } from "../src/files";
+import type { OwnerStorage } from "../src/gate";
 import { IMPORT_NOTICE, type ImportCheckAnswer } from "../src/import";
 import type { OwnerDO } from "../src/owner-do";
 import {
@@ -483,6 +486,50 @@ async function left(stub: Stub, ns: string): Promise<{ tables: string[]; objects
   const objects = (await env.BLOBS.list({ prefix: `o/${ns}/` })).objects.length;
   return { tables, objects };
 }
+
+// The census measures each owner by writing its rows and tree as these doors do, through the
+// object's own files plane over a new object's storage (`import/object.ts`), and refuses it at
+// the object's walls by what that leaves (`shapes-census.md`). One tree both ways, on two new
+// objects: the doors' leave the index and the stored bytes the census's writes report, so a
+// change to the doors' writes that the census does not follow fails here.
+describe("the import's charge, as the census measures it", () => {
+  it("leaves the counters the census's own writes leave", async () => {
+    const rows = [
+      { kind: "collection" as const, collection: "board", row_id: "b1", private: 1 as const,
+        body: '{"t":"first"}' },
+      { kind: "collection" as const, collection: "board", row_id: "b2", private: 0 as const,
+        body: `{"t":"${"x".repeat(PLACE_BYTES + 10)}"}` }];
+    const dirs = [I, `${I}/a`, `${I}/a/b`];
+    const files = [inline(`${I}/a/one.md`, "alpha", 1), inline(`${I}/a/b/two.md`, "beta")];
+    const large = chunked(`${I}/a/b/big.bin`, big());
+    const { stub, owner } = pending();
+    await stub.importRows(importing(owner), { rows: [{ kind: "policy", document: POLICY },
+                                                     ...rows] });
+    await stub.importFiles(importing(owner), {
+      entries: [...dirs.map((path) => ({ kind: "dir" as const, path })), ...files] });
+    await upload(stub, owner, large.request.path, big());
+    await stub.importNotice(importing(owner), { detail: "imported" });
+    const census = pending();
+    const measured = await runInDurableObject(census.stub,
+      (_instance: unknown, state: DurableObjectState) => {
+        const object = new OwnerObject(census.owner, TIERS.paid.storage_bytes,
+                                       state.storage as unknown as OwnerStorage);
+        rows.forEach((row) => object.row(row));
+        dirs.forEach((path) => object.dir(path));
+        files.forEach((file) => object.file(file.path, file.mode, file.mtime_ms,
+                                            { inline: file.bytes }));
+        object.file(large.request.path, 0, MTIME,
+                    { size: large.request.size, chunks: large.request.chunks });
+        return object.written();
+      });
+    const [space] = await sqlIn(stub, "SELECT manifest_bytes FROM file_space");
+    const state = await stub.importCheck(importing(owner), { part: "state", page: 0 });
+    expect(measured).toMatchObject({ written: 8, writes: 8, refused: null });
+    expect({ index_bytes: space?.["manifest_bytes"],
+             stored: state.part === "state" ? state.used_bytes : null })
+      .toEqual({ index_bytes: measured.index_bytes, stored: measured.stored });
+  });
+});
 
 describe("the import's discard", () => {
   async function imported(owner?: string, namespace?: DurableObjectNamespace) {
