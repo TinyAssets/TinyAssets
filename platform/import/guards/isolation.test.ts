@@ -169,7 +169,8 @@ describe("SQL's load_extension(), with SQLite's extension loading switched on", 
 
   // window.sh pulls node:<.node-version> as the job's image, and CI's legs run on that file.
   it("runs on the job's exact Node (the platform's .node-version)", () => {
-    expect(readFileSync(join(PLATFORM, ".node-version"), "utf8"))
+    expect(readFileSync(join(PLATFORM, ".node-version"), "utf8"),
+           "run the tests on platform/.node-version's Node (`fnm use` or `nvm use` in platform/)")
       .toBe(`${process.versions.node}\n`);
   });
 

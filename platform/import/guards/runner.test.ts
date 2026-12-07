@@ -37,7 +37,8 @@ import { buildBundles, PRIVATE_RECORD } from "../bundle";
 import { rehearsalName } from "../../contract/src/import-message";
 import { checkStores, copyMain, forbidden, released } from "../copy";
 import {
-  ALICE, ARCHIVE, BOB, deletionJob, DORA, ERASED, ERASING, fixture, FOUNDER, keyOf, NEWBIE, UIDS,
+  ALICE, ARCHIVE, BOB, deletionJob, DORA, ERASED, ERASING, fixture, FOUNDER, keyOf, NEWBIE,
+  NODE_TAG, UIDS,
 } from "./fixture";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -53,9 +54,8 @@ const SOURCE_KEY = "spaces-id-value\nspaces-secret-value\n";
  */
 const SOURCE_PATH = join("tasrc", "workflow-backups-jonnyton-sfo3", "workflow-backups");
 const OFFSITE_PATH = join("taoff", IMPORT_NAMES.final_backup_bucket, "workflow-backups");
-/** The one Node the fake registry names (`fake-host.sh`), and the exact tag it names it by. */
+/** The one Node the fake registry names (`fake-host.sh`), by `NODE_TAG`. */
 const DIGEST = `node@sha256:${"7a".repeat(32)}`;
-const NODE_TAG = `node:${readFileSync(join(PLATFORM, ".node-version"), "utf8").trim()}`;
 const WORKFLOW = parse(readFileSync(join(REPO, ".github", "workflows", "import-window.yml"),
                                     "utf8")) as {
   on: { workflow_dispatch: { inputs: Record<string, { default?: unknown }> } };
@@ -497,7 +497,7 @@ describe("the copy, on a fake droplet", () => {
     expect(existsSync(work)).toBe(false);
   });
 
-  it("refuses a stage whose Node is no exact version, before any pull or copy", () => {
+  it("refuses a stage whose Node is no exact version, before any pull, copy or work folder", () => {
     const staged = join(stage, ".node-version");
     const exact = readFileSync(staged, "utf8");
     for (const version of ["22\n", "lts/*\n", null]) {
@@ -511,6 +511,8 @@ describe("the copy, on a fake droplet", () => {
         const run = h.window(["census", "r1", "rehearsal"]);
         expect(run.out).toContain("refused: the stage names no exact Node version (.node-version)");
         expect(h.calls().filter((call) => /^(docker pull|rclone copyto)/.test(call))).toEqual([]);
+        // No half-made work folder, which the next census would refuse as left unfinished.
+        expect(existsSync(h.work("r1"))).toBe(false);
       } finally {
         writeFileSync(staged, exact);
       }

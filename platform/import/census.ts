@@ -161,9 +161,11 @@ export function measure(owner: Owner, copy: Copy, tiers: Tiers | null, dir: stri
 const limitWords = (): Partial<Record<Code, string>> => ({
   over_file_bytes: `a file larger than the platform's largest, ${FILE_DEFAULTS.max_file_bytes} ` +
     "bytes (the table's `largest`): ask the owner to remove it, then run the census again",
-  over_storage: "more bytes in files and rows than the owner's tier stores (the table's " +
-    "`stored`; each tier's figure is the control record's): ask the owner to delete what they " +
-    "no longer need, then run the census again",
+  over_storage: "more bytes in files and rows than the owner's tier stores: a file larger " +
+    "than it, or the owner's object refused the rows' and the tree's writes at it " +
+    "(`storage_full`; the table's `stored` is what the object stored then, after " +
+    "`index_writes` of the writes; each tier's figure is the control record's): ask the owner " +
+    "to delete what they no longer need, then run the census again",
   over_file_index: "more files and versions than one owner's file index holds: the owner's " +
     `object refused the tree's writes at the index's ceiling, ${INDEX_BYTES} bytes ` +
     "(`file_index_full`; the table's `index_bytes` is what the index held then, after " +
@@ -274,8 +276,8 @@ export function census(copy: Copy, tiers: Tiers): Census {
             body_bytes: sum((owner) => owner.tree.rows.body_bytes) },
     fit: {
       most_entries: most((fit) => fit.entries),
-      most_stored: most((fit) => fit.stored),
-      most_index_bytes: most((fit) => fit.index?.index_bytes ?? 0),
+      most_stored: most((fit) => fit.object?.stored ?? 0),
+      most_index_bytes: most((fit) => fit.object?.index_bytes ?? 0),
     },
     // The old policies mapped (d3 §N7): who had none or never set a rule (the old defaults
     // written), who set some, and egress `ask`. A spend cap or an unreadable document is a
@@ -312,10 +314,10 @@ export function census(copy: Copy, tiers: Tiers): Census {
       row("entries", fit.entries);
       row("inline_bytes", fit.inline_bytes);
       row("largest", fit.largest);
-      row("stored", fit.stored);
-      if (fit.index !== null) {
-        row("index_bytes", fit.index.index_bytes);
-        row("index_writes", `${fit.index.written} of ${fit.index.writes}`);
+      if (fit.object !== null) {
+        row("stored", fit.object.stored);
+        row("index_bytes", fit.object.index_bytes);
+        row("index_writes", `${fit.object.written} of ${fit.object.writes}`);
       }
     }
     row("links", owner.tree.links.length);

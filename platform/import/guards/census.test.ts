@@ -142,22 +142,20 @@ describe("the census", () => {
     }
   });
 
-  it("counts storage as the files plane charges it, the same number the bundle seals", () => {
+  it("reports the owner's object's stored bytes, and its refusal past the tier's storage", () => {
     const f = fresh();
-    const { table } = census(f.copy, TIERS);
-    const stored = Number(new RegExp(`${keyOf(ALICE)}\\tstored\\t(\\d+)`).exec(table)![1]);
-    const out = mkdtempSync(join(tmpdir(), "ta-out-"));
-    const priv = mkdtempSync(join(tmpdir(), "ta-priv-"));
-    try {
-      buildBundles(f.copy, { out, private: priv, exclude: new Set([FOUNDER]), tiers: TIERS });
-      const counts = (JSON.parse(readFileSync(join(out, keyOf(ALICE), "bundle.json"), "utf8")) as
-        { counts: { chunk_bytes: number; inline_bytes: number } }).counts;
-      // Unique chunks, unique inline content, and the collections' bodies (27 bytes).
-      expect(stored).toBe(counts.chunk_bytes + counts.inline_bytes + 27);
-    } finally {
-      rmSync(out, { recursive: true, force: true });
-      rmSync(priv, { recursive: true, force: true });
-    }
+    const field = (table: string, name: string) =>
+      new RegExp(`${keyOf(ALICE)}\\t${name}\\t(.+)`).exec(table)?.[1];
+    const at = (bytes: number) =>
+      census(f.copy, { ...TIERS, paid: { ...TIERS.paid, storage_bytes: bytes } }).table;
+    const stored = Number(field(census(f.copy, TIERS).table, "stored"));
+    // Alice's tier at her figure: she fits. A byte under: her object refuses a write.
+    expect(at(stored)).not.toContain(`${keyOf(ALICE)}\tproblem over_storage`);
+    const over = at(stored - 1);
+    expect(over).toContain(`${keyOf(ALICE)}\tproblem over_storage`);
+    const [written, writes] = field(over, "index_writes")!.split(" of ").map(Number);
+    expect(written).toBeLessThan(writes!);
+    expect(Number(field(over, "stored"))).toBeLessThan(stored);
   });
 });
 

@@ -29,10 +29,17 @@ import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { gzipSync } from "node:zlib";
 
+import { PLATFORM } from "../../ci/paths";
 import { CHUNK_BYTES } from "../../contract/src/limits";
 
 import type { Copy } from "../survey";
 import { manifestOf } from "../backup";
+
+/**
+ * The platform's exact Node by its tag (`.node-version`): what window.sh's census pulls, and
+ * what census's first egress check runs (`host.py`).
+ */
+export const NODE_TAG = `node:${readFileSync(join(PLATFORM, ".node-version"), "utf8").trim()}`;
 
 export const ARCHIVE = "tinyassets-data-2026-11-07T03-00-00Z.tar.gz";
 export const ALICE = "user_alice";

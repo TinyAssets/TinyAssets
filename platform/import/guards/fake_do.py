@@ -7,7 +7,8 @@ The state file is the fake account: `droplets`, `reserved_ips` (address -> regio
 droplet id), `keys`, `images`, `now` (ISO), `fail` (a list of "METHOD path" calls
 that answer 500), and `calls`, every request made ("METHOD path" and its JSON body). A made
 Droplet answers `new` once, then `active`. Nothing here reaches a network; ssh, ssh-keyscan
-and ssh-keygen are the fake host's (`fake-host.sh`), by PATH.
+and ssh-keygen are the fake host's (`fake-host.sh`), by PATH. `node_version`, when given, is
+the file host.py reads in place of the checkout's `.node-version`.
 """
 
 from __future__ import annotations
@@ -94,6 +95,8 @@ def fake(method: str, url: str, data: bytes | None) -> bytes:
 host.transport = fake
 host.sleep = lambda _seconds: None
 host.now = lambda: datetime.fromisoformat(state["now"].replace("Z", "+00:00"))
+if "node_version" in state:
+    host.NODE_VERSION = Path(state["node_version"])
 try:
     status = host.main(sys.argv[2:])
 finally:

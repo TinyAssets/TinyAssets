@@ -81,7 +81,11 @@ MAX_RUN_IN_NAME = 63 - len("tinyassets-import-")
 HOSTKEY = re.compile(r"^ta-hostkey-([0-9a-f]{64})$")
 IPV4 = re.compile(r"^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$")
 ORPHAN_DAYS = 7
-TRACE = "https://www.cloudflare.com/cdn-cgi/trace"
+# The platform's exact Node, which window.sh's census pulls by its tag: one exact version, as
+# window.sh holds it, since a tag such as node:22 moves.
+NODE_VERSION = Path(__file__).resolve().parents[1] / ".node-version"
+EXACT_VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
+TRACE ="https://www.cloudflare.com/cdn-cgi/trace"
 # The metadata service serves user_data, which holds the host's private key and cannot be
 # changed after creation: no container may reach it (the boot script drops it for Docker).
 METADATA = "http://169.254.169.254/metadata/v1/id"
@@ -411,16 +415,27 @@ def pin(args: argparse.Namespace) -> int:
     raise Refused("the import host's set-up did not finish (its marker never named the run)")
 
 
+def node_tag() -> str:
+    """The platform's exact Node by its tag, read as window.sh's census reads it, or refused."""
+    try:
+        # Bytes, not text: text mode reads a CR LF as LF, which window.sh's `cat` keeps.
+        version = NODE_VERSION.read_bytes().decode("utf-8").rstrip("\n")
+    except (OSError, UnicodeDecodeError):
+        version = ""
+    if not EXACT_VERSION.fullmatch(version):
+        raise Refused("the platform names no exact Node version (.node-version)")
+    return f"node:{version}"
+
+
 def egress_command(run: str, mode: str) -> str:
     """The host's shell line: the trace in the run's own Node, by the digest census pinned.
 
-    Only census falls back to the tag of the platform's exact Node (`.node-version`, which
+    Only census falls back to the tag of the platform's exact Node (`node_tag`, which
     window.sh pulls): its first check runs before window.sh has pulled it and kept the run's
     digest (a census of a run that has a copy uses the copy's). Every later mode refuses a run
     whose copy names no digest, as window.sh's `use_image`.
     """
-    version = (Path(__file__).resolve().parents[1] / ".node-version").read_text(encoding="utf-8")
-    fallback = ("image=" + shlex.quote(f"node:{version.strip()}") if mode == "census"
+    fallback = ("image=" + shlex.quote(node_tag()) if mode == "census"
                 else "echo image=none; exit 3")
     kept = shlex.quote(f"/var/tmp/ta-import-{run}/image")
     return (f"image=\"$(cat {kept} 2>/dev/null || true)\"; "
