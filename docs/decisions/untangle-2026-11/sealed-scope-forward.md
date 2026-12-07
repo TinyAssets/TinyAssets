@@ -46,7 +46,9 @@ a connection's sealed copies of its source record are never brought forward.
     gains are the platform's reviewed records, never the owner object's word, as its origins
     never were (the review of #5947). The owner hands only a bundled record's values
     (`read.of(bundledSources().get(row.source))`); a declared or custom source has no record,
-    is read no models and hands none, so the check refuses no connection's own read.
+    is read no models and hands none, so the check refuses no connection's own read. The
+    gateway so reads the records, beside the owner and the doors
+    (`sources/guards/isolation.test.ts`); it had read none only because nothing asked it to.
   - The owner keeps the blob (by the reseal's compare-and-swap), the scope and the records in
     one unit, or none of them (a lost swap, an unmatched listing or a read past the bound is
     read again in an hour). Its credit read is then due at once, and the lane now reads models
