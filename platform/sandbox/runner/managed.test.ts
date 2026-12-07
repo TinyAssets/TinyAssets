@@ -15,6 +15,7 @@
  * (`ruled-skills.md`).
  */
 import { chmodSync } from "node:fs";
+import type { Server } from "node:net";
 import { basename, dirname } from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
@@ -60,6 +61,8 @@ async function skillUnderManaged(skill: string, without: string[]):
   const binary = binaryOf();
   const box = new Box([{ from: dirname(binary), at: AT }]);
   try {
+    // The fake's server at its own port in the box's network too, so its origin holds there.
+    await box.serve(Number(new URL(origin as string).port), server as Server);
     const c = cli as { decide: { file: string };
                        definition: { skills: { plugin: { argv: string[] } };
                                      native: { sources: { sandbox: string[] } } } };
