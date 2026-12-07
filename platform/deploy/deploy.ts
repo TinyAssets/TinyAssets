@@ -215,7 +215,6 @@ import {
   WORKER_FACTS, WORKERS,
 } from "./facts.ts";
 import { type Before, handedHold, sideAt, TREE } from "./handed.ts";
-import { INPUTS as H2_INPUTS } from "./h2-probes.ts";
 import { FILTER_MAX, MINUTES, MINUTES_MAX, workerLogs } from "./logs.ts";
 import {
   BACK_INPUTS, backFrom, type Begin, copyBack, firstNightAfter, KEEP_DAYS, readableAt, recover,
@@ -235,6 +234,12 @@ import DARK_CONTROL from "./control.json" with { type: "json" };
 
 type Json = Record<string, unknown>;
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
+
+/**
+ * The deploy kit's Cloudflare token's name: every mode reads it, and the platform's probes
+ * (`probe-keys.ts`) read the control record and reach the operator queue with it.
+ */
+export const CLOUDFLARE_TOKEN = "CLOUDFLARE_API_TOKEN";
 
 /**
  * E2B's sandbox lifecycle webhook, the doors' one E2B hook (`doors/src/e2b-hooks.ts`), for
@@ -1452,7 +1457,7 @@ const locks = step<never, "migrations">(({ run, say }) => {
 
 /** The zone and its account, which Cloudflare's client and wrangler are given. */
 const zone = step<never, "cloudflare" | "zone" | "account" | "wrangler">(async ({ run, mask }) => {
-  const cloudflare = new Cloudflare(input(run, "CLOUDFLARE_API_TOKEN")!, run.io.fetch);
+  const cloudflare = new Cloudflare(input(run, CLOUDFLARE_TOKEN)!, run.io.fetch);
   const { id, account } = await cloudflare.zone(ZONE);
   mask(account);
   return { cloudflare, zone: id, account, wrangler: wranglerFor(run, account) };
@@ -3295,7 +3300,7 @@ function canaryExit(run: Run, args: readonly string[]): number | null {
                       { stdio: "inherit", cwd: REPO }).status;
 }
 
-/** H2's probes alone: they change nothing, and need a routed door and a probe owner. */
+/** H2's probes alone: they deploy nothing, and need a routed door and two canary owners. */
 const h2 = step(({ run }) => {
   run.io.exec(process.execPath, ["--experimental-strip-types",
                                  join(PLATFORM, "deploy", "h2-probes.ts")],
@@ -3887,7 +3892,7 @@ const LOGS = Steps.none.then(zone).then(logsRead).list;
 
 /** What the plan job holds: the Cloudflare token, its one `production` secret, and the vars. */
 export const PUBLIC_INPUTS: readonly string[] = Object.freeze([
-  "CLOUDFLARE_API_TOKEN", "WORKOS_CLIENT_ID", "OWNER_ISSUER"]);
+  CLOUDFLARE_TOKEN, "WORKOS_CLIENT_ID", "OWNER_ISSUER"]);
 /** What a deploy reads: every secret a config requires, and the optional ones when given. */
 const DEPLOY_INPUTS: Inputs = Object.freeze({
   public: PUBLIC_INPUTS, secret: SECRET_INPUTS, optional: OPTIONAL });
@@ -3909,10 +3914,9 @@ export const MODES: Readonly<Record<Mode, Row>> = Object.freeze({
     steps: { public: ROUTES_LATER.list, secrets: ROUTED.list },
     report: { unchanged: NOTHING, after: canary("--side", "doors") },
   },
-  // H2's probes read their own keys (`h2-probes.ts`), the revoke probe's two only if given.
+  // H2's probes mint and revoke their own keys through the operator channel (`h2-probes.ts`).
   h2: {
-    inputs: { public: [], secret: [H2_INPUTS.a, H2_INPUTS.b],
-              optional: [H2_INPUTS.token, H2_INPUTS.keyId] },
+    inputs: { public: [CLOUDFLARE_TOKEN], secret: [OPERATOR_KEYRING], optional: [] },
     deploys: false, applies: true, own: [],
     steps: { public: [], secrets: [h2] }, report: null,
   },
@@ -3923,14 +3927,14 @@ export const MODES: Readonly<Record<Mode, Row>> = Object.freeze({
   },
   // The canary follows the old stack's restart.
   handback: {
-    inputs: { public: ["CLOUDFLARE_API_TOKEN"], secret: ["E2B_API_KEY"], optional: [] },
+    inputs: { public: [CLOUDFLARE_TOKEN], secret: ["E2B_API_KEY"], optional: [] },
     deploys: false, applies: true, own: ["--record"],
     steps: { public: HANDBACK_LATER.list, secrets: HANDBACK.list },
     report: { unchanged: NOTHING, after: [canaryAfter] },
   },
   // Read and deployed with the Cloudflare token alone; the canary follows, as after a deploy.
   rollback: {
-    inputs: { public: ["CLOUDFLARE_API_TOKEN"], secret: [], optional: [] },
+    inputs: { public: [CLOUDFLARE_TOKEN], secret: [], optional: [] },
     deploys: false, applies: true, own: ["--record"],
     steps: { public: ROLLBACK, secrets: ROLLBACK },
     report: { unchanged: NOTHING, after: canary() },
@@ -3938,48 +3942,48 @@ export const MODES: Readonly<Record<Mode, Row>> = Object.freeze({
   // The edge kill's rules, read and written with the Cloudflare token alone (its Zone WAF
   // scope): the plan job reads them too.
   edge: {
-    inputs: { public: ["CLOUDFLARE_API_TOKEN"], secret: [], optional: [] },
+    inputs: { public: [CLOUDFLARE_TOKEN], secret: [], optional: [] },
     deploys: false, applies: true, own: ["--kill"],
     steps: { public: EDGE, secrets: EDGE }, report: { unchanged: NOTHING, after: [] },
   },
   // The control record, read and written with the Cloudflare token alone: the plan job reads
   // it too.
   control: {
-    inputs: { public: ["CLOUDFLARE_API_TOKEN"], secret: [], optional: [] },
+    inputs: { public: [CLOUDFLARE_TOKEN], secret: [], optional: [] },
     deploys: false, applies: true, own: ["--set", "--replace"],
     steps: { public: CONTROL, secrets: CONTROL }, report: { unchanged: NOTHING, after: [] },
   },
   owner: {
-    inputs: { public: ["CLOUDFLARE_API_TOKEN"], secret: [OPERATOR_KEYRING], optional: [] },
+    inputs: { public: [CLOUDFLARE_TOKEN], secret: [OPERATOR_KEYRING], optional: [] },
     deploys: false, applies: true, own: ["--owner", "--act"],
     steps: { public: OWNER, secrets: OWNER }, report: { unchanged: NOTHING, after: [] },
   },
   restore: {
-    inputs: { public: ["CLOUDFLARE_API_TOKEN"], secret: [OPERATOR_KEYRING], optional: [] },
+    inputs: { public: [CLOUDFLARE_TOKEN], secret: [OPERATOR_KEYRING], optional: [] },
     deploys: false, applies: true, own: ["--owner", "--generation", "--confirm"],
     steps: { public: RESTORE, secrets: RESTORE }, report: { unchanged: NOTHING, after: [] },
   },
   // The copy's bucket and read key, and the R2 write pair minted for this restore alone.
   copyback: {
-    inputs: { public: ["CLOUDFLARE_API_TOKEN", ...BACK_INPUTS.public],
+    inputs: { public: [CLOUDFLARE_TOKEN, ...BACK_INPUTS.public],
               secret: [OPERATOR_KEYRING, ...BACK_INPUTS.secret], optional: [] },
     deploys: false, applies: true, own: ["--owner", "--at"],
     steps: { public: COPYBACK, secrets: COPYBACK }, report: { unchanged: NOTHING, after: [] },
   },
   // As copyback's, in the new account after an account's loss: every owner, none named.
   recover: {
-    inputs: { public: ["CLOUDFLARE_API_TOKEN", ...BACK_INPUTS.public],
+    inputs: { public: [CLOUDFLARE_TOKEN, ...BACK_INPUTS.public],
               secret: [OPERATOR_KEYRING, ...BACK_INPUTS.secret], optional: [] },
     deploys: false, applies: true, own: ["--at"],
     steps: { public: RECOVER, secrets: RECOVER }, report: { unchanged: NOTHING, after: [] },
   },
   erase: {
-    inputs: { public: ["CLOUDFLARE_API_TOKEN"], secret: [OPERATOR_KEYRING], optional: [] },
+    inputs: { public: [CLOUDFLARE_TOKEN], secret: [OPERATOR_KEYRING], optional: [] },
     deploys: false, applies: true, own: ["--owner", "--confirm"],
     steps: { public: ERASE, secrets: ERASE }, report: { unchanged: NOTHING, after: [] },
   },
   rotation: {
-    inputs: { public: ["CLOUDFLARE_API_TOKEN"],
+    inputs: { public: [CLOUDFLARE_TOKEN],
               secret: [OPERATOR_KEYRING, ...Object.keys(ROTATED)], optional: [] },
     deploys: false, applies: true, own: ["--keyring"],
     steps: { public: ROTATION, secrets: ROTATION }, report: { unchanged: NOTHING, after: [] },
@@ -3987,14 +3991,14 @@ export const MODES: Readonly<Record<Mode, Row>> = Object.freeze({
   // The copy's nights are read with the job's own token, as the canary after it reads them;
   // a sandboxed keyring's routes from E2B with its key.
   retire: {
-    inputs: { public: ["CLOUDFLARE_API_TOKEN"], secret: [...RETIRES, "E2B_API_KEY", TOKEN],
+    inputs: { public: [CLOUDFLARE_TOKEN], secret: [...RETIRES, "E2B_API_KEY", TOKEN],
               optional: [] },
     deploys: false, applies: true, own: ["--keyring", "--confirm"],
     steps: { public: RETIRE, secrets: RETIRE }, report: { unchanged: NOTHING, after: canary() },
   },
   // Read with the Cloudflare token alone, in the plan job; nothing to apply.
   logs: {
-    inputs: { public: ["CLOUDFLARE_API_TOKEN"], secret: [], optional: [] },
+    inputs: { public: [CLOUDFLARE_TOKEN], secret: [], optional: [] },
     deploys: false, applies: false, own: ["--minutes", "--worker", "--filter"],
     steps: { public: LOGS, secrets: LOGS }, report: { unchanged: NOTHING, after: [] },
   },

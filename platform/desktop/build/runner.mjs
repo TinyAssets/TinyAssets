@@ -4,11 +4,12 @@
 //   (`app/runner-host.ts`), Electron left to the process that loads it;
 // - `helped-runner.mjs` (`runner/helped.ts`), the runner the protected install's helper starts;
 // - `helper.mjs` (`helper/main.ts`), the helper itself, and `installer.mjs`
-//   (`install/main.ts`), which installs them from a signed release (`device-root-install.md`
-//   §13), the release key its builder names built into it (`TA_RELEASE_KEY`).
-// A dev run builds them from this tree, its installer with no key, so it installs nothing; a
-// release (`install/build-release.mjs`) builds them again with the committed key, into the
-// files it then signs.
+//   (`install/main.ts`), which installs them from an attested release
+//   (`device-root-install.md` §13), the Sigstore trusted root its builder names built into
+//   each (`TA_TRUSTED_ROOT`), which verifies the next release's attestation.
+// A dev run builds them from this tree, its installer with no trusted root, so it installs
+// nothing; a release (`install/build-release.mjs`) builds them again with the committed one,
+// into the files the release workflow then attests.
 //
 //   node desktop/build/runner.mjs   writes each into desktop/out/, and says its SHA-256
 import { createHash } from "node:crypto";
@@ -47,10 +48,10 @@ export async function buildHooks() {
 }
 
 /**
- * A bundle in memory (`entry`'s), its hook program and the release key (`releaseKey`, SPKI PEM;
- * none unless named) built into it: its bytes and SHA-256.
+ * A bundle in memory (`entry`'s), its hook program and a Sigstore trusted root (`trustedRoot`,
+ * as JSON; none unless named) built into it: its bytes and SHA-256.
  */
-export async function build(entry = "desktop/runner/main.ts", { releaseKey = null } = {}) {
+export async function build(entry = "desktop/runner/main.ts", { trustedRoot = null } = {}) {
   const built = await esbuild.build({
     entryPoints: [join(platform, entry)],
     bundle: true,
@@ -61,7 +62,7 @@ export async function build(entry = "desktop/runner/main.ts", { releaseKey = nul
     banner: { js: "import { createRequire as __ta } from 'node:module'; " +
                   "const require = __ta(import.meta.url);" },
     define: { TA_HOOK_PROGRAM: JSON.stringify(await buildHooks()),
-              TA_RELEASE_KEY: JSON.stringify(releaseKey) },
+              TA_TRUSTED_ROOT: JSON.stringify(trustedRoot) },
     legalComments: "none",
     absWorkingDir: platform,
     logLevel: "warning",

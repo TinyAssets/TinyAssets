@@ -880,7 +880,8 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     history stream, bounding the deleter's name or taking the factor into the guard's term;
   - conversation ids carrying the order key, idle conversations to segments, after T1b4 and
     on S1's stream module (§P item 3);
-  - files: F1's owed census refusal at the index's ceiling (lane I; #5548's body); F2
+  - files: F1's census refusal at the index's ceiling, built (lane I, `untangle/shapes-census`,
+    `shapes-census.md`); F2
     (file versions to segments, with mark-and-sweep) after R1 and §P item 3; F3 (the live
     index's R2 level) later, and whether it comes before the cutover is an open founder
     question;
@@ -1016,7 +1017,7 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
 `identity.json`'s `host` is `stage.tinyassets.io` (`untangle/stage-host`). The stage opens in
 `deploy/checklist.md`'s order: `routes` (plan, then apply), `handback`'s plan job, the first
 sign-in with the gate closed, the gate opened to the two stage accounts alone through mode
-`control`, then their API keys and the probe secrets. Every step below signs in with a stage
+`control`; the canary and H2 mint their own keys. Every step below signs in with a stage
 account, the founder's own test (§8) too.
 
 - [ ] 1. H2 (§5).

@@ -19,13 +19,11 @@
  * line a trial and exits 0 only when every trial holds.
  */
 import { spawn, spawnSync } from "node:child_process";
-import { generateKeyPairSync } from "node:crypto";
 import {
-  appendFileSync, chmodSync, chownSync, existsSync, mkdirSync, mkdtempSync, readdirSync,
-  readFileSync, realpathSync, statSync,
-  renameSync, rmSync, symlinkSync, writeFileSync,
+  appendFileSync, chmodSync, chownSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync,
+  realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync,
 } from "node:fs";
-import { createServer, get as httpsGet } from "node:https";
+import { createServer } from "node:https";
 import { createConnection } from "node:net";
 import { join } from "node:path";
 
@@ -46,12 +44,14 @@ import { asBuildAccount, BUILD_USER, buildAccount, install } from "../install/in
 import { SYSTEM_PATH } from "../install/env.ts";
 import { PROVEN, proveInstall } from "../install/proof.ts";
 import {
-  fetchRelease, installedKey, keyFingerprint, RELEASE_JSON, RELEASE_KEY, releaseSignature,
+  RELEASE_BUNDLE, RELEASE_BUNDLE_MAX, RELEASE_JSON, REPOSITORY,
 } from "../install/release.ts";
 import { NODE_RELEASE, nodeSystem, nodeTarball, nodeTarballs } from "../install/runtime.ts";
 import { type Account, installSystem } from "../install/system.ts";
+import type { ReleaseSigner } from "../install/verify.ts";
 import type { LinkNet, LinkSocket } from "../runner/link.ts";
 import { KEY_STAND_IN } from "../runner/relay.ts";
+import { attestedBy, madeRelease, verifyRefused } from "./made-release.ts";
 
 const PLATFORM = process.env["TA_PLATFORM"] ?? "";
 const BASE = "/mnt/ta-trials";
@@ -73,18 +73,9 @@ const BEARER = `Bearer ${DEVICE.device_key}`;
 const CODE = `owner_trial.1700000000.${"s".repeat(43)}.k1.${"m".repeat(43)}`;
 const ENGINE = served().get("claude-code")!;
 const LOCKS = join(PLATFORM, "sources", "locks", ENGINE.id);
-/** A throwaway release key: its private half (PKCS8 PEM) and public half (SPKI PEM). */
-function keyPair(): { readonly priv: string; readonly pub: string } {
-  const made = generateKeyPairSync("ed25519");
-  return { priv: made.privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
-           pub: made.publicKey.export({ type: "spki", format: "pem" }).toString() };
-}
-
-/**
- * The first install's release key, the one a release moves installs to, and a new one a fresh
- * download carries (after a key is lost, say).
- */
-const [K1, K2, K3] = [keyPair(), keyPair(), keyPair()];
+/** The trials' stand-in Sigstore's keys (`sigstore.ts`), and what the release's tools run on. */
+const SIGSTORE = "/mnt/ta-sigstore";
+const TOOL_ENV = { PATH: process.env["PATH"] ?? SYSTEM_PATH, HOME: "/mnt/root" };
 
 /**
  * The pinned Node release, as a desktop with none of its own gets it, fetched and checked: its
@@ -109,12 +100,16 @@ const NODE = await (async () => {
   return "/mnt/ta-node/node";
 })();
 
-/** The stand-in install's release: a manifest of its own, signed by `K1`, naming no file. */
-function standInRelease(): { json: Uint8Array; signature: string; key: string } {
-  const json = new TextEncoder().encode(`${JSON.stringify({
-    format: 1, version: 1, files: {}, next_key: null,
+/** The stand-in install's release: a manifest of its own, naming no file, attested. */
+function standInRelease(): { json: Uint8Array; bundle: Uint8Array } {
+  const dir = "/mnt/ta-stand-in-release";
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, RELEASE_JSON), `${JSON.stringify({
+    format: 1, version: 1, files: {},
     node: { version: NODE_RELEASE.version, tarballs: nodeTarballs() } })}\n`);
-  return { json, signature: releaseSignature(json, K1.priv), key: K1.pub };
+  attestedBy(PLATFORM, SIGSTORE, dir, TOOL_ENV);
+  return { json: readFileSync(join(dir, RELEASE_JSON)),
+           bundle: readFileSync(join(dir, RELEASE_BUNDLE)) };
 }
 // A caller's npm setting, as `sudo -E` keeps the user's: a registry nothing answers. Root's npm
 // runs on an environment of its own (`install.ts`), so every install here still installs.
@@ -501,36 +496,29 @@ function said(trial: string, ok: boolean, ran: unknown): void {
     && !ran.keyShown && ran.otherRefused, ran);
 }
 
-// The fresh-download installer, from releases built and signed with throwaway keys
-// (`build-release.mjs`, `sign-release.mjs`) and served here, as a desktop fetches one, run
+// The fresh-download installer, from releases made as the release workflow makes them, attested
+// by the stand-in Sigstore (`made-release.ts`), served here, as a desktop fetches one, and run
 // under sudo as `sudo -E` hands it a caller's environment: a `NODE_OPTIONS` import, a
 // `TAR_OPTIONS` checkpoint command, an `XZ_DEFAULTS` that would fail the unpack, npm's registry
-// and the user's own `TMPDIR`. Every command it runs
-// runs clean, so none of that runs, and it fetches only under root's own state.
-// - A release one of whose files was changed after it was signed installs nothing.
+// and the user's own `TMPDIR`. Every command it runs runs clean, so none of that runs, and it
+// fetches only under root's own state.
+// - A release one of whose files was changed after it was attested installs nothing.
 // - An installer sent longer than its size, in chunks and saying no length, installs nothing:
 //   the file size limit alone, as with a curl older than 8.4.0, stops it within a block past
 //   its size.
-// - Release 1, signed by `K1` (the key built into its installer), installs: the protected
-//   copy, which trusts `K1`.
-// - Release 2, signed by `K1`, names `K2` next: installed, the install holds `K2`.
-// - By the install's own key, as the helper's updates will check (§13's next PR), release 3,
-//   signed by the old key, is refused, and release 4, signed by `K2`, verifies.
-// - The owner's fresh download of release 5, whose installer carries `K3`, installs under it,
-//   saying the key changes, with both keys' fingerprints; then release 1's installer, older,
-//   is refused.
+// - Release 1, attested by another workflow, on another branch, in another repository (by its
+//   id), by another issuer, on a self-hosted runner, for a `push`, with this workflow called by
+//   another, or building another ref than its SAN's, installs nothing; nor does it with its `release.json` changed
+//   after it was attested, or its attestation past its most. The release workflow's own
+//   verifying step refuses the first as the installer does, and passes the release as made.
+// - Release 1, attested by the release workflow, installs; release 2 installs over it; then
+//   release 1's installer, older, is refused.
 {
   fresh();
   const releases = "/mnt/ta-release";
   rmSync(releases, { recursive: true, force: true });
   mkdirSync(`${releases}/node`, { recursive: true });
   copied(NODE_TARBALL, `${releases}/node/${nodeTarball(nodeSystem())}`);
-  const keyFile = (name: string, pem: string) => {
-    writeFileSync(`/mnt/ta-${name}.pem`, pem);
-    return `/mnt/ta-${name}.pem`;
-  };
-  const files = { k1: keyFile("k1", K1.pub), k2: keyFile("k2", K2.pub),
-                  k3: keyFile("k3", K3.pub) };
   // Served over HTTPS, as a release is, with a certificate of the trial's own for 127.0.0.1,
   // which the installer's fetches are handed as the network's certificates.
   const tls = "/mnt/ta-tls";
@@ -567,40 +555,10 @@ function said(trial: string, ok: boolean, ran: unknown): void {
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const origin = `https://127.0.0.1:${(server.address() as { port: number }).port}`;
-  /** A fetch of the trial's own server, trusting its certificate. */
-  const served: typeof fetch = (url, init) => new Promise((resolve, reject) => {
-    const asked = httpsGet(String(url), { ca: cert, signal: init?.signal ?? undefined },
-                           (answer) => {
-      const parts: Buffer[] = [];
-      answer.on("data", (part: Buffer) => parts.push(part));
-      answer.on("end", () => resolve(new Response(Buffer.concat(parts),
-                                                  { status: answer.statusCode ?? 502 })));
-    });
-    asked.on("error", reject);
-  });
-  /**
-   * Release `version` built into `name` with `pub` built into its installer, naming `next`,
-   * then signed by `by`, as the workflow's two steps do (`build-release.mjs`, then
-   * `sign-release.mjs`, the key in the second's environment alone).
-   */
-  const signed = (name: string, version: number, by: string, pub: string, next?: string) => {
-    const install = join(PLATFORM, "desktop", "install");
-    const env = { PATH: process.env["PATH"] ?? SYSTEM_PATH, HOME: "/mnt/root" };
-    for (const [entry, args, extra] of [
-      ["build-release.mjs", ["--version", String(version), "--public-key", pub,
-                             "--base", `${origin}/${name}`, "--node-base", `${origin}/node`,
-                             ...next === undefined ? [] : ["--next-key", next]], {}],
-      ["sign-release.mjs", ["--version", String(version), "--public-key", pub],
-       { TA_RELEASE_SIGNING_KEY: by }],
-    ] as const) {
-      const done = spawnSync(process.execPath, [join(install, entry), ...args,
-                                                "--out", `${releases}/${name}`],
-                             { env: { ...env, ...extra }, encoding: "utf8" });
-      if (done.status !== 0) {
-        throw new Error(`release ${name} was not made (${entry}): ${done.stderr}`);
-      }
-    }
-  };
+  /** Release `version` made into `name` as the workflow makes it, served at `name`. */
+  const release = (name: string, version: number) => madeRelease({
+    platform: PLATFORM, keys: SIGSTORE, version, out: `${releases}/${name}`,
+    base: `${origin}/${name}`, nodeBase: `${origin}/node`, env: TOOL_ENV });
   const theirs = `${USER.home}/tmp`;
   mkdirSync(theirs, { mode: 0o777 });
   chownSync(theirs, USER.uid, USER.gid);
@@ -630,17 +588,15 @@ writeFileSync(${JSON.stringify(ran.node)}, "ran as root");
       stderr += String(chunk);
     });
     child.once("close", (status) => resolve({
-      status, said: status === 0 ? null : stderr.trim().slice(-300), out: stdout }));
+      status, said: status === 0 ? null : stderr.trim().slice(-1000), out: stdout }));
   });
   const root = installSystem().root;
-  const kept = () => existsSync(join(root, RELEASE_KEY))
-    ? readFileSync(join(root, RELEASE_KEY), "utf8") : null;
   const version = () => existsSync(join(root, RELEASE_JSON))
     ? (JSON.parse(readFileSync(join(root, RELEASE_JSON), "utf8")) as { version: number }).version
     : null;
   try {
-    signed("changed", 1, K1.priv, files.k1);
-    // One byte changed after its signing, its size kept: refused by its digest.
+    release("changed", 1);
+    // One byte changed after its attestation, its size kept: refused by its digest.
     const helperFile = `${releases}/changed/helper.mjs`;
     const bytes = readFileSync(helperFile);
     const lead = bytes[0];
@@ -650,11 +606,11 @@ writeFileSync(${JSON.stringify(ran.node)}, "ran as root");
     bytes[0] = lead ^ 1;
     writeFileSync(helperFile, bytes);
     const changed = { ...await installed("changed"), installed: existsSync(root) };
-    said("a release one of whose files changed after its signing installs nothing",
+    said("a release one of whose files changed after its attestation installs nothing",
          changed.status !== 0 && /helper\.mjs is not the file release 1 names/.test(
            changed.said ?? "") && !changed.installed, changed);
 
-    signed("long", 1, K1.priv, files.k1);
+    release("long", 1);
     // The file size limit alone, as the installer sets it, with no `--max-filesize`: what a
     // curl older than 8.4.0 would do with a body that says no length. It stops the body within
     // a block past its size, and fails.
@@ -674,58 +630,110 @@ writeFileSync(${JSON.stringify(ran.node)}, "ran as root");
            .test(long.said ?? "") && !/No such file/.test(long.said ?? "")
          && capped.status !== 0 && capped.kept > size && capped.kept <= size + 512, long);
 
-    signed("r1", 1, K1.priv, files.k1);
+    release("r1", 1);
+    const r1 = `${releases}/r1`;
+    const attestation = readFileSync(join(r1, RELEASE_BUNDLE));
+    const manifest = readFileSync(join(r1, RELEASE_JSON));
+    /** Release 1's installer, run with `swap` done to its files first, and undone after. */
+    const refused = async (swap: () => void) => {
+      swap();
+      try {
+        return { ...await installed("r1"), installed: existsSync(root) };
+      } finally {
+        writeFileSync(join(r1, RELEASE_BUNDLE), attestation);
+        writeFileSync(join(r1, RELEASE_JSON), manifest);
+      }
+    };
+    /** Release 1's files, attested by a signer whose `field` is `value`. */
+    const signedBy = (signer: Partial<ReleaseSigner>) => () => {
+      const other = `${releases}/other`;
+      rmSync(other, { recursive: true, force: true });
+      cpSync(r1, other, { recursive: true });
+      attestedBy(PLATFORM, SIGSTORE, other, TOOL_ENV, signer);
+      copied(join(other, RELEASE_BUNDLE), join(r1, RELEASE_BUNDLE));
+    };
+    /** A workflow of the repository's, at `ref`, as a certificate names it. */
+    const at = (workflow: string, ref = "refs/heads/main") =>
+      `${REPOSITORY}/.github/workflows/${workflow}@${ref}`;
+    const feature = "refs/heads/feature";
+    const others: Record<string, Partial<ReleaseSigner>> = {
+      workflow: { san: at("tests.yml"), config: at("tests.yml") },
+      branch: { san: at("platform-desktop-release.yml", feature),
+                config: at("platform-desktop-release.yml", feature), ref: feature },
+      // This workflow, at `main`, called by another, or building another ref.
+      caller: { config: at("tests.yml") },
+      source: { ref: feature },
+      repository: { repositoryId: "1" },
+      issuer: { issuer: "https://issuer.example" },
+      runner: { runner: "self-hosted" },
+      trigger: { trigger: "push" },
+    };
+    const byOthers: Record<string, unknown> = {};
+    for (const [what, signer] of Object.entries(others)) {
+      const run = await refused(signedBy(signer));
+      byOthers[what] = run.status !== 0 && !run.installed
+        && /is not attested by \.github\/workflows\/platform-desktop-release\.yml on main/
+          .test(run.said ?? "") || run;
+    }
+    signedBy(others["workflow"]!)();
+    const gate = verifyRefused({ platform: PLATFORM, keys: SIGSTORE, version: 1, out: r1,
+                                 env: TOOL_ENV });
+    writeFileSync(join(r1, RELEASE_BUNDLE), attestation);
+    said("a release attested by another workflow, branch, repository, issuer, runner, " +
+         "trigger, calling workflow or ref built installs nothing, and the release " +
+         "workflow's own verifying step refuses it",
+         Object.values(byOthers).every((each) => each === true)
+         && /is not attested by .* so this release is not published/.test(gate ?? ""),
+         { byOthers, gate });
+
+    const tampered = await refused(() => {
+      // A digest the manifest gives one file, changed after its attestation, its size kept.
+      const text = manifest.toString("utf8");
+      const at = text.indexOf("\"sha256\": \"") + "\"sha256\": \"".length;
+      writeFileSync(join(r1, RELEASE_JSON),
+                    `${text.slice(0, at)}${text[at] === "0" ? "1" : "0"}${text.slice(at + 1)}`);
+    });
+    const oversized = await refused(() => {
+      writeFileSync(join(r1, RELEASE_BUNDLE), Buffer.concat([
+        attestation, Buffer.alloc(RELEASE_BUNDLE_MAX + 1 - attestation.length, 0x20)]));
+    });
+    said("a release whose manifest changed after its attestation, or whose attestation is " +
+         "past its most, installs nothing",
+         tampered.status !== 0 && !tampered.installed
+         && /is not attested by .*: it names other bytes/.test(tampered.said ?? "")
+         && oversized.status !== 0 && !oversized.installed
+         && new RegExp(`${RELEASE_BUNDLE} sent more than the ${RELEASE_BUNDLE_MAX} bytes`)
+           .test(oversized.said ?? ""), { tampered, oversized });
+
+    const gated = verifyRefused({ platform: PLATFORM, keys: SIGSTORE, version: 1, out: r1,
+                                  env: TOOL_ENV });
     const first = await installed("r1");
     const proof = proveInstall(root, { ptraceScope: SCOPE });
     const engine = statSync(join(root, "engines", ENGINE.id, "node_modules"));
     const result = {
-      ...first, install: proof.state, why: proof.why, key: kept() === K1.pub, version: version(),
+      ...first, gated, install: proof.state, why: proof.why, version: version(),
+      attestation: existsSync(join(root, RELEASE_BUNDLE))
+        && readFileSync(join(root, RELEASE_BUNDLE)).equals(attestation),
       ranNode: existsSync(ran.node), ranTar: existsSync(ran.tar), inTheirs: readdirSync(theirs),
       fetchLeft: readdirSync("/var/lib/tinyassets").filter((name) => /^(fetch|release)/.test(name)),
       builder: spawnSync("id", ["-u", BUILD_USER]).status === 0, engineRoots: engine.uid === 0,
     };
-    said("the fresh-download installer, handed a caller's environment, installs release 1",
-         result.status === 0 && result.install === "proven" && result.key
-         && result.version === 1 && !result.ranNode && !result.ranTar
+    said("release 1, attested by the release workflow, passes its verifying step and installs, " +
+         "handed a caller's environment",
+         result.status === 0 && result.gated === null && result.install === "proven"
+         && result.attestation && result.version === 1 && !result.ranNode && !result.ranTar
          && result.inTheirs.length === 0 && result.fetchLeft.length === 0 && result.builder
          && result.engineRoots, result);
 
-    signed("r2", 2, K1.priv, files.k1, files.k2);
+    release("r2", 2);
     const second = { ...await installed("r2"),
                      install: proveInstall(root, { ptraceScope: SCOPE }).state,
-                     movedToK2: kept() === K2.pub, version: version() };
-    said("release 2, signed by the key trusted, moves the install to the next key it names",
-         second.status === 0 && second.install === "proven" && second.movedToK2
-         && second.version === 2, second);
-
-    signed("r3", 3, K1.priv, files.k1);
-    signed("r4", 4, K2.priv, files.k2);
-    /** Release `name` checked by the install's own key, as the helper's updates will be. */
-    const byInstall = (name: string, as: number) => fetchRelease({
-      base: `${origin}/${name}`, version: as, key: installedKey(root)!, installed: version(),
-      staging: mkdtempSync("/mnt/ta-staging-"), get: served })
-      .then((staged) => staged.release.version, (error: Error) => error.message);
-    const byKey = { old: await byInstall("r3", 3), next: await byInstall("r4", 4) };
-    said("by the install's own key, after the move, the old key's release is refused and the " +
-         "new key's verifies",
-         /not signed by the release key this install trusts/.test(String(byKey.old))
-         && byKey.next === 4, byKey);
-
-    signed("r5", 5, K3.priv, files.k3);
-    const fifth = await installed("r5");
-    const moved = { status: fifth.status, said: fifth.said,
-                      install: proveInstall(root, { ptraceScope: SCOPE }).state,
-                      key: kept() === K3.pub, version: version(),
-                      told: fifth.out.includes(`the release key is changing: this install held ${
-                        ""}the key ${keyFingerprint(K2.pub)}, and from now on holds ${
-                        keyFingerprint(K3.pub)}`) };
+                     version: version() };
     const older = await installed("r1");
-    said("an owner's fresh download carrying a new key installs under it, saying so, and an " +
-         "older release's is still refused",
-         moved.status === 0 && moved.install === "proven" && moved.key
-         && moved.version === 5 && moved.told && older.status !== 0
-         && /older than release 5/.test(older.said ?? "") && version() === 5
-         && kept() === K3.pub, { ...moved, older: older.said });
+    said("release 2 installs over release 1, and then release 1's installer, older, is refused",
+         second.status === 0 && second.install === "proven" && second.version === 2
+         && older.status !== 0 && /older than release 2/.test(older.said ?? "")
+         && version() === 2, { ...second, older: older.said });
   } finally {
     server.close();
     // Its room back for the trials after (the namespace's own `/opt`, `/var/lib`).

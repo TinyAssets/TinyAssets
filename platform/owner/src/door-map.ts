@@ -133,6 +133,8 @@ export interface DoorRows {
     { readonly module: "keys"; readonly caller: "owner"; readonly gate: "door" };
   readonly probeKeyMint:
     { readonly module: "grants"; readonly caller: "reserved"; readonly gate: "synced" };
+  readonly probeKeyRevoke:
+    { readonly module: "grants"; readonly caller: "reserved"; readonly gate: "synced" };
   readonly devicePair:
     { readonly module: "devices"; readonly caller: "owner"; readonly gate: "door" };
   readonly deviceList:
@@ -607,6 +609,8 @@ export interface DoorMethods<H> {
   keyList(binding: Binding): Promise<AnswerIn<H, "keyList">>;
   probeKeyMint(binding: Binding, request: RequestIn<H, "probeKeyMint">):
     Promise<AnswerIn<H, "probeKeyMint">>;
+  probeKeyRevoke(binding: Binding, request: RequestIn<H, "probeKeyRevoke">):
+    Promise<AnswerIn<H, "probeKeyRevoke">>;
   devicePair(binding: Binding, request: RequestIn<H, "devicePair">):
     Promise<AnswerIn<H, "devicePair">>;
   deviceList(binding: Binding): Promise<AnswerIn<H, "deviceList">>;

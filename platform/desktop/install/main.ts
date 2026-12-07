@@ -12,12 +12,12 @@
  *
  * Run with a variable that entry never sets, it refuses before it does anything.
  *
- * It installs only a signed release: `release.json` at `--release`, its signature checked
- * against the key built into this file (`TA_RELEASE_KEY`, `release.ts` `installerKey`),
- * whatever key the install holds, saying so when that key changes; never older than the
- * release installed; each of its files checked against the manifest; and the Node it runs on,
- * the release's own tarball, checked against the manifest too. The user it registers is the one
- * who asked (`SUDO_UID`), or `--uid`.
+ * It installs only an attested release: `release.json` at `--release`, its attestation
+ * verified as the release workflow's against the Sigstore trusted root built into this file
+ * (`TA_TRUSTED_ROOT`, `verify.ts`); never older than the release installed; each of its files
+ * checked against the manifest; and the Node it runs on, the release's own tarball, checked
+ * against the manifest too. The user it registers is the one who asked (`SUDO_UID`), or
+ * `--uid`.
  */
 import { copyFileSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -29,14 +29,13 @@ import { helperIdentity, publicKeyOf } from "../helper/identity.ts";
 import { askedBy, carried } from "./env.ts";
 import { install } from "./install.ts";
 import { fileDigest } from "./proof.ts";
-import {
-  fetchRelease, installedVersion, installerKey, keyFingerprint, lockFiles, stagingFolder,
-} from "./release.ts";
+import { installedVersion, lockFiles, stagingFolder } from "./release.ts";
 import { nodeSystem } from "./runtime.ts";
 import { installSystem } from "./system.ts";
+import { fetchRelease } from "./verify.ts";
 
-/** The release key this installer was built with (SPKI PEM), or null for none (`build/`). */
-declare const TA_RELEASE_KEY: string | null;
+/** The Sigstore trusted root this installer was built with (JSON), or null for none (`build/`). */
+declare const TA_TRUSTED_ROOT: string | null;
 
 const args = process.argv.slice(2);
 const flag = (name: string): string | undefined => {
@@ -80,13 +79,13 @@ try {
   fail(error instanceof Error ? error.message : String(error));
 }
 try {
-  const { key, replacing } = installerKey(root, TA_RELEASE_KEY);
-  const staged = await fetchRelease({ base: base!, version: Number(release), key,
-                                      installed: installedVersion(root), staging });
-  if (replacing !== null) {
-    console.log(`the release key is changing: this install held the key ${
-      keyFingerprint(replacing)}, and from now on holds ${keyFingerprint(staged.key)}`);
+  if (TA_TRUSTED_ROOT === null) {
+    throw new Error("this installer was built without a Sigstore trusted root " +
+      "(build-release.mjs builds one in), so it installs nothing");
   }
+  const staged = await fetchRelease({ base: base!, version: Number(release),
+                                      trustedRoot: TA_TRUSTED_ROOT,
+                                      installed: installedVersion(root), staging });
   const pinned = staged.release.node.tarballs[nodeSystem()];
   if (pinned === undefined || fileDigest(tarball!) !== pinned.sha256) {
     throw new Error(`the Node this installer runs on is not release ${

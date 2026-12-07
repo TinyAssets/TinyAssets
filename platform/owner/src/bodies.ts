@@ -326,16 +326,16 @@ export class Bodies {
   /**
    * A read door whose unit marks what it returns (a mailbox read, ADR-035): the placed
    * bodies it would return located in a unit of their own (`locate`, its caller checked),
-   * read from R2 (`fetch`: windows for a page, or whole for a run's input), then its unit
+   * read from R2 (`load`: windows for a page, or whole for a run's input), then its unit
    * (`read`, the caller checked again) handed them; it reads again, a few times at most,
    * while `again` says mail between put an unread placed body first.
    */
   async rereading<T, B>(locate: () => readonly string[], read: (bodies: B) => T,
                         again: (value: T) => boolean,
-                        fetch: (located: Located) => Promise<B>): Promise<T> {
+                        load: (located: Located) => Promise<B>): Promise<T> {
     for (let tries = 0; ; tries++) {
       const located = await this.#write(() => this.locate(locate()));
-      const bodies = await fetch(located);
+      const bodies = await load(located);
       const value = await this.#write(() => read(bodies));
       if (!again(value) || tries >= READ_TRIES) {
         return value;

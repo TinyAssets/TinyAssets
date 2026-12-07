@@ -31,9 +31,9 @@ import { eraseBegun, finished, wipedWhole } from "./erasure-support";
 import { gated, type Gated } from "./gateway-support";
 import { MCP, MUSE, signedIn, dm } from "./ledger-support";
 import {
-  ALL_SCOPES, defineAgent, hashed, keyPin, later, meteredFallback, OPEN_RECORD, openRecord,
-  ownerRun, recorder, runBinding, runnerBinding, runnerSandbox, sandboxOf, scripted, startOf,
-  syncOf,
+  ALL_SCOPES, cancelled, defineAgent, hashed, keyPin, later, meteredFallback, OPEN_RECORD,
+  openRecord, ownerRun, recorder, runBinding, runnerBinding, runnerSandbox, sandboxOf, scripted,
+  startOf, syncOf,
 } from "./runs-support";
 import { OPEN, writeControl } from "../../ci/fixtures";
 import { secretOf, until } from "../../ci/workerd";
@@ -576,8 +576,7 @@ describe("a client's revoke", () => {
     await r.stub.grantRevoke(r.bind(), { client: MUSE.client });
     expect(await r.sql("SELECT state, code FROM runs WHERE client = ? ORDER BY seq",
                        MUSE.client)).toEqual(Array(5).fill({ state: "failed", code: "revoked" }));
-    expect((await recorder(r.stub)).cancels.map((cancel) => cancel.run).sort())
-      .toEqual([...runs].sort());
+    expect((await cancelled(r.stub, runs.length)).sort()).toEqual([...runs].sort());
     expect(await r.sql("SELECT id FROM run_schedules")).toEqual([]);
     expect(await r.sql("SELECT authority FROM sandbox_leases")).toEqual([]);
     // Nothing left: the lane has no job.
@@ -713,8 +712,7 @@ describe("a run's cancel and its heartbeat", () => {
       .toMatchObject({ state: "unknown", code: "lost" });
     expect(await r.stub.agentStatus(r.bind(), { run_id: busy.run.run_id }))
       .toMatchObject({ state: "running" });
-    expect((await recorder(r.stub)).cancels.map((cancel) => cancel.run))
-      .toEqual([quiet.run.run_id]);
+    expect(await cancelled(r.stub, 1)).toEqual([quiet.run.run_id]);
   });
 
   it("settles every run unknown from the lane alone once their lease lapsed", async () => {
@@ -1017,7 +1015,7 @@ describe("cases no other test holds", () => {
     await eraseBegun(r.stub, r.session());
     await finished(r.stub, r.name);
     // The erasure's step 3 (`ended`): its live run's CLI stopped, before the wipe.
-    expect((await recorder(r.stub)).cancels.map((cancel) => cancel.run)).toEqual([run.run_id]);
+    expect(await cancelled(r.stub, 1)).toEqual([run.run_id]);
     expect(await wipedWhole(r.stub)).toBe(true);
   });
 
@@ -1027,7 +1025,7 @@ describe("cases no other test holds", () => {
                                                               scopes: ["read_files"] });
     await r.stub.admissionSet({ owner: r.name, caller: PLATFORM_CALLER, origin: null },
                               { reason: "billing", suspended: true });
-    expect((await recorder(r.stub)).cancels.map((cancel) => cancel.run)).toEqual([run.run_id]);
+    expect(await cancelled(r.stub, 1)).toEqual([run.run_id]);
     expect((await failure(() => r.stub.fileStat(runBinding(r, start),
                                                 { path: "/workspace" }))).message)
       .not.toBe("allowed");

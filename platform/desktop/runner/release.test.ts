@@ -1,11 +1,10 @@
 /**
- * The signed release the protected install installs from (`install/release.ts`,
- * `device-root-install.md` §13), with throwaway keys: what verifies, what is refused, which key
- * an install trusts, and how it moves to the next one. The install from a release, as root, is
- * the root trials' (`test/root-trials.ts`).
+ * The attested release the protected install installs from (`install/release.ts`,
+ * `install/verify.ts`, `device-root-install.md` §13), attested by a stand-in Sigstore
+ * (`test/sigstore.ts`): what verifies, what is refused, and how a release is fetched. The
+ * install from a release, as root, is the root trials' (`test/root-trials.ts`).
  */
 import { spawnSync } from "node:child_process";
-import { generateKeyPairSync } from "node:crypto";
 import {
   closeSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync,
   symlinkSync, writeFileSync,
@@ -13,42 +12,47 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { HELPER_STATES } from "../../contract/src/device.ts";
 import { sha256Hex } from "../../contract/src/digest.ts";
-import {
-  fetchRelease, installedVersion, type Release, RELEASE_JSON, RELEASE_JSON_MAX, RELEASE_KEY,
-  RELEASE_SIG,
-  installedKey, installerKey, keyFingerprint, releaseSignature, verifiedRelease, releaseKey,
-} from "../install/release.ts";
 import { certificatesOf } from "../install/install.ts";
+import {
+  type Release, RELEASE_BUNDLE, RELEASE_BUNDLE_MAX, RELEASE_JSON, RELEASE_JSON_MAX, releaseOf,
+} from "../install/release.ts";
 import { nodeTarballs } from "../install/runtime.ts";
 import { installSystem, SYSTEMS } from "../install/system.ts";
+import {
+  fetchRelease, RELEASE_SIGNER, RELEASE_WORKFLOW, type ReleaseSigner, verifiedRelease,
+} from "../install/verify.ts";
+import { standIn, type StandIn } from "../test/sigstore.ts";
 
-/** A throwaway release key: its private half (PKCS8 PEM) and public half (SPKI PEM). */
-function keyPair(): { readonly priv: string; readonly pub: string } {
-  const made = generateKeyPairSync("ed25519");
-  return { priv: made.privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
-           pub: made.publicKey.export({ type: "spki", format: "pem" }).toString() };
-}
-
-const [K1, K2] = [keyPair(), keyPair()];
 const FILES: Readonly<Record<string, string>> = { "helper.mjs": "// the helper\n",
                                                    "lock-pi.package-lock.json": "{}\n" };
 const BASE = "https://releases.example/desktop-v1";
 
-/** A release `version`'s manifest, signed by `by`, naming `next` as the next key. */
-function signed(version: number, by: string, next: string | null = null,
-                files = FILES): { readonly json: Uint8Array; readonly sig: string } {
+let sigstore: StandIn;
+beforeAll(async () => {
+  sigstore = await standIn();
+});
+
+/** Release `version`'s manifest naming `files`, as its bytes. */
+function manifest(version: number, files: Readonly<Record<string, string>> = FILES): Uint8Array {
   const release: Release = {
-    format: 1, version, next_key: next,
+    format: 1, version,
     node: { version: "v22.0.0", tarballs: nodeTarballs("https://nodes.example") },
     files: Object.fromEntries(Object.entries(files).map(([name, text]) =>
       [name, { size: Buffer.byteLength(text), sha256: sha256Hex(text) }])),
   };
-  const json = new TextEncoder().encode(`${JSON.stringify(release)}\n`);
-  return { json, sig: releaseSignature(json, by) };
+  return new TextEncoder().encode(`${JSON.stringify(release)}\n`);
+}
+
+/** Release `version`'s manifest, and its attestation by `signer` (the release workflow's). */
+async function attested(version: number, signer?: ReleaseSigner):
+    Promise<{ readonly json: Uint8Array; readonly bundle: Uint8Array }> {
+  const json = manifest(version);
+  return { json, bundle: new TextEncoder().encode(
+    await sigstore.attest({ [RELEASE_JSON]: json }, signer)) };
 }
 
 /** A fetch answering `served` by URL, and 404 to anything else. */
@@ -57,11 +61,11 @@ function serving(served: Readonly<Record<string, string | Uint8Array>>): typeof 
     ? new Response(served[String(url)]!) : new Response("missing", { status: 404 }));
 }
 
-/** The release `version` as served at `BASE`, its files as `files` say, unless `serve` differs. */
-function at(release: { json: Uint8Array; sig: string },
+/** `release` as served at `BASE`, its files as `serve` says. */
+function at(release: { json: Uint8Array; bundle: Uint8Array },
             serve: Readonly<Record<string, string>> = FILES): typeof fetch {
   return serving({ [`${BASE}/${RELEASE_JSON}`]: release.json,
-                   [`${BASE}/${RELEASE_SIG}`]: release.sig,
+                   [`${BASE}/${RELEASE_BUNDLE}`]: release.bundle,
                    ...Object.fromEntries(Object.entries(serve).map(([name, text]) =>
                      [`${BASE}/${name}`, text])) });
 }
@@ -75,81 +79,117 @@ afterEach(() => {
 });
 
 describe("a release's manifest", () => {
-  it("verifies over its exact bytes, by its key alone", () => {
-    const one = signed(1, K1.priv);
-    expect(verifiedRelease(one.json, one.sig, releaseKey(K1.pub)).version).toBe(1);
+  it("verifies over its exact bytes, attested by the release workflow alone", async () => {
+    const one = await attested(1);
+    expect(verifiedRelease(one.json, one.bundle, sigstore.trustedRoot).version).toBe(1);
     const changed = Uint8Array.from(one.json);
     changed[changed.length - 2] = 0x20;
-    for (const [json, sig, key] of [[changed, one.sig, K1.pub], [one.json, one.sig, K2.pub],
-                                    [one.json, "", K1.pub], [one.json, "AAAA", K1.pub]] as const) {
-      expect(() => verifiedRelease(json, sig, releaseKey(key)))
-        .toThrow("release.json is not signed by the release key this install trusts");
+    const other = await standIn();
+    const unnamed = new TextEncoder().encode(
+      await sigstore.attest({ "other.json": one.json }));
+    for (const [json, bundle, root, why] of [
+      [changed, one.bundle, sigstore.trustedRoot, /it names other bytes/],
+      [one.json, unnamed, sigstore.trustedRoot, /it names other bytes/],
+      [one.json, one.bundle, other.trustedRoot, /Failed to verify certificate chain/],
+      [one.json, new Uint8Array(), sigstore.trustedRoot, /Unexpected end of JSON/],
+      [one.json, new TextEncoder().encode("{}"), sigstore.trustedRoot, /invalid bundle/],
+      [one.json, new Uint8Array(RELEASE_BUNDLE_MAX + 1), sigstore.trustedRoot,
+       /more than the 65536 bytes it may be/],
+    ] as const) {
+      expect(() => verifiedRelease(json, bundle, root)).toThrow(why);
+      expect(() => verifiedRelease(json, bundle, root))
+        .toThrow(/^release\.json is not attested by \.github\/workflows\/platform-desktop-release/);
     }
   });
 
-  it("is refused when any field is not of its shape, signed or not", () => {
+  it("is refused when its attestation names any signer but the release workflow on main",
+     async () => {
+    const at = (workflow: string, ref = "refs/heads/main") =>
+      `https://github.com/TinyAssets/TinyAssets/.github/workflows/${workflow}@${ref}`;
+    const others: Partial<ReleaseSigner>[] = [
+      { san: at("tests.yml"), config: at("tests.yml") },
+      { config: at("tests.yml") },
+      { ref: "refs/heads/feature" },
+      { repositoryId: "1" }, { issuer: "https://issuer.example" }, { runner: "self-hosted" },
+      { trigger: "push" }];
+    expect(new Set(others.flatMap(Object.keys)))
+      .toEqual(new Set(Object.keys(RELEASE_SIGNER)));
+    for (const other of others) {
+      const by = await attested(1, { ...RELEASE_SIGNER, ...other });
+      expect(() => verifiedRelease(by.json, by.bundle, sigstore.trustedRoot), JSON.stringify(other))
+        .toThrow(/^release\.json is not attested by/);
+    }
+  });
+
+  it("names, as its signer, the workflow that attests a release", () => {
+    const text = readFileSync(join(import.meta.dirname, "..", "..", "..",
+                                   RELEASE_WORKFLOW), "utf8");
+    expect(text).toMatch(/^\s+uses: actions\/attest@[0-9a-f]{40}/m);
+    // As the top-level workflow too: no other workflow calls it.
+    expect(RELEASE_SIGNER.san).toBe(
+      `https://github.com/TinyAssets/TinyAssets/${RELEASE_WORKFLOW}@refs/heads/main`);
+    expect(RELEASE_SIGNER.config).toBe(RELEASE_SIGNER.san);
+  });
+
+  it("is refused when any field is not of its shape", () => {
     for (const [files, what] of [[{ "../escape": "x" }, "file \"../escape\""],
                                  [{ "/abs": "x" }, "file \"/abs\""],
                                  [{ "a/b": "x" }, "file \"a/b\""]] as const) {
-      const bad = signed(1, K1.priv, null, files);
-      expect(() => verifiedRelease(bad.json, bad.sig, releaseKey(K1.pub)))
+      expect(() => releaseOf(manifest(1, files)))
         .toThrow(`release.json's ${what} is not of its shape`);
     }
-    const zero = signed(0, K1.priv);
-    expect(() => verifiedRelease(zero.json, zero.sig, releaseKey(K1.pub)))
-      .toThrow("release.json's version is not of its shape");
-    const rsa = generateKeyPairSync("rsa", { modulusLength: 1024 }).publicKey
-      .export({ type: "spki", format: "pem" }).toString();
-    const notEd = signed(1, K1.priv, rsa);
-    expect(() => verifiedRelease(notEd.json, notEd.sig, releaseKey(K1.pub)))
-      .toThrow("the release key is not an Ed25519 key");
+    expect(() => releaseOf(manifest(0))).toThrow("release.json's version is not of its shape");
+    expect(() => releaseOf(new TextEncoder().encode("{"))).toThrow("release.json is not JSON");
   });
 });
 
 describe("a release fetched", () => {
   it("stages each file it names, checked, and nothing else", async () => {
-    const staged = await fetchRelease({ base: BASE, version: 1, key: K1.pub, installed: null,
-                                        staging: dir, get: at(signed(1, K1.priv)) });
-    expect([staged.release.version, staged.key]).toEqual([1, K1.pub]);
+    const one = await attested(1);
+    const staged = await fetchRelease({ base: BASE, version: 1, trustedRoot: sigstore.trustedRoot,
+                                        installed: null, staging: dir, get: at(one) });
+    expect([staged.release.version, staged.json, staged.bundle])
+      .toEqual([1, one.json, one.bundle]);
     expect(readFileSync(join(dir, "lock-pi.package-lock.json"), "utf8")).toBe("{}\n");
     expect(readdirSync(dir).sort()).toEqual(["helper.mjs", "lock-pi.package-lock.json"]);
   });
 
-  it("is refused when a file differs, its signature is missing, it is older than the one " +
+  it("is refused when a file differs, its attestation is missing, it is older than the one " +
      "installed, or it is not the release it was fetched as", async () => {
-    const one = signed(1, K1.priv);
+    const one = await attested(1);
     const tries: [typeof fetch, number, number | null, string][] = [
       [at(one, { ...FILES, "helper.mjs": "// THE HELPER\n" }), 1, null,
        "helper.mjs is not the file release 1 names"],
       [serving({ [`${BASE}/${RELEASE_JSON}`]: one.json }), 1, null,
-       `${BASE}/${RELEASE_SIG} answered 404`],
+       `${BASE}/${RELEASE_BUNDLE} answered 404`],
       [at(one), 1, 2, "release 1 is older than release 2, which is installed"],
-      // Rightly signed, but served under another release's tag.
-      [at(signed(2, K1.priv)), 1, null,
+      // Rightly attested, but served under another release's tag.
+      [at(await attested(2)), 1, null,
        "release.json says release 2, but was fetched as desktop-v1"],
     ];
     for (const [get, version, installed, why] of tries) {
       const staging = mkdtempSync(join(dir, "s-"));
-      await expect(fetchRelease({ base: BASE, version, key: K1.pub, installed, staging, get }))
+      await expect(fetchRelease({ base: BASE, version, trustedRoot: sigstore.trustedRoot,
+                                  installed, staging, get }))
         .rejects.toThrow(why);
     }
   });
 
   it("reads no more than a file may be, nor waits past its deadline", async () => {
-    const one = signed(1, K1.priv);
-    // A file longer than the size its signed manifest gives it: cut off there.
-    await expect(fetchRelease({ base: BASE, version: 1, key: K1.pub, installed: null,
-                                staging: mkdtempSync(join(dir, "s-")),
-                                get: at(one, { ...FILES,
-                                               "helper.mjs": `${FILES["helper.mjs"]}more` }) }))
+    const one = await attested(1);
+    const fetching = (get: typeof fetch, deadline?: () => AbortSignal) => fetchRelease({
+      base: BASE, version: 1, trustedRoot: sigstore.trustedRoot, installed: null,
+      staging: mkdtempSync(join(dir, "s-")), get, ...deadline === undefined ? {} : { deadline } });
+    // A file longer than the size its attested manifest gives it: cut off there.
+    await expect(fetching(at(one, { ...FILES, "helper.mjs": `${FILES["helper.mjs"]}more` })))
       .rejects.toThrow(`${BASE}/helper.mjs sent more than the ${
         Buffer.byteLength(FILES["helper.mjs"]!)} bytes it may`);
-    // A manifest past its fixed most.
-    await expect(fetchRelease({ base: BASE, version: 1, key: K1.pub, installed: null,
-                                staging: mkdtempSync(join(dir, "s-")),
-                                get: serving({ [`${BASE}/${RELEASE_JSON}`]:
-                                  new Uint8Array(RELEASE_JSON_MAX + 1) }) }))
+    // A manifest, or an attestation, past its fixed most: never parsed.
+    await expect(fetching(serving({ [`${BASE}/${RELEASE_JSON}`]:
+                                      new Uint8Array(RELEASE_JSON_MAX + 1) })))
       .rejects.toThrow(`${BASE}/${RELEASE_JSON} sent more than the ${RELEASE_JSON_MAX} bytes`);
+    await expect(fetching(at({ json: one.json, bundle: new Uint8Array(RELEASE_BUNDLE_MAX + 1) })))
+      .rejects.toThrow(`${BASE}/${RELEASE_BUNDLE} sent more than the ${RELEASE_BUNDLE_MAX} bytes`);
     // A file whose body stops coming: given up at its deadline.
     const deadlines: AbortController[] = [];
     const served = at(one);
@@ -162,118 +202,50 @@ describe("a release fetched", () => {
         sent.enqueue(new Uint8Array([0x2f]));
       } })));
     };
-    await expect(fetchRelease({ base: BASE, version: 1, key: K1.pub, installed: null,
-                                staging: mkdtempSync(join(dir, "s-")), get: stalls,
-                                deadline: () => {
-                                  const deadline = new AbortController();
-                                  deadlines.push(deadline);
-                                  return deadline.signal;
-                                } }))
-      .rejects.toThrow(`${BASE}/helper.mjs did not come whole in time`);
+    await expect(fetching(stalls, () => {
+      const deadline = new AbortController();
+      deadlines.push(deadline);
+      return deadline.signal;
+    })).rejects.toThrow(`${BASE}/helper.mjs did not come whole in time`);
   });
 });
 
-describe("the key a release is checked by", () => {
-  it("is, for a fresh download, the key built into its installer, whatever the install holds",
-     () => {
-    // An installer built with no key installs nothing.
-    expect(() => installerKey(dir, null)).toThrow(/built without the release key/);
-    // A first install: the installer's key, replacing none.
-    expect(installedKey(dir)).toBeNull();
-    expect(installerKey(dir, K1.pub)).toEqual({ key: K1.pub, replacing: null });
-    // An install that holds K2: the installer's own key still, and K2 named as the one it
-    // replaces, unless it is the same.
-    mkdirSync(join(dir, "keys"));
-    writeFileSync(join(dir, RELEASE_KEY), K2.pub);
-    expect(installedKey(dir)).toBe(K2.pub);
-    expect(installerKey(dir, K1.pub)).toEqual({ key: K1.pub, replacing: K2.pub });
-    expect(installerKey(dir, K2.pub)).toEqual({ key: K2.pub, replacing: null });
-    expect(keyFingerprint(K1.pub)).toMatch(/^[A-Z2-7]{4}(?:-[A-Z2-7]{4}){3}$/);
-    expect(keyFingerprint(K1.pub)).not.toBe(keyFingerprint(K2.pub));
-    expect(installedVersion(dir)).toBeNull();
-    writeFileSync(join(dir, RELEASE_JSON), JSON.stringify({ version: 4 }));
-    expect(installedVersion(dir)).toBe(4);
-  });
-
-  it("moves the install to the next key with the release that names it; then, for the " +
-     "install's own key, the old key's are refused",
-     async () => {
-    // Release 1, signed by K1, names K2: once installed, the install holds K2 alone.
-    const staged = await fetchRelease({ base: BASE, version: 1, key: K1.pub, installed: null,
-                                        staging: mkdtempSync(join(dir, "s-")),
-                                        get: at(signed(1, K1.priv, K2.pub)) });
-    expect(staged.key).toBe(K2.pub);
-    const root = join(dir, "install");
-    mkdirSync(join(root, "keys"), { recursive: true });
-    writeFileSync(join(root, RELEASE_KEY), staged.key);
-    // The helper's own updates trust the install's key alone (§13's next PR).
-    const key = installedKey(root)!;
-    // Release 2 signed by the old key is refused; by the new one, taken.
-    await expect(fetchRelease({ base: BASE, version: 2, key, installed: 1,
-                                staging: mkdtempSync(join(dir, "s-")),
-                                get: at(signed(2, K1.priv)) }))
-      .rejects.toThrow("release.json is not signed by the release key this install trusts");
-    expect((await fetchRelease({ base: BASE, version: 2, key, installed: 1,
-                                 staging: mkdtempSync(join(dir, "s-")),
-                                 get: at(signed(2, K2.priv)) })).release.version).toBe(2);
-  });
-});
-
-describe("the builder and the signer (`build-release.mjs`, `sign-release.mjs`), as the " +
-         "founder's ask says they fail", () => {
-  const signer = join(import.meta.dirname, "..", "install", "sign-release.mjs");
-  /** The signer run for release 1 into `dir`, on `env` and `args`: its exit and its words. */
-  const signing = (env: Record<string, string>, args: string[] = []) => {
-    const done = spawnSync(process.execPath, [signer, "--out", dir, ...args],
-                           { env: { PATH: process.env["PATH"] ?? "", ...env }, encoding: "utf8" });
-    return { status: done.status, said: done.stderr.trim(), wrote: readdirSync(dir) };
-  };
-  const pub = () => {
-    writeFileSync(join(dir, "..", "k1.pub.pem"), K1.pub);
-    return join(dir, "..", "k1.pub.pem");
+describe("the builder and the checker (`build-release.mjs`, `check-release.mjs`), as they " +
+         "stop a release", () => {
+  const install = join(import.meta.dirname, "..", "install");
+  /** `script` run on `args` with no environment but PATH: its exit and its words. */
+  const running = (script: string, args: string[]) => {
+    const done = spawnSync(process.execPath, [join(install, script), "--out", dir, ...args],
+                           { env: { PATH: process.env["PATH"] ?? "" }, encoding: "utf8" });
+    return { status: done.status, said: done.stderr.trim() };
   };
 
-  it("signs nothing with no key, or a key whose public half is not the one named", () => {
-    for (const env of [{}, { TA_RELEASE_SIGNING_KEY: "" }]) {
-      expect(signing(env, ["--public-key", pub()])).toEqual({ status: 1, wrote: [],
-        said: "the release-signing key is not in the production environment, so this " +
-          "release is not signed and is not published" });
-    }
-    // A version as the workflow's tag would spell it otherwise (`desktop-v010`): refused by
-    // the builder, the step that takes it, before it writes anything.
-    const builder = join(import.meta.dirname, "..", "install", "build-release.mjs");
+  it("builds nothing for a version as the release's tag would not spell it", () => {
     for (const version of ["010", "1e1", " 10", "0", ""]) {
-      const done = spawnSync(process.execPath, [builder, "--version", version, "--out", dir,
-                                                "--public-key", pub()],
-                             { env: { PATH: process.env["PATH"] ?? "" }, encoding: "utf8" });
-      expect([done.status, readdirSync(dir)], version).toEqual([1, []]);
-      expect(done.stderr).toMatch(/a release's version is a whole number from 1, in digits alone/);
+      expect(running("build-release.mjs", ["--version", version]).said, version)
+        .toMatch(/a release's version is a whole number from 1, in digits alone/);
+      expect(readdirSync(dir), version).toEqual([]);
     }
-    // A built release whose manifest is of another version, or one of whose files is not the
-    // one it names: nothing signed.
-    const built = signed(1, K1.priv);
-    writeFileSync(join(dir, RELEASE_JSON), built.json);
+  });
+
+  it("checks a manifest of the version given, each file the one it names, then lists them",
+     () => {
+    writeFileSync(join(dir, RELEASE_JSON), manifest(1));
     for (const [name, text] of Object.entries(FILES)) {
       writeFileSync(join(dir, name), text);
     }
     writeFileSync(join(dir, "tinyassets-install"), "#!/bin/sh\n");
-    const ours = { TA_RELEASE_SIGNING_KEY: K1.priv };
-    expect(signing(ours, ["--public-key", pub(), "--version", "2"]).said)
-      .toMatch(/release.json is release 1, not "2"/);
+    expect(running("check-release.mjs", ["--version", "2"]).said)
+      .toMatch(/release.json is release 1, not "2", so this release is not published/);
     writeFileSync(join(dir, "helper.mjs"), "// THE HELPER\n");
-    expect(signing(ours, ["--public-key", pub(), "--version", "1"]).said)
+    expect(running("check-release.mjs", ["--version", "1"]).said)
       .toMatch(/helper.mjs is not the file release.json names/);
-    expect(readdirSync(dir)).not.toContain(RELEASE_SIG);
+    expect(readdirSync(dir)).not.toContain("SHA256SUMS");
     writeFileSync(join(dir, "helper.mjs"), FILES["helper.mjs"]!);
-    expect(signing(ours, ["--public-key", pub(), "--version", "1"]).status).toBe(0);
-    expect(readdirSync(dir)).toEqual(expect.arrayContaining([RELEASE_SIG, "SHA256SUMS"]));
-    for (const name of readdirSync(dir)) {
-      rmSync(join(dir, name));
-    }
-    expect(signing({ TA_RELEASE_SIGNING_KEY: K2.priv }, ["--public-key", pub()])).toEqual({
-      status: 1, wrote: [], said: "the release-signing key's public half differs from " +
-        "platform/desktop/install/release-signing.pub.pem, so this release is not signed " +
-        "and is not published" });
+    expect(running("check-release.mjs", ["--version", "1"]).status).toBe(0);
+    expect(readFileSync(join(dir, "SHA256SUMS"), "utf8").split("\n").map((line) =>
+      line.split("  ")[1]).filter(Boolean))
+      .toEqual(["tinyassets-install", RELEASE_JSON, ...Object.keys(FILES)]);
   });
 });
 

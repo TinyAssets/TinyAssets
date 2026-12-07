@@ -36,7 +36,7 @@ import { catalog, gated, type Gated, OPENAI } from "./gateway-support";
 import { MCP, MUSE, signedIn } from "./ledger-support";
 import {
   ALL_SCOPES, defineAgent, hashed, inSession, keyPin, later, meteredFallback, OPEN_RECORD,
-  openRecord, ownerFile, ownerRun, ownerWaits, recorder, runBinding, runnerBinding,
+  cancelled, openRecord, ownerFile, ownerRun, ownerWaits, recorder, runBinding, runnerBinding,
   runnerSandbox, scripted, startOf, TIERS, whileOut,
 } from "./runs-support";
 import { RANKING } from "../../contract/src/paths";
@@ -905,7 +905,7 @@ describe("a run's settle", () => {
       "the sandbox answered a run's start out of the contract's shape (a refusal of code " +
         `e2b_quota), ${stopped}`]);
     // In case any did start, each is cancelled too.
-    expect((await recorder(r.stub)).cancels.map((cancel) => cancel.run))
+    expect(await cancelled(r.stub, 3))
       .toEqual([lost.run_id, malformed.run_id, refusedOutOfShape.run_id]);
     await scripted(r.stub, { answer: { started: false, code: "sandbox_unconfigured" } });
     expect(await submit("s-2")).toMatchObject({ state: "failed", code: "sandbox_unconfigured" });
@@ -980,9 +980,9 @@ describe("a run's cancel", () => {
      async () => {
     const r = await gated();
     const { run, start } = await ownerRun(r.stub, r.bind(), SIGNED_IN);
-    const cancelled = await r.stub.agentCancel(r.bind(), { run_id: run.run_id });
-    expect(cancelled).toMatchObject({ run_id: run.run_id, state: "running" });
-    expect((await recorder(r.stub)).cancels).toEqual([{ run: run.run_id }]);
+    const answer = await r.stub.agentCancel(r.bind(), { run_id: run.run_id });
+    expect(answer).toMatchObject({ run_id: run.run_id, state: "running" });
+    expect(await cancelled(r.stub, 1)).toEqual([run.run_id]);
     await r.stub.runEvents(runnerBinding(r, start), { frames: [], end: { exit_code: null } });
     expect(await r.stub.agentStatus(r.bind(), { run_id: run.run_id }))
       .toMatchObject({ state: "failed", code: "cancelled" });
@@ -997,20 +997,20 @@ describe("a run's cancel", () => {
     await defineAgent(r.stub, r.bind(), "main", SIGNED_IN);
     const submit = (id: string) => r.stub.agentSubmit(r.bind({ control: OPEN_RECORD }),
                                                       { message: "x", client_send_id: id });
-    const cancels = async (run: string) => (await recorder(r.stub)).cancels
-      .filter((cancel) => cancel.run === run).length;
+    const cancels = async (run: string, count: number) =>
+      (await cancelled(r.stub, count, run)).length;
     let run = "";
     const started = await whileOut(r.name, "start", () => submit("o-1"), async () => {
       run = (await recorder(r.stub)).starts.at(-1)!.run;
       await r.stub.agentCancel(r.bind(), { run_id: run });
       // Its cancel reached the sandbox before the start's answer came, so maybe before its
       // launch, which then stops nothing.
-      expect(await cancels(run)).toBe(1);
+      expect(await cancels(run, 1)).toBe(1);
     });
     // Started for a run that no longer stands: stopped again, now that it launched, and
     // settled from its runner's end.
     expect(started).toMatchObject({ run_id: run, state: "running" });
-    expect(await cancels(run)).toBe(2);
+    expect(await cancels(run, 2)).toBe(2);
     await r.stub.runEvents(runnerBinding(r, await startOf(r.stub, run)),
                            { frames: [], end: { exit_code: null } });
     expect(await r.stub.agentStatus(r.bind(), { run_id: run }))
@@ -1028,7 +1028,7 @@ describe("a run's cancel", () => {
       expect(await r.sql("SELECT run FROM run_inputs")).toEqual([]);
       expect(await r.sql("SELECT id FROM runs WHERE held = 'line'")).toEqual([]);
       // Nothing launched: only the cancel's own reached the sandbox.
-      expect(await cancels(refused)).toBe(1);
+      expect(await cancels(refused, 1)).toBe(1);
     }
   });
 });
@@ -1783,7 +1783,7 @@ describe("a run's own calls", () => {
                 MUSE.client);
     expect((await failure(() => r.stub.fileStat(asRun, { path: "/workspace" }))).message)
       .toBe(AUTHORITY_CHANGED);
-    expect((await recorder(r.stub)).cancels.map((cancel) => cancel.run)).toEqual([run.run_id]);
+    expect(await cancelled(r.stub, 1)).toEqual([run.run_id]);
     expect((await failure(() => r.stub.fileStat(asRun, { path: "/workspace" }))).message)
       .toBe(RUN_ENDED);
   });
@@ -1825,7 +1825,7 @@ describe("a run's own calls", () => {
     await r.stub.grantRevoke(r.bind(), { client: MUSE.client });
     expect((await failure(() => r.stub.mailboxRead(asRun, { limit: 1 }))).message)
       .toBe(RUN_ENDED);
-    expect((await recorder(r.stub)).cancels.map((cancel) => cancel.run)).toEqual([run.run_id]);
+    expect(await cancelled(r.stub, 1)).toEqual([run.run_id]);
     // Another owner's client never reads this one's runs.
     expect((await failure(() => r.stub.agentStatus(
       r.bind({ origin: { client: "e".repeat(64), family: "f".repeat(64) }, source: MCP,

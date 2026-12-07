@@ -102,7 +102,7 @@ rights once to make them (`untangle/device-managed-settings`, next). Until then:
   (`untangle/device-root-install`).
   On Linux the engines, the hooks' Node and the runner are there now (`device-root-install.md`,
   slice 1), installed from the app's own files, so only as sound as those were at the install
-  until the signed release (its §13). A device whose protected install is not proven names no
+  until the attested release (its §13). A device whose protected install is not proven names no
   tier, so its ruled and hooked runs go to the sandbox.
 - A run the owner's rules govern on a kind its engine's device placement does not hold there
   (`holds`, and its policy tier's where it holds) goes to the sandbox, decided as data (§4).

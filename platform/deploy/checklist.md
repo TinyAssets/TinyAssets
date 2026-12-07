@@ -70,8 +70,8 @@ What the kit reads, all from the store, never a host:
   `wrangler.jsonc`), the shared apps' signing secrets (`platform/doors/shared-apps.json`),
   the canary clock's three (`platform/contract/canary.json`: `PLATFORM_CANARY_TOKEN` and
   the pager's `PUSHOVER_USER_KEY` and `PUSHOVER_APP_TOKEN`, each set on the doors only when
-  given) and H2's probe keys (`deploy/h2-probes.ts`); the platform canary mints its own key
-  (`deploy/canary.ts`), and the apply job's own
+  given); the platform canary and H2's probes mint their own keys (`deploy/probe-keys.ts`),
+  and the apply job's own
   `GITHUB_TOKEN` (`actions: read`) is what the canary reads the off-account copy's nights
   with. The workflow's guard holds its apply job to that list.
 - The `production` secret `CLOUDFLARE_API_TOKEN`. The account is the doors' zone's, read from
@@ -499,9 +499,7 @@ It never counts as "absent".
      user ids (`user_…`) as `canary`, `outside` on, `ordinary` still `canary`. A sign-in by
      any other id is refused at the gate, with no owner made.
   5. **Each account signs in.** Run the platform's canary: it mints its own key for the
-     first account step 4 listed. H2's probes
-     alone still take keys the accounts mint in the owner app (`TA_PROBE_KEY` and the rest,
-     `deploy/h2-probes.ts`).
+     first account step 4 listed. H2's probes mint theirs for the first two (mode `h2`).
   6. **The end:** each stage account's own erasure in the owner app, then `handback` of the
      stage's route record, the one the next `routes` plan or a refused handback names. It
      deletes the stage host's routes and DNS record, detaches the
@@ -513,9 +511,11 @@ It never counts as "absent".
   caller. If you ever want a per-IP backstop at the edge, make one zone rule in the
   dashboard (Free allows one, Pro two), with your own number. It is your setting, recorded
   as such. The zone's plan is **unverified** here.
-- **Mode `h2`: H2's probes alone**, once a probe owner exists. They deploy nothing. Store
-  the probe keys `deploy/h2-probes.ts` names (`INPUTS`: two owners' API keys, plus an app
-  token and a key id for the revoke probe) as `production` secrets. Each probe owner first
+- **Mode `h2`: H2's probes alone**, once the control record names two canary owners. They
+  deploy nothing and store nothing: each run mints its keys through the operator channel for
+  the record's first two canary owners (`deploy/h2-probes.ts`, `canary.key`), revokes the
+  first owner's probe key mid-script for the revoke probe (`canary.revoke`), and revokes the
+  rest when it ends (`docs/decisions/untangle-2026-11/h2-keys.md`). Each probe owner first
   turns code mode on in its owner app (Connected apps, Code mode): it is off by default until
   H2 passes, and a probe's `code` call is refused `code_mode_off` until its owner turns it on.
   It prints one row per probe.
