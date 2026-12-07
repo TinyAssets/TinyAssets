@@ -649,24 +649,39 @@ interface FullRun {
  * A failed full run's line: the run as its receipt holds it (`run_status`, with this run's
  * key), what its move onto the key answered, and when the run was created, started and
  * settled, each time after its creation. Its error is its engine's, or which rule found it
- * lost (`owner/src/runs.ts` `LOST_WHY`); never its result.
+ * lost (`owner/src/runs.ts` `LOST_WHY`); never its result. A receipt that cannot be read
+ * leaves the run as `converse` answered it, and says why by a status or a code alone, never
+ * an answer's text: the line is still written, and the run still fails.
  */
 async function failedLine(world: Keyed, answered: Json, move: string | null): Promise<string> {
-  const { status, body } = await tool(world, "run_status", { run_id: answered["run_id"] });
-  const created = body?.["created_at"];
-  const run = status === 200 && typeof created === "number" ? body! : answered;
+  let read: { status: number; body: Json | null } | string;
+  try {
+    read = await tool(world, "run_status", { run_id: answered["run_id"] });
+  } catch (error) {
+    // A refusal or an unreachable door (`tool`, `send`); anything else is the canary's own.
+    if (!(error instanceof Failure)) {
+      throw error;
+    }
+    read = `its read failed with code ${error.code}`;
+  }
+  const created = typeof read === "string" ? undefined : read.body?.["created_at"];
+  const receipt = typeof read !== "string" && read.status === 200 && typeof created === "number"
+    ? read.body! : null;
+  const run = receipt ?? answered;
   const after = (name: "started" | "settled") => {
     const at = run[`${name}_at`];
     return typeof at === "number" ? `${name} +${Math.round(at - Number(created))} s`
       : `not ${name}`;
   };
+  const unread = typeof read === "string" ? read : read.status === 200
+    ? "run_status answered no created_at" : `run_status answered ${read.status}`;
   return `run ${String(run["run_id"])} ended ${String(run["state"])}${
     run["code"] === null || run["code"] === undefined ? "" : ` (${String(run["code"])})`}${
     typeof run["error"] === "string" ? `: ${run["error"]}` : ""}${
-    move === null ? "" : `; its move onto the canary owner's key: ${move}`}; ${run === body
+    move === null ? "" : `; its move onto the canary owner's key: ${move}`}; ${receipt !== null
     ? `created ${new Date(Number(created) * 1000).toISOString()}, ${after("started")}, ${
       after("settled")}`
-    : `its receipt unread (run_status answered ${status})`}`;
+    : `its receipt unread (${unread})`}`;
 }
 
 async function fullRun(world: Keyed, forced: boolean): Promise<string> {

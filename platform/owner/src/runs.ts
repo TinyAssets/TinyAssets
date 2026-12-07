@@ -190,8 +190,7 @@ export const AWAY_BOUND = "away_bound";
  * found it. Fixed text, naming no id and no secret, read by its owner and by the canary.
  */
 export const LOST_WHY = Object.freeze({
-  cancelled: "it was cancelled, and its runner never ended it: no report of its runner's was " +
-    `taken for ${LEASE_TTL_S} s`,
+  cancelled: "it was cancelled, and its runner never ended it",
   silent: `no report of its runner's was ever taken, in the ${LEASE_TTL_S} s after its ` +
     "admission",
   stopped: `its runner's reports stopped: none was taken for ${LEASE_TTL_S} s`,

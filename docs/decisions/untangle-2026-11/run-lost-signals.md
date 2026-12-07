@@ -18,7 +18,9 @@ fired and when, Fact 8. It also carries #5939's three owed review notes (review 
   admission; its runner's reports stopped; or its sandbox's lease lapsed while its own
   heartbeat was still fresh (a run that joined a lease near its end). A cancel is named first,
   since a cancelled run's runner is refused by design; then the run's own heartbeat; the lease
-  last, as the one rule left when the run's own heartbeat holds.
+  last, as the one rule left when the run's own heartbeat holds. Each text claims only what
+  its rule found: the cancel's names no time, since the lease can lapse under a cancelled run
+  whose own heartbeat is still fresh (review 6219463861).
 - **"Ever heard" is read from the run's grant, with no new column.** A run's grant row is
   written in its admission's unit at the same time as its heartbeat (`beat_at`), and only a
   taken report moves the heartbeat on, so a heartbeat still at the grant's time is a runner
@@ -33,8 +35,11 @@ fired and when, Fact 8. It also carries #5939's three owed review notes (review 
   API key holds; `/api/tools/run_status`), and the line carries the receipt's state, code and
   error, what `canary.move` answered (its state and place, or its refusal), and the receipt's
   times: created as an ISO time, started and settled as seconds after it, or `not started`,
-  `not settled`. A receipt that cannot be read says so with its status, and the line falls
-  back to what `converse` answered. No result is printed, as before. The error is printed as
+  `not settled`. A receipt that cannot be read says why by a status or a code alone (a
+  refusal or an unreachable door is `tool`'s `Failure`, caught; anything else is a bug, and
+  throws), or that it answered no `created_at`; the line falls back to what `converse`
+  answered, and the run is still recorded and fails (exit 13), so a day's red never reads as
+  the last green (review 6219463861). No result is printed, as before. The error is printed as
   the line always printed it: the engine's own error, or now the owner's fixed reason.
 - **`moveProbeRun` answers where the move left the run.** It returned nothing, so the move's
   answer never reached the line. The loop's `moved` flag went with it: the move's answer,

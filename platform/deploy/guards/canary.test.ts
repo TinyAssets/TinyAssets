@@ -89,8 +89,11 @@ interface Platform {
    */
   converses: Waiting[];
   refusingMove: boolean;
-  /** The full run's receipt beyond its state (`run_status`), or none (a 404). */
-  receipt: Json | null;
+  /**
+   * The full run's receipt beyond its state (`run_status`), or none (a 404), or the error its
+   * read throws, as an unreachable door's does.
+   */
+  receipt: Json | null | Error;
   lastDispatch: string | null;
   /** The off-account copy's completed nights on main, newest first. */
   nights: Night[];
@@ -336,6 +339,9 @@ function world(p: Platform, env: Record<string, string> = KEYED,
       }
       if (name === "run_status") {
         expect(body).toEqual({ run_id: "r1" });
+        if (p.receipt instanceof Error) {
+          throw p.receipt;
+        }
         return p.receipt === null ? json({ error: "not_found" }, 404)
           : json({ run_id: "r1", engine: "pi", state: p.runState, result: null, ...p.receipt });
       }
@@ -484,6 +490,22 @@ describe("the platform canary", () => {
     expect(exitOf(await canary(world(p), AUTO))).toBe(13);
     expect(p.record).toMatchObject({ passed: false, line: "run r1 ended failed; its receipt " +
                                      "unread (run_status answered 404)" });
+  });
+
+  it("still fails and records a failed run whose receipt's read throws, saying only its code",
+     async () => {
+    const p = platform({ runState: "failed", receipt: new TypeError("fetch failed") });
+    const result = await canary(world(p), AUTO);
+    expect([result.outcomes.at(-1)!.state, exitOf(result)]).toEqual(["failed", 13]);
+    expect(p.record).toMatchObject({ passed: false, line: "run r1 ended failed; its receipt " +
+                                     "unread (its read failed with code 2)" });
+  });
+
+  it("says what a receipt answered without its times lacks", async () => {
+    const p = platform({ runState: "failed", receipt: { code: "exit" } });
+    expect(exitOf(await canary(world(p), AUTO))).toBe(13);
+    expect(p.record).toMatchObject({ passed: false, line: "run r1 ended failed; its receipt " +
+                                     "unread (run_status answered no created_at)" });
   });
 
   it("moves a full run that waits for the key it offered onto the canary owner's key, once, " +

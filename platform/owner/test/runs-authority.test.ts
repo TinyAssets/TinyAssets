@@ -16,10 +16,10 @@ import {
 } from "../../contract/src/socket-shape";
 import { AGENT_DISABLED, AGENT_FILES, agentPath } from "../../contract/src/agent-definition";
 import { AGENT_CHANGED } from "../src/launch";
-import { INLINE_BYTES, RUN_WAIT_MS } from "../../contract/src/limits";
+import { INLINE_BYTES, LEASE_TTL_S, RUN_WAIT_MS } from "../../contract/src/limits";
 import { SAID_BESIDE } from "../src/notices";
 import { SIGNIN_REQUIRED } from "../../contract/src/sandbox";
-import { LOST_WHY, NO_CONVERSATION, RUN_ENDED, type RunReceipt, RUNS_KEPT } from "../src/runs";
+import { NO_CONVERSATION, RUN_ENDED, type RunReceipt, RUNS_KEPT } from "../src/runs";
 import { AGENTS_OWNER_ONLY } from "../src/paths";
 import { OWNER } from "../src/authority";
 import { OWN_CARD } from "../src/owner-do";
@@ -734,8 +734,14 @@ describe("a run's cancel and its heartbeat", () => {
     await laneRuns(r);
     const settled = async (run: RunReceipt) =>
       await r.stub.agentStatus(r.bind(), { run_id: run.run_id });
-    for (const [run, why] of [[silent, LOST_WHY.silent], [stopped, LOST_WHY.stopped],
-                              [halted, LOST_WHY.cancelled], [joined, LOST_WHY.lease]] as const) {
+    // The owner's words, as they read them: each claims only what its rule found.
+    for (const [run, why] of [
+      [silent, `no report of its runner's was ever taken, in the ${LEASE_TTL_S} s after its ` +
+               "admission"],
+      [stopped, `its runner's reports stopped: none was taken for ${LEASE_TTL_S} s`],
+      [halted, "it was cancelled, and its runner never ended it"],
+      [joined, "its sandbox's lease lapsed: no report from its sandbox was taken within the " +
+               "lease's life"]] as const) {
       expect(await settled(run.run)).toMatchObject({ state: "unknown", code: "lost", error: why });
     }
   });
