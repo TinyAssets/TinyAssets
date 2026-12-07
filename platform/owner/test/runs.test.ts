@@ -36,8 +36,8 @@ import { catalog, gated, type Gated, OPENAI } from "./gateway-support";
 import { MCP, MUSE, signedIn } from "./ledger-support";
 import {
   ALL_SCOPES, defineAgent, hashed, inSession, keyPin, later, meteredFallback, OPEN_RECORD,
-  cancelled, openRecord, ownerFile, ownerRun, ownerWaits, recorder, runBinding, runnerBinding,
-  runnerSandbox, scripted, startOf, TIERS, whileOut,
+  cancelled, openRecord, ownerFile, ownerRun, ownerWaits, recorder, released, runBinding,
+  runnerBinding, runnerSandbox, scripted, startOf, TIERS, whileOut,
 } from "./runs-support";
 import { RANKING } from "../../contract/src/paths";
 import type { ActionRule } from "../../contract/src/policy-document";
@@ -917,6 +917,9 @@ describe("a run's settle", () => {
       .toMatchObject({ state: "failed", code: "sandbox_runner_mismatch" });
     expect(lines()).toContain(
       "the sandbox refused a run's start (sandbox_runner_mismatch): nothing started");
+    // Each start held a lease of its own, released once it ended: the fifth is this one's,
+    // after any stop it sent.
+    await released(r.stub, 5);
     expect((await recorder(r.stub)).cancels).toHaveLength(3);
     // None holds the lease: the last live run's settle gave it back.
     expect(await r.sql("SELECT lease_id FROM sandbox_leases")).toEqual([]);
@@ -958,7 +961,6 @@ describe("a run's settle", () => {
     const past = await submit("t-2");
     expect(past).toMatchObject({ state: "failed", code: "object_overloaded" });
     expect(await sent(past.run_id)).toHaveLength(1);
-    expect((await recorder(r.stub)).cancels).toEqual([]);
     // Cancelled while its start waits: never sent again.
     await gate.arm("start", overloaded(1));
     const waiting = submit("t-3");
@@ -972,6 +974,12 @@ describe("a run's settle", () => {
     expect(await waiting).toMatchObject({ state: "failed", code: "cancelled" });
     expect(await sent(run)).toHaveLength(1);
     expect((await recorder(r.stub)).starts.filter((start) => start.run === run)).toEqual([]);
+    // The first run's end gives the lease back, released after any stop sent before it: the
+    // refusal past the bound cancelled nothing; only the cancel reached the sandbox.
+    await r.stub.runEvents(runnerBinding(r, await startOf(r.stub, again.run_id)),
+                           { frames: [], end: { exit_code: 0 } });
+    await released(r.stub, 1);
+    expect((await recorder(r.stub)).cancels).toEqual([{ run }]);
   });
 });
 
@@ -986,8 +994,12 @@ describe("a run's cancel", () => {
     await r.stub.runEvents(runnerBinding(r, start), { frames: [], end: { exit_code: null } });
     expect(await r.stub.agentStatus(r.bind(), { run_id: run.run_id }))
       .toMatchObject({ state: "failed", code: "cancelled" });
-    // A settled run cancels nothing more.
+    // A settled run cancels nothing more: read once the next run's lease is released, after
+    // any stop sent before it.
     await r.stub.agentCancel(r.bind(), { run_id: run.run_id });
+    const next = await ownerRun(r.stub, r.bind());
+    await r.stub.runEvents(runnerBinding(r, next.start), { frames: [], end: { exit_code: 0 } });
+    await released(r.stub, 2);
     expect((await recorder(r.stub)).cancels).toHaveLength(1);
   });
 
@@ -1202,7 +1214,6 @@ describe("a conversation's inputs", () => {
     const refused = await submit(r, run.conversation_id, "refused", "c-2");
     expect(await r.stub.agentCancel(r.bind(), { run_id: cancelled.run_id }))
       .toMatchObject({ state: "failed", code: "cancelled", started_at: null });
-    expect((await recorder(r.stub)).cancels).toEqual([]);
     expect(await r.sql("SELECT run FROM run_inputs")).toEqual([{ run: refused.run_id }]);
     // The agent is disabled before the next one's turn: it settles failed, never started.
     await defineAgent(r.stub, r.bind(), "main", { ...SIGNED_IN, enabled: false });
@@ -1212,6 +1223,10 @@ describe("a conversation's inputs", () => {
       .toMatchObject({ state: "failed", code: "agent_disabled", error: AGENT_DISABLED,
                        started_at: null });
     expect((await recorder(r.stub)).starts).toHaveLength(1);
+    // The lease, given back once no run holds it, is released after any stop sent before it:
+    // the waiting one's cancel sent none.
+    await released(r.stub, 1);
+    expect((await recorder(r.stub)).cancels).toEqual([]);
     expect((await r.stub.noticeList(r.bind())).notices.map((notice) => notice.detail))
       .toContain("main: a waiting run was refused before it started (agent_disabled); " +
                  `${SAID_BESIDE}, and on the run.`);

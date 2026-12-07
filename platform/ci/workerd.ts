@@ -23,17 +23,26 @@ export function sqlIn(stub: DurableObjectStub, statement: string,
 }
 
 /**
- * Wait until `check` holds: an event the test caused, or a record it reads, polled every
- * 10 ms; `tries` is a liveness bound only. It polls on workerd's own timer, which the fake
- * clock leaves alone, so a test on the fake clock polls the same (`vi.waitFor` would move it).
+ * What `read` answers once `done` holds of it (an event the test caused, or a record it
+ * reads), polled every 10 ms; past `tries` polls, a liveness bound only, what it answered
+ * last. It polls on workerd's own timer, which the fake clock leaves alone, so a test on the
+ * fake clock polls the same (`vi.waitFor` would move it).
  */
-export async function until(check: () => Promise<boolean> | boolean, what: string,
-                            tries = 500): Promise<void> {
-  for (let i = 0; i < tries; i++) {
-    if (await check()) {
-      return;
+export async function polled<T>(read: () => Promise<T> | T, done: (value: T) => boolean,
+                                tries = 500): Promise<T> {
+  for (let i = 1; ; i++) {
+    const value = await read();
+    if (done(value) || i >= tries) {
+      return value;
     }
     await scheduler.wait(10);
   }
-  throw new Error(`timed out waiting for ${what}`);
+}
+
+/** Wait until `check` holds (`polled`), or fail naming `what` it waited for. */
+export async function until(check: () => Promise<boolean> | boolean, what: string,
+                            tries = 500): Promise<void> {
+  if (!await polled(check, (held) => held, tries)) {
+    throw new Error(`timed out waiting for ${what}`);
+  }
 }

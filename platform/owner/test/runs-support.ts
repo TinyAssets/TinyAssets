@@ -11,7 +11,7 @@ import { vi } from "vitest";
 
 import { verifyToken } from "../../contract/src/routing-mac";
 import { egressTokenOf } from "../../contract/src/egress";
-import { secretOf } from "../../ci/workerd";
+import { polled, secretOf, until } from "../../ci/workerd";
 
 import type { OwnerDO } from "../src/owner-do";
 import type { Binding } from "../../contract/src/binding";
@@ -165,21 +165,37 @@ export async function recorder(stub: DurableObjectStub<OwnerDO>): Promise<Record
 }
 
 /**
- * The runs `stub`'s object had cancelled in the sandbox (only `run`'s, if named), once at least
- * `count` of them have reached it. A run's cancel is sent after the call that ended the run is
- * over (`Launcher.stopAfter`), so that call's answer can come before the cancel lands. Waits up
- * to about two seconds, then answers what is there, for the assertion to name.
+ * A job's stop is sent after the call that ended the job is over (`Launcher.stopAfter`), so
+ * that call's answer can come before the stop lands: what `pick` reads of `stub`'s record once
+ * it holds at least `count`, or past the poll's bound (`polled`) what it holds, for the
+ * assertion to name.
  */
-export async function cancelled(stub: DurableObjectStub<OwnerDO>, count: number,
-                                run?: string): Promise<string[]> {
-  for (let tries = 0; ; tries += 1) {
-    const runs = (await recorder(stub)).cancels.map((cancel) => cancel.run)
-      .filter((one) => run === undefined || one === run);
-    if (runs.length >= count || tries === 200) {
-      return runs;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
+function stops<T>(stub: DurableObjectStub<OwnerDO>, count: number,
+                  pick: (recorded: Recorded) => T[]): Promise<T[]> {
+  return polled(async () => pick(await recorder(stub)), (got) => got.length >= count);
+}
+
+/** The runs `stub`'s object had cancelled in the sandbox (only `run`'s, if named) (`stops`). */
+export function cancelled(stub: DurableObjectStub<OwnerDO>, count: number,
+                          run?: string): Promise<string[]> {
+  return stops(stub, count, (recorded) => recorded.cancels.map((cancel) => cancel.run)
+    .filter((one) => run === undefined || one === run));
+}
+
+/** The sign-ins `stub`'s object had cancelled in the sandbox (`stops`). */
+export function signinsCancelled(stub: DurableObjectStub<OwnerDO>, count: number):
+    Promise<Recorded["signinCancels"]> {
+  return stops(stub, count, (recorded) => recorded.signinCancels);
+}
+
+/**
+ * Once `stub`'s object's sandbox holds `count` releases. A lease's release is sent only once
+ * the jobs' stops out when it was due have answered (`Launcher.stopAfter`), so every stop sent
+ * before it, wanted or stray, is in the record by then: "no further stop" is read after one.
+ */
+export function released(stub: DurableObjectStub<OwnerDO>, count: number): Promise<void> {
+  return until(async () => (await recorder(stub)).releases.length >= count,
+               `${count} release(s)`);
 }
 
 /** How the sandbox answers `stub`'s object from now on: what `script` names, the rest kept. */

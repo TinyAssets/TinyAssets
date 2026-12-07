@@ -12,11 +12,10 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { until } from "../../ci/workerd";
 import { SANDBOX_WAITING } from "../../contract/src/sandbox";
 import { gated } from "./gateway-support";
 import {
-  defineAgent, keyPin, ownerRun, recorder, runnerBinding, scripted, startOf,
+  defineAgent, keyPin, ownerRun, recorder, released, runnerBinding, scripted, startOf,
 } from "./runs-support";
 import { drainDue } from "./support";
 
@@ -70,9 +69,12 @@ describe("a lease that ends", () => {
     const run = await r.stub.agentSubmit(r.bind(),
                                          { message: "x", client_send_id: "l-1" });
     const start = await startOf(r.stub, run.run_id);
-    expect((await recorder(r.stub)).releases).toEqual([]);
+    // Not before: a release is sent only for a lease given back in the same unit, and while
+    // its run lives the lease stands.
+    expect(await r.sql("SELECT lease_id FROM sandbox_leases"))
+      .toEqual([{ lease_id: start.lease.lease_id }]);
     await r.stub.runEvents(runnerBinding(r, start), { frames: [], end: { exit_code: 0 } });
-    await until(async () => (await recorder(r.stub)).releases.length > 0, "the release");
+    await released(r.stub, 1);
     expect((await recorder(r.stub)).releases).toEqual([{ lease_id: start.lease.lease_id }]);
   });
 });

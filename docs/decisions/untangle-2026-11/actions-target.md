@@ -49,7 +49,8 @@ not change that setting, nor depend on it. #5919 moved the required scope guard 
    - Name another PR: refused, since that PR's branch is not the signal run's.
    - Name an action that did not happen: the decision runs and reads GitHub's data, as it
      would on a real one. Each decision is safe to rerun at any time (a fresh `review` run,
-     an idempotent enrolment, a handoff keyed by the removal's own timestamp).
+     an idempotent enrolment, a handoff keyed by the removal's own timestamp, which counts
+     a removal only against the head its branch was at then: `actions-target-env.md`).
    - Send no signal, or drop an action: its own decision does not run. A new head then has
      no `review` check and cannot merge. A retarget's dropped re-decision leaves the old
      head's `review` standing on the PR, but the merge group decides `review` afresh, from
@@ -79,13 +80,14 @@ not change that setting, nor depend on it. #5919 moved the required scope guard 
    that named its old trigger (`owed-in-decisions.md`, ADR-004).
 6. **Guards.** `review-signal.test.ts` refuses any `pull_request_target` trigger, a signal with
    permissions, a decision that names no action or takes its PR from anywhere but
-   `.github/actions/review-signal`, a checkout of the signal run's head, and a signal whose
-   `pull_request` types differ from the union its decisions take.
+   `.github/actions/review-signal`, a checkout of the signal run's head, an action a decision
+   uses by a tag rather than a commit's SHA, and a signal whose `pull_request` types differ
+   from the union its decisions take.
    `required-checks.test.ts` counts `pull_request` alone as a pull request's start.
 
 ## Owed
 
-- [ ] `untangle/actions-target-env`, once #5917 (which edits the file) merges:
+- [x] `untangle/actions-target-env`, once #5917 (which edits the file) merges:
   `platform/ci/guards/environment.test.ts`'s "a pull_request_target job runs none of the
   pull request's code" can no longer fail, since `review-signal.test.ts` refuses the trigger
   and holds `workflow_run` jobs to the same rule. Delete it with the prose that names

@@ -44,10 +44,10 @@ import {
 } from "../src/launch";
 import { LANE_CALL_MS } from "../src/schedule";
 import {
-  defineAgent, hashed, keyPin, later, ownerFile, ownerRun, recorder, runnerBinding,
+  defineAgent, hashed, keyPin, later, ownerFile, ownerRun, recorder, released, runnerBinding,
   runnerSandbox, sandboxOf, scripted, whileOut,
 } from "./runs-support";
-import { secretOf, until } from "../../ci/workerd";
+import { secretOf } from "../../ci/workerd";
 import {
   type NetworkPlan, SANDBOX_WAITING, type SandboxSignin, type SandboxStart,
 } from "../../contract/src/sandbox";
@@ -1936,7 +1936,7 @@ describe("a live lease's network re-applied after an egress write", () => {
       expect(await r.sql("SELECT state, code FROM runs WHERE id = ?", start.run))
         .toEqual([{ state: "failed", code: NETWORK_UNCONFIRMED }]);
       expect(await r.sql("SELECT id FROM sandbox_signins")).toEqual([]);
-      await until(async () => (await recorder(r.stub)).releases.length > 0, "the release");
+      await released(r.stub, 1);
       const seen = await recorder(r.stub);
       expect(seen.cancels).toContainEqual({ run: start.run });
       expect(seen.signinCancels).toContainEqual({ authority: "owner", id });
