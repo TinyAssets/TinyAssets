@@ -21,7 +21,7 @@ import { gated, type Gated } from "./gateway-support";
 import { MCP, MUSE, signedIn } from "./ledger-support";
 import {
   defineAgent, meteredFallback, ownerRun, ownerWaits, recorder, runnerBinding, runnerSandbox,
-  scripted, startOf, whileOut,
+  released, scripted, signinsCancelled, startOf, whileOut,
 } from "./runs-support";
 import { drainDue, failure, gateFor, OPEN_RECORD, signinRecord } from "./support";
 import type { SandboxSignin, SandboxStart } from "../../contract/src/sandbox";
@@ -126,7 +126,7 @@ describe("a sign-in", () => {
     expect((await r.stub.signinList(r.bind())).signins).toEqual([]);
     // No run holds the lease: it goes, and its sandbox is released.
     expect(await r.sql("SELECT authority FROM sandbox_leases")).toEqual([]);
-    await until(async () => (await recorder(r.stub)).releases.length > 0, "the release");
+    await released(r.stub, 1);
     expect((await recorder(r.stub)).releases).toEqual([{ lease_id: signin.lease.lease_id }]);
     // Its door is closed after its end.
     expect((await failure(() => r.stub.signinEvents(runner, { id, frames: [] }))).message)
@@ -204,7 +204,7 @@ describe("a sign-in", () => {
       frame(1, { state: "cancelled" })], end: { exit_code: 1 } });
     expect(await r.sql("SELECT lease_id FROM sandbox_leases")).toEqual([]);
     // Its sandbox released at the sign-in's end.
-    await until(async () => (await recorder(r.stub)).releases.length > 0, "the release");
+    await released(r.stub, 1);
     expect((await recorder(r.stub)).releases).toEqual([{ lease_id: signin.lease.lease_id }]);
   });
 
@@ -222,7 +222,7 @@ describe("a sign-in", () => {
     expect((await gate.calls()).map((call) => call.method)).not.toContain("release");
     await gate.release("signinCancel");
     expect(await cancelled).toEqual({ cancelled: true });
-    await until(async () => (await recorder(r.stub)).releases.length > 0, "the release");
+    await released(r.stub, 1);
     expect((await gate.calls()).map((call) => call.method)
       .filter((method) => method === "signinCancel" || method === "release"))
       .toEqual(["signinCancel", "release"]);
@@ -341,7 +341,7 @@ describe("a sign-in", () => {
     await r.stub.grantRevoke(r.bind(), { client: MUSE.client });
     expect((await r.stub.signinList(r.bind())).signins.map((each) => each.id)).not.toContain(id);
     expect(await r.sql("SELECT authority FROM sandbox_leases")).toEqual([]);
-    expect((await recorder(r.stub)).signinCancels).toContainEqual({ authority: MUSE.client, id });
+    expect(await signinsCancelled(r.stub, 1)).toEqual([{ authority: MUSE.client, id }]);
     expect((await r.stub.noticeList(r.bind())).notices
       .filter((notice) => notice.type === "signins_revoked").map((notice) => notice.detail))
       .toEqual([`1 sign-in(s) you started in client ${MUSE.client}'s sandbox ended, as you ` +
