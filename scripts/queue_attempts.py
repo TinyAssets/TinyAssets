@@ -27,6 +27,8 @@ Once it has a removal it fails closed. All of these count, as every removal did 
 
 Everything is keyed by the head SHA, never by a timestamp:
 
+- A merged or closed PR returns at once: GitHub sends `dequeued` when a PR
+  merges from the queue too, and there is nothing to count.
 - On each `failed_checks` dequeue, `handoff` records that removal against the
   dequeued head SHA in one ledger comment on the PR (idempotent per removal).
   A removal is this head's only when the branch was at it as the removal
@@ -77,7 +79,7 @@ GH_TIMEOUT = 60
 AGGREGATE_JOB = "required-tests"
 
 _PR_QUERY = """query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){
-pullRequest(number:$number){headRefOid headRefName headRepository{nameWithOwner}
+pullRequest(number:$number){state headRefOid headRefName headRepository{nameWithOwner}
 labels(first:50){nodes{name}}
 timelineItems(last:5,itemTypes:[REMOVED_FROM_MERGE_QUEUE_EVENT]){
 nodes{... on RemovedFromMergeQueueEvent{createdAt reason}}}}}}"""
@@ -404,6 +406,10 @@ def _write_ledger(repo: str, number: int, comment: dict | None, body: str) -> di
 
 def handoff(repo: str, number: int, head: str, settle_seconds: float = 20.0) -> int:
     pr = fetch_pr(repo, number)
+    if pr["state"] != "OPEN":
+        # GitHub sends `dequeued` when a PR merges from the queue too.
+        print(f"PR #{number} is {pr['state'].lower()}; there is nothing to count.")
+        return 0
     if pr["headRefOid"] != head:
         print(f"PR #{number} moved past {head[:12]}; this dequeue is stale.")
         return 0
@@ -428,9 +434,16 @@ def handoff(repo: str, number: int, head: str, settle_seconds: float = 20.0) -> 
         latest = latest_removal(fetch_pr(repo, number)["timelineItems"]["nodes"], pushes, head)
     if not new_failure(latest):
         on_record = "" if pushed(pushes, head) else " (no push of it on record)"
-        print(f"::warning::PR #{number}: no new failed_checks removal of {head[:12]}"
-              f"{on_record} after a second read. Not an attempt; if this dequeue was for "
-              "failed checks, its removal was not found and the failure went uncounted.")
+        if latest is None:
+            found = "no removal of it is listed"
+        elif latest.get("reason") != "failed_checks":
+            found = (f"its latest listed removal ({latest['createdAt']}) was for "
+                     f"{latest.get('reason')}")
+        else:
+            found = f"its latest listed removal ({latest['createdAt']}) is already recorded"
+        print(f"::warning::PR #{number}, head {head[:12]}{on_record}: after a second read, "
+              f"{found}. Not an attempt; if this dequeue was for failed checks, its removal "
+              "was not found and the failure went uncounted.")
         return 0
     removal_at = latest["createdAt"]
     # Counted first: if anything below fails or the job dies, the removal stays counted.

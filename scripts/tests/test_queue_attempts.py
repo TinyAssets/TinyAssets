@@ -198,7 +198,7 @@ def test_a_not_counted_removal_never_moves_the_head_toward_the_cap(monkeypatch) 
     state = {"removal": None, "comments": [], "calls": []}
 
     def fetch(repo, number):
-        return {"headRefOid": head, "labels": {"nodes": []},
+        return {"state": "OPEN", "headRefOid": head, "labels": {"nodes": []},
                 "timelineItems": {"nodes": [{"createdAt": state["removal"],
                                              "reason": "failed_checks"}]}}
 
@@ -239,6 +239,7 @@ class _Branch:
 
     def __init__(self, monkeypatch, head: str) -> None:
         self.head, self.removals, self.comments, self.pushes = head, [], [], []
+        self.state = "OPEN"
         monkeypatch.setattr(qa, "fetch_pr", self.fetch)
         monkeypatch.setattr(qa, "_comments", lambda repo, number: list(self.comments))
         monkeypatch.setattr(qa, "_gh", self.gh)
@@ -249,7 +250,7 @@ class _Branch:
         self.pushes.append({"after": head, "timestamp": at})
 
     def fetch(self, repo, number):
-        return {"headRefOid": self.head, "headRefName": "feature/x",
+        return {"state": self.state, "headRefOid": self.head, "headRefName": "feature/x",
                 "headRepository": {"nameWithOwner": "o/r"}, "labels": {"nodes": []},
                 "timelineItems": {"nodes": [{"createdAt": at, "reason": "failed_checks"}
                                             for at in self.removals]}}
@@ -360,7 +361,28 @@ def test_a_dequeue_for_another_reason_counts_nothing_and_warns(monkeypatch, caps
     reads = _reads(monkeypatch, branch, conflict, conflict)
     assert branch.handoff() == {}
     assert len(reads) == 2
-    assert "::warning::" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "::warning::" in out
+    assert "(2026-11-04T10:00:00Z) was for merge_conflict" in out
+
+
+def test_a_merged_pr_reads_no_timeline_and_warns_nothing(monkeypatch, capsys) -> None:
+    # GitHub sends `dequeued` when a PR merges from the queue too.
+    head = "1" * 40
+    branch = _Branch(monkeypatch, head)
+    branch.push(head, "2026-11-04T09:00:00Z")
+    branch.state = "MERGED"
+    merged = [{"createdAt": "2026-11-04T10:00:00Z", "reason": "merged"}]
+    reads = _reads(monkeypatch, branch, merged, merged)
+    calls: list[tuple] = []
+    monkeypatch.setattr(qa, "_gh", lambda *args: calls.append(args) or branch.gh(*args))
+    monkeypatch.setattr(qa, "_comments", lambda repo, number: calls.append(("comments",)) or [])
+    assert branch.handoff() == {}
+    assert len(reads) == 1
+    assert calls == []
+    out = capsys.readouterr().out
+    assert "::warning::" not in out
+    assert "PR #7 is merged; there is nothing to count." in out
 
 
 def test_a_ledger_written_before_this_change_still_reads() -> None:

@@ -15,11 +15,14 @@ The three items #5920's review left (`actions-target.md`).
    failed read fails the job, as `fetch_pr`'s does. The timeline can lag the dequeue, so
    when the first read finds no new `failed_checks` removal of the head (none of its
    removals, an earlier one for another reason, or one already recorded), `handoff` reads
-   once more after a pause; when that read finds none either, it counts nothing and warns
-   that a failure may have gone uncounted (`fix/handoff-settle`, from #5925's and #5929's
-   reviews: a new head's first removal, and one after a manual removal, were otherwise never
-   counted). The dequeue's reason is not passed through the signal: that would widen the
-   signal's contract for a job that gates nothing.
+   once more after a pause; when that read finds none either, it counts nothing and warns,
+   naming the reason of the latest listed removal of the head, that a failure may have gone
+   uncounted (`fix/handoff-settle`, from #5925's and #5929's reviews: a new head's first
+   removal, and one after a manual removal, were otherwise never counted). The dequeue's
+   reason is not passed through the signal: that would widen the signal's contract for a job
+   that gates nothing. GitHub also sends `dequeued` when a PR merges from the queue, so a
+   merged or closed PR returns at once, on the PR read's `state`, before the activity,
+   ledger or second read.
    - Rejected: the committer date. A commit made before the removal and pushed after it
      would still count, and a backdated one passes any check.
    - Rejected (#5925's review): counting only removals after the head's latest push. A
