@@ -419,7 +419,6 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
                         "(`wake_tat`) at the validators' widest",
                       indexes: { sqlite_autoindex_outside_agents_1: key(AGENT_ID),
                                  sqlite_autoindex_outside_agents_2: key(64, 64),
-                                 outside_identities: key(64, 64),
                                  // The enabled agents by delivery method.
                                  outside_ringing: key(12) } },
     // The owner's own agents: counted with the outside agents in the registry's

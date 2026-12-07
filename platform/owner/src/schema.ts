@@ -3350,9 +3350,11 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
   // registered in two places keeps its enabled row, else its newest; the rest are removed as
   // `Ledger.remove` removes an agent, before any trigger is dropped, so every counter follows.
   // The two tables are made again, as 40 made the runs, with every trigger and index on or
-  // naming them; the messages lose the column in place. A pending card's digest binds the
-  // request that names its place, so the cards go: a client files again. Exported, its lines
-  // change, so no generation from before is brought forward (`SPACE_DROPPED`).
+  // naming them, but `outside_identities`: the registry's unique key is its index now. The
+  // messages lose the column in place. A pending card's digest binds the request that names
+  // its place, so the cards go, and the Home notices that ask the owner to approve them: a
+  // client files again. Exported, its lines change, so no generation from before is brought
+  // forward (`SPACE_DROPPED`).
   Object.freeze([
     "CREATE TABLE outside_agents_gone (agent_id TEXT PRIMARY KEY) WITHOUT ROWID",
     "INSERT INTO outside_agents_gone SELECT a.agent_id FROM outside_agents a WHERE EXISTS " +
@@ -3438,7 +3440,6 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
       "read_at, failed_reason FROM ledger_recipients_old",
     "DROP TABLE ledger_recipients_old",
     "ALTER TABLE ledger_messages DROP COLUMN command_center_id",
-    "CREATE INDEX outside_identities ON outside_agents (outside_client, outside_family)",
     "CREATE INDEX outside_ringing ON outside_agents (delivery_method) WHERE disabled_reason " +
       "IS NULL",
     "CREATE INDEX recipients_by_seq ON ledger_recipients (agent_id, seq)",
@@ -3550,6 +3551,7 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
       "json_extract(value, '$.capability')) AS pair FROM json_each(outside_clients.scopes))) " +
       "WHERE scopes != '[]'",
     "DELETE FROM agent_cards",
+    "DELETE FROM owner_notices WHERE type = 'agent_registration'",
   ]),
 ]);
 

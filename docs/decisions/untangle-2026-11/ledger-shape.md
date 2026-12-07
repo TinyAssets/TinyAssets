@@ -29,17 +29,27 @@ name, the salts and limits), follows it.
 
 ## 2. Calls made while building
 
-- **The two behaviour changes are accepted** (§2):
+- **The behaviour changes are accepted** (§2, and #5923's review):
   1. A scoped client with no registered agent holds its pairs as its grant's agent. The
      mailbox and its rooms still need a registration (`NOT_AN_AGENT`, its text now saying so).
+     A scoped client whose registered agent the owner disabled is not such a client: it is
+     refused `NOT_AN_AGENT` where the place's `#universe` refused it (a files, collections or
+     run door, its pairs held nothing, `OwnerDO.#scope`), lists no owner agents and is told no
+     instructions (`Ledger.disabled`; `grants.test.ts`, `runs.test.ts`).
   2. `instructionsPinned` lets a scoped grant holding `read_files` for its agent read that
      agent's `AGENTS.md` (`profiles.json`, `specs/doors/spec.md`).
+  3. A grant whose triples named one agent in two places now holds both places' pairs: before,
+     only the triples naming the place its agent was registered in held. Not a hole: the owner
+     granted each pair to that agent, the place partitioned nothing (one identity, one enabled
+     agent), and the migration's `DISTINCT` makes the two one where they were the same.
 - **The deploy window.** The owner deploys first, so it takes what the doors' version before
   hands: `registerPropose`'s and `registerAgent`'s `command_center_id` and `recipe_id` are listed
   `dropped`; `wakeSubscribe` takes an `arguments.command_center_id` and leaves it out;
   `wakeEvents` takes any request as "subscribing" (the old doors handed a center there). The
-  new doors refuse a subscription naming a center (`additionalProperties: false`), so a client
-  holding the old schema lists events again.
+  new doors' `events/subscribe` and `events/unsubscribe` take a center a client cached with the
+  old schema and leave it out of what is stored, keeping it in the subscription's id
+  (`doors/src/events.ts` `argumentsOf`), so a ChatGPT doorbell's renewal refreshes the
+  subscription it made, rather than being refused and lapsing after 24 h.
 - **`registerAgent`'s outside args take everything, require nothing.** Only the owner's session
   registers (an outside client files a card with `registerPropose`, and the door refuses an
   outside caller), but the doors before may still hand the outside shape, so for the deploy
@@ -49,9 +59,11 @@ name, the salts and limits), follows it.
   An identity registered in two places keeps its enabled row, else its newest; the others are
   removed as `Ledger.remove` removes an agent, before any trigger is dropped, so every counter
   follows. Then `outside_agents` and `ledger_recipients` are made again with every trigger and
-  index on or naming them, as 40 made the runs; `ledger_messages` loses the column in place;
-  the stamps lose `universe`; the scopes become distinct pairs; pending cards go (a digest binds
-  the request that names a place: a client files again). `FORWARD[44]` refuses
+  index on or naming them, as 40 made the runs, but `outside_identities`, which the registry's
+  `UNIQUE (outside_client, outside_family)` index now duplicates; `ledger_messages` loses the
+  column in place; the stamps lose `universe`; the scopes become distinct pairs; pending cards
+  go (a digest binds the request that names a place: a client files again), and with them the
+  `agent_registration` notices on Home that asked the owner to approve them. `FORWARD[44]` refuses
   (`SPACE_DROPPED`), declared before the cutover as 43's was. Checked on a copy of the schema
   with `node:sqlite` and by `ledger.test.ts`'s migration test.
 - **Not taken: the stage's count** of identities registered in two places (§3.1). This lane
@@ -69,7 +81,8 @@ name, the salts and limits), follows it.
 - [ ] live: once the stage serves no doors version before this PR, drop the `dropped`
   `command_center_id` and `recipe_id` from `registerPropose`, make `registerAgent`'s args the
   owner's one list (`card_id`, `digest`), and drop `wakeSubscribe`'s and `wakeEvents`' taking
-  of the old doors' center (`handed.ts`'s contract step).
+  of the old doors' center (`handed.ts`'s contract step) and the doors' `events/subscribe`
+  and `events/unsubscribe` taking of a cached one (`doors/src/events.ts` `argumentsOf`).
 - [ ] live: after A and B deploy, the founder reloads or re-adds the stage's Claude and ChatGPT
   connectors and checks: `run_start` is listed and `run_graph` gone; a ChatGPT MCP Events
   subscription renews without `command_center_id`, and its wake has no `cursor`;

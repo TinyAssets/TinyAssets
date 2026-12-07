@@ -1104,6 +1104,18 @@ export class Ledger {
 
   // -- the agent registry ---------------------------------------------------
 
+  /**
+   * Whether an outside identity's registered agent is one the owner disabled: a narrowed
+   * grant's pairs then hold nothing (`OwnerDO.#scope` refuses it `NOT_AN_AGENT`), as before
+   * the place was dropped, when such a client acted nowhere. A client never registered is
+   * not: its pairs hold as its grant's agent (`untangle-2026-11/ledger-shape.md`).
+   */
+  disabled(origin: Origin | null): boolean {
+    return origin !== null && this.#sql.exec(
+      "SELECT 1 FROM outside_agents WHERE outside_client = ? AND outside_family = ? AND " +
+        "disabled_reason IS NOT NULL", origin.client, origin.family).toArray().length > 0;
+  }
+
   /** Every agent for the owner; an outside caller sees only its own identity's. */
   agents(origin: Origin | null): Agent[] {
     if (origin === null) {
@@ -3380,7 +3392,8 @@ function agentsListed(o: LedgerDoorNeeds, { account, r }: Call):
   let natives = o.ledger.natives(own);
   const grant = account.grant;
   if (!own && grant !== null && grant.mode === "scoped") {
-    natives = natives.filter((native) => may(grant, "converse", { agent: native.agent }));
+    natives = o.ledger.disabled(account.origin) ? []
+      : natives.filter((native) => may(grant, "converse", { agent: native.agent }));
   }
   // The owner's connected AI apps, to every caller, a narrowed grant's and a run's too:
   // names and dates, no data, so any agent can offer an

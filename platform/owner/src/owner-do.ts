@@ -148,7 +148,7 @@ import { Bodies } from "./bodies";
 import { Collections, collectionsDoors } from "./collections";
 import { Connections, connectionsDoors } from "./connections";
 import type { RingAnswer } from "../../contract/src/gateway";
-import { ERASING, Refusal } from "../../contract/src/refusal";
+import { ERASING, NOT_AN_AGENT, Refusal } from "../../contract/src/refusal";
 import {
   type FileReaction, Files, filesDoors, type SandboxLease, type SyncCommitRequest, SYNC_FENCED,
   syncIgnoreReaction,
@@ -1310,12 +1310,16 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
   /**
    * `capability` held as `agent` (default: the agent its grant names, `actingAgent`): a run
    * holds its grant's scopes, which admission already held to its initiator's; a scoped grant
-   * its pairs (`authority.may`); a full grant, and the owner, everything.
+   * its pairs (`authority.may`), none while the owner has disabled its client's agent
+   * (`Ledger.disabled`, `NOT_AN_AGENT`); a full grant, and the owner, everything.
    */
   #scope(account: Account, capability: RunCapability,
          agent: string = actingAgent(account)): void {
     if (account.run === null && account.grant?.mode !== "scoped") {
       return;
+    }
+    if (account.run === null && this.#ledger.disabled(account.origin)) {
+      throw new Refusal("refused", NOT_AN_AGENT);
     }
     if (!may(account.run !== null ? { run: account.run.scopes } : account.grant,
              capability, account.run !== null ? "anywhere" : { agent })) {

@@ -91,11 +91,24 @@ function kindOf(name: unknown): WakeKind & { push: NonNullable<WakeKind["push"]>
   return kind as WakeKind & { push: NonNullable<WakeKind["push"]> };
 }
 
-/** The arguments, checked against the event's input schema; their canonical object. */
-function argumentsOf(value: unknown): { board: boolean; rooms: readonly string[] } {
+/**
+ * The arguments, checked against the event's input schema: their canonical object (`args`)
+ * and the object the subscription's id is derived over (`keyed`). A client that cached the
+ * schema before `untangle/ledger-shape` still names a command center: it is taken and left
+ * out of what is stored, and kept in the id, so its renewal refreshes the subscription it
+ * made rather than making a second one beside it (`ledger-shape.md`'s owed `live:` line drops
+ * it once no such client is served).
+ */
+function argumentsOf(value: unknown):
+    { args: { board: boolean; rooms: readonly string[] }; keyed: Record<string, unknown> } {
   try {
-    const follow = follows(value ?? {});
-    return { board: follow.board, rooms: follow.rooms };
+    const given = value ?? {};
+    const plain = typeof given === "object" && !Array.isArray(given);
+    const { command_center_id: center, ...rest } =
+      plain ? given as Readonly<Record<string, unknown>> : {};
+    const follow = follows(plain ? rest : given);
+    const args = { board: follow.board, rooms: follow.rooms };
+    return { args, keyed: center === undefined ? args : { command_center_id: center, ...args } };
   } catch {
     throw new Refusal("invalid", "arguments do not match the event's inputSchema");
   }
@@ -155,7 +168,7 @@ export function serveEvents(mcp: McpServer, bound: Bound, env: DoorsEnv): void {
     answered(asEvent, async () => {
       const caller = principal(bound);
       const kind = kindOf(params["name"]);
-      const args = argumentsOf(params["arguments"]);
+      const { args, keyed } = argumentsOf(params["arguments"]);
       const { url, secret } = deliveryOf(kind, params["delivery"], true);
       const ttl = grantedTtl(kind, params["ttlMs"]);
       // Authorized before the callback is sent a byte: this caller's subscribing agent.
@@ -163,7 +176,7 @@ export function serveEvents(mcp: McpServer, bound: Bound, env: DoorsEnv): void {
       if (!listed.events.some((event) => event.name === kind.push.events!.name)) {
         throw new Refusal("refused", "this agent subscribes another event");
       }
-      const id = subscriptionId(caller, url, kind.push.events!.name, args);
+      const id = subscriptionId(caller, url, kind.push.events!.name, keyed);
       const verified = await verifyDoorbell(env, bound.binding.owner, id,
                                             { record: kind.id, url, secret });
       if (!verified.verified) {
@@ -186,10 +199,10 @@ export function serveEvents(mcp: McpServer, bound: Bound, env: DoorsEnv): void {
     answered(asEvent, async () => {
       const caller = principal(bound);
       const kind = kindOf(params["name"]);
-      const args = argumentsOf(params["arguments"]);
+      const { keyed } = argumentsOf(params["arguments"]);
       const { url } = deliveryOf(kind, params["delivery"], false);
       await bound.stub.wakeUnsubscribe(bound.binding, {
-        subscription_id: subscriptionId(caller, url, kind.push.events!.name, args) });
+        subscription_id: subscriptionId(caller, url, kind.push.events!.name, keyed) });
       return {} as never;
     }));
 }

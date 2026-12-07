@@ -134,6 +134,30 @@ describe("MCP Events at the MCP door", () => {
     expect((await crossed(alice, "wakeUnsubscribe")).map((call) => call.request)).toEqual([{ subscription_id: id }]);
   });
 
+  it("takes an old client's cached command center and leaves it out, its renewal the same " +
+     "subscription", async () => {
+    const { alice, tokens, origin } = await ringingClient();
+    const old = { arguments: { command_center_id: "alpha", board: true } };
+    const first = (await subscribe(tokens, "echo/old", old))["result"] as Record<string, unknown>;
+    // Its id is the one the doors before derived, so its renewal refreshes what it made.
+    const id = subscriptionId(origin.client, "https://callback.test/echo/old", EVENT,
+                              { command_center_id: "alpha", board: true, rooms: [] });
+    expect(first).toMatchObject({ id });
+    expect(((await subscribe(tokens, "echo/old", old))["result"] as { id: string }).id)
+      .toBe(id);
+    const subscribed = (await crossed(alice, "wakeSubscribe")).map((call) => call.request);
+    expect(subscribed.map((request) => [request["subscription_id"], request["arguments"]]))
+      .toEqual([[id, { board: true, rooms: [] }], [id, { board: true, rooms: [] }]]);
+    await rpc(tokens, "events/unsubscribe", {
+      name: EVENT, arguments: { command_center_id: "alpha", board: true },
+      delivery: { mode: "webhook", url: "https://callback.test/echo/old" } });
+    expect((await crossed(alice, "wakeUnsubscribe")).map((call) => call.request))
+      .toEqual([{ subscription_id: id }]);
+    // A value no object is still refused.
+    expect((await subscribe(tokens, "echo/old", { arguments: 7 }))["error"])
+      .toMatchObject({ code: -32602 });
+  });
+
   it("answers each refusal with the design sketch's code, and a callback's as a category",
      async () => {
     const { alice, tokens } = await ringingClient();

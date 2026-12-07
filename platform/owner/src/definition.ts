@@ -79,7 +79,10 @@ const name = (path: string) => path.slice(path.lastIndexOf("/") + 1);
  */
 export interface InstructionsDoorNeeds extends Pick<DoorUnits, "door"> {
   readonly files: Pick<Files, "stat" | "open" | "range">;
-  readonly ledger: { natives(all: false): readonly { readonly agent: string }[] };
+  readonly ledger: {
+    natives(all: false): readonly { readonly agent: string }[];
+    disabled(origin: Account["origin"]): boolean;
+  };
   readonly grants: { apps(): ConnectedApp[] };
   readonly notices: Pick<Notices, "state" | "outdated">;
 }
@@ -150,6 +153,7 @@ function instructionsPinned(o: InstructionsDoorNeeds, account: Account):
   }
   const agent = actingAgent(account);
   if (!may(account.grant, "read_files", { agent })
+      || (account.grant?.mode === "scoped" && o.ledger.disabled(account.origin))
       || !o.ledger.natives(false).some((live) => live.agent === agent)) {
     return null;
   }

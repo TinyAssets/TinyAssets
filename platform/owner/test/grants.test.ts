@@ -14,6 +14,7 @@ import {
   asking, DOT, MCP, MUSE, rig, type Rig, signedIn, subscription, dm
 } from "./ledger-support";
 import { atClock, failure, inStores } from "./support";
+import { NOT_AN_AGENT } from "../../contract/src/refusal";
 
 const CHATGPT: Origin = Object.freeze({ client: "1".repeat(64), family: "2".repeat(64) });
 const CLAUDE: Origin = Object.freeze({ client: "3".repeat(64), family: "4".repeat(64) });
@@ -471,6 +472,39 @@ describe("every door admits an outside client against its grant", () => {
     const key = "0123456789abcdef";
     expect(await collectionDoors(r, r.bind(apiKeyOrigin(key), {
       source: { kind: "api_key", ref: key } }))).toEqual(all("outside client has no grant"));
+  });
+
+  it("refuses a scoped client whose agent the owner disabled, its pairs holding nothing, " +
+     "as a full grant is not; and holds them again once it is enabled", async () => {
+    const r = await rig();
+    const agent = await r.register(CHATGPT);
+    const client = r.bind(CHATGPT);
+    const reading = [READ, { ...READ, capability: "read_files" },
+                     { ...READ, capability: "converse" }];
+    await grant(r, CHATGPT, "scoped", reading);
+    const stat = () => r.stub.fileStat(client, { path: "/workspace" })
+      .then(() => "ok", (error: Error) => error.message);
+    const natives = async () => (await r.stub.outsideAgents(client)).owner_agents.length;
+    expect([await stat(), (await collectionDoors(r, client))["pull"]]).toEqual(["ok", "ok"]);
+    const listed = await natives();
+    expect(listed).toBeGreaterThan(0);
+    await r.stub.disableAgent(r.session(null), { agent_id: agent, reason: "paused" });
+    // As before the place was dropped, when such a client had no agent to act in.
+    expect(await stat()).toBe(NOT_AN_AGENT);
+    expect(await failure(() => r.stub.fileStat(client, { path: "/workspace" })))
+      .toMatchObject({ code: "refused" });
+    expect((await collectionDoors(r, client))["pull"]).toBe(NOT_AN_AGENT);
+    expect(await natives()).toBe(0);
+    // A full grant is the owner's, whatever its agent; one never registered holds its pairs.
+    await grant(r, CHATGPT, "full");
+    expect(await stat()).toBe("ok");
+    await r.stub.outsideAgents(r.bind(CLAUDE));
+    await grant(r, CLAUDE, "scoped", reading);
+    expect(await r.stub.fileStat(r.bind(CLAUDE), { path: "/workspace" })).toHaveProperty("entry");
+    // Enabled again, its pairs hold again.
+    await grant(r, CHATGPT, "scoped", reading);
+    expect(await r.register(CHATGPT)).toBe(agent);
+    expect([await stat(), await natives()]).toEqual(["ok", listed]);
   });
 
   it("still serves a visiting owner as itself, but never through an outside client",

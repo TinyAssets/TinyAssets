@@ -545,11 +545,15 @@ Each outside client's grant SHALL name its tool profile (`contract/profiles.json
 - **THEN** it is refused with "outside client capability not granted"
 
 ### Requirement: A scoped grant names the capabilities the doors check
-A scoped grant SHALL hold exact `{agent, capability}` pairs naming only the capabilities the object's doors check: `read_graph` and `write_graph` at the mailbox, its doorbell subscription and the collections; `propose_policy` at an agent's policy proposal; and `read_files` and `write_files` at the file doors.
+A scoped grant SHALL hold exact `{agent, capability}` pairs naming only the capabilities the object's doors check: `read_graph` and `write_graph` at the mailbox, its doorbell subscription and the collections; `propose_policy` at an agent's policy proposal; and `read_files` and `write_files` at the file doors. A scoped client with no registered agent SHALL hold its pairs as its grant's agent; one whose registered agent the owner disabled SHALL hold none of them until it is enabled again.
 
 #### Scenario: A scoped client proposes a policy change
 - **WHEN** a client scoped to `read_graph` for its agent proposes a policy change
 - **THEN** the proposal is refused with "outside client capability not granted", and with `propose_policy` granted there it is held
+
+#### Scenario: A scoped client whose agent the owner disabled
+- **WHEN** the owner disables the registered agent of a client whose grant is scoped, and the client calls a files, collections or run door its pairs name
+- **THEN** it is refused as no enabled agent (`NOT_AN_AGENT`), lists none of the owner's agents and is told no instructions, and once the agent is enabled again its pairs hold
 
 ### Requirement: An outside client's call never carries the owner's session
 A call from an outside client that also carries the owner's session cookie SHALL be refused before any grant is recorded, at every door but an API key agent's registration, where the owner's browser names the key and the object re-derives its origin from the key id.

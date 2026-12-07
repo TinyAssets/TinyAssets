@@ -583,8 +583,8 @@ describe("the ledger's binding", () => {
     expect(moved.receipts).toEqual([]);
   });
 
-  it("drops the place: an identity's other rows, the cards, and triples to pairs " +
-     "(migration 44)", async () => {
+  it("drops the place: an identity's other rows, the cards and their Home notices, and " +
+     "triples to pairs (migration 44)", async () => {
     const dropped = MIGRATIONS.findIndex((each) =>
       each.some((line) => line.startsWith("CREATE TABLE outside_agents_gone ")));
     expect(dropped).toBe(43);
@@ -628,6 +628,10 @@ describe("the ledger's binding", () => {
       sql.exec("INSERT INTO agent_cards (card_id, client, family, source_ref, generation, " +
                  "request, digest, filed_at) VALUES (?, ?, ?, 'r', 1, '{}', 'd', 1)",
                "card_" + "0".repeat(32), other, family);
+      // The card's notice on Home, its approve gone with it; another kind stays.
+      for (const [at, type] of [[1, "agent_registration"], [2, "held_request_evicted"]]) {
+        sql.exec("INSERT INTO owner_notices (at, type, detail) VALUES (?, ?, 'x')", at, type);
+      }
       migrate(state.storage, MIGRATIONS);
       return {
         agents: sql.exec("SELECT agent_id FROM outside_agents ORDER BY agent_id").toArray(),
@@ -636,6 +640,10 @@ describe("the ledger's binding", () => {
         mail: sql.exec("SELECT message_id, agent_id FROM ledger_recipients").toArray(),
         messages: sql.exec("SELECT message_id FROM ledger_messages").toArray(),
         cards: sql.exec("SELECT card_id FROM agent_cards").toArray(),
+        notices: sql.exec("SELECT type FROM owner_notices").toArray(),
+        // The registry's unique key is its identity's index: no second beside it.
+        indexes: sql.exec("SELECT name FROM sqlite_master WHERE type = 'index' AND " +
+                          "tbl_name = 'outside_agents' ORDER BY name").toArray(),
         placed: sql.exec("SELECT name FROM sqlite_master WHERE sql LIKE '%command_center%' " +
                          "OR sql LIKE '%recipe_id%' OR sql LIKE '%a2a%'").toArray(),
       };
@@ -649,6 +657,10 @@ describe("the ledger's binding", () => {
     expect(after.mail).toEqual([{ message_id: "m2", agent_id: "agent_new" }]);
     expect(after.messages).toEqual([{ message_id: "m2" }]);
     expect(after.cards).toEqual([]);
+    expect(after.notices).toEqual([{ type: "held_request_evicted" }]);
+    expect(after.indexes).toEqual([{ name: "outside_ringing" },
+                                   { name: "sqlite_autoindex_outside_agents_1" },
+                                   { name: "sqlite_autoindex_outside_agents_2" }]);
     expect(after.placed).toEqual([]);
   });
 
