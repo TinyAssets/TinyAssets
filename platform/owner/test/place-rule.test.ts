@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { writeControl } from "../../ci/fixtures";
 import { CONTROL_KEY } from "../../contract/src/control";
+import { INLINE_BYTES } from "../../contract/src/limits";
 import { AGENTS_DIR } from "../../contract/src/paths";
 import { SANDBOX_NOT_LAST } from "../../contract/src/placement";
 import type { Binding } from "../../contract/src/binding";
@@ -26,7 +27,7 @@ import {
   defineAgent, keyPin, meteredFallback, ownerFile, ownerPlaces, ownerRun, ownerWaits, recorder,
   runBinding, runnerBinding, runnerSandbox, startOf,
 } from "./runs-support";
-import { drainDue, failure, signinRecord } from "./support";
+import { drainDue, failure, gateFor, signinRecord, spaceOf } from "./support";
 import { OPEN_RECORD, scripted } from "./runs-support";
 
 afterEach(() => {
@@ -611,6 +612,29 @@ describe("the owner's Move to… of one waiting run (place-app.md)", () => {
     expect(await ownerWaits(r.stub, r.bind(), "mover")).toMatchObject({ code: KEY_OFFERED });
     expect((await recorder(r.stub)).starts.filter((one) => one.credential === "api_key")
       .map((one) => one.run)).toEqual([waiting.run_id]);
+  });
+
+  it("fails a read whose agent's definition is refused for the moment, and lists no move for a " +
+     "run whose definition no longer reads", async () => {
+    const r = await gated();
+    await r.connect("sk-good");
+    await defineAgent(r.stub, r.bind(), "mover", { engine: "auto", scopes: [] });
+    // Past an inline file, so each read of it reaches the files plane.
+    await ownerFile(r.stub, r.bind(), "/workspace/agents/mover/agent.json",
+                    JSON.stringify({ engine: "auto", scopes: [] }) + " ".repeat(INLINE_BYTES));
+    const waiting = await ownerWaits(r.stub, r.bind(), "mover");
+    await drainDue(r.stub);
+    expect(await status(r, waiting)).toMatchObject({ movable: [], key_offer: true });
+    // Its read refused for the moment: the answer fails as the files plane did, for the client
+    // to make again, never an answer with no moves.
+    const files = gateFor(env.FILES_GATE, await spaceOf(r.stub));
+    await files.arm("getChunks", { refuse: { code: "unavailable", message: "held" } });
+    expect((await failure(() => status(r, waiting))).code).toBe("unavailable");
+    expect(await status(r, waiting)).toMatchObject({ movable: [], key_offer: true });
+    // Refused for good: no move places it, and the answer says so.
+    await files.arm("getChunks", { refuse: { code: "invalid", message: "unread" } });
+    expect(await status(r, waiting)).toMatchObject({ state: "waiting", movable: [],
+                                                     key_offer: false });
   });
 
   it("offers no key to an agent pinned to a plan, and the owner's one-run move onto their key " +

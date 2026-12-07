@@ -74,12 +74,15 @@ chosen from it, the words, and what is owed.
    its code is `key_offered`: `#pick` found no place on what the owner allows and a key that
    could run it, for a name with neither a pin nor a fallback, the offer its notice names.
    Both are empty for an outside client's read (it moves nothing) and for a run whose
-   definition no longer reads. A start's and a Stop's answer carry none: the app reads them
-   at its next status read. A mail's run keeps only its mail's reference, and the list does
-   not read each mail again (an R2 read per run, every list; review 6143900820): its AI app
-   is listed by its kept input, and a move there checks the mail itself, refused, saying why,
-   when it is past one inline body, which `place-unattended.md`'s
-   `untangle/place-handoff-body` lifts.
+   definition no longer reads (a terminal refusal of its read; a transient one fails the
+   answer, which the client makes again; review 6203089237). A start's and a Stop's answer
+   carry none: the app reads them at its next status read. A mail's run keeps only its
+   mail's reference, and the list does not read each mail again (an R2 read per run, every
+   list; review 6143900820), so a move it lists may then be refused, saying why, as the move
+   reads the mail itself: its AI app, listed by its kept input, when the mail is past one
+   inline body, which `place-unattended.md`'s `untangle/place-handoff-body` lifts; and every
+   place, when the mail is no longer held or is tampered (`mail_missing`, `mail_tampered`;
+   review 6203089237), a run the lane settles at its turn.
 4. **The app's "Move to…"** on a run, as its answer's `movable` lists them: "Move to your AI
    app" (a vendor's own agent of either kind, PL7's hand-off), "Move to your computer" and
    "Move to your TinyAssets sandbox", each the door with that place. A run that runs shows
