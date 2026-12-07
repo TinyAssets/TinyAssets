@@ -16,7 +16,9 @@
  * **Banned names** (`<workspace>/guards/rules.ts`, `ImportRules`). A workspace names what no
  * source of its own may use (an identifier, a private name or any string, template parts
  * included), anywhere or outside one file, or a runtime's global alone (`global`: an
- * object's own member of its name is not it); absolute specifiers, dynamic `import()`,
+ * object's own member of its name is not it). An import's or re-export's module is held in both
+ * of a runtime module's spellings (`https` and `node:https`, one module to Node). Absolute
+ * specifiers, dynamic `import()`,
  * `require` and type imports by path are refused. The rules hold over the import closure: each
  * module a source reaches by a relative specifier, however deep, is checked as the
  * workspace's own source is, a module outside every Worker's `src/` on the way read from disk.
@@ -188,6 +190,20 @@ export function owns(rules: ImportRules, path: string): boolean {
     : posix.dirname(path) === rules.job && !/\.config(?:\.[cm]?[jt]s)?$/.test(path);
 }
 
+/**
+ * The texts a banned name is matched against in `node`: its own, and where an import or
+ * re-export names its module by it, that module's other spelling, as Node loads `https` and
+ * `node:https` as one module.
+ */
+function spellings(node: ts.Node, text: string): string[] {
+  const parent = node.parent;
+  if (!((ts.isImportDeclaration(parent) || ts.isExportDeclaration(parent))
+        && parent.moduleSpecifier === node)) {
+    return [text];
+  }
+  return [text, text.startsWith("node:") ? text.slice("node:".length) : `node:${text}`];
+}
+
 /** A specifier that names a place, not a package: an absolute path or a URL. */
 const ABSOLUTE = /^(?:\/|file:|[a-z][a-z0-9+.-]*:\/\/)/i;
 
@@ -206,8 +222,10 @@ export function isolationProblems(rules: ImportRules, path: string, source: stri
     if (!typed && (ts.isIdentifier(node) || ts.isPrivateIdentifier(node)
         || ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node)
         || ts.isTemplateTail(node))) {
+      const texts = spellings(node, node.text);
       for (const name of rules.banned) {
-        const match = name.pattern.exec(node.text);
+        const match = texts.map((text) => name.pattern.exec(text))
+          .find((each) => each !== null) ?? null;
         if (match !== null && !(name.homes ?? []).includes(path)
             && !(name.global === true && memberName(node, own))) {
           report(node, name.says.replace("%s", match[0]));

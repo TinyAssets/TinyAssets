@@ -131,17 +131,28 @@ Read at `origin/main` `4e6d1ac7a`:
   of those names (a time `window`) is its own. A tripwire, as the kit's other checks: it reads
   no scopes. `owner/src/bodies.ts`'s `rereading` parameter `fetch`, a local that read as the
   global, is `load`.
-- **Its two gaps (corrected by `untangle/census-stored`).** A global object reached by code
-  rather than by name (`Function("return this")().fetch(u)`, `(0, eval)("globalThis")`) was
-  not seen; the importer now bans `eval` and `Function` as globals (`import/guards/rules.ts`),
-  as it builds no code from text, and its isolation test sees both forms. The other stays, a
-  known limit: a file's own binding of a global object's name is read file-wide, not by
-  scope (`declaredNames`), so a file that declares a parameter `global` or `self` in one
-  function may write `global.fetch(u)` in another unreported. Why it stays: reading by scope
-  means TypeScript's binder and checker over a program per file, which the kit does not
-  build, or a second copy of the language's scoping (hoisted `var` and functions, blocks,
-  `catch`, parameters) in the kit; and the gap passes only a deliberate shadowing, never a
-  slip, which is what the kit's checks are for.
+- **Its gaps (corrected by `untangle/census-stored` and `untangle/import-escapes`).** A
+  global object reached by code rather than by name (`Function("return this")().fetch(u)`,
+  `(0, eval)("globalThis")`) was not seen; the importer now bans `eval` and `Function` as
+  globals, and any `constructor` read, which reaches the Function constructor without its
+  name (`(() => 0).constructor`, `[].constructor.constructor`,
+  `globalThis.constructor.constructor`, an async function's prototype's), as its own code
+  reads none (`import/guards/rules.ts`). A socket module loaded at run time
+  (`process.getBuiltinModule("https")`) was not seen either: it bans `getBuiltinModule`, and
+  Node's `process` outside `cli.ts`, whose other doors (`binding`, `dlopen`) are on the same
+  object; and the kit holds an import's module in both spellings (`https`, `node:https`),
+  since the bare names are words its data holds (`check.https`, `way === "http"`). Its
+  isolation test sees each form. These bans catch the names, not code built from text, so
+  what spells none of them stays a known limit with the next: a split spelling
+  (`o["constr" + "uctor"]`), and what `cli.ts` does with `process` or hands on of it. The
+  other stays, a known limit: a file's own binding of a global object's name is read
+  file-wide, not by scope (`declaredNames`), so a file that declares a parameter `global` or
+  `self` in one function may write `global.fetch(u)` in another unreported. Why both stay:
+  reading by scope means TypeScript's binder and checker over a program per file, which the
+  kit does not build, or a second copy of the language's scoping (hoisted `var` and
+  functions, blocks, `catch`, parameters) in the kit, and following values past a name is
+  the same checker's work; and each passes only deliberate code, never a slip, which is what
+  the kit's checks are for.
 
 ## Not done, and why
 

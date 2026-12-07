@@ -1,6 +1,7 @@
 /**
- * The importer reaches no Worker, starts no process, opens no socket of its own and builds no
- * code from text: its banned names (`rules.ts`), held over its whole import closure by the
+ * The importer reaches no Worker and names no process or socket module, no load of a module at
+ * run time and nothing that builds code from text: its banned names (`rules.ts`), held over its
+ * whole import closure by the
  * platform's isolation checker (`ci/kit/imports.ts`). That it reads the contract, and of a
  * Worker's `src` only the owner's names its layer lists (the starter's package, and the files
  * plane its census writes each tree through, never the index's charge), is the layer table's
@@ -28,7 +29,15 @@ isolationTests(IMPORTS, {
      "export const f = (u: string) => (self as any)['fetch'](u);"],
     ["an owner's object", "export const f = (n: { getByName: unknown }) => n.getByName;"],
     ["a Node module it has no use for", "import { request } from 'node:https';"],
+    ["a socket module by its bare name", "import { request } from 'https';"],
+    ["a socket module re-exported by its bare name", "export { connect } from 'net';"],
     ["child processes", "import { spawnSync } from 'node:child_process';"],
+    ["a socket module loaded by its name at run time",
+     "export const f = (u: string) => process.getBuiltinModule('https').request(u);"],
+    ["a module loaded by its name at run time, off a process object it is handed",
+     "export const f = (p: { getBuiltinModule(n: string): any }) => p.getBuiltinModule('https');"],
+    ["Node's process object outside its entry script",
+     "export const f = () => process.binding('spawn_sync');"],
     ["code built from text by eval", "export const f = (s: string) => eval(s);"],
     ["code built from text by Function", "export const f = (s: string) => new Function(s);"],
     ["the global object reached by code, through Function",
@@ -36,6 +45,19 @@ isolationTests(IMPORTS, {
     ["the global object reached by code, through an indirect eval",
      "export const f = (u: string) => (0, eval)('globalThis').fetch(u);"],
     ["eval as the global's member", "export const f = (s: string) => globalThis['eval'](s);"],
+    ["the Function constructor off an arrow function",
+     "export const f = (u: string) => (() => 0).constructor('return this')().fetch(u);"],
+    ["the Function constructor off an array, by two reads",
+     "export const f = (u: string) => [].constructor.constructor('return this')().fetch(u);"],
+    ["the Function constructor off the global object",
+     "export const f = (u: string) => globalThis.constructor.constructor('return this')()" +
+     ".fetch(u);"],
+    ["the async function constructor off a function's prototype",
+     "export const f = () => Object.getPrototypeOf(async function () {}).constructor('return 1');"],
+    ["the Function constructor off a function it holds",
+     "const g = () => 0;\nexport const f = (s: string) => g.constructor(s);"],
+    ["the Function constructor read by its name in a string",
+     "export const f = (s: string) => ({} as any)['constructor']['constructor'](s);"],
     ["a dynamic import", "export const f = () => import('./census');"],
     ["a type import by path", "export type T = import('../owner/src/files').Files;"],
   ],
@@ -60,6 +82,20 @@ isolationTests(IMPORTS, {
       "export const g = { eval: 1, Function: 2 };",
       "export const h = (o: typeof g) => o.eval + o.Function;",
     ].join("\n")],
+    ["a class's own constructor, and a plain object told by its prototype", "import/probe.ts", [
+      "export class C { constructor(readonly n: number) {} }",
+      "export const c = new C(1);",
+      "export const plain = (v: object) => Object.getPrototypeOf(v) === Object.prototype;",
+    ].join("\n")],
+    ["the socket modules' bare names as data (a URL's scheme, a transport, a check)",
+     "import/probe.ts", [
+       "export const https = (u: string) => new URL(u).protocol === 'https:';",
+       "export const way = (w: string) => w === 'http' || w === 'https';",
+       "export const check = { https, net: 1, tls: 2 };",
+       "export const ok = check.https('https://example.com');",
+     ].join("\n")],
+    ["Node's process object in its entry script", "import/cli.ts",
+     "export const main = () => { process.exitCode = process.argv.length > 2 ? 0 : 2; };"],
   ],
 });
 
