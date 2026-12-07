@@ -131,6 +131,17 @@ Read at `origin/main` `4e6d1ac7a`:
   of those names (a time `window`) is its own. A tripwire, as the kit's other checks: it reads
   no scopes. `owner/src/bodies.ts`'s `rereading` parameter `fetch`, a local that read as the
   global, is `load`.
+- **Its two gaps (corrected by `untangle/census-stored`).** A global object reached by code
+  rather than by name (`Function("return this")().fetch(u)`, `(0, eval)("globalThis")`) was
+  not seen; the importer now bans `eval` and `Function` as globals (`import/guards/rules.ts`),
+  as it builds no code from text, and its isolation test sees both forms. The other stays, a
+  known limit: a file's own binding of a global object's name is read file-wide, not by
+  scope (`declaredNames`), so a file that declares a parameter `global` or `self` in one
+  function may write `global.fetch(u)` in another unreported. Why it stays: reading by scope
+  means TypeScript's binder and checker over a program per file, which the kit does not
+  build, or a second copy of the language's scoping (hoisted `var` and functions, blocks,
+  `catch`, parameters) in the kit; and the gap passes only a deliberate shadowing, never a
+  slip, which is what the kit's checks are for.
 
 ## Not done, and why
 
@@ -139,8 +150,8 @@ Read at `origin/main` `4e6d1ac7a`:
   the 512 MiB. An owner whose tree lands within that of the ceiling is imported, and the
   seed meets the object's own refusal, told by its `starter_failed` notice and retried, so
   it is loud and recoverable.
-- **`BannedName.global`** has one rule, the importer's, as `ImportRules.job` has one job; both
-  stay in the kit when the cutover deletes the importer, as general rules of it.
+- **`BannedName.global`** is used by the importer's rules alone, as `ImportRules.job` has one
+  job; both stay in the kit when the cutover deletes the importer, as general rules of it.
 
 ## Owed
 
@@ -150,7 +161,14 @@ Read at `origin/main` `4e6d1ac7a`:
   holding it to the census's `index_bytes`), or the doors' import test after its import,
   so a change to the doors' writes that the census does not follow fails
   (`untangle/census-index-check`).
-- [ ] The census's `stored` from the object too, the rows written through the object's
+- [x] The census's `stored` from the object too, the rows written through the object's
   `Collections` (a body past `PLACE_BYTES` placed), so `Store`'s counters and `fitOf`'s sum
   go: today `fitOf` counts chunk, inline and body bytes by its own rule, which the bundle
   test holds to the bundle's counts but not to the object (`untangle/census-stored`).
+  The rows' part done (#5918, `OwnerObject.row`); what is left is the line below, which
+  names it alone: `Store`'s counters stay, as the bundle's header reads them.
+- [ ] `fitOf`'s `stored` from the object: taken from `Files.usage()` (through `written()`)
+  in place of its own sum of `Store`'s `chunkBytes` and `inlineBytes` and the rows'
+  `body_bytes`, which the bundle test holds to the bundle's counts but not to the object.
+  Its research first: after a wall the object's figure is what it held then, and with no
+  tier there is no object (`untangle/census-stored-usage`).

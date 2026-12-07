@@ -65,7 +65,9 @@ const GLOBAL_OBJECTS: ReadonlySet<string> = new Set(["globalThis", "global", "se
 /**
  * The names `file` declares anywhere (a variable, a parameter, a function, a class, an
  * import): where it declares one of `GLOBAL_OBJECTS` (a time `window`, say), that name is its
- * own and not the global object. A tripwire, as the rest: it reads no scopes.
+ * own and not the global object. A tripwire, as the rest: it reads no scopes, so a file that
+ * binds `global` in one function may read `global.fetch` in another unseen (a deliberate
+ * shadowing, not a slip; `shapes-census.md` says why it stays).
  */
 function declaredNames(file: ts.SourceFile): ReadonlySet<string> {
   const found = new Set<string>();
