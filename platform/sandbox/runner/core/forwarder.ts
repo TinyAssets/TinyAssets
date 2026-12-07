@@ -26,8 +26,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
 import {
-  decideCredential, DECIDE_HEADER, DEVICE_HEADER, EGRESS_ORIGIN, egressDoor, GENERATION_HEADER,
-  RUNNER_HEADER, SANDBOX_HEADER, SYNC_HEADER,
+  decideCredential, DECIDE_HEADER, EGRESS_ORIGIN, egressDoor, PLACE_CREDENTIALS,
 } from "../../../contract/src/egress";
 import { EGRESS_BODY_MAX } from "../../../contract/src/limits";
 
@@ -39,8 +38,7 @@ import type { Fetch } from "./send";
  */
 const HOP = new Set(["connection", "keep-alive", "transfer-encoding", "te", "trailer", "upgrade",
                      "proxy-authorization", "proxy-connection", "host", "content-length",
-                     DEVICE_HEADER, SANDBOX_HEADER, GENERATION_HEADER, RUNNER_HEADER,
-                     SYNC_HEADER]);
+                     ...PLACE_CREDENTIALS]);
 /** What `fetch` undid of an answer (its encoding, decoded) is not said again to the CLI. */
 const DECODED = new Set(["content-encoding", "content-length", "transfer-encoding",
                          "connection", "keep-alive"]);
@@ -73,10 +71,11 @@ export class Forwarder {
   }
 
   /**
-   * The forwarder listening on a loopback port of the system's choosing, putting `headers` (the
-   * place's credential) on each call of a run `live` names, sent by `send` to the egress host.
+   * The forwarder listening on the loopback's `port` (its place's `Layout.doorsPort`: 0 for one
+   * of the system's choosing), putting `headers` (the place's credential) on each call of a run
+   * `live` names, sent by `send` to the egress host.
    */
-  static async open(headers: Readonly<Record<string, string>>, send: Fetch,
+  static async open(port: number, headers: Readonly<Record<string, string>>, send: Fetch,
                     live: (run: string) => boolean): Promise<Forwarder> {
     let forwarder: Forwarder | null = null;
     const server = createServer((request, response) => {
@@ -90,14 +89,14 @@ export class Forwarder {
     forwarder = new Forwarder(server, headers, send, live);
     await new Promise<void>((resolve, reject) => {
       server.once("error", reject);
-      server.listen(0, "127.0.0.1", () => resolve());
+      server.listen(port, "127.0.0.1", () => resolve());
     });
     return forwarder;
   }
 
-  /** Where a run's CLI calls its doors here: `http://127.0.0.1:<port>`. */
+  /** Where a run's CLI calls its doors here (`forwarderOrigin`). */
   get origin(): string {
-    return `http://127.0.0.1:${(this.#server.address() as { port: number }).port}`;
+    return forwarderOrigin((this.#server.address() as { port: number }).port);
   }
 
   close(): Promise<void> {
@@ -145,6 +144,11 @@ export class Forwarder {
     const web = answer.body as unknown as Parameters<typeof Readable.fromWeb>[0];
     await pipeline(Readable.fromWeb(web), response);
   }
+}
+
+/** Where a run's CLI calls its doors at a forwarder on the loopback's `port`. */
+export function forwarderOrigin(port: number): string {
+  return `http://127.0.0.1:${port}`;
 }
 
 function refuse(response: ServerResponse, status: number, code: string): void {

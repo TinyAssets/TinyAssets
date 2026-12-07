@@ -48,8 +48,8 @@ export async function startCheck(at: CheckAt, call: Invocation,
     ? [...runs.shell, `${helperCommand(at.layout, at.digest, url)} check`]
     : [...helperArgv(at.layout, at.digest, url), "check"];
   const env = "shell" in runs ? { ...call.env }
-    : Object.fromEntries([DECIDE_ENV, "NODE_EXTRA_CA_CERTS"].flatMap((name) =>
-      call.env[name] === undefined ? [] : [[name, call.env[name]!]]));
+    : Object.fromEntries(call.env[DECIDE_ENV] === undefined ? []
+      : [[DECIDE_ENV, call.env[DECIDE_ENV]]]);
   await checkAs(at, argv, call.cwd, env, "the CLI's hook could not reach the owner's rules");
 }
 

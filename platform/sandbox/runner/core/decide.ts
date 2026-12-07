@@ -110,11 +110,11 @@ export function helperArgv(layout: Layout, digest: string, door: string): string
 
 /**
  * The helper's command line, as a CLI's hook runs it through a shell: through `env -i`, so
- * Node starts with nothing of the CLI's environment but its CA and the run's credential.
+ * Node starts with nothing of the CLI's environment but the run's credential.
  */
 export function helperCommand(layout: Layout, digest: string, door: string): string {
-  return ["/usr/bin/env", "-i", "NODE_EXTRA_CA_CERTS=\"$NODE_EXTRA_CA_CERTS\"",
-          `${DECIDE_ENV}="$${DECIDE_ENV}"`, ...helperArgv(layout, digest, door)].join(" ");
+  return ["/usr/bin/env", "-i", `${DECIDE_ENV}="$${DECIDE_ENV}"`,
+          ...helperArgv(layout, digest, door)].join(" ");
 }
 
 /** The command: `decide <door>` (a hook's call on `stdin`) or `decide <door> check`. */

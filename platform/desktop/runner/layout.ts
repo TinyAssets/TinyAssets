@@ -83,6 +83,7 @@ export function deviceLayout(folder: string, engines_?: string): DeviceLayout {
     hookProgram: (digest: string) => hookProgramAt(root, digest),
     place: "device" as const,
     node: Object.freeze(["/usr/bin/env", "ELECTRON_RUN_AS_NODE=1", process.execPath]),
+    doorsPort: 0,
   });
 }
 

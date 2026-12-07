@@ -32,4 +32,5 @@ export function binPath(record: Served): string {
 export const SANDBOX: Layout = Object.freeze({
   workspace: WORKSPACE, state: STATE_DIR, homes: HOMES, systems: SYSTEM, sync: SYNC_HOME,
   ruleOwner: 0, bin: binPath, hookProgram, place: "sandbox", node: [process.execPath],
+  doorsPort: 711,
 });

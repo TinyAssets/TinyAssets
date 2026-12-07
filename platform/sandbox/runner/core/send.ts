@@ -44,9 +44,9 @@ const UNTRUSTED: ReadonlySet<string> = new Set([
  * process living across a resume meets the new node's proxy CA (E2B rewrites the bundle at
  * each resume; Node read it only at launch), so every such process's call to the doors is
  * sent by it: the run's and the sign-in's jobs' posts and their sign-in reports, the sync
- * agent's, and the run's job's decide check and its `http` hook's start check, each made once,
- * before its CLI starts. A CLI is no such process: it reads the bundle once, at its start, so
- * its door calls are to go through a forwarder (`forwarder.ts`, `door-forwarder.md`).
+ * agent's, the run's job's decide check, and the sandbox's forwarder's (`../forward.ts`). A CLI
+ * is no such process: it reads the bundle once, at its start, so its door calls go through the
+ * forwarder (`forwarder.ts`, `door-forwarder.md`), as its `http` hook's start check does.
  */
 export const trustedFetch: Fetch = async (url, init) => {
   try {
@@ -65,20 +65,26 @@ export function sendWith(headers: Readonly<Record<string, string>>): Send {
   return (url, init) => trustedFetch(url, { ...init, headers: { ...init.headers, ...headers } });
 }
 
+/**
+ * The variable naming the trust bundle a runner's own Node process reads (the loader sets it:
+ * the bundle E2B rewrites at each start and resume), which `reloadTrust` reads again. Only the
+ * runner's own processes hold it, never a CLI: a CLI calls its doors through a forwarder.
+ */
+export const TRUST_ENV = "NODE_EXTRA_CA_CERTS";
+
 /** The reasons a reload failed already named in the process's log. */
 const unreloaded = new Set<string>();
 
 /**
  * This process's default trust made again: Node's bundled CAs and those in the file
- * `NODE_EXTRA_CA_CERTS` names (the loader's: the bundle E2B rewrites at each start and
- * resume). A bundle that cannot be read, or holds no certificate, keeps the trust as it was,
- * named in the log once a reason, never thrown: the call's own failure is the send's.
+ * `TRUST_ENV` names. A bundle that cannot be read, or holds no certificate, keeps the trust as
+ * it was, named in the log once a reason, never thrown: the call's own failure is the send's.
  */
 function reloadTrust(): void {
-  const bundle = process.env["NODE_EXTRA_CA_CERTS"] ?? "";
+  const bundle = process.env[TRUST_ENV] ?? "";
   try {
     if (bundle === "") {
-      throw new Error("NODE_EXTRA_CA_CERTS names none");
+      throw new Error(`${TRUST_ENV} names none`);
     }
     const pems = readFileSync(bundle, "utf8")
       .match(/-----BEGIN CERTIFICATE-----[^-]+-----END CERTIFICATE-----/g) ?? [];

@@ -68,7 +68,8 @@ documents, bounded as the egress door bounds them. Answers stream.
 - Split `sendWith`'s reload into a trusted `fetch` for any method, so a forwarded `GET` or
   `DELETE` meets a new CA as a post does.
   - `sendWith`'s `Send` was `POST` with a string body only.
-- Abort the upstream at the CLI's hang-up, in the shared code, so the device gains it too.
+- Abort the upstream at the CLI's hang-up, in the shared code, so the device's runner on the
+  app's `net.fetch` gains it too; under the helper it does not, as `relayedFetch` reads no signal.
   - The device's forwarder kept a call upstream alive after its CLI had gone, until the doors
     answered.
 
@@ -86,7 +87,7 @@ The one open line for "no CLI holds the proxy CA": `runner-trust.md`'s and
 `engine-trust-resume.md`'s engine-trust lines point here. untangle/door-forwarder-core (#5945)
 built the shared forwarder; the sandbox's part is owed.
 
-- [ ] untangle/sandbox-door-forwarder: the sandbox's forwarder, one per sandbox: a detached
+- [x] untangle/sandbox-door-forwarder: the sandbox's forwarder, one per sandbox: a detached
   `ta-runner forward` as root on a fixed loopback port below
   `net.ipv4.ip_unprivileged_port_start`, checked at its start (Fact 8), started by `launch`,
   `login-launch` and `recover` before any CLI, sending by `trustedFetch`, and dropping its
@@ -96,3 +97,5 @@ built the shared forwarder; the sandbox's part is owed.
   (`core/decide.ts` `helperCommand`, `core/checks.ts`); the route probe uses `relocated`, its
   capture server answers MCP, and `routeVerdict` requires the CLI's `tools/list` on the
   loopback MCP door; then the pair check on the new runner, and the pin.
+  - Built by untangle/sandbox-door-forwarder; `sandbox-door-forwarder.md` records it, and its
+    one open line is the template pin.

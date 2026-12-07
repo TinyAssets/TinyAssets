@@ -3,8 +3,9 @@
  * sent on with the place's headers alone, any place's credential a caller set stripped; a
  * page's call, a run not live here and every door but a run's own refused; a standing `GET`'s
  * server-sent events passed as they come, and a `DELETE`; a call whose CLI hangs up aborted
- * upstream; a call whose peer failed to verify sent once more by `trustedFetch`, its trust read
- * again; and `relocated`, which moves only a start's egress-host URLs to the loopback.
+ * upstream, before its answer or in the middle of its stream; a call whose peer failed to
+ * verify sent once more by `trustedFetch`, its trust read again; and `relocated`, which moves
+ * only a start's egress-host URLs to the loopback.
  */
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -17,19 +18,15 @@ import { getCACertificates } from "node:tls";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
-  DECIDE_HEADER, DEVICE_HEADER, EGRESS_ORIGIN, GENERATION_HEADER, RUN_HEADER, RUNNER_HEADER,
-  runUrls, SANDBOX_HEADER, SYNC_HEADER,
+  DECIDE_HEADER, DEVICE_HEADER, EGRESS_ORIGIN, PLACE_CREDENTIALS, RUN_HEADER, runUrls,
 } from "../../../contract/src/egress";
 
 import { callRun, Forwarder, relocated } from "./forwarder";
-import { type Fetch, trustedFetch } from "./send";
+import { type Fetch, TRUST_ENV, trustedFetch } from "./send";
 
 const RUN = `run_${"5".repeat(32)}`;
 const SECRET = "6".repeat(64);
 const KEY = `ta_key_${"a".repeat(16)}_${"k".repeat(43)}`;
-/** Every place's credential header, each of which a CLI might forge. */
-const CREDENTIALS = [DEVICE_HEADER, SANDBOX_HEADER, GENERATION_HEADER, RUNNER_HEADER,
-                     SYNC_HEADER];
 /** The runtime's `fetch`, the CLI's in these tests, kept before any test stubs the global. */
 const cli = globalThis.fetch;
 
@@ -53,7 +50,7 @@ let dir = "";
 const here: Fetch = (url, init) => cli(url.replace(EGRESS_ORIGIN, origin), init);
 const live = new Set([RUN]);
 const open = async (headers: Record<string, string> = {}, send: Fetch = here) =>
-  forwarder = await Forwarder.open(headers, send, (run) => live.has(run));
+  forwarder = await Forwarder.open(0, headers, send, (run) => live.has(run));
 const mcp = () => `${forwarder!.origin}/r/${RUN}/${SECRET}/mcp`;
 
 beforeEach(async () => {
@@ -96,7 +93,7 @@ describe("the forwarder", () => {
   ])("sends a live run's call on with %s headers alone, whatever the caller set",
      async (_, place) => {
     await open(place);
-    const forged = Object.fromEntries(CREDENTIALS.map((name) => [name, "forged"]));
+    const forged = Object.fromEntries(PLACE_CREDENTIALS.map((name) => [name, "forged"]));
     const got = await cli(mcp(), { method: "POST", body: "{\"id\":1}",
                                    headers: { ...forged, [RUN_HEADER]: SECRET } });
     expect(got.status).toBe(200);
@@ -104,7 +101,7 @@ describe("the forwarder", () => {
     const call = took.at(-1)!;
     expect(call.body).toBe("{\"id\":1}");
     expect(call.headers[RUN_HEADER]).toBe(SECRET);
-    expect(Object.fromEntries(CREDENTIALS.flatMap((name) =>
+    expect(Object.fromEntries(PLACE_CREDENTIALS.flatMap((name) =>
       call.headers[name] === undefined ? [] : [[name, call.headers[name]]]))).toEqual(place);
   });
 
@@ -183,6 +180,24 @@ describe("the forwarder", () => {
     expect(took).toHaveLength(1);
   });
 
+  it("aborts the call upstream when its CLI hangs up in the middle of its stream", async () => {
+    const cut = Promise.withResolvers<boolean>();
+    answer = (_, response) => {
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      response.write("data: one\n\n");
+      response.once("close", () => cut.resolve(response.writableFinished));
+    };
+    await open();
+    const hangUp = new AbortController();
+    const got = await cli(mcp(), { headers: { accept: "text/event-stream" },
+                                   signal: hangUp.signal });
+    const reader = got.body!.getReader();
+    expect(new TextDecoder().decode((await reader.read()).value)).toBe("data: one\n\n");
+    hangUp.abort();
+    // The stream the doors still held open closed under them: the forwarder's call went too.
+    expect(await cut.promise).toBe(false);
+  });
+
   it("sends once more by trustedFetch a call its peer failed to verify, trust read again",
      async () => {
     const made = spawnSync("openssl", [
@@ -193,7 +208,7 @@ describe("the forwarder", () => {
     const ca = readFileSync(join(dir, "ca.pem"), "utf8");
     const bundle = join(dir, "ca-certificates.crt");
     writeFileSync(bundle, ca);
-    vi.stubEnv("NODE_EXTRA_CA_CERTS", bundle);
+    vi.stubEnv(TRUST_ENV, bundle);
     // The runtime's `fetch` as the node's proxy answers it: its first call meets a CA this
     // process does not trust yet; the next reaches the doors.
     const runtime = vi.fn<Fetch>()

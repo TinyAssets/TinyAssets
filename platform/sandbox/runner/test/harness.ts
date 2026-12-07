@@ -33,6 +33,7 @@ import { served } from "../../../sources/src/served";
 import { temporaryFolder } from "../../../sources/test/temporary.mjs";
 
 import { BUNDLES, bundles } from "../../template/pair";
+import { TRUST_ENV } from "../core/send";
 import { binPath } from "../sandbox";
 import { incoming, inboxDoc, INSTALL, LEASE_FILE, type LeaseFile, LOADER, RUNNERS,
          type SigninDoc, type StartDoc } from "../protocol";
@@ -52,9 +53,10 @@ const SHIPPED_LOADER = join(SANDBOX, "template", "ta-runner");
  * it) until a test replaces it there (`Box.trust`).
  */
 export const TRUST: string = (() => {
-  const named = /^export NODE_EXTRA_CA_CERTS=(\S+)$/m.exec(readFileSync(SHIPPED_LOADER, "utf8"));
+  const named = new RegExp(`^export ${TRUST_ENV}=(\\S+)$`, "m")
+    .exec(readFileSync(SHIPPED_LOADER, "utf8"));
   if (named === null) {
-    throw new Error("the shipped loader names no trust bundle (NODE_EXTRA_CA_CERTS)");
+    throw new Error(`the shipped loader names no trust bundle (${TRUST_ENV})`);
   }
   return named[1]!;
 })();
@@ -77,7 +79,7 @@ const READY_MS = 15_000;
 const UNSHARE = ["--mount", "--pid", "--fork", "--kill-child", "--uts", "--net",
                  "--propagation", "private"];
 /** The doors' port in a box: the egress origin's, HTTPS's own. */
-const DOORS_PORT = Number(new URL(EGRESS_ORIGIN).port || 443);
+export const DOORS_PORT = Number(new URL(EGRESS_ORIGIN).port || 443);
 /**
  * `Box.serve`'s helper, run in the box's network (`nsenter -n`) as root: it binds
  * 127.0.0.1:<its argument> there, hands the listening socket to its parent, and ends.
@@ -367,6 +369,10 @@ export class Box {
    * server that listens alone (`closeAllConnections`).
    */
   async serve(port: number, server: NetServer): Promise<void> {
+    if (!server.listening) {
+      throw new Error(`a server served into a box at ${port} listens first, so its ` +
+                      "connections are tracked");
+    }
     const handle = await new Promise<unknown>((resolve, reject) => {
       const helper = spawn("nsenter", ["-t", String(this.init), "-n", "--", process.execPath,
                                        "-e", LISTEN, String(port)],
@@ -491,6 +497,11 @@ export interface FakeCli {
    */
   readonly holdUntil?: string;
   /**
+   * HTTP requests it makes once `holdUntil` exists, before it exits, as `requests`: a CLI's
+   * call long after its start, from the same process.
+   */
+  readonly after?: FakeCli["requests"];
+  /**
    * HTTP requests it makes before anything else, each to a URL (and headers and body) filled
    * from what the run gave it: `{env:NAME}`, `{after:NAME}` (a variable's value after its
    * first `: `), `{argv:KEY}` (the value of its `KEY=...` argument, quotes dropped),
@@ -558,8 +569,8 @@ const fill = (text) => text
   .replace(/\{history\}/g, () => {
     try { return fs.readFileSync(where(plan.history), "utf8"); } catch { return ""; }
   });
-const request = async () => {
-  for (const each of plan.requests || []) {
+const call = async (list) => {
+  for (const each of list || []) {
     if (each.if !== undefined && !process.argv.some((arg) => arg.includes(each.if))) {
       continue;
     }
@@ -571,6 +582,9 @@ const request = async () => {
         signal: AbortSignal.timeout(3000) });
     } catch {}
   }
+};
+const request = async () => {
+  await call(plan.requests);
   if (plan.history) {
     fs.mkdirSync(path.dirname(where(plan.history)), { recursive: true });
     fs.appendFileSync(where(plan.history), stdin + "\n");
@@ -644,7 +658,8 @@ const done = () => {
   }
   const exit = () => setTimeout(() => process.exit(plan.exit || 0), plan.sleepMs || 0);
   if (plan.holdUntil) {
-    const poll = () => fs.existsSync(plan.holdUntil) ? exit() : setTimeout(poll, 20);
+    const poll = () => fs.existsSync(plan.holdUntil) ? call(plan.after).then(exit, exit)
+      : setTimeout(poll, 20);
     poll();
   } else {
     exit();

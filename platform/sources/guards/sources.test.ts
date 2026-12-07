@@ -417,8 +417,9 @@ describe("the engine records", () => {
   it("build every run's environment from an allow-list, nothing credential-shaped in it",
      () => {
     const catalog = catalogOf(bundledRecords());
+    // No trust bundle: a CLI calls its doors through its place's forwarder, never over TLS.
     expect(RUN_BASICS).toEqual(["PATH", "LANG", "LC_ALL", "TERM", "TZ", "TMPDIR", "USER",
-                                "SHELL", "NODE_EXTRA_CA_CERTS"]);
+                                "SHELL"]);
     for (const record of engines) {
       for (const credential of record.cli!.credential) {
         const run = runEnv(catalog, record.id, credential);
