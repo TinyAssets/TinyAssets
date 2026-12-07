@@ -112,17 +112,15 @@ def head_at(pushes: list[dict], at: str) -> str | None:
     return max(before, key=lambda push: _when(push["timestamp"]))["after"] if before else None
 
 
-def latest_failed_removal(removals: list[dict], pushes: list[dict], head: str) -> str | None:
-    """When the latest removal of `head` was, if it was for failed checks.
+def latest_removal(removals: list[dict], pushes: list[dict], head: str) -> dict | None:
+    """The latest removal of `head`, if any.
 
     A removal is `head`'s when the branch was at `head` as it happened. With no push
     of `head` on record, every removal is.
     """
     own = [r for r in removals
            if not pushed(pushes, head) or head_at(pushes, r["createdAt"]) == head]
-    if not own or own[-1].get("reason") != "failed_checks":
-        return None
-    return own[-1]["createdAt"]
+    return own[-1] if own else None
 
 
 def parse_ledger(body: str) -> dict[str, dict[str, set[str]]]:
@@ -407,25 +405,26 @@ def handoff(repo: str, number: int, head: str, settle_seconds: float = 20.0) -> 
         print(f"PR #{number} moved past {head[:12]}; this dequeue is stale.")
         return 0
     pushes = _pushes(pr)
-    removal_at = latest_failed_removal(pr["timelineItems"]["nodes"], pushes, head)
-    if removal_at is None:
-        on_record = "" if pushed(pushes, head) else " (no push of it on record)"
-        print(f"PR #{number}: the latest removal of {head[:12]}{on_record} is not "
-              "failed_checks; not an attempt.")
-        return 0
+    latest = latest_removal(pr["timelineItems"]["nodes"], pushes, head)
 
     comments = _comments(repo, number)
     ledger_comment = next((c for c in comments if LEDGER_MARKER in c["body"]), None)
     ledger = parse_ledger(ledger_comment["body"]) if ledger_comment else {}
     entry = ledger.setdefault(head, {"attempt": set(), "not-counted": set()})
-    if removal_at in entry["attempt"] | entry["not-counted"]:
-        # Either a re-delivered event, or this removal's timeline entry is not
-        # readable yet and the latest one is the previous removal. Look once more.
+    recorded = entry["attempt"] | entry["not-counted"]
+    if latest is None or latest["createdAt"] in recorded:
+        # This dequeue's removal may not be readable yet: none of this head's is listed (its
+        # first), or the latest listed is one already recorded. Or the event was re-delivered.
+        # Look once more.
         time.sleep(settle_seconds)
-        removal_at = latest_failed_removal(fetch_pr(repo, number)["timelineItems"]["nodes"],
-                                           pushes, head)
-        if removal_at is None or removal_at in entry["attempt"] | entry["not-counted"]:
-            return 0
+        latest = latest_removal(fetch_pr(repo, number)["timelineItems"]["nodes"], pushes, head)
+    if (latest is None or latest.get("reason") != "failed_checks"
+            or latest["createdAt"] in recorded):
+        on_record = "" if pushed(pushes, head) else " (no push of it on record)"
+        print(f"PR #{number}: no new failed_checks removal of {head[:12]}{on_record}; "
+              "not an attempt.")
+        return 0
+    removal_at = latest["createdAt"]
     # Counted first: if anything below fails or the job dies, the removal stays counted.
     entry["attempt"].add(removal_at)
     ledger_comment = _write_ledger(repo, number, ledger_comment, render_ledger(ledger))

@@ -305,11 +305,45 @@ def test_with_no_push_of_the_head_on_record_every_removal_counts(monkeypatch, ca
     branch.removals.append("2026-11-04T10:00:00Z")
     branch.head = head
     assert branch.handoff() == {head: ["2026-11-04T10:00:00Z"]}
-    assert qa.latest_failed_removal([{"createdAt": "2026-11-04T10:00:00Z",
-                                      "reason": "merge_conflict"}], [], head) is None
     branch.removals.clear()
     branch.handoff()
     assert "(no push of it on record)" in capsys.readouterr().out
+
+
+def test_a_new_heads_first_removal_not_listed_yet_is_read_again(monkeypatch) -> None:
+    # #5925's review: H2's first removal is missing from the first read, whose latest
+    # removal is H1's. One more read finds it, as for a removal already recorded.
+    h1, h2 = "1" * 40, "2" * 40
+    branch = _Branch(monkeypatch, h1)
+    branch.push(h1, "2026-11-04T09:00:00Z")
+    branch.removals.append("2026-11-04T10:00:00Z")
+    assert branch.handoff() == {h1: ["2026-11-04T10:00:00Z"]}
+    branch.push(h2, "2026-11-04T11:00:00Z")
+    branch.removals.append("2026-11-04T12:00:00Z")
+    reads = []
+
+    def lagging(repo, number):
+        pr = branch.fetch(repo, number)
+        if not reads:
+            pr["timelineItems"]["nodes"] = pr["timelineItems"]["nodes"][:-1]
+        reads.append(pr)
+        return pr
+
+    monkeypatch.setattr(qa, "fetch_pr", lagging)
+    assert branch.handoff() == {h1: ["2026-11-04T10:00:00Z"], h2: ["2026-11-04T12:00:00Z"]}
+    assert len(reads) == 2
+
+
+def test_a_listed_removal_for_another_reason_is_answered_at_once(monkeypatch) -> None:
+    head = "1" * 40
+    branch = _Branch(monkeypatch, head)
+    branch.push(head, "2026-11-04T09:00:00Z")
+    reads = []
+    monkeypatch.setattr(qa, "fetch_pr", lambda repo, number: reads.append(1) or {
+        **branch.fetch(repo, number), "timelineItems": {"nodes": [
+            {"createdAt": "2026-11-04T10:00:00Z", "reason": "merge_conflict"}]}})
+    assert branch.handoff() == {}
+    assert len(reads) == 1
 
 
 def test_a_ledger_written_before_this_change_still_reads() -> None:
