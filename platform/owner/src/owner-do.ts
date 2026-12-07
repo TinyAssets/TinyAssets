@@ -1070,11 +1070,11 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
       if (row.seeded !== true) {
         return Promise.resolve(handler(this.#parts, door as never));
       }
-      // A new owner's starter seed, awaited before a door touches the files or lists the
-      // agents, after the caller's authority is checked in a unit: an outside agent's first
-      // `fetch` of `/workspace/USER.md` or `agents_list` finds the seeded profile and `main`
-      // however soon after sign-up it comes, and its first write lands beside the seeded
-      // files, never before them.
+      // Any due starter pass (`Starter.seeded`: a new owner's seed, or the first door after a
+      // deploy carrying a newer version), awaited whole before a door touches the files or
+      // lists the agents, after the caller's authority is checked in a unit: the first file
+      // read or `agents_list` after sign-up or a deploy finds the starter's files as that
+      // pass leaves them, and its first write lands beside them, never before them.
       return this.#door(() => door.authorized()).then(() => this.#launcher.seeded())
         .then(() => handler(this.#parts, door as never));
     }

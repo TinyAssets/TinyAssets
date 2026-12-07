@@ -220,7 +220,8 @@ export class Starter {
     const edited: string[] = [];
     const proposed: string[] = [];
     const withdrawn: string[] = [];
-    const applied: string[] = [];
+    /** Each proposal installed, and whether the owner's changed copy stays beside it. */
+    const applied: { path: string; kept: boolean }[] = [];
     const moved: string[] = [];
     for (const file of pkg.files) {
       const bytes = new TextEncoder().encode(file.text);
@@ -300,9 +301,10 @@ export class Starter {
           edited.push(file.path);
         } else if (receipt.state === "proposed" && receipt.offered === id) {
           // The very text it had proposed, which no longer widens (a renamed scope): installed,
-          // so its copy goes too.
-          if (await this.#takeBack(file, id)) {
-            applied.push(file.path);
+          // so its copy goes too, unless the owner changed it.
+          const copy = await this.#takeBack(file, id);
+          if (copy !== "gone") {
+            applied.push({ path: file.path, kept: copy === "kept" });
           }
         } else {
           await this.#withdraw(file, receipt, id, withdrawn);
@@ -377,10 +379,16 @@ export class Starter {
       }
       if (applied.length > 0) {
         const one = applied.length === 1;
+        const taken = applied.filter((each) => !each.kept).map((each) => each.path);
+        const gone = taken.length === 0 ? ""
+          : `, so the ${NEWER} ${taken.length === 1 ? "copy" : "copies"}${
+            taken.length === applied.length ? "" : ` beside ${taken.join(", ")}`} ${
+            taken.length === 1 ? "is" : "are"} gone`;
         this.#deps.notice("starter_applied", `A TinyAssets update (version ${pkg.version}) ` +
-          `installed what it had proposed for ${applied.join(", ")}: it no longer widens what ` +
-          `your agent may do (its scopes were renamed), so the ${NEWER} ${one ? "copy is" :
-          "copies are"} gone. Your earlier ${one ? "file is in its" : "files are in their"} ` +
+          `installed what it had proposed for ${applied.map((each) => each.kept
+            ? `${each.path} (your changed copy is kept beside it as ${NEWER})` : each.path)
+            .join(", ")}: it no longer widens what your agent may do (its scopes were ` +
+          `renamed)${gone}. Your earlier ${one ? "file is in its" : "files are in their"} ` +
           "history (file_restore).");
       }
       if (proposed.length > 0) {
@@ -461,34 +469,38 @@ export class Starter {
         || receipt.offered === installed) {
       return;
     }
-    if (await this.#takeBack(file, receipt.offered)) {
+    if (await this.#takeBack(file, receipt.offered) === "taken") {
       withdrawn.push(file.path);
     }
   }
 
   /**
    * The `.ta-new` copy beside `file` removed while it still holds `offered`, the bytes the
-   * starter wrote there; false when it is gone, or the owner changed it (theirs, and kept).
+   * starter wrote there (`taken`); else what became of it: the owner changed it (theirs, and
+   * `kept`), or there is none (`gone`).
    */
-  async #takeBack(file: StarterFile, offered: string): Promise<boolean> {
+  async #takeBack(file: StarterFile, offered: string): Promise<"taken" | "kept" | "gone"> {
     const path = `${file.path}${NEWER}`;
     const copy = await this.#deps.write(() => {
       const entry = this.#deps.files.stat(path);
       return entry?.kind === "file" ? this.#deps.files.open(path) : null;
     });
-    if (copy === null || copy.content_id !== offered) {
-      return false;
+    if (copy === null) {
+      return "gone";
+    }
+    if (copy.content_id !== offered) {
+      return "kept";
     }
     try {
       await this.#deps.write(() => this.#deps.files.remove(path, {
         expected: copy.entry.etag, recursive: false, writer: OWNER }));
     } catch (error) {
       if (lostSwap(error)) {
-        return false;  // changed as the pass ran: the owner's now
+        return this.#takeBack(file, offered);  // changed as the pass ran: read again
       }
       throw error;
     }
-    return true;
+    return "taken";
   }
 
   /** The version written beside the file as `.ta-new`, and the receipt that says so. */

@@ -641,6 +641,24 @@ describe("the owner's Move to… of one waiting run (place-app.md)", () => {
     expect(await ownerWaits(r.stub, r.bind(), "mover")).toMatchObject({ code: KEY_OFFERED });
   });
 
+  it("refuses the platform's move (canary.move) of a canary owner's run that waits for " +
+     "anything but the key it offered, which only its owner moves", async () => {
+    const r = await gated();
+    await r.connect("sk-good");
+    // Pinned to a plan that cannot run it: the run waits for a place, no key offered.
+    await claudeSignin(r, await claudePlan(r), false);
+    await ownerPlaces(r.stub, r.bind(), (places) => ({
+      ...places, sources: { pinned: { source: "claude-code" } } }));
+    await defineAgent(r.stub, r.bind(), "pinned", { engine: "auto", scopes: [] });
+    const waiting = await ownerWaits(r.stub, r.bind(), "pinned");
+    expect(waiting).toMatchObject({ code: PLACE_WAITING });
+    const platform: Binding = { owner: r.name, caller: PLATFORM_CALLER, origin: null };
+    expect((await failure(() => r.stub.probeRunMove(platform, { run_id: waiting.run_id })))
+      .code).toBe("run_not_movable");
+    expect(await status(r, waiting)).toMatchObject({ state: "waiting", code: PLACE_WAITING });
+    expect((await recorder(r.stub)).starts.map((one) => one.run)).not.toContain(waiting.run_id);
+  });
+
   it("fails a read whose agent's definition is refused for the moment, and lists no move for a " +
      "run whose definition no longer reads", async () => {
     const r = await gated();

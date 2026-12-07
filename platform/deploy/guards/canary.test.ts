@@ -32,7 +32,8 @@ import { NAVIGATE, navigation } from "../../contract/src/navigation";
 import { E2B_API } from "../../sandbox/e2b/transport";
 import { TOKEN } from "../actions";
 import { alarm, LABEL, pageDue, type World as AlarmWorld } from "../alarm";
-import { canary, exitOf, FULL_RUN, INPUTS, type Options, type Result, verbatim, type World }
+import { canary, exitOf, FULL_RUN, FULL_RUN_WAITS, INPUTS, type Options, type Result, verbatim,
+         type World }
   from "../canary";
 import identity from "../../contract/identity.json" with { type: "json" };
 import * as IDENTITY from "../../contract/src/identity";
@@ -82,10 +83,11 @@ interface Platform {
   record: Json | null;
   runState: string;
   /**
-   * Whether the full run waits for the key it offered (`key_offered`) until the doors move it
-   * onto that key (`canary.move`), and whether they refuse that move.
+   * How many of the full run's `converse`s answer that it waits for the key it offered
+   * (`key_offered`), whether or not the doors moved it onto that key (`canary.move`), and
+   * whether they refuse that move.
    */
-  offered: boolean;
+  offered: number;
   refusingMove: boolean;
   lastDispatch: string | null;
   /** The off-account copy's completed nights on main, newest first. */
@@ -122,7 +124,7 @@ function platform(change: Partial<Platform> = {}): Platform {
   return { side: "doors", reachable: true, hookUrl: E2B_HOOK_URL,
            oldBody: '{"error":"authentication_required"}',
            served: new Set(HANDLES.new.handles), record: null, runState: "succeeded",
-           offered: false, refusingMove: false,
+           offered: 0, refusingMove: false,
            lastDispatch: "2026-11-14T08:50:00Z", nights: [LAST_NIGHT], nightsStatus: 200,
            control: ADMITTING, answering: true, refusing: false, asked: [], minted: new Map(), waits: [],
            ...change };
@@ -176,7 +178,6 @@ async function account(p: Platform, method: string, path: string, init?: Request
         "names a canary owner" } }));
     }
     if (message.op === "canary.move") {
-      p.offered = false;
       return json(answerOf(message, 1, { result: {
         run_id: message.args["run_id"], state: "running", place: "sandbox" } }));
     }
@@ -308,7 +309,8 @@ function world(p: Platform, env: Record<string, string> = KEYED,
         if (bound !== undefined && bound <= held) {
           throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
         }
-        if (p.offered) {
+        if (p.offered > 0) {
+          p.offered -= 1;
           return json({ run_id: "r1", engine: "auto", state: "waiting", code: "key_offered",
                         result: null, error: null });
         }
@@ -439,7 +441,7 @@ describe("the platform canary", () => {
 
   it("moves a full run that waits for the key it offered onto the canary owner's key, once, " +
      "through the operator channel, and waits on it", async () => {
-    const p = platform({ offered: true });
+    const p = platform({ offered: 1 });
     const result = await canary(world(p), AUTO);
     expect([result.outcomes.at(-1)!.state, exitOf(result)]).toEqual(["passed", 0]);
     expect(p.asked.map(({ op, owner, args }) => [op, owner, args]).slice(1))
@@ -450,9 +452,29 @@ describe("the platform canary", () => {
                                            "owner's key" });
   });
 
+  it("moves a full run once, however long it still answers that it waits for the key, and " +
+     "fails it red when it never runs", async () => {
+    const p = platform({ offered: Infinity });
+    expect(exitOf(await canary(world(p), AUTO))).toBe(13);
+    expect(p.asked.filter(({ op }) => op === "canary.move")).toHaveLength(1);
+    expect(p.waits).toHaveLength(FULL_RUN_WAITS + 1);
+    expect(p.record).toMatchObject({ passed: false, line: "run r1 ended waiting (key_offered)" });
+  });
+
+  it("asks a run moved on its last wait again, on a wait not counted, so its line is what it " +
+     "answered after the move", async () => {
+    const p = platform({ offered: FULL_RUN_WAITS });
+    const result = await canary(world(p), AUTO);
+    expect([result.outcomes.at(-1)!.state, exitOf(result)]).toEqual(["passed", 0]);
+    expect(p.waits).toHaveLength(FULL_RUN_WAITS + 1);
+    expect(p.record).toMatchObject({ passed: true,
+                                     line: "run r1 answered on pi, moved onto the canary " +
+                                           "owner's key" });
+  });
+
   it("fails and records a full run whose move onto the key the doors refuse, asking no more",
      async () => {
-    const p = platform({ offered: true, refusingMove: true });
+    const p = platform({ offered: 1, refusingMove: true });
     expect(exitOf(await canary(world(p), AUTO))).toBe(13);
     expect(p.waits).toEqual([RUN_WAIT_MS]);
     expect(p.record).toMatchObject({ passed: false, line: "run r1 ended waiting (key_offered); " +

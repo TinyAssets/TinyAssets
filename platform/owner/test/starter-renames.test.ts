@@ -69,8 +69,8 @@ describe("an agent.json from before the rename", () => {
     expect(await notices(r, "starter_proposal")).toEqual([]);
   });
 
-  it("left proposed, its copy changed by the owner: installed, the copy theirs and kept",
-     async () => {
+  it("left proposed, its copy changed by the owner: installed, the copy theirs and kept, " +
+     "and the owner told so", async () => {
     const r = await settledOwner();
     const mine = agentJson(["read_files"]);
     await deployMet(r, { copy: mine });
@@ -78,7 +78,10 @@ describe("an agent.json from before the rename", () => {
     expect(await readText(r, JSON_PATH)).toBe(NEW);
     expect(await readText(r, `${JSON_PATH}${NEWER}`)).toBe(mine);
     expect((await receipts(r))[JSON_PATH]).toMatchObject({ state: "installed", offered: null });
-    expect(await notices(r, "starter_applied")).toEqual([]);
+    expect(await notices(r, "starter_applied")).toEqual([`A TinyAssets update (version ${
+      SEED}) installed what it had proposed for ${JSON_PATH} (your changed copy is kept beside ` +
+      `it as ${NEWER}): it no longer widens what your agent may do (its scopes were renamed). ` +
+      "Your earlier file is in its history (file_restore)."]);
   });
 
   it("unedited, reached by 16 directly: installed, nothing proposed", async () => {

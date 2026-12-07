@@ -85,12 +85,15 @@ answers for the canary owner, so its full run waits until the canary gives up.
 - **A real owner's flow is unchanged.** The app's offer, `runMove` and `policyWrite` are
   untouched.
 - **Nothing spends what no person chose.** The canary moves only its own full run, once a
-  day. That run was decided to run on this key (`x5.md` 2, d3 §J3), and a person connected
+  day and once each deploy. That run was decided to run on this key (`x5.md` 2, d3 §J3), and a person connected
   the key for it (`x5.md` 3). No lasting setting lets any other run of the canary owner's
-  use the key, so unattended runs never can. The op is refused for any owner the control
-  record does not name a canary owner, as `canary.key` is. The key is recorded as a free
-  tier's. If it could pay, its daily cost is one short turn, which the owner's own caps
-  bound when set.
+  use the key, so unattended runs never can. The door holds that limit itself:
+  `probeRunMove` moves only a run waiting for the key its turn offered
+  (`Runs.keyOffered`), never one waiting for room, a preference or a pinned plan. The op
+  is refused for any owner the control record does not name a canary owner, as
+  `canary.key` is. The key is recorded as a free tier's. If it could pay, its cost is one
+  short turn a day and one each deploy (the kit's canary runs with `--full`), which the
+  owner's own caps bound when set.
 - **The fewest new parts.** One op beside `canary.key` (`OPERATOR_OPS`, the doors' `OPS`),
   using the same `canaryOwner` check. One reserved door in the runs module, whose move
   body `runMove` now shares, so the move lands in one place. One call in the canary.
@@ -114,9 +117,10 @@ answers for the canary owner, so its full run waits until the canary gives up.
 ### Weighed and not built
 
 - 1, 2 and 3, for the reasons above.
-- **Moving every waiting full run, not only `key_offered`.** A run that waits for room
-  (`tier_sandboxes`) would be refused a move (`run_not_movable`) and fail at once,
-  instead of waiting its ten minutes for room.
+- **Moving every waiting full run, not only `key_offered`.** The door refuses a run that
+  waits for room (`tier_sandboxes`) with `run_not_movable`, since it is not waiting on a
+  key offer (`Runs.keyOffered`), so the full run would fail at once instead of waiting its
+  ten minutes for room.
 - **Asking `canary.move` before the first `converse`.** There is no run to move yet, and a
   canary owner given a plan would have its run moved onto the key needlessly.
 
