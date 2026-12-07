@@ -1,8 +1,8 @@
 /**
  * Raw passthrough for sandbox egress (research §5.4 step 4.3), the credential check a
- * connection makes when it is set up (`verify`), the models its blob reaches by the catalog now
- * (`models`), and the reads of what its key can pay for (`credit`) and of the models its vendor
- * lists it served (`listing`).
+ * connection makes when it is set up (`verify`), the models its blob reaches by the catalog now,
+ * its blob brought forward to its source record (`models`), and the reads of what its key can
+ * pay for (`credit`) and of the models its vendor lists it served (`listing`).
  *
  * The sandbox's model clients speak each provider's own API to our egress door with
  * placeholder keys; the binder admits the request at the owner's object, which hands it
@@ -33,8 +33,8 @@ import { type Catalog, modelInfos } from "./catalog";
 import { bearer, type Credential } from "./credential";
 import {
   allows, creditRead, egressHeaders, type EgressScope, egressTarget, freeOn, isService,
-  listedBy, listingRead, type Meter, meteredModel, type ModelScope, paysBy, scopeApi,
-  type ScopeApi, type Upstream,
+  listedBy, listingRead, type Meter, meteredModel, type ModelScope, paysBy, sameReach,
+  sameSealing, scopeApi, type ScopeApi, source as recordValues, type Upstream,
 } from "../../contract/src/egress-scope";
 import {
   type KeyCredit, metering, MODEL_NAME, type MeterOutcome, type ModelListing, type Resealed,
@@ -52,7 +52,7 @@ import { keyed, valueAtPath } from "../../contract/src/checks";
 import {
   clamped, meteredRecord, meteredUsage, Meters, type Pricing,
 } from "./meter";
-import { type Binding, type KeyringEnv, open, type Opened } from "./keyring";
+import { type Binding, type KeyringEnv, open, type Opened, reseal } from "./keyring";
 import {
   gatewaySlots, heldDeadlineMs, Hold, raced, weighedBody, weightSlots,
 } from "./held";
@@ -616,10 +616,15 @@ export async function verify(env: KeyringEnv, bound: Binding, blob: unknown,
                              catalog: Catalog): Promise<Verified> {
   const { credential, resealed } = await open(env, bound, blob);
   const kept = resealed === undefined ? {} : { resealed };
-  const upstream = credential.upstream;
-  if (isService(upstream)) {
+  if (isService(credential.upstream)) {
     return Object.freeze({ models: Object.freeze([]), egress: scopeOf(credential), ...kept });
   }
+  return Object.freeze({ ...await checked(credential, credential.upstream, catalog), ...kept });
+}
+
+/** A model credential's setup check (`verify`): its models and its scope, once its key works. */
+async function checked(credential: Credential, upstream: Upstream, catalog: Catalog):
+    Promise<Pick<Verified, "models" | "egress">> {
   const url = upstream.verify_url;
   if (url === undefined) {
     throw new Refusal("unsupported_source");
@@ -630,7 +635,7 @@ export async function verify(env: KeyringEnv, bound: Binding, blob: unknown,
   try {
     answer = await fetch(target, {
       method: "GET",
-      headers: new Headers([[credential.upstream.auth.header, authValue(credential)],
+      headers: new Headers([[upstream.auth.header, authValue(credential)],
                             ["accept", "application/json"]]),
       redirect: "manual",
       signal: timeout(VERIFY_DEADLINE_MS),
@@ -644,22 +649,41 @@ export async function verify(env: KeyringEnv, bound: Binding, blob: unknown,
   }
   const { scope } = await learnedScope(catalog, upstream, credential.endpoints,
                                       bearer(credential));
-  return Object.freeze({ models: Object.freeze(modelInfos(catalog, upstream)), egress: scope,
-                         ...kept });
+  return Object.freeze({ models: Object.freeze(modelInfos(catalog, upstream)), egress: scope });
 }
 
 /**
  * The models an opened model credential's upstream serves by `catalog` now, on every API it is
  * sealed for (`modelInfos`, each naming its API): the setup check's list, as the catalog has
- * moved since. No call leaves the gateway. A service's key has none (`unsupported_source`).
+ * moved since. A service's key has none (`unsupported_source`).
+ *
+ * `handed` is its source record's sealed values now (`source`). The same as the blob's: no call
+ * leaves the gateway. Moved at the same reach (`sameReach`: its provider, its auth, no new
+ * origin): the key is checked at the record's `verify_url`, then the blob is resealed with
+ * them at the next version, its scope learned and its models listed by them, for the owner's
+ * object to store together. Reaching further: `source_reach_changed`, nothing resealed (only a
+ * reconnect adds a site). The owner's version before hands none, and is answered as it was.
  */
-export async function models(env: KeyringEnv, bound: Binding, blob: unknown,
-                             catalog: Catalog): Promise<SealedModels> {
+export async function models(env: KeyringEnv, bound: Binding, blob: unknown, catalog: Catalog,
+                             handed: unknown): Promise<SealedModels> {
   const { credential } = await open(env, bound, blob);
-  if (isService(credential.upstream)) {
+  const upstream = credential.upstream;
+  if (isService(upstream)) {
     throw new Refusal("unsupported_source");
   }
-  return Object.freeze({ models: Object.freeze(modelInfos(catalog, credential.upstream)) });
+  const sealed = { upstream, endpoints: credential.endpoints };
+  const now = handed === undefined ? sealed : recordValues(handed, false);
+  if (sameSealing({ apis: upstream.apis, endpoints: sealed.endpoints },
+                  { apis: now.upstream.apis, endpoints: now.endpoints })) {
+    return Object.freeze({ models: Object.freeze(modelInfos(catalog, upstream)) });
+  }
+  if (!sameReach(sealed, now)) {
+    throw new Refusal("source_reach_changed");
+  }
+  const moved: Credential = Object.freeze({ ...credential, upstream: now.upstream,
+                                            endpoints: now.endpoints });
+  const learned = await checked(moved, now.upstream, catalog);
+  return Object.freeze({ ...learned, resealed: await reseal(env, bound, moved) });
 }
 
 /** The most of a key's limits answer read (`credit`). */

@@ -1,17 +1,20 @@
 /**
  * An owner with its gateway calls in reach at the GATEWAY gate (`gateFor`), and the calls a
  * binder makes to connect a model source: prepare in the owner's session, seal or exchange with
- * the real gateway Worker run beside the tests, then commit. The source records are the
- * gateway tests' own, so every sandbox call the egress door forwards reaches the gateway's
- * fake upstream in the provider's own wire format.
+ * the real gateway Worker run beside the tests, then commit. The sources are the platform's own
+ * records' sealed values (`sealedValues`), as a connect seals them, so the lane finds a
+ * connection's blob as its record has it (it brings any other forward), and every sandbox call
+ * the egress door forwards reaches the gateway's fake upstream in the provider's own wire
+ * format.
  */
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 
-import { ANTHROPIC, OPENAI } from "../../ci/fixtures";
 import {
   type EgressScope, SERVICE_PROVIDER, serviceSource, type Source,
 } from "../../contract/src/egress-scope";
+import { bundledSources } from "../../sources/src/catalog";
+import { sealedValues } from "../../sources/src/check";
 import type { ConnectService } from "../../contract/src/gateway";
 
 import type { ModelRecord } from "../../contract/src/model-record";
@@ -20,7 +23,11 @@ import { signedIn } from "./ledger-support";
 import { admittedOwner, EVERY_SIGNIN_RECORD, gateFor } from "./support";
 import type { OwnerDO } from "../src/owner-do";
 
-export { ANTHROPIC, OPENAI };
+/** A platform source record's sealed values (`sources/records/`), as a connect seals them. */
+export const bundled = (id: string): Source => sealedValues(bundledSources().get(id)!);
+
+export const ANTHROPIC = bundled("anthropic");
+export const OPENAI = bundled("openai");
 
 /** An OAuth source on the fake token and revocation endpoints, its model calls OpenAI's. */
 export const OAUTH: Source = Object.freeze({

@@ -83,8 +83,12 @@ it refused, and the next canary run shows the cause.
     key's own `limit_remaining`. An account that once bought credit, now empty, with no
     per-key limit, reads as paying. Each 402 marks it free, and each recheck marks it paying
     again, so a paid model is picked after every recheck.
-  - `null` from a blob that reaches no credit read (`reached`, `:285`; sealed before #5819) is
-    ruled out: such a blob is also before #5837, and lists no Claude model to pick.
+  - `null` from a blob that reaches no credit read (`reached`, `:285`; sealed before #5819) was
+    ruled out here as "also before #5837, so it lists no Claude model to pick". That is wrong
+    (corrected by `sealed-scope-forward.md`): a connection's models are what the lane last
+    kept, or its commit's records, never the blob's catalog read now, and a listing only
+    filters records, never adds one. So a connection from before #5837 still held pi-ai 1.4.0's
+    `~anthropic/claude-fable-latest` on chat completions. Stage run 47862672335 was this case.
 
 ## Left
 
@@ -95,14 +99,19 @@ it refused, and the next canary run shows the cause.
 
 ## Owed
 
-- [ ] live: the next stage canary's full run line names the refused path in
+- [x] live: the next stage canary's full run line names the refused path in
   `egress_endpoint_refused`'s message, and so confirms which research cause it was:
   `/api/v1/v1/messages` (1, wrong base), `/api/v1/messages` with a sealed list lacking it
   (1, old scope), `/api/v1/messages%3Fbeta=true` (2, transit), or `count_tokens` or
-  `models` (3, pi).
-- [ ] live: read stage's `connection_credit.pays` for the canary owner's OpenRouter
+  `models` (3, pi). Stage run 47862672335: `/api/v1/v1/messages?beta=…`, its sealed list
+  lacking `/api/v1/messages`: cause 1, its wrong base and its old scope both
+  (`sealed-scope-forward.md`).
+- [x] live: read stage's `connection_credit.pays` for the canary owner's OpenRouter
   connection: `null` needs nothing beyond the 402 the next run gets; `true` lands the
-  record's `credit.none_when` fix on `untangle/canary-key-credit`.
+  record's `credit.none_when` fix on `untangle/canary-key-credit`. Answered by run 47862672335's
+  sealed list, which lacks `/api/v1/key`: its credit read is `endpoint_refused`, kept as `null`
+  with no read due, and the 402 never came, since the door refused the call first. Its read once
+  the blob is brought forward is `sealed-scope-forward.md`'s live line.
 - [ ] untangle/route-probe-endpoints: the route probe holds each captured model request to
   `egressTarget` on its provider's sealed scope with the record's real endpoints, once
   `platform/sandbox/runner/` is free.

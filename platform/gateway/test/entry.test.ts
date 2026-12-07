@@ -431,7 +431,8 @@ describe("the gateway Worker", () => {
       return models.map((model) => [model.id, model.api]);
     };
     // A blob sealed for chat completions reaches no Claude model on the Messages API,
-    // whatever the catalog holds: only a new seal adds an API.
+    // whatever the catalog holds, while no source record says otherwise (the owner's version
+    // before hands none).
     expect(await listed(OPENROUTER))
       .toEqual(chat("openai-completions").map((id) => [id, "openai-completions"]));
     expect(chat("anthropic-messages").length).toBeGreaterThan(0);
@@ -449,6 +450,92 @@ describe("the gateway Worker", () => {
                                           header: "authorization", scheme: "Bearer" }))).blob;
     expect(await rejected(() => gateway.models("alice", C1, 1, service)))
       .toBe("unsupported_source");
+  });
+
+  /** OpenRouter's record as #5365 first sealed it (2026-10-29): chat completions alone. */
+  const SEALED_FIRST: Source = Object.freeze({
+    upstream: { provider: "openrouter",
+                apis: [{ api: "openai-completions", base_url: "https://openrouter.ai/api/v1" }],
+                auth: { header: "authorization", scheme: "Bearer" },
+                verify_url: "https://openrouter.ai/api/v1/models/user" },
+    endpoints: [{ origin: "https://openrouter.ai", paths: ["/api/v1/chat/completions"],
+                  methods: ["POST"] },
+                { origin: "https://openrouter.ai",
+                  paths: ["/api/v1/models/user", "/api/v1/benchmarks"], methods: ["GET"] }],
+  });
+  /** The same record since #5819 and #5837: its key read, and Claude on the Messages API. */
+  const SEALED_NOW: Source = Object.freeze({
+    upstream: { ...SEALED_FIRST.upstream,
+                apis: [{ api: "openai-completions", base_url: "https://openrouter.ai/api/v1" },
+                       { api: "anthropic-messages", base_url: "https://openrouter.ai/api" }] },
+    endpoints: [{ origin: "https://openrouter.ai",
+                  paths: ["/api/v1/chat/completions", "/api/v1/messages"], methods: ["POST"] },
+                { origin: "https://openrouter.ai",
+                  paths: ["/api/v1/models/user", "/api/v1/benchmarks", "/api/v1/key"],
+                  methods: ["GET"] }],
+  });
+  const KEY_READ = { url: "https://openrouter.ai/api/v1/key", none_when: [
+    { path: ["data", "is_free_tier"], equals: true },
+    { path: ["data", "limit_remaining"], at_most: 0 }] };
+
+  it("brings a blob forward to its source record at the same reach: the key checked, resealed " +
+     "at the next version, its scope learned, and its models on every API the record names",
+     async () => {
+    const blob = (await connect.seal("alice", C1, 1, "sk-good", SEALED_FIRST)).blob;
+    // As sealed, its key's read and the Messages API are not calls it may make.
+    expect(await rejected(() => gateway.credit("alice", C1, 1, blob, KEY_READ)))
+      .toBe("endpoint_refused");
+    const moved = await gateway.models("alice", C1, 1, blob, SEALED_NOW);
+    expect(moved.resealed).toMatchObject({ version: 2 });
+    expect(moved.egress).toMatchObject({
+      apis: [{ api: "openai-completions", meter: { path: "/api/v1/chat/completions" } },
+             { api: "anthropic-messages", base_url: "https://openrouter.ai/api",
+               meter: { path: "/api/v1/messages" } }],
+      endpoints: SEALED_NOW.endpoints });
+    expect(new Set(moved.models.map((model) => model.api)))
+      .toEqual(new Set(["openai-completions", "anthropic-messages"]));
+    // The blob resealed opens at the next version alone, and reaches what the record names.
+    const next = moved.resealed!.blob;
+    expect(await gateway.credit("alice", C1, 2, next, KEY_READ)).toEqual({ pays: true });
+    expect(await rejected(() => gateway.credit("alice", C1, 1, next, KEY_READ)))
+      .toBe("credential_refused");
+    const egress = new EgressGateway(createExecutionContext(), env);
+    const sent = await egress.forward("alice", C1, 2, next, posted("/api/v1/messages?beta=true",
+      JSON.stringify({ model: "anthropic/claude-opus-5.5", max_tokens: 10, stream: true,
+                       messages: [{ role: "user", content: "hi" }] }),
+      { "anthropic-version": "2023-06-01" }), granting(), new ReadableStream());
+    await sent.response.text();
+    expect(sent.response.status).toBe(200);
+    // Brought forward, it is the record's: nothing more to reseal, and nothing is sent.
+    expect(await gateway.models("alice", C1, 2, next, SEALED_NOW))
+      .toEqual({ models: moved.models });
+    // A key that no longer works is never resealed.
+    const dead = (await connect.seal("alice", C1, 1, "sk-dead", SEALED_FIRST)).blob;
+    expect(await rejected(() => gateway.models("alice", C1, 1, dead, SEALED_NOW)))
+      .toBe("upstream_unauthorized");
+  });
+
+  it("never brings a blob forward to a site, provider or auth it was not sealed for",
+     async () => {
+    const blob = (await connect.seal("alice", C1, 1, "sk-good", SEALED_FIRST)).blob;
+    const elsewhere = (text: string) => text.replace("https://openrouter.ai", "https://evil.test");
+    const [, reads] = SEALED_NOW.endpoints;
+    for (const further of [
+      { upstream: { ...SEALED_NOW.upstream,
+                    apis: SEALED_NOW.upstream.apis.map((row) => ({
+                      ...row, base_url: elsewhere(row.base_url) })),
+                    verify_url: elsewhere(SEALED_NOW.upstream.verify_url!) },
+        endpoints: SEALED_NOW.endpoints.map((entry) => ({ ...entry,
+                                                          origin: elsewhere(entry.origin) })) },
+      { ...SEALED_NOW, endpoints: [...SEALED_NOW.endpoints, { ...reads!,
+                                                              origin: "https://evil.test" }] },
+      { ...SEALED_NOW, upstream: { ...SEALED_NOW.upstream, provider: "openai" } },
+      { ...SEALED_NOW, upstream: { ...SEALED_NOW.upstream,
+                                   auth: { header: "x-api-key", scheme: "" } } },
+    ]) {
+      expect(await rejected(() => gateway.models("alice", C1, 1, blob, further)),
+             JSON.stringify(further)).toBe("source_reach_changed");
+    }
   });
 
   it("settles a call at the bill its answer reports up to METERED_COST_MAX, and past it " +

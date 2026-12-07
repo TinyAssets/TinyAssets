@@ -107,6 +107,8 @@ design built instead.
 - A reseal (the keyring's rotation) keeps the sealed values. The stored models are the
   connect's.
 - So the stage reconnects OpenRouter once, and that connection lists both APIs' models.
+  (Replaced by `sealed-scope-forward.md`: the models read brings the blob forward to the
+  record at the same site, with no reconnect.)
 
 ## Design
 
@@ -192,6 +194,8 @@ design built instead.
 - [ ] live: reconnect OpenRouter on the stage (its blob lacks `/api/v1/messages`), then run one
   call on `anthropic/claude-opus-5.5`. Its receipt says the settle (the bill, the catalog price
   or `unknown`) and whether the dropped betas refuse it.
+  - No reconnect is needed now: `untangle/sealed-scope-forward` brings the blob forward to the
+    record, and the call is run once it has.
 - [x] untangle/apis-contract: once the stage serves only this release's gateway and owner,
   seal and hand every source in the `apis` spelling (`sealedForm`, `handed` go). Once a
   keyring sweep has resealed every blob and the owner has rewritten its stored scopes and

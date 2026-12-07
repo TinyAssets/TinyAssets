@@ -269,14 +269,16 @@ async function token(request: Request): Promise<Response> {
 }
 
 /**
- * A key's limits (`credit.test/key`, in OpenRouter's `GET /api/v1/key` shape), by the key
- * sent: `sk-free` on the free tier, `sk-paid` with no limit, `sk-dry` with none left,
- * `sk-odd` an answer of another shape, `sk-redirect` a redirect; any other is refused.
+ * A key's limits (`credit.test/key`, and OpenRouter's own `GET /api/v1/key`), by the key
+ * sent: `sk-free` on the free tier, `sk-paid` and `sk-good` (the key a setup check passes) with
+ * no limit, `sk-dry` with none left, `sk-odd` an answer of another shape, `sk-redirect` a
+ * redirect; any other is refused.
  */
 function keyLimits(request: Request): Response {
   const key = request.headers.get("authorization")?.replace(/^Bearer /, "");
   const data = { "sk-free": { is_free_tier: true, limit_remaining: null },
                  "sk-paid": { is_free_tier: false, limit_remaining: null },
+                 "sk-good": { is_free_tier: false, limit_remaining: null },
                  "sk-dry": { is_free_tier: false, limit_remaining: 0 },
                  "sk-odd": { free: true } }[key ?? ""];
   if (key === "sk-redirect") {
@@ -523,6 +525,9 @@ export default {
     if (url.hostname === "openrouter.ai" && url.pathname === "/api/v1/models/user") {
       return request.headers.get("authorization") === "Bearer sk-good"
         ? Response.json({ data: [] }) : Response.json({ error: "no" }, { status: 401 });
+    }
+    if (url.hostname === "openrouter.ai" && url.pathname === "/api/v1/key") {
+      return keyLimits(request);
     }
     if (url.hostname === "openrouter.ai" && url.pathname === "/api/v1/messages") {
       return model(request, anthropicFormat());

@@ -27,6 +27,7 @@ Direction 2 puts the vendor's facts in its record, never in code.
   reseal changes what is sealed (`keyring.ts` reseals the value as it is). Its key's limits
   cannot be read without a reconnect, or a gateway reseal that widens sealed endpoints from the
   record. That reseal is a change to the sealing trust model, which this lane does not make.
+  (Made since, at the sites already sealed, by `sealed-scope-forward.md`.)
   What it can learn without either is the provider's own refusal: every settle carries the
   status (`egress.ts` `settle`).
 - **Which models a no-credit key is served.** pi-ai 1.4.0's OpenRouter catalog, read through

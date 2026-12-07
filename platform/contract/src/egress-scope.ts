@@ -473,6 +473,44 @@ export function allows(endpoints: readonly Endpoint[], method: string, url: URL)
                                    && pathAllowed(entry.paths, url.pathname));
 }
 
+/** What a seal's APIs and endpoints are: a blob's, a stored scope's, or a source record's. */
+interface Sealing {
+  readonly apis: readonly Pick<UpstreamApi, "api" | "base_url">[];
+  readonly endpoints: readonly Endpoint[];
+}
+
+/**
+ * Whether two sealings hold the same APIs (each its id and base) and endpoints, in order: a
+ * connection whose blob or stored scope differs from its source record's is brought forward
+ * (`gateway/src/forward.ts` `models`).
+ */
+export function sameSealing(one: Sealing, other: Sealing): boolean {
+  const written = ({ apis, endpoints }: Sealing) => JSON.stringify([
+    apis.map(({ api, base_url }) => [api, base_url]),
+    endpoints.map(({ origin, paths, methods }) => [origin, paths, methods])]);
+  return written(one) === written(other);
+}
+
+/** The origins `source` names that `sealed` does not: the sites a reconnect would add. */
+export function addedOrigins(sealed: readonly Endpoint[], source: readonly Endpoint[]): string[] {
+  const held = new Set(sealed.map((entry) => entry.origin));
+  return [...new Set(source.map((entry) => entry.origin))].filter((one) => !held.has(one));
+}
+
+/**
+ * Whether a credential sealed with `sealed` may be resealed with `source`'s values: the same
+ * provider, its secret sent the same way, and no origin it was not sealed for. The origin is
+ * what keeps a secret safe (a key sent to another host is a key leaked); the paths, methods
+ * and bases at a sealed origin are the platform's reviewed records, which a reseal follows.
+ */
+export function sameReach(sealed: Pick<Source, "upstream" | "endpoints">,
+                          source: Pick<Source, "upstream" | "endpoints">): boolean {
+  const [was, now] = [sealed.upstream, source.upstream];
+  return was.provider === now.provider && was.auth.header === now.auth.header
+    && was.auth.scheme === now.auth.scheme
+    && addedOrigins(sealed.endpoints, source.endpoints).length === 0;
+}
+
 /**
  * One test of a key's limits answer (`CreditRead`): the value at `path` is `equals`, or a
  * number at most `at_most`.

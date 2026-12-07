@@ -33,7 +33,7 @@ import { MODEL_CHOSEN } from "../src/runs";
 import { costMicros, largestFitting, priced, SETTLED_WITHIN_S } from "../src/money";
 import { MODEL_SETTINGS } from "../../contract/src/policy-document";
 import {
-  ANTHROPIC, catalog, type Gated, gated, keySealed, OAUTH, OPENAI, scopeOf,
+  ANTHROPIC, bundled, catalog, type Gated, gated, keySealed, OAUTH, OPENAI, scopeOf,
 } from "./gateway-support";
 import { signedIn } from "./ledger-support";
 import {
@@ -52,7 +52,6 @@ import {
   type NetworkPlan, SANDBOX_WAITING, type SandboxSignin, type SandboxStart,
 } from "../../contract/src/sandbox";
 import { bundledSources } from "../../sources/src/catalog";
-import { sealedSource } from "../../sources/src/check";
 import { RUN_BASICS, runEnv } from "../../sources/src/run-env";
 import { erasedWhole } from "./erasure-support";
 
@@ -424,7 +423,11 @@ describe("an egress call", () => {
 
   it("is refused at each admit check, in order, each with its code and a receipt", async () => {
     const r = await gated();
-    const connection = await r.connect("sk-good");
+    // Sealing a POST that is no model call, which Anthropic's record does not: under a source
+    // with no record, so no read brings it forward to one.
+    const connection = await r.connect("sk-good", { ...ANTHROPIC, endpoints: [
+      ...ANTHROPIC.endpoints, { origin: "https://api.anthropic.com", paths: ["/v1/models"],
+                                methods: ["POST"] }] }, "Key", undefined, "anthropic-unlisted");
     const other = await gated();
     const theirs = await other.connect("sk-good");
     const before = await leased(r);
@@ -710,9 +713,6 @@ describe("the sync token", () => {
       chunks: [hash] }))).message).toBe(SYNC_FENCED);
   });
 });
-
-/** A platform source record (`sources/records/`), sealed as a connect of a pasted key seals it. */
-const bundled = (id: string) => sealedSource(bundledSources().get(id)!, "api_key");
 
 /** Google's record: its model named in the path. */
 const GOOGLE = bundled("google_ai_studio");
