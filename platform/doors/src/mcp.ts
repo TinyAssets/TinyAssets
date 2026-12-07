@@ -70,8 +70,8 @@ const OWNER_CHECKS = Object.freeze({
  * request ids repeat across a grant's clients), and its client's own timeout sends only that,
  * keeping the call's stream open (MCP SDK 2.4.0's client, probed 2026-11-22). 10 minutes, the
  * longest a client that may speak it is known to wait (Gemini CLI 0.66.0's
- * `MCP_DEFAULT_TIMEOUT_MSEC`; the SDK's and pi's 60 s, the connectors' about 5 minutes as
- * reported), so no such caller is cut while it waits. A 2026-07-28 caller's leaving is its
+ * `MCP_DEFAULT_TIMEOUT_MSEC`; the SDK's and pi's 60 s, Claude's connectors' 240 s:
+ * `docs/decisions/untangle-2026-11/run-wait.md`), so no such caller is cut while it waits. A 2026-07-28 caller's leaving is its
  * request's stream closing, which that revision makes its cancel ("Cancellation") and which
  * reaches the call (`mcpReq.signal`), so its wait is its own.
  */

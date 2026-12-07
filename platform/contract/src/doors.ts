@@ -68,6 +68,7 @@ import { actNamed, type Condition, isCondition } from "./acts.ts";
 import { AGENT_FILES } from "./agent-definition.ts";
 import { RUN_CAPABILITIES, type RunCapability } from "./capabilities.ts";
 import { among, frozen, keyed, object } from "./checks.ts";
+import * as LIMITS from "./limits.ts";
 import { cursorInvalid, Refusal } from "./refusal.ts";
 
 type JsonSchema = Readonly<Record<string, unknown>>;
@@ -430,6 +431,11 @@ export function doorProblems(rows: unknown): string[] {
         say(problem);
       }
     }
+    for (const name of limitsNamed(JSON.stringify(row))) {
+      if (limitNamed(name) === undefined) {
+        say(`a {${name}}, which names no limit of the contract's`);
+      }
+    }
     const tool = row["tool"];
     if (tool !== undefined) {
       if (!keyed(tool, TOOL_KEYS)) {
@@ -461,6 +467,32 @@ export function doorProblems(rows: unknown): string[] {
  */
 export function doorTable(): readonly DoorRow[] {
   return frozen(raw.doors as unknown as readonly DoorRow[]);
+}
+
+/** The names of the contract limits `text` spells as `{NAME}` (`spelled`). */
+function limitsNamed(text: string): string[] {
+  return [...text.matchAll(/\{([A-Z][A-Z0-9_]*)\}/g)].map((match) => match[1]!);
+}
+
+/** A contract limit's value, by its name in `limits.ts`; none for a name no limit has. */
+function limitNamed(name: string): number | undefined {
+  const value = (LIMITS as Readonly<Record<string, unknown>>)[name];
+  return typeof value === "number" ? value : undefined;
+}
+
+/**
+ * `text` with each `{NAME}` in it the contract limit of that name (`limits.ts`): a tool's
+ * description names a bound by its constant, so it tells callers the bound from its one
+ * source. A name no limit has is a broken table (`doorProblems`).
+ */
+function spelled(text: string): string {
+  return limitsNamed(text).reduce((done, name) => {
+    const value = limitNamed(name);
+    if (value === undefined) {
+      throw new Error(`doors.json names ${name}, which is no limit of the contract's`);
+    }
+    return done.replaceAll(`{${name}}`, String(value));
+  }, text);
 }
 
 /** The row of the door named `name`, held whole; an unknown or broken one is a bug. */
@@ -500,8 +532,9 @@ export interface Tool extends ToolInfo {
 /** The tools, in the order `tools/list` serves them, each a fresh copy. */
 export function toolTable(): readonly Tool[] {
   return doorTable().flatMap((row) => row.tool === undefined ? [] : [{
-    ...row.tool, door: row.door, capability: row.capability,
-    input: structuredClone(argsSchema(row.args)) }]);
+    ...JSON.parse(spelled(JSON.stringify(row.tool))) as ToolInfo, door: row.door,
+    capability: row.capability,
+    input: JSON.parse(spelled(JSON.stringify(argsSchema(row.args)))) as JsonSchema }]);
 }
 
 /** The tools `names` lists, in the table's order; an unknown name is a bug. */

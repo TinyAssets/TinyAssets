@@ -14,11 +14,17 @@ name: PR scope guard
 # for exactly this reason and must NOT be added as a required check.
 
 on:
-  # pull_request_target: this workflow is always the TRUSTED copy from the default
-  # branch. With plain `pull_request`, a PR could edit the very workflow that
-  # judges it — the guard would grade its own homework. We never check out or
-  # execute PR-head code here, so using _target is safe.
-  pull_request_target:
+  # pull_request, not pull_request_target: since 2026-12-02 GitHub refuses to start
+  # pull_request_target in a public repository unless an Actions setting allows
+  # it, and a required check that never starts holds every PR. The run takes the
+  # PR's own copy of this file, so a PR could edit the guard that judges it. That
+  # adds no new way around it: any PR could already add a job of this name in a
+  # workflow of its own. The trusted gate is the `review` check (review.yml),
+  # which only the review App may post, and .github/workflows/ is release-critical
+  # below, so the reviewer sees any edit. The policy scripts are still the base's:
+  # the checkout below is the base SHA, and the PR's commits are read only as git
+  # objects, never checked out or run. The token is read-only.
+  pull_request:
     # `edited` matters: the Untangle check and `Test-Removal:` lines are in the body.
     types: [opened, reopened, synchronize, ready_for_review, edited]
   # The merge queue. `Diff scope declared` is a required check, and a queue waits
@@ -35,8 +41,8 @@ on:
   #   3. A merge_group run takes this workflow file from the merge-group
   #      commit, which includes the PR's own edits, not from the trusted base.
   #      Re-running the gate here would let a PR grade itself, so it would
-  #      add no trust. A PR that edits this file is caught at PR time instead,
-  #      because .github/workflows/ is a release-critical path.
+  #      add no trust. A PR that edits this file is caught by its review
+  #      instead, because .github/workflows/ is a release-critical path.
   merge_group:
     types: [checks_requested]
 
@@ -71,7 +77,7 @@ jobs:
           echo "Diff scope declared: enforced at PR time; see the trigger comment in this file." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Check out trusted policy
-        if: github.event_name == 'pull_request_target'
+        if: github.event_name == 'pull_request'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: ${{ github.event.pull_request.base.sha }}
@@ -83,7 +89,7 @@ jobs:
           filter: blob:none
 
       - name: The PR's head, as git objects only
-        if: github.event_name == 'pull_request_target'
+        if: github.event_name == 'pull_request'
         env:
           HEAD_OID: ${{ github.event.pull_request.head.sha }}
         shell: bash
@@ -100,7 +106,7 @@ jobs:
       # date of main -- the weekly inventory (quarantine-oracle.yml) reports
       # expiry, and expired markers block only a PR that touches their file.
       - name: Test hygiene (what this PR changes)
-        if: github.event_name == 'pull_request_target'
+        if: github.event_name == 'pull_request'
         env:
           HEAD_OID: ${{ github.event.pull_request.head.sha }}
           BASE_OID: ${{ github.event.pull_request.base.sha }}
@@ -117,7 +123,7 @@ jobs:
       # ids (`verifies`), and no test names an id the PR retires. Read from blobs, like
       # the step above; it leaves with `tests/` and scripts/test_shape.py at the cutover.
       - name: Test shape (the old suite's verifies ids)
-        if: github.event_name == 'pull_request_target'
+        if: github.event_name == 'pull_request'
         env:
           HEAD_OID: ${{ github.event.pull_request.head.sha }}
           BASE_OID: ${{ github.event.pull_request.base.sha }}
@@ -132,7 +138,7 @@ jobs:
       # files until it is ticked. The body is author-controlled text: it is read
       # through the environment and never interpolated into the script.
       - name: Untangle check (the body)
-        if: github.event_name == 'pull_request_target'
+        if: github.event_name == 'pull_request'
         env:
           HEAD_OID: ${{ github.event.pull_request.head.sha }}
           BASE_OID: ${{ github.event.pull_request.base.sha }}
@@ -161,11 +167,11 @@ jobs:
             exit 1
           fi
 
-      # Under pull_request_target, only the trusted base SHA above is checked out.
+      # Only the trusted base SHA above is checked out.
       # The PR head is never executed with this workflow's token. The file list
       # below comes from the API.
       - name: Count the release-critical paths, for the reviewer
-        if: github.event_name == 'pull_request_target'
+        if: github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
@@ -233,8 +239,9 @@ jobs:
           # because its branch dragged an unmerged lineage; the review stops that
           # now, since every PR's diff is reviewed against main. A hard cap of 8
           # would also refuse the cutover's deletion, which is meant to be that
-          # broad, and this file runs from the base, so no PR could lift it for
-          # itself (REVIEW.md, "What Important means here").
+          # broad. A PR's run takes the PR's own copy of this file, so a PR could
+          # lift a threshold here for itself; .github/workflows/ is release-critical,
+          # so its review catches that (REVIEW.md, "What Important means here").
           REVIEW_NOTE_SENSITIVE=8
           LARGE_TOTAL=150
           {

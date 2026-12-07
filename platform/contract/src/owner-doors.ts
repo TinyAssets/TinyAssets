@@ -54,8 +54,9 @@ export interface OwnerDoors extends Rpc.DurableObjectBranded {
    * List the agents registered for this connection, the owner's own agents, each with the room_id
    * it is reached in (null until the owner approves this connection's agent registration), and
    * which of the owner's AI apps are connected to TinyAssets, each one not connected with its
-   * connect_url, the page with its connect step. One answer holds as many as fit; when it carries
-   * next, read again with after set to it for the rest.
+   * connect_url, its place on the connect page; and connect_page, that page, with steps for any
+   * app. One answer holds as many as fit; when it carries next, read again with after set to it for
+   * the rest.
    */
   outsideAgents(binding: Binding, request?: DoorRequest<"outsideAgents">):
     Promise<DoorAnswer<"outsideAgents">>;
@@ -206,7 +207,8 @@ export interface OwnerDoors extends Rpc.DurableObjectBranded {
   /**
    * Send a message to one of the owner's agents: a run of its engine in a new conversation, or in
    * one of yours by conversation_id. A retry with the same client_send_id is the same run. Waits up
-   * to wait_ms for the run to end, then answers the run as it stands; run_status reads it later.
+   * to wait_ms for the run to end, then answers the run as it stands: read one not ended yet with
+   * run_status, by its run_id.
    */
   agentSubmit(binding: Binding, request: DoorRequest<"agentSubmit">):
     Promise<DoorAnswer<"agentSubmit">>;

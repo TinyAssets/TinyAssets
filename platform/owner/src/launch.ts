@@ -69,10 +69,10 @@ import type { DeviceLink } from "./devices";
 import { canOf, kindFor } from "../../contract/src/wake-records";
 import { LINK_VERSION } from "../../contract/src/device";
 import {
-  type Ask, deviceOf, type DevicePlace, type LiveLease, type MailAnswer, type MainPlace,
-  mailConversation, type Moved, NO_SCHEDULE,
+  type Ask, type Choices, deviceOf, type DevicePlace, type LiveLease, type MailAnswer,
+  type MainPlace, mailConversation, type Moved, NO_CHOICES, NO_SCHEDULE,
   type OpenedTokens, type RunHost, type RunReceipt, RUN_REFUSED, Runs, scheduleAuthority,
-  type SpendCaps, type Turn,
+  type SpendCaps, type Turn, waitsForPlace,
 } from "./runs";
 import type { Usable } from "./auto";
 import { networkOutcome, startOutcome, vendorHosts } from "./sandbox";
@@ -586,6 +586,49 @@ export class Launcher implements RunHost {
       check();
       return { ...ask, prompt, tiers: this.#o.admission.numbers() };
     }, { run, moved });
+  }
+
+  /**
+   * `views` with the owner's choices for each (`Choices`): for the owner's read of a run that
+   * waits for a place, `Runs.choices` on its turn as the lane would take it now (`waitingAsk`,
+   * and its agent's definition, read once an agent), on its input as kept (a mail's run keeps
+   * only its mail's reference, never re-read here: one R2 read a run would make every list
+   * pay for it). So the move, which reads the mail, refuses, saying why, a move the list
+   * offered in two cases: a hand-off too long, owed in `place-unattended.md`'s
+   * `untangle/place-handoff-body`, and a mail no longer held or tampered (`mail_missing`,
+   * `mail_tampered`), a run its turn settles. None for an outside client's read, which moves
+   * nothing, and none for a run whose definition no longer reads (a terminal refusal; a
+   * transient one fails the read, made again): no move places it, and its turn settles it,
+   * saying why. A read.
+   */
+  async chosen<T extends Pick<RunReceipt, "run_id" | "agent" | "state" | "code">>(
+      views: readonly T[], client: string | null): Promise<(T & Choices)[]> {
+    const reads = new Map<string, AgentRead | null>();
+    const chosen: (T & Choices)[] = [];
+    for (const view of views) {
+      chosen.push({ ...view, ...client === null && waitsForPlace(view)
+        ? await this.#choices(view.run_id, view.agent, reads) : NO_CHOICES });
+    }
+    return chosen;
+  }
+
+  async #choices(run: string, agent: string, reads: Map<string, AgentRead | null>):
+      Promise<Choices> {
+    if (!reads.has(agent)) {
+      reads.set(agent, await this.readAgent(agent).catch((error: unknown) => {
+        if (refusalOf(error)?.transient === false) {
+          return null;
+        }
+        throw error;
+      }));
+    }
+    const read = reads.get(agent)!;
+    return read === null ? NO_CHOICES : this.#o.door(() => {
+      const ask = this.runs.waitingAsk(run);
+      return ask === null ? NO_CHOICES : this.runs.choices(run, {
+        ...ask, file: read.file, ranking: read.ranking, hooked: carriesHooks(read.hooks),
+      }, clock());
+    });
   }
 
   /** `launch`, or a waiting run's turn (`turn`) taken at the owner's word (`move`). */
