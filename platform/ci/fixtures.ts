@@ -85,6 +85,22 @@ export const ANTHROPIC: Source = Object.freeze({
                 methods: ["GET", "POST"] }],
 });
 
+/**
+ * OpenRouter's record as #5365 first sealed it (2026-10-29, `openrouter_user_models_v1` then):
+ * chat completions alone, before its key read (#5819) and Claude on the Messages API (#5837).
+ * A connection sealed with it is one the models read brings forward to the record now.
+ */
+export const OPENROUTER_FIRST: Source = Object.freeze({
+  upstream: { provider: "openrouter",
+              apis: [{ api: "openai-completions", base_url: "https://openrouter.ai/api/v1" }],
+              auth: { header: "authorization", scheme: "Bearer" },
+              verify_url: "https://openrouter.ai/api/v1/models/user" },
+  endpoints: [{ origin: "https://openrouter.ai", paths: ["/api/v1/chat/completions"],
+                methods: ["POST"] },
+              { origin: "https://openrouter.ai",
+                paths: ["/api/v1/models/user", "/api/v1/benchmarks"], methods: ["GET"] }],
+});
+
 /** OpenAI's API, as a source record gives it to the gateway. */
 export const OPENAI: Source = Object.freeze({
   upstream: { provider: "openai",

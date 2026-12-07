@@ -552,11 +552,11 @@ export class Egress {
     // one the connection lists on that API.
     const path = rules.model === null
       ? meteredModel(api.meter!, row.method, row.path, {}) : null;
+    const record = bundledSources().get(connection.source);
     const model = connection.models.find((entry) => entry.id === request.model
-      && modelApi(scope, entry)?.api === api.api);
+      && modelApi(scope, entry, record === undefined)?.api === api.api);
     // What its source record says bounds it: the model itself, or a router's routes.
-    const by = model === undefined ? null
-      : pricedBy(bundledSources().get(connection.source), connection.models, model);
+    const by = model === undefined ? null : pricedBy(record, connection.models, model);
     if (model === undefined || by === null
         || (rules.model === null && path !== request.model)) {
       return refuse("egress_unknown_model");

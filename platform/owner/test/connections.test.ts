@@ -30,6 +30,7 @@ import {
   ANTHROPIC, bundled, catalog, type Gated, gated, keySealed, OAUTH, OPENAI, opensRetired,
   REDIRECT, scopeOf, tokensSealed,
 } from "./gateway-support";
+import { OPENROUTER_FIRST } from "../../ci/fixtures";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -1308,21 +1309,6 @@ describe("the models it reaches now", () => {
     expect((await r.gateway.calls()).filter((call) => call.method === "listing")).toEqual([]);
   });
 
-  /**
-   * OpenRouter's record as #5365 first sealed it (2026-10-29, `openrouter_user_models_v1`
-   * then): chat completions alone, before its key read (#5819) and Claude on the Messages API
-   * (#5837).
-   */
-  const FIRST: Source = Object.freeze({
-    upstream: { provider: "openrouter",
-                apis: [{ api: "openai-completions", base_url: "https://openrouter.ai/api/v1" }],
-                auth: { header: "authorization", scheme: "Bearer" },
-                verify_url: "https://openrouter.ai/api/v1/models/user" },
-    endpoints: [{ origin: "https://openrouter.ai", paths: ["/api/v1/chat/completions"],
-                  methods: ["POST"] },
-                { origin: "https://openrouter.ai",
-                  paths: ["/api/v1/models/user", "/api/v1/benchmarks"], methods: ["GET"] }],
-  });
   /** A connection's stored scope and blob version. */
   const stored = async (r: Gated) => {
     const [row] = await r.sql("SELECT egress, version FROM connections");
@@ -1331,6 +1317,19 @@ describe("the models it reaches now", () => {
   };
   const reachNotices = async (r: Gated) => (await r.stub.noticeList(r.bind())).notices
     .filter((notice) => notice.type === "connection_reach_changed").map((one) => one.detail);
+  /** OpenRouter's first record at another origin: its record now names a site it lacks. */
+  const movedAway = (): Source => {
+    const elsewhere = (text: string) => text.replace("https://openrouter.ai",
+                                                     "https://api.openrouter.example");
+    return {
+      upstream: { ...OPENROUTER_FIRST.upstream,
+                  verify_url: elsewhere(OPENROUTER_FIRST.upstream.verify_url!),
+                  apis: OPENROUTER_FIRST.upstream.apis.map((row) => ({
+                    ...row, base_url: elsewhere(row.base_url) })) },
+      endpoints: OPENROUTER_FIRST.endpoints.map((entry) => ({
+        ...entry, origin: elsewhere(entry.origin) })),
+    };
+  };
 
   it("brings a connection sealed under an older record forward to it at one read: its key's " +
      "credit read, Claude on the Messages API and its call there, with no reconnect",
@@ -1338,17 +1337,16 @@ describe("the models it reaches now", () => {
     const r = await gated();
     // Committed under pi-ai 1.4.0, its records naming no API; its first models read fails,
     // so its credit is read on its blob as sealed, which reaches no such read.
-    const records = (await catalog(FIRST)).map(({ api: _api, ...record }) => record);
+    const records = (await catalog(OPENROUTER_FIRST)).map(({ api: _api, ...record }) => record);
     await r.gateway.arm("models", { refuse: { code: "internal", message: "internal" } });
-    const connection = await r.connect("sk-good", FIRST, "OpenRouter", records, OPENROUTER);
+    const connection = await r.connect("sk-good", OPENROUTER_FIRST, "OpenRouter", records,
+                                       OPENROUTER);
     await lanes(r);
     await until(async () => (await r.sql("SELECT 1 FROM connection_credit WHERE pays IS NULL " +
                                          "AND due IS NULL")).length === 1, "the credit read");
-    const binding = await sandboxOf(r);
-    const messages = { run: RUN, connection, method: "POST", path: "/api/v1/messages?beta=true",
-                       bytes_hint: 120 };
-    expect(await r.stub.egressOpen(binding, messages))
-      .toMatchObject({ ok: false, code: "egress_endpoint_refused" });
+    // A run on its records, which name no API, is refused before it starts: on the scope's
+    // one API, a Claude alias would go to the chat base (`POST /api/v1/v1/messages`).
+    expect((await failure(() => sandboxOf(r))).code).toBe("run_config_invalid");
     // One read with today's record, through the real gateway, its listing every model.
     const today = bundled(OPENROUTER);
     await r.gateway.arm("listing", { answer: { models: (await catalog(today))
@@ -1372,6 +1370,9 @@ describe("the models it reaches now", () => {
     expect(new Set(kept.map((model) => model.api)))
       .toEqual(new Set(["openai-completions", "anthropic-messages"]));
     expect((await r.stub.connectionList(r.session())).connections[0]!.pays).toBe(true);
+    const binding = await sandboxOf(r);
+    const messages = { run: RUN, connection, method: "POST", path: "/api/v1/messages?beta=true",
+                       bytes_hint: 120 };
     expect(await r.stub.egressOpen(binding, messages)).toMatchObject({ ok: true, metered: true });
     expect(await reachNotices(r)).toEqual([]);
   });
@@ -1379,15 +1380,8 @@ describe("the models it reaches now", () => {
   it("never brings a connection forward to a site it was not sealed for: it keeps what it " +
      "reached, and its owner is told once what a reconnect adds", async () => {
     const r = await gated();
-    const elsewhere = (text: string) => text.replace("https://openrouter.ai",
-                                                     "https://api.openrouter.example");
-    const moved: Source = {
-      upstream: { ...FIRST.upstream, verify_url: elsewhere(FIRST.upstream.verify_url!),
-                  apis: FIRST.upstream.apis.map((row) => ({
-                    ...row, base_url: elsewhere(row.base_url) })) },
-      endpoints: FIRST.endpoints.map((entry) => ({ ...entry, origin: elsewhere(entry.origin) })),
-    };
-    const connection = await r.connect("sk-good", moved, "OpenRouter", undefined, OPENROUTER);
+    const connection = await r.connect("sk-good", movedAway(), "OpenRouter", undefined,
+                                       OPENROUTER);
     const before = await stored(r);
     const committed = await models(r);
     for (let pass = 0; pass < 2; pass++) {
@@ -1409,7 +1403,7 @@ describe("the models it reaches now", () => {
     const r = await gated();
     // Each read once and kept, then not due again until tomorrow.
     await r.gateway.arm("models", { refuse: { code: "internal", message: "internal" } });
-    const older = await r.connect("sk-good", FIRST, "OpenRouter", undefined, OPENROUTER);
+    const older = await r.connect("sk-good", OPENROUTER_FIRST, "OpenRouter", undefined, OPENROUTER);
     const current = await r.connect("sk-good");
     await lanes(r);
     await until(async () => (await r.sql("SELECT due FROM connection_model_reads WHERE due > ?",
@@ -1422,6 +1416,67 @@ describe("the models it reaches now", () => {
       "SELECT due FROM connection_model_reads WHERE connection = ?", connection))[0]!["due"];
     expect(await due(older)).toBeLessThanOrEqual(Date.now() / 1000);
     expect(await due(current)).toBe(tomorrow);
+  });
+
+  it("makes no read due at an object's start that finds the records its last read did: a " +
+     "connection whose read failed, or reached further, keeps its hourly retry", async () => {
+    const r = await gated();
+    // One whose key's check fails, and one sealed at an origin its record no longer names.
+    await r.gateway.arm("models", { refuse: { code: "upstream_unauthorized",
+                                              message: "upstream_unauthorized" } });
+    const failed = await r.connect("sk-good", OPENROUTER_FIRST, "OpenRouter", undefined,
+                                   OPENROUTER);
+    await lanes(r);
+    await read(r);
+    const further = await r.connect("sk-good", movedAway(), "Other", undefined, OPENROUTER);
+    await lanes(r);
+    await until(async () => (await r.sql("SELECT due FROM connection_model_reads WHERE due > ?",
+                                          Date.now() / 1000)).length === 2, "the models reads");
+    expect(await reachNotices(r)).toHaveLength(1);
+    const due = async (connection: string) => (await r.sql(
+      "SELECT due FROM connection_model_reads WHERE connection = ?", connection))[0]!["due"];
+    const before = [await due(failed), await due(further)];
+    // The object starts again, as after an idle eviction: its records have not moved.
+    await evictDurableObject(r.stub);
+    expect([await due(failed), await due(further)]).toEqual(before);
+  });
+
+  it("tells its owner once its models reads have failed for modelsFailingS, and lets that go " +
+     "at a read that answers", async () => {
+    const r = await gated();
+    const failing = async () => (await r.stub.noticeList(r.bind())).notices
+      .filter((notice) => notice.type === "connection_models_failing")
+      .map((notice) => notice.detail);
+    const pass = async (refused: boolean) => {
+      if (refused) {
+        await r.gateway.arm("models", { refuse: { code: "upstream_unauthorized",
+                                                  message: "upstream_unauthorized" } });
+      }
+      await r.sql("UPDATE connection_model_reads SET due = 0");
+      await lanes(r);
+      await read(r);
+    };
+    await r.gateway.arm("models", { refuse: { code: "upstream_unauthorized",
+                                              message: "upstream_unauthorized" } });
+    const connection = await r.connect("sk-good");
+    await lanes(r);
+    await read(r);
+    // One failed read is not told: an outage passes.
+    expect(await failing()).toEqual([]);
+    // Its reads failing since modelsFailingS ago: told once, however often they fail again.
+    await r.sql("UPDATE connection_model_reads SET failed_since = failed_since - ?",
+                CONNECTION_LIMITS.modelsFailingS);
+    await pass(true);
+    await pass(true);
+    const told = `Key (${connection}): its models could not be read for ` +
+      `${CONNECTION_LIMITS.modelsFailingS / 3600} hours, so it keeps the ones it had and is ` +
+      "read again hourly; if its key was revoked or expired at the provider, reconnect it";
+    expect(await failing()).toEqual([told]);
+    // A read that answers lets it go, and the next failure starts its count again.
+    await pass(false);
+    expect(await failing()).toEqual([]);
+    await pass(true);
+    expect(await failing()).toEqual([]);
   });
 
   it("keeps what it has when the gateway's read fails, and reads again an hour later",

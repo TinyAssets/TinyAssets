@@ -38,7 +38,8 @@ export interface ModelRecord {
   readonly id: string;
   /**
    * The API it speaks, one its source is sealed for. Absent where that is the source's one
-   * API: a declared endpoint's own list, and a connection's committed before models named it.
+   * API: a declared endpoint's own list. A built-in source's record absent it is one committed
+   * before models named it, which runs nowhere until a read replaces it (`modelApi`).
    */
   readonly api?: string;
   readonly name: string;

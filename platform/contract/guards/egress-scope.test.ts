@@ -140,12 +140,15 @@ describe("a model source of several APIs", () => {
       .has("anthropic-version")).toBe(false);
   });
 
-  it("says which of its APIs a model speaks: the one it names, or a scope's one", () => {
-    expect(modelApi(scope, { api: "anthropic-messages" })?.base_url)
+  it("says which of its APIs a model speaks: the one it names, or a declared list's one",
+     () => {
+    expect(modelApi(scope, { api: "anthropic-messages" }, false)?.base_url)
       .toBe("https://router.example.com/api");
-    expect(modelApi(scope, {})).toBeNull();
-    expect(modelApi(scope, { api: "openai-responses" })).toBeNull();
+    expect(modelApi(scope, {}, true)).toBeNull();
+    expect(modelApi(scope, { api: "openai-responses" }, true)).toBeNull();
     const one = egressScope({ ...apis[0]!, endpoints, meter: null }) as ModelScope;
-    expect(modelApi(one, {})?.api).toBe("openai-completions");
+    expect(modelApi(one, {}, true)?.api).toBe("openai-completions");
+    // A built-in source's record naming none is from before models named their API.
+    expect(modelApi(one, {}, false)).toBeNull();
   });
 });

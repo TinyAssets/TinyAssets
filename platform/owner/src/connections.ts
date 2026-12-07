@@ -89,7 +89,10 @@
  * did not. A record that names a site (or a provider or auth) the blob was not sealed for is
  * never resealed (`source_reach_changed`): the connection keeps what it reached, and the owner
  * is told, once, that a reconnect adds it (`connection_reach_changed`). A deploy whose records
- * moved makes each such connection's read due at the object's start (`recordsMoved`). Once read,
+ * moved makes each such connection's read due at the object's start (`recordsMoved`). Reads
+ * that keep failing past `modelsFailingS` are told once (`connection_models_failing`), and a
+ * read that answers lets that go: a connection that cannot be brought forward keeps records
+ * a run may refuse (`modelApi`), so its owner learns why. Once read,
  * they are a connection's models (`#modelsOf`), for every reader: what `auto` ranks and scores
  * (`usable`; `auto.ts` `ranked`), what a run's named model must be, what the egress door
  * reserves by (`egressOf`) and what the owner sees (`list`); until then, the ones its setup
@@ -182,6 +185,11 @@ interface ConnectionLimits {
   readonly modelsRecheckS: number;
   /** How long a failed read of a connection's models waits before it is read again. */
   readonly modelsRetryS: number;
+  /**
+   * How long a connection's models reads fail before its owner is told: a provider's outage
+   * passes within it, and a key that stopped working, or a record it cannot follow, does not.
+   */
+  readonly modelsFailingS: number;
   /** How long the lane waits on one read of a source (`LaneRead`): the rest of its hung timeout. */
   readonly readMs: number;
   /** Reads of each kind one lane pass takes. */
@@ -211,6 +219,7 @@ export const CONNECTION_LIMITS: ConnectionLimits = Object.freeze({
   creditRecheckS: 3600,
   modelsRecheckS: 86_400,
   modelsRetryS: 3600,
+  modelsFailingS: 6 * 3600,
   readMs: LANE_CALL_MS,
   readsPerPass: 8,
 });
@@ -1385,7 +1394,8 @@ export class Connections {
    * them, or fits. A failed read says neither. A blob the read brought forward is kept with its
    * scope and records, and its credit read due now; a record that reaches further keeps all
    * three as they were, read again after `modelsRetryS`, and the owner is told so in the same
-   * way until a read is let through.
+   * way until a read is let through. Reads that have failed for `modelsFailingS` (since
+   * `failed_since`) are told the same way, and let go by a read that answers.
    */
   #modelsRead(id: string, outcome: ModelsRead | ReachChanged | "failed", now: number): void {
     const row = this.#row(id)!;
@@ -1395,11 +1405,13 @@ export class Connections {
                           "reach" in outcome ? reachChanged(of, row, outcome.reach) : null, now);
     }
     if (outcome !== "failed" && "reach" in outcome) {
+      this.#failing(id, of, false, now);
       this.#sql.exec("UPDATE connection_model_reads SET due = ? WHERE connection = ?",
                      now + CONNECTION_LIMITS.modelsRetryS, id);
       return;
     }
     const served = outcome === "failed" ? outcome : servedBy(outcome);
+    this.#failing(id, of, served === "failed", now);
     if (served !== "failed") {
       this.#notices.state("connection_listing_unmatched", of, served !== "unmatched" ? null
         : `${of} its vendor lists it none of its models, so they are kept as they were and ` +
@@ -1435,16 +1447,41 @@ export class Connections {
   }
 
   /**
+   * In a unit: a models read that `failed` keeps since when its reads have (`failed_since`),
+   * and the owner is told once they have failed for `modelsFailingS`; a read that answers
+   * clears both.
+   */
+  #failing(id: string, of: string, failed: boolean, now: number): void {
+    this.#sql.exec("UPDATE connection_model_reads SET failed_since = CASE WHEN ? THEN " +
+                     "coalesce(failed_since, ?) END WHERE connection = ?", failed ? 1 : 0, now, id);
+    const since = this.#sql.exec<{ since: number | null }>(
+      "SELECT failed_since AS since FROM connection_model_reads WHERE connection = ?", id)
+      .toArray()[0]?.since ?? null;
+    const told = since !== null && now - since >= CONNECTION_LIMITS.modelsFailingS;
+    this.#notices.state("connection_models_failing", of, !told ? null
+      : `${of} its models could not be read for ${CONNECTION_LIMITS.modelsFailingS / 3600} ` +
+        "hours, so it keeps the ones it had and is read again hourly; if its key was revoked " +
+        "or expired at the provider, reconnect it", now);
+  }
+
+  /**
    * In a unit at the object's start, where a deploy may have moved the source records: each
    * active model connection whose stored scope is not its record's sealed values
-   * (`sealedValues`) has its models read due now, so its blob is brought forward at the lane's
-   * next pass, not a day later. One whose record reaches further is read again so too, at most
-   * once a start.
+   * (`sealedValues`), and whose last read answered and kept them (read again only after
+   * `modelsRecheckS`), has its models read due now, so its blob is brought forward at the
+   * lane's next pass, not a day later. A connection whose read failed or reached further is
+   * read again within `modelsRetryS` already, so an object that starts again with the same
+   * records, as it does after each idle eviction, makes no read due.
    */
   recordsMoved(now: number): void {
-    const rows = this.#sql.exec<Row>("SELECT * FROM connections WHERE status = 'active' AND " +
-                                       "egress IS NOT NULL").toArray();
+    const rows = this.#sql.exec<Row & { due: number | null }>(
+      "SELECT connections.*, reads.due AS due FROM connections LEFT JOIN " +
+        "connection_model_reads AS reads ON reads.connection = connections.id WHERE status = " +
+        "'active' AND egress IS NOT NULL").toArray();
     for (const row of rows) {
+      if (row.due !== null && row.due <= now + CONNECTION_LIMITS.modelsRetryS) {
+        continue;
+      }
       const record = bundledSources().get(row.source);
       const scope = egressScope(JSON.parse(row.egress!));
       if (record?.upstream === undefined || "kind" in scope) {

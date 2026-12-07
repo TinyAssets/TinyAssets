@@ -789,11 +789,15 @@ export function scopeApi(scope: ModelScope, method: string, path: string): Scope
 
 /**
  * The scope's API `model` speaks: the one its record names, or, naming none, the scope's one
- * API (`ModelRecord.api`); null for an API the scope is not sealed for.
+ * API where the record is one of a source's `declared` list (`ModelRecord.api`); null for an
+ * API the scope is not sealed for, and for a built-in source's record naming none. That is a
+ * record from before models named their API, which no read has replaced: on a scope's one API
+ * it would send a model to the wrong base (stage run 47862672335's `/api/v1/v1/messages`).
  */
-export function modelApi(scope: ModelScope, model: Pick<ModelRecord, "api">): ScopeApi | null {
+export function modelApi(scope: ModelScope, model: Pick<ModelRecord, "api">,
+                         declared: boolean): ScopeApi | null {
   if (model.api === undefined) {
-    return scope.apis.length === 1 ? scope.apis[0]! : null;
+    return declared && scope.apis.length === 1 ? scope.apis[0]! : null;
   }
   return scope.apis.find((row) => row.api === model.api) ?? null;
 }

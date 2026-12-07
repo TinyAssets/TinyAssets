@@ -880,8 +880,12 @@ object SHALL keep the blob (by compare-and-swap), its egress scope and the read'
 unit, then read its credit at once; where they name an origin, provider or auth the blob was not
 sealed for, nothing SHALL be resealed (`source_reach_changed`), the connection SHALL keep what it
 had, and the owner SHALL be told once, with the origins a reconnect adds. At the object's start,
-each connection whose stored scope is not its record's sealed values SHALL have its read due at
-once. Where its record says where its vendor lists the models it serves a key (`listing`: a `GET`
+each connection whose stored scope is not its record's sealed values, and whose last read answered
+and kept them, SHALL have its read due at once; a start with the records its last read had SHALL
+make no read due. Reads that have failed for six hours SHALL be told to the owner once, and a read
+that answers SHALL let that go. A run on a built-in source's model whose record names no API (one
+kept from before records named it) SHALL be refused `run_config_invalid`, with why, before any
+start. Where its record says where its vendor lists the models it serves a key (`listing`: a `GET`
 among its endpoints, the paths to its answer's rows, to a row's model id and, where the vendor gives
 one, to its score, higher stronger, and the vendor's page), the read SHALL keep only the records the
 listing lists, each with its score or none, read through the gateway's `listing` with the sealed

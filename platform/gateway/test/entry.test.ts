@@ -17,7 +17,8 @@ import { doorbellSecret, sealDoorbell } from "../src/doorbell";
 import { open, openValue } from "../src/keyring";
 import { until } from "../../ci/workerd";
 import {
-  ALICE, ANTHROPIC, C1, C2, granting, meterable, OPENAI, outcome, posted, sealed,
+  ALICE, ANTHROPIC, C1, C2, granting, meterable, OPENAI, OPENROUTER_FIRST, outcome, posted,
+  sealed,
 } from "./support";
 import { steer } from "./fake-upstream";
 import type { Reserve } from "../../contract/src/gateway";
@@ -452,20 +453,9 @@ describe("the gateway Worker", () => {
       .toBe("unsupported_source");
   });
 
-  /** OpenRouter's record as #5365 first sealed it (2026-10-29): chat completions alone. */
-  const SEALED_FIRST: Source = Object.freeze({
-    upstream: { provider: "openrouter",
-                apis: [{ api: "openai-completions", base_url: "https://openrouter.ai/api/v1" }],
-                auth: { header: "authorization", scheme: "Bearer" },
-                verify_url: "https://openrouter.ai/api/v1/models/user" },
-    endpoints: [{ origin: "https://openrouter.ai", paths: ["/api/v1/chat/completions"],
-                  methods: ["POST"] },
-                { origin: "https://openrouter.ai",
-                  paths: ["/api/v1/models/user", "/api/v1/benchmarks"], methods: ["GET"] }],
-  });
   /** The same record since #5819 and #5837: its key read, and Claude on the Messages API. */
   const SEALED_NOW: Source = Object.freeze({
-    upstream: { ...SEALED_FIRST.upstream,
+    upstream: { ...OPENROUTER_FIRST.upstream,
                 apis: [{ api: "openai-completions", base_url: "https://openrouter.ai/api/v1" },
                        { api: "anthropic-messages", base_url: "https://openrouter.ai/api" }] },
     endpoints: [{ origin: "https://openrouter.ai",
@@ -481,7 +471,7 @@ describe("the gateway Worker", () => {
   it("brings a blob forward to its source record at the same reach: the key checked, resealed " +
      "at the next version, its scope learned, and its models on every API the record names",
      async () => {
-    const blob = (await connect.seal("alice", C1, 1, "sk-good", SEALED_FIRST)).blob;
+    const blob = (await connect.seal("alice", C1, 1, "sk-good", OPENROUTER_FIRST)).blob;
     // As sealed, its key's read and the Messages API are not calls it may make.
     expect(await rejected(() => gateway.credit("alice", C1, 1, blob, KEY_READ)))
       .toBe("endpoint_refused");
@@ -510,14 +500,14 @@ describe("the gateway Worker", () => {
     expect(await gateway.models("alice", C1, 2, next, SEALED_NOW))
       .toEqual({ models: moved.models });
     // A key that no longer works is never resealed.
-    const dead = (await connect.seal("alice", C1, 1, "sk-dead", SEALED_FIRST)).blob;
+    const dead = (await connect.seal("alice", C1, 1, "sk-dead", OPENROUTER_FIRST)).blob;
     expect(await rejected(() => gateway.models("alice", C1, 1, dead, SEALED_NOW)))
       .toBe("upstream_unauthorized");
   });
 
   it("never brings a blob forward to a site, provider or auth it was not sealed for",
      async () => {
-    const blob = (await connect.seal("alice", C1, 1, "sk-good", SEALED_FIRST)).blob;
+    const blob = (await connect.seal("alice", C1, 1, "sk-good", OPENROUTER_FIRST)).blob;
     const elsewhere = (text: string) => text.replace("https://openrouter.ai", "https://evil.test");
     const [, reads] = SEALED_NOW.endpoints;
     for (const further of [
