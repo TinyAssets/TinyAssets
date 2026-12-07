@@ -25,7 +25,7 @@ The owner has 18 migrations, all pinned.
 | # | PR | After | Touches |
 |---|---|---|---|
 | 1 | **Rooms**: a `rooms` table and room members, opaque ids (§P item 2) | T1c, T1b4, receipts: merged. **Unblocked.** | `owner/src/{ledger,segments,archive,inbound,launch,runs,schema,export,restore}.ts`, the generated `owner/src/door-map.ts`, `contract/doors.json` (`roomPost`'s description) and the generated `contract/src/owner-doors.ts`, `doors/app/app.js`, the starter's three texts (`rooms-and-board`, `schedule`, `agents/main/AGENTS.md`) and their generated copies (`starter.json`, `manifest.json`, `plugins/*/skills/*`), `owner/memory/probe.ts`, the owner tests that name `dm:` rooms, `owner/guards/{owner-bound,frozen-bounds,migrations}.test.ts` and `autoindexes.ts`, `limits-audit.md`, the owner spec |
-| 2 | **F1's census refusal** at the index's ceiling (lane I; #5548's Owed) | F1: merged. **Unblocked**, but its design is open (below). | `import/{census,survey}.ts`, `import/guards/census.test.ts`; option (b) also `owner/src/{manifest,files,schema}.ts` |
+| 2 | **F1's census refusal** at the index's ceiling (lane I; #5548's Owed) | F1: merged. **Built** in `untangle/shapes-census`, by (a) (below). | `import/{object,build,census,survey}.ts`, `import/guards/index-ceiling.test.ts`, the importer's layer and isolation rule (`ci/kit/{layers,imports}.ts`) |
 | 3 | **Chain-depth stop**: an off-by-default owner setting that stops agent-to-agent mail past a chain depth (§Q item 2, lane O) | #5707 (`owner/src/policy.ts`) and #5714 (`contract/src/policy-document.ts`) merge; rooms (both post in `ledger.ts`) | `contract/src/policy-document.ts`, `owner/src/{policy,ledger}.ts`, the default document's digest, the policy tests |
 | 4 | **S1**, the stream extraction into `owner/src/stream.ts`, no behaviour change, a migration widening the segment tables' stream checks | rooms (its mail adapter carries the room-id tags) | new `owner/src/stream.ts`; `segments.ts`, `archive.ts`, `ledger.ts`, `owner-do.ts`, `export.ts`, `holds.ts`; a grep guard |
 | 5 | **H2**, the erasures stream and the feed | S1 | `collections.ts`, `owner-do.ts`, `pages.ts`, `export.ts`; one starter skill line |
@@ -40,9 +40,10 @@ and B24's dry run (#5709, its own lane). The rooms PR is lane O's too.
 **In parallel now, with disjoint files:** rooms (1) and the census refusal (2). Rows 4 to 8 are
 a chain, each on the one before; 3 waits on two open PRs and on rooms.
 
-**The census refusal needs its design chosen before it is built** (Fact 14). #5548 named two
-ways without a copy of the object's accounting: (a) replay the built tree through the object's
-own write path (`Files` over the census's `node:sqlite`, with the owner's `MIGRATIONS`), or (b)
+**The census refusal's design was chosen from its research** (Fact 14; `shapes-census.md`):
+(a). #5548 named two ways without a copy of the object's accounting: (a) replay the built
+tree through the object's own write path (`Files` over the census's `node:sqlite`, with the
+owner's `MIGRATIONS`), or (b)
 one TS form of each row's charge and of a write's row set, with the SQL generated from it.
 (a) touches only `import/`; (b) touches `owner/src/schema.ts`, which rooms changes, so (b) would
 run after rooms.
@@ -120,5 +121,5 @@ own `tasks.md` line, which builds them.
 - [ ] `live:` owner migration 19's pin (`node ci/kit/locks.ts pin owner <commit>`), at the
   deploy that ships it.
 - [ ] S1, the stream extraction, on this module once this merges (`untangle/shapes-s1`).
-- [ ] The census refusal's design chosen, then built (`untangle/shapes-census`).
+- [x] The census refusal's design chosen, then built (`untangle/shapes-census`).
 - [ ] The chain-depth stop after #5707 and #5714 (`untangle/shapes-chain-depth`).

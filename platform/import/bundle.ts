@@ -118,6 +118,8 @@ function writeBundle(owner: Owner, copy: Copy, dir: string | null, tiers: Tiers,
       mkdirSync(join(dir, part), { mode: 0o700 });
     }
   }
+  // Measured again, the owner's object written again, not taken from the census's table: this
+  // step is the last check on the bytes it bundles (`shapes-census.md`).
   const measured = measure(owner, copy, fit ? tiers : null, dir);
   const none = { entries: 0, files: 0, inline: 0, chunks: 0, bytes: 0, rows: 0 };
   if (measured.problems.length > 0 || measured.built === null) {
