@@ -4,7 +4,7 @@
  * run's import host. The host has no Node (the import host's cloud-init installs Docker,
  * rclone and xfsprogs; no Node), so the host script does what needs the host: the backup
  * remote's `rclone`, the free-disk refusal (`df`), the decompression and the read-only loop
- * mounts. It runs these in the job's `node:22` container, the copy bind-mounted read-only:
+ * mounts. It runs these in the job's Node container, the copy bind-mounted read-only:
  *
  * - `copy plan <work> --name <manifest>`: the newest manifest, held to the old stack's shape
  *   (`manifestOf`) and to its own name's stamp, as `platform_backup.validate_manifest` holds

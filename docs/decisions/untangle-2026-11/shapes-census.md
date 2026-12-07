@@ -158,8 +158,13 @@ Read at `origin/main` `4e6d1ac7a`:
   behaviour holds it, not the bans: Node's switches set `SQLITE_DBCONFIG_ENABLE_LOAD_EXTENSION`
   (`src/node_sqlite.cc`), which opens SQLite's C call alone, so the SQL function answers
   `not authorized`, though Node's docs say both open. The isolation test pins that on the
-  job's Node (its major held to `window.sh`'s `NODE_TAG`), so a Node that opens it fails CI
-  (`untangle/import-sql-load-pin`). The
+  job's exact Node: `platform/.node-version` is the one version, which setup-node reads in
+  `tests.yml`'s platform jobs and the window's runner, the runner ships in the stage beside
+  the bundle (`window.sh` runs on a host with no checkout) for `window.sh` to pull as the
+  job's image, refusing a version that is not exact, and `host.py` reads for census's first
+  egress check; the test holds `process.versions.node` to it whole, so a bump is one line
+  CI tests, and a Node that opens it fails CI (`untangle/import-sql-load-pin`,
+  `untangle/import-node-pin`). The run still keeps the tag's digest (`image`). The
   other stays, a known limit: a file's own binding of a global object's name is read
   file-wide, not by scope (`declaredNames`), so a file that declares a parameter `global` or
   `self` in one function may write `global.fetch(u)` in another unreported. Why both stay:

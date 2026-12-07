@@ -40,8 +40,9 @@ import { type Data, json, workflow } from "../workflows";
 const SETUP = [
   // Full history, no file contents until read: the migration lock's guard reads its base.
   { uses: "actions/checkout@v4", with: { "fetch-depth": 0, filter: "blob:none" } },
+  // The platform's exact Node, which a Node job the platform ships names its image by.
   { uses: "actions/setup-node@v4",
-    with: { "node-version": "22", cache: "npm",
+    with: { "node-version-file": "platform/.node-version", cache: "npm",
             "cache-dependency-path": "platform/package-lock.json" } },
   { run: "npm ci" },
 ];
