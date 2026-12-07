@@ -51,9 +51,7 @@
  *   renewal's look for a quiet moment, signalling nothing.
  * - `renew-wait <deadline_ms>`: each live run's runner, told on its channel at once (`tell`;
  *   the Worker's look chose the moment), posts `ta.renewing` and holds its posts, its answer
- *   waited for until the deadline, and starts no CLI until `renewed`: each posts `ta.renewed`
- *   and goes on, its CLI stopped at its tool step's end and resumed when the trust bundle
- *   changed under it (`trustDigest`).
+ *   waited for until the deadline; `renewed`: each posts `ta.renewed` and goes on.
  * - `recover`: after a resume that rebooted the sandbox, each run that was live is started
  *   again from its session (`resume_argv`).
  * - `carry-out <authority> <ms>`, `carry-in <sha256> <ms>` and `carry-drop`: a template move's
@@ -106,7 +104,7 @@ import { type Invocation, invocation, isKept, keptPaths, resumePaths } from "./c
 import { SkillRefused } from "./core/plugin";
 import { DECIDE_ENV, hookTools } from "./core/decide";
 import { FLUSH_MS, HEARTBEAT_MS, lineEvent, Outbox, Poster } from "./core/frames";
-import { sendWith, trustDigest } from "./core/send";
+import { sendWith } from "./core/send";
 import { type CheckAt, envFiles, hooksCheck, startCheck } from "./core/checks";
 import { remove, safeDirs, safePieces, safeRead, safeWrite, walkFiles } from "./core/fsafe";
 import { alive, holderLine, liveHolder, withLock } from "./core/pid-lock";
@@ -151,15 +149,6 @@ const FENCED = EXIT.fenced;
 /** The input a run resumed after a renewal or a reboot is continued with. */
 const CONTINUE_PROMPT = "The sandbox paused to renew its runtime and your last step " +
   "was interrupted. Continue the task where you left off.";
-/**
- * Why a run ends whose CLI its job stopped at a renewal, the trust bundle changed under it,
- * and could not resume: a fixed text, so the owner reads it in the run's events whatever the
- * engine (`ta.runner_error`).
- */
-const TRUST_MOVED = "trust_moved: the sandbox moved to another node mid-run, and its CLI, " +
-  "started before, would not trust that node's proxy certificate, so the runner stopped it. " +
-  "It could not be resumed in this run (a hooked run's CLI never is), so the run ends here; " +
-  "its conversation goes on in the next run.";
 
 /** A file of root's own state directory (no other user reaches it). */
 function writeJson(path: string, value: unknown): void {
@@ -1179,16 +1168,6 @@ function quiet(state: RunState): boolean {
     || state.last_kind === "result" || state.last_kind === "usage";
 }
 
-/**
- * Whether a CLI's event of `kind`, after one of `prior`, ends a tool step: the first after
- * its tool call that is neither another tool call nor its model's answer (a result or a
- * usage report), so its tool is done and its next model call not yet made. A CLI that
- * answers after its tool call is finishing, whatever lines then close it.
- */
-function stepEnded(prior: string | null, kind: string): boolean {
-  return prior === "tool_call" && kind !== "tool_call" && kind !== "result" && kind !== "usage";
-}
-
 function answer(value: StateAnswer | QuietAnswer | CarryAnswer): number {
   process.stdout.write(JSON.stringify(value));
   return OK;
@@ -1600,21 +1579,15 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
   const { outbox, poster } = work;
   /** Whether the CLI was running when the sandbox's renewal ended. */
   let renewed = false;
-  /** The trust bundle's digest the CLI started under (`trustDigest`). */
-  let trusted: string | null = null;
-  /** Whether the job stopped the CLI, its bundle changed under it (`TRUST_MOVED`). */
-  let moved = false;
-  /** Whether its bundle changed at the last renewal: stopped at its tool step's end. */
-  let stale = false;
   // The channel first, so a renewal told early is heard.
   work.listen(VERB.renewing.length + 1, async (verb) => {
     if (verb === VERB.renewing) {
       outbox.push({ type: "ta.renewing" });
-      // Held at once, so no post starts and no CLI starts; the post in flight and what waits
-      // are posted, then the answer: nothing is in flight when the sandbox pauses.
+      // Held at once, so no post starts; the one in flight and what waits are posted, then
+      // the answer: nothing is in flight when the sandbox pauses.
       poster.holding = true;
-      state.renewing = true;
       await poster.drain();
+      state.renewing = true;
       save();
     } else if (verb === VERB.renewed) {
       poster.holding = false;
@@ -1622,15 +1595,6 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
       renewed = work.cli !== null && work.cli.child.exitCode === null;
       outbox.push({ type: "ta.renewed" });
       save();
-      // A resume on another node rewrote the bundle with that node's proxy CA, which the live
-      // CLI, having read the bundle at its start, would never trust: it is stale, and stopped
-      // between its tool's end and its next model call (`stepEnded`, the line reader), so it
-      // is cut by the renewal (the attempt loop's rule). One that finishes exits untouched;
-      // one back on the CA it started under is stale no more.
-      const now = trustDigest();
-      if (renewed && now !== null) {
-        stale = now !== trusted;
-      }
     }
   });
   if (work.cancelled()) {
@@ -1726,21 +1690,10 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
         const events = cli.engine.events;
         for (let attempt = 0; ; attempt += 1) {
           renewed = false;
-          moved = false;
-          stale = false;
-          // None starts while a renewal pauses the sandbox (`renewing` to `renewed`), so the
-          // bundle its digest is read from is the one it reads as it starts.
-          if (state.renewing) {
-            console.error("ta-runner: the CLI starts once the sandbox's renewal has ended");
-            while (state.renewing && !work.stopped) {
-              await new Promise((resolve) => setTimeout(resolve, FLUSH_MS));
-            }
-          }
           if (work.stopped) {
             exitCode = KILLED_BY_TERM;
             break;
           }
-          trusted = trustDigest();
           process.umask(0o002);
           const cliRun = spawnBounded(asUser(as, [shared()], call.argv), {
             cwd: call.cwd, env: { ...call.env, TMPDIR: join(home, "tmp"),
@@ -1769,15 +1722,9 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
             if (read.session_id !== null) {
               state.session_id = read.session_id;
             }
-            const prior = state.last_kind;
             state.last_kind = read.kind;
             state.seq = outbox.seq;
             save();
-            if (stale && stepEnded(prior, read.kind)) {
-              moved = true;
-              stale = false;
-              cliRun.stop();
-            }
           });
           exitCode = await cliRun.exit;
           if (exitCode !== 0 && stderr !== "") {
@@ -1785,29 +1732,22 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
           }
           state.cli_pid = null;
           save();
-          // A CLI cut by a renewal (one that failed across it, its model call cut by the
-          // pause, or one stopped at it, its trust moved) is resumed from its session, once; a
-          // cancel never is, nor a hooked run's: its CLI would load again what the agent wrote
-          // since the start's refusals (its project's settings, its home's), so it ends, and
-          // its conversation goes on in a run checked afresh.
-          if (!(moved || (renewed && exitCode !== 0)) || work.stopped || work.cancelled()) {
+          // A CLI that failed across a renewal (its model call cut by the pause) is resumed
+          // from its session, once; a cancel never is, nor a hooked run's: its CLI would load
+          // again what the agent wrote since the start's refusals (its project's settings, its
+          // home's), so it ends, and its conversation goes on in a run checked afresh.
+          if (exitCode === 0 || attempt > 0 || work.stopped || work.cancelled() || !renewed
+              || hooked) {
             break;
           }
-          if (attempt === 0 && !hooked) {
-            await killAll(as);
-            call = invoked(outbox, rec, { ...start, session_id: state.session_id },
-                           process.env, { layout: SANDBOX, home, system,
-                                          prompt: CONTINUE_PROMPT, skills, ...hook });
-            if (call.resumed) {
-              held();
-              outbox.push({ type: "ta.resumed", after: "renewal" });
-              continue;
-            }
+          await killAll(as);
+          call = invoked(outbox, rec, { ...start, session_id: state.session_id }, process.env, {
+            layout: SANDBOX, home, system, prompt: CONTINUE_PROMPT, skills, ...hook });
+          if (!call.resumed) {
+            break;
           }
-          if (moved) {
-            throw new Error(TRUST_MOVED);
-          }
-          break;
+          held();
+          outbox.push({ type: "ta.resumed", after: "renewal" });
         }
       } finally {
         roomForEnd();

@@ -410,16 +410,6 @@ export class Box {
   }
 }
 
-/** One HTTP request of a fake CLI's, filled as `FakeCli.requests` says. */
-interface FakeRequest {
-  readonly url: string;
-  readonly method?: string;
-  readonly headers?: Readonly<Record<string, string>>;
-  readonly body?: string;
-  /** Made only when one of its arguments holds this. */
-  readonly if?: string;
-}
-
 /** One fake CLI's behaviour. */
 export interface FakeCli {
   readonly lines: readonly unknown[];
@@ -454,17 +444,11 @@ export interface FakeCli {
    * first `: `), `{argv:KEY}` (the value of its `KEY=...` argument, quotes dropped),
    * `{json:FILE#a.b}` (`*` the first key), `{placeholder}` (the run's `ta_ph_` key).
    */
-  readonly requests?: readonly FakeRequest[];
-  /**
-   * HTTP requests it makes once its hold is over (`holdUntil`), as `requests`: a tool's call
-   * late in a long run, by the trust it started with, its failure the tool's own.
-   */
-  readonly late?: readonly FakeRequest[];
-  /**
-   * Lines it prints after `late`, before it exits: its tool's result, what it goes on to. An
-   * entry `{ holdUntil }` prints nothing, and holds it there until that path exists.
-   */
-  readonly lateLines?: readonly unknown[];
+  readonly requests?: readonly { readonly url: string; readonly method?: string;
+                                 readonly headers?: Readonly<Record<string, string>>;
+                                 readonly body?: string;
+                                 /** Made only when one of its arguments holds this. */
+                                 readonly if?: string }[];
   /**
    * A file (`~/...`, one a resume of its session reads, the record's `resume_paths`) its
    * prompts are kept in, as a CLI keeps its conversation: `{history}` in a request is what it
@@ -522,8 +506,8 @@ const fill = (text) => text
   .replace(/\{history\}/g, () => {
     try { return fs.readFileSync(where(plan.history), "utf8"); } catch { return ""; }
   });
-const send = async (requests) => {
-  for (const each of requests || []) {
+const request = async () => {
+  for (const each of plan.requests || []) {
     if (each.if !== undefined && !process.argv.some((arg) => arg.includes(each.if))) {
       continue;
     }
@@ -535,9 +519,6 @@ const send = async (requests) => {
         signal: AbortSignal.timeout(3000) });
     } catch {}
   }
-};
-const request = async () => {
-  await send(plan.requests);
   if (plan.history) {
     fs.mkdirSync(path.dirname(where(plan.history)), { recursive: true });
     fs.appendFileSync(where(plan.history), stdin + "\n");
@@ -603,30 +584,13 @@ const done = () => {
   if (plan.heir) {
     spawn("/bin/sh", ["-c", "exec sleep 600"], { stdio: ["ignore", "inherit", "ignore"] }).unref();
   }
-  const print = (lines) => {
-    for (const line of lines || []) {
-      process.stdout.write((typeof line === "string" ? line : JSON.stringify(line)) + "\n");
-    }
-  };
-  print(plan.lines);
+  for (const line of plan.lines) {
+    process.stdout.write((typeof line === "string" ? line : JSON.stringify(line)) + "\n");
+  }
   if (plan.stderr) {
     process.stderr.write(plan.stderr + "\n");
   }
-  const printHeld = async (lines) => {
-    for (const line of lines || []) {
-      if (line !== null && typeof line === "object" && typeof line.holdUntil === "string") {
-        while (!fs.existsSync(line.holdUntil)) {
-          await new Promise((resolve) => setTimeout(resolve, 20));
-        }
-      } else {
-        print([line]);
-      }
-    }
-  };
-  const exit = () => setTimeout(() => {
-    send(plan.late).then(() => printHeld(plan.lateLines))
-      .then(() => process.exit(plan.exit || 0));
-  }, plan.sleepMs || 0);
+  const exit = () => setTimeout(() => process.exit(plan.exit || 0), plan.sleepMs || 0);
   if (plan.holdUntil) {
     const poll = () => fs.existsSync(plan.holdUntil) ? exit() : setTimeout(poll, 20);
     poll();
@@ -723,12 +687,6 @@ export function authority(name: string): { readonly ca: string; readonly tls: Tl
   }
 }
 
-/** The decide door's answer: its status and body. */
-interface DecideAnswer {
-  readonly status: number;
-  readonly value: unknown;
-}
-
 /** The fake doors: what the runner posted, and how the doors answer. */
 export class Doors {
   readonly posts: Posted[] = [];
@@ -758,9 +716,9 @@ export class Doors {
   #heldCommit: (() => void) | null = null;
   /**
    * The decide door's answer, by the helper's or the runner's body: the tools a hook matches
-   * for a check (none, so no hook is written), and a call let be; a promise holds it.
+   * for a check (none, so no hook is written), and a call let be.
    */
-  decide: (body: Record<string, unknown>) => DecideAnswer | Promise<DecideAnswer> = (body) =>
+  decide: (body: Record<string, unknown>) => { status: number; value: unknown } = (body) =>
     ({ status: 200, value: body["check"] === true ? { tools: [], generation: 1 }
       : { allow: true } });
   /** Uploads the sync agent aborted, by intent id. */
@@ -804,9 +762,8 @@ export class Doors {
           return;
         }
         if (door === "decide") {
-          void Promise.resolve(this.decide(body)).then((answer) =>
-            json(answer.status, answer.value));
-          return;
+          const answer = this.decide(body);
+          return json(answer.status, answer.value);
         }
         if (path === "/signin") {
           return json(200, { reported: true });

@@ -37,8 +37,8 @@ Research cause 1a: Node's TLS through E2B's re-signing proxy to `egress.tinyasse
   doors goes by it: the run's and the sign-in's jobs' posts (`Poster`), their `/signin`
   reports (`postSignins`, a bare `fetch` before), the sync agent's calls (`SyncClient`), the
   run's job's decide check (`core/decide.ts` `hookTools`, a bare `fetch` before) and, since
-  `engine-trust-resume.md`, its `http` hook's start check (`core/checks.ts` `startCheck`),
-  each made once, before its CLI starts, never again at a resume; and `door-probe`.
+  #5943, its `http` hook's start check (`core/checks.ts` `startCheck`), each made once,
+  before its CLI starts, never again at a resume; and `door-probe`.
 - One place, not two: the reload at `renewed` (review 6220932322) is gone. It reached only the
   run's job (`told` tells live runs), never the sync agent (its own process, spawned per sync)
   or the sign-in's job. The send's reload covers each, and also a CA changed with no renewal
@@ -86,7 +86,8 @@ Research cause 1a: Node's TLS through E2B's re-signing proxy to `egress.tinyasse
 - The pair check is skipped when E2B already holds the pair's tag, so it never sees an
   E2B-side change such as envd's; Q2's runtime check is the guard for that.
 - A CLI process that lives across a renewal onto another node keeps the trust it started with.
-  Its job now restarts it when the bundle changed under it (`engine-trust-resume.md`).
+  A CLI that fails across a renewal is resumed once from its session in a new process (which
+  reads the new bundle), but a hooked run's is not. Owed below, research first.
 - Processes started per call read the bundle at their launch. The decide helper, one per
   hooked call, sends by `fetch`: its hook program loads only the built-ins its commands use
   (`guards/template.test.ts`, a measured start cost), and `node:tls` would be another.
@@ -111,6 +112,6 @@ Research cause 1a: Node's TLS through E2B's re-signing proxy to `egress.tinyasse
     (run 47825964697, 353 ms).
 - [ ] untangle/runner-first-post: research Q2, `launch` answers the job's first post, its bound
   from `passed.json`'s `door` round trip; a runner protocol bump in two deploys.
-- [x] untangle/engine-trust-resume: research, then build, how an engine's CLI that lives
+- [ ] untangle/engine-trust-resume: research, then build, how an engine's CLI that lives
   across a renewal onto another node trusts that node's proxy CA (a hooked run's CLI is never
-  restarted). Done: `engine-trust-resume.md`.
+  restarted).
