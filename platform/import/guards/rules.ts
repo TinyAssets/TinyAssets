@@ -9,10 +9,11 @@
  * layer table's (`ci/kit/layers.ts`).
  * It maps each old policy to the new rules and holds what it writes to the platform's own
  * validator (`contract/src/policy-document.ts`). Its TypeScript is Node's file system and
- * SQLite: it starts no child process and opens no socket of its own, and its one network is
- * `fetch`, named in `stage.ts` alone (`NETWORK`), which its staging and window steps are
- * handed: the staging and files buckets over R2's S3 API, the import queue and its
- * dead-letter queue over the Queues HTTP API, and the directory over the KV API, with the
+ * SQLite: it starts no child process, opens no socket of its own and builds no code from text
+ * (`eval`, `Function`, which would also reach the global object by code, past `fetch`'s rule),
+ * and its one network is `fetch`, named in `stage.ts` alone (`NETWORK`), which its staging and
+ * window steps are handed: the staging and files buckets over R2's S3 API, the import queue and
+ * its dead-letter queue over the Queues HTTP API, and the directory over the KV API, with the
  * credentials the run is handed.
  *
  * Outside this guard, as it is outside the TypeScript: the host script (`host.py`) and the
@@ -37,5 +38,10 @@ export const IMPORTS: ImportRules = Object.freeze({
   }, {
     pattern: /^(?:node:)?child_process$|^node:(?:http|https|http2|net|tls|dgram)$/,
     says: "names %s: the importer starts no process and opens no socket of its own",
+  }, {
+    // The globals alone: an object's own member of the name (`o.eval`) is not one.
+    pattern: /^(?:eval|Function)$/,
+    global: true,
+    says: "names %s: the importer builds no code from text",
   }]),
 });

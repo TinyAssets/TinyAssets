@@ -1,10 +1,10 @@
 /**
- * The importer reaches no Worker, starts no process and opens no socket of its own: its banned
- * names (`rules.ts`), held over its whole import closure by the platform's isolation checker
- * (`ci/kit/imports.ts`). That it reads the contract, and of a Worker's `src` only the owner's
- * names its layer lists (the starter's package, and the files plane its census writes each tree
- * through, never the index's charge), is the layer table's (`ci/kit/layers.ts`). It is a job: no
- * Worker's source guard walks it, and it walks none.
+ * The importer reaches no Worker, starts no process, opens no socket of its own and builds no
+ * code from text: its banned names (`rules.ts`), held over its whole import closure by the
+ * platform's isolation checker (`ci/kit/imports.ts`). That it reads the contract, and of a
+ * Worker's `src` only the owner's names its layer lists (the starter's package, and the files
+ * plane its census writes each tree through, never the index's charge), is the layer table's
+ * (`ci/kit/layers.ts`). It is a job: no Worker's source guard walks it, and it walks none.
  */
 import { describe, expect, it } from "vitest";
 
@@ -29,6 +29,13 @@ isolationTests(IMPORTS, {
     ["an owner's object", "export const f = (n: { getByName: unknown }) => n.getByName;"],
     ["a Node module it has no use for", "import { request } from 'node:https';"],
     ["child processes", "import { spawnSync } from 'node:child_process';"],
+    ["code built from text by eval", "export const f = (s: string) => eval(s);"],
+    ["code built from text by Function", "export const f = (s: string) => new Function(s);"],
+    ["the global object reached by code, through Function",
+     "export const f = (u: string) => Function('return this')().fetch(u);"],
+    ["the global object reached by code, through an indirect eval",
+     "export const f = (u: string) => (0, eval)('globalThis').fetch(u);"],
+    ["eval as the global's member", "export const f = (s: string) => globalThis['eval'](s);"],
     ["a dynamic import", "export const f = () => import('./census');"],
     ["a type import by path", "export type T = import('../owner/src/files').Files;"],
   ],
@@ -49,6 +56,10 @@ isolationTests(IMPORTS, {
        "export const g = { fetch: 1 };",
        "export const h = (window: { fetch(): number }) => window.fetch();",
      ].join("\n")],
+    ["an object's own members named as code's globals", "import/probe.ts", [
+      "export const g = { eval: 1, Function: 2 };",
+      "export const h = (o: typeof g) => o.eval + o.Function;",
+    ].join("\n")],
   ],
 });
 
