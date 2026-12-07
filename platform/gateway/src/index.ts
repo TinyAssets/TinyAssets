@@ -7,7 +7,8 @@
  * - `exchange`, `refresh`, `revokeAtProvider`: OAuth connections (`oauth.ts`).
  * - `verify`: the connection's setup check, and the models it can be asked for.
  * - `credit`: what a connection's key can pay for, where its source reports it.
- * - `models`: the models a connection's blob reaches by the catalog now (`forward.ts`).
+ * - `models`: the models a connection's blob reaches by the catalog now, its blob brought
+ *   forward to its source record's values at the same reach (`forward.ts`).
  * - `listing`: the models a connection's source's vendor lists its key served, with their
  *   scores (`forward.ts`).
  * - `forward`: raw passthrough for sandbox egress (`forward.ts`).
@@ -150,10 +151,10 @@ export default class Gateway extends WorkerEntrypoint<GatewayEnv>
     return guarded(() => credit(this.env, binding(owner, connection, version), blob, read));
   }
 
-  async models(owner: string, connection: string, version: number,
-               blob: string): Promise<SealedModels> {
+  async models(owner: string, connection: string, version: number, blob: string,
+               source?: unknown): Promise<SealedModels> {
     return guarded(() => models(this.env, binding(owner, connection, version), blob,
-                                builtinCatalog()));
+                                builtinCatalog(), source));
   }
 
   async listing(owner: string, connection: string, version: number, blob: string,

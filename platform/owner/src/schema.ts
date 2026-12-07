@@ -3610,6 +3610,12 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
     "DROP TRIGGER policy_names_refused",
     "DROP TABLE renamed_policy_names",
   ]),
+  // 46 (`connections.ts`; `untangle-2026-11/sealed-scope-forward.md`): since when each
+  // connection's models reads have failed, null once a read answers, so its owner is told
+  // once they keep failing (`connection_models_failing`). Its table is not exported.
+  Object.freeze([
+    "ALTER TABLE connection_model_reads ADD COLUMN failed_since REAL",
+  ]),
 ]);
 
 /**
@@ -3777,6 +3783,7 @@ export const FORWARD: readonly (string | null)[] = Object.freeze([
   SCHEDULES_DUE,  // 43
   SPACE_DROPPED,  // 44
   NAMES_RENAMED,  // 45
+  null,  // 46
 ]);
 
 /**

@@ -248,6 +248,9 @@ export const REFUSALS = Object.freeze({
   not_found: Object.freeze({ status: 404 }),
   credential_refused: REFUSED,
   endpoint_refused: REFUSED,
+  // A source record that now names a site, provider or auth its connection's blob was not
+  // sealed with (`egress-scope.ts` `sameReach`): only a reconnect adds it.
+  source_reach_changed: REFUSED,
   unmetered: REFUSED,
   // A sandbox call the reservation cannot bound: several choices, or a server-side
   // tool the provider bills beyond tokens.
@@ -296,10 +299,11 @@ export type RefusalCode = keyof typeof REFUSALS;
 /** The gateway's codes: the only ones it lets out of a call (`gateway/src/failure.ts`). */
 export const GATEWAY_CODES = Object.freeze([
   "invalid_request", "invalid_binding", "invalid_source", "not_found", "credential_refused",
-  "endpoint_refused", "unmetered", "egress_multiple_choices", "egress_unmetered_tool",
-  "egress_unpriced_option", "egress_aliased_key", "egress_reserve_refused", "egress_too_large",
-  "egress_body_encoded", "busy", "unknown_model", "unsupported_source", "not_refreshable",
-  "deadline", "keyring_unavailable", "internal", "upstream_unauthorized",
+  "endpoint_refused", "source_reach_changed", "unmetered", "egress_multiple_choices",
+  "egress_unmetered_tool", "egress_unpriced_option", "egress_aliased_key",
+  "egress_reserve_refused", "egress_too_large", "egress_body_encoded", "busy", "unknown_model",
+  "unsupported_source", "not_refreshable", "deadline", "keyring_unavailable", "internal",
+  "upstream_unauthorized",
   "upstream_rate_limited", "upstream_timeout", "upstream_rejected", "upstream_overloaded",
   "upstream_server_error", "upstream_unreachable", "upstream_error", "aborted",
   "oauth_invalid_grant", "oauth_rejected", "oauth_unavailable", "oauth_unreachable",

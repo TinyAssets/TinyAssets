@@ -1932,18 +1932,33 @@ export function sourceRecord(value: unknown): SourceRecord {
 }
 
 /**
+ * The values every connect of `record` seals with the secret, whatever its method: its
+ * upstream and endpoints, checked by the gateway's own rule. The owner's lane hands them to
+ * bring a connection's blob forward to its record (`owner/src/connections.ts`).
+ */
+export function sealedValues(record: SourceRecord): Source {
+  const { upstream, endpoints } = record;
+  if (upstream === undefined || endpoints === undefined) {
+    throw new SourceRecordError(`source record ${JSON.stringify(record.id)} seals nothing`);
+  }
+  return gatewaySource({ upstream, endpoints }, false);
+}
+
+/**
  * What the binder hands the gateway for a connect of `record` by `method`: the values it
- * seals with the secret, checked by the gateway's own rule.
+ * seals with the secret (`sealedValues`, and an OAuth client or key exchange's endpoint).
  */
 export function sealedSource(record: SourceRecord, method: "api_key" | "oauth"): Source {
-  const { upstream, endpoints, oauth } = record;
-  if (upstream === undefined || endpoints === undefined || !record.connect.includes(method)) {
+  if (!record.connect.includes(method)) {
     throw new SourceRecordError(`source record ${JSON.stringify(record.id)} does not connect ` +
                                 `by ${method}`);
   }
+  const sealed = sealedValues(record);
   if (method === "api_key") {
-    return gatewaySource({ upstream, endpoints }, false);
+    return sealed;
   }
+  const { upstream, endpoints } = sealed;
+  const { oauth } = record;
   if (oauth?.protocol === "pkce_key_exchange") {
     return keyExchangeSource({ upstream, endpoints,
                                key_exchange: { endpoint: oauth.exchange_endpoint } });

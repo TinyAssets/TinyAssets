@@ -47,6 +47,10 @@ Direction 2: one catalog, the gateway's.
   blob sealed without it: only a reconnect (a new seal) adds it. So the records are read
   through the blob, never through the current source record: `modelInfos` takes the APIs the
   blob was sealed for, and the scope and blob are never rewritten by a read.
+  - Reversed by `sealed-scope-forward.md`: what a reconnect is for is a new site (origin), or a
+    new provider or auth. An API, path or method at a sealed site is the platform's reviewed
+    record, not the owner's consent: the models read brings the blob and its scope forward to
+    the record, its key checked first. The records are still read through the blob.
 - **A declared endpoint's records** are the owner's own, sealed in the blob, so they are what
   the blob says, not a catalog's. Read through the blob too, they come back unchanged.
 - **The learned meter** (per API, in the scope) is a fact of pi-ai's adapter too, but it is
@@ -90,6 +94,8 @@ Direction 2: one catalog, the gateway's.
 4. **What stays as sealed:** the blob, its scope (APIs, endpoints, meters) and `egress` are
    never rewritten by a read; the records come only from the APIs the blob was sealed for. So
    #5837's Messages API still needs a reconnect, and the stage's owed reconnect stands.
+   (Since `sealed-scope-forward.md`, the read brings the blob and scope forward at a sealed
+   site, so #5837's API needs no reconnect.)
 5. **Failed reads keep what was read**, as #5833's rule: an answer of another shape, a gateway
    refusal, a read that leaves no model (a listing that lists none of the current records, which
    the owner is told of once, `connection_listing_unmatched`; or an empty catalog), and one
@@ -122,6 +128,8 @@ Direction 2: one catalog, the gateway's.
     which `modelApi` reads as the scope's one API; the gateway's answer names it, so after one
     read every connection's records name their API (`apis-contract`'s "tagged its stored
     models" step, done by the read).
+    - Since `sealed-scope-forward.md`, only a declared list's record is read so; a built-in
+      source's, kept where that read failed, is no model a run or call is given.
 - Kept, the system needs them:
   - The commit's records (`connections.models`, exported): what `modelsOf` reads until the
     first read, seconds after commit, and for a connection whose source no record reads by.
@@ -141,6 +149,8 @@ Direction 2: one catalog, the gateway's.
   misprices (review): the owner's admission refuses a call off the scope's shape
   (`scopeApi`), and the gateway's forward learns its meter from the catalog now and refuses a
   call it does not read (`unmetered`); the reserve and the settle price by the same records.
+  A read that brings a connection forward to a moved record re-learns them
+  (`sealed-scope-forward.md`); a bump alone moves no record, so this stands for it.
 - **Migration 34 copies none of 33's listing** (review): from the object's start after the
   deploy until the lane's first pass reads it (seconds: every row is due at once), a
   connection's models are its commit's, unfiltered by the listing 33 kept, as a new
@@ -148,7 +158,9 @@ Direction 2: one catalog, the gateway's.
   second join of the two to keep, for those seconds.
 - **The owner is not told that a reconnect would add an API.** A record that now names an API
   the blob lacks (OpenRouter's Messages API, on the stage) offers its models only after a
-  reconnect, and nothing says so but the decision files. Owed below.
+  reconnect, and nothing says so but the decision files. Owed below. (Since
+  `sealed-scope-forward.md`, an API at a sealed site needs no reconnect, and the owner is told
+  of a record that names a new site.)
 - **A bump reaches a connection within a day**, not at the gateway's deploy: the owner cannot
   learn the gateway's pin without asking it, and the read that asks is the daily one. A bump
   is about monthly (`model-catalog.md`).
@@ -159,6 +171,10 @@ Direction 2: one catalog, the gateway's.
   models (`connection_models`), and its sources row lists the 1.6.0 models its listing serves
   (`openrouter/auto-code`, new in 1.6.0, among them), with no reconnect, and still none
   on `anthropic-messages` until the owed reconnect.
-- [ ] untangle/reconnect-offer: tell the owner once when a connection's source record names an
+  - No reconnect is owed now: `untangle/sealed-scope-forward` brings the connection forward to
+    its record, and its `anthropic-messages` models with it.
+- [x] untangle/reconnect-offer: tell the owner once when a connection's source record names an
   API or endpoint its blob was not sealed for, with what a reconnect adds, so a record change
-  like #5837's reaches the owner's connections by the owner's own consent.
+  like #5837's reaches the owner's connections by the owner's own consent. Done narrowed, by
+  untangle/sealed-scope-forward: a record change like #5837's is brought forward with no
+  reconnect, and the owner is told once of one that names a site the blob lacks.

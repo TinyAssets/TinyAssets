@@ -238,10 +238,15 @@ export interface ModelListing {
 
 /**
  * The models a sealed credential's upstream serves now: the gateway's current catalog on every
- * API the blob was sealed for, or its declared list, each record naming its API.
+ * API the blob was sealed for, or its declared list, each record naming its API. When the
+ * source record's sealed values had moved since the blob was sealed, at the same reach, the blob
+ * resealed with them at the next version (`resealed`), and where egress may now forward it
+ * (`egress`, as a setup check learns it): the owner's object stores all three in one unit.
  */
 export interface SealedModels {
   readonly models: readonly ModelRecord[];
+  readonly egress?: EgressScope;
+  readonly resealed?: Resealed;
 }
 
 /** The default entrypoint, as the owner's object binds it (`GATEWAY`). */
@@ -262,10 +267,13 @@ export interface GatewayService {
           read: ListingRead): Promise<ModelListing>;
   /**
    * The models a connection's blob is sealed to reach, by the gateway's catalog now
-   * (`SealedModels`): what its setup check listed, as the catalog has moved since. No call
-   * leaves the gateway.
+   * (`SealedModels`): what its setup check listed, as the catalog has moved since. `source` is
+   * its source record's sealed values now (`sources/src/check.ts` `sealedValues`): equal to the
+   * blob's, no call leaves the gateway; moved at the same reach (`sameReach`), the key is
+   * checked at the record's `verify_url` and the blob resealed with them; reaching further, it
+   * is refused `source_reach_changed` and nothing is resealed.
    */
-  models(owner: string, connection: string, version: number, blob: string):
+  models(owner: string, connection: string, version: number, blob: string, source: Source):
     Promise<SealedModels>;
   /** An OAuth credential refreshed; the result is bound to `version + 1`. */
   refresh(owner: string, connection: string, version: number, blob: string):

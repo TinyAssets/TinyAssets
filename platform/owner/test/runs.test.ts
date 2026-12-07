@@ -33,6 +33,7 @@ import {
 import { PLATFORM_TIER_ONLY } from "../src/admission";
 import { TIER_UNREAD } from "../src/files";
 import { catalog, gated, type Gated, OPENAI } from "./gateway-support";
+import { OPENROUTER_FIRST } from "../../ci/fixtures";
 import { MCP, MUSE, signedIn } from "./ledger-support";
 import {
   ALL_SCOPES, defineAgent, hashed, inSession, keyPin, later, meteredFallback, OPEN_RECORD,
@@ -1628,6 +1629,34 @@ describe("auto and the owner's sign-ins", () => {
     const paid = await keyed(true);
     expect((await ownerRun(paid.stub, paid.bind(), undefined, "helper")).run)
       .toMatchObject({ credential: "api_key", model: PAID });
+  });
+
+  it("never ranks for auto a built-in source's model whose record names no API, one kept from " +
+     "before its source named each one's, which would start on the wrong base", async () => {
+    // Stage run 47862672335: an OpenRouter connection kept pi-ai 1.4.0's records, naming no
+    // API, and an auto run's Claude alias went to the chat base (`POST /api/v1/v1/messages`).
+    // Its read that would bring it forward fails (a key that stopped working).
+    const records = (await catalog(OPENROUTER_FIRST)).map(({ api: _api, ...record }) => record);
+    const stale = async () => {
+      const r = await gated();
+      await r.gateway.arm("models", { refuse: { code: "upstream_unauthorized",
+                                                message: "upstream_unauthorized" } });
+      await r.connect("sk-good", OPENROUTER_FIRST, "OpenRouter", records, "openrouter");
+      await drainDue(r.stub);
+      await meteredFallback(r.stub, r.bind());
+      await defineAgent(r.stub, r.bind(), "helper", AUTO_AGENT);
+      return r;
+    };
+    // Beside a later connection to it whose models name theirs, the same models run there.
+    const beside = await stale();
+    const named = await beside.connect("sk-good-2", OPENROUTER_FIRST, "Named", undefined,
+                                       "openrouter");
+    const { run } = await ownerRun(beside.stub, beside.bind(), undefined, "helper");
+    expect(await beside.sql("SELECT connection FROM run_grants WHERE run = ?", run.run_id))
+      .toEqual([{ connection: named }]);
+    // Alone, none is a model a run may be given: the run waits for one, and nothing starts.
+    const alone = await stale();
+    await ownerWaits(alone.stub, alone.bind(), "helper");
   });
 
   it("takes a sign-in report only from the sandbox, for engines that sign in, each once",

@@ -870,15 +870,63 @@ Where a gateway source's record says how its key reports what it can pay for (`c
 - **THEN** its key is kept as paying for nothing, with no reconnect, until its recheck an hour later makes it unknown again; a `429` changes nothing
 
 ### Requirement: A connection's models are the gateway's catalog now, as its vendor lists it served
-A gateway source's connection SHALL have its models read through the gateway, whose catalog is the one the platform prices and meters by: the gateway's `models`, the records its blob reaches by the catalog now, only on the APIs the blob was sealed for (an API its record names since is a reconnect, the owner's consent), each naming its API, with no call outside the gateway. Where its record says where its vendor lists the models it serves a key (`listing`: a `GET` among its endpoints, the paths to its answer's rows, to a row's model id and, where the vendor gives one, to its score, higher stronger, and the vendor's page), the read SHALL keep only the records the listing lists, each with its score or none, read through the gateway's `listing` with the sealed secret, only at a `GET` the sealed endpoints allow (`endpoint_refused` otherwise, nothing sent, and every record kept), its answer read to a bound and held to the record's paths. The object SHALL keep each active connection's models one row a model, each its record and its score or none: its setup check's until the first read, each read's after. The `connections` lane SHALL read them once a connection is active (one made before, under an older catalog, among them, so none needs a reconnect), again every day, and an hour after a failed read. An answer with no rows, a row with no id, not one score where the record names a score, a listing that lists none of the connection's models (the owner told once), or a read that leaves no model SHALL be a failed read that keeps what was kept. Once read, a connection's models SHALL be the ones read, for `auto`, for a run's named model (`no_source` for one no connection lists), for the egress door's reserve (`egress_unknown_model`) and for the owner's view; until then, every model its setup check listed. A model the listing does not score SHALL have no score, never a guessed one. `auto` SHALL order by the scores the models no ranking entry places ("`auto` is the owner's strongest connected model"). The record is data the gateway reads: no provider is named in code. A read SHALL never change the sealed blob or its egress scope. A revoke SHALL drop what was kept.
+A gateway source's connection SHALL have its models read through the gateway, whose catalog is the
+one the platform prices and meters by: the gateway's `models`, the records its blob reaches by the
+catalog now, on the APIs the blob is sealed for, each naming its API. Each read SHALL hand the
+record's sealed values (its APIs, endpoints, provider, auth and setup check). Where they moved since
+the blob was sealed, at origins it was sealed for and the same provider and auth, the gateway SHALL
+check the key at the record's setup check and reseal the blob with them at the next version, and the
+object SHALL keep the blob (by compare-and-swap), its egress scope and the read's records in one
+unit, then read its credit at once; where they name an origin, provider or auth the blob was not
+sealed for, nothing SHALL be resealed (`source_reach_changed`), the connection SHALL keep what it
+had, and the owner SHALL be told once, with the origins a reconnect adds. At the object's start,
+each connection whose stored scope is not its record's sealed values, and whose last read answered
+and kept them, SHALL have its read due at once; a start with the records its last read had SHALL
+make no read due. Reads that have failed for six hours SHALL be told to the owner once, and a read
+that answers SHALL let that go. A built-in source's model whose record names no API (one kept from
+before records named it) SHALL be no model a run is given, `auto` ranks or a call is reserved for,
+by one rule.
+Where its record says where its vendor lists the models it serves a key (`listing`: a `GET`
+among its endpoints, the paths to its answer's rows, to a row's model id and, where the vendor gives
+one, to its score, higher stronger, and the vendor's page), the read SHALL keep only the records the
+listing lists, each with its score or none, read through the gateway's `listing` with the sealed
+secret, with the blob the read keeps, which its record's endpoints allow, its answer read to a bound
+and held to the record's paths. The object SHALL keep each active connection's models one row a
+model, each its record and its score or none: its setup check's until the first read, each read's
+after. The `connections` lane SHALL read them once a connection is active (one made before, under an
+older catalog, among them, so none needs a reconnect), again every day, and an hour after a failed
+read. An answer with no rows, a row with no id, not one score where the record names a score, a
+listing that lists none of the connection's models (the owner told once), or a read that leaves no
+model SHALL be a failed read that keeps what was kept. Once read, a connection's models SHALL be the
+ones read, for `auto`, for a run's named model (`no_source` for one no connection lists), for the
+egress door's reserve (`egress_unknown_model`) and for the owner's view; until then, every model its
+setup check listed. A model the listing does not score SHALL have no score, never a guessed one.
+`auto` SHALL order by the scores the models no ranking entry places ("`auto` is the owner's
+strongest connected model"). The record is data the gateway reads: no provider is named in code. A
+read SHALL change the sealed blob and its egress scope only as it brings them forward to the record.
+A revoke SHALL drop what was kept, and let go of what its reads told the owner, in its own unit.
 
 #### Scenario: A free key's models
 - **WHEN** the owner's OpenRouter key pays for nothing and its `GET /api/v1/models/user` scores one of its `:free` models and no longer lists another, first by id
 - **THEN** the listed model's score is kept, the unlisted one is no longer among the connection's models, and an `auto` run picks the listed one
 
 #### Scenario: A catalog bump
-- **WHEN** the gateway's catalog gains a model and reprices another on an API the connection's blob was sealed for, and gains models on an API it was not
-- **THEN** the lane's next read of the connection's models lists the new model at the new price, with no reconnect, and none of the other API's models until the owner reconnects
+- **WHEN** the gateway's catalog gains a model and reprices another on an API the connection's blob
+  was sealed for
+- **THEN** the lane's next read of the connection's models lists the new model at the new price,
+  with no reconnect
+
+#### Scenario: A record that names a new API at a sealed site
+- **WHEN** an OpenRouter connection sealed under its record of 2026-10-29 (chat completions alone)
+  is read under today's record (its key read, and Claude on the Messages API at the same origin)
+- **THEN** after that one read, with no reconnect, its blob is resealed at the next version, its
+  scope holds `POST /api/v1/messages` and `GET /api/v1/key`, its key's credit is read, its records
+  name `anthropic-messages`, and `POST /api/v1/messages?beta=true` is admitted
+
+#### Scenario: A record that names a new site
+- **WHEN** a connection's record names an origin its blob was not sealed for
+- **THEN** nothing is resealed, its scope and models stay as they were, and its owner is told once
+  that a reconnect adds that origin
 
 ### Requirement: A connection keeps up to 1,024 models, each record within 2 KiB
 A connection SHALL keep up to 1,024 models, each its whole pi-ai record as the setup check or the gateway's read of its models listed it, checked whole as it is kept and within 2 KiB of JSON, and the owner's connections SHALL keep up to 8,192 in all. Every record of pi-ai's built-in catalogs SHALL fit twice within a record's bound, and the largest built-in catalog on every API of its provider twice within a connection's (the connections test scans pi-ai's catalogs for both, at every pin). A commit past a bound SHALL be refused, and a read past one SHALL be a failed read that keeps what was kept.

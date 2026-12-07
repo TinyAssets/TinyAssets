@@ -11,7 +11,7 @@ import { EGRESS_BODY_MAX } from "../../contract/src/limits";
 import { type Binding, type KeyringEnv, seal } from "../src/keyring";
 import { learnMeter, meteredRecord } from "../src/meter";
 
-export { ANTHROPIC, OPENAI } from "../../ci/fixtures";
+export { ANTHROPIC, OPENAI, OPENROUTER_FIRST } from "../../ci/fixtures";
 
 /** A keyring env holding `kids` (each a fresh random key) with `active` active. */
 export function ring(active: string, kids: readonly string[] = [active],

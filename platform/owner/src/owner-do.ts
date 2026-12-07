@@ -762,8 +762,12 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
         return;  // an erased owner: nothing is made here again
       }
       await write(() => migrate(storage, MIGRATIONS));
-      // This code may be a new deploy's: its records and orders (`objectStarted`).
-      await write(() => objectStarted(storage.sql, this.#notices, clock()));
+      // This code may be a new deploy's: its records and orders (`objectStarted`), and its
+      // source records, which a connection's blob is brought forward to (`recordsMoved`).
+      await write(() => {
+        objectStarted(storage.sql, this.#notices, clock());
+        this.#connections.recordsMoved(clock());
+      });
       // From here on, a unit that writes (not a quiet one) marks the owner changed for the
       // nightly manifest.
       this.#gate.onChange((sql) => {

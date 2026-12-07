@@ -63,7 +63,9 @@
  * made before this was kept among them, so none needs a reconnect: the gateway's `credit`, at
  * the record's URL, where the sealed endpoints allow it. A model call its provider refused
  * with one of the record's `refused` statuses (`refused`, at its settle) says the key pays for
- * nothing too, which is how a connection sealed before its record named the read learns it.
+ * nothing too, which is how a connection whose blob reaches no read learns it (one its record
+ * reaches further than, until a reconnect; one sealed before its record named the read is
+ * brought forward to it, below).
  * A key that pays for nothing is read again every `creditRecheckS`, so credit bought shows
  * within that (on a blob with no read, a refused call's mark lapses then, learned again at
  * the next refusal); one that pays is not read again until a refusal says otherwise. `auto`
@@ -72,13 +74,25 @@
  * **The models it reaches now.** The catalog is the gateway's, so each active model
  * connection's models are read through it, one row a model (`connection_records`, its record
  * and its score; when it is read next, `connection_model_reads`): the gateway's `models`, the
- * records its blob reaches by the catalog now (only on the APIs the blob was sealed for: a new
- * API is a reconnect, the owner's consent), each kept with the score its vendor lists it at, or
- * none; where its source record says where its vendor lists the models it serves a key
+ * records its blob reaches by the catalog now, each kept with the score its vendor lists it at,
+ * or none; where its source record says where its vendor lists the models it serves a key
  * (`listing`), only the ones the gateway's `listing` lists, where the sealed endpoints allow
  * that read. The lane reads them as it reads credit (`LaneRead`): once a connection is active,
  * the ones from before among them, so a catalog bump reaches every connection with no
- * reconnect; again every `modelsRecheckS`, and `modelsRetryS` after a failed read. Once read,
+ * reconnect; again every `modelsRecheckS`, and `modelsRetryS` after a failed read.
+ *
+ * **Brought forward to its record.** Each models read hands the source record's sealed values
+ * (`sealedValues`). Where they moved since the blob was sealed (an API, a path or a method at a
+ * site it was sealed for), the gateway checks the key, reseals the blob with them at the next
+ * version and learns its scope, and the read keeps the blob, the scope and the records in one
+ * unit; then its credit is read again at once, since the new blob may reach a read the old one
+ * did not. A record that names a site (or a provider or auth) the blob was not sealed for is
+ * never resealed (`source_reach_changed`): the connection keeps what it reached, and the owner
+ * is told, once, that a reconnect adds it (`connection_reach_changed`). A deploy whose records
+ * moved makes each such connection's read due at the object's start (`recordsMoved`). Reads
+ * that keep failing past `modelsFailingS` are told once (`connection_models_failing`), and a
+ * read that answers lets that go: a connection that cannot be brought forward keeps records
+ * a run may refuse (`modelApi`), so its owner learns why. Once read,
  * they are a connection's models (`#modelsOf`), for every reader: what `auto` ranks and scores
  * (`usable`; `auto.ts` `ranked`), what a run's named model must be, what the egress door
  * reserves by (`egressOf`) and what the owner sees (`list`); until then, the ones its setup
@@ -97,17 +111,19 @@ import { randomBytes } from "node:crypto";
 
 
 import {
-  type CreditRead, egressScope, type EgressScope, type ListingRead, SERVICE_PROVIDER,
+  addedOrigins, type CreditRead, egressScope, type EgressScope, type ListingRead, sameSealing,
+  SERVICE_PROVIDER, type Source,
 } from "../../contract/src/egress-scope";
 import { base64url, KID, parseBlob } from "../../contract/src/envelope";
 import { fields } from "../../contract/src/doors";
 import { type ShapeName, taken } from "../../contract/src/handed";
 import { checkedRecord, MODEL_ID, type ModelRecord } from "../../contract/src/model-record";
 import { bundledSources } from "../../sources/src/catalog";
+import { sealedValues } from "../../sources/src/check";
 import type { SourceRecord } from "../../sources/src/schema";
 
 import type {
-  GatewayService, KeyCredit, ModelListing, Refreshed, SealedModels,
+  GatewayService, KeyCredit, ModelListing, Refreshed, Resealed, SealedModels,
 } from "../../contract/src/gateway";
 import type {
   ConnectionCommitRequest, ConnectionPrepareRequest, ConnectionRequest, FlowFinishRequest,
@@ -169,6 +185,11 @@ interface ConnectionLimits {
   readonly modelsRecheckS: number;
   /** How long a failed read of a connection's models waits before it is read again. */
   readonly modelsRetryS: number;
+  /**
+   * How long a connection's models reads fail before its owner is told: a provider's outage
+   * passes within it, and a key that stopped working, or a record it cannot follow, does not.
+   */
+  readonly modelsFailingS: number;
   /** How long the lane waits on one read of a source (`LaneRead`): the rest of its hung timeout. */
   readonly readMs: number;
   /** Reads of each kind one lane pass takes. */
@@ -198,6 +219,7 @@ export const CONNECTION_LIMITS: ConnectionLimits = Object.freeze({
   creditRecheckS: 3600,
   modelsRecheckS: 86_400,
   modelsRetryS: 3600,
+  modelsFailingS: 6 * 3600,
   readMs: LANE_CALL_MS,
   readsPerPass: 8,
 });
@@ -276,19 +298,6 @@ interface LaneRead<R, A> {
   call(credential: Credential, read: R): Promise<unknown>;
   answer(value: unknown): A | null;
   kept(id: string, outcome: A | "failed", now: number): void;
-}
-
-/**
- * A read's answer, or null where the blob reaches no such read (`endpoint_refused`): one
- * sealed before its record named the read, which has nothing to read on it.
- */
-function reached<T>(reading: Promise<T>): Promise<T | null> {
-  return reading.catch((error: unknown) => {
-    if (refusalOf(error)?.code === "endpoint_refused") {
-      return null;
-    }
-    throw error;
-  });
 }
 
 /** How a provider revoke ended: confirmed, impossible (no endpoint), or not confirmed. */
@@ -416,8 +425,13 @@ function scoresOf(served: Served): ReadonlyMap<string, number> {
 /** What one read of a connection's models found: its blob's records, and its vendor's listing. */
 interface ModelsRead {
   readonly sealed: SealedModels;
-  /** Null where its record names no listing, or its blob reaches no such read. */
+  /** Null where its record names no listing. */
   readonly listing: ModelListing | null;
+}
+
+/** A read the gateway refused: its record's sealed values reach further than its blob. */
+interface ReachChanged {
+  readonly reach: Source;
 }
 
 /**
@@ -444,10 +458,49 @@ function servedBy({ sealed, listing }: ModelsRead): Served | "unmatched" | "fail
   return unmatched ? "unmatched" : "failed";
 }
 
-/** The gateway's `models` answer, its models held to the commit's rule (`checkedModels`). */
+/**
+ * What the owner is told of connection `row` (`of`, its subject) whose source record now reaches
+ * further (`reach`) than its blob was sealed for: the sites a reconnect adds.
+ */
+function reachChanged(of: string, row: Row, reach: Source): string {
+  const sealed = row.egress === null ? [] : egressScope(JSON.parse(row.egress)).endpoints;
+  const added = addedOrigins(sealed, reach.endpoints);
+  const where = added.length === 0 ? "in a way" : `at ${added.join(", ")}, a site`;
+  return `${of} TinyAssets now reaches this source ${where} it was not connected for, so it ` +
+    "keeps the models and calls it had; reconnect it to add what is new";
+}
+
+/**
+ * The states of a connection its models read tells its owner of (`Notices.state`), each by the
+ * subject `stateOf` names: told while they hold, let go by the read that finds them gone, and
+ * by its revoke, after which none can hold.
+ */
+const CONNECTION_STATES = Object.freeze([
+  "connection_reach_changed", "connection_listing_unmatched", "connection_models_limit",
+  "connection_models_failing"]);
+
+/** The subject of a connection's state notices (`CONNECTION_STATES`): its name and id. */
+function stateOf(row: Row): string {
+  return `${row.display_name} (${row.id}):`;
+}
+
+/**
+ * The gateway's `models` answer, its models held to the commit's rule (`checkedModels`); a blob
+ * brought forward comes with its scope, a model source's held to the commit's rule (`scopeJson`).
+ */
 function sealedAnswer(value: unknown): SealedModels | null {
+  if (!object(value)) {
+    return null;
+  }
+  const { egress, resealed } = value;
   try {
-    return { models: checkedModels(object(value) ? value["models"] : undefined) };
+    const models = checkedModels(value["models"]);
+    if (egress === undefined && resealed === undefined) {
+      return { models };
+    }
+    const scope = egressScope(JSON.parse(scopeJson(egress)));
+    return resealed === undefined || "kind" in scope ? null
+      : { models, egress: scope, resealed: resealed as Resealed };
   } catch {
     return null;
   }
@@ -483,8 +536,16 @@ export class Connections {
     name: "credit", table: "connection_credit", retryS: CONNECTION_LIMITS.creditRecheckS,
     of: (record) => record?.credit === undefined ? undefined
       : { url: record.credit.url, none_when: record.credit.none_when },
-    call: (credential, read) => reached(this.#gateway.credit(
-      this.#owner(), credential.connection, credential.version, credential.blob, read)),
+    // Null where its blob reaches no such read (`endpoint_refused`): one not brought forward
+    // to its record (its models read failing, or its record reaching further).
+    call: (credential, read) => this.#gateway.credit(
+      this.#owner(), credential.connection, credential.version, credential.blob, read)
+      .catch((error: unknown) => {
+        if (refusalOf(error)?.code === "endpoint_refused") {
+          return null;
+        }
+        throw error;
+      }),
     answer: (value) => value === null ? "none"
       : object(value) && typeof value["pays"] === "boolean" ? { pays: value["pays"] } : null,
     kept: (id, outcome, now) => this.#credited(id, outcome, now),
@@ -493,27 +554,43 @@ export class Connections {
    * The models its blob reaches by the gateway's catalog now (`models`), and of them the ones
    * its vendor serves it, with their scores (`listing`), for a gateway source's connection.
    */
-  readonly #models: LaneRead<{ readonly listing: ListingRead | null }, ModelsRead> = {
+  readonly #models: LaneRead<{ readonly listing: ListingRead | null; readonly sealed: Source },
+                             ModelsRead | ReachChanged> = {
     name: "models", table: "connection_model_reads", retryS: CONNECTION_LIMITS.modelsRetryS,
     of: (record) => {
       if (record?.upstream === undefined) {
         return undefined;
       }
+      const sealed = sealedValues(record);
       if (record.listing === undefined) {
-        return { listing: null };
+        return { listing: null, sealed };
       }
       const { url, rows, id, score } = record.listing;
-      return { listing: { url, rows, id, ...score === undefined ? {} : { score } } };
+      return { listing: { url, rows, id, ...score === undefined ? {} : { score } }, sealed };
     },
     call: async (credential, read) => {
       const { connection, version, blob } = credential;
-      const sealed = await this.#gateway.models(this.#owner(), connection, version, blob);
-      // With no listing to read on its blob, its models are every one it reaches.
-      const listing = read.listing === null ? null : await reached(this.#gateway.listing(
-        this.#owner(), connection, version, blob, read.listing));
+      let sealed: SealedModels;
+      try {
+        sealed = await this.#gateway.models(this.#owner(), connection, version, blob,
+                                            read.sealed);
+      } catch (error) {
+        if (refusalOf(error)?.code === "source_reach_changed") {
+          return { reach: read.sealed };
+        }
+        throw error;
+      }
+      // Its listing read with the blob it keeps, which is its record's: a record's listing is
+      // a read its endpoints allow (`sources/src/check.ts`). With none, every model it reaches.
+      const listed = sealed.resealed ?? { version, blob };
+      const listing = read.listing === null ? null : await this.#gateway.listing(
+        this.#owner(), connection, listed.version, listed.blob, read.listing);
       return { sealed, listing };
     },
     answer: (value) => {
+      if (object(value) && "reach" in value) {
+        return value as unknown as ReachChanged;
+      }
       const { sealed, listing } = value as { sealed: unknown; listing: unknown };
       const models = sealedAnswer(sealed);
       const listed = listing === null ? null : listingAnswer(listing);
@@ -565,6 +642,19 @@ export class Connections {
 
   #view(row: Row): ConnectionView {
     return view(row, this.#modelsOf(row));
+  }
+
+  /**
+   * A row's models a run may be given and a call reserved for (`usable`, `egressOf`), the one
+   * rule both read, so `auto` never ranks a model a run would refuse: every one but a
+   * built-in source's record that names no API. That is one committed before models named
+   * their API, kept where the read that brings it forward fails; on the scope's one API it
+   * would go to the wrong base (stage run 47862672335's `/api/v1/v1/messages`). A declared
+   * list's names none, and is its one API's (`modelApi`). The owner still sees it (`list`).
+   */
+  #runnable(row: Row): Served {
+    const declared = bundledSources().get(row.source) === undefined;
+    return this.#modelsOf(row).filter(([model]) => declared || model.api !== undefined);
   }
 
   /**
@@ -773,6 +863,9 @@ export class Connections {
         this.#sql.exec("DELETE FROM connection_secrets WHERE connection_id = ?", id);
       }
       this.#dropReads(id);
+      for (const type of CONNECTION_STATES) {
+        this.#notices.state(type, stateOf(row), null, now);
+      }
       this.#sql.exec("UPDATE connection_flows SET status = 'cancelled', verifier = NULL " +
                        "WHERE connection_id = ? AND status = 'open'", id);
       this.#pruneRevoked();
@@ -858,7 +951,7 @@ export class Connections {
     const usable = Object.freeze(this.#sql.exec<Row>(
       `${ROWS} WHERE c.status = 'active' ORDER BY c.created_at, c.id`).toArray()
       .map((row) => {
-        const served = this.#modelsOf(row);
+        const served = this.#runnable(row);
         return Object.freeze({
           connection: row.id, source: row.source, provider: row.provider,
           display_name: row.display_name, created_at: row.created_at,
@@ -913,7 +1006,7 @@ export class Connections {
       return null;
     }
     return { scope: egressScope(JSON.parse(row.egress)), source: row.source,
-             provider: row.provider, models: this.#modelsOf(row).map(([model]) => model) };
+             provider: row.provider, models: this.#runnable(row).map(([model]) => model) };
   }
 
   /** The active connections the sandbox may reach, oldest first, each with its scope. */
@@ -1183,7 +1276,8 @@ export class Connections {
    * its outcome kept in its row: revoked, the blob deleted; not revocable (the source has
    * no revocation endpoint), the blob deleted, with a notice; failed, backed off, and after
    * `revokeTries` the blob deleted anyway, with a notice. Then each due read of a source,
-   * credit and then models (`#reads`).
+   * models and then credit (`#reads`), so a blob a models read brought forward is the one its
+   * credit is read with.
    */
   async run(_now: number, until: number): Promise<void> {
     await this.#write(() => this.#sweep(clock()));
@@ -1210,8 +1304,8 @@ export class Connections {
       }
       await this.#write(() => this.#revokeOutcome(id, owed.version, outcome, clock()));
     }
-    await this.#reads(this.#credit, until);
     await this.#reads(this.#models, until);
+    await this.#reads(this.#credit, until);
   }
 
   /**
@@ -1320,19 +1414,34 @@ export class Connections {
 
   /**
    * In a unit: a models read's outcome: its blob's records its listing lists (every one where
-   * its record names none, or its blob reaches no such read), each with its score, kept and
-   * read again after `modelsRecheckS`; a failure, a read that leaves no model (a vendor's
-   * renamed ids would otherwise drop every one), or one past `maxModelsKept`, its models kept
-   * as they were, read again after `modelsRetryS`. The owner is told when its vendor lists
+   * its record names none), each with its score, kept and read again after `modelsRecheckS`;
+   * a failure, a read that leaves no model (a vendor's renamed ids would otherwise drop every
+   * one), or one past `maxModelsKept`, its models kept as they were, read again after
+   * `modelsRetryS`. The owner is told when its vendor lists
    * none of them, since a key that lost every one reads the same, and when a read is past
    * `maxModelsKept`, since only the owner can make room: each a state of the connection read
    * at each read, told when it changes (`Notices.state`), and let go by a read that lists
-   * them, or fits. A failed read says neither.
+   * them, or fits. A failed read says neither. A blob the read brought forward is kept with its
+   * scope and records, and its credit read due now; a record that reaches further keeps all
+   * three as they were, read again after `modelsRetryS`, and the owner is told so in the same
+   * way until a read is let through. Reads that have failed for `modelsFailingS` (since
+   * `failed_since`) are told the same way, and let go by a read that answers.
    */
-  #modelsRead(id: string, outcome: ModelsRead | "failed", now: number): void {
+  #modelsRead(id: string, outcome: ModelsRead | ReachChanged | "failed", now: number): void {
     const row = this.#row(id)!;
+    const of = stateOf(row);
+    if (outcome !== "failed") {
+      this.#notices.state("connection_reach_changed", of,
+                          "reach" in outcome ? reachChanged(of, row, outcome.reach) : null, now);
+    }
+    if (outcome !== "failed" && "reach" in outcome) {
+      this.#failing(id, of, false, now);
+      this.#sql.exec("UPDATE connection_model_reads SET due = ? WHERE connection = ?",
+                     now + CONNECTION_LIMITS.modelsRetryS, id);
+      return;
+    }
     const served = outcome === "failed" ? outcome : servedBy(outcome);
-    const of = `${row.display_name} (${id}):`;
+    this.#failing(id, of, served === "failed", now);
     if (served !== "failed") {
       this.#notices.state("connection_listing_unmatched", of, served !== "unmatched" ? null
         : `${of} its vendor lists it none of its models, so they are kept as they were and ` +
@@ -1349,14 +1458,72 @@ export class Connections {
           `(${CONNECTION_LIMITS.maxModelsKept} in all), so it keeps the ones it had and is ` +
           "read again hourly; disconnect a source you no longer use to make room", now);
     }
-    if (typeof served === "string" || !fits) {
+    // A blob brought forward is kept with its scope and these records, or none of them is:
+    // one that lost its compare-and-swap to a refresh is read again later.
+    const { egress, resealed } = outcome === "failed" ? {} : outcome.sealed;
+    if (typeof served === "string" || !fits || (resealed !== undefined && !this.#keepResealed(
+      id, row.version, resealed, now * 1000, (held) => held.status === "active"))) {
       this.#sql.exec("UPDATE connection_model_reads SET due = ? WHERE connection = ?",
                      now + CONNECTION_LIMITS.modelsRetryS, id);
       return;
     }
+    if (egress !== undefined) {
+      this.#sql.exec("UPDATE connections SET egress = ? WHERE id = ?", scopeJson(egress), id);
+      this.#sql.exec("UPDATE connection_credit SET due = ? WHERE connection = ?", now, id);
+    }
     this.#keep(id, served);
     this.#sql.exec("UPDATE connection_model_reads SET due = ? WHERE connection = ?",
                    now + CONNECTION_LIMITS.modelsRecheckS, id);
+  }
+
+  /**
+   * In a unit: a models read that `failed` keeps since when its reads have (`failed_since`),
+   * and the owner is told once they have failed for `modelsFailingS`; a read that answers
+   * clears both.
+   */
+  #failing(id: string, of: string, failed: boolean, now: number): void {
+    this.#sql.exec("UPDATE connection_model_reads SET failed_since = CASE WHEN ? THEN " +
+                     "coalesce(failed_since, ?) END WHERE connection = ?", failed ? 1 : 0, now, id);
+    const since = this.#sql.exec<{ since: number | null }>(
+      "SELECT failed_since AS since FROM connection_model_reads WHERE connection = ?", id)
+      .toArray()[0]?.since ?? null;
+    const told = since !== null && now - since >= CONNECTION_LIMITS.modelsFailingS;
+    this.#notices.state("connection_models_failing", of, !told ? null
+      : `${of} its models could not be read for ${CONNECTION_LIMITS.modelsFailingS / 3600} ` +
+        "hours, so it keeps the ones it had and is read again hourly; if its key was revoked " +
+        "or expired at the provider, reconnect it", now);
+  }
+
+  /**
+   * In a unit at the object's start, where a deploy may have moved the source records: each
+   * active model connection whose stored scope is not its record's sealed values
+   * (`sealedValues`), and whose last read answered and kept them (read again only after
+   * `modelsRecheckS`), has its models read due now, so its blob is brought forward at the
+   * lane's next pass, not a day later. A connection whose read failed or reached further is
+   * read again within `modelsRetryS` already, so an object that starts again with the same
+   * records, as it does after each idle eviction, makes no read due.
+   */
+  recordsMoved(now: number): void {
+    const rows = this.#sql.exec<Row & { due: number | null }>(
+      "SELECT connections.*, reads.due AS due FROM connections LEFT JOIN " +
+        "connection_model_reads AS reads ON reads.connection = connections.id WHERE status = " +
+        "'active' AND egress IS NOT NULL").toArray();
+    for (const row of rows) {
+      if (row.due !== null && row.due <= now + CONNECTION_LIMITS.modelsRetryS) {
+        continue;
+      }
+      const record = bundledSources().get(row.source);
+      const scope = egressScope(JSON.parse(row.egress!));
+      if (record?.upstream === undefined || "kind" in scope) {
+        continue;
+      }
+      const { upstream, endpoints } = sealedValues(record);
+      if (sameSealing(scope, { apis: upstream.apis, endpoints })) {
+        continue;
+      }
+      this.#sql.exec("INSERT INTO connection_model_reads (connection, due) VALUES (?, ?) " +
+                       "ON CONFLICT (connection) DO UPDATE SET due = excluded.due", row.id, now);
+    }
   }
 
   /**

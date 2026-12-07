@@ -27,11 +27,30 @@ The gateway SHALL seal each credential with AES-256-GCM under a key for that own
 - **THEN** the blob comes back resealed under `k2` at the next version, which opens only at that version, so no blob of either kind is left under `k1`
 
 ### Requirement: A credential reaches only the endpoints sealed with it
-The sealed plaintext SHALL carry the secret together with its source data: the pi-ai provider and API, the base URL, how the secret is sent, and the endpoints (an HTTPS origin, its paths and its methods) it may reach. The gateway SHALL send a secret only to a sealed endpoint, refuse a path holding an encoded separator or dot, never follow a redirect with it, and never send it to a URL a request names.
+The sealed plaintext SHALL carry the secret together with its source data: the pi-ai provider and
+API, the base URL, how the secret is sent, and the endpoints (an HTTPS origin, its paths and its
+methods) it may reach. The gateway SHALL send a secret only to a sealed endpoint, refuse a path
+holding an encoded separator or dot, never follow a redirect with it, and never send it to a URL a
+request names. A connection's blob SHALL be resealed with its source record's values (`models`,
+handed them) only when they are one of the platform's source records' sealed values
+(`invalid_source` otherwise) and keep its provider, its auth and every origin among the ones it was
+sealed for, after its key passes the record's setup check: the paths, methods and bases at a sealed
+origin follow the platform's reviewed records, never the caller's word, and a new origin is never
+sealed but by a reconnect (`source_reach_changed`).
 
 #### Scenario: Endpoints sealed for one provider used at another
 - **WHEN** a request using a credential sealed for one provider's origin names another host, a path or a method not sealed, or a path that resolves onto another host
 - **THEN** it is refused as `endpoint_refused` and nothing is sent
+
+#### Scenario: A record that moved past a sealed origin
+- **WHEN** `models` is handed a source record naming an origin, provider or auth the blob was not
+  sealed with
+- **THEN** it is refused as `source_reach_changed`, nothing is resealed and nothing is sent
+
+#### Scenario: Values no platform record seals
+- **WHEN** `models` is handed values at the blob's own origin that are no platform source record's
+  sealed values (every path and method there, say)
+- **THEN** it is refused as `invalid_source`, nothing is resealed and nothing is sent
 
 #### Scenario: An upstream redirects
 - **WHEN** a sealed endpoint, a token endpoint or a revocation endpoint answers with a redirect to another host
