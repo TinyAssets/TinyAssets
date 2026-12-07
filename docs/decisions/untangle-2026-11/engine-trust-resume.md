@@ -7,8 +7,8 @@ after `runner-trust.md` (#5941), and that PR's review notes (review 6221485303).
 
 - E2B re-signs only HTTPS to hosts with transform rules
   (https://docs.e2b.dev/network/internet-access, read 2026-12-07): ours is the egress door,
-  so a CLI meets E2B's CA on its MCP door, its connectors and, on a key, its model calls. A vendor-login run's model calls go to the
-  vendor directly and are never re-signed.
+  so a CLI meets E2B's CA on its MCP door, its connectors and, on a key, its model calls. A
+  vendor-login run's model calls go to the vendor directly and are never re-signed.
 - The CA is made per node; a resume on another node, or that node's proxy restarting, changes
   it, and E2B rewrites the bundle at each start and resume, leaving it untouched when it has
   not changed. Its rule for long-running processes: reload the CA after a resume.
@@ -30,6 +30,12 @@ after `runner-trust.md` (#5941), and that PR's review notes (review 6221485303).
   process, which reads the new bundle (`ta.resumed`). Runner-only: no protocol, contract or
   state-format change, and the same for every engine, so the research's unverified engine
   rows do not matter to it.
+- A CLI whose last event at `renewed` is its answer (a result or usage report, `answered`, as
+  `quiet` reads it) may only be exiting, its task done (review 6222473439): it is left to
+  exit, and stopped at its next event of another kind, the next step it goes on to. Each
+  engine's answer matchers also meet answers mid-task (codex's message, gemini's streamed
+  text, pi's each message), and the renewal waits for such quiet moments, so "its answer
+  is in" alone would leave those CLIs on the old trust; their next step is what says so.
 - A run it stopped that cannot resume (a hooked run's CLI never starts again; nor one resumed
   once already, or with no session) ends with a fixed text, `trust_moved: ...`
   (`runner.ts` `TRUST_MOVED`), as its `ta.runner_error` event, the run settling `failed`
@@ -53,7 +59,9 @@ after `runner-trust.md` (#5941), and that PR's review notes (review 6221485303).
 - Box tests ("the egress proxy's CA across a resume"): a long-lived Claude Code CLI posts to
   the run's MCP door after the renewal (`FakeCli.late`). Across another node's CA it is
   stopped and resumed, and its post is taken; hooked, the run ends by `trust_moved` and the
-  CLI never starts again; across the same bundle it is left alone. The run's job's posts
+  CLI never starts again; across the same bundle it is left alone. A CLI whose result is in
+  exits on its own, its run completing, never resumed; one that goes on past its answer is
+  stopped at its next step and resumed (`FakeCli.lateLines`). The run's job's posts
   reload across a CA of another name and across one of the same name.
 
 ## Problems, under the fix that removes each
@@ -88,6 +96,10 @@ after `runner-trust.md` (#5941), and that PR's review notes (review 6221485303).
   compare at; the runner's own sends reload on a verify failure, a CLI does not. E2B's
   `envd` writes the bundle only at a start or resume, so no process can trust that CA until
   the next resume anyway: E2B's to fix (Owed, below).
+- The stop cuts wider than a model call: a tool the CLI was running (a shell command, a
+  connector call) is killed partway, and its resumed session does not know whether that
+  step's side effect happened. Kept: the trade for a CLI that would otherwise lose its doors
+  for the rest of the run (review 6222473439).
 - `harness.ts` `startDoc`'s default `config.inherit` (`PATH`, `LANG`) is a minimal fixture,
   never claimed as the lease's; tests that need the lease's environment use `config()`.
 

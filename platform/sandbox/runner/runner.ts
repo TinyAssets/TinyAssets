@@ -1168,14 +1168,21 @@ async function carryDropCommand(): Promise<number> {
 // -- launch, cancel, state, renewal ---------------------------------------------------
 
 /**
+ * Whether an event of this kind is a model call's answer read: a result or a usage report.
+ * A CLI whose last event is one may be done, or may go on to its next step.
+ */
+function answered(kind: string | null): boolean {
+  return kind === "result" || kind === "usage";
+}
+
+/**
  * Whether a run's CLI is between turns, as its events show: none running (its runner is
- * syncing, or between a renewal's resume and its CLI's), or its last event a tool call, a
- * result or a usage report (its model call answered). A CLI that is never quiet is renewed
- * at the ceiling's edge regardless.
+ * syncing, or between a renewal's resume and its CLI's), or its last event a tool call or a
+ * model call's answer (`answered`). A CLI that is never quiet is renewed at the ceiling's
+ * edge regardless.
  */
 function quiet(state: RunState): boolean {
-  return !alive(state.cli_pid) || state.last_kind === "tool_call"
-    || state.last_kind === "result" || state.last_kind === "usage";
+  return !alive(state.cli_pid) || state.last_kind === "tool_call" || answered(state.last_kind);
 }
 
 function answer(value: StateAnswer | QuietAnswer | CarryAnswer): number {
@@ -1593,6 +1600,13 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
   let trusted: string | null = null;
   /** Whether the job stopped the CLI at that renewal, its bundle changed (`TRUST_MOVED`). */
   let moved = false;
+  /** Whether its bundle changed at that renewal, the CLI's answer in: stopped if it goes on. */
+  let stale = false;
+  const move = () => {
+    moved = true;
+    stale = false;
+    work.cli!.stop();
+  };
   // The channel first, so a renewal told early is heard.
   work.listen(VERB.renewing.length + 1, async (verb) => {
     if (verb === VERB.renewing) {
@@ -1611,11 +1625,16 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
       save();
       // A resume on another node rewrote the bundle with that node's proxy CA, which the live
       // CLI, having read the bundle at its start, would never trust: stopped, it is cut by
-      // the renewal, as one whose model call the pause cut (the attempt loop's rule).
+      // the renewal (the attempt loop's rule). One whose last event is its answer may only
+      // be exiting, its task done: it is left to, and stopped at its next event of any
+      // other kind, the next step it goes on to (the line reader).
       const now = trustDigest();
       if (renewed && now !== null && now !== trusted) {
-        moved = true;
-        work.cli!.stop();
+        if (answered(state.last_kind)) {
+          stale = true;
+        } else {
+          move();
+        }
       }
     }
   });
@@ -1713,6 +1732,7 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
         for (let attempt = 0; ; attempt += 1) {
           renewed = false;
           moved = false;
+          stale = false;
           if (work.stopped) {
             exitCode = KILLED_BY_TERM;
             break;
@@ -1749,6 +1769,9 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
             state.last_kind = read.kind;
             state.seq = outbox.seq;
             save();
+            if (stale && !answered(read.kind)) {
+              move();
+            }
           });
           exitCode = await cliRun.exit;
           if (exitCode !== 0 && stderr !== "") {

@@ -2962,6 +2962,48 @@ describe("the egress proxy's CA across a resume", () => {
     expect(mcp()).toHaveLength(1);
   });
 
+  /** A run of `engine` whose CLI prints `lines`, is held, then prints `then` and exits. */
+  async function heldRun(engine: string, lines: unknown[], then: unknown[], release: string):
+      Promise<StartDoc> {
+    box.cli(engine, { lines, holdUntil: release, lateLines: then });
+    const start = startDoc(doors, engine, { config: config(engine) });
+    box.start(start);
+    expect(box.runner("launch", start.run).code).toBe(0);
+    const last = JSON.stringify(lines.at(-1));
+    await waitFor(() => doors.frames().some((event) => JSON.stringify(event) === last));
+    return start;
+  }
+
+  it("leaves a CLI whose result is in to exit across another node's CA: its run completes, " +
+     "never resumed", async () => {
+    await behindProxy();
+    const release = "/release-done";
+    const start = await heldRun("claude-code", SHAPES["claude-code"]!.lines, [], release);
+    await resumed();
+    await waitFor(() => types().includes("ta.renewed"));
+    box.write(release, "");
+    expect((await doors.ended_(25_000, start.run)).body["end"]).toEqual({ exit_code: 0 });
+    expect(types()).not.toContain("ta.resumed");
+    expect(types()).not.toContain("ta.runner_error");
+    expect(box.ran("claude-code")).toHaveLength(1);
+  });
+
+  it("stops a CLI that goes on past its answer across another node's CA, at its next step, " +
+     "and resumes it", async () => {
+    // Codex's message mid-turn reads as its answer; the command it then runs is its next step.
+    await behindProxy();
+    const release = "/release-next";
+    const [init, step, message] = SHAPES["codex"]!.lines;
+    const start = await heldRun("codex", [init, message], [step], release);
+    await resumed();
+    await waitFor(() => types().includes("ta.renewed"));
+    expect(types()).not.toContain("ta.resumed");
+    box.write(release, "");
+    expect((await doors.ended_(25_000, start.run)).body["end"]).toEqual({ exit_code: 0 });
+    expect(types()).toContain("ta.resumed");
+    expect(box.ran("codex")).toHaveLength(2);
+  });
+
   it("is trusted by a sync agent held across it: its calls go on, and its run ends",
      async () => {
     // The sync-out's commit held open (its run quiet, as a sync is) as the sandbox renews;

@@ -460,6 +460,8 @@ export interface FakeCli {
    * `requests`: a call late in a long run, by the trust it started with.
    */
   readonly late?: readonly FakeRequest[];
+  /** Lines it prints once its hold is over, before `late`: a step it goes on to. */
+  readonly lateLines?: readonly unknown[];
   /**
    * A file (`~/...`, one a resume of its session reads, the record's `resume_paths`) its
    * prompts are kept in, as a CLI keeps its conversation: `{history}` in a request is what it
@@ -598,14 +600,19 @@ const done = () => {
   if (plan.heir) {
     spawn("/bin/sh", ["-c", "exec sleep 600"], { stdio: ["ignore", "inherit", "ignore"] }).unref();
   }
-  for (const line of plan.lines) {
-    process.stdout.write((typeof line === "string" ? line : JSON.stringify(line)) + "\n");
-  }
+  const print = (lines) => {
+    for (const line of lines || []) {
+      process.stdout.write((typeof line === "string" ? line : JSON.stringify(line)) + "\n");
+    }
+  };
+  print(plan.lines);
   if (plan.stderr) {
     process.stderr.write(plan.stderr + "\n");
   }
-  const exit = () => setTimeout(() => send(plan.late).then(() => process.exit(plan.exit || 0)),
-                                plan.sleepMs || 0);
+  const exit = () => setTimeout(() => {
+    print(plan.lateLines);
+    send(plan.late).then(() => process.exit(plan.exit || 0));
+  }, plan.sleepMs || 0);
   if (plan.holdUntil) {
     const poll = () => fs.existsSync(plan.holdUntil) ? exit() : setTimeout(poll, 20);
     poll();
