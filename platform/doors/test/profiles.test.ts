@@ -329,7 +329,7 @@ describe("a key's tool profiles", () => {
   it("holds a key to its grant's profile", async () => {
     const o = await signedIn();
     const minted = await appPost("keys", o.app.access_token, o.app.session, {
-      name: "laptop", scopes: [{ agent: "main", capability: "read_graph" }] });
+      name: "laptop", scopes: [{ agent: "main", capability: "read_collections" }] });
     const { key, key_id } = await minted.json<{ key: string; key_id: string }>();
     const api = (tool: string, body: unknown) => call(new Request(url(`/api/tools/${tool}`), {
       method: "POST", body: JSON.stringify(body),
@@ -358,7 +358,7 @@ describe("a key's tool profiles", () => {
     const o = await signedIn();
     await o.policy(true);
     const minted = await appPost("keys", o.app.access_token, o.app.session, {
-      name: "laptop", scopes: [{ agent: "main", capability: "read_graph" }] });
+      name: "laptop", scopes: [{ agent: "main", capability: "read_collections" }] });
     const { key } = await minted.json<{ key: string }>();
     const ran = (signal: AbortSignal) => call(new Request(url("/api/tools/code"), {
       method: "POST", body: JSON.stringify({ script: FIFTY_CALLS }), signal,

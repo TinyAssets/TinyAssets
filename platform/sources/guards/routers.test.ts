@@ -28,7 +28,7 @@ const zero = ({ cost }: ModelRecord) =>
 
 describe("a source's routers", () => {
   it("are models its catalog lists at zero, each routing to models it lists", () => {
-    expect(routing.map((record) => record.id)).toEqual(["openrouter_user_models_v1"]);
+    expect(routing.map((record) => record.id)).toEqual(["openrouter"]);
     for (const record of routing) {
       const models = record.upstream!.apis.flatMap((row) =>
         listed(record.upstream!.provider, row.api));
@@ -48,7 +48,7 @@ describe("a source's routers", () => {
 
   it("price a router's call by what it may route to, a free model and a priced one by " +
      "itself, and no other model the vendor lists at zero", () => {
-    const record = routing.find((entry) => entry.id === "openrouter_user_models_v1")!;
+    const record = routing.find((entry) => entry.id === "openrouter")!;
     const models = listed("openrouter", "openai-completions");
     const of = (id: string) => models.find((model) => model.id === id)!;
     const by = (id: string, among = models) => pricedBy(record, among, of(id));
@@ -73,7 +73,7 @@ describe("a source's routers", () => {
 
   it("are checked whole: model patterns, where each routes, and the vendor's page", () => {
     const openrouter = bundledRecords().find((record) =>
-      (record as { id: string }).id === "openrouter_user_models_v1") as Record<string, unknown>;
+      (record as { id: string }).id === "openrouter") as Record<string, unknown>;
     const router = { models: ["x/auto"], to: ["*"], cite: "https://openrouter.ai/docs" };
     const at = (routers: unknown) => sourceRecord({ ...openrouter, routers });
     expect(at([router]).routers).toEqual([router]);

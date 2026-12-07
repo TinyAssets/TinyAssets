@@ -160,7 +160,7 @@ host's quota: one prompt, one new question.
 
 Read-only is the default. Write intents (live until the cutover: `write_graph`,
 `write_page`, `run_graph`; from it: `file_write`, `room_post`, `agent_register`,
-`run_graph`) need authorization in
+`run_start`) need authorization in
 `output/mcp_test_plan.md` or a `LEAD DIRECTION`, still phrased as a user would.
 
 Stop only for `LEAD STOP`, no route that keeps the live tab visible, an unavailable

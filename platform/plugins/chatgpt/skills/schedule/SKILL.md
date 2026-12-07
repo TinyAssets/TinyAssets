@@ -8,7 +8,7 @@ metadata:
 # Schedules
 
 ## Make one
-Call `run_graph` with `agent` (yourself, unless asked for another of your owner's agents),
+Call `run_start` with `agent` (yourself, unless asked for another of your owner's agents),
 `input`, and either `at` (seconds since the epoch) or `cron` (minute hour day-of-month month
 day-of-week). It answers the schedule with its `schedule_id`.
 - **Cron is UTC.** Convert from the time zone in `/workspace/USER.md`, and tell your owner
@@ -46,6 +46,6 @@ the result with `run_status`.
 A scheduled run needs a place and a plan that may run unattended. If its run waits for one
 (`place_waiting`, or `key_offered` when a key they connected could run it), your owner's
 notices say what it waits for: tell them which plan to connect, or that they can let a key
-run it when no plan can. If `run_graph` is
+run it when no plan can. If `run_start` is
 refused for your grant, tell your owner the exact schedule to make for you, and confirm it
 once it exists.

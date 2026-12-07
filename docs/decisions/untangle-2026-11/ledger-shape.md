@@ -78,21 +78,17 @@ name, the salts and limits), follows it.
 
 ## Owed
 
+The two lines that wait on B's deploy moved to `old-names.md`.
+
 - [ ] live: once the stage serves no doors version before this PR, drop the `dropped`
   `command_center_id` and `recipe_id` from `registerPropose`, make `registerAgent`'s args the
   owner's one list (`card_id`, `digest`), and drop `wakeSubscribe`'s and `wakeEvents`' taking
   of the old doors' center (`handed.ts`'s contract step) and the doors' `events/subscribe`
   and `events/unsubscribe` taking of a cached one (`doors/src/events.ts` `argumentsOf`).
-- [ ] live: after A and B deploy, the founder reloads or re-adds the stage's Claude and ChatGPT
-  connectors and checks: `run_start` is listed and `run_graph` gone; a ChatGPT MCP Events
-  subscription renews without `command_center_id`, and its wake has no `cursor`;
-  `agent_register` is filed again; the stage's `agent.json` `.ta-new` is adopted.
-- [ ] Before B deploys: the stage's owner policies read for `turn_*`, `tools.custom`
-  `run_graph` and the OpenRouter source id (B's migration refuses otherwise)
-  (`untangle/old-names`).
-- [ ] The site's cutover PR (`tasks.md` Step 5): `WebSite/site-react/app/developers/page.tsx:14-16`
+- [x] The site's cutover PR (`tasks.md` Step 5): `WebSite/site-react/app/developers/page.tsx:14-16`
   still lists the Python's `read_graph`, `write_graph` and `run_graph` (`untangle/old-names`
-  confirms the site PR line covers it, or adds it there).
+  confirms the site PR line covers it, or adds it there). Covered: the site line reads
+  `profiles.json` and drops the old public-read surface (`old-names.md` §3).
 
 Retro-check (Fact 17): the guard holding the registry's delivery-method CHECK to the wake
 records' list names the lanes the research found it would reach, PL2 (`untangle/place-rule`,

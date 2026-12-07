@@ -112,7 +112,7 @@ describe("the MCP door's file readers", () => {
     const { revision } = (await r.stub.grantList(r.bind(null))).clients
       .find((entry) => entry.client === MUSE.client)!;
     await r.stub.grantSet(r.session(null), { client: MUSE.client, source: "mcp", mode: "scoped",
-      scopes: [{ agent: "main", capability: "read_graph" }],
+      scopes: [{ agent: "main", capability: "read_collections" }],
       expected_revision: revision, name: "Muse" });
     const { card_id, digest } = await r.stub.registerPropose(client, {
       display_name: "Muse", delivery_method: "pull" });
@@ -126,7 +126,7 @@ describe("the MCP door's file readers", () => {
     const granted = (await r.stub.grantList(r.bind(null))).clients
       .find((entry) => entry.client === MUSE.client)!;
     await r.stub.grantSet(r.session(null), { client: MUSE.client, source: "mcp", mode: "scoped",
-      scopes: ["read_graph", "read_files"].map((capability) =>
+      scopes: ["read_collections", "read_files"].map((capability) =>
         ({ agent: "main", capability })),
       expected_revision: granted.revision, name: "Muse" });
     expect((await r.stub.fileSearch(client, { query: "zanzibar" })).results.map((h) => h.id))

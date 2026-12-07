@@ -1026,7 +1026,7 @@ test("every card waiting on the owner is on Home, and its page, where a refusal,
   // No app connects in this harness, so the doors' cards, grants and notices are answered with
   // one app's; each answer goes to the real doors, which hold no such card.
   const client = { client: "c".repeat(64), source: "mcp", mode: "scoped", revision: 1,
-                   scopes: [{ agent: "main", capability: "read_graph" }],
+                   scopes: [{ agent: "main", capability: "read_collections" }],
                    revoked_at: null, vendor: null, vendor_verified: 0, name: "Muse",
                    profile: "custom", agent: "main", agent_live: true, first_seen: 0,
                    last_seen: 0 };
@@ -1088,7 +1088,8 @@ test("every card waiting on the owner is on Home, and its page, where a refusal,
     assert.deepEqual(drawn, { facts: [refused.replace(rlo, "\\u202e")], raw: false,
                               after: true });
     for (const [shown, lines, answers] of [
-      [card, ["asked by Muse", "Gets its mail by: pull", "What its app may do: read_graph as main"],
+      [card, ["asked by Muse", "Gets its mail by: pull",
+              "What its app may do: read_collections as main"],
        [["Apply", "registrations/apply"], ["Decline", "registrations/decline"]]],
       [held, ["asked by main, started by Muse", "Act: workspace.files", "At: fileMkdir",
               "In conversation: conv-1", '"path":"/workspace/held"', "resumes its run"],
@@ -1776,8 +1777,8 @@ test("a leaked token alone changes no agent's definition, and a missing door is 
   const read = await bare("files/read", { path: "/workspace/agents/main/agent.json" });
   assert.equal(read.status, 200);
   const widened = { ...JSON.parse(read.body.text),
-                    scopes: ["read_graph", "write_graph", "read_files", "write_files",
-                             "propose_policy", "converse", "run_graph"] };
+                    scopes: ["read_collections", "write_collections", "read_files", "write_files",
+                             "propose_policy", "converse", "run_agents"] };
   const SESSION = { error: "interactive owner session required" };
   const wrote = await bare("files/write", { path: "/workspace/agents/main/agent.json",
     expected_etag: read.body.entry.etag, text: JSON.stringify(widened) });

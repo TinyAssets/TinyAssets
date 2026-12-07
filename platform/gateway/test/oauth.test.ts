@@ -101,7 +101,7 @@ describe("exchange", () => {
   });
 });
 
-describe("a key exchange (pkce_user_key_v1)", () => {
+describe("a key exchange (pkce_key_exchange)", () => {
   function keySource(endpoint = "https://keys.test/api/v1/auth/keys"): Source {
     return { upstream: OPENAI.upstream, endpoints: OPENAI.endpoints,
              key_exchange: { endpoint } };

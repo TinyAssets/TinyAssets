@@ -939,7 +939,7 @@ function ring(o: CollectionsDoorNeeds, account: Account, collection: string, aft
     return;
   }
   const agents = o.ledger.followers(collection, change === "board", clock())
-    .filter((agent) => o.grants.reads(agent.client, "read_graph"));
+    .filter((agent) => o.grants.reads(agent.client, "read_collections"));
   if (agents.length) {
     o.ledger.changed(change, after, agents.map((agent) => agent.agent_id));
   }

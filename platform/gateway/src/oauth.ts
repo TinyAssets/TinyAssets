@@ -181,7 +181,7 @@ export async function exchange(env: KeyringEnv, bound: Binding, grant: unknown,
 }
 
 /**
- * A `pkce_user_key_v1` source's exchange (OpenRouter's PKCE flow): the code and verifier
+ * A `pkce_key_exchange` source's exchange (OpenRouter's PKCE flow): the code and verifier
  * posted once as JSON to the sealed exchange endpoint, whose `{key}` is sealed as an API
  * key, with no expiry. Never retried: the provider may already have used the code. The
  * redirect URI is the flow's own and is not sent.

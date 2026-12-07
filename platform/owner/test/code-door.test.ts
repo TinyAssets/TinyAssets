@@ -187,7 +187,7 @@ describe("the code door", () => {
     await r.register(MUSE);
     await setPolicy(r, true, ["code", "collection_get", "collection_write"]);
     await profiled(r, MUSE, "custom", "scoped",
-                   [{ agent: "main", capability: "read_graph" }]);
+                   [{ agent: "main", capability: "read_collections" }]);
     const result = await ran(r, r.bind(MUSE), { script: lines(
       "const seen = ['file_usage' in tools, 'code' in tools, 'room_post' in tools];",
       "try { tools.file_usage; } catch (error) { seen.push(error.name); }",

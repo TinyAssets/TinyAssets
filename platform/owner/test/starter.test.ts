@@ -41,7 +41,7 @@ const V2 = starterPackage({ version: SEED + 2, files: [
   file(`${SKILLS}/f/SKILL.md`, "f2", { widens: { version: SEED + 2, why: "it fetches the web" } }),
   file(`${AGENTS}/AGENTS.md`, "agents1"), file(`${AGENTS}/mcp.json`, MCP_DOCS),
   file(`${AGENTS}/hooks.json`, "{\"hooks\": {\"stop\": []}}"),
-  file(`${AGENTS}/agent.json`, agentJson(["read_files", "run_graph"])),
+  file(`${AGENTS}/agent.json`, agentJson(["read_files", "run_agents"])),
 ] });
 const V3 = starterPackage({ ...V2, version: SEED + 3, files: V2.files.map((each) =>
   each.path === `${SKILLS}/a/SKILL.md` ? { ...each, text: "a3" } : each) });
@@ -70,7 +70,7 @@ describe("a new owner", () => {
     // agent.json is the last write: until it lands there is no agent.
     const json = `${AGENTS}/agent.json`;
     expect(Math.max(...Object.values(versions))).toBe(versions[json]);
-    expect(agentFile(pkg.files.at(-1)!.text).scopes).toContain("run_graph");
+    expect(agentFile(pkg.files.at(-1)!.text).scopes).toContain("run_agents");
     // A receipt for each, its content id the files plane's own.
     const { version, carried: carrying, receipts: rows } =
       await r.stub.starterReceipts(r.bind(null));
@@ -162,7 +162,7 @@ describe("a starter update", () => {
     // A widening waits beside its file, applied or not, unedited or new.
     expect(await readText(r, `${AGENTS}/agent.json`)).toBe(agentJson(["read_files"]));
     expect(await readText(r, `${AGENTS}/agent.json${NEWER}`))
-      .toBe(agentJson(["read_files", "run_graph"]));
+      .toBe(agentJson(["read_files", "run_agents"]));
     expect(await readText(r, `${AGENTS}/mcp.json`)).toBe(MCP_NONE);
     expect(await readText(r, `${AGENTS}/mcp.json${NEWER}`)).toBe(MCP_DOCS);
     expect(await readText(r, `${SKILLS}/e/run.sh`)).toBeNull();
@@ -182,7 +182,7 @@ describe("a starter update", () => {
     expect(updated[0]).toContain(`${SKILLS}/b/SKILL.md`);
     const proposed = await notices(r, "starter_proposal");
     expect(proposed).toHaveLength(1);
-    expect(proposed[0]).toContain("agent.json adds the scopes run_graph");
+    expect(proposed[0]).toContain("agent.json adds the scopes run_agents");
     expect(proposed[0]).toContain("mcp.json adds or changes the servers docs");
     expect(proposed[0]).toContain("e/run.sh is a new script");
     expect(proposed[0]).toContain("it fetches the web");
@@ -219,6 +219,6 @@ describe("a starter update", () => {
     expect(kept[path]).toMatchObject({ state: "edited" });
     expect(kept[json]).toMatchObject({ state: "installed", version: SEED + 3,
                                        installed: contentIdOf(text(agentJson(["read_files",
-                                                                              "run_graph"]))) });
+                                                                              "run_agents"]))) });
   });
 });

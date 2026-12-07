@@ -257,7 +257,7 @@ describe("the placement rule", () => {
     expect((await r.read(MUSE)).messages[0]).toMatchObject({ body_bytes: BODY_BYTES_MAX,
                                                              truncated: true });
     // A grant's scopes: as many as their JSON's bytes hold, counted to the byte.
-    const scope = (n: number) => ({ agent: `a${n}`, capability: "read_graph" });
+    const scope = (n: number) => ({ agent: `a${n}`, capability: "read_collections" });
     expect(scopes(Array.from({ length: 1000 }, (_, n) => scope(n)))).toHaveLength(1000);
     const bytesOf = (list: object[]) => new TextEncoder().encode(JSON.stringify(list)).byteLength;
     const exact: { agent: string; capability: string }[] = [];

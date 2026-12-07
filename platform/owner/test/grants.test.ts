@@ -18,10 +18,10 @@ import { NOT_AN_AGENT } from "../../contract/src/refusal";
 
 const CHATGPT: Origin = Object.freeze({ client: "1".repeat(64), family: "2".repeat(64) });
 const CLAUDE: Origin = Object.freeze({ client: "3".repeat(64), family: "4".repeat(64) });
-const READ = Object.freeze({ agent: "main", capability: "read_graph" });
+const READ = Object.freeze({ agent: "main", capability: "read_collections" });
 /** The `n`th of the many clients a test fills a bound with; none of the named ones. */
 const filler = (n: number) => n.toString(16).padStart(64, "0");
-const WRITE = Object.freeze({ ...READ, capability: "write_graph" });
+const WRITE = Object.freeze({ ...READ, capability: "write_collections" });
 
 async function clients(r: Rig) {
   return (await r.stub.grantList(r.bind(null))).clients;
@@ -99,7 +99,7 @@ describe("an outside client's grant", () => {
     expect(await outcome()).toEqual({ read: "ok", ack: "ok", post: "ok" });
   });
 
-  it("lets a scoped client subscribe only with read_graph as its agent", async () => {
+  it("lets a scoped client subscribe only with read_collections as its agent", async () => {
     const r = await rig();
     const agent = await r.register(CHATGPT, "Muse", "mcp_event");
     const subscribe = () => r.stub.wakeSubscribe(
@@ -169,7 +169,7 @@ describe("an outside client's grant", () => {
         "a scoped grant, and only a scoped one, names scopes"],
       [{ mode: "scoped", scopes: [{ ...READ, universe: "alpha" }] }, "invalid",
         "outside scopes require exact agent and capability"],
-      [{ mode: "scoped", scopes: [{ capability: "read_graph" }] }, "invalid",
+      [{ mode: "scoped", scopes: [{ capability: "read_collections" }] }, "invalid",
         "outside scopes require exact agent and capability"],
       [{ mode: "scoped", scopes: Array.from({ length: 2_000 }, () => READ) },
         "invalid", `a grant's scopes are at most ${GRANT_LIMITS.maxScopesBytes} bytes of JSON`],
@@ -793,10 +793,10 @@ describe("a scoped grant's capabilities", () => {
     const refused = await failure(() => grant(r, CHATGPT, "scoped",
                                               [{ ...READ, capability: "read_everything" }]));
     expect([refused.code, refused.message]).toEqual(["invalid", "a scope's capability is one " +
-      "of read_graph, write_graph, propose_policy, read_files, write_files, converse, " +
-      "run_graph"]);
-    for (const capability of ["read_graph", "write_graph", "propose_policy", "read_files",
-                              "write_files", "converse", "run_graph"]) {
+      "of read_collections, write_collections, propose_policy, read_files, write_files, " +
+      "converse, run_agents"]);
+    for (const capability of ["read_collections", "write_collections", "propose_policy",
+                              "read_files", "write_files", "converse", "run_agents"]) {
       expect((await grant(r, CHATGPT, "scoped", [{ ...READ, capability }])).mode).toBe("scoped");
     }
   });

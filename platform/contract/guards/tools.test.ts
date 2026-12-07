@@ -26,7 +26,7 @@ import {
 const MAILBOX_TOOLS: readonly string[] = Object.freeze(["mailbox_read", "mailbox_ack",
                                                         "inbox_digest"]);
 /** The run doors' tools. */
-const RUN_TOOLS: readonly string[] = Object.freeze(["converse", "run_graph", "run_status",
+const RUN_TOOLS: readonly string[] = Object.freeze(["converse", "run_start", "run_status",
                                                     "run_cancel"]);
 /**
  * What a run's own MCP door never serves: `converse`, since work between agents is mail
@@ -200,7 +200,7 @@ describe("tool table guard", () => {
     expect(toolTable().filter((tool) => RUN_TOOLS.includes(tool.name)).map((tool) => tool.door))
       .toEqual(["agentSubmit", "agentRun", "agentStatus", "agentCancel"]);
     expect(profileNames("run").filter((name) => RUN_TOOLS.includes(name)))
-      .toEqual(["run_graph", "run_status", "run_cancel"]);
+      .toEqual(["run_start", "run_status", "run_cancel"]);
   });
 
   it("serves the file readers read-only, held to read_files, in every profile", () => {

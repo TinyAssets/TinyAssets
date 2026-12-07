@@ -3114,7 +3114,7 @@ export const runsDoors = Object.freeze({
     return fittedRun(await o.launcher.settledWithin(run, asked.waitMs, asked.client));
   },
   /**
-   * A launch of one of the owner's agents on an input (`run_graph`), in a fresh conversation
+   * A launch of one of the owner's agents on an input (`run_start`), in a fresh conversation
    * of its own: now, or as a schedule of the `runs` lane, at a time (`at`) or at each time a
    * cron names (`cron`). A schedule's run is unattended: its source must allow that
    * (ADR-033 decision 3). An agent answers mail by being mailed itself (`roomPost`).

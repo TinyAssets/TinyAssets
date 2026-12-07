@@ -462,7 +462,9 @@ export type InboundAnswer =
 
 /**
  * The outside identity an API key resolves to, by its key id alone: the binder binds a key's
- * call to it, and the object re-derives it wherever it matters (`registrant`).
+ * call to it, and the object re-derives it wherever it matters (`registrant`). Its two tags
+ * keep an API key's identity apart from an MCP client's (`binder.ts`'s `tinyassets-mcp-`
+ * tags), and are fixed: every key's grant and agent are keyed by what they derive.
  */
 export function apiKeyOrigin(keyId: string): Origin {
   return {

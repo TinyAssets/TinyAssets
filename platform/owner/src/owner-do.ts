@@ -16,7 +16,7 @@
  * `CALLER_BINDINGS`), parsed by that kind's parser before anything reads it, and a handler
  * reads it as parsed (`Call.binding`). What it decides from them, it decides itself, from its
  * own rows: every outside call, at every door, is admitted against that client's grant
- * and held to its scopes (`grants.ts`: `read_graph`, `write_graph`, `propose_policy`,
+ * and held to its scopes (`grants.ts`: `read_collections`, `write_collections`, `propose_policy`,
  * `read_files`, `write_files`), and every widening checks the owner's live session row
  * (`sessions.ts`), a refused one leaving a refusal receipt in the policy receipts
  * (`policy.ts`). An outside client's call never carries the owner's session: every door
@@ -306,7 +306,7 @@ function unaccounted(owner: string, caller: string): Account {
 }
 
 /** What a run door needs where its agent acts: to start work, or (null) to read or cancel it. */
-type RunNeed = "converse" | "run_graph" | null;
+type RunNeed = "converse" | "run_agents" | null;
 
 const OUTSIDE_SESSION = "an outside client's call never carries the owner's session";
 export const OWN_CARD = "only an outside client files its own agent's registration";
@@ -581,7 +581,7 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
     const sandbox = boundSandbox(env.SANDBOX, ctx.id);
     this.#sender = new Doorbell({
       ledger: this.#ledger, live: (client) => this.#grants.live(client), write,
-      reads: (client) => this.#grants.reads(client, "read_graph"),
+      reads: (client) => this.#grants.reads(client, "read_collections"),
       touched: (rooms, after) => this.#collections.touched(rooms, after),
       notice: (type, detail) => write(() => this.#notices.add(type, detail, clock())),
       // The kill switch: the control record, read once a pass, as the doors read it.
@@ -614,17 +614,12 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
         }
       },
       connection: (connection) => this.#connections.egressOf(connection),
-      // A sandbox run's caps are the model policy's per-turn limits, held per run, and its
-      // daily, monthly and per-source ceilings: the model policy's caps, no more, no less.
+      // A sandbox run's caps are the model policy's per-run limits, and its daily, monthly
+      // and per-source ceilings: the model policy's caps, no more, no less.
       caps: (source) => {
-        const { document } = this.#policy.read();
-        const settings = modelSettings(document);
-        const own = settings.sources[source];
-        return { run_requests: settings.turn_requests, run_tokens: settings.turn_tokens,
-                 run_cost: settings.turn_cost, daily_cost: settings.daily_cost,
-                 monthly_cost: settings.monthly_cost,
-                 source_daily_cost: own?.daily_cost ?? null,
-                 source_monthly_cost: own?.monthly_cost ?? null };
+        const { sources, ...caps } = modelSettings(this.#policy.read().document);
+        return { ...caps, source_daily_cost: sources[source]?.daily_cost ?? null,
+                 source_monthly_cost: sources[source]?.monthly_cost ?? null };
       },
       notices: this.#notices,
     });
@@ -1544,7 +1539,7 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
 
   /**
    * In a unit: a run door's caller held: a run's own call never converses, and reads or
-   * cancels only holding `run_graph`; for a door that starts work, `need` held as the agent it
+   * cancels only holding `run_agents`; for a door that starts work, `need` held as the agent it
    * launches (a scoped client's grant; a run's grant, and a client's run's stamped grant as
    * well).
    */
@@ -1555,7 +1550,7 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
     if (account.run !== null && need === null) {
       // A run reads and cancels runs and schedules only as its agent may make them: an
       // agent the owner narrowed is held to it.
-      this.#scope(account, "run_graph");
+      this.#scope(account, "run_agents");
     }
     if (need === null || agent === null) {
       return;

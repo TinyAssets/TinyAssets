@@ -254,7 +254,7 @@ function validTools(tools: unknown): boolean {
 }
 
 /**
- * Owner model policy: what one sandbox run's model calls may spend (the `turn_` settings,
+ * Owner model policy: what one sandbox run's model calls may spend (the `run_` settings,
  * held at the egress door, `owner/src/egress.ts`), and what the owner's sources may spend in
  * a UTC day and month. Money is in micro-dollars (µ$), as pi-ai's catalog prices are dollars
  * per million tokens: a token at a price of `p` costs `p` µ$. Every setting is off until the
@@ -262,17 +262,17 @@ function validTools(tools: unknown): boolean {
  * loop, each request re-sending its context.
  */
 export const MODEL_DEFAULTS = Object.freeze({
-  turn_requests: null as number | null,
-  turn_tokens: null as number | null,
-  turn_cost: null as number | null,
+  run_requests: null as number | null,
+  run_tokens: null as number | null,
+  run_cost: null as number | null,
   daily_cost: null as number | null,
   monthly_cost: null as number | null,
 });
 /** The range each model setting may take, when the owner sets it (null: none, the default). */
 export const MODEL_SETTINGS = Object.freeze({
-  turn_requests: Object.freeze([1, 1_000_000] as const),
-  turn_tokens: Object.freeze([1, 1_000_000_000] as const),
-  turn_cost: Object.freeze([0, 1_000_000_000_000] as const),
+  run_requests: Object.freeze([1, 1_000_000] as const),
+  run_tokens: Object.freeze([1, 1_000_000_000] as const),
+  run_cost: Object.freeze([0, 1_000_000_000_000] as const),
   daily_cost: Object.freeze([0, 1_000_000_000_000] as const),
   monthly_cost: Object.freeze([0, 1_000_000_000_000] as const),
 });
@@ -287,9 +287,9 @@ export interface SourceCeilings {
 
 /** The document's `models` table, as written. */
 export interface ModelPolicy {
-  readonly turn_requests?: number | null;
-  readonly turn_tokens?: number | null;
-  readonly turn_cost?: number | null;
+  readonly run_requests?: number | null;
+  readonly run_tokens?: number | null;
+  readonly run_cost?: number | null;
   readonly daily_cost?: number | null;
   readonly monthly_cost?: number | null;
   readonly sources?: { readonly [source: string]: SourceCeilings };

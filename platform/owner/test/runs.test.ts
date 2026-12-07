@@ -1086,7 +1086,7 @@ describe("simultaneous runs", () => {
 });
 
 describe("a client's run doors", () => {
-  it("hold a scoped client to converse and run_graph where its agent acts", async () => {
+  it("hold a scoped client to converse and run_agents where its agent acts", async () => {
     const r = await gated();
     await defineAgent(r.stub, r.bind(), "main", { ...SIGNED_IN, scopes: ALL_SCOPES });
     const client = r.bind({ origin: MUSE, source: MCP, authenticated_at: signedIn() });
@@ -1095,7 +1095,7 @@ describe("a client's run doors", () => {
       .find((entry) => entry.client === MUSE.client)!;
     await r.stub.grantSet(r.session(), { client: MUSE.client, source: "mcp", mode: "scoped",
                                          scopes: [{ agent: "main",
-                                                    capability: "read_graph" }],
+                                                    capability: "read_collections" }],
                                          expected_revision: revision, name: "Muse" });
     const { card_id, digest } = await r.stub.registerPropose(client, {
       display_name: "Muse", delivery_method: "pull" });
@@ -1117,7 +1117,7 @@ describe("a client's run doors", () => {
     const { revision } = (await r.stub.grantList(r.bind())).clients
       .find((entry) => entry.client === MUSE.client)!;
     await r.stub.grantSet(r.session(), { client: MUSE.client, source: "mcp", mode: "scoped",
-      scopes: ["converse", "run_graph"].map((capability) => ({ agent: "main", capability })),
+      scopes: ["converse", "run_agents"].map((capability) => ({ agent: "main", capability })),
       expected_revision: revision, name: "Muse" });
     const { card_id, digest } = await r.stub.registerPropose(client, {
       display_name: "Muse", delivery_method: "pull" });
@@ -1224,7 +1224,8 @@ describe("a conversation's inputs", () => {
                        started_at: null });
     expect((await recorder(r.stub)).starts).toHaveLength(1);
     // The lease, given back once no run holds it, is released after any stop sent before it:
-    // the waiting one's cancel sent none.
+    // the cancelled waiting run's sent none. Not the refused one's: its turn is settled in the
+    // lane's unit, after the release, and it never started.
     await released(r.stub, 1);
     expect((await recorder(r.stub)).cancels).toEqual([]);
     expect((await r.stub.noticeList(r.bind())).notices.map((notice) => notice.detail))
@@ -1443,7 +1444,7 @@ describe("auto and the owner's sign-ins", () => {
     const keyOn = async (r: Gated, display: string, ...ids: string[]) => {
       const models = ids.map((id) => ({ ...base!, id }));
       await r.gateway.arm("models", { answer: { models } });
-      return r.connect("sk-good", OPENAI, display, models, "openrouter_user_models_v1");
+      return r.connect("sk-good", OPENAI, display, models, "openrouter");
     };
     const r = await gated();
     await keyOn(r, "OpenRouter", BATCH, "~anthropic/claude-fable-latest");
@@ -1492,7 +1493,7 @@ describe("auto and the owner's sign-ins", () => {
     const keyOn = async (display: string, id: string) => {
       const models = [{ ...base!, id }];
       await r.gateway.arm("models", { answer: { models } });
-      return r.connect("sk-good", OPENAI, display, models, "openrouter_user_models_v1");
+      return r.connect("sk-good", OPENAI, display, models, "openrouter");
     };
     const weaker = await keyOn("Weaker", "gpt-5.1-codex");
     await meteredFallback(r.stub, r.bind());
@@ -1539,7 +1540,7 @@ describe("auto and the owner's sign-ins", () => {
     const r = await gated();
     const models = [{ ...base!, id: "gpt-5.1-codex" }];
     await r.gateway.arm("models", { answer: { models } });
-    const key = await r.connect("sk-good", OPENAI, "Weaker", models, "openrouter_user_models_v1");
+    const key = await r.connect("sk-good", OPENAI, "Weaker", models, "openrouter");
     await defineAgent(r.stub, r.bind(), "engine", { engine: "pi", scopes: [] });
     await defineAgent(r.stub, r.bind(), "coder", { engine: "codex",
                                                    scopes: [] });
@@ -1605,7 +1606,7 @@ describe("auto and the owner's sign-ins", () => {
       await r.gateway.arm("listing", { answer: { models: [
         { id: PAID, score: null }, { id: "openrouter/auto", score: null },
         { id: FREE, score: null }] } });
-      await r.connect("sk-good", OPENAI, "OpenRouter", models, "openrouter_user_models_v1");
+      await r.connect("sk-good", OPENAI, "OpenRouter", models, "openrouter");
       await drainDue(r.stub);
       await meteredFallback(r.stub, r.bind());
       await defineAgent(r.stub, r.bind(), "helper", AUTO_AGENT);
@@ -1810,14 +1811,14 @@ describe("a run's own calls", () => {
       engine: "claude-code", pin: keyPin(await r.connect("sk-good")), scopes: ALL_SCOPES });
     const client = r.bind({ origin: MUSE, source: MCP, authenticated_at: signedIn() });
     await r.stub.outsideAgents(client);
-    // A scoped grant holding converse and read_graph alone, where its agent acts.
+    // A scoped grant holding converse and read_collections alone, where its agent acts.
     const { revision } = (await r.stub.grantList(r.bind())).clients
       .find((entry) => entry.client === MUSE.client)!;
     await r.stub.grantSet(r.session(), { client: MUSE.client, source: "mcp", mode: "scoped",
                                          scopes: [{ agent: "main",
                                                     capability: "converse" },
                                                   { agent: "main",
-                                                    capability: "read_graph" }],
+                                                    capability: "read_collections" }],
                                          expected_revision: revision, name: "Muse" });
     const { card_id, digest } = await r.stub.registerPropose(client, {
       display_name: "Muse", delivery_method: "pull" });
@@ -1826,7 +1827,7 @@ describe("a run's own calls", () => {
                                          { message: "hi", client_send_id: "c-1" });
     expect(run).toMatchObject({ state: "running", initiator: "client" });
     expect(await r.sql("SELECT scopes FROM run_grants")).toEqual([
-      { scopes: "[\"read_graph\",\"converse\"]" }]);
+      { scopes: "[\"read_collections\",\"converse\"]" }]);
     // The client reads its own runs only; the owner reads every one.
     expect(await r.stub.agentStatus(client, { run_id: run.run_id }))
       .toMatchObject({ run_id: run.run_id });

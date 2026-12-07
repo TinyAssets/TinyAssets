@@ -48,7 +48,7 @@ function files(dir: string): Map<string, unknown> {
 
 const records = files(RECORDS_DIR);
 const groq = records.get("groq") as Record<string, unknown>;
-const openrouter = records.get("openrouter_user_models_v1") as Record<string, unknown>;
+const openrouter = records.get("openrouter") as Record<string, unknown>;
 const openai = records.get("openai") as Record<string, unknown>;
 /** An RFC 6749 source: no bundled record is one. */
 const rfc6749 = { ...openai, id: "test_oauth", display_name: "Test OAuth", connect: ["oauth"],
@@ -128,7 +128,7 @@ describe("the source records", () => {
     expect(() => sealedSource(sourceRecord(claude), "api_key")).toThrow(SourceRecordError);
   });
 
-  it("bound an authorize param at 128 code points, as the Python did", () => {
+  it("bound an authorize param at 128 code points", () => {
     const at = (value: string) => sourceRecord({ ...openrouter, oauth: {
       ...(openrouter["oauth"] as object), authorize_params: { key_label: value } } });
     expect(at("\u{1F511}".repeat(128)).oauth!.authorize_params["key_label"]).toHaveLength(256);
@@ -1396,7 +1396,7 @@ describe("a record that does not fit", () => {
     expect(() => catalogOf([groq, openrouter, { ...groq, display_name: "Groq again" }]))
       .toThrow(/^source record "groq": its id is another record's$/);
     expect(() => catalogOf([null, null])).toThrow(SourceRecordError);
-    expect(catalogOf([groq, openrouter]).ids()).toEqual(["groq", "openrouter_user_models_v1"]);
+    expect(catalogOf([groq, openrouter]).ids()).toEqual(["groq", "openrouter"]);
   });
 
   it("fails loudly when served, before any object is reached", () => {

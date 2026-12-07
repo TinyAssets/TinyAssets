@@ -92,12 +92,19 @@ function kindOf(name: unknown): WakeKind & { push: NonNullable<WakeKind["push"]>
 }
 
 /**
+ * The most UTF-16 code units a cached command center may name: the old schema's own bound,
+ * which went with the field. It goes with `argumentsOf`'s taking of one, by the same owed
+ * `live:` line (`ledger-shape.md`).
+ */
+const CACHED_CENTER_MAX = 512;
+
+/**
  * The arguments, checked against the event's input schema: their canonical object (`args`)
  * and the object the subscription's id is derived over (`keyed`). A client that cached the
- * schema before `untangle/ledger-shape` still names a command center: it is taken and left
- * out of what is stored, and kept in the id, so its renewal refreshes the subscription it
- * made rather than making a second one beside it (`ledger-shape.md`'s owed `live:` line drops
- * it once no such client is served).
+ * schema before `untangle/ledger-shape` still names a command center, a non-empty string
+ * within that schema's bound: it is taken and left out of what is stored, and kept in the
+ * id, so its renewal refreshes the subscription it made rather than making a second one
+ * beside it (`ledger-shape.md`'s owed `live:` line drops it once no such client is served).
  */
 function argumentsOf(value: unknown):
     { args: { board: boolean; rooms: readonly string[] }; keyed: Record<string, unknown> } {
@@ -106,6 +113,10 @@ function argumentsOf(value: unknown):
     const plain = typeof given === "object" && !Array.isArray(given);
     const { command_center_id: center, ...rest } =
       plain ? given as Readonly<Record<string, unknown>> : {};
+    if (center !== undefined && (typeof center !== "string" || center.length === 0
+                                 || center.length > CACHED_CENTER_MAX)) {
+      throw new Error("a cached command center is a non-empty string within its bound");
+    }
     const follow = follows(plain ? rest : given);
     const args = { board: follow.board, rooms: follow.rooms };
     return { args, keyed: center === undefined ? args : { command_center_id: center, ...args } };

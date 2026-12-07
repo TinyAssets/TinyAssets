@@ -38,7 +38,7 @@ const OPENROUTER_API = [OPENROUTER, OPENROUTER.apis[0]!] as const;
 const GROQ_API = [GROQ, GROQ.apis[0]!] as const;
 /** The bundled OpenRouter record's upstream, and its Messages API. */
 const ROUTER = sourceRecord(bundledRecords().find((record) =>
-  (record as { id: string }).id === "openrouter_user_models_v1")).upstream!;
+  (record as { id: string }).id === "openrouter")).upstream!;
 const ROUTER_MESSAGES = ROUTER.apis.find((row) => row.api === "anthropic-messages")!;
 const SSE = new Headers({ "content-type": "text/event-stream" });
 /** A call that listed fallback models; a router's call. */

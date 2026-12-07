@@ -21,7 +21,7 @@ import {
   registerClient, serveFirstPartyDocument, setControl, signInApp, TIERS, url,
 } from "./support";
 
-const SCOPES = [{ agent: "main", capability: "read_graph" }];
+const SCOPES = [{ agent: "main", capability: "read_collections" }];
 
 function owner(): string {
   return `user_${crypto.randomUUID().replace(/-/g, "")}`;
@@ -250,7 +250,7 @@ describe("a mint", () => {
      async () => {
     const o = await signedIn();
     const { key, key_id } = await (await appPost("keys", o.token, o.session, { name: "laptop",
-      scopes: ["read_files", "write_files", "read_graph"].map((capability) =>
+      scopes: ["read_files", "write_files", "read_collections"].map((capability) =>
         ({ agent: "main", capability })) })).json<
       { key: string; key_id: string }>();
     expect((await api(key, "file_write", { path: "/workspace/beat.txt", expected_etag: "",
@@ -389,7 +389,7 @@ describe("a key's use", () => {
     for (const tool of profileNames(DEFAULT_PROFILE)) {
       expect([tool, (await get(tool)).status]).toEqual([tool, 405]);
     }
-    for (const tool of ["read_graph", "write_page", "get_status", "no_such_tool"]) {
+    for (const tool of ["read_collections", "write_page", "get_status", "no_such_tool"]) {
       expect([tool, (await get(tool)).status]).toEqual([tool, 404]);
     }
   });

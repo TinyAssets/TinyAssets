@@ -99,7 +99,7 @@ On the `EgressGateway` entrypoint, `forward` SHALL meter the call: pi-ai's adapt
 - **THEN** the call fails as `oauth_invalid_grant` and nothing from the answer is shown
 
 ### Requirement: A key-exchange source's code buys a sealed API key
-For a key-exchange source (the Python's `pkce_user_key_v1`, OpenRouter's), `exchange` SHALL post the code and verifier once, as JSON, to the sealed exchange endpoint, and seal the key it answers as an API key with no expiry.
+For a key-exchange source (protocol `pkce_key_exchange`, OpenRouter's), `exchange` SHALL post the code and verifier once, as JSON, to the sealed exchange endpoint, and seal the key it answers as an API key with no expiry.
 
 #### Scenario: A key exchange that is refused or redirected
 - **WHEN** a key-exchange endpoint answers other than `200` with a key, or redirects

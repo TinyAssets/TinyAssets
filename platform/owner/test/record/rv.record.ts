@@ -196,7 +196,7 @@ async function callers(r: Gated, setup: string[]): Promise<Caller[]> {
   setup.push(await client(r, SAGT, { mode: "scoped", scopes: all("other") }));
   setup.push(await client(r, SREAD, { mode: "scoped", scopes: [
     { agent: "main", capability: "read_files" },
-    { agent: "main", capability: "read_graph" }] }));
+    { agent: "main", capability: "read_collections" }] }));
   setup.push(await client(r, SNOAG, { mode: "scoped", scopes: all("main") }, false));
   setup.push(await client(r, REV, null));
   setup.push(await outcome(() => r.stub.grantRevoke(r.bind(), { client: REV.client })));

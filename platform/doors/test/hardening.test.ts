@@ -668,12 +668,12 @@ describe("the key store's edges", () => {
     const minted = await mintKeyFor(owner());
     for (let i = 1; i < 25; i++) {
       expect((await appPost("keys", minted.token, minted.session, {
-        name: `k${i}`, scopes: [{ agent: "main", capability: "read_graph" }] }))
+        name: `k${i}`, scopes: [{ agent: "main", capability: "read_collections" }] }))
         .status).toBe(200);
     }
     await appPost("keys/revoke", minted.token, null, { key_id: minted.key_id });
     const again = await appPost("keys", minted.token, minted.session, {
-      name: "again", scopes: [{ agent: "main", capability: "read_graph" }] });
+      name: "again", scopes: [{ agent: "main", capability: "read_collections" }] });
     expect(again.status).toBe(200);
   });
 });

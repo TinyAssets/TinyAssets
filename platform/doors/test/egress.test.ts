@@ -105,7 +105,7 @@ async function over(box: Sandbox): Promise<void> {
  * `models` sets them.
  */
 async function sandbox(models: Record<string, unknown> = {
-  turn_requests: 10_000, turn_tokens: 1_000_000_000, turn_cost: 1_000_000_000_000 }):
+  run_requests: 10_000, run_tokens: 1_000_000_000, run_cost: 1_000_000_000_000 }):
     Promise<Sandbox> {
   const owner = `user_${crypto.randomUUID().replace(/-/g, "")}`;
   const app = await signInApp({ owner });
@@ -705,7 +705,7 @@ describe("a refused call", () => {
 
   it("past the owner's spend caps is refused before any forward, its receipt kept",
      async () => {
-    const box = await sandbox({ turn_cost: 1 });
+    const box = await sandbox({ run_cost: 1 });
     const response = await send(egressRequest(box));
     expect([response.status, await codeOf(response)]).toEqual([402, "egress_spend_refused"]);
     expect(await spends(box.owner)).toMatchObject([{ state: "refused", rule: "run_cost" }]);
@@ -794,12 +794,12 @@ describe("a sandbox token", () => {
     for (const token of [box.token, box.opened.sync_token]) {
       const headers = { [SANDBOX_HEADER]: token, [GENERATION_HEADER]: "1",
                         Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
-      for (const path of ["/api/tools/read_graph", "/mcp", "/app/api/agent/status"]) {
+      for (const path of ["/api/tools/read_collections", "/mcp", "/app/api/agent/status"]) {
         const response = await call(new Request(url(path), { method: "POST", headers,
                                                              body: "{}" }));
         expect(response.status).toBe(401);
       }
-      for (const path of ["/api/tools/read_graph", "/mcp", "/app/api/agent/status", "/c",
+      for (const path of ["/api/tools/read_collections", "/mcp", "/app/api/agent/status", "/c",
                           `/c/${box.connection}`]) {
         const response = await call(new Request(`${EGRESS_ORIGIN}${path}`, {
           method: "POST", headers, body: "{}" }));

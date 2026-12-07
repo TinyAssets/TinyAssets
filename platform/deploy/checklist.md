@@ -1094,4 +1094,4 @@ Each source's redirect URI is its own callback, as the doors derive it (`connect
 
 | Source | Redirect URI to register | How the provider matches it |
 |---|---|---|
-| `openrouter_user_models_v1` | nothing to register | any callback |
+| `openrouter` | nothing to register | any callback |

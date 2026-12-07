@@ -4,7 +4,7 @@
                "webSocketClose", "webSocketError"],
   "doors": [
     {
-      "door": "inboxDigest", "class": "read", "capability": "read_graph",
+      "door": "inboxDigest", "class": "read", "capability": "read_collections",
       "args": {
         "refused": "invalid ledger request", "cursors": ["after"],
         "required": {
@@ -27,7 +27,7 @@
       }
     },
     {
-      "door": "boardDigest", "class": "read", "capability": "read_graph",
+      "door": "boardDigest", "class": "read", "capability": "read_collections",
       "args": {
         "refused": "invalid collection request", "cursors": ["after"],
         "required": {
@@ -46,7 +46,7 @@
       "answer": { "required": { "rows": { "type": "array" } }, "optional": {} }
     },
     {
-      "door": "mailboxRead", "class": "read", "capability": "read_graph",
+      "door": "mailboxRead", "class": "read", "capability": "read_collections",
       "args": {
         "refused": "invalid ledger request",
         "required": {
@@ -66,7 +66,7 @@
       }
     },
     {
-      "door": "mailboxAck", "class": "reduce", "capability": "write_graph",
+      "door": "mailboxAck", "class": "reduce", "capability": "write_collections",
       "args": {
         "refused": "invalid ledger request",
         "required": {
@@ -81,7 +81,7 @@
       }
     },
     {
-      "door": "roomPost", "class": "work", "capability": "write_graph",
+      "door": "roomPost", "class": "work", "capability": "write_collections",
       "act": { "name": "people.message", "when": "outside_member" },
       "args": {
         "refused": "invalid ledger request",
@@ -153,7 +153,7 @@
       }
     },
     {
-      "door": "collectionGet", "class": "read", "capability": "read_graph",
+      "door": "collectionGet", "class": "read", "capability": "read_collections",
       "args": {
         "refused": "invalid collection request",
         "required": {
@@ -173,7 +173,7 @@
       }
     },
     {
-      "door": "collectionPull", "class": "read", "capability": "read_graph",
+      "door": "collectionPull", "class": "read", "capability": "read_collections",
       "args": {
         "refused": "invalid collection request", "cursors": ["after"],
         "required": {
@@ -191,7 +191,7 @@
       }
     },
     {
-      "door": "collectionHistory", "class": "read", "capability": "read_graph",
+      "door": "collectionHistory", "class": "read", "capability": "read_collections",
       "args": {
         "refused": "invalid collection request", "cursors": ["before"],
         "required": {
@@ -212,7 +212,7 @@
     },
     {
       "door": "collectionWrite", "class": "work", "act": { "name": "share", "when": "public_row" },
-      "capability": "write_graph",
+      "capability": "write_collections",
       "args": {
         "refused": "invalid collection request",
         "required": {
@@ -233,7 +233,7 @@
       }
     },
     {
-      "door": "collectionDelete", "class": "reduce", "capability": "write_graph",
+      "door": "collectionDelete", "class": "reduce", "capability": "write_collections",
       "args": {
         "refused": "invalid collection request",
         "required": {
@@ -252,7 +252,7 @@
       }
     },
     {
-      "door": "collectionClear", "class": "reduce", "capability": "write_graph",
+      "door": "collectionClear", "class": "reduce", "capability": "write_collections",
       "args": {
         "refused": "invalid collection request",
         "required": {
@@ -591,7 +591,7 @@
       }
     },
     {
-      "door": "agentRun", "class": "work", "capability": "run_graph",
+      "door": "agentRun", "class": "work", "capability": "run_agents",
       "act": { "name": "workspace.workflows" },
       "args": {
         "refused": "invalid run request",
@@ -606,7 +606,7 @@
         }
       },
       "tool": {
-        "name": "run_graph", "title": "Run an agent", "readOnlyHint": false,
+        "name": "run_start", "title": "Run an agent", "readOnlyHint": false,
         "destructiveHint": true, "idempotentHint": false, "openWorldHint": false,
         "description": "Launch one of the owner's agents on an input, in a fresh conversation of its own: now, at a time, or at the times a cron names. Answers the run, or the schedule, at once."
       }
@@ -1210,11 +1210,11 @@
       }
     },
     {
-      "door": "wakeEvents", "class": "read", "capability": "read_graph", "args": "loose",
+      "door": "wakeEvents", "class": "read", "capability": "read_collections", "args": "loose",
       "answer": { "required": { "events": { "type": "array" } }, "optional": {} }
     },
     {
-      "door": "wakeSubscribe", "class": "work", "capability": "read_graph",
+      "door": "wakeSubscribe", "class": "work", "capability": "read_collections",
       "args": {
         "refused": "invalid ledger request",
         "required": {

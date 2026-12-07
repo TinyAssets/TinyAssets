@@ -164,13 +164,13 @@ const OUTSIDE = outsideDoors(ownerRows());
 
 describe("the outside-callable doors", () => {
   it("reads the outside-callable doors, and no owner-only one", () => {
-    expect(OUTSIDE.get("mailboxRead")).toBe("read_graph");
-    expect(OUTSIDE.get("collectionWrite")).toBe("write_graph");
+    expect(OUTSIDE.get("mailboxRead")).toBe("read_collections");
+    expect(OUTSIDE.get("collectionWrite")).toBe("write_collections");
     expect(OUTSIDE.get("fileStat")).toBe("read_files");
     expect(OUTSIDE.get("outsideAgents")).toBeNull();
     // The run doors: a start held to its capability, a read or a cancel to the caller's own.
     expect(OUTSIDE.get("agentSubmit")).toBe("converse");
-    expect(OUTSIDE.get("agentRun")).toBe("run_graph");
+    expect(OUTSIDE.get("agentRun")).toBe("run_agents");
     expect(OUTSIDE.get("agentStatus")).toBeNull();
     expect(OUTSIDE.get("agentCancel")).toBeNull();
     for (const runner of ["runEvents", "socketTicket", "socketsEnd", "tierSet"]) {
@@ -207,8 +207,8 @@ describe("the outside-callable doors", () => {
 
   it("reads a new outside door from the table, and no owner-only one", () => {
     const row = (door: string, caller: OwnerRow["caller"]) =>
-      ({ door, caller, capability: "read_graph" as const });
+      ({ door, caller, capability: "read_collections" as const });
     expect([...outsideDoors([row("peek", "account"), row("mine", "owner")])])
-      .toEqual([["peek", "read_graph"]]);
+      .toEqual([["peek", "read_collections"]]);
   });
 });

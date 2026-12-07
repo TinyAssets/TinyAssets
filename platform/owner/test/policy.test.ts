@@ -691,29 +691,170 @@ describe("the policy document's new shape, migration 6 (d3 §N)", () => {
   });
 });
 
+describe("the old names named anew, migration 45 (old-names)", () => {
+  const OLD_SOURCE = "openrouter_user_models_v1";
+
+  /**
+   * An object of the 44 migrations before it, rows made by `before`, then migrated whole:
+   * what the old names were held in, after, or the refusal and the policy row it left.
+   */
+  async function renamed(before: (sql: SqlStorage) => void) {
+    return runInDurableObject((await ownerObject()).stub, (_instance: OwnerDO, state) => {
+      const sql = state.storage.sql;
+      for (const { name } of sql.exec<{ name: string }>("SELECT name FROM sqlite_master " +
+          "WHERE type = 'table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*' " +
+          "AND name NOT GLOB 'cf_*'").toArray()) {
+        sql.exec(`DROP TABLE "${name}"`);
+      }
+      migrate(state.storage, MIGRATIONS.slice(0, 44));
+      before(sql);
+      let refused: string | null = null;
+      try {
+        migrate(state.storage, MIGRATIONS);
+      } catch (error) {
+        refused = (error as Error).message;
+      }
+      const rows = (query: string) => sql.exec(query).toArray();
+      const after = {
+        refused,
+        version: sql.exec<{ version: number }>("SELECT version FROM schema_version").one()
+          .version,
+        policy: rows("SELECT generation, document FROM owner_policy")[0],
+        grants: rows("SELECT scopes FROM outside_clients ORDER BY client"),
+        runGrants: rows("SELECT scopes FROM run_grants ORDER BY run"),
+        sources: rows("SELECT 'connections' AS t, source FROM connections UNION ALL SELECT " +
+                      "'conversations', source FROM conversations UNION ALL SELECT " +
+                      "'model_spend', source FROM model_spend UNION ALL SELECT 'runs', " +
+                      "source FROM runs ORDER BY 1, 2"),
+        proposals: rows("SELECT request_id FROM policy_proposals ORDER BY request_id"),
+        left: rows("SELECT name FROM sqlite_master WHERE name GLOB 'renamed_*' OR name = " +
+                   "'policy_names_refused'"),
+        kept: rows("SELECT name FROM sqlite_master WHERE name IN ('runs_source_kept', " +
+                   "'egress_reservations_charge_kept') ORDER BY name"),
+      };
+      // Left whole for the object's own lanes, which read the policy after the test.
+      sql.exec("UPDATE owner_policy SET digest = ?, document = ?", DEFAULT_POLICY_DIGEST,
+               DEFAULT_POLICY_JSON);
+      migrate(state.storage, MIGRATIONS);
+      return after;
+    });
+  }
+
+  /** A policy of the default and `models`, `tools` or `places`, written by the owner. */
+  function policyOf(sql: SqlStorage, table: object): void {
+    const document = { ...defaults(), ...table };
+    sql.exec("UPDATE owner_policy SET generation = 2, digest = ?, document = ?",
+             policyDigest(document), canonical(document));
+  }
+
+  it("renames each capability a grant and a run's grant hold, and the source in every row " +
+     "naming it, and lets go of a pending proposal naming an old name", async () => {
+    const after = await renamed((sql) => {
+      for (const [client, scopes] of [
+        ["a".repeat(64), [{ agent: "main", capability: "read_graph" },
+                          { agent: "main", capability: "converse" },
+                          { agent: "muse", capability: "write_graph" },
+                          { agent: "muse", capability: "run_graph" }]],
+        ["b".repeat(64), [{ agent: "main", capability: "read_files" }]],
+        ["c".repeat(64), []]] as const) {
+        sql.exec("INSERT INTO outside_clients (client, source, mode, scopes, generation, name, " +
+                   "first_seen, last_seen, owner_set) VALUES (?, 'mcp', ?, ?, 1, 'x', 1, 1, 1)",
+                 client, scopes.length === 0 ? "full" : "scoped", JSON.stringify(scopes));
+      }
+      for (const [run, scopes] of [
+        ["1", ["read_graph", "write_graph", "propose_policy", "read_files", "write_files",
+               "converse", "run_graph"]],
+        ["2", ["read_files"]]] as const) {
+        sql.exec("INSERT INTO run_grants (run, secret, scopes, created_at) VALUES (?, ?, ?, 1)",
+                 `run_${run.padStart(32, "0")}`, "0".repeat(64), JSON.stringify(scopes));
+      }
+      for (const [id, source] of [["c1", OLD_SOURCE], ["c2", "groq"]] as const) {
+        sql.exec("INSERT INTO connections (id, source, kind, display_name, provider, status, " +
+                   "version, created_at, revocable, revoked_at) VALUES (?, ?, 'api_key', 'x', " +
+                   "'x', 'revoked', 1, 1, 0, 1)", id.padEnd(25, "0"), source);
+      }
+      sql.exec("INSERT INTO conversations (id, agent, source, created_at, last_at) VALUES " +
+                 "(?, 'main', ?, 1, 1)", `c_${"0".repeat(33)}`, OLD_SOURCE);
+      sql.exec("INSERT INTO model_spend (period, source, cost) VALUES ('d:1', ?, 5)",
+               OLD_SOURCE);
+      // A settled run, whose source a trigger keeps.
+      sql.exec("INSERT INTO runs (id, agent, conversation, source, credential, place, state, " +
+                 "initiator, unattended, created_at, settled_at) VALUES (?, 'main', ?, ?, " +
+                 "'api_key', 'sandbox', 'succeeded', 'owner', 0, 1, 2)",
+               `run_${"9".repeat(32)}`, `c_${"0".repeat(33)}`, OLD_SOURCE);
+      for (const [card, change, applied] of [
+        ["p_old", { set: { models: { turn_tokens: 1000 } } }, null],
+        ["p_tool", { set: { tools: { custom: ["run_graph"] } } }, null],
+        ["p_applied", { set: { models: { turn_tokens: 1001 } } }, 1],
+        ["p_new", { set: { models: { run_tokens: 1000 } } }, null]] as const) {
+        sql.exec("INSERT INTO policy_proposals (request_id, digest, document, at, applied_at, " +
+                   "proposer) VALUES (?, ?, ?, 1, ?, 'owner')", card, policyDigest(change),
+                 canonical(change), applied);
+      }
+    });
+    expect([after.refused, after.version]).toEqual([null, MIGRATIONS.length]);
+    expect(after.grants.map((grant) => JSON.parse(grant["scopes"] as string))).toEqual([
+      [{ agent: "main", capability: "read_collections" },
+       { agent: "main", capability: "converse" },
+       { agent: "muse", capability: "write_collections" },
+       { agent: "muse", capability: "run_agents" }],
+      [{ agent: "main", capability: "read_files" }], []]);
+    expect(after.runGrants.map((grant) => JSON.parse(grant["scopes"] as string))).toEqual([
+      ["read_collections", "write_collections", "propose_policy", "read_files", "write_files",
+       "converse", "run_agents"], ["read_files"]]);
+    expect(after.sources).toEqual([
+      { t: "connections", source: "groq" }, { t: "connections", source: "openrouter" },
+      { t: "conversations", source: "openrouter" }, { t: "model_spend", source: "openrouter" },
+      { t: "runs", source: "openrouter" }]);
+    // Pending proposals naming an old name go; an applied one is history, kept.
+    expect(after.proposals.map((row) => row["request_id"])).toEqual(["p_applied", "p_new"]);
+    expect(after.left).toEqual([]);
+    expect(after.kept.map((row) => row["name"])).toEqual(["egress_reservations_charge_kept",
+                                                         "runs_source_kept"]);
+  });
+
+  it("stops loudly on a policy naming an old setting, tool or source, which SQL cannot " +
+     "rewrite under its digest", async () => {
+    for (const table of [
+      { models: { turn_cost: 1 } }, { tools: { custom: ["run_graph", "run_status"] } },
+      { models: { sources: { [OLD_SOURCE]: { daily_cost: 1 } } } },
+      { places: { sources: { main: { source: OLD_SOURCE } } } }]) {
+      const stopped = await renamed((sql) => policyOf(sql, table));
+      expect(stopped.refused)
+        .toMatch(/the owner policy names a setting, tool or source by its old name/);
+      expect(stopped.version).toBe(44);
+      expect(stopped.policy).toEqual({ generation: 2,
+                                       document: canonical({ ...defaults(), ...table }) });
+    }
+    // The same settings by their new names migrate.
+    const kept = await renamed((sql) => policyOf(sql, { models: { run_cost: 1 } }));
+    expect([kept.refused, kept.version]).toEqual([null, MIGRATIONS.length]);
+  });
+});
+
 describe("the models table of owner policy", () => {
   const base = JSON.parse(DEFAULT_POLICY_JSON) as object;
 
   it("is optional, every cap off until the owner sets it (ADR-034 decision 7)", () => {
     expect(modelSettings(validate(base))).toEqual({
-      turn_requests: null, turn_tokens: null, turn_cost: null, daily_cost: null,
+      run_requests: null, run_tokens: null, run_cost: null, daily_cost: null,
       monthly_cost: null, sources: {} });
     // A cap the owner turns off again, and the highest each takes.
-    expect(modelSettings(validate({ ...base, models: { turn_tokens: null } })).turn_tokens)
+    expect(modelSettings(validate({ ...base, models: { run_tokens: null } })).run_tokens)
       .toBeNull();
-    expect(modelSettings(validate({ ...base, models: { turn_requests: 1_000_000 } }))
-      .turn_requests).toBe(1_000_000);
+    expect(modelSettings(validate({ ...base, models: { run_requests: 1_000_000 } }))
+      .run_requests).toBe(1_000_000);
     const document = validate({ ...base, models: {
-      turn_requests: 5, turn_tokens: 1000, turn_cost: 0, daily_cost: null, monthly_cost: 9,
+      run_requests: 5, run_tokens: 1000, run_cost: 0, daily_cost: null, monthly_cost: 9,
       sources: { anthropic: { daily_cost: 1, monthly_cost: null } } } });
     expect(modelSettings(document)).toEqual({
-      turn_requests: 5, turn_tokens: 1000, turn_cost: 0, daily_cost: null, monthly_cost: 9,
+      run_requests: 5, run_tokens: 1000, run_cost: 0, daily_cost: null, monthly_cost: 9,
       sources: { anthropic: { daily_cost: 1, monthly_cost: null } } });
   });
 
   it.each([
-    { turn_requests: 0 }, { turn_requests: 1_000_001 }, { turn_requests: 1.5 },
-    { turn_tokens: "1" }, { turn_cost: -1 }, { daily_cost: "1" }, { retries: 0 },
+    { run_requests: 0 }, { run_requests: 1_000_001 }, { run_requests: 1.5 },
+    { run_tokens: "1" }, { run_cost: -1 }, { daily_cost: "1" }, { retries: 0 },
     { unknown: 1 }, { sources: { Anthropic: { daily_cost: 1 } } },
     { sources: { "-x": { daily_cost: 1 } } }, { sources: { [`a${"b".repeat(64)}`]: {} } },
     { sources: { anthropic: { weekly_cost: 1 } } },

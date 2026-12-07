@@ -31,7 +31,7 @@ beforeEach(async () => {
   restore = serveFirstPartyDocument();
 });
 
-const SCOPES = [{ agent: "main", capability: "read_graph" }];
+const SCOPES = [{ agent: "main", capability: "read_collections" }];
 
 let counter = 0;
 function fixedOwner(tag: string): string {

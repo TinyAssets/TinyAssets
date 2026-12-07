@@ -3470,7 +3470,7 @@ export const ledgerDoors = Object.freeze({
    * What changed for this agent since its cursor, in one read: its unacknowledged mail
    * (`mailboxRead`'s page, from its own acknowledged cursor) and the owner's rooms' rows
    * (`room:<app>:<room>`) written past `after`, an owner-wide cursor, each as its head.
-   * Held to its grant as the mailbox and the collections are: `read_graph`, and a private
+   * Held to its grant as the mailbox and the collections are: `read_collections`, and a private
    * row only to its writer. Its mail part is a mailbox read, so a run is refused it
    * (`run_no_mailbox`), as at `mailboxRead`; a run reads the board's digest.
    */
@@ -3678,7 +3678,7 @@ export const ledgerDoors = Object.freeze({
    * The events this caller's client may subscribe (MCP Events `events/list`): each
    * subscribing wake kind's, to an outside client (never a run) whose grant reads as any
    * agent. Asked as it subscribes (`events/subscribe`, before the door sends its callback a
-   * byte), only its one enabled subscribing agent's, where it holds `read_graph`; a caller
+   * byte), only its one enabled subscribing agent's, where it holds `read_collections`; a caller
    * with none is refused. The doors' version before handed its command center there, which
    * asks the same (`ledger-shape.md`'s owed line).
    */
@@ -3692,7 +3692,7 @@ export const ledgerDoors = Object.freeze({
       return { events: [] };
     }
     if (subscribing === undefined) {
-      const reads = may(grant, "read_graph", "anywhere");
+      const reads = may(grant, "read_collections", "anywhere");
       return { events: reads ? wakeKinds().flatMap((kind) => kind.push?.events ?? []) : [] };
     }
     held();
@@ -3705,7 +3705,7 @@ export const ledgerDoors = Object.freeze({
   /**
    * An agent's own client subscribes (MCP Events `events/subscribe`), once the MCP door
    * verified its callback and the gateway sealed it: for its one enabled agent, where a scoped
-   * client needs `read_graph`. A run is refused.
+   * client needs `read_collections`. A run is refused.
    * The subscription is stored under the id the door derived, its lifetime as granted. The
    * answer never holds the callback.
    */

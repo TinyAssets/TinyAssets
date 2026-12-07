@@ -7,7 +7,7 @@
  * A record names how it connects (`connect`):
  * - `api_key`: a pasted key, sealed by the gateway (`doors/src/connect.ts`).
  * - `oauth`: an authorization-code flow with PKCE, its code exchanged by the gateway:
- *   `rfc6749` (RFC 6749 and 7636, tokens) or `pkce_user_key_v1` (the Python's protocol,
+ *   `rfc6749` (RFC 6749 and 7636, tokens) or `pkce_key_exchange` (a key exchange,
  *   OpenRouter's: the code buys an API key).
  * - `cli`: an engine (ADR-033 decision 2, ADR-034 decisions 1 and 5): a provider's own
  *   unmodified command-line agent, run whole in the owner's sandbox, never a backend of
@@ -72,9 +72,9 @@ export interface Rfc6749 {
   readonly authorization_response_iss_parameter_supported?: true;
 }
 
-/** The Python's `pkce_user_key_v1` (OpenRouter): the code buys an API key. */
+/** A key exchange (OpenRouter's): the code buys an API key. */
 export interface UserKey {
-  readonly protocol: "pkce_user_key_v1";
+  readonly protocol: "pkce_key_exchange";
   readonly authorization_endpoint: string;
   readonly authorize_params: Readonly<Record<string, string>>;
   readonly exchange_endpoint: string;

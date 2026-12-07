@@ -126,7 +126,7 @@ describe("an answer, whose sender deploys before its parser", () => {
 
 describe("the door table, the doors' requests to the owner", () => {
   const door = (args: DoorArgs): DoorRow =>
-    ({ door: "fileStat", class: "read", capability: "read_graph", args });
+    ({ door: "fileStat", class: "read", capability: "read_collections", args });
   const fields = (required: string[], optional: string[], more: Partial<Args> = {}): Args => ({
     refused: "invalid file request", ...more,
     required: Object.fromEntries(required.map((name) => [name, { type: "string" }])),
