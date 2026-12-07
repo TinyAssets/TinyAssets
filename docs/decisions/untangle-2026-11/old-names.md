@@ -70,8 +70,14 @@ itself is unchanged).
   trigger, migration 6's pattern, stops the object loudly when `owner_policy.document` still
   names one. The match is the name anywhere in the document's text, not only at the keys the
   research listed: an action rule's `mcp:<server>:run_graph` matcher would otherwise stop
-  matching silently after the rename. A false match stops loudly and the owner clears it; a
-  missed one would be silent. The trigger writes nothing when no document names one.
+  matching silently after the rename. A false match stops loudly; a missed one would be
+  silent. The trigger writes nothing when no document names one.
+  The match is by substring (`instr`), for the proposals as for the policy: a name inside
+  any longer key, value or matcher matches too. #5933's review asked to narrow it; that would
+  change the pinned migration, which the stage has applied, so it stays. The default document
+  (`DEFAULT_POLICY_JSON`) names none of the five, so only an owner who wrote one into their
+  policy is stopped. A stopped object never wakes for its owner to clear the policy, so a
+  stopped stage owner is fixed forward in code, by a new migration.
 - **`agent.json`** in the owner's files is not migrated (§3.2): the old file no longer parses,
   so starter 15's new one arrives as `.ta-new` with a notice, as PL1's did.
 - **`FORWARD[45]` refuses** (`NAMES_RENAMED`), declared before the cutover as 44's was: it
@@ -81,7 +87,10 @@ itself is unchanged).
   grants are far below it.
 
 Tested in `owner/test/policy.test.ts` ("the old names named anew, migration 45"); the mutation
-undoing the capability rewrite fails it.
+undoing the capability rewrite fails it. Since `untangle/old-names-test`, it also renames a
+charged reservation's source and holds each trigger made again to its text at 44, read from
+`sqlite_master`: deleting the `egress_reservations` rewrite, or dropping a column from
+either trigger, fails it.
 
 ## 3. Calls made while building
 
@@ -108,8 +117,12 @@ read looks for each of the migration's five names anywhere in a document, as its
   connectors and checks: `run_start` is listed and `run_graph` gone; a ChatGPT MCP Events
   subscription renews without `command_center_id`, and its wake has no `cursor`;
   `agent_register` is filed again; the stage's `agent.json` `.ta-new` is adopted.
-- [ ] Before B deploys: the stage's owner policies read for `turn_*`, `tools.custom`
+- [x] Before B deploys: the stage's owner policies read for `turn_*`, `tools.custom`
   `run_graph` and the OpenRouter source id (B's migration refuses otherwise)
-  (`untangle/old-names`).
+  (`untangle/old-names`). Could not run as written: no operator op or tool reads an owner's
+  policy (`owner.state` answers admission, tier, restore, runs and stored bytes only; only
+  the owner's own app reads it, `policyRead`). The migration's refusal is the read: a stage
+  owner whose policy names an old name stops loudly on wake, and is fixed forward in code
+  (`untangle/old-names-test`).
 
 Retro-check (Fact 17): no process change here.

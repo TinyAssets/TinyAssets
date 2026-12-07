@@ -707,6 +707,9 @@ describe("the old names named anew, migration 45 (old-names)", () => {
         sql.exec(`DROP TABLE "${name}"`);
       }
       migrate(state.storage, MIGRATIONS.slice(0, 44));
+      const keptQuery = "SELECT name, sql FROM sqlite_master WHERE name IN " +
+        "('runs_source_kept', 'egress_reservations_charge_kept') ORDER BY name";
+      const keptBefore = sql.exec(keptQuery).toArray();
       before(sql);
       let refused: string | null = null;
       try {
@@ -724,13 +727,14 @@ describe("the old names named anew, migration 45 (old-names)", () => {
         runGrants: rows("SELECT scopes FROM run_grants ORDER BY run"),
         sources: rows("SELECT 'connections' AS t, source FROM connections UNION ALL SELECT " +
                       "'conversations', source FROM conversations UNION ALL SELECT " +
-                      "'model_spend', source FROM model_spend UNION ALL SELECT 'runs', " +
-                      "source FROM runs ORDER BY 1, 2"),
+                      "'egress_reservations', source FROM egress_reservations UNION ALL " +
+                      "SELECT 'model_spend', source FROM model_spend UNION ALL SELECT " +
+                      "'runs', source FROM runs ORDER BY 1, 2"),
         proposals: rows("SELECT request_id FROM policy_proposals ORDER BY request_id"),
         left: rows("SELECT name FROM sqlite_master WHERE name GLOB 'renamed_*' OR name = " +
                    "'policy_names_refused'"),
-        kept: rows("SELECT name FROM sqlite_master WHERE name IN ('runs_source_kept', " +
-                   "'egress_reservations_charge_kept') ORDER BY name"),
+        keptBefore,
+        kept: rows(keptQuery),
       };
       // Left whole for the object's own lanes, which read the policy after the test.
       sql.exec("UPDATE owner_policy SET digest = ?, document = ?", DEFAULT_POLICY_DIGEST,
@@ -777,6 +781,14 @@ describe("the old names named anew, migration 45 (old-names)", () => {
                  "(?, 'main', ?, 1, 1)", `c_${"0".repeat(33)}`, OLD_SOURCE);
       sql.exec("INSERT INTO model_spend (period, source, cost) VALUES ('d:1', ?, 5)",
                OLD_SOURCE);
+      // A charged reservation, whose source a trigger keeps.
+      sql.exec("INSERT INTO egress_reservations (id, lease_id, epoch, run, token, source, " +
+                 "charge, max_output_tokens, est_tokens, est_cost, tokens, cost, day, month, " +
+                 "connection_id, method, path, generation, opened_at, state, outcome, " +
+                 "settled_at) VALUES (?, ?, 1, ?, ?, ?, 'succeeded', 1, 1, 1, 1, 1, '1', '1', " +
+                 "?, 'POST', '/v1', 1, 1, 'settled', 'complete', 2)", "e".repeat(32),
+               "l".repeat(32), `run_${"9".repeat(32)}`, "0".repeat(64), OLD_SOURCE,
+               "c1".padEnd(25, "0"));
       // A settled run, whose source a trigger keeps.
       sql.exec("INSERT INTO runs (id, agent, conversation, source, credential, place, state, " +
                  "initiator, unattended, created_at, settled_at) VALUES (?, 'main', ?, ?, " +
@@ -804,13 +816,16 @@ describe("the old names named anew, migration 45 (old-names)", () => {
        "converse", "run_agents"], ["read_files"]]);
     expect(after.sources).toEqual([
       { t: "connections", source: "groq" }, { t: "connections", source: "openrouter" },
-      { t: "conversations", source: "openrouter" }, { t: "model_spend", source: "openrouter" },
-      { t: "runs", source: "openrouter" }]);
+      { t: "conversations", source: "openrouter" },
+      { t: "egress_reservations", source: "openrouter" },
+      { t: "model_spend", source: "openrouter" }, { t: "runs", source: "openrouter" }]);
     // Pending proposals naming an old name go; an applied one is history, kept.
     expect(after.proposals.map((row) => row["request_id"])).toEqual(["p_applied", "p_new"]);
     expect(after.left).toEqual([]);
-    expect(after.kept.map((row) => row["name"])).toEqual(["egress_reservations_charge_kept",
-                                                         "runs_source_kept"]);
+    // The two triggers made again around the rename are the ones they replaced, word for word.
+    expect(after.keptBefore.map((row) => row["name"])).toEqual([
+      "egress_reservations_charge_kept", "runs_source_kept"]);
+    expect(after.kept).toEqual(after.keptBefore);
   });
 
   it("stops loudly on a policy naming an old setting, tool or source, which SQL cannot " +
