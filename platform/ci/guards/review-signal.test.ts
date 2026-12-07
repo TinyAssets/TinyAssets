@@ -67,7 +67,9 @@ export function localActions(): Record<string, Data> {
 
 /**
  * What a job runs by a tag that can move, or cannot find: its own `uses:` and its steps',
- * followed into a local composite action's steps and a local reusable workflow's jobs.
+ * followed into a local composite action's steps and a local reusable workflow's jobs. A
+ * local action of another kind (Docker, JavaScript) names what it runs where this cannot
+ * hold it, so it is refused.
  */
 function unpinned(job: Data, workflows: Record<string, Data>, composites: Record<string, Data>,
                   seen = new Set<string>()): string[] {
@@ -82,8 +84,12 @@ function unpinned(job: Data, workflows: Record<string, Data>, composites: Record
     }
     if (uses.startsWith("./")) {
       const action = composites[uses];
-      return action ? (action.runs?.steps ?? []).flatMap((step: Data) =>
-        step.uses ? follow(String(step.uses)) : []) : [`${uses}, which does not exist`];
+      if (!action) return [`${uses}, which does not exist`];
+      if (action.runs?.using !== "composite") {
+        return [`${uses}, a ${action.runs?.using} action, not a composite one`];
+      }
+      return (action.runs.steps ?? []).flatMap((step: Data) =>
+        step.uses ? follow(String(step.uses)) : []);
     }
     return PINNED.test(uses) ? [] : [`${uses}, not a commit's SHA`];
   };
@@ -186,6 +192,11 @@ describe("decisions about a pull request", () => {
     expect(changed((each, action) => {
       action[VERIFY].runs.steps[0].uses = "actions/download-artifact@v4";
     })).toHaveLength(3);
+    // A local Docker action names its image where the rule cannot follow it.
+    expect(changed((each, action) => {
+      action[VERIFY].runs = { using: "docker", image: "docker://alpine:latest" };
+    })).toContain("queue-handoff.yml job `resolve` runs ./.github/actions/review-signal, " +
+                  "a docker action, not a composite one");
     // A job-level reusable workflow: by a commit's SHA, by a tag, and a local one's own steps.
     const calls = (uses: string) => changed((each) => {
       each["queue-handoff.yml"].jobs.called = { needs: "resolve", uses };
