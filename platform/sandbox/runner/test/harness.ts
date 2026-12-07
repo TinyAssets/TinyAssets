@@ -659,7 +659,9 @@ export interface Tls {
 /**
  * A CA of its own (`ca`, its certificate, PEM) and a loopback server's key and certificate it
  * signed (`tls`, for 127.0.0.1), made by `openssl` for one test, as a node's egress proxy has
- * a CA of its own.
+ * a CA of its own. The door's certificate names its issuer by name alone (no authority key
+ * id), so a trusted CA of that name is tried as its issuer and refused by its signature
+ * (`CERT_SIGNATURE_FAILURE`), and one of no such name is no issuer at all.
  */
 export function authority(name: string): { readonly ca: string; readonly tls: Tls } {
   const dir = mkdtempSync(join(tmpdir(), "ta-ca-"));
@@ -673,7 +675,8 @@ export function authority(name: string): { readonly ca: string; readonly tls: Tl
     must(["openssl", "req", ...key, "-keyout", at("door.key"), "-out", at("door.csr"),
           "-subj", "/CN=127.0.0.1"]);
     writeFileSync(at("door.ext"), ["subjectAltName=IP:127.0.0.1", "basicConstraints=CA:FALSE",
-                                   "extendedKeyUsage=serverAuth", ""].join("\n"));
+                                   "extendedKeyUsage=serverAuth", "authorityKeyIdentifier=none",
+                                   ""].join("\n"));
     must(["openssl", "x509", "-req", "-in", at("door.csr"), "-CA", at("ca.pem"), "-CAkey",
           at("ca.key"), "-CAcreateserial", "-days", "1", "-extfile", at("door.ext"),
           "-out", at("door.pem")]);

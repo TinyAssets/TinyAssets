@@ -1298,11 +1298,10 @@ async function syncAgent(job: SyncJob | CarryJob, lapse: Promise<unknown>):
                              Number.POSITIVE_INFINITY);
   const { child } = agent;
   const out: Buffer[] = [];
-  const err: Buffer[] = [];
   child.stdout!.on("data", (chunk: Buffer) => { out.push(chunk); });
-  // Its log in the job's as it comes: a sync that cannot reach the doors says why while it
-  // waits (`SyncClient`), though the job's heartbeats keep its lease.
-  child.stderr!.on("data", (chunk: Buffer) => { err.push(chunk); process.stderr.write(chunk); });
+  // Its log in the job's as it comes, and only there: a sync that cannot reach the doors
+  // says why while it waits (`SyncClient`), though the job's heartbeats keep its lease.
+  child.stderr!.on("data", (chunk: Buffer) => { process.stderr.write(chunk); });
   // A child that dies before reading its whole job closes its stdin under the write: the
   // write's EPIPE is let go here, and the child's exit status says what happened.
   child.stdin!.on("error", () => undefined);
@@ -1314,18 +1313,16 @@ async function syncAgent(job: SyncJob | CarryJob, lapse: Promise<unknown>):
                     "lapsed, or its command's deadline passed");
   }
   // Its report whole, however many paths.
-  const done = { status, stdout: Buffer.concat(out).toString("utf8"),
-                 stderr: Buffer.concat(err).toString("utf8") };
   let report: Record<string, unknown> | null = null;
   try {
-    report = JSON.parse(done.stdout) as Record<string, unknown>;
+    report = JSON.parse(Buffer.concat(out).toString("utf8")) as Record<string, unknown>;
   } catch {
     report = null;
   }
-  if (done.status !== OK && done.status !== FENCED) {
-    throw new Error(`the sync agent failed (${done.status}): ${done.stderr}`);
+  if (status !== OK && status !== FENCED) {
+    throw new Error(`the sync agent failed (${status})`);
   }
-  return { report, code: done.status };
+  return { report, code: status };
 }
 
 /** The sync agent's own side (as `ta-sync`), one at a time in the sandbox by its lock. */
@@ -1684,7 +1681,7 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
         };
         held();
         if (hooked) {
-          await startCheck(checkAt(as), call, decide!, door!.url);
+          await startCheck(checkAt(as), call, decide!, door!.url, sendWith({}));
         }
         if (Object.values(start.hooks).some((hooks) => hooks.length > 0)
             && !("unsupported" in cli.definition.hooks)) {

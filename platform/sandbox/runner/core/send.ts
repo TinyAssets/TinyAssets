@@ -38,8 +38,9 @@ const UNTRUSTED: ReadonlySet<string> = new Set([
  * first the door sees. It is the one place a process living across a resume meets the new
  * node's proxy CA (E2B rewrites the bundle at each resume; Node read it only at launch), so
  * every such process's call to the doors is sent by it: the run's and the sign-in's jobs'
- * posts and their sign-in reports, the sync agent's, and the decide door's check, which a
- * run's job makes again as it resumes its CLI.
+ * posts and their sign-in reports, the sync agent's, and the run's job's decide check and
+ * its `http` hook's start check, each made once, before its CLI starts. A CLI is no such
+ * process: it reads the bundle once, at its start (`engine-trust-resume.md`, owed).
  */
 export function sendWith(headers: Readonly<Record<string, string>>): Send {
   const send: Send = (url, init) =>

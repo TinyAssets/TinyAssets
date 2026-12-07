@@ -36,12 +36,13 @@ Research cause 1a: Node's TLS through E2B's re-signing proxy to `egress.tinyasse
   any byte of the request is sent, so the retry is the first the door sees. Every call to the
   doors goes by it: the run's and the sign-in's jobs' posts (`Poster`), their `/signin`
   reports (`postSignins`, a bare `fetch` before), the sync agent's calls (`SyncClient`), the
-  run's job's decide check (`core/decide.ts` `hookTools`, made again as the job resumes its CLI
-  after a renewal; a bare `fetch` before), and `door-probe`.
+  run's job's decide check (`core/decide.ts` `hookTools`, a bare `fetch` before) and, since
+  #5943, its `http` hook's start check (`core/checks.ts` `startCheck`), each made once,
+  before its CLI starts, never again at a resume; and `door-probe`.
 - One place, not two: the reload at `renewed` (review 6220932322) is gone. It reached only the
-  run's job (`told` tells live runs), never the sync agent (its own process, spawned per sync),
-  the sign-in's job, or the decide check the run's job makes again as it resumes its CLI. The
-  send's reload covers each, and also a CA changed with no renewal (a proxy restart).
+  run's job (`told` tells live runs), never the sync agent (its own process, spawned per sync)
+  or the sign-in's job. The send's reload covers each, and also a CA changed with no renewal
+  (a proxy restart).
 - `Poster`'s `#post` and `SyncClient`'s `post` name a send's failure by its code
   (`failureOf`) in the log, once a kind, and nothing of the request. The sync agent's log goes
   into its job's as it comes (`syncAgent`), not only at its failure, so a sync that waits on
@@ -106,8 +107,9 @@ Research cause 1a: Node's TLS through E2B's re-signing proxy to `egress.tinyasse
   - Done 2026-12-07: the build (run 47825964697, main 4b32a89f0) passed every standing check,
     `door-probe` among them (401 `egress_token_unknown` through E2B's proxy in 353 ms), and
     the pin PR carries the tag. The old-pin pair read was not run (the build went straight
-    away), so cause 1a's confirming read is the stage canary's full run after the pin deploys,
-    which `template-pin.md` owes.
+    away), and no later run can make it: once the pin deploys, the old loader is gone. So
+    cause 1a is left unconfirmed; the evidence for the fix is that build's `door-probe` pass
+    (run 47825964697, 353 ms).
 - [ ] untangle/runner-first-post: research Q2, `launch` answers the job's first post, its bound
   from `passed.json`'s `door` round trip; a runner protocol bump in two deploys.
 - [ ] untangle/engine-trust-resume: research, then build, how an engine's CLI that lives
