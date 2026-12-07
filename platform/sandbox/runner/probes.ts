@@ -18,7 +18,8 @@
  * - `route-probe <engine> <provider> <api> <model> <resolver>...`: a keyed engine's two turns
  *   on the door, on one sealed API of its provider's gateway record, given that API's model;
  * - `door-probe`: one heartbeat to the real egress door through E2B's transform, by the
- *   runner's own send under the loader's trust, judged by the door's refusal (`door-probe.ts`);
+ *   runner's own send under the loader's trust, and one MCP call through the sandbox's
+ *   forwarder on its fixed port, each judged by the door's refusal (`door-probe.ts`);
  * Each prints its result as one JSON line and exits 0 when it passed, 3 when it did not.
  */
 import { sha256Hex } from "../../contract/src/digest";
@@ -30,8 +31,8 @@ import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 
 import type { ModelScope, Upstream } from "../../contract/src/egress-scope";
-import { ALL_TRAFFIC, closedNetwork, DNS_SERVERS, EGRESS_ORIGIN, egressBaseUrl,
-         sandboxEnv, sealedBase } from "../../contract/src/egress";
+import { ALL_TRAFFIC, closedNetwork, DNS_SERVERS, egressBaseUrl, runUrls, sandboxEnv,
+         sealedBase } from "../../contract/src/egress";
 import { EGRESS_BODY_MAX } from "../../contract/src/limits";
 import { AGENTS_DIR, WORKSPACE } from "../../contract/src/paths";
 import { FRAME_UNITS_MAX, readEvent } from "../../contract/src/run-events";
@@ -45,16 +46,19 @@ import { engineHosts, type Served, served, signsIn } from "../../sources/src/ser
 import { SIGNIN_REFUSALS, signinShape } from "../../sources/src/signin";
 
 import { invocation, isKept, keptPaths } from "./core/engine";
+import { relocated } from "./core/forwarder";
 import { lineEvent } from "./core/frames";
 import { sendWith } from "./core/send";
 import { DOOR_NETWORK, doorProbe } from "./door-probe";
+import { DOORS, openForwarder } from "./forward";
 import { remove, safeDirs, safeWrite } from "./core/fsafe";
 import { loginArgv, onTerminal, plain, type Prompt, prompted } from "./core/login";
 import { skillsOf } from "./core/project";
 import { engineEnv, homeOf, record, sortedWalk, spawnBounded, storeDir,
          systemOf } from "./core/session";
 import { COMMAND_MS, EXIT, RUNNERS, type StartDoc, STATE_DIR } from "./protocol";
-import { type Captured, outsideConnects, reply, routeVerdict } from "./route";
+import { type Captured, mcpListed, mcpReply, outsideConnects, reply, routeVerdict }
+  from "./route";
 import { giveTree, loginFiles, withRunUser } from "./run-user";
 import { binPath, SANDBOX } from "./sandbox";
 import { asUser, shared } from "./users";
@@ -274,9 +278,11 @@ interface ProbeTurn {
 /**
  * One keyed engine on one provider's sealed `api`, given `model`, run as a run runs it (the
  * real `invocation`, `runEnv` and `sandboxEnv`, and the run session, `withRunUser`, for an
- * API-key run): its base is that API's, and its egress door a loopback capture server at the
- * door's real path answering each model request with a minimal valid reply in that API's
- * wire format, under `strace` for its connects, with
+ * API-key run): its start the real one, its doors moved to the forwarder's fixed port
+ * (`relocated`, `DOORS`) as a run's are, where a capture server stands in for the forwarder,
+ * as root, at the doors' real paths: it answers the MCP door as a server does (`mcpReply`)
+ * and each model request with a minimal valid reply in that API's wire format, the CLI under
+ * `strace` for its connects, with
  * a fake sign-in seeded in every one of its store's `secret_paths`. Two turns: a new
  * conversation, then its resume (its home made again from the store with the files the
  * record's `resume_paths` name alone, as the next run's is),
@@ -306,19 +312,16 @@ async function probeRoute(rec: Served, provider: string, api: string, model: str
           [name, Array.isArray(value) ? value.join(", ") : value ?? ""])),
         body: Buffer.concat(chunks).toString("utf8") };
       requests.push(captured);
-      // The MCP door answers none (404: no server, so no client starts an OAuth discovery
-      // of it); a model request gets its API's minimal valid reply.
-      const answer = captured.url.split("?")[0]!.endsWith("/mcp")
-        ? { status: 404, type: "application/json", body: "{}" }
+      const answer = captured.url.split("?")[0]!.endsWith("/mcp") ? mcpReply(captured)
         : reply(api, captured);
       response.writeHead(answer.status, { "content-type": answer.type });
       response.end(answer.body);
     });
   });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const port = (server.address() as { port: number }).port;
-  const origin = `http://127.0.0.1:${port}`;
-  const local = (value: string) => value.replaceAll(EGRESS_ORIGIN, origin);
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(SANDBOX.doorsPort, "127.0.0.1", resolve);
+  });
   const run = `run_${hex(16)}`;
   const secret = hex(32);
   const connection = `c${hex(12)}`;
@@ -334,19 +337,15 @@ async function probeRoute(rec: Served, provider: string, api: string, model: str
   const inPath = engine.secret_header === undefined ? secret : undefined;
   const prefix = new URL(egressBaseUrl(connection, names.base_url !== null
     && names.base === "connection" ? null : sealedBase(egress, api), run, inPath)).pathname;
-  const env = Object.fromEntries(Object.entries({ ...engine.env, ...keyed }).map(
-    ([name, value]) => [name, local(value)]));
   const first: StartDoc = {
     run, agent: "route-probe", conversation: `cv_${hex(16)}`, engine: rec.id,
     credential: "api_key", model, session_id: null,
     prompt: `Remember the word ${nonce}. Reply with the word OK.`, unattended: false,
     authority: "owner",
     lease: { lease_id: hex(16), epoch: 1 },
-    config: { generation: 1, egress: { mode: "open", destinations: [] }, env,
-              inherit: engine.inherit },
-    urls: { mcp: `${origin}/r/${run}/${secret}/mcp`, mcp_bare: `${origin}/r/${run}/mcp`,
-            events: `${origin}/r/${run}/events`, signin: `${origin}/signin` },
-    mcp_servers: {}, hooks: {} };
+    config: { generation: 1, egress: { mode: "open", destinations: [] },
+              env: { ...engine.env, ...keyed }, inherit: engine.inherit },
+    urls: runUrls(run, secret), mcp_servers: {}, hooks: {} };
   // A fake sign-in in each of the store's secret paths: if any of it reaches a request, a
   // key run's home carried the sign-in.
   const store = `${storeDir(SANDBOX)}/${rec.id}`;
@@ -376,7 +375,7 @@ async function probeRoute(rec: Served, provider: string, api: string, model: str
     const home = homeOf(SANDBOX, name);
     const system = systemOf(SANDBOX, name);
     const trace = `${STATE}/route-${name}.trace`;
-    const call = invocation(rec, start, process.env, {
+    const call = invocation(rec, relocated(start, DOORS), process.env, {
       layout: SANDBOX, home, system, skills: [...skillsOf(WORKSPACE, start.agent).values()] });
     if (call.resumed !== resumed) {
       throw new Error(resumed ? "the second turn does not resume the first"
@@ -487,16 +486,16 @@ async function probeRoute(rec: Served, provider: string, api: string, model: str
   }
   // What the CLI did is judged whatever happened: a leak or an outside connect is named
   // before the turn's own failure.
+  const mcp = [new URL(first.urls.mcp).pathname, new URL(first.urls.mcp_bare).pathname];
   const reason = routeVerdict(requests, turns.flatMap((each) => each.connects), {
-    prefix, placeholder, secret, marker, resolvers,
-    mcp: [`/r/${run}/${secret}/mcp`, `/r/${run}/mcp`],
+    prefix, placeholder, secret, marker, resolvers, mcp,
     secretInHeader: engine.secret_header !== undefined }) ?? failed;
   return { engine: rec.id, provider, api, model, ok: reason === null, reason,
            turns: turns.map((each) => ({ exit: each.exit, answered: each.answered,
                                          resumed: each.resumed,
                                          ...(each.exit === 0 && each.answered ? {}
                                            : { stderr: each.stderr.trim() }) })),
-           compacted, history,
+           compacted, history, mcp: mcpListed(requests, mcp),
            requests: requests.map((request) => `${request.method} ${request.url.split("?")[0]}`),
            connects: [...new Set(turns.flatMap((each) => each.connects))] };
 }
@@ -549,7 +548,7 @@ export async function main(argv: readonly string[]): Promise<number> {
     return loginProbe(args[0] ?? "");
   }
   if (command === PROBE.door) {
-    const result = await doorProbe(sendWith({}));
+    const result = await doorProbe(sendWith({}), openForwarder);
     process.stdout.write(`${JSON.stringify(result)}\n`);
     return result.ok ? OK : NO;
   }

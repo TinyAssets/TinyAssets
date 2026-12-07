@@ -54,6 +54,11 @@
  *   waited for until the deadline; `renewed`: each posts `ta.renewed` and goes on.
  * - `recover`: after a resume that rebooted the sandbox, each run that was live is started
  *   again from its session (`resume_argv`).
+ * - `forward` (internal, detached, as root): the sandbox's door forwarder (`forward.ts`), where
+ *   every run's CLI calls its doors, on the loopback's fixed port. A job's start (`launch`,
+ *   `login-launch`, `recover`) starts it first where none answers, and a run's job again before
+ *   its start check and each start of its CLI; `renewed` starts it afresh, so no call goes out
+ *   on a connection made before the resume; `adopt` stops it.
  * - `carry-out <authority> <ms>`, `carry-in <sha256> <ms>` and `carry-drop`: a template move's
  *   carry, sent to this runner alone by the Worker that ships it (`control.ts` `#moveIdle`),
  *   each step stopped within its budget on the runner's own clock: what no sync holds (the
@@ -104,7 +109,8 @@ import { type Invocation, invocation, isKept, keptPaths, resumePaths } from "./c
 import { SkillRefused } from "./core/plugin";
 import { DECIDE_ENV, hookTools } from "./core/decide";
 import { FLUSH_MS, HEARTBEAT_MS, lineEvent, Outbox, Poster } from "./core/frames";
-import { sendWith } from "./core/send";
+import { sendWith, TRUST_ENV } from "./core/send";
+import { relocated } from "./core/forwarder";
 import { type CheckAt, envFiles, hooksCheck, startCheck } from "./core/checks";
 import { remove, safeDirs, safePieces, safeRead, safeWrite, walkFiles } from "./core/fsafe";
 import { alive, holderLine, liveHolder, withLock } from "./core/pid-lock";
@@ -131,6 +137,7 @@ import { type Bounded, dropHome, engineEnv, generationsDir, homeOf, keepHome, KI
          systemOf, withStore } from "./core/session";
 import { loginFiles, withRunUser } from "./run-user";
 import { binPath, SANDBOX, SYNC_HOME } from "./sandbox";
+import { DOORS, openForwarder } from "./forward";
 import { checkFormat, dropRunners } from "./state-format";
 import { asUser, E2B_USER, group, killAll, POOL_PREFIX, shared, SHARED_GROUP, SYNC_USER, user,
          users } from "./users";
@@ -229,15 +236,16 @@ function livingJobs(): number {
  * The job's document taken from the inbox into its own directory, and its runner started
  * detached (`JOBS[kind].own`); 0 once it runs.
  */
-function launchJob(kind: JobKind, id: string): number {
+async function launchJob(kind: JobKind, id: string): Promise<number> {
   const dir = jobDir(kind, id);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   renameSync(inboxDoc(id), `${dir}/${JOB_FILES.start}`);
-  return startJob(kind, id, []);
+  return await startJob(kind, id, []);
 }
 
-/** The job's runner started detached, its log beside its state. */
-function startJob(kind: JobKind, id: string, extra: readonly string[]): number {
+/** The job's runner started detached, its log beside its state, the door forwarder up first. */
+async function startJob(kind: JobKind, id: string, extra: readonly string[]): Promise<number> {
+  await forwarderUp();
   const dir = jobDir(kind, id);
   const log = openSync(`${dir}/${JOB_FILES.log}`, "a", 0o600);
   const { child } = spawnBounded([process.execPath, ...process.execArgv, process.argv[1]!,
@@ -700,7 +708,7 @@ function dropOtherRunners(): void {
  * (`checkFormat`), changing nothing else. Refused (`NO`) while anything lives, whose runner
  * must stay. The other runners' bytes go at this runner's `prepare`, once the row names it.
  */
-function adopt(): number {
+async function adopt(): Promise<number> {
   ownDigest();
   if (livingJobs() > 0) {
     process.stderr.write("ta-runner: a run or a sign-in lives; its runner stays\n");
@@ -708,6 +716,8 @@ function adopt(): number {
   }
   mkdirSync(STATE, { recursive: true, mode: 0o700 });
   checkFormat(STATE, CACHES);
+  // An earlier runner's forwarder would serve this runner's runs with its own bytes.
+  await forwarderDown();
   return OK;
 }
 
@@ -1221,10 +1231,116 @@ async function recover(): Promise<number> {
         await keepHome(SANDBOX, home, record(start.engine));
         dropHome(SANDBOX, home);
       }
-      startJob("run", run, [RECOVERING]);
+      await startJob("run", run, [RECOVERING]);
     }
   }
   return OK;
+}
+
+// -- the door forwarder -------------------------------------------------------------------
+
+/** The forwarder's process, named as a lock names its holder (`holderLine`) once it listens. */
+const FORWARD_PID = `${STATE}/forward.pid`;
+/** Held by a command that starts or stops the forwarder, so no two race for its port. */
+const FORWARD_LOCK = `${STATE}/forward.lock`;
+/** The forwarder's log, whose end a start that failed names. */
+const FORWARD_LOG = `${STATE}/forward.log`;
+
+const forwardLocked = () => new Error(
+  `the door forwarder's lock stayed held past ${COMMAND_MS} ms`);
+
+/** The forwarder's own side (`forward`): open on its port, its process named, until stopped. */
+async function forwardCommand(): Promise<number> {
+  await openForwarder((run) => living(jobState("run", run)));
+  safeWrite(STATE, FORWARD_PID, new TextEncoder().encode(holderLine()), 0o600);
+  process.send?.("listening");
+  process.disconnect?.();
+  return await new Promise<number>(() => undefined);  // it serves until it is stopped
+}
+
+/** Whether anything answers on the forwarder's port. */
+function answering(): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = createConnection(SANDBOX.doorsPort, "127.0.0.1", () => {
+      socket.destroy();
+      resolve(true);
+    });
+    socket.on("error", () => resolve(false));
+  });
+}
+
+/**
+ * The forwarder up before a job's CLI could call it: answering on its port already, or started
+ * detached and waited for until it says it listens. One that fails its start check, or cannot
+ * take its port, fails the command loudly, with its log's last words. A job's start asks first,
+ * and the run's job again next to its CLI: a `renewed` beside a launch can stop it, then find
+ * no run live yet to start it again for.
+ */
+async function forwarderUp(): Promise<void> {
+  await withLock(FORWARD_LOCK, COMMAND_MS, forwardLocked, async () => {
+    if (await answering()) {
+      return;
+    }
+    const log = openSync(FORWARD_LOG, "a", 0o600);
+    const { child, stop } = spawnBounded([process.execPath, ...process.execArgv,
+                                          process.argv[1]!, COMMAND.forward],
+                                         { stdio: ["ignore", log, log, "ipc"], env: process.env },
+                                         Number.POSITIVE_INFINITY);
+    closeSync(log);
+    const listening = await new Promise<boolean>((resolve) => {
+      const bound = setTimeout(() => resolve(false), COMMAND_MS);
+      child.once("message", () => {
+        clearTimeout(bound);
+        resolve(true);
+      });
+      child.once("exit", () => {
+        clearTimeout(bound);
+        resolve(false);
+      });
+    });
+    if (child.connected) {
+      child.disconnect();
+    }
+    child.unref();
+    if (!listening) {
+      stop();
+      throw new Error("the door forwarder did not start: " +
+                      readFileSync(FORWARD_LOG, "utf8").slice(-FRAME_UNITS_MAX));
+    }
+  });
+}
+
+/**
+ * The forwarder stopped, where one runs, and its port let go. Its process is no child of this
+ * command's, so no exit of it is heard here: its port answering no more is what the next start
+ * needs, asked at a fifth of the flush cadence until a command's bound.
+ */
+async function forwarderDown(): Promise<void> {
+  await withLock(FORWARD_LOCK, COMMAND_MS, forwardLocked, async () => {
+    const pid = liveHolder(FORWARD_PID);
+    if (pid !== null) {
+      process.kill(pid, "SIGKILL");
+    }
+    for (const until = Date.now() + COMMAND_MS; await answering();) {
+      if (Date.now() > until) {
+        throw new Error("the door forwarder's port stayed held after it was stopped");
+      }
+      await new Promise((resolve) => setTimeout(resolve, FLUSH_MS / 5));
+    }
+  });
+}
+
+/**
+ * The forwarder started afresh where a run lives, at `renewed`: each connection it holds to the
+ * egress host was made before the resume, to the node the sandbox left, and a call reusing one
+ * fails on the socket, not at a verify `trustedFetch` sends again after. Node's `fetch` keeps its
+ * pool where no API of Node's reaches it, so the pool goes with the process.
+ */
+async function forwarderAfresh(): Promise<void> {
+  await forwarderDown();
+  if (liveRuns().length > 0) {
+    await forwarderUp();
+  }
 }
 
 // -- the sync agent, as its own user ---------------------------------------------------
@@ -1287,8 +1403,9 @@ async function syncAgent(job: SyncJob | CarryJob, lapse: Promise<unknown>):
   const as = user(SYNC_USER);
   const argv = asUser(as, [shared()], [process.execPath, ...process.execArgv,
                                        process.argv[1]!, COMMAND.sync]);
+  // The runner's own Node child, which posts to the doors itself: it keeps the trust bundle.
   const env: Record<string, string> = {};
-  for (const name of RUN_BASICS) {
+  for (const name of [...RUN_BASICS, TRUST_ENV]) {
     if (process.env[name] !== undefined) {
       env[name] = process.env[name]!;
     }
@@ -1639,6 +1756,8 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
                 work.poster.lapse));
     const home = homeOf(SANDBOX, run);
     const system = systemOf(SANDBOX, run);
+    // The CLI's doors are the forwarder's; the runner's own calls keep `start.urls`.
+    const doors = relocated(start, DOORS);
     // The tools the owner's rules name that the CLI's own hook matches, asked first: its
     // file is written only for those.
     const decide = "unsupported" in cli.decide ? null : cli.decide;
@@ -1649,7 +1768,7 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
     const hooked = asked !== null && asked.tools.length > 0;
     const skills = [...skillsOf(WORKSPACE, start.agent).values()];
     writeHookProgram();
-    let call = invoked(outbox, rec, start, process.env, {
+    let call = invoked(outbox, rec, doors, process.env, {
       layout: SANDBOX, home, system, skills, ...hook,
       ...(recovering ? { prompt: CONTINUE_PROMPT } : {}) });
     await writeShared(rec.id, call.shared, asked?.generation ?? 0);
@@ -1681,7 +1800,11 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
         };
         held();
         if (hooked) {
-          await startCheck(checkAt(as), call, decide!, door!.url, sendWith({}));
+          // The forwarder up where the check calls it: a `renewed` beside this job's start may
+          // have stopped it before this run's state was there to start it again for.
+          await forwarderUp();
+          await startCheck(checkAt(as), call, decide!, decideDoor(doors.urls.mcp).url,
+                           sendWith({}));
         }
         if (Object.values(start.hooks).some((hooks) => hooks.length > 0)
             && !("unsupported" in cli.definition.hooks)) {
@@ -1694,6 +1817,8 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
             exitCode = KILLED_BY_TERM;
             break;
           }
+          // Its doors up before each start of the CLI, a resume's too, as at its start check.
+          await forwarderUp();
           process.umask(0o002);
           const cliRun = spawnBounded(asUser(as, [shared()], call.argv), {
             cwd: call.cwd, env: { ...call.env, TMPDIR: join(home, "tmp"),
@@ -1741,7 +1866,7 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
             break;
           }
           await killAll(as);
-          call = invoked(outbox, rec, { ...start, session_id: state.session_id }, process.env, {
+          call = invoked(outbox, rec, { ...doors, session_id: state.session_id }, process.env, {
             layout: SANDBOX, home, system, prompt: CONTINUE_PROMPT, skills, ...hook });
           if (!call.resumed) {
             break;
@@ -2043,6 +2168,7 @@ const HANDLERS: { readonly [C in Exclude<Command, HookCommand>]: Handler } = {
   [COMMAND.quietWait]: (args) => quietWait(Number(args[0])),
   [COMMAND.renewWait]: (args) => renewWait(Number(args[0])),
   [COMMAND.renewed]: async () => {
+    await forwarderAfresh();
     await told(VERB.renewed, Date.now() + COMMAND_MS);
     return OK;
   },
@@ -2054,6 +2180,7 @@ const HANDLERS: { readonly [C in Exclude<Command, HookCommand>]: Handler } = {
   [COMMAND.run]: (args) => runCommand(args[0] ?? "", args[1] === RECOVERING),
   [COMMAND.loginRun]: (args) => loginRun(args[0] ?? ""),
   [COMMAND.sync]: () => syncCommand(),
+  [COMMAND.forward]: () => forwardCommand(),
   [COMMAND.carryOut]: (args) => carryOutCommand(args[0] ?? "", args[1] ?? ""),
   [COMMAND.carryIn]: (args) => carryInCommand(args[0] ?? "", args[1] ?? ""),
   [COMMAND.carryDrop]: () => carryDropCommand(),

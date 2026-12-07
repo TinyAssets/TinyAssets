@@ -141,9 +141,13 @@ function entry(template: string, runner: Bundle, probes: Bundle, outcomes: reado
     routes: of("route").map((r) => ({ engine: r["engine"], provider: r["provider"],
                                       api: r["api"], model: r["model"], ok: r["ok"],
                                       turns: r["turns"] ?? null,
-                                      compacted: r["compacted"] ?? null })),
-    // The runner's post to the real door through E2B's proxy, and its round trip, measured.
-    door: of("door").map((r) => ({ ok: r["ok"], ms: r["ms"] ?? null })),
+                                      compacted: r["compacted"] ?? null,
+                                      mcp: r["mcp"] ?? null })),
+    // The runner's post to the real door through E2B's proxy, and the call through the
+    // sandbox's forwarder, each round trip measured.
+    door: of("door").map((r) => ({
+      ok: r["ok"], ms: r["ms"] ?? null,
+      forwarded_ms: (r["forwarded"] as { ms?: number } | undefined)?.ms ?? null })),
     install,
   };
 }

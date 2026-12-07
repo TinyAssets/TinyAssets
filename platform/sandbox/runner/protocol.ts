@@ -67,6 +67,7 @@ export const COMMAND = Object.freeze({
   carryOut: "carry-out",
   carryIn: "carry-in",
   carryDrop: "carry-drop",
+  forward: "forward",
 } as const);
 
 export type Command = (typeof COMMAND)[keyof typeof COMMAND];
@@ -96,8 +97,12 @@ export type OwnCommand = (typeof OWN_COMMANDS)[number];
 export const HOOK_COMMANDS = Object.freeze([COMMAND.decide, COMMAND.hooks] as const);
 export type HookCommand = (typeof HOOK_COMMANDS)[number];
 
-/** What the runner runs of its own: a job's detached runner, the sync agent, the hook commands. */
+/**
+ * What the runner runs of its own: a job's detached runner, the sync agent, the door forwarder,
+ * the hook commands.
+ */
 export const INTERNAL_COMMANDS = Object.freeze([COMMAND.run, COMMAND.loginRun, COMMAND.sync,
+                                                COMMAND.forward,
                                                 ...HOOK_COMMANDS] as const);
 
 /**

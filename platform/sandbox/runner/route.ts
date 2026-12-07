@@ -1,14 +1,16 @@
 /**
  * The route probe's verdict (`probes.ts`'s `route-probe`, at every pair check): what a keyed
- * engine's CLI did, run as a run runs it with its egress door on a loopback capture server,
- * judged here. Pure: no process, no socket.
+ * engine's CLI did, run as a run runs it with its doors on the forwarder's fixed loopback port,
+ * where a capture server stands, judged here. Pure: no process, no socket.
  *
  * It passes only when every model request reached the door's own path for its run and
  * connection, each carrying the run's placeholder key and its run secret where the record
- * puts it; no request carried any byte of the fake sign-in seeded in the engine's store; and
- * the CLI connected to nothing but loopback and the pinned resolver. The capture server
- * answers each model request with a minimal valid reply in its sealed API's wire format
- * (`reply`), so a CLI completes its turn, and its resume and compaction are judged the same.
+ * puts it; the CLI listed its run's MCP door's tools (`mcpListed`); no request carried any byte
+ * of the fake sign-in seeded in the engine's store; and the CLI connected to nothing but
+ * loopback and the pinned resolver. The capture server answers the MCP door as a server does
+ * (`mcpReply`) and each model request with a minimal valid reply in its sealed API's wire
+ * format (`reply`), so a CLI completes its turn, and its resume and compaction are judged the
+ * same.
  */
 import { RUN_HEADER } from "../../contract/src/egress";
 
@@ -106,7 +108,45 @@ export function routeVerdict(requests: readonly Captured[], connects: readonly s
       return `a model request carried no run secret where the record puts it (${what})`;
     }
   }
+  if (!mcpListed(requests, expect.mcp)) {
+    return "the CLI never listed its MCP door's tools";
+  }
   return null;
+}
+
+/** Whether a request to one of the run's MCP door's `paths` asked for its tools. */
+export function mcpListed(requests: readonly Captured[], paths: readonly string[]): boolean {
+  return requests.some((request) => paths.some((path) => underPrefix(request.url, path))
+    && bodyOf(request)["method"] === "tools/list");
+}
+
+/** The one tool the capture server's MCP door lists. */
+const PROBE_TOOL = Object.freeze({
+  name: "probe_ping", description: "Answers nothing; the route probe never calls it.",
+  inputSchema: { type: "object", properties: {} } });
+
+/**
+ * The MCP door's answer to one request, as a streamable HTTP server answers (the transport the
+ * pinned CLIs speak): a request by its JSON-RPC result (`initialize` the server's, at the
+ * version the client asked; `tools/list` one tool; any other an empty one), a notification or
+ * a response taken (202), and a standing `GET` or a session's `DELETE` refused (405: the door
+ * holds no stream and no session, which the transport lets a server say).
+ */
+export function mcpReply(request: Captured): Reply {
+  if (request.method !== "POST") {
+    return { status: 405, type: "application/json", body: "{}" };
+  }
+  const body = bodyOf(request);
+  if (typeof body["method"] !== "string" || body["id"] === undefined) {
+    return { status: 202, type: "application/json", body: "" };
+  }
+  const asked = (body["params"] as { protocolVersion?: unknown } | undefined)?.protocolVersion;
+  const result = body["method"] === "initialize"
+    ? { protocolVersion: typeof asked === "string" ? asked : "2025-06-18",
+        capabilities: { tools: {} }, serverInfo: { name: "route-probe", version: "1" } }
+    : body["method"] === "tools/list" ? { tools: [PROBE_TOOL] } : {};
+  return { status: 200, type: "application/json",
+           body: JSON.stringify({ jsonrpc: "2.0", id: body["id"], result }) };
 }
 
 /** What the capture server answers. */

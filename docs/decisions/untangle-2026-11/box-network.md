@@ -121,7 +121,7 @@ not touch.
 
 `door-forwarder.md`'s open line stands; PR B ticks it. The research adds to it:
 
-- [ ] untangle/sandbox-door-forwarder: also, on this harness: `startCheck` gets the moved
+- [x] untangle/sandbox-door-forwarder: also, on this harness: `startCheck` gets the moved
   decide URL (`runner.ts`'s `decideDoor(start.urls.mcp)`; `hookTools` stays the runner's own);
   the sync agent keeps the loader's trust variable, named once in `core/send.ts`, when
   `RUN_BASICS` loses it, and `core/session.ts` `engineEnv` may lose it; the dead CA data goes
@@ -135,3 +135,5 @@ not touch.
   `egress_token_unknown`. Its test that fails first is `runner-door-endpoint`'s: a long-lived
   fake CLI with no `NODE_EXTRA_CA_CERTS` calls its MCP URL across `renewing`, a CA swap and
   `renewed`, on `http://127.0.0.1:<fixed port>`, with no `ta.resumed` and the same pid.
+  - Built by untangle/sandbox-door-forwarder; `sandbox-door-forwarder.md` records it, and its
+    one open line is the template pin.

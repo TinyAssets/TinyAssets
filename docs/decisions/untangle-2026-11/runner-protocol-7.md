@@ -24,8 +24,9 @@ does not. So a Worker speaking 7 deploys first, by itself.
 - `sandbox/runner/speaks.json`: the Worker speaks 5, 6 and 7. The runner stays on 6
   (`runner-speaks.json`), and nothing sends or takes `forward` yet.
 - A Worker speaking 7 to a runner of 7 sends it only what it sends a runner of 6, which 7 takes
-  alike. `forward` is the runner's own, never the Worker's. So the rollback of the next deploy
-  lands on this Worker, which speaks a run living on that deploy's runner.
+  alike. `forward` is the runner's own, never the Worker's. So a rollback of #5950's deploy lands
+  on this Worker, which speaks protocol 7, the protocol of the runner a run living across it was
+  started on.
 
 ## Problems found (untangle step 2)
 
@@ -34,5 +35,7 @@ commands, documents or answers.
 
 ## Owed
 
-- [ ] untangle/sandbox-door-forwarder: the runner speaks protocol 7 (`runner-speaks.json`), taking
+- [x] untangle/sandbox-door-forwarder: the runner speaks protocol 7 (`runner-speaks.json`), taking
   `forward`, and the Worker speaks 6 and 7, dropping 5; it lands once this has deployed.
+  - #5950: `runner-speaks.json` is 7 and `speaks.json` is `[6, 7]`; it lands after this Worker's
+    stage deploy, run 47930878050.

@@ -46,6 +46,14 @@ export interface Layout {
    * device the desktop app's binary, which runs as Node only with `ELECTRON_RUN_AS_NODE`.
    */
   readonly node: readonly string[];
+  /**
+   * The loopback port the place's door forwarder listens on (`forwarder.ts`), where every run's
+   * CLI calls its doors. The sandbox's is fixed, so the decide address in the hook file every
+   * run shares is the same for every run, and below `net.ipv4.ip_unprivileged_port_start`, so
+   * only root may hold it (`../forward.ts`). A device's is 0, the system's choice: one runner
+   * holds its forwarder, and each run reads its `origin`.
+   */
+  readonly doorsPort: number;
 }
 
 /**
