@@ -13,8 +13,9 @@
  * `fs`, `os`, `path` and `sqlite`: every other is refused, so no process, socket, DNS, `vm`,
  * worker, inspector or module loader (`module`'s `createRequire`) is imported; packages are the
  * layer table's, which gives its own files none. It loads no module or native library at run
- * time (`getBuiltinModule`, SQLite's `allowExtension`, and Node's `process`, whose other doors
- * to the runtime, `binding` and `dlopen`, are `cli.ts`'s alone). It names nothing that builds
+ * time (`getBuiltinModule`; SQLite's `loadExtension` and its switches, `allowExtension` and
+ * `enableLoadExtension`; and Node's `process`, whose other doors to the runtime, `binding` and
+ * `dlopen`, are `cli.ts`'s alone). It names nothing that builds
  * code from text or reaches the Function constructor without its name (`eval`, `Function`, a
  * `constructor` read), which would also reach the global object by code, past `fetch`'s rule.
  * Its one network is `fetch`, named in `stage.ts` alone (`NETWORK`), which its staging and
@@ -54,7 +55,11 @@ export const IMPORTS: ImportRules = Object.freeze({
     says: "names %s: of Node's own modules the importer names buffer, crypto, fs, os, path " +
           "and sqlite alone",
   }, {
-    pattern: /^(?:getBuiltinModule|allowExtension)$/,
+    // SQLite's door to a native library is the database's `loadExtension`, named however its
+    // options are built (`JSON.parse`). Node's docs say its switches, the `allowExtension`
+    // option and `enableLoadExtension`, also open SQL's `load_extension()`, text no name ban
+    // sees; Node 22 keeps that closed (`not authorized`), and a later one may not.
+    pattern: /^(?:getBuiltinModule|allowExtension|enableLoadExtension|loadExtension)$/,
     says: "names %s: the importer loads no module or native library at run time",
   }, {
     // Its entry script reads its arguments, streams and exit code; the runtime's other doors
