@@ -2966,6 +2966,17 @@ async function moveRun(o: RunsDoorNeeds, run: string, moved: Moved, check: () =>
 }
 
 /**
+ * A platform door's call checked, and refused while a restore holds the owner: the hold the
+ * bind step skips for the platform's class (`probeRunMove`).
+ */
+function unrestored<R>(o: Pick<RunsDoorNeeds, "storage">, door: Door<R, "reserved">):
+    Call<R, "reserved"> {
+  const call = door.check();
+  refuseRestoring(o.storage);
+  return call;
+}
+
+/**
  * A run door's wait: none when omitted, else at most `RUN_WAIT_MS`. A longer one is served at
  * the bound, never refused: a client may list the tools from before the bound was lowered
  * (Claude's and ChatGPT's connectors cache the list) and ask the old one.
@@ -3237,14 +3248,9 @@ export const runsDoors = Object.freeze({
    */
   async probeRunMove(o: RunsDoorNeeds, door: Door<DoorRequests["probeRunMove"], "reserved">):
       Promise<{ run_id: string; state: string; place: string | null }> {
-    const held = () => {
-      const call = door.check();
-      refuseRestoring(o.storage);
-      return call;
-    };
-    const run = await o.door(() => o.runs.movable(held().r["run_id"]));
+    const run = await o.door(() => o.runs.movable(unrestored(o, door).r["run_id"]));
     const moved = await moveRun(o, run, { place: null, key: true }, () => {
-      held();
+      unrestored(o, door);
     });
     return { run_id: moved.run_id, state: moved.state, place: moved.place };
   },
