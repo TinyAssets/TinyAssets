@@ -29,6 +29,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 
 import { TIERS } from "../../ci/fixtures";
+import { PLATFORM, REPO } from "../../ci/paths";
 import { IMPORT_NAMES } from "../../deploy/facts";
 import { MOUNT_OPTIONS } from "../backup";
 import { STAGE_INPUTS } from "../cli";
@@ -40,8 +41,6 @@ import {
 } from "./fixture";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const PLATFORM = join(HERE, "..", "..");
-const REPO = join(PLATFORM, "..");
 const PRINCIPALS = [ALICE, BOB, FOUNDER, DORA, NEWBIE, ERASED, ...Object.values(ERASING)];
 const MANIFEST = "tinyassets-platform-2026-11-07T03-00-00Z.json";
 const CREDENTIALS = ["CLOUDFLARE_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY",
@@ -54,8 +53,9 @@ const SOURCE_KEY = "spaces-id-value\nspaces-secret-value\n";
  */
 const SOURCE_PATH = join("tasrc", "workflow-backups-jonnyton-sfo3", "workflow-backups");
 const OFFSITE_PATH = join("taoff", IMPORT_NAMES.final_backup_bucket, "workflow-backups");
-/** The one Node the fake registry names (`fake-host.sh`). */
+/** The one Node the fake registry names (`fake-host.sh`), and the exact tag it names it by. */
 const DIGEST = `node@sha256:${"7a".repeat(32)}`;
+const NODE_TAG = `node:${readFileSync(join(PLATFORM, ".node-version"), "utf8").trim()}`;
 const WORKFLOW = parse(readFileSync(join(REPO, ".github", "workflows", "import-window.yml"),
                                     "utf8")) as {
   on: { workflow_dispatch: { inputs: Record<string, { default?: unknown }> } };
@@ -68,8 +68,8 @@ let stage: string;
 let bin: string;
 
 beforeAll(() => {
-  // The workflow's own build and stage: the job bundled, the host script, the tiers and the
-  // live names.
+  // The workflow's own build and stage: the job bundled, the host script, the tiers, the
+  // live names and the platform's exact Node.
   stage = mkdtempSync(join(tmpdir(), "ta-window-stage-"));
   temps.push(stage);
   execFileSync(join(PLATFORM, "node_modules", ".bin", "esbuild"),
@@ -79,6 +79,7 @@ beforeAll(() => {
   copyFileSync(join(PLATFORM, "import", "window.sh"), join(stage, "window.sh"));
   writeFileSync(join(stage, "control.json"), JSON.stringify({ tiers: TIERS }));
   writeFileSync(join(stage, "facts.json"), JSON.stringify(IMPORT_NAMES));
+  copyFileSync(join(PLATFORM, ".node-version"), join(stage, ".node-version"));
   bin = join(stage, "bin");
   mkdirSync(bin);
   chmodSync(join(HERE, "fake-host.sh"), 0o755);
@@ -150,7 +151,7 @@ function host() {
       env: { PATH: `${bin}:${dirname(process.execPath)}:/usr/bin:/bin`, TA_IMPORT_ROOT: root,
              TA_IMPORT_LOCK: lock, TA_IMPORT_HOST_ROOT: hostRoot,
              FAKE_REMOTE: remotes, FAKE_LOG: log, FAKE_DF_SIZE: String(disk.size),
-             FAKE_DF_AVAIL: String(disk.avail), FAKE_DIGEST: DIGEST,
+             FAKE_DF_AVAIL: String(disk.avail), FAKE_DIGEST: DIGEST, FAKE_TAG: NODE_TAG,
              ...(options.flip === undefined ? {} : { FAKE_FLIP: options.flip }),
              ...options.env } });
     return { status: result.status, out: result.stdout + result.stderr };
@@ -352,6 +353,8 @@ describe("the run step, its ssh faked", () => {
     expect(run({ MODE: "dlq", DELETE_DEAD_LETTERS: "true" }).args)
       .toMatch(/window\.sh dlq r1 rehearsal delete\s*$/m);
     expect(rehearsal.stdin).toContain("STDIN acct-v\nr2id-v\nr2sec-v\ntok-v\nkey-v");
+    // The stage holds the platform's exact Node, which window.sh pulls.
+    expect(rehearsal.stdin).toMatch(/^scp .* platform\/\.node-version root@203\.0\.113\.7:/m);
     // admit reads the current deletion requests with the source key before its job's five.
     expect(run({ MODE: "admit" }).stdin)
       .toContain("STDIN spid-v\nspsec-v\nacct-v\nr2id-v\nr2sec-v\ntok-v\nkey-v");
@@ -441,7 +444,7 @@ describe("the copy, on a fake droplet", () => {
       expect(existsSync(join(work, `${uid}.img.gz`))).toBe(false);
     }
     expect(existsSync(join(work, "copy.done"))).toBe(true);
-    // The run's one Node: node:22 pulled once, its digest kept, and every job run by it.
+    // The run's one Node: its exact tag pulled once, its digest kept, and every job run by it.
     expect(readFileSync(join(work, "image"), "utf8")).toBe(`${DIGEST}\n`);
     // The digest it pinned, printed (public): the rehearsal's and the window's compare.
     expect(run.out).toContain(`the job's Node is ${DIGEST}`);
@@ -480,7 +483,7 @@ describe("the copy, on a fake droplet", () => {
     expect(h.calls().filter((call) => call.startsWith("rclone copyto")))
       .toHaveLength(1 + Object.keys(UIDS).length);
     expect(h.calls().filter((call) => call.startsWith("docker pull"))).toEqual(
-      ["docker pull -q node:22"]);
+      [`docker pull -q ${NODE_TAG}`]);
     // A copy that names no Node is refused, never run by another.
     renameSync(join(work, "image"), join(work, "image.gone"));
     expect(h.window(["bundle", "r1", "rehearsal"], `${FOUNDER}\n`).out)
@@ -492,6 +495,26 @@ describe("the copy, on a fake droplet", () => {
     expect(h.window(["clean", "r1", "rehearsal"]).out)
       .toContain("the run's copy is unmounted and deleted");
     expect(existsSync(work)).toBe(false);
+  });
+
+  it("refuses a stage whose Node is no exact version, before any pull or copy", () => {
+    const staged = join(stage, ".node-version");
+    const exact = readFileSync(staged, "utf8");
+    for (const version of ["22\n", "lts/*\n", null]) {
+      const h = host();
+      if (version === null) {
+        rmSync(staged);
+      } else {
+        writeFileSync(staged, version);
+      }
+      try {
+        const run = h.window(["census", "r1", "rehearsal"]);
+        expect(run.out).toContain("refused: the stage names no exact Node version (.node-version)");
+        expect(h.calls().filter((call) => /^(docker pull|rclone copyto)/.test(call))).toEqual([]);
+      } finally {
+        writeFileSync(staged, exact);
+      }
+    }
   });
 
   it("refuses an archive or an image whose digest is not the manifest's", () => {

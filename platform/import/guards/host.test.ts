@@ -22,8 +22,11 @@ import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 
+import { PLATFORM, REPO } from "../../ci/paths";
+
 const HERE = dirname(fileURLToPath(import.meta.url));
-const REPO = join(HERE, "..", "..", "..");
+/** The platform's exact Node by its tag, which census's first egress check runs. */
+const NODE_TAG = `node:${readFileSync(join(PLATFORM, ".node-version"), "utf8").trim()}`;
 const RESERVED = "203.0.113.7";
 const NOW = "2026-11-09T12:00:00Z";
 const BLOB = Buffer.from("the import host's own key, as the fake makes it").toString("base64");
@@ -423,9 +426,9 @@ describe("the egress check", () => {
       expect(session).toContain("grep -Eqx 'node@sha256:[0-9a-f]{64}'");
       expect(session).toContain('docker run --rm --network bridge "$image" node -e');
       if (mode === "census") {
-        expect(session).toContain("|| { image=node:22; }");
+        expect(session).toContain(`|| { image=${NODE_TAG}; }`);
       } else {
-        expect(session).not.toContain("node:22");
+        expect(session).not.toContain("image=node:");
         expect(session).toContain("|| { echo image=none; exit 3; }");
       }
     }

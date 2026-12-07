@@ -4,15 +4,15 @@
 # folders (FAKE_REMOTE/<remote>/<path>, each remote answering only with its key in rclone's
 # own environment, and recording which remotes' keys it was given, never a value); docker
 # running the job's command in plain Node, its stdin passed on, and pulling and naming one
-# image (FAKE_DIGEST) without a registry, refusing any rclone key in its environment; mount,
-# umount and losetup that only record; df saying FAKE_DF_SIZE and FAKE_DF_AVAIL; ssh answering
-# the stage's mktemp, the marker (FAKE_MARKER) and the egress trace (FAKE_EGRESS,
-# FAKE_METADATA, FAKE_EGRESS_STATUS; FAKE_NO_IMAGE for a copy that names no Node), and
-# recording each other call's stdin; ssh-keyscan offering FAKE_HOSTKEY; ssh-keygen making
-# that key; scp doing nothing. Every call is recorded in FAKE_LOG. FAKE_FLIP names an object
-# whose off-site copy (remote taoff) gets a changed byte. FAKE_RCLONE_FAIL ("<command>
-# <remote>") makes each such rclone call fail as a refused request does: FAKE_RCLONE_STDERR on
-# its stderr, exit FAKE_RCLONE_EXIT.
+# image (FAKE_DIGEST, by its tag FAKE_TAG) without a registry, refusing any rclone key in its
+# environment; mount, umount and losetup that only record; df saying FAKE_DF_SIZE and
+# FAKE_DF_AVAIL; ssh answering the stage's mktemp, the marker (FAKE_MARKER) and the egress
+# trace (FAKE_EGRESS, FAKE_METADATA, FAKE_EGRESS_STATUS; FAKE_NO_IMAGE for a copy that names
+# no Node), and recording each other call's stdin; ssh-keyscan offering FAKE_HOSTKEY;
+# ssh-keygen making that key; scp doing nothing. Every call is recorded in FAKE_LOG. FAKE_FLIP
+# names an object whose off-site copy (remote taoff) gets a changed byte. FAKE_RCLONE_FAIL
+# ("<command> <remote>") makes each such rclone call fail as a refused request does:
+# FAKE_RCLONE_STDERR on its stderr, exit FAKE_RCLONE_EXIT.
 set -euo pipefail
 tool="$(basename "$0")"
 printf '%s %s\n' "$tool" "$*" >> "$FAKE_LOG"
@@ -93,10 +93,10 @@ case "$tool" in
       exit 8
     fi
     case "$1" in
-      pull) [[ "$3" == node:22 || "$3" == "$FAKE_DIGEST" ]] || exit 9; exit 0 ;;
+      pull) [[ "$3" == "$FAKE_TAG" || "$3" == "$FAKE_DIGEST" ]] || exit 9; exit 0 ;;
       image)
         if [[ "$3" == -f ]]; then
-          [[ "$5" == node:22 ]] || exit 9
+          [[ "$5" == "$FAKE_TAG" ]] || exit 9
           printf '%s\n' "$FAKE_DIGEST"
         else
           [[ "$3" == "$FAKE_DIGEST" ]] || exit 1
