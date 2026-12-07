@@ -73,5 +73,20 @@ probes among them. `passed.json` is that run's `passed-json` artifact byte for b
 
 - [x] live: the dark redeploy runs its pair check on this pin. Superseded: the pin moves to
   sb31f0bce0edffd2a, and the line below carries the wait.
-- [ ] live: the next stage deploy runs its pair check on sb31f0bce0edffd2a and deploys the
-  sandbox at 100% at once, marked -f1.
+- [x] live: the next stage deploy runs its pair check on sb31f0bce0edffd2a and deploys the
+  sandbox at 100% at once, marked -f1. Superseded: the pin moves to s17d0baa06d4a3de1, and the
+  section below carries the wait.
+
+## The pin to s17d0baa06d4a3de1 (2026-12-07)
+
+The loader moved to the system CA bundle (#5941, `runner-trust.md`), so the image's tag moved.
+`sandbox-template.yml mode=build` on main 4b32a89f0 (run 47825964697) built
+`tinyassets-sandbox:s17d0baa06d4a3de1` and passed every standing check, `door-probe` among them
+(the shipped runner's post through E2B's proxy to the stage door, answered 401
+`egress_token_unknown` in 353 ms). `passed.json` is that run's `passed-json` artifact byte for
+byte; `sandbox/wrangler.jsonc` pins the tag; `platform.json` `forward.changes` gains the fourth
+entry, naming the sandbox.
+
+- [ ] live: the next stage deploy runs its pair check on s17d0baa06d4a3de1 and deploys the
+  sandbox at 100% at once, marked with its new forward count; the canary's full run then ends
+  `completed`.
