@@ -263,7 +263,7 @@ It never counts as "absent".
   it does not,
   enables E2B's lifecycle webhook at the doors' path on the host now that the doors serve
   it, and runs the
-  platform's canary on the doors' side (`--side doors`, below). The same
+  platform's canary on the doors' side with the full run (`--side doors --full`, below). The same
   `triggers deploy` sets the doors' Cron Trigger, the canary's clock. Every connector then
   signs in again once.
 
@@ -410,7 +410,9 @@ It never counts as "absent".
     written, read and removed in the owner's workspace, and **the full run**: one short turn
     of the owner's main agent on the model source connected to it, once a day (its record is
     `/workspace/canary-full-run.json`; a failed day stays red until a full run passes;
-    dispatch with `full` to run it now). It boots one sandbox a day. That source is a key
+    dispatch with `full` to run it now). The kit's canary after each mode runs it now
+    (`--full`), so a deploy proves its own full run and never fails on a held day's red. It
+    boots one sandbox a day, and one each deploy. That source is a key
     and the owner has no plan, so the run waits for the owner's choice of the key
     (`key_offered`). The canary answers it for that run alone through the operator channel
     (`canary.move`, only for an owner the record names in `canary`), as the owner's "This

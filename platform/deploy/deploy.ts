@@ -3281,11 +3281,13 @@ async function answering(run: Run): Promise<string> {
  * key of the canary owner's while the record admits one. With no side it holds whichever
  * serves `/mcp`: before `routes` the old stack, where it checks that the old stack still
  * answers and the doors' checks wait. `routes` asks for the doors' side: the doors must answer
- * `/mcp` and its resource document, and the old stack must not.
+ * `/mcp` and its resource document, and the old stack must not. Each runs the full run now
+ * (`--full`) wherever the doors serve: a deploy proves its own code's full run, never reads a
+ * held day's red record, which would fail it untried.
  */
 function canary(...side: [] | ["--side", "doors"]): readonly Held[] {
   return Steps.none.then(step(({ run }) => {
-    const exit = canaryExit(run, side);
+    const exit = canaryExit(run, [...side, "--full"]);
     if (exit !== 0) {
       throw new Error(`the platform canary${side.length === 0 ? "" : ` (${side.join(" ")})`} ` +
                       `failed (exit ${exit})`);

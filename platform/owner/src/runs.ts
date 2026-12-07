@@ -1612,6 +1612,20 @@ export class Runs {
   }
 
   /**
+   * The platform's move of a canary owner's run (`probeRunMove`), checked: one `movable` that
+   * waits for the key its turn offered (`KEY_OFFERED`) alone, never one waiting for room, for
+   * a preference or for a plan it is pinned to (`canary-key-choice.md`). Its id. A read.
+   */
+  keyOffered(runId: unknown): string {
+    const run = this.movable(runId);
+    if (this.#run(run)!.code !== KEY_OFFERED) {
+      throw new Refusal("run_not_movable", "the platform moves only a run waiting for the " +
+        "key its turn offered: this one waits for something only its owner chooses");
+    }
+    return run;
+  }
+
+  /**
    * The owner's choices for the waiting run `turn` is the turn of (`waitingAsk`, with its
    * agent's definition and its input read as its turn reads them): each place a move to it
    * alone would place it at now, by its turn's own rule (`#pick` given that move, so what its
@@ -3240,7 +3254,9 @@ export const runsDoors = Object.freeze({
   /**
    * The platform's "This run" for a canary owner's run that waits for a key it offered
    * (`canary.move`, `doors/src/operator.ts`, which takes it only for an owner the control
-   * record names a canary owner): its turn taken now onto a connected key, as the owner's
+   * record names a canary owner), and for no other wait (`Runs.keyOffered`: one waiting for
+   * room, a preference or a pinned plan is the owner's alone to move), refused
+   * `run_not_movable` otherwise: its turn taken now onto a connected key, as the owner's
    * own move onto a key is (`Moved`), so the place rules see no other caller, and its launch is
    * admitted as every one is (`Runs.admit`: none while the owner is not admitted). Its class
    * skips the bind step's restore hold, so it holds that itself, as the owner's own move is
@@ -3248,7 +3264,7 @@ export const runsDoors = Object.freeze({
    */
   async probeRunMove(o: RunsDoorNeeds, door: Door<DoorRequests["probeRunMove"], "reserved">):
       Promise<{ run_id: string; state: string; place: string | null }> {
-    const run = await o.door(() => o.runs.movable(unrestored(o, door).r["run_id"]));
+    const run = await o.door(() => o.runs.keyOffered(unrestored(o, door).r["run_id"]));
     const moved = await moveRun(o, run, { place: null, key: true }, () => {
       unrestored(o, door);
     });
