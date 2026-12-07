@@ -38,8 +38,8 @@ describe("the MCP instructions", () => {
 /**
  * The words of `text` that look like one of `tools` and are none: a word whose first segment
  * is a tool family (`file_`, `run_`, ...) that no tool, tool's field or capability is named
- * (`agent.json`'s `run_agents`), as a renamed tool left in a text would be. A family's wildcard (`file_*`) is one: name the tools, or say
- * it in prose.
+ * (`agent.json`'s `run_agents`), as a renamed tool left in a text would be. A family's
+ * wildcard (`file_*`) is one: name the tools, or say it in prose.
  */
 function strayTools(text: string, tools: readonly string[]): string[] {
   const families = new Set(tools.filter((name) => name.includes("_"))

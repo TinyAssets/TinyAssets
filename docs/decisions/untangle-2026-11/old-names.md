@@ -14,11 +14,15 @@ this file holds what was built, the calls made while building, and what is owed.
   door table, the starter's `agent.json`, the specs and the tests follow it.
 - **The tool `run_graph` is `run_start`**, beside `run_status` and `run_cancel`: the profiles,
   `/api/tools/run_start`, code mode's `tools.run_start`, the three `schedule` skills (the
-  starter's and both plugins', made from it) and the starter's `AGENTS.md`. The doors keep their
-  internal names (`agentRun`, `agentStatus`, `agentCancel`). There is no alias (§3.4): a client
-  holding the old list gets the unknown-tool error, `/api/tools/run_graph` a `404`, a saved
-  script's `tools.run_graph` a failure, each loud (Fact 8), and the old stack's `run_graph`,
-  which takes another shape, can never reach a same-named tool with another meaning.
+  starter's and both plugins', made from it), the starter's `AGENTS.md` and the handles canary's
+  record of the doors' side (`scripts/canary_handles.json` `new`; its `old` side is the old
+  stack's, whose `run_graph` the canary now holds absent at the doors). The doors' definition
+  guard reads a capability (`agent.json`'s `run_agents`) as a word the contract names, as it
+  does a tool's field: `run_` is a tool family. The doors keep their internal names (`agentRun`,
+  `agentStatus`, `agentCancel`). There is no alias (§3.4): a client holding the old list gets
+  the unknown-tool error, `/api/tools/run_graph` a `404`, a saved script's `tools.run_graph` a
+  failure, each loud (Fact 8), and the old stack's `run_graph`, which takes another shape, can
+  never reach a same-named tool with another meaning.
 - **The model policy's per-run caps are `run_requests`, `run_tokens` and `run_cost`**, the names
   the egress door already held them by. The copy in `owner-do.ts` that mapped `turn_*` onto them
   is gone: the door's caps are the model settings as they stand, with the source's two
