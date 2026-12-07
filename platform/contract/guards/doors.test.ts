@@ -16,6 +16,8 @@ import raw from "../doors.json" with { type: "json" };
 import {
   type Args, argsSchema, doorProblems, doorRow, doorTable, requestFields, requestFor, toolTable,
 } from "../src/doors";
+import * as LIMITS from "../src/limits";
+import { CLIENT_WAIT_MS, RUN_WAIT_MS, SLOT_WAIT_MS } from "../src/limits";
 
 /** What `act` threw: a refusal, or a test failure when it threw nothing. */
 function refusalOf(act: () => unknown): Error & { code?: string } {
@@ -251,13 +253,38 @@ describe("the door table", () => {
       .toHaveProperty("expected_etag", null);
   });
 
-  it("serves each tool its door's capability and arguments", () => {
-    for (const tool of toolTable()) {
-      const door = doorRow(tool.door);
-      expect(tool.capability).toBe(door.capability);
-      expect(tool.input).toEqual(argsSchema(door.args));
-      expect(tool.name).toBe(door.tool?.name);
+  it("serves each tool its door's tool, capability and arguments, each limit it names filled",
+     () => {
+    // The row as written, each `{NAME}` in it the contract limit of that name.
+    const filled = (value: unknown): unknown => JSON.parse(JSON.stringify(value).replace(
+      /\{([A-Z][A-Z0-9_]*)\}/g, (_, name: string) => String(
+        (LIMITS as Readonly<Record<string, unknown>>)[name])));
+    for (const { door: name, capability, input, ...tool } of toolTable()) {
+      const door = doorRow(name);
+      expect(capability).toBe(door.capability);
+      expect(input).toEqual(filled(argsSchema(door.args)));
+      expect(tool).toEqual(filled(door.tool));
+      expect(JSON.stringify({ input, tool })).not.toMatch(/\{[A-Z][A-Z0-9_]*\}/);
     }
+  });
+
+  it("tells clients the run wait the owner holds a run door to", () => {
+    const converse = toolTable().find((tool) => tool.door === "agentSubmit")!;
+    const fields = converse.input["properties"] as Record<string, { description: string }>;
+    expect(fields["wait_ms"]!.description).toMatch(new RegExp(`at most ${RUN_WAIT_MS}$`));
+  });
+
+  it("answers a run door's longest hold while the shortest client still waits", () => {
+    // A call may wait for its pool units, then for its run; a third of the client's wait is
+    // left for the doors' own path and the network.
+    expect(SLOT_WAIT_MS + RUN_WAIT_MS).toBeLessThanOrEqual(CLIENT_WAIT_MS * 2 / 3);
+  });
+
+  it("refuses a row naming a limit the contract has not", () => {
+    const tool = { ...row("agentSubmit")["tool"] as Record<string, unknown>,
+                   description: "Waits at most {NO_SUCH_LIMIT} ms" };
+    expect(doorProblems(changed("agentSubmit", { tool })))
+      .toEqual(["agentSubmit: a {NO_SUCH_LIMIT}, which names no limit of the contract's"]);
   });
 
   it("classes each door as admission reads it", () => {

@@ -1,7 +1,7 @@
 """What a Python test file holds, read as text: its tests, their bodies, their skips.
 
 The counterpart of ``platform_tests.py``. The tamper check (``test_hygiene_gate.py``) reads
-a pull request's test files with ``ast.parse`` inside ``pull_request_target`` and imports
+a pull request's test files with ``ast.parse`` in the scope guard's base checkout and imports
 nothing from them. Every reader of a test's shape takes a test, a marker and an environment
 guard from here, so a report and the gate agree.
 

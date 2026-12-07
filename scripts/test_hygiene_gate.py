@@ -16,7 +16,7 @@ arXiv 2607.12068):
   real paths outside ``tmp_path``.
 
 This reads the merge base and head as TEXT (``git show``, ``ast.parse``;
-nothing from the PR executes -- it runs inside the ``pull_request_target``
+nothing from the PR executes -- it runs from the base checkout of the
 scope guard) and fails when:
 
 1. **tampering** -- a test that exists at the merge base is removed, has

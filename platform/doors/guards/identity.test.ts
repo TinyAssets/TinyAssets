@@ -1,11 +1,12 @@
 /**
  * The doors' public identity (`contract/identity.json`) is written once. Its readers that cannot
  * read it are held to it here: the owner app's own scripts, browser modules that build its
- * sign-in from their origin; and every URL the outside world reaches the doors by, and every
- * file and page of the website, against the routes the cutover hands them (`routes`), as
+ * sign-in from their origin; what the owner, the doors and the starter hand out, which builds
+ * every address on our zone from it; and every URL the outside world reaches the doors by, and
+ * every file and page of the website, against the routes the cutover hands them (`routes`), as
  * Cloudflare matches them (`routeTakes`).
  */
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -79,9 +80,31 @@ describe("the doors' public identity", () => {
     const { web, desktop } = identity.first_party.clients;
     for (const path of [identity.mcp, identity.signin.authorize, identity.signin.callback,
                         web.client, web.redirect, desktop.client, identity.first_party.resource,
-                        identity.connect_callback, identity.connected, identity.hook]) {
+                        identity.connect_callback, identity.connected, identity.apps_page,
+                        identity.hook]) {
       expect([path, taken(path)]).toEqual([path, true]);
     }
+  });
+
+  it("is where every address of a door or page on our zone that the owner, the doors and " +
+     "the starter hand out is built from, never written out", () => {
+    // Written out, an address names one host on every host: the stage's owners were sent to
+    // production's connect page. The plugins' own files are built from the identity
+    // (`plugins/build.mjs`), and their skills are the starter's.
+    const zone = identity.zone.replaceAll(".", "\\.");
+    const written = new RegExp(`https?://([a-z0-9-]+\\.)*${zone}/(connect|mcp|app)\\b`, "i");
+    const handed = ["owner/src", "doors/src", "doors/app", "contract/src", "contract/apps.json",
+                    "starter/workspace", "starter/starter.json"];
+    const files = handed.flatMap((path) => statSync(join(PLATFORM, path)).isFile() ? [path]
+      : (readdirSync(join(PLATFORM, path), { recursive: true }) as string[])
+        .map((name) => join(path, name))
+        .filter((name) => statSync(join(PLATFORM, name)).isFile()));
+    expect(files.length).toBeGreaterThan(100);
+    for (const file of files) {
+      expect(readFileSync(join(PLATFORM, file), "utf8"), file).not.toMatch(written);
+    }
+    expect(`see https://${identity.zone}/connect/#grok`).toMatch(written);
+    expect(`url: "https://stage.${identity.zone}/mcp"`).toMatch(written);
   });
 
   it("takes every URL the app, the site and the shells reach the doors by, query and all, and " +

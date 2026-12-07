@@ -1812,8 +1812,11 @@ export class Ledger {
         this.#open([to.agent.agent_id], CHANGE_BIT.mail, this.#changes(), now);
       }
       if (parent !== undefined && !parentArchived) {
-        this.#restate("UPDATE ledger_recipients SET state = 'replied', changed_at = ? " +
-                        "WHERE message_id = ? AND agent_id = ?", now, parentKey, sender);
+        // A failure's reason is the row's only while it is `failed`: a reply to a withdrawn
+        // hand-off answers it, so it is no miss (`misses`).
+        this.#restate("UPDATE ledger_recipients SET state = 'replied', changed_at = ?, " +
+                        "failed_reason = NULL WHERE message_id = ? AND agent_id = ?", now,
+                      parentKey, sender);
       }
       return { message_id: messageId, recipients: [recipient], held: false, paused_reason: "" };
       });
@@ -2551,8 +2554,8 @@ export class Ledger {
    */
   misses(agentId: string): number {
     return this.#sql.exec<{ n: number }>(
-      "SELECT COUNT(*) AS n FROM ledger_recipients WHERE agent_id = ? AND state = 'failed' " +
-        "AND failed_reason = ? AND changed_at > coalesce((SELECT MAX(read_at) FROM ledger_recipients WHERE " +
+      "SELECT COUNT(*) AS n FROM ledger_recipients WHERE agent_id = ? AND failed_reason = ? " +
+        "AND changed_at > coalesce((SELECT MAX(read_at) FROM ledger_recipients WHERE " +
         "agent_id = ?), 0)", agentId, DUE_PASSED, agentId).one().n;
   }
 
@@ -3415,7 +3418,7 @@ export interface LedgerDoorNeeds extends Pick<DoorUnits, "door" | "sync">,
 /** The agents a caller sees, a page of them (`outsideAgents`). */
 function agentsListed(o: LedgerDoorNeeds, { account, r }: Call):
     { agents: Roomed<Agent>[]; owner_agents: Roomed<NativeAgent>[]; apps: ConnectedApp[];
-      next?: string } {
+      connect_page: string; next?: string } {
   const own = account.origin === null && account.run === null;
   let natives = o.ledger.natives(own);
   const grant = account.grant;
@@ -3636,7 +3639,7 @@ export const ledgerDoors = Object.freeze({
    */
   async outsideAgents(o: LedgerDoorNeeds, door: Door<AgentsRequest>):
       Promise<{ agents: Roomed<Agent>[]; owner_agents: Roomed<NativeAgent>[];
-                apps: ConnectedApp[]; next?: string }> {
+                apps: ConnectedApp[]; connect_page: string; next?: string }> {
     return o.door(() => agentsListed(o, door.check()));
   },
   /**

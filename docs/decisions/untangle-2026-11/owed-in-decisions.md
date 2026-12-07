@@ -67,7 +67,7 @@ item is never reworded: the guard cannot tell a reworded item from a dropped one
 and an id per item is a second thing to keep. An item stands as written; what its fix finds
 goes in the fix's own decision file.
 
-The guard runs from the base commit's copy of the script (`pull_request_target`), so it holds
+The guard runs from the base commit's copy of the script (the scope guard's base checkout, on `pull_request` since #5919), so it holds
 from the PR after this one merges.
 
 ## 4. Not migrated

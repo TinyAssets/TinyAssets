@@ -15,7 +15,7 @@ import { sha256Hex } from "../../contract/src/digest";
 import { now } from "../src/config";
 import type { DoorsEnv } from "../src/env";
 import { DEFAULT_PROFILE, profileNames } from "../../contract/src/doors";
-import { ORIGIN } from "../../contract/src/identity";
+import { APPS_PAGE, ORIGIN } from "../../contract/src/identity";
 import {
   appPost, call, connect, doorsEnv, grantsOf, legacyPost, OPEN, ownDoor, reached, refuseOnce,
   registerClient, serveFirstPartyDocument, setControl, signInApp, TIERS, url,
@@ -209,7 +209,7 @@ describe("the key format", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       agents: [expect.objectContaining({ source_ref: key_id })], owner_agents: [],
-      apps: expect.any(Array) });
+      apps: expect.any(Array), connect_page: APPS_PAGE });
   });
 });
 

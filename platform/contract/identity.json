@@ -11,6 +11,7 @@
                  "redirect": "http://127.0.0.1/signed-in" } } },
   "connect_callback": "/oauth/connect/callback",
   "connected": "/app/connected",
+  "apps_page": "/app/connect",
   "hook": "/hooks/e2b/lifecycle",
   "legal": "/legal/"
 }

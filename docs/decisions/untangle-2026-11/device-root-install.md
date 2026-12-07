@@ -317,7 +317,7 @@ device holds.
       proxy and its certificates pass. So nothing a `sudo -E` carries runs as root:
       `NODE_OPTIONS`, `TAR_OPTIONS`, `XZ_DEFAULTS`, npm's settings.
     - The installer refuses any variable the entry never sets.
-    - Every process it and the helper start runs on `rootEnv` (`install/env.ts`), never
+    - Every process it and the helper start runs on `rootEnv` (`install/system.ts`), never
       `process.env`, which a desktop guard holds.
   - **A departure the review found:** the installer takes its payload from the user's app
     copy, against §10. That includes the bundles, the records and locks, and the Node pin
