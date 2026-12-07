@@ -142,15 +142,9 @@ export function customTools(document: PolicyDocument): readonly string[] {
   return document.tools?.custom ?? profileNames("custom");
 }
 
-/** The model settings a document leaves in force. */
-interface ModelSettings {
-  readonly turn_requests: number | null;
-  readonly turn_tokens: number | null;
-  readonly turn_cost: number | null;
-  readonly daily_cost: number | null;
-  readonly monthly_cost: number | null;
-  readonly sources: { readonly [source: string]: SourceCeilings };
-}
+/** The model settings a document leaves in force: each cap, and each source's ceilings. */
+type ModelSettings = typeof MODEL_DEFAULTS
+  & { readonly sources: { readonly [source: string]: SourceCeilings } };
 
 /** The model settings a document leaves in force: its own, and the defaults for the rest. */
 export function modelSettings(document: PolicyDocument): ModelSettings {
@@ -244,7 +238,7 @@ function bucket(kind: ReceiptKind): Bucket {
   return kind === "proposal" ? "agent" : kind === "refusal" ? "refusal" : "owner";
 }
 
-/** A card id: 1 to 128 characters, as the Python's. */
+/** A card id, the caller's own retry key (`request_id`): 1 to 128 code points. */
 function cardId(value: unknown): value is string {
   return typeof value === "string" && value.length > 0 && codePoints(value) <= 128;
 }

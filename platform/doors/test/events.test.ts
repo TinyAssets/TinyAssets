@@ -153,9 +153,17 @@ describe("MCP Events at the MCP door", () => {
       delivery: { mode: "webhook", url: "https://callback.test/echo/old" } });
     expect((await crossed(alice, "wakeUnsubscribe")).map((call) => call.request))
       .toEqual([{ subscription_id: id }]);
-    // A value no object is still refused.
-    expect((await subscribe(tokens, "echo/old", { arguments: 7 }))["error"])
-      .toMatchObject({ code: -32602 });
+    // A value no object is still refused, and a center no old client could name.
+    for (const args of [7, { command_center_id: 7, board: true }, { command_center_id: "" },
+                        { command_center_id: "c".repeat(513) }]) {
+      expect((await subscribe(tokens, "echo/old", { arguments: args }))["error"])
+        .toMatchObject({ code: -32602 });
+    }
+    expect((await subscribe(tokens, "echo/old",
+                            { arguments: { command_center_id: "c".repeat(512) } }))["result"])
+      .toMatchObject({ id: subscriptionId(origin.client, "https://callback.test/echo/old", EVENT,
+                                          { command_center_id: "c".repeat(512), board: false,
+                                            rooms: [] }) });
   });
 
   it("answers each refusal with the design sketch's code, and a callback's as a category",

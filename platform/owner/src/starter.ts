@@ -155,7 +155,7 @@ export class Starter {
   }
 
   /**
-   * The seed, awaited by a door that needs an agent (`converse`, `run_graph`): a pass now when
+   * The seed, awaited by a door that needs an agent (`converse`, `run_start`): a pass now when
    * the owner has none reconciled, joined if one runs; nothing once seeded, or while a failed
    * pass waits its retry (its notice says why).
    */

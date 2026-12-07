@@ -433,11 +433,12 @@ describe("mail to an agent", () => {
     const r = await gated();
     await defineAgent(r.stub, r.bind(), "main", SIGNED_IN);
     const main = await identity(r, "main");
-    // Muse's grant holds converse and read_graph on main where it acts, and write_graph.
+    // Muse's grant holds converse and read_collections on main where it acts, and
+    // write_collections.
     const { client, agent } = await muse(r, { mode: "scoped", scopes: [
       { agent: "main", capability: "converse" },
-      { agent: "main", capability: "read_graph" },
-      { agent: "main", capability: "write_graph" }] });
+      { agent: "main", capability: "read_collections" },
+      { agent: "main", capability: "write_collections" }] });
     const room = dm(agent, main.agent_id);
     const hello = await r.stub.roomPost(client, { room_id: room, client_message_id: "c-1",
                                                   body: "hello main", parent_id: null });
@@ -455,7 +456,7 @@ describe("mail to an agent", () => {
     const [grant] = await r.sql("SELECT scopes, stamp, origin FROM run_grants WHERE run = ?",
                                 start.run);
     expect(JSON.parse(grant!["scopes"] as string))
-      .toEqual(["read_graph", "write_graph", "converse"]);
+      .toEqual(["read_collections", "write_collections", "converse"]);
     expect(JSON.parse(grant!["stamp"] as string)).toMatchObject({
       client: MUSE.client, agent: "main" });
     expect(JSON.parse(grant!["origin"] as string)).toEqual(MUSE);
@@ -473,7 +474,7 @@ describe("mail to an agent", () => {
       .find((entry) => entry.client === MUSE.client)!;
     await r.stub.grantSet(r.session(), { client: MUSE.client, source: "mcp", mode: "scoped",
                                          scopes: [{ agent: "main",
-                                                    capability: "write_graph" }],
+                                                    capability: "write_collections" }],
                                          expected_revision: revision, name: "Muse" });
     expect(await failure(() => r.stub.roomPost(client, {
       room_id: room, client_message_id: "c-2", body: "again", parent_id: null })))
@@ -489,19 +490,19 @@ describe("mail to an agent", () => {
     const r = await gated();
     await defineAgent(r.stub, r.bind(), "main", SIGNED_IN);
     const main = await identity(r, "main");
-    // Muse's grant holds converse, write_graph and run_graph on main in alpha, and nothing
+    // Muse's grant holds converse, write_collections and run_agents on main in alpha, and nothing
     // elsewhere.
     const { client, agent } = await muse(r, { mode: "scoped", scopes: [
       { agent: "main", capability: "converse" },
-      { agent: "main", capability: "write_graph" },
-      { agent: "main", capability: "run_graph" }] });
+      { agent: "main", capability: "write_collections" },
+      { agent: "main", capability: "run_agents" }] });
     await r.stub.roomPost(client, { room_id: dm(agent, main.agent_id),
                                     client_message_id: "c-1", body: "hi", parent_id: null });
     await drainDue(r.stub);
     const start = await newest(r);
-    // The run holds run_graph itself, so its own scope lets the call through ...
+    // The run holds run_agents itself, so its own scope lets the call through ...
     const [grant] = await r.sql("SELECT scopes FROM run_grants WHERE run = ?", start.run);
-    expect(JSON.parse(grant!["scopes"] as string)).toContain("run_graph");
+    expect(JSON.parse(grant!["scopes"] as string)).toContain("run_agents");
     // ... and Muse's grant does not hold it on another agent: the run starts none there.
     expect(await failure(() => r.stub.agentRun(runBinding(r, start), { agent: "helper",
                                                                       input: "x" })))
@@ -642,8 +643,8 @@ describe("a run and the mailbox", () => {
     // Muse, scoped to main only, mails main.
     const { client, agent } = await muse(r, { mode: "scoped", scopes: [
       { agent: "main", capability: "converse" },
-      { agent: "main", capability: "read_graph" },
-      { agent: "main", capability: "write_graph" }] });
+      { agent: "main", capability: "read_collections" },
+      { agent: "main", capability: "write_collections" }] });
     // It is shown only the owner's agents its grant covers.
     expect((await r.stub.outsideAgents(client)).owner_agents.map((a) => a.agent))
       .toEqual(["main"]);
@@ -1030,7 +1031,7 @@ describe("the owner-mail schedules", () => {
         agent: "main", input: "x", ...extra } as never))).message)
         .toMatch(/^invalid run request: (on_mail|if_mail) is not one of its fields; /);
     }
-    const properties = Object.keys(toolsNamed(["run_graph"])[0]!.input["properties"] as object);
+    const properties = Object.keys(toolsNamed(["run_start"])[0]!.input["properties"] as object);
     expect(properties.filter((name) => name.includes("mail"))).toEqual([]);
     expect((await r.sql("SELECT sql FROM sqlite_master WHERE name = 'run_schedules'"))[0]!["sql"])
       .not.toMatch(/mail/);

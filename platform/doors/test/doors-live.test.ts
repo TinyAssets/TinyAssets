@@ -39,9 +39,9 @@ import {
 } from "./support";
 import { NAVIGATE } from "../../contract/src/navigation";
 
-const SCOPES = [{ agent: "main", capability: "read_graph" }];
+const SCOPES = [{ agent: "main", capability: "read_collections" }];
 const SIGNED_IN = Object.freeze({ engine: "claude-code",
-                                  scopes: ["read_files", "read_graph"] });
+                                  scopes: ["read_files", "read_collections"] });
 const SLACK = sharedApps().find((app) => app.id === "slack")!;
 const SLACK_SECRET = (env as unknown as Record<string, string>)["INBOUND_SLACK_SIGNING_SECRET"]!;
 

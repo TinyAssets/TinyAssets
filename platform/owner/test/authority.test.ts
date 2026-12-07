@@ -60,7 +60,7 @@ describe("the authority's checks", () => {
     expect(["full", "scoped", "revoked", "unknown"].map((mode) =>
       under(mode).refusal(CLIENT, ["read_files"])?.message ?? "runs"))
       .toEqual(["runs", NOT_GRANTED, NOT_GRANTED, NOT_GRANTED]);
-    expect(under("full").refusal(CLIENT, ["run_graph", "write_files"])).toBeUndefined();
+    expect(under("full").refusal(CLIENT, ["run_agents", "write_files"])).toBeUndefined();
     expect(under("full").refusal(CLIENT, OWNER)?.message).toBe(NOT_OWNER);
   });
 
@@ -87,7 +87,7 @@ describe("the authority's checks", () => {
   it("hold one of several needs, else the first one's refusal", () => {
     const authority = under("scoped", ["write_files"]);
     expect(() => authority.requireOne(CLIENT, [["read_files"], ["write_files"]])).not.toThrow();
-    expect(() => authority.requireOne(CLIENT, [OWNER, ["run_graph"]])).toThrow(NOT_OWNER);
+    expect(() => authority.requireOne(CLIENT, [OWNER, ["run_agents"]])).toThrow(NOT_OWNER);
     expect(() => authority.requireOne(CLIENT, [])).toThrow(NOT_GRANTED);
   });
 });

@@ -35,9 +35,9 @@ export function later(seconds = LEASE_TTL_S + 1): void {
 }
 
 /** Every scope a run can hold. */
-export const ALL_SCOPES = Object.freeze(["read_graph", "write_graph", "propose_policy",
+export const ALL_SCOPES = Object.freeze(["read_collections", "write_collections", "propose_policy",
                                          "read_files", "write_files", "converse",
-                                         "run_graph"]);
+                                         "run_agents"]);
 
 const bytes = (text: string) => new TextEncoder().encode(text);
 

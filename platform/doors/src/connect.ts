@@ -266,7 +266,7 @@ function authorizeUrl(record: SourceRecord, state: string, challenge: string): s
   const oauth = record.oauth!;
   const url = new URL(oauth.authorization_endpoint);
   const params = new URLSearchParams(oauth.authorize_params);
-  if (oauth.protocol === "pkce_user_key_v1") {
+  if (oauth.protocol === "pkce_key_exchange") {
     // No `state` in this protocol: the flow's state is the callback's last path segment.
     params.set("callback_url", `${redirectFor(record)}/${state}`);
   } else {
@@ -402,7 +402,7 @@ async function finishOAuth(context: ConnectContext) {
     record = connectable(sources, flow.source, "oauth");
     // The code must have come back where this flow's source sends its own, and nowhere
     // else: a code another provider issued never reaches this source's token endpoint.
-    const expected = record.oauth!.protocol === "pkce_user_key_v1"
+    const expected = record.oauth!.protocol === "pkce_key_exchange"
       ? `${flow.redirect_uri}/${state}` : flow.redirect_uri;
     if (flow.redirect_uri !== redirectFor(record) || arrived !== expected) {
       throw new Refusal("refused", MIXED_UP);

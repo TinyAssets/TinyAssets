@@ -104,7 +104,7 @@ function authorizeParams(check: ReturnType<typeof checker>, value: unknown):
     Readonly<Record<string, string>> {
   const params = check.stringMap(value ?? {}, "oauth.authorize_params", PARAM, 8);
   for (const [key, item] of Object.entries(params)) {
-    // TEXT bounds a value at 1 to 128 code points, as the Python's `len()` did.
+    // TEXT bounds a value at 1 to 128 code points: a record's text, short and printable.
     if (FLOW_PARAMS.includes(key) || !TEXT.test(item)) {
       check.fail(`oauth.authorize_params may not set ${key}, and each value is 1 to 128 ` +
                  "printable characters");
@@ -115,7 +115,7 @@ function authorizeParams(check: ReturnType<typeof checker>, value: unknown):
 
 function oauthSpec(check: ReturnType<typeof checker>, value: unknown): OAuthSpec {
   const protocol = object(value) ? value["protocol"] : undefined;
-  if (protocol === "pkce_user_key_v1") {
+  if (protocol === "pkce_key_exchange") {
     const fields = check.keys(value, "oauth", ["protocol", "authorization_endpoint",
                                                "exchange_endpoint"], ["authorize_params"]);
     return Object.freeze({
@@ -127,7 +127,7 @@ function oauthSpec(check: ReturnType<typeof checker>, value: unknown): OAuthSpec
     });
   }
   if (protocol !== "rfc6749") {
-    return check.fail("oauth.protocol is rfc6749 or pkce_user_key_v1");
+    return check.fail("oauth.protocol is rfc6749 or pkce_key_exchange");
   }
   const fields = check.keys(value, "oauth", [
     "protocol", "authorization_endpoint", "token_endpoint", "client_id", "client_auth"],
@@ -1944,7 +1944,7 @@ export function sealedSource(record: SourceRecord, method: "api_key" | "oauth"):
   if (method === "api_key") {
     return gatewaySource({ upstream, endpoints }, false);
   }
-  if (oauth?.protocol === "pkce_user_key_v1") {
+  if (oauth?.protocol === "pkce_key_exchange") {
     return keyExchangeSource({ upstream, endpoints,
                                key_exchange: { endpoint: oauth.exchange_endpoint } });
   }
@@ -1981,7 +1981,7 @@ export function checkedTogether(records: readonly unknown[]): void {
   }
   const objects = records.filter(object);
   const keyExchange = objects.some((record) => object(record["oauth"])
-    && record["oauth"]["protocol"] === "pkce_user_key_v1");
+    && record["oauth"]["protocol"] === "pkce_key_exchange");
   const mixed = objects.find((record) => record["curated"] !== undefined
     && record["oauth"] !== undefined);
   if (keyExchange && mixed !== undefined) {

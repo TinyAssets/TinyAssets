@@ -248,7 +248,7 @@ describe("a reader sees only its own mail", () => {
 
   it("pages whole bodies under a byte budget and loses none", async () => {
     // test_a_read_pages_whole_bodies_under_the_ceiling_and_loses_none: the door's
-    // read_graph ceilings, less its headroom, as the ledger's max_bytes.
+    // read_collections ceilings, less its headroom, as the ledger's max_bytes.
     for (const [budget, pages] of [[24576 - 1024, 5], [40000 - 1024, 3], [4096 - 1024, 5]]) {
       const r = await rig();
       const room = dm(await r.register(MUSE));
@@ -649,10 +649,11 @@ describe("the ledger's binding", () => {
       };
     });
     expect(after.agents).toEqual([{ agent_id: "agent_new" }, { agent_id: "agent_other" }]);
+    // The pairs, their old capability named anew by migration 45.
     expect(after.clients).toEqual([
       { client, agents: 1, scopes: JSON.stringify([{ agent: "main", capability: "converse" },
                                                    { agent: "main",
-                                                     capability: "read_graph" }]) },
+                                                     capability: "read_collections" }]) },
       { client: other, agents: 1, scopes: "[]" }]);
     expect(after.mail).toEqual([{ message_id: "m2", agent_id: "agent_new" }]);
     expect(after.messages).toEqual([{ message_id: "m2" }]);

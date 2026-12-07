@@ -74,8 +74,15 @@ describe("a lease that ends", () => {
     expect(await r.sql("SELECT lease_id FROM sandbox_leases"))
       .toEqual([{ lease_id: start.lease.lease_id }]);
     await r.stub.runEvents(runnerBinding(r, start), { frames: [], end: { exit_code: 0 } });
-    await released(r.stub, 1);
-    expect((await recorder(r.stub)).releases).toEqual([{ lease_id: start.lease.lease_id }]);
+    // A second run on a lease of its own, ended: the two releases waited for are the two
+    // ends' alone, so one sent while either run lived would stand in for an end's.
+    const again = await r.stub.agentSubmit(r.bind(),
+                                           { message: "y", client_send_id: "l-2" });
+    const next = await startOf(r.stub, again.run_id);
+    await r.stub.runEvents(runnerBinding(r, next), { frames: [], end: { exit_code: 0 } });
+    await released(r.stub, 2);
+    expect((await recorder(r.stub)).releases).toEqual([{ lease_id: start.lease.lease_id },
+                                                       { lease_id: next.lease.lease_id }]);
   });
 });
 

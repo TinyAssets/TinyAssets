@@ -27,7 +27,7 @@ import {
 import type { SandboxStart } from "../../contract/src/sandbox";
 
 /** The run doors' tools: what a run's own MCP door never serves. */
-const RUN_TOOLS: readonly string[] = Object.freeze(["converse", "run_graph", "run_status",
+const RUN_TOOLS: readonly string[] = Object.freeze(["converse", "run_start", "run_status",
                                                     "run_cancel"]);
 
 function owner(): string {
@@ -35,7 +35,7 @@ function owner(): string {
 }
 
 const SIGNED_IN = Object.freeze({ engine: "claude-code",
-                                  scopes: ["read_files", "read_graph"] });
+                                  scopes: ["read_files", "read_collections"] });
 
 let restore: () => void = () => undefined;
 
@@ -65,7 +65,7 @@ async function ownedOnKey() {
                                   { source: "groq", key: `gsk-good-${crypto.randomUUID()}` });
   expect(connected.status).toBe(200);
   await letKeysRun(app);
-  await defineMain(who, app, { engine: "pi", scopes: ["read_files", "read_graph"] });
+  await defineMain(who, app, { engine: "pi", scopes: ["read_files", "read_collections"] });
   return { who, app };
 }
 
@@ -219,7 +219,7 @@ describe("a run's own doors on the egress host", () => {
     // Work between agents is mail: no converse. Its own runs and schedules it makes, reads
     // and cancels (the founder, 2026-11-03).
     expect(tools.filter((tool) => RUN_TOOLS.includes(tool.name)).map((tool) => tool.name))
-      .toEqual(["run_graph", "run_status", "run_cancel"]);
+      .toEqual(["run_start", "run_status", "run_cancel"]);
     // Nor a mailbox tool: the inbox digest's mail part is a mailbox read.
     expect(tools.some((tool) => ["mailbox_read", "mailbox_ack", "inbox_digest"]
       .includes(tool.name))).toBe(false);

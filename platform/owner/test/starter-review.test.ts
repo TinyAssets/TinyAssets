@@ -70,7 +70,7 @@ describe("starter updates", () => {
     const v1 = starterPackage({ version: SEED + 1, files: [
       file(`${AGENTS}/agent.json`, agentJson(["read_files"]))] });
     const v2 = starterPackage({ version: SEED + 2, files: [
-      file(`${AGENTS}/agent.json`, agentJson(["read_files", "write_files", "run_graph"]))] });
+      file(`${AGENTS}/agent.json`, agentJson(["read_files", "write_files", "run_agents"]))] });
     await pass(r, v1);
     // The owner picks an engine: an edit that widens nothing.
     const path = `${AGENTS}/agent.json`;
@@ -80,11 +80,11 @@ describe("starter updates", () => {
     await pass(r, v2);
     expect(await readText(r, path)).toBe(agentJson(["read_files"], "codex"));
     expect(await readText(r, `${path}${NEWER}`)).toBe(
-      agentJson(["read_files", "write_files", "run_graph"]));
+      agentJson(["read_files", "write_files", "run_agents"]));
     expect(await notices(r, "starter_update")).toEqual([]);
     const proposed = await notices(r, "starter_proposal");
     expect(proposed).toHaveLength(1);
-    expect(proposed[0]).toContain("agent.json adds the scopes write_files, run_graph");
+    expect(proposed[0]).toContain("agent.json adds the scopes write_files, run_agents");
     expect((await receipts(r))[path]).toMatchObject({ state: "proposed" });
   });
 
@@ -148,9 +148,9 @@ describe("starter proposals", () => {
     await pass(r, starterPackage({ version: SEED + 1,
                                    files: [file(path, agentJson(["read_files"]))] }));
     await pass(r, starterPackage({ version: SEED + 2, files: [
-      file(path, agentJson(["read_files", "write_files", "run_graph"]))] }));
+      file(path, agentJson(["read_files", "write_files", "run_agents"]))] }));
     expect(await readText(r, `${path}${NEWER}`))
-      .toBe(agentJson(["read_files", "write_files", "run_graph"]));
+      .toBe(agentJson(["read_files", "write_files", "run_agents"]));
     // The next version withdraws the widening and changes only the engine: a plain replace.
     await pass(r, starterPackage({ version: SEED + 3, files: [
       file(path, agentJson(["read_files"], "claude-code"))] }));
@@ -168,13 +168,13 @@ describe("starter proposals", () => {
     await pass(r, starterPackage({ version: SEED + 1,
                                    files: [file(path, agentJson(["read_files"]))] }));
     await pass(r, starterPackage({ version: SEED + 2, files: [
-      file(path, agentJson(["read_files", "run_graph"]))] }));
+      file(path, agentJson(["read_files", "run_agents"]))] }));
     const { entry } = await r.stub.fileStat(r.bind(null), { path: `${path}${NEWER}` });
     await r.stub.fileWrite(r.session(null), { path: `${path}${NEWER}`, expected_etag: entry!.etag,
-                                              content: text(agentJson(["run_graph"])) });
+                                              content: text(agentJson(["run_agents"])) });
     await pass(r, starterPackage({ version: SEED + 3, files: [
       file(path, agentJson(["read_files"], "claude-code"))] }));
-    expect(await readText(r, `${path}${NEWER}`)).toBe(agentJson(["run_graph"]));
+    expect(await readText(r, `${path}${NEWER}`)).toBe(agentJson(["run_agents"]));
     expect(await notices(r, "starter_withdrawn")).toEqual([]);
   });
 });

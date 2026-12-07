@@ -623,7 +623,7 @@ export interface ToolDoors {
   readonly file_rename: "fileRename";
   readonly file_restore: "fileRestore";
   readonly converse: "agentSubmit";
-  readonly run_graph: "agentRun";
+  readonly run_start: "agentRun";
   readonly run_status: "agentStatus";
   readonly run_cancel: "agentCancel";
   readonly code: "codeRun";

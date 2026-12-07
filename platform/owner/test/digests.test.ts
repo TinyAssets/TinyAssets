@@ -2,7 +2,7 @@
  * A main agent's digests: `inboxDigest` gives its unacknowledged mail and the owner's rooms' rows
  * written past its cursor, `boardDigest` the board's, each row as its head, in one call; only since
  * the cursor, which is opaque; each delete and clear reported too, to whoever could see the row;
- * and only what its grant holds: `read_graph`, a private row only to its writer, no revoked
+ * and only what its grant holds: `read_collections`, a private row only to its writer, no revoked
  * client. Nothing a reader gets tells it of a change it cannot see.
  */
 import { runInDurableObject } from "cloudflare:test";
@@ -92,7 +92,7 @@ describe("the inbox digest", () => {
     expect(own.rows).toEqual([]);
   });
 
-  it("is held to the grant: read_graph where the agent acts, and no revoked client",
+  it("is held to the grant: read_collections where the agent acts, and no revoked client",
      async () => {
     const r = await rig();
     await r.register(MUSE);
@@ -102,12 +102,12 @@ describe("the inbox digest", () => {
       await r.stub.grantSet(r.session(null), { client: MUSE.client, source: "mcp",
         mode: "scoped", scopes: scopes as never, expected_revision: row.revision, name: "" });
     };
-    await set([{ agent: "main", capability: "write_graph" }]);
+    await set([{ agent: "main", capability: "write_collections" }]);
     for (const door of [() => r.stub.inboxDigest(r.bind(MUSE), { limit: 1 }),
                         () => r.stub.boardDigest(r.bind(MUSE), { limit: 1 })]) {
       expect((await failure(door)).message).toBe("outside client capability not granted");
     }
-    await set([{ agent: "main", capability: "read_graph" }]);
+    await set([{ agent: "main", capability: "read_collections" }]);
     expect((await r.stub.boardDigest(r.bind(MUSE), { limit: 1 })).rows).toEqual([]);
     await r.stub.grantRevoke(r.bind(null), { client: MUSE.client });
     expect((await failure(() => r.stub.inboxDigest(r.bind(MUSE), { limit: 1 })))

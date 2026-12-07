@@ -4,11 +4,10 @@
  * (`scoped`), or none (`revoked`).
  *
  * A scoped grant holds exact `{agent, capability}` pairs: each capability, as that agent of
- * the owner's. The capabilities
- * the object's doors check (`RUN_CAPABILITIES`): `read_graph` and `write_graph` (the mailbox,
- * its doorbell subscription and the collections), `propose_policy` (an agent's policy
- * proposal), `read_files` and `write_files` (the file doors), `converse` and `run_graph`
- * (a message to an agent and a run of one).
+ * the owner's. The capabilities the object's doors check (`RUN_CAPABILITIES`):
+ * `read_collections` and `write_collections` (the mailbox, its doorbell subscription and the
+ * collections), `propose_policy` (an agent's policy proposal), `read_files` and `write_files`
+ * (the file doors), `converse` and `run_agents` (a message to an agent and a run of one).
  *
  * A grant also names its **tool profile** (`profile`, `contract/profiles.json`):
  * which of the MCP door's tools the client is served. `custom` (the owner's own choice of

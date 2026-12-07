@@ -2,7 +2,7 @@
  * An owner's runs and their schedules (moved from the starter's tests, which hold the seed
  * alone): a run that makes its owner's schedules while a client's run is held to its grant;
  * a scheduled run's result posted to the owner's room with its agent, never into the owner's
- * rooms for a client's schedule; and a run's run tools held to its agent's `run_graph`.
+ * rooms for a client's schedule; and a run's run tools held to its agent's `run_agents`.
  */
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
@@ -36,7 +36,7 @@ describe("a run's own schedules (the founder, 2026-11-03)", () => {
     return { start, binding: runBinding(r, start) };
   }
 
-  it("are made, read and cancelled by an owner's run holding run_graph", async () => {
+  it("are made, read and cancelled by an owner's run holding run_agents", async () => {
     const r = await gated();
     const { binding } = await asRun(r);
     const made = await r.stub.agentRun(binding, { agent: "main", input: "the morning brief",
@@ -63,17 +63,17 @@ describe("a run's own schedules (the founder, 2026-11-03)", () => {
       message: "x", client_send_id: "c-1" }))).message).toBe(RUN_STARTS_NONE);
   });
 
-  it("are refused to a run whose agent holds no run_graph", async () => {
+  it("are refused to a run whose agent holds no run_agents", async () => {
     const r = await gated();
-    const { binding } = await asRun(r, ALL_SCOPES.filter((scope) => scope !== "run_graph"));
+    const { binding } = await asRun(r, ALL_SCOPES.filter((scope) => scope !== "run_agents"));
     expect((await failure(() => r.stub.agentRun(binding, {
       agent: "main", input: "x", cron: "0 7 * * *" }))).message)
       .toBe("outside client capability not granted");
   });
 
-  it("are refused to a client's run whose grant holds no run_graph, and made by one whose " +
+  it("are refused to a client's run whose grant holds no run_agents, and made by one whose " +
      "grant does, as that client's", async () => {
-    for (const held of [["converse"], ["converse", "run_graph"]]) {
+    for (const held of [["converse"], ["converse", "run_agents"]]) {
       const r = await gated();
       await defineAgent(r.stub, r.bind(), "main", SIGNED_IN);
       const client = r.bind({ origin: MUSE, source: MCP, authenticated_at: signedIn() });
@@ -91,7 +91,7 @@ describe("a run's own schedules (the founder, 2026-11-03)", () => {
       const binding = runBinding(r, await startOf(r.stub, run.run_id));
       const asked = () => r.stub.agentRun(binding, { agent: "main", input: "x",
                                                      cron: "0 7 * * *" });
-      if (!held.includes("run_graph")) {
+      if (!held.includes("run_agents")) {
         expect((await failure(asked)).message).toBe("outside client capability not granted");
         continue;
       }
@@ -245,7 +245,7 @@ describe("scheduled results", () => {
     const { revision } = (await r.stub.grantList(r.bind())).clients
       .find((entry) => entry.client === MUSE.client)!;
     await r.stub.grantSet(r.session(), { client: MUSE.client, source: "mcp", mode: "scoped",
-      scopes: ["converse", "run_graph"].map((capability) =>
+      scopes: ["converse", "run_agents"].map((capability) =>
         ({ agent: "main", capability })),
       expected_revision: revision, name: "Muse" });
     const { card_id, digest } = await r.stub.registerPropose(client, {
@@ -273,7 +273,7 @@ describe("scheduled results", () => {
 });
 
 describe("a run's run tools", () => {
-  it("read and cancel only as its agent's run_graph allows", async () => {
+  it("read and cancel only as its agent's run_agents allows", async () => {
     const r = await gated();
     await defineAgent(r.stub, r.bind(), "main", SIGNED_IN);
     const brief = await r.stub.agentRun(r.bind(), {

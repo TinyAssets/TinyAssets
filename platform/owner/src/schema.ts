@@ -3553,6 +3553,62 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
     "DELETE FROM agent_cards",
     "DELETE FROM owner_notices WHERE type = 'agent_registration'",
   ]),
+  // 45 (`grants.ts`, `policy.ts`, `contract/src/capabilities.ts`, `sources/records/`;
+  // `untangle-2026-11/old-names.md`): the names the port carried, named for what they mean.
+  // The capabilities a grant and a run's grant hold are `read_collections`,
+  // `write_collections` and `run_agents`, each rewritten where a row holds the old one; the
+  // OpenRouter source is `openrouter` in each row that names a source, the two triggers
+  // that keep a settled run's and a charged reservation's source made again around it. A
+  // policy document's digest binds its text, which SQL cannot hash again, so a pending
+  // proposal naming an old setting, tool or source goes (its agent proposes again), and a
+  // policy that still names one stops the object loudly rather than be refused on its next
+  // read: the owner clears it first. Exported, its lines change, so no generation from before
+  // is brought forward (`NAMES_RENAMED`).
+  Object.freeze([
+    "CREATE TABLE renamed_capabilities (old TEXT PRIMARY KEY, new TEXT NOT NULL) " +
+      "WITHOUT ROWID",
+    "INSERT INTO renamed_capabilities VALUES ('read_graph', 'read_collections'), " +
+      "('write_graph', 'write_collections'), ('run_graph', 'run_agents')",
+    "UPDATE outside_clients SET scopes = (SELECT json_group_array(json_object('agent', " +
+      "json_extract(value, '$.agent'), 'capability', coalesce((SELECT new FROM " +
+      "renamed_capabilities WHERE old = json_extract(value, '$.capability')), " +
+      "json_extract(value, '$.capability')))) FROM json_each(outside_clients.scopes)) WHERE " +
+      "EXISTS (SELECT 1 FROM json_each(outside_clients.scopes) WHERE json_extract(value, " +
+      "'$.capability') IN (SELECT old FROM renamed_capabilities))",
+    "UPDATE run_grants SET scopes = (SELECT json_group_array(coalesce((SELECT new FROM " +
+      "renamed_capabilities WHERE old = value), value)) FROM json_each(run_grants.scopes)) " +
+      "WHERE EXISTS (SELECT 1 FROM json_each(run_grants.scopes) WHERE value IN (SELECT old " +
+      "FROM renamed_capabilities))",
+    "DROP TABLE renamed_capabilities",
+    "UPDATE connections SET source = 'openrouter' WHERE source = 'openrouter_user_models_v1'",
+    "UPDATE conversations SET source = 'openrouter' WHERE source = " +
+      "'openrouter_user_models_v1'",
+    "UPDATE model_spend SET source = 'openrouter' WHERE source = 'openrouter_user_models_v1'",
+    "DROP TRIGGER egress_reservations_charge_kept",
+    "UPDATE egress_reservations SET source = 'openrouter' WHERE source = " +
+      "'openrouter_user_models_v1'",
+    "CREATE TRIGGER egress_reservations_charge_kept BEFORE UPDATE OF source, " +
+      "max_output_tokens, est_tokens, est_cost, day, month ON egress_reservations WHEN " +
+      "OLD.charge IS NOT NULL BEGIN SELECT RAISE(ABORT, 'a reservation never changes what it " +
+      "reserved'); END",
+    "DROP TRIGGER runs_source_kept",
+    "UPDATE runs SET source = 'openrouter' WHERE source = 'openrouter_user_models_v1'",
+    "CREATE TRIGGER runs_source_kept BEFORE UPDATE OF source, credential, place ON runs " +
+      "WHEN OLD.state != 'waiting' BEGIN SELECT RAISE(ABORT, 'a run never changes what it " +
+      "was admitted as'); END",
+    "CREATE TABLE renamed_policy_names (old TEXT PRIMARY KEY) WITHOUT ROWID",
+    "INSERT INTO renamed_policy_names VALUES ('turn_requests'), ('turn_tokens'), " +
+      "('turn_cost'), ('run_graph'), ('openrouter_user_models_v1')",
+    "DELETE FROM policy_proposals WHERE applied_at IS NULL AND EXISTS (SELECT 1 FROM " +
+      "renamed_policy_names WHERE instr(policy_proposals.document, old) > 0)",
+    "CREATE TRIGGER policy_names_refused BEFORE UPDATE ON owner_policy BEGIN SELECT " +
+      "RAISE(ABORT, 'the owner policy names a setting, tool or source by its old name, which " +
+      "no SQL can rewrite under its digest: the owner clears it before this deploy'); END",
+    "UPDATE owner_policy SET document = document WHERE EXISTS (SELECT 1 FROM " +
+      "renamed_policy_names WHERE instr(owner_policy.document, old) > 0)",
+    "DROP TRIGGER policy_names_refused",
+    "DROP TABLE renamed_policy_names",
+  ]),
 ]);
 
 /**
@@ -3657,6 +3713,13 @@ const SPACE_DROPPED = "before a restore could bring a generation forward: migrat
   "each registration's and message's place, which a generation's lines hold";
 
 /**
+ * Why no generation from before migration 45 can be brought forward. Declared before the
+ * cutover, when no owner keeps a generation (`untangle-2026-11/old-names.md`).
+ */
+const NAMES_RENAMED = "before a restore could bring a generation forward: migration 45 names " +
+  "anew the capabilities and the source a generation's grant, run and spend lines hold";
+
+/**
  * How a generation of an older schema is brought forward across each migration, one entry a
  * migration in `MIGRATIONS`' order (`restore.ts`; `untangle-2026-11/r-restore-schema.md`):
  * null where the migration changes no exported table (`export.ts` `exported`), so each line
@@ -3712,6 +3775,7 @@ export const FORWARD: readonly (string | null)[] = Object.freeze([
   null,  // 42
   SCHEDULES_DUE,  // 43
   SPACE_DROPPED,  // 44
+  NAMES_RENAMED,  // 45
 ]);
 
 /**

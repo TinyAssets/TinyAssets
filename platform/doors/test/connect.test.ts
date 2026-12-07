@@ -474,16 +474,16 @@ describe("an OAuth connect", () => {
      async () => {
     const app = await signedIn();
     const { environment, calls } = spied();
-    const started = await begin(app, "openrouter_user_models_v1", environment);
+    const started = await begin(app, "openrouter", environment);
     expect(`${started.url.origin}${started.url.pathname}`).toBe("https://openrouter.ai/auth");
     const params = Object.fromEntries(started.url.searchParams);
     expect(Object.keys(params).sort())
       .toEqual(["callback_url", "code_challenge", "code_challenge_method", "key_label"]);
     expect(params["key_label"]).toBe("TinyAssets");
-    const own = `${CONNECT_CALLBACK}/openrouter_user_models_v1`;
+    const own = `${CONNECT_CALLBACK}/openrouter`;
     expect(params["callback_url"]).toBe(`${own}/${started.state}`);
     expect(JSON.parse(calls[0]!.args)[1]).toMatchObject({ revocable: false, redirect_uri: own });
-    const back = await callback(`/openrouter_user_models_v1/${started.state}`, "code=or-good",
+    const back = await callback(`/openrouter/${started.state}`, "code=or-good",
                                 [started.binding]);
     const given = handed(back);
     expect(given).toEqual({ state: started.state, code: "or-good",
@@ -492,7 +492,7 @@ describe("an OAuth connect", () => {
                                 [started.binding]);
     const text = await finished.text();
     expect(finished.status, text).toBe(200);
-    expect(JSON.parse(text)).toMatchObject({ source: "openrouter_user_models_v1",
+    expect(JSON.parse(text)).toMatchObject({ source: "openrouter",
                                              kind: "oauth2", provider: "openrouter",
                                              status: "active", expires_at: null,
                                              provider_revocable: false });
@@ -508,10 +508,10 @@ describe("an OAuth connect", () => {
 
   it("answers a refused exchange with the gateway's fixed code, and holds no slot", async () => {
     const app = await signedIn();
-    const started = await begin(app, "openrouter_user_models_v1");
+    const started = await begin(app, "openrouter");
     const finished = await post(app, "connections/oauth/finish", {
       state: started.state, code: "or-stolen",
-      redirect_uri: `${CONNECT_CALLBACK}/openrouter_user_models_v1/${started.state}` },
+      redirect_uri: `${CONNECT_CALLBACK}/openrouter/${started.state}` },
                                 doorsEnv, [started.binding]);
     expect(finished.status).toBe(502);
     expect(await finished.json()).toEqual({ error: "oauth_rejected" });
@@ -522,10 +522,10 @@ describe("an OAuth connect", () => {
   it("answers a provider key outside the secret grammar as oauth_malformed, never a 500",
      async () => {
     const app = await signedIn();
-    const started = await begin(app, "openrouter_user_models_v1");
+    const started = await begin(app, "openrouter");
     const finished = await post(app, "connections/oauth/finish", {
       state: started.state, code: "or-badkey",
-      redirect_uri: `${CONNECT_CALLBACK}/openrouter_user_models_v1/${started.state}` },
+      redirect_uri: `${CONNECT_CALLBACK}/openrouter/${started.state}` },
                                 doorsEnv, [started.binding]);
     expect(finished.status).toBe(502);
     expect(await finished.json()).toEqual({ error: "oauth_malformed" });
@@ -584,12 +584,12 @@ describe("a credential the provider issued whose setup check then fails", () => 
 
   it("is never kept when it cannot be revoked, and the owner is told to delete it", async () => {
     const app = await signedIn();
-    const started = await begin(app, "openrouter_user_models_v1");
+    const started = await begin(app, "openrouter");
     // The gateway's deadline is answered with its own status, once the issued credential
     // is accounted for.
     const finished = await post(app, "connections/oauth/finish", {
       state: started.state, code: "or-good",
-      redirect_uri: `${CONNECT_CALLBACK}/openrouter_user_models_v1/${started.state}` },
+      redirect_uri: `${CONNECT_CALLBACK}/openrouter/${started.state}` },
                                 failingVerify("deadline"), [started.binding]);
     expect(finished.status).toBe(504);
     expect(await finished.json()).toEqual({ error: "deadline" });
@@ -632,7 +632,7 @@ describe("the connect callback", () => {
   it("takes each source's own form only", async () => {
     const app = await signedIn();
     const oauth = await begin(app, "test_oauth");
-    const kx = await begin(app, "openrouter_user_models_v1");
+    const kx = await begin(app, "openrouter");
     const cookies = [oauth.binding, kx.binding];
     for (const [path, query] of [
       ["", `code=x&state=${oauth.state}&${ISS}`],
@@ -645,10 +645,10 @@ describe("the connect callback", () => {
       [`/test_oauth/${oauth.state}`, `code=x&${ISS}`],
       [`/test_oauth/${oauth.state}`, `code=x&state=${oauth.state}&${ISS}`],
       // A key-exchange source never takes it in the query, or with a trailing segment.
-      ["/openrouter_user_models_v1", `code=x&state=${kx.state}`],
-      [`/openrouter_user_models_v1/${kx.state}`, `code=x&state=${kx.state}`],
-      [`/openrouter_user_models_v1/${kx.state}/`, "code=x"],
-      [`/openrouter_user_models_v1/${kx.state}/x`, "code=x"],
+      ["/openrouter", `code=x&state=${kx.state}`],
+      [`/openrouter/${kx.state}`, `code=x&state=${kx.state}`],
+      [`/openrouter/${kx.state}/`, "code=x"],
+      [`/openrouter/${kx.state}/x`, "code=x"],
     ] as const) {
       expect((await callback(path, query, cookies)).status, `${path}?${query}`).toBe(400);
     }
@@ -803,11 +803,11 @@ describe("a flow's finish", () => {
     // A flow begun for OpenRouter (a key exchange); provider H redirects with its own code
     // and that flow's state, which A's authorize URL showed it. The finish is refused, and
     // H's code never reaches OpenRouter's exchange endpoint.
-    const { app, started, state } = await begun("openrouter_user_models_v1");
+    const { app, started, state } = await begun("openrouter");
     for (const redirect_uri of [TEST_CALLBACK, CONNECT_CALLBACK,
-                                `${CONNECT_CALLBACK}/openrouter_user_models_v1`]) {
+                                `${CONNECT_CALLBACK}/openrouter`]) {
       const fresh = redirect_uri === TEST_CALLBACK ? started
-        : await begin(app, "openrouter_user_models_v1");
+        : await begin(app, "openrouter");
       const answer = await post(app, "connections/oauth/finish",
                                 { state: fresh.state, code: "good-code", redirect_uri },
                                 doorsEnv, [fresh.binding]);
@@ -917,10 +917,10 @@ describe("list and revoke", () => {
 
   it("tells the truth for a key exchange: no provider revoke, and the owner is told", async () => {
     const app = await signedIn();
-    const started = await begin(app, "openrouter_user_models_v1");
+    const started = await begin(app, "openrouter");
     const finished = await post(app, "connections/oauth/finish", {
       state: started.state, code: "or-good",
-      redirect_uri: `${CONNECT_CALLBACK}/openrouter_user_models_v1/${started.state}` },
+      redirect_uri: `${CONNECT_CALLBACK}/openrouter/${started.state}` },
                                 doorsEnv, [started.binding]);
     const { connection } = await finished.json<{ connection: string }>();
     const revoked = await post(app, "connections/revoke", { connection });

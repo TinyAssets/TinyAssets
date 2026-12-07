@@ -50,7 +50,7 @@ async function lanePass(r: Gated): Promise<void> {
   await drainDue(r.stub);
 }
 
-/** The owner's schedule of `agent` on `input` (`run_graph`), fired now: its run. */
+/** The owner's schedule of `agent` on `input` (`run_start`), fired now: its run. */
 async function scheduled(r: Gated, input: string, agent = "main",
                          extra: { cron?: string; due_s?: number } = {}): Promise<RunReceipt> {
   const made = await r.stub.agentRun(r.bind(), {

@@ -397,7 +397,7 @@ describe("a write rings only who follows it and may read it, and never on an age
     await subscribed(r, DOT, { board: true }, "dot");
     const scope = (capability: string) => ({ agent: "main", capability });
     await r.stub.grantSet(r.session(null), {
-      client: DOT.client, source: "mcp", mode: "scoped", scopes: [scope("write_graph")],
+      client: DOT.client, source: "mcp", mode: "scoped", scopes: [scope("write_collections")],
       expected_revision: (await r.stub.grantList(r.bind(null))).clients
         .find((c: { client: string }) => c.client === DOT.client)!.revision, name: "",
     } as never);
@@ -522,7 +522,7 @@ describe("a revoke is never outlived", () => {
                  `https://api.anthropic.com/v1/claude_code/routines/trig_${r.path}/fire`);
     await r.stub.grantSet(r.session(null), {
       client: MUSE.client, source: "mcp", mode: "scoped",
-      scopes: [{ agent: "main", capability: "read_graph" }],
+      scopes: [{ agent: "main", capability: "read_collections" }],
       expected_revision: (await r.stub.grantList(r.bind(null))).clients
         .find((c: { client: string }) => c.client === MUSE.client)!.revision, name: "",
     } as never);
@@ -613,7 +613,7 @@ describe("a revoke is never outlived", () => {
     const grok = await r.register(DOT, "Grok", "webhook");
     await r.stub.grantSet(r.session(null), {
       client: DOT.client, source: "mcp", mode: "scoped",
-      scopes: [{ agent: "main", capability: "write_graph" }],
+      scopes: [{ agent: "main", capability: "write_collections" }],
       expected_revision: (await r.stub.grantList(r.bind(null))).clients
         .find((c: { client: string }) => c.client === DOT.client)!.revision, name: "",
     } as never);

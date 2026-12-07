@@ -55,7 +55,7 @@ describe("the platform's ranking", () => {
                pattern).toBe(true);
       }
     }
-    const openrouter = marked.find((record) => record.id === "openrouter_user_models_v1")!;
+    const openrouter = marked.find((record) => record.id === "openrouter")!;
     expect(pickable(openrouter, "anthropic/claude-fable-5.1:batch", null)).toBe(false);
     expect(pickable(openrouter, "~anthropic/claude-fable-latest", null)).toBe(true);
     expect(pickable(openrouter, "nvidia/nemotron-3-ultra-550b-a55b:free", null)).toBe(true);
@@ -66,7 +66,7 @@ describe("the platform's ranking", () => {
      "at zero, and at least one", () => {
     const reporting = bundledRecords().map(sourceRecord).filter((record) =>
       record.credit !== undefined);
-    expect(reporting.map((record) => record.id)).toContain("openrouter_user_models_v1");
+    expect(reporting.map((record) => record.id)).toContain("openrouter");
     for (const record of reporting) {
       const listed = builtinProviders().find((entry) => entry.id === record.upstream!.provider)!
         .getModels();
@@ -80,7 +80,7 @@ describe("the platform's ranking", () => {
       }
       expect(listed.some((model) => pickable(record, model.id, false)), record.id).toBe(true);
     }
-    const openrouter = reporting.find((record) => record.id === "openrouter_user_models_v1")!;
+    const openrouter = reporting.find((record) => record.id === "openrouter")!;
     expect(pickable(openrouter, "nvidia/nemotron-3-ultra-550b-a55b:free", false)).toBe(true);
     // A priced model, and a router the catalog prices at zero that routes to priced ones.
     for (const id of ["~anthropic/claude-fable-latest", "openrouter/auto"]) {

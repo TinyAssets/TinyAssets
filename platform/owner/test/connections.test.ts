@@ -400,7 +400,7 @@ describe("a revoke", () => {
 describe("a credential its provider cannot be asked to revoke", () => {
   async function issued(r: Gated, revocable: boolean) {
     const prepared = await r.stub.connectionPrepare(r.session(), {
-      source: "openrouter_user_models_v1", kind: "oauth2", display_name: "Bought",
+      source: "openrouter", kind: "oauth2", display_name: "Bought",
       provider: "anthropic", revocable, redirect_uri: REDIRECT });
     const blob = await keySealed("k2", r.name, prepared.connection, "sk-bought");
     return { connection: prepared.connection, blob };
@@ -456,7 +456,7 @@ describe("an issued credential whose setup check failed", () => {
   it("is never stored when it cannot be revoked, and the owner is told", async () => {
     const r = await gated();
     const prepared = await r.stub.connectionPrepare(r.session(), {
-      source: "openrouter_user_models_v1", kind: "oauth2", display_name: "Bought",
+      source: "openrouter", kind: "oauth2", display_name: "Bought",
       provider: "anthropic", revocable: false, redirect_uri: REDIRECT });
     const blob = await keySealed("k2", r.name, prepared.connection, "sk-bought");
     expect(await r.stub.connectionCommit(r.session(), {
@@ -1140,7 +1140,7 @@ describe("the platform's reseal sweep", () => {
 
 describe("what a key can pay for", () => {
   /** OpenRouter's record, which says how its key reports what it pays for. */
-  const OPENROUTER = "openrouter_user_models_v1";
+  const OPENROUTER = "openrouter";
   const pays = async (r: Gated) => (await r.stub.connectionList(r.session())).connections
     .map((view) => view.pays);
   const kept = (r: Gated) => r.sql("SELECT pays, due IS NOT NULL AS due FROM connection_credit");
@@ -1214,7 +1214,7 @@ describe("what a key can pay for", () => {
 });
 
 describe("the models it reaches now", () => {
-  const OPENROUTER = "openrouter_user_models_v1";
+  const OPENROUTER = "openrouter";
   /** Each connection's kept models, their ids and scores by id, and whether a read is due. */
   const kept = async (r: Gated) => Promise.all((await r.sql(
     "SELECT connection, due IS NOT NULL AS due FROM connection_model_reads")).map(async (row) => ({

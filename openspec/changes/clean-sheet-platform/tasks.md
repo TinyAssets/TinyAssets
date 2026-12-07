@@ -890,15 +890,17 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
   - [x] "Command center" dropped from registration, grants, tables and wake text: research
     found it no platform namespace (`founder-answers.md` call 18; `untangle/ledger-shape`, owner
     migration 44, `untangle-2026-11/ledger-shape.md`).
-  - [ ] The names the port carried, renamed for what they mean before a grant or `agent.json`
+  - [x] The names the port carried, renamed for what they mean before a grant or `agent.json`
     stores them: `read_graph`, `write_graph` and `run_graph`, as capabilities and tools
-    (`untangle/old-names`).
+    (`untangle/old-names`). `read_collections`, `write_collections` and `run_agents`; the tool
+    `run_start`; owner migration 45 (`untangle-2026-11/old-names.md`).
   - [x] The message ledger designed from the platform's own needs: `recipe_id` and the
     never-served `a2a` gone, one delivery-method list, from the wake records (call 18;
     `untangle/ledger-shape`, owner migration 44).
-  - [ ] `turn_*` as `run_*`; `pkce_user_key_v1` a protocol name; the salts and policy limits
+  - [x] `turn_*` as `run_*`; `pkce_user_key_v1` a protocol name; the salts and policy limits
     whose only reason is the Python restated as the platform's own; each with its owner
-    migration (call 18; `untangle/old-names`).
+    migration (call 18; `untangle/old-names`). `pkce_key_exchange`, the source `openrouter`,
+    the salts' and limits' values kept; owner migration 45 (`untangle-2026-11/old-names.md`).
 - [ ] The founder's answers of 2026-11-21 (`untangle-2026-11/founder-answers.md`, by call), each
   before the cutover: every shape fix stays before it, internal code shape included.
   - [x] Strongest, the plan's half: each sign-in record declares its plan's model, so a plan

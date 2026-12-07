@@ -99,8 +99,8 @@ export interface OAuthClient {
 
 /**
  * A source whose authorization code buys an API key, not a token pair (its records'
- * protocol `pkce_user_key_v1`, OpenRouter's PKCE flow): its code and verifier are posted as JSON to
- * `endpoint`, which answers `{key}`, and the key is sealed as an API key.
+ * protocol `pkce_key_exchange`, OpenRouter's PKCE flow): its code and verifier are posted as
+ * JSON to `endpoint`, which answers `{key}`, and the key is sealed as an API key.
  */
 export interface KeyExchange {
   readonly endpoint: string;

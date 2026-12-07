@@ -90,8 +90,8 @@ interface Leased {
 const SIGNED_IN = Object.freeze({ engine: "claude-code" });
 
 /** Caps roomy enough that a test's every call fits, each charging up to the most it costs. */
-const ROOMY = Object.freeze({ turn_requests: 10_000, turn_tokens: 1_000_000_000,
-                              turn_cost: 1_000_000_000_000 });
+const ROOMY = Object.freeze({ run_requests: 10_000, run_tokens: 1_000_000_000,
+                              run_cost: 1_000_000_000_000 });
 
 /** A token's secret's hash, once its MAC is the routing keyring's own for `kind`. */
 function hashOf(kind: "egress" | "sync", token: string): string {
@@ -829,7 +829,7 @@ describe("a call's reservation", () => {
      "model its vendor prices at nothing that is neither a router nor free", async () => {
     const r = await gated();
     const connection = await r.connect("sk-good", OPENROUTER as never, "Key", undefined,
-                                       "openrouter_user_models_v1");
+                                       "openrouter");
     const models = await recordsOf(r, connection);
     const router = models.find((model) => model.id === "openrouter/auto")!;
     const free = models.find((model) => model.id.endsWith(":free"))!;
@@ -856,8 +856,8 @@ describe("a call's reservation", () => {
   it("holds a router's call to the owner's caps, which a free model's call passes", async () => {
     const r = await gated();
     const connection = await r.connect("sk-good", OPENROUTER as never, "Key", undefined,
-                                       "openrouter_user_models_v1");
-    const lease = await cappedLeased(r, { ...ROOMY, turn_cost: 1_000 });
+                                       "openrouter");
+    const lease = await cappedLeased(r, { ...ROOMY, run_cost: 1_000 });
     const path = "/api/v1/chat/completions";
     expect(await refusedWith(r, lease.as(), connection, { path, model: "openrouter/auto" }))
       .toBe("egress_spend_refused");
@@ -874,7 +874,7 @@ describe("a call's reservation", () => {
     await r.stub.connectionRevoke(r.session(), { connection: probe });
     await r.gateway.arm("listing", { answer: { models: [{ id: served!, score: null }] } });
     const connection = await r.connect("sk-good", OPENROUTER as never, "Key", undefined,
-                                       "openrouter_user_models_v1");
+                                       "openrouter");
     await drainDue(r.stub);
     const lease = await leased(r);
     const path = "/api/v1/chat/completions";
@@ -1019,10 +1019,10 @@ describe("admit, then reserve (egress shape research, A′)", () => {
 
 describe("the spend caps", () => {
   it.each([
-    ["the run's requests", { turn_requests: 1 }, null, "run_requests"],
-    ["the run's cost", { turn_cost: 1 }, null, "run_cost"],
-    ["the run's tokens", { turn_tokens: 100 }, null, "run_tokens"],
-    ["the run's tokens, the input counted in them", { turn_tokens: 1_100 }, null, "run_tokens"],
+    ["the run's requests", { run_requests: 1 }, null, "run_requests"],
+    ["the run's cost", { run_cost: 1 }, null, "run_cost"],
+    ["the run's tokens", { run_tokens: 100 }, null, "run_tokens"],
+    ["the run's tokens, the input counted in them", { run_tokens: 1_100 }, null, "run_tokens"],
     ["the owner's day", { daily_cost: 1 }, null, "daily_cost"],
     ["the owner's month", { monthly_cost: 1 }, null, "monthly_cost"],
     ["the source's day", { sources: { anthropic: { daily_cost: 1 } } }, null,
@@ -1099,7 +1099,7 @@ describe("the spend caps", () => {
     const window = (await recordsOf(r, connection)).find((model) => model.id === MODEL)!
       .contextWindow;
     // Room for the input and 500 output tokens: under the 1,024 a call is worth.
-    const lease = await cappedLeased(r, { ...ROOMY, turn_tokens: window + 500 });
+    const lease = await cappedLeased(r, { ...ROOMY, run_tokens: window + 500 });
     expect(await refusedWith(r, lease.as(), connection)).toBe("egress_spend_refused");
     expect((await charges(r)).at(-1)).toMatchObject({ rule: "run_tokens" });
   });
@@ -1216,7 +1216,7 @@ describe("the spend caps", () => {
     await admitted(probe, box, probed);
     const [{ est_cost: one }] = (await charges(probe)) as [{ est_cost: number }];
     // Room for one whole call's charge, not two.
-    const lease = await cappedLeased(r, { ...ROOMY, turn_cost: one + Math.floor(one / 2) });
+    const lease = await cappedLeased(r, { ...ROOMY, run_cost: one + Math.floor(one / 2) });
     const [first, second] = await Promise.all([
       r.stub.egressOpen(lease.as(), request(connection)),
       r.stub.egressOpen(lease.as(), request(connection))]);
@@ -1242,7 +1242,7 @@ describe("the spend caps", () => {
      async () => {
     const r = await gated();
     const connection = await r.connect("sk-good");
-    const lease = await cappedLeased(r, { ...ROOMY, turn_requests: 2 });
+    const lease = await cappedLeased(r, { ...ROOMY, run_requests: 2 });
     const open = await admitted(r, lease, connection);
     await admitted(r, lease, connection);
     expect(await refusedWith(r, lease.as(), connection)).toBe("egress_spend_refused");
@@ -1324,7 +1324,7 @@ describe("a change that ends egress", () => {
     const { generation, policy } = await r.stub.policyRead(r.bind());
     await r.stub.policyWrite(r.session(), { expected_generation: generation,
                                             policy: { ...policy, models: { ...ROOMY,
-                                                                           turn_requests: 50 } } });
+                                                                           run_requests: 50 } } });
     expect(await ended(opened)).toBe(true);
     expect(await rows(r)).toMatchObject([{ state: "open", ended: "policy" }]);
     // A write that leaves the egress table as it was leaves the network current: the lane
@@ -1629,7 +1629,7 @@ describe("the sandbox's lease", () => {
     const r = await gated();
     const connection = await r.connect("sk-good", OPENROUTER as never);
     const started = async (engine: string, model?: string) => (await ownerRun(r.stub, r.bind(), {
-      engine, pin: keyPin(connection, "openrouter_user_models_v1"), scopes: [],
+      engine, pin: keyPin(connection, "openrouter"), scopes: [],
       ...(model === undefined ? {} : { model }) })).start;
     const apis = new Map((await recordsOf(r, connection)).map((model) => [model.id, model.api]));
     const paths: Readonly<Record<string, string>> = { "anthropic-messages": "/api",

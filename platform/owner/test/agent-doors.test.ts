@@ -56,7 +56,7 @@ describe("the owner's agent definitions", () => {
     // The default grant edits that agent's agent.json, its instructions and its skills, moves
     // and removes them: every agent may do what any other may.
     const widened = await r.stub.fileWrite(client, { path: OTHER, expected_etag: etag,
-      content: JSON.stringify({ engine: "auto", scopes: ["read_files", "run_graph"] }) });
+      content: JSON.stringify({ engine: "auto", scopes: ["read_files", "run_agents"] }) });
     expect("entry" in widened && widened.entry.writer).toBe(`client:${MUSE.client}`);
     const notes = await r.stub.fileWrite(client, { path: AGENTS_MD.replace("main", "other"),
       expected_etag: "", content: "Be brief." });
@@ -117,7 +117,7 @@ describe("the owner's agent definitions", () => {
     const made = await r.stub.fileWrite(r.bind(null), { path: AGENT_JSON, expected_etag: "",
       content: JSON.stringify({ engine: "auto", scopes: ["read_files"] }) });
     const etag = "entry" in made ? made.entry.etag : "";
-    const widened = JSON.stringify({ engine: "auto", scopes: ["read_files", "run_graph"] });
+    const widened = JSON.stringify({ engine: "auto", scopes: ["read_files", "run_agents"] });
     expect(await refused(() => r.stub.fileWrite(bare, { path: AGENT_JSON, expected_etag: etag,
                                                         content: widened }))).toBe(SESSION);
     expect(await refused(() => r.stub.fileRemove(bare, { path: AGENT_JSON, expected_etag: etag,
@@ -271,7 +271,7 @@ describe("the owner's agent definitions", () => {
     // A narrowed grant reads its agent's AGENTS.md only holding read_files for it: none
     // without, its tools still served.
     await set({ profile: "custom", mode: "scoped",
-                scopes: [{ agent: "main", capability: "read_graph" }] });
+                scopes: [{ agent: "main", capability: "read_collections" }] });
     expect(await told()).toBeNull();
     expect((await r.stub.toolProfile(r.bind(MUSE))).tools).toContain("file_read");
     await set({ scopes: [{ agent: "main", capability: "read_files" }] });

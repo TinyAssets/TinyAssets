@@ -5,7 +5,7 @@ export async function mintKeyFor(owner: string):
     Promise<{ key: string; key_id: string; token: string; session: string }> {
   const app = await signInApp({ owner });
   const response = await appPost("keys", app.access_token, app.session, {
-    name: "test", scopes: [{ agent: "main", capability: "read_graph" }] });
+    name: "test", scopes: [{ agent: "main", capability: "read_collections" }] });
   if (response.status !== 200) {
     throw new Error(`mint: ${response.status} ${await response.text()}`);
   }

@@ -359,7 +359,7 @@ describe("a restore", () => {
      async () => {
     const o = await owner();
     await o.stub.keyMint(o.session(), { key_id: "0123456789abcdef", name: "laptop",
-      scopes: [{ agent: "main", capability: "read_graph" }] });
+      scopes: [{ agent: "main", capability: "read_collections" }] });
     await runInDurableObject(o.stub, async (_instance: OwnerDO, state) => {
       const s = storesOn(state);
       await s.gate.write(() => registerOn(s, MUSE, { display_name: "Muse",

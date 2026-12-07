@@ -154,7 +154,7 @@ interface DoorbellDeps {
   readonly ledger: Ledger;
   /** Whether an outside client's grant still stands (`Grants.live`), read at each send. */
   readonly live: (client: string) => boolean;
-  /** Whether that client's grant reads the collections as its agent (`read_graph`). */
+  /** Whether that client's grant reads the collections as its agent (`read_collections`). */
   readonly reads: (client: string) => boolean;
   /** Whether any of these room collections changed past `after` (`Collections.touched`). */
   readonly touched: (rooms: readonly string[], after: number) => boolean;

@@ -60,8 +60,8 @@ export function origin(n: number): Origin {
 }
 
 /** The `n`th distinct policy proposal's change, for tests that file many: a run's token cap. */
-export function asking(n = 0): { set: { models: { turn_tokens: number } } } {
-  return { set: { models: { turn_tokens: 1000 + n } } };
+export function asking(n = 0): { set: { models: { run_tokens: number } } } {
+  return { set: { models: { run_tokens: 1000 + n } } };
 }
 
 type Row = Record<string, SqlStorageValue>;

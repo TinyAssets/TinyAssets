@@ -345,7 +345,7 @@ describe("the owner app's file routes", () => {
     // A leaked bearer widens no scope, plants no instruction and removes nothing there.
     const SESSION = { error: "interactive owner session required" };
     expect(await answered(await appPost("files/write", token, null, { path, expected_etag: etag,
-      text: JSON.stringify({ engine: "auto", scopes: ["read_files", "run_graph", "converse"] }) }),
+      text: JSON.stringify({ engine: "auto", scopes: ["read_files", "run_agents", "converse"] }) }),
                           403)).toEqual(SESSION);
     expect(await answered(await appPost("files/write", token, null, {
       path: "/workspace/agents/helper/AGENTS.md", expected_etag: "", text: "planted" }), 403))
@@ -526,7 +526,7 @@ describe("an app's agent registration, answered in the owner app", () => {
     const row = clients.find((c) => c["client"] === origin.client)!;
     await answered(await appPost("grants/set", token, session, {
       client: origin.client, source: "mcp", mode: "scoped", expected_revision: row["revision"],
-      name: "Muse", scopes: ["read_graph", "write_graph"].map((capability) =>
+      name: "Muse", scopes: ["read_collections", "write_collections"].map((capability) =>
         ({ agent: "main", capability })) }));
     const filed = await file(tokens);
     expect((await cards(token))[0]!.request).toEqual({ display_name: "Muse",

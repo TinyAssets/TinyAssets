@@ -9,7 +9,7 @@ import googleAiStudio from "../records/google_ai_studio.json";
 import groq from "../records/groq.json";
 import mistral from "../records/mistral.json";
 import openai from "../records/openai.json";
-import openrouterUserModelsV1 from "../records/openrouter_user_models_v1.json";
+import openrouter from "../records/openrouter.json";
 import pi from "../records/pi.json";
 import xai from "../records/xai.json";
 
@@ -27,7 +27,7 @@ export const RECORDS: readonly unknown[] = Object.freeze([
   groq,
   mistral,
   openai,
-  openrouterUserModelsV1,
+  openrouter,
   pi,
   xai,
 ]);
