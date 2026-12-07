@@ -83,7 +83,12 @@ and every door URL a CLI holds points at it.
 
 ## Owed
 
-- [ ] land/template-pin: the pair check on this tree's runner and probes, as `template-pin.md`
+- [x] land/template-pin: the pair check on this tree's runner and probes, as `template-pin.md`
   built it (a founder-approved `sandbox-template.yml mode=build` on main, every route probe
   passing `tools/list` through the forwarder and the door probe's forwarded leg passing), then
   `passed.json` and the sandbox's pin moved to that run's tag, as its own PR.
+  - Run 47937474384 on main a44b8d743: this PR moves no image input, so the tag stays
+    `s17d0baa06d4a3de1` and E2B's ready build of it was checked, not rebuilt. All 12 route probes
+    passed with `mcp: true`; the door probe answered in 407 ms and through the forwarder in 42 ms.
+    `passed.json` gains that run's entry, and the pin in `sandbox/wrangler.jsonc` stays
+    (`template-pin.md`, the pair for the forwarder).
