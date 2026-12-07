@@ -572,9 +572,11 @@ export class Launcher implements RunHost {
    * The owner's "Move to…" of a waiting run (`Runs.movable` checked it, ADR-040 decision 2):
    * its turn taken now, as the lane takes one (`#pass`), with the move given to the rule, and
    * started where it is placed; a run the move cannot place now waits again, as it waited.
-   * `check` binds the owner's call again in the admission's unit.
+   * A due starter pass first (`seeded`), as before any read of an agent. `check` binds the
+   * mover's call again in the admission's unit.
    */
   async move(run: string, moved: Moved, check: () => void): Promise<void> {
+    await this.seeded();
     const ask = await this.#o.door(() => this.runs.waitingAsk(run));
     if (ask === null) {
       throw new Refusal("conflict", "conflict: this waiting run was taken meanwhile");

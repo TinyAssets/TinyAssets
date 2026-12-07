@@ -47,7 +47,11 @@ fired and when, Fact 8. It also carries #5939's three owed review notes (review 
   restore hold. Both now run in the admission's unit too, so a run whose wait changed after
   the door's read (the lane's turn writing it `place_waiting` once its agent was pinned to a
   plan) is refused `run_not_movable` there and never started. Its place-rule test holds the
-  move's agent read at the files gate while the lane rewrites the run.
+  move's agent read at the files gate while the lane rewrites the run. `moveRun` went: it
+  wrapped `Launcher.move` between a starter wait and a receipt read, and a check handed
+  through it read to the write-gate guard as a call outside a unit. `Launcher.move` now waits
+  for a due starter pass itself, as every read of an agent does, so each move door hands its
+  check straight to it, which the guard holds as the admission's unit.
 - **`#takeBack`'s lost swap is tested (`starter-renames.test.ts`).** The test's `Starter`
   sees a copy rewritten, or deleted, between the pass's read of it and its remove: the
   rewritten one is named kept beside the file, the other copy in the same pass gone (the mixed

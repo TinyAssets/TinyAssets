@@ -3003,17 +3003,6 @@ function movedOf(r: Readonly<Record<string, unknown>>): Moved {
 }
 
 /**
- * A waiting run's turn taken now with `moved` (`Launcher.move`), `check` holding its door's
- * call in that turn's unit: the run as it then stands, whoever moved it.
- */
-async function moveRun(o: RunsDoorNeeds, run: string, moved: Moved, check: () => void):
-    Promise<RunReceipt> {
-  await o.launcher.seeded();
-  await o.launcher.move(run, moved, check);
-  return o.door(() => o.runs.receipt(run, null));
-}
-
-/**
  * A platform door's call checked, and refused while a restore holds the owner: the hold the
  * bind step skips for the platform's class (`probeRunMove`).
  */
@@ -3280,9 +3269,11 @@ export const runsDoors = Object.freeze({
       const moved = movedOf(r);
       return { run: o.runs.movable(r.run_id), moved };
     }));
-    const [run] = await o.launcher.chosen([await moveRun(o, asked.run, asked.moved, () => {
+    await o.launcher.move(asked.run, asked.moved, () => {
       door.check();
-    })], null);
+    });
+    const [run] = await o.launcher.chosen([await o.door(() => o.runs.receipt(asked.run, null))],
+                                          null);
     return fittedRun(run!);
   },
   /**
@@ -3301,10 +3292,10 @@ export const runsDoors = Object.freeze({
   async probeRunMove(o: RunsDoorNeeds, door: Door<DoorRequests["probeRunMove"], "reserved">):
       Promise<{ run_id: string; state: string; place: string | null }> {
     const run = await o.door(() => o.runs.keyOffered(unrestored(o, door).r["run_id"]));
-    const moved = await moveRun(o, run, { place: null, key: true }, () => {
-      unrestored(o, door);
-      o.runs.keyOffered(run);
+    await o.launcher.move(run, { place: null, key: true }, () => {
+      o.runs.keyOffered(unrestored(o, door).r["run_id"]);
     });
+    const moved = await o.door(() => o.runs.receipt(run, null));
     return { run_id: moved.run_id, state: moved.state, place: moved.place };
   },
   /**
