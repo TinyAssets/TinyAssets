@@ -298,11 +298,11 @@ const MACOS: InstallSystem = {
   },
   passwd: (uid) => ["id", "-P", String(uid)],
   // Each `dscl -create` sets what it names, so all of them run every time, on the id the
-  // account or its group already has: an account a cut-short making left half made (an id but
-  // no shell, password or group) is made whole.
+  // account or its group already has (`accountId`): an account a cut-short making left half
+  // made (an id but no shell, password or group) is made whole.
   makeAccount: (name) => {
-    const id = dsclId(`/Users/${name}`, "UniqueID")
-      ?? dsclId(`/Groups/${name}`, "PrimaryGroupID") ?? freeSystemId();
+    const id = accountId(name, dsclId(`/Users/${name}`, "UniqueID"),
+                         dsclId(`/Groups/${name}`, "PrimaryGroupID")) ?? freeSystemId();
     return [
       ["dscl", ".", "-create", `/Groups/${name}`],
       ["dscl", ".", "-create", `/Groups/${name}`, "PrimaryGroupID", String(id)],
@@ -364,6 +364,23 @@ export function installSystem(platform: string = process.platform): InstallSyste
                     "(untangle/device-windows)");
   }
   return system;
+}
+
+/**
+ * The one id a macOS account `name` and its group are made on, from the user's `UniqueID` and
+ * the group's `PrimaryGroupID` as they stand: the one either has, as a making cut short left
+ * it, or null where neither has one yet. Refused when both have one and they differ, which no
+ * making of the install's leaves: someone else's account, whose records it does not renumber.
+ */
+export function accountId(name: string, user: number | null, group: number | null):
+    number | null {
+  if (user !== null && group !== null && user !== group) {
+    throw new Error(`the ${name} user's UniqueID (${user}) and its group's PrimaryGroupID ` +
+      `(${group}) differ, so this install did not make them and will not renumber them: ` +
+      `delete both (dscl . -delete /Users/${name}, then /Groups/${name}) or give them one id, ` +
+      "then install again");
+  }
+  return user ?? group;
 }
 
 /** The id `key` of the record at `path` (`dscl . -read`), or null where it has none. */

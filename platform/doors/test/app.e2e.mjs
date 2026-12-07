@@ -24,7 +24,8 @@ import {
   claimMessage, helperFingerprint, helperFingerprintFile,
 } from "../../contract/src/device.ts";
 import { heldTokenHash } from "../../contract/src/routing-mac.ts";
-import { HOST, ORIGIN, waitingPage } from "../../contract/src/identity.ts";
+import { appList, connectUrl } from "../../contract/src/apps.ts";
+import { HOST, MCP_RESOURCE, ORIGIN, waitingPage } from "../../contract/src/identity.ts";
 import { unportable } from "../../contract/src/paths.ts";
 import { ERASED_SIGN_IN, STALE_SIGN_IN } from "../../contract/src/signin.ts";
 import { HAND_OFF_HOSTS, startDoors } from "./e2e-doors.mjs";
@@ -437,12 +438,13 @@ test("a run no plan can take waits, saying where and why; it moves onto the owne
   };
   await ask("hello");
   await shot("run-waiting");
-  // No computer is paired, so the run moves only to the sandbox, where no plan can take it:
-  // it says so and waits on, nothing started.
-  assert.equal(await page.getByRole("button", { name: "Move to your computer" }).count(), 0);
-  await page.getByRole("button", { name: "Move to your TinyAssets sandbox" }).click();
-  await page.locator(".message.bad", { hasText: /^It could not move there now: waiting for a / })
-    .waitFor();
+  // The run's answer carries the owner's choices, the one reading the app shows: no computer
+  // is on, no AI app is this agent and no plan is in the sandbox, so no move would place it,
+  // and the key is offered.
+  const { body: { runs: [listed] } } = await api("runs");
+  assert.deepEqual([listed.agent, listed.code, listed.movable, listed.key_offer],
+                   ["waiter", "key_offered", [], true]);
+  assert.equal(await page.getByRole("button", { name: /^Move to / }).count(), 0);
   assert.deepEqual((await starts()).map((each) => each.run), known);
   // This run, on the key: it starts now in the sandbox, and only it.
   await page.getByRole("button", { name: "This run", exact: true }).click();
@@ -477,6 +479,72 @@ test("a run no plan can take waits, saying where and why; it moves onto the owne
   const back = await api("policy/write", { expected_generation: held.generation,
                                            policy: { ...held.policy, places } });
   assert.equal(back.status, 200, JSON.stringify(back.body));
+});
+
+test("a waiting run's moves are the ones its answer lists, and a move says Moved only once the " +
+     "run starts: a start that failed says so in words", { timeout: 120_000 }, async () => {
+  await page.goto(`${ORIGIN}/app#agents`);
+  await page.getByRole("heading", { name: "New agent" }).waitFor();
+  const form = page.locator("section", { hasText: "New agent" });
+  await form.getByLabel(/^Name/).fill("drifter");
+  await form.getByRole("button", { name: "Make the agent" }).click();
+  await page.waitForURL(`${ORIGIN}/app#agents/drifter`);
+  // The run as the doors list it (Playwright's own requests do not reach the local doors).
+  const listed = async (route) => {
+    const { run_id: id } = route.request().postDataJSON();
+    const { body: { runs } } = await api("runs");
+    return { ...runs.find((run) => run.run_id === id), result: null };
+  };
+  // Each request answered once: the run's page reads its status on a timer, so one may be in
+  // flight as the case ends. Its answer is awaited before its route goes (a route removed
+  // under a handler is passed on to the doors, and the handler's own answer then refused),
+  // and one asked after that is passed on to the doors.
+  let ending = false;
+  const answering = new Set();
+  const once = (answer) => async (route) => {
+    if (ending) {
+      return route.fallback();
+    }
+    const done = answer(route);
+    answering.add(done);
+    try {
+      return await done;
+    } finally {
+      answering.delete(done);
+    }
+  };
+  // Its answer lists the owner's AI app too, as it does once one is connected as this agent.
+  const listing = once(async (route) => route.fulfill({ json: {
+    ...await listed(route), movable: ["main_pull", "sandbox"] } }));
+  await page.route("**/app/api/agent/status", listing);
+  // The move's start failed: the answer is the run settled `failed`, never placed.
+  const asked = [];
+  const failed = once(async (route) => {
+    asked.push(route.request().postDataJSON());
+    await route.fulfill({ json: { ...await listed(route), state: "failed", place: null,
+                                  code: "sandbox_unconfigured", error: null, movable: [],
+                                  key_offer: false } });
+  });
+  await page.route("**/app/api/agent/move", failed);
+  try {
+    await page.getByPlaceholder(talkTo("drifter")).fill("hello");
+    await page.getByRole("button", { name: "Send" }).click();
+    await page.getByRole("button", { name: "Move to your AI app" }).click();
+    await page.locator(".message.bad",
+                       { hasText: /^Failed: TinyAssets cannot start sandboxes yet: / }).waitFor();
+    assert.deepEqual(asked.map(({ place }) => place), ["main_pull"]);
+    const said = await page.locator(".message").innerText();
+    assert.ok(!said.includes("Moved") && !said.includes("not started yet"), said);
+  } finally {
+    ending = true;
+    await Promise.allSettled([...answering]);
+    await page.unroute("**/app/api/agent/status", listing);
+    await page.unroute("**/app/api/agent/move", failed);
+  }
+  // The run itself still waits: the owner stops it, so no later test finds it.
+  const { body: { runs: [run] } } = await api("runs");
+  assert.deepEqual([run.agent, run.state], ["drifter", "waiting"]);
+  assert.equal((await api("agent/cancel", { run_id: run.run_id })).status, 200);
 });
 
 test("the agent form writes no source into the agent's file: which source an agent runs on " +
@@ -790,6 +858,29 @@ test("every screen opens on the doors' answers, and says plainly what is not her
   assert.equal(await page.getByRole("button", { name: /Export/ }).count(), 0);
   await page.goto(`${ORIGIN}/app#agents/helper`);
   await page.getByText(/not kept across reloads/).waitFor();
+});
+
+test("an assistant not connected links to its steps on the connect page, which names this " +
+     "host's MCP door alone", { timeout: 60_000 }, async () => {
+  await page.goto(`${ORIGIN}/app#apps`);
+  const link = page.getByRole("link", { name: /^Connect .*Claude/ });
+  assert.equal(await link.getAttribute("href"), connectUrl("claude"));
+  assert.equal(new URL(connectUrl("claude")).host, HOST);
+  await page.goto(connectUrl("claude"));
+  await page.getByRole("heading", { name: "Add TinyAssets to your AI apps" }).waitFor();
+  assert.equal(await page.locator("#address pre.copy").innerText(), MCP_RESOURCE);
+  for (const app of appList()) {
+    const section = page.locator(`section#${app.id}`);
+    assert.equal(await section.getByRole("heading").innerText(), app.name);
+    assert.equal(await section.locator("li").count(), app.connect.steps.length);
+  }
+  const claude = await page.locator("section#claude a").getAttribute("href");
+  assert.equal(new URL(claude).searchParams.get("connectorUrl"), MCP_RESOURCE);
+  const named = (await page.locator("main").innerText()).match(/https:\/\/\S*\/mcp\b/g);
+  assert.ok(named.length > appList().length);
+  assert.deepEqual([...new Set(named)], [MCP_RESOURCE]);
+  await shot("connect");
+  assert.deepEqual(errors, []);
 });
 
 test("a connected app whose agent was deleted says so on its row, and its save names the " +

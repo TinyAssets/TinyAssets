@@ -1,8 +1,9 @@
 /**
  * A probe's temporary folders (`test/temporary.mjs`) are gone when its process ends, however it
  * ends: at the end of its work, at `process.exit`, at an uncaught throw, and at a signal, which
- * still ends it. The policy probe left a copy of the pinned CLI behind at every run, and a
- * shared host's disk filled with them.
+ * still ends it, or which another listener of the probe's own takes and ends it by. The policy
+ * probe left a copy of the pinned CLI behind at every run, and a shared host's disk filled with
+ * them.
  */
 import { spawn } from "node:child_process";
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
@@ -57,5 +58,15 @@ describe("a probe's temporary folder", () => {
   it("is gone at a signal, which still ends the probe", async () => {
     expect(await ended("setInterval(() => {}, 1000);"))
       .toEqual({ left: [], code: null, signal: "SIGTERM" });
+  });
+
+  it("is gone at a signal another listener takes, which ends the probe its own way, once",
+     async () => {
+    // That listener ends the probe once every signal raised before its own SIGUSR2 is handled,
+    // its exit code how often it was called: a SIGTERM raised again would call it twice.
+    expect(await ended(`let calls = 0;
+process.on("SIGUSR2", () => process.exit(calls));
+process.on("SIGTERM", () => { calls += 1; process.kill(process.pid, "SIGUSR2"); });
+setInterval(() => {}, 1000);`)).toEqual({ left: [], code: 1, signal: null });
   });
 });

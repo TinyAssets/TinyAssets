@@ -138,7 +138,7 @@ export const SLOT_WAIT_MS = CLIENT_WAIT_MS / 6;
  * doors' own path and the network (`contract/guards/doors.test.ts`). The run itself has no
  * deadline: a caller reads one still running with `run_status`. The owner serves a longer
  * `wait_ms` at this bound, and the tool's description names it (`{RUN_WAIT_MS}` in
- * `doors.json`).
+ * `doors.json`). The platform canary's full run asks for it, its request bounded past it.
  */
 export const RUN_WAIT_MS = CLIENT_WAIT_MS / 2;
 

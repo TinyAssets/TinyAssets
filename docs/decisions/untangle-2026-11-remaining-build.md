@@ -44,7 +44,7 @@ The wave-2 log, [`untangle-2026-11-wave-2.md`](untangle-2026-11-wave-2.md) (`d2`
 5. **R5, the policy document holds only what something decides.** Imported "ask first" rules are carried, but no code reads them. Research first: where an action can be decided on unmodified engines. Then the founder chooses (§E).
 6. **The clients** (`list3_clients.md`):
    - **F4:** the mark's source, `tinyassets/desktop/icon_gen.py`, moves out before the old stack is deleted, or the site stops deploying.
-   - **F2:** the site reads the platform's contract (`identity.json`, `contract/apps.json`, `profiles.json`), as one "site at the cutover" PR. The `/connect` page is rebuilt from `contract/apps.json`: the parked branch no longer builds. The privacy and account-deletion pages are corrected (the founder owns the copy).
+   - **F2:** the site reads the platform's contract (`identity.json`, `contract/apps.json`, `profiles.json`), as one "site at the cutover" PR. The `/connect` page is rebuilt from `contract/apps.json`: the parked branch no longer builds. (Corrected 2026-12-06: the doors build and serve that page on their own host, and the site links to it: `untangle-2026-11/connect-page.md`.) The privacy and account-deletion pages are corrected (the founder owns the copy).
    - **F1:** one shell contract in `identity.json` for the store apps. It waits on the founder's choice (§E).
    - `erasureAnswer` is wired at the erase door before any store submission, since the stores require in-app deletion.
 7. **R7, specs state behaviour,** and B26 ends with a check that every path and identifier the specs name exists.

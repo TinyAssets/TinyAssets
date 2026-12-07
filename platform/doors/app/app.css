@@ -148,3 +148,8 @@ section > h2:first-child { margin-top: 0; }
 .card { display: grid; gap: 8px; justify-items: start; margin-bottom: 12px; }
 .card .row { width: 100%; }
 .row input { flex: 1 1 220px; width: auto; }
+
+/* Text the connect page gives to copy: one tap or click selects it whole. */
+pre.copy { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14px;
+           background: var(--wash); padding: 8px; border-radius: 6px; margin: 4px 0 12px;
+           white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }

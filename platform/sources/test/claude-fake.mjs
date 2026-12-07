@@ -30,7 +30,7 @@ function lockfiled(name, entry, bytes) {
 
 /**
  * The record's pinned CLI for this system, fetched from npm into a folder of its own, removed
- * when the process ends (`temporaryFolder`), or by the caller's `removeTemporaryFolders`.
+ * when the process ends (`temporaryFolder`).
  */
 export function pinned() {
   const dir = temporaryFolder("ta-policy-cli-");

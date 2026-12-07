@@ -178,7 +178,10 @@ const OLD_MCP = `https://${ZONE}${identity.mcp}`;
 const OLD_DOCUMENT = `https://${ZONE}/.well-known/oauth-protected-resource${identity.mcp}`;
 /** A name no side serves: the `404` a profile answers for a tool outside it. */
 const UNKNOWN_TOOL = "no_such_tool";
-/** Each request's limit: GitHub's runners reach some answers slowly. */
+/**
+ * Each request's limit, past any `wait_ms` it asks the door to hold its answer for (`tool`):
+ * GitHub's runners reach some answers slowly.
+ */
 const REQUEST_MS = 30_000;
 /** The beat the owner-files check writes, reads and removes. */
 const BEAT = "/workspace/canary-beat.txt";
@@ -268,15 +271,15 @@ export function verbatim(url: string, init: RequestInit = {}): Promise<Response>
 }
 
 /**
- * One request, bounded: unreachable is exit 2, never an answer, named with its cause. One
- * setting a header fetch overwrites goes by `world.request`.
+ * One request, bounded by its own signal or else `REQUEST_MS`: unreachable is exit 2, never an
+ * answer, named with its cause. One setting a header fetch overwrites goes by `world.request`.
  */
 async function send(world: World, url: string, init: RequestInit = {}): Promise<Response> {
   const given = new Headers(init.headers);
   const client = OVERWRITTEN.some((name) => given.has(name)) ? world.request : world.fetch;
   try {
     return await client(url, { redirect: "manual", ...init,
-                               signal: AbortSignal.timeout(REQUEST_MS) });
+                               signal: init.signal ?? AbortSignal.timeout(REQUEST_MS) });
   } catch (error) {
     throw error instanceof Failure ? error
       : new Failure(2, `unreachable ${init.method ?? "GET"} ${url}: ${fetchFailure(error)}`);
@@ -575,11 +578,15 @@ async function keyedChecks(world: World, run: (checks: readonly Check[]) => Prom
 /** One `/api` call with this run's key: its status and its JSON. */
 async function tool(world: Keyed, name: string, args: Json | null):
     Promise<{ status: number; body: Json | null }> {
+  // A door asked to wait holds its answer up to `wait_ms` (`converse`), so the request is
+  // bounded past that hold.
+  const held = typeof args?.["wait_ms"] === "number" ? args["wait_ms"] : 0;
   const answer = await send(world, `${ORIGIN}/api/tools/${name}`, {
     method: args === null ? "GET" : "POST",
     headers: { Authorization: `Bearer ${world.key}`, Accept: "application/json",
                ...(args === null ? {} : { "Content-Type": "application/json" }) },
-    ...(args === null ? {} : { body: JSON.stringify(args) }) });
+    ...(args === null ? {} : { body: JSON.stringify(args) }),
+    signal: AbortSignal.timeout(REQUEST_MS + held) });
   if (answer.status === 401) {
     throw new Failure(6, "the doors refused this run's key (HTTP 401): it is not a live API key");
   }

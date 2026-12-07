@@ -17,7 +17,7 @@ import { HANDOFF_MISSES, type RunReceipt } from "../src/runs";
 import { gated, type Gated } from "./gateway-support";
 import { dm, MCP, MUSE, signedIn, subscription } from "./ledger-support";
 import {
-  ALL_SCOPES, defineAgent, OPEN_RECORD, ownerPlaces, ownerRun, runBinding,
+  ALL_SCOPES, defineAgent, OPEN_RECORD, ownerPlaces, ownerRun, ownerWaits, runBinding,
 } from "./runs-support";
 import { drainDue, failure } from "./support";
 
@@ -148,16 +148,23 @@ describe("a run handed to the owner's own AI app's agent", () => {
     const [hello] = (await r.stub.mailboxRead(muse.client, { limit: 10 })).messages;
     expect(hello!.body).toBe("still there?");
     expect(await unattended()).toMatchObject({ place: `main:${muse.agent}` });
-    // Replies to its withdrawn hand-offs are no misses: it stays a place.
+    // Replies to its withdrawn hand-offs, a minute after its read, are no misses: it stays a
+    // place, and their rows keep no failure's reason.
     const withdrawn = await r.sql("SELECT m.message_id, m.room_id FROM ledger_messages m JOIN " +
       "ledger_recipients r ON r.message_id = m.message_id WHERE r.failed_reason = ?",
                                   DUE_PASSED) as { message_id: string; room_id: string }[];
     expect(withdrawn).toHaveLength(HANDOFF_MISSES);
+    await r.sql("UPDATE ledger_recipients SET changed_at = changed_at - 60, " +
+                "read_at = read_at - 60");
     for (const [n, mail] of withdrawn.entries()) {
       await r.stub.roomPost(muse.client, { room_id: mail.room_id, client_message_id: `late-${n}`,
                                            body: "late", parent_id: mail.message_id });
     }
     expect(await unattended()).toMatchObject({ place: `main:${muse.agent}` });
+    expect(await r.sql("SELECT DISTINCT state, failed_reason FROM ledger_recipients WHERE " +
+                       `message_id IN (${withdrawn.map(() => "?").join(", ")})`,
+                       ...withdrawn.map((mail) => mail.message_id)))
+      .toEqual([{ state: "replied", failed_reason: null }]);
   });
 
   it("is settled at once by the owner's Stop, its unread hand-off withdrawn", async () => {
@@ -230,6 +237,38 @@ describe("a run handed to the owner's own AI app's agent", () => {
     const run = await r.stub.agentSubmit(r.bind({ control: OPEN_RECORD }), {
       message: "now, please", client_send_id: "now-1" });
     expect(run.place).toBe("sandbox");
+  });
+});
+
+describe("the owner's AI app as a waiting run's move (place-app.md)", () => {
+  it("is listed only while its agent may take the run: never past the run's due", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", MAIN);
+    const muse = await ownMuse(r);
+    // Its name may use only a computer, and none is on: the scheduled run waits.
+    await ownerPlaces(r.stub, r.bind(), (places) => ({
+      ...places, agents: { main: { places: ["device"] } } }));
+    const run = await scheduled(r, "tidy the desk", "main", { due_s: 3600 });
+    expect(run).toMatchObject({ state: "waiting", movable: [], key_offer: false });
+    // Past its due, its name let use the owner's pull-only Muse: its turn hands it over not,
+    // and no move would, so none is listed, and the move is refused.
+    await r.sql("UPDATE run_offers SET due = ? WHERE run = ?", Date.now() / 1000 - 1,
+                run.run_id);
+    await ownerPlaces(r.stub, r.bind(), (places) => ({
+      ...places, agents: { main: { places: ["device", "main_pull"] } } }));
+    await lanePass(r);
+    expect(await status(r, run)).toMatchObject({ state: "waiting", movable: [] });
+    const owner = { ...r.session(), control: OPEN_RECORD };
+    expect((await failure(() => r.stub.runMove(owner, { run_id: run.run_id,
+                                                        place: "main_pull" }))).code)
+      .toBe("run_not_movable");
+    // Attended work, with no due, that no attended order hands to a pull-only agent: Muse is
+    // listed, and the move hands it over.
+    const attended = await ownerWaits(r.stub, r.bind(), "main");
+    expect(await status(r, attended)).toMatchObject({ state: "waiting",
+                                                      movable: ["main_pull"] });
+    expect(await r.stub.runMove(owner, { run_id: attended.run_id, place: "main_pull" }))
+      .toMatchObject({ state: "running", place: `main:${muse.agent}`, movable: [] });
   });
 });
 

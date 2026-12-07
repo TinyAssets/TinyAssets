@@ -13,6 +13,7 @@
 import { inlineWindow, PAGE_BYTES, type Window } from "./bodies";
 import type { Changed, Changes, ReadsOn, Row } from "./collections";
 import { fitted, jsonBytes, RESULT_CHARS } from "../../contract/src/encoded";
+import { APPS_PAGE } from "../../contract/src/identity";
 import { cursorInvalid, Refusal } from "../../contract/src/refusal";
 
 export const RESULT_TOO_LARGE = `result_too_large: this item's fields alone pass the ${
@@ -273,13 +274,15 @@ function agentKey(list: (typeof AGENT_LISTS)[number], item: Keyed): string {
  * The agents a caller sees, fitted to one answer after the cursor `after` (`outsideAgents`):
  * the three lists read as one sequence, each by its stable
  * key, so an agent added or removed between pages is neither skipped nor answered twice;
- * `next`, the last one answered's `<list>:<key>`, when some are left.
+ * `next`, the last one answered's `<list>:<key>`, when some are left. Every page names the
+ * connect page (`connect_page`, `APPS_PAGE`), where any app's connect steps are: for an app a
+ * page lists without its own `connect_url`, or lists not at all.
  */
 export function agentsPage<A extends { readonly agent_id: string },
                            N extends { readonly agent_id: string },
                            P extends { readonly name: string }>(
     all: { agents: A[]; owner_agents: N[]; apps: P[] }, after: string | null):
-    { agents: A[]; owner_agents: N[]; apps: P[]; next?: string } {
+    { agents: A[]; owner_agents: N[]; apps: P[]; connect_page: string; next?: string } {
   const at = after === null ? null : { list: AGENT_LISTS.indexOf(
     after.slice(0, after.indexOf(":")) as (typeof AGENT_LISTS)[number]),
                                        key: after.slice(after.indexOf(":") + 1) };
@@ -291,14 +294,14 @@ export function agentsPage<A extends { readonly agent_id: string },
     .sort((x, y) => (x.key < y.key ? -1 : x.key > y.key ? 1 : 0))
     .filter((entry) => at === null || index > at.list
             || (index === at.list && entry.key > at.key)));
-  const empty = { agents: [], owner_agents: [], apps: [] };
+  const empty = { agents: [], owner_agents: [], apps: [], connect_page: APPS_PAGE };
   if (items.length === 0) {
     return empty;
   }
   const kept = fitPage(jsonBytes({ ...empty, next: `owner_agents:${"\u0001".repeat(512)}` }),
                        items, (entry, room) => asIs(entry.item, room));
-  const page: { agents: A[]; owner_agents: N[]; apps: P[] } =
-    { agents: [], owner_agents: [], apps: [] };
+  const page: { agents: A[]; owner_agents: N[]; apps: P[]; connect_page: string } =
+    { agents: [], owner_agents: [], apps: [], connect_page: APPS_PAGE };
   for (const [index, entry] of kept.entries()) {
     (page[items[index]!.list] as unknown[]).push(entry);
   }
