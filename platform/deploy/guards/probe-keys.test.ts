@@ -25,11 +25,11 @@ describe("a probe key's revoke", () => {
 
   it("names the doors' refusal, never a result", async () => {
     const { world } = probeAccount(() => ({ refused: { code: "refused", message:
-      "the platform mints or revokes a key only for an owner the control record names a " +
-      "canary owner" } }));
+      "the platform acts on an owner's keys or runs only for an owner the control record " +
+      "names a canary owner" } }));
     const platform = await platformOf(world);
     await expect(revokeProbeKey(platform, OWNER, KEY_ID)).rejects.toThrow(
-      "the doors refused canary.revoke (refused): the platform mints or revokes a key only");
+      "the doors refused canary.revoke (refused): the platform acts on an owner's keys or runs");
   });
 
   it("needs the Cloudflare token", async () => {

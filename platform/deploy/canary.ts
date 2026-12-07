@@ -41,10 +41,15 @@
  *   (`closedToAll`): no canary owner can sign in or pass the doors' gate then.
  * - **The full run:** one short turn of the canary owner's main agent (`converse`), on the
  *   model source the founder connected to that owner (a free tier's), which boots a sandbox,
- *   runs the engine and calls the model through the egress host. It runs once a day: its
- *   record (`FULL_RUN`, in the owner's workspace) says when it last ran and how it ended, and
- *   every run in between carries that ending, so a failed day stays red until a full run
- *   passes. `--full` runs it now.
+ *   runs the engine and calls the model through the egress host. That source is a key and
+ *   the owner has no plan, so the place rules hold the run until its owner chooses the key
+ *   (`key_offered`, `owner/src/runs.ts` `#pick`). No person answers for a test account, so
+ *   the canary asks the doors `canary.move` through the operator channel for that canary owner
+ *   alone. That is the owner's "This run": this run moved onto the key, once, with nothing
+ *   kept, so the canary owner's other runs never use it (`canary-key-choice.md`). It runs once
+ *   a day: its record (`FULL_RUN`, in the owner's workspace) says when it last ran and how it
+ *   ended, and every run in between carries that ending, so a failed day stays red until a
+ *   full run passes. `--full` runs it now.
  *
  * `--side` holds the side asked for (exit 8 if the other serves). `--clock` (the workflow's own
  * schedule, the watchdog) checks that the clock dispatched a run in the last 30 minutes.
@@ -81,6 +86,7 @@ import { EGRESS_HOST } from "../contract/src/egress.ts";
 import { RUN_WAIT_MS } from "../contract/src/limits.ts";
 import { NAVIGATE } from "../contract/src/navigation.ts";
 import { OPERATOR_KEYRING } from "../contract/src/operator-message.ts";
+import { KEY_OFFERED } from "../contract/src/placement.ts";
 import { E2bAdmin } from "../sandbox/e2b/admin.ts";
 import { pinned } from "../sandbox/template/pair.ts";
 import { github, type Reach, TOKEN } from "./actions.ts";
@@ -94,7 +100,9 @@ import {
 } from "../contract/src/identity.ts";
 import { AUTHORIZE, DOORS, E2B_HOOK_URL } from "./facts.ts";
 import { watch } from "./offsite.ts";
-import { controlOf, mintProbeKey, platformOf } from "./probe-keys.ts";
+import {
+  controlOf, mintProbeKey, moveProbeRun, type Platform, platformOf,
+} from "./probe-keys.ts";
 
 type Json = Record<string, unknown>;
 
@@ -109,8 +117,11 @@ export interface World extends Reach {
   readonly sleep: (ms: number) => Promise<void>;
 }
 
-/** The world with this run's key of the canary owner's: what the keyed checks reach. */
-type Keyed = World & { readonly key: string };
+/**
+ * The world with this run's key of the canary owner's, that owner, and the platform it was
+ * minted through: what the keyed checks reach.
+ */
+type Keyed = World & { readonly key: string; readonly owner: string; readonly platform: Platform };
 
 /** Which side serves `/mcp`. */
 export type Side = "doors" | "old";
@@ -504,7 +515,7 @@ async function offsiteCopy(world: World): Promise<Ending> {
  */
 async function keyedChecks(world: World, run: (checks: readonly Check[]) => Promise<Outcome[]>,
                            full: boolean): Promise<Outcome[]> {
-  const minted: { key?: string } = {};
+  const minted: { keyed?: Keyed } = {};
   const keyed = await outcome(["the canary owner's key", () => failingAs(7, async () => {
     const platform = await platformOf({ ...world, fetch: bounded(world).fetch });
     const control = await controlOf(platform);
@@ -518,14 +529,14 @@ async function keyedChecks(world: World, run: (checks: readonly Check[]) => Prom
                            "mint a key for");
     }
     const { key, retired } = await mintProbeKey(platform, owner);
-    minted.key = key;
+    minted.keyed = { ...world, key, owner, platform };
     return `minted for …${owner.slice(-OWNER_SHOWN)}, the control record's first canary ` +
       `owner, through the operator channel, ${retired} an hour old retired`;
   })]);
-  if (minted.key === undefined) {
+  const holding = minted.keyed;
+  if (holding === undefined) {
     return [keyed];
   }
-  const holding: Keyed = { ...world, key: minted.key };
   return [keyed, ...await run([["the handle set", () => handles(holding)],
                                ["the owner's files", () => ownerFiles(holding)],
                                ["the full run", () => fullRun(holding, full)]])];
@@ -648,18 +659,32 @@ async function fullRun(world: Keyed, forced: boolean): Promise<string> {
   const turn = { message: FULL_RUN_MESSAGE, client_send_id: `canary-${now.getTime()}`,
                  wait_ms: RUN_WAIT_MS };
   let run: Json = {};
+  let moved = false;
+  let refused: string | null = null;
   for (let wait = 0; wait < FULL_RUN_WAITS; wait += 1) {
     run = await called(world, "converse", turn, 13);
-    if (!["waiting", "queued", "running"].includes(String(run["state"]))) {
+    if (!moved && run["state"] === "waiting" && run["code"] === KEY_OFFERED) {
+      // No person answers a test account's key offer: the platform answers it for this run
+      // alone, as the owner's "This run" would, and the run goes on.
+      moved = true;
+      try {
+        await moveProbeRun(world.platform, world.owner, String(run["run_id"]));
+      } catch (error) {
+        refused = (error as Error).message;
+        break;
+      }
+    } else if (!["waiting", "queued", "running"].includes(String(run["state"]))) {
       break;
     }
   }
   const passed = run["state"] === "succeeded" && typeof run["result"] === "string"
     && run["result"].trim() !== "";
-  const line = passed ? `run ${String(run["run_id"])} answered on ${String(run["engine"])}`
+  const line = passed ? `run ${String(run["run_id"])} answered on ${String(run["engine"])}${
+      moved ? ", moved onto the canary owner's key" : ""}`
     : `run ${String(run["run_id"])} ended ${String(run["state"])}${
       run["code"] === null || run["code"] === undefined ? "" : ` (${String(run["code"])})`}${
-      typeof run["error"] === "string" ? `: ${run["error"]}` : ""}`;
+      typeof run["error"] === "string" ? `: ${run["error"]}` : ""}${
+      refused === null ? "" : `; its move onto the canary owner's key: ${refused}`}`;
   const record: FullRun = { at: now.toISOString(), passed, line };
   await called(world, "file_write", {
     path: FULL_RUN, content: JSON.stringify(record),

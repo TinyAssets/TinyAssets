@@ -1277,11 +1277,15 @@ describe("a restore into a live owner", () => {
     expect((await o.stub.restoreSource(platform(o.name))).begins).toBe(false);
     const first = await pinOf(o.stub, o.name, gen.gen);
     expect(first).toMatchObject({ step: "pinned", namespace: ns, gen: gen.gen });
-    // From the pin, the owner is held: its doors and its admission.
+    // From the pin, the owner is held: its doors, its admission and the platform's move of a
+    // run.
     const door = await failure(() => o.stub.fileRead(o.bind(), { path: `${W}/after.txt` }));
     expect([door.code, door.message]).toEqual(["restoring", RESTORING]);
     expect((await failure(() => o.stub.admissionSet(platform(o.name), { reason: "abuse",
                                                                         suspended: true }))).code)
+      .toBe("restoring");
+    expect((await failure(() => o.stub.probeRunMove(platform(o.name),
+                                                     { run_id: `run_${"0".repeat(26)}` }))).code)
       .toBe("restoring");
     const hold = await pinnedTo(o.stub, o.name, gen.gen);
     expect(hold.fresh).not.toBe(gen.gen);

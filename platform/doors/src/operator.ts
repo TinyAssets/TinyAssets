@@ -32,7 +32,9 @@
  * the canary's, H2's), minted and revoked for an owner the control record, read fresh, names
  * among its `canary` owners alone: a key reads the owner's files, a power the channel holds for
  * the platform's own test accounts and no other owner. A mint's args are the key's id and its
- * secret's hash, which the answer keeps; the secret never reaches the doors.
+ * secret's hash, which the answer keeps; the secret never reaches the doors. `canary.move` is
+ * the canary's full run moved onto its owner's key, for the same owners alone: the answer to
+ * the key offer that no person makes for a test account (`canary-key-choice.md`).
  */
 import {
   acceptance, acceptanceKey, acceptanceOf, addressed, answerKey, answerOf, locatedNamespaces,
@@ -72,16 +74,16 @@ function suspension(env: DoorsEnv, owner: string, { reason }: OperatorArgs,
 }
 
 /**
- * The platform's reach into `owner` for its probe keys (`canary.key`, `canary.revoke`): refused
- * unless the control record, read fresh, names the owner a canary owner.
+ * The platform's reach into `owner` for its probes (`canary.key`, `canary.revoke`,
+ * `canary.move`): refused unless the control record, read fresh, names the owner a canary owner.
  */
 async function canaryOwner(env: DoorsEnv, owner: string): Promise<ReturnType<
                              typeof bindPlatformFor>> {
   const read = await controlRead(env);
   requireFresh(read, "key");
   if (read.kind !== "read" || !read.control.canary.includes(owner)) {
-    throw new Refusal("refused", "the platform mints or revokes a key only for an owner the " +
-                                 "control record names a canary owner");
+    throw new Refusal("refused", "the platform acts on an owner's keys or runs only for an " +
+                                 "owner the control record names a canary owner");
   }
   return bindPlatformFor(env, owner);
 }
@@ -158,6 +160,11 @@ const OPS: Readonly<Record<OperatorOp, Op>> = Object.freeze({
   },
   "canary.key": canaryKey,
   "canary.revoke": canaryRevoke,
+  // The object's move of a canary owner's waiting run onto its key (`probeRunMove`).
+  "canary.move": async (env, owner, { run_id }) => {
+    const { binding, stub } = await canaryOwner(env, owner);
+    return stub.probeRunMove(binding, { run_id: run_id as string });
+  },
   "restore.source": (env, owner) => {
     const { binding, stub } = bindPlatformFor(env, owner);
     return stub.restoreSource(binding);

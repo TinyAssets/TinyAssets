@@ -107,7 +107,7 @@ import {
 import type { PlacesPolicy } from "../../contract/src/policy-document";
 import type { Can } from "../../contract/src/can";
 import {
-  mayUse, orderFor, PLACE_KINDS, placeCan, type PlaceKind, platformOrders,
+  KEY_OFFERED, mayUse, orderFor, PLACE_KINDS, placeCan, type PlaceKind, platformOrders,
 } from "../../contract/src/placement";
 import { AGENTS_DIR, RANKING, WORKSPACE } from "../../contract/src/paths";
 import type { RunCapability } from "../../contract/src/capabilities";
@@ -120,9 +120,11 @@ import { type Candidate, type Plan, ranked, type Usable } from "./auto";
 import { pickable, type Ranking } from "../../sources/src/ranking";
 import { nextOccurrence, parseCron } from "./cron";
 import { Refusal } from "../../contract/src/refusal";
+import type { DoorRequests } from "../../contract/src/requests";
 import type { FileReaction } from "./files";
 import type { OwnerStorage } from "./gate";
 import { periods } from "./money";
+import { refuseRestoring } from "./restore";
 import type { RunMeter } from "./sandbox-time";
 import { SIGNIN_OFF, switchedOn } from "./signins";
 import type { TierName, Tiers } from "../../contract/src/control";
@@ -168,12 +170,6 @@ export const QUEUE_FULL = `run_inputs_full: ${QUEUE_ROWS} inputs or ${QUEUE_BYTE
 export const RUN_REFUSED = "run_refused";
 /** Why a run waits: no place it may use can take it now (`choose`); the owner is told why. */
 export const PLACE_WAITING = "place_waiting";
-/**
- * Why a run waits: no place can take it on what the owner allows, and a key they connected
- * could, were it allowed (`#pick`'s offer, for a name with neither a pin nor a fallback). Held
- * as `PLACE_WAITING` is; the owner's app offers that key for this run or as a fallback.
- */
-export const KEY_OFFERED = "key_offered";
 /** The tier's wait's code (`TIER_SANDBOXES`). */
 const TIER_SANDBOXES_CODE = "tier_sandboxes";
 /**
@@ -1925,7 +1921,8 @@ export class Runs {
     const keyPin = pin?.connection ?? null;
     // A key is acceptable pinned, by a fallback for a name with no pin, or by the owner's
     // one-run move onto a key (ADR-040 decision 2: that run, once), which a pin to a
-    // subscription does not hold back: the owner chose it, in their session, for that run.
+    // subscription does not hold back: the owner chose it, in their session, for that run, or
+    // the platform did for a canary owner's own (`probeRunMove`).
     const metered = keyPin !== null || moved?.key === true
       || (pin === null && (policy?.metered?.fallback === true
         || (policy?.metered?.fallback_agents ?? []).includes(agent)));
@@ -2958,6 +2955,28 @@ function movedOf(r: Readonly<Record<string, unknown>>): Moved {
 }
 
 /**
+ * A waiting run's turn taken now with `moved` (`Launcher.move`), `check` holding its door's
+ * call in that turn's unit: the run as it then stands, whoever moved it.
+ */
+async function moveRun(o: RunsDoorNeeds, run: string, moved: Moved, check: () => void):
+    Promise<RunReceipt> {
+  await o.launcher.seeded();
+  await o.launcher.move(run, moved, check);
+  return o.door(() => o.runs.receipt(run, null));
+}
+
+/**
+ * A platform door's call checked, and refused while a restore holds the owner: the hold the
+ * bind step skips for the platform's class (`probeRunMove`).
+ */
+function unrestored<R>(o: Pick<RunsDoorNeeds, "storage">, door: Door<R, "reserved">):
+    Call<R, "reserved"> {
+  const call = door.check();
+  refuseRestoring(o.storage);
+  return call;
+}
+
+/**
  * A run door's wait: none when omitted, else at most `RUN_WAIT_MS`. A longer one is served at
  * the bound, never refused: a client may list the tools from before the bound was lowered
  * (Claude's and ChatGPT's connectors cache the list) and ask the old one.
@@ -3070,12 +3089,13 @@ function initiated(binding: Binding, account: Account, agent: string):
 
 /**
  * What the `runs` doors reach: the runs, and the launcher that starts, waits on and cancels
- * them; the tier numbers a launch is held to; the runners' events (their posts held at once,
+ * them; the tier numbers a launch is held to, and the storage a restore's hold is read from,
+ * which the platform's move is held to; the runners' events (their posts held at once,
  * their placed replies, the app sockets they go to); and the sandbox Worker the line's ring
  * reaches.
  */
 export interface RunsDoorNeeds extends Pick<DoorUnits, "door" | "synced" | "sync">,
-                                       Pick<ObjectReads, "gone" | "sandbox"> {
+                                       Pick<ObjectReads, "gone" | "sandbox" | "storage"> {
   readonly runs: Runs;
   readonly launcher: Pick<Launcher, "beginReply" | "cancel" | "chosen" | "launch" | "move"
     | "readAgent" | "seeded" | "settledWithin" | "withReply">;
@@ -3212,13 +3232,27 @@ export const runsDoors = Object.freeze({
       const moved = movedOf(r);
       return { run: o.runs.movable(r.run_id), moved };
     }));
-    await o.launcher.seeded();
-    await o.launcher.move(asked.run, asked.moved, () => {
+    const [run] = await o.launcher.chosen([await moveRun(o, asked.run, asked.moved, () => {
       door.check();
-    });
-    const [run] = await o.launcher.chosen([await o.door(() => o.runs.receipt(asked.run, null))],
-                                          null);
+    })], null);
     return fittedRun(run!);
+  },
+  /**
+   * The platform's "This run" for a canary owner's run that waits for a key it offered
+   * (`canary.move`, `doors/src/operator.ts`, which takes it only for an owner the control
+   * record names a canary owner): its turn taken now onto a connected key, as the owner's
+   * own move onto a key is (`Moved`), so the place rules see no other caller, and its launch is
+   * admitted as every one is (`Runs.admit`: none while the owner is not admitted). Its class
+   * skips the bind step's restore hold, so it holds that itself, as the owner's own move is
+   * held: no move while a restore holds the owner. Answers where the run went.
+   */
+  async probeRunMove(o: RunsDoorNeeds, door: Door<DoorRequests["probeRunMove"], "reserved">):
+      Promise<{ run_id: string; state: string; place: string | null }> {
+    const run = await o.door(() => o.runs.movable(unrestored(o, door).r["run_id"]));
+    const moved = await moveRun(o, run, { place: null, key: true }, () => {
+      unrestored(o, door);
+    });
+    return { run_id: moved.run_id, state: moved.state, place: moved.place };
   },
   /**
    * The runner's report for its run (`EventsRequest`), on the egress host by the egress

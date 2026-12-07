@@ -13,11 +13,11 @@ import { writeControl } from "../../ci/fixtures";
 import { CONTROL_KEY } from "../../contract/src/control";
 import { INLINE_BYTES } from "../../contract/src/limits";
 import { AGENTS_DIR } from "../../contract/src/paths";
-import { SANDBOX_NOT_LAST } from "../../contract/src/placement";
-import type { Binding } from "../../contract/src/binding";
+import { KEY_OFFERED, SANDBOX_NOT_LAST } from "../../contract/src/placement";
+import { type Binding, PLATFORM_CALLER } from "../../contract/src/binding";
 import { SANDBOX_WAITING, type SandboxStart } from "../../contract/src/sandbox";
 import {
-  KEY_OFFERED, PLACE_WAITING, PREFERENCE_UNMET, type RunHost, type RunReceipt, Runs, SOURCE_MOVED,
+  PLACE_WAITING, PREFERENCE_UNMET, type RunHost, type RunReceipt, Runs, SOURCE_MOVED,
 } from "../src/runs";
 import { GRANT_LIMITS } from "../src/grants";
 import { served, signsIn } from "../../sources/src/served";
@@ -612,6 +612,33 @@ describe("the owner's Move to… of one waiting run (place-app.md)", () => {
     expect(await ownerWaits(r.stub, r.bind(), "mover")).toMatchObject({ code: KEY_OFFERED });
     expect((await recorder(r.stub)).starts.filter((one) => one.credential === "api_key")
       .map((one) => one.run)).toEqual([waiting.run_id]);
+  });
+
+  it("moves a canary owner's run onto its offered key at the platform's word alone " +
+     "(canary.move), as the owner's own move does, and not while the owner is suspended",
+     async () => {
+    const r = await gated();
+    await r.connect("sk-good");
+    await defineAgent(r.stub, r.bind(), "mover", { engine: "auto", scopes: [] });
+    const waiting = await ownerWaits(r.stub, r.bind(), "mover");
+    expect(waiting).toMatchObject({ code: KEY_OFFERED });
+    const platform: Binding = { owner: r.name, caller: PLATFORM_CALLER, origin: null };
+    const move = (binding: Binding) => r.stub.probeRunMove(binding, { run_id: waiting.run_id });
+    // The platform's line alone: never the owner's account, nor its session.
+    for (const binding of [r.bind(), { ...r.session(), control: OPEN_RECORD }]) {
+      expect((await failure(() => move(binding))).code).toBe("refused");
+    }
+    // Held to the owner's admission, as the owner's own move is.
+    await r.stub.admissionSet(platform, { reason: "abuse", suspended: true });
+    expect((await failure(() => move(platform))).code).toBe("owner_suspended");
+    await r.stub.admissionSet(platform, { reason: "abuse", suspended: false });
+    expect(await status(r, waiting)).toMatchObject({ state: "waiting", code: KEY_OFFERED });
+    // This run, on the owner's key: placed and started now; nothing of the move kept.
+    expect(await move(platform)).toEqual({ run_id: waiting.run_id, state: "running",
+                                           place: "sandbox" });
+    expect(await startOf(r.stub, waiting.run_id)).toMatchObject({ credential: "api_key" });
+    expect((await failure(() => move(platform))).code).toBe("run_not_movable");
+    expect(await ownerWaits(r.stub, r.bind(), "mover")).toMatchObject({ code: KEY_OFFERED });
   });
 
   it("fails a read whose agent's definition is refused for the moment, and lists no move for a " +

@@ -55,6 +55,8 @@
       "gate": "units" },
     { "door": "runMove", "caller": "session", "rule": "run_move",
       "action": "move one of its runs", "handler": "runs", "gate": "units" },
+    { "door": "probeRunMove", "caller": "reserved", "action": "admission", "handler": "runs",
+      "gate": "units" },
     { "door": "codeRun", "caller": "account", "handler": "codemode", "gate": "units" },
     { "door": "sessionOpen", "caller": "owner", "action": "open its session",
       "handler": "sessions", "gate": "door" },

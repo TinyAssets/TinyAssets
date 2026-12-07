@@ -1404,6 +1404,13 @@
       }
     },
     {
+      "door": "probeRunMove", "class": "admission", "capability": null,
+      "args": {
+        "refused": "invalid run request", "required": { "run_id": { "type": "string" } },
+        "optional": {}
+      }
+    },
+    {
       "door": "runList", "class": "read", "capability": null,
       "args": {
         "refused": "invalid run request", "required": {},

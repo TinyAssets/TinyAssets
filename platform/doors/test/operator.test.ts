@@ -430,7 +430,8 @@ describe("a key rotation's owner.rewrap and owner.reseal, on a real owner object
     });
 });
 
-describe("the probe keys, canary.key and canary.revoke, on a real owner object", () => {
+describe("the probes' ops, canary.key, canary.revoke and canary.move, on a real owner object",
+         () => {
   afterEach(async () => {
     await setControl(OPEN);
   });
@@ -472,9 +473,9 @@ describe("the probe keys, canary.key and canary.revoke, on a real owner object",
 
   it.each([
     ["an owner the record names no canary owner", OPEN, (minted: ReturnType<typeof newKey>) =>
-      minted.hash, { code: "refused", message: "the platform mints or revokes a key only for " +
-                                               "an owner the control record names a canary " +
-                                               "owner" }],
+      minted.hash, { code: "refused", message: "the platform acts on an owner's keys or runs " +
+                                               "only for an owner the control record names a " +
+                                               "canary owner" }],
     ["a record that admits no owner", DARK, (minted: ReturnType<typeof newKey>) => minted.hash,
      { code: "refused" }],
     ["a hash that is no SHA-256", null, () => "h".repeat(64), { code: "invalid" }],
@@ -521,6 +522,24 @@ describe("the probe keys, canary.key and canary.revoke, on a real owner object",
     expect(refusedOf(await asked(owner, "canary.revoke", { key_id: other.keyId })))
       .toMatchObject({ code: "refused" });
     expect(await readKey(doorsEnv, other.keyId)).toMatchObject({ o: owner, h: other.hash });
+  });
+
+  it("canary.move asks a canary owner's object to move the run onto its key, answering where " +
+     "it went; refused for an owner the record no longer names, the object never asked",
+     async () => {
+    const owner = await canaryOwner();
+    const run = `run_${"1".repeat(26)}`;
+    const went = { run_id: run, state: "running", place: "sandbox" };
+    await env.OWNER_GATE.arm({ method: "probeRunMove", name: owner, answer: went });
+    expect(await asked(owner, "canary.move", { run_id: run })).toMatchObject({ result: went });
+    const moves = async () => (await env.OWNER_GATE.seen(owner))
+      .filter(({ method }) => method === "probeRunMove")
+      .map(({ args }) => (args as [unknown, unknown])[1]);
+    expect(await moves()).toEqual([{ run_id: run }]);
+    await setControl(OPEN);
+    expect(refusedOf(await asked(owner, "canary.move", { run_id: run })))
+      .toMatchObject({ code: "refused" });
+    expect(await moves()).toEqual([]);
   });
 });
 
