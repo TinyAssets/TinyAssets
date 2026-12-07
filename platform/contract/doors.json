@@ -127,12 +127,9 @@
         "refused": "invalid ledger request",
         "required": {
           "display_name": { "type": "string", "description": "The agent's display name" },
-          "delivery_method": { "type": "string", "description": "How the agent is reached: pull or mcp_event" },
-          "recipe_id": { "type": ["string", "null"], "description": "The recipe the agent runs, or null" }
+          "delivery_method": { "type": "string", "description": "How the agent is reached: pull or mcp_event" }
         },
-        "optional": {
-          "command_center_id": { "type": "string", "description": "Leave it out: the agent registers where this connection's grant acts, main for a full grant, the space its scopes name for a narrowed one. Name one only when a narrowed grant names more than one space" }
-        }
+        "optional": {}, "dropped": ["command_center_id", "recipe_id"]
       },
       "tool": {
         "name": "agent_register", "title": "Request agent registration", "readOnlyHint": false,
@@ -1069,11 +1066,10 @@
           "optional": {}, "refused": "invalid ledger request"
         },
         "outside": {
-          "required": {
-            "command_center_id": { "type": "string" }, "display_name": { "type": "string" },
-            "delivery_method": { "type": "string" }, "recipe_id": { "type": ["string", "null"] }
-          },
-          "optional": {}, "refused": "invalid ledger request"
+          "required": {},
+          "optional": { "card_id": { "type": "string" }, "digest": { "type": "string" } },
+          "dropped": ["command_center_id", "display_name", "delivery_method", "recipe_id"],
+          "refused": "invalid ledger request"
         }
       },
       "answer": { "required": { "display_name": { "type": "string" } }, "optional": {} }

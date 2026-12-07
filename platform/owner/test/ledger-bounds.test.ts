@@ -27,8 +27,7 @@ import { MOVE_BYTES, RECORD_TRAILER_BYTES } from "../src/segments";
 import { ballast, counters, DOT, MUSE, origin, registerOn, rig, dm } from "./ledger-support";
 import { drainDue, failure, starterSeed, storesOn } from "./support";
 
-const PULL = { command_center_id: "alpha", display_name: "Muse", delivery_method: "pull",
-               recipe_id: null };
+const PULL = { display_name: "Muse", delivery_method: "pull" };
 const RINGS = { ...PULL, delivery_method: "mcp_event" };
 const { maxAgents, maxMessages, maxSettledWakes, maxUnacked } = LEDGER_LIMITS;
 

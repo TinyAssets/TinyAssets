@@ -138,9 +138,9 @@ export function widened(proof: LiveSession | PlatformLine): string | null {
 }
 
 /**
- * A door's call once its row's every step held: bound, its request's fields (`r`), a run
- * door's place (its universe and agent), and, for a door whose handler names the place its
- * capability is held at, that check (`held`); and the proof its row's caller `K` made, if it
+ * A door's call once its row's every step held: bound, its request's fields (`r`), the agent
+ * it acts as (a run door's, the one its request names), and, for a door whose handler decides
+ * when its capability is held, that check (`held`); and the proof its row's caller `K` made, if it
  * makes one (`Proofs`): a session door's live session, an owner door's self, a reserved door's
  * platform line, an import door's import line. A call of no one caller carries none. A call
  * of no named caller is a binding door's (`Binds`); a door that takes none names `none`.
@@ -161,23 +161,15 @@ export interface Checked<R = unknown, K extends CallerKind = Binds> extends Boun
   /** The request as the binder handed it (`r` is its fields, as the row held them). */
   readonly request: R;
   readonly r: Record<string, unknown>;
-  readonly universe: string | null;
   /** The agent it acts as: at a run door, the one its request names; else `actingAgent`'s. */
   readonly agent: string;
-  /** The row's capability held at `place`, the place its handler names. */
-  held(place: unknown): void;
+  /** The row's capability held as the call's account acts, where its handler decides to. */
+  held(): void;
   /**
-   * `capability` held where the call's account acts, as the runner's scope step holds it: as
-   * `agent` (by default, the agent it acts as, `actingAgent`), in `center` (by default, where a
-   * scoped client's one enabled agent is registered).
+   * `capability` held as the runner's scope step holds it: as `agent` (by default, the agent
+   * the call's account acts as, `actingAgent`).
    */
-  scope(capability: RunCapability, center?: unknown, agent?: string): void;
-  /**
-   * Where the call's scoped client acts: the command center its one enabled agent is
-   * registered in, refused when it is not one; null for a full grant's or the owner's. Read
-   * when asked, so only a call that needs it is refused.
-   */
-  universeOf(): string | null;
+  scope(capability: RunCapability, agent?: string): void;
 }
 
 /** A door whose handler makes its own units: its call, checked again in each. */

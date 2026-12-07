@@ -217,7 +217,7 @@ describe("the writers under a narrowed grant", () => {
     await r.registered(MUSE);  // a narrowed grant acts where its one agent is registered
     const [row] = (await r.stub.grantList(r.bind(null))).clients;
     await r.stub.grantSet(r.session(null), { client: MUSE.client, source: "mcp", mode: "scoped",
-      scopes: [{ universe: "alpha", agent: "main", capability: "write_files" }],
+      scopes: [{ agent: "main", capability: "write_files" }],
       expected_revision: row!.revision, name: "" });
     const etag = (await r.stub.fileStat(r.bind(null), { path: AGENTS_MD })).entry!.etag;
     for (const call of [
@@ -285,7 +285,7 @@ describe("the owner's connected apps (agents_list's apps)", () => {
     // A narrowed grant still sees the list: names and dates, no data. A revoked one is gone.
     const [row] = rows.filter((c) => c.client === OTHER.client);
     await r.stub.grantSet(r.session(null), { client: OTHER.client, source: "mcp",
-      mode: "scoped", scopes: [{ universe: "alpha", agent: "main", capability: "read_graph" }],
+      mode: "scoped", scopes: [{ agent: "main", capability: "read_graph" }],
       expected_revision: row!.revision, name: "" });
     expect((await r.stub.outsideAgents(r.bind(OTHER))).apps.length).toBe(apps.length);
     await r.stub.grantRevoke(r.bind(null), { client: MUSE.client });

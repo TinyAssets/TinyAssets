@@ -22,8 +22,7 @@ import {
 } from "./ledger-support";
 import { atClock, drainDue, failure, faulty, laneJobs, storesOn } from "./support";
 
-const RINGS = { command_center_id: "alpha", display_name: "Muse", delivery_method: "mcp_event",
-                recipe_id: null };
+const RINGS = { display_name: "Muse", delivery_method: "mcp_event" };
 
 async function wakes(r: Rig) {
   return r.table("ledger_wakes");
@@ -93,8 +92,7 @@ describe("one open wake per ringing recipient", () => {
     const [target] = r.sender.sent;
     expect(target).toEqual({
       wake_id: wake!["wake_id"], claim_id: target!.claim_id, agent_id: muse,
-      command_center_id: "alpha", client: MUSE.client, family: MUSE.family, cursor: 0,
-      through: 2, changes: ["mail"], after: 0,
+      client: MUSE.client, family: MUSE.family, through: 2, changes: ["mail"], after: 0,
       after_cursor: expect.stringMatching(/^[0-9a-f]{64}$/), at: wake!["created_at"],
       fold: 1,  // the burst's second message folded in
     });
@@ -120,7 +118,7 @@ describe("one open wake per ringing recipient", () => {
     expect(r.sender.sent).toHaveLength(1);
     void dot;
     const refused = await failure(() => r.stub.wakeSubscribe(r.bind(DOT), subscription(
-      "alpha", { client: DOT.client })));
+      { client: DOT.client })));
     expect(refused.message).toBe("not this caller's subscribing agent");  // no doorbell
   });
 
@@ -132,19 +130,21 @@ describe("one open wake per ringing recipient", () => {
     const familyOnly = { client: DOT.client, family: MUSE.family };
     for (const from of [DOT, null, clientOnly, familyOnly]) {
       const refused = await failure(() => r.stub.wakeSubscribe(r.bind(from), subscription(
-        "alpha", { client: from?.client ?? MUSE.client })));
+        { client: from?.client ?? MUSE.client })));
       expect(refused.code).toBe("refused");
     }
-    const wrongCenter = await failure(() => r.stub.wakeSubscribe(r.bind(MUSE),
-                                                                 subscription("beta")));
-    expect(wrongCenter.code).toBe("refused");
     const door = subscription();
     expect(await r.stub.wakeSubscribe(r.bind(MUSE), door))
       .toEqual({ subscription_id: door.subscription_id, agent_id: muse, expires_at: null });
     // The same identity again refreshes it; another URL is another subscription.
     expect(await r.subscribe(MUSE)).toBe(door.subscription_id);
-    await r.subscribe(MUSE, "alpha", { url: "https://doorbell.test/work-chat" });
+    await r.subscribe(MUSE, { url: "https://doorbell.test/work-chat" });
     expect(await r.sql("SELECT agent_id FROM wake_callbacks")).toHaveLength(2);
+    // The doors' version before still hands a command center: taken and left out.
+    const old = subscription({ url: "https://doorbell.test/old-doors" });
+    expect((await r.stub.wakeSubscribe(r.bind(MUSE), {
+      ...old, arguments: { ...old.arguments, command_center_id: "alpha" } as never })).agent_id)
+      .toBe(muse);
   });
 
   it("suppresses a disabled agent's open wake, or one moved off mcp_event", async () => {
@@ -309,7 +309,7 @@ describe("a wake is sent once and never replayed", () => {
     }
     for (const target of r.sender.sent) {
       expect(Object.keys(target).sort()).toEqual(["after", "after_cursor", "agent_id", "at",
-        "changes", "claim_id", "client", "command_center_id", "cursor", "family", "fold",
+        "changes", "claim_id", "client", "family", "fold",
         "through", "wake_id"]);
     }
   });
@@ -334,7 +334,6 @@ describe("a claim settles only by its holder", () => {
       if (claim.outcome !== "claimed") {
         throw new Error("expected a claim");
       }
-      expect(claim.target.cursor).toBe(0);
       expect(ledger.claim(due[0]!.wake_id, now)).toEqual({ outcome: "not_due" });  // one at a time
       expect(ledger.settle(due[0]!.wake_id, "claim_stale", { state: "sent" }, now)).toBe(false);
       expect(ledger.mark(due[0]!.wake_id, "claim_stale")).toBe(false);

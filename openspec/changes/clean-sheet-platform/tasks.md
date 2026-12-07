@@ -887,15 +887,18 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     question;
   - [x] Run, policy, egress and settled wake receipt retentions and their readers
     documented in `limits-audit.md`'s list (§P item 6).
+  - [x] "Command center" dropped from registration, grants, tables and wake text: research
+    found it no platform namespace (`founder-answers.md` call 18; `untangle/ledger-shape`, owner
+    migration 44, `untangle-2026-11/ledger-shape.md`).
   - [ ] The names the port carried, renamed for what they mean before a grant or `agent.json`
-    stores them: `read_graph`, `write_graph` and `run_graph`, as capabilities and tools; "command
-    center" dropped from registration, grants, tables and wake text unless research finds it a
-    real platform namespace (`founder-answers.md` call 18; `untangle/old-names`).
-  - [ ] The message ledger designed from the platform's own needs (`recipe_id` and the
-    never-served `a2a` gone, one delivery-method list, from the wake records); `turn_*` as
-    `run_*`; `pkce_user_key_v1` a protocol name; the salts and policy limits whose only reason is
-    the Python restated as the platform's own; each with its owner migration (call 18;
-    `untangle/ledger-shape`).
+    stores them: `read_graph`, `write_graph` and `run_graph`, as capabilities and tools
+    (`untangle/old-names`).
+  - [x] The message ledger designed from the platform's own needs: `recipe_id` and the
+    never-served `a2a` gone, one delivery-method list, from the wake records (call 18;
+    `untangle/ledger-shape`, owner migration 44).
+  - [ ] `turn_*` as `run_*`; `pkce_user_key_v1` a protocol name; the salts and policy limits
+    whose only reason is the Python restated as the platform's own; each with its owner
+    migration (call 18; `untangle/old-names`).
 - [ ] The founder's answers of 2026-11-21 (`untangle-2026-11/founder-answers.md`, by call), each
   before the cutover: every shape fix stays before it, internal code shape included.
   - [x] Strongest, the plan's half: each sign-in record declares its plan's model, so a plan

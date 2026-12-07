@@ -11,11 +11,12 @@ import { clock } from "../src/clock";
 import type { Origin } from "../../contract/src/binding";
 import { APP_RESOURCE } from "../../contract/src/identity";
 import { CARD_LIMITS, type Registrations } from "../src/registrations";
+import { admittedMethods } from "../../contract/src/wake-records";
 import { DOT, MUSE, rig, type Rig } from "./ledger-support";
 import { atClock, failure, inStores } from "./support";
 
-const REQUEST = Object.freeze({ command_center_id: "alpha", display_name: "Muse",
-                                delivery_method: "mcp_event", recipe_id: null });
+const REQUEST = Object.freeze({ display_name: "Muse",
+                                delivery_method: "mcp_event" });
 const CONN = Object.freeze({ kind: "mcp", ref: "conn-muse" });
 
 const cards = (r: Rig) => r.table("agent_cards");
@@ -95,9 +96,7 @@ describe("an outside client's agent registration", () => {
       .toMatch(/^invalid ledger request: extra is not one of its fields; /);
     // A filing is held to the rule its apply is, so the owner is shown only a card that applies.
     for (const [asked, reason] of [
-      [{ recipe_id: { nested: 1 } }, "invalid ledger request: recipe_id is a string or null"],
-      [{ recipe_id: "" }, "recipe_id is 1 to 128 printable characters"],
-      [{ delivery_method: "pigeon" }, "unknown delivery method"],
+      [{ delivery_method: "pigeon" }, `delivery_method is one of ${admittedMethods().join(", ")}`],
       [{ display_name: "sk-secret" }, "display_name is required: letters, digits, spaces, " +
                                       "dots, dashes"],
     ] as const) {
@@ -266,43 +265,11 @@ describe("an outside client's agent registration", () => {
     expect((await r.stub.outsideAgents(r.bind(null))).agents).toEqual([]);
   });
 
-  it("registers where its client's grant acts: a full grant's in main unless it names a " +
-     "place, a narrowed grant's in the space its scopes name", async () => {
+  it("takes the fields the doors before handed and leaves them out", async () => {
     const r = await rig();
-    const { command_center_id: _named, ...unplaced } = REQUEST;
-    const centerOf = async () => (await shown(r))[0]!.request["command_center_id"];
-    await r.stub.registerPropose(r.bind(MUSE), unplaced);
-    expect(await centerOf()).toBe("main");
-    await r.stub.registerPropose(r.bind(MUSE), REQUEST);
-    expect(await centerOf()).toBe("alpha");
-    /** MUSE's grant narrowed to `spaces`, as the owner narrows it in its session. */
-    const narrowed = async (...spaces: string[]) => {
-      const { revision } = (await r.stub.grantList(r.bind(null))).clients
-        .find((entry) => entry.client === MUSE.client)!;
-      await r.stub.grantSet(r.session(null), { client: MUSE.client, source: "mcp",
-        mode: "scoped", expected_revision: revision, name: "Muse",
-        scopes: spaces.map((universe) => ({ universe, agent: "main",
-                                            capability: "read_graph" })) });
-    };
-    await narrowed("work");
-    expect(await cards(r)).toEqual([]);  // the grant change dropped the card
-    const filed = await r.stub.registerPropose(r.bind(MUSE), unplaced);
-    expect(await centerOf()).toBe("work");
-    expect((await failure(() => r.stub.registerPropose(r.bind(MUSE), REQUEST))).message)
-      .toBe("this connection's agent registers in a space its grant names: work");
-    await narrowed("work", "home");
-    expect((await failure(() => r.stub.registerPropose(r.bind(MUSE), unplaced))).message)
-      .toBe("this connection's grant names more than one space: name one of work, home as " +
-            "command_center_id");
-    const named = await r.stub.registerPropose(r.bind(MUSE), { ...unplaced,
-                                                               command_center_id: "home" });
-    expect(await centerOf()).toBe("home");
-    // Its agent acts there: the scoped grant reads its mailbox once the owner applies it.
-    expect(filed.card_id).not.toBe(named.card_id);
-    const agent = await r.stub.registerAgent(r.session(null), { card_id: named.card_id,
-                                                                digest: named.digest });
-    expect(agent.command_center_id).toBe("home");
-    expect((await r.read(MUSE)).messages).toEqual([]);
+    await r.stub.registerPropose(r.bind(MUSE), { ...REQUEST, command_center_id: "alpha",
+                                                 recipe_id: null } as never);
+    expect((await shown(r))[0]!.request).toEqual(REQUEST);
   });
 
   it("is rechecked with standing at its apply", async () => {

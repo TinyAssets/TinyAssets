@@ -310,9 +310,10 @@ reshaped with its `command_center_id` (owed below).
 - [ ] `untangle/device-runner` (PL5, after ADR-040 merged in #5865): a device place on a
   case-insensitive disk meets two owner names that differ only in case; its sync says which
   it keeps and how the other is reported.
-- [ ] `untangle/old-names`: `command_center_id` renamed to the space in the owner's tables (a
+- [x] `untangle/old-names`: `command_center_id` renamed to the space in the owner's tables (a
   migration), the wire (`agent_register`, MCP Events' subscription) with `Recorders-Differ`,
-  the importer's map, the wake kinds and the app.
-- [ ] `untangle/old-names`: the MCP Events doorbell's numeric mailbox `cursor` dropped beside
+  the importer's map, the wake kinds and the app. Dropped instead of renamed (call 18: no
+  platform namespace), by `untangle/ledger-shape`, owner migration 44 (`ledger-shape.md`).
+- [x] `untangle/old-names`: the MCP Events doorbell's numeric mailbox `cursor` dropped beside
   its `after` (`owner/src/wakes.ts`, `doors/src/events.ts`), as `MailPage`'s was (finding 10),
-  in the same reshaping of its payload.
+  in the same reshaping of its payload. By `untangle/ledger-shape`.

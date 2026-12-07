@@ -129,8 +129,7 @@ describe("an MCP binding", () => {
                                    { owner: alice });
       const filed = await legacyPost(tokens.access_token, { jsonrpc: "2.0", id: 1,
         method: "tools/call", params: { name: "agent_register", arguments: {
-          command_center_id: "cc", display_name: `port ${port}`, delivery_method: "pull",
-          recipe_id: null } } });
+          display_name: `port ${port}`, delivery_method: "pull" } } });
       const { client, family } = await cardOf(alice, filed);
       origins.push({ client, family });
     }
@@ -290,7 +289,7 @@ describe("a forged owner, caller or origin in the request", () => {
     const { token, session } = await mintKeyFor(alice);
     const response = await appPost("keys", token, session, {
       name: "forged", owner: bob, caller: bob,
-      scopes: [{ universe: "cc", agent: "main", capability: "read_graph" }] },
+      scopes: [{ agent: "main", capability: "read_graph" }] },
       { ...FORGED, "X-Owner": bob });
     expect(response.status).toBe(200);
     const { key_id } = await response.json<{ key_id: string }>();
@@ -311,8 +310,7 @@ describe("one owner's credential", () => {
     for (const [tokens, who] of [[aliceTokens, alice], [bobTokens, bob]] as const) {
       const response = await legacyPost(tokens.access_token, { jsonrpc: "2.0", id: 1,
         method: "tools/call", params: { name: "agent_register", arguments: {
-          command_center_id: "cc", display_name: who, delivery_method: "pull",
-          recipe_id: null } } });
+          display_name: who, delivery_method: "pull" } } });
       filed.set(who, (answerOf((await rpcBody(response))["result"]) as { card_id: string })
         .card_id);
     }

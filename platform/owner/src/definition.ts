@@ -79,7 +79,10 @@ const name = (path: string) => path.slice(path.lastIndexOf("/") + 1);
  */
 export interface InstructionsDoorNeeds extends Pick<DoorUnits, "door"> {
   readonly files: Pick<Files, "stat" | "open" | "range">;
-  readonly ledger: { natives(all: false): readonly { readonly agent: string }[] };
+  readonly ledger: {
+    natives(all: false): readonly { readonly agent: string }[];
+    disabled(origin: Account["origin"]): boolean;
+  };
   readonly grants: { apps(): ConnectedApp[] };
   readonly notices: Pick<Notices, "state" | "outdated">;
 }
@@ -136,7 +139,8 @@ function cutNotice(o: InstructionsDoorNeeds, entry: Pick<Entry, "path" | "versio
 /**
  * The instructions `account`'s profile names (`profileInstructions`), pinned in a unit: its
  * fixed text; or that file of the agent it acts as (`actingAgent`), a live one, where its
- * grant reads files outside any command center (`may`: the owner, a full grant). Null when
+ * grant reads that agent's files (`may`: the owner, a full grant, a narrowed one holding
+ * `read_files` for it). Null when
  * the profile names none, the grant reads none there, the agent is gone (its grant shows the
  * owner `agent_live: false`) or the file is absent; and null, the owner told, when it is a
  * folder or past `DEFINITION_BYTES_MAX`: never cut, and never a refusal of the connection.
@@ -148,7 +152,8 @@ function instructionsPinned(o: InstructionsDoorNeeds, account: Account):
     return named;
   }
   const agent = actingAgent(account);
-  if (!may(account.grant, "read_files", { universe: null, agent })
+  if (!may(account.grant, "read_files", { agent })
+      || (account.grant?.mode === "scoped" && o.ledger.disabled(account.origin))
       || !o.ledger.natives(false).some((live) => live.agent === agent)) {
     return null;
   }

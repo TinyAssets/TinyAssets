@@ -581,7 +581,7 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
     const sandbox = boundSandbox(env.SANDBOX, ctx.id);
     this.#sender = new Doorbell({
       ledger: this.#ledger, live: (client) => this.#grants.live(client), write,
-      reads: (client, center) => this.#grants.reads(client, center, "read_graph"),
+      reads: (client) => this.#grants.reads(client, "read_graph"),
       touched: (rooms, after) => this.#collections.touched(rooms, after),
       notice: (type, detail) => write(() => this.#notices.add(type, detail, clock())),
       // The kill switch: the control record, read once a pass, as the doors read it.
@@ -1233,22 +1233,21 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
   #checked<R>(row: OwnerRow, request: R, held: Bound, proof: object): Call<R, CallerKind> {
     const { account } = held;
     let r: Record<string, unknown>;
-    let place: { universe: string | null; agent: string };
+    let agent: string;
     // A row that checks its fields first checks them before its guard too (a run's malformed
     // mailbox read is `invalid`, as on main); every other row, its guard, scope, then fields.
     if (row.fieldsFirst === true) {
       r = this.#fields(row, request, account);
       this.#guard(row, account);
-      place = this.#scoped(row, account, r);
+      agent = this.#scoped(row, account, r);
     } else {
       this.#guard(row, account);
-      place = this.#scoped(row, account, null);
+      agent = this.#scoped(row, account, null);
       r = this.#fields(row, request, account);
     }
-    return { ...held, ...proof, request, r, universe: place.universe, agent: place.agent,
-             held: (where) => this.#scope(account, row.capability!, where),
-             scope: (capability, center, agent) => this.#scope(account, capability, center, agent),
-             universeOf: () => this.#universe(account) };
+    return { ...held, ...proof, request, r, agent,
+             held: () => this.#scope(account, row.capability!),
+             scope: (capability, as) => this.#scope(account, capability, as) };
   }
 
   /** A row's guard: a check of its caller after the account (`door-steps.ts`). */
@@ -1278,25 +1277,24 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
   }
 
   /**
-   * The scope step: an account door's capability held where its caller acts (`#scope`), or,
-   * at a run door, where the agent its request names acts (`#runDoor`), its universe kept.
+   * The scope step: an account door's capability held as its caller acts (`#scope`), or, at a
+   * run door, as the agent its request names (`#runDoor`); the agent the call acts as.
    */
-  #scoped(row: OwnerRow, account: Account, r: Record<string, unknown> | null):
-      { universe: string | null; agent: string } {
-    const none = { universe: null, agent: actingAgent(account) };
+  #scoped(row: OwnerRow, account: Account, r: Record<string, unknown> | null): string {
+    const acting = actingAgent(account);
     if ((row.caller !== "account" && row.caller !== "visitors") || row.scope === "handler") {
-      return none;
+      return acting;
     }
     if (row.scope === "agent") {
       const agent = r === null || row.agent === undefined ? null
         : agentId(r[row.agent.field] ?? row.agent.default);
-      return { universe: this.#runDoor(account, row.capability as RunNeed, agent),
-               agent: agent ?? none.agent };
+      this.#runDoor(account, row.capability as RunNeed, agent);
+      return agent ?? acting;
     }
     if (row.capability !== null) {
       this.#scope(account, row.capability);
     }
-    return none;
+    return acting;
   }
 
   /** The fields step: the request held to its row's arguments; a loose one is its module's. */
@@ -1310,39 +1308,23 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
   }
 
   /**
-   * `capability` held as `agent` (default: the agent its grant names, `actingAgent`), in
-   * `center` (default: the command center a scoped client's one enabled agent is registered
-   * in): a run holds its grant's scopes, which admission already held to its initiator's; a
-   * scoped grant its triples there (`authority.may`); a full grant, and the owner, everything.
+   * `capability` held as `agent` (default: the agent its grant names, `actingAgent`): a run
+   * holds its grant's scopes, which admission already held to its initiator's; a scoped grant
+   * its pairs (`authority.may`), none while the owner has disabled its client's agent
+   * (`Ledger.disabled`, `NOT_AN_AGENT`); a full grant, and the owner, everything.
    */
-  #scope(account: Account, capability: RunCapability, center?: unknown,
+  #scope(account: Account, capability: RunCapability,
          agent: string = actingAgent(account)): void {
     if (account.run === null && account.grant?.mode !== "scoped") {
       return;
     }
-    const universe = account.run !== null ? null
-      : center === undefined ? this.#universe(account) : center;
-    if (!may(account.run !== null ? { run: account.run.scopes } : account.grant,
-             capability, account.run !== null ? "anywhere"
-               : { universe: typeof universe === "string" ? universe : null, agent })) {
-      throw new Refusal("not_granted", NOT_GRANTED);
-    }
-  }
-
-  /**
-   * Where a scoped client acts: the command center its one enabled agent is registered in.
-   * None for a full grant's or the owner's, whose stamps name no universe.
-   */
-  #universe(account: Account): string | null {
-    if (account.grant?.mode !== "scoped") {
-      return null;
-    }
-    const mine = this.#ledger.agents(account.origin)
-      .filter((agent) => agent.disabled_reason === null);
-    if (mine.length !== 1) {
+    if (account.run === null && this.#ledger.disabled(account.origin)) {
       throw new Refusal("refused", NOT_AN_AGENT);
     }
-    return mine[0]!.command_center_id;
+    if (!may(account.run !== null ? { run: account.run.scopes } : account.grant,
+             capability, account.run !== null ? "anywhere" : { agent })) {
+      throw new Refusal("not_granted", NOT_GRANTED);
+    }
   }
 
   // -- THE CUTOVER'S IMPORT: the platform's, into a pending owner (`import.ts`) ------------
@@ -1562,11 +1544,11 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
 
   /**
    * In a unit: a run door's caller held: a run's own call never converses, and reads or
-   * cancels only holding `run_graph`; for a door that starts work, `need` held where it acts (a
-   * scoped client's agent; a run's grant, and a client's run's stamped grant as well, for the agent
-   * it launches); its universe.
+   * cancels only holding `run_graph`; for a door that starts work, `need` held as the agent it
+   * launches (a scoped client's grant; a run's grant, and a client's run's stamped grant as
+   * well).
    */
-  #runDoor(account: Account, need: RunNeed, agent: string | null): string | null {
+  #runDoor(account: Account, need: RunNeed, agent: string | null): void {
     if (account.run !== null && need === "converse") {
       throw new Refusal("run_starts_none", RUN_STARTS_NONE);
     }
@@ -1576,19 +1558,16 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
       this.#scope(account, "run_graph");
     }
     if (need === null || agent === null) {
-      return null;
+      return;
     }
     if (account.run === null) {
-      const universe = this.#universe(account);
-      this.#scope(account, need, universe, agent);
-      return universe;
+      this.#scope(account, need, agent);
+      return;
     }
     this.#scope(account, need);
-    const universe = account.run.stamp?.universe ?? null;
-    if (account.grant?.mode === "scoped" && !may(account.grant, need, { universe, agent })) {
+    if (account.grant?.mode === "scoped" && !may(account.grant, need, { agent })) {
       throw new Refusal("not_granted", NOT_GRANTED);
     }
-    return universe;
   }
 
   // -- SOCKETS: the owner app's live view of its runs (`relay.ts`) -------------------------

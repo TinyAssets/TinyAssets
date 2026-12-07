@@ -430,13 +430,12 @@ export interface DoorTypes {
   };
   readonly definitionRead: { readonly answer: { readonly skills: readonly ServedSkill[] } };
   readonly wakeEvents: {
-    readonly loose: [commandCenter?: string];
+    readonly loose: [subscribing?: true];
     readonly answer: { readonly events: readonly Events[] };
   };
   readonly wakeSubscribe: {
     readonly values: {
-      readonly arguments: { readonly command_center_id: string; readonly board?: boolean;
-                            readonly rooms?: readonly string[] } };
+      readonly arguments: { readonly board?: boolean; readonly rooms?: readonly string[] } };
   };
   readonly keyList: { readonly answer: { readonly keys: readonly { readonly key_id: string }[] } };
   readonly grantSet: { readonly handed: true };

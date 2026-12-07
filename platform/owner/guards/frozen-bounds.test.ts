@@ -18,6 +18,11 @@
  * A constant changed without the SQL (which takes a new migration) fails here; SQL changed
  * without the constant fails the digest lock (`migrations.test.ts`) first.
  *
+ * A list is held the same way: the delivery methods the registry's CHECK spells
+ * (`outside_agents.delivery_method`, its live make) are the wake records' one list
+ * (`contract/src/wake-records.ts` `admittedMethods`), so a record that pushes, added or
+ * dropped, fails here until a migration spells it (`untangle-2026-11/ledger-shape.md`).
+ *
  * The seed rows the code's defaults fill (the default policy, the file settings) are held by
  * the workerd tests that read a fresh object's (`policy.test.ts`, `files-quota.test.ts`).
  */
@@ -37,6 +42,7 @@ import type { Migration } from "../../contract/src/migrate";
 import { MIGRATIONS } from "../src/schema";
 import { SEGMENT_LEAST_BYTES } from "../src/segments";
 import { RUNS_CEILING } from "../../contract/src/control";
+import { admittedMethods } from "../../contract/src/wake-records";
 
 /** The bounds by name, each its value. */
 type Values = Readonly<Record<string, number>>;
@@ -113,8 +119,8 @@ const ID = (column: string) => (n: number) => `length(${column}) = ${n}`;
 const CAPTURE = /^CREATE TRIGGER \w+_logged_(?:insert|update|delete) /;
 const CAPTURE_UPDATE = /^CREATE TRIGGER \w+_logged_update /;
 /** The capture triggers the migrations make, and the updates among them. */
-const CAPTURES = 174;
-const UPDATES = 60;
+const CAPTURES = 182;
+const UPDATES = 63;
 /** The triggers that count a content's chunk list's rows from its size. */
 const CHUNK_LIST = new RegExp("^CREATE TRIGGER (?:file_contents_(?:added|removed)|" +
   "file_scope_contents_(?:added|removed)|file_content_chunks_planned) ");
@@ -463,6 +469,13 @@ describe("the owner's frozen bounds", () => {
     expect(unnamed()).toEqual([]);
   });
 
+  it("hold the registry's delivery methods to the wake records' one list", () => {
+    const made = statements("CREATE TABLE outside_agents").at(-1)!.sql;
+    const spelled = /CHECK \(delivery_method IN \(([^)]*)\)\)/.exec(made)?.[1] ?? "";
+    expect(spelled.split(", ").map((each) => each.replace(/^'(.*)'$/, "$1")).sort())
+      .toEqual([...admittedMethods()].sort());
+  });
+
   it("fail when a bound changes with every place it is spelled at but one, for every place",
      () => {
     let places = 0;
@@ -483,7 +496,7 @@ describe("the owner's frozen bounds", () => {
       }
     }
     // Every place of every bound, the products of two counted with each.
-    expect(places).toBe(767);
+    expect(places).toBe(797);
   });
 
   it("see a bound changed without its SQL, a place more or less, or a number left over", () => {

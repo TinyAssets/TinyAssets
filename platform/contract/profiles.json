@@ -22,7 +22,7 @@
   "custom": {
     "about": "Every grant on the MCP door and every API key, a custom connector until a directory listing has its own resource: the owner's own choice of tools, the policy's tools.custom, or every tool when the policy names none.",
     "instructions": {
-      "about": "The agent's own instructions file (AGENT_FILES.instructions, its AGENTS.md), as stored: the agent the caller acts as (its grant's, main until the owner names another), where its grant reads files outside any command center (the owner and a full grant). Most main agents load a server's instructions unasked and no other channel (docs/decisions/untangle-2026-11/main-agent-definition.md), so the owner's own definition steers their own main agent, with no platform text between.",
+      "about": "The agent's own instructions file (AGENT_FILES.instructions, its AGENTS.md), as stored: the agent the caller acts as (its grant's, main until the owner names another), where its grant reads that agent's files (the owner, a full grant, and a narrowed one holding read_files for it). Most main agents load a server's instructions unasked and no other channel (docs/decisions/untangle-2026-11/main-agent-definition.md), so the owner's own definition steers their own main agent, with no platform text between.",
       "agent": "instructions"
     },
     "tools": [

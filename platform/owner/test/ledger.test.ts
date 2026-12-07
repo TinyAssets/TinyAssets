@@ -7,6 +7,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 
 import { BODY_BYTES_MAX } from "../../contract/src/limits";
+import { admittedMethods } from "../../contract/src/wake-records";
 import { displayName } from "../src/ledger";
 import { OWNER } from "../src/authority";
 import type { OwnerDO } from "../src/owner-do";
@@ -280,28 +281,25 @@ describe("a reader sees only its own mail", () => {
 });
 
 describe("outside agents register from a verified identity", () => {
-  it("is one enabled agent per outside identity", async () => {
+  it("is one agent per outside identity: filing again re-registers it", async () => {
     const r = await rig();
     const muse = await r.register(MUSE);
-    const twice = await failure(() => r.register(MUSE, "Muse", "pull",
-                                                 { command_center_id: "beta" }));
-    expect([twice.code, twice.message])
-      .toEqual(["refused", "this outside identity is already an enabled agent"]);
-    expect((await r.stub.outsideAgents(r.bind(null))).agents.map((a) => a.agent_id))
-      .toEqual([muse]);
     await r.post(null, dm(muse));
+    expect(await r.register(MUSE, "Muse Two")).toBe(muse);
+    expect((await r.stub.outsideAgents(r.bind(null))).agents
+      .map((a) => [a.agent_id, a.display_name, a.revision]))
+      .toEqual([[muse, "Muse Two", 2]]);
     expect((await r.read(MUSE)).messages).toHaveLength(1);  // not locked out
-    expect(await r.register(MUSE)).toBe(muse);  // its own command center again
-    await r.stub.disableAgent(r.session(null), { agent_id: muse, reason: "moved" });
-    const moved = await r.registered(MUSE, "Muse", "pull", { command_center_id: "beta" });
-    expect(moved.agent_id).not.toBe(muse);
-    expect(moved.command_center_id).toBe("beta");
+    await r.stub.disableAgent(r.session(null), { agent_id: muse, reason: "paused" });
+    const again = await r.registered(MUSE, "Muse", "pull");
+    // One revision on from the disable's.
+    expect([again.agent_id, again.disabled_reason, again.revision]).toEqual([muse, null, 4]);
   });
 
   it("needs the owner's live session and a verified source", async () => {
     const r = await rig();
-    const request = { command_center_id: "alpha", display_name: "Muse",
-                      delivery_method: "pull", recipe_id: null };
+    const request = { display_name: "Muse",
+                      delivery_method: "pull" };
     for (const [binding, name, reason] of [
       [r.bind(MUSE, { source: MCP }), "refused", "interactive owner session required"],
       [r.bind(MUSE, { source: MCP, session: "x".repeat(43) }), "refused",
@@ -316,7 +314,7 @@ describe("outside agents register from a verified identity", () => {
       [r.bind(MUSE, { session: r.cookie, source: { kind: "oauth", ref: "x" } as never }),
         "invalid", "invalid account binding"],
     ] as const) {
-      const refused = await failure(() => r.stub.registerAgent(binding, request));
+      const refused = await failure(() => r.stub.registerAgent(binding, request as never));
       expect([refused.code, refused.message]).toEqual([name, reason]);
     }
     const disable = await failure(() => r.stub.disableAgent(r.bind(null),
@@ -333,8 +331,8 @@ describe("outside agents register from a verified identity", () => {
     const r = await rig();
     const key = "0123456789abcdef";
     const { origin, source } = await r.keyed(key);
-    const request = { command_center_id: "alpha", display_name: "Night Agent",
-                      delivery_method: "pull", recipe_id: null };
+    const request = { display_name: "Night Agent",
+                      delivery_method: "pull" };
     for (const other of [MUSE, apiKeyOrigin("fedcba9876543210")]) {
       const refused = await failure(() => r.stub.registerPropose(r.bind(other, { source }),
                                                                  request));
@@ -364,11 +362,11 @@ describe("outside agents register from a verified identity", () => {
   it("admits the delivery a wake-kind record names, with its defaults and bounds",
      async () => {
     const r = await rig();
-    const refused = await failure(() => r.register(MUSE, "Muse", "a2a"));
-    expect([refused.code, refused.message]).toEqual(
-      ["refused", "only pull, mcp_event, routine_fire, webhook delivery are available yet"]);
-    expect((await failure(() => r.register(MUSE, "Muse", "carrier pigeon"))).message)
-      .toBe("unknown delivery method");
+    for (const method of ["a2a", "carrier pigeon"]) {
+      const refused = await failure(() => r.register(MUSE, "Muse", method));
+      expect([refused.code, refused.message]).toEqual(
+        ["invalid", `delivery_method is one of ${admittedMethods().join(", ")}`]);
+    }
     const agent = await r.registered(MUSE, "Muse", "mcp_event");
     // The owner's own settings, off by default: no hourly cap, no batch window.
     expect([agent.max_wakes_per_hour, agent.batch_window_s, agent.revision]).toEqual([null, 0, 1]);
@@ -393,8 +391,7 @@ describe("outside agents register from a verified identity", () => {
     const uncapped = await limits({ max_wakes_per_hour: null, batch_window_s: 7200 });
     expect([uncapped.max_wakes_per_hour, uncapped.batch_window_s]).toEqual([null, 7200]);
     const carried = await failure(() => r.stub.registerPropose(r.bind(MUSE), {
-      command_center_id: "alpha", display_name: "Muse", delivery_method: "mcp_event",
-      recipe_id: null, max_wakes_per_hour: 60 } as never));
+      display_name: "Muse", delivery_method: "mcp_event", max_wakes_per_hour: 60 } as never));
     expect(carried.message)
       .toMatch(/^invalid ledger request: max_wakes_per_hour is not one of its fields; /);
   });
@@ -420,8 +417,7 @@ describe("outside agents register from a verified identity", () => {
     const r = await rig();
     const muse = await r.register(MUSE);
     const outside = r.session(DOT);
-    const request = { command_center_id: "alpha", display_name: "Dot", delivery_method: "pull",
-                      recipe_id: null };
+    const request = { display_name: "Dot", delivery_method: "pull" };
     for (const call of [
       () => r.stub.outsideAgents(outside),
       () => r.stub.registerPropose(outside, request),
@@ -433,7 +429,7 @@ describe("outside agents register from a verified identity", () => {
                                        body: "x", parent_id: null }),
       () => r.stub.mailboxRead(outside, { limit: 1 }),
       () => r.stub.mailboxAck(outside, { through: 0 }),
-      () => r.stub.wakeSubscribe(outside, subscription(muse)),
+      () => r.stub.wakeSubscribe(outside, subscription()),
       () => r.stub.disableAgent(outside, { agent_id: muse, reason: "x" }),
       () => r.stub.deleteAgent(outside, { agent_id: muse }),
       () => r.stub.policyRead(outside),
@@ -454,7 +450,7 @@ describe("outside agents register from a verified identity", () => {
     // At the registration's door too, an app's or an API key's: each files its own card.
     const { origin, source } = await r.keyed("0123456789abcdef");
     for (const pair of [outside, r.session(origin, source)]) {
-      expect((await failure(() => r.stub.registerAgent(pair, request))).message)
+      expect((await failure(() => r.stub.registerAgent(pair, request as never))).message)
         .toBe("an outside client's call never carries the owner's session");
     }
     expect(await r.table("outside_agents")).toHaveLength(1);
@@ -512,13 +508,11 @@ describe("the ledger's binding", () => {
   it("lists every agent to the owner, and an outside caller only its own", async () => {
     const r = await rig();
     const muse = await r.register(MUSE);
-    await r.stub.disableAgent(r.session(null), { agent_id: muse, reason: "moved" });
-    const moved = await r.register(MUSE, "Muse", "pull", { command_center_id: "beta" });
     const dot = await r.register(DOT, "Dot");
     const ids = async (from: typeof MUSE | null) =>
       new Set((await r.stub.outsideAgents(r.bind(from))).agents.map((a) => a.agent_id));
-    expect(await ids(null)).toEqual(new Set([muse, moved, dot]));
-    expect(await ids(MUSE)).toEqual(new Set([muse, moved]));
+    expect(await ids(null)).toEqual(new Set([muse, dot]));
+    expect(await ids(MUSE)).toEqual(new Set([muse]));
     expect(await ids(DOT)).toEqual(new Set([dot]));
     expect(await ids({ client: MUSE.client, family: DOT.family })).toEqual(new Set());
   });
@@ -589,6 +583,87 @@ describe("the ledger's binding", () => {
     expect(moved.receipts).toEqual([]);
   });
 
+  it("drops the place: an identity's other rows, the cards and their Home notices, and " +
+     "triples to pairs (migration 44)", async () => {
+    const dropped = MIGRATIONS.findIndex((each) =>
+      each.some((line) => line.startsWith("CREATE TABLE outside_agents_gone ")));
+    expect(dropped).toBe(43);
+    const [client, other, family] = ["a".repeat(64), "c".repeat(64), "b".repeat(64)];
+    const after = await runInDurableObject((await ownerObject()).stub,
+                                           (_instance: OwnerDO, state) => {
+      const sql = state.storage.sql;
+      for (const { name } of sql.exec<{ name: string }>("SELECT name FROM sqlite_master " +
+          "WHERE type = 'table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*' " +
+          "AND name NOT GLOB 'cf_*'").toArray()) {
+        sql.exec(`DROP TABLE "${name}"`);
+      }
+      migrate(state.storage, MIGRATIONS.slice(0, dropped));
+      sql.exec("INSERT INTO outside_clients (client, source, mode, scopes, generation, name, " +
+                 "first_seen, last_seen, owner_set) VALUES (?, 'mcp', 'scoped', ?, 1, 'x', " +
+                 "1, 1, 1)", client, JSON.stringify([
+        { universe: "u1", agent: "main", capability: "converse" },
+        { universe: "u2", agent: "main", capability: "converse" },
+        { universe: "u1", agent: "main", capability: "read_graph" }]));
+      sql.exec("INSERT INTO outside_clients (client, source, mode, scopes, generation, name, " +
+                 "first_seen, last_seen) VALUES (?, 'mcp', 'full', '[]', 1, '', 1, 1)", other);
+      // One identity registered in two places: the enabled row is kept.
+      for (const [id, center, from, disabled, at] of [
+        ["agent_old", "main", client, "off", 1], ["agent_new", "u1", client, null, 2],
+        ["agent_other", "main", other, null, 3]] as const) {
+        sql.exec("INSERT INTO outside_agents (agent_id, command_center_id, outside_client, " +
+                   "outside_family, source, source_ref, display_name, delivery_method, " +
+                   "recipe_id, revision, disabled_reason, created_at) VALUES (?, ?, ?, ?, " +
+                   "'mcp', 'r', 'n', 'pull', NULL, 1, ?, ?)", id, center, from, family,
+                 disabled, at);
+      }
+      for (const [seq, to] of [[1, "agent_old"], [2, "agent_new"]] as const) {
+        sql.exec("INSERT INTO ledger_messages (seq, message_id, command_center_id, room_id, " +
+                   "sender_kind, sender_id, client_message_id, body_sha256, parent_id, " +
+                   "chain_root, chain_depth, created_at, body_bytes, line_bytes) VALUES (?, ?, " +
+                   "'u1', ?, 'owner', 'owner', ?, ?, NULL, ?, 0, 1, 1, 1)", seq, `m${seq}`,
+                 `dm:${to}`, `c${seq}`, "0".repeat(64), `m${seq}`);
+        sql.exec("INSERT INTO ledger_recipients (message_id, agent_id, seq, state, " +
+                   "changed_at) VALUES (?, ?, ?, 'queued', 1)", `m${seq}`, to, seq);
+      }
+      sql.exec("INSERT INTO agent_cards (card_id, client, family, source_ref, generation, " +
+                 "request, digest, filed_at) VALUES (?, ?, ?, 'r', 1, '{}', 'd', 1)",
+               "card_" + "0".repeat(32), other, family);
+      // The card's notice on Home, its approve gone with it; another kind stays.
+      for (const [at, type] of [[1, "agent_registration"], [2, "held_request_evicted"]]) {
+        sql.exec("INSERT INTO owner_notices (at, type, detail) VALUES (?, ?, 'x')", at, type);
+      }
+      migrate(state.storage, MIGRATIONS);
+      return {
+        agents: sql.exec("SELECT agent_id FROM outside_agents ORDER BY agent_id").toArray(),
+        clients: sql.exec("SELECT client, agents, scopes FROM outside_clients ORDER BY client")
+          .toArray(),
+        mail: sql.exec("SELECT message_id, agent_id FROM ledger_recipients").toArray(),
+        messages: sql.exec("SELECT message_id FROM ledger_messages").toArray(),
+        cards: sql.exec("SELECT card_id FROM agent_cards").toArray(),
+        notices: sql.exec("SELECT type FROM owner_notices").toArray(),
+        // The registry's unique key is its identity's index: no second beside it.
+        indexes: sql.exec("SELECT name FROM sqlite_master WHERE type = 'index' AND " +
+                          "tbl_name = 'outside_agents' ORDER BY name").toArray(),
+        placed: sql.exec("SELECT name FROM sqlite_master WHERE sql LIKE '%command_center%' " +
+                         "OR sql LIKE '%recipe_id%' OR sql LIKE '%a2a%'").toArray(),
+      };
+    });
+    expect(after.agents).toEqual([{ agent_id: "agent_new" }, { agent_id: "agent_other" }]);
+    expect(after.clients).toEqual([
+      { client, agents: 1, scopes: JSON.stringify([{ agent: "main", capability: "converse" },
+                                                   { agent: "main",
+                                                     capability: "read_graph" }]) },
+      { client: other, agents: 1, scopes: "[]" }]);
+    expect(after.mail).toEqual([{ message_id: "m2", agent_id: "agent_new" }]);
+    expect(after.messages).toEqual([{ message_id: "m2" }]);
+    expect(after.cards).toEqual([]);
+    expect(after.notices).toEqual([{ type: "held_request_evicted" }]);
+    expect(after.indexes).toEqual([{ name: "outside_ringing" },
+                                   { name: "sqlite_autoindex_outside_agents_1" },
+                                   { name: "sqlite_autoindex_outside_agents_2" }]);
+    expect(after.placed).toEqual([]);
+  });
+
   it("makes each hot room's rows under its old id, and a pending purge its rooms with the " +
      "owner and the owner's own agents (migration 19)", async () => {
     const rooms = MIGRATIONS.findIndex((each) =>
@@ -646,10 +721,10 @@ describe("a refused widening's receipt", () => {
      async () => {
     const r = await rig();
     const muse = await r.register(MUSE);
-    const request = { command_center_id: "alpha", display_name: "Dot",
-                      delivery_method: "pull", recipe_id: null };
+    const request = { display_name: "Dot",
+                      delivery_method: "pull" };
     for (const call of [
-      () => r.stub.registerAgent(r.bind(DOT), request),  // no session
+      () => r.stub.registerAgent(r.bind(DOT), request as never),  // no session
       async () => {  // a held card, applied by a digest it was not shown with
         const { card_id } = await r.stub.registerPropose(r.bind(DOT), request);
         return r.stub.registerAgent(r.session(null), { card_id, digest: "0".repeat(64) });
@@ -664,7 +739,7 @@ describe("a refused widening's receipt", () => {
     // A call that never reached the account (another caller, a malformed origin) is no
     // owner's widening, and leaves nothing.
     await failure(() => r.stub.registerAgent({ owner: r.owner, caller: "bob", origin: DOT,
-                                               source: MCP, session: r.cookie }, request));
+                                               source: MCP, session: r.cookie }, request as never));
     await failure(() => r.stub.disableAgent(r.bind({ client: "a" } as never,
                                                    { session: r.cookie }),
                                             { agent_id: muse, reason: "x" }));
@@ -757,15 +832,14 @@ describe("the policy store's counters", () => {
 });
 
 describe("a registration's identity", () => {
-  it("never moves to another client, universe or id, so its client's agent count holds",
+  it("never moves to another client or id, so its client's agent count holds",
      async () => {
     const r = await rig();
     const muse = await r.register(MUSE, "Muse");
-    for (const change of [`outside_client = '${DOT.client}'`, "command_center_id = 'beta'",
-                          "agent_id = 'agent_moved'"]) {
+    for (const change of [`outside_client = '${DOT.client}'`, "agent_id = 'agent_moved'"]) {
       expect((await failure(() => r.sql(`UPDATE outside_agents SET ${change} ` +
                                          "WHERE agent_id = ?", muse))).message)
-        .toMatch(/a registration never changes its id, universe or client/);
+        .toMatch(/a registration never changes its id or client/);
     }
     expect(await r.sql("SELECT client, agents FROM outside_clients WHERE client = ?",
                        MUSE.client)).toEqual([{ client: MUSE.client, agents: 1 }]);

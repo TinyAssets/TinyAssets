@@ -31,12 +31,7 @@ export interface DoorRequests {
     readonly parent_id: string | null;
   };
   readonly outsideAgents: { readonly after?: string };
-  readonly registerPropose: {
-    readonly display_name: string;
-    readonly delivery_method: string;
-    readonly recipe_id: string | null;
-    readonly command_center_id?: string;
-  };
+  readonly registerPropose: { readonly display_name: string; readonly delivery_method: string };
   readonly policyPropose: {
     readonly change: Readonly<Record<string, unknown>>;
     readonly request_id?: string;
@@ -214,12 +209,7 @@ export interface DoorRequests {
   readonly fileUploadStored: { readonly intent_id: string; readonly chunks: readonly unknown[] };
   readonly registerAgent:
     | { readonly card_id: string; readonly digest: string }
-    | {
-      readonly command_center_id: string;
-      readonly display_name: string;
-      readonly delivery_method: string;
-      readonly recipe_id: string | null;
-    };
+    | { readonly card_id?: string; readonly digest?: string };
   readonly registerDecline: { readonly card_id: string; readonly digest: string };
   readonly disableAgent: { readonly agent_id: string; readonly reason: string };
   readonly agentDoorbell: {

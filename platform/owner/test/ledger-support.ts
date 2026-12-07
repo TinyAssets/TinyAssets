@@ -34,12 +34,10 @@ export const EVENT = "tinyassets.changed";
  * An MCP Events subscription as the MCP door hands it on, its blob a stand-in (the tests that
  * send seal a real one through the gateway): its id derived as the door derives it.
  */
-export function subscription(commandCenter = "alpha",
-                             extra: { board?: boolean; rooms?: string[]; blob?: string;
+export function subscription(extra: { board?: boolean; rooms?: string[]; blob?: string;
                                       url?: string; expires_at?: number | null;
                                       client?: string } = {}) {
-  const args = { command_center_id: commandCenter, board: extra.board ?? false,
-                 rooms: extra.rooms ?? [] };
+  const args = { board: extra.board ?? false, rooms: extra.rooms ?? [] };
   return {
     subscription_id: subscriptionId(extra.client ?? MUSE.client, extra.url ?? CALLBACK, EVENT,
                                     args),
@@ -49,11 +47,10 @@ export function subscription(commandCenter = "alpha",
 }
 
 /** The same subscription, as the ledger's `subscribe` takes it. */
-export function ledgerSubscription(commandCenter = "alpha", client = MUSE.client) {
-  const door = subscription(commandCenter, { client });
-  return { subscription_id: door.subscription_id, command_center_id: commandCenter,
-           board: false, rooms: [], blob: door.blob, kid: door.kid, version: 1,
-           expires_at: null };
+export function ledgerSubscription(client = MUSE.client) {
+  const door = subscription({ client });
+  return { subscription_id: door.subscription_id, board: false, rooms: [], blob: door.blob,
+           kid: door.kid, version: 1, expires_at: null };
 }
 
 /** The `n`th distinct outside identity, for tests that need many agents. */
@@ -121,8 +118,8 @@ export function ballast(s: Pick<Stores, "grants" | "ledger">, unread: number,
                         hot: number): string {
   const { ledger } = s;
   const { maxMessages, maxUnacked } = LEDGER_LIMITS;
-  const agent = registerOn(s, BALLAST, { command_center_id: "alpha", display_name: "Ballast",
-                                         delivery_method: "pull", recipe_id: null }).agent_id;
+  const agent = registerOn(s, BALLAST, { display_name: "Ballast",
+                                         delivery_method: "pull" }).agent_id;
   const room = dm(agent);
   const acked = maxMessages - hot - (maxUnacked - unread);
   let last = 0;
@@ -174,12 +171,11 @@ export async function unseededRig() {
    * policy setter (a registration never carries them).
    */
   const registered = async (origin: Origin, name = "Muse", method = "pull",
-                            extra: { max_wakes_per_hour?: number; batch_window_s?: number;
-                                     command_center_id?: string } = {}) => {
+                            extra: { max_wakes_per_hour?: number;
+                                     batch_window_s?: number } = {}) => {
     const { max_wakes_per_hour: perHour, batch_window_s: batch, ...request } = extra;
     const { card_id, digest } = await stub.registerPropose(bind(origin), {
-      command_center_id: "alpha", display_name: name, delivery_method: method,
-      recipe_id: null, ...request,
+      display_name: name, delivery_method: method, ...request,
     });
     const agent = await stub.registerAgent(session(null), { card_id, digest });
     if (perHour === undefined && batch === undefined) {
@@ -217,10 +213,9 @@ export async function unseededRig() {
     ack: (origin: Origin | null, through: number) =>
       stub.mailboxAck(bind(origin), { through }),
     /** The agent's own client subscribes (its blob a stand-in); the subscription's id. */
-    subscribe: async (origin: Origin, commandCenter = "alpha",
-                      extra: Parameters<typeof subscription>[1] = {}) => {
+    subscribe: async (origin: Origin, extra: Parameters<typeof subscription>[0] = {}) => {
       const stored = await stub.wakeSubscribe(bind(origin), subscription(
-        commandCenter, { client: origin.client, ...extra }));
+        { client: origin.client, ...extra }));
       return stored.subscription_id;
     },
     /** A whole table, in insertion order. */

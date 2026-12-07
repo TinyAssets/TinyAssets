@@ -373,7 +373,7 @@ describe("every file door", () => {
       const [row] = (await r.stub.grantList(r.bind(null))).clients;
       await r.stub.grantSet(r.session(null), {
         client: MUSE.client, source: "mcp", mode: "scoped",
-        scopes: [{ universe: "alpha", agent: "main", capability }],
+        scopes: [{ agent: "main", capability }],
         expected_revision: row!.revision, name: "" });
     };
     for (const granted of ["read_files", "write_files"]) {
@@ -427,7 +427,7 @@ describe("every file door", () => {
         .then(() => "written", (error: Error) => error.message);
       const narrowing = instance.grantSet(r.session(null), {
         client: MUSE.client, source: "mcp", mode: "scoped",
-        scopes: [{ universe: "alpha", agent: "main", capability: "read_files" }],
+        scopes: [{ agent: "main", capability: "read_files" }],
         expected_revision: row!.revision, name: "" });
       release();
       await Promise.all([commit, narrowing]);
@@ -442,7 +442,7 @@ describe("every file door", () => {
   const narrow = async (r: Rig, instance: OwnerDO, revision: number) =>
     instance.grantSet(r.session(null), {
       client: MUSE.client, source: "mcp", mode: "scoped",
-      scopes: [{ universe: "alpha", agent: "main", capability: "read_files" }],
+      scopes: [{ agent: "main", capability: "read_files" }],
       expected_revision: revision, name: "" });
 
   /** What a refused chunked write may leave: its intent, its chunk rows, its entry. */

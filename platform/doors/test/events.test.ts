@@ -44,7 +44,7 @@ async function ringingClient(alice = owner(), delivery_method = "mcp_event") {
 
 function subscribe(tokens: Tokens, path: string, extra: Record<string, unknown> = {}) {
   return rpc(tokens, "events/subscribe", {
-    name: EVENT, arguments: { command_center_id: "alpha", board: true },
+    name: EVENT, arguments: { board: true },
     delivery: { mode: "webhook", url: `https://callback.test/${path}`, secret: WHSEC },
     cursor: null, ...extra,
   });
@@ -92,13 +92,13 @@ describe("MCP Events at the MCP door", () => {
   it("lists the one event, with its arguments and its payload", async () => {
     const tokens = await connect(await registerClient(), { owner: owner() });
     const listed = (await rpc(tokens, "events/list", {}))["result"] as
-      { events: { name: string; delivery: string[]; inputSchema: { required: string[] };
+      { events: { name: string; delivery: string[]; inputSchema: { required?: string[] };
                   payloadSchema: { required: string[] } }[] };
     expect(listed.events.map((event) => [event.name, event.delivery])).toEqual(
       [[EVENT, ["webhook"]]]);
-    expect(listed.events[0]!.inputSchema.required).toEqual(["command_center_id"]);
+    expect(listed.events[0]!.inputSchema.required).toBeUndefined();
     expect(listed.events[0]!.payloadSchema.required).toEqual(
-      ["agent_id", "command_center_id", "changes", "cursor", "after", "read"]);
+      ["agent_id", "changes", "after", "read"]);
   });
 
   it("verifies the callback, then stores it under the id the server derives", async () => {
@@ -107,7 +107,7 @@ describe("MCP Events at the MCP door", () => {
     const first = (await subscribe(tokens, "echo/dot"))["result"] as Record<string, unknown>;
     const after = Date.now();
     const id = subscriptionId(origin.client, "https://callback.test/echo/dot", EVENT,
-                              { command_center_id: "alpha", board: true, rooms: [] });
+                              { board: true, rooms: [] });
     expect(first).toMatchObject({ id, cursor: null, truncated: false });
     // The record's default: a day on from the server's clock, read between the two reads.
     const refresh = Date.parse(first["refreshBefore"] as string);
@@ -119,7 +119,7 @@ describe("MCP Events at the MCP door", () => {
     // A Work chat beside the dot is its own subscription.
     await subscribe(tokens, "echo/work-chat");
     const work = subscriptionId(origin.client, "https://callback.test/echo/work-chat", EVENT,
-                                { command_center_id: "alpha", board: true, rooms: [] });
+                                { board: true, rooms: [] });
     // The object is handed each under its derived id, and only the sealed callback: never
     // the secret, never the URL.
     const subscribed = (await crossed(alice, "wakeSubscribe")).map((call) => call.request);
@@ -128,10 +128,34 @@ describe("MCP Events at the MCP door", () => {
     expect(JSON.stringify(subscribed)).not.toContain("callback.test");
     // Unsubscribe by name, arguments and URL: the dot's id, derived again.
     const ended = await rpc(tokens, "events/unsubscribe", {
-      name: EVENT, arguments: { command_center_id: "alpha", board: true },
+      name: EVENT, arguments: { board: true },
       delivery: { mode: "webhook", url: "https://callback.test/echo/dot" } });
     expect(ended["result"]).toMatchObject({});
     expect((await crossed(alice, "wakeUnsubscribe")).map((call) => call.request)).toEqual([{ subscription_id: id }]);
+  });
+
+  it("takes an old client's cached command center and leaves it out, its renewal the same " +
+     "subscription", async () => {
+    const { alice, tokens, origin } = await ringingClient();
+    const old = { arguments: { command_center_id: "alpha", board: true } };
+    const first = (await subscribe(tokens, "echo/old", old))["result"] as Record<string, unknown>;
+    // Its id is the one the doors before derived, so its renewal refreshes what it made.
+    const id = subscriptionId(origin.client, "https://callback.test/echo/old", EVENT,
+                              { command_center_id: "alpha", board: true, rooms: [] });
+    expect(first).toMatchObject({ id });
+    expect(((await subscribe(tokens, "echo/old", old))["result"] as { id: string }).id)
+      .toBe(id);
+    const subscribed = (await crossed(alice, "wakeSubscribe")).map((call) => call.request);
+    expect(subscribed.map((request) => [request["subscription_id"], request["arguments"]]))
+      .toEqual([[id, { board: true, rooms: [] }], [id, { board: true, rooms: [] }]]);
+    await rpc(tokens, "events/unsubscribe", {
+      name: EVENT, arguments: { command_center_id: "alpha", board: true },
+      delivery: { mode: "webhook", url: "https://callback.test/echo/old" } });
+    expect((await crossed(alice, "wakeUnsubscribe")).map((call) => call.request))
+      .toEqual([{ subscription_id: id }]);
+    // A value no object is still refused.
+    expect((await subscribe(tokens, "echo/old", { arguments: 7 }))["error"])
+      .toMatchObject({ code: -32602 });
   });
 
   it("answers each refusal with the design sketch's code, and a callback's as a category",
@@ -156,7 +180,7 @@ describe("MCP Events at the MCP door", () => {
         .toMatchObject({ code: -32602 });
     }
     expect(await code(await subscribe(tokens, "echo/x", {
-      arguments: { command_center_id: "alpha", extra: 1 } }))).toMatchObject({ code: -32602 });
+      arguments: { extra: 1 } }))).toMatchObject({ code: -32602 });
     // A lifetime no date can write is refused before anything is stored.
     expect(await code(await subscribe(tokens, "echo/x", { ttlMs: 9_000_000_000_000_000 })))
       .toMatchObject({ code: -32602 });

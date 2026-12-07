@@ -6,9 +6,9 @@
  * only, so that is all that is served: no poll, no stream, no `gap` or `terminated`.
  *
  * - `events/list`: each subscribing wake kind's event (`wake-kinds.json`'s `events`), with
- *   its arguments (`command_center_id`, and the `board` and `rooms` it follows) and its
- *   payload (the wake: IDs, cursors and the kinds of change), only to a caller whose grant
- *   reads somewhere (the object's `wakeEvents`).
+ *   its arguments (the `board` and `rooms` it follows) and its payload (the wake: the agent's
+ *   ID, the kinds of change and the cursor to read after), only to a caller whose grant reads
+ *   as any agent (the object's `wakeEvents`).
  * - `events/subscribe`: checked before any byte (a principal, the event, its arguments, a
  *   webhook `https` callback, a `whsec_` secret of 24 to 64 bytes); then the callback is
  *   verified by the gateway's signed single-use challenge (a failure is the record's
@@ -27,7 +27,6 @@ import { type McpServer, ProtocolError, type StandardSchemaV1 } from "@modelcont
 import {
   callbackSecret, callbackUrl, eventKind, type WakeKind,
 } from "../../contract/src/wake-records";
-import { COMMAND_CENTER_MAX } from "../../contract/src/limits";
 import { Refusal } from "../../contract/src/refusal";
 import { follows, subscriptionId } from "../../contract/src/wake-kinds";
 
@@ -36,17 +35,15 @@ import type { DoorsEnv } from "./env";
 import { DOORBELL_VERSION, verifyDoorbell } from "./connect";
 import { answered, asEvent, EVENT_ERRORS } from "./refused";
 
-/** What a subscription may name: its command center, and the board and rooms it follows. */
+/** What a subscription may name: the board and rooms it follows. */
 function inputSchema() {
   return {
   type: "object",
   properties: {
-    command_center_id: { type: "string", description: "The command center your agent is in." },
     board: { type: "boolean", description: "Also wake on a change to the owner's board." },
     rooms: { type: "array", items: { type: "string" },
              description: "Also wake on a change to these rooms (room:<app>:<room>)." },
   },
-  required: ["command_center_id"],
   additionalProperties: false,
   };
 }
@@ -57,13 +54,11 @@ function payloadSchema() {
   type: "object",
   properties: {
     agent_id: { type: "string" },
-    command_center_id: { type: "string" },
     changes: { type: "array", items: { type: "string", enum: ["mail", "rooms", "board"] } },
-    cursor: { type: "integer", minimum: 0 },
     after: { type: "string" },
     read: { type: "array", items: { type: "string", enum: ["inbox_digest", "board_digest"] } },
   },
-  required: ["agent_id", "command_center_id", "changes", "cursor", "after", "read"],
+  required: ["agent_id", "changes", "after", "read"],
   additionalProperties: false,
   };
 }
@@ -96,19 +91,27 @@ function kindOf(name: unknown): WakeKind & { push: NonNullable<WakeKind["push"]>
   return kind as WakeKind & { push: NonNullable<WakeKind["push"]> };
 }
 
-/** The arguments, checked against the event's input schema; their canonical object. */
-function argumentsOf(value: unknown): Record<string, unknown> {
-  let follow;
+/**
+ * The arguments, checked against the event's input schema: their canonical object (`args`)
+ * and the object the subscription's id is derived over (`keyed`). A client that cached the
+ * schema before `untangle/ledger-shape` still names a command center: it is taken and left
+ * out of what is stored, and kept in the id, so its renewal refreshes the subscription it
+ * made rather than making a second one beside it (`ledger-shape.md`'s owed `live:` line drops
+ * it once no such client is served).
+ */
+function argumentsOf(value: unknown):
+    { args: { board: boolean; rooms: readonly string[] }; keyed: Record<string, unknown> } {
   try {
-    follow = follows(value, ["command_center_id"]);
+    const given = value ?? {};
+    const plain = typeof given === "object" && !Array.isArray(given);
+    const { command_center_id: center, ...rest } =
+      plain ? given as Readonly<Record<string, unknown>> : {};
+    const follow = follows(plain ? rest : given);
+    const args = { board: follow.board, rooms: follow.rooms };
+    return { args, keyed: center === undefined ? args : { command_center_id: center, ...args } };
   } catch {
     throw new Refusal("invalid", "arguments do not match the event's inputSchema");
   }
-  const center = (value as Record<string, unknown>)["command_center_id"];
-  if (typeof center !== "string" || !center || center.length > COMMAND_CENTER_MAX) {
-    throw new Refusal("invalid", "arguments do not match the event's inputSchema");
-  }
-  return { command_center_id: center, board: follow.board, rooms: follow.rooms };
 }
 
 /** The webhook delivery block's URL (and secret, when `withSecret`). */
@@ -165,16 +168,15 @@ export function serveEvents(mcp: McpServer, bound: Bound, env: DoorsEnv): void {
     answered(asEvent, async () => {
       const caller = principal(bound);
       const kind = kindOf(params["name"]);
-      const args = argumentsOf(params["arguments"]);
+      const { args, keyed } = argumentsOf(params["arguments"]);
       const { url, secret } = deliveryOf(kind, params["delivery"], true);
       const ttl = grantedTtl(kind, params["ttlMs"]);
-      // Authorized before the callback is sent a byte: this caller's subscribing agent there.
-      const listed = await bound.stub.wakeEvents(bound.binding,
-                                                 args["command_center_id"] as string);
+      // Authorized before the callback is sent a byte: this caller's subscribing agent.
+      const listed = await bound.stub.wakeEvents(bound.binding, true);
       if (!listed.events.some((event) => event.name === kind.push.events!.name)) {
         throw new Refusal("refused", "this agent subscribes another event");
       }
-      const id = subscriptionId(caller, url, kind.push.events!.name, args);
+      const id = subscriptionId(caller, url, kind.push.events!.name, keyed);
       const verified = await verifyDoorbell(env, bound.binding.owner, id,
                                             { record: kind.id, url, secret });
       if (!verified.verified) {
@@ -186,7 +188,7 @@ export function serveEvents(mcp: McpServer, bound: Bound, env: DoorsEnv): void {
       const refreshBefore = expiresAt === null ? null : new Date(expiresAt * 1000).toISOString();
       await bound.stub.wakeSubscribe(bound.binding, {
         subscription_id: id, name: kind.push.events!.name,
-        arguments: args as { command_center_id: string },
+        arguments: args,
         blob: verified.sealed.blob, kid: verified.sealed.kid, version: DOORBELL_VERSION,
         expires_at: expiresAt,
       });
@@ -197,10 +199,10 @@ export function serveEvents(mcp: McpServer, bound: Bound, env: DoorsEnv): void {
     answered(asEvent, async () => {
       const caller = principal(bound);
       const kind = kindOf(params["name"]);
-      const args = argumentsOf(params["arguments"]);
+      const { keyed } = argumentsOf(params["arguments"]);
       const { url } = deliveryOf(kind, params["delivery"], false);
       await bound.stub.wakeUnsubscribe(bound.binding, {
-        subscription_id: subscriptionId(caller, url, kind.push.events!.name, args) });
+        subscription_id: subscriptionId(caller, url, kind.push.events!.name, keyed) });
       return {} as never;
     }));
 }

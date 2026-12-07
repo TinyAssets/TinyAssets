@@ -102,12 +102,12 @@ describe("the inbox digest", () => {
       await r.stub.grantSet(r.session(null), { client: MUSE.client, source: "mcp",
         mode: "scoped", scopes: scopes as never, expected_revision: row.revision, name: "" });
     };
-    await set([{ universe: "alpha", agent: "main", capability: "write_graph" }]);
+    await set([{ agent: "main", capability: "write_graph" }]);
     for (const door of [() => r.stub.inboxDigest(r.bind(MUSE), { limit: 1 }),
                         () => r.stub.boardDigest(r.bind(MUSE), { limit: 1 })]) {
       expect((await failure(door)).message).toBe("outside client capability not granted");
     }
-    await set([{ universe: "alpha", agent: "main", capability: "read_graph" }]);
+    await set([{ agent: "main", capability: "read_graph" }]);
     expect((await r.stub.boardDigest(r.bind(MUSE), { limit: 1 })).rows).toEqual([]);
     await r.stub.grantRevoke(r.bind(null), { client: MUSE.client });
     expect((await failure(() => r.stub.inboxDigest(r.bind(MUSE), { limit: 1 })))

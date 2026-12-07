@@ -215,10 +215,10 @@ describe("a read's pages", () => {
     await runInDurableObject(stub, (_instance, state) => {
       for (let n = 0; n < 1000; n++) {
         state.storage.sql.exec(
-          "INSERT INTO outside_agents (agent_id, command_center_id, outside_client, " +
-            "outside_family, source, source_ref, display_name, delivery_method, recipe_id, " +
-            "revision, created_at) VALUES (?, ?, ?, ?, 'mcp', ?, ?, 'pull', NULL, 1, ?)",
-          `agt_${n.toString().padStart(32, "0")}`, "cc_home", `client_${n}`, "family",
+          "INSERT INTO outside_agents (agent_id, outside_client, outside_family, source, " +
+            "source_ref, display_name, delivery_method, revision, created_at) VALUES (?, ?, " +
+            "?, 'mcp', ?, ?, 'pull', 1, ?)",
+          `agt_${n.toString().padStart(32, "0")}`, `client_${n}`, "family",
           `ref_${n}`, `Research helper number ${n}`, 1_800_000_000_000 + n);
       }
     });

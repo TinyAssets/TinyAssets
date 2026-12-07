@@ -22,13 +22,13 @@ export interface Follows {
   readonly rooms: readonly string[];
 }
 
-/** What a wake says: identifiers, cursors and the kinds of change. Never content. */
+/**
+ * What a wake says: the agent, the kinds of change and the cursor to read rooms and the board
+ * after. Never content. Mail has no cursor: it is read past the agent's acknowledgement.
+ */
 export interface WakeContent {
   readonly agent_id: string;
-  readonly command_center_id: string;
   readonly changes: readonly Change[];
-  /** The agent's own acknowledged mailbox cursor: its unread mail is past it. */
-  readonly cursor: number;
   /** The cursor to read rooms and the board after: the change feed's before the change. */
   readonly after: string;
   /** The digests that answer just this change. */
@@ -40,13 +40,12 @@ const ROOM_PREFIX = "room:";
 
 /**
  * What a subscription follows, from its arguments: `board` (a boolean, false when left
- * out) and `rooms` (room collections, each exactly; none when left out), checked, besides
- * the keys `allowed` names (an MCP Events subscription's `command_center_id`). The canonical
- * arguments are at most `ARGUMENTS_CHARS`.
+ * out) and `rooms` (room collections, each exactly; none when left out), checked, and
+ * nothing else. The canonical arguments are at most `ARGUMENTS_CHARS`.
  */
-export function follows(args: unknown, allowed: readonly string[] = []): Follows {
+export function follows(args: unknown): Follows {
   if (typeof args !== "object" || args === null || Array.isArray(args)
-      || !Object.keys(args).every((key) => ["board", "rooms", ...allowed].includes(key))
+      || !Object.keys(args).every((key) => ["board", "rooms"].includes(key))
       || canonical(args).length > ARGUMENTS_CHARS) {
     throw new Refusal("invalid", "invalid subscription arguments");
   }
@@ -73,8 +72,8 @@ export function subscriptionId(principal: string, url: string, name: string,
 
 /** The wake's one line, for a kind whose body is text: the change and where to read it. */
 export function wakeText(wake: WakeContent): string {
-  return `TinyAssets: new ${wake.changes.join(", ")} for agent ${wake.agent_id} in ` +
-    `${wake.command_center_id}. Read just the change: ` +
+  return `TinyAssets: new ${wake.changes.join(", ")} for agent ${wake.agent_id}. ` +
+    "Read just the change: " +
     `${wake.read.map((digest) => `${digest} with after=${wake.after}`).join("; ")}.`;
 }
 

@@ -142,8 +142,7 @@ const mailRefused = (agent: string, code: string) => `${agent}: mail to it was n
 
 /** Muse, admitted, its grant set by the owner, and its pull agent registered in `alpha`. */
 async function muse(r: Gated, grant: { mode: "full" | "scoped";
-                                       scopes: { universe: string; agent: string;
-                                                 capability: string }[] }):
+                                       scopes: { agent: string; capability: string }[] }):
     Promise<{ client: Binding; agent: string }> {
   const client = r.bind({ origin: MUSE, source: MCP, authenticated_at: signedIn() });
   await r.stub.outsideAgents(client);
@@ -152,8 +151,7 @@ async function muse(r: Gated, grant: { mode: "full" | "scoped";
   await r.stub.grantSet(r.session(), { client: MUSE.client, source: "mcp", ...grant,
                                        expected_revision: revision, name: "Muse" });
   const { card_id, digest } = await r.stub.registerPropose(client, {
-    command_center_id: "alpha", display_name: "Muse", delivery_method: "pull",
-    recipe_id: null });
+    display_name: "Muse", delivery_method: "pull" });
   const agent = await r.stub.registerAgent(r.session(), { card_id, digest });
   return { client: r.bind({ origin: MUSE, source: MCP, authenticated_at: signedIn(),
                             control: OPEN_RECORD }), agent: agent.agent_id };
@@ -251,8 +249,7 @@ describe("the ledger's bounds on identities", () => {
       const full = refused(() => ledger.appear("c"));
       // Outside agents share the same reserved mailboxes.
       const outside = refused(() => registerOn(stores, MUSE, {
-        command_center_id: "alpha", display_name: "Muse", delivery_method: "pull",
-        recipe_id: null }));
+        display_name: "Muse", delivery_method: "pull" }));
       // The registry is full too: each new row forgets the oldest retired one (retired at
       // one instant, the first by name).
       ledger.retire("a");
@@ -438,9 +435,9 @@ describe("mail to an agent", () => {
     const main = await identity(r, "main");
     // Muse's grant holds converse and read_graph on main where it acts, and write_graph.
     const { client, agent } = await muse(r, { mode: "scoped", scopes: [
-      { universe: "alpha", agent: "main", capability: "converse" },
-      { universe: "alpha", agent: "main", capability: "read_graph" },
-      { universe: "alpha", agent: "main", capability: "write_graph" }] });
+      { agent: "main", capability: "converse" },
+      { agent: "main", capability: "read_graph" },
+      { agent: "main", capability: "write_graph" }] });
     const room = dm(agent, main.agent_id);
     const hello = await r.stub.roomPost(client, { room_id: room, client_message_id: "c-1",
                                                   body: "hello main", parent_id: null });
@@ -460,7 +457,7 @@ describe("mail to an agent", () => {
     expect(JSON.parse(grant!["scopes"] as string))
       .toEqual(["read_graph", "write_graph", "converse"]);
     expect(JSON.parse(grant!["stamp"] as string)).toMatchObject({
-      client: MUSE.client, universe: "alpha", agent: "main" });
+      client: MUSE.client, agent: "main" });
     expect(JSON.parse(grant!["origin"] as string)).toEqual(MUSE);
     // The run reads no mailbox, neither main's nor Muse's: its mail is its input.
     const asRun = runBinding(r, start);
@@ -475,7 +472,7 @@ describe("mail to an agent", () => {
     const { revision } = (await r.stub.grantList(r.bind())).clients
       .find((entry) => entry.client === MUSE.client)!;
     await r.stub.grantSet(r.session(), { client: MUSE.client, source: "mcp", mode: "scoped",
-                                         scopes: [{ universe: "alpha", agent: "main",
+                                         scopes: [{ agent: "main",
                                                     capability: "write_graph" }],
                                          expected_revision: revision, name: "Muse" });
     expect(await failure(() => r.stub.roomPost(client, {
@@ -495,9 +492,9 @@ describe("mail to an agent", () => {
     // Muse's grant holds converse, write_graph and run_graph on main in alpha, and nothing
     // elsewhere.
     const { client, agent } = await muse(r, { mode: "scoped", scopes: [
-      { universe: "alpha", agent: "main", capability: "converse" },
-      { universe: "alpha", agent: "main", capability: "write_graph" },
-      { universe: "alpha", agent: "main", capability: "run_graph" }] });
+      { agent: "main", capability: "converse" },
+      { agent: "main", capability: "write_graph" },
+      { agent: "main", capability: "run_graph" }] });
     await r.stub.roomPost(client, { room_id: dm(agent, main.agent_id),
                                     client_message_id: "c-1", body: "hi", parent_id: null });
     await drainDue(r.stub);
@@ -644,9 +641,9 @@ describe("a run and the mailbox", () => {
     await end(r, await newest(r), "noted");
     // Muse, scoped to main only, mails main.
     const { client, agent } = await muse(r, { mode: "scoped", scopes: [
-      { universe: "alpha", agent: "main", capability: "converse" },
-      { universe: "alpha", agent: "main", capability: "read_graph" },
-      { universe: "alpha", agent: "main", capability: "write_graph" }] });
+      { agent: "main", capability: "converse" },
+      { agent: "main", capability: "read_graph" },
+      { agent: "main", capability: "write_graph" }] });
     // It is shown only the owner's agents its grant covers.
     expect((await r.stub.outsideAgents(client)).owner_agents.map((a) => a.agent))
       .toEqual(["main"]);
@@ -1012,9 +1009,7 @@ describe("a sender gone", () => {
       const asked = ledger.post({ native: "alice" }, room, "q", "question", null);
       ledger.retire("alice");
       const afterRetire = ledger.nextMail();
-      const muse = registerOn(stores, MUSE, { command_center_id: "alpha",
-                                               display_name: "Muse", delivery_method: "pull",
-                                               recipe_id: null });
+      const muse = registerOn(stores, MUSE, { display_name: "Muse", delivery_method: "pull" });
       ledger.post(MUSE, dm(muse.agent_id, nativeId("bob")), "m", "hello bob", null);
       ledger.disable(muse.agent_id, "owner's choice");
       return { asked: asked.message_id, afterRetire, afterDisable: ledger.nextMail() };

@@ -3052,21 +3052,20 @@ export type RunListed = Omit<RunReceipt, "result"> & Choices & { readonly seq: n
  * is its initiator's: the owner's for an owner-started or scheduled run, else the stamp
  * its client's run holds, for the agent it launches.
  */
-function initiated(binding: Binding, account: Account, universe: string | null,
-                   agent: string):
+function initiated(binding: Binding, account: Account, agent: string):
     { initiator: "owner" | "client"; stamp: Stamped | null; origin: Origin | null } {
   if (account.run !== null) {
     const stamp = account.run.stamp;
     return stamp === null || account.origin === null
       ? { initiator: "owner", stamp: null, origin: null }
-      : { initiator: "client", origin: account.origin, stamp: { ...stamp, universe, agent } };
+      : { initiator: "client", origin: account.origin, stamp: { ...stamp, agent } };
   }
   if (account.origin === null || account.grant === null) {
     return { initiator: "owner", stamp: null, origin: null };
   }
   return { initiator: "client", origin: account.origin,
            stamp: { client: account.origin.client, generation: account.grant.generation,
-                    authenticated_at: binding.authenticated_at ?? null, universe, agent } };
+                    authenticated_at: binding.authenticated_at ?? null, agent } };
 }
 
 /**
@@ -3106,8 +3105,8 @@ export const runsDoors = Object.freeze({
     await o.launcher.seeded();
     const read = await o.launcher.readAgent(asked.agent);
     const run = await o.launcher.launch(read, () => {
-      const { account, binding, universe } = door.check();
-      return { ...initiated(binding, account, universe, asked.agent),
+      const { account, binding } = door.check();
+      return { ...initiated(binding, account, asked.agent),
                agent: asked.agent, conversation: asked.conversation, request: asked.request,
                tiers: o.admission.numbers(), unattended: false, due: null,
                prompt: asked.prompt, mail: null };
@@ -3122,7 +3121,7 @@ export const runsDoors = Object.freeze({
    */
   async agentRun(o: RunsDoorNeeds, door: Door<LaunchRequest>): Promise<RunView | RunSchedule> {
     const asked = await o.synced(() => {
-      const { account, binding, r, agent, universe } = door.check();
+      const { account, binding, r, agent } = door.check();
       const input = runText(r["input"], "an input");
       const client = account.origin?.client ?? null;
       const at = door.request.at ?? null;
@@ -3134,7 +3133,7 @@ export const runsDoors = Object.freeze({
         }
         return { now: true as const, agent, input, client, dueS };
       }
-      const { stamp, origin } = initiated(binding, account, universe, agent);
+      const { stamp, origin } = initiated(binding, account, agent);
       return { now: false as const, schedule: o.runs.schedule({
         agent, input, at, cron, due_s: dueS, stamp, origin }, clock()) };
     });
@@ -3144,9 +3143,9 @@ export const runsDoors = Object.freeze({
     await o.launcher.seeded();
     const read = await o.launcher.readAgent(asked.agent);
     const run = await o.launcher.launch(read, () => {
-      const { account, binding, universe } = door.check();
+      const { account, binding } = door.check();
       // A run's own launch has no person at it: unattended, as a schedule's run is.
-      return { ...initiated(binding, account, universe, asked.agent),
+      return { ...initiated(binding, account, asked.agent),
                agent: asked.agent, conversation: null, request: null,
                tiers: o.admission.numbers(), unattended: account.run !== null,
                due: asked.dueS === null ? null : clock() + asked.dueS,

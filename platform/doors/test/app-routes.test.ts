@@ -435,7 +435,7 @@ describe("an app's agent registration, answered in the owner app", () => {
   /** `tokens`' client files its agent's card, naming no place. */
   async function file(tokens: Tokens, display_name = "Muse"): Promise<Filed> {
     return answerOf(await legacyTool(tokens.access_token, "agent_register", {
-      display_name, delivery_method: "pull", recipe_id: null })) as unknown as Filed;
+      display_name, delivery_method: "pull" })) as unknown as Filed;
   }
 
   /** The pending cards, as the app shows them. */
@@ -466,13 +466,12 @@ describe("an app's agent registration, answered in the owner app", () => {
       .map((n) => n.detail.endsWith(" under Waiting for you, on Home"))).toEqual([true]);
     // A full grant's agent registers in main: its client names no place.
     expect(await cards(token)).toMatchObject([{ card_id: filed.card_id, digest: filed.digest,
-      request: { command_center_id: "main", display_name: "Muse", delivery_method: "pull",
-                 recipe_id: null } }]);
+      request: { display_name: "Muse", delivery_method: "pull" } }]);
     const answer = { card_id: filed.card_id, digest: filed.digest };
     expect(await answered(await appPost("registrations/apply", token, null, answer), 403))
       .toEqual({ error: "interactive owner session required" });
     expect(await answered(await appPost("registrations/apply", token, session, answer)))
-      .toMatchObject({ display_name: "Muse", command_center_id: "main", disabled_reason: null });
+      .toMatchObject({ display_name: "Muse", disabled_reason: null });
     expect([await cards(token), await mailbox(tokens)]).toEqual([[], [null, null]]);
   });
 
@@ -514,8 +513,7 @@ describe("an app's agent registration, answered in the owner app", () => {
     expect(await mailbox(tokens)).toEqual([NOT_AN_AGENT, NOT_AN_AGENT]);
   });
 
-  it("lands a narrowed grant's agent in the space its scopes name, where it then reads its " +
-     "mail", async () => {
+  it("lands a narrowed grant's agent, which then reads its mail", async () => {
     const who = owner();
     const { access_token: token, session } = await signInApp({ owner: who });
     const client = await registerClient("Muse");
@@ -529,12 +527,12 @@ describe("an app's agent registration, answered in the owner app", () => {
     await answered(await appPost("grants/set", token, session, {
       client: origin.client, source: "mcp", mode: "scoped", expected_revision: row["revision"],
       name: "Muse", scopes: ["read_graph", "write_graph"].map((capability) =>
-        ({ universe: "work", agent: "main", capability })) }));
+        ({ agent: "main", capability })) }));
     const filed = await file(tokens);
-    expect((await cards(token))[0]!.request["command_center_id"]).toBe("work");
-    expect(await answered(await appPost("registrations/apply", token, session,
-                                        { card_id: filed.card_id, digest: filed.digest })))
-      .toMatchObject({ command_center_id: "work" });
+    expect((await cards(token))[0]!.request).toEqual({ display_name: "Muse",
+                                                       delivery_method: "pull" });
+    await answered(await appPost("registrations/apply", token, session,
+                                 { card_id: filed.card_id, digest: filed.digest }));
     expect(await mailbox(tokens)).toEqual([null, null]);
   });
 

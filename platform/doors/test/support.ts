@@ -498,10 +498,10 @@ export async function crossed(owner: string, door: string):
  * the client files its card (`agent_register`) and the owner applies it in a session of its
  * own (`registerAgent`). Its id.
  */
-export async function registerAgent(tokens: Tokens, owner: string, delivery_method: string,
-                                    command_center_id = "alpha"): Promise<string> {
+export async function registerAgent(tokens: Tokens, owner: string,
+                                    delivery_method: string): Promise<string> {
   const filed = answerOf(await legacyTool(tokens.access_token, "agent_register", {
-    command_center_id, display_name: "Dot", delivery_method, recipe_id: null })) as
+    display_name: "Dot", delivery_method })) as
     { card_id: string; digest: string };
   const stub = doorsEnv.OWNER.getByName(owner);
   const { session } = await stub.sessionOpen({ ...ownBinding(owner),

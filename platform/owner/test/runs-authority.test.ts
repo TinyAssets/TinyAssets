@@ -212,11 +212,10 @@ describe("one sandbox an authority", () => {
     // The owner narrowed this agent's grant: it talks to main and writes files, nothing more.
     await r.stub.grantSet(r.session(), { client: MUSE.client, source: "mcp", mode: "scoped",
       scopes: ["converse", "write_files", "read_files"].map((capability) =>
-        ({ universe: "alpha", agent: "main", capability })),
+        ({ agent: "main", capability })),
       expected_revision: revision, name: "Muse" });
     const { card_id, digest } = await r.stub.registerPropose(client, {
-      command_center_id: "alpha", display_name: "Muse", delivery_method: "pull",
-      recipe_id: null });
+      display_name: "Muse", delivery_method: "pull" });
     await r.stub.registerAgent(r.session(), { card_id, digest });
     const run = await r.stub.agentSubmit({ ...client, control: OPEN_RECORD },
                                          { message: "hi", client_send_id: "n-1" });
@@ -239,8 +238,8 @@ describe("one sandbox an authority", () => {
                                            content: "mine" })).toHaveProperty("entry");
     // A client's run files no card: only the client's own verified call does.
     expect(await failure(() => r.stub.registerPropose(tools, {
-      command_center_id: "alpha", display_name: "Muse", delivery_method: "pull",
-      recipe_id: null }))).toMatchObject({ code: "refused", message: OWN_CARD });
+      display_name: "Muse", delivery_method: "pull" })))
+      .toMatchObject({ code: "refused", message: OWN_CARD });
   });
 
   it("let the owner's own run edit an agent's agent.json and skills by default", async () => {
@@ -420,12 +419,11 @@ describe("a client's sandbox's files", () => {
     const { revision } = (await r.stub.grantList(r.bind())).clients
       .find((entry) => entry.client === MUSE.client)!;
     await r.stub.grantSet(r.session(), { client: MUSE.client, source: "mcp", mode: "scoped",
-                                         scopes: [{ universe: "alpha", agent: "main",
+                                         scopes: [{ agent: "main",
                                                     capability: "converse" }],
                                          expected_revision: revision, name: "Muse" });
     const { card_id, digest } = await r.stub.registerPropose(client, {
-      command_center_id: "alpha", display_name: "Muse", delivery_method: "pull",
-      recipe_id: null });
+      display_name: "Muse", delivery_method: "pull" });
     await r.stub.registerAgent(r.session(), { card_id, digest });
     const run = await r.stub.agentSubmit({ ...client, control: OPEN_RECORD },
                                          { message: "hi", client_send_id: "f-1" });
@@ -458,12 +456,11 @@ describe("a client's sandbox's readable set", () => {
     const { revision } = (await r.stub.grantList(r.bind())).clients
       .find((entry) => entry.client === MUSE.client)!;
     await r.stub.grantSet(r.session(), { client: MUSE.client, source: "mcp", mode: "scoped",
-      scopes: ["main", "other"].map((agent) => ({ universe: "alpha", agent,
+      scopes: ["main", "other"].map((agent) => ({ agent,
                                                   capability: "converse" })),
       expected_revision: revision, name: "Muse" });
     const { card_id, digest } = await r.stub.registerPropose(client, {
-      command_center_id: "alpha", display_name: "Muse", delivery_method: "pull",
-      recipe_id: null });
+      display_name: "Muse", delivery_method: "pull" });
     await r.stub.registerAgent(r.session(), { card_id, digest });
     const run = await r.stub.agentSubmit({ ...client, control: OPEN_RECORD },
                                          { message: "hi", client_send_id: "m-1" });

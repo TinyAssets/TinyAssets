@@ -157,7 +157,7 @@ describe.each([
     expect((answerOf(listed) as unknown as { owner_agents: { agent: string }[] }).owner_agents
       .map((agent) => agent.agent).filter((agent) => agent !== "main")).toEqual([]);
     const filed = await client.callTool({ name: "agent_register", arguments: {
-      command_center_id: "cc", display_name: "Muse", delivery_method: "pull", recipe_id: null } });
+      display_name: "Muse", delivery_method: "pull" } });
     expect(filed.isError).toBeFalsy();
     const origin = await mcpOrigin(registered.clientId, registered.redirectUri);
     expect((await grantsOf(alice)).map(({ client, source, mode }) => ({ client, source, mode })))

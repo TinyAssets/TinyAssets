@@ -58,10 +58,11 @@ Cap the wait, from one constant (the first option of the brief, the simpler and 
 
 - [x] `RUN_WAIT_MS` under the shortest client wait (owed by #5912's untangle check):
   `fix/run-wait-under-client-timeout`.
-- [ ] The canary's request bound past the wait it asks for: `REQUEST_MS` (30 s) now equals
+- [x] The canary's request bound past the wait it asks for: `REQUEST_MS` (30 s) now equals
   `RUN_WAIT_MS`, so a full run still running at its wait's end is reported unreachable, as on
   main before this PR (60 s past 30 s): `fix/canary-full-run-wait` (#5912) bounds each request by
-  `REQUEST_MS` plus its `wait_ms`.
+  `REQUEST_MS` plus its `wait_ms`. Fixed by #5912: `deploy/canary.ts` bounds each request by
+  `REQUEST_MS` plus the hold it asks for (ticked in `untangle/ledger-shape`).
 - [ ] The other limits `doors.json` copies as numbers: "at most 50000 characters" four times
   (`contract/src/encoded.ts` `RESULT_CHARS`), `file_read`'s 65536 and 4194304 and the writes'
   "4 MiB" (the owner's file bounds), and `head_chars`' "(512 when omitted)" twice

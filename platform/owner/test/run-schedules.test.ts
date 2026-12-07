@@ -81,11 +81,10 @@ describe("a run's own schedules (the founder, 2026-11-03)", () => {
       const { revision } = (await r.stub.grantList(r.bind())).clients
         .find((entry) => entry.client === MUSE.client)!;
       await r.stub.grantSet(r.session(), { client: MUSE.client, source: "mcp", mode: "scoped",
-        scopes: held.map((capability) => ({ universe: "alpha", agent: "main", capability })),
+        scopes: held.map((capability) => ({ agent: "main", capability })),
         expected_revision: revision, name: "Muse" });
       const { card_id, digest } = await r.stub.registerPropose(client, {
-        command_center_id: "alpha", display_name: "Muse", delivery_method: "pull",
-        recipe_id: null });
+        display_name: "Muse", delivery_method: "pull" });
       await r.stub.registerAgent(r.session(), { card_id, digest });
       const run = await r.stub.agentSubmit({ ...client, control: OPEN_RECORD },
                                            { message: "hi", client_send_id: "s-1" });
@@ -247,11 +246,10 @@ describe("scheduled results", () => {
       .find((entry) => entry.client === MUSE.client)!;
     await r.stub.grantSet(r.session(), { client: MUSE.client, source: "mcp", mode: "scoped",
       scopes: ["converse", "run_graph"].map((capability) =>
-        ({ universe: "alpha", agent: "main", capability })),
+        ({ agent: "main", capability })),
       expected_revision: revision, name: "Muse" });
     const { card_id, digest } = await r.stub.registerPropose(client, {
-      command_center_id: "alpha", display_name: "Muse", delivery_method: "pull",
-      recipe_id: null });
+      display_name: "Muse", delivery_method: "pull" });
     await r.stub.registerAgent(r.session(), { card_id, digest });
     await r.stub.agentRun({ ...client, control: OPEN_RECORD }, {
       agent: "main", input: "say the line", at: Date.now() / 1000 + 3600 });

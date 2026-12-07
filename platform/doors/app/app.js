@@ -505,9 +505,7 @@ const KINDS = Object.freeze(/** @type {const} */ ([
     asker: (card, names) => appOf(card.client, names),
     lines: (card, names) => {
       const client = names.clients.find((c) => c.client === card.client);
-      const { delivery_method: delivery, recipe_id: recipe, command_center_id: space } =
-        card.request;
-      return [w`Gets its mail by: ${delivery}`, w`Recipe: ${recipe ?? w`none`}`, w`Space: ${space}`,
+      return [w`Gets its mail by: ${card.request.delivery_method}`,
               w`What its app may do: ${client === undefined ? w`nothing now` : access(client)}`];
     },
     note: () => w`Applying gives this app its own mailbox and rooms with you.`,
@@ -1280,8 +1278,7 @@ function appName(client, known) {
 /** What a client's grant lets it do, in words: everything, or each scope. */
 function access(client) {
   return client.mode === "full" ? w`Everything`
-    : client.scopes.map((s, at) => w`${at === 0 ? "" : w`; `}${s.capability} in ${s.universe} as ${
-      s.agent}`);
+    : client.scopes.map((s, at) => w`${at === 0 ? "" : w`; `}${s.capability} as ${s.agent}`);
 }
 
 async function apps(arg = null) {

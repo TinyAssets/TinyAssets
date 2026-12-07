@@ -515,6 +515,6 @@ export const ERASING = "this owner is being erased";
  * or disabled. Every outside agent, an app's or an API key's, is the card its client files and
  * the owner applies (`owner/src/registrations.ts`).
  */
-export const NOT_AN_AGENT = "this connection has no registered agent, which a mailbox, its " +
-  "rooms and a narrowed grant's work need: file one with agent_register, for the owner to " +
-  "approve";
+export const NOT_AN_AGENT = "this connection has no enabled agent: a mailbox and its rooms " +
+  "need one, and a narrowed grant whose agent the owner disabled holds nothing; file one with " +
+  "agent_register, for the owner to approve";

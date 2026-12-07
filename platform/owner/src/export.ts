@@ -159,19 +159,17 @@ export function exported(): Readonly<Record<string, ExportTable>> {
     // The ledger: agents, messages, their bodies, recipients and readers. A recipient's row
     // holds when it read its message and why it failed; a reply's row, its time to reply
     // (`reply_s`); an ack is its reader's row.
-    outside_agents: t("agent_id command_center_id outside_client outside_family source " +
-                      "source_ref display_name delivery_method recipe_id revision " +
-                      "disabled_reason created_at max_wakes_per_hour batch_window_s " +
-                      "unacked_to_owner", "agent_id",
+    outside_agents: t("agent_id outside_client outside_family source source_ref " +
+                      "display_name delivery_method revision disabled_reason created_at " +
+                      "max_wakes_per_hour batch_window_s unacked_to_owner", "agent_id",
                       { wake_tat: "the doorbell's rate pacing, an internal mark" }),
     native_agents: t("agent_id agent created_at retired_at unacked_to_owner", "agent_id"),
     // A room and its members (a pair's two), by its opaque id.
     rooms: t("room_id kind members_key created_at", "room_id"),
     room_members: t("room_id member_id", "room_id member_id"),
-    ledger_messages: t("seq message_id command_center_id room_id sender_kind sender_id " +
-                       "client_message_id body_sha256 parent_id chain_root chain_depth " +
-                       "created_at body_bytes unacked authority attended line_bytes reply_s",
-                       "seq"),
+    ledger_messages: t("seq message_id room_id sender_kind sender_id client_message_id " +
+                       "body_sha256 parent_id chain_root chain_depth created_at body_bytes " +
+                       "unacked authority attended line_bytes reply_s", "seq"),
     message_bodies: t("message_id room_id body created_at body_bytes content_id filer " +
                       "meta_bytes", "message_id"),
     ledger_recipients: t("message_id agent_id seq state changed_at unacked read_at " +

@@ -3341,6 +3341,218 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
       "OLD.read_at IS NULL AND NEW.read_at IS NOT NULL AND NEW.agent_id IN (SELECT agent_id " +
       "FROM outside_agents) BEGIN UPDATE runs SET held = NULL WHERE held = 'place'; END",
   ]),
+  // 44 (`ledger.ts`, `authority.ts`; `untangle-2026-11/ledger-shape.md`): the place an outside
+  // agent "was" (`command_center_id`, the old stack's command center), its `recipe_id`, the
+  // `a2a` delivery no record pushes and a recipient's `unknown` state nothing writes, dropped:
+  // the registry keyed by the outside identity alone, its delivery methods the wake records'
+  // (`contract/src/wake-records.ts` `admittedMethods`, held by the frozen-bounds guard), and
+  // a message, a stamp and a scoped grant without a place, its triples pairs. An identity
+  // registered in two places keeps its enabled row, else its newest; the rest are removed as
+  // `Ledger.remove` removes an agent, before any trigger is dropped, so every counter follows.
+  // The two tables are made again, as 40 made the runs, with every trigger and index on or
+  // naming them, but `outside_identities`: the registry's unique key is its index now. The
+  // messages lose the column in place. A pending card's digest binds the request that names
+  // its place, so the cards go, and the Home notices that ask the owner to approve them: a
+  // client files again. Exported, its lines change, so no generation from before is brought
+  // forward (`SPACE_DROPPED`).
+  Object.freeze([
+    "CREATE TABLE outside_agents_gone (agent_id TEXT PRIMARY KEY) WITHOUT ROWID",
+    "INSERT INTO outside_agents_gone SELECT a.agent_id FROM outside_agents a WHERE EXISTS " +
+      "(SELECT 1 FROM outside_agents b WHERE b.outside_client = a.outside_client AND " +
+      "b.outside_family = a.outside_family AND (b.disabled_reason IS NULL, b.created_at, " +
+      "b.agent_id) > (a.disabled_reason IS NULL, a.created_at, a.agent_id))",
+    "CREATE TABLE outside_mail_gone (message_id TEXT PRIMARY KEY) WITHOUT ROWID",
+    "INSERT INTO outside_mail_gone SELECT message_id FROM ledger_recipients WHERE agent_id IN " +
+      "(SELECT agent_id FROM outside_agents_gone) UNION SELECT message_id FROM ledger_messages " +
+      "WHERE sender_id IN (SELECT agent_id FROM outside_agents_gone)",
+    "DELETE FROM wake_callbacks WHERE agent_id IN (SELECT agent_id FROM outside_agents_gone)",
+    "DELETE FROM ledger_recipients WHERE message_id IN (SELECT message_id FROM " +
+      "outside_mail_gone)",
+    "DELETE FROM message_bodies WHERE message_id IN (SELECT message_id FROM " +
+      "outside_mail_gone)",
+    "DELETE FROM ledger_messages WHERE message_id IN (SELECT message_id FROM " +
+      "outside_mail_gone)",
+    "DELETE FROM ledger_readers WHERE reader IN (SELECT agent_id FROM outside_agents_gone)",
+    "DELETE FROM ledger_wakes WHERE agent_id IN (SELECT agent_id FROM outside_agents_gone)",
+    "DELETE FROM outside_agents WHERE agent_id IN (SELECT agent_id FROM outside_agents_gone)",
+    "INSERT INTO archive_purges (room_id, at) SELECT room_id, unixepoch('subsec') FROM " +
+      "room_members WHERE member_id IN (SELECT agent_id FROM outside_agents_gone) AND EXISTS " +
+      "(SELECT 1 FROM archive_segments) ON CONFLICT (room_id) DO NOTHING",
+    "DELETE FROM rooms WHERE room_id IN (SELECT room_id FROM room_members WHERE member_id IN " +
+      "(SELECT agent_id FROM outside_agents_gone))",
+    "DROP TABLE outside_mail_gone",
+    "DROP TABLE outside_agents_gone",
+    "DROP TRIGGER outside_agents_added",
+    "DROP TRIGGER outside_agents_enabled",
+    "DROP TRIGGER outside_agents_hold",
+    "DROP TRIGGER outside_agents_release",
+    "DROP TRIGGER outside_agents_removed",
+    "DROP TRIGGER outside_agents_stamped",
+    "DROP TRIGGER runs_rung_by_outside_agent",
+    "DROP TRIGGER runs_rung_by_outside_agent_again",
+    "DROP TRIGGER ledger_recipient_added",
+    "DROP TRIGGER ledger_recipient_held",
+    "DROP TRIGGER ledger_recipient_released",
+    "DROP TRIGGER ledger_recipient_removed",
+    "DROP TRIGGER owner_mail_held",
+    "DROP TRIGGER owner_mail_released",
+    "DROP TRIGGER owner_mail_removed",
+    "DROP TRIGGER runs_rung_by_mail_read",
+    "DROP TRIGGER outside_clients_held",
+    "DROP TRIGGER wake_callbacks_enabled",
+    "DROP TRIGGER outside_agents_logged_insert",
+    "DROP TRIGGER outside_agents_logged_update",
+    "DROP TRIGGER outside_agents_logged_delete",
+    "DROP TRIGGER ledger_recipients_logged_insert",
+    "DROP TRIGGER ledger_recipients_logged_update",
+    "DROP TRIGGER ledger_recipients_logged_delete",
+    "DROP TRIGGER ledger_messages_logged_insert",
+    "DROP TRIGGER ledger_messages_logged_update",
+    "DROP INDEX outside_identities",
+    "DROP INDEX outside_ringing",
+    "DROP INDEX recipients_by_seq",
+    "DROP INDEX recipients_by_state",
+    "DROP INDEX recipients_unacked",
+    "ALTER TABLE outside_agents RENAME TO outside_agents_old",
+    "CREATE TABLE outside_agents (agent_id TEXT PRIMARY KEY, outside_client TEXT NOT NULL, " +
+      "outside_family TEXT NOT NULL, source TEXT NOT NULL CHECK (source IN ('api_key', 'mcp')), " +
+      "source_ref TEXT NOT NULL, display_name TEXT NOT NULL, delivery_method TEXT NOT NULL " +
+      "CHECK (delivery_method IN ('mcp_event', 'routine_fire', 'webhook', 'pull')), revision " +
+      "INTEGER NOT NULL, disabled_reason TEXT, created_at REAL NOT NULL, max_wakes_per_hour " +
+      "INTEGER CHECK (max_wakes_per_hour IS NULL OR max_wakes_per_hour >= 1), batch_window_s " +
+      "INTEGER NOT NULL DEFAULT 0 CHECK (batch_window_s >= 0), wake_tat REAL, unacked_to_owner " +
+      "INTEGER NOT NULL DEFAULT 0 CHECK (unacked_to_owner >= 0), UNIQUE (outside_client, " +
+      "outside_family))",
+    "INSERT INTO outside_agents (agent_id, outside_client, outside_family, source, " +
+      "source_ref, display_name, delivery_method, revision, disabled_reason, created_at, " +
+      "max_wakes_per_hour, batch_window_s, wake_tat, unacked_to_owner) SELECT agent_id, " +
+      "outside_client, outside_family, source, source_ref, display_name, delivery_method, " +
+      "revision, disabled_reason, created_at, max_wakes_per_hour, batch_window_s, wake_tat, " +
+      "unacked_to_owner FROM outside_agents_old",
+    "DROP TABLE outside_agents_old",
+    "ALTER TABLE ledger_recipients RENAME TO ledger_recipients_old",
+    "CREATE TABLE ledger_recipients (message_id TEXT NOT NULL PRIMARY KEY, agent_id TEXT NOT " +
+      "NULL, seq INTEGER NOT NULL, state TEXT NOT NULL CHECK (state IN ('queued', 'held_cap', " +
+      "'woken', 'read', 'replied', 'failed')), changed_at REAL NOT NULL, unacked INTEGER NOT " +
+      "NULL DEFAULT 1 CHECK (unacked IN (0, 1)), read_at REAL, failed_reason TEXT)",
+    "INSERT INTO ledger_recipients (message_id, agent_id, seq, state, changed_at, unacked, " +
+      "read_at, failed_reason) SELECT message_id, agent_id, seq, state, changed_at, unacked, " +
+      "read_at, failed_reason FROM ledger_recipients_old",
+    "DROP TABLE ledger_recipients_old",
+    "ALTER TABLE ledger_messages DROP COLUMN command_center_id",
+    "CREATE INDEX outside_ringing ON outside_agents (delivery_method) WHERE disabled_reason " +
+      "IS NULL",
+    "CREATE INDEX recipients_by_seq ON ledger_recipients (agent_id, seq)",
+    "CREATE INDEX recipients_by_state ON ledger_recipients (agent_id, state)",
+    "CREATE INDEX recipients_unacked ON ledger_recipients (agent_id, seq) WHERE unacked = 1",
+    "CREATE TRIGGER outside_agents_added AFTER INSERT ON outside_agents BEGIN UPDATE " +
+      "ledger_usage SET agents = agents + 1, enabled_agents = enabled_agents + " +
+      "(NEW.disabled_reason IS NULL); END",
+    "CREATE TRIGGER outside_agents_enabled AFTER UPDATE OF disabled_reason ON outside_agents " +
+      "WHEN (OLD.disabled_reason IS NULL) != (NEW.disabled_reason IS NULL) BEGIN UPDATE " +
+      "ledger_usage SET enabled_agents = enabled_agents + CASE WHEN NEW.disabled_reason IS NULL " +
+      "THEN 1 ELSE -1 END; END",
+    "CREATE TRIGGER outside_agents_hold AFTER INSERT ON outside_agents BEGIN UPDATE " +
+      "outside_clients SET agents = agents + 1 WHERE client = NEW.outside_client; END",
+    "CREATE TRIGGER outside_agents_release AFTER DELETE ON outside_agents BEGIN UPDATE " +
+      "outside_clients SET agents = agents - 1 WHERE client = OLD.outside_client; END",
+    "CREATE TRIGGER outside_agents_removed AFTER DELETE ON outside_agents BEGIN UPDATE " +
+      "ledger_usage SET agents = agents - 1, enabled_agents = enabled_agents - " +
+      "(OLD.disabled_reason IS NULL); END",
+    "CREATE TRIGGER outside_agents_stamped BEFORE UPDATE OF agent_id, outside_client ON " +
+      "outside_agents WHEN NEW.agent_id IS NOT OLD.agent_id OR NEW.outside_client IS NOT " +
+      "OLD.outside_client BEGIN SELECT RAISE(ABORT, 'a registration never changes its id or " +
+      "client'); END",
+    "CREATE TRIGGER runs_rung_by_outside_agent AFTER INSERT ON outside_agents BEGIN UPDATE " +
+      "runs SET held = NULL WHERE held = 'place'; END",
+    "CREATE TRIGGER runs_rung_by_outside_agent_again AFTER UPDATE OF disabled_reason, " +
+      "delivery_method ON outside_agents BEGIN UPDATE runs SET held = NULL WHERE held = " +
+      "'place'; END",
+    "CREATE TRIGGER ledger_recipient_added AFTER INSERT ON ledger_recipients WHEN NEW.unacked " +
+      "= 1 BEGIN UPDATE ledger_messages SET unacked = unacked + 1 WHERE message_id = " +
+      "NEW.message_id; INSERT INTO ledger_readers (reader, unacked) VALUES (NEW.agent_id, 1) ON " +
+      "CONFLICT (reader) DO UPDATE SET unacked = unacked + 1; END",
+    "CREATE TRIGGER ledger_recipient_held BEFORE UPDATE OF unacked ON ledger_recipients WHEN " +
+      "OLD.unacked = 0 AND NEW.unacked = 1 BEGIN SELECT RAISE(ABORT, 'an acked recipient never " +
+      "holds its message again'); END",
+    "CREATE TRIGGER ledger_recipient_released AFTER UPDATE OF unacked ON ledger_recipients " +
+      "WHEN OLD.unacked = 1 AND NEW.unacked = 0 BEGIN UPDATE ledger_messages SET unacked = " +
+      "unacked - 1 WHERE message_id = NEW.message_id; UPDATE ledger_readers SET unacked = " +
+      "unacked - 1 WHERE reader = NEW.agent_id; END",
+    "CREATE TRIGGER ledger_recipient_removed AFTER DELETE ON ledger_recipients WHEN " +
+      "OLD.unacked = 1 BEGIN UPDATE ledger_readers SET unacked = unacked - 1 WHERE reader = " +
+      "OLD.agent_id; UPDATE ledger_messages SET unacked = unacked - 1 WHERE message_id = " +
+      "OLD.message_id; END",
+    "CREATE TRIGGER owner_mail_held AFTER INSERT ON ledger_recipients WHEN NEW.agent_id = " +
+      "'owner' AND NEW.unacked = 1 BEGIN UPDATE outside_agents SET unacked_to_owner = " +
+      "unacked_to_owner + 1 WHERE agent_id = (SELECT sender_id FROM ledger_messages WHERE " +
+      "message_id = NEW.message_id); UPDATE native_agents SET unacked_to_owner = " +
+      "unacked_to_owner + 1 WHERE agent_id = (SELECT sender_id FROM ledger_messages WHERE " +
+      "message_id = NEW.message_id); END",
+    "CREATE TRIGGER owner_mail_released AFTER UPDATE OF unacked ON ledger_recipients WHEN " +
+      "NEW.agent_id = 'owner' AND OLD.unacked = 1 AND NEW.unacked = 0 BEGIN UPDATE " +
+      "outside_agents SET unacked_to_owner = unacked_to_owner - 1 WHERE agent_id = (SELECT " +
+      "sender_id FROM ledger_messages WHERE message_id = NEW.message_id); UPDATE native_agents " +
+      "SET unacked_to_owner = unacked_to_owner - 1 WHERE agent_id = (SELECT sender_id FROM " +
+      "ledger_messages WHERE message_id = NEW.message_id); END",
+    "CREATE TRIGGER owner_mail_removed AFTER DELETE ON ledger_recipients WHEN OLD.agent_id = " +
+      "'owner' AND OLD.unacked = 1 BEGIN UPDATE outside_agents SET unacked_to_owner = " +
+      "unacked_to_owner - 1 WHERE agent_id = (SELECT sender_id FROM ledger_messages WHERE " +
+      "message_id = OLD.message_id); UPDATE native_agents SET unacked_to_owner = " +
+      "unacked_to_owner - 1 WHERE agent_id = (SELECT sender_id FROM ledger_messages WHERE " +
+      "message_id = OLD.message_id); END",
+    "CREATE TRIGGER runs_rung_by_mail_read AFTER UPDATE OF read_at ON ledger_recipients WHEN " +
+      "OLD.read_at IS NULL AND NEW.read_at IS NOT NULL AND NEW.agent_id IN (SELECT agent_id " +
+      "FROM outside_agents) BEGIN UPDATE runs SET held = NULL WHERE held = 'place'; END",
+    "CREATE TRIGGER outside_clients_held AFTER INSERT ON outside_clients BEGIN UPDATE " +
+      "outside_clients SET agents = (SELECT COUNT(*) FROM outside_agents WHERE outside_client = " +
+      "NEW.client), held = (SELECT COUNT(*) FROM agent_cards WHERE client = NEW.client) WHERE " +
+      "client = NEW.client; END",
+    "CREATE TRIGGER wake_callbacks_enabled BEFORE INSERT ON wake_callbacks WHEN NOT EXISTS " +
+      "(SELECT 1 FROM outside_agents WHERE agent_id = NEW.agent_id AND disabled_reason IS NULL) " +
+      "BEGIN SELECT RAISE(ABORT, 'a doorbell subscription is an enabled agent''s'); END",
+    "CREATE TRIGGER outside_agents_logged_insert AFTER INSERT ON outside_agents WHEN (SELECT capturing FROM log_capture) = 1 BEGIN " +
+      "INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', 'row', 'table', 'outside_agents', 'row', json_object('agent_id', NEW.agent_id, 'outside_client', NEW.outside_client, 'outside_family', NEW.outside_family, 'source', NEW.source, 'source_ref', NEW.source_ref, 'display_name', NEW.display_name, 'delivery_method', NEW.delivery_method, 'revision', NEW.revision, 'disabled_reason', NEW.disabled_reason, 'created_at', NEW.created_at, 'max_wakes_per_hour', NEW.max_wakes_per_hour, 'batch_window_s', NEW.batch_window_s, 'unacked_to_owner', NEW.unacked_to_owner)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168; " +
+      "UPDATE log_capture SET capturing = 0, overflow = 1 WHERE capturing = 1 AND (bytes >= 71303168 OR (SELECT line FROM change_log WHERE seq = log_capture.last) = '{\"t\":\"wide\"}'); END",
+    "CREATE TRIGGER outside_agents_logged_update AFTER UPDATE ON outside_agents WHEN (SELECT capturing FROM log_capture) = 1 BEGIN " +
+      "INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', 'gone', 'table', 'outside_agents', 'key', json_array(OLD.agent_id)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168 AND NOT (OLD.agent_id IS NEW.agent_id); " +
+      "INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', 'row', 'table', 'outside_agents', 'row', json_object('agent_id', NEW.agent_id, 'outside_client', NEW.outside_client, 'outside_family', NEW.outside_family, 'source', NEW.source, 'source_ref', NEW.source_ref, 'display_name', NEW.display_name, 'delivery_method', NEW.delivery_method, 'revision', NEW.revision, 'disabled_reason', NEW.disabled_reason, 'created_at', NEW.created_at, 'max_wakes_per_hour', NEW.max_wakes_per_hour, 'batch_window_s', NEW.batch_window_s, 'unacked_to_owner', NEW.unacked_to_owner)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168; " +
+      "UPDATE log_capture SET capturing = 0, overflow = 1 WHERE capturing = 1 AND (bytes >= 71303168 OR (SELECT line FROM change_log WHERE seq = log_capture.last) = '{\"t\":\"wide\"}'); END",
+    "CREATE TRIGGER outside_agents_logged_delete AFTER DELETE ON outside_agents WHEN (SELECT capturing FROM log_capture) = 1 BEGIN " +
+      "INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', 'gone', 'table', 'outside_agents', 'key', json_array(OLD.agent_id)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168; " +
+      "UPDATE log_capture SET capturing = 0, overflow = 1 WHERE capturing = 1 AND (bytes >= 71303168 OR (SELECT line FROM change_log WHERE seq = log_capture.last) = '{\"t\":\"wide\"}'); END",
+    "CREATE TRIGGER ledger_recipients_logged_insert AFTER INSERT ON ledger_recipients WHEN (SELECT capturing FROM log_capture) = 1 BEGIN " +
+      "INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', 'row', 'table', 'ledger_recipients', 'row', json_object('message_id', NEW.message_id, 'agent_id', NEW.agent_id, 'seq', NEW.seq, 'state', NEW.state, 'changed_at', NEW.changed_at, 'unacked', NEW.unacked, 'read_at', NEW.read_at, 'failed_reason', NEW.failed_reason)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168; " +
+      "UPDATE log_capture SET capturing = 0, overflow = 1 WHERE capturing = 1 AND (bytes >= 71303168 OR (SELECT line FROM change_log WHERE seq = log_capture.last) = '{\"t\":\"wide\"}'); END",
+    "CREATE TRIGGER ledger_recipients_logged_update AFTER UPDATE ON ledger_recipients WHEN (SELECT capturing FROM log_capture) = 1 BEGIN " +
+      "INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', 'gone', 'table', 'ledger_recipients', 'key', json_array(OLD.message_id, OLD.agent_id)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168 AND NOT (OLD.message_id IS NEW.message_id AND OLD.agent_id IS NEW.agent_id); " +
+      "INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', 'row', 'table', 'ledger_recipients', 'row', json_object('message_id', NEW.message_id, 'agent_id', NEW.agent_id, 'seq', NEW.seq, 'state', NEW.state, 'changed_at', NEW.changed_at, 'unacked', NEW.unacked, 'read_at', NEW.read_at, 'failed_reason', NEW.failed_reason)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168; " +
+      "UPDATE log_capture SET capturing = 0, overflow = 1 WHERE capturing = 1 AND (bytes >= 71303168 OR (SELECT line FROM change_log WHERE seq = log_capture.last) = '{\"t\":\"wide\"}'); END",
+    "CREATE TRIGGER ledger_recipients_logged_delete AFTER DELETE ON ledger_recipients WHEN (SELECT capturing FROM log_capture) = 1 BEGIN " +
+      "INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', 'gone', 'table', 'ledger_recipients', 'key', json_array(OLD.message_id, OLD.agent_id)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168; " +
+      "UPDATE log_capture SET capturing = 0, overflow = 1 WHERE capturing = 1 AND (bytes >= 71303168 OR (SELECT line FROM change_log WHERE seq = log_capture.last) = '{\"t\":\"wide\"}'); END",
+    "CREATE TRIGGER ledger_messages_logged_insert AFTER INSERT ON ledger_messages WHEN (SELECT capturing FROM log_capture) = 1 BEGIN " +
+      "INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', 'row', 'table', 'ledger_messages', 'row', json_object('seq', NEW.seq, 'message_id', NEW.message_id, 'room_id', NEW.room_id, 'sender_kind', NEW.sender_kind, 'sender_id', NEW.sender_id, 'client_message_id', NEW.client_message_id, 'body_sha256', NEW.body_sha256, 'parent_id', NEW.parent_id, 'chain_root', NEW.chain_root, 'chain_depth', NEW.chain_depth, 'created_at', NEW.created_at, 'body_bytes', NEW.body_bytes, 'unacked', NEW.unacked, 'authority', NEW.authority, 'attended', NEW.attended, 'line_bytes', NEW.line_bytes, 'reply_s', NEW.reply_s)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168; " +
+      "UPDATE log_capture SET capturing = 0, overflow = 1 WHERE capturing = 1 AND (bytes >= 71303168 OR (SELECT line FROM change_log WHERE seq = log_capture.last) = '{\"t\":\"wide\"}'); END",
+    "CREATE TRIGGER ledger_messages_logged_update AFTER UPDATE ON ledger_messages WHEN (SELECT capturing FROM log_capture) = 1 BEGIN " +
+      "INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', 'gone', 'table', 'ledger_messages', 'key', json_array(OLD.seq)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168 AND NOT (OLD.seq IS NEW.seq); " +
+      "INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT json_object('t', 'row', 'table', 'ledger_messages', 'row', json_object('seq', NEW.seq, 'message_id', NEW.message_id, 'room_id', NEW.room_id, 'sender_kind', NEW.sender_kind, 'sender_id', NEW.sender_id, 'client_message_id', NEW.client_message_id, 'body_sha256', NEW.body_sha256, 'parent_id', NEW.parent_id, 'chain_root', NEW.chain_root, 'chain_depth', NEW.chain_depth, 'created_at', NEW.created_at, 'body_bytes', NEW.body_bytes, 'unacked', NEW.unacked, 'authority', NEW.authority, 'attended', NEW.attended, 'line_bytes', NEW.line_bytes, 'reply_s', NEW.reply_s)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168; " +
+      "UPDATE log_capture SET capturing = 0, overflow = 1 WHERE capturing = 1 AND (bytes >= 71303168 OR (SELECT line FROM change_log WHERE seq = log_capture.last) = '{\"t\":\"wide\"}'); END",
+    "DROP TRIGGER runs_kept",
+    "UPDATE runs SET stamp = json_remove(stamp, '$.universe') WHERE stamp IS NOT NULL",
+    "CREATE TRIGGER runs_kept BEFORE UPDATE OF seq, id, agent, conversation, initiator, " +
+      "client, stamp, request, unattended, mail, created_at ON runs BEGIN SELECT RAISE(ABORT, " +
+      "'a run never changes what it was admitted as'); END",
+    "UPDATE run_grants SET stamp = json_remove(stamp, '$.universe') WHERE stamp IS NOT NULL",
+    "UPDATE run_schedules SET stamp = json_remove(stamp, '$.universe') WHERE stamp IS NOT " +
+      "NULL",
+    "UPDATE outside_clients SET scopes = (SELECT json_group_array(json(pair)) FROM (SELECT " +
+      "DISTINCT json_object('agent', json_extract(value, '$.agent'), 'capability', " +
+      "json_extract(value, '$.capability')) AS pair FROM json_each(outside_clients.scopes))) " +
+      "WHERE scopes != '[]'",
+    "DELETE FROM agent_cards",
+    "DELETE FROM owner_notices WHERE type = 'agent_registration'",
+  ]),
 ]);
 
 /**
@@ -3438,6 +3650,13 @@ const SCHEDULES_DUE = "before a restore could bring a generation forward: migrat
   "a schedule's due, which a generation's schedule lines do not hold";
 
 /**
+ * Why no generation from before migration 44 can be brought forward. Declared before the
+ * cutover, when no owner keeps a generation (`untangle-2026-11/ledger-shape.md`).
+ */
+const SPACE_DROPPED = "before a restore could bring a generation forward: migration 44 drops " +
+  "each registration's and message's place, which a generation's lines hold";
+
+/**
  * How a generation of an older schema is brought forward across each migration, one entry a
  * migration in `MIGRATIONS`' order (`restore.ts`; `untangle-2026-11/r-restore-schema.md`):
  * null where the migration changes no exported table (`export.ts` `exported`), so each line
@@ -3492,6 +3711,7 @@ export const FORWARD: readonly (string | null)[] = Object.freeze([
   LEASE_SYNC_MARKED,  // 41
   null,  // 42
   SCHEDULES_DUE,  // 43
+  SPACE_DROPPED,  // 44
 ]);
 
 /**

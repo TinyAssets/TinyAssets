@@ -16,8 +16,7 @@ import { MUSE, rig, signedIn } from "./ledger-support";
 import { inStores } from "./support";
 
 const STAMP: Stamped = Object.freeze({ client: MUSE.client, generation: 1,
-                                       authenticated_at: null, universe: "alpha",
-                                       agent: "main" });
+                                       authenticated_at: null, agent: "main" });
 const CLIENT = Object.freeze({ by: "client" as const, stamp: STAMP });
 
 /** An authority over grants that answer as `mode`, holding the capabilities `held`. */
@@ -25,7 +24,7 @@ function under(mode: string, held: readonly string[] = [],
                admission: () => Refusal | null = () => null): Authority {
   return new Authority({
     grants: { standing: () => ({ mode, scopes: held.map((capability) =>
-      ({ universe: "alpha", agent: "main", capability })) }) },
+      ({ agent: "main", capability })) }) },
     admission,
   });
 }
@@ -45,17 +44,15 @@ describe("the authority's checks", () => {
     expect(authority.refusal(undefined, [])?.message).toBe(NO_AUTHORITY);
   });
 
-  it("hold a scoped client to each capability where its work acts, never to the owner's",
-     () => {
+  it("hold a scoped client to each capability as the agent its work acts as, never to the " +
+     "owner's", () => {
     const authority = under("scoped", ["read_files"]);
     expect(authority.refusal(CLIENT, [])).toBeUndefined();
     expect(authority.refusal(CLIENT, ["read_files"])).toBeUndefined();
     expect(authority.refusal(CLIENT, ["read_files", "write_files"])?.message).toBe(NOT_GRANTED);
     expect(authority.refusal(CLIENT, OWNER)?.message).toBe(NOT_OWNER);
-    // Where it acts: another universe, or none, holds nothing.
-    expect(authority.refusal({ by: "client", stamp: { ...STAMP, universe: "beta" } },
-                             ["read_files"])?.message).toBe(NOT_GRANTED);
-    expect(authority.refusal({ by: "client", stamp: { ...STAMP, universe: null } },
+    // As another agent, it holds nothing.
+    expect(authority.refusal({ by: "client", stamp: { ...STAMP, agent: "other" } },
                              ["read_files"])?.message).toBe(NOT_GRANTED);
   });
 
@@ -104,7 +101,7 @@ describe("the authority over the owner's own grants", () => {
       .find((client) => client.client === MUSE.client);
     const { generation } = await r.stub.grantSet(r.session(null), {
       client: MUSE.client, source: "mcp", mode: "scoped", name: "",
-      scopes: [{ universe: "alpha", agent: "main", capability: "read_files" }],
+      scopes: [{ agent: "main", capability: "read_files" }],
       expected_revision: row?.revision ?? 0 });
     const stamp: Stamped = { ...STAMP, generation };
     const check = (need: readonly ("read_files" | "write_files")[]) =>

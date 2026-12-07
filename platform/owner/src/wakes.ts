@@ -154,8 +154,8 @@ interface DoorbellDeps {
   readonly ledger: Ledger;
   /** Whether an outside client's grant still stands (`Grants.live`), read at each send. */
   readonly live: (client: string) => boolean;
-  /** Whether that client's grant reads its agent's command center (`read_graph`). */
-  readonly reads: (client: string, center: string) => boolean;
+  /** Whether that client's grant reads the collections as its agent (`read_graph`). */
+  readonly reads: (client: string) => boolean;
   /** Whether any of these room collections changed past `after` (`Collections.touched`). */
   readonly touched: (rooms: readonly string[], after: number) => boolean;
   /** A notice for the owner (`notices.ts`), in a unit of its own. */
@@ -175,8 +175,7 @@ function wakeContent(target: WakeTarget, changes: readonly Change[]): WakeConten
     ...(changes.includes("mail") || changes.includes("rooms") ? ["inbox_digest"] : []),
     ...(changes.includes("board") ? ["board_digest"] : []),
   ];
-  return { agent_id: target.agent_id, command_center_id: target.command_center_id,
-           changes, cursor: target.cursor, after: target.after_cursor, read };
+  return { agent_id: target.agent_id, changes, after: target.after_cursor, read };
 }
 
 /**
@@ -204,7 +203,7 @@ type Answered = { readonly status: number; readonly retry_after: number | null }
  * The object's doorbell: one sender for every wake kind, from that kind's record, through
  * the gateway.
  *
- * A send reads its client's grant (it stands, and reads the agent's command center) and the
+ * A send reads its client's grant (it stands, and reads the collections as its agent) and the
  * agent's live subscriptions, keeps those that follow the wake's changes (mail always; the
  * board if it follows the board; rooms if a room it names changed past the wake's cursor),
  * builds each one's request from its record, marks the row, then reads both again
@@ -306,7 +305,7 @@ export class Doorbell implements WakeSender, Lane {
     if (!live(target.client)) {
       return "grant";
     }
-    if (!reads(target.client, target.command_center_id)) {
+    if (!reads(target.client)) {
       return "scope";
     }
     const callbacks = ledger.callbacks(target.agent_id, clock())

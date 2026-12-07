@@ -40,7 +40,7 @@ import { served, signsIn } from "../../sources/src/served";
 import { REFUSALS } from "../../contract/src/refusal";
 import { ARCHIVE_SEGMENTS_MAX, BLOOM_BYTES, SEGMENT_LEAST_BYTES } from "../src/segments";
 import {
-  ACTION_CARD_BYTES, ARGUMENTS_CHARS, AUTHORITY_CHARS, CHUNK_BYTES, COMMAND_CENTER_MAX,
+  ACTION_CARD_BYTES, ARGUMENTS_CHARS, AUTHORITY_CHARS, CHUNK_BYTES,
   CONNECTION_BLOB_MAX, CONVERSATION_ID_CHARS, CONVERSATIONS_KEPT, CURSOR_CHARS,
   DOORBELL_BLOB_CHARS, EGRESS_JSON_MAX,
   EGRESS_PATH_MAX, ENGINE_SIGNINS, ERROR_BYTES, IMAGE_MAX, INBOUND_ROUTE_MAX, INBOUND_SECRET_MAX,
@@ -224,9 +224,6 @@ const ROOM_CHARS = inline("ledger", /printable\(roomId, ([0-9]+), "room_id"\)/);
 /** A client message id and a parent id, in code points (`ledger.ts`). */
 const CMID_CHARS = inline("ledger", /printable\(clientMessageId, ([0-9]+), "client_message_id"\)/);
 const PARENT_CHARS = inline("ledger", /printable\(parentId, ([0-9]+), "parent_id"\)/);
-/** An agent's universe (`command_center_id`) and its recipe id, in code points. */
-const UNIVERSE_CHARS = COMMAND_CENTER_MAX;
-const RECIPE_CHARS = inline("ledger", /printable\(request\.recipe_id, ([0-9]+), /);
 /** An agent's display name, in code points (`ledger.ts`'s `displayName`). */
 const AGENT_NAME_CHARS = 80;
 /** Ids the object mints: an agent's (`agent_` and 16 hex), a message's (`msg_` and 32). */
@@ -415,15 +412,13 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
                       indexes: { sqlite_autoindex_owner_sessions_1: key(64),
                                  sessions_by_expiry: key(NUMBER) } },
     outside_agents: { rows: L.maxAgentRows,
-                      bytes: ROW + AGENT_ID + 4 * UNIVERSE_CHARS + 2 * 64 + 64
-                        + 4 * AGENT_NAME_CHARS + 4 * RECIPE_CHARS + 64 + NUMBER,
+                      bytes: ROW + AGENT_ID + 2 * 64 + 64 + 4 * AGENT_NAME_CHARS + 64
+                        + NUMBER,
                       by: "maxAgentRows, every row: a disabled agent's too; each its id, " +
-                        "universe, client, family, source, name, recipe, reason and wake " +
-                        "counter (`wake_tat`) at the validators' widest",
+                        "client, family, source, name, reason and wake counter " +
+                        "(`wake_tat`) at the validators' widest",
                       indexes: { sqlite_autoindex_outside_agents_1: key(AGENT_ID),
-                                 sqlite_autoindex_outside_agents_2: key(4 * UNIVERSE_CHARS,
-                                                                        64, 64),
-                                 outside_identities: key(64, 64),
+                                 sqlite_autoindex_outside_agents_2: key(64, 64),
                                  // The enabled agents by delivery method.
                                  outside_ringing: key(12) } },
     // The owner's own agents: counted with the outside agents in the registry's
@@ -441,11 +436,11 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
                     by: "a pair's two members a room",
                     indexes: { room_members_by_member: key(AGENT_ID, ROOM_ID) } },
     ledger_messages: { rows: L.maxMessages,
-                       bytes: ROW + MESSAGE_ID + 4 * UNIVERSE_CHARS + 4 * ROOM_CHARS + AGENT_ID
+                       bytes: ROW + MESSAGE_ID + 4 * ROOM_CHARS + AGENT_ID
                          + 4 * CMID_CHARS + 64 + 4 * PARENT_CHARS + MESSAGE_ID + 7
                          + AUTHORITY_CHARS + 8 + 8 + NUMBER,
                        by: "maxMessages (the hot ceiling: acked mail moves to archive " +
-                         "segments), each its ids, universe, room, client message id, " +
+                         "segments), each its ids, room, client message id, " +
                          "body hash, parent, authority (visible ASCII), whether a person " +
                          "sent it, its lines' bytes and a reply's time to reply, at the " +
                          "validators' widest",
@@ -1095,8 +1090,8 @@ describe("the owner's database bound", () => {
     // A grant's scopes are counted in bytes: the module's bound is the frozen bound the
     // schema's check spells.
     expect([GRANT_LIMITS.maxScopesBytes, SCOPES_BYTES]).toEqual([65_536, 65_536]);
-    expect([PLACE_BYTES, ROOM_CHARS, UNIVERSE_CHARS, CMID_CHARS, PROPOSAL_ID_CHARS])
-      .toEqual([2048, 128, 512, 128, 128]);
+    expect([PLACE_BYTES, ROOM_CHARS, CMID_CHARS, PROPOSAL_ID_CHARS])
+      .toEqual([2048, 128, 128, 128]);
     expect(TERMS["file_intents"]).toMatchObject({
       rows: MAX_OPEN_INTENTS, bytes: 256 + 64 + 2 * 640_000 });
     expect(TERMS["model_spend"]!.rows).toBe(500);

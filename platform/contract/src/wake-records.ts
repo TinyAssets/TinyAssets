@@ -315,7 +315,7 @@ export function wakeKinds(): readonly WakeKind[] {
   return checkKinds(raw);
 }
 
-/** The record for a delivery method; null for one no record pushes (`pull`, `a2a`). */
+/** The record for a delivery method; null for `pull`, which no record pushes. */
 export function kindFor(deliveryMethod: string): WakeKind | null {
   return wakeKinds().find((kind) => kind.delivery_method === deliveryMethod) ?? null;
 }
@@ -350,7 +350,11 @@ export function ringingMethods(kinds: readonly WakeKind[] = wakeKinds()): string
   return kinds.flatMap((kind) => kind.delivery_method === null ? [] : [kind.delivery_method]);
 }
 
-/** Every delivery method an agent may register with: `pull`, and each pushing record's. */
+/**
+ * Every delivery method an agent may register with: `pull`, and each pushing record's. The one
+ * list: a registration is held to it (`owner/src/ledger.ts`), and the agent registry's frozen
+ * CHECK on its delivery method spells it (held equal by the owner's frozen-bounds guard).
+ */
 export function admittedMethods(kinds: readonly WakeKind[] = wakeKinds()): string[] {
   return ["pull", ...ringingMethods(kinds)];
 }

@@ -181,7 +181,7 @@ describe("the owner surface", () => {
     const restore = serveFirstPartyDocument();
     try {
       const app = await signInApp({ owner: owner() });
-      const scopes = [{ universe: "cc", agent: "main", capability: "read_graph" }];
+      const scopes = [{ agent: "main", capability: "read_graph" }];
       const crossSite = await appPost("keys", app.access_token, app.session,
                                       { name: "laptop", scopes }, { "Sec-Fetch-Site": "cross-site" });
       expect(crossSite.status).toBe(403);

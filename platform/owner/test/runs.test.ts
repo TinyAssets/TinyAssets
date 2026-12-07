@@ -10,6 +10,7 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { NOT_AN_AGENT } from "../../contract/src/refusal";
 import { verifyToken } from "../../contract/src/routing-mac";
 import { egressTokenOf } from "../../contract/src/egress";
 import { bundledSources } from "../../sources/src/catalog";
@@ -1093,18 +1094,41 @@ describe("a client's run doors", () => {
     const { revision } = (await r.stub.grantList(r.bind())).clients
       .find((entry) => entry.client === MUSE.client)!;
     await r.stub.grantSet(r.session(), { client: MUSE.client, source: "mcp", mode: "scoped",
-                                         scopes: [{ universe: "alpha", agent: "main",
+                                         scopes: [{ agent: "main",
                                                     capability: "read_graph" }],
                                          expected_revision: revision, name: "Muse" });
     const { card_id, digest } = await r.stub.registerPropose(client, {
-      command_center_id: "alpha", display_name: "Muse", delivery_method: "pull",
-      recipe_id: null });
+      display_name: "Muse", delivery_method: "pull" });
     await r.stub.registerAgent(r.session(), { card_id, digest });
     expect(await failure(() => r.stub.agentSubmit({ ...client, control: OPEN_RECORD }, {
       message: "hi", client_send_id: "n-1" })))
       .toMatchObject({ code: "not_granted", message: "outside client capability not granted" });
     expect((await failure(() => r.stub.agentRun({ ...client, control: OPEN_RECORD }, {
       agent: "main", input: "x" }))).message).toBe("outside client capability not granted");
+    expect((await recorder(r.stub)).starts).toEqual([]);
+  });
+
+  it("refuse a scoped client whose agent the owner disabled, though its pairs name the door",
+     async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", { ...SIGNED_IN, scopes: ALL_SCOPES });
+    const client = r.bind({ origin: MUSE, source: MCP, authenticated_at: signedIn() });
+    await r.stub.outsideAgents(client);
+    const { revision } = (await r.stub.grantList(r.bind())).clients
+      .find((entry) => entry.client === MUSE.client)!;
+    await r.stub.grantSet(r.session(), { client: MUSE.client, source: "mcp", mode: "scoped",
+      scopes: ["converse", "run_graph"].map((capability) => ({ agent: "main", capability })),
+      expected_revision: revision, name: "Muse" });
+    const { card_id, digest } = await r.stub.registerPropose(client, {
+      display_name: "Muse", delivery_method: "pull" });
+    await r.stub.registerAgent(r.session(), { card_id, digest });
+    const [muse] = (await r.stub.outsideAgents(r.bind())).agents;
+    await r.stub.disableAgent(r.session(), { agent_id: muse!.agent_id, reason: "paused" });
+    expect(await failure(() => r.stub.agentSubmit({ ...client, control: OPEN_RECORD }, {
+      message: "hi", client_send_id: "d-1" })))
+      .toMatchObject({ code: "refused", message: NOT_AN_AGENT });
+    expect(await failure(() => r.stub.agentRun({ ...client, control: OPEN_RECORD }, {
+      agent: "main", input: "x" }))).toMatchObject({ code: "refused", message: NOT_AN_AGENT });
     expect((await recorder(r.stub)).starts).toEqual([]);
   });
 });
@@ -1790,14 +1814,13 @@ describe("a run's own calls", () => {
     const { revision } = (await r.stub.grantList(r.bind())).clients
       .find((entry) => entry.client === MUSE.client)!;
     await r.stub.grantSet(r.session(), { client: MUSE.client, source: "mcp", mode: "scoped",
-                                         scopes: [{ universe: "alpha", agent: "main",
+                                         scopes: [{ agent: "main",
                                                     capability: "converse" },
-                                                  { universe: "alpha", agent: "main",
+                                                  { agent: "main",
                                                     capability: "read_graph" }],
                                          expected_revision: revision, name: "Muse" });
     const { card_id, digest } = await r.stub.registerPropose(client, {
-      command_center_id: "alpha", display_name: "Muse", delivery_method: "pull",
-      recipe_id: null });
+      display_name: "Muse", delivery_method: "pull" });
     await r.stub.registerAgent(r.session(), { card_id, digest });
     const run = await r.stub.agentSubmit({ ...client, control: OPEN_RECORD },
                                          { message: "hi", client_send_id: "c-1" });

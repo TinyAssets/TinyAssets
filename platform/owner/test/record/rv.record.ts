@@ -65,8 +65,8 @@ const NAMED: Record<string, unknown> = {
   message: "hi", client_send_id: "s1", agent_id: "main", conversation_id: "conv", wait_ms: 0,
   agent: "main", input: "go", at: 4102444800, cron: "0 0 * * *",
   run_id: `run_${"0".repeat(32)}`, schedule_id: `sch_${"0".repeat(32)}`, script: "return 1",
-  change: {}, request_id: "q1", command_center_id: "alpha", display_name: "Rv",
-  delivery_method: "pull", recipe_id: null, export_id: "x", sha256s: [],
+  change: {}, request_id: "q1", display_name: "Rv",
+  delivery_method: "pull", export_id: "x", sha256s: [],
   expected_generation: 1, policy: {}, proposal: null, max_wakes_per_hour: 1,
   batch_window_s: 0, client: "a".repeat(64), source: "mcp", scopes: [], expected_revision: 0,
   name: "x", profile: "custom", clients: [], key_id: "0123456789abcdef", confirm: "nope",
@@ -153,8 +153,8 @@ async function client(r: Gated, o: Origin, grant: { mode: string; scopes: unknow
   if (register) {
     log.push(await outcome(async () => {
       const { card_id, digest } = await r.stub.registerPropose(bound, {
-        command_center_id: "alpha", display_name: `A${o.client.slice(0, 4)}`,
-        delivery_method: "pull", recipe_id: null });
+        display_name: `A${o.client.slice(0, 4)}`,
+        delivery_method: "pull" });
       return r.stub.registerAgent(r.session(), { card_id, digest });
     }));
   } else {
@@ -173,8 +173,7 @@ async function client(r: Gated, o: Origin, grant: { mode: string; scopes: unknow
   return log.join(" | ");
 }
 
-const all = (universe: string, agent: string) =>
-  ALL_SCOPES.map((capability) => ({ universe, agent, capability }));
+const all = (agent: string) => ALL_SCOPES.map((capability) => ({ agent, capability }));
 
 /** Every caller, made real in a fresh owner; the setup's own answers logged. */
 async function callers(r: Gated, setup: string[]): Promise<Caller[]> {
@@ -186,7 +185,6 @@ async function callers(r: Gated, setup: string[]): Promise<Caller[]> {
   const FULL = origin(1);
   const FDIR = origin(2);
   const SALL = origin(3);
-  const SUNI = origin(4);
   const SAGT = origin(5);
   const SREAD = origin(6);
   const SNOAG = origin(7);
@@ -194,13 +192,12 @@ async function callers(r: Gated, setup: string[]): Promise<Caller[]> {
   const RESIGN = origin(9);
   setup.push(await client(r, FULL, null));
   setup.push(await client(r, FDIR, { mode: "full", scopes: [], profile: "directory" }));
-  setup.push(await client(r, SALL, { mode: "scoped", scopes: all("alpha", "main") }));
-  setup.push(await client(r, SUNI, { mode: "scoped", scopes: all("beta", "main") }));
-  setup.push(await client(r, SAGT, { mode: "scoped", scopes: all("alpha", "other") }));
+  setup.push(await client(r, SALL, { mode: "scoped", scopes: all("main") }));
+  setup.push(await client(r, SAGT, { mode: "scoped", scopes: all("other") }));
   setup.push(await client(r, SREAD, { mode: "scoped", scopes: [
-    { universe: "alpha", agent: "main", capability: "read_files" },
-    { universe: "alpha", agent: "main", capability: "read_graph" }] }));
-  setup.push(await client(r, SNOAG, { mode: "scoped", scopes: all("alpha", "main") }, false));
+    { agent: "main", capability: "read_files" },
+    { agent: "main", capability: "read_graph" }] }));
+  setup.push(await client(r, SNOAG, { mode: "scoped", scopes: all("main") }, false));
   setup.push(await client(r, REV, null));
   setup.push(await outcome(() => r.stub.grantRevoke(r.bind(), { client: REV.client })));
   setup.push(await client(r, RESIGN, null));
@@ -224,14 +221,13 @@ async function callers(r: Gated, setup: string[]): Promise<Caller[]> {
   setup.push(await outcome(async () => {
     const { card_id, digest } = await r.stub.registerPropose(
       r.bind({ origin: KS.o, source: KS.source }),
-      { command_center_id: "alpha", display_name: "Key", delivery_method: "pull",
-        recipe_id: null });
+      { display_name: "Key", delivery_method: "pull" });
     return r.stub.registerAgent(r.session(), { card_id, digest });
   }));
   setup.push(await outcome(async () => {
     const row = (await r.stub.grantList(r.bind())).clients.find((c) => c.client === KS.o.client)!;
     return r.stub.grantSet(r.session(), { client: KS.o.client, source: "api_key", mode: "scoped",
-      scopes: [{ universe: "alpha", agent: "main", capability: "read_files" }] as never,
+      scopes: [{ agent: "main", capability: "read_files" }] as never,
       expected_revision: row.revision, name: "" });
   }));
   setup.push(await outcome(() => r.stub.grantRevoke(r.bind(), { client: KR.o.client })));
@@ -271,7 +267,6 @@ async function callers(r: Gated, setup: string[]): Promise<Caller[]> {
     ["full+signed", b(FULL, { authenticated_at: signedIn() })],
     ["fulldir", b(FDIR)],
     ["scopedall", b(SALL)],
-    ["scopeduniverse", b(SUNI)],
     ["scopedagent", b(SAGT)],
     ["scopedread", b(SREAD)],
     ["scopednoagent", b(SNOAG)],

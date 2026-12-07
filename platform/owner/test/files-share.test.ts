@@ -270,7 +270,7 @@ describe("an outside client's share", () => {
     const [row] = (await r.stub.grantList(r.bind(null))).clients;
     const narrowed = await r.stub.grantSet(r.session(null), {
       client: MUSE.client, source: "mcp", mode: "scoped",
-      scopes: [{ universe: "alpha", agent: "main", capability: "read_files" }],
+      scopes: [{ agent: "main", capability: "read_files" }],
       expected_revision: row!.revision, name: "" });
     expect(narrowed.mode).toBe("scoped");
     expect((await r.stub.grantRevoke(r.bind(null), { client: MUSE.client })).revoked).toBe(true);

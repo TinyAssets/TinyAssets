@@ -180,12 +180,6 @@ export const MAX_INTENT_CHUNKS = 10_000;
 export const SIGNIN_PASTE_MAX = 4095;
 
 /**
- * An outside agent's `command_center_id`, in characters: an agent's registration
- * (`owner/src/ledger.ts`) and an MCP Events subscription's arguments (`doors/src/events.ts`).
- */
-export const COMMAND_CENTER_MAX = 512;
-
-/**
  * How long after the wipe an erasure is complete: a SQLite Durable Object can be restored
  * "to any point in the past 30 days" (Cloudflare's SQLite storage API, point-in-time
  * recovery), and that copy holds the owner's wrapped data key. So the prefix deletes are the

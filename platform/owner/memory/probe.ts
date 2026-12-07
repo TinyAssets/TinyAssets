@@ -574,8 +574,7 @@ export class LegOwner extends OwnerDO {
     return this.#gate.write(() => ORIGINS.map((origin, n) => {
       grants.admit(origin.client, "mcp", null, Math.floor(Date.now() / 1000));
       return ledger.register(origin, { kind: "mcp", ref: `conn-${n}` }, {
-        command_center_id: "alpha", display_name: ["Muse", "Dot", "Pat"][n]!,
-        delivery_method: "pull", recipe_id: null }).agent_id;
+        display_name: ["Muse", "Dot", "Pat"][n]!, delivery_method: "pull" }).agent_id;
     }));
   }
 

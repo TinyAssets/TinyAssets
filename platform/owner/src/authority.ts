@@ -5,15 +5,14 @@
  *
  * Work runs under an authority: the owner's, an outside client's stamp, or none. None can
  * do nothing, so the owner's case is explicit, never the absence of a stamp. A stamp is the
- * client, its grant's generation and its sign-in time, plus where the work acts: the
- * universe (the command center) and the agent a scoped grant's triples name, fixed when
- * the work is admitted.
+ * client, its grant's generation and its sign-in time, plus the agent the work acts as, which a
+ * scoped grant's pairs name, fixed when the work is admitted.
  *
  * Under a client's stamp each check reads, synchronously, that the client's grant still
  * stands at the stamped generation (`Grants.standing`: not changed, not revoked, no revoke
- * after the sign-in) and, for a scoped grant, that it holds each capability where the work
- * acts. A full grant holds every capability, as at the doors. Code mode is no capability:
- * the owner chooses it by the client's tool profile (`grants.ts`).
+ * after the sign-in) and, for a scoped grant, that it holds each capability as that agent. A
+ * full grant holds every capability, as at the doors. Code mode is no capability: the owner
+ * chooses it by the client's tool profile (`grants.ts`).
  * Every check is refused while the owner is not admitted, the owner's own too.
  *
  * The runs slice (R) mints a run's grant from this, and checks it at every call the run
@@ -44,13 +43,11 @@ export const NOT_GRANTED = "outside client capability not granted";
 export const NO_AUTHORITY = "this work runs under no authority";
 export const NOT_OWNER = "only the owner may use this capability";
 
-/** The authority work runs under: the client's, as it was admitted, and where. */
+/** The authority work runs under: the client's, as it was admitted, and as which agent. */
 export type Stamped = {
   client: string;
   generation: number;
   authenticated_at: number | null;
-  /** The universe (command center) a scoped grant's triples name; none for a full grant's. */
-  universe: string | null;
   /** The agent the work acts as. */
   agent: string;
 };
@@ -66,48 +63,16 @@ export function authorityOf(stamp: Stamped | null): AuthorityState {
   return stamp === null ? { by: "owner" } : { by: "client", stamp: { ...stamp } };
 }
 
-/** A capability where work acts: a scoped grant's triple. */
+/** A capability as an agent: a scoped grant's pair. */
 export interface Scope {
-  readonly universe: string;
   readonly agent: string;
   readonly capability: string;
 }
 
-/** A grant, as a check reads it: its mode, and a scoped grant's triples. */
+/** A grant, as a check reads it: its mode, and a scoped grant's pairs. */
 export interface StandingGrant {
   readonly mode: string;
   readonly scopes: readonly Scope[];
-}
-
-/**
- * Where a full grant's agent registers when its client names no place: its grant holds
- * everywhere, so the name only keeps one identity's agent one row across its filings.
- */
-export const HOME_CENTER = "main";
-
-/**
- * Where a client's agent registers (its `command_center_id`): a scoped client acts where its
- * agent is (`OwnerDO.#universe`), so a narrowed grant's agent registers in the space its
- * scopes name, the one `named` among several; a full grant holds everywhere, so its agent
- * registers where `named` says, else in `HOME_CENTER`.
- */
-export function centerOf(grant: StandingGrant, named: unknown): unknown {
-  if (grant.mode !== "scoped") {
-    return named ?? HOME_CENTER;
-  }
-  const spaces = [...new Set(grant.scopes.map((scope) => scope.universe))];
-  if (named === undefined && spaces.length === 1) {
-    return spaces[0];
-  }
-  if (named === undefined) {
-    throw new Refusal("invalid", "this connection's grant names more than one space: name " +
-                      `one of ${spaces.join(", ")} as command_center_id`);
-  }
-  if (!spaces.includes(named as string)) {
-    throw new Refusal("refused", "this connection's agent registers in a space its grant " +
-                      `names: ${spaces.join(", ")}`);
-  }
-  return named;
 }
 
 /**
@@ -145,17 +110,14 @@ export interface Grant extends StandingGrant {
 /** What holds capabilities: a grant, or a run's own scopes (its grant's, at admission). */
 export type Holder = StandingGrant | { readonly run: readonly string[] };
 
-/**
- * Where work acts: a universe (the command center; null, none: a scoped grant holds nothing
- * there) and the agent it acts as; or anywhere, for what a grant holds somewhere.
- */
-export type Where = { readonly universe: string | null; readonly agent: string } | "anywhere";
+/** The agent work acts as; or anywhere, for what a grant holds as any agent. */
+export type Where = { readonly agent: string } | "anywhere";
 
 /**
- * Whether `holder` holds `capability` where its work acts: the one rule of who may do what,
- * at every door and every check. No holder (`null`) is the owner's own work, which holds
- * everything; a run holds its own scopes, wherever it acts; a full grant every capability,
- * a scoped one only the triples it names (anywhere: any of them), and a revoked one none.
+ * Whether `holder` holds `capability` as the agent its work acts as: the one rule of who may
+ * do what, at every door and every check. No holder (`null`) is the owner's own work, which
+ * holds everything; a run holds its own scopes, as any agent; a full grant every capability,
+ * a scoped one only the pairs it names (anywhere: any of them), and a revoked one none.
  */
 export function may(holder: Holder | null, capability: string, where: Where): boolean {
   if (holder === null) {
@@ -170,9 +132,8 @@ export function may(holder: Holder | null, capability: string, where: Where): bo
   if (holder.mode !== "scoped") {
     return false;
   }
-  return holder.scopes.some((held) => held.capability === capability && (where === "anywhere"
-    || (where.universe !== null && held.universe === where.universe
-        && held.agent === where.agent)));
+  return holder.scopes.some((held) => held.capability === capability
+    && (where === "anywhere" || held.agent === where.agent));
 }
 
 /** What a check reads of the object's grants: `Grants.standing`, with `holds`. */
@@ -210,8 +171,8 @@ export class Authority {
   }
 
   /**
-   * That `state` holds `need` (none: only that it stands) where its work acts; else a
-   * refusal with the fixed reason. The owner's holds everything, none nothing; a client's
+   * That `state` holds `need` (none: only that it stands) as the agent its work acts as; else
+   * a refusal with the fixed reason. The owner's holds everything, none nothing; a client's
    * stamp must stand, never holds what is the owner's alone, and a scoped grant holds each
    * capability.
    */
@@ -234,8 +195,7 @@ export class Authority {
     if (grant.mode === "full") {
       return;
     }
-    if (need === undefined || stamp.universe === null
-        || !need.every((capability) => may(grant, capability, stamp))) {
+    if (need === undefined || !need.every((capability) => may(grant, capability, stamp))) {
       throw new Refusal("not_granted", NOT_GRANTED);
     }
   }
@@ -277,7 +237,7 @@ export const MAIN_AGENT = "main";
 
 /**
  * The owner's agent a call acts as where it names none, whose definition an outside client
- * reads (`definitionRead`) and where a scoped grant's triples are held: a run's own agent;
+ * reads (`definitionRead`) and as which a scoped grant's pairs are held: a run's own agent;
  * an outside client's, the one its grant names; the owner's, `MAIN_AGENT`.
  */
 export function actingAgent(account: Pick<Account, "run" | "grant">): string {

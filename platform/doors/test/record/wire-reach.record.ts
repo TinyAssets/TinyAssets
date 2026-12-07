@@ -109,23 +109,23 @@ describe("subscriptions reaching the owner", () => {
       delivery: { mode: "webhook", url: "https://callback.test/a", secret: WHSEC },
       cursor: null, ...extra });
     // No agent registered for the client yet: the owner refuses.
-    recRaw("ev sub no agent", await sub({ command_center_id: "alpha", board: true }));
+    recRaw("ev sub no agent", await sub({ board: true }));
     await registerAgent(tokens, alice, "mcp_event");
-    recRaw("ev sub bad args", await sub({ command_center_id: 7 }));
-    recRaw("ev sub other cc", await sub({ command_center_id: "beta", board: true }));
-    recRaw("ev sub bad url", await sub({ command_center_id: "alpha", board: true },
+    recRaw("ev sub bad args", await sub({ board: 7 }));
+    recRaw("ev sub other cc", await sub({ board: true }));
+    recRaw("ev sub bad url", await sub({ board: true },
                                        { delivery: { mode: "webhook", url: "http://x", secret: WHSEC } }));
-    recRaw("ev sub bad secret", await sub({ command_center_id: "alpha", board: true },
+    recRaw("ev sub bad secret", await sub({ board: true },
                                           { delivery: { mode: "webhook", url: "https://callback.test/b",
                                                         secret: "nope" } }));
     for (let n = 0; n < 12; n++) {
       recRaw(`ev sub ${n}`, await rpc("events/subscribe", {
-        name: "tinyassets.changed", arguments: { command_center_id: "alpha", board: true },
+        name: "tinyassets.changed", arguments: { board: true },
         delivery: { mode: "webhook", url: `https://callback.test/p${n}`, secret: WHSEC },
         cursor: null }));
     }
     recRaw("ev unsub other", await rpc("events/unsubscribe", {
-      name: "tinyassets.changed", arguments: { command_center_id: "beta", board: true },
+      name: "tinyassets.changed", arguments: { board: true },
       delivery: { mode: "webhook", url: "https://callback.test/zz" } }));
   });
 });
