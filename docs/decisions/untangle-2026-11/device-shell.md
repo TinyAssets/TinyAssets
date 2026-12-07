@@ -294,7 +294,8 @@ reattaches, so the next report says it.
   `binPath` is it at `ENGINE_ROOT`.
 - **The device's runner** (`desktop/runner/`, its own import layer):
   - `layout.ts`: the data folder by system, its real path once, the homes;
-  - `forwarder.ts`: the loopback forwarder and `relocated`;
+  - `forwarder.ts`: the loopback forwarder and `relocated` (since moved to the runner's core,
+    `core/forwarder.ts`, the device's key its headers: `door-forwarder.md`);
   - `signins.ts`: each engine's sign-in here, status only;
   - `run.ts`: a run's sequence over the core;
   - `device.ts`: the frames, the report, the reattach and the capacity;

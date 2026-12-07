@@ -1,12 +1,12 @@
 /**
- * This computer's runner (`device.ts`, `run.ts`, `forwarder.ts`, `layout.ts`) in Node, against
+ * This computer's runner (`device.ts`, `run.ts`, `layout.ts`) in Node, against
  * a fake of the doors (the egress host's run, sync and decide doors, and the report's) and a
  * fake CLI at the record's install path: a `signin-check` answered once with the report; a
  * `launch` run as the user in the agent's folder, every call carrying the device's key and the
  * run's secret and none the sandbox's, the key in no CLI's environment, its CLI's doors the
  * forwarder's; posts held while the link is down and sent at the reattach; `cancel`; a fresh
- * link when the capacity is set; an engine not installed refused loudly; the forwarder's
- * refusals; and the layout under the data folder's real path.
+ * link when the capacity is set; an engine not installed refused loudly; and the layout under
+ * the data folder's real path.
  */
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync,
          rmSync, symlinkSync, watch, writeFileSync } from "node:fs";
@@ -33,7 +33,6 @@ import { buildHooks } from "../build/runner.mjs";
 import { DeviceRunner } from "./device.ts";
 import { Fence } from "./fence.ts";
 import { fencedPaths, whoIn } from "./run.ts";
-import { callRun, Forwarder, relocated } from "./forwarder.ts";
 import { engineHome, policyTier } from "./signins.ts";
 import { dataFolder, deviceLayout, type DeviceLayout, deviceSystem } from "./layout.ts";
 import { type Call, KEY_STAND_IN, relayedFetch, type Up } from "./relay.ts";
@@ -638,54 +637,6 @@ setInterval(() => undefined, 1000);`);
     const report = took.find((call) => call.path === "/device/report")!;
     expect(JSON.parse(report.body)).toEqual(expect.objectContaining({ epoch: 4, capacity: 2 }));
     await closed(device);
-  });
-});
-
-describe("the forwarder", () => {
-  const live = new Set([RUN]);
-  const open = () => Forwarder.open(KEY, fetchHere, (run) => live.has(run));
-
-  it("sends a live run's call on with the device's key, whatever the caller set", async () => {
-    const forwarder = await open();
-    const answer = await fetch(`${forwarder.origin}/r/${RUN}/${SECRET}/mcp`, {
-      method: "POST", body: "{}", headers: { [DEVICE_HEADER]: "forged" } });
-    expect(answer.status).toBe(200);
-    expect(await answer.json()).toEqual({ mcp: true });
-    expect(took.at(-1)!.headers[DEVICE_HEADER]).toBe(KEY);
-    await forwarder.close();
-  });
-
-  it("refuses a page's call, a run not live here, and every door but a run's own",
-     async () => {
-    const forwarder = await open();
-    const status = async (path: string, headers: Record<string, string> = {}) =>
-      (await fetch(`${forwarder.origin}${path}`, { method: "POST", body: "{}", headers }))
-        .status;
-    expect(await status(`/r/${RUN}/${SECRET}/mcp`, { origin: "https://evil.example" }))
-      .toBe(403);
-    expect(await status(`/r/run_${"9".repeat(32)}/${SECRET}/mcp`)).toBe(404);
-    for (const path of [`/r/${RUN}/events`, "/sync/commit", "/device/report", "/signin",
-                        "/decide"]) {
-      expect(await status(path), path).toBe(404);
-    }
-    expect(took).toEqual([]);
-    await forwarder.close();
-  });
-
-  it("names the run of a decide call by its credential", () => {
-    expect(callRun("/decide", { "x-ta-decide": `${RUN}:${SECRET}` })).toBe(RUN);
-    expect(callRun("/decide", {})).toBeNull();
-  });
-
-  it("moves only a start's egress-host URLs to the loopback", () => {
-    const start = piStart({ mcp_servers: { own: { url: "https://mcp.example/x" },
-                                           cmd: { command: "x", args: [], env: {} } } });
-    const moved = relocated(start, "http://127.0.0.1:1");
-    expect(moved.urls.mcp).toBe(`http://127.0.0.1:1/r/${RUN}/${SECRET}/mcp`);
-    expect(moved.urls.events).toBe(start.urls.events);
-    expect(moved.mcp_servers).toEqual(start.mcp_servers);
-    expect(Object.values(moved.config.env).join()).not.toContain(EGRESS_ORIGIN);
-    expect(moved.prompt).toBe(start.prompt);
   });
 });
 

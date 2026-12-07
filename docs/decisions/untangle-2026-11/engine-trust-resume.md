@@ -83,14 +83,17 @@ that broke it. What the three share is that a CLI holds the proxy CA at all.
 
 - A CLI that lives across a renewal onto another node keeps the trust it started with: its
   MCP and connector calls fail verification for the rest of its run (Owed, below).
-- A proxy restart with no resume changes the CA with no `renewed` to compare at; E2B writes
-  the bundle only at a start or resume (Owed, the E2B request).
+- A proxy restart with no resume changes the CA with no `renewed` to compare at, for a CLI
+  and for the runner's own processes alike: E2B writes the bundle only at a start or resume,
+  so the send's reload has no new CA to read until then (Owed, the E2B request).
 
 ## Owed
 
-- [ ] untangle/engine-trust-resume: research, then build, a CLI's door traffic (its MCP door,
+- [x] untangle/engine-trust-resume: research, then build, a CLI's door traffic (its MCP door,
   its connectors and, on a key, its model calls) through a runner-local endpoint, so that no
   CLI holds the proxy CA and only the runner's own send, which reloads it, meets E2B's proxy.
+  Superseded: the forwarder builds it, untangle/door-forwarder-core (#5945) then
+  untangle/sandbox-door-forwarder, whose one open line is `door-forwarder.md`'s.
 - [ ] live: the founder decides whether to send E2B this one-line request (outward-facing,
   not sent): "Please keep a sandbox's egress-proxy CA the same across its pauses and resumes
   (one per team or per sandbox, not per node), so a process in it never meets a CA it did not
