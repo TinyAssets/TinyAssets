@@ -25,6 +25,14 @@ export type PlaceKind = (typeof PLACE_KINDS)[number];
 export const ORDERS = Object.freeze(["attended", "unattended", "unattended_due"] as const);
 export type OrderName = (typeof ORDERS)[number];
 
+/**
+ * Why a run waits, as its `code` tells every client: no place can take it on what the owner
+ * allows, and a key they connected could, were it allowed (`owner/src/runs.ts` `#pick`'s
+ * offer). The owner's app offers that key for this run or as a fallback; the canary moves its
+ * own full run onto it (`deploy/canary.ts`).
+ */
+export const KEY_OFFERED = "key_offered";
+
 /** The refusal of a places list that puts the sandbox anywhere but last. */
 export const SANDBOX_NOT_LAST = "invalid places policy: the sandbox is the last place in " +
   "every order, so a list of places names it last or not at all";

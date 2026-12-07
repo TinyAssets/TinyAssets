@@ -410,7 +410,12 @@ It never counts as "absent".
     written, read and removed in the owner's workspace, and **the full run**: one short turn
     of the owner's main agent on the model source connected to it, once a day (its record is
     `/workspace/canary-full-run.json`; a failed day stays red until a full run passes;
-    dispatch with `full` to run it now). It boots one sandbox a day.
+    dispatch with `full` to run it now). It boots one sandbox a day. That source is a key
+    and the owner has no plan, so the run waits for the owner's choice of the key
+    (`key_offered`). The canary answers it for that run alone through the operator channel
+    (`canary.move`, only for an owner the record names in `canary`), as the owner's "This
+    run" would. Nothing is saved to the owner's policy
+    (`docs/decisions/untangle-2026-11/canary-key-choice.md`).
 
     **The canary's key: no person mints it, nothing stores it.** Each run, the canary (the
     workflow's and the kit's after each mode alike) reads the control record with the

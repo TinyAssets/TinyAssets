@@ -373,6 +373,8 @@ export interface OwnerDoors extends Rpc.DurableObjectBranded {
     Promise<DoorAnswer<"signinCancel">>;
   signinList(binding: Binding): Promise<DoorAnswer<"signinList">>;
   runMove(binding: Binding, request: DoorRequest<"runMove">): Promise<DoorAnswer<"runMove">>;
+  probeRunMove(binding: Binding, request: DoorRequest<"probeRunMove">):
+    Promise<DoorAnswer<"probeRunMove">>;
   runList(binding: Binding, request: DoorRequest<"runList">): Promise<DoorAnswer<"runList">>;
   agentModel(binding: Binding, request: DoorRequest<"agentModel">):
     Promise<DoorAnswer<"agentModel">>;
