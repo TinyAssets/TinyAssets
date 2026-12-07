@@ -52,6 +52,7 @@ import {
   type NetworkPlan, SANDBOX_WAITING, type SandboxSignin, type SandboxStart,
 } from "../../contract/src/sandbox";
 import { bundledSources } from "../../sources/src/catalog";
+import { sealedSource } from "../../sources/src/check";
 import { RUN_BASICS, runEnv } from "../../sources/src/run-env";
 import { erasedWhole } from "./erasure-support";
 
@@ -710,26 +711,53 @@ describe("the sync token", () => {
   });
 });
 
-/** Google's record, as the gateway's tests seal it: its model named in the path. */
-const GOOGLE = Object.freeze({
-  upstream: { provider: "google",
-              apis: [{ api: "google-generative-ai",
-                       base_url: "https://generativelanguage.googleapis.com/v1beta" }],
-              auth: { header: "x-goog-api-key", scheme: "" } },
-  endpoints: [{ origin: "https://generativelanguage.googleapis.com", paths: ["/v1beta/models/*"],
-                methods: ["POST"] }],
-});
+/** A platform source record (`sources/records/`), sealed as a connect of a pasted key seals it. */
+const bundled = (id: string) => sealedSource(bundledSources().get(id)!, "api_key");
 
-/** OpenRouter's record, as the bundled source seals it: chat completions and Messages by key. */
-const OPENROUTER = Object.freeze({
-  upstream: { provider: "openrouter",
-              apis: [{ api: "openai-completions", base_url: "https://openrouter.ai/api/v1" },
-                     { api: "anthropic-messages", base_url: "https://openrouter.ai/api" }],
-              auth: { header: "authorization", scheme: "Bearer" } },
-  endpoints: [{ origin: "https://openrouter.ai", paths: ["/api/v1/chat/completions",
-                                                          "/api/v1/messages",
-                                                          "/api/v1/models/user"],
-                methods: ["GET", "POST"] }],
+/** Google's record: its model named in the path. */
+const GOOGLE = bundled("google_ai_studio");
+
+/** OpenRouter's record: chat completions and Messages by key. */
+const OPENROUTER = bundled("openrouter");
+
+/**
+ * Each pinned engine's model call as it sends it to the egress door, path and query after
+ * the connection (`egress-endpoint.research.md`: pi 1.6.0, Gemini CLI 0.66.0 and Claude
+ * Code 2.1.309 run against a stub door, 2026-12-07), by the source record it is made on.
+ */
+const ENGINE_CALLS = [
+  ["pi on OpenRouter's chat completions", "openrouter", "/api/v1/chat/completions"],
+  ["pi on OpenRouter's Messages (Claude)", "openrouter", "/api/v1/messages?beta=true"],
+  ["pi and Claude Code on Anthropic's Messages", "anthropic", "/v1/messages?beta=true"],
+  ["pi on xAI's Responses", "xai", "/v1/responses"],
+  ["Gemini CLI on Google's API", "google_ai_studio",
+   "/v1beta/models/gemini-3.8-flash:streamGenerateContent?alt=sse"],
+] as const;
+
+describe("an engine's model call", () => {
+  it.each(ENGINE_CALLS)("admits %s, on a connection of its real source record",
+                        async (_engine, source, path) => {
+    const r = await gated();
+    const connection = await r.connect("sk-good", bundled(source), "Key", undefined, source);
+    const lease = await leased(r);
+    const opened = await r.stub.egressOpen(lease.as(), request(connection, { path }));
+    // A refusal shows its message, which names the call and what the record seals.
+    expect(opened.ok ? { metered: opened.metered } : opened.message).toEqual({ metered: true });
+  });
+
+  it("refuses a query sent encoded in the path, and names the path it refused", async () => {
+    const r = await gated();
+    const connection = await r.connect("sk-good", OPENROUTER);
+    const lease = await leased(r);
+    // `%3F` is a `?` in a path segment: no sealed path, and never read as a query, since the
+    // provider would read the path as sent, never the call the check would have admitted.
+    const path = "/api/v1/messages%3Fbeta=true";
+    const refused = await r.stub.egressOpen(lease.as(), request(connection, { path }));
+    expect(refused).toMatchObject({ ok: false, code: "egress_endpoint_refused" });
+    expect(refused.ok ? null : refused.message).toMatch(new RegExp(
+      `^POST ${path} is not a call this connection is sealed for \\(POST [^)]*` +
+      "/api/v1/messages[ ;)]"));
+  });
 });
 
 /** A connection's models as the object keeps them (`connection_records`). */
@@ -772,7 +800,7 @@ describe("a call's reservation", () => {
   it("admits each API's model call on a source of two, each reserved for a model of its API",
      async () => {
     const r = await gated();
-    const connection = await r.connect("sk-good", OPENROUTER as never);
+    const connection = await r.connect("sk-good", OPENROUTER);
     const models = await recordsOf(r, connection);
     const claude = models.find((model) => model.id === "anthropic/claude-opus-5.5")!;
     const chat = models.find((model) => model.api === "openai-completions"
@@ -796,7 +824,7 @@ describe("a call's reservation", () => {
 
   it("reads a model a path names, as Google's API names it", async () => {
     const r = await gated();
-    const connection = await r.connect("sk-good", GOOGLE as never);
+    const connection = await r.connect("sk-good", GOOGLE);
     const named = (await pricedModels(r, connection))[0]!;
     const lease = await leased(r);
     const opened = await admitted(r, lease, connection, {
@@ -828,7 +856,7 @@ describe("a call's reservation", () => {
   it("holds a router's call at the dearest model it may route to, as routed, and refuses a " +
      "model its vendor prices at nothing that is neither a router nor free", async () => {
     const r = await gated();
-    const connection = await r.connect("sk-good", OPENROUTER as never, "Key", undefined,
+    const connection = await r.connect("sk-good", OPENROUTER, "Key", undefined,
                                        "openrouter");
     const models = await recordsOf(r, connection);
     const router = models.find((model) => model.id === "openrouter/auto")!;
@@ -855,7 +883,7 @@ describe("a call's reservation", () => {
 
   it("holds a router's call to the owner's caps, which a free model's call passes", async () => {
     const r = await gated();
-    const connection = await r.connect("sk-good", OPENROUTER as never, "Key", undefined,
+    const connection = await r.connect("sk-good", OPENROUTER, "Key", undefined,
                                        "openrouter");
     const lease = await cappedLeased(r, { ...ROOMY, run_cost: 1_000 });
     const path = "/api/v1/chat/completions";
@@ -869,11 +897,11 @@ describe("a call's reservation", () => {
 
   it("refuses a model its vendor's listing no longer serves the key", async () => {
     const r = await gated();
-    const probe = await r.connect("sk-good", OPENROUTER as never);
+    const probe = await r.connect("sk-good", OPENROUTER);
     const [served, dropped] = (await pricedModels(r, probe)).map(({ model }) => model.id);
     await r.stub.connectionRevoke(r.session(), { connection: probe });
     await r.gateway.arm("listing", { answer: { models: [{ id: served!, score: null }] } });
-    const connection = await r.connect("sk-good", OPENROUTER as never, "Key", undefined,
+    const connection = await r.connect("sk-good", OPENROUTER, "Key", undefined,
                                        "openrouter");
     await drainDue(r.stub);
     const lease = await leased(r);
@@ -990,7 +1018,7 @@ describe("admit, then reserve (egress shape research, A′)", () => {
     const refused = await r.stub.egressReserve(lease.as(), reserving(opened.reservation, {
       model: "no-such-model" }));
     expect(refused).toEqual({ ok: false, code: "egress_unknown_model",
-                              receipt: opened.reservation });
+                              message: "egress_unknown_model", receipt: opened.reservation });
     expect(await ended(opened)).toBe(true);
     expect(await rows(r)).toMatchObject([{ state: "refused", code: "egress_unknown_model" }]);
     // The door's settle after it changes nothing.
@@ -1627,7 +1655,7 @@ describe("the sandbox's lease", () => {
   it("gives a run the base of its model's API on a source of two, and one naming none a " +
      "model its connection lists", async () => {
     const r = await gated();
-    const connection = await r.connect("sk-good", OPENROUTER as never);
+    const connection = await r.connect("sk-good", OPENROUTER);
     const started = async (engine: string, model?: string) => (await ownerRun(r.stub, r.bind(), {
       engine, pin: keyPin(connection, "openrouter"), scopes: [],
       ...(model === undefined ? {} : { model }) })).start;
@@ -2082,6 +2110,9 @@ describe("a connector", () => {
     await egress([]);
     expect(await refusedWith(r, lease.as(2), connector, call(connector)))
       .toBe("egress_endpoint_refused");
+    // Named apart from a call its key is not sealed for: its URL is, its host is not let out.
+    expect(await r.stub.egressOpen(lease.as(2), call(connector))).toMatchObject({
+      message: "POST /mcp/: the owner's egress policy does not let out mcp.example.com" });
     await egress([{ host: "mcp.example.com", port: 443 }]);
     expect(await r.stub.egressOpen(lease.as(3), call(connector)))
       .toMatchObject({ ok: true, connection: connector });

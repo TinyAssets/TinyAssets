@@ -543,12 +543,14 @@ export interface DoorAnswers {
     readonly metered?: boolean;
     readonly ended?: ReadableStream<Uint8Array>;
     readonly code?: string;
+    readonly message?: string;
     readonly receipt?: string | null;
   };
   readonly egressReserve: {
     readonly ok: boolean;
     readonly metering?: object;
     readonly code?: string;
+    readonly message?: string;
     readonly receipt?: string | null;
   };
   readonly fileSyncCommit: Record<never, never> & object;
