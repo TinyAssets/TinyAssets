@@ -3,8 +3,9 @@
  * a test sandbox (`test/harness.ts`, `Box`): a runner uploaded under
  * `/var/lib/ta/incoming/<sha>` is installed only when its bytes are its digest, root's alone
  * to write and readable by every user (the sync agent runs it); a command runs the runner of
- * its digest, re-hashed first, with the digest in its environment; a runner absent (24),
- * bytes that are not their digest (25) or a name that is not a digest (2) run nothing.
+ * its digest, re-hashed first, with the digest in its environment and Node trusting E2B's
+ * documented bundle; a runner absent (24), bytes that are not their digest (25) or a name that
+ * is not a digest (2) run nothing.
  */
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -17,7 +18,12 @@ import { Box } from "./test/harness";
 
 const SHIPPED = join(import.meta.dirname, "..", "template", "ta-runner");
 const RUNNER = "console.log(JSON.stringify({ argv: process.argv.slice(2), " +
-  "digest: process.env.TA_RUNNER_DIGEST }));\n";
+  "digest: process.env.TA_RUNNER_DIGEST, trust: process.env.NODE_EXTRA_CA_CERTS }));\n";
+/**
+ * Where E2B puts its egress proxy's CA, rewritten at every start and resume, and the file it
+ * tells Node clients to trust (docs.e2b.dev/network/internet-access, "TLS certificates").
+ */
+const E2B_BUNDLE = "/etc/ssl/certs/ca-certificates.crt";
 const SHA = createHash("sha256").update(RUNNER).digest("hex");
 /** A uid no one holds: an unprivileged user, as a run's or the sync agent's. */
 const OTHER = 64_123;
@@ -115,7 +121,8 @@ describe("the loader", () => {
     loader(INSTALL, SHA);
     const ran = loader(SHA, "launch", "run_1");
     expect(ran.code).toBe(0);
-    expect(JSON.parse(ran.out)).toEqual({ argv: ["launch", "run_1"], digest: SHA });
+    expect(JSON.parse(ran.out)).toEqual({ argv: ["launch", "run_1"], digest: SHA,
+                                          trust: E2B_BUNDLE });
     // Its bytes changed after the install: nothing runs.
     writeFileSync(box!.path(`${RUNNERS}/${SHA}/runner.mjs`), `${RUNNER}process.exit(7);\n`);
     const refused = loader(SHA, "launch", "run_1");

@@ -142,6 +142,8 @@ function entry(template: string, runner: Bundle, probes: Bundle, outcomes: reado
                                       api: r["api"], model: r["model"], ok: r["ok"],
                                       turns: r["turns"] ?? null,
                                       compacted: r["compacted"] ?? null })),
+    // The runner's post to the real door through E2B's proxy, and its round trip, measured.
+    door: of("door").map((r) => ({ ok: r["ok"], ms: r["ms"] ?? null })),
     install,
   };
 }

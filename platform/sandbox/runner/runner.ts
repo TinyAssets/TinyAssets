@@ -1300,7 +1300,9 @@ async function syncAgent(job: SyncJob | CarryJob, lapse: Promise<unknown>):
   const out: Buffer[] = [];
   const err: Buffer[] = [];
   child.stdout!.on("data", (chunk: Buffer) => { out.push(chunk); });
-  child.stderr!.on("data", (chunk: Buffer) => { err.push(chunk); });
+  // Its log in the job's as it comes: a sync that cannot reach the doors says why while it
+  // waits (`SyncClient`), though the job's heartbeats keep its lease.
+  child.stderr!.on("data", (chunk: Buffer) => { err.push(chunk); process.stderr.write(chunk); });
   // A child that dies before reading its whole job closes its stdin under the write: the
   // write's EPIPE is let go here, and the child's exit status says what happened.
   child.stdin!.on("error", () => undefined);
@@ -1644,7 +1646,8 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
     // file is written only for those.
     const decide = "unsupported" in cli.decide ? null : cli.decide;
     const door = decide === null ? null : decideDoor(start.urls.mcp);
-    const asked = door === null ? null : await hookTools(door.url, door.credential);
+    const asked = door === null ? null
+      : await hookTools(door.url, door.credential, sendWith({}));
     const hook = asked === null ? {} : { hook: { tools: asked.tools, digest: ownDigest() } };
     const hooked = asked !== null && asked.tools.length > 0;
     const skills = [...skillsOf(WORKSPACE, start.agent).values()];
@@ -1806,10 +1809,9 @@ async function postSignins(url: string, lease: LeaseFile,
                            signins: readonly { engine: string; signed_in: boolean }[]):
     Promise<void> {
   try {
-    await fetch(url, {
+    await sendWith({ [RUNNER_HEADER]: lease.tokens.runner_token })(url, {
       method: "POST", body: JSON.stringify({ signins }),
-      headers: { "content-type": "application/json",
-                 [RUNNER_HEADER]: lease.tokens.runner_token } });
+      headers: { "content-type": "application/json" } });
   } catch {
     // a report that did not land is made again at the next start
   }

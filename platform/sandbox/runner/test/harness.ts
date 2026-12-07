@@ -9,13 +9,16 @@
  * The test reads and writes the box's files from outside (`path`). A `Sandbox` adds a fake
  * CLI per record at the record's own binary path and the runner the Worker ships, built as
  * its build makes it (`template/pair.ts`), installed; `Doors` is a fake doors server for the
- * run's event door, the sign-in report and the sync doors.
+ * run's event door, the sign-in report and the sync doors, on HTTP, or on HTTPS signed by a
+ * CA a test puts in the box's trust bundle.
  */
 import { spawn, type SpawnSyncReturns, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, chownSync, closeSync, mkdirSync, mkdtempSync, openSync, readdirSync,
          readFileSync, readlinkSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { createServer, type IncomingMessage, type Server } from "node:http";
+import { createServer, type IncomingMessage, type RequestListener, type Server }
+  from "node:http";
+import { createServer as createTlsServer, type Server as TlsServer } from "node:https";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,7 +32,7 @@ import { BUNDLES, bundles } from "../../template/pair";
 import { binPath } from "../sandbox";
 import { incoming, inboxDoc, INSTALL, LEASE_FILE, type LeaseFile, LOADER, RUNNERS,
          type SigninDoc, type StartDoc } from "../protocol";
-import { DIRS, EGRESS_CA, GROUPS, NODE, USERS } from "./layout";
+import { DIRS, GROUPS, NODE, USERS } from "./layout";
 
 export { POOL_GIDS, POOL_UIDS, SYNC_UID, TA_GID } from "./layout";
 
@@ -38,6 +41,19 @@ const SANDBOX = join(HERE, "..", "..");
 const BOX = join(HERE, "box.sh");
 /** The loader as the template ships it, byte for byte. */
 const SHIPPED_LOADER = join(SANDBOX, "template", "ta-runner");
+
+/**
+ * The trust bundle the loader gives every runner (`NODE_EXTRA_CA_CERTS`), read from the
+ * shipped loader, its one source. In a box it is the host's (the box's `/etc` is an overlay of
+ * it) until a test replaces it there (`Box.trust`).
+ */
+export const TRUST: string = (() => {
+  const named = /^export NODE_EXTRA_CA_CERTS=(\S+)$/m.exec(readFileSync(SHIPPED_LOADER, "utf8"));
+  if (named === null) {
+    throw new Error("the shipped loader names no trust bundle (NODE_EXTRA_CA_CERTS)");
+  }
+  return named[1]!;
+})();
 /** A root shell's standard PATH, the one variable a runner command is given here. */
 export const BOX_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 /**
@@ -248,7 +264,7 @@ export class Box {
     const ready = join(this.base, "ready");
     const log = openSync(join(this.base, "box.log"), "w");
     const child = spawn("unshare", [...UNSHARE, "--", "/bin/sh", BOX, this.root, ready,
-                                    SHIPPED_LOADER, LOADER, boxNode(), NODE, EGRESS_CA,
+                                    SHIPPED_LOADER, LOADER, boxNode(), NODE,
                                     ...this.#binds.map(({ from, at }) => `${from}=${at}`)],
                         { stdio: ["pipe", log, log], detached: true });
     closeSync(log);
@@ -290,6 +306,16 @@ export class Box {
   write(path: string, text: string): void {
     mkdirSync(dirname(this.path(path)), { recursive: true });
     writeFileSync(this.path(path), text);
+  }
+
+  /**
+   * The box's trust bundle (`TRUST`) made `pem`, as E2B rewrites it at a start or resume: a
+   * file made anew, never written through, as the host's may be a link onto the host's own.
+   */
+  trust(pem: string): void {
+    mkdirSync(dirname(this.path(TRUST)), { recursive: true });
+    rmSync(this.path(TRUST), { force: true });
+    writeFileSync(this.path(TRUST), pem, { mode: 0o644, flag: "wx" });
   }
 
   /** `argv` run in the box, as root, to its end. */
@@ -624,6 +650,40 @@ export interface Posted {
   readonly body: Record<string, unknown>;
 }
 
+/** A server's TLS key and certificate chain, PEM. */
+export interface Tls {
+  readonly key: string;
+  readonly cert: string;
+}
+
+/**
+ * A CA of its own (`ca`, its certificate, PEM) and a loopback server's key and certificate it
+ * signed (`tls`, for 127.0.0.1), made by `openssl` for one test, as a node's egress proxy has
+ * a CA of its own.
+ */
+export function authority(name: string): { readonly ca: string; readonly tls: Tls } {
+  const dir = mkdtempSync(join(tmpdir(), "ta-ca-"));
+  try {
+    const at = (file: string) => join(dir, file);
+    const key = ["-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes"];
+    must(["openssl", "req", "-x509", ...key, "-keyout", at("ca.key"), "-out", at("ca.pem"),
+          "-days", "1", "-subj", `/CN=${name} proxy CA`,
+          "-addext", "basicConstraints=critical,CA:TRUE",
+          "-addext", "keyUsage=critical,keyCertSign"]);
+    must(["openssl", "req", ...key, "-keyout", at("door.key"), "-out", at("door.csr"),
+          "-subj", "/CN=127.0.0.1"]);
+    writeFileSync(at("door.ext"), ["subjectAltName=IP:127.0.0.1", "basicConstraints=CA:FALSE",
+                                   "extendedKeyUsage=serverAuth", ""].join("\n"));
+    must(["openssl", "x509", "-req", "-in", at("door.csr"), "-CA", at("ca.pem"), "-CAkey",
+          at("ca.key"), "-CAcreateserial", "-days", "1", "-extfile", at("door.ext"),
+          "-out", at("door.pem")]);
+    const read = (file: string) => readFileSync(at(file), "utf8");
+    return { ca: read("ca.pem"), tls: { key: read("door.key"), cert: read("door.pem") } };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 /** The fake doors: what the runner posted, and how the doors answer. */
 export class Doors {
   readonly posts: Posted[] = [];
@@ -660,12 +720,16 @@ export class Doors {
       : { allow: true } });
   /** Uploads the sync agent aborted, by intent id. */
   readonly aborted: string[] = [];
-  #server: Server | null = null;
+  #server: Server | TlsServer | null = null;
   #version = 100;
   origin = "";
 
-  async listen(): Promise<void> {
-    this.#server = createServer((request, response) => {
+  /**
+   * Listening on loopback: plain HTTP, or HTTPS with `tls`'s certificate, as a door behind
+   * E2B's re-signing proxy, which the runner verifies by its trust bundle (`TRUST`).
+   */
+  async listen(tls: Tls | null = null): Promise<void> {
+    const answer: RequestListener = (request, response) => {
       const parts: Buffer[] = [];
       request.on("data", (chunk: Buffer) => { parts.push(chunk); });
       request.on("end", () => {
@@ -768,10 +832,23 @@ export class Doors {
         }
         return json(404, { error: { code: "not_found" } });
       });
-    });
+    };
+    this.#server = tls === null ? createServer(answer) : createTlsServer(tls, answer);
     await new Promise<void>((resolve) => this.#server!.listen(0, "127.0.0.1", resolve));
     const address = this.#server.address() as { port: number };
-    this.origin = `http://127.0.0.1:${address.port}`;
+    this.origin = `${tls === null ? "http" : "https"}://127.0.0.1:${address.port}`;
+  }
+
+  /**
+   * Its HTTPS answered with `tls`'s certificate from now, every open connection closed (a held
+   * commit's among them, never answered), as a sandbox's resume onto another node meets
+   * another proxy CA on new connections.
+   */
+  secure(tls: Tls): void {
+    const server = this.#server as TlsServer;
+    server.setSecureContext(tls);
+    this.#heldCommit = null;
+    server.closeAllConnections();
   }
 
   close(): void {

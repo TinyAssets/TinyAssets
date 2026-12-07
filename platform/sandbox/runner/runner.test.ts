@@ -42,8 +42,8 @@ import { SCRATCH_ENV } from "./scratch";
 import { CARRY_FILE, COMMAND, HOOK_COMMANDS, hookProgram, inboxCode, JOB_FILES, LOADER,
          PROTOCOL, RUNNERS, type StartDoc } from "./protocol";
 import { READS, STATE_FORMAT } from "./state-format";
-import { Doors, POOL_GIDS, POOL_UIDS, probesBundle, runnerBundle, Sandbox, simulated, startDoc,
-         SYNC_UID, TA_GID } from "./test/harness";
+import { authority, Doors, POOL_GIDS, POOL_UIDS, probesBundle, runnerBundle, Sandbox, simulated,
+         startDoc, SYNC_UID, TA_GID, TRUST } from "./test/harness";
 import { NODE } from "./test/layout";
 import { openMirror } from "./core/sync";
 import { SANDBOX, SYNC_HOME, SYSTEM } from "./sandbox";
@@ -2860,6 +2860,113 @@ describe("cancel and the runner's state", () => {
     box.runner("cancel", start.run);
     const end = await doors.ended_(40_000, start.run);
     expect((end.body["end"] as { exit_code: number }).exit_code).toBeGreaterThan(128);
+  });
+});
+
+describe("the egress proxy's CA across a resume", () => {
+  // E2B's proxy re-signs the doors' HTTPS with its node's CA, written to the bundle the loader
+  // names (`TRUST`) at every start and resume; a resume onto another node meets another CA.
+  let first: ReturnType<typeof authority>;
+  let next: ReturnType<typeof authority>;
+  beforeAll(() => {
+    [first, next] = [authority("first node"), authority("next node")];
+  });
+
+  /** The doors behind the first node's re-signing proxy, its CA the one the bundle holds. */
+  async function behindProxy(): Promise<void> {
+    const files = doors.files;
+    doors.close();
+    doors = new Doors();
+    doors.files = files;
+    await doors.listen(first.tls);
+    box.trust(first.ca);
+  }
+
+  /** Resumed on the next node: the bundle E2B rewrote (by `rewrite`), its proxy's new CA. */
+  async function resumed(rewrite: () => void = () => box.trust(next.ca)): Promise<void> {
+    expect(await box.runnerAsync("renew-wait", String(Date.now() + 10_000))).toBe(0);
+    rewrite();
+    doors.secure(next.tls);
+    expect(box.runner("renewed").code).toBe(0);
+  }
+
+  it("is trusted by a run's job living across it: its posts verify the new node's CA",
+     async () => {
+    await behindProxy();
+    const release = "/release-trust";
+    box.cli("codex", { lines: [], holdUntil: release });
+    const start = startDoc(doors, "codex", { config: config("codex") });
+    box.start(start);
+    expect(box.runner("launch", start.run).code).toBe(0);
+    await waitFor(() => doors.events().length > 0);
+    await resumed();
+    await waitFor(() => doors.frames().some((event) => event["type"] === "ta.renewed"));
+    box.write(release, "");
+    expect((await doors.ended_(25_000, start.run)).body["end"]).toEqual({ exit_code: 0 });
+  });
+
+  it("is trusted by a sync agent held across it: its calls go on, and its run ends",
+     async () => {
+    // The sync-out's commit held open (its run quiet, as a sync is) as the sandbox renews;
+    // the resume closes its connection, so the agent asks again, on the new node's CA. A
+    // sync agent that kept the old trust would ask for ever, its job's posts keeping the lease.
+    await behindProxy();
+    doors.holdCommit = true;
+    box.cli("codex", { lines: SHAPES["codex"]!.lines, writes: { "notes.md": "held across" } });
+    const start = startDoc(doors, "codex", { config: config("codex") });
+    box.start(start);
+    expect(box.runner("launch", start.run).code).toBe(0);
+    await waitFor(() => doors.posts.some((post) => post.path === "/sync/commit"));
+    const before = doors.posts.length;
+    await resumed();
+    expect((await doors.ended_(25_000, start.run)).body["end"]).toEqual({ exit_code: 0 });
+    expect(doors.posts.slice(before).some((post) => post.path === "/sync/commit")).toBe(true);
+    expect(doors.ops().map((op) => op.path)).toContain("/workspace/agents/main/notes.md");
+  });
+
+  it("is trusted by a sign-in living across it: its prompt's answer, its end and its report " +
+     "all posted", async () => {
+    await behindProxy();
+    const plan = LOGINS["claude-code"]!;
+    box.cli("claude-code", { lines: [], login: { lines: plan.lines, code: true,
+                                                 writes: plan.writes },
+                             status: plan.status! });
+    const id = signinId();
+    box.login({ id, engine: "claude-code" }, doors);
+    expect(box.runner("login-launch", id).code).toBe(0);
+    await frameWhere(id, (frame) => frame["state"] === "open");
+    const before = doors.posts.length;
+    await resumed();
+    box.write(inboxCode(id), plan.paste!);
+    expect(box.runner("login-input", id).code).toBe(0);
+    await doors.ended_(25_000, id);
+    expect(signinFrames(id).at(-1)).toMatchObject({ type: "ta.signin", state: "signed_in" });
+    expect(doors.posts.slice(before).filter((post) => post.path === "/signin")
+      .map((post) => post.body)).toEqual([{ signins: [{ engine: "claude-code",
+                                                        signed_in: true }] }]);
+  });
+
+  it.each([
+    ["holds no certificate", () => box.trust("")],
+    ["is gone", () => rmSync(box.path(TRUST))],
+  ])("keeps the old trust when the bundle at the resume %s, says so in the job's log, and " +
+     "the run ends once E2B has written it", async (_, spoil) => {
+    await behindProxy();
+    const release = "/release-spoiled";
+    box.cli("codex", { lines: [], holdUntil: release });
+    const start = startDoc(doors, "codex", { config: config("codex") });
+    box.start(start);
+    expect(box.runner("launch", start.run).code).toBe(0);
+    await waitFor(() => doors.events().length > 0);
+    await resumed(spoil);
+    const log = () => readFileSync(box.path(`/var/lib/ta/runs/${start.run}/${JOB_FILES.log}`),
+                                   "utf8");
+    // Its posts' own failure named, never the reload's: the call's failure is the send's.
+    await waitFor(() => log().includes(`the trust bundle ${TRUST} was not read again`)
+      && log().includes("a post to the event door failed: UNABLE_TO_VERIFY_LEAF_SIGNATURE"));
+    box.trust(next.ca);
+    box.write(release, "");
+    expect((await doors.ended_(25_000, start.run)).body["end"]).toEqual({ exit_code: 0 });
   });
 });
 

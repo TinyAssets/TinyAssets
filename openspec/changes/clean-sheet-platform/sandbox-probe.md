@@ -22,7 +22,16 @@ was well under one sandbox-hour (most of it a 2 vCPU / 512 MiB base sandbox or t
 | IPv6 | Link-local only; `curl -6` fails. No IPv6 egress. |
 | Network update (`PUT /sandboxes/{id}/network`) | Applies at once to the running sandbox (a newly allowed name answered `200`). |
 | WebSocket through the transforming proxy | `101 Switching Protocols` and an echoed frame (`ws.postman-echo.com`, a rule on it). The POST batches stay the path; a socket is possible later. |
-| Node's TLS through the proxy | Once failed `UNABLE_TO_VERIFY_LEAF_SIGNATURE` (template 1), once verified (template 3); the runner and every run carry `NODE_EXTRA_CA_CERTS` (E2B's CA, `RUN_BASICS`), so a Node engine's calls to the egress door verify either way. Owed: why it varied. |
+| Node's TLS through the proxy | Failed once (template 1), verified once (template 3): why, below. |
+
+Why Node's TLS varied (`runner-path` research, 2026-12-07, from E2B's envd source): the loader
+trusted E2B's legacy CA file under `/usr/local/share/ca-certificates`, which envd wrote only
+from a background goroutine after the bundle, so its presence at a process's start was timing,
+and which envd deletes since 2026-10-23; Node ignores a missing `NODE_EXTRA_CA_CERTS` file after
+one warning. The loader now trusts E2B's documented bundle, `/etc/ssl/certs/ca-certificates.crt`,
+which envd rewrites before every start and resume answers. The runner and every run carry it
+(`RUN_BASICS`), the run's job reloads it at `renewed` (E2B's CA can change at a resume), and every
+pair check posts through the real door under it (`door-probe`).
 
 ## Lifecycle and the runtime ceiling (the founder's rule)
 

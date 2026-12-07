@@ -7,9 +7,10 @@
 #
 #   ta-runner install <sha256>           /var/lib/ta/incoming/<sha256> checked, then installed
 #                                        at /opt/ta/runner/<sha256>/runner.mjs (root, 0644)
-#   ta-runner <sha256> <command> [arg]   that runner, checked, then run (Node with E2B's
-#                                        egress CA trusted beside the system's, so the
-#                                        runner's posts to the egress host verify)
+#   ta-runner <sha256> <command> [arg]   that runner, checked, then run (Node trusting the
+#                                        sandbox's bundle, where E2B puts its egress proxy's
+#                                        CA at every start and resume, so the runner's posts
+#                                        to the egress host verify)
 #
 # Exit 24: no runner of that digest here (the Worker uploads it, installs it, asks again);
 # 25: the bytes are not their name (refused loudly: nothing runs); 2: not a digest.
@@ -75,6 +76,10 @@ if [ "$(sha "$file")" != "$want" ]; then
   echo "ta-runner: the runner at $want is not its digest" >&2
   exit $MISMATCH
 fi
-export NODE_EXTRA_CA_CERTS=/usr/local/share/ca-certificates/e2b-ca.crt
+# E2B's documented trust store (docs.e2b.dev/network/internet-access, "TLS certificates"):
+# envd rewrites it before a start or resume answers, at every one; its other CA files come
+# later or go (envd deletes its legacy CA file since 2026-10-23). A process living across
+# a resume reads it again when the new node's CA fails a call (the runner's `sendWith`).
+export NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt
 export TA_RUNNER_DIGEST="$want"
 exec "$NODE" "$file" "$@"

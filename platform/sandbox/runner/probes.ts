@@ -17,6 +17,8 @@
  * - `login-probe <engine>`: a record's sign-in up to its prompt, its shape judged;
  * - `route-probe <engine> <provider> <api> <model> <resolver>...`: a keyed engine's two turns
  *   on the door, on one sealed API of its provider's gateway record, given that API's model;
+ * - `door-probe`: one heartbeat to the real egress door through E2B's transform, by the
+ *   runner's own send under the loader's trust, judged by the door's refusal (`door-probe.ts`);
  * Each prints its result as one JSON line and exits 0 when it passed, 3 when it did not.
  */
 import { sha256Hex } from "../../contract/src/digest";
@@ -44,6 +46,8 @@ import { SIGNIN_REFUSALS, signinShape } from "../../sources/src/signin";
 
 import { invocation, isKept, keptPaths } from "./core/engine";
 import { lineEvent } from "./core/frames";
+import { sendWith } from "./core/send";
+import { DOOR_NETWORK, doorProbe } from "./door-probe";
 import { remove, safeDirs, safeWrite } from "./core/fsafe";
 import { loginArgv, onTerminal, plain, type Prompt, prompted } from "./core/login";
 import { skillsOf } from "./core/project";
@@ -69,12 +73,13 @@ const PROBE = Object.freeze({
   plan: "plan",
   login: "login-probe",
   route: "route-probe",
+  door: "door-probe",
 } as const);
 
 /** One command in a check sandbox: its argv, its bound, and the network it runs under. */
 export interface PlanStep {
-  /** Which check it is: its result goes to the record's `logins` or `routes`. */
-  readonly check: "login" | "route";
+  /** Which check it is: its result goes to the record's `logins`, `routes` or `door`. */
+  readonly check: "login" | "route" | "door";
   /** This bundle's command and its arguments (`ta-runner <probes> ...argv`). */
   readonly argv: readonly string[];
   readonly timeout_s: number;
@@ -149,14 +154,16 @@ function probeModel(catalog: Catalog, record: Sealing, api: string): string {
 }
 
 /**
- * The checks: each record's sign-in under the production egress allowlist widened by that
+ * The checks: the runner's way to the real egress door through E2B's transform (`door-probe`),
+ * first; each record's sign-in under the production egress allowlist widened by that
  * engine's own hosts, as the sandbox Worker widens a sign-in's network; every keyed engine
  * on every API of every provider it keys, given that API's model (`probeModel`), on a sandbox
  * whose network denies everything once prepared.
  */
 export function plan(runner: string): Plan {
   const catalog = builtinCatalog();
-  const logins: PlanStep[] = [];
+  const logins: PlanStep[] = [{ check: "door", timeout_s: COMMAND_MS / 1000,
+                                argv: [PROBE.door], network: DOOR_NETWORK }];
   const routes: PlanStep[] = [];
   for (const rec of served().values()) {
     const cli = rec.cli;
@@ -530,7 +537,7 @@ export async function main(argv: readonly string[]): Promise<number> {
     process.stdout.write(`${JSON.stringify(plan(TA_RUNNER_SHA))}\n`);
     return OK;
   }
-  if (command !== PROBE.login && command !== PROBE.route) {
+  if (command !== PROBE.login && command !== PROBE.route && command !== PROBE.door) {
     process.stderr.write(`probes: no command ${String(command)}\n`);
     return EXIT.usage;
   }
@@ -540,6 +547,11 @@ export async function main(argv: readonly string[]): Promise<number> {
   }
   if (command === PROBE.login) {
     return loginProbe(args[0] ?? "");
+  }
+  if (command === PROBE.door) {
+    const result = await doorProbe(sendWith({}));
+    process.stdout.write(`${JSON.stringify(result)}\n`);
+    return result.ok ? OK : NO;
   }
   const [engine, provider, api, model, ...resolvers] = args;
   if (model === undefined) {
