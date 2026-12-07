@@ -1,9 +1,11 @@
 #!/bin/sh
 # One test sandbox's root (`harness.ts`, `Box`): run as root under
-#   unshare --mount --pid --fork --uts --propagation private -- /bin/sh box.sh \
+#   unshare --mount --pid --fork --uts --net --propagation private -- /bin/sh box.sh \
 #     <root> <ready> <loader> <loader at> <node> <node at> [<from>=<at>...]
 # (its /etc and /usr already the harness's overlays of the host's, `harness.ts`, so the
-# trust bundle the loader names is the host's, which a test may replace in the box), it binds
+# trust bundle the loader names is the host's, which a test may replace in the box), it brings
+# up the loopback of the box's own network (`loopback.pl`; the box reaches only what a test
+# serves into it, `Box.serve`), binds
 # the host's other system directories into <root> read-only, gives the box a /usr/local,
 # a /dev and a /proc of its own (the template's Node and loader at the layout's paths,
 # `layout.ts`), then pivots into <root>, so the runner runs at the sandbox's real paths and
@@ -22,6 +24,7 @@ shift 6
 # Host folders a test binds in read-only (`Box`'s `binds`), each `<from>=<at>`.
 BINDS="$*"
 exec 9>"$READY"
+perl "$(dirname "$0")/loopback.pl"
 # This shell's pid as the host's /proc names it (its own /proc is not mounted yet).
 read -r HOST_PID _ < /proc/self/stat
 for dir in bin lib lib32 lib64 libx32 sbin; do

@@ -1,29 +1,33 @@
 /**
  * The runner's test harness, in Node, tests only. Each test sandbox (`Box`) is the
  * template's layout (`layout.ts`) on a root of its own: a tmpfs in the suite's own mount
- * namespace (`root-tests.mjs`) that one long-lived process, in mount, pid and uts namespaces
- * of its own, pivots into (`box.sh`), the host's system directories read-only in it and a
- * /dev, /dev/shm, /tmp and /proc of its own. Every runner command enters it (`nsenter`) as
+ * namespace (`root-tests.mjs`) that one long-lived process, in mount, pid, uts and network
+ * namespaces of its own, pivots into (`box.sh`), the host's system directories read-only in
+ * it and a /dev, /dev/shm, /tmp and /proc of its own. Every runner command enters it (`nsenter`) as
  * the Worker runs one, `ta-runner <sha> <command>` through the loader as it ships, so the
  * runner runs at the sandbox's real paths; its teardown is one SIGKILL of that process.
  * The test reads and writes the box's files from outside (`path`). A `Sandbox` adds a fake
  * CLI per record at the record's own binary path and the runner the Worker ships, built as
  * its build makes it (`template/pair.ts`), installed; `Doors` is a fake doors server for the
- * run's event door, the sign-in report and the sync doors, on HTTP, or on HTTPS signed by a
- * CA a test puts in the box's trust bundle.
+ * run's event door, the sign-in report and the sync doors, on HTTPS at the real egress host.
+ * Each box has a network of its own, as a sandbox has: its loopback alone, its `/etc/hosts`
+ * putting the egress host there, and only what a test serves into it (`Box.serve`) reached.
+ * So the runner and its CLIs use the real URLs (`runUrls`), verified by a CA a test puts in
+ * the box's trust bundle, as E2B's re-signing proxy's is.
  */
 import { spawn, type SpawnSyncReturns, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, chownSync, closeSync, mkdirSync, mkdtempSync, openSync, readdirSync,
          readFileSync, readlinkSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { createServer, type IncomingMessage, type RequestListener, type Server }
-  from "node:http";
+import { type IncomingMessage, type RequestListener } from "node:http";
 import { createServer as createTlsServer, type Server as TlsServer } from "node:https";
+import { createServer as createNetServer, type Server as NetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { egressDoor } from "../../../contract/src/egress";
+import { EGRESS_HOST, EGRESS_ORIGIN, egressDoor, runUrls, signinUrls }
+  from "../../../contract/src/egress";
 import { served } from "../../../sources/src/served";
 // @ts-expect-error: the probes' shared module is plain JavaScript, typed by its use here
 import { temporaryFolder } from "../../../sources/test/temporary.mjs";
@@ -70,8 +74,20 @@ const WRITES_BYTES = "64m";
 const OVERLAID: readonly string[] = Object.freeze(["/etc", "/usr"]);
 /** How long a box may take to come up before its making fails loudly. */
 const READY_MS = 15_000;
-const UNSHARE = ["--mount", "--pid", "--fork", "--kill-child", "--uts", "--propagation",
-                 "private"];
+const UNSHARE = ["--mount", "--pid", "--fork", "--kill-child", "--uts", "--net",
+                 "--propagation", "private"];
+/** The doors' port in a box: the egress origin's, HTTPS's own. */
+const DOORS_PORT = Number(new URL(EGRESS_ORIGIN).port || 443);
+/**
+ * `Box.serve`'s helper, run in the box's network (`nsenter -n`) as root: it binds
+ * 127.0.0.1:<its argument> there, hands the listening socket to its parent, and ends.
+ */
+const LISTEN = [
+  'const server = require("node:net").createServer();',
+  'server.on("error", (error) => { console.error(error.message); process.exit(1); });',
+  'server.listen({ host: "127.0.0.1", port: Number(process.argv[1]) }, () =>',
+  '  process.send("listening", server, () => { server.close(); process.disconnect(); }));',
+].join(" ");
 
 let bundled: string | null = null;
 
@@ -196,6 +212,8 @@ export class Box {
   lifeline: NodeJS.WritableStream | null = null;
   /** Host folders bound in read-only at a path of the box's (`at`), as a test asks. */
   readonly #binds: readonly { readonly from: string; readonly at: string }[];
+  /** The listening sockets in its network that `serve` holds. */
+  readonly #served: NetServer[] = [];
 
   constructor(binds: readonly { readonly from: string; readonly at: string }[] = []) {
     this.#binds = binds;
@@ -249,6 +267,8 @@ export class Box {
     own("/etc/gshadow", GROUPS.map((each) =>
       `${each.name}:!::${each.members.join(",")}\n`).join(""), 0o640);
     own("/etc/resolv.conf", "");
+    // The egress host on the box's own loopback, where a test serves the doors (`Doors`).
+    own("/etc/hosts", `127.0.0.1 localhost\n127.0.0.1 ${EGRESS_HOST}\n`);
     const id = (name: string, of: readonly { name: string }[], key: "uid" | "gid") =>
       (of.find((each) => each.name === name) as Record<string, unknown> | undefined)?.[key];
     for (const dir of DIRS) {
@@ -335,7 +355,36 @@ export class Box {
   }
 
   #enter(): string[] {
-    return ["-t", String(this.init), "-m", "-p", "-u", "--"];
+    return ["-t", String(this.init), "-m", "-p", "-u", "-n", "--"];
+  }
+
+  /**
+   * `server`, a server of the test's, also served at 127.0.0.1:`port` in the box's network,
+   * until the box is removed: a short-lived helper there (`LISTEN`) binds it, as root, and
+   * hands the listening socket back, whose connections go to `server` as Node takes one in
+   * (`emit("connection")`). So the test's fakes stay in its process, and no relay runs in the
+   * box. `server` listens already, on the host's loopback: Node tracks the connections of a
+   * server that listens alone (`closeAllConnections`).
+   */
+  async serve(port: number, server: NetServer): Promise<void> {
+    const handle = await new Promise<unknown>((resolve, reject) => {
+      const helper = spawn("nsenter", ["-t", String(this.init), "-n", "--", process.execPath,
+                                       "-e", LISTEN, String(port)],
+                           { stdio: ["ignore", "ignore", "pipe", "ipc"] });
+      let why = "";
+      helper.stderr!.on("data", (chunk: Buffer) => { why += chunk.toString(); });
+      helper.on("message", (_, listening) => resolve(listening));
+      helper.on("error", reject);
+      helper.on("exit", (code, signal) => {
+        if (code !== 0) {
+          reject(new Error(`127.0.0.1:${port} was not served in the box (${
+            signal ?? `exit ${String(code)}`}): ${why.trim()}`));
+        }
+      });
+    });
+    const relay = createNetServer((socket) => server.emit("connection", socket));
+    await new Promise<void>((resolve) => relay.listen(handle, resolve));
+    this.#served.push(relay);
   }
 
   /** A process of the box's own that lives until it is killed: its pid in the box. */
@@ -374,6 +423,9 @@ export class Box {
 
   /** Every process of the box ended, its root unmounted and gone. */
   remove(): void {
+    for (const relay of this.#served.splice(0)) {
+      relay.close();
+    }
     const init = (this as { init?: number }).init;
     if (init !== undefined) {
       try {
@@ -657,11 +709,12 @@ export interface Tls {
 }
 
 /**
- * A CA of its own (`ca`, its certificate, PEM) and a loopback server's key and certificate it
- * signed (`tls`, for 127.0.0.1), made by `openssl` for one test, as a node's egress proxy has
- * a CA of its own. The door's certificate names its issuer by name alone (no authority key
- * id), so a trusted CA of that name is tried as its issuer and refused by its signature
- * (`CERT_SIGNATURE_FAILURE`), and one of no such name is no issuer at all.
+ * A CA of its own (`ca`, its certificate, PEM) and the egress host's key and certificate it
+ * signed (`tls`, for `EGRESS_HOST`), made by `openssl`, as a node's egress proxy has a CA of
+ * its own and re-signs the doors' HTTPS by it. The door's certificate names its issuer by
+ * name alone (no authority key id), so a trusted CA of that name is tried as its issuer and
+ * refused by its signature (`CERT_SIGNATURE_FAILURE`), and one of no such name is no issuer
+ * at all.
  */
 export function authority(name: string): { readonly ca: string; readonly tls: Tls } {
   const dir = mkdtempSync(join(tmpdir(), "ta-ca-"));
@@ -673,8 +726,8 @@ export function authority(name: string): { readonly ca: string; readonly tls: Tl
           "-addext", "basicConstraints=critical,CA:TRUE",
           "-addext", "keyUsage=critical,keyCertSign"]);
     must(["openssl", "req", ...key, "-keyout", at("door.key"), "-out", at("door.csr"),
-          "-subj", "/CN=127.0.0.1"]);
-    writeFileSync(at("door.ext"), ["subjectAltName=IP:127.0.0.1", "basicConstraints=CA:FALSE",
+          "-subj", `/CN=${EGRESS_HOST}`]);
+    writeFileSync(at("door.ext"), [`subjectAltName=DNS:${EGRESS_HOST}`, "basicConstraints=CA:FALSE",
                                    "extendedKeyUsage=serverAuth", "authorityKeyIdentifier=none",
                                    ""].join("\n"));
     must(["openssl", "x509", "-req", "-in", at("door.csr"), "-CA", at("ca.pem"), "-CAkey",
@@ -723,15 +776,15 @@ export class Doors {
       : { allow: true } });
   /** Uploads the sync agent aborted, by intent id. */
   readonly aborted: string[] = [];
-  #server: Server | TlsServer | null = null;
+  #server: TlsServer | null = null;
   #version = 100;
-  origin = "";
 
   /**
-   * Listening on loopback: plain HTTP, or HTTPS with `tls`'s certificate, as a door behind
-   * E2B's re-signing proxy, which the runner verifies by its trust bundle (`TRUST`).
+   * Served at the egress host in `box` (`EGRESS_ORIGIN`, on the box's own loopback), HTTPS
+   * with `tls`'s certificate, as a door behind E2B's re-signing proxy, which the runner
+   * verifies by its trust bundle (`TRUST`).
    */
-  async listen(tls: Tls | null = null): Promise<void> {
+  async listen(box: Box, tls: Tls): Promise<void> {
     const answer: RequestListener = (request, response) => {
       const parts: Buffer[] = [];
       request.on("data", (chunk: Buffer) => { parts.push(chunk); });
@@ -836,10 +889,9 @@ export class Doors {
         return json(404, { error: { code: "not_found" } });
       });
     };
-    this.#server = tls === null ? createServer(answer) : createTlsServer(tls, answer);
+    this.#server = createTlsServer(tls, answer);
     await new Promise<void>((resolve) => this.#server!.listen(0, "127.0.0.1", resolve));
-    const address = this.#server.address() as { port: number };
-    this.origin = `${tls === null ? "http" : "https"}://127.0.0.1:${address.port}`;
+    await box.serve(DOORS_PORT, this.#server);
   }
 
   /**
@@ -848,7 +900,7 @@ export class Doors {
    * another proxy CA on new connections.
    */
   secure(tls: Tls): void {
-    const server = this.#server as TlsServer;
+    const server = this.#server!;
     server.setSecureContext(tls);
     this.#heldCommit = null;
     server.closeAllConnections();
@@ -991,13 +1043,11 @@ export class Sandbox extends Box {
   }
 
   /** A sign-in's document and the lease's secrets, as the sandbox Worker leaves them. */
-  login(doc: { id: string; engine: string; mode?: "in" | "out"; authority?: string },
-        doors: Doors): void {
+  login(doc: { id: string; engine: string; mode?: "in" | "out"; authority?: string }): void {
     const signin: SigninDoc = {
       id: doc.id, engine: doc.engine, mode: doc.mode ?? "in",
       authority: doc.authority ?? "owner",
-      urls: { events: `${doors.origin}/signin/${doc.id}/events`,
-              signin: `${doors.origin}/signin` } };
+      urls: signinUrls(doc.id) };
     writeFileSync(this.path(inboxDoc(doc.id)), JSON.stringify(signin));
     const lease: LeaseFile = { lease: { lease_id: "b".repeat(32), epoch: 1 },
       authority: doc.authority ?? "owner",
@@ -1061,8 +1111,8 @@ export function simulated(shape: string, { arg = "", file = "runner/test/box.tes
   }
 }
 
-/** A start document for `engine`, its URLs on the fake doors. */
-export function startDoc(doors: Doors, engine: string, over: Partial<StartDoc> = {}): StartDoc {
+/** A start document for `engine`, its URLs the real ones (`runUrls`), which a box's doors serve. */
+export function startDoc(engine: string, over: Partial<StartDoc> = {}): StartDoc {
   const run = over.run ?? `run_${crypto.randomUUID().replace(/-/g, "")}`;
   const rec = SERVED.get(engine)!;
   const credential = over.credential ?? rec.cli.credential[0]!;
@@ -1073,9 +1123,7 @@ export function startDoc(doors: Doors, engine: string, over: Partial<StartDoc> =
     config: { generation: 1, egress: { mode: "open", destinations: [] },
               env: { HOME: "{home}", ...rec.cli.home_env, ...rec.cli.env },
               inherit: ["PATH", "LANG"] },
-    urls: { mcp: `${doors.origin}/r/${run}/${"e".repeat(64)}/mcp`,
-            mcp_bare: `${doors.origin}/r/${run}/mcp`, events: `${doors.origin}/r/${run}/events`,
-            signin: `${doors.origin}/signin` },
+    urls: runUrls(run, "e".repeat(64)),
     mcp_servers: {},
     hooks: {},
     ...over,

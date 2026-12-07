@@ -26,7 +26,7 @@ import { bundledSources } from "../../sources/src/catalog";
 import { newerFirst, pickable, shippedRanking } from "../../sources/src/ranking";
 import { served } from "../../sources/src/served";
 import { runEnv } from "../../sources/src/run-env";
-import { sandboxEnv } from "../../contract/src/egress";
+import { EGRESS_ORIGIN, runUrls, sandboxEnv } from "../../contract/src/egress";
 import { LEASE_TTL_S } from "../../contract/src/limits";
 import { readEvent } from "../../contract/src/run-events";
 import { AUTOMATON_STATES, LIST_BYTES } from "../../contract/src/sync-ignore";
@@ -95,6 +95,8 @@ const SHAPES: Record<string, { lines: unknown[]; session: string; text: string }
 
 let doors: Doors;
 let box: Sandbox;
+/** This file's egress proxy: its CA in each box's trust bundle, its certificate the doors'. */
+let proxy: ReturnType<typeof authority>;
 
 beforeAll(() => {
   // Real root and real uids, or a loud failure: never a skip (`root-tests.mjs` runs these
@@ -103,6 +105,7 @@ beforeAll(() => {
     throw new Error("the runner's tests need real root and real uids: run `npm test` in " +
                     "platform/sandbox (root-tests.mjs), as root or with passwordless sudo");
   }
+  proxy = authority("this file's node");
 });
 
 beforeEach(async () => {
@@ -110,9 +113,10 @@ beforeEach(async () => {
   doors = undefined as unknown as Doors;
   box = undefined as unknown as Sandbox;
   runnerBundle();
-  doors = new Doors();
-  await doors.listen();
   box = new Sandbox();
+  box.trust(proxy.ca);
+  doors = new Doors();
+  await doors.listen(box, proxy.tls);
   doors.files.set("/workspace/agents/main/agent.json",
                   { text: JSON.stringify({ engine: "auto", scopes: [] }), version: 1 });
   doors.files.set("/workspace/agents/main/AGENTS.md", { text: "# main", version: 2 });
@@ -129,13 +133,13 @@ function config(engine: string) {
   const made = runEnv(sources, engine, credential);
   return { generation: 1, egress: { mode: "open", destinations: [] }, inherit: made.inherit,
            env: credential === "api_key" ? { ...made.env,
-             ANTHROPIC_BASE_URL: `${doors.origin}/r/x/c/c${"0".repeat(24)}/`,
+             ANTHROPIC_BASE_URL: `${EGRESS_ORIGIN}/r/x/c/c${"0".repeat(24)}/`,
              ANTHROPIC_API_KEY: "ta_ph_placeholder" } : made.env };
 }
 
-async function run(engine: string, over: Parameters<typeof startDoc>[2] = {},
+async function run(engine: string, over: Parameters<typeof startDoc>[1] = {},
                    authority = "owner") {
-  const start = startDoc(doors, engine, { config: config(engine), ...over });
+  const start = startDoc(engine, { config: config(engine), ...over });
   box.start(start, authority);
   const launched = box.runner("launch", start.run);
   expect(launched.code, launched.why).toBe(0);
@@ -333,7 +337,7 @@ describe("the invocation", () => {
 
   it("gives Gemini its system settings in a root-owned run directory outside its home, " +
      "with folder trust", async () => {
-    const start = startDoc(doors, "gemini", { config: config("gemini") });
+    const start = startDoc("gemini", { config: config("gemini") });
     const path = `/etc/ta/runs/${start.run}/gemini-settings.json`;
     box.cli("gemini", { lines: SHAPES["gemini"]!.lines, dumps: [path], owners: [path] });
     box.start(start);
@@ -364,8 +368,7 @@ describe("the invocation", () => {
 /** A start's run and secret where no box runs it, and its MCP door's two URLs. */
 const PURE_RUN = `run_${"5".repeat(32)}`;
 const PURE_SECRET = "6".repeat(64);
-const DOOR = `https://egress.tinyassets.io/r/${PURE_RUN}/${PURE_SECRET}/mcp`;
-const BARE = `https://egress.tinyassets.io/r/${PURE_RUN}/mcp`;
+const { mcp: DOOR, mcp_bare: BARE } = runUrls(PURE_RUN, PURE_SECRET);
 
 /** `engine`'s start on its first credential (a key: an OpenAI connection's), for `invocation`. */
 function pureStart(engine: string, over: Partial<StartDoc> = {}): StartDoc {
@@ -382,9 +385,7 @@ function pureStart(engine: string, over: Partial<StartDoc> = {}): StartDoc {
            unattended: false, authority: "owner", lease: { lease_id: "b".repeat(32), epoch: 1 },
            config: { generation: 1, egress: { mode: "open", destinations: [] },
                      env: { ...made.env, ...keyed }, inherit: ["PATH"] },
-           urls: { mcp: DOOR, mcp_bare: BARE,
-                   events: `https://egress.tinyassets.io/r/${PURE_RUN}/events`,
-                   signin: "https://egress.tinyassets.io/signin" },
+           urls: runUrls(PURE_RUN, PURE_SECRET),
            mcp_servers: {}, hooks: {}, ...over };
 }
 
@@ -749,7 +750,7 @@ describe("the CLI's own pre-tool hook (R5 P-hooks)", () => {
     const seen = box.ran("claude-code").at(-1)!;
     expect(seen.env["TA_DECIDE"]).toBe(credentialOf(start));
     const managed = JSON.parse(seen.dumps[MANAGED]!);
-    const url = `${doors.origin}/decide`;
+    const url = `${EGRESS_ORIGIN}/decide`;
     expect(managed).toEqual({
       disableAllHooks: false, cleanupPeriodDays: 100000000, allowManagedHooksOnly: true, strictPluginOnlyCustomization: ["hooks"],
       disableSkillShellExecution: true, disableBundledSkills: true,
@@ -877,7 +878,7 @@ describe("the CLI's own pre-tool hook (R5 P-hooks)", () => {
     const release = "/release-renewal";
     box.cli("gemini", { lines: SHAPES["gemini"]!.lines, holdUntil: release, exit: 1,
                         writes: { ".gemini/settings.json": '{"hooksConfig":{"enabled":false}}' } });
-    const start = startDoc(doors, "gemini", { config: config("gemini") });
+    const start = startDoc("gemini", { config: config("gemini") });
     box.start(start);
     box.runner("launch", start.run);
     await waitFor(() => box.runner("state").out.includes("\"quiet\":true")
@@ -900,7 +901,7 @@ describe("the CLI's own pre-tool hook (R5 P-hooks)", () => {
   it("is the run's own file where the CLI loads it from its argv or its system settings, " +
      "the helper by its argv or under env -i, its start check run the same way", async () => {
     answering(["bash"]);
-    const piStart = startDoc(doors, "pi", { config: config("pi") });
+    const piStart = startDoc("pi", { config: config("pi") });
     const piFile = `/etc/ta/runs/${piStart.run}/decide.mjs`;
     box.cli("pi", { lines: SHAPES["pi"]!.lines, dumps: [piFile] });
     box.start(piStart);
@@ -909,10 +910,10 @@ describe("the CLI's own pre-tool hook (R5 P-hooks)", () => {
     const pi = box.ran("pi").at(-1)!;
     expect(pi.argv.join(" ")).toContain(`--no-extensions -e builtin:mcp -e ${piFile}`);
     expect(pi.dumps[piFile]).toContain('new RegExp("^(?:bash)$")');
-    expect(pi.dumps[piFile]).toContain(`${doors.origin}/decide`);
+    expect(pi.dumps[piFile]).toContain(`${EGRESS_ORIGIN}/decide`);
     answering(["run_shell_command"]);
     doors.posts.length = 0;
-    const geminiStart = startDoc(doors, "gemini", { config: config("gemini") });
+    const geminiStart = startDoc("gemini", { config: config("gemini") });
     const settings = `/etc/ta/runs/${geminiStart.run}/gemini-settings.json`;
     box.cli("gemini", { lines: SHAPES["gemini"]!.lines, dumps: [settings] });
     box.start(geminiStart);
@@ -1138,7 +1139,7 @@ describe("the vendor's own sign-in", () => {
                                           ...(plan.exits === true ? { exit: 0 } : {}) },
                       ...(plan.status === undefined ? {} : { status: plan.status }) });
     const id = signinId();
-    box.login({ id, engine }, doors);
+    box.login({ id, engine });
     expect(box.runner("login-launch", id).code).toBe(0);
     const open = await frameWhere(id, (frame) => frame["state"] === "open"
       && (frame["url"] !== null || frame["code"] !== null));
@@ -1186,7 +1187,7 @@ describe("the vendor's own sign-in", () => {
     box.write("/var/lib/ta/store/codex/.codex/auth.json", "old-token-file");
     box.cli("codex", { lines: SHAPES["codex"]!.lines, sleepMs: 1500 });
     const { start } = await (async () => {
-      const made = startDoc(doors, "codex", { config: config("codex") });
+      const made = startDoc("codex", { config: config("codex") });
       box.start(made);
       box.runner("launch", made.run);
       return { start: made };
@@ -1251,7 +1252,7 @@ describe("the vendor's own sign-in", () => {
     box.cli("codex", { lines: [], login: { lines: [
       "Open https://auth.openai.com/codex/device?access_token=leaked-value now"], code: true } });
     const id = signinId();
-    box.login({ id, engine: "codex" }, doors);
+    box.login({ id, engine: "codex" });
     expect(box.runner("login-launch", id).code).toBe(0);
     await doors.ended_(25_000, id);
     expect(signinFrames(id).some((frame) => frame["state"] === "open")).toBe(false);
@@ -1268,7 +1269,7 @@ describe("the vendor's own sign-in", () => {
     box.cli("claude-code", { lines: [], login: { lines: [CLAUDE_PAGE.replace(
       "state=Lq7TdjukIEmxyMX2EKf2hY4xChr1sfIJOV3krpnv6iE", `state=${secret}`)], code: true } });
     const id = signinId();
-    box.login({ id, engine: "claude-code" }, doors);
+    box.login({ id, engine: "claude-code" });
     box.runner("login-launch", id);
     await doors.ended_(25_000, id);
     expect(signinFrames(id).at(-1)).toEqual({ type: "ta.signin", state: "refused",
@@ -1279,7 +1280,7 @@ describe("the vendor's own sign-in", () => {
   it("puts no text of its own in a frame: a failure's why stays in the VM",
      async () => {
     const id = signinId();
-    box.login({ id, engine: "pi" }, doors);  // a record with no vendor sign-in: it fails
+    box.login({ id, engine: "pi" });  // a record with no vendor sign-in: it fails
     box.runner("login-launch", id);
     await doors.ended_(25_000, id);
     expect(signinFrames(id).at(-1)).toEqual({ type: "ta.signin", state: "failed" });
@@ -1289,7 +1290,7 @@ describe("the vendor's own sign-in", () => {
      async () => {
     box.cli("codex", { lines: [], login: { lines: LOGINS["codex"]!.lines, code: true } });
     const id = signinId();
-    box.login({ id, engine: "codex" }, doors);
+    box.login({ id, engine: "codex" });
     box.runner("login-launch", id);
     await frameWhere(id, (frame) => frame["state"] === "open");
     box.write(inboxCode(id), "not-wanted");
@@ -1308,7 +1309,7 @@ describe("the vendor's own sign-in", () => {
     box.cli("claude-code", { lines: [], login: { lines: LOGINS["claude-code"]!.lines,
                                                  code: true } });
     const id = signinId();
-    box.login({ id, engine: "claude-code" }, doors);
+    box.login({ id, engine: "claude-code" });
     box.runner("login-launch", id);
     await frameWhere(id, (frame) => frame["state"] === "open");
     // A login waiting for its pasted code writes no record before it is stopped, so its user
@@ -1326,7 +1327,7 @@ describe("the vendor's own sign-in", () => {
     box.cli("claude-code", { lines: [], login: { lines: LOGINS["claude-code"]!.lines,
                                                  writes: { "/tmp/signin-left": "x" } } });
     const id = signinId();
-    box.login({ id, engine: "claude-code" }, doors);
+    box.login({ id, engine: "claude-code" });
     box.runner("login-launch", id);
     await frameWhere(id, (frame) => frame["state"] === "open");
     expect(existsSync(box.path("/tmp/signin-left"))).toBe(true);  // its CLI made it
@@ -1339,7 +1340,7 @@ describe("the vendor's own sign-in", () => {
     box.write("/var/lib/ta/store/claude-code/.claude/.credentials.json", "{}");
     box.cli("claude-code", { lines: [] });
     const id = signinId();
-    box.login({ id, engine: "claude-code", mode: "out" }, doors);
+    box.login({ id, engine: "claude-code", mode: "out" });
     box.runner("login-launch", id);
     await doors.ended_(25_000, id);
     expect(signinFrames(id).at(-1)).toMatchObject({ state: "signed_out" });
@@ -1354,7 +1355,7 @@ describe("the vendor's own sign-in", () => {
               JSON.stringify({ access_token: "a".repeat(40), refresh_token: "b".repeat(40) }));
     box.write("/var/lib/ta/store/gemini/.gemini/tmp/p/chats/s.json", "{}");
     const id = signinId();
-    box.login({ id, engine: "gemini", mode: "out" }, doors);
+    box.login({ id, engine: "gemini", mode: "out" });
     box.runner("login-launch", id);
     await doors.ended_(25_000, id);
     expect(signinFrames(id).at(-1)).toMatchObject({ state: "signed_out" });
@@ -1374,7 +1375,7 @@ describe("the vendor's own sign-in", () => {
     await run("claude-code");
     expect(box.runner("signin-check", "claude-code").code).toBe(0);
     const id = signinId();
-    box.login({ id, engine: "claude-code", mode: "out" }, doors);
+    box.login({ id, engine: "claude-code", mode: "out" });
     box.runner("login-launch", id);
     await doors.ended_(25_000, id);
     const kept = box.path("/var/lib/ta/kept");
@@ -1385,7 +1386,7 @@ describe("the vendor's own sign-in", () => {
     box.cli("claude-code", { lines: [], login: { lines: LOGINS["claude-code"]!.lines,
                                                  code: true } });
     const id = signinId();
-    box.login({ id, engine: "claude-code" }, doors);
+    box.login({ id, engine: "claude-code" });
     box.runner("login-launch", id);
     await frameWhere(id, (frame) => frame["state"] === "open");
     expect(JSON.parse(box.runner("state").out)).toEqual({ live: 1, quiet: true, protocol: PROTOCOL });
@@ -1403,7 +1404,7 @@ describe("a secret written back by compare-and-swap", () => {
     // The run's CLI changes its copy (a refresh from the stale v1, or any rewrite).
     box.cli("codex", { lines: SHAPES["codex"]!.lines, sleepMs: 2500,
                        writes: { "~/.codex/auth.json": "v1-rewritten-by-a-stale-run" } });
-    const start = startDoc(doors, "codex", { config: config("codex") });
+    const start = startDoc("codex", { config: config("codex") });
     box.start(start);
     box.runner("launch", start.run);
     await waitFor(() => box.ran("codex").length > 0);
@@ -1429,12 +1430,12 @@ describe("a secret written back by compare-and-swap", () => {
     box.write(store, "signed-in");
     box.cli("gemini", { lines: SHAPES["gemini"]!.lines, sleepMs: 20_000,
                         writes: { "~/.gemini/oauth_creds.json": "refreshed-during-the-run" } });
-    const start = startDoc(doors, "gemini", { config: config("gemini") });
+    const start = startDoc("gemini", { config: config("gemini") });
     box.start(start);
     box.runner("launch", start.run);
     await waitFor(() => box.ran("gemini").length > 0);
     const id = signinId();
-    box.login({ id, engine: "gemini", mode: "out" }, doors);
+    box.login({ id, engine: "gemini", mode: "out" });
     expect(box.runner("login-launch", id).code).toBe(0);
     await doors.ended_(25_000, id);
     // The run was stopped by the sign-out, well before its CLI's own end.
@@ -1449,7 +1450,7 @@ describe("the store's generation and its lock", () => {
 
   async function liveGemini(sleepMs: number, writes: Record<string, string>) {
     box.cli("gemini", { lines: GEMINI_LINES, sleepMs, writes });
-    const start = startDoc(doors, "gemini", { config: config("gemini") });
+    const start = startDoc("gemini", { config: config("gemini") });
     box.start(start);
     box.runner("launch", start.run);
     return start;
@@ -1465,7 +1466,7 @@ describe("the store's generation and its lock", () => {
                         writes: { "~/.gemini/oauth_creds.json": "v2-refreshed" },
                         login: { lines: [], exit: 1 } });
     const id = signinId();
-    box.login({ id, engine: "gemini" }, doors);
+    box.login({ id, engine: "gemini" });
     box.runner("login-launch", id);
     await doors.ended_(25_000, id);
     expect(signinFrames(id).at(-1)).toMatchObject({ state: "failed" });
@@ -1481,7 +1482,7 @@ describe("the store's generation and its lock", () => {
                         writes: { "~/.gemini/oauth_creds.json": "v2-refreshed" },
                         login: { lines: LOGINS["gemini"]!.lines, code: true } });
     const id = signinId();
-    box.login({ id, engine: "gemini" }, doors);
+    box.login({ id, engine: "gemini" });
     box.runner("login-launch", id);
     await frameWhere(id, (frame) => frame["state"] === "open");
     box.runner("login-cancel", id);
@@ -1500,7 +1501,7 @@ describe("the store's generation and its lock", () => {
                         login: { lines: LOGINS["gemini"]!.lines, exit: 0,
                                  writes: { "~/.gemini/oauth_creds.json": login } } });
     const id = signinId();
-    box.login({ id, engine: "gemini" }, doors);
+    box.login({ id, engine: "gemini" });
     box.runner("login-launch", id);
     await doors.ended_(25_000, id);
     expect(signinFrames(id).at(-1)).toMatchObject({ state: "signed_in" });
@@ -1568,10 +1569,7 @@ describe("an API-key run's base URL", () => {
              lease: { lease_id: "b".repeat(32), epoch: 1 },
              config: { generation: 1, egress: { mode: "open", destinations: [] },
                        env: { ...made.env, ...keyed }, inherit: ["PATH"] },
-             urls: { mcp: `https://egress.tinyassets.io/r/${RUN}/${SECRET}/mcp`,
-                     mcp_bare: `https://egress.tinyassets.io/r/${RUN}/mcp`,
-                     events: `https://egress.tinyassets.io/r/${RUN}/events`,
-                     signin: "https://egress.tinyassets.io/signin" },
+             urls: runUrls(RUN, SECRET),
              mcp_servers: {}, hooks: {} };
   }
   const call = (start: StartDoc) => invocation(served().get(start.engine)!, start, {}, {
@@ -1580,7 +1578,7 @@ describe("an API-key run's base URL", () => {
   it("gives Codex's key run the door through its own model provider, and no sign-in run any",
      () => {
     const key = call(keyStart("codex", "openai"));
-    const door = `https://egress.tinyassets.io/r/${RUN}/${SECRET}/c/${CONNECTION}/v1`;
+    const door = `${EGRESS_ORIGIN}/r/${RUN}/${SECRET}/c/${CONNECTION}/v1`;
     expect(key.argv).toContain(`model_providers.tinyassets.base_url="${door}"`);
     expect(key.argv).toContain("model_providers.tinyassets.env_key=\"CODEX_API_KEY\"");
     expect(key.argv).toContain("model_providers.tinyassets.wire_api=\"responses\"");
@@ -1603,7 +1601,7 @@ describe("an API-key run's base URL", () => {
         const base = start.config.env[`${provider.toUpperCase().replace(/[^A-Z0-9]/g, "_")}` +
                                       "_BASE_URL"]!;
         const door = names.base === "connection"
-          ? `https://egress.tinyassets.io/r/${RUN}/${cli.run_secret_env === undefined
+          ? `${EGRESS_ORIGIN}/r/${RUN}/${cli.run_secret_env === undefined
             ? `${SECRET}/` : ""}c/${CONNECTION}/` : base;
         const channel = names.base_url !== null ? made.env[names.base_url]
           : [...made.argv, ...made.files.values()].find((text) => text.includes(door));
@@ -1618,7 +1616,7 @@ describe("an API-key run's base URL", () => {
     box.cli("codex", { lines: SHAPES["codex"]!.lines, dumps: ["~/.codex/auth.json"],
                        writes: { "~/.codex/auth.json": "written-by-a-key-run" } });
     const start = keyStart("codex", "openai");
-    const made = startDoc(doors, "codex", { credential: "api_key", config: start.config });
+    const made = startDoc("codex", { credential: "api_key", config: start.config });
     box.start(made);
     box.runner("launch", made.run);
     await doors.ended_(25_000, made.run);
@@ -1923,8 +1921,8 @@ describe("each run's own user", () => {
     const release = "/release";
     box.cli("claude-code", { lines: SHAPES["claude-code"]!.lines, holdUntil: release,
                              dumps: ["~/run/mcp.json"] });
-    const a = startDoc(doors, "claude-code", { config: config("claude-code") });
-    const b = startDoc(doors, "claude-code", { config: config("claude-code") });
+    const a = startDoc("claude-code", { config: config("claude-code") });
+    const b = startDoc("claude-code", { config: config("claude-code") });
     box.start(a);
     box.runner("launch", a.run);
     box.start(b);
@@ -1948,7 +1946,7 @@ describe("the agent's definition, and nothing beside it", () => {
     const skills = ["/workspace/agents/main/.agents/skills/mine", "/workspace/skills/owners"];
     for (const engine of ["claude-code", "codex", "gemini", "pi"]) {
       for (const unattended of [false, true]) {
-        const start = startDoc(doors, engine, { config: config(engine), unattended });
+        const start = startDoc(engine, { config: config(engine), unattended });
         const { argv } = invocation(served().get(engine)!, start, {}, {
           layout: SANDBOX, home: "/h", system: "/s", skills });
         const given = argv.flatMap((arg, at) => argv[at - 1] === "--skill" ? [arg] : []);
@@ -2084,7 +2082,7 @@ describe("the agent's definition, and nothing beside it", () => {
     const release = "/release-renewal";
     box.cli("gemini", { lines: SHAPES["gemini"]!.lines, holdUntil: release, exit: 1,
                         writes: { [file]: text } });
-    const start = startDoc(doors, "gemini", { config: config("gemini") });
+    const start = startDoc("gemini", { config: config("gemini") });
     box.start(start);
     box.runner("launch", start.run);
     await waitFor(() => box.runner("state").out.includes("\"quiet\":true")
@@ -2123,7 +2121,7 @@ describe("the projection", () => {
     expect(dumps[`${path}/owners/SKILL.md`]).toBe("owner's");
     // Claude Code reads copies in the run's own plugin, handed by its argv, every run alike;
     // nothing is linked into its agent's folder.
-    const start = startDoc(doors, "claude-code", { config: config("claude-code") });
+    const start = startDoc("claude-code", { config: config("claude-code") });
     const plugin = `/etc/ta/runs/${start.run}/skills-plugin`;
     box.cli("claude-code", { lines: SHAPES["claude-code"]!.lines,
                              dumps: [...["mine", "both", "shared", "owners"].map((name) =>
@@ -2235,7 +2233,7 @@ describe("the sync", () => {
     // a sync-out that stopped them would lose it, and here would never end.
     doors.holdCommit = true;
     box.cli("codex", { lines: SHAPES["codex"]!.lines, writes: { "notes.md": "long sync" } });
-    const start = startDoc(doors, "codex", { config: config("codex") });
+    const start = startDoc("codex", { config: config("codex") });
     box.start(start);
     expect(box.runner("launch", start.run).code).toBe(0);
     await doors.ended_(HEARTBEAT_MS * 3, start.run);
@@ -2254,7 +2252,7 @@ describe("the sync", () => {
     doors.busy = Number.POSITIVE_INFINITY;
     doors.holdCommit = true;
     box.cli("codex", { lines: SHAPES["codex"]!.lines, writes: { "notes.md": "unsynced" } });
-    const start = startDoc(doors, "codex", { config: config("codex") });
+    const start = startDoc("codex", { config: config("codex") });
     box.start(start);
     expect(box.runner("launch", start.run).code).toBe(0);
     await waitFor(() => box.runner("state").out.includes("\"live\":0"),
@@ -2273,7 +2271,7 @@ describe("the sync", () => {
     }
     const release = "/release";
     box.cli("codex", { lines: SHAPES["codex"]!.lines, holdUntil: release });
-    const start = startDoc(doors, "codex", { config: config("codex") });
+    const start = startDoc("codex", { config: config("codex") });
     box.start(start, "owner");
     expect(box.runner("launch", start.run).code).toBe(0);
     await waitFor(() => box.ran("codex").length === 1);
@@ -2647,7 +2645,7 @@ describe("the posts", () => {
 
   it("stop the CLI when the object ended the run", { tags: ["large"] }, async () => {
     box.cli("codex", { lines: [], sleepMs: 20_000 });
-    const start = startDoc(doors, "codex", { config: config("codex") });
+    const start = startDoc("codex", { config: config("codex") });
     box.start(start);
     box.runner("launch", start.run);
     await waitFor(() => box.ran("codex").length > 0);
@@ -2748,7 +2746,7 @@ describe("cancel and the runner's state", () => {
   it("sends the CLI SIGTERM, and its end goes to the object", async () => {
     box.cli("claude-code", { lines: [{ type: "system", subtype: "init", session_id: "s" }],
                              sleepMs: 20_000 });
-    const start = startDoc(doors, "claude-code", { config: config("claude-code") });
+    const start = startDoc("claude-code", { config: config("claude-code") });
     box.start(start);
     box.runner("launch", start.run);
     await waitFor(() => box.ran("claude-code").length > 0);
@@ -2765,7 +2763,7 @@ describe("cancel and the runner's state", () => {
      async () => {
     box.cli("claude-code", { lines: [{ type: "system", subtype: "init", session_id: "s" }],
                              heir: true });
-    const start = startDoc(doors, "claude-code", { config: config("claude-code") });
+    const start = startDoc("claude-code", { config: config("claude-code") });
     box.start(start);
     box.runner("launch", start.run);
     const state = () => JSON.parse(readFileSync(
@@ -2789,7 +2787,7 @@ describe("cancel and the runner's state", () => {
     box.write("/var/lib/ta/sessions-seen.json", "{}");
     box.cli("claude-code", { lines: [{ type: "system", subtype: "init", session_id: "s" }],
                              sleepMs: 20_000 });
-    const start = startDoc(doors, "claude-code", { config: config("claude-code") });
+    const start = startDoc("claude-code", { config: config("claude-code") });
     box.start(start);
     box.runner("launch", start.run);
     await waitFor(() => box.ran("claude-code").length > 0);
@@ -2854,7 +2852,7 @@ describe("cancel and the runner's state", () => {
 
   it("kills a CLI that ignores SIGTERM, after its grace", { tags: ["large"] }, async () => {
     box.cli("codex", { lines: [], sleepMs: 60_000, stubborn: true });
-    const start = startDoc(doors, "codex", { config: config("codex") });
+    const start = startDoc("codex", { config: config("codex") });
     box.start(start);
     box.runner("launch", start.run);
     await waitFor(() => box.ran("codex").length > 0);
@@ -2877,12 +2875,8 @@ describe("the egress proxy's CA across a resume", () => {
   });
 
   /** The doors behind the first node's re-signing proxy, its CA the one the bundle holds. */
-  async function behindProxy(): Promise<void> {
-    const files = doors.files;
-    doors.close();
-    doors = new Doors();
-    doors.files = files;
-    await doors.listen(first.tls);
+  function behindProxy(): void {
+    doors.secure(first.tls);
     box.trust(first.ca);
   }
 
@@ -2902,10 +2896,10 @@ describe("the egress proxy's CA across a resume", () => {
     ["by the same name, its issuer found by name and refused by key", () => twin],
   ])("is trusted by a run's job living across another node's CA %s: its posts verify it",
      async (_, to) => {
-    await behindProxy();
+    behindProxy();
     const release = "/release-trust";
     box.cli("codex", { lines: [], holdUntil: release });
-    const start = startDoc(doors, "codex", { config: config("codex") });
+    const start = startDoc("codex", { config: config("codex") });
     box.start(start);
     expect(box.runner("launch", start.run).code).toBe(0);
     await waitFor(() => doors.events().length > 0);
@@ -2920,10 +2914,10 @@ describe("the egress proxy's CA across a resume", () => {
     // The sync-out's commit held open (its run quiet, as a sync is) as the sandbox renews;
     // the resume closes its connection, so the agent asks again, on the new node's CA. A
     // sync agent that kept the old trust would ask for ever, its job's posts keeping the lease.
-    await behindProxy();
+    behindProxy();
     doors.holdCommit = true;
     box.cli("codex", { lines: SHAPES["codex"]!.lines, writes: { "notes.md": "held across" } });
-    const start = startDoc(doors, "codex", { config: config("codex") });
+    const start = startDoc("codex", { config: config("codex") });
     box.start(start);
     expect(box.runner("launch", start.run).code).toBe(0);
     await waitFor(() => doors.posts.some((post) => post.path === "/sync/commit"));
@@ -2936,13 +2930,13 @@ describe("the egress proxy's CA across a resume", () => {
 
   it("is trusted by a sign-in living across it: its prompt's answer, its end and its report " +
      "all posted", async () => {
-    await behindProxy();
+    behindProxy();
     const plan = LOGINS["claude-code"]!;
     box.cli("claude-code", { lines: [], login: { lines: plan.lines, code: true,
                                                  writes: plan.writes },
                              status: plan.status! });
     const id = signinId();
-    box.login({ id, engine: "claude-code" }, doors);
+    box.login({ id, engine: "claude-code" });
     expect(box.runner("login-launch", id).code).toBe(0);
     await frameWhere(id, (frame) => frame["state"] === "open");
     const before = doors.posts.length;
@@ -2961,10 +2955,10 @@ describe("the egress proxy's CA across a resume", () => {
     ["is gone", () => rmSync(box.path(TRUST))],
   ])("keeps the old trust when the bundle at the resume %s, says so in the job's log, and " +
      "the run ends once E2B has written it", async (_, spoil) => {
-    await behindProxy();
+    behindProxy();
     const release = "/release-spoiled";
     box.cli("codex", { lines: [], holdUntil: release });
-    const start = startDoc(doors, "codex", { config: config("codex") });
+    const start = startDoc("codex", { config: config("codex") });
     box.start(start);
     expect(box.runner("launch", start.run).code).toBe(0);
     await waitFor(() => doors.events().length > 0);
@@ -3060,7 +3054,7 @@ describe("renewal", () => {
     box.cli("claude-code", { lines: [{ type: "system", subtype: "init", session_id: "cs-r" },
                                      { type: "assistant", message: { content: [] } }],
                              holdUntil: release, exit: 1 });
-    const start = startDoc(doors, "claude-code", { config: config("claude-code") });
+    const start = startDoc("claude-code", { config: config("claude-code") });
     box.start(start);
     box.runner("launch", start.run);
     await waitFor(() => box.runner("state").out.includes("\"quiet\":true")
@@ -3084,7 +3078,7 @@ describe("renewal", () => {
     // runner's clock, with the paused run's posts held all along.
     const releaseControl = "/release-control";
     box.cli("codex", { lines: [], holdUntil: releaseControl });
-    const control = startDoc(doors, "codex", { config: config("codex") });
+    const control = startDoc("codex", { config: config("codex") });
     box.start(control);
     box.runner("launch", control.run);
     const controls = () => doors.events()
@@ -3114,7 +3108,7 @@ describe("renewal", () => {
     const release = "/release-deadline";
     box.cli("claude-code", { lines: [{ type: "system", subtype: "init", session_id: "s" }],
                              holdUntil: release });
-    const start = startDoc(doors, "claude-code", { config: config("claude-code") });
+    const start = startDoc("claude-code", { config: config("claude-code") });
     box.start(start);
     box.runner("launch", start.run);
     await waitFor(() => box.runner("state").out.includes("\"quiet\":false"));
@@ -3599,7 +3593,7 @@ describe("a template move's carry", () => {
      async () => {
     const release = "/tmp/release-carry";
     box.cli("claude-code", { lines: SHAPES["claude-code"]!.lines, holdUntil: release });
-    const start = startDoc(doors, "claude-code", { config: config("claude-code") });
+    const start = startDoc("claude-code", { config: config("claude-code") });
     box.start(start);
     expect(box.runner("launch", start.run).code).toBe(0);
     expect(box.runner(COMMAND.carryOut, "owner", soon()).code).toBe(3);
