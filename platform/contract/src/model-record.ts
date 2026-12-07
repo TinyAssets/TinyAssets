@@ -39,7 +39,8 @@ export interface ModelRecord {
   /**
    * The API it speaks, one its source is sealed for. Absent where that is the source's one
    * API: a declared endpoint's own list. A built-in source's record absent it is one committed
-   * before models named it, which runs nowhere until a read replaces it (`modelApi`).
+   * before models named it, which runs nowhere until a read replaces it
+   * (`owner/src/connections.ts` `runnable`).
    */
   readonly api?: string;
   readonly name: string;

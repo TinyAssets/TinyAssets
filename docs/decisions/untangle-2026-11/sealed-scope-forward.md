@@ -41,6 +41,12 @@ a connection's sealed copies of its source record are never brought forward.
     next version, learns the scope, and answers `{models, egress, resealed}`. What the record
     dropped is dropped too: the blob is the record's values, not their union with the old ones.
     Reaching further: `source_reach_changed`, nothing resealed.
+  - The gateway brings a blob forward only to values one of its bundled source records seals
+    (`recorded`, by `sealedValues`; `invalid_source` otherwise), so the paths and methods a blob
+    gains are the platform's reviewed records, never the owner object's word, as its origins
+    never were (the review of #5947). The owner hands only a bundled record's values
+    (`read.of(bundledSources().get(row.source))`); a declared or custom source has no record,
+    is read no models and hands none, so the check refuses no connection's own read.
   - The owner keeps the blob (by the reseal's compare-and-swap), the scope and the records in
     one unit, or none of them (a lost swap, an unmatched listing or a read past the bound is
     read again in an hour). Its credit read is then due at once, and the lane now reads models
@@ -60,17 +66,20 @@ a connection's sealed copies of its source record are never brought forward.
 - **A built-in source's model record naming no API runs nowhere** (the review of #5947, which
   folded `untangle/stale-records-loud` in). A connection whose bring-forward fails keeps its
   pi-ai 1.4.0 records, and `modelApi`'s one-API fallback sent a Claude alias to the chat base,
-  as stage run 47862672335 did. The fallback is now a declared list's alone (a source with no
-  built-in record, `modelApi`'s `declared`): a run on such a record is refused
-  `run_config_invalid`, with why, in its admission's unit, before any start (`launch.ts`
-  `#runApi`), and the egress door finds no model for a call on one. `apis-contract.md`'s open
-  `untangle/apis-readers` line still removes the fallback whole, with the old spelling.
+  as stage run 47862672335 did. It is decided once, in `owner/src/connections.ts` `#runnable`:
+  such a record is no model `usable` gives (a run's model, and `auto`'s ranking) nor `egressOf`
+  (the egress door's reserve), so `auto` never ranks a model a run would refuse, and a run
+  that names one waits for a model, as one with no connection does. The owner still sees it
+  (`list`), and is told why at `modelsFailingS`. `modelApi` keeps its one-API fallback, which
+  only a declared list's records now reach; `apis-contract.md`'s open `untangle/apis-readers`
+  line still removes it whole, with the old spelling.
 - **A models read that keeps failing is told.** Since when a connection's reads have failed
   is kept (`connection_model_reads.failed_since`, owner migration 46, not exported). Once they
   have failed for `modelsFailingS` (6 hours: a provider's outage passes within it, a key that
   stopped working does not) the owner is told once (`connection_models_failing`, a state
   notice), and a read that answers lets it go. A read that reaches further is an answer, told
-  by its own notice.
+  by its own notice. A revoke lets go of every state its reads told (`CONNECTION_STATES`, by
+  their `stateOf` subject) in its own unit, as it drops the reads.
 - **No value is sealed for drift.** The gateway compares values, so the blob gains no record
   id or hash.
 - **The listing read takes the blob the read keeps**, which its record's endpoints allow (the
@@ -80,7 +89,10 @@ a connection's sealed copies of its source record are never brought forward.
 - **Expand order.** The gateway deploys before the owner (`deploy/facts.ts`), so its `models`
   takes no source from the owner's version before (or a rollback to it) and answers as it did.
   No `forward` entry: a resealed blob and a scope in the `apis` spelling are what both
-  versions read, and the owner's version before ignores the answer's new fields.
+  versions read, and the owner's version before ignores the answer's new fields. A later
+  record change seen by one Worker's version and not the other's (a gateway ahead of its
+  owners mid-deploy) is refused `invalid_source` until both have it: a failed read, its models
+  kept and read again within the hour.
 - **The owner's tests connect the platform's own records.** `owner/test/gateway-support.ts`
   had re-exported `ci/fixtures`' ANTHROPIC and OPENAI, hand copies that had drifted from the
   `anthropic` and `openai` records (other endpoints; OPENAI with no `verify_url`) while the
@@ -100,17 +112,20 @@ a connection's sealed copies of its source record are never brought forward.
   /api/v1/messages` and `GET /api/v1/key`, `pays` is read (true), the records name
   `anthropic-messages`, and `egressOpen` of `POST /api/v1/messages?beta=true` is admitted. On
   main the open is refused `egress_endpoint_refused` and the scope is unchanged. Before the read,
-  a run on its records is refused `run_config_invalid`; on main it starts.
+  a run pinned to it waits, nothing started; on main it starts.
 - The same file, "never brings a connection forward to a site it was not sealed for": a blob at
   another origin is not resealed, its scope and models stay, and its owner is told once.
 - The same file, "is due at once at the object's start when its record's sealed values moved",
-  "makes no read due at an object's start that finds the records its last read did" and "tells
-  its owner once its models reads have failed for modelsFailingS".
-- `owner/test/runs.test.ts`, "refuses before any start a run on a built-in source's model whose
-  record names no API": an auto run on the 2026-10-29 connection, its bring-forward failing, is
-  refused before any start, where on main it starts on `/api/v1`.
+  "makes no read due at an object's start that finds the records its last read did", "tells
+  its owner once its models reads have failed for modelsFailingS" and "lets go of a
+  connection's state notices at its revoke, and of no other's".
+- `owner/test/runs.test.ts`, "never ranks for auto a built-in source's model whose record names
+  no API": beside a later connection to OpenRouter whose records name theirs, an auto run on
+  the 2026-10-29 connection, its bring-forward failing, runs on the later one; alone, it waits,
+  nothing started. On main it starts on `/api/v1`.
 - `gateway/test/entry.test.ts`, "brings a blob forward to its source record at the same reach"
-  and "never brings a blob forward to a site, provider or auth it was not sealed for".
+  and "never brings a blob forward to a site, provider or auth it was not sealed for, nor to
+  values no platform record seals".
 
 ## Left
 
@@ -118,8 +133,8 @@ a connection's sealed copies of its source record are never brought forward.
   read again hourly, refused each time; a catalog bump does not reach it until a reconnect.
   No record has moved origin (the research's retro-check), and the notice says what to do.
 - **A key whose check fails is not brought forward**, and the read fails as any failed read
-  does (kept, read again in an hour); after `modelsFailingS` its owner is told, and its runs on
-  records naming no API are refused with why.
+  does (kept, read again in an hour); after `modelsFailingS` its owner is told, and its records
+  naming no API run nowhere meanwhile.
 
 ## Corrected here
 

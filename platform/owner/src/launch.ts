@@ -1430,8 +1430,7 @@ export class Launcher implements RunHost {
    * The API of the model an API-key run is given (`EngineRun.api`), whose base it is handed:
    * the one its connection lists it on, as its admission chose it in this unit. Null on the
    * vendor's own sign-in, and for a model its connection does not list on an API it is sealed
-   * for: an API-key run given none `sandboxEnv` refuses. A built-in source's model whose record
-   * names no API is refused here, before any start, with why (`modelApi`).
+   * for: an API-key run given none `sandboxEnv` refuses.
    */
   #runApi(run: SandboxRun): string | null {
     if (run.connection === undefined) {
@@ -1439,19 +1438,11 @@ export class Launcher implements RunHost {
     }
     const egress = this.#o.connections.egressible()
       .find((entry) => entry.connection === run.connection)?.egress;
-    const usable = this.#o.connections.usable()
-      .find((entry) => entry.connection === run.connection);
-    const model = usable?.models.find((entry) => entry.id === run.model);
-    if (egress === undefined || "kind" in egress || model === undefined) {
-      return null;
-    }
-    const declared = bundledSources().get(usable!.source) === undefined;
-    if (model.api === undefined && !declared) {
-      throw new Refusal("run_config_invalid", `${run.model}'s record names no API, so no base ` +
-        "is its: its connection's models are from before its source named each one's, and are " +
-        "read again hourly; if that read keeps failing, reconnect the source");
-    }
-    return modelApi(egress, model, declared)?.api ?? null;
+    const model = this.#o.connections.usable()
+      .find((entry) => entry.connection === run.connection)?.models
+      .find((entry) => entry.id === run.model);
+    return egress === undefined || "kind" in egress || model === undefined ? null
+      : modelApi(egress, model)?.api ?? null;
   }
 
   /**

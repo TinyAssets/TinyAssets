@@ -129,7 +129,7 @@ Direction 2: one catalog, the gateway's.
     read every connection's records name their API (`apis-contract`'s "tagged its stored
     models" step, done by the read).
     - Since `sealed-scope-forward.md`, only a declared list's record is read so; a built-in
-      source's, kept where that read failed, is refused at a run (`run_config_invalid`).
+      source's, kept where that read failed, is no model a run or call is given.
 - Kept, the system needs them:
   - The commit's records (`connections.models`, exported): what `modelsOf` reads until the
     first read, seconds after commit, and for a connection whose source no record reads by.

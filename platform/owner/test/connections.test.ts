@@ -25,7 +25,8 @@ import { type Binding, PLATFORM_CALLER } from "../../contract/src/binding";
 import { MUSE } from "./ledger-support";
 import { failure } from "./support";
 import { egressTokenOf, generationOf } from "../../contract/src/egress";
-import { defineAgent, hashed, keyPin, OPEN_RECORD, ownerRun } from "./runs-support";
+import { defineAgent, hashed, keyPin, OPEN_RECORD, ownerRun, ownerWaits }
+  from "./runs-support";
 import {
   ANTHROPIC, bundled, catalog, type Gated, gated, keySealed, OAUTH, OPENAI, opensRetired,
   REDIRECT, scopeOf, tokensSealed,
@@ -1344,9 +1345,13 @@ describe("the models it reaches now", () => {
     await lanes(r);
     await until(async () => (await r.sql("SELECT 1 FROM connection_credit WHERE pays IS NULL " +
                                          "AND due IS NULL")).length === 1, "the credit read");
-    // A run on its records, which name no API, is refused before it starts: on the scope's
-    // one API, a Claude alias would go to the chat base (`POST /api/v1/v1/messages`).
-    expect((await failure(() => sandboxOf(r))).code).toBe("run_config_invalid");
+    // Its records, which name no API, are no model a run may be given: on the scope's one
+    // API, a Claude alias would go to the chat base (`POST /api/v1/v1/messages`). A run of
+    // one waits for one, and nothing starts.
+    await defineAgent(r.stub, r.bind(), "stale", { engine: "pi", pin: keyPin(connection),
+                                                   scopes: [] });
+    const waiting = await ownerWaits(r.stub, r.bind(), "stale");
+    await r.stub.agentCancel(r.bind(), { run_id: waiting.run_id });
     // One read with today's record, through the real gateway, its listing every model.
     const today = bundled(OPENROUTER);
     await r.gateway.arm("listing", { answer: { models: (await catalog(today))
@@ -1477,6 +1482,42 @@ describe("the models it reaches now", () => {
     expect(await failing()).toEqual([]);
     await pass(true);
     expect(await failing()).toEqual([]);
+  });
+
+  it("lets go of a connection's state notices at its revoke, and of no other's", async () => {
+    const r = await gated();
+    const told = async () => (await r.stub.noticeList(r.bind())).notices
+      .filter((notice) => ["connection_models_failing", "connection_reach_changed"]
+        .includes(notice.type)).map((notice) => notice.detail!.split(":")[0]).sort();
+    const refuse = () => r.gateway.arm("models", { refuse: {
+      code: "upstream_unauthorized", message: "upstream_unauthorized" } });
+    // Two whose models reads have failed for modelsFailingS.
+    const failing = async (display: string) => {
+      await refuse();
+      const connection = await r.connect("sk-good", ANTHROPIC, display);
+      await lanes(r);
+      await until(async () => (await r.sql("SELECT 1 FROM connection_model_reads WHERE " +
+        "connection = ? AND failed_since IS NOT NULL", connection)).length === 1, "its read");
+      await r.sql("UPDATE connection_model_reads SET due = 0, failed_since = failed_since - ? " +
+                  "WHERE connection = ?", CONNECTION_LIMITS.modelsFailingS, connection);
+      await refuse();
+      await lanes(r);
+      await until(async () => (await told()).includes(`${display} (${connection})`),
+                  "its notice");
+      return connection;
+    };
+    const revoked = await failing("Revoked");
+    const kept = await failing("Kept");
+    // And one sealed at a site its record no longer names.
+    const moved = await r.connect("sk-good", movedAway(), "Moved", undefined, OPENROUTER);
+    await lanes(r);
+    await until(async () => (await reachNotices(r)).length === 1, "its reach notice");
+    expect(await told()).toEqual([`Kept (${kept})`, `Moved (${moved})`,
+                                  `Revoked (${revoked})`].sort());
+    for (const connection of [revoked, moved]) {
+      await r.stub.connectionRevoke(r.session(), { connection });
+    }
+    expect(await told()).toEqual([`Kept (${kept})`]);
   });
 
   it("keeps what it has when the gateway's read fails, and reads again an hour later",

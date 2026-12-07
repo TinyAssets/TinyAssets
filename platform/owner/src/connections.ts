@@ -471,6 +471,20 @@ function reachChanged(of: string, row: Row, reach: Source): string {
 }
 
 /**
+ * The states of a connection its models read tells its owner of (`Notices.state`), each by the
+ * subject `stateOf` names: told while they hold, let go by the read that finds them gone, and
+ * by its revoke, after which none can hold.
+ */
+const CONNECTION_STATES = Object.freeze([
+  "connection_reach_changed", "connection_listing_unmatched", "connection_models_limit",
+  "connection_models_failing"]);
+
+/** The subject of a connection's state notices (`CONNECTION_STATES`): its name and id. */
+function stateOf(row: Row): string {
+  return `${row.display_name} (${row.id}):`;
+}
+
+/**
  * The gateway's `models` answer, its models held to the commit's rule (`checkedModels`); a blob
  * brought forward comes with its scope, a model source's held to the commit's rule (`scopeJson`).
  */
@@ -628,6 +642,19 @@ export class Connections {
 
   #view(row: Row): ConnectionView {
     return view(row, this.#modelsOf(row));
+  }
+
+  /**
+   * A row's models a run may be given and a call reserved for (`usable`, `egressOf`), the one
+   * rule both read, so `auto` never ranks a model a run would refuse: every one but a
+   * built-in source's record that names no API. That is one committed before models named
+   * their API, kept where the read that brings it forward fails; on the scope's one API it
+   * would go to the wrong base (stage run 47862672335's `/api/v1/v1/messages`). A declared
+   * list's names none, and is its one API's (`modelApi`). The owner still sees it (`list`).
+   */
+  #runnable(row: Row): Served {
+    const declared = bundledSources().get(row.source) === undefined;
+    return this.#modelsOf(row).filter(([model]) => declared || model.api !== undefined);
   }
 
   /**
@@ -836,6 +863,9 @@ export class Connections {
         this.#sql.exec("DELETE FROM connection_secrets WHERE connection_id = ?", id);
       }
       this.#dropReads(id);
+      for (const type of CONNECTION_STATES) {
+        this.#notices.state(type, stateOf(row), null, now);
+      }
       this.#sql.exec("UPDATE connection_flows SET status = 'cancelled', verifier = NULL " +
                        "WHERE connection_id = ? AND status = 'open'", id);
       this.#pruneRevoked();
@@ -921,7 +951,7 @@ export class Connections {
     const usable = Object.freeze(this.#sql.exec<Row>(
       `${ROWS} WHERE c.status = 'active' ORDER BY c.created_at, c.id`).toArray()
       .map((row) => {
-        const served = this.#modelsOf(row);
+        const served = this.#runnable(row);
         return Object.freeze({
           connection: row.id, source: row.source, provider: row.provider,
           display_name: row.display_name, created_at: row.created_at,
@@ -976,7 +1006,7 @@ export class Connections {
       return null;
     }
     return { scope: egressScope(JSON.parse(row.egress)), source: row.source,
-             provider: row.provider, models: this.#modelsOf(row).map(([model]) => model) };
+             provider: row.provider, models: this.#runnable(row).map(([model]) => model) };
   }
 
   /** The active connections the sandbox may reach, oldest first, each with its scope. */
@@ -1399,7 +1429,7 @@ export class Connections {
    */
   #modelsRead(id: string, outcome: ModelsRead | ReachChanged | "failed", now: number): void {
     const row = this.#row(id)!;
-    const of = `${row.display_name} (${id}):`;
+    const of = stateOf(row);
     if (outcome !== "failed") {
       this.#notices.state("connection_reach_changed", of,
                           "reach" in outcome ? reachChanged(of, row, outcome.reach) : null, now);

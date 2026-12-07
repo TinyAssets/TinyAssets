@@ -22,7 +22,8 @@ releases before it, it kept:
 | a model record naming no API, read as its scope's one API | `ModelRecord.api` optional, `modelApi` | the owner's stored commit records (`connections.models`) and a declared endpoint's own |
 
 Since `sealed-scope-forward.md`, the last row reads a declared endpoint's records alone: a
-built-in source's stored record naming no API is refused at a run (`run_config_invalid`).
+built-in source's stored record naming no API is no model a run or call is given
+(`owner/src/connections.ts` `#runnable`).
 
 ### What the stage serves, and what a rollback can reach
 

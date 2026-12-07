@@ -883,9 +883,10 @@ had, and the owner SHALL be told once, with the origins a reconnect adds. At the
 each connection whose stored scope is not its record's sealed values, and whose last read answered
 and kept them, SHALL have its read due at once; a start with the records its last read had SHALL
 make no read due. Reads that have failed for six hours SHALL be told to the owner once, and a read
-that answers SHALL let that go. A run on a built-in source's model whose record names no API (one
-kept from before records named it) SHALL be refused `run_config_invalid`, with why, before any
-start. Where its record says where its vendor lists the models it serves a key (`listing`: a `GET`
+that answers SHALL let that go. A built-in source's model whose record names no API (one kept from
+before records named it) SHALL be no model a run is given, `auto` ranks or a call is reserved for,
+by one rule.
+Where its record says where its vendor lists the models it serves a key (`listing`: a `GET`
 among its endpoints, the paths to its answer's rows, to a row's model id and, where the vendor gives
 one, to its score, higher stronger, and the vendor's page), the read SHALL keep only the records the
 listing lists, each with its score or none, read through the gateway's `listing` with the sealed
@@ -903,7 +904,7 @@ setup check listed. A model the listing does not score SHALL have no score, neve
 `auto` SHALL order by the scores the models no ranking entry places ("`auto` is the owner's
 strongest connected model"). The record is data the gateway reads: no provider is named in code. A
 read SHALL change the sealed blob and its egress scope only as it brings them forward to the record.
-A revoke SHALL drop what was kept.
+A revoke SHALL drop what was kept, and let go of what its reads told the owner, in its own unit.
 
 #### Scenario: A free key's models
 - **WHEN** the owner's OpenRouter key pays for nothing and its `GET /api/v1/models/user` scores one of its `:free` models and no longer lists another, first by id
