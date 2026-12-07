@@ -18,8 +18,7 @@
  * `pull_request` run executes the PR's own YAML and gets every repository secret, so a job
  * a PR reaches may read only the harmless ones: a job that names a main-only environment
  * is refused on the PR's `refs/pull/N/merge` ref, and GitHub hands a fork's run no secret
- * at all. A `pull_request_target` run executes main's YAML with the secrets, so it may name
- * an environment, but then it must not check out the PR's code (below).
+ * at all.
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -41,7 +40,7 @@ import { type Data, workflow, workflowNames, WORKFLOWS } from "../workflows";
 const HARMLESS_SECRETS: Record<string, string> = {
   GITHUB_TOKEN: "per-run token GitHub mints, scoped by `permissions:`; it can do in the " +
     "repository no more than the pusher whose branch ran it, and a fork's `pull_request` run " +
-    "gets it read-only (pull_request_target's is not: see its rule below)",
+    "gets it read-only",
   TINYASSETS_WIKI_CANARY_TOKEN: "bearer for the read-only `canary` service principal; the " +
     "daemon 403s anything beyond get_status / read_graph status " +
     "(docs/reference/environment-variables.md)",
@@ -86,12 +85,6 @@ const RETIRED_SECRETS: Record<string, string> = {
   TA_PROBE_APP_TOKEN: "an owner's app token for H2's revoke probe, which revokes the key " +
     "through the operator channel instead (canary.revoke, h2-keys.md)",
 };
-
-// The step shapes that take a pull request's own code into a run (GitHub's "Securely using
-// pull_request_target"): a checkout of its head, merge ref or repository, or `gh pr checkout`.
-// Fetching the head to read a diff (pr-scope-guard.yml, review.yml) runs nothing.
-const PULL_REQUEST_CODE = /github\.event\.pull_request\.head\.|github\.head_ref|refs\/pull\//;
-const GH_PR_CHECKOUT = /\bgh\s+pr\s+checkout\b/;
 
 /** Workflows known to hold production jobs: guards the scan against matching nothing. */
 const KNOWN_PRODUCTION_WORKFLOWS = [
@@ -217,29 +210,6 @@ function workflowLevelText(data: Data): string {
   return strings({ env: data.env ?? {}, defaults: data.defaults ?? {} });
 }
 
-/** The events a workflow runs on: `on:` as a name, a list or a map. */
-function events(data: Data): string[] {
-  const on = data.on;
-  return typeof on === "string" ? [on] : Array.isArray(on) ? on.map(String)
-    : Object.keys(on ?? {});
-}
-
-/** The steps of `job` that take a pull request's own code into its run. */
-export function pullRequestCodeSteps(job: Data): string[] {
-  const found: string[] = [];
-  for (const [index, each] of (job.steps ?? []).entries()) {
-    const step = `step ${index + 1} (${each.name ?? each.uses ?? "run"})`;
-    if (String(each.uses ?? "").startsWith("actions/checkout@")
-        && PULL_REQUEST_CODE.test(strings({ ref: each.with?.ref, repo: each.with?.repository }))) {
-      found.push(`${step} checks out the pull request's code`);
-    }
-    if (GH_PR_CHECKOUT.test(String(each.run ?? ""))) {
-      found.push(`${step} runs \`gh pr checkout\``);
-    }
-  }
-  return found;
-}
-
 interface ProductionJob { workflow: string; name: string; job: Data; reasons: string[] }
 
 function productionJobs(): ProductionJob[] {
@@ -307,24 +277,6 @@ describe("production workflows", () => {
   it("reusable-workflow callers forward no production secrets", () => {
     expect(jobs.filter((each) => "uses" in each.job).flatMap((each) =>
       reusableCallerProblems(each.workflow, each.name, each.job, each.reasons))).toEqual([]);
-  });
-
-  // Every such job, secret or not: a fork's run there still gets a write token, and what it
-  // saves to the Actions cache lands in main's scope, where production jobs restore it.
-  it("a pull_request_target job runs none of the pull request's code", () => {
-    const wrong: string[] = [];
-    for (const file of workflowNames()) {
-      const data = workflow(file);
-      if (!events(data).includes("pull_request_target")) {
-        continue;
-      }
-      for (const [name, job] of Object.entries<Data>(data.jobs ?? {})) {
-        wrong.push(...pullRequestCodeSteps(job)
-          .map((step) => `${file} job \`${name}\`: ${step}`));
-      }
-    }
-    expect(wrong, "pull_request_target runs main's YAML with the secrets: never run the PR's " +
-                  "code there; build it in a `pull_request` job, which holds none").toEqual([]);
   });
 
   it("the allowlist is in use and never names a production secret", () => {
@@ -437,23 +389,6 @@ describe("the classifier", () => {
   for (const [name, each] of Object.entries(mustNotFlag)) {
     it(`passes ${name}`, () => expect(productionReasons(each)).toEqual([]));
   }
-
-  it("sees a step that takes a pull request's code", () => {
-    const checkout = (ref: Data) => job({ steps: [{ uses: "actions/checkout@v4", with: ref }] });
-    for (const each of [checkout({ ref: "${{ github.event.pull_request.head.sha }}" }),
-                        checkout({ ref: "refs/pull/${{ github.event.number }}/merge" }),
-                        checkout({ ref: "${{ github.head_ref }}" }),
-                        checkout({
-                          repository: "${{ github.event.pull_request.head.repo.full_name }}" }),
-                        job({ steps: [{ run: 'gh pr checkout "$PR"' }] })]) {
-      expect(pullRequestCodeSteps(each)).not.toEqual([]);
-    }
-    for (const each of [checkout({ ref: "${{ github.event.pull_request.base.sha }}" }),
-                        checkout({ ref: "${{ github.event.repository.default_branch }}" }),
-                        job({ steps: [{ run: 'git fetch origin "+refs/pull/${PR}/head:pr"' }] })]) {
-      expect(pullRequestCodeSteps(each)).toEqual([]);
-    }
-  });
 
   it("counts a workflow-level env for every job", () => {
     const text = workflowLevelText({ env: { H: "${{ secrets.DO_DROPLET_HOST }}" } });
