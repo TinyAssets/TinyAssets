@@ -7,16 +7,16 @@
  * plane its census writes each tree through, never the index's charge), is the layer table's
  * (`ci/kit/layers.ts`). It is a job: no Worker's source guard walks it, and it walks none.
  * SQL's `load_extension()` is text no name ban sees: Node keeps it closed, held below on the
- * job's Node.
+ * job's exact Node.
  */
 import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
 import { reach, isolationTests } from "../../ci/kit/imports";
+import { PLATFORM } from "../../ci/paths";
 import { workerSources } from "../../ci/kit/sources";
 
 import { IMPORTS } from "./rules";
@@ -167,11 +167,10 @@ describe("SQL's load_extension(), with SQLite's extension loading switched on", 
     },
   };
 
-  it("runs on the job's Node (window.sh's image)", () => {
-    const script = join(dirname(fileURLToPath(import.meta.url)), "..", "window.sh");
-    const tag = /^readonly NODE_TAG="node:(\d+)"$/m.exec(readFileSync(script, "utf8"))?.[1];
-    expect(tag, "window.sh's NODE_TAG").toBeDefined();
-    expect(process.versions.node.split(".")[0]).toBe(tag);
+  // window.sh pulls node:<.node-version> as the job's image, and CI's legs run on that file.
+  it("runs on the job's exact Node (the platform's .node-version)", () => {
+    expect(readFileSync(join(PLATFORM, ".node-version"), "utf8"))
+      .toBe(`${process.versions.node}\n`);
   });
 
   for (const [how, open] of Object.entries(opened)) {

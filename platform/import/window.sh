@@ -2,8 +2,9 @@
 # The cutover import window's host side: run as root on the run's import host (a disposable
 # Droplet, tinyassets-import-<run>, that .github/workflows/import-window.yml makes at the
 # run's census and destroys after its clean: platform/import/host.py), from a private stage
-# that also holds the job's bundle (import.mjs), the control record's tiers (control.json) and
-# the live names the deploy kit reads from the Worker configs (facts.json, deploy/facts.ts).
+# that also holds the job's bundle (import.mjs), the control record's tiers (control.json),
+# the live names the deploy kit reads from the Worker configs (facts.json, deploy/facts.ts)
+# and the platform's exact Node (.node-version, the version CI's legs run on).
 # import_research.md §1 (the copy), §3 (where the job runs) and §4 (the rehearsal);
 # import_host_research.md (the import host); tasks.md §9 item 7. Deleted at the cutover with
 # platform/import/.
@@ -22,10 +23,10 @@
 #   copied, each image decompressed sparse; every digest held to the manifest
 #   (`copy digests`); then the shared layer extracted. All of it in a 0700 work folder of the
 #   run's, ta-import-<run> under /var/tmp, never a live volume.
-# - One Node for the whole run: the census that makes the copy pulls node:22 once, prints its
-#   registry digest (public, so the rehearsal's and the window's can be compared) and keeps it
-#   in the work folder (`image`); every later mode of the run runs that digest alone, and
-#   refuses a copy that names none.
+# - One Node for the whole run: the census that makes the copy pulls the stage's exact Node
+#   (node:<.node-version>) once, prints its registry digest (public, so the rehearsal's and
+#   the window's can be compared) and keeps it in the work folder (`image`); every later mode
+#   of the run runs that digest alone, and refuses a copy that names none.
 # - close: the window's, of every run, from any run's host (the window's credentials leave
 #   through its reserved IP alone): every owner the staging bucket holds an index of, admitted
 #   or discarded, or exit 3 naming each left (r7-rotation-driver.md item 8). It writes nothing;
@@ -73,8 +74,8 @@ set -euo pipefail
 umask 077
 
 readonly MOUNT_OPTIONS="ro,norecovery,nosuid,nodev,loop,nouuid"
-# The job's Node: this tag, pulled once a run, then that run's digest alone (`image`).
-readonly NODE_TAG="node:22"
+# The job's Node: the stage's exact version's tag, pulled once a run, then that run's digest
+# alone (`image`).
 readonly DIGEST='^node@sha256:[0-9a-f]{64}$'
 image=""
 # node:sqlite still warns that it is experimental on every start: nothing for the log.
@@ -226,10 +227,16 @@ plan() {
     node "${NODE_FLAGS[@]}" "$job_file" copy plan "$work" --name "$1" > "$work/plan.private" 2>> "$log"
 }
 
-# The census that makes the copy: node:22 pulled once, its digest kept as the run's Node.
+# The census that makes the copy: the stage's exact Node pulled once, its digest kept as the
+# run's Node. A version that is not exact is refused: a tag such as node:22 moves.
 record_image() {
-  docker pull -q "$NODE_TAG" >> "$log" 2>&1 || refuse "the job's image could not be pulled"
-  image="$(docker image inspect -f '{{index .RepoDigests 0}}' "$NODE_TAG" 2>> "$log")" || true
+  local version tag
+  version="$(cat "$stage/.node-version" 2>/dev/null)" || true
+  [[ "$version" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]] \
+    || refuse "the stage names no exact Node version (.node-version)"
+  tag="node:$version"
+  docker pull -q "$tag" >> "$log" 2>&1 || refuse "the job's image could not be pulled"
+  image="$(docker image inspect -f '{{index .RepoDigests 0}}' "$tag" 2>> "$log")" || true
   [[ "$image" =~ $DIGEST ]] || refuse "the job's image has no registry digest"
   printf '%s\n' "$image" > "$work/image"
   say "the job's Node is ${image}"

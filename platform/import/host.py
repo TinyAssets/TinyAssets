@@ -414,11 +414,14 @@ def pin(args: argparse.Namespace) -> int:
 def egress_command(run: str, mode: str) -> str:
     """The host's shell line: the trace in the run's own Node, by the digest census pinned.
 
-    Only census falls back to the tag, node:22: its first check runs before window.sh has
-    pulled it and kept the run's digest (a census of a run that has a copy uses the copy's).
-    Every later mode refuses a run whose copy names no digest, as window.sh's `use_image`.
+    Only census falls back to the tag of the platform's exact Node (`.node-version`, which
+    window.sh pulls): its first check runs before window.sh has pulled it and kept the run's
+    digest (a census of a run that has a copy uses the copy's). Every later mode refuses a run
+    whose copy names no digest, as window.sh's `use_image`.
     """
-    fallback = "image=node:22" if mode == "census" else "echo image=none; exit 3"
+    version = (Path(__file__).resolve().parents[1] / ".node-version").read_text(encoding="utf-8")
+    fallback = ("image=" + shlex.quote(f"node:{version.strip()}") if mode == "census"
+                else "echo image=none; exit 3")
     kept = shlex.quote(f"/var/tmp/ta-import-{run}/image")
     return (f"image=\"$(cat {kept} 2>/dev/null || true)\"; "
             "printf '%s\\n' \"$image\" | grep -Eqx 'node@sha256:[0-9a-f]{64}' "

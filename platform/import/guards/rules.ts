@@ -62,7 +62,9 @@ export const IMPORTS: ImportRules = Object.freeze({
     // name neither, and SQL is text no name ban sees. Node holds it: its switches set
     // `SQLITE_DBCONFIG_ENABLE_LOAD_EXTENSION`, which opens SQLite's C call alone, so the SQL
     // function answers `not authorized`, though Node's docs say both open. The isolation test
-    // pins that on the job's Node, so a Node that opens it fails CI.
+    // pins that on the job's exact Node (the platform's `.node-version`, the image window.sh
+    // pulls and the Node CI's legs run), so a bump is one line CI tests, and one that opens it
+    // fails CI.
     pattern: /^(?:getBuiltinModule|allowExtension|enableLoadExtension|loadExtension)$/,
     says: "names %s: the importer loads no module or native library at run time",
   }, {
