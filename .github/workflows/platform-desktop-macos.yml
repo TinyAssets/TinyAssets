@@ -1,9 +1,9 @@
 name: Desktop protected install (macOS)
 
 # The protected install's macOS root trial (platform/desktop/test/root-macos.ts;
-# docs/decisions/untangle-2026-11/device-root-install.md, "Slice 2, as built"): a release built
-# and signed with a throwaway key, installed by its fresh-download installer as root, its
-# launch daemon loaded, then proved and tampered with. macOS has no mount namespace, so the
+# docs/decisions/untangle-2026-11/device-root-install.md, "Slice 2, as built"): a release made
+# as the release workflow makes one, attested by a stand-in Sigstore, installed by its
+# fresh-download installer as root, its launch daemon loaded, then proved and tampered with. macOS has no mount namespace, so the
 # trial writes the machine's own paths: it runs only on this throwaway runner (root.mjs refuses
 # elsewhere). The Linux trials are the desktop app leg's, in tests.yml.
 #
@@ -18,6 +18,8 @@ on:
       - "platform/desktop/runner/helped.ts"
       - "platform/desktop/test/root.mjs"
       - "platform/desktop/test/root-macos.ts"
+      - "platform/desktop/test/made-release.ts"
+      - "platform/desktop/test/sigstore.ts"
       - "platform/contract/src/device.ts"
       - "platform/sources/locks/**"
       - ".github/workflows/platform-desktop-macos.yml"

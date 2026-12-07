@@ -1,24 +1,27 @@
 /**
- * The desktop's signed release (`docs/decisions/untangle-2026-11/device-root-install.md` §13)
- * is signed and published by one workflow alone, by the founder's hand, and its signing can't
- * be skipped:
- * - `platform-desktop-release.yml` runs only by `workflow_dispatch` (publishing is outward:
- *   the files are public), in the main-only `production` environment that holds
- *   `TA_RELEASE_SIGNING_KEY`;
- * - its signing step runs `sign-release.mjs` with no `if:` and no `continue-on-error`, neither
- *   on the step nor on its job, and names none of the trials' overrides (another public half,
- *   base or Node base), so the committed `release-signing.pub.pem` is what it checks against;
- * - the release's files are built by `build-release.mjs` (esbuild) in a job of its own, on a
- *   runner of its own with no secret and no environment, and signed in another (`needs`), the
- *   only job in `production` and the only one the key reaches, which installs nothing and whose
- *   code loads no build tool: `sign-release.mjs` and what it imports reach neither esbuild nor
- *   the desktop's build, only `node:` modules;
- * - no job runs code a dependency ships where a token or the key could be taken, as
+ * The desktop's attested release (`docs/decisions/untangle-2026-11/device-root-install.md` §13)
+ * is attested and published by one workflow alone, by the founder's hand, with no key anybody
+ * holds, and its attestation can't be skipped:
+ * - `platform-desktop-release.yml` runs only by `workflow_dispatch` (publishing is outward: the
+ *   files are public), with no input: its version is one above the last `desktop-v` release,
+ *   found before the build and held again before publishing, so no dispatch can set it, nor
+ *   freeze every later release by setting it high;
+ * - one job attests, by `actions/attest`, with no `if:` and no `continue-on-error`, in the
+ *   main-only `production` environment, and it alone may mint the workflow's identity token
+ *   (`id-token: write`) or write attestations: the certificate names the workflow, not the job,
+ *   so every step that could mint that token could attest as the release;
+ * - that job installs nothing and runs no build output: its checker (`check-release.mjs`)
+ *   loads only `node:` modules and the repository's own code, never esbuild or the desktop's
+ *   build; the release's files are built in a job of its own before it, and verified, as a
+ *   device verifies them, in a job of its own after it (`verify-release.mjs`), which the
+ *   publishing job needs; the builder and the verifier name none of the trials' overrides;
+ * - no job runs code a dependency ships where a token could be taken, as
  *   `desktop-chat-release.yml` holds its own: every action pinned by its commit's SHA, every
- *   checkout keeping no token (`persist-credentials: false`), and every `npm ci` with
- *   `--ignore-scripts`;
- * - no other workflow runs the signer or publishes a `desktop-v` release. The root trials sign
- *   with throwaway keys on every pull request, and publish nothing.
+ *   checkout keeping no token (`persist-credentials: false`), every `npm ci` with
+ *   `--ignore-scripts`, and every artifact kept in the runner's own temporary folder;
+ * - no workflow names the release-signing key the keyed design had, and no other workflow
+ *   attests a release or publishes a `desktop-v` one. The root trials attest with a stand-in
+ *   Sigstore on every pull request, and publish nothing.
  */
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -29,8 +32,15 @@ import { PLATFORM } from "../paths";
 import { type Data, workflow, workflowNames, WORKFLOWS } from "../workflows";
 
 const RELEASE = "platform-desktop-release.yml";
-const SIGNER = "desktop/install/sign-release.mjs";
+const CHECKER = "desktop/install/check-release.mjs";
 const BUILDER = "desktop/install/build-release.mjs";
+const VERIFIER = "desktop/install/verify-release.mjs";
+const PUBLISHER = "gh release create";
+const ATTEST = "actions/attest@";
+/** The keyed design's secret, which no workflow may name again. */
+const OLD_KEY = ["TA", "RELEASE", "SIGNING", "KEY"].join("_");
+/** The version one above the last `desktop-v` release, as the workflow's shell finds it. */
+const NEXT = "$(( ${latest:-0} + 1 ))";
 
 /**
  * A module's imports: `import … from`, `export … from`, a bare `import`, `import()` and
@@ -66,84 +76,114 @@ function loaded(entry: string): { files: string[]; packages: string[] } {
   return { files: [...files].sort(), packages: [...packages].sort() };
 }
 
-/** The steps of every job of `data` whose `run` holds `text`, with their job. */
-function stepsRunning(data: Data, text: string): { job: Data; step: Data }[] {
-  return Object.values(data.jobs as Record<string, Data>).flatMap((job) =>
-    ((job.steps ?? []) as Data[]).filter((step) => String(step.run ?? "").includes(text))
-      .map((step) => ({ job, step })));
+/** Every job of `data`, by its id. */
+function jobs(data: Data): [string, Data][] {
+  return Object.entries(data.jobs as Record<string, Data>);
 }
 
-describe("the desktop's signed release", () => {
-  it("is signed by one dispatched workflow, in production, by a step nothing skips", () => {
+/** The one step of `data` whose `run` holds `text`, or whose `uses` starts with it: its job too. */
+function oneStep(data: Data, text: string): { id: string; job: Data; step: Data } {
+  const found = jobs(data).flatMap(([id, job]) =>
+    ((job.steps ?? []) as Data[]).filter((step) => String(step.run ?? "").includes(text)
+      || String(step.uses ?? "").startsWith(text)).map((step) => ({ id, job, step })));
+  expect(found, text).toHaveLength(1);
+  return found[0]!;
+}
+
+/** The steps of `job` whose `run` matches `pattern`. */
+function running(job: Data, pattern: RegExp): Data[] {
+  return (job.steps as Data[]).filter((step) => pattern.test(String(step.run ?? "")));
+}
+
+describe("the desktop's attested release", () => {
+  it("is attested by one dispatched workflow, in production, by a step nothing skips", () => {
     const data = workflow(RELEASE);
     expect(Object.keys(data.on)).toEqual(["workflow_dispatch"]);
-    const signing = stepsRunning(data, SIGNER);
-    expect(signing).toHaveLength(1);
-    const { job, step } = signing[0]!;
+    const { job, step } = oneStep(data, ATTEST);
     expect(job.environment).toBe("production");
     expect([job["continue-on-error"], step["continue-on-error"], step.if])
       .toEqual([undefined, undefined, undefined]);
-    expect(String(step.run)).not.toMatch(/--public-key|--base|--node-base/);
-    expect(step.env?.TA_RELEASE_SIGNING_KEY).toBe("${{ secrets.TA_RELEASE_SIGNING_KEY }}");
+    expect(String(step.with?.["subject-path"])).toMatch(/^\$\{\{ runner\.temp \}\}\/release\//);
   });
 
-  it("is built in a job of its own, and signed in another, the only one the key reaches, " +
-     "which installs nothing and loads no build tool", () => {
+  it("lets the attesting job alone mint the identity token or write attestations", () => {
     const data = workflow(RELEASE);
-    const building = stepsRunning(data, BUILDER);
-    expect(building).toHaveLength(1);
-    expect(String(building[0]!.step.run)).not.toMatch(/--public-key|--base|--node-base/);
-    const signs = stepsRunning(data, SIGNER)[0]!;
-    // Two jobs, the signing one after the building one, on its own runner.
-    expect(signs.job).not.toBe(building[0]!.job);
-    expect([signs.job.needs].flat()).toContain(
-      Object.entries(data.jobs as Record<string, Data>)
-        .find(([, job]) => job === building[0]!.job)![0]);
-    // `production` is the signing job's alone, and it installs nothing.
-    for (const job of Object.values(data.jobs as Record<string, Data>)) {
-      expect(job.environment, "an environment").toBe(job === signs.job ? "production" : undefined);
+    const attesting = oneStep(data, ATTEST).id;
+    expect(data.permissions).toEqual({ contents: "read" });
+    for (const [id, job] of jobs(data)) {
+      const permissions = (job.permissions ?? {}) as Record<string, string>;
+      expect([permissions["id-token"], permissions["attestations"]], id)
+        .toEqual(id === attesting ? ["write", "write"] : [undefined, undefined]);
+      expect(job.environment, id).toBe(id === attesting ? "production" : undefined);
     }
-    const signSteps = signs.job.steps as Data[];
-    expect(signSteps.filter((step) =>
-      /\bnpm\b|\byarn\b|\bpnpm\b/.test(String(step.run ?? "")))).toEqual([]);
-    // The built files land outside the checkout, in the runner's own temporary folder.
-    const downloads = signSteps.filter((step) =>
-      String(step.uses ?? "").startsWith("actions/download-artifact@"));
-    expect(downloads).toHaveLength(1);
-    expect(String(downloads[0]!.with?.path)).toMatch(/^\$\{\{ runner\.temp \}\}\//);
-    // The version is held above every release before it, before anything is published.
-    const at = (pattern: RegExp) => signSteps.findIndex((step) =>
-      pattern.test(String(step.run ?? "")));
-    const rising = at(/\[ "\$VERSION" -le "\$latest" \]/);
-    const publishing = at(/gh release create/);
-    expect(rising, "the rising-version check").toBeGreaterThan(-1);
-    expect(publishing, "the publishing step").toBeGreaterThan(rising);
-    // The secret is named by the signing step's environment, and nowhere else in the file.
-    const signing = signs.step;
-    const named = (value: unknown) =>
-      JSON.stringify(value ?? null).includes("TA_RELEASE_SIGNING_KEY");
-    expect(named(data.env)).toBe(false);
-    for (const job of Object.values(data.jobs as Record<string, Data>)) {
-      expect(named(job.env)).toBe(false);
-      for (const step of job.steps as Data[]) {
-        expect(named(step), step.name ?? step.uses).toBe(step === signing);
-      }
+  });
+
+  it("is built before it is attested, and verified as a device verifies it before it is " +
+     "published, the attesting job installing nothing and loading no build tool", () => {
+    const data = workflow(RELEASE);
+    const attesting = oneStep(data, ATTEST);
+    const checking = oneStep(data, CHECKER);
+    const building = oneStep(data, BUILDER);
+    const verifying = oneStep(data, VERIFIER);
+    const publishing = oneStep(data, PUBLISHER);
+    expect(checking.id).toBe(attesting.id);
+    const steps = attesting.job.steps as Data[];
+    expect(steps.indexOf(checking.step)).toBeLessThan(steps.indexOf(attesting.step));
+    const needs = (job: Data) => [job.needs ?? []].flat() as string[];
+    expect(needs(attesting.job)).toContain(building.id);
+    expect(needs(verifying.job)).toContain(attesting.id);
+    expect(needs(publishing.job)).toContain(verifying.id);
+    expect(new Set([building.id, attesting.id, verifying.id, publishing.id]).size).toBe(4);
+    for (const { step } of [building, verifying]) {
+      expect(String(step.run)).not.toMatch(/--trusted-root|--base|--node-base/);
     }
-    const { files, packages } = loaded(SIGNER);
+    // The attesting job installs nothing, and runs only GitHub's own actions; the publishing
+    // job installs and builds nothing either.
+    expect(running(attesting.job, /\b(?:npm|npx|yarn|pnpm)\b/)).toEqual([]);
+    expect(steps.flatMap((step) => step.uses === undefined ? []
+      : [String(step.uses).split("@")[0]])).toEqual(
+      ["actions/checkout", "actions/setup-node", "actions/download-artifact", "actions/attest",
+       "actions/upload-artifact"]);
+    expect(running(publishing.job, /\b(?:npm|npx|node)\b/)).toEqual([]);
+    const { files, packages } = loaded(CHECKER);
     expect(files).toContain("desktop/install/release.ts");
-    expect(files.filter((file) => file.startsWith("desktop/build/"))).toEqual([]);
-    expect(packages.filter((name) => /esbuild/.test(name))).toEqual([]);
+    expect(files.filter((file) => file.startsWith("desktop/build/")
+      || file === "desktop/install/verify.ts")).toEqual([]);
     expect(packages.every((name) => name.startsWith("node:"))).toBe(true);
-    // The builder does reach esbuild, through the desktop's build: the walk finds it.
+    // The builder does reach esbuild, through the desktop's build, and the verifier Sigstore's
+    // verifier: the walk finds both.
     const built = loaded(BUILDER);
     expect(built.files).toContain("desktop/build/runner.mjs");
     expect(built.packages).toContain("esbuild");
+    expect(loaded(VERIFIER).packages).toContain("@sigstore/verify");
   });
 
-  it("is made by jobs that run no dependency's scripts and keep no token in their checkouts",
-     () => {
-    const steps = Object.values(workflow(RELEASE).jobs as Record<string, Data>)
-      .flatMap((job) => job.steps as Data[]);
+  it("takes no version from whoever dispatches it: one above the last desktop-v release, " +
+     "held again before it is published", () => {
+    const data = workflow(RELEASE);
+    expect(data.on.workflow_dispatch ?? null).toBeNull();
+    const building = oneStep(data, BUILDER);
+    const steps = building.job.steps as Data[];
+    const found = steps.findIndex((step) => step.id === "version");
+    expect(String(steps[found]?.run)).toContain(`echo "version=${NEXT}" >> "$GITHUB_OUTPUT"`);
+    expect(found).toBeLessThan(steps.indexOf(building.step));
+    expect(building.step.env?.VERSION).toBe("${{ steps.version.outputs.version }}");
+    expect(building.job.outputs?.version).toBe("${{ steps.version.outputs.version }}");
+    for (const script of [CHECKER, VERIFIER, PUBLISHER]) {
+      expect(oneStep(data, script).step.env?.VERSION, script)
+        .toBe("${{ needs.build.outputs.version }}");
+    }
+    const publishing = oneStep(data, PUBLISHER).job.steps as Data[];
+    const held = publishing.findIndex((step) =>
+      String(step.run ?? "").includes(`[ "$VERSION" -ne "${NEXT}" ]`));
+    expect(held, "the version held one above the last").toBeGreaterThan(-1);
+    expect(held).toBeLessThan(publishing.findIndex((step) =>
+      String(step.run ?? "").includes(PUBLISHER)));
+  });
+
+  it("is made by jobs that run no dependency's scripts, keep no token in their checkouts, and " +
+     "keep every artifact in the runner's own temporary folder", () => {
+    const steps = jobs(workflow(RELEASE)).flatMap(([, job]) => job.steps as Data[]);
     const actions = steps.filter((step) => step.uses !== undefined);
     expect(actions.length).toBeGreaterThan(0);
     for (const step of actions) {
@@ -151,7 +191,7 @@ describe("the desktop's signed release", () => {
         .toMatch(/^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/);
     }
     const checkouts = actions.filter((step) => String(step.uses).startsWith("actions/checkout@"));
-    expect(checkouts).toHaveLength(2);
+    expect(checkouts).toHaveLength(3);
     for (const checkout of checkouts) {
       expect(checkout.with?.["persist-credentials"]).toBe(false);
     }
@@ -160,15 +200,21 @@ describe("the desktop's signed release", () => {
     for (const step of installs) {
       expect(String(step.run), "an install with no scripts").toMatch(/--ignore-scripts\b/);
     }
+    const artifacts = actions.filter((step) =>
+      /^actions\/(?:up|down)load-artifact@/.test(String(step.uses)));
+    expect(artifacts.length).toBeGreaterThan(0);
+    for (const step of artifacts) {
+      expect(String(step.with?.path)).toMatch(/^\$\{\{ runner\.temp \}\}\//);
+    }
   });
 
-  it("is signed and published by no other workflow", () => {
-    const others = workflowNames().filter((name) => name !== RELEASE)
-      .filter((name) => {
-        const text = readFileSync(join(WORKFLOWS, name), "utf8");
-        return text.includes("sign-release") || /desktop-v/.test(text)
-          || text.includes("TA_RELEASE_SIGNING_KEY");
-      });
-    expect(others).toEqual([]);
+  it("is attested and published by no other workflow, and no workflow names a release key",
+     () => {
+    const texts = workflowNames().map((name) =>
+      [name, readFileSync(join(WORKFLOWS, name), "utf8")] as const);
+    expect(texts.filter(([, text]) => text.includes(OLD_KEY)).map(([name]) => name))
+      .toEqual([]);
+    expect(texts.filter(([name, text]) => name !== RELEASE && (text.includes("check-release")
+      || text.includes(ATTEST) || /desktop-v/.test(text))).map(([name]) => name)).toEqual([]);
   });
 });
