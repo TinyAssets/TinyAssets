@@ -83,8 +83,8 @@ export class DeviceRunner {
 
   static async open(o: DeviceOptions): Promise<DeviceRunner> {
     let runner: DeviceRunner | null = null;
-    const forwarder = await Forwarder.open({ [DEVICE_HEADER]: o.key }, o.fetch,
-                                           (run) => runner!.#runs.has(run));
+    const forwarder = await Forwarder.open(o.layout.doorsPort, { [DEVICE_HEADER]: o.key },
+                                           o.fetch, (run) => runner!.#runs.has(run));
     runner = new DeviceRunner(o, forwarder);
     return runner;
   }

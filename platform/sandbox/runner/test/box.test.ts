@@ -19,7 +19,9 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { EGRESS_HOST, EGRESS_ORIGIN } from "../../../contract/src/egress";
-import { authority, Box, mountsOf, simulated, TRUST } from "./harness";
+import { TRUST_ENV } from "../core/send";
+import { SANDBOX } from "../sandbox";
+import { authority, Box, DOORS_PORT, mountsOf, simulated, TRUST } from "./harness";
 import { NODE, POOL_GIDS, POOL_UIDS } from "./layout";
 
 let box: Box | null = null;
@@ -54,12 +56,14 @@ describe("a test sandbox's network", () => {
     const [mine, theirs] = await Promise.all([doors("mine"), doors("theirs")]);
     const host = await listening(createNetServer());
     try {
-      await box.serve(443, mine);
-      await other.serve(443, theirs);
+      // A server not listening yet is refused: its connections could not be tracked.
+      await expect(box.serve(DOORS_PORT, createNetServer())).rejects.toThrow(/listens first/);
+      await box.serve(DOORS_PORT, mine);
+      await other.serve(DOORS_PORT, theirs);
       // A fetch in the box, by its trust bundle as the runner's is: 0 where `argv[1]`
       // answered, 5 where the certificate was refused, 4 where nothing answered.
       const fetched = (sandbox: Box, name: string) => sandbox.execAsync([
-        "/usr/bin/env", `NODE_EXTRA_CA_CERTS=${TRUST}`, NODE, "-e",
+        "/usr/bin/env", `${TRUST_ENV}=${TRUST}`, NODE, "-e",
         `fetch("${EGRESS_ORIGIN}/x").then(async (r) => process.exit(` +
         "await r.text() === process.argv[1] ? 0 : 3), (e) => process.exit(" +
         "/CERT|VERIFY|SIGNATURE/.test(String(e.cause?.code)) ? 5 : 4))", name]);
@@ -76,11 +80,13 @@ describe("a test sandbox's network", () => {
                        '.on("connect", () => process.exit(3))' +
                        '.on("error", (e) => console.log(e.code))']).stdout.trim())
         .toBe("ECONNREFUSED");
-      // A fresh network's own sysctl, as the sandbox's: a run user binds no port below it.
+      // A fresh network's own sysctl, as the sandbox's: a run user binds no port below it,
+      // the door forwarder's among them, which root binds.
       expect(box.exec(["cat", "/proc/sys/net/ipv4/ip_unprivileged_port_start"]).stdout.trim())
         .toBe("1024");
       const bind = `require("node:net").createServer().on("error", (e) => console.log(e.code))` +
-        '.listen(711, "127.0.0.1", () => { console.log("bound"); process.exit(0); })';
+        `.listen(${SANDBOX.doorsPort}, "127.0.0.1", () => { console.log("bound"); ` +
+        "process.exit(0); })";
       expect(box.exec(["setpriv", `--reuid=${POOL_UIDS[0]}`, `--regid=${POOL_GIDS[0]}`,
                        "--clear-groups", NODE, "-e", bind]).stdout.trim()).toBe("EACCES");
       expect(box.exec([NODE, "-e", bind]).stdout.trim()).toBe("bound");

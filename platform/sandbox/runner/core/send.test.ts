@@ -12,7 +12,7 @@ import { getCACertificates } from "node:tls";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { failureOf, sendWith } from "./send";
+import { failureOf, sendWith, TRUST_ENV } from "./send";
 
 let dir = "";
 
@@ -68,7 +68,7 @@ describe("the runner's send", () => {
     const ca = nodeCa();
     const bundle = join(dir, "ca-certificates.crt");
     writeFileSync(bundle, ca);
-    vi.stubEnv("NODE_EXTRA_CA_CERTS", bundle);
+    vi.stubEnv(TRUST_ENV, bundle);
     const stub = fetching(failed("UNABLE_TO_VERIFY_LEAF_SIGNATURE"), new Response("{}"));
     expect(trusted()).not.toContain(ca.trim());
     expect((await post()).status).toBe(200);
@@ -94,7 +94,7 @@ describe("the runner's send", () => {
      async (_, spoil) => {
     const bundle = join(dir, "ca-certificates.crt");
     spoil(bundle);
-    vi.stubEnv("NODE_EXTRA_CA_CERTS", bundle);
+    vi.stubEnv(TRUST_ENV, bundle);
     const before = trusted();
     const untrusted = () => failed("UNABLE_TO_VERIFY_LEAF_SIGNATURE");
     const stub = fetching(untrusted(), untrusted(), untrusted(), untrusted());

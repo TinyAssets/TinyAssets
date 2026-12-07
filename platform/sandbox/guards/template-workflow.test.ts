@@ -68,14 +68,16 @@ const answered = (argv) => {
   }
   if (command === "door-probe") {
     return [failed ? 3 : 0, JSON.stringify({ ok: !failed, ms: 120,
-      reason: failed ? "the post reached no door: UNABLE_TO_VERIFY_LEAF_SIGNATURE" : null })];
+      reason: failed ? "the post reached no door: UNABLE_TO_VERIFY_LEAF_SIGNATURE" : null,
+      forwarded: { ok: !failed, reason: null, ms: 40 } })];
   }
   if (command === "route-probe") {
     return [failed ? 3 : 0, JSON.stringify({ engine: rest[0], provider: rest[1], api: rest[2],
       model: rest[3], ok: !failed,
       reason: failed ? "no model request" : null,
       turns: [{ exit: 0, answered: true, resumed: false },
-              { exit: 0, answered: true, resumed: true }], compacted: null }) + "\\n"];
+              { exit: 0, answered: true, resumed: true }], compacted: null,
+      mcp: !failed }) + "\\n"];
   }
   return [2, ""];
 };
@@ -242,8 +244,10 @@ describe("the template's checks", () => {
     expect(routes.every((route) => route.model.length > 0)).toBe(true);
     expect(routes.filter((route) => route.provider === "openrouter").map((route) => route.api))
       .toEqual(["openai-completions", "anthropic-messages"]);
-    // The door's post recorded with its round trip.
-    expect(entry!["door"]).toEqual([{ ok: true, ms: 120 }]);
+    // Each route's MCP door listed; the door's post and its call through the forwarder
+    // recorded with their round trips.
+    expect(routes.every((route) => (route as { mcp?: unknown }).mcp === true)).toBe(true);
+    expect(entry!["door"]).toEqual([{ ok: true, ms: 120, forwarded_ms: 40 }]);
   });
 
   it.each([["the door's post", "door-probe"], ["a sign-in", "login-probe"],

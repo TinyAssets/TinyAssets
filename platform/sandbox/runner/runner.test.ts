@@ -34,10 +34,12 @@ import { sha256Hex } from "../../contract/src/digest";
 import { AGENTS_DIR } from "../../contract/src/paths";
 
 import { DECIDE_ENV } from "./core/decide";
+import { TRUST_ENV } from "./core/send";
+import { DOORS } from "./forward";
 import { asText, dispatcherArgv, dispatcherCommand, fill, invocation } from "./core/engine";
 import { dispatch } from "./core/hooks";
 import { HEARTBEAT_MS, lineEvent } from "./core/frames";
-import { fromSchema, outsideConnects, reply, routeVerdict, underPrefix } from "./route";
+import { fromSchema, mcpReply, outsideConnects, reply, routeVerdict, underPrefix } from "./route";
 import { SCRATCH_ENV } from "./scratch";
 import { CARRY_FILE, COMMAND, HOOK_COMMANDS, hookProgram, inboxCode, JOB_FILES, LOADER,
          PROTOCOL, RUNNERS, type StartDoc } from "./protocol";
@@ -50,6 +52,32 @@ import { SANDBOX, SYNC_HOME, SYSTEM } from "./sandbox";
 import { FORMATS, PROTOCOLS, sample, shapeProblems } from "./test/state-shape";
 
 const sources = bundledSources();
+/** An egress door's URL as the run's CLI calls it: through the sandbox's door forwarder. */
+const forwarded = (url: string) => `${DOORS}${url.slice(EGRESS_ORIGIN.length)}`;
+
+/** An engine's CLI's `tools/list` on its MCP door, from where its record hands it over. */
+function listed(engine: string) {
+  const file = "~/run/mcp.json";
+  const [url, headers] = {
+    "claude-code": [`{json:${file}#mcpServers.tinyassets.url}`,
+                    { "x-ta-run": `{json:${file}#mcpServers.tinyassets.headers.x-ta-run}` }],
+    codex: ["{argv:mcp_servers.tinyassets.url}", {}],
+    gemini: ["{json:{env:GEMINI_CLI_SYSTEM_SETTINGS_PATH}#mcpServers.tinyassets.httpUrl}", {}],
+    pi: ["{json:~/.pi/agent/mcp.json#mcpServers.tinyassets.url}", {}],
+  }[engine]! as [string, Record<string, string>];
+  return { url, headers: { "content-type": "application/json", ...headers },
+           body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) };
+}
+
+/** The sandbox's door forwarder killed, as a process of the box's dies, and its port let go. */
+async function forwarderKilled(): Promise<void> {
+  box.kill(Number(readFileSync(box.path("/var/lib/ta/forward.pid"), "utf8").split(" ")[0]));
+  const refused = () => box.exec([NODE, "-e",
+    `require("node:net").connect(${SANDBOX.doorsPort}, "127.0.0.1")` +
+    '.on("connect", () => process.exit(3)).on("error", (e) => console.log(e.code))'])
+    .stdout.trim() === "ECONNREFUSED";
+  await waitFor(refused);
+}
 /** Claude Code's user settings layer, the record's own file of every run, as written. */
 const CLAUDE_USER_LAYER = JSON.stringify(JSON.parse(
   served().get("claude-code")!.cli.files!["{home}/.claude/settings.json"]!));
@@ -249,12 +277,12 @@ describe.each(Object.keys(SHAPES))("a run of %s", (engine) => {
     expect(seen.gid).toBe(POOL_GIDS[POOL_UIDS.indexOf(seen.uid)]);
     expect(seen.groups).toContain(TA_GID);
     expect(seen.env["HOME"]).toBe(`/var/lib/ta-homes/${start.run}`);
-    // The runner's own environment is the command's (a PATH alone) and the loader's trust
-    // bundle, which every engine's CLI is handed: LANG is not in it. An engine with a
+    // The runner's own environment is the command's (a PATH alone): LANG is not in it, nor
+    // the loader's trust bundle, the CLI's calls going to the door forwarder. An engine with a
     // pre-tool hook carries its run's decide door besides.
     const hooked = !("unsupported" in sources.get(engine)!.cli!.decide);
     expect(Object.keys(seen.env).sort()).toEqual(
-      [...new Set([...Object.keys(start.config.env), "PATH", "NODE_EXTRA_CA_CERTS", "TMPDIR",
+      [...new Set([...Object.keys(start.config.env), "PATH", "TMPDIR",
                    ...Object.keys(SCRATCH_ENV), ...(hooked ? [DECIDE_ENV] : [])])].sort());
     // Its working files and its tools' caches go to its agent's scratch, kept between runs.
     expect(seen.env["TA_SCRATCH"]).toBe(`/scratch/${start.agent}`);
@@ -286,9 +314,10 @@ describe("the invocation", () => {
     expect(seen.argv).toContain("--model=-weird-model");
     expect(seen.argv).not.toContain("-weird-model");
     expect(seen.argv.join(" ")).toContain("--permission-mode auto --permission-prompts none");
-    // The MCP config holds the bare door and the run's secret as its header, no bearer.
+    // The MCP config holds the bare door, through the forwarder, and the run's secret as its
+    // header, no bearer.
     const mcp = JSON.parse(seen.dumps["~/run/mcp.json"]!);
-    expect(mcp.mcpServers.tinyassets.url).toBe(start.urls.mcp_bare);
+    expect(mcp.mcpServers.tinyassets.url).toBe(forwarded(start.urls.mcp_bare));
     expect(mcp.mcpServers.tinyassets.headers).toEqual({ "x-ta-run": "e".repeat(64) });
   });
 
@@ -347,7 +376,7 @@ describe("the invocation", () => {
     expect(seen.env["GEMINI_CLI_SYSTEM_SETTINGS_PATH"]).toBe(path);
     const settings = JSON.parse(seen.dumps[path]!);
     expect(settings.security).toEqual({ folderTrust: { enabled: false } });
-    expect(settings.mcpServers.tinyassets.httpUrl).toBe(start.urls.mcp);
+    expect(settings.mcpServers.tinyassets.httpUrl).toBe(forwarded(start.urls.mcp));
     // Gemini CLI loads system settings only when the file and every ancestor up to `/` are
     // root's (its "Parent directory is not owned by root" check), as the CLI saw them.
     const chain = seen.owners[path]!;
@@ -360,7 +389,7 @@ describe("the invocation", () => {
     box.cli("codex", { lines: SHAPES["codex"]!.lines });
     const { start } = await run("codex");
     const argv = box.ran("codex").at(-1)!.argv;
-    expect(argv).toContain(`mcp_servers.tinyassets.url="${start.urls.mcp}"`);
+    expect(argv).toContain(`mcp_servers.tinyassets.url="${forwarded(start.urls.mcp)}"`);
     expect(argv).toContain("check_for_update_on_startup=false");
   });
 });
@@ -750,7 +779,7 @@ describe("the CLI's own pre-tool hook (R5 P-hooks)", () => {
     const seen = box.ran("claude-code").at(-1)!;
     expect(seen.env["TA_DECIDE"]).toBe(credentialOf(start));
     const managed = JSON.parse(seen.dumps[MANAGED]!);
-    const url = `${EGRESS_ORIGIN}/decide`;
+    const url = `${DOORS}/decide`;
     expect(managed).toEqual({
       disableAllHooks: false, cleanupPeriodDays: 100000000, allowManagedHooksOnly: true, strictPluginOnlyCustomization: ["hooks"],
       disableSkillShellExecution: true, disableBundledSkills: true,
@@ -790,6 +819,28 @@ describe("the CLI's own pre-tool hook (R5 P-hooks)", () => {
     const matchers = box.ran("claude-code").map((seen) =>
       JSON.parse(seen.dumps[MANAGED]!).hooks.PreToolUse[0].matcher);
     expect(matchers).toEqual(["^(?:Bash|PowerShell)$", "^(?:Bash|PowerShell)$"]);
+  });
+
+  it("asks its start check through the forwarder, as the CLI's hook will, one started again " +
+     "where it was gone since the run's start: the check and the CLI both reach the doors",
+     async () => {
+    // Gemini's check is its helper's, under `env -i`: no trust bundle, so the egress host
+    // itself would refuse it; only the forwarder answers.
+    answering(["run_shell_command"]);
+    box.cli("gemini", { lines: SHAPES["gemini"]!.lines, requests: [listed("gemini")] });
+    // The forwarder gone as the owner's files sync in, after the job's start began: a
+    // `renewed` beside the launch stopped it and saw no run to start it again for.
+    let stopped: Promise<void> | null = null;
+    doors.onRead = () => {
+      stopped ??= forwarderKilled();
+    };
+    const { start, end } = await run("gemini");
+    await stopped;
+    expect(end).toEqual({ exit_code: 0 });
+    // The runner's own ask of the rules, then its start check's, through the forwarder.
+    expect(checks()).toHaveLength(2);
+    const door = new URL(start.urls.mcp).pathname;
+    expect(doors.posts.filter((post) => post.path === door)).toHaveLength(1);
   });
 
   it("fails the run loudly when its start check cannot reach the owner's rules", async () => {
@@ -910,7 +961,7 @@ describe("the CLI's own pre-tool hook (R5 P-hooks)", () => {
     const pi = box.ran("pi").at(-1)!;
     expect(pi.argv.join(" ")).toContain(`--no-extensions -e builtin:mcp -e ${piFile}`);
     expect(pi.dumps[piFile]).toContain('new RegExp("^(?:bash)$")');
-    expect(pi.dumps[piFile]).toContain(`${EGRESS_ORIGIN}/decide`);
+    expect(pi.dumps[piFile]).toContain(`${DOORS}/decide`);
     answering(["run_shell_command"]);
     doors.posts.length = 0;
     const geminiStart = startDoc("gemini", { config: config("gemini") });
@@ -921,10 +972,11 @@ describe("the CLI's own pre-tool hook (R5 P-hooks)", () => {
     await doors.ended_(25_000, geminiStart.run);
     const gemini = JSON.parse(box.ran("gemini").at(-1)!.dumps[settings]!);
     expect([gemini.hooks.BeforeTool[0].matcher, gemini.mcpServers.tinyassets.httpUrl,
-            gemini.advanced]).toEqual(["^(?:run_shell_command)$", geminiStart.urls.mcp,
+            gemini.advanced]).toEqual(["^(?:run_shell_command)$",
+                                       forwarded(geminiStart.urls.mcp),
                                        { ignoreLocalEnv: true }]);
     expect(gemini.hooks.BeforeTool[0].hooks[0].command).toMatch(
-      /^\/usr\/bin\/env -i NODE_EXTRA_CA_CERTS="\$NODE_EXTRA_CA_CERTS" TA_DECIDE="\$TA_DECIDE" /);
+      /^\/usr\/bin\/env -i TA_DECIDE="\$TA_DECIDE" /);
     // Its start check, through bash -c as Gemini runs it, reached the door by the credential.
     expect(checks().map((post) => post.headers["x-ta-decide"]))
       .toEqual([credentialOf(geminiStart), credentialOf(geminiStart)]);
@@ -1686,7 +1738,12 @@ describe("the route probe", () => {
                       marker: "ta_fake_signin_1", resolvers: ["1.1.1.1"] };
     const ok = { method: "POST", url: "/r/run/sec/c/conn/v1/responses",
                  headers: { authorization: "Bearer ta_ph_conn_1" }, body: "{}" };
-    expect(routeVerdict([{ ...ok, url: "/r/run/sec/mcp" }, ok], [], expect_)).toBeNull();
+    const listed = { method: "POST", url: "/r/run/sec/mcp", headers: {},
+                     body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }) };
+    expect(routeVerdict([listed, ok], [], expect_)).toBeNull();
+    // Its MCP door reached, but never asked for its tools; or not reached at all.
+    expect(routeVerdict([{ ...listed, body: "{}" }, ok], [], expect_)).toMatch(/MCP door/);
+    expect(routeVerdict([ok], [], expect_)).toMatch(/MCP door/);
     expect(routeVerdict([ok, { ...ok, body: "ta_fake_signin_1" }], [], expect_))
       .toMatch(/fake sign-in/);
     expect(routeVerdict([ok], ["104.18.33.45:443"], expect_)).toMatch(/outside/);
@@ -1738,12 +1795,24 @@ describe("the route probe", () => {
       .toEqual({ n: 0, a: [] });
     expect(reply("openai-responses", ask("/x/v1/elsewhere")).status).toBe(404);
     expect(() => reply("no-such-api", ask("/x"))).toThrow(/no reply/);
+    // The MCP door answers as a streamable HTTP server: the version the client asked, its one
+    // tool, a notification taken, and no standing stream or session.
+    const rpc = (method: string, more: object = { id: 1 }) =>
+      ask("/r/run/sec/mcp", { jsonrpc: "2.0", method, ...more });
+    expect(JSON.parse(mcpReply(rpc("initialize", { id: 1, params: {
+      protocolVersion: "2025-03-26" } })).body).result.protocolVersion).toBe("2025-03-26");
+    expect(JSON.parse(mcpReply(rpc("tools/list")).body).result.tools).toHaveLength(1);
+    expect(mcpReply(rpc("notifications/initialized", {}))).toMatchObject({ status: 202,
+                                                                           body: "" });
+    expect(mcpReply({ ...rpc("x"), method: "GET" }).status).toBe(405);
+    expect(mcpReply({ ...rpc("x"), method: "DELETE" }).status).toBe(405);
     // Every request is judged, not the first alone.
-    const expect_ = { prefix: "/r/run/sec/c/conn/v1", mcp: [], placeholder: "ta_ph_conn_1",
-                      secret: "sec", secretInHeader: false, marker: "m", resolvers: [] };
+    const expect_ = { prefix: "/r/run/sec/c/conn/v1", mcp: ["/r/run/sec/mcp"],
+                      placeholder: "ta_ph_conn_1", secret: "sec", secretInHeader: false,
+                      marker: "ta_fake_signin_1", resolvers: [] };
     const ok = { method: "POST", url: "/r/run/sec/c/conn/v1/responses",
                  headers: { authorization: "Bearer ta_ph_conn_1" }, body: "{}" };
-    expect(routeVerdict([ok, ok], [], expect_)).toBeNull();
+    expect(routeVerdict([rpc("tools/list"), ok, ok], [], expect_)).toBeNull();
     expect(routeVerdict([ok, { ...ok, url: "/v1/responses" }], [], expect_)).toMatch(/not under/);
   });
 
@@ -1760,12 +1829,13 @@ describe("the route probe", () => {
    */
   function honest(): void {
     box.cli("claude-code", { lines: said("claude-code"),
-                             history: "~/.claude/projects/p/cs-1.jsonl", requests: [{
+                             history: "~/.claude/projects/p/cs-1.jsonl", requests: [
+      listed("claude-code"), {
       url: "{env:ANTHROPIC_BASE_URL}/v1/messages", body: "{history}",
       headers: { "x-api-key": "{env:ANTHROPIC_API_KEY}",
                  "x-ta-run": "{after:ANTHROPIC_CUSTOM_HEADERS}" } }] });
     box.cli("codex", { lines: said("codex"), history: CODEX_HISTORY,
-                       requests: [{
+                       requests: [listed("codex"), {
       url: "{argv:model_providers.tinyassets.base_url}/responses", body: "{history}",
       headers: { authorization: "Bearer {env:CODEX_API_KEY}" } }, {
       // Told to compact (its record's `compaction.argv`), it sends its compact prompt first.
@@ -1774,11 +1844,11 @@ describe("the route probe", () => {
       headers: { authorization: "Bearer {env:CODEX_API_KEY}" },
       body: JSON.stringify({ input: CODEX_COMPACT.marker }) }] });
     box.cli("gemini", { lines: said("gemini"), history: "~/.gemini/tmp/p/chats/history.txt",
-                        requests: [{
+                        requests: [listed("gemini"), {
       url: "{env:GOOGLE_GEMINI_BASE_URL}v1beta/models/m:generateContent", body: "{history}",
       headers: { "x-goog-api-key": "{env:GEMINI_API_KEY}" } }] });
     box.cli("pi", { lines: said("pi"), history: "~/.pi/agent/sessions/p/t_p-1.jsonl",
-                    requests: [{
+                    requests: [listed("pi"), {
       url: "{json:~/.pi/agent/models.json#providers.*.baseUrl}/chat/completions",
       body: "{history}", headers: { authorization: "Bearer {placeholder}" } }] });
   }
@@ -1835,7 +1905,7 @@ describe("the route probe", () => {
   it("fails a CLI whose resume silently starts afresh: the first turn's word never comes back",
      { tags: ["large"] }, () => {
     honest();
-    box.cli("gemini", { lines: said("gemini"), requests: [{
+    box.cli("gemini", { lines: said("gemini"), requests: [listed("gemini"), {
       url: "{env:GOOGLE_GEMINI_BASE_URL}v1beta/models/m:generateContent",
       headers: { "x-goog-api-key": "{env:GEMINI_API_KEY}" } }] });
     const { code, lines } = probe();
@@ -1846,12 +1916,12 @@ describe("the route probe", () => {
 
   it("fails a CLI that does not complete its turn, or does not compact when told", { tags: ["large"] }, () => {
     honest();
-    box.cli("claude-code", { lines: [], requests: [{
+    box.cli("claude-code", { lines: [], requests: [listed("claude-code"), {
       url: "{env:ANTHROPIC_BASE_URL}/v1/messages",
       headers: { "x-api-key": "{env:ANTHROPIC_API_KEY}",
                  "x-ta-run": "{after:ANTHROPIC_CUSTOM_HEADERS}" } }] });
     box.cli("codex", { lines: said("codex"), history: CODEX_HISTORY,
-                       requests: [{
+                       requests: [listed("codex"), {
       url: "{argv:model_providers.tinyassets.base_url}/responses", body: "{history}",
       headers: { authorization: "Bearer {env:CODEX_API_KEY}" } }] });
     // A CLI that refuses its arguments before any request (pi on `--model=<id>`): the verdict
@@ -1936,7 +2006,7 @@ describe("each run's own user", () => {
     expect(new Set(seen.map((each) => each.env["HOME"])).size).toBe(2);
     const urls = seen.map((each) => JSON.parse(each.dumps["~/run/mcp.json"]!).mcpServers
       .tinyassets.url);
-    expect(urls.sort()).toEqual([a.urls.mcp_bare, b.urls.mcp_bare].sort());
+    expect(urls.sort()).toEqual([a.urls.mcp_bare, b.urls.mcp_bare].map(forwarded).sort());
   });
 });
 
@@ -2907,6 +2977,63 @@ describe("the egress proxy's CA across a resume", () => {
     await waitFor(() => doors.frames().some((event) => event["type"] === "ta.renewed"));
     box.write(release, "");
     expect((await doors.ended_(25_000, start.run)).body["end"]).toEqual({ exit_code: 0 });
+  });
+
+  it("is held by no CLI: a long-lived CLI's MCP calls before and after a resume onto another " +
+     "node's CA both reach the doors through the forwarder, the CLI never started again",
+     async () => {
+    behindProxy();
+    const release = "/release-forwarded";
+    const file = "~/run/mcp.json";
+    // Its MCP door as its record's file names it, called as the CLI calls it.
+    const mcp = listed("claude-code");
+    box.cli("claude-code", { lines: [{ type: "system", subtype: "init", session_id: "cs-f" }],
+                             requests: [mcp], after: [mcp], holdUntil: release, dumps: [file] });
+    const start = startDoc("claude-code", { config: config("claude-code") });
+    box.start(start);
+    expect(box.runner("launch", start.run).code).toBe(0);
+    const door = new URL(start.urls.mcp_bare).pathname;
+    const reached = () => doors.posts.filter((post) => post.path === door);
+    await waitFor(() => reached().length === 1);
+    await resumed();
+    await waitFor(() => doors.frames().some((event) => event["type"] === "ta.renewed"));
+    box.write(release, "");
+    expect((await doors.ended_(25_000, start.run)).body["end"]).toEqual({ exit_code: 0 });
+    // Both reached the doors, the second under the next node's CA, by the run's own secret.
+    expect(reached().map((post) => post.headers["x-ta-run"])).toEqual(["e".repeat(64),
+                                                                      "e".repeat(64)]);
+    // One CLI process all along: never resumed, never started again.
+    const ran = box.ran("claude-code");
+    expect(ran).toHaveLength(1);
+    expect(doors.frames().map((event) => event["type"])).not.toContain("ta.resumed");
+    // Its door the forwarder's; nothing of the CLI's names the egress host or holds a CA.
+    expect(JSON.parse(ran[0]!.dumps[file]!).mcpServers.tinyassets.url).toBe(`${DOORS}${door}`);
+    expect(JSON.stringify([ran[0]!.env, ran[0]!.dumps])).not.toContain(EGRESS_ORIGIN);
+    expect(ran[0]!.env).not.toHaveProperty(TRUST_ENV);
+  });
+
+  it("keeps a resumed CLI's doors up: a forwarder gone since the renewal is started again " +
+     "before the resume, whose MCP call reaches the doors", async () => {
+    behindProxy();
+    const release = "/release-forwarder-gone";
+    // A CLI that fails across the renewal, as one whose model call the pause cut.
+    box.cli("claude-code", { lines: [{ type: "system", subtype: "init", session_id: "cs-g" }],
+                             holdUntil: release, exit: 1 });
+    const start = startDoc("claude-code", { config: config("claude-code") });
+    box.start(start);
+    expect(box.runner("launch", start.run).code).toBe(0);
+    await waitFor(() => box.ran("claude-code").length === 1);
+    await resumed();
+    // Its resume calls its MCP door; the forwarder `renewed` started is gone before then.
+    box.cli("claude-code", { lines: SHAPES["claude-code"]!.lines,
+                             requests: [listed("claude-code")] });
+    await forwarderKilled();
+    box.write(release, "");
+    expect((await doors.ended_(25_000, start.run)).body["end"]).toEqual({ exit_code: 0 });
+    expect(doors.frames().map((event) => event["type"])).toContain("ta.resumed");
+    expect(box.ran("claude-code").at(-1)!.argv.slice(-2)).toEqual(["--resume", "cs-g"]);
+    const door = new URL(start.urls.mcp_bare).pathname;
+    expect(doors.posts.filter((post) => post.path === door)).toHaveLength(1);
   });
 
   it("is trusted by a sync agent held across it: its calls go on, and its run ends",

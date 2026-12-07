@@ -169,6 +169,13 @@ export const RUNNER_HEADER = "x-ta-runner";
 export const DECIDE_HEADER = "x-ta-decide";
 /** The sync agent's lease token on its sync doors (the lease's `sync` kind). */
 export const SYNC_HEADER = "x-ta-sync";
+/**
+ * Every place's credential header: a device's key, the sandbox's egress token and its network
+ * generation, and the runner's and the sync agent's secrets. Only a place's own shell puts one
+ * on a call, never a run's CLI, so a place's forwarder strips each a CLI sets (`forwarder.ts`).
+ */
+export const PLACE_CREDENTIALS: readonly string[] = Object.freeze([
+  DEVICE_HEADER, SANDBOX_HEADER, GENERATION_HEADER, RUNNER_HEADER, SYNC_HEADER]);
 /** The gateway's own header on its answer, a blob resealed at the next version, for the object. */
 export const RESEALED_HEADER = "x-ta-resealed";
 
