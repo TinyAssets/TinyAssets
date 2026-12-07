@@ -15,7 +15,7 @@ main drift or an entry ahead, unless the diff selected that test:
 - a vitest id (`platform/<ws>/<file> > <suite> > <name>`) when the diff touches
   `platform/`. Workspaces import one another, so a workspace is not a boundary.
 
-It fails closed. All of these count, as every removal did before:
+Once it has a removal it fails closed. All of these count, as every removal did before:
 - any error reading GitHub;
 - no failed Tests run of this PR's queue entry between its enqueue and this removal;
 - an unreadable log, selection or diff;
@@ -31,7 +31,10 @@ Everything is keyed by the head SHA, never by a timestamp:
   dequeued head SHA in one ledger comment on the PR (idempotent per removal).
   A removal is this head's only when the branch was at it as the removal
   happened (the latest push at or before it, from the head repository's
-  activity); with no push of the head on record, every removal is.
+  activity); with no push of the head on record, every removal is. The
+  timeline can lag the dequeue, so with no new `failed_checks` removal of the
+  head listed it reads once more; still none, and it counts nothing and warns,
+  since the removal is the only record of the failure.
   It records it as counted FIRST, and only then reads the evidence; it moves
   the removal to "not counted" only on a complete reading that says so.
 - On the second COUNTED removal of the same SHA it posts the failure record
@@ -412,17 +415,22 @@ def handoff(repo: str, number: int, head: str, settle_seconds: float = 20.0) -> 
     ledger = parse_ledger(ledger_comment["body"]) if ledger_comment else {}
     entry = ledger.setdefault(head, {"attempt": set(), "not-counted": set()})
     recorded = entry["attempt"] | entry["not-counted"]
-    if latest is None or latest["createdAt"] in recorded:
-        # This dequeue's removal may not be readable yet: none of this head's is listed (its
-        # first), or the latest listed is one already recorded. Or the event was re-delivered.
-        # Look once more.
+
+    def new_failure(removal: dict | None) -> bool:
+        return (removal is not None and removal.get("reason") == "failed_checks"
+                and removal["createdAt"] not in recorded)
+
+    if not new_failure(latest):
+        # This dequeue's removal may not be listed yet: the latest listed is none of this
+        # head's, an earlier one for another reason, or one already recorded. Or this dequeue
+        # was for another reason, or a re-delivered event. Look once more.
         time.sleep(settle_seconds)
         latest = latest_removal(fetch_pr(repo, number)["timelineItems"]["nodes"], pushes, head)
-    if (latest is None or latest.get("reason") != "failed_checks"
-            or latest["createdAt"] in recorded):
+    if not new_failure(latest):
         on_record = "" if pushed(pushes, head) else " (no push of it on record)"
-        print(f"PR #{number}: no new failed_checks removal of {head[:12]}{on_record}; "
-              "not an attempt.")
+        print(f"::warning::PR #{number}: no new failed_checks removal of {head[:12]}"
+              f"{on_record} after a second read. Not an attempt; if this dequeue was for "
+              "failed checks, its removal was not found and the failure went uncounted.")
         return 0
     removal_at = latest["createdAt"]
     # Counted first: if anything below fails or the job dies, the removal stays counted.

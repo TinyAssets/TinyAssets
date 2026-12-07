@@ -320,30 +320,47 @@ def test_a_new_heads_first_removal_not_listed_yet_is_read_again(monkeypatch) -> 
     assert branch.handoff() == {h1: ["2026-11-04T10:00:00Z"]}
     branch.push(h2, "2026-11-04T11:00:00Z")
     branch.removals.append("2026-11-04T12:00:00Z")
-    reads = []
-
-    def lagging(repo, number):
-        pr = branch.fetch(repo, number)
-        if not reads:
-            pr["timelineItems"]["nodes"] = pr["timelineItems"]["nodes"][:-1]
-        reads.append(pr)
-        return pr
-
-    monkeypatch.setattr(qa, "fetch_pr", lagging)
+    listed = branch.fetch("o/r", 7)["timelineItems"]["nodes"]
+    reads = _reads(monkeypatch, branch, listed[:-1], listed)
     assert branch.handoff() == {h1: ["2026-11-04T10:00:00Z"], h2: ["2026-11-04T12:00:00Z"]}
     assert len(reads) == 2
 
 
-def test_a_listed_removal_for_another_reason_is_answered_at_once(monkeypatch) -> None:
+def _reads(monkeypatch, branch: _Branch, *timelines: list[dict]) -> list[int]:
+    """Serve `branch` with each read's timeline in turn; the reads made, by number."""
+    reads: list[int] = []
+
+    def fetch(repo, number):
+        reads.append(len(reads))
+        return {**branch.fetch(repo, number),
+                "timelineItems": {"nodes": timelines[min(len(reads), len(timelines)) - 1]}}
+
+    monkeypatch.setattr(qa, "fetch_pr", fetch)
+    return reads
+
+
+def test_a_listed_removal_for_another_reason_is_read_again(monkeypatch) -> None:
+    # #5929's review: removed by hand at 10:00, queued again unchanged, removed for failed
+    # checks at 11:00; a lagging first read lists only the 10:00 removal.
     head = "1" * 40
     branch = _Branch(monkeypatch, head)
     branch.push(head, "2026-11-04T09:00:00Z")
-    reads = []
-    monkeypatch.setattr(qa, "fetch_pr", lambda repo, number: reads.append(1) or {
-        **branch.fetch(repo, number), "timelineItems": {"nodes": [
-            {"createdAt": "2026-11-04T10:00:00Z", "reason": "merge_conflict"}]}})
+    manual = {"createdAt": "2026-11-04T10:00:00Z", "reason": "manually_removed"}
+    failed = {"createdAt": "2026-11-04T11:00:00Z", "reason": "failed_checks"}
+    reads = _reads(monkeypatch, branch, [manual], [manual, failed])
+    assert branch.handoff() == {head: ["2026-11-04T11:00:00Z"]}
+    assert len(reads) == 2
+
+
+def test_a_dequeue_for_another_reason_counts_nothing_and_warns(monkeypatch, capsys) -> None:
+    head = "1" * 40
+    branch = _Branch(monkeypatch, head)
+    branch.push(head, "2026-11-04T09:00:00Z")
+    conflict = [{"createdAt": "2026-11-04T10:00:00Z", "reason": "merge_conflict"}]
+    reads = _reads(monkeypatch, branch, conflict, conflict)
     assert branch.handoff() == {}
-    assert len(reads) == 1
+    assert len(reads) == 2
+    assert "::warning::" in capsys.readouterr().out
 
 
 def test_a_ledger_written_before_this_change_still_reads() -> None:
