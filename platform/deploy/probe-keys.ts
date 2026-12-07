@@ -81,8 +81,13 @@ export async function revokeProbeKey(platform: Platform, owner: string, keyId: s
   return { revokedAt: Number(result["revoked_at_ms"]) };
 }
 
-/** `owner`'s run `runId`, which waits for the key it offered, moved onto it now. */
+/**
+ * `owner`'s run `runId`, which waits for the key it offered, moved onto it now: where the move
+ * left it, its state and its place (`probeRunMove`).
+ */
 export async function moveProbeRun(platform: Platform, owner: string, runId: string):
-    Promise<void> {
-  await asked(platform, "canary.move", owner, { run_id: runId });
+    Promise<{ state: string; place: string | null }> {
+  const result = await asked(platform, "canary.move", owner, { run_id: runId });
+  return { state: String(result["state"]),
+           place: typeof result["place"] === "string" ? result["place"] : null };
 }

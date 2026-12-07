@@ -4,18 +4,26 @@
  * unedited file, takes back the proposal starter 15 made of it, offers beside an edited one, and
  * proposes a scope truly added; and a door that reads an agent after a deploy waits for the
  * due pass rather than read the old file. Each owner here is set back to the stored state the
- * deploy met: the starter's old file at `agent.json`, reconciled one version back.
+ * deploy met: the starter's old file at `agent.json`, reconciled one version back. A copy the
+ * owner changes as the pass takes it back is told as it then stands (`canary-move-limits.md`).
  * Goes with the table (`untangle-2026-11/old-names.md`).
  */
+import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 
 import { sqlIn } from "../../ci/workerd";
 import { contentIdOf } from "../../contract/src/content";
+import { OWNER } from "../src/authority";
+import type { Files } from "../src/files";
+import type { Write } from "../src/gate";
+import type { OwnerDO } from "../src/owner-do";
 import { PLACE_WAITING } from "../src/runs";
-import { carried, NEWER } from "../src/starter-package";
-import { text } from "./support";
+import { Starter } from "../src/starter";
+import { carried, NEWER, starterPackage } from "../src/starter-package";
+import { atClock, storesOn, text } from "./support";
 import {
-  AGENTS, agentJson, notices, pass, readText, receipts, type Rig, SEED, settledOwner, versionOf,
+  AGENTS, agentJson, file, notices, pass, readText, receipts, type Rig, SEED, settledOwner,
+  versionOf,
 } from "./starter-support";
 
 const JSON_PATH = `${AGENTS}/agent.json`;
@@ -130,5 +138,99 @@ describe("an agent.json from before the rename", () => {
     expect(run).toMatchObject({ agent: "main", state: "waiting", code: PLACE_WAITING });
     expect(await readText(r, JSON_PATH)).toBe(NEW);
     expect(await versionOf(r)).toBe(SEED);
+  });
+});
+
+describe("a proposal's copy the owner changes as the pass takes it back", () => {
+  const HELPER = "/workspace/agents/helper/agent.json";
+  const COPY = `${JSON_PATH}${NEWER}`;
+
+  /**
+   * `r`'s owner as the deploy met it (`deployMet`), with a second agent's `agent.json` left
+   * proposed by starter 15 the same way: its copy beside it holds the new text.
+   */
+  async function twoMet(r: Rig): Promise<void> {
+    await r.stub.fileMkdir(r.session(null), { path: "/workspace/agents/helper",
+                                              expected_etag: null });
+    await put(r, HELPER, OLD);
+    await put(r, `${HELPER}${NEWER}`, NEW);
+    await deployMet(r, { copy: NEW });
+    await sqlIn(r.stub, "INSERT INTO starter_receipts (path, version, class, state, installed, " +
+      "offered) VALUES (?, ?, 'managed', 'proposed', ?, ?)", HELPER, SEED - 1,
+                contentIdOf(text(OLD)), contentIdOf(text(NEW)));
+  }
+
+  /**
+   * One pass of the carried package and the helper's `agent.json` over `r`'s object, the owner
+   * changing main's copy (`change`) once the pass has read it, before the pass removes it.
+   */
+  async function passChanging(r: Rig, change: (files: Files, write: Write) => Promise<void>) {
+    const pkg = starterPackage({ ...carried(), files: [...carried().files, file(HELPER, NEW)] });
+    const now = Date.now() / 1000;
+    await atClock(now, () => runInDurableObject(r.stub, async (_instance: OwnerDO, state) => {
+      const { gate, files, notices: told } = storesOn(state);
+      let read = false;
+      let owed: typeof change | null = change;
+      const watched = new Proxy(files, { get: (target, key) => {
+        if (key === "open") {
+          return (path: string) => {
+            read ||= path === COPY;
+            return target.open(path);
+          };
+        }
+        const value: unknown = Reflect.get(target, key, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      } });
+      const write: Write = async (unit) => {
+        const done = await gate.write(unit);
+        if (read && owed !== null) {
+          const once = owed;
+          owed = null;
+          await once(files, gate.write);
+        }
+        return done;
+      };
+      await new Starter({ storage: gate.storage, files: watched, write, admitted: () => true,
+                          ready: () => true,
+                          notice: (type, detail) => told.add(type, detail, now) }, pkg).run(now);
+    }));
+  }
+
+  const etagOf = (files: Files, write: Write) => write(() => files.stat(COPY)!.etag);
+
+  it("names a copy rewritten after the pass read it kept, and says the other one is gone",
+     async () => {
+    const r = await settledOwner();
+    await twoMet(r);
+    const mine = agentJson(["read_files"]);
+    await passChanging(r, async (files, write) => {
+      await files.write(COPY, text(mine), { expected: await etagOf(files, write),
+                                            writer: OWNER });
+    });
+    expect([await readText(r, JSON_PATH), await readText(r, HELPER)]).toEqual([NEW, NEW]);
+    expect([await readText(r, COPY), await readText(r, `${HELPER}${NEWER}`)])
+      .toEqual([mine, null]);
+    expect(await notices(r, "starter_applied")).toEqual([`A TinyAssets update (version ${
+      SEED}) installed what it had proposed for ${JSON_PATH} (your changed copy is kept beside ` +
+      `it as ${NEWER}), ${HELPER}: it no longer widens what your agent may do (its scopes were ` +
+      `renamed), so the ${NEWER} copy beside ${HELPER} is gone. Your earlier files are in ` +
+      "their history (file_restore)."]);
+  });
+
+  it("never names a copy deleted after the pass read it kept: it is gone, and not named",
+     async () => {
+    const r = await settledOwner();
+    await twoMet(r);
+    await passChanging(r, async (files, write) => {
+      const expected = await etagOf(files, write);
+      await write(() => files.remove(COPY, { expected, recursive: false, writer: OWNER }));
+    });
+    expect([await readText(r, JSON_PATH), await readText(r, HELPER)]).toEqual([NEW, NEW]);
+    expect([await readText(r, COPY), await readText(r, `${HELPER}${NEWER}`)])
+      .toEqual([null, null]);
+    expect(await notices(r, "starter_applied")).toEqual([`A TinyAssets update (version ${
+      SEED}) installed what it had proposed for ${HELPER}: it no longer widens what your agent ` +
+      `may do (its scopes were renamed), so the ${NEWER} copy is gone. Your earlier file is in ` +
+      "its history (file_restore)."]);
   });
 });

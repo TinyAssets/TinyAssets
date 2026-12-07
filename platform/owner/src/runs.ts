@@ -186,6 +186,18 @@ export const DEVICE_BUSY = "device_busy";
 export const DEVICE_LOST = "device_lost";
 export const AWAY_BOUND = "away_bound";
 /**
+ * Why a sandbox's run settled `unknown` (`lost`), as its error: which of `Runs.lost`'s rules
+ * found it. Fixed text, naming no id and no secret, read by its owner and by the canary.
+ */
+export const LOST_WHY = Object.freeze({
+  cancelled: "it was cancelled, and its runner never ended it",
+  silent: `no report of its runner's was ever taken, in the ${LEASE_TTL_S} s after its ` +
+    "admission",
+  stopped: `its runner's reports stopped: none was taken for ${LEASE_TTL_S} s`,
+  lease: "its sandbox's lease lapsed: no report from its sandbox was taken within the lease's " +
+    "life",
+});
+/**
  * The notice of a run whose agent's file names an engine or a model no source the owner's
  * policy makes acceptable can run now: it runs on the strongest acceptable one.
  */
@@ -2612,7 +2624,8 @@ export class Runs {
    * its device's report without it, a revoke, a Stop, or the owner's own bound on away
    * (`places.away_s`, off by default), past which it is settled `unknown` (`away_bound`). It
    * reads the runs' own rows, never their grants, so a run whose grant is gone is still found.
-   * The lost sandbox runs' ids, to stop in the sandbox.
+   * Each lost one's error says which rule found it (`LOST_WHY`). The lost sandbox runs' ids, to
+   * stop in the sandbox.
    */
   lost(now: number): string[] {
     const leases = new Set(this.#host.leases(now)
@@ -2624,6 +2637,7 @@ export class Runs {
     const lost = beating.filter((row) => !atDevice(row.place)
       && (!leases.has(`${row.lease_id}/${row.epoch}`) || row.beat_at + LEASE_TTL_S <= now));
     for (const row of lost) {
+      this.#sql.exec("UPDATE runs SET error = ? WHERE id = ?", this.#lostWhy(row, now), row.run);
       this.settle(row.run, "unknown", "lost", null, now);
     }
     // A device's run the owner stopped, whose runner never ended it: settled as a Stop of an
@@ -2651,6 +2665,25 @@ export class Runs {
       this.#host.stop(stopped);
     }
     return stopped;
+  }
+
+  /**
+   * Which of `lost`'s rules found `row` (`LOST_WHY`). Its grant was written at its admission,
+   * as its heartbeat was, so a heartbeat still at that time is a runner never heard; a
+   * cancelled run's grant is gone, and its cancel says why.
+   */
+  #lostWhy(row: { run: string; beat_at: number; cancel_requested: number }, now: number):
+      string {
+    if (row.cancel_requested === 1) {
+      return LOST_WHY.cancelled;
+    }
+    if (row.beat_at + LEASE_TTL_S > now) {
+      return LOST_WHY.lease;
+    }
+    const admitted = this.#sql.exec<{ created_at: number }>(
+      "SELECT created_at FROM run_grants WHERE run = ?", row.run).toArray()[0]?.created_at;
+    return admitted !== undefined && row.beat_at > admitted ? LOST_WHY.stopped
+      : LOST_WHY.silent;
   }
 
   /**
@@ -2969,17 +3002,6 @@ function movedOf(r: Readonly<Record<string, unknown>>): Moved {
 }
 
 /**
- * A waiting run's turn taken now with `moved` (`Launcher.move`), `check` holding its door's
- * call in that turn's unit: the run as it then stands, whoever moved it.
- */
-async function moveRun(o: RunsDoorNeeds, run: string, moved: Moved, check: () => void):
-    Promise<RunReceipt> {
-  await o.launcher.seeded();
-  await o.launcher.move(run, moved, check);
-  return o.door(() => o.runs.receipt(run, null));
-}
-
-/**
  * A platform door's call checked, and refused while a restore holds the owner: the hold the
  * bind step skips for the platform's class (`probeRunMove`).
  */
@@ -3246,9 +3268,11 @@ export const runsDoors = Object.freeze({
       const moved = movedOf(r);
       return { run: o.runs.movable(r.run_id), moved };
     }));
-    const [run] = await o.launcher.chosen([await moveRun(o, asked.run, asked.moved, () => {
+    await o.launcher.move(asked.run, asked.moved, () => {
       door.check();
-    })], null);
+    });
+    const [run] = await o.launcher.chosen([await o.door(() => o.runs.receipt(asked.run, null))],
+                                          null);
     return fittedRun(run!);
   },
   /**
@@ -3260,14 +3284,17 @@ export const runsDoors = Object.freeze({
    * own move onto a key is (`Moved`), so the place rules see no other caller, and its launch is
    * admitted as every one is (`Runs.admit`: none while the owner is not admitted). Its class
    * skips the bind step's restore hold, so it holds that itself, as the owner's own move is
-   * held: no move while a restore holds the owner. Answers where the run went.
+   * held: no move while a restore holds the owner. Both checks run again in the admission's
+   * unit, so a run whose wait changed after the door read it is refused there. Answers where
+   * the run went.
    */
   async probeRunMove(o: RunsDoorNeeds, door: Door<DoorRequests["probeRunMove"], "reserved">):
       Promise<{ run_id: string; state: string; place: string | null }> {
     const run = await o.door(() => o.runs.keyOffered(unrestored(o, door).r["run_id"]));
-    const moved = await moveRun(o, run, { place: null, key: true }, () => {
-      unrestored(o, door);
+    await o.launcher.move(run, { place: null, key: true }, () => {
+      o.runs.keyOffered(unrestored(o, door).r["run_id"]);
     });
+    const moved = await o.door(() => o.runs.receipt(run, null));
     return { run_id: moved.run_id, state: moved.state, place: moved.place };
   },
   /**

@@ -81,14 +81,19 @@ interface Platform {
   served: Set<string>;
   /** The full run's record, as the owner's file holds it, or none. */
   record: Json | null;
+  /** The full run's state once `converses` are answered, and as its receipt holds it. */
   runState: string;
   /**
-   * How many of the full run's `converse`s answer that it waits for the key it offered
-   * (`key_offered`), whether or not the doors moved it onto that key (`canary.move`), and
-   * whether they refuse that move.
+   * What the full run's first `converse`s answer, one each, whether or not the doors moved it
+   * onto the key it offered (`canary.move`); and whether they refuse that move.
    */
-  offered: number;
+  converses: Waiting[];
   refusingMove: boolean;
+  /**
+   * The full run's receipt beyond its state (`run_status`), or none (a 404), or the error its
+   * read throws, as an unreachable door's does.
+   */
+  receipt: Json | null | Error;
   lastDispatch: string | null;
   /** The off-account copy's completed nights on main, newest first. */
   nights: Night[];
@@ -120,11 +125,27 @@ vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
 
 const LAST_NIGHT = night("2026-11-14T05:40:00Z", "success");
 
+/** A `converse`'s answer that the full run waits: for the key it offered, or for room. */
+interface Waiting {
+  readonly state: "waiting";
+  readonly code: string;
+}
+const OFFER: Waiting = { state: "waiting", code: "key_offered" };
+const ROOM: Waiting = { state: "waiting", code: "tier_sandboxes" };
+
+/** The full run's receipt beyond its state: why, and its times in seconds since the epoch. */
+const CREATED = Date.parse("2026-11-14T09:00:00Z") / 1000;
+const RECEIPT: Json = { code: null, error: null, created_at: CREATED,
+                        started_at: CREATED + 12.4, settled_at: CREATED + 61.2 };
+/** A receipt of a run that still waits for the key it offered. */
+const OFFERED: Json = { ...RECEIPT, code: "key_offered", started_at: null, settled_at: null };
+const CREATED_LINE = "created 2026-11-14T09:00:00.000Z";
+
 function platform(change: Partial<Platform> = {}): Platform {
   return { side: "doors", reachable: true, hookUrl: E2B_HOOK_URL,
            oldBody: '{"error":"authentication_required"}',
            served: new Set(HANDLES.new.handles), record: null, runState: "succeeded",
-           offered: 0, refusingMove: false,
+           converses: [], refusingMove: false, receipt: RECEIPT,
            lastDispatch: "2026-11-14T08:50:00Z", nights: [LAST_NIGHT], nightsStatus: 200,
            control: ADMITTING, answering: true, refusing: false, asked: [], minted: new Map(), waits: [],
            ...change };
@@ -309,13 +330,20 @@ function world(p: Platform, env: Record<string, string> = KEYED,
         if (bound !== undefined && bound <= held) {
           throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
         }
-        if (p.offered > 0) {
-          p.offered -= 1;
-          return json({ run_id: "r1", engine: "auto", state: "waiting", code: "key_offered",
-                        result: null, error: null });
+        const waiting = p.converses.shift();
+        if (waiting !== undefined) {
+          return json({ run_id: "r1", engine: "auto", ...waiting, result: null, error: null });
         }
         return json({ run_id: "r1", engine: "pi", state: p.runState, code: null,
                       result: p.runState === "succeeded" ? "ok" : null, error: null });
+      }
+      if (name === "run_status") {
+        expect(body).toEqual({ run_id: "r1" });
+        if (p.receipt instanceof Error) {
+          throw p.receipt;
+        }
+        return p.receipt === null ? json({ error: "not_found" }, 404)
+          : json({ run_id: "r1", engine: "pi", state: p.runState, result: null, ...p.receipt });
       }
     }
     const repository = `https://api.github.com/repos/${DISPATCH.repository}`;
@@ -433,15 +461,56 @@ describe("the platform canary", () => {
       .toEqual([[RUN_WAIT_MS], "passed", 0]);
   });
 
-  it("fails a full run that does not succeed, and records it", async () => {
-    const p = platform({ runState: "failed" });
+  it("fails a full run that does not succeed, and records it with its receipt's times",
+     async () => {
+    const p = platform({ runState: "failed", receipt: { ...RECEIPT, code: "exit" } });
+    const w = world(p);
+    expect(exitOf(await canary(w, AUTO))).toBe(13);
+    expect(w.sent).toContain(`POST ${ORIGIN}/api/tools/run_status`);
+    expect(p.record).toMatchObject({ passed: false, line: "run r1 ended failed (exit); " +
+                                     `${CREATED_LINE}, started +12 s, settled +61 s` });
+  });
+
+  it("carries a lost run's error and the move's answer into its line, its receipt read with " +
+     "this run's key", async () => {
+    const lost = "its runner's reports stopped: the owner's reason";
+    const p = platform({ converses: [OFFER], runState: "unknown",
+                         receipt: { ...RECEIPT, code: "lost", error: lost } });
+    const w = world(p);
+    expect(exitOf(await canary(w, AUTO))).toBe(13);
+    expect(new Set(w.keys).size).toBe(1);
+    expect(p.record).toMatchObject({ passed: false, line: `run r1 ended unknown (lost): ${
+      lost}; its move onto the canary owner's key: running in sandbox; ${CREATED_LINE}, ` +
+      "started +12 s, settled +61 s" });
+  });
+
+  it("says a failed run's receipt went unread, its line the run as converse answered it",
+     async () => {
+    const p = platform({ runState: "failed", receipt: null });
     expect(exitOf(await canary(world(p), AUTO))).toBe(13);
-    expect(p.record).toMatchObject({ passed: false, line: "run r1 ended failed" });
+    expect(p.record).toMatchObject({ passed: false, line: "run r1 ended failed; its receipt " +
+                                     "unread (run_status answered 404)" });
+  });
+
+  it("still fails and records a failed run whose receipt's read throws, saying only its code",
+     async () => {
+    const p = platform({ runState: "failed", receipt: new TypeError("fetch failed") });
+    const result = await canary(world(p), AUTO);
+    expect([result.outcomes.at(-1)!.state, exitOf(result)]).toEqual(["failed", 13]);
+    expect(p.record).toMatchObject({ passed: false, line: "run r1 ended failed; its receipt " +
+                                     "unread (its read failed with code 2)" });
+  });
+
+  it("says what a receipt answered without its times lacks", async () => {
+    const p = platform({ runState: "failed", receipt: { code: "exit" } });
+    expect(exitOf(await canary(world(p), AUTO))).toBe(13);
+    expect(p.record).toMatchObject({ passed: false, line: "run r1 ended failed; its receipt " +
+                                     "unread (run_status answered no created_at)" });
   });
 
   it("moves a full run that waits for the key it offered onto the canary owner's key, once, " +
      "through the operator channel, and waits on it", async () => {
-    const p = platform({ offered: 1 });
+    const p = platform({ converses: [OFFER] });
     const result = await canary(world(p), AUTO);
     expect([result.outcomes.at(-1)!.state, exitOf(result)]).toEqual(["passed", 0]);
     expect(p.asked.map(({ op, owner, args }) => [op, owner, args]).slice(1))
@@ -454,16 +523,20 @@ describe("the platform canary", () => {
 
   it("moves a full run once, however long it still answers that it waits for the key, and " +
      "fails it red when it never runs", async () => {
-    const p = platform({ offered: Infinity });
+    const p = platform({ converses: Array(FULL_RUN_WAITS + 1).fill(OFFER), runState: "waiting",
+                         receipt: OFFERED });
     expect(exitOf(await canary(world(p), AUTO))).toBe(13);
     expect(p.asked.filter(({ op }) => op === "canary.move")).toHaveLength(1);
     expect(p.waits).toHaveLength(FULL_RUN_WAITS + 1);
-    expect(p.record).toMatchObject({ passed: false, line: "run r1 ended waiting (key_offered)" });
+    expect(p.record).toMatchObject({ passed: false, line: "run r1 ended waiting (key_offered); " +
+      `its move onto the canary owner's key: running in sandbox; ${CREATED_LINE}, not ` +
+      "started, not settled" });
   });
 
   it("asks a run moved on its last wait again, on a wait not counted, so its line is what it " +
      "answered after the move", async () => {
-    const p = platform({ offered: FULL_RUN_WAITS });
+    // It waits for room until the last wait, which first finds the key's offer.
+    const p = platform({ converses: [...Array(FULL_RUN_WAITS - 1).fill(ROOM), OFFER] });
     const result = await canary(world(p), AUTO);
     expect([result.outcomes.at(-1)!.state, exitOf(result)]).toEqual(["passed", 0]);
     expect(p.waits).toHaveLength(FULL_RUN_WAITS + 1);
@@ -474,13 +547,14 @@ describe("the platform canary", () => {
 
   it("fails and records a full run whose move onto the key the doors refuse, asking no more",
      async () => {
-    const p = platform({ offered: 1, refusingMove: true });
+    const p = platform({ converses: [OFFER], refusingMove: true, runState: "waiting",
+                         receipt: OFFERED });
     expect(exitOf(await canary(world(p), AUTO))).toBe(13);
     expect(p.waits).toEqual([RUN_WAIT_MS]);
     expect(p.record).toMatchObject({ passed: false, line: "run r1 ended waiting (key_offered); " +
       "its move onto the canary owner's key: the doors refused canary.move (refused): the " +
       "platform acts on an owner's keys or runs only for an owner the control record names a " +
-      "canary owner" });
+      `canary owner; ${CREATED_LINE}, not started, not settled` });
   });
 
   it("names handle drift", async () => {

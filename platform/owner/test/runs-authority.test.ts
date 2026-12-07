@@ -16,10 +16,10 @@ import {
 } from "../../contract/src/socket-shape";
 import { AGENT_DISABLED, AGENT_FILES, agentPath } from "../../contract/src/agent-definition";
 import { AGENT_CHANGED } from "../src/launch";
-import { INLINE_BYTES, RUN_WAIT_MS } from "../../contract/src/limits";
+import { INLINE_BYTES, LEASE_TTL_S, RUN_WAIT_MS } from "../../contract/src/limits";
 import { SAID_BESIDE } from "../src/notices";
 import { SIGNIN_REQUIRED } from "../../contract/src/sandbox";
-import { NO_CONVERSATION, RUN_ENDED, RUNS_KEPT } from "../src/runs";
+import { NO_CONVERSATION, RUN_ENDED, type RunReceipt, RUNS_KEPT } from "../src/runs";
 import { AGENTS_OWNER_ONLY } from "../src/paths";
 import { OWNER } from "../src/authority";
 import { OWN_CARD } from "../src/owner-do";
@@ -713,6 +713,37 @@ describe("a run's cancel and its heartbeat", () => {
     expect(await r.stub.agentStatus(r.bind(), { run_id: busy.run.run_id }))
       .toMatchObject({ state: "running" });
     expect(await cancelled(r.stub, 1)).toEqual([quiet.run.run_id]);
+  });
+
+  it("says which rule settled each lost run: its runner never heard, its reports stopped, its " +
+     "cancel never ended, or its lease lapsed under it", async () => {
+    const r = await gated();
+    const silent = await ownerRun(r.stub, r.bind(), SIGNED_IN, "silent");
+    const stopped = await ownerRun(r.stub, r.bind(), SIGNED_IN, "stopped");
+    const halted = await ownerRun(r.stub, r.bind(), SIGNED_IN, "halted");
+    // 30 s on, one runner reports (renewing the lease), and the owner cancels another.
+    later(30);
+    await r.stub.runEvents(runnerBinding(r, stopped.start), { frames: [] });
+    await r.stub.agentCancel(r.bind(), { run_id: halted.run.run_id });
+    // 80 s on, a run joins the lease, whose life ends 90 s on: none of its runner's reports
+    // is due before it does.
+    later(50);
+    const joined = await ownerRun(r.stub, r.bind(), SIGNED_IN, "joined");
+    expect(joined.start.lease).toEqual(silent.start.lease);
+    later(11);
+    await laneRuns(r);
+    const settled = async (run: RunReceipt) =>
+      await r.stub.agentStatus(r.bind(), { run_id: run.run_id });
+    // The owner's words, as they read them: each claims only what its rule found.
+    for (const [run, why] of [
+      [silent, `no report of its runner's was ever taken, in the ${LEASE_TTL_S} s after its ` +
+               "admission"],
+      [stopped, `its runner's reports stopped: none was taken for ${LEASE_TTL_S} s`],
+      [halted, "it was cancelled, and its runner never ended it"],
+      [joined, "its sandbox's lease lapsed: no report from its sandbox was taken within the " +
+               "lease's life"]] as const) {
+      expect(await settled(run.run)).toMatchObject({ state: "unknown", code: "lost", error: why });
+    }
   });
 
   it("settles every run unknown from the lane alone once their lease lapsed", async () => {
