@@ -56,8 +56,9 @@
  *   again from its session (`resume_argv`).
  * - `forward` (internal, detached, as root): the sandbox's door forwarder (`forward.ts`), where
  *   every run's CLI calls its doors, on the loopback's fixed port. A job's start (`launch`,
- *   `login-launch`, `recover`) starts it first where none answers; `renewed` starts it afresh,
- *   so no call goes out on a connection made before the resume; `adopt` stops it.
+ *   `login-launch`, `recover`) starts it first where none answers, and a run's job again before
+ *   its start check and each start of its CLI; `renewed` starts it afresh, so no call goes out
+ *   on a connection made before the resume; `adopt` stops it.
  * - `carry-out <authority> <ms>`, `carry-in <sha256> <ms>` and `carry-drop`: a template move's
  *   carry, sent to this runner alone by the Worker that ships it (`control.ts` `#moveIdle`),
  *   each step stopped within its budget on the runner's own clock: what no sync holds (the
@@ -1271,7 +1272,9 @@ function answering(): Promise<boolean> {
 /**
  * The forwarder up before a job's CLI could call it: answering on its port already, or started
  * detached and waited for until it says it listens. One that fails its start check, or cannot
- * take its port, fails the command loudly, with its log's last words.
+ * take its port, fails the command loudly, with its log's last words. A job's start asks first,
+ * and the run's job again next to its CLI: a `renewed` beside a launch can stop it, then find
+ * no run live yet to start it again for.
  */
 async function forwarderUp(): Promise<void> {
   await withLock(FORWARD_LOCK, COMMAND_MS, forwardLocked, async () => {
@@ -1797,6 +1800,9 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
         };
         held();
         if (hooked) {
+          // The forwarder up where the check calls it: a `renewed` beside this job's start may
+          // have stopped it before this run's state was there to start it again for.
+          await forwarderUp();
           await startCheck(checkAt(as), call, decide!, decideDoor(doors.urls.mcp).url,
                            sendWith({}));
         }
@@ -1811,6 +1817,8 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
             exitCode = KILLED_BY_TERM;
             break;
           }
+          // Its doors up before each start of the CLI, a resume's too, as at its start check.
+          await forwarderUp();
           process.umask(0o002);
           const cliRun = spawnBounded(asUser(as, [shared()], call.argv), {
             cwd: call.cwd, env: { ...call.env, TMPDIR: join(home, "tmp"),

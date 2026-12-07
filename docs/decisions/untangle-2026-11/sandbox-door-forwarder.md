@@ -19,7 +19,10 @@ and every door URL a CLI holds points at it.
   - A run is live only while its job is.
 - **Its start.** `startJob` (behind `launch`, `login-launch` and `recover`) starts the
   forwarder before any CLI, under a lock. It waits for the forwarder's `listening`, and if
-  that never comes it fails, naming the end of the forwarder's log.
+  that never comes it fails, naming the end of the forwarder's log. The job itself starts it
+  again, where none answers, before its start check and before each start of its CLI, a
+  resume's too (`runCommand`): a `renewed` in another process can stop it, then find no live
+  run yet, between a launch's `startJob` and that run's state.
 - **The CLI's doors.** `runCommand` runs its CLI on `relocated(start, DOORS)`, at the first
   start and at the resume. `startCheck` asks through the moved decide URL, as the CLI's hook
   will. The runner's own posts, its sync and `hookTools` keep `start.urls`.
@@ -44,7 +47,8 @@ and every door URL a CLI holds points at it.
   frozen protocol record moves to 7. The Worker had to speak 7 before any runner did, so the
   expand step went first as its own PR (#5949: `protocol.json` "7", `speaks.json` `[5, 6, 7]`),
   as #5857 and #5860 did for 6. This PR moves the runner to 7 and the Worker to `[6, 7]`.
-  The base-branch guard (`deploy/guards/handed.test.ts`) is red here until #5949 merges.
+  The base-branch guard (`deploy/guards/handed.test.ts`) was red here until #5949 merged
+  (3b2b41005).
 - **Dropping the connection pool at `renewed` restarts the forwarder.** Node's `fetch` pool is
   not the runner's to empty: no API of `fetch` drops it. So `renewed` stops the
   forwarder and starts it again while a run lives (`forwarderAfresh`). A call in flight at that

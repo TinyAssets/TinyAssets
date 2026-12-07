@@ -54,6 +54,30 @@ import { FORMATS, PROTOCOLS, sample, shapeProblems } from "./test/state-shape";
 const sources = bundledSources();
 /** An egress door's URL as the run's CLI calls it: through the sandbox's door forwarder. */
 const forwarded = (url: string) => `${DOORS}${url.slice(EGRESS_ORIGIN.length)}`;
+
+/** An engine's CLI's `tools/list` on its MCP door, from where its record hands it over. */
+function listed(engine: string) {
+  const file = "~/run/mcp.json";
+  const [url, headers] = {
+    "claude-code": [`{json:${file}#mcpServers.tinyassets.url}`,
+                    { "x-ta-run": `{json:${file}#mcpServers.tinyassets.headers.x-ta-run}` }],
+    codex: ["{argv:mcp_servers.tinyassets.url}", {}],
+    gemini: ["{json:{env:GEMINI_CLI_SYSTEM_SETTINGS_PATH}#mcpServers.tinyassets.httpUrl}", {}],
+    pi: ["{json:~/.pi/agent/mcp.json#mcpServers.tinyassets.url}", {}],
+  }[engine]! as [string, Record<string, string>];
+  return { url, headers: { "content-type": "application/json", ...headers },
+           body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) };
+}
+
+/** The sandbox's door forwarder killed, as a process of the box's dies, and its port let go. */
+async function forwarderKilled(): Promise<void> {
+  box.kill(Number(readFileSync(box.path("/var/lib/ta/forward.pid"), "utf8").split(" ")[0]));
+  const refused = () => box.exec([NODE, "-e",
+    `require("node:net").connect(${SANDBOX.doorsPort}, "127.0.0.1")` +
+    '.on("connect", () => process.exit(3)).on("error", (e) => console.log(e.code))'])
+    .stdout.trim() === "ECONNREFUSED";
+  await waitFor(refused);
+}
 /** Claude Code's user settings layer, the record's own file of every run, as written. */
 const CLAUDE_USER_LAYER = JSON.stringify(JSON.parse(
   served().get("claude-code")!.cli.files!["{home}/.claude/settings.json"]!));
@@ -797,26 +821,26 @@ describe("the CLI's own pre-tool hook (R5 P-hooks)", () => {
     expect(matchers).toEqual(["^(?:Bash|PowerShell)$", "^(?:Bash|PowerShell)$"]);
   });
 
-  it("asks its start check through the forwarder, as the CLI's hook will, failing the run " +
-     "loudly where the forwarder answers no more", async () => {
-    answering(["Bash"]);
-    box.cli("claude-code", { lines: SHAPES["claude-code"]!.lines });
-    // The forwarder stopped as the owner's files sync in, after the run's start began.
-    let stopped = false;
+  it("asks its start check through the forwarder, as the CLI's hook will, one started again " +
+     "where it was gone since the run's start: the check and the CLI both reach the doors",
+     async () => {
+    // Gemini's check is its helper's, under `env -i`: no trust bundle, so the egress host
+    // itself would refuse it; only the forwarder answers.
+    answering(["run_shell_command"]);
+    box.cli("gemini", { lines: SHAPES["gemini"]!.lines, requests: [listed("gemini")] });
+    // The forwarder gone as the owner's files sync in, after the job's start began: a
+    // `renewed` beside the launch stopped it and saw no run to start it again for.
+    let stopped: Promise<void> | null = null;
     doors.onRead = () => {
-      if (!stopped) {
-        stopped = true;
-        box.kill(Number(readFileSync(box.path("/var/lib/ta/forward.pid"), "utf8")
-          .split(" ")[0]));
-      }
+      stopped ??= forwarderKilled();
     };
-    const { end } = await run("claude-code");
-    expect(end).toEqual({ exit_code: 1 });
-    expect(box.ran("claude-code")).toEqual([]);
-    // The runner's own ask of the rules went to the doors; its start check's never came.
-    expect(checks()).toHaveLength(1);
-    expect(doors.frames().find((event) => event["type"] === "ta.runner_error")?.["message"])
-      .toContain("the CLI's hook could not reach the owner's rules");
+    const { start, end } = await run("gemini");
+    await stopped;
+    expect(end).toEqual({ exit_code: 0 });
+    // The runner's own ask of the rules, then its start check's, through the forwarder.
+    expect(checks()).toHaveLength(2);
+    const door = new URL(start.urls.mcp).pathname;
+    expect(doors.posts.filter((post) => post.path === door)).toHaveLength(1);
   });
 
   it("fails the run loudly when its start check cannot reach the owner's rules", async () => {
@@ -1827,20 +1851,6 @@ describe("the route probe", () => {
                     requests: [listed("pi"), {
       url: "{json:~/.pi/agent/models.json#providers.*.baseUrl}/chat/completions",
       body: "{history}", headers: { authorization: "Bearer {placeholder}" } }] });
-  }
-
-  /** An engine's CLI's `tools/list` on its MCP door, from where its record hands it over. */
-  function listed(engine: string) {
-    const file = "~/run/mcp.json";
-    const [url, headers] = {
-      "claude-code": [`{json:${file}#mcpServers.tinyassets.url}`,
-                      { "x-ta-run": `{json:${file}#mcpServers.tinyassets.headers.x-ta-run}` }],
-      codex: ["{argv:mcp_servers.tinyassets.url}", {}],
-      gemini: ["{json:{env:GEMINI_CLI_SYSTEM_SETTINGS_PATH}#mcpServers.tinyassets.httpUrl}", {}],
-      pi: ["{json:~/.pi/agent/mcp.json#mcpServers.tinyassets.url}", {}],
-    }[engine]! as [string, Record<string, string>];
-    return { url, headers: { "content-type": "application/json", ...headers },
-             body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) };
   }
 
   type Probed = { engine: string; provider: string; ok: boolean; reason: string | null;
@@ -2976,10 +2986,7 @@ describe("the egress proxy's CA across a resume", () => {
     const release = "/release-forwarded";
     const file = "~/run/mcp.json";
     // Its MCP door as its record's file names it, called as the CLI calls it.
-    const mcp = { url: `{json:${file}#mcpServers.tinyassets.url}`,
-                  headers: { "content-type": "application/json",
-                             "x-ta-run": `{json:${file}#mcpServers.tinyassets.headers.x-ta-run}` },
-                  body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) };
+    const mcp = listed("claude-code");
     box.cli("claude-code", { lines: [{ type: "system", subtype: "init", session_id: "cs-f" }],
                              requests: [mcp], after: [mcp], holdUntil: release, dumps: [file] });
     const start = startDoc("claude-code", { config: config("claude-code") });
@@ -3003,6 +3010,30 @@ describe("the egress proxy's CA across a resume", () => {
     expect(JSON.parse(ran[0]!.dumps[file]!).mcpServers.tinyassets.url).toBe(`${DOORS}${door}`);
     expect(JSON.stringify([ran[0]!.env, ran[0]!.dumps])).not.toContain(EGRESS_ORIGIN);
     expect(ran[0]!.env).not.toHaveProperty(TRUST_ENV);
+  });
+
+  it("keeps a resumed CLI's doors up: a forwarder gone since the renewal is started again " +
+     "before the resume, whose MCP call reaches the doors", async () => {
+    behindProxy();
+    const release = "/release-forwarder-gone";
+    // A CLI that fails across the renewal, as one whose model call the pause cut.
+    box.cli("claude-code", { lines: [{ type: "system", subtype: "init", session_id: "cs-g" }],
+                             holdUntil: release, exit: 1 });
+    const start = startDoc("claude-code", { config: config("claude-code") });
+    box.start(start);
+    expect(box.runner("launch", start.run).code).toBe(0);
+    await waitFor(() => box.ran("claude-code").length === 1);
+    await resumed();
+    // Its resume calls its MCP door; the forwarder `renewed` started is gone before then.
+    box.cli("claude-code", { lines: SHAPES["claude-code"]!.lines,
+                             requests: [listed("claude-code")] });
+    await forwarderKilled();
+    box.write(release, "");
+    expect((await doors.ended_(25_000, start.run)).body["end"]).toEqual({ exit_code: 0 });
+    expect(doors.frames().map((event) => event["type"])).toContain("ta.resumed");
+    expect(box.ran("claude-code").at(-1)!.argv.slice(-2)).toEqual(["--resume", "cs-g"]);
+    const door = new URL(start.urls.mcp_bare).pathname;
+    expect(doors.posts.filter((post) => post.path === door)).toHaveLength(1);
   });
 
   it("is trusted by a sync agent held across it: its calls go on, and its run ends",
