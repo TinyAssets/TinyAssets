@@ -524,11 +524,6 @@ export interface DoorAnswers {
     readonly movable?: readonly (string | number | boolean | object | null)[];
     readonly key_offer?: boolean;
   } & object;
-  readonly probeRunMove: {
-    readonly run_id: string;
-    readonly state: string;
-    readonly place: string | null;
-  };
   readonly runList: {
     readonly runs: readonly (string | number | boolean | object | null)[];
     readonly next: number | null;
