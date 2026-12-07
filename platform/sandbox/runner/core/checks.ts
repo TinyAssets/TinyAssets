@@ -15,6 +15,7 @@ import { dispatcherArgv, type Invocation, shellWord } from "./engine";
 import { safeRead } from "./fsafe";
 import { ancestorEnvFile, envScanReach, homeEnvFile, projectEnvFile } from "./guards";
 import type { Layout } from "./layout";
+import type { Send } from "./send";
 import { sortedWalk, spawnBounded } from "./session";
 
 /** Where a check runs: the place's layout, its hook program's digest, and as whom. */
@@ -30,14 +31,15 @@ export interface CheckAt {
  * environment: an `http` hook's post of the door's check, by the credential its header takes
  * from that environment; the helper's command line through the CLI's shell, as the run's
  * user; or the helper's argv as the record's own file starts it, with only what that file
- * hands it. Any failure fails the run loudly.
+ * hands it. Any failure fails the run loudly. The `http` hook's post is the place's own, by
+ * `send`: the sandbox's job's (`sendWith`), a device's `fetch`.
  */
 export async function startCheck(at: CheckAt, call: Invocation,
-                                 decide: Exclude<Decide, { unsupported: string }>, url: string):
-    Promise<void> {
+                                 decide: Exclude<Decide, { unsupported: string }>, url: string,
+                                 send: Send): Promise<void> {
   const runs = decide.runs;
   if ("http" in runs) {
-    await hookTools(url, call.env[DECIDE_ENV] ?? "").catch((error: unknown) => {
+    await hookTools(url, call.env[DECIDE_ENV] ?? "", send).catch((error: unknown) => {
       throw new Error(`the CLI's hook could not reach the owner's rules: ${String(error)}`);
     });
     return;

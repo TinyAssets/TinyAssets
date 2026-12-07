@@ -686,7 +686,7 @@ digits. The real window's `close` alone also reads `IMPORT_DOORS_API_TOKEN`, on 
 never on the host, to delete the doors' `IMPORT_KEY`; no token of the deploy kit's is read.
 **Make them before the rehearsal, keep them through the window, and revoke them after it.**
 Use the checkout for the window. From its root, install the platform dependencies with
-`npm ci --prefix platform` if needed (Node 22.18 or later). Running
+`npm ci --prefix platform` if needed (Node 22.19 or later). Running
 `node platform/deploy/facts.ts --import` prints the names from the Workers' `wrangler.jsonc`
 files and `platform/deploy/platform.json`.
 Use the values of the fields below when selecting resources in Cloudflare.

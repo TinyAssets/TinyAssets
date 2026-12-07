@@ -82,6 +82,10 @@ documents, bounded as the egress door bounds them. Answers stream.
 
 ## Owed
 
+The one open line for "no CLI holds the proxy CA": `runner-trust.md`'s and
+`engine-trust-resume.md`'s engine-trust lines point here. untangle/door-forwarder-core (#5945)
+built the shared forwarder; the sandbox's part is owed.
+
 - [ ] untangle/sandbox-door-forwarder: the sandbox's forwarder, one per sandbox: a detached
   `ta-runner forward` as root on a fixed loopback port below
   `net.ipv4.ip_unprivileged_port_start`, checked at its start (Fact 8), started by `launch`,
@@ -91,5 +95,4 @@ documents, bounded as the egress door bounds them. Answers stream.
   `NODE_EXTRA_CA_CERTS` leaves `RUN_BASICS` (`sources/src/run-env.ts`) and the decide helper
   (`core/decide.ts` `helperCommand`, `core/checks.ts`); the route probe uses `relocated`, its
   capture server answers MCP, and `routeVerdict` requires the CLI's `tools/list` on the
-  loopback MCP door; #5943 is closed with a pointer, and `runner-trust.md`'s engine-trust line
-  is ticked there; then the pair check on the new runner, and the pin.
+  loopback MCP door; then the pair check on the new runner, and the pin.
