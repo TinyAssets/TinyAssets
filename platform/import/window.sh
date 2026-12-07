@@ -229,10 +229,13 @@ plan() {
 
 # The stage's exact Node by its tag (`tag`), which the census that makes the copy reads before
 # it makes the run's work folder. A version that is not exact is refused: a tag such as
-# node:22 moves.
+# node:22 moves. A NUL byte is looked for in the file first, as host.py refuses one: bash
+# drops it from what it reads.
 node_tag() {
-  local version
-  version="$(cat "$stage/.node-version" 2>/dev/null)" || true
+  local file="$stage/.node-version" version=""
+  if cmp -s "$file" <(tr -d '\000' 2>/dev/null < "$file"); then
+    version="$(cat "$file")"
+  fi
   [[ "$version" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]] \
     || refuse "the stage names no exact Node version (.node-version)"
   tag="node:$version"

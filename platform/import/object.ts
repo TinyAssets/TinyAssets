@@ -1,12 +1,13 @@
 /**
- * The owner's object as the cutover's import writes it, made in the job's own memory: a new
- * database in Node's SQLite with the owner's own schema (`MIGRATIONS`, applied by the
- * contract's `migrate`), the files plane (`Files`), the bodies' placement (`Bodies`) and the
- * collections (`Collections`) over it, and the owner's rows and tree written through them as
- * the import doors write them (`owner/src/import.ts`), at the tier's storage: each collection
- * row, its body placed past `PLACE_BYTES` (begun, its chunks reported stored, adopted by the
- * row's write); then each folder made, each small file written inline, each larger one begun,
- * its chunks reported stored and committed, every one the owner's.
+ * The owner's object as the cutover's import writes it, over a new object's storage with the
+ * owner's own schema (the job's memory, `sqlite.ts`): the files plane (`Files`), the bodies'
+ * placement (`Bodies`) and the collections (`Collections`) over it, and the owner's rows and
+ * tree written through them as the import doors write them (`owner/src/import.ts`), at the
+ * tier's storage: each collection row, its body placed past `PLACE_BYTES` (begun, its chunks
+ * reported stored, adopted by the row's write); then each folder made, each small file written
+ * inline, each larger one begun, its chunks reported stored and committed, every one the
+ * owner's. The doors' test writes one tree both ways and holds the two objects' counters equal
+ * (`owner/test/import.test.ts`), so a change to the doors' writes this does not follow fails.
  *
  * So what the import takes of the file index (a placed body's content and chunks are charged
  * in it too), and the refusal at its ceiling (`file_index_full`, at `INDEX_BYTES`), are the
@@ -17,22 +18,16 @@
  *
  * No byte reaches a bucket: these writes record chunks as rows, and the chunk store the
  * files plane is handed here refuses every call, so a path that would reach one fails loudly.
- * The database holds what the object would: up to `INDEX_BYTES` of index and the rows'
- * bounded charge, with SQLite's own pages, one owner at a time.
  */
-import { DatabaseSync, type StatementSync } from "node:sqlite";
-
 import type { ChunkStore } from "../contract/src/files";
 import { FILE_DEFAULTS } from "../contract/src/file-defaults";
 import { IMPORT_HISTORY_OP, type Row } from "../contract/src/import-message";
-import { migrate } from "../contract/src/migrate";
 import { Refusal, type RefusalCode } from "../contract/src/refusal";
 import { OWNER } from "../owner/src/authority";
 import { Bodies } from "../owner/src/bodies";
 import { Collections } from "../owner/src/collections";
 import { FILE_INDEX_FULL, Files } from "../owner/src/files";
 import type { OwnerStorage } from "../owner/src/gate";
-import { MIGRATIONS } from "../owner/src/schema";
 import { STORAGE_FULL } from "../owner/src/storage-full";
 
 import type { Code } from "./survey";
@@ -62,113 +57,6 @@ const WALLS = Object.freeze({
 } as const satisfies Partial<Record<RefusalCode, Code>>);
 type Wall = (typeof WALLS)[keyof typeof WALLS];
 
-type Value = null | number | bigint | string | Uint8Array;
-
-/** The most statements kept prepared at once; past it, the cache starts again. */
-const PREPARED = 1024;
-
-/**
- * One statement's rows, as the runtime's `exec` answers them: objects by column, a blob as an
- * `ArrayBuffer`, each read once.
- */
-class Rows<T extends Record<string, SqlStorageValue>> implements Iterator<T>, Iterable<T> {
-  readonly #rows: Iterator<Record<string, unknown>>;
-  readonly columnNames: string[];
-  readonly rowsWritten: number;
-
-  constructor(statement: StatementSync, bindings: Value[]) {
-    this.columnNames = statement.columns().map((column) => column.name);
-    if (this.columnNames.length === 0) {
-      this.rowsWritten = Number(statement.run(...bindings).changes);
-      this.#rows = [][Symbol.iterator]();
-    } else {
-      this.rowsWritten = 0;
-      this.#rows = (statement.all(...bindings) as Record<string, unknown>[])[Symbol.iterator]();
-    }
-  }
-
-  /** Not counted here: the files plane never reads it. */
-  get rowsRead(): number {
-    throw new Error("the census's object counts no rows read");
-  }
-
-  next(): IteratorResult<T> {
-    const found = this.#rows.next();
-    if (found.done === true) {
-      return { done: true, value: undefined };
-    }
-    const row: Record<string, unknown> = {};
-    for (const [column, value] of Object.entries(found.value)) {
-      row[column] = value instanceof Uint8Array
-        ? value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength) : value;
-    }
-    return { done: false, value: row as T };
-  }
-
-  [Symbol.iterator](): this {
-    return this;
-  }
-
-  toArray(): T[] {
-    return [...this];
-  }
-
-  one(): T {
-    const rows = this.toArray();
-    if (rows.length !== 1) {
-      throw new Error(`expected exactly one row, found ${rows.length}`);
-    }
-    return rows[0]!;
-  }
-
-  /** Not answered here: the files plane reads rows by column. */
-  raw<U extends SqlStorageValue[]>(): IterableIterator<U> {
-    throw new Error("the census's object reads rows by column");
-  }
-}
-
-/**
- * The object's storage over `db`: SQL, a blob bound as bytes, and `transactionSync` nested by
- * savepoints, as the runtime's nests.
- */
-function storageOf(db: DatabaseSync): OwnerStorage {
-  // Each statement prepared once (a prepare costs more than its run), up to `PREPARED`.
-  const prepared = new Map<string, StatementSync>();
-  let depth = 0;
-  return {
-    sql: {
-      exec<T extends Record<string, SqlStorageValue>>(query: string, ...bindings: unknown[]) {
-        let statement = prepared.get(query);
-        if (statement === undefined) {
-          if (prepared.size === PREPARED) {
-            prepared.clear();
-          }
-          statement = db.prepare(query);
-          prepared.set(query, statement);
-        }
-        return new Rows<T>(statement, bindings.map((value) =>
-          value instanceof ArrayBuffer ? new Uint8Array(value) : value as Value));
-      },
-    },
-    transactionSync<T>(closure: () => T): T {
-      const name = `unit_${depth}`;
-      db.exec(`SAVEPOINT ${name}`);
-      depth += 1;
-      try {
-        const value = closure();
-        db.exec(`RELEASE ${name}`);
-        return value;
-      } catch (error) {
-        db.exec(`ROLLBACK TO ${name}`);
-        db.exec(`RELEASE ${name}`);
-        throw error;
-      } finally {
-        depth -= 1;
-      }
-    },
-  };
-}
-
 /** The chunk store of an object no byte reaches: every call refused loudly. */
 const NO_BUCKET = new Proxy({} as ChunkStore, {
   get: (_target, method) => () => {
@@ -181,33 +69,8 @@ export type Body = { readonly inline: Uint8Array }
   | { readonly size: number; readonly chunks: readonly string[] };
 
 /**
- * A new object's database: the owner's schema, migrated once a process (its migrations
- * rebuild tables, about a second in all), which every object starts from in a transaction of
- * its own and leaves as it found it (`close`). One object at a time, so the job holds one
- * owner's object at once: up to about `INDEX_BYTES` of index and the rows' bounded charge,
- * with SQLite's pages and the transaction's journal, given back at `close`.
- */
-let schema: { readonly db: DatabaseSync; readonly storage: OwnerStorage; open: boolean } | null =
-  null;
-
-function fresh(): OwnerStorage {
-  if (schema === null) {
-    const db = new DatabaseSync(":memory:");
-    const storage = storageOf(db);
-    migrate(storage, MIGRATIONS);
-    schema = { db, storage, open: false };
-  }
-  if (schema.open) {
-    throw new Error("one census object at a time: close the one open first");
-  }
-  schema.open = true;
-  schema.db.exec("BEGIN");
-  return schema.storage;
-}
-
-/**
- * A new owner object in memory, that the rows and the tree are written into, each as it is
- * made (`build.ts`); then what it holds (`written`), and `close`, which takes back every write.
+ * A new owner object over `store`, that the rows and the tree are written into, each as it is
+ * made (`build.ts`); then what it holds (`written`).
  */
 export class OwnerObject {
   /** The owner the object is named for: its rows' owner and caller, as the import's binding. */
@@ -221,10 +84,9 @@ export class OwnerObject {
 
   /**
    * The object of `owner` (its principal), its storage the tier's figure (`storage`), as the
-   * import's binding carries them.
+   * import's binding carries them, over a new object's `store`.
    */
-  constructor(owner: string, storage: number) {
-    const store = fresh();
+  constructor(owner: string, storage: number, store: OwnerStorage) {
     const write = <T>(unit: () => T) => Promise.resolve(unit());
     this.#owner = owner;
     this.#files = new Files(store, NO_BUCKET, () => ({ ...FILE_DEFAULTS, max_bytes: storage }),
@@ -311,10 +173,5 @@ export class OwnerObject {
     const usage = this.#files.usage();
     return { index_bytes: usage.manifest_bytes, stored: usage.stored, written: this.#written,
              writes: this.#writes, refused: this.#refused };
-  }
-
-  close(): void {
-    schema!.db.exec("ROLLBACK");
-    schema!.open = false;
   }
 }

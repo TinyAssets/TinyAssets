@@ -85,7 +85,7 @@ ORPHAN_DAYS = 7
 # window.sh holds it, since a tag such as node:22 moves.
 NODE_VERSION = Path(__file__).resolve().parents[1] / ".node-version"
 EXACT_VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
-TRACE ="https://www.cloudflare.com/cdn-cgi/trace"
+TRACE = "https://www.cloudflare.com/cdn-cgi/trace"
 # The metadata service serves user_data, which holds the host's private key and cannot be
 # changed after creation: no container may reach it (the boot script drops it for Docker).
 METADATA = "http://169.254.169.254/metadata/v1/id"

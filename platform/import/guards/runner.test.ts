@@ -500,7 +500,8 @@ describe("the copy, on a fake droplet", () => {
   it("refuses a stage whose Node is no exact version, before any pull, copy or work folder", () => {
     const staged = join(stage, ".node-version");
     const exact = readFileSync(staged, "utf8");
-    for (const version of ["22\n", "lts/*\n", null]) {
+    // A NUL byte as well, which bash would drop from what it reads, as host.py refuses it.
+    for (const version of ["22\n", "lts/*\n", `${exact.trim()}\u0000\n`, null]) {
       const h = host();
       if (version === null) {
         rmSync(staged);
