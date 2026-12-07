@@ -22,11 +22,10 @@ import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 
-import { PLATFORM, REPO } from "../../ci/paths";
+import { REPO } from "../../ci/paths";
+import { NODE_TAG } from "./fixture";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-/** The platform's exact Node by its tag, which census's first egress check runs. */
-const NODE_TAG = `node:${readFileSync(join(PLATFORM, ".node-version"), "utf8").trim()}`;
 const RESERVED = "203.0.113.7";
 const NOW = "2026-11-09T12:00:00Z";
 const BLOB = Buffer.from("the import host's own key, as the fake makes it").toString("base64");
@@ -52,6 +51,8 @@ interface State {
   keys: { id: number; fingerprint: string }[]; images: typeof IMAGES; now: string;
   fail?: string[]; calls?: { call: string; query: Record<string, string>; body: unknown }[];
   made?: Record<string, unknown>[];
+  /** The file host.py reads in place of the checkout's `.node-version` (`fake_do.py`). */
+  node_version?: string;
 }
 
 /** A tagged import host, as census makes it for `kind`, `days` old. */
@@ -436,6 +437,30 @@ describe("the egress check", () => {
     const none = command("verify", { FAKE_NO_IMAGE: "1" });
     expect(none.status).toBe(2);
     expect(none.out).toContain("refused: this run's copy names no Node image: run clean, then census");
+  });
+
+  it("refuses census's check on a .node-version that is no exact version, as window.sh does",
+     () => {
+    for (const version of ["22\n", "lts/*\n", " 22.23.5\n", "22.23.5\r\n", null]) {
+      const dir = mkdtempSync(join(tmpdir(), "ta-node-version-"));
+      temps.push(dir);
+      const file = join(dir, ".node-version");
+      if (version !== null) {
+        writeFileSync(file, version);
+      }
+      const w = world({ node_version: file });
+      writeFileSync(w.files.known, `${RESERVED} ${HOSTKEY}\n`);
+      const run = (mode: string) => w.host(["egress", "--run", "r1", "--mode", mode,
+                                            "--known-hosts", w.files.known,
+                                            "--identity", "/dev/null"]);
+      const census = run("census");
+      expect([census.status, census.out], String(version)).toEqual(
+        [2, expect.stringContaining(
+          "refused: the platform names no exact Node version (.node-version)")]);
+      expect(w.tools().filter((line) => line.startsWith("ssh ")), String(version)).toEqual([]);
+      // A later mode runs by the copy's digest alone, and never reads it.
+      expect(run("verify").status, String(version)).toBe(0);
+    }
   });
 
   it("refuses any other address, and a trace it cannot read", () => {

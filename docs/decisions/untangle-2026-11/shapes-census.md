@@ -105,7 +105,8 @@ Read at `origin/main` `4e6d1ac7a`:
   itself. Carrying it safely means binding each figure to the copy's manifest digest, the
   tiers and the job's own digest, more than the old stack's small owners' few seconds cost.
 - **The refusal.** `fitOf` takes `written` and adds its wall to the owner's problems; the
-  census's table gets `index_bytes` and `index_writes` for each owner, and its report
+  census's table gets `stored`, `index_bytes` and `index_writes` for each owner with a tier
+  (`stored` the object's too since `untangle/census-stored-usage`, below), and its report
   `fit.most_index_bytes` and `refusals`: the operator's words for each limit refusal it
   found (`limitWords`), naming the measure, the ceiling and the owner's fix. The table names
   the owner. `survey.ts` adds the code `over_file_index`.
@@ -174,6 +175,46 @@ Read at `origin/main` `4e6d1ac7a`:
   the same checker's work; and each passes only deliberate code, never a slip, which is what
   the kit's checks are for.
 
+## `stored` from the object (`untangle/census-stored-usage`, 2026-12-07)
+
+Read at `origin/main` `275100f95`:
+
+- **`fitOf`** (`import/build.ts`) gave each owner a `stored` of its own sum: `Store`'s
+  `chunkBytes` and `inlineBytes` (the tree's unique chunks and inline contents) and the
+  survey's `rows.body_bytes` (each collection row's body, once). It refused `over_storage`
+  past the tier's figure itself, and the object's own wall (`storage_full`, `object.ts`
+  `WALLS`) refused the same owner too, the problem pushed once.
+- **`Files.usage()`** answers the object's counters as the schema's triggers keep them, at
+  any time: its `stored` is `chunk_bytes + inline_bytes + body_bytes` (`files.ts` `STORED`).
+  `written()` already read it for `manifest_bytes`.
+- **The two are not one figure.** The object charges a row's inline body twice, in the row
+  and in its history entry (`collection_history_inline_added`: every `Collections.write`
+  appends one, the import's `IMPORT_HISTORY_OP` among them), and a placed body whose content
+  a file holds too, once. One object, probed: a 19-byte inline row, a 6-byte file and a
+  3,008-byte placed body store 3,052 bytes; the sum said 3,033. So the census reported less
+  than the window's object will hold, and its own check was laxer than the object's wall,
+  which refused the owner all the same. A test holding the sum to the object would have to
+  restate the history rule: the copy this census was built to avoid.
+- **After a wall** the object takes no more writes (`#write`), so `usage()` is what it held
+  then: under the tier's figure at `storage_full`, part of the tree at `file_index_full`.
+  That is how `index_bytes` already reads after the index's wall, `index_writes` (`k of n`)
+  saying the writes stopped.
+- **With no tier** there is no object (`measure`) and the owner is refused `no_tier`: no
+  figure to give, as there is no `index_bytes`.
+
+The choice: the object's figure. `Written` carries `stored` from `Files.usage()`;
+`Fit.index` is `Fit.object`, whose `stored` the table prints beside `index_bytes` for an
+owner with a tier, and `fit.most_stored` reads; `fitOf`'s own sum and its `over_storage`
+check go, the object's wall deciding it as it decides the index's. The `over_storage` words
+say the table's `stored` is what the object stored when it refused, after `index_writes` of
+the writes. Rejected: the importer's sum held to the object by a test (above), and the
+census's object written with no storage wall so that it reports a whole figure past it,
+which takes the refusal out of the object again for the census's own comparison. `Store`'s
+counters stay: the bundle's header (`bundle.json` `counts`) reads them, as the content the
+bundle carries. `census.test.ts` sets Alice's tier to her `stored`, and she fits; a byte
+under, her object refuses her (`over_storage`, `index_writes` short of all), which the
+importer's sum fails, being under the object's by her rows' history.
+
 ## Not done, and why
 
 - **The starter's seed** is not written into the census's object: it is the object's own
@@ -198,8 +239,9 @@ Read at `origin/main` `4e6d1ac7a`:
   test holds to the bundle's counts but not to the object (`untangle/census-stored`).
   The rows' part done (#5918, `OwnerObject.row`); what is left is the line below, which
   names it alone: `Store`'s counters stay, as the bundle's header reads them.
-- [ ] `fitOf`'s `stored` from the object: taken from `Files.usage()` (through `written()`)
+- [x] `fitOf`'s `stored` from the object: taken from `Files.usage()` (through `written()`)
   in place of its own sum of `Store`'s `chunkBytes` and `inlineBytes` and the rows'
   `body_bytes`, which the bundle test holds to the bundle's counts but not to the object.
   Its research first: after a wall the object's figure is what it held then, and with no
-  tier there is no object (`untangle/census-stored-usage`).
+  tier there is no object (`untangle/census-stored-usage`). Done, as "`stored` from the
+  object" above says: the sum was under the object's by the rows' history.

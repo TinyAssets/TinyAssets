@@ -41,6 +41,11 @@ import type { Code } from "./survey";
 export interface Written {
   /** The file index's charge, in bytes: the object's own counter (`Files.usage`). */
   readonly index_bytes: number;
+  /**
+   * The bytes the tier's storage holds the owner to: the object's own counter (`Files.usage`),
+   * its chunks, its inline contents and its rows' inline bodies, each history entry's too.
+   */
+  readonly stored: number;
   /** How many of the tree's writes the object took, of how many it was handed. */
   readonly written: number;
   readonly writes: number;
@@ -303,7 +308,8 @@ export class OwnerObject {
 
   /** What the object holds of the writes. */
   written(): Written {
-    return { index_bytes: this.#files.usage().manifest_bytes, written: this.#written,
+    const usage = this.#files.usage();
+    return { index_bytes: usage.manifest_bytes, stored: usage.stored, written: this.#written,
              writes: this.#writes, refused: this.#refused };
   }
 

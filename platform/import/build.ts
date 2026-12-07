@@ -2,10 +2,9 @@
  * One owner's imported tree, made once for both the census and the bundle builder, so the
  * two count it by one rule: the files plane's own (`owner/src/files.ts` and the schema's
  * triggers). An entry is a folder or a file; a file's content is inline at `INLINE_BYTES` or
- * less, else `CHUNK_BYTES` chunks; the stored bytes the tier's storage is held against are
- * the unique chunks' bytes, the unique inline contents' bytes and the collection rows'
- * bodies (`stored = chunk_bytes + inline_bytes + body_bytes`), each content and chunk
- * charged once however many paths hold it.
+ * less, else `CHUNK_BYTES` chunks, each content and chunk kept once however many paths hold
+ * it. What the tree takes of the file index and of the tier's storage is the owner's object's
+ * own figure (`object.ts`), never counted here.
  *
  * Beside what it carries, the tree holds what the import makes: `README.md`, `links.txt`
  * (each link and its target: never followed, never made), `renamed.txt` (each name a Windows
@@ -420,20 +419,23 @@ export interface Fit {
   readonly entries: number;
   readonly inline_bytes: number;
   readonly largest: number;
-  readonly stored: number;
-  /** What the owner's object made of the tree (`object.ts`), or null with no tier to hold. */
-  readonly index: Written | null;
+  /**
+   * What the owner's object made of the rows and the tree, its index and its stored bytes
+   * (`object.ts`), or null with no tier to hold them to.
+   */
+  readonly object: Written | null;
   readonly problems: Problem[];
 }
 
 /**
  * The owner's fit against the platform's own limits, on the tree as the files plane would
  * hold it: its entries (folders count, and the starter's seed with them) and its small files'
- * unique bytes inline, counted for the report; its largest file (`max_file_bytes`), and
- * every byte stored against the tier's storage; and the file index's ceiling, which the
- * owner's object holds the tree to as `written` says it wrote it (`object.ts`): refused there
- * (`file_index_full`), it is refused here. An owner past one is refused before the window
- * (research §3: the import never raises a setting; the fix is the owner's, told).
+ * unique bytes inline, counted for the report; its largest file (`max_file_bytes`); and the
+ * object's two walls, the file index's ceiling and the tier's storage, which the owner's
+ * object holds the rows and the tree to as `written` says it wrote them (`object.ts`):
+ * refused there (`file_index_full`, `storage_full`), it is refused here. An owner past one is
+ * refused before the window (research §3: the import never raises a setting; the fix is the
+ * owner's, told).
  */
 export function fitOf(owner: Owner, built: Built, tiers: Tiers, written: Written | null): Fit {
   const seeded = carried().files.map((file) => file.path);
@@ -446,25 +448,18 @@ export function fitOf(owner: Owner, built: Built, tiers: Tiers, written: Written
     entries: all.size,
     inline_bytes: built.store.inlineBytes,
     largest: built.entries.reduce((a, entry) => Math.max(a, entry.size ?? 0), 0),
-    stored: built.store.chunkBytes + built.store.inlineBytes + owner.tree.rows.body_bytes,
-    index: written,
+    object: written,
     problems: [] as Problem[],
   };
   const at = `owner/${owner.key}`;
-  const over = (code: Problem["code"], value: number, limit: number) => {
-    if (value > limit) {
-      fit.problems.push({ code, at });
-    }
-  };
-  over("over_file_bytes", fit.largest, FILE_DEFAULTS.max_file_bytes);
-  const tier = tierOf(owner, tiers);
-  if (tier === undefined) {
+  if (fit.largest > FILE_DEFAULTS.max_file_bytes) {
+    fit.problems.push({ code: "over_file_bytes", at });
+  }
+  if (tierOf(owner, tiers) === undefined) {
     fit.problems.push({ code: "no_tier", at });
-  } else {
-    over("over_storage", fit.stored, tier.storage_bytes);
   }
   const wall = written?.refused ?? null;
-  if (wall !== null && !fit.problems.some((problem) => problem.code === wall)) {
+  if (wall !== null) {
     fit.problems.push({ code: wall, at });
   }
   return fit;

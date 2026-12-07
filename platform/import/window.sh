@@ -227,16 +227,22 @@ plan() {
     node "${NODE_FLAGS[@]}" "$job_file" copy plan "$work" --name "$1" > "$work/plan.private" 2>> "$log"
 }
 
-# The census that makes the copy: the stage's exact Node pulled once, its digest kept as the
-# run's Node. A version that is not exact is refused: a tag such as node:22 moves.
-record_image() {
-  local version tag
+# The stage's exact Node by its tag (`tag`), which the census that makes the copy reads before
+# it makes the run's work folder. A version that is not exact is refused: a tag such as
+# node:22 moves.
+node_tag() {
+  local version
   version="$(cat "$stage/.node-version" 2>/dev/null)" || true
   [[ "$version" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]] \
     || refuse "the stage names no exact Node version (.node-version)"
   tag="node:$version"
-  docker pull -q "$tag" >> "$log" 2>&1 || refuse "the job's image could not be pulled"
-  image="$(docker image inspect -f '{{index .RepoDigests 0}}' "$tag" 2>> "$log")" || true
+}
+
+# record_image <tag>: the census that makes the copy pulls the tag once, and keeps its digest
+# as the run's Node.
+record_image() {
+  docker pull -q "$1" >> "$log" 2>&1 || refuse "the job's image could not be pulled"
+  image="$(docker image inspect -f '{{index .RepoDigests 0}}' "$1" 2>> "$log")" || true
   [[ "$image" =~ $DIGEST ]] || refuse "the job's image has no registry digest"
   printf '%s\n' "$image" > "$work/image"
   say "the job's Node is ${image}"
@@ -536,9 +542,10 @@ case "$mode" in
       has_copy
       use_image
     else
+      node_tag
       mkdir -m 700 "$work"
       printf '%s\n' "$kind" > "$work/kind"
-      record_image
+      record_image "$tag"
       copy_backup
     fi
     mount_images
