@@ -410,6 +410,16 @@ export class Box {
   }
 }
 
+/** One HTTP request of a fake CLI's, filled as `FakeCli.requests` says. */
+interface FakeRequest {
+  readonly url: string;
+  readonly method?: string;
+  readonly headers?: Readonly<Record<string, string>>;
+  readonly body?: string;
+  /** Made only when one of its arguments holds this. */
+  readonly if?: string;
+}
+
 /** One fake CLI's behaviour. */
 export interface FakeCli {
   readonly lines: readonly unknown[];
@@ -444,11 +454,12 @@ export interface FakeCli {
    * first `: `), `{argv:KEY}` (the value of its `KEY=...` argument, quotes dropped),
    * `{json:FILE#a.b}` (`*` the first key), `{placeholder}` (the run's `ta_ph_` key).
    */
-  readonly requests?: readonly { readonly url: string; readonly method?: string;
-                                 readonly headers?: Readonly<Record<string, string>>;
-                                 readonly body?: string;
-                                 /** Made only when one of its arguments holds this. */
-                                 readonly if?: string }[];
+  readonly requests?: readonly FakeRequest[];
+  /**
+   * HTTP requests it makes as its last act, once its hold is over (`holdUntil`), as
+   * `requests`: a call late in a long run, by the trust it started with.
+   */
+  readonly late?: readonly FakeRequest[];
   /**
    * A file (`~/...`, one a resume of its session reads, the record's `resume_paths`) its
    * prompts are kept in, as a CLI keeps its conversation: `{history}` in a request is what it
@@ -506,8 +517,8 @@ const fill = (text) => text
   .replace(/\{history\}/g, () => {
     try { return fs.readFileSync(where(plan.history), "utf8"); } catch { return ""; }
   });
-const request = async () => {
-  for (const each of plan.requests || []) {
+const send = async (requests) => {
+  for (const each of requests || []) {
     if (each.if !== undefined && !process.argv.some((arg) => arg.includes(each.if))) {
       continue;
     }
@@ -519,6 +530,9 @@ const request = async () => {
         signal: AbortSignal.timeout(3000) });
     } catch {}
   }
+};
+const request = async () => {
+  await send(plan.requests);
   if (plan.history) {
     fs.mkdirSync(path.dirname(where(plan.history)), { recursive: true });
     fs.appendFileSync(where(plan.history), stdin + "\n");
@@ -590,7 +604,8 @@ const done = () => {
   if (plan.stderr) {
     process.stderr.write(plan.stderr + "\n");
   }
-  const exit = () => setTimeout(() => process.exit(plan.exit || 0), plan.sleepMs || 0);
+  const exit = () => setTimeout(() => send(plan.late).then(() => process.exit(plan.exit || 0)),
+                                plan.sleepMs || 0);
   if (plan.holdUntil) {
     const poll = () => fs.existsSync(plan.holdUntil) ? exit() : setTimeout(poll, 20);
     poll();
@@ -659,7 +674,9 @@ export interface Tls {
 /**
  * A CA of its own (`ca`, its certificate, PEM) and a loopback server's key and certificate it
  * signed (`tls`, for 127.0.0.1), made by `openssl` for one test, as a node's egress proxy has
- * a CA of its own.
+ * a CA of its own. The door's certificate names its issuer by name alone (no authority key
+ * id), so a trusted CA of that name is tried as its issuer and refused by its signature
+ * (`CERT_SIGNATURE_FAILURE`), and one of no such name is no issuer at all.
  */
 export function authority(name: string): { readonly ca: string; readonly tls: Tls } {
   const dir = mkdtempSync(join(tmpdir(), "ta-ca-"));
@@ -673,7 +690,8 @@ export function authority(name: string): { readonly ca: string; readonly tls: Tl
     must(["openssl", "req", ...key, "-keyout", at("door.key"), "-out", at("door.csr"),
           "-subj", "/CN=127.0.0.1"]);
     writeFileSync(at("door.ext"), ["subjectAltName=IP:127.0.0.1", "basicConstraints=CA:FALSE",
-                                   "extendedKeyUsage=serverAuth", ""].join("\n"));
+                                   "extendedKeyUsage=serverAuth", "authorityKeyIdentifier=none",
+                                   ""].join("\n"));
     must(["openssl", "x509", "-req", "-in", at("door.csr"), "-CA", at("ca.pem"), "-CAkey",
           at("ca.key"), "-CAcreateserial", "-days", "1", "-extfile", at("door.ext"),
           "-out", at("door.pem")]);

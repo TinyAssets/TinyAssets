@@ -218,8 +218,8 @@ export class DeviceRun {
     const decide = rec.cli.decide;
     const own = ownHooks(this.start);
     const door = decideDoor(relocated(this.start, this.#place.doors).urls.mcp);
-    const tools = "unsupported" in decide ? [] : (await hookTools(door.url, door.credential))
-      .tools;
+    const tools = "unsupported" in decide ? []
+      : (await hookTools(door.url, door.credential, fetch)).tools;
     if (!own && tools.length === 0) {
       return undefined;
     }
@@ -282,7 +282,7 @@ export class DeviceRun {
     const decide = cli.decide;
     if (hooked && !("unsupported" in decide)) {
       await startCheck(at, call, decide,
-                       decideDoor(relocated(this.start, this.#place.doors).urls.mcp).url);
+                       decideDoor(relocated(this.start, this.#place.doors).urls.mcp).url, fetch);
     }
     if (ownHooks(this.start) && !("unsupported" in cli.definition.hooks)) {
       await hooksCheck(at, call, cli.definition.hooks, system);

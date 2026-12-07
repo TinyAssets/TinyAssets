@@ -82,7 +82,7 @@ async function ask(url: string, credential: string, body: unknown, send: Send):
  * The patterns of the CLI's tool names its hook matches for the owner's rules, and the
  * policy generation they are of: the door's check.
  */
-export async function hookTools(url: string, credential: string, send: Send = fetch):
+export async function hookTools(url: string, credential: string, send: Send):
     Promise<{ tools: string[]; generation: number }> {
   const asked = await ask(url, credential, { check: true }, send);
   const tools = "answer" in asked ? asked.answer?.tools : null;
@@ -137,7 +137,7 @@ export async function decideCommand(args: readonly string[],
   }
   if (mode === "check") {
     try {
-      out.write(`${JSON.stringify(await hookTools(door, credential!))}\n`);
+      out.write(`${JSON.stringify(await hookTools(door, credential!, fetch))}\n`);
       return ALLOW;
     } catch (error) {
       return refuse(String(error instanceof Error ? error.message : error));

@@ -127,7 +127,7 @@ afterEach(() => {
 function config(engine: string) {
   const credential = sources.get(engine)!.cli!.credential[0]!;
   const made = runEnv(sources, engine, credential);
-  return { generation: 1, egress: { mode: "open", destinations: [] }, inherit: ["PATH", "LANG"],
+  return { generation: 1, egress: { mode: "open", destinations: [] }, inherit: made.inherit,
            env: credential === "api_key" ? { ...made.env,
              ANTHROPIC_BASE_URL: `${doors.origin}/r/x/c/c${"0".repeat(24)}/`,
              ANTHROPIC_API_KEY: "ta_ph_placeholder" } : made.env };
@@ -245,11 +245,12 @@ describe.each(Object.keys(SHAPES))("a run of %s", (engine) => {
     expect(seen.gid).toBe(POOL_GIDS[POOL_UIDS.indexOf(seen.uid)]);
     expect(seen.groups).toContain(TA_GID);
     expect(seen.env["HOME"]).toBe(`/var/lib/ta-homes/${start.run}`);
-    // The runner's own environment is the command's (a PATH alone): LANG is not in it. An
-    // engine with a pre-tool hook carries its run's decide door besides.
+    // The runner's own environment is the command's (a PATH alone) and the loader's trust
+    // bundle, which every engine's CLI is handed: LANG is not in it. An engine with a
+    // pre-tool hook carries its run's decide door besides.
     const hooked = !("unsupported" in sources.get(engine)!.cli!.decide);
     expect(Object.keys(seen.env).sort()).toEqual(
-      [...new Set([...Object.keys(start.config.env), "PATH", "TMPDIR",
+      [...new Set([...Object.keys(start.config.env), "PATH", "NODE_EXTRA_CA_CERTS", "TMPDIR",
                    ...Object.keys(SCRATCH_ENV), ...(hooked ? [DECIDE_ENV] : [])])].sort());
     // Its working files and its tools' caches go to its agent's scratch, kept between runs.
     expect(seen.env["TA_SCRATCH"]).toBe(`/scratch/${start.agent}`);
@@ -2284,7 +2285,7 @@ describe("the sync", () => {
       const end = await doors.ended_(25_000, start.run);
       expect((end.body["end"] as { exit_code: number }).exit_code).toBe(1);
       expect(String(doors.frames().find((frame) => frame["type"] === "ta.runner_error")
-        ?.["message"])).toMatch(/the sync agent failed/);
+        ?.["message"])).toMatch(/^Error: the sync agent failed \(\d+\)$/);
     } finally {
       chmodSync(bundle, 0o644);
     }
@@ -2868,8 +2869,11 @@ describe("the egress proxy's CA across a resume", () => {
   // names (`TRUST`) at every start and resume; a resume onto another node meets another CA.
   let first: ReturnType<typeof authority>;
   let next: ReturnType<typeof authority>;
+  /** Another node's CA under the first's name: its chain's issuer is found by name, not key. */
+  let twin: ReturnType<typeof authority>;
   beforeAll(() => {
-    [first, next] = [authority("first node"), authority("next node")];
+    [first, next, twin] = [authority("first node"), authority("next node"),
+                           authority("first node")];
   });
 
   /** The doors behind the first node's re-signing proxy, its CA the one the bundle holds. */
@@ -2882,27 +2886,80 @@ describe("the egress proxy's CA across a resume", () => {
     box.trust(first.ca);
   }
 
-  /** Resumed on the next node: the bundle E2B rewrote (by `rewrite`), its proxy's new CA. */
-  async function resumed(rewrite: () => void = () => box.trust(next.ca)): Promise<void> {
+  /**
+   * Resumed on the node of `to`: the bundle E2B rewrote (by `rewrite`), its proxy's CA `to`'s.
+   */
+  async function resumed(to: ReturnType<typeof authority> = next,
+                         rewrite: () => void = () => box.trust(to.ca)): Promise<void> {
     expect(await box.runnerAsync("renew-wait", String(Date.now() + 10_000))).toBe(0);
     rewrite();
-    doors.secure(next.tls);
+    doors.secure(to.tls);
     expect(box.runner("renewed").code).toBe(0);
   }
 
-  it("is trusted by a run's job living across it: its posts verify the new node's CA",
-     async () => {
-    await behindProxy();
-    const release = "/release-trust";
-    box.cli("codex", { lines: [], holdUntil: release });
-    const start = startDoc(doors, "codex", { config: config("codex") });
+  /**
+   * A Claude Code run whose CLI, its session begun, is held live across the renewal, then
+   * calls the run's MCP door (an agent's tool call late in a long run) and ends; its posts to
+   * that door, which only a CLI that trusts the doors' CA reaches.
+   */
+  async function lateCaller(release: string):
+      Promise<{ start: StartDoc; mcp: () => unknown[] }> {
+    box.cli("claude-code", { lines: SHAPES["claude-code"]!.lines.slice(0, 1), holdUntil: release,
+                             late: [{ url: "{json:~/run/mcp.json#mcpServers.tinyassets.url}" }] });
+    const start = startDoc(doors, "claude-code", { config: config("claude-code") });
     box.start(start);
     expect(box.runner("launch", start.run).code).toBe(0);
-    await waitFor(() => doors.events().length > 0);
-    await resumed();
-    await waitFor(() => doors.frames().some((event) => event["type"] === "ta.renewed"));
+    await waitFor(() => doors.frames().some((event) => event["session_id"] === "cs-1"));
+    const door = new URL(start.urls.mcp_bare).pathname;
+    return { start, mcp: () => doors.posts.filter((post) => post.path === door) };
+  }
+
+  const types = () => doors.frames().map((event) => event["type"]);
+
+  it.each([
+    ["by another name", () => next],
+    ["by the same name, its issuer found by name and refused by key", () => twin],
+  ])("is trusted by a run's job and its CLI living across another node's CA %s: the job's " +
+     "posts reload it, and the CLI is stopped and resumed under it", async (_, to) => {
+    await behindProxy();
+    const release = "/release-trust";
+    const { start, mcp } = await lateCaller(release);
+    await resumed(to());
+    await waitFor(() => types().includes("ta.resumed"));
     box.write(release, "");
     expect((await doors.ended_(25_000, start.run)).body["end"]).toEqual({ exit_code: 0 });
+    expect(box.ran("claude-code").map((seen) => seen.argv.slice(-2)).at(-1))
+      .toEqual(["--resume", "cs-1"]);
+    expect(mcp()).toHaveLength(1);
+  });
+
+  it("ends a hooked run whose CLI lived across it by its fixed reason, the CLI never started " +
+     "again", async () => {
+    await behindProxy();
+    doors.decide = (body) => ({ status: 200, value: body["check"] === true
+      ? { tools: ["Bash"], generation: 1 } : { allow: true } });
+    const { start, mcp } = await lateCaller("/release-hooked");
+    await resumed();
+    const end = await doors.ended_(25_000, start.run);
+    expect((end.body["end"] as { exit_code: number }).exit_code).not.toBe(0);
+    expect(doors.frames().filter((event) => event["type"] === "ta.runner_error")).toEqual([
+      { type: "ta.runner_error", message: expect.stringMatching(/^Error: trust_moved: /) }]);
+    expect(types()).not.toContain("ta.resumed");
+    expect(box.ran("claude-code")).toHaveLength(1);
+    expect(mcp()).toEqual([]);
+  });
+
+  it("leaves a CLI living across a renewal alone when the bundle is the same", async () => {
+    await behindProxy();
+    const release = "/release-same";
+    const { start, mcp } = await lateCaller(release);
+    await resumed(first);
+    await waitFor(() => types().includes("ta.renewed"));
+    box.write(release, "");
+    expect((await doors.ended_(25_000, start.run)).body["end"]).toEqual({ exit_code: 0 });
+    expect(types()).not.toContain("ta.resumed");
+    expect(box.ran("claude-code")).toHaveLength(1);
+    expect(mcp()).toHaveLength(1);
   });
 
   it("is trusted by a sync agent held across it: its calls go on, and its run ends",
@@ -2958,7 +3015,7 @@ describe("the egress proxy's CA across a resume", () => {
     box.start(start);
     expect(box.runner("launch", start.run).code).toBe(0);
     await waitFor(() => doors.events().length > 0);
-    await resumed(spoil);
+    await resumed(next, spoil);
     const log = () => readFileSync(box.path(`/var/lib/ta/runs/${start.run}/${JOB_FILES.log}`),
                                    "utf8");
     // Its posts' own failure named, never the reload's: the call's failure is the send's.

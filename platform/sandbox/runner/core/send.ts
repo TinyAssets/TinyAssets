@@ -10,6 +10,8 @@
 import { readFileSync } from "node:fs";
 import { getCACertificates, setDefaultCACertificates } from "node:tls";
 
+import { sha256Hex } from "../../../contract/src/digest";
+
 /** One call as the core makes it: a method, a JSON body, its own headers, and its deadline. */
 export interface SendInit {
   readonly method: "POST";
@@ -38,8 +40,9 @@ const UNTRUSTED: ReadonlySet<string> = new Set([
  * first the door sees. It is the one place a process living across a resume meets the new
  * node's proxy CA (E2B rewrites the bundle at each resume; Node read it only at launch), so
  * every such process's call to the doors is sent by it: the run's and the sign-in's jobs'
- * posts and their sign-in reports, the sync agent's, and the decide door's check, which a
- * run's job makes again as it resumes its CLI.
+ * posts and their sign-in reports, the sync agent's, and the run's job's decide check and
+ * its `http` hook's start check, each made once, before its CLI starts. A CLI is no such
+ * process: its job restarts it when the bundle changed under it (`trustDigest`).
  */
 export function sendWith(headers: Readonly<Record<string, string>>): Send {
   const send: Send = (url, init) =>
@@ -69,15 +72,7 @@ const unreloaded = new Set<string>();
 function reloadTrust(): void {
   const bundle = process.env["NODE_EXTRA_CA_CERTS"] ?? "";
   try {
-    if (bundle === "") {
-      throw new Error("NODE_EXTRA_CA_CERTS names none");
-    }
-    const pems = readFileSync(bundle, "utf8")
-      .match(/-----BEGIN CERTIFICATE-----[^-]+-----END CERTIFICATE-----/g) ?? [];
-    if (pems.length === 0) {
-      throw new Error("it holds no certificate");
-    }
-    setDefaultCACertificates([...getCACertificates("bundled"), ...pems]);
+    setDefaultCACertificates([...getCACertificates("bundled"), ...certificates(bundle)]);
   } catch (error) {
     const line = `the trust bundle ${bundle} was not read again, the old trust kept: ` +
       String(error);
@@ -85,6 +80,36 @@ function reloadTrust(): void {
       unreloaded.add(line);
       console.error(line);
     }
+  }
+}
+
+/** The certificates in the trust bundle at `bundle`, or why there are none (thrown). */
+function certificates(bundle: string): string[] {
+  if (bundle === "") {
+    throw new Error("NODE_EXTRA_CA_CERTS names none");
+  }
+  const pems = readFileSync(bundle, "utf8")
+    .match(/-----BEGIN CERTIFICATE-----[^-]+-----END CERTIFICATE-----/g) ?? [];
+  if (pems.length === 0) {
+    throw new Error("it holds no certificate");
+  }
+  return pems;
+}
+
+/**
+ * The digest of the certificates in the trust bundle a process started now would read (the
+ * file `NODE_EXTRA_CA_CERTS` names, which the run's CLI is handed too), or null when it holds
+ * none, as `reloadTrust` keeps the old trust then. A CLI reads the bundle once, at its start,
+ * and cannot be told to read it again (its engine is unmodified), so its job compares this at
+ * a renewal with the one its CLI started under: E2B's rule that a long-running process reloads
+ * the CA after a resume, for a process that reloads only by starting again.
+ */
+export function trustDigest(): string | null {
+  try {
+    const pems = certificates(process.env["NODE_EXTRA_CA_CERTS"] ?? "");
+    return sha256Hex(pems.join("\n"));
+  } catch {
+    return null;
   }
 }
 

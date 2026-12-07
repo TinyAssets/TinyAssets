@@ -36,12 +36,13 @@ Research cause 1a: Node's TLS through E2B's re-signing proxy to `egress.tinyasse
   any byte of the request is sent, so the retry is the first the door sees. Every call to the
   doors goes by it: the run's and the sign-in's jobs' posts (`Poster`), their `/signin`
   reports (`postSignins`, a bare `fetch` before), the sync agent's calls (`SyncClient`), the
-  run's job's decide check (`core/decide.ts` `hookTools`, made again as the job resumes its CLI
-  after a renewal; a bare `fetch` before), and `door-probe`.
+  run's job's decide check (`core/decide.ts` `hookTools`, a bare `fetch` before) and, since
+  `engine-trust-resume.md`, its `http` hook's start check (`core/checks.ts` `startCheck`),
+  each made once, before its CLI starts, never again at a resume; and `door-probe`.
 - One place, not two: the reload at `renewed` (review 6220932322) is gone. It reached only the
-  run's job (`told` tells live runs), never the sync agent (its own process, spawned per sync),
-  the sign-in's job, or the decide check the run's job makes again as it resumes its CLI. The
-  send's reload covers each, and also a CA changed with no renewal (a proxy restart).
+  run's job (`told` tells live runs), never the sync agent (its own process, spawned per sync)
+  or the sign-in's job. The send's reload covers each, and also a CA changed with no renewal
+  (a proxy restart).
 - `Poster`'s `#post` and `SyncClient`'s `post` name a send's failure by its code
   (`failureOf`) in the log, once a kind, and nothing of the request. The sync agent's log goes
   into its job's as it comes (`syncAgent`), not only at its failure, so a sync that waits on
@@ -85,8 +86,7 @@ Research cause 1a: Node's TLS through E2B's re-signing proxy to `egress.tinyasse
 - The pair check is skipped when E2B already holds the pair's tag, so it never sees an
   E2B-side change such as envd's; Q2's runtime check is the guard for that.
 - A CLI process that lives across a renewal onto another node keeps the trust it started with.
-  A CLI that fails across a renewal is resumed once from its session in a new process (which
-  reads the new bundle), but a hooked run's is not. Owed below, research first.
+  Its job now restarts it when the bundle changed under it (`engine-trust-resume.md`).
 - Processes started per call read the bundle at their launch. The decide helper, one per
   hooked call, sends by `fetch`: its hook program loads only the built-ins its commands use
   (`guards/template.test.ts`, a measured start cost), and `node:tls` would be another.
@@ -105,6 +105,6 @@ Research cause 1a: Node's TLS through E2B's re-signing proxy to `egress.tinyasse
   any image change (`deploy.ts` `pinnedTree`).
 - [ ] untangle/runner-first-post: research Q2, `launch` answers the job's first post, its bound
   from `passed.json`'s `door` round trip; a runner protocol bump in two deploys.
-- [ ] untangle/engine-trust-resume: research, then build, how an engine's CLI that lives
+- [x] untangle/engine-trust-resume: research, then build, how an engine's CLI that lives
   across a renewal onto another node trusts that node's proxy CA (a hooked run's CLI is never
-  restarted).
+  restarted). Done: `engine-trust-resume.md`.

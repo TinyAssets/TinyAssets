@@ -24,7 +24,7 @@
     "generate": "node contract/requests.ts && node owner/write-door-map.ts && node sources/write-records.ts && node ci/kit/types.ts && node starter/bundle.mjs && node plugins/build.mjs"
   },
   "engines": {
-    "node": ">=22.18"
+    "node": ">=22.19"
   },
   "devDependencies": {
     "typescript": "6.0.3"
