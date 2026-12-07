@@ -535,7 +535,8 @@ export interface DoorMethods<H> {
   /**
    * Send a message to one of the owner's agents: a run of its engine in a new conversation, or in
    * one of yours by conversation_id. A retry with the same client_send_id is the same run. Waits up
-   * to wait_ms for the run to end, then answers the run as it stands; run_status reads it later.
+   * to wait_ms for the run to end, then answers the run as it stands: read one not ended yet with
+   * run_status, by its run_id.
    */
   agentSubmit(binding: Binding, request: RequestIn<H, "agentSubmit">):
     Promise<AnswerIn<H, "agentSubmit">>;

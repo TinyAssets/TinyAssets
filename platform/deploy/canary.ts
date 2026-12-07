@@ -195,7 +195,7 @@ const FULL_RUN_EVERY_MS = 24 * 3600_000;
  * short model turn with room to spare.
  */
 const FULL_RUN_MESSAGE = "This is the TinyAssets canary. Answer with the one word: ok";
-const FULL_RUN_WAITS = 10;
+const FULL_RUN_WAITS = 10 * 60_000 / RUN_WAIT_MS;
 /** How long the clock may go without dispatching a run: three of its ticks. */
 export const CLOCK_MS = 30 * 60_000;
 

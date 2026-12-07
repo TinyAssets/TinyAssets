@@ -659,8 +659,13 @@ describe("on a computer with a keychain", () => {
              body: JSON.stringify({ error: "sign in required" }) },
       token: { status: 400, type: "application/json",
                body: JSON.stringify({ error: "invalid_grant" }) } });
+    // The next read finds it ended: Open TinyAssets reads again, unless a change of the link
+    // already did (the device runner reattaches it once it starts, which may be after the
+    // first "Online"), and the window shows the sign-in in its place. The click lands on
+    // whichever the window shows.
     await nextOpened(app);
-    await page.getByRole("button", { name: "Open TinyAssets" }).click();
+    await page.getByRole("button", { name: "Open TinyAssets" })
+      .or(page.getByText("Sign in to use TinyAssets")).first().click();
     assert.match(await shown("Sign in to use TinyAssets", page),
                  new RegExp(`Paired as ${NAME}\\.[\\s\\S]*To unpair it, sign in`));
     await doorsAnswer(app, {});

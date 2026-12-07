@@ -571,13 +571,13 @@
         "optional": {
           "agent_id": { "type": "string", "description": "Which of the owner's agents: main when omitted" },
           "conversation_id": { "type": "string", "description": "A conversation of yours to continue" },
-          "wait_ms": { "type": "integer", "description": "How long to wait for the run to end, in ms: at most 60000" }
+          "wait_ms": { "type": "integer", "description": "How long to wait for the run to end, in ms: at most {RUN_WAIT_MS}" }
         }
       },
       "tool": {
         "name": "converse", "title": "Talk with an agent", "readOnlyHint": false,
         "destructiveHint": true, "idempotentHint": true, "openWorldHint": false,
-        "description": "Send a message to one of the owner's agents: a run of its engine in a new conversation, or in one of yours by conversation_id. A retry with the same client_send_id is the same run. Waits up to wait_ms for the run to end, then answers the run as it stands; run_status reads it later."
+        "description": "Send a message to one of the owner's agents: a run of its engine in a new conversation, or in one of yours by conversation_id. A retry with the same client_send_id is the same run. Waits up to wait_ms for the run to end, then answers the run as it stands: read one not ended yet with run_status, by its run_id."
       },
       "answer": {
         "required": {
