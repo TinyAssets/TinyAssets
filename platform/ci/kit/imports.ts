@@ -16,8 +16,8 @@
  * **Banned names** (`<workspace>/guards/rules.ts`, `ImportRules`). A workspace names what no
  * source of its own may use (an identifier, a private name or any string, template parts
  * included), anywhere or outside one file, or a runtime's global alone (`global`: an
- * object's own member of its name is not it). An import's or re-export's module is held in both
- * of a runtime module's spellings (`https` and `node:https`, one module to Node). Absolute
+ * object's own member of its name is not it). An import's or re-export's module, where it is
+ * one of Node's own, is held in both its spellings (`https` and `node:https`). Absolute
  * specifiers, dynamic `import()`,
  * `require` and type imports by path are refused. The rules hold over the import closure: each
  * module a source reaches by a relative specifier, however deep, is checked as the
@@ -30,6 +30,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { isBuiltin } from "node:module";
 import { join, posix } from "node:path";
 
 import ts from "typescript";
@@ -192,16 +193,15 @@ export function owns(rules: ImportRules, path: string): boolean {
 
 /**
  * The texts a banned name is matched against in `node`: its own, and where an import or
- * re-export names its module by it, that module's other spelling, as Node loads `https` and
- * `node:https` as one module.
+ * re-export names one of Node's own modules by it, both that module's spellings, as Node loads
+ * `https` and `node:https` as one module (`node:sqlite` has no bare one; `./net` is no module
+ * of Node's).
  */
 function spellings(node: ts.Node, text: string): string[] {
   const parent = node.parent;
-  if (!((ts.isImportDeclaration(parent) || ts.isExportDeclaration(parent))
-        && parent.moduleSpecifier === node)) {
-    return [text];
-  }
-  return [text, text.startsWith("node:") ? text.slice("node:".length) : `node:${text}`];
+  const bare = text.startsWith("node:") ? text.slice("node:".length) : text;
+  return (ts.isImportDeclaration(parent) || ts.isExportDeclaration(parent))
+      && parent.moduleSpecifier === node && isBuiltin(bare) ? [bare, `node:${bare}`] : [text];
 }
 
 /** A specifier that names a place, not a package: an absolute path or a URL. */
