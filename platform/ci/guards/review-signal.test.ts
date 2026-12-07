@@ -8,9 +8,14 @@
  * checked against the signal run's own branch (`.github/actions/review-signal`), and it never
  * runs the PR's code, nor an action by a tag its owner can move: each holds a write token.
  */
-import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
-import { type Data, workflow, workflowNames } from "../workflows";
+import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
+
+import { REPO } from "../paths";
+import { actionFiles, type Data, workflow, workflowNames } from "../workflows";
 
 const SIGNAL = "review-signal.yml";
 const VERIFY = "./.github/actions/review-signal";
@@ -19,7 +24,9 @@ const TITLE = String.raw`github\.event\.workflow_run\.display_title`;
 const ACTION_LIST = new RegExp(String.raw`fromJSON\('(\[[^']*\])'\),\s*${TITLE}`, "g");
 const ACTION_ONE = new RegExp(String.raw`${TITLE}\s*==\s*'([a-z_]+)'`, "g");
 const RUN_CODE = /github\.event\.workflow_run\.head_(?:sha|branch|repository)/;
-const PINNED = /^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/;
+// `owner/repo@sha`, or with a path: an action in a folder, or a reusable workflow.
+const PINNED = /^[\w.-]+(?:\/[\w.-]+)+@[0-9a-f]{40}$/;
+const LOCAL_WORKFLOW = "./.github/workflows/";
 
 function triggers(data: Data): Record<string, Data> {
   const on = data.on;
@@ -52,8 +59,41 @@ export function decisions(workflows: Record<string, Data>): string[] {
     (triggers(workflows[file]).workflow_run?.workflows ?? []).includes(name)).sort();
 }
 
+/** The repository's composite actions, parsed, by the path a step `uses:` them at. */
+export function localActions(): Record<string, Data> {
+  return Object.fromEntries(actionFiles().map((file) =>
+    [`./${dirname(file)}`, parse(readFileSync(join(REPO, file), "utf8"))]));
+}
+
+/**
+ * What a job runs by a tag that can move, or cannot find: its own `uses:` and its steps',
+ * followed into a local composite action's steps and a local reusable workflow's jobs.
+ */
+function unpinned(job: Data, workflows: Record<string, Data>, composites: Record<string, Data>,
+                  seen = new Set<string>()): string[] {
+  const follow = (uses: string): string[] => {
+    if (seen.has(uses)) return [];
+    seen.add(uses);
+    if (uses.startsWith(LOCAL_WORKFLOW)) {
+      const called = workflows[uses.slice(LOCAL_WORKFLOW.length)];
+      return called
+        ? jobs(called).flatMap(([, each]) => unpinned(each, workflows, composites, seen))
+        : [`${uses}, which does not exist`];
+    }
+    if (uses.startsWith("./")) {
+      const action = composites[uses];
+      return action ? (action.runs?.steps ?? []).flatMap((step: Data) =>
+        step.uses ? follow(String(step.uses)) : []) : [`${uses}, which does not exist`];
+    }
+    return PINNED.test(uses) ? [] : [`${uses}, not a commit's SHA`];
+  };
+  return [job.uses, ...(job.steps ?? []).map((step: Data) => step.uses)]
+    .filter((uses) => uses).flatMap((uses) => follow(String(uses)));
+}
+
 /** Every way the decisions and the signal fail the rule above. */
-export function signalProblems(workflows: Record<string, Data>): string[] {
+export function signalProblems(workflows: Record<string, Data>,
+                               composites: Record<string, Data>): string[] {
   const problems: string[] = [];
   for (const [file, data] of Object.entries(workflows)) {
     if ("pull_request_target" in triggers(data)) {
@@ -79,11 +119,12 @@ export function signalProblems(workflows: Record<string, Data>): string[] {
     if (!steps.some(({ step }) => step.uses === VERIFY)) {
       problems.push(`${file} takes no PR from ${VERIFY}, which checks the signal`);
     }
-    for (const { key, index, step } of steps) {
-      const uses = String(step.uses ?? "");
-      if (uses && !uses.startsWith("./") && !PINNED.test(uses)) {
-        problems.push(`${file} job \`${key}\` step ${index + 1} uses ${uses}, not a commit's SHA`);
+    for (const [key, job] of jobs(data)) {
+      for (const what of unpinned(job, workflows, composites)) {
+        problems.push(`${file} job \`${key}\` runs ${what}`);
       }
+    }
+    for (const { key, index, step } of steps) {
       const from = JSON.stringify({ ref: step.with?.ref, repo: step.with?.repository });
       if (String(step.uses ?? "").startsWith("actions/checkout@") && RUN_CODE.test(from)) {
         problems.push(`${file} job \`${key}\` step ${index + 1} checks out the signal run's code`);
@@ -100,19 +141,22 @@ export function signalProblems(workflows: Record<string, Data>): string[] {
 
 describe("decisions about a pull request", () => {
   const workflows = Object.fromEntries(workflowNames().map((file) => [file, workflow(file)]));
+  const actions = localActions();
 
   it("run after the signal, on main's copy, for exactly the actions it sends", () => {
     expect(decisions(workflows)).toEqual(
       ["auto-enroll-merge.yml", "queue-handoff.yml", "review.yml"]);
-    expect(signalProblems(workflows)).toEqual([]);
+    expect(signalProblems(workflows, actions)).toEqual([]);
   });
 
   it("fail pull_request_target, a missed or surplus action, an unverified PR, the run's code, " +
      "a moving tag", () => {
-    const changed = (change: (each: Record<string, Data>) => void): string[] => {
+    const changed = (change: (each: Record<string, Data>, action: Record<string, Data>) => void):
+      string[] => {
       const copy = structuredClone(workflows);
-      change(copy);
-      return signalProblems(copy);
+      const actionsCopy = structuredClone(actions);
+      change(copy, actionsCopy);
+      return signalProblems(copy, actionsCopy);
     };
     expect(changed((each) => {
       triggers(each["tests.yml"]).pull_request_target = { types: ["opened"] };
@@ -138,6 +182,21 @@ describe("decisions about a pull request", () => {
     expect(changed((each) => {
       each["queue-handoff.yml"].jobs.handoff.steps[1].uses = "actions/setup-python@v5";
     })).toHaveLength(1);
+    // Inside the composite action every decision's resolving job uses.
+    expect(changed((each, action) => {
+      action[VERIFY].runs.steps[0].uses = "actions/download-artifact@v4";
+    })).toHaveLength(3);
+    // A job-level reusable workflow: by a commit's SHA, by a tag, and a local one's own steps.
+    const calls = (uses: string) => changed((each) => {
+      each["queue-handoff.yml"].jobs.called = { needs: "resolve", uses };
+    });
+    expect(calls(`o/r/.github/workflows/x.yml@${"a".repeat(40)}`)).toEqual([]);
+    expect(calls("o/r/.github/workflows/x.yml@v1")).toHaveLength(1);
+    expect(changed((each) => {
+      each["queue-handoff.yml"].jobs.called = { uses: "./.github/workflows/called.yml" };
+      each["called.yml"] = { on: { workflow_call: null },
+                             jobs: { run: { steps: [{ uses: "actions/checkout@v4" }] } } };
+    })).toEqual(["queue-handoff.yml job `called` runs actions/checkout@v4, not a commit's SHA"]);
     expect(changed((each) => { delete each["auto-enroll-merge.yml"].jobs.resolve.if; }))
       .not.toEqual([]);
   });

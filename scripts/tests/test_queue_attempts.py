@@ -234,59 +234,82 @@ def test_a_not_counted_removal_never_moves_the_head_toward_the_cap(monkeypatch) 
     assert any(qa.RECORD_MARKER.format(head=head) in c["body"] for c in state["comments"])
 
 
+class _Branch:
+    """A PR on branch `feature/x`: its pushes (repository activity), its removals, its ledger."""
+
+    def __init__(self, monkeypatch, head: str) -> None:
+        self.head, self.removals, self.comments, self.pushes = head, [], [], []
+        monkeypatch.setattr(qa, "fetch_pr", self.fetch)
+        monkeypatch.setattr(qa, "_comments", lambda repo, number: list(self.comments))
+        monkeypatch.setattr(qa, "_gh", self.gh)
+        monkeypatch.setattr(qa, "classify_removal", lambda repo, number, at: (True, 1, [], "why"))
+
+    def push(self, head: str, at: str) -> None:
+        self.head = head
+        self.pushes.append({"after": head, "timestamp": at})
+
+    def fetch(self, repo, number):
+        return {"headRefOid": self.head, "headRefName": "feature/x",
+                "headRepository": {"nameWithOwner": "o/r"}, "labels": {"nodes": []},
+                "timelineItems": {"nodes": [{"createdAt": at, "reason": "failed_checks"}
+                                            for at in self.removals]}}
+
+    def gh(self, *args):
+        if args[0] == "api" and "/activity?ref=refs/heads/feature/x&" in args[2]:
+            return "\n".join(f'{{"after": "{p["after"]}", "timestamp": "{p["timestamp"]}"}}'
+                             for p in reversed(self.pushes))
+        if args[:2] == ("pr", "comment"):
+            self.comments.append({"id": len(self.comments), "body": args[-1]})
+        elif args[:3] == ("api", "-X", "PATCH"):
+            self.comments[int(args[3].rsplit("/", 1)[1])]["body"] = args[-1][len("body="):]
+        return ""
+
+    def handoff(self) -> dict:
+        qa.handoff("o/r", 7, self.head, settle_seconds=0)
+        return {sha: sorted(entry["attempt"]) for sha, entry in qa.parse_ledger(
+            self.comments[0]["body"] if self.comments else "").items()}
+
+
 def test_a_removal_before_the_heads_push_never_counts_against_it(monkeypatch) -> None:
     # #5920's review: H1 fails the queue once; H2 is pushed; a signal for H2 that is not a
     # real dequeue must not count H1's removal against H2.
     h1, h2 = "1" * 40, "2" * 40
-    state = {"head": h1, "removals": [], "comments": [], "pushes": [
-        {"after": h1, "timestamp": "2026-11-04T09:00:00Z"}]}
+    branch = _Branch(monkeypatch, h1)
+    branch.push(h1, "2026-11-04T09:00:00Z")
+    branch.removals.append("2026-11-04T10:00:00Z")
+    assert branch.handoff() == {h1: ["2026-11-04T10:00:00Z"]}
 
-    def fetch(repo, number):
-        return {"headRefOid": state["head"], "headRefName": "feature/x",
-                "headRepository": {"nameWithOwner": "o/r"}, "labels": {"nodes": []},
-                "timelineItems": {"nodes": [{"createdAt": at, "reason": "failed_checks"}
-                                            for at in state["removals"]]}}
+    branch.push(h2, "2026-11-04T11:00:00Z")
+    assert branch.handoff() == {h1: ["2026-11-04T10:00:00Z"]}
 
-    def gh(*args):
-        if args[0] == "api" and "/activity?ref=refs/heads/feature/x&" in args[2]:
-            return "\n".join(f'{{"after": "{p["after"]}", "timestamp": "{p["timestamp"]}"}}'
-                             for p in reversed(state["pushes"]))
-        if args[:2] == ("pr", "comment"):
-            state["comments"].append({"id": len(state["comments"]), "body": args[-1]})
-        elif args[:3] == ("api", "-X", "PATCH"):
-            state["comments"][int(args[3].rsplit("/", 1)[1])]["body"] = args[-1][len("body="):]
-        return ""
+    branch.removals.append("2026-11-04T12:00:00Z")
+    assert branch.handoff() == {h1: ["2026-11-04T10:00:00Z"], h2: ["2026-11-04T12:00:00Z"]}
 
-    monkeypatch.setattr(qa, "fetch_pr", fetch)
-    monkeypatch.setattr(qa, "_comments", lambda repo, number: list(state["comments"]))
-    monkeypatch.setattr(qa, "_gh", gh)
-    monkeypatch.setattr(qa, "classify_removal", lambda repo, number, at: (True, 1, [], "why"))
 
-    def ledger() -> dict:
-        return {sha: sorted(entry["attempt"]) for sha, entry in qa.parse_ledger(
-            state["comments"][0]["body"] if state["comments"] else "").items()}
+def test_a_removal_of_a_head_pushed_away_and_back_still_counts_against_it(monkeypatch) -> None:
+    # #5925's review: H1 is dequeued for failed checks, then H2 and H1 again are pushed
+    # before the handoff runs. The removal happened while the branch was at H1, so it is H1's.
+    h1, h2 = "1" * 40, "2" * 40
+    branch = _Branch(monkeypatch, h1)
+    branch.push(h1, "2026-11-04T09:00:00Z")
+    branch.removals.append("2026-11-04T10:00:00Z")
+    branch.push(h2, "2026-11-04T10:05:00Z")
+    branch.push(h1, "2026-11-04T10:06:00Z")
+    assert branch.handoff() == {h1: ["2026-11-04T10:00:00Z"]}
 
-    state["removals"].append("2026-11-04T10:00:00Z")
-    qa.handoff("o/r", 7, h1, settle_seconds=0)
-    assert ledger() == {h1: ["2026-11-04T10:00:00Z"]}
 
-    state["head"] = h2
-    state["pushes"].append({"after": h2, "timestamp": "2026-11-04T11:00:00Z"})
-    qa.handoff("o/r", 7, h2, settle_seconds=0)
-    assert ledger() == {h1: ["2026-11-04T10:00:00Z"]}
-
-    state["removals"].append("2026-11-04T12:00:00Z")
-    qa.handoff("o/r", 7, h2, settle_seconds=0)
-    assert ledger() == {h1: ["2026-11-04T10:00:00Z"], h2: ["2026-11-04T12:00:00Z"]}
-
-    # A head pushed again after it moved away arrives at its latest push.
-    assert qa.head_arrived([{"after": h2, "timestamp": "2026-11-04T13:00:00Z"},
-                            {"after": h1, "timestamp": "2026-11-04T12:30:00Z"},
-                            {"after": h2, "timestamp": "2026-11-04T11:00:00Z"}],
-                           h2) == "2026-11-04T13:00:00Z"
-    # No push of the head on record: every removal stays, as before.
+def test_with_no_push_of_the_head_on_record_every_removal_counts(monkeypatch, capsys) -> None:
+    head = "1" * 40
+    branch = _Branch(monkeypatch, head)
+    branch.push("2" * 40, "2026-11-04T11:00:00Z")
+    branch.removals.append("2026-11-04T10:00:00Z")
+    branch.head = head
+    assert branch.handoff() == {head: ["2026-11-04T10:00:00Z"]}
     assert qa.latest_failed_removal([{"createdAt": "2026-11-04T10:00:00Z",
-                                      "reason": "failed_checks"}], None) == "2026-11-04T10:00:00Z"
+                                      "reason": "merge_conflict"}], [], head) is None
+    branch.removals.clear()
+    branch.handoff()
+    assert "(no push of it on record)" in capsys.readouterr().out
 
 
 def test_a_ledger_written_before_this_change_still_reads() -> None:

@@ -50,7 +50,7 @@ not change that setting, nor depend on it. #5919 moved the required scope guard 
    - Name an action that did not happen: the decision runs and reads GitHub's data, as it
      would on a real one. Each decision is safe to rerun at any time (a fresh `review` run,
      an idempotent enrolment, a handoff keyed by the removal's own timestamp, which counts
-     only a removal after the head's latest push: `actions-target-env.md`).
+     a removal only against the head its branch was at then: `actions-target-env.md`).
    - Send no signal, or drop an action: its own decision does not run. A new head then has
      no `review` check and cannot merge. A retarget's dropped re-decision leaves the old
      head's `review` standing on the PR, but the merge group decides `review` afresh, from

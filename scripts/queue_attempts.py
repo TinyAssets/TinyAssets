@@ -29,9 +29,9 @@ Everything is keyed by the head SHA, never by a timestamp:
 
 - On each `failed_checks` dequeue, `handoff` records that removal against the
   dequeued head SHA in one ledger comment on the PR (idempotent per removal).
-  A removal before the head's latest push to its branch (the head repository's
-  activity) removed an earlier head, so it is never this head's; with no such
-  push on record, none is passed over.
+  A removal is this head's only when the branch was at it as the removal
+  happened (the latest push at or before it, from the head repository's
+  activity); with no push of the head on record, every removal is.
   It records it as counted FIRST, and only then reads the evidence; it moves
   the removal to "not counted" only on a complete reading that says so.
 - On the second COUNTED removal of the same SHA it posts the failure record
@@ -101,18 +101,25 @@ def _when(stamp: str) -> datetime:
     return datetime.fromisoformat(stamp.replace("Z", "+00:00"))
 
 
-def head_arrived(pushes: list[dict], head: str) -> str | None:
-    """When the latest push (repository activity) that left the branch at `head` was."""
-    times = [push["timestamp"] for push in pushes if push.get("after") == head]
-    return max(times, key=_when) if times else None
+def pushed(pushes: list[dict], head: str) -> bool:
+    """Whether a push (repository activity) left the branch at `head`."""
+    return any(push.get("after") == head for push in pushes)
 
 
-def latest_failed_removal(removals: list[dict], arrived: str | None) -> str | None:
-    """When the latest removal since the head arrived was, if it was for failed checks.
+def head_at(pushes: list[dict], at: str) -> str | None:
+    """The head the branch was at when `at` happened: the latest push at or before it."""
+    before = [push for push in pushes if _when(push["timestamp"]) <= _when(at)]
+    return max(before, key=lambda push: _when(push["timestamp"]))["after"] if before else None
 
-    `arrived` None (no push of the head on record) keeps every removal.
+
+def latest_failed_removal(removals: list[dict], pushes: list[dict], head: str) -> str | None:
+    """When the latest removal of `head` was, if it was for failed checks.
+
+    A removal is `head`'s when the branch was at `head` as it happened. With no push
+    of `head` on record, every removal is.
     """
-    own = [r for r in removals if arrived is None or _when(r["createdAt"]) > _when(arrived)]
+    own = [r for r in removals
+           if not pushed(pushes, head) or head_at(pushes, r["createdAt"]) == head]
     if not own or own[-1].get("reason") != "failed_checks":
         return None
     return own[-1]["createdAt"]
@@ -399,11 +406,12 @@ def handoff(repo: str, number: int, head: str, settle_seconds: float = 20.0) -> 
     if pr["headRefOid"] != head:
         print(f"PR #{number} moved past {head[:12]}; this dequeue is stale.")
         return 0
-    arrived = head_arrived(_pushes(pr), head)
-    removal_at = latest_failed_removal(pr["timelineItems"]["nodes"], arrived)
+    pushes = _pushes(pr)
+    removal_at = latest_failed_removal(pr["timelineItems"]["nodes"], pushes, head)
     if removal_at is None:
-        print(f"PR #{number}: no failed_checks removal of {head[:12]} since its push at "
-              f"{arrived}; not an attempt.")
+        on_record = "" if pushed(pushes, head) else " (no push of it on record)"
+        print(f"PR #{number}: the latest removal of {head[:12]}{on_record} is not "
+              "failed_checks; not an attempt.")
         return 0
 
     comments = _comments(repo, number)
@@ -415,7 +423,7 @@ def handoff(repo: str, number: int, head: str, settle_seconds: float = 20.0) -> 
         # readable yet and the latest one is the previous removal. Look once more.
         time.sleep(settle_seconds)
         removal_at = latest_failed_removal(fetch_pr(repo, number)["timelineItems"]["nodes"],
-                                           arrived)
+                                           pushes, head)
         if removal_at is None or removal_at in entry["attempt"] | entry["not-counted"]:
             return 0
     # Counted first: if anything below fails or the job dies, the removal stays counted.
