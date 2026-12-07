@@ -29,6 +29,9 @@ Everything is keyed by the head SHA, never by a timestamp:
 
 - On each `failed_checks` dequeue, `handoff` records that removal against the
   dequeued head SHA in one ledger comment on the PR (idempotent per removal).
+  A removal before the head's latest push to its branch (the head repository's
+  activity) removed an earlier head, so it is never this head's; with no such
+  push on record, none is passed over.
   It records it as counted FIRST, and only then reads the evidence; it moves
   the removal to "not counted" only on a complete reading that says so.
 - On the second COUNTED removal of the same SHA it posts the failure record
@@ -54,6 +57,7 @@ import sys
 import time
 import zipfile
 from datetime import datetime
+from urllib.parse import quote
 
 from linux_oracle import NO_TEST_RAN
 
@@ -70,7 +74,8 @@ GH_TIMEOUT = 60
 AGGREGATE_JOB = "required-tests"
 
 _PR_QUERY = """query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){
-pullRequest(number:$number){headRefOid labels(first:50){nodes{name}}
+pullRequest(number:$number){headRefOid headRefName headRepository{nameWithOwner}
+labels(first:50){nodes{name}}
 timelineItems(last:5,itemTypes:[REMOVED_FROM_MERGE_QUEUE_EVENT]){
 nodes{... on RemovedFromMergeQueueEvent{createdAt reason}}}}}}"""
 _LEDGER_LINE = re.compile(
@@ -90,6 +95,27 @@ _GITHUB_STEP = re.compile(r"^(?:Set up job|Run actions/\S+)$")
 
 
 # ---- the decision (pure) -----------------------------------------------------
+
+
+def _when(stamp: str) -> datetime:
+    return datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+
+
+def head_arrived(pushes: list[dict], head: str) -> str | None:
+    """When the latest push (repository activity) that left the branch at `head` was."""
+    times = [push["timestamp"] for push in pushes if push.get("after") == head]
+    return max(times, key=_when) if times else None
+
+
+def latest_failed_removal(removals: list[dict], arrived: str | None) -> str | None:
+    """When the latest removal since the head arrived was, if it was for failed checks.
+
+    `arrived` None (no push of the head on record) keeps every removal.
+    """
+    own = [r for r in removals if arrived is None or _when(r["createdAt"]) > _when(arrived)]
+    if not own or own[-1].get("reason") != "failed_checks":
+        return None
+    return own[-1]["createdAt"]
 
 
 def parse_ledger(body: str) -> dict[str, dict[str, set[str]]]:
@@ -241,13 +267,20 @@ def _comments(repo: str, number: int) -> list[dict]:
     return [json.loads(line) for line in raw.splitlines() if line.strip()]
 
 
+def _pushes(pr: dict) -> list[dict]:
+    """The pushes to the PR's head branch, from its repository's activity."""
+    if not pr.get("headRepository"):
+        return []
+    ref = quote(f"refs/heads/{pr['headRefName']}", safe="/")
+    raw = _gh("api", "--paginate",
+              f"repos/{pr['headRepository']['nameWithOwner']}/activity?ref={ref}&per_page=100",
+              "--jq", ".[] | {after, timestamp}")
+    return [json.loads(line) for line in raw.splitlines() if line.strip()]
+
+
 def _queue_pr(head_branch: str) -> int | None:
     m = re.match(r"gh-readonly-queue/[^/]+/pr-(\d+)-", head_branch or "")
     return int(m.group(1)) if m else None
-
-
-def _when(stamp: str) -> datetime:
-    return datetime.fromisoformat(stamp.replace("Z", "+00:00"))
 
 
 def queued_at(events: list[dict], removal_at: str) -> str | None:
@@ -363,14 +396,15 @@ def _write_ledger(repo: str, number: int, comment: dict | None, body: str) -> di
 
 def handoff(repo: str, number: int, head: str, settle_seconds: float = 20.0) -> int:
     pr = fetch_pr(repo, number)
-    removals = pr["timelineItems"]["nodes"]
     if pr["headRefOid"] != head:
         print(f"PR #{number} moved past {head[:12]}; this dequeue is stale.")
         return 0
-    if not removals or removals[-1].get("reason") != "failed_checks":
-        print(f"PR #{number}: latest removal is not failed_checks; not an attempt.")
+    arrived = head_arrived(_pushes(pr), head)
+    removal_at = latest_failed_removal(pr["timelineItems"]["nodes"], arrived)
+    if removal_at is None:
+        print(f"PR #{number}: no failed_checks removal of {head[:12]} since its push at "
+              f"{arrived}; not an attempt.")
         return 0
-    removal_at = removals[-1]["createdAt"]
 
     comments = _comments(repo, number)
     ledger_comment = next((c for c in comments if LEDGER_MARKER in c["body"]), None)
@@ -380,11 +414,9 @@ def handoff(repo: str, number: int, head: str, settle_seconds: float = 20.0) -> 
         # Either a re-delivered event, or this removal's timeline entry is not
         # readable yet and the latest one is the previous removal. Look once more.
         time.sleep(settle_seconds)
-        latest = fetch_pr(repo, number)["timelineItems"]["nodes"]
-        if not latest or latest[-1].get("reason") != "failed_checks":
-            return 0
-        removal_at = latest[-1]["createdAt"]
-        if removal_at in entry["attempt"] | entry["not-counted"]:
+        removal_at = latest_failed_removal(fetch_pr(repo, number)["timelineItems"]["nodes"],
+                                           arrived)
+        if removal_at is None or removal_at in entry["attempt"] | entry["not-counted"]:
             return 0
     # Counted first: if anything below fails or the job dies, the removal stays counted.
     entry["attempt"].add(removal_at)

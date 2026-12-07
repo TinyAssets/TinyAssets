@@ -6,7 +6,7 @@
  * of a workflow, so only `workflow_run` runs main's copy with a token or environment that
  * can act. The signal is the PR's own copy, so a decision takes from it only a PR number,
  * checked against the signal run's own branch (`.github/actions/review-signal`), and it never
- * runs the PR's code.
+ * runs the PR's code, nor an action by a tag its owner can move: each holds a write token.
  */
 import { describe, expect, it } from "vitest";
 
@@ -19,6 +19,7 @@ const TITLE = String.raw`github\.event\.workflow_run\.display_title`;
 const ACTION_LIST = new RegExp(String.raw`fromJSON\('(\[[^']*\])'\),\s*${TITLE}`, "g");
 const ACTION_ONE = new RegExp(String.raw`${TITLE}\s*==\s*'([a-z_]+)'`, "g");
 const RUN_CODE = /github\.event\.workflow_run\.head_(?:sha|branch|repository)/;
+const PINNED = /^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/;
 
 function triggers(data: Data): Record<string, Data> {
   const on = data.on;
@@ -79,6 +80,10 @@ export function signalProblems(workflows: Record<string, Data>): string[] {
       problems.push(`${file} takes no PR from ${VERIFY}, which checks the signal`);
     }
     for (const { key, index, step } of steps) {
+      const uses = String(step.uses ?? "");
+      if (uses && !uses.startsWith("./") && !PINNED.test(uses)) {
+        problems.push(`${file} job \`${key}\` step ${index + 1} uses ${uses}, not a commit's SHA`);
+      }
       const from = JSON.stringify({ ref: step.with?.ref, repo: step.with?.repository });
       if (String(step.uses ?? "").startsWith("actions/checkout@") && RUN_CODE.test(from)) {
         problems.push(`${file} job \`${key}\` step ${index + 1} checks out the signal run's code`);
@@ -102,8 +107,8 @@ describe("decisions about a pull request", () => {
     expect(signalProblems(workflows)).toEqual([]);
   });
 
-  it("fail pull_request_target, a missed or surplus action, an unverified PR, the run's code",
-     () => {
+  it("fail pull_request_target, a missed or surplus action, an unverified PR, the run's code, " +
+     "a moving tag", () => {
     const changed = (change: (each: Record<string, Data>) => void): string[] => {
       const copy = structuredClone(workflows);
       change(copy);
@@ -129,6 +134,9 @@ describe("decisions about a pull request", () => {
     expect(changed((each) => {
       each["review.yml"].jobs.decide.steps[0].with.ref =
         "${{ github.event.workflow_run.head_sha }}";
+    })).toHaveLength(1);
+    expect(changed((each) => {
+      each["queue-handoff.yml"].jobs.handoff.steps[1].uses = "actions/setup-python@v5";
     })).toHaveLength(1);
     expect(changed((each) => { delete each["auto-enroll-merge.yml"].jobs.resolve.if; }))
       .not.toEqual([]);
