@@ -22,6 +22,12 @@ export interface SendInit {
 export type Send = (url: string, init: SendInit) => Promise<Response>;
 
 /**
+ * A call out, as `fetch` makes one, by any method, its body whole (a string or bytes, never a
+ * stream, so it can be sent again): the runtime's in the runner, the app's network on a device.
+ */
+export type Fetch = (url: string, init: RequestInit) => Promise<Response>;
+
+/**
  * A TLS verify failure's codes, by `failureOf`: the peer's chain ends at no CA this process
  * trusts, or at one whose name it trusts but whose key signed none of it (a proxy CA another
  * node made under the same name).
@@ -32,29 +38,29 @@ const UNTRUSTED: ReadonlySet<string> = new Set([
   "DEPTH_ZERO_SELF_SIGNED_CERT", "CERT_UNTRUSTED", "CERT_SIGNATURE_FAILURE"]);
 
 /**
- * Calls by the runtime's own `fetch`, each with `headers` (a credential) put on. One its peer's
- * certificate failed to verify reloads this process's trust (`reloadTrust`) and is sent once
- * more: a verify failure comes before any byte of the request is sent, so the retry is the
- * first the door sees. It is the one place a process living across a resume meets the new
- * node's proxy CA (E2B rewrites the bundle at each resume; Node read it only at launch), so
- * every such process's call to the doors is sent by it: the run's and the sign-in's jobs'
- * posts and their sign-in reports, the sync agent's, and the decide door's check, which a
- * run's job makes again as it resumes its CLI.
+ * A call by the runtime's own `fetch`. One its peer's certificate failed to verify reloads this
+ * process's trust (`reloadTrust`) and is sent once more: a verify failure comes before any
+ * byte of the request is sent, so the retry is the first the door sees. It is the one place a
+ * process living across a resume meets the new node's proxy CA (E2B rewrites the bundle at
+ * each resume; Node read it only at launch), so every such process's call to the doors is
+ * sent by it: the run's and the sign-in's jobs' posts and their sign-in reports, the sync
+ * agent's, and the decide door's check, which a run's job makes again as it resumes its CLI.
  */
-export function sendWith(headers: Readonly<Record<string, string>>): Send {
-  const send: Send = (url, init) =>
-    fetch(url, { ...init, headers: { ...init.headers, ...headers } });
-  return async (url, init) => {
-    try {
-      return await send(url, init);
-    } catch (error) {
-      if (!UNTRUSTED.has(failureOf(error))) {
-        throw error;
-      }
-      reloadTrust();
-      return await send(url, init);
+export const trustedFetch: Fetch = async (url, init) => {
+  try {
+    return await fetch(url, init);
+  } catch (error) {
+    if (!UNTRUSTED.has(failureOf(error))) {
+      throw error;
     }
-  };
+    reloadTrust();
+    return await fetch(url, init);
+  }
+};
+
+/** `trustedFetch`'s calls, each with `headers` (a credential) put on. */
+export function sendWith(headers: Readonly<Record<string, string>>): Send {
+  return (url, init) => trustedFetch(url, { ...init, headers: { ...init.headers, ...headers } });
 }
 
 /** The reasons a reload failed already named in the process's log. */

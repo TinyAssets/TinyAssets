@@ -43,6 +43,7 @@ import {
 } from "../../sandbox/runner/core/engine.ts";
 import { SkillRefused } from "../../sandbox/runner/core/plugin.ts";
 import { WORKSPACE } from "../../contract/src/paths.ts";
+import { relocated } from "../../sandbox/runner/core/forwarder.ts";
 import {
   FLUSH_MS, HEARTBEAT_MS, lineEvent, Outbox, Poster,
 } from "../../sandbox/runner/core/frames.ts";
@@ -62,7 +63,6 @@ import {
 } from "../../sandbox/runner/core/sync.ts";
 
 import { Fence } from "./fence.ts";
-import { relocated } from "./forwarder.ts";
 import { type DeviceLayout, type DeviceSystem, deviceSystem, engineHomeName } from "./layout.ts";
 import { engineHome, policyTier } from "./signins.ts";
 

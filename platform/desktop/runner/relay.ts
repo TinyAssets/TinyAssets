@@ -14,8 +14,8 @@
 import type { Readable } from "node:stream";
 
 import type { InstallState } from "../../contract/src/device.ts";
+import type { Fetch } from "../../sandbox/runner/core/send.ts";
 
-import type { Fetch } from "./forwarder.ts";
 import type { Frame, LinkState } from "./link.ts";
 
 /** What the runner puts where the device's key goes; the helper puts the key in its place. */
