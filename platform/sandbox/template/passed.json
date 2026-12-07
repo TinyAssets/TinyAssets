@@ -3178,5 +3178,294 @@
       "upload_ms": 381,
       "install_ms": 663
     }
+  },
+  {
+    "tag": "s17d0baa06d4a3de1",
+    "runner": "010507744b01f0ca64bee1a8de86c36caebe52fee1f21b7239d105f6b263429a",
+    "probes": "14029e0e50a825286ec002f48f9e0e714068090e94ed0a6765c97d2c2a128b6a",
+    "passed_at": "2026-12-07T22:49:27Z",
+    "logins": [
+      {
+        "engine": "claude-code",
+        "ok": true,
+        "host": "claude.com"
+      },
+      {
+        "engine": "codex",
+        "ok": true,
+        "host": "auth.openai.com"
+      },
+      {
+        "engine": "gemini",
+        "ok": true,
+        "host": "accounts.google.com"
+      }
+    ],
+    "routes": [
+      {
+        "engine": "claude-code",
+        "provider": "anthropic",
+        "api": "anthropic-messages",
+        "model": "claude-fable-5-2",
+        "ok": true,
+        "turns": [
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": false
+          },
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": true
+          }
+        ],
+        "compacted": null,
+        "mcp": true
+      },
+      {
+        "engine": "codex",
+        "provider": "openai",
+        "api": "openai-responses",
+        "model": "gpt-6.1-sol",
+        "ok": true,
+        "turns": [
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": false
+          },
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": true
+          }
+        ],
+        "compacted": true,
+        "mcp": true
+      },
+      {
+        "engine": "gemini",
+        "provider": "google",
+        "api": "google-generative-ai",
+        "model": "gemini-4-neon",
+        "ok": true,
+        "turns": [
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": false
+          },
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": true
+          }
+        ],
+        "compacted": null,
+        "mcp": true
+      },
+      {
+        "engine": "pi",
+        "provider": "anthropic",
+        "api": "anthropic-messages",
+        "model": "claude-fable-5-2",
+        "ok": true,
+        "turns": [
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": false
+          },
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": true
+          }
+        ],
+        "compacted": null,
+        "mcp": true
+      },
+      {
+        "engine": "pi",
+        "provider": "cerebras",
+        "api": "openai-completions",
+        "model": "qwen-3.8-27b",
+        "ok": true,
+        "turns": [
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": false
+          },
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": true
+          }
+        ],
+        "compacted": null,
+        "mcp": true
+      },
+      {
+        "engine": "pi",
+        "provider": "google",
+        "api": "google-generative-ai",
+        "model": "gemini-4-neon",
+        "ok": true,
+        "turns": [
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": false
+          },
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": true
+          }
+        ],
+        "compacted": null,
+        "mcp": true
+      },
+      {
+        "engine": "pi",
+        "provider": "groq",
+        "api": "openai-completions",
+        "model": "qwen/qwen3.8-27b",
+        "ok": true,
+        "turns": [
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": false
+          },
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": true
+          }
+        ],
+        "compacted": null,
+        "mcp": true
+      },
+      {
+        "engine": "pi",
+        "provider": "mistral",
+        "api": "mistral-conversations",
+        "model": "mistral-large-4-0-8",
+        "ok": true,
+        "turns": [
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": false
+          },
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": true
+          }
+        ],
+        "compacted": null,
+        "mcp": true
+      },
+      {
+        "engine": "pi",
+        "provider": "openai",
+        "api": "openai-responses",
+        "model": "gpt-6.1-sol",
+        "ok": true,
+        "turns": [
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": false
+          },
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": true
+          }
+        ],
+        "compacted": null,
+        "mcp": true
+      },
+      {
+        "engine": "pi",
+        "provider": "openrouter",
+        "api": "openai-completions",
+        "model": "openai/gpt-6.1-sol-pro",
+        "ok": true,
+        "turns": [
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": false
+          },
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": true
+          }
+        ],
+        "compacted": null,
+        "mcp": true
+      },
+      {
+        "engine": "pi",
+        "provider": "openrouter",
+        "api": "anthropic-messages",
+        "model": "anthropic/claude-fable-5.2",
+        "ok": true,
+        "turns": [
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": false
+          },
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": true
+          }
+        ],
+        "compacted": null,
+        "mcp": true
+      },
+      {
+        "engine": "pi",
+        "provider": "xai",
+        "api": "openai-responses",
+        "model": "grok-4.7",
+        "ok": true,
+        "turns": [
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": false
+          },
+          {
+            "exit": 0,
+            "answered": true,
+            "resumed": true
+          }
+        ],
+        "compacted": null,
+        "mcp": true
+      }
+    ],
+    "door": [
+      {
+        "ok": true,
+        "ms": 407,
+        "forwarded_ms": 42
+      }
+    ],
+    "install": {
+      "bytes": 514998,
+      "upload_ms": 113,
+      "install_ms": 163
+    }
   }
 ]

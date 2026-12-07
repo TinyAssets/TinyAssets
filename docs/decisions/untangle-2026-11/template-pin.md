@@ -92,3 +92,14 @@ entry, naming the sandbox.
   `completed`.
   - That count is 3: the sandbox's version is marked `-f3` (`facts.ts` `forwardCounts`: three
     of `platform.json`'s four `forward.changes` entries name the sandbox).
+
+## The pair for the forwarder (2026-12-07)
+
+The door forwarder (#5950, `sandbox-door-forwarder.md`) moved the runner and its probes, not the
+image, so the tag stays `s17d0baa06d4a3de1` and a new pair is due. `sandbox-template.yml
+mode=build` on main a44b8d743 (run 47937474384) found E2B's ready build of the tag, built nothing,
+and passed every standing check on it with this tree's runner and probes: the pair
+`tinyassets-sandbox:s17d0baa06d4a3de1-r010507744b01f0ca-p14029e0e50a82528`. Each route probe
+listed its MCP tools through the forwarder, and the door probe's forwarded leg answered.
+`passed.json` is that run's `passed-json` artifact byte for byte. The pin and `forward.changes`
+do not move; the live line above still holds the wait for the canary's full run.
