@@ -90,3 +90,5 @@ entry, naming the sandbox.
 - [ ] live: the next stage deploy runs its pair check on s17d0baa06d4a3de1 and deploys the
   sandbox at 100% at once, marked with its new forward count; the canary's full run then ends
   `completed`.
+  - That count is 3: the sandbox's version is marked `-f3` (`facts.ts` `forwardCounts`: three
+    of `platform.json`'s four `forward.changes` entries name the sandbox).

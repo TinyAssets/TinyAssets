@@ -106,8 +106,9 @@ Research cause 1a: Node's TLS through E2B's re-signing proxy to `egress.tinyasse
   - Done 2026-12-07: the build (run 47825964697, main 4b32a89f0) passed every standing check,
     `door-probe` among them (401 `egress_token_unknown` through E2B's proxy in 353 ms), and
     the pin PR carries the tag. The old-pin pair read was not run (the build went straight
-    away), so cause 1a's confirming read is the stage canary's full run after the pin deploys,
-    which `template-pin.md` owes.
+    away), and no later run can make it: once the pin deploys, the old loader is gone. So
+    cause 1a is left unconfirmed; the evidence for the fix is that build's `door-probe` pass
+    (run 47825964697, 353 ms).
 - [ ] untangle/runner-first-post: research Q2, `launch` answers the job's first post, its bound
   from `passed.json`'s `door` round trip; a runner protocol bump in two deploys.
 - [x] untangle/engine-trust-resume: research, then build, how an engine's CLI that lives
