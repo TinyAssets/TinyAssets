@@ -32,8 +32,12 @@ key and no stage call.
 - **The held record** (`FULL_RUN`) prints the line the canary wrote, so it now holds codes
   and counts as well. A record written by the canary before this change is replaced by the
   deploy's own `--full` run.
+  - Reversed by `canary-held-record.md`: the record holds the line's fields, never a line,
+    printed as codes, counts and times alone, and a held pass stands only as its receipt does.
 - **The move's answer**: its state and place are the doors' codes; its refusal is the doors'
   own message (`probe-keys.ts` `asked`), never the run's, the engine's or the vendor's.
+  - Changed by `canary-held-record.md`: its refusal prints its code alone, as the record
+    keeps it.
 - **`called`'s refusal** (`<tool> answered <status>: <error>`) prints the doors' own
   refusal of a tool call (the converse, the files), not a run's error.
 - **H2's probes** print their own scripts' answers, JSON-escaped and cut, run by the probe in
@@ -67,11 +71,11 @@ key and no stage call.
   sandbox. A compromised sandbox could forge a record whose line the canary prints for a day,
   or one that is no JSON, whose parse error prints a piece of it. Holding the held record to
   codes and counts needs its own design (a record of the line's fields, rendered when
-  printed), past this PR's research.
+  printed), past this PR's research. Built by `canary-held-record.md`.
 
 ## Owed
 
-- [ ] `untangle/canary-held-record`: the full run's held record cannot carry text into the
+- [x] `untangle/canary-held-record`: the full run's held record cannot carry text into the
   public line: research, then build (the forged record above, and its parse error).
 - [ ] `untangle/canary-held-record`: `owner/src/connections.ts` `probeState`'s comment names
   every failed run, once no other PR edits the file.

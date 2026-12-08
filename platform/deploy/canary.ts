@@ -54,6 +54,9 @@
  *   one's line is its receipt's (`run_status`): its state, code and its error's size (never its
  *   text), the move's answer, and when it was created, started and settled; and its owner's
  *   state (`canary.state`), as codes and counts, which name why it was never placed or failed.
+ *   The record is the owner's file, which its sandbox agent can write: it holds the line's
+ *   fields, printed as codes, counts and times alone, and a held pass stands only while its
+ *   run's receipt holds it answered within the day (`canary-held-record.md`).
  *
  * `--side` holds the side asked for (exit 8 if the other serves). `--clock` (the workflow's own
  * schedule, the watchdog) checks that the clock dispatched a run in the last 30 minutes.
@@ -107,7 +110,7 @@ import {
 import { AUTHORIZE, DOORS, E2B_HOOK_URL, IGNORED_OVERRIDE, UNVERSIONED } from "./facts.ts";
 import { watch } from "./offsite.ts";
 import {
-  controlOf, mintProbeKey, moveProbeRun, type Platform, platformOf, probeState,
+  controlOf, mintProbeKey, moveProbeRun, type Platform, platformOf, probeState, Refused,
 } from "./probe-keys.ts";
 
 type Json = Record<string, unknown>;
@@ -646,56 +649,147 @@ async function ownerFiles(world: Keyed): Promise<string> {
   return `${BEAT} written, read back and removed`;
 }
 
-/** The full run's record: when it last ran, and how it ended. */
+/**
+ * The full run's record: when it last ran, whether it passed, and its line's fields as codes,
+ * counts and times, which `lineOf` prints. Never a line: the record is the canary owner's file,
+ * which its sandbox agent can write, and the line is public (`canary-held-record.md`).
+ */
 interface FullRun {
   readonly at: string;
   readonly passed: boolean;
-  readonly line: string;
+  /** The run as its receipt holds it, or as `converse` answered it (`fieldsOf`). */
+  readonly run: Json;
+  /**
+   * What its move onto the key answered: its `state` and `place`, the doors' `refused` code,
+   * or neither when no answer came; null, never moved.
+   */
+  readonly move: Json | null;
+  /**
+   * A failed run's receipt: its `created`, `started` and `settled` times in seconds since the
+   * epoch; or why it went unread: run_status's `answered` status, or its read's `failed` code.
+   */
+  readonly receipt: Json | null;
+  /** A failed run's owner's state (`stateOf`), or null: unread, or a run that passed. */
+  readonly owner: Json | null;
 }
 
-/** A value of the owner's state as a public line prints it: a code, or `?`. */
+/** A value of a public line: a code, or `?`. */
 function code(value: unknown): string {
-  return typeof value === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(value) ? value
+  return typeof value === "string" && /^[a-z][a-z0-9_-]{0,63}$/.test(value) ? value
     : value === null || typeof value === "boolean" ? String(value) : "?";
 }
 
+/** A count of a public line: a whole number, or `?`. */
+function count(value: unknown): string {
+  return Number.isSafeInteger(value) ? String(value) : "?";
+}
+
 /** A time of the owner's state, in whole seconds from the owner's clock (`at`), or `none`. */
-function since(at: unknown, value: unknown): string {
+function since(value: unknown, at: unknown): string {
   return value === null ? "none" : typeof at === "number" && typeof value === "number"
     ? `${value >= at ? "+" : ""}${Math.round(value - at)}s` : "?";
 }
 
-/**
- * A canary owner's state (`canary.state`, `contract/src/owner.ts` `ProbeStateAnswer`) as its
- * failed line's codes and counts: its notices' types, and each active connection's scope
- * against its record, the models a run may be given and those scored, what its key pays for,
- * its models read's due and failing since (from the owner's clock), and that read's last
- * ending. Nothing else of the answer is printed, and a value that is no code or number is `?`:
- * the line is public.
- */
-function stateLine(state: Record<string, unknown>): string {
-  const notices = Array.isArray(state["notices"]) ? state["notices"].map(code) : [];
-  const connections = Array.isArray(state["connections"]) ? state["connections"] as Json[] : [];
-  const count = (value: unknown) => Number.isSafeInteger(value) ? String(value) : "?";
-  return [`notices=${notices.join(",") || "none"}`, ...connections.map((one, at) =>
-    `connection ${at + 1}: scope_matches=${code(one["scope_matches"])} runnable=${
-      count(one["runnable"])} scored=${count(one["scored"])} pays=${code(one["pays"])} due=${
-      since(state["at"], one["due"])} failed_since=${since(state["at"], one["failed_since"])
-      } failure=${code(one["failure"])}`)].join("; ");
+/** A time in seconds since the epoch, as its instant, or `?`. */
+function instant(seconds: unknown): string {
+  const at = new Date(typeof seconds === "number" ? seconds * 1000 : NaN);
+  return Number.isNaN(at.getTime()) ? "?" : at.toISOString();
 }
 
 /**
- * A failed full run's line: the run as its receipt holds it (`run_status`, with this run's
- * key), what its move onto the key answered, when the run was created, started and settled,
- * each time after its creation, and its owner's state (`stateLine`), or that it went unread.
- * Its error is its size alone, never its text: an engine's error is the sandbox's and its
- * vendor's words, and the line is public (`canary-codes-only.md`); the receipt keeps it for
- * the owner. Never its result. A receipt that cannot be read leaves the run as `converse`
- * answered it, and says why by a status or a code alone: the line is still written, and the
- * run still fails.
+ * Each active connection's part of a canary owner's state (`canary.state`,
+ * `contract/src/owner.ts` `ProbeStateAnswer`), as its failed line prints it: its scope against
+ * its record, the models a run may be given and those scored, what its key pays for, its models
+ * read's due and failing since (from the owner's clock, `at`), and that read's last ending.
  */
-async function failedLine(world: Keyed, answered: Json, move: string | null): Promise<string> {
-  let read: { status: number; body: Json | null } | string;
+const CONNECTION: Readonly<Record<string, (value: unknown, at: unknown) => string>> = {
+  scope_matches: code, runnable: count, scored: count, pays: code, due: since,
+  failed_since: since, failure: code };
+
+/**
+ * A canary owner's state as its record keeps it: its clock, its notices' types and each active
+ * connection's `CONNECTION` fields, nothing else of the answer.
+ */
+function stateOf(state: Json): Json {
+  const connections = Array.isArray(state["connections"]) ? state["connections"] as unknown[]
+    : [];
+  return { at: state["at"], notices: state["notices"], connections: connections.map((one) =>
+    Object.fromEntries(Object.keys(CONNECTION).map((name) =>
+      [name, (one as Json | null)?.[name]]))) };
+}
+
+/**
+ * A canary owner's state (`stateOf`) as its failed line's codes and counts: its notices' types,
+ * and each connection's `CONNECTION` fields. A value that is no code or number is `?`.
+ */
+function stateLine(state: Json): string {
+  const notices = Array.isArray(state["notices"]) ? state["notices"].map(code) : [];
+  const connections = Array.isArray(state["connections"]) ? state["connections"] as unknown[]
+    : [];
+  return [`notices=${notices.join(",") || "none"}`, ...connections.map((one, at) =>
+    `connection ${at + 1}: ${Object.entries(CONNECTION).map(([name, shown]) =>
+      `${name}=${shown((one as Json | null)?.[name], state["at"])}`).join(" ")}`)].join("; ");
+}
+
+/** A run that answered: it succeeded, with a result. */
+function answeredRun(run: Json): boolean {
+  return run["state"] === "succeeded" && typeof run["result"] === "string"
+    && run["result"].trim() !== "";
+}
+
+/** A run's fields as its record keeps them: its error as its size alone, never its result. */
+function fieldsOf(run: Json): Json {
+  const error = run["error"];
+  return { run_id: run["run_id"], engine: run["engine"], state: run["state"],
+           code: run["code"] ?? null,
+           error: typeof error === "string" ? Buffer.byteLength(error) : null };
+}
+
+/**
+ * A full run's line, from its record's fields alone, each a code, count or time (`?` for
+ * anything else), so no file content reaches the public log. A failed one's is the run as its
+ * receipt holds it: its state, code and its error's size, never its text; what its move onto
+ * the key answered; when it was created, started and settled, each after its creation; and its
+ * owner's state (`stateLine`), which names why it was never placed or failed.
+ */
+function lineOf({ passed, run, move, receipt, owner }: FullRun): string {
+  const moved = move === null ? null : "refused" in move ? `refused (${code(move["refused"])})`
+    : "state" in move ? `${code(move["state"])} in ${
+      move["place"] === null ? "no place" : code(move["place"])}`
+    : "unanswered";
+  if (passed) {
+    return `run ${code(run["run_id"])} answered on ${code(run["engine"])}${
+      moved === null ? "" : ", moved onto the canary owner's key"}`;
+  }
+  const created = receipt?.["created"];
+  const after = (name: "started" | "settled") => {
+    const at = receipt?.[name];
+    return typeof at === "number" ? `${name} +${Math.round(at - Number(created))} s`
+      : `not ${name}`;
+  };
+  const answered = receipt?.["answered"];
+  const unread = receipt !== null && "failed" in receipt
+    ? `its read failed with code ${count(receipt["failed"])}`
+    : `run_status answered ${answered === 200 ? "no created_at" : count(answered)}`;
+  const error = run["error"];
+  return `run ${code(run["run_id"])} ended ${code(run["state"])}${
+    run["code"] === null || run["code"] === undefined ? "" : ` (${code(run["code"])})`
+  }, its error ${error === null || error === undefined ? "none" : `${count(error)} bytes`}${
+    moved === null ? "" : `; its move onto the canary owner's key: ${moved}`}; ${
+    typeof created === "number"
+      ? `created ${instant(created)}, ${after("started")}, ${after("settled")}`
+      : `its receipt unread (${unread})`}; its owner's state${
+    owner === null ? " unread" : `: ${stateLine(owner)}`}`;
+}
+
+/**
+ * A failed full run's fields: the run as its receipt holds it (`run_status`, with this run's
+ * key), or as `converse` answered it when its receipt cannot be read, with why by a status or
+ * a code alone; and its owner's state. The receipt keeps its error whole, for the owner.
+ */
+async function failedFields(world: Keyed, answered: Json):
+    Promise<Pick<FullRun, "run" | "receipt" | "owner">> {
+  let read: { status: number; body: Json | null } | number;
   try {
     read = await tool(world, "run_status", { run_id: answered["run_id"] });
   } catch (error) {
@@ -703,34 +797,61 @@ async function failedLine(world: Keyed, answered: Json, move: string | null): Pr
     if (!(error instanceof Failure)) {
       throw error;
     }
-    read = `its read failed with code ${error.code}`;
+    read = error.code;
   }
-  const created = typeof read === "string" ? undefined : read.body?.["created_at"];
-  const receipt = typeof read !== "string" && read.status === 200 && typeof created === "number"
+  const created = typeof read === "number" ? undefined : read.body?.["created_at"];
+  const receipt = typeof read !== "number" && read.status === 200 && typeof created === "number"
     ? read.body! : null;
-  const run = receipt ?? answered;
-  const after = (name: "started" | "settled") => {
-    const at = run[`${name}_at`];
-    return typeof at === "number" ? `${name} +${Math.round(at - Number(created))} s`
-      : `not ${name}`;
-  };
-  const unread = typeof read === "string" ? read : read.status === 200
-    ? "run_status answered no created_at" : `run_status answered ${read.status}`;
-  let state: Record<string, unknown> | null = null;
+  let owner: Json | null = null;
   try {
-    state = await probeState(world.platform, world.owner);
+    owner = stateOf(await probeState(world.platform, world.owner));
   } catch {
     // A refusal or no answer: its words are not the line's, which is public.
   }
-  const error = run["error"];
-  return `run ${String(run["run_id"])} ended ${String(run["state"])}${
-    run["code"] === null || run["code"] === undefined ? "" : ` (${String(run["code"])})`
-  }, its error ${typeof error === "string" ? `${Buffer.byteLength(error)} bytes` : "none"}${
-    move === null ? "" : `; its move onto the canary owner's key: ${move}`}; ${receipt !== null
-    ? `created ${new Date(Number(created) * 1000).toISOString()}, ${after("started")}, ${
-      after("settled")}`
-    : `its receipt unread (${unread})`}; its owner's state${
-    state === null ? " unread" : `: ${stateLine(state)}`}`;
+  return { run: fieldsOf(receipt ?? answered), owner,
+           receipt: receipt !== null ? { created, started: receipt["started_at"] ?? null,
+                                         settled: receipt["settled_at"] ?? null }
+             : typeof read === "number" ? { failed: read } : { answered: read.status } };
+}
+
+/**
+ * The held record, held to its shape: a text that is no JSON, or whose fields are of the wrong
+ * kind, fails with a fixed line naming nothing of the file.
+ */
+function heldOf(text: unknown): FullRun {
+  let held: unknown = null;
+  try {
+    held = JSON.parse(String(text));
+  } catch {
+    // No JSON: no record, below.
+  }
+  const object = (value: unknown) => typeof value === "object" && value !== null
+    && !Array.isArray(value);
+  const record = held as Json;
+  const at = object(held) && typeof record["at"] === "string" ? Date.parse(record["at"]) : NaN;
+  if (Number.isNaN(at) || typeof record["passed"] !== "boolean" || !object(record["run"])
+      || ![record["move"], record["receipt"], record["owner"]]
+        .every((value) => value === null || object(value))) {
+    throw new Failure(13, `${FULL_RUN} holds no full run's record; a full run (--full) ` +
+                          "writes one");
+  }
+  return { ...record as unknown as FullRun, at: new Date(at).toISOString() };
+}
+
+/**
+ * Whether a held pass stands: its run's receipt, read with this run's key, holds it answered
+ * and created within the day. The record is the owner's file, so the canary trusts a pass only
+ * as far as the platform's own record of the run (`canary-held-record.md`).
+ */
+async function heldPass(world: Keyed, held: FullRun): Promise<boolean> {
+  const runId = held.run["run_id"];
+  if (typeof runId !== "string") {
+    return false;
+  }
+  const { status, body } = await tool(world, "run_status", { run_id: runId });
+  const created = body?.["created_at"];
+  return status === 200 && answeredRun(body!) && typeof created === "number"
+    && world.now().getTime() - created * 1000 < FULL_RUN_EVERY_MS;
 }
 
 async function fullRun(world: Keyed, forced: boolean): Promise<string> {
@@ -739,30 +860,31 @@ async function fullRun(world: Keyed, forced: boolean): Promise<string> {
   if (status !== 200 && status !== 404) {
     throw new Failure(13, `file_read of ${FULL_RUN} answered ${status}`);
   }
-  const held = status === 200 ? JSON.parse(String(body?.["text"])) as FullRun : null;
-  if (held !== null && !forced && now.getTime() - Date.parse(held.at) < FULL_RUN_EVERY_MS) {
+  const held = status === 200 && !forced ? heldOf(body?.["text"]) : null;
+  if (held !== null && now.getTime() - Date.parse(held.at) < FULL_RUN_EVERY_MS) {
     if (!held.passed) {
       throw new Failure(13, `the full run of ${held.at} failed, and runs again a day after it ` +
-                            `(or with --full): ${held.line}`);
+                            `(or with --full): ${lineOf(held)}`);
     }
-    return `the full run of ${held.at} passed: ${held.line}`;
+    if (await heldPass(world, held)) {
+      return `the full run of ${held.at} passed: ${lineOf(held)}`;
+    }
   }
   const turn = { message: FULL_RUN_MESSAGE, client_send_id: `canary-${now.getTime()}`,
                  wait_ms: RUN_WAIT_MS };
   let run: Json = {};
-  /** What the move onto the key answered, once it was made: where it left the run, or why not. */
-  let move: string | null = null;
+  /** What the move onto the key answered, once it was made (`FullRun.move`). */
+  let move: Json | null = null;
   for (let wait = 0; wait < FULL_RUN_WAITS; wait += 1) {
     run = await called(world, "converse", turn, 13);
     if (move === null && run["state"] === "waiting" && run["code"] === KEY_OFFERED) {
       // No person answers a test account's key offer: the platform answers it for this run
       // alone, as the owner's "This run" would, and the run goes on.
       try {
-        const { state, place } = await moveProbeRun(world.platform, world.owner,
-                                                    String(run["run_id"]));
-        move = `${state} in ${place ?? "no place"}`;
+        move = { ...await moveProbeRun(world.platform, world.owner, String(run["run_id"])) };
       } catch (error) {
-        move = (error as Error).message;
+        // The doors' refusal by its code; any other failure left no answer.
+        move = error instanceof Refused ? { refused: error.code } : {};
         break;
       }
       // The run is asked again after its move, on a wait not counted: what it answered before
@@ -772,20 +894,18 @@ async function fullRun(world: Keyed, forced: boolean): Promise<string> {
       break;
     }
   }
-  const passed = run["state"] === "succeeded" && typeof run["result"] === "string"
-    && run["result"].trim() !== "";
-  const line = passed ? `run ${String(run["run_id"])} answered on ${String(run["engine"])}${
-      move === null ? "" : ", moved onto the canary owner's key"}`
-    : await failedLine(world, run, move);
-  const record: FullRun = { at: now.toISOString(), passed, line };
+  const passed = answeredRun(run);
+  const record: FullRun = { at: now.toISOString(), passed, move,
+    ...passed ? { run: fieldsOf(run), receipt: null, owner: null }
+      : await failedFields(world, run) };
   await called(world, "file_write", {
     path: FULL_RUN, content: JSON.stringify(record),
-    expected_etag: held === null ? ""
+    expected_etag: status === 404 ? ""
       : String(((body?.["entry"] ?? {}) as Json)["etag"]) }, 13);
   if (!passed) {
-    throw new Failure(13, `the full run failed: ${line}`);
+    throw new Failure(13, `the full run failed: ${lineOf(record)}`);
   }
-  return `the full run passed: ${line}`;
+  return `the full run passed: ${lineOf(record)}`;
 }
 
 /** The clock dispatched a run in the last 30 minutes. */

@@ -53,15 +53,23 @@ export async function controlOf({ cloudflare, account }: Platform): Promise<Cont
   return held === undefined ? null : servedOf(held, null)?.control ?? null;
 }
 
-/** `op` asked of the doors for `owner`: its result, or an error naming the refusal. */
+/** The doors' refusal of an operator ask: its code, and its message. */
+export class Refused extends Error {
+  readonly code: string;
+  constructor(op: string, code: string, message: string) {
+    super(`the doors refused ${op} (${code}): ${message}`);
+    this.code = code;
+  }
+}
+
+/** `op` asked of the doors for `owner`: its result, or their refusal (`Refused`). */
 async function asked({ world, cloudflare, account }: Platform, op: string, owner: string,
                      args: OperatorArgs): Promise<Record<string, unknown>> {
   const answer = await askOperator(cloudflare, account,
                                    keyring(world.env[OPERATOR_KEYRING], OPERATOR_KEYRING), op,
                                    owner, args, world);
   if ("refused" in answer) {
-    throw new Error(`the doors refused ${op} (${answer.refused.code}): ${
-      answer.refused.message}`);
+    throw new Refused(op, answer.refused.code, answer.refused.message);
   }
   return answer.result as Record<string, unknown>;
 }
