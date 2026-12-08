@@ -229,13 +229,14 @@ needs, and what it costs:
   `CheckState`, one in `BundleIndex.counts` and a comparison in `differences`. It runs only in
   a rehearsal or the window. And it has a special case: an upload left open is charged to the
   index and the stored bytes (probed on the census's object: a 5 MB upload begun took the
-  index from 480 to 1,722 bytes and stored from 0 to 5,000,000), and a delivery killed inside
-  `Bodies.placing` between its begin and the row's write (which adopts it) leaves one, which a
-  retry does not resume (it begins again; only `importFileBegin` resumes, by `openUploads`).
-  Verify cannot
+  index from 480 to 1,722 bytes and stored from 0 to 5,000,000), and the object reset or
+  evicted between `Bodies.placing`'s two units (its begin, and the row's write that adopts
+  it) leaves one: a thrown error in either releases it (`send`'s catch, `placing`'s
+  `finally`), whatever the importer's delivery does. A retry does not resume it (it begins
+  again; only `importFileBegin` resumes, by `openUploads`). Verify cannot
   see one today (`chunksPage` lists the contents' chunks alone), and it lapses only after
   `INTENT_TTL_S` (a day). Held exactly, the index would refuse a clean window after such a
-  kill; held net of open uploads, verify would restate their charge.
+  reset; held net of open uploads, verify would restate their charge.
 - **The doors' import test after its import.** Two tests import through the real doors.
   `doors/test/import.test.ts` (the consumer's) takes the bundle the importer built in Node
   (`import-setup.ts`, about 1.3 s, paid already), but its `OWNER` is a gate Worker's, so

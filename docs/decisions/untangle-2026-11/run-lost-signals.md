@@ -30,6 +30,9 @@ fired and when, Fact 8. It also carries #5939's three owed review notes (review 
 - **A lost run's error replaces any engine error it held.** The settle's reason is the run's
   error; an engine error that did not end the run is not why it ended. Simplest, and the
   receipt's one error field says one thing.
+  - Reversed by `carried-nits-1208b.md` (#5940's review): the reason comes first, then the
+    error a batch left, the whole cut to `ERROR_BYTES`, so the one clue to why a runner's
+    reports stopped is kept.
 - **The canary's failed line is the run's receipt (`deploy/canary.ts` `failedLine`).** On a
   failed full run the canary reads `run_status` with this run's key (the custom profile every
   API key holds; `/api/tools/run_status`), and the line carries the receipt's state, code and
