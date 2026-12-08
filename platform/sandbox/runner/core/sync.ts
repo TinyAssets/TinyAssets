@@ -16,8 +16,12 @@
  *   no link followed (`fsafe.ts`), a file's chunks streamed into a temporary file and renamed
  *   into place (`safeStream`); a reset reads the whole tree again by listing, page by page.
  *   A change at the version the mirror holds is this sandbox's own write, never fetched
- *   back. The engines' sessions (`/workspace/.sessions/<authority>/<engine>/...`) are never
- *   fetched by the feed: a session path it names is marked changed in the mirror (`unread`),
+ *   back. A page's removals are applied before its arrivals, so a rename in letter case alone
+ *   frees its entry before the new name meets it. A name the place's disk holds as another
+ *   entry's (a Mac's folds letter case, and accents in two forms: `foldedOnto`) is never
+ *   written, removed or fetched through: the owner's file is held, marked (`unread`) with no
+ *   bytes, and taken once the disk can hold it. The engines' sessions
+ *   (`/workspace/.sessions/<authority>/<engine>/...`) are never fetched by the feed: a session path it names is marked changed in the mirror (`unread`),
  *   and a resume fetches its own files (`fetchSessions`, the record's `resume_paths`), only
  *   under that engine's own `session_paths`, into the sync agent's own directory, for the
  *   root runner to put in that engine's store (the rows moved only for what it took,
@@ -38,7 +42,10 @@
  *   engines' stores, which only root reads), in commits of their own; then
  *   every regular file under `/workspace` whose bytes differ from what was last synced
  *   (links never; the `.sessions` tree never, from the workspace; nothing the sync-ignore
- *   names, `SYNC_IGNORE`); a file of up to 4 KiB inline, a larger one through the files
+ *   names, `SYNC_IGNORE`); each name a walk meets is its own, and a row it did not meet is
+ *   read for what it is now (`rowOut`): gone, held (reported at every sync-out while the disk
+ *   holds it as another's, `ta.sync_collided`), or a name the disk now holds as another's
+ *   (its removal sent, as a rename's); a file of up to 4 KiB inline, a larger one through the files
  *   plane's upload doors a chunk at a time, read as it is sent. Each file's identity (its size
  *   and modification time) is taken when it is offered, so a change made while the sync runs
  *   is offered again next time, and a file gone meanwhile is skipped and noted. The mirror
@@ -52,9 +59,9 @@
  */
 import { sha256Hex } from "../../../contract/src/digest";
 import { createHash } from "node:crypto";
-import { accessSync, constants, existsSync, lstatSync, mkdirSync, renameSync,
+import { accessSync, constants, existsSync, lstatSync, mkdirSync, realpathSync, renameSync,
          type Stats } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { type Served, served } from "../../../sources/src/served";
@@ -371,11 +378,13 @@ interface Mirror {
   page(after: string, limit: number): string[];
   /** `work` in one transaction (a batch's outcomes written together). */
   batch(work: () => void): void;
-  /** A reset's seen set: begun, marked, then what was not seen, page by page. */
-  resetBegin(): void;
+  /**
+   * The paths a walk or a listing met (a reset's, sync-out's, a move's): begun (the last
+   * one's let go), each marked, then the known paths not met, page by page.
+   */
+  seenBegin(): void;
   seen(path: string): void;
   unseen(after: string, limit: number): string[];
-  resetEnd(): void;
   close(): void;
 }
 
@@ -408,6 +417,11 @@ export function openMirror(path: string): Mirror {
   const knows = db.prepare("SELECT 1 FROM files WHERE path = ? OR (path > ? AND path < ?) " +
                            "LIMIT 1");
   const page = db.prepare("SELECT path FROM files WHERE path > ? ORDER BY path LIMIT ?");
+  // A temporary table, outside the mirror's own schema (`state-format.json`).
+  db.exec("CREATE TEMP TABLE IF NOT EXISTS seen (path TEXT PRIMARY KEY) WITHOUT ROWID");
+  const seen = db.prepare("INSERT OR IGNORE INTO seen VALUES (?)");
+  const unseen = db.prepare("SELECT path FROM files WHERE path > ? AND path NOT IN " +
+                            "(SELECT path FROM seen) ORDER BY path LIMIT ?");
   return {
     cursor: () => (db.prepare("SELECT cursor FROM meta").get() as { cursor: number }).cursor,
     setCursor: (cursor) => { db.prepare("UPDATE meta SET cursor = ?").run(cursor); },
@@ -435,15 +449,10 @@ export function openMirror(path: string): Mirror {
         throw error;
       }
     },
-    resetBegin: () => {
-      db.exec("DROP TABLE IF EXISTS seen; CREATE TEMP TABLE seen (path TEXT PRIMARY KEY) " +
-              "WITHOUT ROWID");
-    },
-    seen: (at) => { db.prepare("INSERT OR IGNORE INTO seen VALUES (?)").run(at); },
-    unseen: (after, limit) => (db.prepare(
-      "SELECT path FROM files WHERE path > ? AND path NOT IN (SELECT path FROM seen) " +
-        "ORDER BY path LIMIT ?").all(after, limit) as { path: string }[]).map((row) => row.path),
-    resetEnd: () => { db.exec("DROP TABLE IF EXISTS seen"); },
+    seenBegin: () => { db.exec("DELETE FROM seen"); },
+    seen: (at) => { seen.run(at); },
+    unseen: (after, limit) => (unseen.all(after, limit) as { path: string }[])
+      .map((row) => row.path),
     close: () => { db.close(); },
   };
 }
@@ -463,6 +472,52 @@ export interface Place {
 
 function localOf(place: Pick<Place, "local">, path: string): string {
   return join(place.local, relative(WORKSPACE, path));
+}
+
+/**
+ * Whether the disk holds `path` as another entry's, as a Mac's does (letter case, and accents
+ * written as one code point or two): that entry's workspace path, as the disk stores its
+ * names, or null where the entry on the path's way is its own, or none. The disk is asked,
+ * never a rule copied from it: the real path (`realpath(3)`, which on macOS reads each name
+ * as the volume stores it) of the deepest part of `path` the disk holds, against the
+ * workspace's own real path joined to that part as asked. At the first name they differ in,
+ * both must be one entry for a fold; any other difference is a link on the way, left to
+ * `fsafe.ts`'s refusal as on a disk that never folds. A Linux casefold folder (`chattr +F`)
+ * is not seen: its real path is the name as asked (`untangle-2026-11/device-case.md`).
+ */
+function foldedOnto(place: Pick<Place, "local">, path: string): string | null {
+  if (!path.startsWith(`${WORKSPACE}/`)) {
+    return null;
+  }
+  const asked = path.slice(`${WORKSPACE}/`.length).split("/");
+  let held = asked.length;
+  while (held > 0 && entryStat(join(place.local, ...asked.slice(0, held))) === null) {
+    held -= 1;
+  }
+  if (held === 0) {
+    return null;
+  }
+  const want = asked.slice(0, held);
+  let found: string;
+  try {
+    found = realpathSync.native(join(place.local, ...want));
+  } catch (error) {
+    // A link on the way that names nothing, or itself: a link's, as on any disk.
+    if (["ENOENT", "ENOTDIR", "ELOOP"].includes((error as NodeJS.ErrnoException).code ?? "")) {
+      return null;
+    }
+    throw error;
+  }
+  const real = realpathSync.native(place.local);
+  const kept = relative(real, found).split(sep);
+  const at = want.findIndex((name, i) => name !== kept[i]);
+  if (at === -1) {
+    return null;
+  }
+  const mine = entryStat(join(real, ...want.slice(0, at + 1)));
+  const its = entryStat(join(real, ...kept.slice(0, at + 1)));
+  return mine !== null && its !== null && mine.dev === its.dev && mine.ino === its.ino
+    ? `${WORKSPACE}/${kept.join("/")}` : null;
 }
 
 function clientReadOnly(path: string): boolean {
@@ -598,10 +653,23 @@ function same(now: Stats | null, was: Stats | null): boolean {
  * folder holding such files or a file holding them standing on its way, is marked (`mark`):
  * those go out against their bases, the owner's commit keeps them beside its own, and the
  * sync-out after takes each marked path (`syncOut`'s scan).
+ *
+ * A path the disk holds as another entry's (`foldedOnto`) is neither: the entry is that
+ * other name's, untouched. The owner's file there is held, a marked row with no bytes (`mark`'s
+ * row), which every sync-out reports and takes once the disk can hold it; a folder is no
+ * file, each under it held by its own path; and gone, the hold is let go.
  */
 async function theirs(client: SyncClient, place: Place, mirror: Mirror,
                       select: () => Selection, path: string, kind: string | null,
                       sent: Identity | undefined): Promise<void> {
+  if (foldedOnto(place, path) !== null) {
+    if (kind === "file") {
+      mirror.put(path, { ...NOTHING, unread: true });
+    } else if (kind === null) {
+      mirror.dropUnder(path);
+    }
+    return;
+  }
   const local = localOf(place, path);
   const was = fileStat(local);
   if (was !== null && select().sends(path) && await differs(place, path, was, sent)) {
@@ -786,18 +854,14 @@ export async function syncIn(client: SyncClient, place: Place, mirror: Mirror): 
     const page = await client.post("changes", { after: cursor, limit: MAX_LIST });
     const changes = page.changes as { path: string; kind: string | null; version: number }[];
     if (page.reset === true) {
-      mirror.resetBegin();
-      try {
-        await listApply(client, place, mirror, select, WORKSPACE);
-        for (let after = "", gone = mirror.unseen(after, PAGE); gone.length > 0;
-             gone = mirror.unseen(after, PAGE)) {
-          for (const path of gone) {
-            await change(client, place, mirror, select, path, null);
-          }
-          after = gone.at(-1)!;
+      mirror.seenBegin();
+      await listApply(client, place, mirror, select, WORKSPACE);
+      for (let after = "", gone = mirror.unseen(after, PAGE); gone.length > 0;
+           gone = mirror.unseen(after, PAGE)) {
+        for (const path of gone) {
+          await change(client, place, mirror, select, path, null);
         }
-      } finally {
-        mirror.resetEnd();
+        after = gone.at(-1)!;
       }
       mirror.setCursor(page.cursor);
       continue;
@@ -807,9 +871,14 @@ export async function syncIn(client: SyncClient, place: Place, mirror: Mirror): 
       last.delete(each.path);
       last.set(each.path, each);
     }
-    for (const [path, { kind, version }] of last) {
-      if (path === WORKSPACE || path.startsWith(`${WORKSPACE}/`)) {
-        await apply(client, place, mirror, select, path, kind, version);
+    // Each path's last state, its removals first: a rename in letter case alone that wrote
+    // its new name first (a sandbox's `mv`) frees the entry before the new name meets it.
+    for (const removals of [true, false]) {
+      for (const [path, { kind, version }] of last) {
+        if ((kind === null) === removals
+            && (path === WORKSPACE || path.startsWith(`${WORKSPACE}/`))) {
+          await apply(client, place, mirror, select, path, kind, version);
+        }
       }
     }
     mirror.setCursor(page.cursor);
@@ -932,6 +1001,14 @@ export interface SyncReport {
    */
   readonly unnamed: readonly string[];
   readonly unnamed_count: number;
+  /**
+   * The owner's files this place's disk holds as another entry's (names that differ only in
+   * letter case, or in the form of their accents, on a disk that folds them): each held name,
+   * never written here, and the name of the entry the disk keeps; the first `LISTED`, and how
+   * many. Reported at every sync-out while any is held.
+   */
+  readonly collided: readonly { readonly path: string; readonly kept: string }[];
+  readonly collided_count: number;
 }
 
 /** A file a sync refused: the object's words and code, or the sync agent's code alone. */
@@ -1153,33 +1230,48 @@ async function upload(client: SyncClient, op: Op,
 
 /**
  * What sync-out does with a mirror row's path in its removal scan (`syncOut`), and so what a
- * move counts as unsent (`carryOut`): nothing (`pass`: a session, outside the workspace, a
- * client's read-only tree, a file still there, or a row a take on this page let go); keep it,
- * never removed (`kept`: a path a custom line keeps out, the owner's as it was); take the
- * owner's (`take`: marked, the owner's file this sandbox could not take, where it now can be);
- * or send its removal (`remove`).
+ * move counts as unsent (`carryOut`), for a row the walk did not meet by its name: nothing
+ * (`pass`: a session, outside the workspace, a client's read-only tree, a file still there,
+ * or a row a take on this page let go); report it (`held`: the owner's file the disk holds as
+ * the `held` entry's, `foldedOnto`); keep it, never removed (`kept`: a path a custom line
+ * keeps out, the owner's as it was); take the owner's (`take`: marked, the owner's file this
+ * sandbox could not take, where it now can be); or send its removal (`remove`: gone, or a
+ * name the disk now holds as another's, as a rename in letter case alone leaves it).
  */
 function rowOut(place: Pick<Place, "local" | "authority">, ignored: Selection["ignored"],
-                mirror: Mirror, path: string): "pass" | "kept" | "take" | "remove" {
+                mirror: Mirror, path: string):
+    "pass" | "kept" | "take" | "remove" | { readonly held: string } {
   if (path.startsWith(`${SESSIONS}/`) || !path.startsWith(`${WORKSPACE}/`)
       || (place.authority !== "owner" && clientReadOnly(path))) {
     return "pass";
   }
+  const row = mirror.get(path);
+  const kept = row === undefined ? null : foldedOnto(place, path);
+  if (kept !== null && row!.unread) {
+    return { held: kept };
+  }
   if (ignored(path.slice(`${WORKSPACE}/`.length)) === "custom") {
     return "kept";
+  }
+  if (kept !== null) {
+    return "remove";
   }
   if (fileStat(localOf(place, path)) !== null) {
     return "pass";
   }
-  const row = mirror.get(path);
   return row === undefined ? "pass" : row.unread ? "take" : "remove";
 }
 
 /** A path's local identity now: a regular file's stat, or null when it is gone or not one. */
 function fileStat(local: string): Stats | null {
+  const stat = entryStat(local);
+  return stat?.isFile() === true ? stat : null;
+}
+
+/** Whatever entry is at `local` now (no link followed at its end), or null when none is. */
+function entryStat(local: string): Stats | null {
   try {
-    const stat = lstatSync(local);
-    return stat.isFile() ? stat : null;
+    return lstatSync(local);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT"
         || (error as NodeJS.ErrnoException).code === "ENOTDIR") {
@@ -1203,6 +1295,9 @@ export async function syncOut(client: SyncClient, place: Place, mirror: Mirror,
   /** Kept files a custom line holds back, and of those the ones with changes here. */
   let kept = 0;
   let held = 0;
+  /** Owner files the disk holds as another's: the first `LISTED`, and how many. */
+  const collided: { path: string; kept: string }[] = [];
+  let collidedCount = 0;
   let committed = 0;
   let batch: Op[] = [];
   let bytes = 0;
@@ -1381,6 +1476,7 @@ export async function syncOut(client: SyncClient, place: Place, mirror: Mirror,
   const { ignored, skip, unapplied, past, matchMs } = select();
   const unnamed: string[] = [];
   let unnamedCount = 0;
+  mirror.seenBegin();
   for (const rel of walkFiles(place.local, { skip, unnamed: (rel) => {
     unnamedCount += 1;
     if (unnamed.length < LISTED) {
@@ -1388,6 +1484,7 @@ export async function syncOut(client: SyncClient, place: Place, mirror: Mirror,
     }
   } })) {
     const path = `${WORKSPACE}/${rel}`;
+    mirror.seen(path);
     if (path === SYNC_IGNORE) {
       continue;  // offered last, once what its lines hold back is counted
     }
@@ -1396,12 +1493,18 @@ export async function syncOut(client: SyncClient, place: Place, mirror: Mirror,
   // The walk's files land (their conflicts taken) before the scan, so a path marked behind
   // them is taken by this sync.
   await send();
-  // What the mirror knows and the workspace no longer holds goes, page by page (`rowOut`).
-  for (let after = "", known = mirror.page(after, PAGE); known.length > 0;
-       known = mirror.page(after, PAGE)) {
+  // What the mirror knows and the walk did not meet goes, page by page (`rowOut`). A file
+  // the walk met is there by its own name; one removed since it was offered goes next sync.
+  for (let after = "", known = mirror.unseen(after, PAGE); known.length > 0;
+       known = mirror.unseen(after, PAGE)) {
     for (const path of known) {
       const out = rowOut(place, ignored, mirror, path);
-      if (out === "kept") {
+      if (typeof out === "object") {
+        collidedCount += 1;
+        if (collided.length < LISTED) {
+          collided.push({ path, kept: out.held });
+        }
+      } else if (out === "kept") {
         // Never removed (the owner keeps it as it was); its changes, never sent, are said.
         kept += 1;
         const stat = fileStat(localOf(place, path));
@@ -1425,7 +1528,7 @@ export async function syncOut(client: SyncClient, place: Place, mirror: Mirror,
   return { committed, conflicts, refused, skipped, skipped_unlisted: Math.max(0, held - LISTED),
            match_ms: Math.round(matchMs()), unapplied: unapplied.slice(0, LISTED),
            unapplied_count: unapplied.length, list_bytes_past: past, unnamed,
-           unnamed_count: unnamedCount };
+           unnamed_count: unnamedCount, collided, collided_count: collidedCount };
 }
 
 /**
@@ -1455,6 +1558,7 @@ export async function carryOut(place: Pick<Place, "local" | "authority">, mirror
   const whole: Buffer[] = [];
   // A folder this user may not list is no empty one: the walk tells it, and it goes whole.
   const unlisted = new Set<string>();
+  mirror.seenBegin();
   for (const met of walkTree(place.local, { skip, unlisted: (rel) => unlisted.add(rel) })) {
     if (met.kind === "unnamed") {
       whole.push(met.at.subarray(top.length));
@@ -1462,6 +1566,7 @@ export async function carryOut(place: Pick<Place, "local" | "authority">, mirror
       // One this user may not read is no sync's (it skips it, `offer`): it goes whole. One it
       // may read and sync-out would send holds the carry.
       const path = `${WORKSPACE}/${met.rel}`;
+      mirror.seen(path);
       const stat = fileStat(localOf(place, path));
       if (!readable(met.at)) {
         whole.push(Buffer.from(met.rel));
@@ -1485,8 +1590,8 @@ export async function carryOut(place: Pick<Place, "local" | "authority">, mirror
   // The rows a page at a time, each session row written as it comes.
   const out = openMirror(join(dir, "mirror.db"));
   try {
-    for (let after = "", known = mirror.page(after, PAGE); known.length > 0;
-         known = mirror.page(after, PAGE)) {
+    for (let after = "", known = mirror.unseen(after, PAGE); known.length > 0;
+         known = mirror.unseen(after, PAGE)) {
       for (const path of known) {
         if (inSessions(path)) {
           out.put(path, mirror.get(path)!);
@@ -1617,6 +1722,12 @@ export function reportSync(outbox: Outbox, report: SyncReport | null,
   if (report !== null) {
     outbox.push({ type: "ta.sync_unnamed", paths: report.unnamed,
                   count: report.unnamed_count, synced_at: startedAt });
+  }
+  // Names the disk holds as another's, at every sync-out while any is held. None is said at
+  // none: no owner's notice waits on its end, as one does on `ta.sync_unnamed`'s.
+  if ((report?.collided_count ?? 0) > 0) {
+    outbox.push({ type: "ta.sync_collided", count: report!.collided_count,
+                  collided: report!.collided.slice(0, EVENT_PATHS) });
   }
   // A slow list says so, so the owner sees why a sync took long: its pattern lines (`*`,
   // `?`) cost the most. Said past `SLOW_MATCH_MS`, which refuses nothing.

@@ -39,8 +39,8 @@ import { AGENT_PEAK, HEAP_PER_LIST_BYTE, SANDBOX_HEAP } from "../sizing";
 import { Outbox } from "./frames";
 import { fetchSessions, openMirror, reportSync, SyncClient, SyncFenced, syncIn, syncOut,
          tookSessions } from "./sync";
-import { client, commitAll, feedOf, type Files, FULL, LEASE, mirrorOf, nextVersion, place,
-         serve } from "../test/sync-door";
+import { type Answer, client, commitAll, feedOf, type Files, FULL, LEASE, mirrorOf, nextVersion,
+         place, serve } from "../test/sync-door";
 
 /** An upload's intent id, as the object makes it: `INTENT_ID_BYTES` as hex. */
 const INTENT_ID_CHARS = 2 * INTENT_ID_BYTES;
