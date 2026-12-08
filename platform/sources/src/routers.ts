@@ -55,3 +55,27 @@ export function pricedBy(record: SourceRecord | undefined, models: readonly Mode
   }
   return Object.freeze({ routed: false, models: Object.freeze([model]) });
 }
+
+/** A model's rates as a call is reserved at them, each tier's: input at its dearest, output. */
+function charged({ cost }: ModelRecord): { input: number; output: number }[] {
+  return [cost, ...(cost.tiers ?? [])].map((rates) => ({
+    input: Math.max(rates.input, rates.cacheRead, rates.cacheWrite), output: rates.output }));
+}
+
+/**
+ * Whether a call of `model` costs no more than one reserved for `than`, both of a connection's
+ * `models` on a source of `record`: each model it is priced by (`pricedBy`), at its dearest
+ * rates of any tier, costs at most one `than` is priced by at its cheapest. So a fallback served
+ * in `than`'s place (`owner/src/runs.ts` `#pick`) stays within what the egress door reserved
+ * for `than` (`owner/src/egress.ts` `egressPrice`); one whose price is not known never does.
+ */
+export function pricedAtMost(record: SourceRecord | undefined, models: readonly ModelRecord[],
+                             model: ModelRecord, than: ModelRecord): boolean {
+  const own = pricedBy(record, models, model);
+  const bound = pricedBy(record, models, than);
+  return own !== null && bound !== null && own.models.every((each) => {
+    const top = charged(each);
+    return bound.models.some((by) => charged(by).every((floor) => top.every((rates) =>
+      rates.input <= floor.input && rates.output <= floor.output)));
+  });
+}

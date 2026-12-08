@@ -21,7 +21,8 @@ import { AGENT_DISABLED, AGENT_UNDEFINED } from "../../contract/src/agent-defini
 import { AUTHORITY_CHANGED } from "../src/authority";
 import { RUN_NO_MAILBOX } from "../src/ledger";
 import { RUN_STARTS_NONE, SANDBOX_ONLY } from "../src/owner-do";
-import { INLINE_BYTES, QUEUE_BYTES, QUEUE_ROWS, SLOT_WAIT_MS } from "../../contract/src/limits";
+import { INLINE_BYTES, QUEUE_BYTES, QUEUE_ROWS, RUN_FALLBACKS, SLOT_WAIT_MS }
+  from "../../contract/src/limits";
 import { slotBusy } from "../../contract/src/slots";
 import { clock } from "../src/clock";
 import { SAID_BESIDE } from "../src/notices";
@@ -1629,6 +1630,50 @@ describe("auto and the owner's sign-ins", () => {
     const paid = await keyed(true);
     expect((await ownerRun(paid.stub, paid.bind(), undefined, "helper")).run)
       .toMatchObject({ credential: "api_key", model: PAID });
+  });
+
+  it("gives an auto run on a key that pays for nothing the rest of the free models its vendor " +
+     "serves the key as fallbacks, in auto's order; none to a model its agent names; on a " +
+     "paying key only those priced at most the chosen", async () => {
+    // Stage, 2026-12-08: an auto run on a free key's first free model by id, busy in its
+    // vendor's shared pool, ended vendor_limit with no other model tried.
+    const [base] = await catalog(OPENAI);
+    const rates = (input: number, output: number) =>
+      ({ input, output, cacheRead: input / 10, cacheWrite: input });
+    // Unscored and unranked, so in id order; one more than a run's fallbacks and its model.
+    const FREE = Array.from({ length: RUN_FALLBACKS + 2 }, (_, at) => `free/m-${at}:free`);
+    const MID = "acme/mid-1";
+    const DEAR = "acme/dear-1";
+    const CHEAP = "acme/cheap-1";
+    const models = [
+      { ...base!, id: MID, cost: rates(1, 2) }, { ...base!, id: DEAR, cost: rates(3, 6) },
+      { ...base!, id: CHEAP, cost: rates(0.5, 1) },
+      // A router to every model, the dear one among them: its own zero is no price of its own.
+      { ...base!, id: "openrouter/auto", cost: rates(0, 0) },
+      ...FREE.map((id) => ({ ...base!, id, cost: rates(0, 0) }))];
+    const keyed = async (pays: boolean) => {
+      const r = await gated();
+      await r.gateway.arm("credit", { answer: { pays } });
+      await r.gateway.arm("models", { answer: { models } });
+      // The vendor scores only the middle one.
+      await r.gateway.arm("listing", { answer: { models: models.map(({ id }) =>
+        ({ id, score: id === MID ? 50 : null })) } });
+      await r.connect("sk-good", OPENAI, "OpenRouter", models, "openrouter");
+      await drainDue(r.stub);
+      await meteredFallback(r.stub, r.bind());
+      return r;
+    };
+    const free = await keyed(false);
+    expect((await ownerRun(free.stub, free.bind(), AUTO_AGENT, "helper")).start)
+      .toMatchObject({ model: FREE[0], fallbacks: FREE.slice(1, RUN_FALLBACKS + 1) });
+    // A model the agent names is its own choice: nothing else is tried in its place.
+    expect((await ownerRun(free.stub, free.bind(), { ...AUTO_AGENT, model: FREE[2] }, "pinned"))
+      .start).toMatchObject({ model: FREE[2], fallbacks: [] });
+    // Paying: the scored one, then the cheaper ones, never the dearer one or the router that
+    // may route to it, which would cost past what its call was reserved at.
+    const paid = await keyed(true);
+    expect((await ownerRun(paid.stub, paid.bind(), AUTO_AGENT, "helper")).start)
+      .toMatchObject({ model: MID, fallbacks: [CHEAP, ...FREE.slice(0, RUN_FALLBACKS - 1)] });
   });
 
   it("places an auto run held on a key that pays for nothing at the credit read that says it " +

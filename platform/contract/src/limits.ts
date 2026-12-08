@@ -406,6 +406,15 @@ export const SIGNIN_CODE_MAX = 16;
  */
 export const RUN_CONNECTORS_CHARS = 2048;
 /**
+ * The most fallback models a run is handed beside its model (`owner/src/runs.ts` `#pick`,
+ * `model-fallbacks.md`): each is one more model its vendor may try on a refused call, every
+ * one of which may count toward a free key's daily requests (OpenRouter does not say), and
+ * the list rides in every request body. OpenRouter documents no cap on its `models` list (its
+ * Messages API caps its own `fallbacks` at 3). 7 is every other free model a free key was
+ * served on 2026-12-08, the list the decision's live line confirms the vendor takes.
+ */
+export const RUN_FALLBACKS = 7;
+/**
  * The mail that starts runs, which the schema checks without the ledger's code:
  * a ledger message's id (`msg_` and 32 hex), the ledger id of one of the owner's own agents
  * (`ta_` and 16 hex), and a message's authority as JSON (an outside client's id and family,
