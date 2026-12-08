@@ -93,8 +93,9 @@
  * (`#carried`). A failed key check keeps nothing. A record that names a site (or a provider or
  * auth) the blob was not sealed for is never resealed (`source_reach_changed`): the connection
  * keeps what it reached, and the owner is told, once, that a reconnect adds it
- * (`connection_reach_changed`). A deploy whose records moved makes each such connection's
- * read due at the object's start (`recordsMoved`). Reads
+ * (`connection_reach_changed`). A deploy that moved its record, or changed the read's code
+ * where its last read kept nothing, makes its read due at the object's start
+ * (`readCodeMoved`). Reads
  * that keep failing past `modelsFailingS` are told once (`connection_models_failing`), and a
  * read that answers lets that go: a connection that cannot be brought forward keeps records
  * a run may refuse (`modelApi`), so its owner learns why. Once read,
@@ -446,14 +447,6 @@ function paysOf(row: Row): boolean | null {
   return row.pays === null ? null : row.pays === 1;
 }
 
-/**
- * Which of its record's sealed values a models read handed (`tried`): their digest, kept by the
- * owner beside the read, never sealed, so a start can tell a record that moved since.
- */
-function triedOf(values: Source): string {
-  return sha256Hex(JSON.stringify(values));
-}
-
 /** A connection's models as `connection_records` keeps them: each record, with its score. */
 type Served = readonly (readonly [ModelRecord, number | null])[];
 
@@ -581,6 +574,8 @@ export class Connections {
   readonly #gateway: GatewayService;
   readonly #owner: () => string;
   readonly #notices: Notices;
+  /** The owner Worker's version this object runs (`CF_VERSION_METADATA.id`), for `tried`. */
+  readonly #version: string;
   /** The refreshes this instance runs, by connection: what concurrent callers wait on. */
   readonly #refreshing = new Map<string, Promise<void>>();
   /** Bumped by every unit that changes a connection, so `usable` re-reads only then. */
@@ -665,12 +660,13 @@ export class Connections {
   };
 
   constructor(storage: OwnerStorage, write: Write, gateway: GatewayService,
-              owner: () => string, notices: Notices) {
+              owner: () => string, notices: Notices, version: string) {
     this.#storage = storage;
     this.#write = write;
     this.#gateway = gateway;
     this.#owner = owner;
     this.#notices = notices;
+    this.#version = version;
   }
 
   get #sql(): OwnerStorage["sql"] {
@@ -956,23 +952,24 @@ export class Connections {
   /**
    * What the platform's probe reads of each active connection, oldest first (`probeState`):
    * whether its stored scope is its record's sealed values, as a start reads it
-   * (`recordsMoved`), how many of its models a run may be given and how many it keeps a score
-   * for, what its key pays for, and its models read's due, since when it fails and how it last
-   * ended.
+   * (`readCodeMoved`), how many of its models a run may be given and how many it keeps a score
+   * for, what its key pays for, and its models read's due, since when it fails, how it last
+   * ended and whether that read ran under this version.
    */
   probe(): ProbedConnection[] {
     return this.#sql.exec<Row & { due: number | null; failed_since: number | null;
-                                  failure: string | null }>(
+                                  failure: string | null; tried: string | null }>(
       "SELECT c.*, k.pays AS pays, m.due AS due, m.failed_since AS failed_since, m.failure AS " +
-        "failure FROM connections c LEFT JOIN connection_credit k ON k.connection = c.id LEFT " +
-        "JOIN connection_model_reads m ON m.connection = c.id WHERE c.status = 'active' " +
-        "ORDER BY c.created_at, c.id").toArray().map((row) => {
+        "failure, m.tried AS tried FROM connections c LEFT JOIN connection_credit k ON " +
+        "k.connection = c.id LEFT JOIN connection_model_reads m ON m.connection = c.id WHERE " +
+        "c.status = 'active' ORDER BY c.created_at, c.id").toArray().map((row) => {
       const moved = this.#moved(row);
-      return { scope_matches: moved === null ? null : !moved.moved,
+      return { scope_matches: moved === null ? null : !moved,
                runnable: this.#runnable(row).length,
                scored: this.#modelsOf(row).filter(([, score]) => score !== null).length,
                pays: paysOf(row), due: row.due, failed_since: row.failed_since,
-               failure: row.failure };
+               failure: row.failure,
+               tried_now: row.tried === null ? null : row.tried === this.#version };
     });
   }
 
@@ -1521,7 +1518,7 @@ export class Connections {
    * three as they were, read again after `modelsRetryS`, and the owner is told so in the same
    * way until a read is let through. Reads that have failed for `modelsFailingS` (since
    * `failed_since`) are told the same way, and let go by a read that answers. Each read keeps
-   * which of its record's sealed values it handed (`tried`, for `recordsMoved`) and how it ended
+   * the version of this Worker it ran under (`tried`, for `readCodeMoved`) and how it ended
    * (`failure`: a `Failed` read's code, which names the gateway call that refused,
    * `models_<code>` (whose one outside call is the key check) or `listing_<code>`;
    * `reach_changed`, `no_models`, `unmatched`, `limit`, or `swap_lost` for a bring-forward,
@@ -1536,7 +1533,7 @@ export class Connections {
     const of = stateOf(row);
     const ended = (failure: string | null, againS: number) => {
       this.#sql.exec("UPDATE connection_model_reads SET due = ?, failure = ?, tried = ? WHERE " +
-                       "connection = ?", now + againS, failure, triedOf(read.sealed), id);
+                       "connection = ?", now + againS, failure, this.#version, id);
     };
     if (failedRead(outcome)) {
       const lost = "sealed" in outcome && !this.#carried(row, outcome.sealed, now);
@@ -1554,7 +1551,7 @@ export class Connections {
     const served = servedBy(outcome);
     if (served !== "failed") {
       this.#notices.state("connection_listing_unmatched", of, served !== "unmatched" ? null
-        : `${of} its vendor lists it none of its models, so they are kept as they were and ` +
+        : `${of} its vendor lists it none of its models, so it keeps the models it had and is ` +
           "read again hourly; if its key lost access, check it at the provider", now);
     }
     const fits = typeof served !== "string" && this.#fits(id, served.length);
@@ -1644,21 +1641,27 @@ export class Connections {
   }
 
   /**
-   * In a unit at the object's start, where a deploy may have moved the source records: each
-   * active model connection whose stored scope is not its record's sealed values
-   * (`sealedValues`), and whose last read did not hand these values (`tried`), has its models
-   * read due now, so its blob is brought forward at the lane's next pass, not a day or an hour
-   * later: one whose reads fail included, which a moved record may be what fixes. An object
-   * that starts again with the same records, as it does after each idle eviction, finds each
-   * read tried them, and makes no read due: no key check is sent per wake.
+   * In a unit at the object's start, where a deploy may have changed what decides a models
+   * read: the source records, or the read's code in this Worker or the gateway (its key check
+   * and its listing's parse). Each active model connection whose last read kept nothing
+   * (`failure`) or whose stored scope is not its record's sealed values (`sealedValues`), and
+   * whose last read ran under another version of this Worker (`tried`), has its models read
+   * due now: a deploy that fixes the read is read at the lane's next pass, not an hour or a
+   * day later. An object that starts again under the same version, as after each idle
+   * eviction, makes no read due: no key check is sent per wake.
+   *
+   * This Worker's version stands for the gateway's because the deploy kit moves them
+   * together: every run uploads every Worker, the gateway before the owner that binds it, and
+   * a rollback takes them back in reverse (`deploy/deploy.ts` `workers`, `rollbackAsk`). A
+   * gateway rolled back alone by hand waits for the read's hourly retry.
    */
-  recordsMoved(now: number): void {
-    for (const row of this.#sql.exec<Row & { tried: string | null }>(
-      "SELECT connections.*, reads.tried AS tried FROM connections LEFT JOIN " +
-        "connection_model_reads AS reads ON reads.connection = connections.id WHERE status = " +
-        "'active' AND egress IS NOT NULL").toArray()) {
+  readCodeMoved(now: number): void {
+    for (const row of this.#sql.exec<Row & { tried: string | null; failure: string | null }>(
+      "SELECT connections.*, reads.tried AS tried, reads.failure AS failure FROM connections " +
+        "LEFT JOIN connection_model_reads AS reads ON reads.connection = connections.id WHERE " +
+        "status = 'active' AND egress IS NOT NULL").toArray()) {
       const moved = this.#moved(row);
-      if (moved !== null && moved.moved && row.tried !== triedOf(moved.values)) {
+      if (moved !== null && (moved || row.failure !== null) && row.tried !== this.#version) {
         this.#sql.exec("INSERT INTO connection_model_reads (connection, due) VALUES (?, ?) " +
                          "ON CONFLICT (connection) DO UPDATE SET due = excluded.due", row.id, now);
       }
@@ -1667,18 +1670,17 @@ export class Connections {
 
   /**
    * Whether active model connection `row`'s stored scope is not its record's sealed values
-   * (`sameSealing`), and those values; null for a connection with no such record or scope (a
-   * declared or custom source's, a service's, or one not committed).
+   * (`sameSealing`); null for a connection with no such record or scope (a declared or custom
+   * source's, a service's, or one not committed).
    */
-  #moved(row: Row): { readonly moved: boolean; readonly values: Source } | null {
+  #moved(row: Row): boolean | null {
     const record = bundledSources().get(row.source);
     const scope = row.egress === null ? null : egressScope(JSON.parse(row.egress));
     if (record?.upstream === undefined || scope === null || "kind" in scope) {
       return null;
     }
     const values = sealedValues(record);
-    return { moved: !sameSealing(scope, { apis: values.upstream.apis,
-                                          endpoints: values.endpoints }), values };
+    return !sameSealing(scope, { apis: values.upstream.apis, endpoints: values.endpoints });
   }
 
   /**
@@ -1841,8 +1843,9 @@ export const connectionsDoors = Object.freeze({
   /**
    * A canary owner's state, for the platform's probe (`canary.state`, `doors/src/operator.ts`,
    * which asks it only for an owner the control record names a canary owner): its notices'
-   * types and its active connections' (`Connections.probe`), so a full run that never started
-   * names why. A read in one unit, so it changes nothing.
+   * types and its active connections' (`Connections.probe`), so every failed full run names
+   * its owner's state (`deploy/canary.ts` `stateLine`). A read in one unit, so it changes
+   * nothing.
    */
   async probeState(o: ConnectionsDoorNeeds, door: Door<undefined>): Promise<ProbeStateAnswer> {
     return o.door(() => {

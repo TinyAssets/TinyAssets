@@ -102,3 +102,8 @@ sent unauthenticated `GET`s; no key and no stage call.
 
 - [ ] live: the next stage deploy's canary full run is placed and answers, or its failed line
   names the step (`failure=models_<code>` or `listing_<code>`) and `scored=N`.
+
+The deploy that shipped #5953 could not meet it: its start made no read due (stage
+47988561752, `failure=upstream_error` with no prefix, due in 809 s). It stays open.
+`read-code-moved.md`'s deploy is the first that can answer it: its first start reads the
+canary's connection.
