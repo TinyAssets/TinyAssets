@@ -10,7 +10,7 @@ import { SOURCE_ID } from "../../contract/src/text";
 
 import { checkedTogether, sourceRecord } from "./check";
 import { RECORDS } from "./records";
-import { SourceRecordError, type Sources } from "./schema";
+import { type Fallbacks, SourceRecordError, type Sources } from "./schema";
 
 /** `records` as a catalog serves them: each checked whole when it is read. */
 export function catalogOf(records: readonly unknown[]): Sources {
@@ -46,4 +46,19 @@ export function bundledSources(): Sources {
 /** Every platform record as its file holds it, unchecked: the raw data a catalog reads. */
 export function bundledRecords(): readonly unknown[] {
   return RECORDS;
+}
+
+/**
+ * Where the vendor of a key of `provider` reads a request's fallback models: its records'
+ * `fallbacks` (one place a provider, `checkedTogether`), or null where none names one. A run
+ * knows its key's provider, by its environment, and not its source.
+ */
+export function providerFallbacks(sources: Sources, provider: string): Fallbacks | null {
+  for (const id of sources.ids()) {
+    const record = sources.get(id);
+    if (record?.upstream?.provider === provider) {
+      return record.fallbacks ?? null;
+    }
+  }
+  return null;
 }

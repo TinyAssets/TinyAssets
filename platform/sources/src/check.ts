@@ -9,6 +9,7 @@ import { type HookKind, isHookKind } from "../../contract/src/acts";
 import {
   HOOK_EVENTS, type HookEvent, RUN_DOOR_SERVER,
 } from "../../contract/src/agent-definition";
+import { apiRules } from "../../contract/src/api-rules";
 import { object, valueAtPath, whole } from "../../contract/src/checks";
 import { RUN_HEADER } from "../../contract/src/egress";
 import {
@@ -26,6 +27,7 @@ import { CODE_LOADING_ENV, RUN_BASICS } from "./run-env";
 import { runFiles } from "./run-files";
 import {
   type ApiKeyEnv, type CliSpec, type ConnectMethod, type Credit, type Decide, type Definition,
+  type Fallbacks,
   type DefinitionHooks, type DefinitionNative, type DefinitionSkills,
   type Engine, type UseVerdict,
   type Install, type Instructions, type LoginSpec, type Mcp, type OAuthSpec, type PerCredential,
@@ -167,6 +169,8 @@ function oauthSpec(check: ReturnType<typeof checker>, value: unknown): OAuthSpec
   });
 }
 
+/** A request body's key, as a source's `fallbacks.path` names one. */
+const BODY_KEY = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 /** An environment variable's name. */
 const ENV_NAME = /^[A-Z][A-Z0-9_]{0,63}$/;
 /** One argument: any text, a placeholder being `{name}` among `PLACEHOLDERS`. */
@@ -177,7 +181,7 @@ const PLACEHOLDERS: readonly string[] = Object.freeze([
   "{mcp_config}", "{base_url}", "{tools}", "{tool}", "{run_secret}", "{system}",
   "{matcher}", "{decide}", "{decide_argv}", "{decide_url}", "{decide_header}", "{decide_env}",
   "{skill}", "{dispatcher}", "{dispatcher_argv}", "{hook_events}", "{event}", "{native}",
-  "{on_failure}", "{inline}", "{instructions}",
+  "{on_failure}", "{inline}", "{instructions}", "{fallbacks}",
 ]);
 /** The placeholders only the hook's template takes (`cli.decide.template`). */
 const HOOK_PLACEHOLDERS: readonly string[] = Object.freeze([
@@ -237,6 +241,29 @@ const ENDPOINT_ARG = /base_?url|endpoint|provider|proxy|^--oss(?:=|$)/i;
 const BASE_URL_ARG = /^(?:--[A-Za-z0-9][A-Za-z0-9-]*=\{base_url\}|[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*="\{base_url\}")$/;
 /** A bare key, dotted or not, as a line of a settings template that is not JSON writes it. */
 const BARE_KEY = /^[A-Za-z0-9_{}-]+(?:\.[A-Za-z0-9_{}-]+)*$/;
+/**
+ * The path of the settings file a template (`what`) is the text of: the record's files', the
+ * credential's, or the MCP file's template's; null for any other template.
+ */
+function settingsPath(what: string, mcp: { readonly file?: string }): string | null {
+  return what === "cli.mcp.template" ? mcp.file ?? ""
+    : what.startsWith("cli.files.") || /^cli\.per_credential\.[a-z_]+\.files\./.test(what)
+      ? what.slice(what.indexOf(".files.") + ".files.".length) : null;
+}
+
+/**
+ * Whether every `placeholder` in `text`, a settings file's at `path`, is a whole string value
+ * of a `.json` file, spelled as itself: the runner puts a JSON value in its place.
+ */
+function wholeJsonValue(path: string | null, text: string, placeholder: string): boolean {
+  const read = path?.endsWith(".json") === true ? settingsOf(path, text) : null;
+  const count = (within: string, what: string) => within.split(what).length - 1;
+  const whole = count(text, `"${placeholder}"`);
+  return read !== null && !read.keys.some((key) => key.includes(placeholder))
+    && count(text, placeholder) === whole
+    && read.values.filter((value) => value === placeholder).length === whole;
+}
+
 /**
  * A settings template's real keys and string values, so no spelling hides one: a `.json`
  * file's from its parse (escapes decoded), walked whole; any other file's from its lines,
@@ -598,14 +625,11 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
   // Its settings files carry no credential either: no environment block, no key shaped
   // like a credential or a credential helper, no variable a credential forbids, and, in a
   // file a signed-in run gets, no key that moves where its calls go.
-  const settings = templates.filter(([what]) => what === "cli.mcp.template"
-    || what.startsWith("cli.files.") || /^cli\.per_credential\.[a-z_]+\.files\./.test(what));
+  const settings = templates.filter(([what]) => settingsPath(what, mcp) !== null);
   for (const [what, text] of settings) {
     const kinds = what.startsWith("cli.per_credential.")
       ? [what.split(".")[2] as CredentialKind] : credential;
-    const path = what === "cli.mcp.template" ? mcp.file ?? ""
-      : what.slice(what.indexOf(".files.") + ".files.".length);
-    const read = settingsOf(path, text);
+    const read = settingsOf(settingsPath(what, mcp)!, text);
     if (read === null) {
       return check.fail(`${what} is a settings file read whole: a .json file that parses, or ` +
                         "lines of bare keys (no quoted key, escape or inline table)");
@@ -715,6 +739,13 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
         "cli.definition.hooks.each"].includes(what) || (["{event}", "{native}", "{on_failure}"].includes(found)
           && what !== "cli.definition.hooks.each"))) {
         check.fail(`${what} uses ${found}, which only cli.definition.hooks's file carries`);
+      }
+      // A JSON value (`engine.ts` `fill`), never text: a whole string value of a .json file the
+      // record writes, which the runner fills with the run's fallbacks as its key's vendor
+      // reads them (`Fallbacks`).
+      if (found === "{fallbacks}" && !wholeJsonValue(settingsPath(what, mcp), text, found)) {
+        check.fail(`${what} uses {fallbacks}, which only a .json file the record writes ` +
+                   "carries, as a whole string value (\"{fallbacks}\")");
       }
       if (found === "{mcp_config}" && mcp.file === undefined) {
         check.fail(`${what} uses {mcp_config}, which names cli.mcp.file, and there is none`);
@@ -1841,6 +1872,24 @@ function routersSpec(check: ReturnType<typeof checker>, value: unknown): readonl
   }));
 }
 
+/**
+ * A gateway source's `fallbacks` (`schema.ts` `Fallbacks`): a body field that every API it
+ * speaks lists fallbacks in, so whichever its run's model speaks, the gateway meters a call
+ * by the model that served it; and the vendor's page.
+ */
+function fallbacksSpec(check: ReturnType<typeof checker>, value: unknown,
+                       sealed: Source): Fallbacks {
+  const fields = check.keys(value, "fallbacks", ["path", "cite"]);
+  const path = check.strings(fields["path"], "fallbacks.path", BODY_KEY, 4);
+  const listed = (api: string) => (apiRules(api)?.fallbacks ?? []).some((each) =>
+    each.length === path.length && each.every((key, at) => key === path[at]));
+  if (path.length === 0 || !sealed.upstream.apis.every((api) => listed(api.api))) {
+    check.fail("fallbacks.path is a field every API the source speaks lists fallbacks in");
+  }
+  return Object.freeze({ path: Object.freeze(path),
+                         cite: check.https(fields["cite"], "fallbacks.cite") });
+}
+
 /** One record, checked whole: a copy, frozen, or a `SourceRecordError`. */
 export function sourceRecord(value: unknown): SourceRecord {
   const copy: unknown = structuredClone(value);
@@ -1863,7 +1912,7 @@ export function sourceRecord(value: unknown): SourceRecord {
                  [...base, ...GATEWAY_KEYS.filter((key) => key !== "models"), "engines",
                   ...(connect.includes("oauth") ? ["oauth"] : [])],
                  [...optional, "models", "not_interactive", "credit", "listing",
-                  "routers"]);
+                  "routers", "fallbacks"]);
   const record: Record<string, unknown> = {
     id,
     display_name: check.text(fields["display_name"], TEXT, "display_name"),
@@ -1918,6 +1967,9 @@ export function sourceRecord(value: unknown): SourceRecord {
   }
   if (fields["routers"] !== undefined) {
     record["routers"] = routersSpec(check, fields["routers"]);
+  }
+  if (fields["fallbacks"] !== undefined) {
+    record["fallbacks"] = fallbacksSpec(check, fields["fallbacks"], checked);
   }
   if (connect.includes("oauth")) {
     const oauth = oauthSpec(check, fields["oauth"]);
@@ -1995,6 +2047,16 @@ export function checkedTogether(records: readonly unknown[]): void {
                                 "its id is another record's");
   }
   const objects = records.filter(object);
+  // A run finds where its key's vendor reads fallbacks by its provider (`providerFallbacks`).
+  const places = new Map<unknown, string>();
+  for (const record of objects.filter((each) => each["provider"] !== undefined)) {
+    const place = JSON.stringify(record["fallbacks"] ?? null);
+    if ((places.get(record["provider"]) ?? place) !== place) {
+      throw new SourceRecordError(`source record ${JSON.stringify(String(record["id"]))}: ` +
+                                  "its fallbacks are not its provider's other records'");
+    }
+    places.set(record["provider"], place);
+  }
   const keyExchange = objects.some((record) => object(record["oauth"])
     && record["oauth"]["protocol"] === "pkce_key_exchange");
   const mixed = objects.find((record) => record["curated"] !== undefined

@@ -238,9 +238,10 @@ export interface StartDoc {
   readonly model: string;
   /**
    * The models its vendor may serve a call on instead (`SandboxStart.fallbacks`), protocol 8's:
-   * the Worker writes it, none as `[]`, and a runner of 7 reads none of it.
+   * the engine's record writes them where its engine adds body fields, at the place its key's
+   * vendor reads them (`core/engine.ts` `{fallbacks}`).
    */
-  readonly fallbacks?: readonly string[];
+  readonly fallbacks: readonly string[];
   readonly session_id: string | null;
   readonly prompt: string;
   readonly unattended: boolean;

@@ -68,10 +68,9 @@ function charged({ cost }: ModelRecord): { input: number; output: number }[] {
  * of each model it is priced by, its input at most `than`'s and that model's context window
  * (`owner/src/egress.ts` `#reserve`, `egressPrice`). So each model `model` is priced by
  * (`pricedBy`) must take no longer an input than the shortest window of those `than` is
- * priced by (one not known is never admitted), and, at its dearest rates of any tier, cost at
- * most one of them at its cheapest. Then a fallback served in `than`'s place
- * (`owner/src/runs.ts` `#pick`) stays within what the door reserved; one whose price is not
- * known never does.
+ * priced by, and, at its dearest rates of any tier, cost at most one of them at its cheapest.
+ * Then a fallback served in `than`'s place (`owner/src/runs.ts` `#pick`) stays within what the
+ * door reserved; one whose price is not known never does.
  */
 export function pricedAtMost(record: SourceRecord | undefined, models: readonly ModelRecord[],
                              model: ModelRecord, than: ModelRecord): boolean {

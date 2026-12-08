@@ -128,6 +128,10 @@ those ADRs' bodies are not edited: only their Status lines point here.
    - **A subscription at its limit.** The run waits, or it goes to another subscription
      source the owner has. It never goes to a metered source by default. The owner sees the
      vendor's own limit message (ADR-034 decision 7).
+   - **A key's model refused at its vendor.** Where the key's vendor takes a fallback list,
+     a run `auto` chose the model for is handed the connection's next models, and the vendor
+     tries them in turn within the one call (`untangle-2026-11/model-fallbacks.md`). A model
+     the agent names gets none.
    - **Connecting.** The app's primary connect flow is the vendor's own: connecting each
      main agent, and signing each subscription in at each place (device and sandbox). An API
      key is the secondary option.

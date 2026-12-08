@@ -202,5 +202,7 @@ their check living in the policy document; the ranking's `place`; the starter's 
   pin shown apart and the fallback switch are owed there (`untangle/place-app-2`).
 - [ ] A subscription at its vendor's limit: the next run goes to another subscription or waits,
   never a key by default (`untangle/vendor-limit-stop`).
+  - Its key-side analogue, the next model on the same key, is the vendor's own fallback list
+    (ADR-040 decision 2, `model-fallbacks.md`, `untangle/model-fallbacks-2`).
 - [x] `warm_first` is read once a kind holds more than one place for a run
   (`untangle/device-runner`). Done in `device-run.md` (`untangle/device-run`).

@@ -540,7 +540,22 @@ export interface SourceRecord {
   readonly listing?: Listing;
   /** A gateway source's: the models its vendor bills as the model each call is routed to. */
   readonly routers?: readonly Router[];
+  /** A gateway source's: where its vendor reads a request's fallback models. */
+  readonly fallbacks?: Fallbacks;
   readonly cli?: CliSpec;
+}
+
+/**
+ * Where a gateway source's vendor reads a request's fallback models, from the vendor's page
+ * (`cite`): `path`, the body field it takes an ordered list of model ids in, tried in order
+ * when the request's own model is refused, one of the fields every API the source speaks
+ * lists fallbacks in (`contract/src/api-rules.ts` `fallbacks`, which the gateway meters by
+ * the model that served). A run's engine record writes a run's fallbacks there
+ * (`{fallbacks}`); a source naming none is sent none.
+ */
+export interface Fallbacks {
+  readonly path: readonly string[];
+  readonly cite: string;
 }
 
 /**
