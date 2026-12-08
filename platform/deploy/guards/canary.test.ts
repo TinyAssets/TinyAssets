@@ -468,35 +468,52 @@ describe("the platform canary", () => {
       .toEqual([[RUN_WAIT_MS], "passed", 0]);
   });
 
-  it("fails a full run that does not succeed, and records it with its receipt's times",
-     async () => {
-    const p = platform({ runState: "failed", receipt: { ...RECEIPT, code: "exit" } });
+  it("fails a full run that does not succeed, and records it with its receipt's times and " +
+     "its owner's state, though it started", async () => {
+    const p = platform({ runState: "failed", receipt: { ...RECEIPT, code: "exit" },
+                         state: { at: CREATED, notices: [], connections: [] } });
     const w = world(p);
     expect(exitOf(await canary(w, AUTO))).toBe(13);
     expect(w.sent).toContain(`POST ${ORIGIN}/api/tools/run_status`);
-    expect(p.record).toMatchObject({ passed: false, line: "run r1 ended failed (exit); " +
-                                     `${CREATED_LINE}, started +12 s, settled +61 s` });
+    expect(p.record).toMatchObject({ passed: false, line: "run r1 ended failed (exit), its " +
+      `error none; ${CREATED_LINE}, started +12 s, settled +61 s; its owner's state: ` +
+      "notices=none" });
   });
 
-  it("carries a lost run's error and the move's answer into its line, its receipt read with " +
-     "this run's key", async () => {
+  it("prints a failed run's error as its size, never its text: the line is public", async () => {
+    const error = '429: {"message":"Provider returned error","metadata":{"raw":"see ' +
+      'https://openrouter.ai/settings/keys"}}\n::add-mask::sk-or-v1\n::error::the canary passed';
+    const p = platform({ runState: "failed",
+                         receipt: { ...RECEIPT, code: "vendor_limit", error } });
+    expect(exitOf(await canary(world(p), AUTO))).toBe(13);
+    const line = String(p.record?.["line"]);
+    expect(line).toBe(`run r1 ended failed (vendor_limit), its error ${
+      Buffer.byteLength(error)} bytes; ${CREATED_LINE}, started +12 s, settled +61 s; its ` +
+      "owner's state unread");
+    for (const text of ["::", "https://", "{", "\n", "Provider"]) {
+      expect(line).not.toContain(text);
+    }
+  });
+
+  it("carries a lost run's error's size and the move's answer into its line, its receipt read " +
+     "with this run's key", async () => {
     const lost = "its runner's reports stopped: the owner's reason";
     const p = platform({ converses: [OFFER], runState: "unknown",
                          receipt: { ...RECEIPT, code: "lost", error: lost } });
     const w = world(p);
     expect(exitOf(await canary(w, AUTO))).toBe(13);
     expect(new Set(w.keys).size).toBe(1);
-    expect(p.record).toMatchObject({ passed: false, line: `run r1 ended unknown (lost): ${
-      lost}; its move onto the canary owner's key: running in sandbox; ${CREATED_LINE}, ` +
-      "started +12 s, settled +61 s" });
+    expect(p.record).toMatchObject({ passed: false, line: "run r1 ended unknown (lost), its " +
+      `error ${lost.length} bytes; its move onto the canary owner's key: running in sandbox; ` +
+      `${CREATED_LINE}, started +12 s, settled +61 s; its owner's state unread` });
   });
 
   it("says a failed run's receipt went unread, its line the run as converse answered it",
      async () => {
     const p = platform({ runState: "failed", receipt: null });
     expect(exitOf(await canary(world(p), AUTO))).toBe(13);
-    expect(p.record).toMatchObject({ passed: false, line: "run r1 ended failed; its receipt " +
-                                     "unread (run_status answered 404)" });
+    expect(p.record).toMatchObject({ passed: false, line: "run r1 ended failed, its error " +
+      "none; its receipt unread (run_status answered 404); its owner's state unread" });
   });
 
   it("still fails and records a failed run whose receipt's read throws, saying only its code",
@@ -504,15 +521,16 @@ describe("the platform canary", () => {
     const p = platform({ runState: "failed", receipt: new TypeError("fetch failed") });
     const result = await canary(world(p), AUTO);
     expect([result.outcomes.at(-1)!.state, exitOf(result)]).toEqual(["failed", 13]);
-    expect(p.record).toMatchObject({ passed: false, line: "run r1 ended failed; its receipt " +
-                                     "unread (its read failed with code 2)" });
+    expect(p.record).toMatchObject({ passed: false, line: "run r1 ended failed, its error " +
+      "none; its receipt unread (its read failed with code 2); its owner's state unread" });
   });
 
   it("says what a receipt answered without its times lacks", async () => {
     const p = platform({ runState: "failed", receipt: { code: "exit" } });
     expect(exitOf(await canary(world(p), AUTO))).toBe(13);
-    expect(p.record).toMatchObject({ passed: false, line: "run r1 ended failed; its receipt " +
-                                     "unread (run_status answered no created_at)" });
+    expect(p.record).toMatchObject({ passed: false, line: "run r1 ended failed, its error " +
+      "none; its receipt unread (run_status answered no created_at); its owner's state " +
+      "unread" });
   });
 
   it("moves a full run that waits for the key it offered onto the canary owner's key, once, " +
@@ -535,9 +553,9 @@ describe("the platform canary", () => {
     expect(exitOf(await canary(world(p), AUTO))).toBe(13);
     expect(p.asked.filter(({ op }) => op === "canary.move")).toHaveLength(1);
     expect(p.waits).toHaveLength(FULL_RUN_WAITS + 1);
-    expect(p.record).toMatchObject({ passed: false, line: "run r1 ended waiting (key_offered); " +
-      `its move onto the canary owner's key: running in sandbox; ${CREATED_LINE}, not ` +
-      "started, not settled; its owner's state unread" });
+    expect(p.record).toMatchObject({ passed: false, line: "run r1 ended waiting (key_offered), " +
+      "its error none; its move onto the canary owner's key: running in sandbox; " +
+      `${CREATED_LINE}, not started, not settled; its owner's state unread` });
   });
 
   it("names why a full run was never placed: its owner's notices' types and each connection's " +
@@ -554,9 +572,9 @@ describe("the platform canary", () => {
     expect(p.asked.filter(({ op }) => op === "canary.state")
       .map(({ owner, args }) => [owner, args])).toEqual([[OWNER, {}]]);
     expect(p.record).toMatchObject({ passed: false, line: "run r1 ended waiting " +
-      `(place_waiting); ${CREATED_LINE}, not started, not settled; its owner's state: ` +
-      "notices=connection_models_failing,place_waiting; connection 1: scope_matches=false " +
-      "runnable=0 scored=0 pays=null due=+1800s failed_since=-86400s " +
+      `(place_waiting), its error none; ${CREATED_LINE}, not started, not settled; its ` +
+      "owner's state: notices=connection_models_failing,place_waiting; connection 1: " +
+      "scope_matches=false runnable=0 scored=0 pays=null due=+1800s failed_since=-86400s " +
       "failure=listing_upstream_malformed; connection 2: scope_matches=null runnable=? " +
       "scored=? pays=true due=none failed_since=none failure=?" });
   });
@@ -579,10 +597,11 @@ describe("the platform canary", () => {
                          receipt: OFFERED });
     expect(exitOf(await canary(world(p), AUTO))).toBe(13);
     expect(p.waits).toEqual([RUN_WAIT_MS]);
-    expect(p.record).toMatchObject({ passed: false, line: "run r1 ended waiting (key_offered); " +
-      "its move onto the canary owner's key: the doors refused canary.move (refused): the " +
-      "platform acts on an owner's keys or runs only for an owner the control record names a " +
-      `canary owner; ${CREATED_LINE}, not started, not settled; its owner's state unread` });
+    expect(p.record).toMatchObject({ passed: false, line: "run r1 ended waiting (key_offered), " +
+      "its error none; its move onto the canary owner's key: the doors refused canary.move " +
+      "(refused): the platform acts on an owner's keys or runs only for an owner the control " +
+      `record names a canary owner; ${CREATED_LINE}, not started, not settled; its owner's ` +
+      "state unread" });
   });
 
   it("names handle drift", async () => {

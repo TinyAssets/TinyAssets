@@ -8,7 +8,7 @@
  * secret lives in the probe's memory alone. `canary.revoke` revokes one now, by its id;
  * `canary.move` moves a canary owner's run that waits for its key onto it, once, as the owner's
  * "This run" would (`canary-key-choice.md`); and `canary.state` reads its owner's state, for a
- * full run that never started (`bring-forward-live.md`).
+ * failed full run (`bring-forward-live.md`, `canary-codes-only.md`).
  */
 import { newKey } from "../contract/src/api-key.ts";
 import { type Control, CONTROL_KEY, servedOf } from "../contract/src/control.ts";
