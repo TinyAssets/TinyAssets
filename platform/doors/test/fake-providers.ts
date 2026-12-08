@@ -29,16 +29,18 @@
  * - A test OAuth server (`auth.test/token`): the code `good-code` gets `at-good`, any
  *   other `invalid_grant`. OpenAI's model list (`api.openai.com/v1/models`): `200` for
  *   the bearer `at-good`.
- * - Groq's chat completions (`api.groq.com/openai/v1/chat/completions`), for the egress
- *   door: `401` but for a bearer key starting `gsk-good`; else, by its `user-agent` (the one
- *   free-text header the gateway passes on every call, `egressHeaders`), three
+ * - Groq's chat completions (`api.groq.com/openai/v1/chat/completions`) and OpenRouter's
+ *   (`openrouter.ai/api/v1/chat/completions`), for the egress door: `401` but for a bearer
+ *   key starting `gsk-good` (Groq's) or `sk-or-` (OpenRouter's); else, by its `user-agent`
+ *   (the one free-text header the gateway passes on every call, `egressHeaders`), three
  *   SSE chunks (`stream`, the default, `EGRESS_CHUNKS`), the same without the usage chunk
  *   (`nousage`), the same from a dated snapshot of the named model (`snapshot`), a `429`
- *   (`busy`), or one chunk and
- *   then a stream held
+ *   (`busy`), OpenRouter's account-limit `429` stating `REFUSAL.reset` in its header, all of
+ *   its body but the last byte sent and the rest held 10 s (`slow-refusal`), or one chunk
+ *   and then a stream held
  *   open, an SSE comment every 50 ms for at most 10 s, until its reader cancels it
  *   (`slow-<id>`; the cancel is recorded, read back from
- *   `https://status.test/cancelled?id=<id>`).
+ *   `https://status.test/cancelled?id=<id>`, as `slow-refusal`'s is under `refusal`).
  *
  * It is test code: its module state (the log, the signing key, the deletions) is the fake's
  * own.
@@ -182,8 +184,17 @@ export const EGRESS_CHUNKS: readonly string[] = Object.freeze([
   "data: [DONE]\n\n",
 ]);
 
-async function completions(request: Request): Promise<Response> {
-  if (!bearer(request).startsWith("gsk-good")) {
+/**
+ * The reset `slow-refusal` states, in seconds since the epoch: as OpenRouter's account limit
+ * states it, in milliseconds in its `x-ratelimit-reset` header.
+ */
+/** The start of a key each source's fake takes for a model call; any other is `401`. */
+export const KEY_PREFIXES = Object.freeze({ groq: "gsk-good", openrouter: "sk-or-" });
+
+export const REFUSAL = Object.freeze({ reset: 1796774400 });
+
+async function completions(request: Request, key: string): Promise<Response> {
+  if (!bearer(request).startsWith(key)) {
     return Response.json({ error: { message: `invalid key ${bearer(request)}` } }, { status: 401 });
   }
   const mode = request.headers.get("user-agent") ?? "stream";
@@ -193,6 +204,29 @@ async function completions(request: Request): Promise<Response> {
   }
   const encoder = new TextEncoder();
   const headers = { "content-type": "text/event-stream", "x-upstream": "fake" };
+  if (mode === "slow-refusal") {
+    // All but its last byte is sent, as the gateway's redaction passes no more than a
+    // secret's length short of what it holds; the rest is held by a timer, so workerd does
+    // not cut the stream as hung.
+    const body = encoder.encode(JSON.stringify({ error: {
+      code: 429, message: "Rate limit exceeded",
+      metadata: { error_type: "rate_limit_exceeded" } } }));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    return new Response(new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(body.slice(0, -1));
+        timer = setTimeout(() => {
+          controller.enqueue(body.slice(-1));
+          controller.close();
+        }, 10_000);
+      },
+      cancel() {
+        clearTimeout(timer);
+        cancelled.add("refusal");
+      },
+    }), { status: 429, headers: { "content-type": "application/json",
+                                  "x-ratelimit-reset": String(REFUSAL.reset * 1000) } });
+  }
   if (mode === "snapshot") {
     // Answered by a dated snapshot of the model the call named, as providers often answer.
     const { model } = await request.json<{ model: string }>();
@@ -315,7 +349,7 @@ export default {
     const where = `${url.hostname}${url.pathname}`;
     switch (where) {
       case "api.groq.com/openai/v1/models":
-        return listed(bearer(request).startsWith("gsk-good"), bearer(request));
+        return listed(bearer(request).startsWith(KEY_PREFIXES.groq), bearer(request));
       case "generativelanguage.googleapis.com/v1beta/models": {
         const key = request.headers.get("x-goog-api-key") ?? "";
         return listed(key.startsWith("AIza-good"), key);
@@ -323,12 +357,12 @@ export default {
       case "openrouter.ai/api/v1/auth/keys":
         return keyExchange(request);
       case "openrouter.ai/api/v1/models/user":
-        return bearer(request).startsWith("sk-or-")
+        return bearer(request).startsWith(KEY_PREFIXES.openrouter)
           ? Response.json({ data: [{ id: "openrouter/auto", benchmarks: {
             artificial_analysis: { intelligence_index: 50 } } }] })
           : listed(false, bearer(request));
       case "openrouter.ai/api/v1/key":
-        return bearer(request).startsWith("sk-or-")
+        return bearer(request).startsWith(KEY_PREFIXES.openrouter)
           ? Response.json({ data: { is_free_tier: bearer(request).startsWith("sk-or-free"),
                                     limit_remaining: null } })
           : listed(false, bearer(request));
@@ -337,7 +371,9 @@ export default {
       case "api.openai.com/v1/models":
         return listed(bearer(request) === "at-good", bearer(request));
       case "api.groq.com/openai/v1/chat/completions":
-        return completions(request);
+        return completions(request, KEY_PREFIXES.groq);
+      case "openrouter.ai/api/v1/chat/completions":
+        return completions(request, KEY_PREFIXES.openrouter);
       default:
         return new Response(`no fake for ${where}`, { status: 599 });
     }

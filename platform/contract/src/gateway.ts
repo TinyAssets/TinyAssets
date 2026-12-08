@@ -164,6 +164,19 @@ export type Reserve = (call: { readonly model: string; readonly tier: string | n
                                readonly fallbacks: readonly string[] }) =>
   Promise<Reservation>;
 
+/**
+ * Whether an answer at `status` is a refusal: outside 2xx. A refusal's outcome is decided
+ * before its body, however much of it its caller then reads: the provider's is `failed` (its
+ * reset where its whole body states one: a cut read states none, never a wrong one), and the
+ * gateway's own, to a fetch that may have reached the provider, `unknown`. A served answer's
+ * is its whole read's: one cut may have cost anything up to its reservation. So the gateway
+ * meters by it (`forward.ts`), and the egress door reads the gateway's outcome on every end
+ * of a refusal, and of a served answer only once it completed (`egress.ts` `finish`).
+ */
+export function refusedStatus(status: number): boolean {
+  return status < 200 || status >= 300;
+}
+
 /** A metered call's outcome as its one line on the outcome stream. */
 export function outcomeLine(outcome: MeterOutcome): string {
   return `${JSON.stringify(outcome)}\n`;
