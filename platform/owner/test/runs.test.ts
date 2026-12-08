@@ -1640,8 +1640,9 @@ describe("auto and the owner's sign-ins", () => {
     const [base] = await catalog(OPENAI);
     const rates = (input: number, output: number) =>
       ({ input, output, cacheRead: input / 10, cacheWrite: input });
-    // Unscored and unranked, so in id order; one more than a run's fallbacks and its model.
-    const FREE = Array.from({ length: RUN_FALLBACKS + 2 }, (_, at) => `free/m-${at}:free`);
+    // Unscored and unranked, so in id order, after the router's; one more than a run's
+    // fallbacks and its model.
+    const FREE = Array.from({ length: RUN_FALLBACKS + 2 }, (_, at) => `vendor/m-${at}:free`);
     const MID = "acme/mid-1";
     const DEAR = "acme/dear-1";
     const CHEAP = "acme/cheap-1";
