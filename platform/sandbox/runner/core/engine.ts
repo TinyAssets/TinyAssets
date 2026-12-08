@@ -22,8 +22,9 @@
  *   record's entry for its transport, in the record's MCP file or as its flag's pairs.
  * - Files: the record's own templates, the credential's, the MCP servers and their file's
  *   template, each filled (a `.json`, `.toml` or `.mjs` file's values escaped as a quoted
- *   string's), several parts of one file joined (`joined`: a JSON file's merged, its lists one
- *   after the other; any other's texts one after the other).
+ *   string's; a `.json` file's `"{fallbacks}"` the run's fallbacks as a JSON value, the body
+ *   its key's vendor reads them in), several parts of one file joined (`joined`: a JSON
+ *   file's merged, its lists one after the other; any other's texts one after the other).
  * - The CLI's own pre-tool hook (R5 P-hooks), where its record has one: the run's decide
  *   credential in its environment (`DECIDE_ENV`), and, when the owner's rules name tools it
  *   matches (`hook.tools`), its file filled from the record's template (`{matcher}` those
@@ -48,6 +49,7 @@ import { join, relative } from "node:path";
 
 import type { CliSpec, DevicePlacement, Engine, Mcp } from "../../../sources/src/schema";
 import { pluginFiles } from "./plugin";
+import { bundledSources, providerFallbacks } from "../../../sources/src/catalog";
 import { mcpFileAt, runFiles } from "../../../sources/src/run-files";
 import type { Served } from "../../../sources/src/served";
 import { type HookKind, toolPatterns, type ToolNames } from "../../../contract/src/acts";
@@ -154,17 +156,33 @@ export function runHooks(engine: string, names: ToolNames, cwd: string,
 
 /**
  * `{name}` filled from `values`, each escaped as a JSON string's inside when `quoted` (which a
- * TOML or a JavaScript string takes too); a placeholder with no value fails loudly.
+ * TOML or a JavaScript string takes too); a placeholder with no value fails loudly. In a JSON
+ * file (`quoted`), a whole string `"{name}"` of `json`'s is that JSON value, quotes and all.
  */
 export function fill(text: string, values: Readonly<Record<string, string>>,
-                     quoted = false): string {
-  return text.replace(/\{([a-z_]+)\}/g, (whole, name: string) => {
+                     quoted = false, json: Readonly<Record<string, string>> = {}): string {
+  const one = (name: string) => {
     if (!Object.hasOwn(values, name)) {
-      throw new Error(`the record's ${whole} has no value in this run`);
+      throw new Error(`the record's {${name}} has no value in this run`);
     }
     const value = values[name]!;
     return quoted ? JSON.stringify(value).slice(1, -1) : value;
-  });
+  };
+  return text.replace(/"\{([a-z_]+)\}"|\{([a-z_]+)\}/g, (_, whole?: string, name?: string) =>
+    whole === undefined ? one(name!)
+      : quoted && Object.hasOwn(json, whole) ? json[whole]! : `"${one(whole)}"`);
+}
+
+/**
+ * The run's fallbacks as the request body its key's vendor reads them in (`{fallbacks}`, a
+ * JSON value): the list at its source's `fallbacks.path`; none (`{}`) for a run given none, or
+ * on a provider whose source names no place. Its length is the start's rule
+ * (`startFallbacks`, at both places a run starts).
+ */
+function fallbackBody(start: StartDoc, provider: string | null): string {
+  const place = provider === null ? null : providerFallbacks(bundledSources(), provider);
+  return JSON.stringify(place === null || start.fallbacks.length === 0 ? {}
+    : place.path.reduceRight<unknown>((inner, key) => ({ [key]: inner }), start.fallbacks));
 }
 
 /** The run's own secret, as its MCP URL's path carries it (`/r/<run>/<secret>/mcp`). */
@@ -355,6 +373,7 @@ export function invocation(record: Served, start: StartDoc,
     values["provider"] = key.provider;
     values["base_url"] = key.base_url;
   }
+  const json = { fallbacks: fallbackBody(start, key?.provider ?? null) };
   // The environment: the allow-list, filled, and the basics kept; nothing else.
   const forbidden = cli.per_credential?.[start.credential]?.forbid_env ?? [];
   const env: Record<string, string> = {};
@@ -446,7 +465,7 @@ export function invocation(record: Served, start: StartDoc,
   const quoted = (path: string) => /\.(?:json|toml|mjs)$/.test(path);
   const write = (pathTemplate: string, template: string) => {
     const path = fill(pathTemplate, values);
-    put(path, fill(template, hookValues, quoted(path)));
+    put(path, fill(template, hookValues, quoted(path), path.endsWith(".json") ? json : {}));
   };
   const hookPath = hooks === null ? null : fill(hooks.file, values);
   const hookParts = carried.length === 0 ? [] : [

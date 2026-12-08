@@ -27,11 +27,13 @@ import { served } from "../../sources/src/served.ts";
 import type { StartDoc } from "../../sandbox/runner/protocol.ts";
 
 import { sha256Hex } from "../../contract/src/digest.ts";
+import { RUN_FALLBACKS } from "../../contract/src/limits.ts";
 // @ts-expect-error: the build's script is JavaScript, typed by its use here.
 import { buildHooks } from "../build/runner.mjs";
 
 import { DeviceRunner } from "./device.ts";
 import { Fence } from "./fence.ts";
+import { launchStart } from "./start.ts";
 import { fencedPaths, whoIn } from "./run.ts";
 import { engineHome, policyTier } from "./signins.ts";
 import { dataFolder, deviceLayout, type DeviceLayout, deviceSystem } from "./layout.ts";
@@ -156,7 +158,8 @@ function keyStart(engine: string, provider: string, over: Partial<StartDoc> = {}
                  endpoints: [] } }],
     () => "4".repeat(32), { ...made, run: RUN, secret: SECRET, connection, api: "x" });
   return { run: RUN, agent: "main", conversation: `cv_${"c".repeat(32)}`, engine,
-           credential: "api_key", model: "model-1", session_id: null, prompt: "hello",
+           credential: "api_key", model: "model-1", fallbacks: [], session_id: null,
+           prompt: "hello",
            unattended: true, authority: "owner", lease: { lease_id: "b".repeat(32), epoch: 7 },
            config: { generation: 1, egress: { mode: "open", destinations: [] },
                      env: { ...made.env, ...keyed }, inherit: ["PATH"] },
@@ -302,13 +305,19 @@ describe("this computer's runner", () => {
                        { ...start, agent: "../x" }, { ...start, conversation: "../x" },
                        { ...start, mcp_servers: { own: { url: 1 } } },
                        { ...start, mcp_servers: { own: { command: "x", args: [1], env: {} } } },
-                       { ...start, mcp_servers: { own: { url: "https://x", command: "x" } } }]) {
+                       { ...start, mcp_servers: { own: { url: "https://x", command: "x" } } },
+                       { ...start, fallbacks: [""] }, { ...start, fallbacks: "m-1" },
+                       { ...start, fallbacks: Array.from({ length: RUN_FALLBACKS + 1 },
+                                                         (_, at) => `m-${at}`) }]) {
       await device.frame({ v: LINK_VERSION, type: "launch", start: bad });
     }
     expect(device.runs.size).toBe(0);
     expect(took).toEqual([]);
-    // A start with each of its own servers' two shapes is one it runs.
-    await device.frame({ v: LINK_VERSION, type: "launch", start: { ...start, mcp_servers: {
+    // A start with each of its own servers' two shapes is one it runs, and one from an owner
+    // from before fallbacks hands none.
+    const { fallbacks: _none, ...before } = start;
+    expect(launchStart(before)?.fallbacks).toEqual([]);
+    await device.frame({ v: LINK_VERSION, type: "launch", start: { ...before, mcp_servers: {
       own: { url: "https://mcp.example/x" }, cmd: { command: "x", args: ["a"], env: {} } } } });
     expect(device.runs.size).toBe(1);
     await closed(device);

@@ -68,9 +68,8 @@ function charged({ cost }: ModelRecord): { input: number; output: number }[] {
  * dearest rates of each model it is priced by, each model's input at most its context window
  * and its output at most its own cap (`owner/src/egress.ts` `#reserve`, `egressPrice`). So
  * each model `model` is priced by (`pricedBy`) must take no longer an input than the shortest
- * window of those `than` is priced by (one not known is never admitted), give no more output
- * than the smallest cap of theirs, and, at its dearest rates of any tier, cost at most one of
- * them at its cheapest. Then a fallback the owner hands beside `than` (`owner/src/runs.ts`
+ * window of those `than` is priced by, give no more output than the smallest cap of theirs,
+ * and, at its dearest rates of any tier, cost at most one of them at its cheapest. Then a fallback the owner hands beside `than` (`owner/src/runs.ts`
  * `#pick`) never raises the hold the door reserves over every model a call lists (it is held
  * at its own price whatever this says); one whose price is not known is never handed.
  */

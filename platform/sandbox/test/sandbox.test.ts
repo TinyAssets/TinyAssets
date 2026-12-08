@@ -154,7 +154,8 @@ const AGENT_HOOKS = agentHooks(JSON.stringify({ hooks: {
 function start(over: Partial<SandboxStart> = {}): SandboxStart {
   return {
     run: RUN, agent: "main", conversation: `cv_${hex(32, "c")}`, engine: "claude-code",
-    credential: "vendor_login", model: "model-1", session_id: null, prompt: "hello",
+    credential: "vendor_login", model: "model-1", fallbacks: [], session_id: null,
+    prompt: "hello",
     unattended: false, authority: "owner", lease: LEASE,
     route: `v1.k1.${"r".repeat(16)}.${"r".repeat(43)}`,
     tokens: { sync_token: "sync", runner_token: hex(64, "d") },
@@ -288,7 +289,7 @@ describe("a start", () => {
     expect(JSON.parse(doc).prompt).toBe("hello");
     expect(JSON.parse(doc).mcp_servers).toEqual(AGENT_SERVERS);
     expect(JSON.parse(doc).hooks).toEqual(AGENT_HOOKS);
-    // An owner from before fallbacks hands none: the document says none.
+    // A start that hands no fallbacks: the document says none.
     expect(JSON.parse(doc).fallbacks).toEqual([]);
     // The look is armed a lease's TTL on, for the idle reap, before its renewal window.
     const look = await alarmOf(who);
@@ -335,8 +336,8 @@ describe("a start", () => {
       expect(got).toBe("sandbox_start_failed");
       expect(String(causes)).toMatch(/its model/);
     }
-    // Its fallbacks, when it hands them, are model ids, at most a run's.
-    for (const fallbacks of [null, "free/m:free", [""], [1],
+    // Its fallbacks are model ids, at most a run's, and every start hands them.
+    for (const fallbacks of [undefined, null, "free/m:free", [""], [1],
                              Array.from({ length: RUN_FALLBACKS + 1 }, (_, at) => `m-${at}`)]) {
       const { got, causes } = await faulted(() =>
         stub(who).start(start({ fallbacks: fallbacks as never })));

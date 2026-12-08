@@ -104,8 +104,7 @@ import { AUTHORITY, HEX32, randomHex, RUN_ID, SIGNIN_ID } from "../../contract/s
 import { DurableObject } from "cloudflare:workers";
 
 import { readControl, type SandboxCeilings, SqlKeeper } from "../../contract/src/control";
-import { LEASE_TTL_S, RUN_FALLBACKS } from "../../contract/src/limits";
-import { MODEL_ID } from "../../contract/src/model-record";
+import { LEASE_TTL_S } from "../../contract/src/limits";
 import {
   allowList, doorHeaders, EGRESS_HOST, egressTokenOf, generationOf, SANDBOX_HEADER,
   withEgressToken,
@@ -114,8 +113,8 @@ import { migrate } from "../../contract/src/migrate";
 import { Refusal, refusalOf } from "../../contract/src/refusal";
 import { ROUTE_METADATA, routeShaped } from "../../contract/src/routing-mac";
 import {
-  CREDENTIAL_KINDS, METER_BATCH, type MeterEvent, type NetworkApplied, type NetworkDocument,
-  type NetworkReapply, type SandboxSignin, type SandboxStart, type Started,
+  CREDENTIAL_KINDS, startFallbacks, METER_BATCH, type MeterEvent, type NetworkApplied,
+  type NetworkDocument, type NetworkReapply, type SandboxSignin, type SandboxStart, type Started,
 } from "../../contract/src/sandbox";
 
 import { install } from "../e2b/install";
@@ -419,13 +418,6 @@ function hostList(hosts: unknown): boolean {
   return Array.isArray(hosts) && hosts.every((host) => typeof host === "string");
 }
 
-/** A start's fallback models (`SandboxStart.fallbacks`): none, or at most `RUN_FALLBACKS` ids. */
-function fallbackModels(fallbacks: unknown): boolean {
-  return fallbacks === undefined || (Array.isArray(fallbacks)
-    && fallbacks.length <= RUN_FALLBACKS
-    && fallbacks.every((model) => typeof model === "string" && MODEL_ID.test(model)));
-}
-
 /**
  * The run's doors, each `https` on the egress host: E2B's transform sets the egress token
  * on HTTPS alone (probed), so a plain-HTTP door would reach the object without it.
@@ -450,9 +442,8 @@ function startDocument(start: SandboxStart): StartDoc {
   const { config, lease, urls } = start;
   return {
     run: start.run, agent: start.agent, conversation: start.conversation, engine: start.engine,
-    credential: start.credential, model: start.model,
-    // An owner from before fallbacks hands none: a runner of 8 reads its none.
-    fallbacks: start.fallbacks ?? [], session_id: start.session_id,
+    credential: start.credential, model: start.model, fallbacks: start.fallbacks,
+    session_id: start.session_id,
     prompt: start.prompt, unattended: start.unattended, authority: start.authority,
     lease: { lease_id: lease.lease_id, epoch: lease.epoch },
     config: { generation: config.generation, egress: config.egress, env: config.env,
@@ -1406,7 +1397,7 @@ export class SandboxControl extends DurableObject<SandboxEnv> {
       if (!RUN_ID.test(start.run) || !AUTHORITY.test(start.authority)
           || !CREDENTIAL_KINDS.includes(start.credential)
           || typeof start.model !== "string" || start.model === ""
-          || !fallbackModels(start.fallbacks) || !LEASE.test(start.lease.lease_id)
+          || !startFallbacks(start.fallbacks) || !LEASE.test(start.lease.lease_id)
           || (start.tokens === null) !== (start.network === null)
           || !routeShaped(start.route)
           || !httpsDoors(start.urls) || !hostList(start.hosts)) {
