@@ -68,6 +68,7 @@ sent unauthenticated `GET`s; no key and no stage call.
 
 - (c), keeping a bring-forward whose listing failed, is its own PR, as the research orders
   it. With this PR the next canary line names whether anything listing-side remains (Fact 14).
+  Done by `listing-failed-forward.md`.
 - The parser ignores `links.next`. `/models/user` pages only when `offset` or `limit` is sent,
   and we send neither (469 text rows against a page of 500, 2026-12-08). If the vendor ever
   pages by default, the listing is cut silently. A watch, not a bug: no read shows it.
