@@ -43,6 +43,7 @@
 
 - [x] live: the next deploy's pair job passes with this PR's runner and probes (the standing
   checks run once on the pinned image, as for any runner change).
-  - Met by stage deploy 48024760976 (2026-12-08): its pair job passed with a runner descended from
-    this PR's, on the pinned image.
+  - Met by sandbox-template run 48020412680 (2026-12-08), which ran the standing checks on the
+    pinned image with a runner descended from this PR's. Stage deploy 48024760976's pair job then
+    found that tag in E2B and passed.
 - [x] fix/gone-folder-walk: `sync.ts` `goneFolder`'s walk holds what a gone folder lists (`sorted`), so sync-in's memory grows with a folder's entries; walk it an entry at a time, or bound what it holds, and hold it in `sync.test.ts` beside the states' test. Done in `untangle/sync-resume-took` (#5801, `sync-resume-took.md` decision 5).
