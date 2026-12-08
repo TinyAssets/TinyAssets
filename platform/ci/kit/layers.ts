@@ -317,7 +317,7 @@ export const LAYERS: readonly Layer[] = Object.freeze([
             "platform/sandbox/root-tests.mjs",
             "platform/<ws>/**/test/**", "platform/<ws>/**/*.test.*",
             "platform/<ws>/memory/**", "!platform/<ws>/guards/**", "!platform/ci/**",
-            "!platform/desktop/test/**"],
+            "!platform/desktop/test/**", "!platform/desktop/runner/**"],
     may: TESTS_MAY,
     inherits: true,
   },
@@ -327,6 +327,14 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     name: "the desktop app's tests",
     files: ["platform/desktop/test/**"],
     may: [...TESTS_MAY, "platform/doors/test/e2e-doors.mjs"],
+    inherits: true,
+  },
+  {
+    // The device's runner syncs on folding disks only a Mac has (`runner/fold.test.ts`),
+    // against the sync agent's own stand-in owner, moved there for both disks' tests.
+    name: "the device runner's tests",
+    files: ["platform/desktop/runner/**/*.test.*"],
+    may: [...TESTS_MAY, "platform/sandbox/runner/test/sync-door.ts"],
     inherits: true,
   },
   {
