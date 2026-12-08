@@ -753,7 +753,9 @@ describe("the platform canary", () => {
       { scope_matches: null, runnable: 1.5, scored: "12", pays: true, due: null,
         failed_since: null, failure: "Its key sk-or-1 failed",
         tried_now: "a1b2c3d4-0e5f-4a6b-8c7d-9e0f1a2b3c4d",
-        display_name: "Alice's key" }] } });
+        display_name: "Alice's key" },
+      // A yes or no that is a letter-first slug, which `code` would print.
+      { scope_matches: "openrouter", pays: "keyed" }] } });
     const result = await canary(world(p), AUTO);
     expect(p.asked.filter(({ op }) => op === "canary.state")
       .map(({ owner, args }) => [owner, args])).toEqual([[OWNER, {}]]);
@@ -762,7 +764,9 @@ describe("the platform canary", () => {
       "owner's state: notices=connection_models_failing,place_waiting; connection 1: " +
       "scope_matches=false runnable=0 scored=0 pays=null due=+1800s failed_since=-86400s " +
       "failure=listing_upstream_malformed tried_now=false; connection 2: scope_matches=null " +
-      "runnable=? scored=? pays=true due=none failed_since=none failure=? tried_now=?"]);
+      "runnable=? scored=? pays=true due=none failed_since=none failure=? tried_now=?; " +
+      "connection 3: scope_matches=? runnable=? scored=? pays=? due=? failed_since=? failure=? " +
+      "tried_now=?"]);
     expect(JSON.stringify(p.record)).not.toContain("Alice");
   });
 

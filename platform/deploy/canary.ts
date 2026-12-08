@@ -740,7 +740,7 @@ function instant(seconds: unknown): string {
  * whether it ran under the owner's version now.
  */
 const CONNECTION: Readonly<Record<string, (value: unknown, at: unknown) => string>> = {
-  scope_matches: code, runnable: count, scored: count, pays: code, due: since,
+  scope_matches: flag, runnable: count, scored: count, pays: flag, due: since,
   failed_since: since, failure: code, tried_now: flag };
 
 /**

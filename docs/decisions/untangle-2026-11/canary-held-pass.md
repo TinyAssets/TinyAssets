@@ -79,6 +79,9 @@ record's `at`) where the agent cannot reach it, which is what bounds the spend.
   whole. `code` takes no hyphen again, as before #5957: its one hyphenated value was the engine.
 - **The test's fake keys a run's starter per run**: each new `client_send_id` and the key that
   sent it. A later canary's run reads its receipt with its own key.
+- **A connection's yes or no prints through `flag`** (#5960's review 6237218572):
+  `scope_matches` and `pays` are `boolean | null` (`ProbedConnection`), as `tried_now` is, so a
+  letter-first slug in either prints `?`, never as a code.
 
 ## The tests that fail first
 
@@ -93,4 +96,6 @@ record's `at`) where the agent cannot reach it, which is what bounds the spend.
 - "prints a move the doors never answer as unanswered, and stops on any other failure of its
   ask, the run recorded".
 - "fails as unchecked (exit 7) …", which now holds the line to the owner's tail.
+- "names why a full run was never placed …": a third connection whose `scope_matches` and
+  `pays` are slugs prints `?` for both.
 - #5957's held-record tests read the KV value, as does every full-run test.
