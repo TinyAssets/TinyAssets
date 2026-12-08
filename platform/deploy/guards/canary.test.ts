@@ -134,8 +134,9 @@ interface Platform {
   sends: Set<string>;
   started: number;
   starters: Map<string, string>;
-  /** Whether Cloudflare refuses the full run's record's write (a 500). */
+  /** Whether Cloudflare refuses the full run's record's write, or its read (a 500). */
   refusingRecord: boolean;
+  unreadable: boolean;
 }
 
 /**
@@ -176,7 +177,7 @@ function platform(change: Partial<Platform> = {}): Platform {
            state: null, receipt: RECEIPT, lastDispatch: "2026-11-14T08:50:00Z",
            nights: [LAST_NIGHT], nightsStatus: 200, control: ADMITTING, answering: true,
            refusing: false, asked: [], minted: new Map(), waits: [], sends: new Set(),
-           started: 0, starters: new Map(), refusingRecord: false,
+           started: 0, starters: new Map(), refusingRecord: false, unreadable: false,
            ...change };
 }
 
@@ -185,10 +186,11 @@ const MIDNIGHT = Date.parse("2026-11-15T00:00:00Z") / 1000;
 
 /**
  * A full run that ends `code`, whose four calls its vendor refused `429` with `reset` stated,
- * or none, as its owner's probe reads them ten minutes after it was created.
+ * or none, as its owner's probe reads them ten minutes after it was created; its receipt's
+ * times `RECEIPT`'s but for `times`.
  */
-function limited(reset: number | null, code = "vendor_limit"): Platform {
-  return platform({ runState: "failed", receipt: { ...RECEIPT, code },
+function limited(reset: number | null, code = "vendor_limit", times: Json = {}): Platform {
+  return platform({ runState: "failed", receipt: { ...RECEIPT, code, ...times },
                     state: { at: CREATED + 600, notices: ["vendor_limit"], connections: [],
                              run: { refused: [{ status: 429, count: 4 }], reset } } });
 }
@@ -236,6 +238,9 @@ async function account(p: Platform, method: string, path: string, init?: Request
       }
       p.record = JSON.parse(String(init!.body)) as Json;
       return ok(null);
+    }
+    if (p.unreadable) {
+      return json({ success: false, errors: [{ code: 10000 }] }, 500);
     }
     return p.record === null ? json({ success: false, errors: [{ code: 10009 }] }, 404)
       : new Response(typeof p.record === "string" ? p.record : JSON.stringify(p.record));
@@ -896,6 +901,40 @@ describe("the platform canary", () => {
     expect(p.started).toBe(2);
     // A reset stated for a run that ended any other way is no wait.
     expect(ran(await canary(world(limited(MIDNIGHT, "exit")), AUTO))[0]).toBe(13);
+  });
+
+  it("fails, never waits, a full run whose vendor's stated reset passed before it settled or " +
+     "before its line, and holds that red its day", async () => {
+    // A per-minute refusal and a retry served, then another failure: settled after its reset.
+    for (const full of [false, true]) {
+      const p = limited(CREATED + 60);
+      const result = await canary(world(p), { ...AUTO, full });
+      expect([exitOf(result), result.outcomes.at(-1)!.state]).toEqual([13, "failed"]);
+    }
+    const p = limited(CREATED + 60);
+    const w = world(p);
+    await canary(w, AUTO);
+    const at = String((p.record as Json)["at"]);
+    await w.sleep(10 * 60_000);
+    expect(ran(await canary(w, AUTO))[1])
+      .toMatch(new RegExp(`^the full run of ${at.replace(/[.]/g, "[.]")} failed`));
+    expect(p.started).toBe(1);
+    // Settled before its reset, which then passed before its line was written.
+    const lifted = limited(CREATED - 200, "vendor_limit",
+                           { created_at: CREATED - 600, started_at: CREATED - 590,
+                             settled_at: CREATED - 300 });
+    expect(exitOf(await canary(world(lifted), AUTO))).toBe(13);
+  });
+
+  it("runs the deploy's full run over a held record it cannot read, saying so; any other " +
+     "canary fails on that read, starting none", async () => {
+    const p = platform({ unreadable: true });
+    expect(ran(await canary(world(p), { ...AUTO, full: true }))).toEqual([0, "the full run " +
+      "passed: run r1 answered on pi; its held record unread, so --full ran it as with none"]);
+    expect([p.started, p.record]).toMatchObject([1, { passed: true }]);
+    const q = platform({ unreadable: true });
+    expect(ran(await canary(world(q), AUTO))[0]).toBe(13);
+    expect(q.started).toBe(0);
   });
 
   it("holds a full run that waits for its vendor's reset until then: the next canary before " +

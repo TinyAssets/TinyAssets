@@ -27,6 +27,14 @@ reset for its own limits alone (`vendor-limit-reset.md`), so a stated reset is w
   its vendor stated, at the gateway or by its engine, `vendor-limit-reset.md`). A run whose
   vendor stated none (an upstream pool's 429), or any other code with a reset, fails, exit 13,
   as before.
+- **Only a limit that still holds waits** (#5969's review): the reset must fall after the run
+  settled, as its receipt holds it, and still be ahead when the line is written. The owner
+  settles `vendor_limit` once any batch brought the refusal and keeps the latest reset, so a
+  per-minute 429, a retry served and then another failure settles `vendor_limit` with a reset
+  already past: that is the run's red, exit 13. Its record is no wait either (its reset is
+  before it settled), so the next canary holds that red its day rather than running again. A
+  reset that falls after the run settled but passes before its line is written fails too; its
+  record is then held only to that reset, so the next canary runs one.
 - **The held record is due at the reset.** The record is the failed run's, unchanged
   (`deploy:canary:full-run`); a wait is held while `now < reset`, within the day after its
   `at` (no record of the right shape holds the canary past a day, `canary-held-record.md`: a
@@ -35,6 +43,11 @@ reset for its own limits alone (`vendor-limit-reset.md`), so a stated reset is w
 - **`--full` reads the record now**, and holds only that wait: a deploy still proves its own
   code's full run over a held pass or red, and over a record of the wrong shape, which it
   writes over as before.
+- **A record `--full` cannot read** (#5969's review): main's `--full` never read one, so a KV
+  read's failure never stopped a deploy. Under `--full` it is now taken as none: the full run
+  runs, and its line ends `; its held record unread, so --full ran it as with none`, fixed
+  text, loud but not blocking. Without `--full` the read's failure fails the check, exit 13, as
+  before.
 - **The run code is the contract's:** `VENDOR_LIMIT` moves from `owner/src/runs.ts` to
   `contract/src/run-events.ts`, beside the runner's refusal codes, so the owner settles it and
   the canary reads it from one value. The owner's behaviour is unchanged.
@@ -76,6 +89,10 @@ reset for its own limits alone (`vendor-limit-reset.md`), so a stated reset is w
    change: the kit may not import the owner's code, and a literal in the canary would copy it.
 4. **The fresh line names the reset from when it is written**, after the run and its probe,
    not from the run's start.
+5. **A wait is a reset after the run settled** (#5969's review asked that the reset be ahead
+   when the line is written). The record must say whether it waits, or a run whose reset had
+   passed would fail but leave a record the next canary does not hold, and once armed the
+   clock would start one every ten minutes. Its receipt's `settled` says it, with no new field.
 
 ## Problems found (untangle step 2)
 
@@ -97,3 +114,12 @@ reset for its own limits alone (`vendor-limit-reset.md`), so a stated reset is w
   and `--full`, start no run and print the wait; at the reset one runs; a reset three days on
   is held a day.
 - "names how its vendor refused …": its stated-reset case now waits.
+
+From #5969's review, each failing on its first head (fc21400f8):
+
+- "fails, never waits, a full run whose vendor's stated reset passed before it settled or
+  before its line, and holds that red its day": a reset 60 s after creation, before the run
+  settled, is exit 13 fresh and under `--full`, and the canary ten minutes on holds that red,
+  starting none; a reset after it settled but already past is exit 13.
+- "runs the deploy's full run over a held record it cannot read, saying so; any other canary
+  fails on that read, starting none".

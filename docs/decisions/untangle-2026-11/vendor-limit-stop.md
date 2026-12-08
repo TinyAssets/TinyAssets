@@ -24,7 +24,10 @@ ADR-034 decision 7: on a subscription, "the vendor's own limits apply. A vendor'
    - Its `path` reads the reset the vendor states, in seconds. A path that reads no number states none.
    - A matcher may now also carry `pattern`: dotted paths to regular expressions, read case-insensitively (`PATTERN_FLAGS`, shared by the reader and the record check). This serves engines that report the limit only in prose (Codex, Kimi, pi). The record check refuses an empty, uncompiling or over-long pattern, and the login patterns now go through the same `compiles` check.
    - No provider-specific code: each engine's way is in its record (Direction 2).
-2. **The run settles `vendor_limit`** (`owner/src/runs.ts` `VENDOR_LIMIT`). This happens when it failed and any of its batches brought the vendor's refusal. The code is kept on the row from that batch, and a cancel's `cancelled` still wins. The vendor's own words stay in the run's `error`, from its first error event.
+2. **The run settles `vendor_limit`** (`contract/src/run-events.ts` `VENDOR_LIMIT`). This
+   happens when it failed and any of its batches brought the vendor's refusal. The code is kept
+   on the row from that batch, and a cancel's `cancelled` still wins. The vendor's own words
+   stay in the run's `error`, from its first error event.
 3. **What the hold covers: the run's agent's schedules under the run's own authority**
    (`client IS` the run's). Those run in the same sandbox, on the sign-in or key the vendor
    refused a call of. On a key, a refusal can be one model's (a free model's shared upstream

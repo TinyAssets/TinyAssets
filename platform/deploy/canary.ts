@@ -59,10 +59,11 @@
  *   (`canary.state`), as codes and counts, which name why it was never placed or failed. The
  *   record holds the line's fields, printed as codes, counts and times alone
  *   (`canary-held-record.md`). A full run that ended `vendor_limit` with a reset its vendor
- *   stated waits, never passes: its answer path is unproven, and its line names the reset from
- *   now. Its record is held until that reset (within its day), by `--full` too, so no deploy
- *   spends a run the vendor refuses before it (`canary-vendor-wait.md`). With no reset stated
- *   it fails, as any other.
+ *   stated, after the run settled and still ahead, waits, never passes: its answer path is
+ *   unproven, and its line names the reset from now. Its record is held until that reset
+ *   (within its day), by `--full` too, so no deploy spends a run the vendor refuses before it
+ *   (`canary-vendor-wait.md`). With no such reset it fails, as any other. `--full` takes a
+ *   record it cannot read as none, and says so.
  *
  * `--side` holds the side asked for (exit 8 if the other serves). `--clock` (the workflow's own
  * schedule, the watchdog) checks that the clock dispatched a run in the last 30 minutes.
@@ -929,13 +930,16 @@ function heldOf(text: string): FullRun | null {
 
 /**
  * The reset its vendor stated for a full run that ended `vendor_limit`, in seconds since the
- * epoch, as its owner's state holds it (`ProbedRun`); null for any other run, and for one whose
- * vendor stated none.
+ * epoch, as its owner's state holds it (`ProbedRun`), where it falls after the run settled, as
+ * its receipt holds it: the limit still held as the run ended. Null for any other run: one
+ * whose vendor stated none, or whose limit lifted before it settled (a per-minute refusal and a
+ * retry served, then another failure), which is the run's red.
  */
-function resetOf({ passed, run, owner }: FullRun): number | null {
+function resetOf({ passed, run, receipt, owner }: FullRun): number | null {
   const reset = (owner?.["run"] as Json | null | undefined)?.["reset"];
+  const settled = receipt?.["settled"];
   return !passed && run?.["code"] === VENDOR_LIMIT && Number.isSafeInteger(reset)
-    ? reset as number : null;
+    && typeof settled === "number" && (reset as number) > settled ? reset as number : null;
 }
 
 /**
@@ -949,10 +953,41 @@ function waited(record: FullRun, reset: number, now: Date, of: string): Ending {
       lineOf(record)}` };
 }
 
+/** Said of a full run `--full` ran where its held record could not be read. */
+const UNREAD = "; its held record unread, so --full ran it as with none";
+
 async function fullRun(world: Keyed, forced: boolean): Promise<Ending> {
   const now = world.now();
   const { cloudflare, account } = world.platform;
-  const text = await failingAs(13, () => cloudflare.text(account, world.namespace, FULL_RUN));
+  let unread = false;
+  const text = await failingAs(13, () => cloudflare.text(account, world.namespace, FULL_RUN))
+    .catch((error: unknown) => {
+      // `--full` runs whatever its record holds but a wait, so one it cannot read is none, and
+      // its line says so: a deploy never stops on the read alone.
+      if (!forced) {
+        throw error;
+      }
+      unread = true;
+      return undefined;
+    });
+  if (!unread) {
+    return heldOrRan(world, now, forced, text);
+  }
+  try {
+    const ended = await ran(world, now);
+    return typeof ended === "string" ? `${ended}${UNREAD}` : { waits: `${ended.waits}${UNREAD}` };
+  } catch (error) {
+    (error as Error).message += UNREAD;
+    throw error;
+  }
+}
+
+/**
+ * The held record `text` (or none) as `forced` holds it: its wait, its day's pass or red; else
+ * the full run now.
+ */
+async function heldOrRan(world: Keyed, now: Date, forced: boolean, text: string | undefined):
+    Promise<Ending> {
   const held = text === undefined ? null : heldOf(text);
   if (text !== undefined && held === null && !forced) {
     throw new Failure(13, `${FULL_RUN} holds no full run's record; a full run (--full) ` +
@@ -974,6 +1009,12 @@ async function fullRun(world: Keyed, forced: boolean): Promise<Ending> {
     }
     return `the full run of ${held.at} passed: ${lineOf(held)}`;
   }
+  return ran(world, now);
+}
+
+/** The full run now, recorded however it ends. */
+async function ran(world: Keyed, now: Date): Promise<Ending> {
+  const { cloudflare, account } = world.platform;
   const turn = { message: FULL_RUN_MESSAGE, client_send_id: `canary-${now.getTime()}`,
                  wait_ms: RUN_WAIT_MS };
   let run: Json = {};
@@ -1025,8 +1066,9 @@ async function fullRun(world: Keyed, forced: boolean): Promise<Ending> {
     throw error;
   }
   await failingAs(13, () => kept(record));
+  // A reset already past when its line is written is no wait: the run's red.
   const stated = resetOf(record);
-  if (stated !== null) {
+  if (stated !== null && world.now().getTime() < stated * 1000) {
     return waited(record, stated, world.now(), "");
   }
   if (!record.passed) {
