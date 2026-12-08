@@ -18,18 +18,27 @@ it had read, and a file tool's conflict is a 200 that `called` took as written.
   key. It never reads or writes the canary owner's file. Only the token's holders write it:
   main-only jobs in the `production` environment. No Worker binding writes it. The canary
   owner's agents have no path to it.
-- **Every full run that began is recorded.** Once the first `converse` answered a `run_id`, a
-  throw out of the loop or out of `failedFields` writes `passed: false`, with the run as
-  `converse` last answered it and the move's answer, before it propagates. A `Failure` still
-  fails the check, and anything else still stops the canary. A `converse` refused before any run
-  began spent nothing and writes nothing. So a day holds one full run, however it ended, and
-  the next canary holds that day. A record written so has no receipt, and prints `its receipt
-  unread (never read)`.
+- **Every full run that may have begun is recorded.** A throw out of the loop or out of
+  `failedFields` writes `passed: false` before it propagates: with the run as `converse` last
+  answered it and the move's answer, or with `run: null` when the first `converse` failed. The
+  owner launches a run before it answers (`agentSubmit`: `launch`, then `settledWithin`), so a
+  first `converse` that answered a 5xx, or whose held request dropped, may have started one. A
+  new `client_send_id` cannot make a retry the same run: the owner keys a send by its key's
+  client, and each canary mints a new key. The one exception is the doors' 4xx refusal of the
+  first `converse` (`Refusal`, its status typed, never read from the message), answered before
+  any launch: it spent nothing and writes nothing. A `Failure` still fails the check, and
+  anything else still stops the canary. So a day holds one full run, however it ended, and the
+  next canary holds that day. A record written so has no receipt, and prints `its receipt
+  unread (never read)`; one with no run prints `no run id known: its first converse failed`.
+- **The failure that ended a run stays the one thrown.** When that record's own write fails,
+  the original error propagates, the write's failure named beside it, so a bug is never masked
+  by the write (Fact 8).
 - **The namespace comes with the control record.** `controlOf` answers the namespace beside the
   record, so the full run uses the one the keyed checks read, and no canary owner means no full
   run. `h2-probes.ts` reads its `control`.
-- **A read that fails is the check's failure** (`failingAs(13, …)`), and so is a write. A
-  record of the wrong shape still fails with 13 and the fixed line, now naming the key.
+- **A read that fails is the check's failure** (`failingAs(13, …)`), and so is the write of a
+  run that ended. A record of the wrong shape still fails with 13 and the fixed line, now naming
+  the key. A failed record's `run` may be null; a passed one's never is.
 - **`putText` checks its own status**, as every other call of the client does (`#ok`), and
   `put` with it. `putOrStop` is gone, and so are the five hand checks of a put's status: the
   route record's three writes in `deploy.ts`, the restore record's (`offsite.ts`) and the
@@ -77,8 +86,10 @@ record's `at`) where the agent cannot reach it, which is what bounds the spend.
   prints the owner's id by its tail, as the mint's own line does, never whole.
 - **An engine prints through the contract's `SOURCE_ID`** (`engine`): `pi.2` and `4o-cli` print
   whole. `code` takes no hyphen again, as before #5957: its one hyphenated value was the engine.
-- **The test's fake keys a run's starter per run**: each new `client_send_id` and the key that
-  sent it. A later canary's run reads its receipt with its own key.
+- **The test's fake keys a run's starter by its run id**: each new `client_send_id` launches a
+  run, and `run_status` answers only the key that started that run id. A later canary's run
+  reads its receipt with its own key. The fake counts its launches, which a 4xx refusal makes
+  none of.
 - **A connection's yes or no prints through `flag`** (#5960's review 6237218572):
   `scope_matches` and `pays` are `boolean | null` (`ProbedConnection`), as `tried_now` is, so a
   letter-first slug in either prints `?`, never as a code.
@@ -92,6 +103,10 @@ record's `at`) where the agent cannot reach it, which is what bounds the spend.
 - "runs one full run a day, whatever the canary owner's agent does to its files": the second
   canary, ten minutes on and the file deleted, holds the day.
 - "records a full run that began however it ended, so the next canary holds its day".
+- From #5961's review: "records a full run whose first converse failed after the owner launched
+  it, so the next canary holds its day …"; "stops on the failure that ended a run whose record
+  went unwritten, naming the write beside it". And a pin, "records nothing for a first converse
+  the doors refused with a 4xx, which started no run".
 - "prints an engine by the contract's source id, a dot and a leading digit too, fresh and held".
 - "prints a move the doors never answer as unanswered, and stops on any other failure of its
   ask, the run recorded".

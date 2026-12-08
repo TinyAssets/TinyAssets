@@ -126,10 +126,16 @@ interface Platform {
   /** Each `converse`'s `wait_ms`, which the doors hold its answer for. */
   waits: number[];
   /**
-   * Each run's `client_send_id`, a new one a new run, and the key that started it: the keys its
-   * receipt answers (`run_status`).
+   * Each `client_send_id` the owner launched a run for, a new one a new run (`agentSubmit`
+   * launches before it answers, and a 4xx refusal is answered before any launch); how many it
+   * launched; and each run's id, by the key that started it: the one key its receipt answers
+   * (`run_status`). A run's id taken again is a new run's, its starter the new one's key.
    */
+  sends: Set<string>;
+  started: number;
   starters: Map<string, string>;
+  /** Whether Cloudflare refuses the full run's record's write (a 500). */
+  refusingRecord: boolean;
 }
 
 /**
@@ -169,7 +175,8 @@ function platform(change: Partial<Platform> = {}): Platform {
            runId: "r1", engine: "pi", runState: "succeeded", converses: [], moving: "moved",
            state: null, receipt: RECEIPT, lastDispatch: "2026-11-14T08:50:00Z",
            nights: [LAST_NIGHT], nightsStatus: 200, control: ADMITTING, answering: true,
-           refusing: false, asked: [], minted: new Map(), waits: [], starters: new Map(),
+           refusing: false, asked: [], minted: new Map(), waits: [], sends: new Set(),
+           started: 0, starters: new Map(), refusingRecord: false,
            ...change };
 }
 
@@ -199,6 +206,9 @@ async function account(p: Platform, method: string, path: string, init?: Request
   if (path === `/accounts/${ACCOUNT}/storage/kv/namespaces/${CONTROL_NS}/values/${
     encodeURIComponent(RECORD)}`) {
     if (method === "PUT") {
+      if (p.refusingRecord) {
+        return json({ success: false, errors: [{ code: 10000 }] }, 500);
+      }
       p.record = JSON.parse(String(init!.body)) as Json;
       return ok(null);
     }
@@ -367,13 +377,17 @@ function world(p: Platform, env: Record<string, string> = KEYED,
         // long, and a request bounded within it is aborted as a live one is.
         const held = typeof body?.["wait_ms"] === "number" ? body["wait_ms"] : 0;
         p.waits.push(held);
+        const waiting = p.converses.shift();
         const send = String(body?.["client_send_id"]);
-        p.starters.set(send, p.starters.get(send) ?? presented.keyId);
+        if (!(typeof waiting === "number" && waiting < 500) && !p.sends.has(send)) {
+          p.sends.add(send);
+          p.started += 1;
+          p.starters.set(p.runId, presented.keyId);
+        }
         const bound = init?.signal ? BOUNDS.get(init.signal) : undefined;
         if (bound !== undefined && bound <= held) {
           throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
         }
-        const waiting = p.converses.shift();
         if (typeof waiting === "number") {
           return new Response("", { status: waiting });
         }
@@ -387,7 +401,7 @@ function world(p: Platform, env: Record<string, string> = KEYED,
       if (name === "run_status") {
         expect(body).toEqual({ run_id: p.runId });
         // A run's receipt answers the key that started it alone (`owner/src/runs.ts` `receipt`).
-        if (![...p.starters.values()].includes(presented.keyId)) {
+        if (p.starters.get(p.runId) !== presented.keyId) {
           return json({ error: "no_run" }, 404);
         }
         if (p.receipt instanceof Error) {
@@ -631,6 +645,41 @@ describe("the platform canary", () => {
     const at = String((p.record as Json)["at"]);
     expect(ran(await canary(w, AUTO))).toEqual([0, `the full run of ${at} passed: run ? ` +
       "answered on claude-code"]);
+  });
+
+  it("records a full run whose first converse failed after the owner launched it, so the next " +
+     "canary holds its day, its line saying no run id is known", async () => {
+    const p = platform({ converses: [500] });
+    const w = world(p);
+    expect(ran(await canary(w, AUTO))).toEqual([13, "converse answered 500"]);
+    expect([p.started, p.record]).toMatchObject([1, { passed: false, run: null, move: null,
+                                                      receipt: null, owner: null }]);
+    const at = String((p.record as Json)["at"]);
+    await w.sleep(10 * 60_000);
+    expect(ran(await canary(w, AUTO))).toEqual([13, `the full run of ${at} failed, and runs ` +
+      "again a day after it (or with --full): no run id known: its first converse failed; its " +
+      "receipt unread (never read); its owner's state unread"]);
+    expect([p.started, p.waits.length]).toEqual([1, 1]);
+  });
+
+  it("records nothing for a first converse the doors refused with a 4xx, which started no run",
+     async () => {
+    const p = platform({ converses: [409] });
+    const w = world(p);
+    expect(ran(await canary(w, AUTO))).toEqual([13, "converse answered 409"]);
+    expect([p.started, p.record]).toEqual([0, null]);
+    await w.sleep(10 * 60_000);
+    expect(ran(await canary(w, AUTO))).toEqual([0, "the full run passed: run r1 answered on pi"]);
+  });
+
+  it("stops on the failure that ended a run whose record went unwritten, naming the write beside " +
+     "it", async () => {
+    const p = platform({ converses: [OFFER], moving: "failed", refusingRecord: true });
+    const stopped = await canary(world(p), AUTO).then(() => null, (error: Error) => error);
+    expect(stopped?.message).toBe(`reading ${answerKey(p.asked.at(-1)!.ask)} of the R2 bucket ${
+      OPERATOR_NAMES.bucket} failed (500, [10000]) (and its record went unwritten: writing ` +
+      `${RECORD} failed (500, [10000]))`);
+    expect(p.record).toBeNull();
   });
 
   it("prints an engine by the contract's source id, a dot and a leading digit too, fresh and " +

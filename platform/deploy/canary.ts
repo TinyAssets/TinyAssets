@@ -51,13 +51,14 @@
  *   between carries that ending, so a failed day stays red until a full run passes. The record
  *   is the canary's own, a key in the control namespace that the deploy kit's token alone
  *   writes, never the canary owner's file, which its agents can write (`canary-held-pass.md`).
- *   Every full run that began is recorded, however it ended, so a day holds one. `--full` runs
- *   it now: the kit passes it after every mode (`deploy.ts` `canary`), so a deploy proves its
- *   own code's full run, never a held day's red. A failed one's line is its receipt's
- *   (`run_status`): its state, code and its error's size (never its text), the move's answer,
- *   and when it was created, started and settled; and its owner's state (`canary.state`), as
- *   codes and counts, which name why it was never placed or failed. The record holds the line's
- *   fields, printed as codes, counts and times alone (`canary-held-record.md`).
+ *   Every full run that may have begun is recorded, however it ended, so a day holds one.
+ *   `--full` runs it now: the kit passes it after every mode (`deploy.ts` `canary`), so a
+ *   deploy proves its own code's full run, never a held day's red. A failed one's line is its
+ *   receipt's (`run_status`): its state, code and its error's size (never its text), the move's
+ *   answer, and when it was created, started and settled; and its owner's state
+ *   (`canary.state`), as codes and counts, which name why it was never placed or failed. The
+ *   record holds the line's fields, printed as codes, counts and times alone
+ *   (`canary-held-record.md`).
  *
  * `--side` holds the side asked for (exit 8 if the other serves). `--clock` (the workflow's own
  * schedule, the watchdog) checks that the clock dispatched a run in the last 30 minutes.
@@ -173,6 +174,15 @@ export class Failure extends Error {
     super(message);
     this.code = code;
     this.alone = alone;
+  }
+}
+
+/** A check's failure on a door's answer that is no success: the status the doors answered. */
+class Refusal extends Failure {
+  readonly status: number;
+  constructor(code: number, status: number, message: string) {
+    super(code, message);
+    this.status = status;
   }
 }
 
@@ -581,11 +591,12 @@ async function tool(world: Keyed, name: string, args: Json | null):
     ...(args === null ? {} : { body: JSON.stringify(args) }),
     signal: AbortSignal.timeout(REQUEST_MS + held) });
   if (answer.status === 401) {
-    throw new Failure(6, "the doors refused this run's key (HTTP 401): it is not a live API key");
+    throw new Refusal(6, 401, "the doors refused this run's key (HTTP 401): it is not a live " +
+                              "API key");
   }
   if (answer.status === 503) {
-    throw new Failure(6, "the doors' gate refused the canary owner (HTTP 503): the control " +
-                         "record must admit it");
+    throw new Refusal(6, 503, "the doors' gate refused the canary owner (HTTP 503): the " +
+                              "control record must admit it");
   }
   const text = await answer.text();
   let body: Json | null = null;
@@ -623,7 +634,7 @@ async function handles(world: Keyed): Promise<string> {
 async function called(world: Keyed, name: string, args: Json, code: number): Promise<Json> {
   const { status, body } = await tool(world, name, args);
   if (status !== 200 || body === null) {
-    throw new Failure(code, `${name} answered ${status}${
+    throw new Refusal(code, status, `${name} answered ${status}${
       typeof body?.["error"] === "string" ? `: ${body["error"]}` : ""}`);
   }
   return body;
@@ -669,8 +680,11 @@ async function ownerFiles(world: Keyed): Promise<string> {
 interface FullRun {
   readonly at: string;
   readonly passed: boolean;
-  /** The run as its receipt holds it, or as `converse` answered it (`fieldsOf`). */
-  readonly run: Json;
+  /**
+   * The run as its receipt holds it, or as `converse` answered it (`fieldsOf`); null when its
+   * first `converse` failed, so no run id is known, though the run may have begun.
+   */
+  readonly run: Json | null;
   /**
    * What its move onto the key answered: its `state` and `place`, the doors' `refused` code,
    * or neither when no answer came; null, never moved.
@@ -789,7 +803,7 @@ function lineOf({ passed, run, move, receipt, owner }: FullRun): string {
       move["place"] === null ? "no place" : code(move["place"])}`
     : "unanswered";
   if (passed) {
-    return `run ${code(run["run_id"])} answered on ${engine(run["engine"])}${
+    return `run ${code(run?.["run_id"])} answered on ${engine(run?.["engine"])}${
       moved === null ? "" : ", moved onto the canary owner's key"}`;
   }
   const created = receipt?.["created"];
@@ -803,10 +817,11 @@ function lineOf({ passed, run, move, receipt, owner }: FullRun): string {
   const unread = receipt === null ? "never read"
     : "failed" in receipt ? `its read failed with code ${count(receipt["failed"])}`
     : `run_status answered ${answered === 200 ? "no created_at" : count(answered)}`;
-  const error = run["error"];
-  return `run ${code(run["run_id"])} ended ${code(run["state"])}${
+  const error = run?.["error"];
+  return `${run === null ? "no run id known: its first converse failed" : `run ${
+    code(run["run_id"])} ended ${code(run["state"])}${
     run["code"] === null || run["code"] === undefined ? "" : ` (${code(run["code"])})`
-  }, its error ${error === null || error === undefined ? "none" : `${count(error)} bytes`}${
+  }, its error ${error === null || error === undefined ? "none" : `${count(error)} bytes`}`}${
     moved === null ? "" : `; its move onto the canary owner's key: ${moved}`}; ${
     typeof created === "number"
       ? `created ${instant(created)}, ${after("started")}, ${after("settled")}`
@@ -877,7 +892,8 @@ function heldOf(text: string): FullRun {
     && !Array.isArray(value);
   const record = held as Json;
   const at = object(held) && typeof record["at"] === "string" ? Date.parse(record["at"]) : NaN;
-  if (Number.isNaN(at) || typeof record["passed"] !== "boolean" || !object(record["run"])
+  if (Number.isNaN(at) || typeof record["passed"] !== "boolean"
+      || !(object(record["run"]) || (record["run"] === null && record["passed"] === false))
       || ![record["move"], record["receipt"], record["owner"]]
         .every((value) => value === null || object(value))) {
     throw new Failure(13, `${FULL_RUN} holds no full run's record; a full run (--full) ` +
@@ -907,8 +923,7 @@ async function fullRun(world: Keyed, forced: boolean): Promise<string> {
   let run: Json = {};
   /** What the move onto the key answered, once it was made (`FullRun.move`). */
   let move: Json | null = null;
-  const kept = (record: FullRun) =>
-    failingAs(13, () => cloudflare.put(account, world.namespace, FULL_RUN, record));
+  const kept = (record: FullRun) => cloudflare.put(account, world.namespace, FULL_RUN, record);
   let record: FullRun;
   try {
     for (let wait = 0; wait < FULL_RUN_WAITS; wait += 1) {
@@ -935,15 +950,24 @@ async function fullRun(world: Keyed, forced: boolean): Promise<string> {
       ...passed ? { run: fieldsOf(run), receipt: null, owner: null }
         : await failedFields(world, run) };
   } catch (error) {
-    // A run that began is recorded however it ended, so the next canary holds its day and
-    // starts none; a converse refused before any run began spent nothing, and records nothing.
-    if (run["run_id"] !== undefined) {
-      await kept({ at: now.toISOString(), passed: false, run: fieldsOf(run), move,
-                   receipt: null, owner: null });
+    // Any run that may have begun is recorded however it ended, so the next canary holds its
+    // day and starts none: the owner launches a run before it answers (`agentSubmit`), so a
+    // first `converse` that failed may have started one. Only the doors' 4xx refusal of the
+    // first, answered before any launch, spent nothing and records nothing.
+    const known = run["run_id"] !== undefined;
+    if (known || !(error instanceof Refusal && error.status >= 400 && error.status < 500)) {
+      try {
+        await kept({ at: now.toISOString(), passed: false, run: known ? fieldsOf(run) : null,
+                     move, receipt: null, owner: null });
+      } catch (unwritten) {
+        // The failure that ended the run stays the one thrown, never masked by the write's.
+        (error as Error).message += ` (and its record went unwritten: ${
+          (unwritten as Error).message})`;
+      }
     }
     throw error;
   }
-  await kept(record);
+  await failingAs(13, () => kept(record));
   if (!record.passed) {
     throw new Failure(13, `the full run failed: ${lineOf(record)}`);
   }
