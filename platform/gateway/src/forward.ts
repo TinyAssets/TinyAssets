@@ -545,7 +545,6 @@ async function send(env: KeyringEnv, bound: Binding, blob: unknown, request: Req
   if (metered !== null && call !== null && priced !== null) {
     if (upstream.status < 200 || upstream.status >= 300) {
       // A refusal before any output: the provider produced nothing.
-      // Its vendor's reset, where its record says: the header's, else the answer's.
       const spec = providerVendor(bundledSources(), priced.provider).limit_reset;
       const stated = statedReset(spec, upstream.headers);
       let reset = Promise.resolve(stated);
