@@ -196,6 +196,15 @@ export const RECOVERY_WINDOW_S = 30 * 86_400;
  * owner's sandbox and each device), so bounded by structure.
  */
 export const ENGINE_SIGNINS = 64;
+/**
+ * The most fallback models a run is handed beside its model (`owner/src/runs.ts` `#pick`,
+ * `model-fallbacks.md`): each is one more model its vendor may try on a refused call, every
+ * one of which may count toward a free key's daily requests (OpenRouter does not say), and
+ * the list rides in every request body. OpenRouter documents no cap on its `models` list (its
+ * Messages API caps its own `fallbacks` at 3). 7 is every other free model a free key was
+ * served on 2026-12-08, the list the decision's live line confirms the vendor takes.
+ */
+export const RUN_FALLBACKS = 7;
 
 // The owner's frozen bounds. Each number below is spelled in the owner's migrations, whose
 // SQL text is frozen from its first deploy (`owner/src/schema.ts`, pinned by
@@ -405,15 +414,6 @@ export const SIGNIN_CODE_MAX = 16;
  * owner-bound guard holds within it.
  */
 export const RUN_CONNECTORS_CHARS = 2048;
-/**
- * The most fallback models a run is handed beside its model (`owner/src/runs.ts` `#pick`,
- * `model-fallbacks.md`): each is one more model its vendor may try on a refused call, every
- * one of which may count toward a free key's daily requests (OpenRouter does not say), and
- * the list rides in every request body. OpenRouter documents no cap on its `models` list (its
- * Messages API caps its own `fallbacks` at 3). 7 is every other free model a free key was
- * served on 2026-12-08, the list the decision's live line confirms the vendor takes.
- */
-export const RUN_FALLBACKS = 7;
 /**
  * The mail that starts runs, which the schema checks without the ledger's code:
  * a ledger message's id (`msg_` and 32 hex), the ledger id of one of the owner's own agents
