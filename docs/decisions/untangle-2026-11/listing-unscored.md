@@ -100,8 +100,9 @@ sent unauthenticated `GET`s; no key and no stage call.
 
 ## Owed
 
-- [ ] live: the next stage deploy's canary full run is placed and answers, or its failed line
+- [x] live: the next stage deploy's canary full run is placed and answers, or its failed line
   names the step (`failure=models_<code>` or `listing_<code>`) and `scored=N`.
+  - Met by stage deploy 48024760976 (2026-12-08): the full run was placed and answered on pi.
 
 The deploy that shipped #5953 could not meet it: its start made no read due (stage
 47988561752, `failure=upstream_error` with no prefix, due in 809 s). It stays open.
