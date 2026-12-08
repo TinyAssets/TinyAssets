@@ -571,8 +571,8 @@ describe("the platform canary", () => {
       "again a day after it (or with --full): run ? ended failed (?), its error ? bytes; its " +
       "move onto the canary owner's key: ? in ?; its receipt unread (run_status answered ?); " +
       "its owner's state: notices=?; connection 1: scope_matches=? runnable=? scored=? pays=? " +
-      "due=? failed_since=? failure=?; connection 2: scope_matches=? runnable=? scored=? " +
-      "pays=? due=? failed_since=? failure=?"]);
+      "due=? failed_since=? failure=? tried_now=?; connection 2: scope_matches=? runnable=? " +
+      "scored=? pays=? due=? failed_since=? failure=? tried_now=?"]);
     expect(report(result).join("\n")).not.toContain("::");
   });
 
@@ -608,7 +608,7 @@ describe("the platform canary", () => {
       `${NOW.toISOString()} failed, and runs again a day after it (or with --full): run r1 ` +
       `ended failed, its error none; ${CREATED_LINE}, started ?, settled ?; its owner's ` +
       "state: notices=none; connection 1: scope_matches=? runnable=? scored=? pays=? due=? " +
-      "failed_since=? failure=?"]);
+      "failed_since=? failure=? tried_now=?"]);
   });
 
   it("holds no record from the future: the full run runs and writes over it", async () => {
@@ -749,9 +749,11 @@ describe("the platform canary", () => {
                          state: { at, notices: ["connection_models_failing", "place_waiting"],
                                   connections: [
       { scope_matches: false, runnable: 0, scored: 0, pays: null, due: at + 1800,
-        failed_since: at - 86_400, failure: "listing_upstream_malformed" },
+        failed_since: at - 86_400, failure: "listing_upstream_malformed", tried_now: false },
       { scope_matches: null, runnable: 1.5, scored: "12", pays: true, due: null,
-        failed_since: null, failure: "Its key sk-or-1 failed", display_name: "Alice's key" }] } });
+        failed_since: null, failure: "Its key sk-or-1 failed",
+        tried_now: "a1b2c3d4-0e5f-4a6b-8c7d-9e0f1a2b3c4d",
+        display_name: "Alice's key" }] } });
     const result = await canary(world(p), AUTO);
     expect(p.asked.filter(({ op }) => op === "canary.state")
       .map(({ owner, args }) => [owner, args])).toEqual([[OWNER, {}]]);
@@ -759,8 +761,8 @@ describe("the platform canary", () => {
       `(place_waiting), its error none; ${CREATED_LINE}, not started, not settled; its ` +
       "owner's state: notices=connection_models_failing,place_waiting; connection 1: " +
       "scope_matches=false runnable=0 scored=0 pays=null due=+1800s failed_since=-86400s " +
-      "failure=listing_upstream_malformed; connection 2: scope_matches=null runnable=? " +
-      "scored=? pays=true due=none failed_since=none failure=?"]);
+      "failure=listing_upstream_malformed tried_now=false; connection 2: scope_matches=null " +
+      "runnable=? scored=? pays=true due=none failed_since=none failure=? tried_now=?"]);
     expect(JSON.stringify(p.record)).not.toContain("Alice");
   });
 

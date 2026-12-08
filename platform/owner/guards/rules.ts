@@ -87,19 +87,23 @@ export const LIMITS = Object.freeze({ subrequests: 10_000_000 });
  * - one queue, the erasure queue's producer (slice L), whose one consumer, the doors Worker,
  *   makes an erasure's outside record and confirms it to that owner's object
  *   (`doors/src/erase.ts`); a message is `{owner}`, granting nothing;
- * - its `limits`, exactly `LIMITS`.
+ * - its `limits`, exactly `LIMITS`;
+ * - `version_metadata` (`CF_VERSION_METADATA`), at top level only: the version the object
+ *   runs, which a connection's models read keeps (`connections.ts` `readCodeMoved`). It binds
+ *   nothing outside the Worker.
  */
 export const CONFIG = Object.freeze({
   worker: "owner",
   main: "src/index.ts",
   keys: Object.freeze([...ENV_KEYS, "$schema", "env", "services", "secrets", "kv_namespaces",
-                       "queues"]),
+                       "queues", "version_metadata"]),
   flags: Object.freeze({ carries: Object.freeze([NO_EXPORTS]) }),
   secrets: Object.freeze(["ROUTING_KEYRING"]),
   classes: Object.freeze(["OwnerDO"]),
   kv: Object.freeze(["CONTROL"]),
   queues: Object.freeze({ producers: Object.freeze(["ERASURES"]), consumes: false }),
-  exact: Object.freeze({ limits: LIMITS }),
+  exact: Object.freeze({ limits: LIMITS,
+                         version_metadata: { binding: "CF_VERSION_METADATA" } }),
 }) satisfies ConfigRules;
 
 /**

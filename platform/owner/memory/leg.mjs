@@ -46,6 +46,7 @@
 // Differences cancel the baseline and the probe's own code (review M4); the absolute figure
 // is production's (`memoryUsageBytes`). Run: `npm run test:memory -w owner`. Exits non-zero
 // on any failed check, printing every figure.
+import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -98,7 +99,9 @@ const owner :Workerd.Worker = (
                (name = "DRIVER", service = "driver"),
                (name = "GATEWAY", service = "dummy"), (name = "CODEMODE_VM", service = "dummy"),
                (name = "CONTROL", kvNamespace = "dummy"),
-               (name = "ROUTING_KEYRING", text = ${JSON.stringify(keyring())}) ],
+               (name = "ROUTING_KEYRING", text = ${JSON.stringify(keyring())}),
+               (name = "CF_VERSION_METADATA", json = ${JSON.stringify(JSON.stringify(
+                 { id: randomUUID(), tag: "", timestamp: "0" }))}) ],
 );
 const files :Workerd.Worker = (
   modules = [ (name = "probe.js", esModule = embed "probe.js") ],

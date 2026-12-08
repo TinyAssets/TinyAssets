@@ -3618,8 +3618,9 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
   ]),
   // 47 (`connections.ts`; `untangle-2026-11/bring-forward-live.md`): how each connection's last
   // models read ended, as a code, null once one is kept, which the platform's probe reads
-  // (`probeState`); and the digest of the record's sealed values it handed, so an object's
-  // start makes a read due only where a deploy moved them since. Its table is not exported.
+  // (`probeState`); and the owner version it ran under (`read-code-moved.md`; a digest of the
+  // record's sealed values it handed before), so an object's start under a new version makes
+  // a read due where the last one kept nothing or the record moved. Its table is not exported.
   // A connection's change rings the runs held for a place in its own unit (`Connections`
   // `#changed`), its commit's among them, so migration 40's ring at a commit goes.
   Object.freeze([

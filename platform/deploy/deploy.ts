@@ -2146,11 +2146,16 @@ function deployLine(rolled: Rolled, setting: readonly Setting[], reach: Reach): 
  * smoke stops the run there, every request but an override's still served by their version
  * before, which a rollback takes them back to. Worker by Worker, so each is uploaded only once
  * the Workers it binds serve their new versions. A Worker that cannot serve beside its version
- * before goes to 100% at once (`atOnce`), in its place in the order. Wrangler 4.154 refuses a versions upload with a pending Durable Object
- * migration: `--migrate <worker>` deploys it whole. The secrets the run sets on a Worker go up
- * with its version (`--secrets-file`; one the file omits is kept from the version before),
- * never by `wrangler secret put`, which deploys the code already there at once; each version
- * is tagged (`versionFlags`).
+ * before goes to 100% at once (`atOnce`), in its place in the order. Every run uploads every
+ * Worker, so a caller's new version, and with it its Durable Objects' restart, comes after its
+ * callees' new versions serve: the owner's object reads a connection's models again at a start
+ * under a new version because that version stands for the gateway's too
+ * (`owner/src/connections.ts` `readCodeMoved`), so a run that skipped the owner would leave a
+ * gateway fix unread for an hour. Wrangler 4.154 refuses a versions upload with a pending
+ * Durable Object migration: `--migrate <worker>` deploys it whole. The secrets the run sets on
+ * a Worker go up with its version (`--secrets-file`; one the file omits is kept from the
+ * version before), never by `wrangler secret put`, which deploys the code already there at
+ * once; each version is tagged (`versionFlags`).
  */
 const workers = step<"cloudflare" | "account" | "wrangler" | "stage" | "setting" | "migrations"
                      | "rolled" | "routed">(async ({ run, say, did, scratch }, got) => {

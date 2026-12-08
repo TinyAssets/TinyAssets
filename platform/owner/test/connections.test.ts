@@ -1397,7 +1397,8 @@ describe("the models it reaches now", () => {
     // The platform's probe reads it kept, and that its vendor scores none of it.
     expect((await r.stub.probeState({ owner: r.name, caller: PLATFORM_CALLER, origin: null }))
       .connections).toEqual([{ scope_matches: true, runnable: 2, scored: 0, pays: true,
-                               due: expect.any(Number), failed_since: null, failure: null }]);
+                               due: expect.any(Number), failed_since: null, failure: null,
+                               tried_now: true }]);
     // Its record names a score path, so a read that scores none is logged, by its count.
     expect(logged.mock.calls.map((call) => String(call[0]))).toContain(
       "a connection's listing read scored none of its 2 models at its record's score path; " +
@@ -1467,7 +1468,7 @@ describe("the models it reaches now", () => {
     expect(await probed()).toEqual([{ scope_matches: true, runnable: 2, scored: 1, pays: true,
                                       due: expect.any(Number),
                                       failed_since: failing ? expect.any(Number) : null,
-                                      failure }]);
+                                      failure, tried_now: true }]);
   };
 
   it("keeps a bring-forward whose listing gave no verdict, refused or listing none of its " +
@@ -1496,6 +1497,8 @@ describe("the models it reaches now", () => {
         "'{}', NULL FROM n", CONNECTION_LIMITS.maxModelsKept - room, "o".repeat(25));
     await carriedForward(await carrying(listed, others(held.length)), "limit", false);
     // One model short of room for the two it keeps: nothing is kept, the limit never passed.
+    // It stands for a connection from before migration 35, whose models are still in
+    // `row.models`, or for a lowered `maxModelsKept`: `#carried`'s `#fits` is no dead branch.
     const { r, sealed, kept, probed } = await carrying(listed, others(held.length - 1));
     expect(await stored(r)).toEqual(sealed);
     expect(await kept()).toEqual([[held[0], null, undefined], [held[1], 13.6, undefined]]);
@@ -1517,7 +1520,7 @@ describe("the models it reaches now", () => {
       expect(await probed()).toEqual([{ scope_matches: false, runnable: 0, scored: 1,
                                         pays: null, due: expect.any(Number),
                                         failed_since: expect.any(Number),
-                                        failure: "swap_lost" }]);
+                                        failure: "swap_lost", tried_now: true }]);
     }
   });
 
@@ -1563,51 +1566,77 @@ describe("the models it reaches now", () => {
       "to add what is new"]);
   });
 
-  it("is due at once at the object's start when its record's sealed values moved since its " +
-     "last read, its reads failing or not, and not at a start that finds the ones it tried",
-     async () => {
+  it("is due at once at a start under a new version where its last read kept nothing or its " +
+     "record moved, and not at a start under the version its last read ran", async () => {
     const r = await gated();
-    // Every models read refused, as a key whose check fails is: the older one's two and the
-    // current one's, with one to spare.
-    await r.gateway.arm("models", { refuse: { code: "upstream_unauthorized",
-                                              message: "upstream_unauthorized" } }, 4);
-    // One sealed under OpenRouter's first record, its records naming no API, and one under
-    // its record now.
-    const older = await r.connect("sk-good", OPENROUTER_FIRST, "OpenRouter", (await catalog(
-      OPENROUTER_FIRST)).map(({ api: _api, ...record }) => record), OPENROUTER);
-    const current = await r.connect("sk-good");
+    // Two sealed under OpenRouter's first record, their records naming no API, whose keys the
+    // vendor refuses at its check; one sealed under its record now, whose listing lists
+    // nothing; and one whose read is kept.
+    const first = async () => (await catalog(OPENROUTER_FIRST))
+      .map(({ api: _api, ...record }) => record);
+    const older = await r.connect("sk-bad", OPENROUTER_FIRST, "Older", await first(),
+                                  OPENROUTER);
+    const current = await r.connect("sk-good", bundled(OPENROUTER), "Current", undefined,
+                                    OPENROUTER);
+    const kept = await r.connect("sk-unscored", bundled(OPENROUTER), "Kept", undefined,
+                                 OPENROUTER);
+    const moved = await r.connect("sk-bad", OPENROUTER_FIRST, "Moved", await first(),
+                                  OPENROUTER);
+    const due = async (connection: string) => Number((await r.sql(
+      "SELECT due FROM connection_model_reads WHERE connection = ?", connection))[0]?.["due"]);
+    const dues = async () => [await due(older), await due(current), await due(kept),
+                              await due(moved)];
+    const read = (...connections: string[]) => until(async () => (await Promise.all(
+      connections.map(due))).every((at) => at > Date.now() / 1000), "the models reads");
+    const failures = async () => Object.fromEntries((await r.sql(
+      "SELECT connection, failure FROM connection_model_reads"))
+      .map((row) => [row["connection"], row["failure"]]));
     await lanes(r);
-    const due = async (connection: string) => (await r.sql(
-      "SELECT due FROM connection_model_reads WHERE connection = ?", connection))[0]?.["due"];
-    const read = (connection: string) => until(async () =>
-      Number(await due(connection)) > Date.now() / 1000, "its models read");
-    await read(older);
-    await read(current);
-    // Its last read failed half an hour ago, under an older code whose record it tried.
+    await read(older, current, kept, moved);
+    expect(await failures()).toEqual({
+      [older]: "models_upstream_unauthorized", [current]: "listing_upstream_malformed",
+      [kept]: null, [moved]: "models_upstream_unauthorized" });
+    // Each read ran under the code before this one, which kept the digest of the record's
+    // sealed values it handed, and each is due half an hour from now: stage's state at the
+    // deploy of #5953.
+    const digest = createHash("sha256").update(JSON.stringify(bundled(OPENROUTER)))
+      .digest("hex");
     const later = Date.now() / 1000 + 1800;
-    await r.sql("UPDATE connection_model_reads SET due = ?, tried = 'an older record'", later);
-    // A deploy: the object starts again, with this code's records.
+    await r.sql("UPDATE connection_model_reads SET due = ?, tried = ?", later, digest);
+    // The last one's read kept its models, before its record moved: its scope is not its
+    // record's, though nothing failed.
+    await r.sql("UPDATE connection_model_reads SET failure = NULL WHERE connection = ?", moved);
+    // The probe shows each read's ending is the code before's.
+    const probed = async () => (await r.stub.probeState({ owner: r.name,
+      caller: PLATFORM_CALLER, origin: null })).connections;
+    expect(await probed()).toMatchObject([{ tried_now: false }, { tried_now: false },
+                                          { tried_now: false }, { tried_now: false }]);
+    // A deploy: the object starts under this version, and the two whose last read kept
+    // nothing, and the one whose record moved, are read now, not half an hour from now; the
+    // kept one waits.
     await evictDurableObject(r.stub);
-    expect(await due(older)).toBeLessThanOrEqual(Date.now() / 1000);
-    expect(await due(current)).toBe(later);
-    // The read that start made due, refused again, tried this code's records: an idle
-    // eviction makes no read due.
     await lanes(r);
-    await read(older);
-    const before = await due(older);
+    await until(async () => (await probed()).filter(({ tried_now }) => tried_now).length === 3,
+                "the reads under this version");
+    await read(older, current, moved);
+    expect(await due(kept)).toBe(later);
+    // Refused again under this version: a start under it makes no read due, as an idle
+    // eviction's is.
+    const before = await dues();
     await evictDurableObject(r.stub);
-    expect(await due(older)).toBe(before);
-    // The platform's probe names why: its scope not its record's, no model a run may be
-    // given (its records name no API), and how its last read ended.
-    const probed = await r.stub.probeState({ owner: r.name, caller: PLATFORM_CALLER,
-                                             origin: null });
-    expect(probed).toMatchObject({ connections: [
-      { scope_matches: false, runnable: 0, pays: null, due: before,
-        failed_since: expect.any(Number), failure: "models_upstream_unauthorized" },
-      { scope_matches: true }] });
+    expect(await dues()).toEqual(before);
+    // The probe names why: the older one's scope not its record's, no model a run may be
+    // given (its records name no API), how each read ended, and under which version.
+    expect(await probed()).toMatchObject([
+      { scope_matches: false, runnable: 0, pays: null, due: before[0],
+        failed_since: expect.any(Number), failure: "models_upstream_unauthorized",
+        tried_now: true },
+      { scope_matches: true, failure: "listing_upstream_malformed", tried_now: true },
+      { scope_matches: true, failure: null, tried_now: false },
+      { scope_matches: false, failure: "models_upstream_unauthorized", tried_now: true }]);
   });
 
-  it("makes no read due at an object's start that finds the records its last read did: a " +
+  it("makes no read due at an object's start under the version its last read ran: a " +
      "connection whose read failed, or reached further, keeps its hourly retry", async () => {
     const r = await gated();
     // One whose key's check fails, and one sealed at an origin its record no longer names.
@@ -1625,7 +1654,7 @@ describe("the models it reaches now", () => {
     const due = async (connection: string) => (await r.sql(
       "SELECT due FROM connection_model_reads WHERE connection = ?", connection))[0]!["due"];
     const before = [await due(failed), await due(further)];
-    // The object starts again, as after an idle eviction: its records have not moved.
+    // The object starts again, as after an idle eviction: its version has not moved.
     await evictDurableObject(r.stub);
     expect([await due(failed), await due(further)]).toEqual(before);
   });

@@ -697,6 +697,14 @@ function engine(value: unknown): string {
   return typeof value === "string" && SOURCE_ID.test(value) ? value : "?";
 }
 
+/**
+ * A yes or no of a public line: `true`, `false` or `null`, or `?`. Never a code: a slug such as
+ * a version id would print as one.
+ */
+function flag(value: unknown): string {
+  return value === null || typeof value === "boolean" ? String(value) : "?";
+}
+
 /** A count of a public line: a whole number, or `?`. */
 function count(value: unknown): string {
   return Number.isSafeInteger(value) ? String(value) : "?";
@@ -728,11 +736,12 @@ function instant(seconds: unknown): string {
  * Each active connection's part of a canary owner's state (`canary.state`,
  * `contract/src/owner.ts` `ProbeStateAnswer`), as its failed line prints it: its scope against
  * its record, the models a run may be given and those scored, what its key pays for, its models
- * read's due and failing since (from the owner's clock, `at`), and that read's last ending.
+ * read's due and failing since (from the owner's clock, `at`), that read's last ending, and
+ * whether it ran under the owner's version now.
  */
 const CONNECTION: Readonly<Record<string, (value: unknown, at: unknown) => string>> = {
   scope_matches: code, runnable: count, scored: count, pays: code, due: since,
-  failed_since: since, failure: code };
+  failed_since: since, failure: code, tried_now: flag };
 
 /**
  * A canary owner's state as its record keeps it: its clock, its notices' types and each active

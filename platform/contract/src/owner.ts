@@ -186,6 +186,11 @@ export interface ProbedConnection {
    * own. Null once one is kept, or before any.
    */
   readonly failure: string | null;
+  /**
+   * Whether its last models read ran under the owner version serving now, so a `failure` from
+   * the code before a deploy shows as one; null before any.
+   */
+  readonly tried_now: boolean | null;
 }
 
 /**
