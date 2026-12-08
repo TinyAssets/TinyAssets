@@ -115,8 +115,8 @@ into the contract). All are kept, and behaviour is unchanged.
 
 **Swallowed errors, kept, each with its reason:**
 - **The egress door** (`egress.ts`):
-  - `spendOf`: an outcome line that fails or does not come is `unknown`, which settles the
-    reservation whole, the charge that can never be short.
+  - `spendOf`: a gateway answer or outcome line that fails or does not come is `unknown`,
+    which settles the reservation whole, the charge that can never be short.
   - The beat's failure: the next beat or the settle carries the reservation, and beats that
     stop are what the object settles a reservation lost by (`EGRESS_BEAT_S`).
   - The cancels and closes of a stream that may have ended already: nothing is left to do.
@@ -127,7 +127,9 @@ into the contract). All are kept, and behaviour is unchanged.
   - `egress_gateway_failed` logs no cause. The gateway's `forward` answers every failure of its
     own as a response, so a rejection here is the RPC's (the gateway's isolate lost), and its
     caller is answered `502`.
-  - A late answer of a stopped call is cancelled, its failure ignored: nothing was sent for it.
+  - A late answer of a stopped call has its body cancelled, its failure ignored: no client
+    reads it. Its spend is still the gateway's word (`spendOf`), so a call stopped before its
+    fetch settles `failed` at no cost.
 - **`authorize.ts` `erasedSignIn`:** the identity's deletion failing again is logged. The
   erasure tried first, the sign-in is refused either way, and each later sign-in tries again.
 - **`oidc.ts` `refusalCode`:** a refusal that is not JSON names no code. The error still names

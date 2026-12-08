@@ -184,13 +184,13 @@ export const EGRESS_CHUNKS: readonly string[] = Object.freeze([
   "data: [DONE]\n\n",
 ]);
 
+/** The start of a key each source's fake takes for a model call; any other is `401`. */
+export const KEY_PREFIXES = Object.freeze({ groq: "gsk-good", openrouter: "sk-or-" });
+
 /**
  * The reset `slow-refusal` states, in seconds since the epoch: as OpenRouter's account limit
  * states it, in milliseconds in its `x-ratelimit-reset` header.
  */
-/** The start of a key each source's fake takes for a model call; any other is `401`. */
-export const KEY_PREFIXES = Object.freeze({ groq: "gsk-good", openrouter: "sk-or-" });
-
 export const REFUSAL = Object.freeze({ reset: 1796774400 });
 
 async function completions(request: Request, key: string): Promise<Response> {
