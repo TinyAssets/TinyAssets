@@ -236,6 +236,11 @@ export interface StartDoc {
    * before #5842 could hand null, and none serves (`probe-model.md`).
    */
   readonly model: string;
+  /**
+   * The models its vendor may serve a call on instead (`SandboxStart.fallbacks`), protocol 8's:
+   * the Worker writes it, none as `[]`, and a runner of 7 reads none of it.
+   */
+  readonly fallbacks?: readonly string[];
   readonly session_id: string | null;
   readonly prompt: string;
   readonly unattended: boolean;

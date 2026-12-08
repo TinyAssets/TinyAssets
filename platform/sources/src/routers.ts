@@ -55,3 +55,36 @@ export function pricedBy(record: SourceRecord | undefined, models: readonly Mode
   }
   return Object.freeze({ routed: false, models: Object.freeze([model]) });
 }
+
+/** A model's rates as a call is reserved at them, each tier's: input at its dearest, output. */
+function charged({ cost }: ModelRecord): { input: number; output: number }[] {
+  return [cost, ...(cost.tiers ?? [])].map((rates) => ({
+    input: Math.max(rates.input, rates.cacheRead, rates.cacheWrite), output: rates.output }));
+}
+
+/**
+ * Whether a call of `model` costs no more than one reserved for `than`, both of a connection's
+ * `models` on a source of `record`. The egress door reserves `than`'s call at the dearest rates
+ * of each model it is priced by, its input at most `than`'s and that model's context window
+ * (`owner/src/egress.ts` `#reserve`, `egressPrice`). So each model `model` is priced by
+ * (`pricedBy`) must take no longer an input than the shortest window of those `than` is
+ * priced by (one not known is never admitted), and, at its dearest rates of any tier, cost at
+ * most one of them at its cheapest. Then a fallback served in `than`'s place
+ * (`owner/src/runs.ts` `#pick`) stays within what the door reserved; one whose price is not
+ * known never does.
+ */
+export function pricedAtMost(record: SourceRecord | undefined, models: readonly ModelRecord[],
+                             model: ModelRecord, than: ModelRecord): boolean {
+  const own = pricedBy(record, models, model);
+  const bound = pricedBy(record, models, than);
+  if (own === null || bound === null) {
+    return false;
+  }
+  const window = Math.min(...bound.models.map((by) => by.contextWindow));
+  return own.models.every((each) => {
+    const top = charged(each);
+    return each.contextWindow <= window
+      && bound.models.some((by) => charged(by).every((floor) => top.every((rates) =>
+        rates.input <= floor.input && rates.output <= floor.output)));
+  });
+}

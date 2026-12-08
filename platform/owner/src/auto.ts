@@ -11,9 +11,11 @@
  *   group, its keys by the score its source's vendor lists it at (`listing`,
  *   `connections.ts`), highest first, a scored one before an unscored one, then by their
  *   catalog output price, highest first: the order an unranked model has, and `auto` tells
- *   the owner when it runs one (`runs.ts`). So on a key that pays only for free models, all
- *   priced at zero and none ranked, the vendor's strongest comes first, not the first id.
- *   Then the older connection (or sign-in), then the connection, then the model id.
+ *   the owner when it runs one (`runs.ts`). Then the older connection (or sign-in), then the
+ *   connection, then the model id. So on a key that pays only for free models, all priced at
+ *   zero and none ranked, the vendor's strongest comes first where its listing scores them,
+ *   and the first id where it scores none (the stage key's on 2026-12-08); either way the run
+ *   is handed the rest as fallbacks (`runs.ts` `#pick`).
  * - With no connected source, nothing ranks: there is no platform-paid default (a founder
  *   call).
  */

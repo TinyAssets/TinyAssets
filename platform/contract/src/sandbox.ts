@@ -88,6 +88,12 @@ export interface SandboxStart {
   readonly credential: CredentialKind;
   /** The model the run is given (`owner/src/runs.ts` `choose`), by its record's `model_argv`. */
   readonly model: string;
+  /**
+   * The models the run's vendor may serve a call on instead, in order, when `model` is refused
+   * (`choose`, `model-fallbacks.md`): at most `RUN_FALLBACKS`, none for a model its agent
+   * names. Absent from an owner from before them, whose start hands none.
+   */
+  readonly fallbacks?: readonly string[];
   /** The engine's session id to resume (`resume_argv`), or null for a new conversation. */
   readonly session_id: string | null;
   /** The input, on the engine's stdin or its prompt argument (the record says which). */

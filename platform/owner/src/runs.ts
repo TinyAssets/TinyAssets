@@ -114,10 +114,11 @@ import type { RunCapability } from "../../contract/src/capabilities";
 import { AUTHORITY_CHANGED, may, OWNER, type StandingGrant, type Stamped } from "./authority";
 import {
   CONVERSATIONS_KEPT, ERROR_BYTES, INPUT_BYTES, LEASE_TTL_S, MAX_LIST, PLACE_BYTES, QUEUE_BYTES,
-  QUEUE_ROWS, RESULT_BYTES, RUN_WAIT_MS,
+  QUEUE_ROWS, RESULT_BYTES, RUN_FALLBACKS, RUN_WAIT_MS,
 } from "../../contract/src/limits";
 import { type Candidate, type Plan, ranked, type Usable } from "./auto";
 import { pickable, type Ranking } from "../../sources/src/ranking";
+import { pricedAtMost } from "../../sources/src/routers";
 import { nextOccurrence, parseCron } from "./cron";
 import { Refusal } from "../../contract/src/refusal";
 import type { DoorRequests } from "../../contract/src/requests";
@@ -482,6 +483,8 @@ export interface Admitted {
   readonly credential: CredentialKind;
   readonly connection: string | null;
   readonly model: string;
+  /** The models its vendor may serve a call on instead (`Source.fallbacks`). */
+  readonly fallbacks: readonly string[];
   readonly session_id: string | null;
   readonly lease: { readonly lease_id: string; readonly epoch: number };
   /** Whose sandbox it runs in. */
@@ -506,9 +509,17 @@ interface Source {
   /** A key's source record; null on the vendor's own sign-in. */
   readonly source: string | null;
   readonly model: string;
+  /**
+   * The models its vendor may serve a call on instead, in order, when `model` is refused
+   * (`#pick`, `model-fallbacks.md`): none on a plan.
+   */
+  readonly fallbacks: readonly string[];
   /** Where it runs (`runs.place`, ADR-040 decision 1). */
   readonly place: string;
 }
+
+/** A source a place could give a run, before its fallbacks are read (`#pick`). */
+type Offered = Omit<Source, "fallbacks"> & { readonly unranked: Candidate | null };
 
 /**
  * The owner's "Move to…" of one waiting run (ADR-040 decision 2: "that run, once"), taken at
@@ -1320,7 +1331,8 @@ export class Runs {
     }
     return { run: runId, conversation: conversationId, existing: false, engine: chosen.engine,
              credential: chosen.credential, connection: chosen.connection, model: chosen.model,
-             session_id: session, lease: { lease_id: lease.lease_id, epoch: lease.epoch },
+             fallbacks: chosen.fallbacks, session_id: session,
+             lease: { lease_id: lease.lease_id, epoch: lease.epoch },
              authority, secret, tokens: opened?.tokens ?? null,
              network: opened?.network ?? null, scopes, config, prompt };
   }
@@ -1778,14 +1790,16 @@ export class Runs {
    * key is acceptable: any full-grant run can write that file. Every run is given its model,
    * never its engine's own default: the one the agent names on its own engine's plan or on a
    * key that lists it, else the plan's (`cli.login.model`) or the key's strongest that a run
-   * can call turn by turn and the key can pay for (`pickable`). An unattended run takes only a
-   * credential its record allows unattended at that place. The sign-ins read are the place's
-   * own: the owner's own sandbox's (`engine_signins`), or an outside client's, as its runner
-   * last reported them, kept past its lease (`clientSignins`), so a login is never copied. Tells the owner,
-   * as states keyed per kind of run (told when they change, let go when read gone), of a model
-   * no entry ranks, of a preference no acceptable source meets, and of why a run waits. The
-   * owner's move of one run (`moved`) places it now or is refused, saying why, before anything
-   * is told or written: the run waits on as it waited (ADR-040 decision 2: that run, once).
+   * can call turn by turn and the key can pay for (`pickable`), with the rest of that key's,
+   * as fallbacks its vendor may serve a refused call on (`Source.fallbacks`). An unattended
+   * run takes only a credential its record allows unattended at that place. The sign-ins read
+   * are the place's own: the owner's own sandbox's (`engine_signins`), or an outside client's,
+   * as its runner last reported them, kept past its lease (`clientSignins`), so a login is
+   * never copied. Tells the owner, as states keyed per kind of run (told when they change,
+   * let go when read gone), of a model no entry ranks, of a preference no acceptable source
+   * meets, and of why a run waits. The owner's move of one run (`moved`) places it now or is
+   * refused, saying why, before anything is told or written: the run waits on as it waited
+   * (ADR-040 decision 2: that run, once).
    */
   choose(ask: Pick<Ask, "agent" | "file" | "ranking" | "unattended" | "origin" | "tiers"
                    | "conversation" | "hooked" | "due" | "prompt">,
@@ -1962,7 +1976,7 @@ export class Runs {
         && spot.takes(engine, credential);
     };
     // How far a source is from what the agent's file names: its engine, then its model.
-    const unmet = (source: Source) =>
+    const unmet = (source: Offered) =>
       (file.engine !== AUTO && source.engine !== file.engine ? 2 : 0)
       + (file.model !== null && source.model !== file.model ? 1 : 0);
     const unranked = (candidate: Candidate) =>
@@ -2010,14 +2024,38 @@ export class Runs {
              source: candidate.source, place: spot.place, model: candidate.model,
              unranked: unranked(candidate) }];
     });
+    // The models a key's model `auto` chose may be served on instead when its own is refused
+    // (`model-fallbacks.md`): the rest of that connection's that it may pick there (`offered`,
+    // `auto`'s order), each a call on which costs no more than one reserved for the chosen;
+    // none on a plan, or for a model the agent names, which is its own choice.
+    const fallbacksOf = (chosen: Offered, offered: readonly Offered[]): string[] => {
+      if (chosen.connection === null || file.model !== null) {
+        return [];
+      }
+      const key = keys.find((one) => one.connection === chosen.connection)!;
+      const record = sources.get(key.source);
+      const modelOf = (id: string) => key.models.find((model) => model.id === id)!;
+      const fallbacks: string[] = [];
+      for (const other of offered) {
+        if (fallbacks.length === RUN_FALLBACKS) {
+          break;
+        }
+        if (other !== chosen && other.connection === chosen.connection
+            && pricedAtMost(record, key.models, modelOf(other.model), modelOf(chosen.model))) {
+          fallbacks.push(other.model);
+        }
+      }
+      return fallbacks;
+    };
     // The first place that can run an acceptable source; one that would, but has no room for
     // it now, makes the run wait for a sandbox.
     let roomless: Spot | null = null;
-    const first = (at: (spot: Spot) => (Source & { unranked: Candidate | null })[]) => {
+    const first = (at: (spot: Spot) => Offered[]) => {
       for (const spot of places) {
-        const [best] = at(spot).sort((a, b) => unmet(a) - unmet(b));
+        const offered = at(spot);
+        const [best] = [...offered].sort((a, b) => unmet(a) - unmet(b));
         if (best !== undefined && spot.room) {
-          return best;
+          return { ...best, fallbacks: fallbacksOf(best, offered) };
         }
         roomless ??= best === undefined ? null : spot;
       }

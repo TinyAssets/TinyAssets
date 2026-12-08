@@ -11,7 +11,7 @@ import type { ModelRecord } from "../../contract/src/model-record";
 import { bundledRecords } from "../src/catalog";
 import { sourceRecord } from "../src/check";
 import { matcher } from "../src/ranking";
-import { pricedBy } from "../src/routers";
+import { pricedAtMost, pricedBy } from "../src/routers";
 import { SourceRecordError } from "../src/schema";
 
 const records = bundledRecords().map(sourceRecord);
@@ -69,6 +69,40 @@ describe("a source's routers", () => {
     // A source naming no routers prices a model at zero as free.
     const { routers: _routers, ...plain } = record;
     expect(pricedBy(plain, models, of("openrouter/fusion"))).toMatchObject({ routed: false });
+  });
+
+  it("admit a fallback only where its call costs no more than the one reserved for the chosen",
+     () => {
+    // The egress door reserves the chosen's call at the dearest rates of what it is priced by,
+    // its input at their context windows (`owner/src/egress.ts` `#reserve`, `egressPrice`).
+    const record = routing.find((entry) => entry.id === "openrouter")!;
+    const [base] = listed("openrouter", "openai-completions");
+    const rates = { input: 1, output: 2, cacheRead: 0.1, cacheWrite: 1 };
+    const model = (id: string, cost: Partial<ModelRecord["cost"]> = {}, contextWindow = 100_000):
+        ModelRecord => ({ ...base!, id, contextWindow, cost: { ...rates, ...cost } });
+    const CHOSEN = model("acme/chosen");
+    const at = (fallback: ModelRecord, chosen = CHOSEN, more: ModelRecord[] = []) =>
+      pricedAtMost(record, [chosen, fallback, ...more], fallback, chosen);
+    // Priced alike, or below, on the same window or a shorter one: admitted.
+    expect(at(model("acme/same"))).toBe(true);
+    expect(at(model("acme/cheap", { input: 0.5, output: 1 }, 50_000))).toBe(true);
+    // Dearer on any rate a call is reserved at: refused.
+    expect(at(model("acme/output", { output: 2.5 }))).toBe(false);
+    expect(at(model("acme/write", { cacheWrite: 1.25 }))).toBe(false);
+    expect(at(model("acme/read", { cacheRead: 1.5 }))).toBe(false);
+    // Alike at its base rates but dearer past a long context: refused.
+    const tier = { inputTokensAbove: 50_000, ...rates, input: 2, cacheWrite: 2 };
+    expect(at(model("acme/long", { tiers: [tier] }))).toBe(false);
+    // A longer window takes a body the chosen refuses for its length, past what was reserved.
+    expect(at(model("acme/wide", {}, 200_000))).toBe(false);
+    // A router is what it may route to: refused while that holds a dearer model.
+    const router = model("openrouter/auto", { input: 0, output: 0, cacheRead: 0,
+                                              cacheWrite: 0 });
+    expect(at(router, CHOSEN, [model("acme/cheap", { input: 0.5 })])).toBe(true);
+    expect(at(router, CHOSEN, [model("acme/dear", { output: 3 })])).toBe(false);
+    // A model whose price is not known (listed at zero, no router and not free): never.
+    expect(at(model("acme/unpriced", { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 })))
+      .toBe(false);
   });
 
   it("are checked whole: model patterns, where each routes, and the vendor's page", () => {

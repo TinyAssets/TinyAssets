@@ -29,7 +29,7 @@ import {
 } from "../../contract/src/egress";
 import { agentHooks } from "../../contract/src/agent-definition";
 import { sha256Hex } from "../../contract/src/digest";
-import { LEASE_TTL_S } from "../../contract/src/limits";
+import { LEASE_TTL_S, RUN_FALLBACKS } from "../../contract/src/limits";
 import { MIGRATION_CHANGED, migrate, migrationDigest } from "../../contract/src/migrate";
 import { refusalOf } from "../../contract/src/refusal";
 import { CARRY_FILE, inboxCode, inboxDoc, INBOX, INCOMING, LEASE_FILE, PROTOCOL,
@@ -288,6 +288,8 @@ describe("a start", () => {
     expect(JSON.parse(doc).prompt).toBe("hello");
     expect(JSON.parse(doc).mcp_servers).toEqual(AGENT_SERVERS);
     expect(JSON.parse(doc).hooks).toEqual(AGENT_HOOKS);
+    // An owner from before fallbacks hands none: the document says none.
+    expect(JSON.parse(doc).fallbacks).toEqual([]);
     // The look is armed a lease's TTL on, for the idle reap, before its renewal window.
     const look = await alarmOf(who);
     expect(look!).toBeGreaterThanOrEqual(began + LEASE_TTL_S * 1000);
@@ -332,6 +334,14 @@ describe("a start", () => {
         stub(who).start(start({ model: model as never })));
       expect(got).toBe("sandbox_start_failed");
       expect(String(causes)).toMatch(/its model/);
+    }
+    // Its fallbacks, when it hands them, are model ids, at most a run's.
+    for (const fallbacks of [null, "free/m:free", [""], [1],
+                             Array.from({ length: RUN_FALLBACKS + 1 }, (_, at) => `m-${at}`)]) {
+      const { got, causes } = await faulted(() =>
+        stub(who).start(start({ fallbacks: fallbacks as never })));
+      expect(got).toBe("sandbox_start_failed");
+      expect(String(causes)).toMatch(/its fallbacks/);
     }
     expect((await seen()).calls).toEqual([]);
   });
@@ -425,9 +435,13 @@ describe("a start", () => {
 
   it("runs an API-key run with no sign-in check and no vendor hosts", async () => {
     const who = owner();
-    expect(await stub(who).start(start(ON_KEY)))
+    const fallbacks = ["free/m-1:free", "free/m-2:free"];
+    expect(await stub(who).start(start({ ...ON_KEY, fallbacks })))
       .toEqual({ started: true });
     const state = await seen();
+    // Its fallbacks in its document, in their order.
+    expect(JSON.parse(state.files[`${state.sandboxes[0]!.id}:${inboxDoc(RUN)}`]!).fallbacks)
+      .toEqual(fallbacks);
     expect(state.sandboxes[0]!.network.allowOut).toEqual(["github.com", EGRESS_HOST]);
     expect(state.commands.map((command) => command.argv[1]))
       .toEqual(["install", "prepare", "launch"]);
