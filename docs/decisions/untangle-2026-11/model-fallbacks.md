@@ -47,10 +47,15 @@ part is the expand step, and part 2 lands once its Worker serves the stage.
   and none when the agent names a model. On a key that pays for nothing, `pickable` admits only
   its record's `credit.free` models, so only free models are listed and the call stays free.
   - "Priced no higher" is what the egress door reserved: it reserves the call for the `model`
-    the body names, at the dearest rates of every model that one is priced by (`egressPrice`).
-    So each model a fallback is priced by (a router's routes, else itself), at its dearest rate
-    of any tier, must cost at most one the chosen is priced by at its cheapest. A router that
-    may route to a dearer model is never one; a model whose price is not known is never one.
+    the body names, at the dearest rates of every model that one is priced by, its input at
+    the named model's and each such model's context window (`#reserve`, `egressPrice`). So
+    each model a fallback is priced by (a router's routes, else itself) must take no longer an
+    input than the shortest window of those the chosen is priced by (a longer one would be
+    served a body the chosen refuses for its length, past what was reserved; one not known is
+    never admitted), and, at its dearest rate of any tier, cost at most one the chosen is
+    priced by at its cheapest. A router that may route to a dearer model is never one; a model
+    whose price is not known is never one. (The review of #5956, thread 4836894564, added the
+    window.)
   - It is handed whatever the source's vendor takes: the owner reads no record field for it.
     Part 2's records say where each engine and vendor carries it, and a run on an engine or
     vendor that names no place sends none.
@@ -108,6 +113,10 @@ together:
   no fallbacks writes `fallbacks: []`, the document every protocol the Worker speaks reads.
   "runs an API-key run ...": a start's fallbacks are written in order. "refuses a run ...":
   fallbacks that are not model ids within the ceiling are refused. On main none of the three.
+- `sources/guards/routers.test.ts` "admit a fallback only where its call costs no more than the
+  one reserved for the chosen": a dearer long-context tier, a dearer cache write and cache
+  read, a longer context window, a router whose routes hold a dearer model, equal prices, and
+  a model with no known price (thread 4836894574). On main `pricedAtMost` does not exist.
 
 ## Owed
 
@@ -120,6 +129,10 @@ together:
   `[]`; the research's runner and sources failing-first tests; the drift of ADR-040 decision 2
   and `place-rule.md:203` (the key-side "next model on the same key"), `vendor-limit-stop.md:28`
   and ADR-034 decision 7. It lands once this part's sandbox Worker serves the stage.
+- [ ] untangle/fallback-reserve (pre-existing, the review of #5956): the gateway forwards a
+  body's own fallback list (`models`, or the Messages API's `fallbacks`) unchecked, and the
+  egress door reserves only the named model, so a sandbox can name dear fallbacks past the
+  owner's caps today. Its own PR after this one merges.
 - [ ] live: on stage, after part 2, a full run on the free key whose first free model is
   refused is served by a fallback, and its egress settle names `served`, or this line names
   why not.
