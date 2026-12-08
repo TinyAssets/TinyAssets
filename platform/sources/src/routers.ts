@@ -69,9 +69,10 @@ function charged({ cost }: ModelRecord): { input: number; output: number }[] {
  * and its output at most its own cap (`owner/src/egress.ts` `#reserve`, `egressPrice`). So
  * each model `model` is priced by (`pricedBy`) must take no longer an input than the shortest
  * window of those `than` is priced by, give no more output than the smallest cap of theirs,
- * and, at its dearest rates of any tier, cost at most one of them at its cheapest. Then a fallback the owner hands beside `than` (`owner/src/runs.ts`
- * `#pick`) never raises the hold the door reserves over every model a call lists (it is held
- * at its own price whatever this says); one whose price is not known is never handed.
+ * and, at its dearest rates of any tier, cost at most one of them at its cheapest. Then a
+ * fallback the owner hands beside `than` (`owner/src/runs.ts` `#pick`) never raises the hold
+ * the door reserves over every model a call lists (it is held at its own price whatever this
+ * says); one whose price is not known is never handed.
  */
 export function pricedAtMost(record: SourceRecord | undefined, models: readonly ModelRecord[],
                              model: ModelRecord, than: ModelRecord): boolean {
