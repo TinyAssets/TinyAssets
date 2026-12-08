@@ -257,6 +257,56 @@ Rejected:
   client read the refusal to its end ...": it pins the doors' link above, which this PR does
   not change, so it passes on main; its mutation shows it can fail.
 
+## As built (part 4, the reason line)
+
+`untangle/refusal-reset-reason`: the research's diagnostic (A) (`reset-lost.research.md`, the
+coordinator's, not in the repo, section 5 and its recommendation). It read main e33188343
+(#5968), the `apply` log of stage deploy 48085808251, pi-ai 1.6.0's published `dist` and
+OpenRouter's docs; no key, and nothing called on stage, production or a vendor.
+
+**Why.** Every stage full run since 09:37Z ends `vendor_limit` with `refused=429x4 reset=none`,
+also after parts 2 and 3. The research proved the owner received four real vendor 429s with no
+reset: the reset was never stated (the leading cause: the refusal pi meets inside a `models`
+walk carries neither carrier) or was lost inside the gateway, and nothing shows which. More
+lastingly, a record's `limit_reset` can drift from what its vendor answers, and every refusal
+then settles with no reset, silently: a hidden link between vendor data and the record. This
+line makes it visible, as `logDropped` does for a header its rules lack.
+
+- **The line:** one `console.warn` per refused metered call (`forward.ts` `logRefused`),
+  `a metered <api> call its provider refused (<status>) read its reset: <how>`, and, where the
+  body was read, ` (<bytes> bytes of <media>)`, the media type as `application/json`,
+  `text/event-stream` or `other`. `<how>` is `header`, `body`, or why none: `no path` (the
+  record names no path and no header stated one), `no body` (none, or empty), `past bound`
+  (`REFUSAL_ANSWER_MAX`), `not JSON`, `read failed`, `path reached <d> of <n>` (the JSON holds
+  the path's first `d` keys in turn), or `value refused` (all `n`, and the value is no reset).
+  Codes and counts only: no vendor text, value or header value. No settle, handed shape, door
+  or other Worker changes.
+- **The reason's source:** the bounded reader says why it found no JSON (`answer.ts`
+  `boundedRead`, `Unread`); `boundedJson` is its value alone, for its five callers that read no
+  reason. `answeredReset` returns the reset and its reason together (`ResetRead`); the depth is
+  read by `valueAtPath` itself, prefix by prefix, so it follows the one answer-path rule.
+- **How it is read:** the deploy kit's `logs` mode (`inputs[mode]=logs`, `worker=gateway`,
+  `filter=read its reset`) once the founder adds Workers Observability Write to the deploy
+  token (`platform/deploy/checklist.md`, mode `logs`; run 48090022672 is still refused, 403);
+  meanwhile, in the Cloudflare dashboard's Workers Logs for the gateway. What it then says:
+  `path reached 2 of 4` on OpenRouter's refusal means it states no reset (the founder's credits
+  or the key's counter, not the record, is the way out); `read failed` is a loss on our side.
+- **The race (research row 1g):** the doors' `finish` closes the gateway's `stop` once its
+  caller read the refusal to its end, which aborts the provider's request while the reset's
+  branch may still drain. Pinned, not changed: with the stop closed once the caller holds the
+  refusal's last byte, and sooner, once it holds its first chunk (where the abort provably
+  lands before the read ends: the mutation that aborts the read on the stop fails there), the
+  body's reset is still read and settled. So 1g is no loss in workerd.
+
+## The tests that fail first (part 4)
+
+- `gateway/test/entry.test.ts` "says how a refused call's reset was read, one line of codes and
+  counts ...": OpenRouter's documented body warns `path reached 2 of 4`, a lowercase copy
+  `path reached 3 of 4`, a refused value `value refused`, a body copy `body`, a header
+  `header`, text `not JSON`, an empty body `no body`, a padded one `past bound`, a caller that
+  leaves mid-refusal `read failed`, and OpenAI's record `no path`, each exactly one line. On
+  main nothing is logged, so each fails. The race cases above pass on main: they are the pin.
+
 ## Owed
 
 - [x] `untangle/vendor-limit-reset-gateway` (part 2): the gateway reads the record's
