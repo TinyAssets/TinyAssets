@@ -178,9 +178,11 @@ The old spelling's readers go by `apis-contract.md`'s open `untangle/apis-reader
 blob brought forward here is written in the `apis` spelling, and the gateway's `models` with no
 source handed (the owner's version before) goes with those readers.
 
-- [ ] live: the next stage deploy's canary full run is placed (it leaves `waiting`), or its
+- [x] live: the next stage deploy's canary full run is placed (it leaves `waiting`), or its
   failed line names the models read's ending (`failure=`), with no reconnect
   (`bring-forward-live.md`).
+  - Met by stage deploy 48024760976 (2026-12-08): the full run was placed and answered, with no
+    reconnect.
 - [ ] live: the next stage canary full run admits its `POST /api/v1/messages?beta=true` call
   (no `egress_endpoint_refused`), and stage's `connection_credit.pays` for the canary owner's
   OpenRouter connection is read (not NULL), with no reconnect.

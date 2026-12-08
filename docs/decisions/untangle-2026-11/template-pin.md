@@ -87,11 +87,13 @@ The loader moved to the system CA bundle (#5941, `runner-trust.md`), so the imag
 byte; `sandbox/wrangler.jsonc` pins the tag; `platform.json` `forward.changes` gains the fourth
 entry, naming the sandbox.
 
-- [ ] live: the next stage deploy runs its pair check on s17d0baa06d4a3de1 and deploys the
+- [x] live: the next stage deploy runs its pair check on s17d0baa06d4a3de1 and deploys the
   sandbox at 100% at once, marked with its new forward count; the canary's full run then ends
   `completed`.
   - That count is 3: the sandbox's version is marked `-f3` (`facts.ts` `forwardCounts`: three
     of `platform.json`'s four `forward.changes` entries name the sandbox).
+  - Met by stage deploy 48024760976 (2026-12-08): the pair check passed, the sandbox serves
+    `7124c1e6436f-m8.2-f3` at 100%, and the full run passed (`answered on pi`).
 
 ## The pair for the forwarder (2026-12-07)
 
