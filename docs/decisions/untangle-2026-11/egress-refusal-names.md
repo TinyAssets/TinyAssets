@@ -50,6 +50,9 @@ it refused, and the next canary run shows the cause.
   redaction rule exists to follow, and none is added. The call and the sealed list are each
   bounded at 256 characters, so the run's error (`ERROR_BYTES`, 1024) keeps the call, which
   comes first, and the canary prints it whole (`deploy/canary.ts` `failedLine`).
+  - Reversed by `canary-codes-only.md`: the run's error is the sandbox's text, and the
+    canary's line is a public log, so the line prints the error's size alone. The refused
+    call stays in the run's receipt, which the canary owner reads.
 - **An encoded query is refused (`%3Fbeta=true`).** `%3F` is a `?` inside a path segment. The
   provider would read the path as sent, so it is not the sealed call with a query. Admitting
   it would mean the door rewrites the request into one the client did not make. If E2B's

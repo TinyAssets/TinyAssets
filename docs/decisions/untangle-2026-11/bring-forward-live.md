@@ -49,6 +49,8 @@ line said only `ended waiting (place_waiting) ... not started`. The research
   (`ProbeStateAnswer`). The canary's failed line for a run whose receipt says it never started
   appends it as codes and counts: any value that is no code or number prints `?`, and no id,
   name, model or key is printed. A refused or unanswered read prints that it went unread.
+  - Changed by `canary-codes-only.md`: every failed run's line appends it, started or not,
+    since it no longer prints the run's error text.
 - **A lost reseal swap is a failing read** (the review of #5952): a bring-forward that loses
   its compare-and-swap to a refresh keeps `failed_since`, as a refused read does, so one that
   loses at every read is told after `modelsFailingS` (Fact 8), not only in `canary.state`'s

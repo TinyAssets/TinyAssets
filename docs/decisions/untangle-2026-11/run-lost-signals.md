@@ -41,6 +41,9 @@ fired and when, Fact 8. It also carries #5939's three owed review notes (review 
   answered, and the run is still recorded and fails (exit 13), so a day's red never reads as
   the last green (review 6219463861). No result is printed, as before. The error is printed as
   the line always printed it: the engine's own error, or now the owner's fixed reason.
+  - Reversed by `canary-codes-only.md`: the line is a public log, so it prints the error's
+    size alone, whatever it holds. A lost run's line says `unknown (lost)`; which rule found
+    it is in the receipt (`LOST_WHY`), which the canary owner reads.
 - **`moveProbeRun` answers where the move left the run.** It returned nothing, so the move's
   answer never reached the line. The loop's `moved` flag went with it: the move's answer,
   once made, is the flag.

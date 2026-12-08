@@ -151,7 +151,7 @@ export interface OwnerStateAnswer {
 
 /**
  * A canary owner's state as the platform's probe reads it (`probeState`, the operator's
- * `canary.state`), so a full run that never started names why. Codes, counts and times alone,
+ * `canary.state`), so a failed full run names why. Codes, counts and times alone,
  * never an id, a name, a model or a key: the canary prints it in a public log.
  */
 export interface ProbeStateAnswer {

@@ -35,8 +35,8 @@
  * secret's hash, which the answer keeps; the secret never reaches the doors. `canary.move` is
  * the canary's full run moved onto its owner's key, for the same owners alone: the answer to
  * the key offer that no person makes for a test account (`canary-key-choice.md`); and
- * `canary.state` reads such an owner's notices' types and connections' state, for a full run
- * that never started to name why (`bring-forward-live.md`).
+ * `canary.state` reads such an owner's notices' types and connections' state, for a failed
+ * full run to name why (`bring-forward-live.md`).
  */
 import {
   acceptance, acceptanceKey, acceptanceOf, addressed, answerKey, answerOf, locatedNamespaces,
