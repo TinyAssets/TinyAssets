@@ -88,5 +88,3 @@ jobs:
       # The desktop's tests are plain Node projects: no install script is theirs.
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm run test:guards -w desktop -- runner/fold.test.ts
-      # TEMPORARY (reverted before review): the mutations M1-M4 and M6, each run once.
-      - run: node desktop/runner/mutants.mjs M1,M2,M3,M4,M6 npm run test:guards -w desktop -- runner/fold.test.ts
