@@ -66,6 +66,11 @@ recovery text.
 - **References to a moved part** now name `docs/retiring/`: four concerns, the env reference's
   patch-intake id, `owner-daemon-in-box`'s N rows and the shape-convergence spec's registry and
   homes. Each of those files is deleted at the cutover with the folder.
+- **`tasks.md`**, corrected in place (the coordinator's call, Fact 17): step 15 said
+  "`docs/architecture.md`'s S36 row then reads converged", and the founder-approved rows were to
+  be carried "before `docs/architecture.md`'s registry goes". Step 15 now names `docs/retiring/`,
+  the whole registry, S36 among its rows; the carry line names the registry's new file. Neither
+  is an owed item to `review_checks.py`, whose owed record reads `docs/decisions/` only.
 
 ## 5. Left
 
@@ -74,10 +79,8 @@ recovery text.
   exclusion list.
 - Comments citing a registry row in `tinyassets/` (outside this PR's reach) and in `tests/`:
   both go at the cutover with the registry.
-- Open plan lines are not reworded: `tasks.md` step 15's "S36 row then reads converged" and its
-  carry line "before `docs/architecture.md`'s registry goes", and `c12-knowledge-files-export`
-  task 4.3. The step 15 clause no longer holds (the registry goes whole); it is the
-  coordinator's to reword.
+- `c12-knowledge-files-export` task 4.3 ("update `docs/architecture.md`" for S17) stays as
+  written: that change is deleted at the cutover, and the S17 row is reached through the pointer.
 - [ ] Pointers in files that stay into `host-actions.md` text that was already gone before this
   PR: `docs/ops/mobile-launch-handoff.md` ("Store launch: two founder steps", the shot list),
   `docs/ops/android-release-verification.md` (the recruitment tracker),
