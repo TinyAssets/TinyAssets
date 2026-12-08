@@ -61,7 +61,7 @@ export function taken(path: string, text: string, names: readonly string[]): str
 }
 
 /** Where each of `names` reaches in `text` (`edited`), as offsets, in order. */
-function reaches(path: string, text: string,
+export function reaches(path: string, text: string,
                  names: readonly string[]): (readonly [number, number])[] {
   const lines = text.split("\n");
   const starts: number[] = [];

@@ -11,9 +11,12 @@
  *   no file names a path it deletes or imports a Python module it deletes, unless a keep says
  *   why; under `platform/` and `.github/`, none says what is "deleted at the cutover" unedited or
  *   speaks the cutover's vocabulary (`/workspace/imported`, "old TinyAssets", the `import` and
- *   `discard` callers, `IMPORT_*`); an edited workflow is YAML; and in each phase its Python
- *   compiles and binds every name it reads, and its TOML parses (`kit/python_names.py`). What
- *   is not yet so is owed by file (`ci/guards/rules.ts`), and only shrinks;
+ *   `discard` callers, `IMPORT_*`); and in each phase, an edited YAML file parses, an edited
+ *   workflow's steps that stay keep their names and every line of their `run` whole of what
+ *   goes, its jobs read only the `needs` they have and its Python heredocs compile, and its
+ *   Python compiles and binds every name it reads, and its TOML parses
+ *   (`kit/python_names.py`). What is not yet so is owed by file (`ci/guards/rules.ts`), and
+ *   only shrinks;
  * - the layer table's cutover layer (`ci/kit/imports.ts`): what it deletes may import itself,
  *   and nothing that stays imports it but an import an edit names (held over the tree by
  *   `isolation.test.ts`, its cases here); a Python file that stays the same, by its imports;
@@ -25,11 +28,11 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, posix } from "node:path";
 
 import { describe, expect, it } from "vitest";
-import { parse } from "yaml";
+import { isMap, isScalar, isSeq, parse, parseDocument } from "yaml";
 
 import { type CutoverLayer, cutoverLayer, dryRun, dryRunLegs, edited, type Entry, isGone, LIVE,
          type Manifest, MANIFEST, type Phase, PHASES, pythonLoads,
-         pythonModules, taken } from "../kit/cutover";
+         pythonModules, reaches, taken } from "../kit/cutover";
 import { keyed, object } from "../../contract/src/checks";
 import { layerProblems, repoScripts } from "../kit/imports";
 import { owedLists, ratchet } from "../kit/owed";
@@ -269,10 +272,12 @@ function entryProblems(manifest: Manifest, tree: Tree): string[] {
 /**
  * The tree the manifest leaves once `upTo`'s phase is done, from `files` (each tracked file
  * today, by path, with its text): each file that stays, at its path then (a carry-out at its
- * new one), with its edits of every phase so far applied (`edited`), and what is deleted by then.
+ * new one), with its edits of every phase so far applied (`edited`), and what is deleted by then;
+ * and each file an edit cuts, by its path, with the text and the names its edits cut it by.
  */
 function leaves(manifest: Manifest, files: ReadonlyMap<string, string>,
-                upTo: Phase = "hold"): { left: Map<string, string>; gone: string[] } {
+                upTo: Phase = "hold"): { left: Map<string, string>; gone: string[];
+                                         cut: Map<string, Cut> } {
   const done = entries(manifest).filter(({ phase }) =>
     PHASES.indexOf(phase) <= PHASES.indexOf(upTo)).map(({ entry }) => entry);
   const gone = done.flatMap((entry) => "delete" in entry ? [entry.delete] : []);
@@ -291,21 +296,32 @@ function leaves(manifest: Manifest, files: ReadonlyMap<string, string>,
     }
   }
   const left = new Map<string, string>();
+  const cut = new Map<string, Cut>();
   for (const [path, content] of files) {
     if (carried.has(path) || !isGone(gone, path)) {
-      left.set(carried.get(path) ?? path,
-               edited(path, content + (into.get(path) ?? ""), names.get(path) ?? []));
+      const text = content + (into.get(path) ?? "");
+      const named = names.get(path) ?? [];
+      if (named.length > 0) {
+        cut.set(path, { text, names: named });
+      }
+      left.set(carried.get(path) ?? path, edited(path, text, named));
     }
   }
-  return { left, gone };
+  return { left, gone, cut };
+}
+
+/** A file an edit cuts: its text before the edit, and the names the edit cuts it by. */
+interface Cut {
+  readonly text: string;
+  readonly names: readonly string[];
 }
 
 /**
  * How the tree the manifest leaves still holds what goes: a file that stays, as its edits leave
  * it, that names a path the manifest deletes (`goneMentions`) or imports a Python module it
  * deletes; under `platform/` and `.github/`, that says what is "deleted at the cutover" or
- * speaks the cutover's vocabulary; an edited workflow that is no YAML. A `keep` leaves its files
- * as they are, and must still name what goes.
+ * speaks the cutover's vocabulary. A `keep` leaves its files as they are, and must still name
+ * what goes.
  */
 function leftProblems(manifest: Manifest, files: ReadonlyMap<string, string>): string[] {
   const { left, gone } = leaves(manifest, files);
@@ -333,20 +349,110 @@ function leftProblems(manifest: Manifest, files: ReadonlyMap<string, string>): s
       if (said.length > 0) kept.add(keep);
       return [];
     }
-    if (edit !== "" && /\.ya?ml$/.test(path)) {
-      try {
-        parse(content);
-      } catch (error) {
-        said.push(`no YAML (${(error as Error).message.split("\n")[0]})`);
-      }
-    }
     return said.length === 0 ? [] : [`${path}${edit} says ${said.join(", ")}`];
   });
   return [...problems, ...keeps.filter((each) => !kept.has(each))
     .map((each) => `${each}: a keep that names nothing that goes: drop it`)];
 }
 
-/** The file a problem of `leftProblems` or `pythonProblems` is in: what a workspace owes. */
+/** A Python script a step's shell runs from a heredoc (`python - <<'PY'`): its tag and text. */
+const PYTHON_HEREDOC = /\bpython3? +- +<<-? *(['"]?)(\w+)\1.*\n([\s\S]*?)\n[ \t]*\2[ \t]*$/gm;
+
+/**
+ * How each YAML file the manifest edits does not hold together as each phase leaves it, a file
+ * a later phase deletes included (restart-daemon.yml, the hold's rollback): no YAML; and in a
+ * workflow, a step that stays losing its name, or a path the manifest deletes cut out of a line
+ * of its `run` that stays (a command that loses its argument: take the step or the line whole);
+ * a job reading `needs.<job>` of a job its `needs` lacks; or a Python heredoc a step runs that
+ * no longer compiles. A cut of whole lines from a `run` is the script's to hold: its parse.
+ */
+function workflowProblems(manifest: Manifest, files: ReadonlyMap<string, string>): string[] {
+  return PHASES.flatMap((phase) => {
+    const { left, gone, cut } = leaves(manifest, files, phase);
+    const stays = withFolders(left.keys());
+    const goes = withFolders([...files.keys()].filter((path) => isGone(gone, path)));
+    return [...cut].filter(([path]) => /\.ya?ml$/.test(path) && left.has(path))
+      .flatMap(([path, { text, names }]) => {
+        const said = yamlProblems(path, left.get(path)!);
+        if (path.startsWith(".github/workflows/")) {
+          said.push(...stepCuts(path, text, reaches(path, text, names), goes, stays));
+        }
+        return said.length === 0 ? [] : [`${phase}: ${path} less its edit says ${said.join(", ")}`];
+      });
+  });
+}
+
+/** How `content`, a YAML file as its edit leaves it, is no YAML, or no workflow that runs. */
+function yamlProblems(path: string, content: string): string[] {
+  let data: Data;
+  try {
+    data = (parse(content) ?? {}) as Data;
+  } catch (error) {
+    return [`no YAML (${(error as Error).message.split("\n")[0]})`];
+  }
+  if (!path.startsWith(".github/workflows/")) {
+    return [];
+  }
+  const said: string[] = [];
+  for (const [id, job] of Object.entries((data.jobs ?? {}) as Record<string, Data>)) {
+    const needs = [job.needs ?? []].flat();
+    const reads = new Set([...JSON.stringify(job).matchAll(/\bneeds\.([\w-]+)/g)]
+      .map(([, need]) => need!));
+    said.push(...[...reads].filter((need) => !needs.includes(need))
+      .map((need) => `job ${id} reads needs.${need}, which it does not need`));
+    for (const [n, step] of ((job.steps ?? []) as Data[]).entries()) {
+      for (const [, , , script] of String(step.run ?? "").matchAll(PYTHON_HEREDOC)) {
+        const { status, stderr } = spawnSync("python3",
+          ["-I", "-c", "import sys\ncompile(sys.stdin.read(), 'run', 'exec')"],
+          { input: script, encoding: "utf8" });
+        if (status !== 0) {
+          said.push(`job ${id}'s step ${n + 1} runs Python that does not compile (${
+            stderr.trim().split("\n").at(-1)})`);
+        }
+      }
+    }
+  }
+  return said;
+}
+
+/**
+ * What `cuts`, the offsets an edit takes out of `text` (`reaches`), cut from a workflow's steps
+ * that stay: a step's name, or a path of `goes` from a line of its `run` that keeps the rest.
+ */
+function stepCuts(path: string, text: string, cuts: readonly (readonly [number, number])[],
+                  goes: ReadonlySet<string>, stays: ReadonlySet<string>): string[] {
+  const lineStart = (at: number) => at === 0 || at === text.length || text[at - 1] === "\n";
+  const hits = (range: readonly number[]) => cuts.filter(([from, to]) =>
+    from < range[1]! && to > range[0]!);
+  const said: string[] = [];
+  const jobs = parseDocument(text).get("jobs");
+  for (const job of isMap(jobs) ? jobs.items : []) {
+    const steps = isMap(job.value) ? job.value.get("steps") : null;
+    for (const [n, step] of (isSeq(steps) ? steps.items : []).entries()) {
+      if (!isMap(step) || hits([step.range![0], step.range![0] + 1]).length > 0) {
+        continue;
+      }
+      const at = `job ${String(job.key)}'s step ${n + 1}`;
+      const name = step.get("name", true);
+      if (isScalar(name) && hits(name.range!).length > 0) {
+        said.push(`${at} loses its name`);
+      }
+      const run = step.get("run", true);
+      const lost = isScalar(run) ? hits(run.range!).filter(([from, to]) =>
+        !lineStart(from) || !lineStart(to))
+        .flatMap(([from, to]) => goneMentions(path, text.slice(from, to), goes, stays)) : [];
+      if (lost.length > 0) {
+        said.push(`${at} loses ${[...new Set(lost)].join(", ")} from a line of its run`);
+      }
+    }
+  }
+  return said;
+}
+
+/**
+ * The file a problem of `leftProblems`, `workflowProblems` or `pythonProblems` is in: what a
+ * workspace owes.
+ */
 const fileOf = (problem: string) => /^(?:(?:routes|cutover|hold): )?([^\s:]+)/.exec(problem)![1]!;
 
 /**
@@ -442,7 +548,8 @@ describe("the cutover's manifest", () => {
   it("leaves no file that names what goes, its edits applied, and Python that holds together, " +
      "but what ci owes", async () => {
     const files = treeFiles(["."]);
-    const found = [...leftProblems(MANIFEST, files), ...pythonProblems(MANIFEST, files)];
+    const found = [...leftProblems(MANIFEST, files), ...workflowProblems(MANIFEST, files),
+                   ...pythonProblems(MANIFEST, files)];
     const owed = await owedLists();
     const owes = new Set((owed.get("ci") ?? []).flatMap((each) =>
       each.guard === "cutover" ? [each.what] : []));
@@ -476,7 +583,6 @@ describe("the cutover's manifest", () => {
       { edit: "docs/a.md", names: ["## Old"], what },
       { edit: "docs/b.md", names: ["Old"], what },
       { edit: ".github/workflows/w.yml", names: ["  old:"], what },
-      { edit: ".github/workflows/x.yml", names: ["a"], what },
       { keep: "notes", what }, { keep: "ideas", what });
     expect(leftProblems(manifest, new Map([
       ["platform/import/bundle.ts", "export const IMPORT_X = 1;"],
@@ -498,7 +604,6 @@ describe("the cutover's manifest", () => {
       ["scripts/keep.py", "import old\n"],
       [".github/workflows/w.yml", "jobs:\n  old:\n    steps:\n      - run: python scripts/old.py\n" +
                                   "  new:\n    steps: [a, b]\n"],
-      [".github/workflows/x.yml", "on: [a, b]\n"],
       ["notes/n.md", "see tests/test_x.py"], ["ideas/i.md", "nothing that goes"],
     ]))).toEqual([
       "platform/a.ts says deleted at the cutover",
@@ -510,10 +615,71 @@ describe("the cutover's manifest", () => {
       "docs/c.md says deploy/x.sh",
       "docs/d.md says scripts/old.py",
       "scripts/keep.py says an import of scripts/old.py",
-      ".github/workflows/x.yml less its edit says no YAML (Unexpected , in flow sequence at " +
-        "line 1, column 6:)",
       "ideas: a keep that names nothing that goes: drop it",
     ]);
+  });
+
+  it("finds a workflow each phase leaves broken: a step's name or a line's path cut, a need " +
+     "read and gone, Python that does not compile, no YAML", () => {
+    const what = "a probe";
+    const steps = (...lines: string[]) => `jobs:\n  x:\n    steps:\n${lines.join("\n")}\n`;
+    const manifest: Manifest = { about: what, phases: {
+      routes: { why: what, entries: [] },
+      cutover: { why: what, entries: [
+        { delete: "scripts/old.py", what },
+        { edit: ".github/workflows/a.yml", names: ["  old:", "old, ", "Require old"], what },
+        { edit: ".github/workflows/b.yml", names: ["scripts/old.py"], what },
+        { edit: ".github/workflows/c.yml", names: ["          python scripts/old.py",
+                                                   "      - name: Old"], what },
+        { edit: ".github/workflows/d.yml", names: ["\"OLD\""], what },
+        { edit: ".github/workflows/e.yml", names: ["a"], what },
+        { edit: ".github/workflows/r.yml", names: ["Converge"], what }] },
+      // A workflow the hold deletes is still held as the cutover leaves it (the rollback).
+      hold: { why: what, entries: [{ delete: ".github/workflows/r.yml", what }] } } };
+    const found = workflowProblems(manifest, new Map([
+      ["scripts/old.py", ""],
+      [".github/workflows/a.yml", "jobs:\n  old:\n    steps:\n" +
+        "      - run: python scripts/old.py\n  gate:\n    needs: [old, kept]\n    steps:\n      - name: Require old\n" +
+        "        env:\n          R: ${{ needs.old.result }}\n        run: test \"$R\" = success\n"],
+      [".github/workflows/b.yml", steps("      - name: Run", "        run: |",
+                                        "          python scripts/old.py --flag",
+                                        "          echo kept")],
+      // Whole lines of a run, or the step whole, are the script's to hold: none is a problem.
+      [".github/workflows/c.yml", steps("      - name: Run", "        run: |",
+                                        "          python scripts/old.py", "          echo kept",
+                                        "      - name: Old", "        run: python scripts/old.py")],
+      [".github/workflows/d.yml", steps("      - name: Check", "        run: |",
+                                        "          python - <<'PY'", "          ROWS = [",
+                                        "              {\"name\": \"OLD\"},",
+                                        "              {\"name\": \"KEPT\"},", "          ]",
+                                        "          PY")],
+      [".github/workflows/e.yml", "on: [a, b]\n"],
+      [".github/workflows/r.yml", steps("      - name: Converge", "        run: echo")],
+    ])).map((each) => each.replace(/\(SyntaxError: .*\)$/, "(SyntaxError)"));
+    const said = (path: string, ...what: string[]) =>
+      `.github/workflows/${path} less its edit says ${what.join(", ")}`;
+    const each = [
+      said("a.yml", "job gate reads needs.old, which it does not need",
+           "job gate's step 1 loses its name"),
+      said("b.yml", "job x's step 1 loses scripts/old.py from a line of its run"),
+      said("d.yml", "job x's step 1 runs Python that does not compile (SyntaxError)"),
+      said("e.yml", "no YAML (Unexpected , in flow sequence at line 1, column 6:)"),
+    ];
+    expect(found).toEqual([
+      ...each.map((one) => `cutover: ${one}`),
+      `cutover: ${said("r.yml", "job x's step 1 loses its name")}`,
+      ...each.map((one) => `hold: ${one}`),
+    ]);
+  });
+
+  it("leaves the scope guard's release-critical list matching only what it lists", () => {
+    const path = ".github/workflows/pr-scope-guard.yml";
+    const { left } = leaves(MANIFEST, new Map([[path, REPO_TREE.text(path)!]]));
+    const pattern = new RegExp(/SENSITIVE_RE='([^']+)'/.exec(left.get(path)!)![1]!);
+    expect(["README.md", "platform/owner/src/x.ts", "deploy/x.sh", "Dockerfile"]
+      .filter((each) => pattern.test(each))).toEqual([]);
+    expect([".github/workflows/tests.yml", "scripts/review_checks.py", "platform/deploy/deploy.ts"]
+      .filter((each) => !pattern.test(each))).toEqual([]);
   });
 
   it("finds Python a phase leaves that reads a name nothing binds, and TOML that does not parse",
