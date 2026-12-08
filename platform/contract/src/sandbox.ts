@@ -14,6 +14,8 @@
  */
 
 import type { AgentHooks, McpServer } from "./agent-definition.ts";
+import { RUN_FALLBACKS } from "./limits.ts";
+import { MODEL_ID } from "./model-record.ts";
 import type { EgressMode } from "./policy-document.ts";
 
 /**
@@ -79,6 +81,16 @@ export interface RunConfig {
   readonly inherit: readonly string[];
 }
 
+/**
+ * Whether `value` is a start's fallbacks (`SandboxStart.fallbacks`): at most `RUN_FALLBACKS`
+ * model ids. The one rule both places a run starts hold a start to: the sandbox Worker's
+ * (`sandbox/src/control.ts`) and a device's (`desktop/runner/start.ts` `launchStart`).
+ */
+export function fallbackModels(value: unknown): value is readonly string[] {
+  return Array.isArray(value) && value.length <= RUN_FALLBACKS
+    && value.every((model) => typeof model === "string" && MODEL_ID.test(model));
+}
+
 export interface SandboxStart {
   readonly run: string;
   readonly agent: string;
@@ -91,9 +103,9 @@ export interface SandboxStart {
   /**
    * The models the run's vendor may serve a call on instead, in order, when `model` is refused
    * (`choose`, `model-fallbacks.md`): at most `RUN_FALLBACKS`, none for a model its agent
-   * names. Absent from an owner from before them, whose start hands none.
+   * names (`fallbackModels`).
    */
-  readonly fallbacks?: readonly string[];
+  readonly fallbacks: readonly string[];
   /** The engine's session id to resume (`resume_argv`), or null for a new conversation. */
   readonly session_id: string | null;
   /** The input, on the engine's stdin or its prompt argument (the record says which). */

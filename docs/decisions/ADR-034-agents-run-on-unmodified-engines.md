@@ -101,7 +101,12 @@ Evidence read for this ADR:
 
 7. **The owner's limits hold where the traffic can be seen.**
    - **API-key runs:** every model request passes the egress door, which reserves and settles it against the owner's own model-policy limits, per run and per source.
-   - **Subscription runs:** the vendor's own limits apply. A vendor's rate-limit or billing error stops the agent's scheduled runs and notifies the owner.
+   - **Subscription runs:** the vendor's own limits apply.
+   - **On either:** a vendor's rate-limit or billing error stops the agent's scheduled runs
+     and notifies the owner (`untangle-2026-11/vendor-limit-stop.md`). On a key whose vendor
+     takes a fallback list, a run `auto` chose the model for is handed the connection's next
+     models first, so the error means the vendor refused every one
+     (`untangle-2026-11/model-fallbacks.md`).
    - **Beyond the tier's simultaneous runs (decision 8),** the limits that hold are the owner's own (their policy's spending limits, off by default) and the vendor's.
 
 8. **Every tier gets the same product and the same security; tiers differ only by simultaneous runs and storage** (the founder's rule, stated on the site's plans page, `WebSite/site-react/app/fine-print/page.tsx`).

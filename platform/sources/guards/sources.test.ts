@@ -28,7 +28,9 @@ import { builtinProviders } from "@earendil-works/pi-ai/providers/all";
 import { describe, expect, it } from "vitest";
 
 import { PLATFORM } from "../../ci/paths";
-import { bundledRecords, bundledSources, catalogOf } from "../src/catalog";
+import {
+  bundledRecords, bundledSources, catalogOf, providerFallbacks,
+} from "../src/catalog";
 import { sealedSource, sealedValues, sourceRecord } from "../src/check";
 import { RUN_BASICS, runEnv } from "../src/run-env";
 import { type Install, type SourceRecord, SourceRecordError } from "../src/schema";
@@ -198,6 +200,32 @@ describe("the source records", () => {
       expect(() => at(bad), JSON.stringify(bad)).toThrow(SourceRecordError);
     }
     expect(() => sourceRecord({ ...claude, listing })).toThrow(SourceRecordError);
+  });
+
+  it("say where a vendor reads a request's fallback models only as a gateway source's body " +
+     "field every API it speaks lists fallbacks in, cited, one place a provider", () => {
+    const fallbacks = openrouter["fallbacks"] as Record<string, unknown>;
+    expect(sourceRecord(openrouter).fallbacks).toEqual({
+      path: ["models"], cite: "https://openrouter.ai/docs/guides/routing/model-fallbacks" });
+    // The Messages API lists its own `fallbacks` field; the completions API does not.
+    expect(sourceRecord({ ...anthropic, fallbacks: { ...fallbacks, path: ["fallbacks"] } })
+      .fallbacks?.path).toEqual(["fallbacks"]);
+    for (const bad of [{ path: ["fallbacks"] }, { path: ["route"] }, { path: [] },
+                       { path: ["models", "list"] }, { path: "models" },
+                       { cite: "http://openrouter.ai/docs" }, { most: 3 }]) {
+      expect(() => sourceRecord({ ...openrouter, fallbacks: { ...fallbacks, ...bad } }),
+             JSON.stringify(bad)).toThrow(SourceRecordError);
+    }
+    expect(() => sourceRecord({ ...claude, fallbacks })).toThrow(SourceRecordError);
+    // A run finds the place by its key's provider alone, so a provider's records name one.
+    const twin = { ...openrouter, id: "openrouter_twin", display_name: "Twin" };
+    expect(providerFallbacks(catalogOf([...bundledRecords(), twin]), "openrouter"))
+      .toEqual(sourceRecord(openrouter).fallbacks);
+    const { fallbacks: _none, ...placeless } = twin as Record<string, unknown>;
+    expect(() => catalogOf([...bundledRecords(), placeless]))
+      .toThrow("its fallbacks are not its provider's other records'");
+    expect(providerFallbacks(bundledSources(), "groq")).toBeNull();
+    expect(providerFallbacks(bundledSources(), "custom")).toBeNull();
   });
 
   it("take an issuer, bare or with a path, and its RFC 9207 flag", () => {
@@ -708,6 +736,21 @@ describe("the engine records", () => {
 });
 
 describe("an engine record that does not fit", () => {
+  it("takes {fallbacks} only as a whole string value of a .json file the record writes", () => {
+    const JSON_ONLY = /uses \{fallbacks\}, which only a \.json/;
+    const models = "{home}/.pi/agent/x.json";
+    const writing = (path: string, text: string) => cli((s) => {
+      s["files"] = { ...s["files"] as Json, [path]: text }; }, pi);
+    expect(sourceRecord(writing(models, '{"a": {"b": "{fallbacks}"}}')).cli?.files?.[models])
+      .toBe('{"a": {"b": "{fallbacks}"}}');
+    for (const [path, text] of [[models, '{"a": "x{fallbacks}"}'], [models, '{"{fallbacks}": 1}'],
+                                ["{home}/.pi/agent/x.toml", 'a = "{fallbacks}"']]) {
+      expect(refused(writing(path!, text!)), text).toMatch(JSON_ONLY);
+    }
+    expect(refused(cli((s) => { s["env"] = { PI_X: "{fallbacks}" }; }, pi))).toMatch(JSON_ONLY);
+  });
+
+
   it.each([
     ["an unknown key", cli((s) => { s["stray"] = 1; })],
     ["an unknown engine key", cli((s) => { at(s, "engine")["timeout_s"] = 60; })],

@@ -51,10 +51,10 @@ part is the expand step, and part 2 lands once its Worker serves the stage.
     the named model's and each such model's context window (`#reserve`, `egressPrice`). So
     each model a fallback is priced by (a router's routes, else itself) must take no longer an
     input than the shortest window of those the chosen is priced by (a longer one would be
-    served a body the chosen refuses for its length, past what was reserved; one not known is
-    never admitted), and, at its dearest rate of any tier, cost at most one the chosen is
-    priced by at its cheapest. A router that may route to a dearer model is never one; a model
-    whose price is not known is never one. (The review of #5956, thread 4836894564, added the
+    served a body the chosen refuses for its length, past what was reserved), and, at its
+    dearest rate of any tier, cost at most one the chosen is priced by at its cheapest. A
+    router that may route to a dearer model is never one; a model whose price is not known is
+    never one. (The review of #5956, thread 4836894564, added the
     window.)
   - It is handed whatever the source's vendor takes: the owner reads no record field for it.
     Part 2's records say where each engine and vendor carries it, and a run on an engine or
@@ -120,7 +120,7 @@ together:
 
 ## Owed
 
-- [ ] untangle/model-fallbacks-2: the runner speaks protocol 8 (`runner-speaks.json`, the Worker
+- [x] untangle/model-fallbacks-2: the runner speaks protocol 8 (`runner-speaks.json`, the Worker
   `[7, 8]`); `SandboxStart.fallbacks` and `StartDoc.fallbacks` required; a source record names
   where its API takes a fallback list (`fallbacks: {path, cite}`, OpenRouter's `["models"]`,
   checked to be among its API rules' `fallbacks`); pi's record writes the list into its
@@ -129,6 +129,19 @@ together:
   `[]`; the research's runner and sources failing-first tests; the drift of ADR-040 decision 2
   and `place-rule.md:203` (the key-side "next model on the same key"), `vendor-limit-stop.md:28`
   and ADR-034 decision 7. It lands once this part's sandbox Worker serves the stage.
+  Done in `model-fallbacks-2.md` (`untangle/model-fallbacks-2`).
+  - No cap per API: the cap of 3 OpenRouter documents is its Messages API's own `fallbacks`
+    parameter, a list of `{model}` objects that cannot be combined with `models` ("`fallbacks`
+    accepts at most 3 entries; longer lists return a 400 error",
+    openrouter.ai/docs/guides/routing/model-fallbacks, "Limitations"; `MessagesFallbackParam`
+    in openrouter.ai/openapi.json, read 2026-12-08). Its `models`, the list of ids the record
+    names, documents none (`ChatModelNames`, and `MessagesRequest.models`, carry no
+    `maxItems`), so the list's one bound is `RUN_FALLBACKS`.
+  - A Messages-API run sends no list: pi 1.6.0 merges `samplingParams` into "every request
+    body. Applies only to OpenAI-compatible APIs" (pi `docs/models-configuration.md`), and
+    pi-ai 1.6.0's OpenRouter catalog has 20 `anthropic-messages` models (Claude's), against
+    397 `openai-completions` ones, every `:free` model among them. So a paid Claude model on
+    OpenRouter gets none; the free models, the case that failed live, all get theirs.
 - [ ] untangle/fallback-reserve (pre-existing, the review of #5956): the gateway forwards a
   body's own fallback list (`models`, or the Messages API's `fallbacks`) unchecked, and the
   egress door reserves only the named model, so a sandbox can name dear fallbacks past the
