@@ -954,14 +954,14 @@ function heldTill(record: FullRun): number {
 
 /**
  * A full run that waits for its vendor's stated reset (`canary-vendor-wait.md`): never a pass,
- * its answer path unproven, and the reset named from `now` as its hold ends (`heldTill`), the
- * vendor's own in the run's line.
+ * its answer path unproven, and its hold's end (`heldTill`) named from `now`, the vendor's own
+ * reset in the run's line.
  */
 function waited(record: FullRun, now: Date, of: string): Ending {
   return { waits: `the full run${of} waits, the answer path unproven: its vendor refused the ` +
-    `canary owner's key until reset=${since(heldTill(record) / 1000, now.getTime() / 1000)}; ` +
-    `the first canary after then runs it again (a deploy's, or the clock's once it dispatches): ${
-      lineOf(record)}` };
+    `canary owner's key; the first canary after ${since(heldTill(record) / 1000,
+      now.getTime() / 1000)} (its vendor's reset, held to its record's day) runs it again (a ` +
+    `deploy's, or the clock's once it dispatches): ${lineOf(record)}` };
 }
 
 /** Said of a full run `--full` ran where its held record could not be read. */

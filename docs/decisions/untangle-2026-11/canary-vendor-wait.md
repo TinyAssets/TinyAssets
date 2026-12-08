@@ -19,10 +19,11 @@ reset for its own limits alone (`vendor-limit-reset.md`), so a stated reset is w
 
 - **A full run that ended `vendor_limit` with a reset its vendor stated waits** (exit 0): the
   check's state is `waiting`, never `passed`, and its line reads `the full run waits, the
-  answer path unproven: its vendor refused the canary owner's key until reset=+Ns; the first
-  canary after then runs it again (a deploy's, or the clock's once it dispatches): <the run's
-  line>`. The reset is named from the clock the line is written at, through `since`, and no
-  later than its record's day's end, when the next full run is due (`land/carried-nits-1208`);
+  answer path unproven: its vendor refused the canary owner's key; the first canary after +Ns
+  (its vendor's reset, held to its record's day) runs it again (a deploy's, or the clock's once
+  it dispatches): <the run's line>`. The time is the hold's end, named from the clock the line
+  is written at, through `since`: the vendor's reset, or its record's day's end when that comes
+  first, when the next full run is due (`land/carried-nits-1208`);
   the run's line, which keeps the vendor's reset, is the failed line's, codes, counts and times
   alone (`canary-codes-only.md`).
 - **The reset** is the run's own, as its owner's probe reads it (`ProbedRun.reset`: the latest
