@@ -1446,8 +1446,8 @@ describe("the models it reaches now", () => {
       await until(async () => (await state())!["state"] !== "waiting", "the waiting run placed");
       const { scope, version } = await stored(r);
       expect(version).toBe(2);
-      expect(scope.apis).toContainEqual(expect.objectContaining({
-        api: "anthropic-messages", base_url: "https://openrouter.ai/api" }));
+      expect(scope).toMatchObject({ apis: expect.arrayContaining([expect.objectContaining({
+        api: "anthropic-messages", base_url: "https://openrouter.ai/api" })]) });
       expect((await secrets(r, connection)).map((row) => row["version"])).toEqual([2]);
       // The models it kept, each now naming its API with its last score; none other added.
       expect((await r.sql("SELECT model, score, record FROM connection_records ORDER BY model"))
