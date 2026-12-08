@@ -895,6 +895,38 @@ describe("settlement", () => {
     expect(await spends(box.owner)).toMatchObject([{ state: "unknown", cost: null }]);
   });
 
+  it("hands the owner a refused call's stated reset only when its client read the refusal " +
+     "to its end; one that left settles unknown, with none", async () => {
+    const reset = 1796774400;
+    const refusal = "{\"error\":{\"code\":429}}";
+    const refusing = (box: Sandbox, ends: boolean) => reservingGateway(box, () => ({
+      response: new Response(new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(refusal));
+          if (ends) {
+            controller.close();
+          }
+        },
+      }), { status: 429 }),
+      outcome: new Response(`${JSON.stringify({ state: "failed", reset })}\n`).body! }));
+    const settleOf = async (owner: string) => {
+      await settledOf(owner);
+      return ((await env.OWNER_GATE.seen(owner)).find((call) => call.method === "egressSettle")!
+        .args as [Binding, Record<string, unknown>])[1];
+    };
+    const whole = await sandbox();
+    const answer = await send(egressRequest(whole), refusing(whole, true));
+    expect([answer.status, await answer.text()]).toEqual([429, refusal]);
+    expect(await settleOf(whole.owner)).toMatchObject({
+      outcome: "complete", status: 429, spend: { state: "failed", reset } });
+    const left = await sandbox();
+    const cut = (await send(egressRequest(left), refusing(left, false))).body!.getReader();
+    await cut.read();
+    await cut.cancel();
+    expect(await settleOf(left.owner)).toMatchObject({
+      outcome: "aborted", status: 429, spend: { state: "unknown" } });
+  });
+
   it("is registered with waitUntil at open, so a client that leaves before the answer " +
      "still settles", async () => {
     const box = await sandbox();

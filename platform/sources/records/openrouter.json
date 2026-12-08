@@ -133,8 +133,14 @@
   },
   "limit_reset": {
     "header": "x-ratelimit-reset",
+    "path": [
+      "error",
+      "metadata",
+      "headers",
+      "X-RateLimit-Reset"
+    ],
     "unit": "ms",
-    "cite": "https://openrouter.ai/docs/api_reference/limits"
+    "cite": "https://openrouter.ai/blog/tutorials/llm-api-rate-limits/"
   },
   "oauth": {
     "protocol": "pkce_key_exchange",

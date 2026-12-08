@@ -228,23 +228,32 @@ describe("the source records", () => {
     expect(providerVendor(bundledSources(), "custom").fallbacks).toBeUndefined();
   });
 
-  it("say when a vendor's limit resets only as a gateway source's header, a unit the gateway " +
-     "reads and a cite", () => {
+  it("say when a vendor's limit resets only as a gateway source's header or answer path, or " +
+     "both, a unit the gateway reads and a cite", () => {
     const reset = openrouter["limit_reset"] as Record<string, unknown>;
     expect(sourceRecord(openrouter).limit_reset).toEqual({
-      header: "x-ratelimit-reset", unit: "ms",
-      cite: "https://openrouter.ai/docs/api_reference/limits" });
+      header: "x-ratelimit-reset", path: ["error", "metadata", "headers", "X-RateLimit-Reset"],
+      unit: "ms", cite: "https://openrouter.ai/blog/tutorials/llm-api-rate-limits/" });
     expect(sourceRecord({ ...openrouter, limit_reset: { ...reset, unit: "s" } }).limit_reset
       ?.unit).toBe("s");
     for (const bad of [{ header: "X-RateLimit-Reset" }, { header: "x reset" }, { header: "" },
                        { unit: "seconds" }, { unit: "us" }, { unit: 1000 },
-                       { cite: "http://openrouter.ai/docs" }, { most: 3 }]) {
+                       { cite: "http://openrouter.ai/docs" }, { most: 3 },
+                       { path: [] }, { path: "error" }, { path: ["error", 1] },
+                       { path: ["error", "a b"] }, { path: Array<string>(9).fill("error") }]) {
       expect(() => sourceRecord({ ...openrouter, limit_reset: { ...reset, ...bad } }),
              JSON.stringify(bad)).toThrow(SourceRecordError);
     }
-    for (const missing of ["header", "unit", "cite"]) {
+    // Either carrier alone is read; with neither, the record states nothing and is refused.
+    for (const missing of ["header", "path"]) {
       const { [missing]: _gone, ...rest } = reset;
-      expect(() => sourceRecord({ ...openrouter, limit_reset: rest }), missing)
+      expect(sourceRecord({ ...openrouter, limit_reset: rest }).limit_reset, missing)
+        .toEqual(rest);
+    }
+    for (const missing of [["header", "path"], ["unit"], ["cite"]]) {
+      const rest = Object.fromEntries(Object.entries(reset)
+        .filter(([key]) => !missing.includes(key)));
+      expect(() => sourceRecord({ ...openrouter, limit_reset: rest }), missing.join())
         .toThrow(SourceRecordError);
     }
     expect(() => sourceRecord({ ...claude, limit_reset: reset })).toThrow(SourceRecordError);
