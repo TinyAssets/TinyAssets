@@ -45,9 +45,9 @@ stage, vendor or workflow call.
   doors' is. `env.ts` is generated, and the memory leg (`owner/memory/leg.mjs`) binds a version
   by hand, as the gateway's leg binds the doors'.
 - **The probe says whether the last read is this code's**: `ProbedConnection.tried_now`, null
-  before any read, and the canary's line prints `tried_now=true|false` (a boolean, never the
-  id: the line is public). A stale `failure` from the code before is visible, where #5953's
-  deploy had to be read from a missing prefix.
+  before any read, and the canary's line prints `tried_now=true|false` (`flag`: a boolean,
+  never the id, which as a slug would pass `code`: the line is public). A stale `failure`
+  from the code before is visible, where #5953's deploy had to be read from a missing prefix.
 - **No migration and no `forward` entry.** Rows from before hold a digest, never a version id,
   so the first start of this code reads every failing or moved connection once, the canary's
   among them. A rollback to the code before compares its digest to an id and reads moved
@@ -84,12 +84,15 @@ stage, vendor or workflow call.
   hour out, stage's state at #5953's deploy, then a start. Before it the probe reads
   `tried_now: false`. A connection sealed under the older record, its key refused
   (`models_upstream_unauthorized`), and one under today's record whose listing lists nothing
-  (`listing_upstream_malformed`) are read at once under this version (`tried_now: true`); one
-  whose read was kept keeps its due. On main the first two wait for their retry, and the test
-  times out waiting for their reads. After those reads and a second start, every due is
+  (`listing_upstream_malformed`) are read at once under this version (`tried_now: true`), and
+  so is one sealed under the older record whose last read kept its models (`failure` null),
+  which the moved record alone makes due (the review of #5960); one whose read was kept and
+  whose record did not move keeps its due. On main the first two wait for their retry, and the
+  test times out waiting for their reads. After those reads and a second start, every due is
   unchanged.
 - `deploy/guards/canary.test.ts` "names why a full run was never placed ...": the line carries
-  `tried_now=false`, and `?` for a value that is no boolean.
+  `tried_now=false`, and `?` for a value that is no boolean, a letter-first version id among
+  them (`flag`, the review of #5960: `code` would print such a slug).
 
 ## Corrected here
 
