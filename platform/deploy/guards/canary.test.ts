@@ -89,6 +89,8 @@ interface Platform {
    */
   converses: Waiting[];
   refusingMove: boolean;
+  /** What the doors answer `canary.state` with for the canary owner; null, they refuse it. */
+  state: Json | null;
   /**
    * The full run's receipt beyond its state (`run_status`), or none (a 404), or the error its
    * read throws, as an unreachable door's does.
@@ -145,7 +147,7 @@ function platform(change: Partial<Platform> = {}): Platform {
   return { side: "doors", reachable: true, hookUrl: E2B_HOOK_URL,
            oldBody: '{"error":"authentication_required"}',
            served: new Set(HANDLES.new.handles), record: null, runState: "succeeded",
-           converses: [], refusingMove: false, receipt: RECEIPT,
+           converses: [], refusingMove: false, state: null, receipt: RECEIPT,
            lastDispatch: "2026-11-14T08:50:00Z", nights: [LAST_NIGHT], nightsStatus: 200,
            control: ADMITTING, answering: true, refusing: false, asked: [], minted: new Map(), waits: [],
            ...change };
@@ -192,8 +194,10 @@ async function account(p: Platform, method: string, path: string, init?: Request
     // A text that is no record names no canary owner, as none does.
     const canary = p.control?.startsWith("{") === true
       ? (JSON.parse(p.control) as { canary?: string[] }).canary ?? [] : [];
-    if (!["canary.key", "canary.move"].includes(message.op) || !canary.includes(message.owner)
-        || (message.op === "canary.key" ? p.refusing : p.refusingMove)) {
+    if (!["canary.key", "canary.move", "canary.state"].includes(message.op)
+        || !canary.includes(message.owner)
+        || (message.op === "canary.key" ? p.refusing
+          : message.op === "canary.move" ? p.refusingMove : p.state === null)) {
       return json(answerOf(message, 1, { refused: { code: "refused", message:
         "the platform acts on an owner's keys or runs only for an owner the control record " +
         "names a canary owner" } }));
@@ -201,6 +205,9 @@ async function account(p: Platform, method: string, path: string, init?: Request
     if (message.op === "canary.move") {
       return json(answerOf(message, 1, { result: {
         run_id: message.args["run_id"], state: "running", place: "sandbox" } }));
+    }
+    if (message.op === "canary.state") {
+      return json(answerOf(message, 1, { result: p.state }));
     }
     p.minted.set(String(message.args["key_id"]), String(message.args["hash"]));
     return json(answerOf(message, 1, { result: {
@@ -530,7 +537,28 @@ describe("the platform canary", () => {
     expect(p.waits).toHaveLength(FULL_RUN_WAITS + 1);
     expect(p.record).toMatchObject({ passed: false, line: "run r1 ended waiting (key_offered); " +
       `its move onto the canary owner's key: running in sandbox; ${CREATED_LINE}, not ` +
-      "started, not settled" });
+      "started, not settled; its owner's state unread" });
+  });
+
+  it("names why a full run was never placed: its owner's notices' types and each connection's " +
+     "state, as codes and counts alone, whatever else the doors answer", async () => {
+    const at = CREATED + 600;
+    const p = platform({ runState: "waiting", receipt: { ...OFFERED, code: "place_waiting" },
+                         state: { at, notices: ["connection_models_failing", "place_waiting"],
+                                  connections: [
+      { scope_matches: false, runnable: 0, pays: null, due: at + 1800,
+        failed_since: at - 86_400, failure: "upstream_error" },
+      { scope_matches: null, runnable: 1.5, pays: true, due: null, failed_since: null,
+        failure: "Its key sk-or-1 failed", display_name: "Alice's key" }] } });
+    expect(exitOf(await canary(world(p), AUTO))).toBe(13);
+    expect(p.asked.filter(({ op }) => op === "canary.state")
+      .map(({ owner, args }) => [owner, args])).toEqual([[OWNER, {}]]);
+    expect(p.record).toMatchObject({ passed: false, line: "run r1 ended waiting " +
+      `(place_waiting); ${CREATED_LINE}, not started, not settled; its owner's state: ` +
+      "notices=connection_models_failing,place_waiting; connection 1: scope_matches=false " +
+      "runnable=0 pays=null due=+1800s failed_since=-86400s failure=upstream_error; " +
+      "connection 2: scope_matches=null runnable=? pays=true due=none failed_since=none " +
+      "failure=?" });
   });
 
   it("asks a run moved on its last wait again, on a wait not counted, so its line is what it " +
@@ -554,7 +582,7 @@ describe("the platform canary", () => {
     expect(p.record).toMatchObject({ passed: false, line: "run r1 ended waiting (key_offered); " +
       "its move onto the canary owner's key: the doors refused canary.move (refused): the " +
       "platform acts on an owner's keys or runs only for an owner the control record names a " +
-      `canary owner; ${CREATED_LINE}, not started, not settled` });
+      `canary owner; ${CREATED_LINE}, not started, not settled; its owner's state unread` });
   });
 
   it("names handle drift", async () => {

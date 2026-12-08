@@ -1631,6 +1631,32 @@ describe("auto and the owner's sign-ins", () => {
       .toMatchObject({ credential: "api_key", model: PAID });
   });
 
+  it("places an auto run held on a key that pays for nothing at the credit read that says it " +
+     "pays, with no other door's call", async () => {
+    // Its one model priced: auto finds none it may run, and the run is held for a place.
+    const [base] = await catalog(OPENAI);
+    const PAID = { ...base!, id: "~anthropic/claude-fable-latest" };
+    const r = await gated();
+    await r.gateway.arm("credit", { answer: { pays: false } });
+    await r.gateway.arm("models", { answer: { models: [PAID] } });
+    await r.gateway.arm("listing", { answer: { models: [{ id: PAID.id, score: null }] } });
+    await r.connect("sk-good", OPENAI, "OpenRouter", [PAID], "openrouter");
+    await drainDue(r.stub);
+    await meteredFallback(r.stub, r.bind());
+    await defineAgent(r.stub, r.bind(), "helper", AUTO_AGENT);
+    const { run_id: run } = await ownerWaits(r.stub, r.bind(), "helper");
+    const state = async () => (await r.sql("SELECT state, held FROM runs WHERE id = ?", run))[0];
+    expect(await state()).toEqual({ state: "waiting", held: "place" });
+    // Credit bought: the credit lane's pass rings it and wakes the runs lane, whose own
+    // alarm runs its pass, which places it.
+    await r.gateway.arm("credit", { answer: { pays: true } });
+    await r.sql("UPDATE connection_credit SET due = 0");
+    await r.sql("UPDATE cf_agents_jobs SET time = 0");
+    await drainDue(r.stub);
+    expect((await state())!["state"]).not.toBe("waiting");
+    expect(await r.sql("SELECT pays FROM connection_credit")).toEqual([{ pays: 1 }]);
+  });
+
   it("never ranks for auto a built-in source's model whose record names no API, one kept from " +
      "before its source named each one's, which would start on the wrong base", async () => {
     // Stage run 47862672335: an OpenRouter connection kept pi-ai 1.4.0's records, naming no

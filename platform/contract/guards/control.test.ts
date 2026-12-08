@@ -5,7 +5,7 @@
  * its gates never the copy's, and how an outage serves that copy. Its parse and gates are held
  * in the doors' tests, against the doors.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import {
   CONTROL_KEY, CONTROL_TEXT_MAX, type ControlKeeper, type ControlRead, type ControlStore,
@@ -148,6 +148,11 @@ describe("a read of the control record", () => {
 
   it("serves a malformed record over the copy, keeps what it served, and an outage after it " +
      "keeps the close it held", async () => {
+    // A clock that moves at each reading, as it may between two in the same read: what is
+    // kept is stamped with the time it served (#5952: CI read 1 ms apart).
+    let now = 1_000;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now++);
+    onTestFinished(() => clock.mockRestore());
     const keeper = memory(COPY);
     // A kill flip beside a typo in the tiers: the kill applies, the tiers are the copy's.
     const typo = JSON.stringify({ ...GATES, outside: "off", tiers: { free: 5 } });

@@ -79,6 +79,8 @@
       "gate": "quiet" },
     { "door": "dataKeyRewrap", "caller": "reserved", "action": "admission", "handler": "files",
       "gate": "units" },
+    { "door": "probeState", "caller": "reserved", "action": "admission",
+      "handler": "connections", "gate": "units" },
     { "door": "gatewayReseal", "caller": "reserved", "action": "admission",
       "handler": "connections", "gate": "units" },
     { "door": "policyRead", "caller": "owner", "action": "read its policy", "handler": "policy",

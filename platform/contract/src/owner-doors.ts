@@ -250,6 +250,7 @@ export interface OwnerDoors extends Rpc.DurableObjectBranded {
   exportEnd(binding: Binding, ...request: DoorLoose<"exportEnd">): Promise<DoorAnswer<"exportEnd">>;
   dataKeyRewrap(binding: Binding): Promise<DoorAnswer<"dataKeyRewrap">>;
   gatewayReseal(binding: Binding): Promise<DoorAnswer<"gatewayReseal">>;
+  probeState(binding: Binding): Promise<DoorAnswer<"probeState">>;
   policyRead(binding: Binding): Promise<DoorAnswer<"policyRead">>;
   policyReceipts(binding: Binding): Promise<DoorAnswer<"policyReceipts">>;
   policyWrite(binding: Binding, request: DoorRequest<"policyWrite">):

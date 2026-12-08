@@ -185,8 +185,10 @@ export class Schedule extends LifecycleCapability {
   }
 
   /**
-   * A lane's job is due: one bounded pass, then its job set from the rows as they stand.
-   * While halted, no lane runs, and its job completes.
+   * A lane's job is due: one bounded pass, then its job set from the rows as they stand, and
+   * every other lane's (`sync`), since a pass may change another lane's rows as a door does (a
+   * models read that rings the runs held for a place). While halted, no lane runs, and its job
+   * completes.
    */
   async onJob({ job }: LifecycleJobContext): Promise<LifecycleJobOutcome> {
     const lane = this.#lanes.get(job.fn);
@@ -195,6 +197,7 @@ export class Schedule extends LifecycleCapability {
     }
     const answer = await lane.run(clock(), clock() + LANE_PASS_S);
     await this.#set(job.fn, heldUntil(answer));
+    await this.sync();
     return undefined;  // superseded by the set above
   }
 

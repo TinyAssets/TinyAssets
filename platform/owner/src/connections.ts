@@ -127,7 +127,7 @@ import type {
 } from "../../contract/src/gateway";
 import type {
   ConnectionCommitRequest, ConnectionPrepareRequest, ConnectionRequest, FlowFinishRequest,
-  ResealAnswer, Swept,
+  ProbedConnection, ProbeStateAnswer, ResealAnswer, Swept,
 } from "../../contract/src/owner";
 import { resealAnswer } from "../../contract/src/owner";
 import { isGatewayCode, orRefused, Refusal, refusalOf } from "../../contract/src/refusal";
@@ -143,6 +143,7 @@ import type { Egress } from "./egress";
 import type { Doorbell } from "./wakes";
 import { clock, clockMs, inTime } from "./clock";
 import type { Usable } from "./auto";
+import { placeHeldRung } from "./runs";
 
 interface ConnectionLimits {
   readonly maxConnections: number;
@@ -284,11 +285,24 @@ const READ_TABLES: readonly ReadTable[] = Object.freeze(["connection_credit",
                                                          "connection_model_reads"]);
 
 /**
+ * A lane read that ended with no answer, and how, as a code: the gateway's refusal's
+ * (`internal` for a throw that is none), `late` past `readMs`, or `no_verdict` for an answer of
+ * another shape.
+ */
+interface Failed {
+  readonly failed: string;
+}
+
+function failedRead<A>(outcome: A | Failed): outcome is Failed {
+  return typeof outcome === "object" && outcome !== null && "failed" in outcome;
+}
+
+/**
  * One read the `connections` lane makes of each active connection's source, where its record
  * names one: its table (its `due` the next read), the record's read, the gateway's call, the
- * answer checked (null for one of another shape), what an outcome keeps (in a unit, for the
- * connection at the version read still active), and how long a read waits when the credential
- * cannot be sent yet.
+ * answer checked (null for one of another shape), what an outcome of the record's read keeps
+ * (in a unit, for the connection at the version read still active), and how long a read waits
+ * when the credential cannot be sent yet.
  */
 interface LaneRead<R, A> {
   readonly name: string;
@@ -297,7 +311,7 @@ interface LaneRead<R, A> {
   of(record: SourceRecord | undefined): R | undefined;
   call(credential: Credential, read: R): Promise<unknown>;
   answer(value: unknown): A | null;
-  kept(id: string, outcome: A | "failed", now: number): void;
+  kept(id: string, read: R, outcome: A | Failed, now: number): void;
 }
 
 /** How a provider revoke ended: confirmed, impossible (no endpoint), or not confirmed. */
@@ -411,6 +425,14 @@ function view(row: Row, served: Served): ConnectionView {
 
 function paysOf(row: Row): boolean | null {
   return row.pays === null ? null : row.pays === 1;
+}
+
+/**
+ * Which of its record's sealed values a models read handed (`tried`): their digest, kept by the
+ * owner beside the read, never sealed, so a start can tell a record that moved since.
+ */
+function triedOf(values: Source): string {
+  return sha256Hex(JSON.stringify(values));
 }
 
 /** A connection's models as `connection_records` keeps them: each record, with its score. */
@@ -548,7 +570,7 @@ export class Connections {
       }),
     answer: (value) => value === null ? "none"
       : object(value) && typeof value["pays"] === "boolean" ? { pays: value["pays"] } : null,
-    kept: (id, outcome, now) => this.#credited(id, outcome, now),
+    kept: (id, _read, outcome, now) => this.#credited(id, outcome, now),
   };
   /**
    * The models its blob reaches by the gateway's catalog now (`models`), and of them the ones
@@ -597,7 +619,7 @@ export class Connections {
       return models === null || (listing !== null && listed === null) ? null
         : { sealed: models, listing: listed };
     },
-    kept: (id, outcome, now) => this.#modelsRead(id, outcome, now),
+    kept: (id, read, outcome, now) => this.#modelsRead(id, read.sealed, outcome, now),
   };
 
   constructor(storage: OwnerStorage, write: Write, gateway: GatewayService,
@@ -677,8 +699,15 @@ export class Connections {
     this.#changed();
   }
 
+  /**
+   * In a unit that changes a connection: what `usable` gives may differ, so it reads again, and
+   * every run held for a place is rung (`placeHeldRung`): its records kept, a blob brought
+   * forward, what its key pays for, a commit, a revoke. Rung here, not by the schema's
+   * triggers, one of which would fire for each `connection_records` row a read keeps.
+   */
   #changed(): void {
     this.#revision++;
+    placeHeldRung(this.#sql);
   }
 
   // -- the doors' bodies, each run inside the door's unit ---------------------------
@@ -880,6 +909,26 @@ export class Connections {
                      "WHERE status = 'revoked' AND revoke_due IS NULL " +
                      "ORDER BY revoked_at DESC LIMIT -1 OFFSET ?)",
                    CONNECTION_LIMITS.maxRevokedKept);
+  }
+
+  /**
+   * What the platform's probe reads of each active connection, oldest first (`probeState`):
+   * whether its stored scope is its record's sealed values, as a start reads it
+   * (`recordsMoved`), how many of its models a run may be given, what its key pays for, and
+   * its models read's due, since when it fails and how it last ended.
+   */
+  probe(): ProbedConnection[] {
+    return this.#sql.exec<Row & { due: number | null; failed_since: number | null;
+                                  failure: string | null }>(
+      "SELECT c.*, k.pays AS pays, m.due AS due, m.failed_since AS failed_since, m.failure AS " +
+        "failure FROM connections c LEFT JOIN connection_credit k ON k.connection = c.id LEFT " +
+        "JOIN connection_model_reads m ON m.connection = c.id WHERE c.status = 'active' " +
+        "ORDER BY c.created_at, c.id").toArray().map((row) => {
+      const moved = this.#moved(row);
+      return { scope_matches: moved === null ? null : !moved.moved,
+               runnable: this.#runnable(row).length, pays: paysOf(row), due: row.due,
+               failed_since: row.failed_since, failure: row.failure };
+    });
   }
 
   /** Every connection, newest first, without its blob. */
@@ -1321,25 +1370,26 @@ export class Connections {
       if (owed === null) {
         continue;
       }
-      let outcome: A | "failed" = "failed";
+      let outcome: A | Failed = { failed: "late" };
       try {
         const reading = read.call(owed.credential, owed.read);
         const answer = await inTime(reading, CONNECTION_LIMITS.readMs);
         if (answer === "late") {
           reading.catch(() => undefined);
         } else {
-          outcome = read.answer(answer) ?? "failed";
-          if (outcome === "failed") {
+          outcome = read.answer(answer) ?? { failed: "no_verdict" };
+          if (failedRead(outcome)) {
             console.error(`a connection's ${read.name} read answered no verdict`);
           }
         }
       } catch (error) {
-        console.error(`a connection's ${read.name} read failed ` +
-                      `(${refusalOf(error)?.code ?? "no code"}); it is read again later`);
+        outcome = { failed: refusalOf(error)?.code ?? "internal" };
+        console.error(`a connection's ${read.name} read failed (${outcome.failed}); it is ` +
+                      "read again later");
       }
       await this.#write(() => {
         if (this.current(id, owed.credential.version)) {
-          read.kept(id, outcome, clock());
+          read.kept(id, owed.read, outcome, clock());
         }
       });
     }
@@ -1395,8 +1445,8 @@ export class Connections {
    * due, so what a refused call said lapses once its recheck is due and credit bought is seen
    * at the next call; a failure, read again after `creditRecheckS`.
    */
-  #credited(id: string, outcome: KeyCredit | "none" | "failed", now: number): void {
-    if (outcome === "failed") {
+  #credited(id: string, outcome: KeyCredit | "none" | Failed, now: number): void {
+    if (failedRead(outcome)) {
       this.#sql.exec("UPDATE connection_credit SET due = ? WHERE connection = ?",
                      now + CONNECTION_LIMITS.creditRecheckS, id);
       return;
@@ -1425,23 +1475,32 @@ export class Connections {
    * scope and records, and its credit read due now; a record that reaches further keeps all
    * three as they were, read again after `modelsRetryS`, and the owner is told so in the same
    * way until a read is let through. Reads that have failed for `modelsFailingS` (since
-   * `failed_since`) are told the same way, and let go by a read that answers.
+   * `failed_since`) are told the same way, and let go by a read that answers. Each read keeps
+   * which of its record's sealed values it handed (`tried`, for `recordsMoved`) and how it ended
+   * (`failure`: a `Failed` read's code, `reach_changed`, `no_models`, `unmatched`, `limit` or
+   * `swap_lost`; null once kept), which the platform's probe reads (`probe`).
    */
-  #modelsRead(id: string, outcome: ModelsRead | ReachChanged | "failed", now: number): void {
+  #modelsRead(id: string, values: Source, outcome: ModelsRead | ReachChanged | Failed,
+              now: number): void {
     const row = this.#row(id)!;
     const of = stateOf(row);
-    if (outcome !== "failed") {
-      this.#notices.state("connection_reach_changed", of,
-                          "reach" in outcome ? reachChanged(of, row, outcome.reach) : null, now);
-    }
-    if (outcome !== "failed" && "reach" in outcome) {
-      this.#failing(id, of, false, now);
-      this.#sql.exec("UPDATE connection_model_reads SET due = ? WHERE connection = ?",
-                     now + CONNECTION_LIMITS.modelsRetryS, id);
+    const ended = (failure: string | null, againS: number) => {
+      this.#sql.exec("UPDATE connection_model_reads SET due = ?, failure = ?, tried = ? WHERE " +
+                       "connection = ?", now + againS, failure, triedOf(values), id);
+    };
+    if (failedRead(outcome)) {
+      this.#failing(id, of, true, now);
+      ended(outcome.failed, CONNECTION_LIMITS.modelsRetryS);
       return;
     }
-    const served = outcome === "failed" ? outcome : servedBy(outcome);
-    this.#failing(id, of, served === "failed", now);
+    this.#notices.state("connection_reach_changed", of,
+                        "reach" in outcome ? reachChanged(of, row, outcome.reach) : null, now);
+    if ("reach" in outcome) {
+      this.#failing(id, of, false, now);
+      ended("reach_changed", CONNECTION_LIMITS.modelsRetryS);
+      return;
+    }
+    const served = servedBy(outcome);
     if (served !== "failed") {
       this.#notices.state("connection_listing_unmatched", of, served !== "unmatched" ? null
         : `${of} its vendor lists it none of its models, so they are kept as they were and ` +
@@ -1459,12 +1518,16 @@ export class Connections {
           "read again hourly; disconnect a source you no longer use to make room", now);
     }
     // A blob brought forward is kept with its scope and these records, or none of them is:
-    // one that lost its compare-and-swap to a refresh is read again later.
-    const { egress, resealed } = outcome === "failed" ? {} : outcome.sealed;
-    if (typeof served === "string" || !fits || (resealed !== undefined && !this.#keepResealed(
-      id, row.version, resealed, now * 1000, (held) => held.status === "active"))) {
-      this.#sql.exec("UPDATE connection_model_reads SET due = ? WHERE connection = ?",
-                     now + CONNECTION_LIMITS.modelsRetryS, id);
+    // one that lost its compare-and-swap to a refresh is read again later, and counts as a
+    // failing read, so one that loses at every read is told (`modelsFailingS`).
+    const { egress, resealed } = outcome.sealed;
+    const lost = typeof served !== "string" && fits && resealed !== undefined
+      && !this.#keepResealed(id, row.version, resealed, now * 1000,
+                             (held) => held.status === "active");
+    this.#failing(id, of, served === "failed" || lost, now);
+    if (typeof served === "string" || !fits || lost) {
+      ended(served === "failed" ? "no_models" : typeof served === "string" ? served
+        : !fits ? "limit" : "swap_lost", CONNECTION_LIMITS.modelsRetryS);
       return;
     }
     if (egress !== undefined) {
@@ -1472,8 +1535,7 @@ export class Connections {
       this.#sql.exec("UPDATE connection_credit SET due = ? WHERE connection = ?", now, id);
     }
     this.#keep(id, served);
-    this.#sql.exec("UPDATE connection_model_reads SET due = ? WHERE connection = ?",
-                   now + CONNECTION_LIMITS.modelsRecheckS, id);
+    ended(null, CONNECTION_LIMITS.modelsRecheckS);
   }
 
   /**
@@ -1497,33 +1559,39 @@ export class Connections {
   /**
    * In a unit at the object's start, where a deploy may have moved the source records: each
    * active model connection whose stored scope is not its record's sealed values
-   * (`sealedValues`), and whose last read answered and kept them (read again only after
-   * `modelsRecheckS`), has its models read due now, so its blob is brought forward at the
-   * lane's next pass, not a day later. A connection whose read failed or reached further is
-   * read again within `modelsRetryS` already, so an object that starts again with the same
-   * records, as it does after each idle eviction, makes no read due.
+   * (`sealedValues`), and whose last read did not hand these values (`tried`), has its models
+   * read due now, so its blob is brought forward at the lane's next pass, not a day or an hour
+   * later: one whose reads fail included, which a moved record may be what fixes. An object
+   * that starts again with the same records, as it does after each idle eviction, finds each
+   * read tried them, and makes no read due: no key check is sent per wake.
    */
   recordsMoved(now: number): void {
-    const rows = this.#sql.exec<Row & { due: number | null }>(
-      "SELECT connections.*, reads.due AS due FROM connections LEFT JOIN " +
+    for (const row of this.#sql.exec<Row & { tried: string | null }>(
+      "SELECT connections.*, reads.tried AS tried FROM connections LEFT JOIN " +
         "connection_model_reads AS reads ON reads.connection = connections.id WHERE status = " +
-        "'active' AND egress IS NOT NULL").toArray();
-    for (const row of rows) {
-      if (row.due !== null && row.due <= now + CONNECTION_LIMITS.modelsRetryS) {
-        continue;
+        "'active' AND egress IS NOT NULL").toArray()) {
+      const moved = this.#moved(row);
+      if (moved !== null && moved.moved && row.tried !== triedOf(moved.values)) {
+        this.#sql.exec("INSERT INTO connection_model_reads (connection, due) VALUES (?, ?) " +
+                         "ON CONFLICT (connection) DO UPDATE SET due = excluded.due", row.id, now);
       }
-      const record = bundledSources().get(row.source);
-      const scope = egressScope(JSON.parse(row.egress!));
-      if (record?.upstream === undefined || "kind" in scope) {
-        continue;
-      }
-      const { upstream, endpoints } = sealedValues(record);
-      if (sameSealing(scope, { apis: upstream.apis, endpoints })) {
-        continue;
-      }
-      this.#sql.exec("INSERT INTO connection_model_reads (connection, due) VALUES (?, ?) " +
-                       "ON CONFLICT (connection) DO UPDATE SET due = excluded.due", row.id, now);
     }
+  }
+
+  /**
+   * Whether active model connection `row`'s stored scope is not its record's sealed values
+   * (`sameSealing`), and those values; null for a connection with no such record or scope (a
+   * declared or custom source's, a service's, or one not committed).
+   */
+  #moved(row: Row): { readonly moved: boolean; readonly values: Source } | null {
+    const record = bundledSources().get(row.source);
+    const scope = row.egress === null ? null : egressScope(JSON.parse(row.egress));
+    if (record?.upstream === undefined || scope === null || "kind" in scope) {
+      return null;
+    }
+    const values = sealedValues(record);
+    return { moved: !sameSealing(scope, { apis: values.upstream.apis,
+                                          endpoints: values.endpoints }), values };
   }
 
   /**
@@ -1641,6 +1709,7 @@ export class Connections {
  */
 export interface ConnectionsDoorNeeds extends Pick<DoorUnits, "door" | "synced"> {
   readonly connections: Connections;
+  readonly notices: Pick<Notices, "types">;
   readonly egress: Pick<Egress, "end">;
   readonly doorbell: Pick<Doorbell, "reseal">;
 }
@@ -1681,6 +1750,18 @@ export const connectionsDoors = Object.freeze({
   async gatewayReseal(o: ConnectionsDoorNeeds, door: Door<undefined>): Promise<ResealAnswer> {
     await o.door(() => door.check());
     return resealAnswer([...await o.connections.reseal(), ...await o.doorbell.reseal()]);
+  },
+  /**
+   * A canary owner's state, for the platform's probe (`canary.state`, `doors/src/operator.ts`,
+   * which asks it only for an owner the control record names a canary owner): its notices'
+   * types and its active connections' (`Connections.probe`), so a full run that never started
+   * names why. A read in one unit, so it changes nothing.
+   */
+  async probeState(o: ConnectionsDoorNeeds, door: Door<undefined>): Promise<ProbeStateAnswer> {
+    return o.door(() => {
+      door.check();
+      return { at: clock(), notices: o.notices.types(), connections: o.connections.probe() };
+    });
   },
   /** Every connection, newest first, never its blob. */
   connectionList(o: ConnectionsDoorNeeds, _call: Call<undefined>):

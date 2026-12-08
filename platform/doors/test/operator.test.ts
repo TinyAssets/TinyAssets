@@ -430,8 +430,8 @@ describe("a key rotation's owner.rewrap and owner.reseal, on a real owner object
     });
 });
 
-describe("the probes' ops, canary.key, canary.revoke and canary.move, on a real owner object",
-         () => {
+describe("the probes' ops, canary.key, canary.revoke, canary.move and canary.state, on a real " +
+         "owner object", () => {
   afterEach(async () => {
     await setControl(OPEN);
   });
@@ -540,6 +540,19 @@ describe("the probes' ops, canary.key, canary.revoke and canary.move, on a real 
     expect(refusedOf(await asked(owner, "canary.move", { run_id: run })))
       .toMatchObject({ code: "refused" });
     expect(await moves()).toEqual([]);
+  });
+
+  it("canary.state reads a canary owner's state from its object, answering it whole; refused " +
+     "for an owner the record no longer names, the object never asked", async () => {
+    const owner = await canaryOwner();
+    const reads = async () => (await env.OWNER_GATE.seen(owner))
+      .filter(({ method }) => method === "probeState").length;
+    expect(await asked(owner, "canary.state", {})).toMatchObject({ result: {
+      at: expect.any(Number), notices: expect.any(Array), connections: [] } });
+    expect(await reads()).toBe(1);
+    await setControl(OPEN);
+    expect(refusedOf(await asked(owner, "canary.state", {}))).toMatchObject({ code: "refused" });
+    expect(await reads()).toBe(0);
   });
 });
 

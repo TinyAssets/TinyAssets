@@ -52,7 +52,8 @@
  *   full run passes. `--full` runs it now: the kit passes it after every mode (`deploy.ts`
  *   `canary`), so a deploy proves its own code's full run, never a held day's red. A failed
  *   one's line is its receipt's (`run_status`): its state, code and error, the move's answer,
- *   and when it was created, started and settled.
+ *   and when it was created, started and settled; and, for one that never started, its owner's
+ *   state (`canary.state`), as codes and counts, which name why it was never placed.
  *
  * `--side` holds the side asked for (exit 8 if the other serves). `--clock` (the workflow's own
  * schedule, the watchdog) checks that the clock dispatched a run in the last 30 minutes.
@@ -106,7 +107,7 @@ import {
 import { AUTHORIZE, DOORS, E2B_HOOK_URL, IGNORED_OVERRIDE, UNVERSIONED } from "./facts.ts";
 import { watch } from "./offsite.ts";
 import {
-  controlOf, mintProbeKey, moveProbeRun, type Platform, platformOf,
+  controlOf, mintProbeKey, moveProbeRun, type Platform, platformOf, probeState,
 } from "./probe-keys.ts";
 
 type Json = Record<string, unknown>;
@@ -652,13 +653,43 @@ interface FullRun {
   readonly line: string;
 }
 
+/** A value of the owner's state as a public line prints it: a code, or `?`. */
+function code(value: unknown): string {
+  return typeof value === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(value) ? value
+    : value === null || typeof value === "boolean" ? String(value) : "?";
+}
+
+/** A time of the owner's state, in whole seconds from the owner's clock (`at`), or `none`. */
+function since(at: unknown, value: unknown): string {
+  return value === null ? "none" : typeof at === "number" && typeof value === "number"
+    ? `${value >= at ? "+" : ""}${Math.round(value - at)}s` : "?";
+}
+
+/**
+ * A canary owner's state (`canary.state`, `contract/src/owner.ts` `ProbeStateAnswer`) as its
+ * failed line's codes and counts: its notices' types, and each active connection's scope
+ * against its record, the models a run may be given, what its key pays for, its models read's
+ * due and failing since (from the owner's clock), and that read's last ending. Nothing else of
+ * the answer is printed, and a value that is no code or number is `?`: the line is public.
+ */
+function stateLine(state: Record<string, unknown>): string {
+  const notices = Array.isArray(state["notices"]) ? state["notices"].map(code) : [];
+  const connections = Array.isArray(state["connections"]) ? state["connections"] as Json[] : [];
+  return [`notices=${notices.join(",") || "none"}`, ...connections.map((one, at) =>
+    `connection ${at + 1}: scope_matches=${code(one["scope_matches"])} runnable=${
+      Number.isSafeInteger(one["runnable"]) ? String(one["runnable"]) : "?"} pays=${
+      code(one["pays"])} due=${since(state["at"], one["due"])} failed_since=${
+      since(state["at"], one["failed_since"])} failure=${code(one["failure"])}`)].join("; ");
+}
+
 /**
  * A failed full run's line: the run as its receipt holds it (`run_status`, with this run's
  * key), what its move onto the key answered, and when the run was created, started and
  * settled, each time after its creation. Its error is its engine's, or which rule found it
  * lost (`owner/src/runs.ts` `LOST_WHY`); never its result. A receipt that cannot be read
  * leaves the run as `converse` answered it, and says why by a status or a code alone, never
- * an answer's text: the line is still written, and the run still fails.
+ * an answer's text: the line is still written, and the run still fails. A run its receipt
+ * says never started ends with its owner's state (`stateLine`), or that it went unread.
  */
 async function failedLine(world: Keyed, answered: Json, move: string | null): Promise<string> {
   let read: { status: number; body: Json | null } | string;
@@ -682,13 +713,24 @@ async function failedLine(world: Keyed, answered: Json, move: string | null): Pr
   };
   const unread = typeof read === "string" ? read : read.status === 200
     ? "run_status answered no created_at" : `run_status answered ${read.status}`;
+  let state = "";
+  if (receipt !== null && typeof receipt["started_at"] !== "number") {
+    let answer: Record<string, unknown> | null = null;
+    try {
+      answer = await probeState(world.platform, world.owner);
+    } catch {
+      // A refusal or no answer: its words are not the line's, which is public.
+    }
+    state = answer === null ? "; its owner's state unread"
+      : `; its owner's state: ${stateLine(answer)}`;
+  }
   return `run ${String(run["run_id"])} ended ${String(run["state"])}${
     run["code"] === null || run["code"] === undefined ? "" : ` (${String(run["code"])})`}${
     typeof run["error"] === "string" ? `: ${run["error"]}` : ""}${
     move === null ? "" : `; its move onto the canary owner's key: ${move}`}; ${receipt !== null
     ? `created ${new Date(Number(created) * 1000).toISOString()}, ${after("started")}, ${
       after("settled")}`
-    : `its receipt unread (${unread})`}`;
+    : `its receipt unread (${unread})`}${state}`;
 }
 
 async function fullRun(world: Keyed, forced: boolean): Promise<string> {

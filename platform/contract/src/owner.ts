@@ -150,6 +150,35 @@ export interface OwnerStateAnswer {
 }
 
 /**
+ * A canary owner's state as the platform's probe reads it (`probeState`, the operator's
+ * `canary.state`), so a full run that never started names why. Codes, counts and times alone,
+ * never an id, a name, a model or a key: the canary prints it in a public log.
+ */
+export interface ProbeStateAnswer {
+  /** The owner's clock as it read them, in seconds. */
+  readonly at: number;
+  /** The types of the owner's notices, each once, sorted (`place_waiting`, `connection_*`). */
+  readonly notices: readonly string[];
+  /** Its active connections, oldest first. */
+  readonly connections: readonly ProbedConnection[];
+}
+
+/** One active connection as the probe reads it (`owner/src/connections.ts` `probe`). */
+export interface ProbedConnection {
+  /** Whether its stored scope is its source record's sealed values; null for no such record. */
+  readonly scope_matches: boolean | null;
+  /** How many of its models a run may be given. */
+  readonly runnable: number;
+  /** Whether its key pays for a priced model; null, not known. */
+  readonly pays: boolean | null;
+  /** When its models are read next, and since when its reads fail, in seconds; or null. */
+  readonly due: number | null;
+  readonly failed_since: number | null;
+  /** How its last models read ended, as a code: null once one is kept, or before any. */
+  readonly failure: string | null;
+}
+
+/**
  * A rotation's sweep of one owner under the files keyring (`dataKeyRewrap`, the operator's
  * `owner.rewrap`): whether its object's wrapped data key changed, the manifest roots found,
  * how many it could not bring under `kid` (a root a pass wrote meanwhile, or each generation

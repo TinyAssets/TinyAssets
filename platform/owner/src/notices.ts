@@ -178,6 +178,12 @@ export class Notices {
                                     said: string | null }>(
       "SELECT seq, at, type, detail, said FROM owner_notices ORDER BY seq DESC").toArray();
   }
+
+  /** The types of the notices kept, each once, sorted: what the platform's probe reads. */
+  types(): string[] {
+    return this.#storage.sql.exec<{ type: string }>(
+      "SELECT DISTINCT type FROM owner_notices ORDER BY type").toArray().map(({ type }) => type);
+  }
 }
 
 // -- THE DOORS: the `notices` rows' handlers (`owner/doors.json`) ---------------------------------

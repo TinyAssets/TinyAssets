@@ -239,14 +239,22 @@ export async function laneAt(stub: DurableObjectStub<OwnerDO>, lane: string):
 /**
  * Let the object's due Lifecycle jobs run. workerd fires the alarm Lifecycle armed for
  * them on its own, so this runs it now if it is still pending, then waits until no job of
- * any capability is due.
+ * any capability is due. A job a pass set for the owner's clock, which a test moved past the
+ * runtime's (`clockAt`), is due while the runtime's alarm for it is not: once none is
+ * running and each due one is past the runtime's real time, the alarm is run again. A job
+ * due by the real time too is left to its armed alarm, so one left unarmed still fails here.
  */
 export async function drainDue(stub: DurableObjectStub<OwnerDO>): Promise<void> {
   await runDurableObjectAlarm(stub);
   for (let tries = 0; tries < 200; tries++) {
-    const due = await sqlIn(stub, "SELECT id FROM cf_agents_jobs WHERE time <= ?", Date.now());
+    const due = await sqlIn(stub, "SELECT running, time FROM cf_agents_jobs WHERE time <= ?",
+                            Date.now());
     if (due.length === 0) {
       return;
+    }
+    if (due.every((job) => job["running"] === 0
+                           && Number(job["time"]) > vi.getRealSystemTime())) {
+      await runDurableObjectAlarm(stub);
     }
     await new Promise((resolve) => setTimeout(resolve, 10));
   }

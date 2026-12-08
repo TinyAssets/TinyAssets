@@ -21,11 +21,12 @@ import { MODEL_RECORD_MAX } from "../../contract/src/limits";
 import type { ModelRecord } from "../../contract/src/model-record";
 import type { EgressOpened, EgressRefusal } from "../../contract/src/owner";
 import type { Resealed } from "../../contract/src/gateway";
+import type { SandboxStart } from "../../contract/src/sandbox";
 import { type Binding, PLATFORM_CALLER } from "../../contract/src/binding";
 import { MUSE } from "./ledger-support";
 import { failure } from "./support";
 import { egressTokenOf, generationOf } from "../../contract/src/egress";
-import { defineAgent, hashed, keyPin, OPEN_RECORD, ownerRun, ownerWaits }
+import { defineAgent, hashed, keyPin, OPEN_RECORD, ownerRun, ownerWaits, startOf }
   from "./runs-support";
 import {
   ANTHROPIC, bundled, catalog, type Gated, gated, keySealed, OAUTH, OPENAI, opensRetired,
@@ -61,6 +62,11 @@ async function sandboxOf(r: Gated): Promise<Binding> {
   const [{ id: connection }] = await r.sql(
     "SELECT id FROM connections ORDER BY created_at, id LIMIT 1") as [{ id: string }];
   const { start } = await ownerRun(r.stub, r.bind(), { engine: "pi", pin: keyPin(connection), scopes: [] });
+  return egressBinding(r, start);
+}
+
+/** The egress door's binding for the run `start` started, as its sandbox's calls carry it. */
+function egressBinding(r: Gated, start: SandboxStart): Binding {
   RUN = start.run;
   const token = verifyToken(env.ROUTING_KEYRING, "egress",
                             egressTokenOf(start.network!.network)!)!.hash;
@@ -1333,8 +1339,8 @@ describe("the models it reaches now", () => {
   };
 
   it("brings a connection sealed under an older record forward to it at one read: its key's " +
-     "credit read, Claude on the Messages API and its call there, with no reconnect",
-     async () => {
+     "credit read, Claude on the Messages API and its call there, and the run that waited for " +
+     "it placed, with no reconnect and no other door's call", async () => {
     const r = await gated();
     // Committed under pi-ai 1.4.0, its records naming no API; its first models read fails,
     // so its credit is read on its blob as sealed, which reaches no such read.
@@ -1347,11 +1353,13 @@ describe("the models it reaches now", () => {
                                          "AND due IS NULL")).length === 1, "the credit read");
     // Its records, which name no API, are no model a run may be given: on the scope's one
     // API, a Claude alias would go to the chat base (`POST /api/v1/v1/messages`). A run of
-    // one waits for one, and nothing starts.
+    // one waits for one, held for a place, and nothing starts.
     await defineAgent(r.stub, r.bind(), "stale", { engine: "pi", pin: keyPin(connection),
                                                    scopes: [] });
     const waiting = await ownerWaits(r.stub, r.bind(), "stale");
-    await r.stub.agentCancel(r.bind(), { run_id: waiting.run_id });
+    const state = async () => (await r.sql("SELECT state, held FROM runs WHERE id = ?",
+                                           waiting.run_id))[0];
+    expect(await state()).toEqual({ state: "waiting", held: "place" });
     // One read with today's record, through the real gateway, its listing every model.
     const today = bundled(OPENROUTER);
     await r.gateway.arm("listing", { answer: { models: (await catalog(today))
@@ -1361,6 +1369,9 @@ describe("the models it reaches now", () => {
     await read(r);
     await until(async () => (await r.sql("SELECT 1 FROM connection_credit WHERE pays = 1"))
       .length === 1, "its credit read on the blob brought forward");
+    // The read that kept its records rang the run held for a place, and the runs lane placed
+    // it, with no door's call between.
+    await until(async () => (await state())!["state"] !== "waiting", "the waiting run placed");
     const { scope, version } = await stored(r);
     expect(version).toBe(2);
     expect(scope).toMatchObject({ endpoints: today.endpoints, apis: [
@@ -1375,7 +1386,8 @@ describe("the models it reaches now", () => {
     expect(new Set(kept.map((model) => model.api)))
       .toEqual(new Set(["openai-completions", "anthropic-messages"]));
     expect((await r.stub.connectionList(r.session())).connections[0]!.pays).toBe(true);
-    const binding = await sandboxOf(r);
+    // The run that waited makes its call there.
+    const binding = egressBinding(r, await startOf(r.stub, waiting.run_id));
     const messages = { run: RUN, connection, method: "POST", path: "/api/v1/messages?beta=true",
                        bytes_hint: 120 };
     expect(await r.stub.egressOpen(binding, messages)).toMatchObject({ ok: true, metered: true });
@@ -1403,24 +1415,48 @@ describe("the models it reaches now", () => {
       "to add what is new"]);
   });
 
-  it("is due at once at the object's start when its record's sealed values moved, and not " +
-     "otherwise", async () => {
+  it("is due at once at the object's start when its record's sealed values moved since its " +
+     "last read, its reads failing or not, and not at a start that finds the ones it tried",
+     async () => {
     const r = await gated();
-    // Each read once and kept, then not due again until tomorrow.
-    await r.gateway.arm("models", { refuse: { code: "internal", message: "internal" } });
-    const older = await r.connect("sk-good", OPENROUTER_FIRST, "OpenRouter", undefined, OPENROUTER);
+    // Every models read refused, as a key whose check fails is: the older one's two and the
+    // current one's, with one to spare.
+    await r.gateway.arm("models", { refuse: { code: "upstream_unauthorized",
+                                              message: "upstream_unauthorized" } }, 4);
+    // One sealed under OpenRouter's first record, its records naming no API, and one under
+    // its record now.
+    const older = await r.connect("sk-good", OPENROUTER_FIRST, "OpenRouter", (await catalog(
+      OPENROUTER_FIRST)).map(({ api: _api, ...record }) => record), OPENROUTER);
     const current = await r.connect("sk-good");
     await lanes(r);
-    await until(async () => (await r.sql("SELECT due FROM connection_model_reads WHERE due > ?",
-                                          Date.now() / 1000)).length === 2, "the models reads");
-    const tomorrow = Date.now() / 1000 + 86_400;
-    await r.sql("UPDATE connection_model_reads SET due = ?", tomorrow);
+    const due = async (connection: string) => (await r.sql(
+      "SELECT due FROM connection_model_reads WHERE connection = ?", connection))[0]?.["due"];
+    const read = (connection: string) => until(async () =>
+      Number(await due(connection)) > Date.now() / 1000, "its models read");
+    await read(older);
+    await read(current);
+    // Its last read failed half an hour ago, under an older code whose record it tried.
+    const later = Date.now() / 1000 + 1800;
+    await r.sql("UPDATE connection_model_reads SET due = ?, tried = 'an older record'", later);
     // A deploy: the object starts again, with this code's records.
     await evictDurableObject(r.stub);
-    const due = async (connection: string) => (await r.sql(
-      "SELECT due FROM connection_model_reads WHERE connection = ?", connection))[0]!["due"];
     expect(await due(older)).toBeLessThanOrEqual(Date.now() / 1000);
-    expect(await due(current)).toBe(tomorrow);
+    expect(await due(current)).toBe(later);
+    // The read that start made due, refused again, tried this code's records: an idle
+    // eviction makes no read due.
+    await lanes(r);
+    await read(older);
+    const before = await due(older);
+    await evictDurableObject(r.stub);
+    expect(await due(older)).toBe(before);
+    // The platform's probe names why: its scope not its record's, no model a run may be
+    // given (its records name no API), and how its last read ended.
+    const probed = await r.stub.probeState({ owner: r.name, caller: PLATFORM_CALLER,
+                                             origin: null });
+    expect(probed).toMatchObject({ connections: [
+      { scope_matches: false, runnable: 0, pays: null, due: before,
+        failed_since: expect.any(Number), failure: "upstream_unauthorized" },
+      { scope_matches: true }] });
   });
 
   it("makes no read due at an object's start that finds the records its last read did: a " +
@@ -1482,6 +1518,40 @@ describe("the models it reaches now", () => {
     expect(await failing()).toEqual([]);
     await pass(true);
     expect(await failing()).toEqual([]);
+  });
+
+  it("counts a bring-forward that loses its compare-and-swap as a failing read, so one that " +
+     "loses at every read is told after modelsFailingS", async () => {
+    const r = await gated();
+    const failing = async () => (await r.stub.noticeList(r.bind())).notices
+      .filter((notice) => notice.type === "connection_models_failing").length;
+    const listed = async () => r.gateway.arm("listing", { answer: { models: (await catalog(
+      bundled(OPENROUTER))).map(({ id }) => ({ id, score: null })) } });
+    // Sealed under OpenRouter's first record, so each read brings it forward; a refresh's
+    // lease held through every read, so each loses its compare-and-swap.
+    await r.gateway.arm("models", { refuse: { code: "internal", message: "internal" } });
+    const connection = await r.connect("sk-good", OPENROUTER_FIRST, "OpenRouter", undefined,
+                                       OPENROUTER);
+    await lanes(r);
+    await read(r);
+    await r.sql("UPDATE connections SET lease_until = ?", Date.now() + 86_400_000);
+    const reads = async () => (await r.sql("SELECT failure, failed_since FROM " +
+      "connection_model_reads WHERE connection = ?", connection))[0]!;
+    const since = (await reads())["failed_since"];
+    await listed();
+    await r.sql("UPDATE connection_model_reads SET due = 0");
+    await lanes(r);
+    await read(r);
+    expect(await reads()).toEqual({ failure: "swap_lost", failed_since: since });
+    expect((await stored(r)).version).toBe(1);
+    // Losing since modelsFailingS ago: told, as any read that keeps failing is.
+    await r.sql("UPDATE connection_model_reads SET failed_since = failed_since - ?",
+                CONNECTION_LIMITS.modelsFailingS);
+    await listed();
+    await r.sql("UPDATE connection_model_reads SET due = 0");
+    await lanes(r);
+    await read(r);
+    expect(await failing()).toBe(1);
   });
 
   it("lets go of a connection's state notices at its revoke, and of no other's", async () => {

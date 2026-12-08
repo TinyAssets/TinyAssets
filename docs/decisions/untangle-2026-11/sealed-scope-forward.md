@@ -58,13 +58,15 @@ a connection's sealed copies of its source record are never brought forward.
     This is `listing-records.md`'s owed reconnect offer, narrowed to the one case a reconnect
     is still for.
   - At the object's start, each active model connection whose stored scope is not its record's
-    sealed values, and whose last read answered and kept them (due again only after a day),
-    has its models read due at once (`recordsMoved`, beside `objectStarted`). Records move only
-    with a deploy, which starts the object, so no hash or version is sealed and a record's
-    rename (#5933) needs nothing. An object also starts after each idle eviction, far more
-    often: a connection that never matches its record (its read failing, or its record
-    reaching further) is due within the hour already, so such a start makes no read due, and
-    no key check is sent per wake (the review of #5947).
+    sealed values, and whose last read did not hand those values, has its models read due at
+    once (`recordsMoved`, beside `objectStarted`), its reads failing or not (corrected by
+    `bring-forward-live.md`: this read "whose last read answered and kept them", which skipped
+    a failing connection, the very one a moved record may fix). Records move only with a
+    deploy, which starts the object. No hash or version is sealed, and a record's rename
+    (#5933) needs nothing: the owner keeps the digest of the values each read handed
+    (`connection_model_reads.tried`), beside the read, never in the blob. An object also starts
+    after each idle eviction, far more often: it finds each read tried today's values, so such
+    a start makes no read due, and no key check is sent per wake (the review of #5947).
 - **A built-in source's model record naming no API runs nowhere** (the review of #5947, which
   folded `untangle/stale-records-loud` in). A connection whose bring-forward fails keeps its
   pi-ai 1.4.0 records, and `modelApi`'s one-API fallback sent a Claude alias to the chat base,
@@ -114,7 +116,9 @@ a connection's sealed copies of its source record are never brought forward.
   /api/v1/messages` and `GET /api/v1/key`, `pays` is read (true), the records name
   `anthropic-messages`, and `egressOpen` of `POST /api/v1/messages?beta=true` is admitted. On
   main the open is refused `egress_endpoint_refused` and the scope is unchanged. Before the read,
-  a run pinned to it waits, nothing started; on main it starts.
+  a run pinned to it waits, nothing started; on main it starts. (Corrected by
+  `bring-forward-live.md`: this test cancelled that run before the read, so it never checked
+  the run is placed after it. It now leaves it waiting, and the read places it.)
 - The same file, "never brings a connection forward to a site it was not sealed for": a blob at
   another origin is not resealed, its scope and models stay, and its owner is told once.
 - The same file, "is due at once at the object's start when its record's sealed values moved",
@@ -145,12 +149,25 @@ a connection's sealed copies of its source record are never brought forward.
 - `openrouter-messages.md`: the stage's owed reconnect, replaced by this bring-forward.
 - `auto-credit.md`: the widening reseal it left "for its own lane".
 
+## Corrected by bring-forward-live (2026-12-08)
+
+Two departures from this file's design (`bring-forward-live.md`):
+- **Rings in code, not in the schema's triggers.** A bring-forward kept rang no run held for
+  a place, so a run that waited for it waited until some other ring. Every unit that changes
+  a connection now rings them (`Connections.#changed`, `placeHeldRung`), and a lane's pass
+  wakes every lane. A trigger would fire once per `connection_records` row a read keeps.
+- **A start makes a failing connection's read due** when its record's sealed values moved
+  since its last read (`tried`), corrected in place above.
+
 ## Owed
 
 The old spelling's readers go by `apis-contract.md`'s open `untangle/apis-readers` line. A
 blob brought forward here is written in the `apis` spelling, and the gateway's `models` with no
 source handed (the owner's version before) goes with those readers.
 
+- [ ] live: the next stage deploy's canary full run is placed (it leaves `waiting`), or its
+  failed line names the models read's ending (`failure=`), with no reconnect
+  (`bring-forward-live.md`).
 - [ ] live: the next stage canary full run admits its `POST /api/v1/messages?beta=true` call
   (no `egress_endpoint_refused`), and stage's `connection_credit.pays` for the canary owner's
   OpenRouter connection is read (not NULL), with no reconnect.
