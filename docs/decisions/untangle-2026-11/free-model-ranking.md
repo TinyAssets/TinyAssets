@@ -136,8 +136,10 @@ a model when it is benchmarked), an hour after a failure.
     - Reversed by `listing-unscored.md`: OpenRouter documents a row's score as omitted where
       it has no data, and a key's listing is filtered by its own settings, so a listing that
       scores no row is a vendor's valid answer. It is kept, each model unscored, and the
-      platform's probe counts the scored ones (`scored=N` on the canary's line), so a
-      renamed path still shows (Fact 8).
+      platform's probe counts the scored ones (`scored=N`). That count shows only on a
+      failed canary full run's line or through the operator's `canary.state`, so a read that
+      scores none on a record naming a score path is also logged, by its count
+      (`listing-failed-forward.md`): a renamed path shows while the canary passes (Fact 8).
 - Left, with reasons:
   - A connection's models are pi-ai 1.4.0's catalog, not the vendor's listing: 9 of its 17
     free ids are no longer served free, and when the vendor scores none of a key's free

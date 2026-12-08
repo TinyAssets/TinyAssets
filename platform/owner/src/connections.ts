@@ -86,10 +86,15 @@
  * site it was sealed for), the gateway checks the key, reseals the blob with them at the next
  * version and learns its scope, and the read keeps the blob, the scope and the records in one
  * unit; then its credit is read again at once, since the new blob may reach a read the old one
- * did not. A record that names a site (or a provider or auth) the blob was not sealed for is
- * never resealed (`source_reach_changed`): the connection keeps what it reached, and the owner
- * is told, once, that a reconnect adds it (`connection_reach_changed`). A deploy whose records
- * moved makes each such connection's read due at the object's start (`recordsMoved`). Reads
+ * did not. The listing's verdict is no part of that unit: where it gives none to keep (its call
+ * refused, it lists none of the records, or they are past `maxModelsKept`), the read still keeps
+ * the blob and the scope, with the gateway's records of the models the connection keeps now,
+ * each with the score its last listing gave it, and reads the listing again as any failed read
+ * (`#carried`). A failed key check keeps nothing. A record that names a site (or a provider or
+ * auth) the blob was not sealed for is never resealed (`source_reach_changed`): the connection
+ * keeps what it reached, and the owner is told, once, that a reconnect adds it
+ * (`connection_reach_changed`). A deploy whose records moved makes each such connection's
+ * read due at the object's start (`recordsMoved`). Reads
  * that keep failing past `modelsFailingS` are told once (`connection_models_failing`), and a
  * read that answers lets that go: a connection that cannot be brought forward keeps records
  * a run may refuse (`modelApi`), so its owner learns why. Once read,
@@ -471,6 +476,20 @@ interface ReachChanged {
 }
 
 /**
+ * A read whose listing call refused (`refusedAt`) after the gateway's `models` answered: that
+ * answer, whose blob brought forward is kept without the listing's verdict (`#carried`).
+ */
+interface ListingFailed extends Failed {
+  readonly sealed: SealedModels;
+}
+
+/** What a models read asks: its record's sealed values, and its listing (null for none). */
+interface ModelsAsk {
+  readonly sealed: Source;
+  readonly listing: ListingRead | null;
+}
+
+/**
  * The records of `read` its listing lists (every one where it has none), each with the score
  * it lists it at; `unmatched` for a listing that lists none of them, `failed` for no record.
  */
@@ -590,8 +609,7 @@ export class Connections {
    * The models its blob reaches by the gateway's catalog now (`models`), and of them the ones
    * its vendor serves it, with their scores (`listing`), for a gateway source's connection.
    */
-  readonly #models: LaneRead<{ readonly listing: ListingRead | null; readonly sealed: Source },
-                             ModelsRead | ReachChanged> = {
+  readonly #models: LaneRead<ModelsAsk, ModelsRead | ReachChanged | ListingFailed> = {
     name: "models", table: "connection_model_reads", retryS: CONNECTION_LIMITS.modelsRetryS,
     of: (record) => {
       if (record?.upstream === undefined) {
@@ -624,20 +642,26 @@ export class Connections {
         return { sealed, listing: await this.#gateway.listing(
           this.#owner(), connection, listed.version, listed.blob, read.listing) };
       } catch (error) {
-        return refusedAt("listing", error);
+        return { ...refusedAt("listing", error), sealed };
       }
     },
     answer: (value) => {
-      if (object(value) && ("reach" in value || "failed" in value)) {
+      if (object(value) && ("reach" in value || ("failed" in value && !("sealed" in value)))) {
         return value as unknown as ReachChanged | Failed;
       }
-      const { sealed, listing } = value as { sealed: unknown; listing: unknown };
+      const { sealed, listing, failed } = value as
+        { sealed: unknown; listing?: unknown; failed?: string };
       const models = sealedAnswer(sealed);
+      if (models === null) {
+        return null;
+      }
+      if (failed !== undefined) {
+        return { failed, sealed: models };
+      }
       const listed = listing === null ? null : listingAnswer(listing);
-      return models === null || (listing !== null && listed === null) ? null
-        : { sealed: models, listing: listed };
+      return listing !== null && listed === null ? null : { sealed: models, listing: listed };
     },
-    kept: (id, read, outcome, now) => this.#modelsRead(id, read.sealed, outcome, now),
+    kept: (id, read, outcome, now) => this.#modelsRead(id, read, outcome, now),
   };
 
   constructor(storage: OwnerStorage, write: Write, gateway: GatewayService,
@@ -1492,27 +1516,32 @@ export class Connections {
    * `maxModelsKept`, since only the owner can make room: each a state of the connection read
    * at each read, told when it changes (`Notices.state`), and let go by a read that lists
    * them, or fits. A failed read says neither. A blob the read brought forward is kept with its
-   * scope and records, and its credit read due now; a record that reaches further keeps all
+   * scope and records (`#forward`), the ones it keeps now where its listing gave no verdict to
+   * keep (`#carried`); a record that reaches further keeps all
    * three as they were, read again after `modelsRetryS`, and the owner is told so in the same
    * way until a read is let through. Reads that have failed for `modelsFailingS` (since
    * `failed_since`) are told the same way, and let go by a read that answers. Each read keeps
    * which of its record's sealed values it handed (`tried`, for `recordsMoved`) and how it ended
    * (`failure`: a `Failed` read's code, which names the gateway call that refused,
    * `models_<code>` (whose one outside call is the key check) or `listing_<code>`;
-   * `reach_changed`, `no_models`, `unmatched`, `limit` or `swap_lost`; null once kept), which
-   * the platform's probe reads (`probe`).
+   * `reach_changed`, `no_models`, `unmatched`, `limit`, or `swap_lost` for a bring-forward,
+   * carried or not, that lost its compare-and-swap; null once kept), which
+   * the platform's probe reads (`probe`). A listing that scores none of the models, on a record
+   * that names a score path, is logged: they are then ranked by price, and the probe's count
+   * shows only on a failed canary run (Fact 8).
    */
-  #modelsRead(id: string, values: Source, outcome: ModelsRead | ReachChanged | Failed,
-              now: number): void {
+  #modelsRead(id: string, read: ModelsAsk,
+              outcome: ModelsRead | ReachChanged | ListingFailed | Failed, now: number): void {
     const row = this.#row(id)!;
     const of = stateOf(row);
     const ended = (failure: string | null, againS: number) => {
       this.#sql.exec("UPDATE connection_model_reads SET due = ?, failure = ?, tried = ? WHERE " +
-                       "connection = ?", now + againS, failure, triedOf(values), id);
+                       "connection = ?", now + againS, failure, triedOf(read.sealed), id);
     };
     if (failedRead(outcome)) {
+      const lost = "sealed" in outcome && !this.#carried(row, outcome.sealed, now);
       this.#failing(id, of, true, now);
-      ended(outcome.failed, CONNECTION_LIMITS.modelsRetryS);
+      ended(lost ? "swap_lost" : outcome.failed, CONNECTION_LIMITS.modelsRetryS);
       return;
     }
     this.#notices.state("connection_reach_changed", of,
@@ -1539,25 +1568,61 @@ export class Connections {
           `(${CONNECTION_LIMITS.maxModelsKept} in all), so it keeps the ones it had and is ` +
           "read again hourly; disconnect a source you no longer use to make room", now);
     }
-    // A blob brought forward is kept with its scope and these records, or none of them is:
-    // one that lost its compare-and-swap to a refresh is read again later, and counts as a
-    // failing read, so one that loses at every read is told (`modelsFailingS`).
-    const { egress, resealed } = outcome.sealed;
-    const lost = typeof served !== "string" && fits && resealed !== undefined
-      && !this.#keepResealed(id, row.version, resealed, now * 1000,
-                             (held) => held.status === "active");
-    this.#failing(id, of, served === "failed" || lost, now);
-    if (typeof served === "string" || !fits || lost) {
-      ended(served === "failed" ? "no_models" : typeof served === "string" ? served
-        : !fits ? "limit" : "swap_lost", CONNECTION_LIMITS.modelsRetryS);
+    if (typeof served === "string" || !fits) {
+      const lost = !this.#carried(row, outcome.sealed, now);
+      this.#failing(id, of, served === "failed" || lost, now);
+      ended(lost ? "swap_lost" : served === "failed" ? "no_models"
+        : typeof served === "string" ? served : "limit", CONNECTION_LIMITS.modelsRetryS);
       return;
     }
-    if (egress !== undefined) {
-      this.#sql.exec("UPDATE connections SET egress = ? WHERE id = ?", scopeJson(egress), id);
-      this.#sql.exec("UPDATE connection_credit SET due = ? WHERE connection = ?", now, id);
+    if (read.listing?.score !== undefined && served.every(([, score]) => score === null)) {
+      console.error(`a connection's listing read scored none of its ${served.length} models ` +
+                    "at its record's score path; they are ranked by price");
     }
-    this.#keep(id, served);
-    ended(null, CONNECTION_LIMITS.modelsRecheckS);
+    // One that lost its compare-and-swap to a refresh, here or carried, is read again later,
+    // and counts as a failing read, so one that loses at every read is told (`modelsFailingS`).
+    const kept = this.#forward(row, outcome.sealed, served, now);
+    this.#failing(id, of, !kept, now);
+    ended(kept ? null : "swap_lost",
+          kept ? CONNECTION_LIMITS.modelsRecheckS : CONNECTION_LIMITS.modelsRetryS);
+  }
+
+  /**
+   * In a unit: `served` connection `row`'s models kept, and where its read brought the blob
+   * forward (`resealed`), that blob and its scope with them, its credit read due now since the
+   * new blob may reach a read the old one did not: all three by the reseal's compare-and-swap,
+   * or none (false) where it lost to a refresh. Records naming an API need the scope that holds
+   * it, and the scope the blob.
+   */
+  #forward(row: Row, { egress, resealed }: SealedModels, served: Served, now: number): boolean {
+    if (resealed !== undefined && !this.#keepResealed(row.id, row.version, resealed, now * 1000,
+                                                      (held) => held.status === "active")) {
+      return false;
+    }
+    if (egress !== undefined) {
+      this.#sql.exec("UPDATE connections SET egress = ? WHERE id = ?", scopeJson(egress), row.id);
+      this.#sql.exec("UPDATE connection_credit SET due = ? WHERE connection = ?", now, row.id);
+    }
+    this.#keep(row.id, served);
+    return true;
+  }
+
+  /**
+   * In a unit: a blob brought forward by a read whose listing gave no verdict to keep (its call
+   * refused, `unmatched`, or past `maxModelsKept`), kept (`#forward`) with the gateway's records
+   * of the models connection `row` keeps now, each with the score its last listing gave it, so
+   * a 429 or the owner's own guardrails never hold the bring-forward back. A model it does not
+   * keep is not added: only a listing says the vendor serves it. Nothing is kept for a blob not
+   * brought forward, nor where none of its models is among the records (a read leaves no
+   * connection with no model, Fact 8), nor past `maxModelsKept`. False where the carry lost its
+   * compare-and-swap to a refresh (`#forward`), and kept nothing.
+   */
+  #carried(row: Row, sealed: SealedModels, now: number): boolean {
+    const held = new Map(this.#modelsOf(row).map(([{ id }, score]) => [id, score] as const));
+    const carried = sealed.models.flatMap((model): Served =>
+      held.has(model.id) ? [[model, held.get(model.id)!]] : []);
+    return sealed.resealed === undefined || carried.length === 0
+      || !this.#fits(row.id, carried.length) || this.#forward(row, sealed, carried, now);
   }
 
   /**

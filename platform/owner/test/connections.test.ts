@@ -1346,6 +1346,8 @@ describe("the models it reaches now", () => {
     // Committed under pi-ai 1.4.0, its records naming no API; its first models read fails,
     // so its credit is read on its blob as sealed, which reaches no such read. Its key's
     // listing scores none of the models it lists, as a vendor with no data for them answers.
+    // The object runs in this isolate: its log lines are seen here.
+    const logged = vi.spyOn(console, "error");
     const records = (await catalog(OPENROUTER_FIRST)).map(({ api: _api, ...record }) => record);
     await r.gateway.arm("models", { refuse: { code: "internal", message: "internal" } });
     const connection = await r.connect("sk-unscored", OPENROUTER_FIRST, "OpenRouter", records,
@@ -1396,13 +1398,135 @@ describe("the models it reaches now", () => {
     expect((await r.stub.probeState({ owner: r.name, caller: PLATFORM_CALLER, origin: null }))
       .connections).toEqual([{ scope_matches: true, runnable: 2, scored: 0, pays: true,
                                due: expect.any(Number), failed_since: null, failure: null }]);
+    // Its record names a score path, so a read that scores none is logged, by its count.
+    expect(logged.mock.calls.map((call) => String(call[0]))).toContain(
+      "a connection's listing read scored none of its 2 models at its record's score path; " +
+      "they are ranked by price");
+  });
+
+  /** The two models the carried bring-forward's connection keeps, the second scored. */
+  const held = ["anthropic/claude-opus-5.5", "google/gemma-4-26b-a4b-it:free"];
+  /**
+   * The #5947 bring-forward's connection, keeping two records naming no API (`held`), the last
+   * listing having scored one, and a run that waits for it; then, after `before`, one read
+   * with today's record: its key checked and its blob resealed, its listing `listing`.
+   */
+  const carrying = async (listing: Parameters<Gated["gateway"]["arm"]>[1],
+                          before: (r: Gated) => Promise<unknown> = async () => undefined) => {
+    const r = await gated();
+    const records = (await catalog(bundled(OPENROUTER)))
+      .filter((model) => held.includes(model.id)).map(({ api: _api, ...record }) => record);
+    expect(records.map((model) => model.id)).toEqual(held);
+    await r.gateway.arm("models", { refuse: { code: "internal", message: "internal" } });
+    const connection = await r.connect("sk-unscored", OPENROUTER_FIRST, "OpenRouter", records,
+                                       OPENROUTER);
+    await lanes(r);
+    await until(async () => (await r.sql("SELECT 1 FROM connection_credit WHERE pays IS NULL " +
+                                         "AND due IS NULL")).length === 1, "the credit read");
+    await r.sql("UPDATE connection_records SET score = 13.6 WHERE model = ?", held[1]!);
+    await defineAgent(r.stub, r.bind(), "stale", { engine: "pi", pin: keyPin(connection),
+                                                   scopes: [] });
+    const waiting = await ownerWaits(r.stub, r.bind(), "stale");
+    const state = async () => (await r.sql("SELECT state, held FROM runs WHERE id = ?",
+                                           waiting.run_id))[0];
+    expect(await state()).toEqual({ state: "waiting", held: "place" });
+    const sealed = await stored(r);
+    await before(r);
+    await r.gateway.arm("listing", listing);
+    await r.sql("UPDATE connection_model_reads SET due = 0");
+    await lanes(r);
+    await read(r);
+    const probed = async () => (await r.stub.probeState({ owner: r.name,
+                                                          caller: PLATFORM_CALLER,
+                                                          origin: null })).connections;
+    /** Its models as kept: each id, its score and the API its record names. */
+    const kept = async () => (await r.sql(
+      "SELECT model, score, record FROM connection_records WHERE connection = ? ORDER BY model",
+      connection)).map(({ model, score, record }) =>
+      [model, score, (JSON.parse(String(record)) as ModelRecord).api]);
+    return { r, connection, state, sealed, probed, kept };
+  };
+  /**
+   * That read kept the bring-forward: version 2 with the Messages API, the models it kept each
+   * naming its API with its last score and none other added, its credit read and the waiting
+   * run placed, and its listing read again later, its `failure` named.
+   */
+  const carriedForward = async (carried: Awaited<ReturnType<typeof carrying>>,
+                                failure: string, failing: boolean) => {
+    const { r, connection, state, probed, kept } = carried;
+    await until(async () => (await r.sql("SELECT 1 FROM connection_credit WHERE pays = 1"))
+      .length === 1, "its credit read on the blob brought forward");
+    await until(async () => (await state())!["state"] !== "waiting", "the waiting run placed");
+    const { scope, version } = await stored(r);
+    expect(version).toBe(2);
+    expect(scope).toMatchObject({ apis: expect.arrayContaining([expect.objectContaining({
+      api: "anthropic-messages", base_url: "https://openrouter.ai/api" })]) });
+    expect((await secrets(r, connection)).map((row) => row["version"])).toEqual([2]);
+    expect(await kept())
+      .toEqual([[held[0], null, "anthropic-messages"], [held[1], 13.6, "openai-completions"]]);
+    expect(await probed()).toEqual([{ scope_matches: true, runnable: 2, scored: 1, pays: true,
+                                      due: expect.any(Number),
+                                      failed_since: failing ? expect.any(Number) : null,
+                                      failure }]);
+  };
+
+  it("keeps a bring-forward whose listing gave no verdict, refused or listing none of its " +
+     "models: its blob, its scope and the records of the models it kept, each naming its API " +
+     "with its last score, its credit read and the run that waited for it placed, the listing " +
+     "read again later", async () => {
+    // A refused listing is a failing read; one that lists none of its models is told by its
+    // own notice.
+    await carriedForward(await carrying(
+      { refuse: { code: "upstream_error", message: "upstream_error" } }),
+                         "listing_upstream_error", true);
+    await carriedForward(await carrying(
+      { answer: { models: [{ id: "vendor/not-its-model", score: 60 }] } }), "unmatched", false);
+  });
+
+  it("keeps a bring-forward whose listing is past maxModelsKept with the owner's other " +
+     "connections, where the models it kept fit, and none where they do not",
+     { tags: ["large"] }, async () => {
+    const listed = { answer: { models: (await catalog(bundled(OPENROUTER)))
+      .map(({ id }) => ({ id, score: null })) } };
+    expect(listed.answer.models.length).toBeGreaterThan(held.length);
+    /** The owner's other connections' records, leaving room for `room` models. */
+    const others = (room: number) => (r: Gated) => r.sql(
+      "INSERT INTO connection_records (connection, model, record, score) WITH RECURSIVE " +
+        "n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?) SELECT ?, 'pad/' || i, " +
+        "'{}', NULL FROM n", CONNECTION_LIMITS.maxModelsKept - room, "o".repeat(25));
+    await carriedForward(await carrying(listed, others(held.length)), "limit", false);
+    // One model short of room for the two it keeps: nothing is kept, the limit never passed.
+    const { r, sealed, kept, probed } = await carrying(listed, others(held.length - 1));
+    expect(await stored(r)).toEqual(sealed);
+    expect(await kept()).toEqual([[held[0], null, undefined], [held[1], 13.6, undefined]]);
+    expect(await probed()).toMatchObject([{ scope_matches: false, failure: "limit" }]);
+  });
+
+  it("counts a carried bring-forward that loses its compare-and-swap as a failing read: it " +
+     "keeps its blob, scope and records as they were, and its run waits", async () => {
+    // A refresh's lease held through the read, its listing refused or listing none of its
+    // models.
+    for (const listing of [{ refuse: { code: "upstream_error", message: "upstream_error" } },
+                           { answer: { models: [{ id: "vendor/not-its-model", score: 60 }] } }]) {
+      const { r, connection, state, sealed, probed, kept } = await carrying(listing, (owner) =>
+        owner.sql("UPDATE connections SET lease_until = ?", Date.now() + 86_400_000));
+      expect(await stored(r)).toEqual(sealed);
+      expect((await secrets(r, connection)).map((row) => row["version"])).toEqual([1]);
+      expect(await kept()).toEqual([[held[0], null, undefined], [held[1], 13.6, undefined]]);
+      expect(await state()).toEqual({ state: "waiting", held: "place" });
+      expect(await probed()).toEqual([{ scope_matches: false, runnable: 0, scored: 1,
+                                        pays: null, due: expect.any(Number),
+                                        failed_since: expect.any(Number),
+                                        failure: "swap_lost" }]);
+    }
   });
 
   it("names in its failure the gateway call that refused its read: its key's check, where it " +
      "brings its blob forward, or its vendor's listing", async () => {
     const r = await gated();
     // Each sealed under OpenRouter's first record, so each read checks its key: one the
-    // vendor refuses (401), and one whose listing lists nothing.
+    // vendor refuses (401), which keeps nothing, and one whose listing lists nothing, whose
+    // blob, checked, is brought forward all the same.
     const refused = await r.connect("sk-bad", OPENROUTER_FIRST, "Refused", undefined,
                                     OPENROUTER);
     const unlisted = await r.connect("sk-good", OPENROUTER_FIRST, "Unlisted", undefined,
@@ -1414,6 +1538,8 @@ describe("the models it reaches now", () => {
                        "failure")).toEqual([
       { connection: unlisted, failure: "listing_upstream_malformed" },
       { connection: refused, failure: "models_upstream_unauthorized" }]);
+    expect(await r.sql("SELECT id, version FROM connections ORDER BY version")).toEqual([
+      { id: refused, version: 1 }, { id: unlisted, version: 2 }]);
   });
 
   it("never brings a connection forward to a site it was not sealed for: it keeps what it " +
