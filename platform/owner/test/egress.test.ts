@@ -1087,8 +1087,9 @@ describe("admit, then reserve (egress shape research, A′)", () => {
                        { reservation: opened.reservation, model: MODEL, tier: null,
                          fallbacks: Array<string>(RUN_FALLBACKS + 1).fill(MODEL) },
                        { reservation: "x", model: MODEL, tier: null }]) {
+      // Refused by its shape, before the settled call it names is looked at.
       expect((await failure(() => r.stub.egressReserve(lease.as(), bad as never))).message)
-        .toMatch(/^invalid egress reserve/);
+        .toBe("invalid egress reserve");
     }
   });
 
