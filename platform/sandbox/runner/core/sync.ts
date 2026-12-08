@@ -21,12 +21,12 @@
  *   entry's (a Mac's folds letter case, and accents in two forms: `foldedOnto`) is never
  *   written, removed or fetched through: the owner's file is held, marked (`unread`) with no
  *   bytes, and taken once the disk can hold it. The engines' sessions
- *   (`/workspace/.sessions/<authority>/<engine>/...`) are never fetched by the feed: a session path it names is marked changed in the mirror (`unread`),
- *   and a resume fetches its own files (`fetchSessions`, the record's `resume_paths`), only
- *   under that engine's own `session_paths`, into the sync agent's own directory, for the
- *   root runner to put in that engine's store (the rows moved only for what it took,
- *   `tookSessions`); never into the shared workspace, where every engine's user could reach
- *   them.
+ *   (`/workspace/.sessions/<authority>/<engine>/...`) are never fetched by the feed: a
+ *   session path it names is marked changed in the mirror (`unread`), and a resume fetches
+ *   its own files (`fetchSessions`, the record's `resume_paths`), only under that engine's
+ *   own `session_paths`, into the sync agent's own directory, for the root runner to put in
+ *   that engine's store (the rows moved only for what it took, `tookSessions`); never into
+ *   the shared workspace, where every engine's user could reach them.
  * - **Unsent changes, for every path:** a copy whose bytes are not the ones the mirror last
  *   synced, and that sync-out sends (`Selection`), is never replaced, removed or dropped by
  *   the owner's newer version: it goes out against the base it was read at, so the owner's
