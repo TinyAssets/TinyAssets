@@ -49,6 +49,15 @@ line said only `ended waiting (place_waiting) ... not started`. The research
   appends it as codes and counts: any value that is no code or number prints `?`, and no id,
   name, model or key is printed. A refused or unanswered read prints that it went unread.
 
+## Also fixed: a malformed control record's read time
+
+This PR's CI met `contract/guards/control.test.ts` "serves a malformed record over the copy,
+keeps what it served ..." failing on a `read_at` 1 ms apart. It is a race on main too, not
+the date: `readControl` served a malformed record with one `Date.now()` and kept its copy
+under another (`keep`), so a read after it, serving the copy, could say a different time. The
+copy is now kept under the time served, and the test reads a clock that moves at each reading,
+so it fails on the old code every run.
+
 ## Left
 
 - (c) keeping a bring-forward whose listing failed waits until (d)'s line names the live

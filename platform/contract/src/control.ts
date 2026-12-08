@@ -449,7 +449,7 @@ export async function readControl(store: ControlStore,
     return copyServed(keeper, { error });
   }
   if (text === null) {
-    await keep(keeper, null);
+    await keep(keeper, null, Date.now());
     return { kind: "missing" };
   }
   const fresh = servedOf(text, null);
@@ -457,14 +457,14 @@ export async function readControl(store: ControlStore,
     return copyServed(keeper, null);
   }
   if (fresh.unread.length === 0) {
-    await keep(keeper, text);
+    await keep(keeper, text, Date.now());
     return { kind: "read", control: fresh.control, text };
   }
   const copy = await copyOf(keeper);
   const { control, unread } = servedOf(text, copy?.control ?? null)!;
   const served = recordText(control);
   const at = Date.now();
-  await keep(keeper, served);
+  await keep(keeper, served, at);
   console.error(`the control record is malformed (${unread.join(", ")} unread): its readable ` +
                 "gates and switches apply, its unread ones are closed, its unread numbers " +
                 `${copy === null ? "none, with no copy kept"
@@ -474,10 +474,13 @@ export async function readControl(store: ControlStore,
            malformed: unread };
 }
 
-/** `text` kept in `keeper` (null drops its copy), a keeper that fails reported. */
-async function keep(keeper: ControlKeeper, text: string | null): Promise<void> {
+/**
+ * `text` kept in `keeper` as read at `at` (null drops its copy), a keeper that fails reported.
+ * A served read keeps the time it served, so a read after it serves the same.
+ */
+async function keep(keeper: ControlKeeper, text: string | null, at: number): Promise<void> {
   try {
-    await keeper.keep(text, Date.now());
+    await keeper.keep(text, at);
   } catch (error) {
     console.error("the control record's last good copy could not be kept", error);
   }
