@@ -1019,7 +1019,7 @@ export function runMeter(sql: OwnerStorage["sql"]): RunMeter {
 /**
  * In a unit: every run held for a place (`held` `place`) looked at again at the lane's next
  * pass. The schema rings them itself on a write of one row that can change where a run may go
- * (migration 38's triggers: the policy, a sign-in, the control record); the rest rings here:
+ * (migration 40's triggers: the policy, a sign-in, the control record); the rest rings here:
  * an agent's `agent.json` (`placeRung`), the object's start (`objectStarted`), whose code (a
  * record's verdicts, the platform's orders) may be a new deploy's, and every change to a
  * connection (`Connections` `#changed`), whose models read keeps a row for each model.

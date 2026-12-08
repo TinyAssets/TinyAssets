@@ -270,15 +270,16 @@ async function token(request: Request): Promise<Response> {
 
 /**
  * A key's limits (`credit.test/key`, and OpenRouter's own `GET /api/v1/key`), by the key
- * sent: `sk-free` on the free tier, `sk-paid` and `sk-good` (the key a setup check passes) with
- * no limit, `sk-dry` with none left, `sk-odd` an answer of another shape, `sk-redirect` a
- * redirect; any other is refused.
+ * sent: `sk-free` on the free tier, `sk-paid`, `sk-good` (the key a setup check passes) and
+ * `sk-unscored` (whose listing scores none, `modelListing`) with no limit, `sk-dry` with none
+ * left, `sk-odd` an answer of another shape, `sk-redirect` a redirect; any other is refused.
  */
 function keyLimits(request: Request): Response {
   const key = request.headers.get("authorization")?.replace(/^Bearer /, "");
   const data = { "sk-free": { is_free_tier: true, limit_remaining: null },
                  "sk-paid": { is_free_tier: false, limit_remaining: null },
                  "sk-good": { is_free_tier: false, limit_remaining: null },
+                 "sk-unscored": { is_free_tier: false, limit_remaining: null },
                  "sk-dry": { is_free_tier: false, limit_remaining: 0 },
                  "sk-odd": { free: true } }[key ?? ""];
   if (key === "sk-redirect") {
@@ -289,10 +290,13 @@ function keyLimits(request: Request): Response {
 }
 
 /**
- * A vendor's model listing (`models.test/models`, in OpenRouter's `GET /api/v1/models/user`
- * shape), by the key sent: `sk-listed` lists a scored model, one with no benchmarks and one
- * whose score is null; `sk-unscored` scores none; `sk-empty` lists nothing; `sk-odd` is an
- * answer of another shape, `sk-noid` a row with no id; any other is refused.
+ * A vendor's model listing (`models.test/models`, and OpenRouter's own
+ * `GET /api/v1/models/user`, in its shape), by the key sent: `sk-listed` lists a scored model,
+ * one with no benchmarks and one whose score is null; `sk-unscored` scores none of two models
+ * of OpenRouter's catalog, one on each of its APIs (Messages and chat completions), as the
+ * vendor omits a score it has no data for; `sk-empty` and `sk-good` (the key a setup check
+ * passes) list nothing; `sk-odd` is an answer of another shape, `sk-noid` a row with no id,
+ * `sk-redirect` a redirect; any other is refused.
  */
 function modelListing(request: Request): Response {
   const key = request.headers.get("authorization")?.replace(/^Bearer /, "");
@@ -302,12 +306,16 @@ function modelListing(request: Request): Response {
     "sk-listed": [scored("nvidia/nemotron-3.5-super-vl:free", 13.6),
                   { id: "cohere/north-mini-code:free" },
                   scored("google/gemma-4-26b-a4b-it:free", null)],
-    "sk-unscored": [{ id: "cohere/north-mini-code:free" }],
+    "sk-unscored": [{ id: "anthropic/claude-opus-5.5" }, { id: "google/gemma-4-26b-a4b-it:free" }],
     "sk-empty": [],
+    "sk-good": [],
     "sk-noid": [scored("nvidia/nemotron-3.5-super-vl:free", 13.6), { name: "no id" }],
   }[key ?? ""];
   if (key === "sk-odd") {
     return Response.json({ models: [] });
+  }
+  if (key === "sk-redirect") {
+    return new Response(null, { status: 307, headers: { location: "https://evil.test/models" } });
   }
   return data === undefined ? Response.json({ error: "no" }, { status: 401 })
     : Response.json({ data });
@@ -523,8 +531,7 @@ export default {
       return model(request, googleFormat());
     }
     if (url.hostname === "openrouter.ai" && url.pathname === "/api/v1/models/user") {
-      return request.headers.get("authorization") === "Bearer sk-good"
-        ? Response.json({ data: [] }) : Response.json({ error: "no" }, { status: 401 });
+      return modelListing(request);
     }
     if (url.hostname === "openrouter.ai" && url.pathname === "/api/v1/key") {
       return keyLimits(request);

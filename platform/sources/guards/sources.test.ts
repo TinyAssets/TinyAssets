@@ -28,12 +28,13 @@ import { builtinProviders } from "@earendil-works/pi-ai/providers/all";
 import { describe, expect, it } from "vitest";
 
 import { PLATFORM } from "../../ci/paths";
-import { bundledRecords, catalogOf } from "../src/catalog";
-import { sealedSource, sourceRecord } from "../src/check";
+import { bundledRecords, bundledSources, catalogOf } from "../src/catalog";
+import { sealedSource, sealedValues, sourceRecord } from "../src/check";
 import { RUN_BASICS, runEnv } from "../src/run-env";
 import { type Install, type SourceRecord, SourceRecordError } from "../src/schema";
 import { placesAt } from "../src/served";
 import { supportedApis } from "../../contract/src/api-rules";
+import { source } from "../../contract/src/egress-scope";
 import { readEvent } from "../../contract/src/run-events";
 import { CREDENTIAL_NAME, forbids } from "../../contract/src/text";
 import { RECORDS_DIR, recordFiles } from "../write-records";
@@ -126,6 +127,19 @@ describe("the source records", () => {
     expect(() => sealedSource(sourceRecord(groq), "oauth")).toThrow(SourceRecordError);
     expect(() => sealedSource(sourceRecord(rfc6749), "api_key")).toThrow(SourceRecordError);
     expect(() => sealedSource(sourceRecord(claude), "api_key")).toThrow(SourceRecordError);
+  });
+
+  it("seal values the gateway's own rule reads back byte for byte, so a connection is brought " +
+     "forward to any record's (`gateway/src/forward.ts` `recorded`)", () => {
+    const records = bundledSources();
+    const sealing = records.ids().map((id) => records.get(id)!)
+      .filter((record) => record.upstream !== undefined && record.endpoints !== undefined);
+    expect(sealing.length).toBeGreaterThan(1);
+    for (const record of sealing) {
+      const values = sealedValues(record);
+      expect(JSON.stringify(source(structuredClone(values), false)), record.id)
+        .toBe(JSON.stringify(values));
+    }
   });
 
   it("bound an authorize param at 128 code points", () => {

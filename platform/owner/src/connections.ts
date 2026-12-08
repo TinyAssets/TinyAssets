@@ -286,11 +286,24 @@ const READ_TABLES: readonly ReadTable[] = Object.freeze(["connection_credit",
 
 /**
  * A lane read that ended with no answer, and how, as a code: the gateway's refusal's
- * (`internal` for a throw that is none), `late` past `readMs`, or `no_verdict` for an answer of
- * another shape.
+ * (`refusedAs`), named by its gateway call where a read makes several (`refusedAt`), `late`
+ * past `readMs`, or `no_verdict` for an answer of another shape.
  */
 interface Failed {
   readonly failed: string;
+}
+
+/** A gateway refusal's code, or `internal` for a throw that is none. */
+function refusedAs(error: unknown): string {
+  return refusalOf(error)?.code ?? "internal";
+}
+
+/**
+ * A read whose gateway call `step` refused (`error`), as the call's name and the refusal's
+ * code (`listing_upstream_malformed`), so a read of several calls names the one that refused.
+ */
+function refusedAt(step: string, error: unknown): Failed {
+  return { failed: `${step}_${refusedAs(error)}` };
 }
 
 function failedRead<A>(outcome: A | Failed): outcome is Failed {
@@ -299,10 +312,11 @@ function failedRead<A>(outcome: A | Failed): outcome is Failed {
 
 /**
  * One read the `connections` lane makes of each active connection's source, where its record
- * names one: its table (its `due` the next read), the record's read, the gateway's call, the
- * answer checked (null for one of another shape), what an outcome of the record's read keeps
- * (in a unit, for the connection at the version read still active), and how long a read waits
- * when the credential cannot be sent yet.
+ * names one: its table (its `due` the next read), the record's read, the gateway's calls, the
+ * answer checked (null for one of another shape; `Failed` where it holds a call's refusal,
+ * `refusedAt`), what an outcome of the record's read keeps (in a unit, for the connection at
+ * the version read still active), and how long a read waits when the credential cannot be
+ * sent yet.
  */
 interface LaneRead<R, A> {
   readonly name: string;
@@ -310,7 +324,7 @@ interface LaneRead<R, A> {
   readonly retryS: number;
   of(record: SourceRecord | undefined): R | undefined;
   call(credential: Credential, read: R): Promise<unknown>;
-  answer(value: unknown): A | null;
+  answer(value: unknown): A | Failed | null;
   kept(id: string, read: R, outcome: A | Failed, now: number): void;
 }
 
@@ -597,21 +611,25 @@ export class Connections {
         sealed = await this.#gateway.models(this.#owner(), connection, version, blob,
                                             read.sealed);
       } catch (error) {
-        if (refusalOf(error)?.code === "source_reach_changed") {
-          return { reach: read.sealed };
-        }
-        throw error;
+        return refusalOf(error)?.code === "source_reach_changed" ? { reach: read.sealed }
+          : refusedAt("models", error);
       }
       // Its listing read with the blob it keeps, which is its record's: a record's listing is
       // a read its endpoints allow (`sources/src/check.ts`). With none, every model it reaches.
       const listed = sealed.resealed ?? { version, blob };
-      const listing = read.listing === null ? null : await this.#gateway.listing(
-        this.#owner(), connection, listed.version, listed.blob, read.listing);
-      return { sealed, listing };
+      if (read.listing === null) {
+        return { sealed, listing: null };
+      }
+      try {
+        return { sealed, listing: await this.#gateway.listing(
+          this.#owner(), connection, listed.version, listed.blob, read.listing) };
+      } catch (error) {
+        return refusedAt("listing", error);
+      }
     },
     answer: (value) => {
-      if (object(value) && "reach" in value) {
-        return value as unknown as ReachChanged;
+      if (object(value) && ("reach" in value || "failed" in value)) {
+        return value as unknown as ReachChanged | Failed;
       }
       const { sealed, listing } = value as { sealed: unknown; listing: unknown };
       const models = sealedAnswer(sealed);
@@ -914,8 +932,9 @@ export class Connections {
   /**
    * What the platform's probe reads of each active connection, oldest first (`probeState`):
    * whether its stored scope is its record's sealed values, as a start reads it
-   * (`recordsMoved`), how many of its models a run may be given, what its key pays for, and
-   * its models read's due, since when it fails and how it last ended.
+   * (`recordsMoved`), how many of its models a run may be given and how many it keeps a score
+   * for, what its key pays for, and its models read's due, since when it fails and how it last
+   * ended.
    */
   probe(): ProbedConnection[] {
     return this.#sql.exec<Row & { due: number | null; failed_since: number | null;
@@ -926,8 +945,10 @@ export class Connections {
         "ORDER BY c.created_at, c.id").toArray().map((row) => {
       const moved = this.#moved(row);
       return { scope_matches: moved === null ? null : !moved.moved,
-               runnable: this.#runnable(row).length, pays: paysOf(row), due: row.due,
-               failed_since: row.failed_since, failure: row.failure };
+               runnable: this.#runnable(row).length,
+               scored: this.#modelsOf(row).filter(([, score]) => score !== null).length,
+               pays: paysOf(row), due: row.due, failed_since: row.failed_since,
+               failure: row.failure };
     });
   }
 
@@ -1378,12 +1399,11 @@ export class Connections {
           reading.catch(() => undefined);
         } else {
           outcome = read.answer(answer) ?? { failed: "no_verdict" };
-          if (failedRead(outcome)) {
-            console.error(`a connection's ${read.name} read answered no verdict`);
-          }
         }
       } catch (error) {
-        outcome = { failed: refusalOf(error)?.code ?? "internal" };
+        outcome = { failed: refusedAs(error) };
+      }
+      if (failedRead(outcome)) {
         console.error(`a connection's ${read.name} read failed (${outcome.failed}); it is ` +
                       "read again later");
       }
@@ -1477,8 +1497,10 @@ export class Connections {
    * way until a read is let through. Reads that have failed for `modelsFailingS` (since
    * `failed_since`) are told the same way, and let go by a read that answers. Each read keeps
    * which of its record's sealed values it handed (`tried`, for `recordsMoved`) and how it ended
-   * (`failure`: a `Failed` read's code, `reach_changed`, `no_models`, `unmatched`, `limit` or
-   * `swap_lost`; null once kept), which the platform's probe reads (`probe`).
+   * (`failure`: a `Failed` read's code, which names the gateway call that refused,
+   * `models_<code>` (whose one outside call is the key check) or `listing_<code>`;
+   * `reach_changed`, `no_models`, `unmatched`, `limit` or `swap_lost`; null once kept), which
+   * the platform's probe reads (`probe`).
    */
   #modelsRead(id: string, values: Source, outcome: ModelsRead | ReachChanged | Failed,
               now: number): void {

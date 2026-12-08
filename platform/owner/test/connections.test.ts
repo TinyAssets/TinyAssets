@@ -1338,15 +1338,17 @@ describe("the models it reaches now", () => {
     };
   };
 
-  it("brings a connection sealed under an older record forward to it at one read: its key's " +
-     "credit read, Claude on the Messages API and its call there, and the run that waited for " +
-     "it placed, with no reconnect and no other door's call", async () => {
+  it("brings a connection sealed under an older record forward to it at one read, its " +
+     "vendor's listing scoring none of its models: its key's credit read, Claude on the " +
+     "Messages API and its call there, and the run that waited for it placed, with no " +
+     "reconnect and no other door's call", async () => {
     const r = await gated();
     // Committed under pi-ai 1.4.0, its records naming no API; its first models read fails,
-    // so its credit is read on its blob as sealed, which reaches no such read.
+    // so its credit is read on its blob as sealed, which reaches no such read. Its key's
+    // listing scores none of the models it lists, as a vendor with no data for them answers.
     const records = (await catalog(OPENROUTER_FIRST)).map(({ api: _api, ...record }) => record);
     await r.gateway.arm("models", { refuse: { code: "internal", message: "internal" } });
-    const connection = await r.connect("sk-good", OPENROUTER_FIRST, "OpenRouter", records,
+    const connection = await r.connect("sk-unscored", OPENROUTER_FIRST, "OpenRouter", records,
                                        OPENROUTER);
     await lanes(r);
     await until(async () => (await r.sql("SELECT 1 FROM connection_credit WHERE pays IS NULL " +
@@ -1360,10 +1362,8 @@ describe("the models it reaches now", () => {
     const state = async () => (await r.sql("SELECT state, held FROM runs WHERE id = ?",
                                            waiting.run_id))[0];
     expect(await state()).toEqual({ state: "waiting", held: "place" });
-    // One read with today's record, through the real gateway, its listing every model.
+    // One read with today's record, through the real gateway and its vendor's listing.
     const today = bundled(OPENROUTER);
-    await r.gateway.arm("listing", { answer: { models: (await catalog(today))
-      .map(({ id }) => ({ id, score: null })) } });
     await r.sql("UPDATE connection_model_reads SET due = 0");
     await lanes(r);
     await read(r);
@@ -1392,6 +1392,28 @@ describe("the models it reaches now", () => {
                        bytes_hint: 120 };
     expect(await r.stub.egressOpen(binding, messages)).toMatchObject({ ok: true, metered: true });
     expect(await reachNotices(r)).toEqual([]);
+    // The platform's probe reads it kept, and that its vendor scores none of it.
+    expect((await r.stub.probeState({ owner: r.name, caller: PLATFORM_CALLER, origin: null }))
+      .connections).toEqual([{ scope_matches: true, runnable: 2, scored: 0, pays: true,
+                               due: expect.any(Number), failed_since: null, failure: null }]);
+  });
+
+  it("names in its failure the gateway call that refused its read: its key's check, where it " +
+     "brings its blob forward, or its vendor's listing", async () => {
+    const r = await gated();
+    // Each sealed under OpenRouter's first record, so each read checks its key: one the
+    // vendor refuses (401), and one whose listing lists nothing.
+    const refused = await r.connect("sk-bad", OPENROUTER_FIRST, "Refused", undefined,
+                                    OPENROUTER);
+    const unlisted = await r.connect("sk-good", OPENROUTER_FIRST, "Unlisted", undefined,
+                                     OPENROUTER);
+    await lanes(r);
+    await until(async () => (await r.sql("SELECT 1 FROM connection_model_reads WHERE " +
+      "failure IS NOT NULL")).length === 2, "the models reads");
+    expect(await r.sql("SELECT connection, failure FROM connection_model_reads ORDER BY " +
+                       "failure")).toEqual([
+      { connection: unlisted, failure: "listing_upstream_malformed" },
+      { connection: refused, failure: "models_upstream_unauthorized" }]);
   });
 
   it("never brings a connection forward to a site it was not sealed for: it keeps what it " +
@@ -1455,7 +1477,7 @@ describe("the models it reaches now", () => {
                                              origin: null });
     expect(probed).toMatchObject({ connections: [
       { scope_matches: false, runnable: 0, pays: null, due: before,
-        failed_since: expect.any(Number), failure: "upstream_unauthorized" },
+        failed_since: expect.any(Number), failure: "models_upstream_unauthorized" },
       { scope_matches: true }] });
   });
 

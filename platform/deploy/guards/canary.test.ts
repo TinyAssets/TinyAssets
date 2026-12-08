@@ -546,19 +546,19 @@ describe("the platform canary", () => {
     const p = platform({ runState: "waiting", receipt: { ...OFFERED, code: "place_waiting" },
                          state: { at, notices: ["connection_models_failing", "place_waiting"],
                                   connections: [
-      { scope_matches: false, runnable: 0, pays: null, due: at + 1800,
-        failed_since: at - 86_400, failure: "upstream_error" },
-      { scope_matches: null, runnable: 1.5, pays: true, due: null, failed_since: null,
-        failure: "Its key sk-or-1 failed", display_name: "Alice's key" }] } });
+      { scope_matches: false, runnable: 0, scored: 0, pays: null, due: at + 1800,
+        failed_since: at - 86_400, failure: "listing_upstream_malformed" },
+      { scope_matches: null, runnable: 1.5, scored: "12", pays: true, due: null,
+        failed_since: null, failure: "Its key sk-or-1 failed", display_name: "Alice's key" }] } });
     expect(exitOf(await canary(world(p), AUTO))).toBe(13);
     expect(p.asked.filter(({ op }) => op === "canary.state")
       .map(({ owner, args }) => [owner, args])).toEqual([[OWNER, {}]]);
     expect(p.record).toMatchObject({ passed: false, line: "run r1 ended waiting " +
       `(place_waiting); ${CREATED_LINE}, not started, not settled; its owner's state: ` +
       "notices=connection_models_failing,place_waiting; connection 1: scope_matches=false " +
-      "runnable=0 pays=null due=+1800s failed_since=-86400s failure=upstream_error; " +
-      "connection 2: scope_matches=null runnable=? pays=true due=none failed_since=none " +
-      "failure=?" });
+      "runnable=0 scored=0 pays=null due=+1800s failed_since=-86400s " +
+      "failure=listing_upstream_malformed; connection 2: scope_matches=null runnable=? " +
+      "scored=? pays=true due=none failed_since=none failure=?" });
   });
 
   it("asks a run moved on its last wait again, on a wait not counted, so its line is what it " +

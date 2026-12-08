@@ -97,9 +97,11 @@ serves again comes back at the next read.
   read (`endpoint_refused`), a connection's models are its catalog, as before.
 - Failed reads keep the list as it was and are read again an hour later: an answer with no
   list at `rows`, a row with no id, no rows, a named `score` path with not one score (the
-  gateway's `upstream_error`), and a listing that lists none of the connection's models (the
-  owner's, logged, and the owner told once, `connection_listing_unmatched`: a key that lost
-  every model reads the same, and only the owner can check it at the provider).
+  gateway's `upstream_error`; since `listing-unscored.md` `upstream_malformed`, and a
+  listing that scores no row is kept, unscored), and a listing that lists none of the
+  connection's models (the owner's, logged, and the owner told once,
+  `connection_listing_unmatched`: a key that lost every model reads the same, and only the
+  owner can check it at the provider).
 - A listed model the catalog lacks is not added: it has no price either Worker can reserve or
   meter by (left, below).
 - OpenRouter's record names its listing (the same read and paths as #5828's strength). No
@@ -137,6 +139,9 @@ lane makes each active connection's row due at once, so none needs a reconnect.
     (#5828's rule against a renamed path). On a key whose listing scores none of what it
     serves, its models stay the catalog and the failure is logged hourly; OpenRouter's key
     listing lists the scored paid models too, so no such key is known.
+    - Reversed by `listing-unscored.md`: that key was never read live, and the stage's
+      canary connection's reads most likely failed this way. A row's score is optional, as
+      the vendor documents; the probe's `scored` count is the renamed path's signal.
   - `endpoint_refused` as "nothing to read on this blob" (`none`): its models are the catalog.
   - The gateway's `strength` and `strength_read`, for one release (owed below).
 - Left, with reasons:

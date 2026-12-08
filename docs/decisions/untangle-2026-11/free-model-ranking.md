@@ -133,6 +133,11 @@ a model when it is benchmarked), an hour after a failure.
   - An answer with rows but not one score is a failed read (logged, retried an hour later,
     the scores kept as they were), never "no model is strong": a renamed field would
     otherwise drop every score in silence (Fact 8).
+    - Reversed by `listing-unscored.md`: OpenRouter documents a row's score as omitted where
+      it has no data, and a key's listing is filtered by its own settings, so a listing that
+      scores no row is a vendor's valid answer. It is kept, each model unscored, and the
+      platform's probe counts the scored ones (`scored=N` on the canary's line), so a
+      renamed path still shows (Fact 8).
 - Left, with reasons:
   - A connection's models are pi-ai 1.4.0's catalog, not the vendor's listing: 9 of its 17
     free ids are no longer served free, and when the vendor scores none of a key's free

@@ -668,18 +668,20 @@ function since(at: unknown, value: unknown): string {
 /**
  * A canary owner's state (`canary.state`, `contract/src/owner.ts` `ProbeStateAnswer`) as its
  * failed line's codes and counts: its notices' types, and each active connection's scope
- * against its record, the models a run may be given, what its key pays for, its models read's
- * due and failing since (from the owner's clock), and that read's last ending. Nothing else of
- * the answer is printed, and a value that is no code or number is `?`: the line is public.
+ * against its record, the models a run may be given and those scored, what its key pays for,
+ * its models read's due and failing since (from the owner's clock), and that read's last
+ * ending. Nothing else of the answer is printed, and a value that is no code or number is `?`:
+ * the line is public.
  */
 function stateLine(state: Record<string, unknown>): string {
   const notices = Array.isArray(state["notices"]) ? state["notices"].map(code) : [];
   const connections = Array.isArray(state["connections"]) ? state["connections"] as Json[] : [];
+  const count = (value: unknown) => Number.isSafeInteger(value) ? String(value) : "?";
   return [`notices=${notices.join(",") || "none"}`, ...connections.map((one, at) =>
     `connection ${at + 1}: scope_matches=${code(one["scope_matches"])} runnable=${
-      Number.isSafeInteger(one["runnable"]) ? String(one["runnable"]) : "?"} pays=${
-      code(one["pays"])} due=${since(state["at"], one["due"])} failed_since=${
-      since(state["at"], one["failed_since"])} failure=${code(one["failure"])}`)].join("; ");
+      count(one["runnable"])} scored=${count(one["scored"])} pays=${code(one["pays"])} due=${
+      since(state["at"], one["due"])} failed_since=${since(state["at"], one["failed_since"])
+      } failure=${code(one["failure"])}`)].join("; ");
 }
 
 /**
