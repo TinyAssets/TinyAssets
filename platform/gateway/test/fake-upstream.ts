@@ -18,7 +18,9 @@
  *
  * The word `mode` drives the raw passthrough tests (`echo`, `quote`, `hang`, `redirect`,
  * `say` (the word `say`, then as many spaces as the word `pad`, at the word `status`, with
- * the header the word `header` names holding the word `value`), `decoded`, `hdr`, `jsonesc`,
+ * the header the word `header` names holding the word `value`; in two chunks, split at the
+ * word `cut`'s byte, when there is one; no body at all with no word `say`), `decoded`, `hdr`,
+ * `jsonesc`,
  * `encoded` (the credential written back as the word `encoding` names), `stall` (some bytes,
  * then silence, at the word `status`), and
  * `held`: the body read to its end, its length answered once the test lets it go,
@@ -388,8 +390,18 @@ async function forwardEcho(request: Request): Promise<Response> {
   }
   if (mode === "say") {
     const header = word(request, "header");
-    const padded = (word(request, "say") ?? "") + " ".repeat(Number(word(request, "pad")));
-    return new Response(padded, {
+    const said = word(request, "say");
+    const padded = `${said}${" ".repeat(Number(word(request, "pad")))}`;
+    const cut = word(request, "cut");
+    const bytes = new TextEncoder().encode(padded);
+    const body = said === null ? null : cut === null ? padded : new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(bytes.slice(0, Number(cut)));
+        controller.enqueue(bytes.slice(Number(cut)));
+        controller.close();
+      },
+    });
+    return new Response(body, {
       status: Number(word(request, "status") ?? 200),
       headers: header === null ? {} : { [header]: word(request, "value") ?? "" } });
   }

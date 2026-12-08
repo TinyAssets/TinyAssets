@@ -27,14 +27,15 @@ import { HELD_WAIT_MS, keyring } from "../../ci/fixtures";
 import { secretOf, until } from "../../ci/workerd";
 import { Refusal } from "../../contract/src/refusal";
 import doors from "../src/index";
-import { EGRESS_CHUNKS, EGRESS_USAGE } from "./fake-providers";
+import { callDoor } from "../src/tools";
+import { EGRESS_CHUNKS, EGRESS_USAGE, REFUSAL } from "./fake-providers";
 import {
   appPost, call, crossed, defineMain, doorsEnv, OPEN, ownDoor, reached, recorded,
   refuseOnce, serveFirstPartyDocument, setControl, signInApp, url,
 } from "./support";
 import type { NetworkApplied, NetworkPlan } from "../../contract/src/sandbox";
 import type {
-  EgressRequest, ReserveRequest, SettleSent,
+  EgressRequest, ProbeStateAnswer, ReserveRequest, SettleSent,
 } from "../../contract/src/owner";
 
 const COMPLETIONS = "/openai/v1/chat/completions";
@@ -99,19 +100,22 @@ async function over(box: Sandbox): Promise<void> {
   expect(ended.status).toBe(200);
 }
 
+/** A key each source's fake takes (`fake-providers.ts`). */
+const KEYS = { groq: "gsk-good", openrouter: "sk-or" } as const;
+
 /**
- * A signed-in owner with a Groq key connected, its sandbox's lease open and its network
- * marked as the start that opened it was dispatched; the owner's caps roomy unless
- * `models` sets them.
+ * A signed-in owner with a key of `source` (Groq's unless said) connected, its sandbox's
+ * lease open and its network marked as the start that opened it was dispatched; the owner's
+ * caps roomy unless `models` sets them.
  */
 async function sandbox(models: Record<string, unknown> = {
-  run_requests: 10_000, run_tokens: 1_000_000_000, run_cost: 1_000_000_000_000 }):
-    Promise<Sandbox> {
+  run_requests: 10_000, run_tokens: 1_000_000_000, run_cost: 1_000_000_000_000 },
+                       source: keyof typeof KEYS = "groq"): Promise<Sandbox> {
   const owner = `user_${crypto.randomUUID().replace(/-/g, "")}`;
   const app = await signInApp({ owner });
-  const key = `gsk-good-${crypto.randomUUID()}`;
+  const key = `${KEYS[source]}-${crypto.randomUUID()}`;
   const connected = await appPost("connections/key", app.access_token, app.session,
-                                  { source: "groq", key });
+                                  { source, key });
   expect(connected.status).toBe(200);
   const { connection, models: ids } = await connected.json<{ connection: string;
                                                              models: string[] }>();
@@ -895,8 +899,8 @@ describe("settlement", () => {
     expect(await spends(box.owner)).toMatchObject([{ state: "unknown", cost: null }]);
   });
 
-  it("hands the owner a refused call's stated reset only when its client read the refusal " +
-     "to its end; one that left settles unknown, with none", async () => {
+  it("hands the owner a refused call's outcome and reset however its client's read ended",
+     async () => {
     const reset = 1796774400;
     const refusal = "{\"error\":{\"code\":429}}";
     const refusing = (box: Sandbox, ends: boolean) => reservingGateway(box, () => ({
@@ -914,17 +918,67 @@ describe("settlement", () => {
       return ((await env.OWNER_GATE.seen(owner)).find((call) => call.method === "egressSettle")!
         .args as [Binding, Record<string, unknown>])[1];
     };
+    // Each settles at no cost, its reservation released.
+    const settles = async (owner: string, outcome: string) => {
+      expect(await settleOf(owner), outcome).toMatchObject({
+        outcome, status: 429, spend: { state: "failed", reset } });
+      expect(await spends(owner), outcome).toMatchObject([{ state: "failed", cost: 0 }]);
+    };
     const whole = await sandbox();
     const answer = await send(egressRequest(whole), refusing(whole, true));
     expect([answer.status, await answer.text()]).toEqual([429, refusal]);
-    expect(await settleOf(whole.owner)).toMatchObject({
-      outcome: "complete", status: 429, spend: { state: "failed", reset } });
+    await settles(whole.owner, "complete");
     const left = await sandbox();
     const cut = (await send(egressRequest(left), refusing(left, false))).body!.getReader();
     await cut.read();
     await cut.cancel();
-    expect(await settleOf(left.owner)).toMatchObject({
-      outcome: "aborted", status: 429, spend: { state: "unknown" } });
+    await settles(left.owner, "aborted");
+    const ended = await sandbox();
+    const held = (await send(egressRequest(ended), refusing(ended, false))).body!.getReader();
+    await held.read();
+    await over(ended);
+    expect(await drained(held)).toBe("egress_ended");
+    await settles(ended.owner, "ended");
+  });
+
+  it("settles a refusal its client left mid-answer through the real gateway: failed at no " +
+     "cost, the reset its vendor stated its run's", async () => {
+    // The model the fake's listing of an OpenRouter key names (`fake-providers.ts`).
+    const box = { ...await sandbox(undefined, "openrouter"), model: "openrouter/auto" };
+    const response = await send(egressRequest(box, "/api/v1/chat/completions", {
+      headers: { "user-agent": "slow-refusal" } }));
+    expect(response.status).toBe(429);
+    const reader = response.body!.getReader();
+    expect((await reader.read()).done).toBe(false);
+    await reader.cancel();
+    await settledOf(box.owner);
+    expect(await reservations(box.owner)).toMatchObject([{ outcome: "aborted", status: 429 }]);
+    expect(await spends(box.owner)).toMatchObject([{ state: "failed", cost: 0 }]);
+    // The platform's probe (`probeState`) reads the run's refused calls and its reset.
+    const probed = await callDoor(box.bound.stub, { owner: box.owner, caller: PLATFORM_CALLER,
+                                                    origin: null },
+                                  "probeState", { run_id: box.run }, new AbortController().signal);
+    expect((probed as ProbeStateAnswer).run)
+      .toEqual({ refused: [{ status: 429, count: 1 }], reset: REFUSAL.reset });
+    await until(() => upstreamCancelled("refusal"), "the upstream cancel", 400);
+  });
+
+  it("keeps the whole charge of the gateway's own refusal its client left: it may have " +
+     "reached the provider", async () => {
+    const box = await sandbox();
+    const unreached = reservingGateway(box, () => ({
+      response: new Response(new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode("{\"error\":{\"code\":"));
+        },
+      }), { status: 502 }),
+      outcome: new Response("{\"state\":\"unknown\"}\n").body! }));
+    const reader = (await send(egressRequest(box), unreached)).body!.getReader();
+    await reader.read();
+    await reader.cancel();
+    await settledOf(box.owner);
+    expect(await reservations(box.owner)).toMatchObject([{ outcome: "aborted", status: 502 }]);
+    expect(await spends(box.owner)).toMatchObject([{ state: "unknown", cost: null }]);
   });
 
   it("is registered with waitUntil at open, so a client that leaves before the answer " +

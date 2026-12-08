@@ -235,11 +235,10 @@ Rejected:
    digits, `_` and `-`), not `fallbacks.path`'s request body key, which the research named and
    which refuses the hyphen in `X-RateLimit-Reset`.
 2. **The doors' read-to-the-end link** (`doors/src/egress.ts` `finish`: the gateway's outcome
-   is read only for a `complete` end) is held by a test, not changed. It is a real loss for a
-   client that leaves a refusal before its end: the call settles `unknown`, its reset dropped
-   and its reservation kept whole for a call that cost nothing. pi reads the refusal to its
-   end. Reading the outcome on other ends changes which ends trust the gateway's meter, so it
-   is owed to its own research below.
+   was read only for a `complete` end) was held by a test here, not changed: a client that
+   left a refusal before its end settled `unknown`, its reset dropped and its reservation
+   kept whole for a call that cost nothing. Part 5 changed it after its own research: a
+   refusal's outcome is read on every end (`refusedStatus`).
 
 ## The tests that fail first (part 3)
 
@@ -294,9 +293,10 @@ line makes it visible, as `logDropped` does for a header its rules lack.
 - **The race (research row 1g):** the doors' `finish` closes the gateway's `stop` once its
   caller read the refusal to its end, which aborts the provider's request while the reset's
   branch may still drain. Pinned, not changed: with the stop closed once the caller holds the
-  refusal's last byte, and sooner, once it holds its first chunk (where the abort provably
-  lands before the read ends: the mutation that aborts the read on the stop fails there), the
-  body's reset is still read and settled. So 1g is no loss in workerd.
+  refusal's last byte, the body's reset is still read and settled. So 1g is no loss in
+  workerd. The pin's stop once the caller holds the first chunk was the same case: the fake
+  answered the refusal in one chunk (#5971's review). In two chunks, that stop ends the read
+  before the rest arrives (`read failed`, no reset; part 5, decided past the research, 3).
 
 ## The tests that fail first (part 4)
 
@@ -306,6 +306,57 @@ line makes it visible, as `logDropped` does for a header its rules lack.
   `header`, text `not JSON`, an empty body `no body`, a padded one `past bound`, a caller that
   leaves mid-refusal `read failed`, and OpenAI's record `no path`, each exactly one line. On
   main nothing is logged, so each fails. The race cases above pass on main: they are the pin.
+
+## As built (part 5, the refused settle)
+
+`untangle/egress-refused-settle`: the research's option (b′) (`egress-refused-settle.research.md`,
+the coordinator's, not in the repo). It read main 4241231e6 (#5971), the prior research and the
+public SDK and CLI sources; no key, and nothing called on stage, production or a vendor.
+
+**Why.** A client that left a refused call's answer before its end settled `unknown`: its
+stated reset dropped, and its hold (up to the model's whole context at its dearest rate) kept
+in the owner's caps for a call that cost nothing. Both major SDKs (`@anthropic-ai/sdk`,
+`openai`, by default) cancel a retried refusal's body unread, so users' own clients do it.
+
+- **The rule** (`contract/src/gateway.ts` `refusedStatus`, outside 2xx): a refusal's outcome
+  is decided by its status before its body, however much of it its caller then reads; a
+  served answer's is its whole read's. The gateway's refusal branch meters by it (no behaviour
+  change), and the doors' `finish` reads the gateway's line on a `complete` end or on any end
+  of a refusal whose status it holds. The door hands on the gateway's word, never the status,
+  so the gateway's own 502 or 504 after a fetch that may have reached the provider stays
+  `unknown`. No owner, handed-shape or deploy-order change.
+- **Rejected:** reading the line on every end (option a: it trusts a cut 2xx's meter);
+  settling `failed` from the door's status (c: it frees the gateway's own 502 or 504); reading
+  it on `aborted` alone (b: a refusal's `deadline`, `ended` and `failed` ends lose the same).
+- **Corrected in place:** the doors' header step 4, `OUTCOME_WAIT_MS` and the comment at the
+  rule; the gateway spec's scenario "A stream pi-ai cannot read to its end", and `pass-doors.md`
+  §3, which #5386 and its pass left stating the `complete`-only rule.
+
+## Decided past the research (part 5)
+
+1. **The real-gateway test's reset is in OpenRouter's header**, not its body: a held body's
+   reset cannot be read once its client cancels (item 3). The header is read before any body,
+   so the test still proves the gateway's outcome is read after its answer's body is
+   cancelled over RPC.
+2. **The null-body `no body` case is a 304** (#5971's review asked a 429): workerd's `fetch`
+   hands the gateway an empty body for a 429 sent with none, so only a null-body status
+   reaches that default, and 304 is the one outside 2xx.
+3. **The race pin's first-chunk case, on a refusal in two chunks** (#5971's review), settles
+   `failed` with no reset and says `read failed`, 12 runs of 12: the stop ends the read before
+   the rest arrives. Part 4's claim held for a one-chunk refusal alone; corrected there. Reading
+   a refusal's bounded body past its caller's stop changes when the gateway aborts a provider's
+   request, so it is owed to its own research below.
+
+## The tests that fail first (part 5)
+
+- `doors/test/egress.test.ts` "hands the owner a refused call's outcome and reset however its
+  client's read ended" (part 3's pin, rewritten): a 429 read whole, cut by its client and ended
+  by its run each settle `failed` with the reset, at cost 0. On main the last two are `unknown`.
+- "settles a refusal its client left mid-answer through the real gateway ...": OpenRouter's
+  429, cancelled after its first chunk, settles `aborted`, `failed` at 0, its run's reset the
+  vendor's. On main `unknown`, with no reset.
+- "keeps the whole charge of the gateway's own refusal its client left ..." and "trusts the
+  meter only for an answer that completed ..." pass on main: they pin options (c) and (a) out.
 
 ## Owed
 
@@ -337,7 +388,20 @@ line makes it visible, as `logDropped` does for a header its rules lack.
 - [ ] live: the next `vendor_limit` full run on stage, once its gateway reads the refusal's
   body (part 3), prints `reset=+Ns` or `reset=none`: N about the seconds to the next 00:00Z
   means the daily limit, 60 or less the per-minute one, and `none` an upstream refusal.
-- [ ] `untangle/egress-refused-settle` (research first, Fact 14): a client that leaves a
+- [x] `untangle/egress-refused-settle` (research first, Fact 14): a client that leaves a
   refused call's answer before its end settles `unknown` (`doors/src/egress.ts` `finish`), its
   stated reset dropped and its reservation kept whole; the gateway's outcome is read on a
   `complete` end alone (part 3, decided past the research, 2).
+  - Done (part 5): the doors read the gateway's outcome on a `complete` end and on every end
+    of a refusal (`refusedStatus`, outside 2xx), whose outcome is its status's however much of
+    it was read; a served answer's is still read only once it completed.
+- [ ] `untangle/halted-settle` (research first, Fact 14): a call the door stops before its
+  answer (the `halted` race: its client leaves during the upload or the reserve, its
+  `deadline`, or `ended`) settles `unknown` (`doors/src/egress.ts`), its hold kept whole even
+  where the gateway reports `failed` because nothing was sent; releasing it needs the door to
+  read the late `sent`'s line after answering its client (part 5).
+- [ ] `untangle/refusal-read-past-stop` (research first, Fact 14): a refusal whose client
+  leaves before its body arrived loses the reset its body states: the caller's stop aborts the
+  provider's request, which ends the gateway's read (`gateway/src/forward.ts` `abortable`,
+  `read failed`); it settles `failed` at no cost, with no reset (part 5, decided past the
+  research, 3).

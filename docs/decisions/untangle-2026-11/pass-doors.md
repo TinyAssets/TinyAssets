@@ -147,9 +147,10 @@ into the contract). All are kept, and behaviour is unchanged.
 - `egress.ts` `settleOnce`: one retry, through a fresh stub, so a settle after the object
   reset (a deploy) reaches its new instance. A refusal is the object's answer and is never
   retried.
-- `egress.ts` `OUTCOME_WAIT_MS` (10 s): the gateway writes the outcome line as the answer ends,
-  so the wait bounds only a gateway that never writes it, and `unknown` keeps the reservation
-  whole. Its doc now says so.
+- `egress.ts` `OUTCOME_WAIT_MS` (10 s): the gateway writes the outcome line as the answer ends
+  (a refusal's, which the door reads on every end, as its caller's cancel ends its read:
+  `vendor-limit-reset.md` part 5), so the wait bounds only a gateway that never writes it, and
+  `unknown` keeps the reservation whole. Its doc now says so.
 - `erase.ts`'s retry after 60 s: the object's job sends the message again anyway, so the
   queue's retry is a spaced second path, never the only one.
 - `ring.ts` and `operator.ts`: the queue's own retry. A ring the queue gives up on is rung again

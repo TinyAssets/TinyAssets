@@ -568,33 +568,40 @@ describe("the gateway Worker", () => {
       lines: [sized("not JSON", "Rate limit exceeded")] });
     expect(await said({ say: "" })).toEqual({ outcome: { state: "failed" },
       lines: [sized("no body", "")] });
+    // A refusal with no body at all: a 304, the one null-body status outside 2xx (workerd's
+    // fetch hands any other an empty body, the case above).
+    expect(await said({ status: "304" })).toEqual({ outcome: { state: "failed" },
+      lines: [line("no body").replace("(429)", "(304)")] });
     const past = await said({ say: stated, pad: String(16 * 1024) });
     expect(past.outcome).toEqual({ state: "failed" });
     expect(past.lines).toHaveLength(1);
     expect(past.lines[0]).toMatch(/^.* read its reset: past bound \(([0-9]+) bytes of other\)$/);
     expect(Number(/\(([0-9]+) bytes/.exec(past.lines[0]!)![1])).toBeGreaterThan(16 * 1024);
-    // The doors' `finish` closes the stop once its caller read the refusal to its end, which
-    // aborts the provider's request. Closed once the caller holds the refusal's last byte, or
-    // sooner, once it holds its first chunk (the abort then lands while the body's read
-    // drains), the body's reset is still read and settled.
+    // The doors' `finish` closes the stop at the call's end, which aborts the provider's
+    // request. Closed once the caller holds the refusal's last byte, the body's reset is still
+    // read and settled. Closed sooner, once it holds the first of its two chunks (a caller that
+    // left), the abort ends the read before the rest arrives: `failed`, with no reset.
     for (const whole of [true, false]) {
       const stop = new IdentityTransformStream();
       warn.mockClear();
       const ended = await egress.forward("alice", C1, 1, blob, posted(
         "/api/v1/chat/completions", JSON.stringify({
           model: "openrouter/auto", stream: true, messages: [{ role: "user", content: "hi" }] }),
-        steer({ mode: "say", status: "429", say: stated })), granting(), stop.readable);
+        steer({ mode: "say", status: "429", say: stated, cut: String(stated.length / 2 | 0) })),
+        granting(), stop.readable);
       const caller = ended.response.body!.getReader();
       let held = new TextDecoder().decode((await caller.read()).value);
       while (whole && held.length < stated.length) {
         held += new TextDecoder().decode((await caller.read()).value);
       }
       expect(held, String(whole)).toBe(whole ? stated : stated.slice(0, held.length));
+      expect(held.length < stated.length, String(whole)).toBe(!whole);
       await stop.writable.getWriter().close();
       while (!(await caller.read()).done) { /* the rest, if the stop left any */ }
       expect(await outcome(ended), String(whole))
-        .toEqual({ state: "failed", reset: 1796774400 });
-      expect(lines(), String(whole)).toEqual([sized("body", stated)]);
+        .toEqual(whole ? { state: "failed", reset: 1796774400 } : { state: "failed" });
+      expect(lines(), String(whole))
+        .toEqual([whole ? sized("body", stated) : line("read failed")]);
     }
     // A caller that leaves mid-refusal cuts the read with the provider's request.
     warn.mockClear();

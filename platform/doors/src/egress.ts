@@ -31,7 +31,8 @@
  *    streams back as it comes, but for the gateway's own headers (`x-ta-resealed`, which goes
  *    to the settle).
  * 4. **Settle** (`egressSettle`), once, on every end, with the bytes this door streamed and
- *    the gateway's metered outcome (`unknown` unless the answer completed): `complete`,
+ *    the gateway's metered outcome (`unknown` unless the answer completed or was a refusal,
+ *    `refusedStatus`, which settles by its status however much of it was read): `complete`,
  *    `aborted` (the client stopped reading, or left before the answer), `failed` (the
  *    gateway failed), `deadline` (`EGRESS_DEADLINE_S`, the gateway's own bound, kept here
  *    too) or `ended` (the object's end signal: a policy write, a suspension, a revoke, the
@@ -46,7 +47,7 @@
  * sandbox binding at every door but the egress doors.
  */
 import {
-  type MeterOutcome, outcomeOf, type Reservation, type Reserve,
+  type MeterOutcome, outcomeOf, refusedStatus, type Reservation, type Reserve,
 } from "../../contract/src/gateway";
 import {
   DECIDE_HEADER, decideCredential, DEVICE_HEADER, EGRESS_BEAT_S, EGRESS_ORIGIN, egressDoor,
@@ -83,9 +84,10 @@ function secretOf(request: Request, inPath: string | undefined): string | undefi
 const LENGTH = /^[0-9]{1,15}$/;
 const EGRESS_DEADLINE_MS = EGRESS_DEADLINE_S * 1000;
 /**
- * How long a completed answer's metered outcome is waited for before it is `unknown`. The
- * gateway writes it as the answer ends (`EgressGateway.forward`), so it comes at once; the
- * wait bounds only a gateway that never writes it, and `unknown` keeps the reservation whole.
+ * How long a metered outcome the door reads (`finish`) is waited for before it is `unknown`.
+ * The gateway writes it as the answer ends (`EgressGateway.forward`), or as a refusal's
+ * reset read ends at its caller's cancel, so it comes at once; the wait bounds only a gateway
+ * that never writes it, and `unknown` keeps the reservation whole.
  */
 const OUTCOME_WAIT_MS = 10_000;
 
@@ -547,9 +549,11 @@ async function egress(request: Request, env: DoorsEnv, ctx: ExecutionContext,
       clearInterval(beat);
       signal.cancel().catch(() => undefined);
       halter.close().catch(() => undefined);  // the provider's request ends with the stream
-      // Only a completed answer's meter can be read; any other end may have cost anything up
-      // to the reservation, which `unknown` keeps whole.
-      settled = (end === "complete" ? spendOf(outcome)
+      // A refusal's outcome is its status's however its read ended (`refusedStatus`); a
+      // served answer cut early may have cost anything up to the reservation, which
+      // `unknown` keeps whole.
+      settled = (end === "complete" || (status !== null && refusedStatus(status))
+        ? spendOf(outcome)
         : Promise.resolve<MeterOutcome>({ state: "unknown" }))
         .then((spend) => settleOnce(env, bound, {
           reservation, outcome: end, status, bytes, spend,

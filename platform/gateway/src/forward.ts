@@ -41,7 +41,8 @@ import {
 } from "../../contract/src/egress-scope";
 import {
   type KeyCredit, metering, MODEL_NAME, type MeterOutcome, type ModelListing, type Resealed,
-  type Reservation, type Reserve, type SealedModels, succeeded, vendorReset, type Verified,
+  refusedStatus, type Reservation, type Reserve, type SealedModels, succeeded, vendorReset,
+  type Verified,
 } from "../../contract/src/gateway";
 import { taken } from "../../contract/src/handed";
 import { boundedJson, boundedRead, type Unread } from "./answer";
@@ -587,7 +588,7 @@ async function send(env: KeyringEnv, bound: Binding, blob: unknown, request: Req
   let outcome: Promise<MeterOutcome> = Promise.resolve(UNKNOWN);
   let source = upstream.body;
   if (metered !== null && call !== null && priced !== null) {
-    if (upstream.status < 200 || upstream.status >= 300) {
+    if (refusedStatus(upstream.status)) {
       // A refusal before any output: the provider produced nothing.
       const spec = providerVendor(bundledSources(), priced.provider).limit_reset;
       const stated = statedReset(spec, upstream.headers);
