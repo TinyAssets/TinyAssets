@@ -144,7 +144,7 @@ async function probes(world: ProbeWorld, { a, reader, b, revokeA }: ProbeKeys): 
  */
 export async function main(world: ProbeWorld): Promise<void> {
   const platform = await platformOf(world);
-  const control = await controlOf(platform);
+  const control = (await controlOf(platform))?.control ?? null;
   const [ownerA, ownerB] = control === null || closedToAll(control) ? [] : control.canary;
   if (ownerA === undefined || ownerB === undefined) {
     throw new Error("H2 runs as the control record's first two canary owners: the record " +

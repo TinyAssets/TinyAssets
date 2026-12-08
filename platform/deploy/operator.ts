@@ -249,7 +249,13 @@ async function answerTo(cloudflare: Cloudflare, account: string, message: Operat
   return found === undefined ? undefined : operatorAnswer(found, message);
 }
 
-/** `op` on `owner` with `args` asked of the doors in `account`, and their answer. */
+/** The doors gave no answer to an operator message within `WAIT_MS`. */
+export class Unanswered extends Error {}
+
+/**
+ * `op` on `owner` with `args` asked of the doors in `account`, and their answer; no answer in
+ * `WAIT_MS` throws `Unanswered`.
+ */
 export async function askOperator(cloudflare: Cloudflare, account: string, ring: Ring, op: string,
                                   owner: string, args: OperatorArgs, waiting: Waiting):
     Promise<OperatorAnswer> {
@@ -264,9 +270,9 @@ export async function askOperator(cloudflare: Cloudflare, account: string, ring:
       return answer;
     }
     if (waiting.now().getTime() - start >= WAIT_MS) {
-      throw new Error(`the doors did not answer the operator message ${message.ask} (${op} on ` +
-                      `${owner}) in ${WAIT_MS / 1000} s: if it is in the dead-letter queue ` +
-                      `${OPERATOR_NAMES.dead_letter_queue}, they gave up on it`);
+      throw new Unanswered(`the doors did not answer the operator message ${message.ask} (${
+        op} on ${owner}) in ${WAIT_MS / 1000} s: if it is in the dead-letter queue ${
+        OPERATOR_NAMES.dead_letter_queue}, they gave up on it`);
     }
   }
 }
@@ -500,10 +506,7 @@ export async function rotate(sweep: Sweep): Promise<RotationRecord> {
              swept: ended && done.length > 0 ? Math.max(...done) : null };
     passes[passes.length - 1] = pass;
     written = { ...record, passes: [...passes] };
-    const status = await cloudflare.put(account, control, key, written);
-    if (status !== 200) {
-      throw new Error(`writing the rotation record ${key} failed (${status})`);
-    }
+    await cloudflare.put(account, control, key, written);
     say(`asked ${owners.length} owners ${sweep.op}: ${owed.length} owe`);
     return true;
   };

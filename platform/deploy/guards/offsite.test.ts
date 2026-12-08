@@ -48,6 +48,8 @@ const STORED: Record<string, string> = {
 const SECRETS = Object.entries(STORED).filter(([name]) => /KEY|SECRET/.test(name))
   .map(([, value]) => value);
 const START = new Date("2026-11-15T05:37:12.345Z");
+/** What a refused put of the restore record throws (`Cloudflare.put`). */
+const REFUSED = "writing the restore record failed (500, [10000])";
 /** The monthly night that drills a restore from the copy. */
 const DRILL_NIGHT = "37 6 1 * *";
 
@@ -343,15 +345,17 @@ describe("a copy back from the copy (R8)", () => {
                   OFFSITE_R2_WRITE_SECRET_ACCESS_KEY: "r2-write-secret-value" };
   const BACK = backFrom({ ...STORED, ...WRITE }, ACCOUNT);
   const AT = new Date("2026-11-01T00:00:00Z");
-  /** The control namespace as Cloudflare answers the record's put with `status`. */
-  const control = (fake: ReturnType<typeof world>, status = 200) => {
+  /** The control namespace, its put of the record refused (a throw) when `refused`. */
+  const control = (fake: ReturnType<typeof world>, refused = false) => {
     const puts: unknown[] = [];
     const held: RestoreControl = { account: ACCOUNT, namespace: "control-ns", cloudflare: {
       put: async (account, namespace, key, value) => {
         expect([account, namespace, key]).toEqual([ACCOUNT, "control-ns", RESTORE_KEY]);
+        if (refused) {
+          throw new Error(REFUSED);
+        }
         // Where the put falls among rclone's calls.
         puts.push({ value, after: fake.calls.map((call) => call.args[0]) });
-        return status;
       } } };
     return { held, puts };
   };
@@ -456,9 +460,8 @@ describe("a copy back from the copy (R8)", () => {
 
   it("writes nothing when Cloudflare refuses the restore record", async () => {
     const fake = world({ back: lacking });
-    await expect(copyBack(BACK, SOURCE, NS, AT, naming(), control(fake, 500).held, fake.io))
-      .rejects.toThrow(`writing the restore record ${RESTORE_KEY} failed (500): nothing is ` +
-                       "written into R2");
+    await expect(copyBack(BACK, SOURCE, NS, AT, naming(), control(fake, true).held, fake.io))
+      .rejects.toThrow(REFUSED);
     expect(fake.calls.map((call) => call.args[0])).toEqual(["lsf", "lsf", "lsf", "lsf", "lsf"]);
   });
 
@@ -540,12 +543,14 @@ describe("a recover after the account's loss", () => {
     marks: { now: [`e/${ERASED}`], back: [`e/${ERASED}`] },
   };
   /** The control namespace, recording where each put of the record falls among rclone's calls. */
-  const control = (fake: ReturnType<typeof world>, status = 200) => {
+  const control = (fake: ReturnType<typeof world>, refused = false) => {
     const puts: string[][] = [];
     const held: RestoreControl = { account: ACCOUNT, namespace: "control-ns", cloudflare: {
       put: async () => {
+        if (refused) {
+          throw new Error(REFUSED);
+        }
         puts.push(fake.calls.map((call) => call.args[0]!));
-        return status;
       } } };
     return { held, puts };
   };
@@ -744,9 +749,8 @@ describe("a recover after the account's loss", () => {
   it("writes nothing when Cloudflare refuses the restore record", async () => {
     const fake = world(LOST);
     const { asked, asking } = doors();
-    await expect(recover(BACK, SOURCE, AT, asking, control(fake, 500).held, fake.io))
-      .rejects.toThrow(`writing the restore record ${RESTORE_KEY} failed (500): nothing is ` +
-                       "written into R2");
+    await expect(recover(BACK, SOURCE, AT, asking, control(fake, true).held, fake.io))
+      .rejects.toThrow(REFUSED);
     expect([fake.calls.filter((call) => call.args[0] !== "lsf"), asked])
       .toEqual([[], { locate: [], begin: [], hold: [] }]);
   });
