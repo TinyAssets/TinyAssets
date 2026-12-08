@@ -1647,12 +1647,13 @@ describe("auto and the owner's sign-ins", () => {
     const { run_id: run } = await ownerWaits(r.stub, r.bind(), "helper");
     const state = async () => (await r.sql("SELECT state, held FROM runs WHERE id = ?", run))[0];
     expect(await state()).toEqual({ state: "waiting", held: "place" });
-    // Credit bought: the credit read rang it, and the runs lane placed it.
+    // Credit bought: the credit lane's pass rings it and wakes the runs lane, whose own
+    // alarm runs its pass, which places it.
     await r.gateway.arm("credit", { answer: { pays: true } });
     await r.sql("UPDATE connection_credit SET due = 0");
     await r.sql("UPDATE cf_agents_jobs SET time = 0");
-    await runDurableObjectAlarm(r.stub);
-    await until(async () => (await state())!["state"] !== "waiting", "the waiting run placed");
+    await drainDue(r.stub);
+    expect((await state())!["state"]).not.toBe("waiting");
     expect(await r.sql("SELECT pays FROM connection_credit")).toEqual([{ pays: 1 }]);
   });
 

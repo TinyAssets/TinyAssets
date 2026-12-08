@@ -1501,7 +1501,6 @@ export class Connections {
       return;
     }
     const served = servedBy(outcome);
-    this.#failing(id, of, served === "failed", now);
     if (served !== "failed") {
       this.#notices.state("connection_listing_unmatched", of, served !== "unmatched" ? null
         : `${of} its vendor lists it none of its models, so they are kept as they were and ` +
@@ -1519,10 +1518,14 @@ export class Connections {
           "read again hourly; disconnect a source you no longer use to make room", now);
     }
     // A blob brought forward is kept with its scope and these records, or none of them is:
-    // one that lost its compare-and-swap to a refresh is read again later.
+    // one that lost its compare-and-swap to a refresh is read again later, and counts as a
+    // failing read, so one that loses at every read is told (`modelsFailingS`).
     const { egress, resealed } = outcome.sealed;
-    if (typeof served === "string" || !fits || (resealed !== undefined && !this.#keepResealed(
-      id, row.version, resealed, now * 1000, (held) => held.status === "active"))) {
+    const lost = typeof served !== "string" && fits && resealed !== undefined
+      && !this.#keepResealed(id, row.version, resealed, now * 1000,
+                             (held) => held.status === "active");
+    this.#failing(id, of, served === "failed" || lost, now);
+    if (typeof served === "string" || !fits || lost) {
       ended(served === "failed" ? "no_models" : typeof served === "string" ? served
         : !fits ? "limit" : "swap_lost", CONNECTION_LIMITS.modelsRetryS);
       return;

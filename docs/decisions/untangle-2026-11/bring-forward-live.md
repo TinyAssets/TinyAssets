@@ -48,6 +48,16 @@ line said only `ended waiting (place_waiting) ... not started`. The research
   (`ProbeStateAnswer`). The canary's failed line for a run whose receipt says it never started
   appends it as codes and counts: any value that is no code or number prints `?`, and no id,
   name, model or key is printed. A refused or unanswered read prints that it went unread.
+- **A lost reseal swap is a failing read** (the review of #5952): a bring-forward that loses
+  its compare-and-swap to a refresh keeps `failed_since`, as a refused read does, so one that
+  loses at every read is told after `modelsFailingS` (Fact 8), not only in `canary.state`'s
+  `failure=swap_lost`, which no ordinary owner sees. One loss costs nothing: the next kept read
+  clears it.
+- **The owner tests' `drainDue`** runs the alarm again only for due jobs past the runtime's
+  real time: a pass's job set for a clock a test moved (`clockAt`), whose real alarm never
+  fires in a test. A job due by the real time is left to its own alarm, so one a pass leaves
+  unarmed, or armed late, fails the test (the review of #5952: firing it by hand in every
+  test would hide the very fault `onJob`'s `sync()` could bring).
 
 ## Also fixed: a malformed control record's read time
 
@@ -63,9 +73,6 @@ so it fails on the old code every run.
 - (c) keeping a bring-forward whose listing failed waits until (d)'s line names the live
   cause (Fact 14). If it is `upstream_unauthorized`, the key is dead and the fix is the owner's
   reconnect. The live wait is `sealed-scope-forward.md`'s owed line.
-- A lost reseal swap still clears `failed_since`, so `modelsFailingS` never tells it. (d) now
-  names it (`swap_lost`). Whether it counts as a failing read is a design choice past the
-  research, reported to the coordinator.
 - A pass whose `credential()` throws for a missing secret still throws the pass. That is the
   schedule's rule for a bug, and no live path leaves an active connection without its secret.
 
@@ -84,4 +91,7 @@ so it fails on the old code every run.
   today's. `probeState` names its scope, runnable count and `failure`. On main the due stays.
 - `deploy/guards/canary.test.ts`, "names why a full run was never placed ...": the failed
   line carries the state's codes, and `?` for a value that is none.
+- `owner/test/connections.test.ts`, "counts a bring-forward that loses its compare-and-swap
+  as a failing read ...": a refresh's lease held through each read; `failure=swap_lost` with
+  `failed_since` kept, and told once past `modelsFailingS`. Before, `failed_since` cleared.
 - `doors/test/operator.test.ts`, "canary.state reads a canary owner's state ...".

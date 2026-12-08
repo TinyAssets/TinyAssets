@@ -1520,6 +1520,40 @@ describe("the models it reaches now", () => {
     expect(await failing()).toEqual([]);
   });
 
+  it("counts a bring-forward that loses its compare-and-swap as a failing read, so one that " +
+     "loses at every read is told after modelsFailingS", async () => {
+    const r = await gated();
+    const failing = async () => (await r.stub.noticeList(r.bind())).notices
+      .filter((notice) => notice.type === "connection_models_failing").length;
+    const listed = async () => r.gateway.arm("listing", { answer: { models: (await catalog(
+      bundled(OPENROUTER))).map(({ id }) => ({ id, score: null })) } });
+    // Sealed under OpenRouter's first record, so each read brings it forward; a refresh's
+    // lease held through every read, so each loses its compare-and-swap.
+    await r.gateway.arm("models", { refuse: { code: "internal", message: "internal" } });
+    const connection = await r.connect("sk-good", OPENROUTER_FIRST, "OpenRouter", undefined,
+                                       OPENROUTER);
+    await lanes(r);
+    await read(r);
+    await r.sql("UPDATE connections SET lease_until = ?", Date.now() + 86_400_000);
+    const reads = async () => (await r.sql("SELECT failure, failed_since FROM " +
+      "connection_model_reads WHERE connection = ?", connection))[0]!;
+    const since = (await reads())["failed_since"];
+    await listed();
+    await r.sql("UPDATE connection_model_reads SET due = 0");
+    await lanes(r);
+    await read(r);
+    expect(await reads()).toEqual({ failure: "swap_lost", failed_since: since });
+    expect((await stored(r)).version).toBe(1);
+    // Losing since modelsFailingS ago: told, as any read that keeps failing is.
+    await r.sql("UPDATE connection_model_reads SET failed_since = failed_since - ?",
+                CONNECTION_LIMITS.modelsFailingS);
+    await listed();
+    await r.sql("UPDATE connection_model_reads SET due = 0");
+    await lanes(r);
+    await read(r);
+    expect(await failing()).toBe(1);
+  });
+
   it("lets go of a connection's state notices at its revoke, and of no other's", async () => {
     const r = await gated();
     const told = async () => (await r.stub.noticeList(r.bind())).notices
