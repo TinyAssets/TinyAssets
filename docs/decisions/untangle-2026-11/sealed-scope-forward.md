@@ -53,6 +53,13 @@ a connection's sealed copies of its source record are never brought forward.
     one unit, or none of them (a lost swap, an unmatched listing or a read past the bound is
     read again in an hour). Its credit read is then due at once, and the lane now reads models
     before credit, so the blob brought forward is the one credit is read with in the same pass.
+    - Reversed by `listing-failed-forward.md`: the listing's verdict is no part of that unit.
+      The bring-forward is gated on the key check alone; a listing that fails (a 429, a 5xx,
+      the owner's own guardrails), lists none of the records or is past the bound kept nothing,
+      so the connection's records named no API and no run was placed for an hour or more. Such
+      a read now keeps the blob, the scope and the gateway's records of the models the
+      connection keeps now, each with its last score, and reads the listing again in an hour.
+      A lost swap still keeps none of them.
   - A record reaching further leaves the connection as it was, read again hourly, and its owner
     is told once (`connection_reach_changed`, a state notice) which origins a reconnect adds.
     This is `listing-records.md`'s owed reconnect offer, narrowed to the one case a reconnect

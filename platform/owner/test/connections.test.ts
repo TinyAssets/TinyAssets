@@ -1346,6 +1346,8 @@ describe("the models it reaches now", () => {
     // Committed under pi-ai 1.4.0, its records naming no API; its first models read fails,
     // so its credit is read on its blob as sealed, which reaches no such read. Its key's
     // listing scores none of the models it lists, as a vendor with no data for them answers.
+    // The object runs in this isolate: its log lines are seen here.
+    const logged = vi.spyOn(console, "error");
     const records = (await catalog(OPENROUTER_FIRST)).map(({ api: _api, ...record }) => record);
     await r.gateway.arm("models", { refuse: { code: "internal", message: "internal" } });
     const connection = await r.connect("sk-unscored", OPENROUTER_FIRST, "OpenRouter", records,
@@ -1396,13 +1398,76 @@ describe("the models it reaches now", () => {
     expect((await r.stub.probeState({ owner: r.name, caller: PLATFORM_CALLER, origin: null }))
       .connections).toEqual([{ scope_matches: true, runnable: 2, scored: 0, pays: true,
                                due: expect.any(Number), failed_since: null, failure: null }]);
+    // Its record names a score path, so a read that scores none is logged, by its count.
+    expect(logged.mock.calls.map((call) => String(call[0]))).toContain(
+      "a connection's listing read scored none of its 2 models at its record's score path; " +
+      "they are ranked by price");
+  });
+
+  it("keeps a bring-forward whose listing gave no verdict, refused or listing none of its " +
+     "models: its blob, its scope and the records of the models it kept, each naming its API " +
+     "with its last score, its credit read and the run that waited for it placed, the listing " +
+     "read again later", async () => {
+    const held = ["anthropic/claude-opus-5.5", "google/gemma-4-26b-a4b-it:free"];
+    // A refused listing is a failing read; one that lists none of its models is told by its
+    // own notice.
+    for (const [listing, failure, failing] of [
+      [{ refuse: { code: "upstream_error", message: "upstream_error" } }, "listing_upstream_error",
+       true],
+      [{ answer: { models: [{ id: "vendor/not-its-model", score: 60 }] } }, "unmatched", false],
+    ] as const) {
+      const r = await gated();
+      // The #5947 bring-forward's connection, keeping two records naming no API, the last
+      // listing having scored one.
+      const records = (await catalog(bundled(OPENROUTER)))
+        .filter((model) => held.includes(model.id)).map(({ api: _api, ...record }) => record);
+      expect(records.map((model) => model.id)).toEqual(held);
+      await r.gateway.arm("models", { refuse: { code: "internal", message: "internal" } });
+      const connection = await r.connect("sk-unscored", OPENROUTER_FIRST, "OpenRouter", records,
+                                         OPENROUTER);
+      await lanes(r);
+      await until(async () => (await r.sql("SELECT 1 FROM connection_credit WHERE pays IS NULL " +
+                                           "AND due IS NULL")).length === 1, "the credit read");
+      await r.sql("UPDATE connection_records SET score = 13.6 WHERE model = ?", held[1]!);
+      await defineAgent(r.stub, r.bind(), "stale", { engine: "pi", pin: keyPin(connection),
+                                                     scopes: [] });
+      const waiting = await ownerWaits(r.stub, r.bind(), "stale");
+      const state = async () => (await r.sql("SELECT state, held FROM runs WHERE id = ?",
+                                             waiting.run_id))[0];
+      expect(await state()).toEqual({ state: "waiting", held: "place" });
+      // One read with today's record: its key checked and its blob resealed, its listing
+      // giving no verdict.
+      await r.gateway.arm("listing", listing);
+      await r.sql("UPDATE connection_model_reads SET due = 0");
+      await lanes(r);
+      await read(r);
+      await until(async () => (await r.sql("SELECT 1 FROM connection_credit WHERE pays = 1"))
+        .length === 1, "its credit read on the blob brought forward");
+      await until(async () => (await state())!["state"] !== "waiting", "the waiting run placed");
+      const { scope, version } = await stored(r);
+      expect(version).toBe(2);
+      expect(scope.apis).toContainEqual(expect.objectContaining({
+        api: "anthropic-messages", base_url: "https://openrouter.ai/api" }));
+      expect((await secrets(r, connection)).map((row) => row["version"])).toEqual([2]);
+      // The models it kept, each now naming its API with its last score; none other added.
+      expect((await r.sql("SELECT model, score, record FROM connection_records ORDER BY model"))
+        .map(({ model, score, record }) => [model, score,
+                                            (JSON.parse(String(record)) as ModelRecord).api]))
+        .toEqual([[held[0], null, "anthropic-messages"], [held[1], 13.6, "openai-completions"]]);
+      // Its listing is read again later, its failure named.
+      expect((await r.stub.probeState({ owner: r.name, caller: PLATFORM_CALLER, origin: null }))
+        .connections).toEqual([{ scope_matches: true, runnable: 2, scored: 1, pays: true,
+                                 due: expect.any(Number),
+                                 failed_since: failing ? expect.any(Number) : null, failure }]);
+    }
   });
 
   it("names in its failure the gateway call that refused its read: its key's check, where it " +
      "brings its blob forward, or its vendor's listing", async () => {
     const r = await gated();
     // Each sealed under OpenRouter's first record, so each read checks its key: one the
-    // vendor refuses (401), and one whose listing lists nothing.
+    // vendor refuses (401), which keeps nothing, and one whose listing lists nothing, whose
+    // blob, checked, is brought forward all the same.
     const refused = await r.connect("sk-bad", OPENROUTER_FIRST, "Refused", undefined,
                                     OPENROUTER);
     const unlisted = await r.connect("sk-good", OPENROUTER_FIRST, "Unlisted", undefined,
@@ -1414,6 +1479,8 @@ describe("the models it reaches now", () => {
                        "failure")).toEqual([
       { connection: unlisted, failure: "listing_upstream_malformed" },
       { connection: refused, failure: "models_upstream_unauthorized" }]);
+    expect(await r.sql("SELECT id, version FROM connections ORDER BY version")).toEqual([
+      { id: refused, version: 1 }, { id: unlisted, version: 2 }]);
   });
 
   it("never brings a connection forward to a site it was not sealed for: it keeps what it " +
