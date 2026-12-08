@@ -103,3 +103,14 @@ and passed every standing check on it with this tree's runner and probes: the pa
 listed its MCP tools through the forwarder, and the door probe's forwarded leg answered.
 `passed.json` is that run's `passed-json` artifact byte for byte. The pin and `forward.changes`
 do not move; the live line above still holds the wait for the canary's full run.
+
+## The pair for model fallbacks (2026-12-08)
+
+Model fallbacks part 2 (#5958, `model-fallbacks-2.md`) moved the runner to protocol 8 and its
+engine records, not the image, so the tag stays `s17d0baa06d4a3de1` and a new pair is due.
+`sandbox-template.yml mode=build` on main 7ee917290 (run 48020412680) found E2B's ready build of
+the tag, built nothing, and passed every standing check on it with this tree's runner and probes:
+the pair `tinyassets-sandbox:s17d0baa06d4a3de1-r39fb95f384ef4cfe-pcd8a1c7487f03364`. All twelve
+route probes answered and resumed, each listing its MCP tools; the door probe's forwarded leg
+answered. `passed.json` is that run's `passed-json` artifact byte for byte. The pin and
+`forward.changes` do not move; the live line above still holds the wait for the canary's full run.
