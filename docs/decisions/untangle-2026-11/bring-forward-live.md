@@ -69,10 +69,10 @@ line said only `ended waiting (place_waiting) ... not started`. The research
 - `owner/test/runs.test.ts`, "places an auto run held on a key that pays for nothing at the
   credit read that says it pays ...": the research's second ring, a `pays` change. On main the
   run stays held.
-- `owner/test/connections.test.ts`, "is due at once at the object's start when its record's sealed values moved
-  since its last read ...": a connection whose read failed half an hour ago under an older
-  record is due at a start, and not at an eviction after a read of today's. `probeState` names
-  its scope, runnable count and `failure`. On main the due stays.
+- `owner/test/connections.test.ts`, "is due at once at the object's start when its record's
+  sealed values moved since its last read ...": a connection whose read failed half an hour
+  ago under an older record is due at a start, and not at an eviction after a read of
+  today's. `probeState` names its scope, runnable count and `failure`. On main the due stays.
 - `deploy/guards/canary.test.ts`, "names why a full run was never placed ...": the failed
   line carries the state's codes, and `?` for a value that is none.
 - `doors/test/operator.test.ts`, "canary.state reads a canary owner's state ...".
