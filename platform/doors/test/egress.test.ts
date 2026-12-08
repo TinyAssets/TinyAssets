@@ -384,7 +384,7 @@ describe("the egress door", () => {
     const other = await sandbox();
     const listed = await send(egressRequest(other, COMPLETIONS, {
       headers: { "user-agent": "snapshot" },
-      body: bodyOf(other, { models: [other.model, "someone/else"] }) }));
+      body: bodyOf(other, { models: [other.model] }) }));
     await listed.text();
     await settledOf(other.owner);
     expect(await spends(other.owner)).toMatchObject([{ state: "unknown", cost: null }]);
