@@ -684,10 +684,19 @@ function count(value: unknown): string {
   return Number.isSafeInteger(value) ? String(value) : "?";
 }
 
-/** A time of the owner's state, in whole seconds from the owner's clock (`at`), or `none`. */
+/**
+ * A time of the owner's state, in whole seconds from the owner's clock (`at`), or `none`; `?`
+ * unless both are finite numbers.
+ */
 function since(value: unknown, at: unknown): string {
-  return value === null ? "none" : typeof at === "number" && typeof value === "number"
-    ? `${value >= at ? "+" : ""}${Math.round(value - at)}s` : "?";
+  if (value === null) {
+    return "none";
+  }
+  if (!Number.isFinite(value) || !Number.isFinite(at)) {
+    return "?";
+  }
+  const [from, to] = [Number(at), Number(value)];
+  return `${to >= from ? "+" : ""}${Math.round(to - from)}s`;
 }
 
 /** A time in seconds since the epoch, as its instant, or `?`. */
@@ -764,8 +773,9 @@ function lineOf({ passed, run, move, receipt, owner }: FullRun): string {
   const created = receipt?.["created"];
   const after = (name: "started" | "settled") => {
     const at = receipt?.[name];
-    return typeof at === "number" ? `${name} +${Math.round(at - Number(created))} s`
-      : `not ${name}`;
+    return at === null || at === undefined ? `not ${name}`
+      : Number.isFinite(at) && Number.isFinite(created)
+        ? `${name} +${Math.round(Number(at) - Number(created))} s` : `${name} ?`;
   };
   const answered = receipt?.["answered"];
   const unread = receipt !== null && "failed" in receipt
@@ -861,7 +871,9 @@ async function fullRun(world: Keyed, forced: boolean): Promise<string> {
     throw new Failure(13, `file_read of ${FULL_RUN} answered ${status}`);
   }
   const held = status === 200 && !forced ? heldOf(body?.["text"]) : null;
-  if (held !== null && now.getTime() - Date.parse(held.at) < FULL_RUN_EVERY_MS) {
+  // A record from the future is not held: no record holds the canary past a day.
+  const age = held === null ? NaN : now.getTime() - Date.parse(held.at);
+  if (held !== null && 0 <= age && age < FULL_RUN_EVERY_MS) {
     if (!held.passed) {
       throw new Failure(13, `the full run of ${held.at} failed, and runs again a day after it ` +
                             `(or with --full): ${lineOf(held)}`);

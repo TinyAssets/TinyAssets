@@ -36,7 +36,12 @@ at #5955's head:
   pass is the same receipt's: the record can no longer say more than the receipt does. A run
   the owner's agent started itself, that succeeded today, would stand for the day. That is
   still a run of the owner's that answered on the platform within the day, so the path the
-  full run proves worked. A held failure needs no check: forging one only makes the canary red.
+  full run proves worked. A held failure needs no check: forging one only makes the canary red
+  for at most a day. A record whose `at` is in the future is not held (`0 <= now - at`): the
+  full run runs and writes over it, so no record holds the canary past a day.
+- **Every time printed is a finite number or `?`**: `since` and the receipt's offsets take
+  `Number.isFinite` values alone, as `count` takes safe integers, so JSON's `1e999`
+  (`Infinity`) prints `?`, never an exponent.
 - **The move's refusal prints its code**, `refused (<code>)`, and a move that got no answer
   prints `unanswered`. `probe-keys.ts` throws `Refused`, with its code, for a refusal: the line
   reads the code from the answer, never from the message.
@@ -62,3 +67,6 @@ at #5955's head:
   writes over it. On main the canary stops on the `SyntaxError`.
 - "fails and records a full run whose move onto the key the doors refuse, by its code": the
   line says `refused (refused)`. On main it holds the doors' message.
+- From review: "prints a held time that is no finite number as `?`" and "holds no record from
+  the future" fail on this PR's first head; "prints a passing run's engine by its hyphenated
+  id" pins `code`'s hyphen and a forged run id's `?`, fresh and held.

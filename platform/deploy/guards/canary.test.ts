@@ -81,6 +81,9 @@ interface Platform {
   served: Set<string>;
   /** The full run's record, as the owner's file holds it (a text verbatim), or none. */
   record: Json | string | null;
+  /** The full run's id and engine, as the doors answer them. */
+  runId: string;
+  engine: string;
   /** The full run's state once `converses` are answered, and as its receipt holds it. */
   runState: string;
   /**
@@ -146,7 +149,8 @@ const CREATED_LINE = "created 2026-11-14T09:00:00.000Z";
 function platform(change: Partial<Platform> = {}): Platform {
   return { side: "doors", reachable: true, hookUrl: E2B_HOOK_URL,
            oldBody: '{"error":"authentication_required"}',
-           served: new Set(HANDLES.new.handles), record: null, runState: "succeeded",
+           served: new Set(HANDLES.new.handles), record: null, runId: "r1", engine: "pi",
+           runState: "succeeded",
            converses: [], refusingMove: false, state: null, receipt: RECEIPT,
            lastDispatch: "2026-11-14T08:50:00Z", nights: [LAST_NIGHT], nightsStatus: 200,
            control: ADMITTING, answering: true, refusing: false, asked: [], minted: new Map(), waits: [],
@@ -340,18 +344,19 @@ function world(p: Platform, env: Record<string, string> = KEYED,
         }
         const waiting = p.converses.shift();
         if (waiting !== undefined) {
-          return json({ run_id: "r1", engine: "auto", ...waiting, result: null, error: null });
+          return json({ run_id: p.runId, engine: "auto", ...waiting, result: null,
+                        error: null });
         }
-        return json({ run_id: "r1", engine: "pi", state: p.runState, code: null,
+        return json({ run_id: p.runId, engine: p.engine, state: p.runState, code: null,
                       result: p.runState === "succeeded" ? "ok" : null, error: null });
       }
       if (name === "run_status") {
-        expect(body).toEqual({ run_id: "r1" });
+        expect(body).toEqual({ run_id: p.runId });
         if (p.receipt instanceof Error) {
           throw p.receipt;
         }
         return p.receipt === null ? json({ error: "not_found" }, 404)
-          : json({ run_id: "r1", engine: "pi", state: p.runState,
+          : json({ run_id: p.runId, engine: p.engine, state: p.runState,
                    result: p.runState === "succeeded" ? "ok" : null, ...p.receipt });
       }
     }
@@ -516,6 +521,41 @@ describe("the platform canary", () => {
     expect(ran(await canary(standing, AUTO))).toEqual([0, `the full run of ${
       NOW.toISOString()} passed: run r1 answered on pi`]);
     expect(standing.sent).not.toContain(`POST ${ORIGIN}/api/tools/converse`);
+  });
+
+  it("prints a held time that is no finite number as `?`, never an exponent", async () => {
+    // JSON reads 1e999 as Infinity.
+    const record = `{"at":"${NOW.toISOString()}","passed":false,"run":{"run_id":"r1",` +
+      `"state":"failed","code":null,"error":null},"move":null,"receipt":{"created":${CREATED},` +
+      `"started":1e999,"settled":-1e999},"owner":{"at":0,"notices":[],"connections":[` +
+      `{"due":1e999,"failed_since":-1e999}]}}`;
+    expect(ran(await canary(world(platform({ record })), AUTO))).toEqual([13, "the full run of " +
+      `${NOW.toISOString()} failed, and runs again a day after it (or with --full): run r1 ` +
+      `ended failed, its error none; ${CREATED_LINE}, started ?, settled ?; its owner's ` +
+      "state: notices=none; connection 1: scope_matches=? runnable=? scored=? pays=? due=? " +
+      "failed_since=? failure=?"]);
+  });
+
+  it("holds no record from the future: the full run runs and writes over it", async () => {
+    const at = new Date(NOW.getTime() + 2 * 86_400_000).toISOString();
+    const p = platform({ record: { at, passed: false, run: { run_id: "r0", state: "failed" },
+                                   move: null, receipt: { answered: 404 }, owner: null } });
+    const w = world(p);
+    expect(ran(await canary(w, AUTO))).toEqual([0, "the full run passed: run r1 answered on pi"]);
+    expect(w.sent).toContain(`POST ${ORIGIN}/api/tools/converse`);
+    expect(p.record).toMatchObject({ passed: true });
+    expect(Date.parse(String((p.record as Json)["at"]))).toBeLessThan(Date.parse(at));
+  });
+
+  it("prints a passing run's engine by its hyphenated id, and a run id that is no code as `?`, " +
+     "fresh and held", async () => {
+    const p = platform({ runId: "a-::error::", engine: "claude-code" });
+    const w = world(p);
+    expect(ran(await canary(w, AUTO))).toEqual([0, "the full run passed: run ? answered on " +
+      "claude-code"]);
+    const at = String((p.record as Json)["at"]);
+    expect(ran(await canary(w, AUTO))).toEqual([0, `the full run of ${at} passed: run ? ` +
+      "answered on claude-code"]);
   });
 
   it("waits out a run that settles only as the contract's longest wait ends, its request " +
