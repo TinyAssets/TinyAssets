@@ -125,6 +125,12 @@
       "cite": "https://openrouter.ai/docs/guides/routing/routers/pareto-router"
     }
   ],
+  "fallbacks": {
+    "path": [
+      "models"
+    ],
+    "cite": "https://openrouter.ai/docs/guides/routing/model-fallbacks"
+  },
   "oauth": {
     "protocol": "pkce_key_exchange",
     "authorization_endpoint": "https://openrouter.ai/auth",

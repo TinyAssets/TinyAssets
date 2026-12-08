@@ -25,7 +25,11 @@ ADR-034 decision 7: on a subscription, "the vendor's own limits apply. A vendor'
    - A matcher may now also carry `pattern`: dotted paths to regular expressions, read case-insensitively (`PATTERN_FLAGS`, shared by the reader and the record check). This serves engines that report the limit only in prose (Codex, Kimi, pi). The record check refuses an empty, uncompiling or over-long pattern, and the login patterns now go through the same `compiles` check.
    - No provider-specific code: each engine's way is in its record (Direction 2).
 2. **The run settles `vendor_limit`** (`owner/src/runs.ts` `VENDOR_LIMIT`). This happens when it failed and any of its batches brought the vendor's refusal. The code is kept on the row from that batch, and a cancel's `cancelled` still wins. The vendor's own words stay in the run's `error`, from its first error event.
-3. **What the hold covers: the run's agent's schedules under the run's own authority** (`client IS` the run's). Those run in the same sandbox, on the sign-in or key the vendor refused.
+3. **What the hold covers: the run's agent's schedules under the run's own authority**
+   (`client IS` the run's). Those run in the same sandbox, on the sign-in or key the vendor
+   refused a call of. On a key, a refusal can be one model's (a free model's shared upstream
+   pool, 2026-12-08); a run `auto` chose the model for is handed the connection's next models
+   first, so its refusal means the vendor refused every one (`model-fallbacks.md`).
    - **Considered: every schedule that would run on the source.** No schedule knows its source until its run is admitted (`choose` reads the agent's file), so this would need a new table of holds (a migration, export and restore) read at admit. It would also let one agent's sandbox stop every other agent's schedules with one forged event, since the sandbox is untrusted.
    - **What this choice costs:** every agent on the same plan meets the limit once and is then held. That is one refused call per agent per window, not a retry storm. The ADR's own words are "the agent's scheduled runs".
 4. **How long the hold lasts** (`Runs.#hold`, from the batch that brings the limit).
