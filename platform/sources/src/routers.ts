@@ -64,18 +64,27 @@ function charged({ cost }: ModelRecord): { input: number; output: number }[] {
 
 /**
  * Whether a call of `model` costs no more than one reserved for `than`, both of a connection's
- * `models` on a source of `record`: each model it is priced by (`pricedBy`), at its dearest
- * rates of any tier, costs at most one `than` is priced by at its cheapest. So a fallback served
- * in `than`'s place (`owner/src/runs.ts` `#pick`) stays within what the egress door reserved
- * for `than` (`owner/src/egress.ts` `egressPrice`); one whose price is not known never does.
+ * `models` on a source of `record`. The egress door reserves `than`'s call at the dearest rates
+ * of each model it is priced by, its input at most `than`'s and that model's context window
+ * (`owner/src/egress.ts` `#reserve`, `egressPrice`). So each model `model` is priced by
+ * (`pricedBy`) must take no longer an input than the shortest window of those `than` is
+ * priced by (one not known is never admitted), and, at its dearest rates of any tier, cost at
+ * most one of them at its cheapest. Then a fallback served in `than`'s place
+ * (`owner/src/runs.ts` `#pick`) stays within what the door reserved; one whose price is not
+ * known never does.
  */
 export function pricedAtMost(record: SourceRecord | undefined, models: readonly ModelRecord[],
                              model: ModelRecord, than: ModelRecord): boolean {
   const own = pricedBy(record, models, model);
   const bound = pricedBy(record, models, than);
-  return own !== null && bound !== null && own.models.every((each) => {
+  if (own === null || bound === null) {
+    return false;
+  }
+  const window = Math.min(...bound.models.map((by) => by.contextWindow));
+  return own.models.every((each) => {
     const top = charged(each);
-    return bound.models.some((by) => charged(by).every((floor) => top.every((rates) =>
-      rates.input <= floor.input && rates.output <= floor.output)));
+    return each.contextWindow <= window
+      && bound.models.some((by) => charged(by).every((floor) => top.every((rates) =>
+        rates.input <= floor.input && rates.output <= floor.output)));
   });
 }
