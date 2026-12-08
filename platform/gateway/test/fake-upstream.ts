@@ -17,9 +17,10 @@
  *   under `<id>`, read back from `https://status.test/cancelled?id=<id>`.
  *
  * The word `mode` drives the raw passthrough tests (`echo`, `quote`, `hang`, `redirect`,
- * `say` (the word `say`, at the word `status`, with the header the word `header` names
- * holding the word `value`), `decoded`, `hdr`, `jsonesc`, `encoded` (the credential
- * written back as the word `encoding` names), `stall` (some bytes, then silence), and
+ * `say` (the word `say`, then as many spaces as the word `pad`, at the word `status`, with
+ * the header the word `header` names holding the word `value`), `decoded`, `hdr`, `jsonesc`,
+ * `encoded` (the credential written back as the word `encoding` names), `stall` (some bytes,
+ * then silence, at the word `status`), and
  * `held`: the body read to its end, its length answered once the test lets it go,
  * `https://status.test/release?id=<id>`, as a provider holds its answer until its
  * first token). A request with an `id` is recorded as it arrives, read back from
@@ -372,7 +373,7 @@ async function forwardEcho(request: Request): Promise<Response> {
         clearTimeout(timer);
         cancelled.set(id ?? "", true);
       },
-    }));
+    }), { status: Number(word(request, "status") ?? 200) });
   }
   if (mode === "held") {
     const length = (await request.arrayBuffer()).byteLength;
@@ -387,7 +388,8 @@ async function forwardEcho(request: Request): Promise<Response> {
   }
   if (mode === "say") {
     const header = word(request, "header");
-    return new Response(word(request, "say") ?? "", {
+    const padded = (word(request, "say") ?? "") + " ".repeat(Number(word(request, "pad")));
+    return new Response(padded, {
       status: Number(word(request, "status") ?? 200),
       headers: header === null ? {} : { [header]: word(request, "value") ?? "" } });
   }

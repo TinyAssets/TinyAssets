@@ -183,6 +183,80 @@ Rejected:
   records that state two `limit_reset`s are refused, and the provider's is read by its
   provider. On main the two load.
 
+## As built (part 3)
+
+`untangle/vendor-limit-reset-body`. The research (`vendor-reset-body.research.md`, the
+coordinator's, not in the repo) read main 9a1322d5c (#5966), the `apply` logs of five stage
+deploys of 2026-12-08, OpenRouter's public docs and blog, and public third-party captures; no
+key, and nothing called on stage, production or a vendor.
+
+**Why.** Stage deploy 48065105146, the first whose gateway read the header, still printed
+`refused=429x4 reset=none`: the same 923-byte refusal, four times over 3.5 hours. OpenRouter's
+API reference puts its account limit's reset in an `X-RateLimit-Reset` header alone, but its
+blog ("LLM API Rate Limits", 2026-11-11) and every third-party body capture since 2025 show a
+copy in the refused body, at `error.metadata.headers["X-RateLimit-Reset"]`, as milliseconds
+written as text. An upstream provider's 429 carries neither. Whether the account limit met
+inside a `models` fallback walk keeps the header is undocumented; the canary's calls carry
+`models`. So the gateway reads the body's copy too.
+
+- **Record:** `limit_reset` takes `path` beside `header`, each optional and at least one
+  (`check.ts` `limitResetSpec`); the path by the gateway's own rule for a path through a
+  vendor's JSON answer (`egress-scope.ts` `answerPath`, now exported), as `credit` and
+  `listing` paths are. OpenRouter's adds `["error", "metadata", "headers",
+  "X-RateLimit-Reset"]` and cites the blog, the one vendor page that shows both carriers.
+- **Gateway:** on a refused metered call, the header is read first (`statedReset`). Where it
+  states none and the record names a `path`, the refusal is teed, as the 2xx branch tees its
+  meters: the caller's branch goes on unchanged, and the other is read by `boundedJson` to
+  `REFUSAL_ANSWER_MAX` (16 KiB, its reason beside it) and the value at the path taken
+  (`answeredReset`). Both carriers go through one parse (`resetOf`): a plain decimal number as
+  text, or a safe integer, in the record's unit, rounded up, held to `vendorReset`. A body past
+  the bound, not JSON, with no number at the path, or whose read fails (the caller's cancel
+  aborts the request) states none, and the call still settles `failed`. Only the integer
+  leaves the read; no vendor text is kept or printed.
+- **What it costs:** at most 16 KiB and a chunk buffered per refused call while its caller
+  reads, one parse of at most 16 KiB, no slots, no handed-shape change (`spend_ended.reset` is
+  already optional).
+- **Comments corrected:** `answer.ts` (a refusal is read, from a branch, to its bound) and
+  `forward.ts`'s header.
+
+Rejected:
+
+- **A `limit_kind` code:** a stated reset or none already is the kind (the account's limits
+  state one, an upstream refusal none; per-minute or daily is its distance), and nothing would
+  read a kind differently from its reset.
+- **Reading `limit_source`:** documented in a blog post alone, not the API reference, and only
+  the reset is acted on.
+- **An upstream `Retry-After` as a reset:** `limit_reset` is the account limiter's own
+  carriers; a retry hint would make the canary wait on busy pools.
+
+## Decided past the research (part 3)
+
+1. **The path's rule is the gateway's answer path** (`answerPath`: 1 to 8 keys of letters,
+   digits, `_` and `-`), not `fallbacks.path`'s request body key, which the research named and
+   which refuses the hyphen in `X-RateLimit-Reset`.
+2. **The doors' read-to-the-end link** (`doors/src/egress.ts` `finish`: the gateway's outcome
+   is read only for a `complete` end) is held by a test, not changed. It is a real loss for a
+   client that leaves a refusal before its end: the call settles `unknown`, its reset dropped
+   and its reservation kept whole for a call that cost nothing. pi reads the refusal to its
+   end. Reading the outcome on other ends changes which ends trust the gateway's meter, so it
+   is owed to its own research below.
+
+## The tests that fail first (part 3)
+
+- `gateway/test/entry.test.ts` "settles a refused call with the reset its record's body path
+  states ...": OpenRouter's 429 with no header and the body's reset, as text or as a number,
+  settles `failed` with it in whole seconds; a header's is read first; a body past 16 KiB, not
+  JSON, a value that is no plain number or no safe integer, or no field gives none; the
+  caller's body is the vendor's byte for byte; a caller that leaves mid-refusal ends the
+  provider's request and settles `failed`. On main every case settles `{"state": "failed"}`.
+- `sources/guards/sources.test.ts` "say when a vendor's limit resets only as ... header or
+  answer path ...": OpenRouter's `path` is read, either carrier alone is read, neither is
+  refused, and an empty, non-array, non-string or past-8 path is refused. On main `path` is
+  refused as an unknown key.
+- `doors/test/egress.test.ts` "hands the owner a refused call's stated reset only when its
+  client read the refusal to its end ...": it pins the doors' link above, which this PR does
+  not change, so it passes on main; its mutation shows it can fail.
+
 ## Owed
 
 - [x] `untangle/vendor-limit-reset-gateway` (part 2): the gateway reads the record's
@@ -201,3 +275,10 @@ Rejected:
   `canary-codes-only.md`'s "`vendor_limit` stays a failure" in place for that case.
 - [ ] live: once the stage serves this doors, `probeState`'s `run_id` is required and its
   request no longer omitted (`contract/doors.json`).
+- [ ] live: the next `vendor_limit` full run on stage, once its gateway reads the refusal's
+  body (part 3), prints `reset=+Ns` or `reset=none`: N about the seconds to the next 00:00Z
+  means the daily limit, 60 or less the per-minute one, and `none` an upstream refusal.
+- [ ] `untangle/egress-refused-settle` (research first, Fact 14): a client that leaves a
+  refused call's answer before its end settles `unknown` (`doors/src/egress.ts` `finish`), its
+  stated reset dropped and its reservation kept whole; the gateway's outcome is read on a
+  `complete` end alone (part 3, decided past the research, 2).

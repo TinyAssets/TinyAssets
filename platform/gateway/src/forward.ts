@@ -14,6 +14,8 @@
  * sealed one by the sealed auth template, and sends it to the sealed origin. The provider's
  * own answer streams back, status and body, so the client sees its own API; only the secret
  * is redacted from it, in every spelling a provider could quote it back in (`redact.ts`). A
+ * metered call's answer is also read, on a branch: a served one by its meters, a refused one
+ * for the reset its vendor states (`limit_reset`), to `REFUSAL_ANSWER_MAX`. A
  * call is cut at `FORWARD_DEADLINE_MS`, and redirects are never followed. A silent answer is
  * its engine's to give up on: each engine's own client ends a stream that sends nothing for
  * 300 s or less (`limits-audit.md`, "Left to the engines"), and its leaving cancels the
@@ -360,16 +362,36 @@ const UNKNOWN: MeterOutcome = Object.freeze({ state: "unknown" });
 
 /**
  * The reset a vendor stated in `headers`, on a call it refused, where its source's record says
- * which header states one and in what unit (`limit_reset`): whole seconds since the epoch,
- * rounded up so no hold ends before it, and one a settle carries (`vendorReset`); else none.
+ * which header states one and in what unit (`limit_reset`); else none.
  */
 export function statedReset(spec: LimitReset | undefined, headers: Headers): number | undefined {
-  const value = spec === undefined ? null : headers.get(spec.header);
-  if (value === null || !/^[0-9]+(?:[.][0-9]+)?$/.test(value)) {
+  return spec?.header === undefined ? undefined : resetOf(spec.unit, headers.get(spec.header));
+}
+
+/**
+ * A reset `value` states in `unit`, a plain decimal number written as text, or a whole JSON
+ * number: whole seconds since the epoch, rounded up so no hold ends before it, and one a
+ * settle carries (`vendorReset`); else none.
+ */
+function resetOf(unit: LimitReset["unit"], value: unknown): number | undefined {
+  const text = Number.isSafeInteger(value) ? String(value) : value;
+  if (typeof text !== "string" || !/^[0-9]+(?:[.][0-9]+)?$/.test(text)) {
     return undefined;
   }
-  const reset = Math.ceil(Number(value) / (spec!.unit === "ms" ? 1000 : 1));
+  const reset = Math.ceil(Number(text) / (unit === "ms" ? 1000 : 1));
   return vendorReset(reset) ? reset : undefined;
+}
+
+/**
+ * The reset a vendor stated at `path` in the JSON `answer` to a call it refused, a branch of
+ * the refusal its caller also gets, read to `REFUSAL_ANSWER_MAX`; none for an answer past
+ * it, one that is not JSON, one with no reset there, or one whose read failed. Only that
+ * reset leaves the read.
+ */
+function answeredReset(unit: LimitReset["unit"], path: readonly string[],
+                       answer: ReadableStream<Uint8Array>): Promise<number | undefined> {
+  return boundedJson(new Response(answer), REFUSAL_ANSWER_MAX)
+    .then((body) => resetOf(unit, valueAtPath(body, path)), () => undefined);
 }
 
 /** One admitted call: metered (its reserve and catalog), or, with none, a free call. */
@@ -523,10 +545,17 @@ async function send(env: KeyringEnv, bound: Binding, blob: unknown, request: Req
   if (metered !== null && call !== null && priced !== null) {
     if (upstream.status < 200 || upstream.status >= 300) {
       // A refusal before any output: the provider produced nothing.
-      const reset = statedReset(providerVendor(bundledSources(), priced.provider).limit_reset,
-                                upstream.headers);
-      outcome = Promise.resolve(reset === undefined ? FAILED
-        : Object.freeze({ state: "failed", reset }));
+      // Its vendor's reset, where its record says: the header's, else the answer's.
+      const spec = providerVendor(bundledSources(), priced.provider).limit_reset;
+      const stated = statedReset(spec, upstream.headers);
+      let reset = Promise.resolve(stated);
+      if (stated === undefined && spec?.path !== undefined && source !== null) {
+        const [toCaller, toRead] = source.tee();
+        source = toCaller;
+        reset = answeredReset(spec.unit, spec.path, toRead);
+      }
+      outcome = reset.then((at): MeterOutcome => (at === undefined ? FAILED
+        : Object.freeze({ state: "failed", reset: at })));
     } else if (source !== null) {
       const [toCaller, toMeters] = source.tee();
       const [toMeter, toTier] = toMeters.tee();
@@ -742,6 +771,12 @@ function recorded(values: Source): boolean {
 
 /** The most of a key's limits answer read (`credit`). */
 const CREDIT_ANSWER_MAX = 64 * 1024;
+/**
+ * The most of a refused call's answer read for the reset its vendor states in it
+ * (`answeredReset`): OpenRouter's account-limit refusal was 923 bytes on 2026-12-08, with
+ * room for its text to grow. An answer past it states no reset; its call is still settled.
+ */
+const REFUSAL_ANSWER_MAX = 16 * 1024;
 /**
  * The most of a listing read (`listing`): a vendor's whole model listing, about 0.9 MB for
  * OpenRouter's 477 models on 2026-11-23, with room for it to grow.

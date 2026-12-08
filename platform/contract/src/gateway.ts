@@ -120,7 +120,8 @@ export type MeterOutcome =
   | { readonly state: "failed";
       /**
        * The reset its vendor stated for the limit it refused the call for, in seconds since
-       * the epoch, where the source's record says which header states one (`limit_reset`).
+       * the epoch, where the source's record says where its vendor states one
+       * (`limit_reset`).
        */
       readonly reset?: number }
   | { readonly state: "unknown" };

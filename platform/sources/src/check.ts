@@ -13,7 +13,8 @@ import { apiRules } from "../../contract/src/api-rules";
 import { object, valueAtPath, whole } from "../../contract/src/checks";
 import { RUN_HEADER } from "../../contract/src/egress";
 import {
-  allows, type CreditRead, creditRead, HEADER, ID as PROVIDER, keyExchangeSource, type Source,
+  allows, answerPath, type CreditRead, creditRead, HEADER, ID as PROVIDER, keyExchangeSource,
+  type Source,
   type ListingRead, listingRead, source as gatewaySource,
 } from "../../contract/src/egress-scope";
 import { HEX64 } from "../../contract/src/ids";
@@ -1891,13 +1892,25 @@ function fallbacksSpec(check: ReturnType<typeof checker>, value: unknown,
 }
 
 /**
- * A gateway source's `limit_reset` (`schema.ts` `LimitReset`): a header's name by the
- * gateway's own rule, a unit the gateway reads, and the vendor's page.
+ * A gateway source's `limit_reset` (`schema.ts` `LimitReset`): a header's name and an answer's
+ * path, at least one, each by the gateway's own rule, a unit the gateway reads, and the
+ * vendor's page.
  */
 function limitResetSpec(check: ReturnType<typeof checker>, value: unknown): LimitReset {
-  const fields = check.keys(value, "limit_reset", ["header", "unit", "cite"]);
+  const fields = check.keys(value, "limit_reset", ["unit", "cite"], ["header", "path"]);
+  if (fields["header"] === undefined && fields["path"] === undefined) {
+    check.fail("limit_reset names a header, an answer's path or both");
+  }
+  let path: readonly string[] | undefined;
+  try {
+    path = fields["path"] === undefined ? undefined : answerPath(fields["path"]);
+  } catch {
+    return check.fail("limit_reset.path is refused by the gateway's own check");
+  }
   return Object.freeze({
-    header: check.text(fields["header"], HEADER, "limit_reset.header"),
+    ...fields["header"] === undefined ? {}
+      : { header: check.text(fields["header"], HEADER, "limit_reset.header") },
+    ...path === undefined ? {} : { path },
     unit: check.text(fields["unit"], /^(?:s|ms)$/, "limit_reset.unit") as LimitReset["unit"],
     cite: check.https(fields["cite"], "limit_reset.cite") });
 }

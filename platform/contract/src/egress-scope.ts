@@ -535,8 +535,11 @@ const PATH_KEY = /^[A-Za-z0-9_-]{1,64}$/;
 const PATH_MAX = 8;
 const NO_CREDIT_MAX = 8;
 
-/** A path through a read's JSON answer (`valueAtPath`): 1 to `PATH_MAX` plain keys. */
-function answerPath(value: unknown): readonly string[] {
+/**
+ * A path through a vendor's JSON answer (`valueAtPath`), a read's or a refusal's
+ * (`limit_reset`): 1 to `PATH_MAX` plain keys.
+ */
+export function answerPath(value: unknown): readonly string[] {
   if (!Array.isArray(value) || value.length < 1 || value.length > PATH_MAX
       || !value.every((key) => typeof key === "string" && PATH_KEY.test(key))) {
     throw new Refusal("invalid_request");

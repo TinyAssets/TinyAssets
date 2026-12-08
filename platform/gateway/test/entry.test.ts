@@ -479,6 +479,49 @@ describe("the gateway Worker", () => {
     expect(statedReset(undefined, stating("1765195260"))).toBeUndefined();
   });
 
+  it("settles a refused call with the reset its record's body path states, where no header " +
+     "states one, the caller's answer unchanged", async () => {
+    const egress = new EgressGateway(createExecutionContext(), env);
+    const blob = (await connect.seal("alice", C1, 1, "sk-or", OPENROUTER)).blob;
+    const forwarded = (words: Record<string, string>) => egress.forward("alice", C1, 1, blob,
+      posted("/api/v1/chat/completions", JSON.stringify({
+        model: "openrouter/auto", stream: true, messages: [{ role: "user", content: "hi" }] }),
+      steer(words)), granting(), new ReadableStream());
+    const settled = async (body: string, words: Record<string, string> = {}) => {
+      const answer = await forwarded({ mode: "say", status: "429", say: body, ...words });
+      expect(answer.response.status).toBe(429);
+      // The caller's answer is the vendor's, byte for byte, whatever the gateway read of it.
+      expect(await answer.response.text()).toBe(body + " ".repeat(Number(words["pad"] ?? 0)));
+      return outcome(answer);
+    };
+    // OpenRouter's account-limit body: its reset in milliseconds, as text or as a number.
+    const stating = (value: unknown) =>
+      JSON.stringify({ error: { metadata: { headers: { "X-RateLimit-Reset": value } } } });
+    expect(await settled(stating("1796774400000")))
+      .toEqual({ state: "failed", reset: 1796774400 });
+    expect(await settled(stating(1796774400001)))
+      .toEqual({ state: "failed", reset: 1796774401 });
+    // A header that states one is read first.
+    expect(await settled(stating("1796774400000"),
+                         { header: "x-ratelimit-reset", value: "1765195260000" }))
+      .toEqual({ state: "failed", reset: 1765195260 });
+    // Past the gateway's 16 KiB read, no JSON, no plain number, or no field: none.
+    for (const [body, words] of [
+      [stating("1796774400000"), { pad: String(16 * 1024) }], ["Rate limit exceeded", {}],
+      [stating("1e15"), {}], [stating("-1"), {}], [stating(-1000), {}],
+      [stating(1796774400000.5), {}], [stating(null), {}],
+      [JSON.stringify({ error: { code: 429 } }), {}], ["", {}]] as const) {
+      expect(await settled(body, words), body.slice(0, 80)).toEqual({ state: "failed" });
+    }
+    // A caller that leaves mid-answer ends the provider's request, and the call is failed.
+    const left = await forwarded({ mode: "stall", status: "429", id: "refusedleft" });
+    const reader = left.response.body!.getReader();
+    expect((await reader.read()).done).toBe(false);
+    await reader.cancel();
+    await cut("refusedleft");
+    expect(await outcome(left)).toEqual({ state: "failed" });
+  });
+
   it("meters each call of a source of two APIs on the API whose model call it is, held to " +
      "that API's models", async () => {
     const egress = new EgressGateway(createExecutionContext(), env);

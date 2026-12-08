@@ -557,13 +557,16 @@ export type Vendor = Pick<SourceRecord, (typeof VENDOR_KEYS)[number]>;
 /**
  * Where a gateway source's vendor states, on a model call it refused for its own limit, when
  * that limit resets, from the vendor's page (`cite`): `header`, the response header that
- * carries it, and `unit`, what its number counts since the Unix epoch, seconds (`s`) or
- * milliseconds (`ms`). The gateway reads it on a refused call and settles the call failed with
- * that reset in seconds (`contract/src/gateway.ts` `MeterOutcome`), which the owner holds the
- * run's schedules to (`owner/src/runs.ts` `vendorReset`). A source naming none states none.
+ * carries it, `path`, the field of its JSON answer that carries it, read where no header
+ * states one, at least one of the two; and `unit`, what its number counts since the Unix
+ * epoch, seconds (`s`) or milliseconds (`ms`). The gateway reads it on a refused call and
+ * settles the call failed with that reset in seconds (`contract/src/gateway.ts`
+ * `MeterOutcome`), which the owner holds the run's schedules to (`owner/src/runs.ts`
+ * `vendorReset`). A source naming none states none.
  */
 export interface LimitReset {
-  readonly header: string;
+  readonly header?: string;
+  readonly path?: readonly string[];
   readonly unit: "s" | "ms";
   readonly cite: string;
 }
