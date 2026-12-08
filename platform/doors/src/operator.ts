@@ -35,8 +35,8 @@
  * secret's hash, which the answer keeps; the secret never reaches the doors. `canary.move` is
  * the canary's full run moved onto its owner's key, for the same owners alone: the answer to
  * the key offer that no person makes for a test account (`canary-key-choice.md`); and
- * `canary.state` reads such an owner's notices' types and connections' state, for a failed
- * full run to name why (`bring-forward-live.md`).
+ * `canary.state` reads such an owner's notices' types and connections' state, and its full
+ * run's refused calls, for a failed full run to name why (`bring-forward-live.md`).
  */
 import {
   acceptance, acceptanceKey, acceptanceOf, addressed, answerKey, answerOf, locatedNamespaces,
@@ -169,10 +169,11 @@ const OPS: Readonly<Record<OperatorOp, Op>> = Object.freeze({
     const { binding, stub } = await canaryOwner(env, owner);
     return stub.probeRunMove(binding, { run_id: run_id as string });
   },
-  // A canary owner's state, read: its notices' types and its connections' (`probeState`).
-  "canary.state": async (env, owner) => {
+  // A canary owner's state, read: its notices' types, its connections' and its full run's
+  // (`probeState`).
+  "canary.state": async (env, owner, { run_id }) => {
     const { binding, stub } = await canaryOwner(env, owner);
-    return stub.probeState(binding);
+    return stub.probeState(binding, { run_id: run_id as string });
   },
   "restore.source": (env, owner) => {
     const { binding, stub } = bindPlatformFor(env, owner);

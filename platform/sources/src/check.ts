@@ -13,7 +13,7 @@ import { apiRules } from "../../contract/src/api-rules";
 import { object, valueAtPath, whole } from "../../contract/src/checks";
 import { RUN_HEADER } from "../../contract/src/egress";
 import {
-  allows, type CreditRead, creditRead, ID as PROVIDER, keyExchangeSource, type Source,
+  allows, type CreditRead, creditRead, HEADER, ID as PROVIDER, keyExchangeSource, type Source,
   type ListingRead, listingRead, source as gatewaySource,
 } from "../../contract/src/egress-scope";
 import { HEX64 } from "../../contract/src/ids";
@@ -27,7 +27,7 @@ import { CODE_LOADING_ENV, RUN_BASICS } from "./run-env";
 import { runFiles } from "./run-files";
 import {
   type ApiKeyEnv, type CliSpec, type ConnectMethod, type Credit, type Decide, type Definition,
-  type Fallbacks,
+  type Fallbacks, type LimitReset,
   type DefinitionHooks, type DefinitionNative, type DefinitionSkills,
   type Engine, type UseVerdict,
   type Install, type Instructions, type LoginSpec, type Mcp, type OAuthSpec, type PerCredential,
@@ -1890,6 +1890,18 @@ function fallbacksSpec(check: ReturnType<typeof checker>, value: unknown,
                          cite: check.https(fields["cite"], "fallbacks.cite") });
 }
 
+/**
+ * A gateway source's `limit_reset` (`schema.ts` `LimitReset`): a header's name by the
+ * gateway's own rule, a unit the gateway reads, and the vendor's page.
+ */
+function limitResetSpec(check: ReturnType<typeof checker>, value: unknown): LimitReset {
+  const fields = check.keys(value, "limit_reset", ["header", "unit", "cite"]);
+  return Object.freeze({
+    header: check.text(fields["header"], HEADER, "limit_reset.header"),
+    unit: check.text(fields["unit"], /^(?:s|ms)$/, "limit_reset.unit") as LimitReset["unit"],
+    cite: check.https(fields["cite"], "limit_reset.cite") });
+}
+
 /** One record, checked whole: a copy, frozen, or a `SourceRecordError`. */
 export function sourceRecord(value: unknown): SourceRecord {
   const copy: unknown = structuredClone(value);
@@ -1912,7 +1924,7 @@ export function sourceRecord(value: unknown): SourceRecord {
                  [...base, ...GATEWAY_KEYS.filter((key) => key !== "models"), "engines",
                   ...(connect.includes("oauth") ? ["oauth"] : [])],
                  [...optional, "models", "not_interactive", "credit", "listing",
-                  "routers", "fallbacks"]);
+                  "routers", "fallbacks", "limit_reset"]);
   const record: Record<string, unknown> = {
     id,
     display_name: check.text(fields["display_name"], TEXT, "display_name"),
@@ -1970,6 +1982,9 @@ export function sourceRecord(value: unknown): SourceRecord {
   }
   if (fields["fallbacks"] !== undefined) {
     record["fallbacks"] = fallbacksSpec(check, fields["fallbacks"], checked);
+  }
+  if (fields["limit_reset"] !== undefined) {
+    record["limit_reset"] = limitResetSpec(check, fields["limit_reset"]);
   }
   if (connect.includes("oauth")) {
     const oauth = oauthSpec(check, fields["oauth"]);

@@ -1,0 +1,127 @@
+# vendor-limit-reset as built (2026-12-08)
+
+`untangle/vendor-limit-reset`, part 1 of 2: the expand step. The research
+(`vendor-limit-fallbacks.research.md`, the coordinator's, not in the repo, section 7, PR order
+step 2) read main 014f40305 (#5959), four stage deploy runs' `apply` logs and OpenRouter's public
+docs (`api_reference/limits`, `errors-and-debugging`, `routing/model-fallbacks`, the free
+variant page, the FAQ); no key, and nothing called on stage, production or a vendor.
+
+## Why
+
+On stage, 2026-12-08, three canary full runs on the canary owner's free OpenRouter key ended
+`vendor_limit` (429). OpenRouter refuses a free key for two kinds of limit that look the same in
+the body ("Rate limit exceeded", `error_type: rate_limit_exceeded`): its own free-model limits
+(20 a minute, 50 a day under 10 credits, per account, the day UTC's), and an upstream provider's
+busy pool. Only its own carry `X-RateLimit-Reset`, "the reset time in milliseconds since the
+Unix epoch" (limits page). pi's record states no reset, so `#hold` stopped each cron of the agent
+until its owner ran it by hand, for a limit that lifts within a minute or at 00:00Z, and the
+canary's line said neither what refused nor when it lifts.
+
+## The design: the reset is record data, read by the trusted side
+
+- **Record data** (Direction 2): which header states a vendor's reset, and in what unit, is the
+  vendor's difference, so it is in its source record (`limit_reset`), beside `credit.refused`
+  and `fallbacks`; no vendor is named in code. A source that states none carries none.
+- **Read by the trusted side:** the gateway sees the vendor's status and headers on every
+  metered call and settles each one through the doors (`egress_settle`); the engine's report is
+  the untrusted sandbox's, and pi-ai's error text carries no headers. The settle already carries
+  the status, so the reset rides the same settle, and the owner keeps it on the run.
+- **One reset a run:** its engine's stated reset or its egress door's, whichever is later
+  (`runs.ts` `latest`). The hold and the notice read it, whichever lands first.
+
+Rejected:
+
+- **A per-kind code set read from the body** (`free-models-per-day`,
+  `upstream_provider_shared_pool`): the documented body does not tell the kinds apart, so it
+  would rest on undocumented vendor strings.
+- **Matching vendor text in the engine's record:** it puts a vendor's words in an engine's
+  record, copied into every engine on that vendor, and reads the untrusted sandbox's report.
+- **The canary reading the key endpoint** (`GET /api/v1/key`'s `free_model_daily_requests`):
+  it needs a record path, a number in the gateway's credit answer and a migration, covers the
+  day alone, and says how much is left, not when it resets. Left as a measurement option.
+
+## As built (part 1)
+
+- **Record:** `schema.ts` `LimitReset` `{header, unit, cite}`, checked by `check.ts`
+  `limitResetSpec`: the header by the gateway's own header-name rule (`egress-scope.ts`
+  `HEADER`, now exported), the unit `s` or `ms` (seconds or milliseconds since the epoch: `s`
+  is the platform's own unit, which a record may state as is), the cite an https page.
+  OpenRouter's: `x-ratelimit-reset`, `ms`, citing its limits page. Nothing reads it until
+  part 2.
+- **Handed shape:** `handed.json` `spend_ended.optional: ["reset"]`; `MeterOutcome`'s
+  `failed` gains `reset`. The owner's `spendOutcome` takes a whole number of seconds from 0 to
+  `RESET_LATEST_S`, on a `failed` spend alone, and refuses anything else `invalid`.
+  `RESET_LATEST_S` (`limits.ts`, its reason there) was `run-events.ts`'s private `LATEST_S`,
+  the engine's bound: one bound now holds both sides.
+- **Settle:** migration 48 adds `runs.vendor_reset`, the latest reset stated for the run
+  (exported with the run; `FORWARD`'s `RUNS_RESET`, declared before the cutover, when no owner
+  keeps a generation). The settle door hands a stated reset to `Runs.vendorReset`.
+- **Hold:** `events` holds a run that brings the limit to `latest(vendor_reset, the batch's)`,
+  as before from the batch; `vendorReset` keeps a later reset and, where the run already
+  settled the limit into its code, holds again and sets the notice's reset, as a later batch
+  stating one does. `#limited` is the hold and its notice, the one place both paths call.
+- **Probe:** `probeState` takes the run it reads (`run_id`) and answers `run: {refused, reset}`
+  or null: each status outside 2xx its calls were settled with and how many
+  (`Egress.refusedOf`, the egress ledger), and the run's reset. `canary.state` takes the run's
+  id, as `canary.move` does, and the doors hand it on.
+- **Canary:** the failed line's owner state ends `run: refused=429x4 reset=+53s` (or
+  `refused=none`, `reset=none`), through the line's own printers (`count`, `since`); `?` for
+  anything else. Codes, counts and times alone (`canary-codes-only.md`).
+- **Drift fixed:** `vendor-limit-stop.md` decision 4 said the hold comes from the batch alone;
+  corrected in place.
+
+## Decided past the research
+
+1. **The run's column holds the latest reset from either side**, not the egress door's alone.
+   The notice keeps only its newest reset, so a settle that states an earlier reset than the
+   engine's batch would have shown the earlier one; one column read through `latest` keeps
+   both orders the same. The probe's reset may then be an engine's (Claude Code's `resetsAt`):
+   the sandbox's report, which the canary already takes for its run's outcome, so it gives the
+   sandbox no power it lacks.
+2. **`probeState` names its run by id.** It took none; the canary knows its failed run's id. The
+   door table takes `run_id` optional, the request omitted, while the doors' version before
+   calls with none (the owner deploys first); owed below.
+3. **The statuses are the vendor's, through the door** (`canary-codes-only.md`'s owed "the
+   egress door's refusals for it", as the research's section 3(b) reads it); the door's own
+   refusal codes (`egress_*`) are not added.
+
+## Problems found (untangle step 2)
+
+- The reset bound was a private copy the settle would have needed again: one constant.
+- The hold and its notice were inline in `events`, and the settle needs both: `#limited`.
+- The header-name rule was private to `egress-scope.ts`; the record check reuses it.
+
+## The tests that fail first
+
+- `owner/test/runs.test.ts` "holds an agent's schedules until the reset its vendor stated at
+  the gateway, where its engine states none, whichever of the two lands first": a pi run on a
+  key, a 429 settle with `reset` and pi's `auto_retry_end` report, in both orders: the cron's
+  `next_at` is its first 07:00 UTC at or after the reset, the one notice's reset is it, and the
+  probe reads `{refused: [{status: 429, count: 1}], reset}`. On main the settle is refused
+  `invalid` and the cron stops (`next_at` null).
+- `owner/test/egress.test.ts` "keep the reset a refused call's vendor stated on its run ...":
+  a negative, fractional, text, null, past-bound or unknown-outcome reset is refused; later
+  calls move it only later. On main every reset is refused.
+- `sources/guards/sources.test.ts` "say when a vendor's limit resets only as ...": OpenRouter's
+  is read; a bad header, unit or cite, a missing field, or a CLI record's is refused. On main
+  the record carries none and any `limit_reset` is refused.
+- `deploy/guards/canary.test.ts`: the failed line prints `run: refused=429x4 reset=+NNs`, and
+  `?` for anything else. On main it prints no run.
+- `doors/test/operator.test.ts` "canary.state reads ... with the run it names": the doors hand
+  the owner the run's id.
+
+## Owed
+
+- [ ] `untangle/vendor-limit-reset-gateway` (part 2): the gateway reads the record's
+  `limit_reset` header on a refused call (`gateway/src/forward.ts`, the branch for a status
+  outside 2xx) and settles `{"state": "failed", "reset": <s>}`, with its failing-first test
+  (`gateway/test/entry.test.ts`: a 429 with the header, without it, a 2xx and a header that is
+  no number). It lands once this part's owner serves the stage. live: the next `vendor_limit`
+  full run on stage prints `reset=+Ns` or `reset=none`, which says whether its refusal was the
+  account's own limit.
+- [ ] `untangle/canary-vendor-wait` (the research's step 4, after part 2): a full run that
+  ended `vendor_limit` with a stated reset waits, exit 0, saying the answer path is unproven,
+  its held record due at the reset; with none it fails, exit 13. It reverses
+  `canary-codes-only.md`'s "`vendor_limit` stays a failure" in place for that case.
+- [ ] live: once the stage serves this doors, `probeState`'s `run_id` is required and its
+  request no longer omitted (`contract/doors.json`).

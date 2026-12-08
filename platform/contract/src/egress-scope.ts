@@ -116,7 +116,8 @@ export interface Source {
 
 /** A pi-ai provider's or API's id. */
 export const ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
-const HEADER = /^[a-z0-9][a-z0-9-]{0,63}$/;
+/** A header's name, lower case, as a record names one. */
+export const HEADER = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const SCHEME = /^(?:[A-Za-z][A-Za-z0-9-]{0,31})?$/;
 /** Visible ASCII: a secret is sent in a header, so it never holds a space, CR or LF. */
 export const TOKEN = /^[\x21-\x7e]+$/;

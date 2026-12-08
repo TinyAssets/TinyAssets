@@ -73,7 +73,8 @@
 
     "spend_succeeded": { "from": "gateway", "to": "owner",
                          "required": ["cost", "state", "tokens"], "optional": ["served"] },
-    "spend_ended": { "from": "gateway", "to": "owner", "required": ["state"], "optional": [] },
+    "spend_ended": { "from": "gateway", "to": "owner", "required": ["state"],
+                     "optional": ["reset"] },
     "listed_model": { "from": "gateway", "to": "owner", "required": ["id", "score"],
                       "optional": [] },
     "resealed": { "from": "gateway", "to": "owner", "required": ["blob", "kid", "version"],

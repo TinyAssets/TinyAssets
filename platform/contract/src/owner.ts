@@ -161,6 +161,23 @@ export interface ProbeStateAnswer {
   readonly notices: readonly string[];
   /** Its active connections, oldest first. */
   readonly connections: readonly ProbedConnection[];
+  /** The run the probe named (`run_id`), or null: none named, or no run of the owner's. */
+  readonly run: ProbedRun | null;
+}
+
+/**
+ * A run as the probe reads it (`owner/src/connections.ts` `probeState`): how its vendor
+ * refused its calls, as its egress door settled them (`owner/src/egress.ts` `refusedOf`), and
+ * the reset it stated.
+ */
+export interface ProbedRun {
+  /** Each status outside 2xx its calls were answered with, and how many, by status. */
+  readonly refused: readonly { readonly status: number; readonly count: number }[];
+  /**
+   * The latest reset its vendor stated for it, by its engine or at its egress door
+   * (`owner/src/runs.ts` `vendorReset`), in seconds since the epoch; null, none.
+   */
+  readonly reset: number | null;
 }
 
 /** One active connection as the probe reads it (`owner/src/connections.ts` `probe`). */

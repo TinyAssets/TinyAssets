@@ -79,5 +79,7 @@ key and no stage call.
   public line: research, then build (the forged record above, and its parse error).
 - [x] `untangle/canary-held-record`: `owner/src/connections.ts` `probeState`'s comment names
   every failed run, once no other PR edits the file. Done (untangle/read-code-moved).
-- [ ] `untangle/canary-run-codes`: the owner's state carries the run's own codes (the egress
-  door's refusals for it), as the research's §4 recommends: research, then build.
+- [x] `untangle/canary-run-codes`: the owner's state carries the run's own codes (the egress
+  door's refusals for it), as the research's §4 recommends: research, then build. Done
+  (`vendor-limit-reset.md`, `untangle/vendor-limit-reset`): the statuses its vendor refused its
+  calls with, by count, and its reset.

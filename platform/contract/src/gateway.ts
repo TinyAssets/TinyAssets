@@ -117,7 +117,12 @@ export type MeterOutcome =
   | { readonly state: "succeeded"; readonly tokens: number; readonly cost: number;
       /** The model the answer says served it, when other than the one the call named. */
       readonly served?: string }
-  | { readonly state: "failed" }
+  | { readonly state: "failed";
+      /**
+       * The reset its vendor stated for the limit it refused the call for, in seconds since
+       * the epoch, where the source's record says which header states one (`limit_reset`).
+       */
+      readonly reset?: number }
   | { readonly state: "unknown" };
 
 /**

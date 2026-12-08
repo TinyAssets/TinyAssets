@@ -3628,6 +3628,12 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
     "ALTER TABLE connection_model_reads ADD COLUMN tried TEXT",
     "DROP TRIGGER runs_rung_by_connection",
   ]),
+  // 48 (`runs.ts`; `untangle-2026-11/vendor-limit-reset.md`): the latest reset its vendor
+  // stated for a run, from its engine's report or a refused call's settle at the egress door,
+  // so the hold reads one reset whichever lands first.
+  Object.freeze([
+    "ALTER TABLE runs ADD COLUMN vendor_reset REAL",
+  ]),
 ]);
 
 /**
@@ -3739,6 +3745,13 @@ const NAMES_RENAMED = "before a restore could bring a generation forward: migrat
   "anew the capabilities and the source a generation's grant, run and spend lines hold";
 
 /**
+ * Why no generation from before migration 48 can be brought forward. Declared before the
+ * cutover, when no owner keeps a generation (`untangle-2026-11/vendor-limit-reset.md`).
+ */
+const RUNS_RESET = "before a restore could bring a generation forward: migration 48 adds " +
+  "the reset a run's vendor stated, which a generation's run lines do not hold";
+
+/**
  * How a generation of an older schema is brought forward across each migration, one entry a
  * migration in `MIGRATIONS`' order (`restore.ts`; `untangle-2026-11/r-restore-schema.md`):
  * null where the migration changes no exported table (`export.ts` `exported`), so each line
@@ -3797,6 +3810,7 @@ export const FORWARD: readonly (string | null)[] = Object.freeze([
   NAMES_RENAMED,  // 45
   null,  // 46
   null,  // 47
+  RUNS_RESET,  // 48
 ]);
 
 /**

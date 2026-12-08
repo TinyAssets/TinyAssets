@@ -745,6 +745,8 @@ type RunRow = {
   result_cut: number; error: string | null; code: string | null; exit_code: number | null;
   created_at: number; started_at: number | null; settled_at: number | null;
   sandbox_ms: number | null; held: "line" | "place" | "room" | null;
+  /** The latest reset its vendor stated, by its engine or at its egress door (`latest`). */
+  vendor_reset: number | null;
 };
 
 type GrantRow = {
@@ -2434,27 +2436,22 @@ export class Runs {
           "change.");
     }
     const limited = limit !== null || row.code === VENDOR_LIMIT;
+    const reset = latest(row.vendor_reset, limit?.reset ?? null);
     // The batch is this run's own heartbeat, as it renews the lease; an away run's, its device
     // back under its lease (its outbox's frames, ADR-040 decision 7).
     this.#sql.exec("UPDATE runs SET last_seq = ?, result = ?, result_cut = ?, error = ?, " +
-                     "code = ?, " +
+                     "code = ?, vendor_reset = ?, " +
                      "state = CASE WHEN state IN ('queued', 'away') THEN 'running' ELSE " +
                      "state END, " +
                      "started_at = coalesce(started_at, ?), beat_at = ? WHERE id = ?",
                    last, result, resultCut ? 1 : 0, error,
-                   deferred ? TOOL_DEFERRED : limited ? VENDOR_LIMIT : row.code,
+                   deferred ? TOOL_DEFERRED : limited ? VENDOR_LIMIT : row.code, reset,
                    now, now, runId);
-    // The vendor's limit holds the schedules from the batch that brings it, and again where a
-    // later batch states the vendor's reset: each tells the owner, one notice an agent,
-    // engine and credential, the reset beside it once one is stated.
+    // The vendor's limit holds the schedules from the batch that brings it, to the run's reset
+    // (a refused call's settle may have stated one first), and again where a later batch
+    // states the vendor's reset, as a later settle does (`vendorReset`).
     if (limit !== null && (row.code !== VENDOR_LIMIT || limit.reset !== null)) {
-      this.#hold(row, limit.reset, now);
-      const words = vendorNotice(row, record.display_name);
-      if (limit.reset === null) {
-        this.#host.noticeOnce(VENDOR_LIMIT, words);
-      } else {
-        this.#host.noticeBeside(VENDOR_LIMIT, words, new Date(limit.reset * 1000).toISOString());
-      }
+      this.#limited(row, reset, now);
     }
     if (session !== null) {
       this.#sql.exec("UPDATE conversations SET session_id = ? WHERE id = ?", session,
@@ -2944,6 +2941,44 @@ export class Runs {
                      "WHERE id = ?", run, error === null ? null : error.slice(0, 256), scheduleId);
   }
 
+  /** The latest reset `runId`'s vendor stated (`latest`), or null; undefined for no run. A read. */
+  resetOf(runId: string): number | null | undefined {
+    return this.#run(runId)?.vendor_reset;
+  }
+
+  /**
+   * In a unit: the reset its vendor stated for a call of `runId` it refused, as the egress
+   * door settled it (`egress.ts` `egressSettle`), kept on the run where it is its latest; and
+   * where the run's engine has reported the vendor's limit, the run's schedules held to it, as
+   * a later batch stating one holds them. So a settle and the batch that reports the limit
+   * hold the same schedules to the same reset in either order.
+   */
+  vendorReset(runId: string, stated: number, now: number): void {
+    const row = this.#run(runId);
+    const reset = latest(row?.vendor_reset ?? null, stated);
+    if (row === undefined || reset === row.vendor_reset) {
+      return;
+    }
+    this.#sql.exec("UPDATE runs SET vendor_reset = ? WHERE id = ?", reset, runId);
+    if (row.code === VENDOR_LIMIT) {
+      this.#limited(row, reset, now);
+    }
+  }
+
+  /**
+   * In a unit: `run`'s schedules held to the vendor's `reset` (`#hold`), and the owner told,
+   * one notice an agent, engine and credential, the reset beside it once one is stated.
+   */
+  #limited(run: RunRow, reset: number | null, now: number): void {
+    this.#hold(run, reset, now);
+    const words = vendorNotice(run, servedRecord(run.source!)!.display_name);
+    if (reset === null) {
+      this.#host.noticeOnce(VENDOR_LIMIT, words);
+    } else {
+      this.#host.noticeBeside(VENDOR_LIMIT, words, new Date(reset * 1000).toISOString());
+    }
+  }
+
   /**
    * In a unit: the schedules the vendor's limit on `run` holds (ADR-034 decision 7): its
    * agent's under its own authority, whose sandbox holds the sign-in or key the vendor
@@ -2979,6 +3014,14 @@ export class Runs {
                        : nextOccurrence(parseCron(row.cron), now), row.id);
     }
   }
+}
+
+/**
+ * A run's reset: the later of the two its vendor stated, by its engine's report or at its
+ * egress door, whichever it stated; null, neither.
+ */
+function latest(one: number | null, other: number | null): number | null {
+  return one === null ? other : other === null ? one : Math.max(one, other);
 }
 
 /**

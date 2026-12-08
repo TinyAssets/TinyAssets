@@ -542,7 +542,23 @@ export interface SourceRecord {
   readonly routers?: readonly Router[];
   /** A gateway source's: where its vendor reads a request's fallback models. */
   readonly fallbacks?: Fallbacks;
+  /** A gateway source's: where its vendor states when the limit it refused a call for resets. */
+  readonly limit_reset?: LimitReset;
   readonly cli?: CliSpec;
+}
+
+/**
+ * Where a gateway source's vendor states, on a model call it refused for its own limit, when
+ * that limit resets, from the vendor's page (`cite`): `header`, the response header that
+ * carries it, and `unit`, what its number counts since the Unix epoch, seconds (`s`) or
+ * milliseconds (`ms`). The gateway reads it on a refused call and settles the call failed with
+ * that reset in seconds (`contract/src/gateway.ts` `MeterOutcome`), which the owner holds the
+ * run's schedules to (`owner/src/runs.ts` `vendorReset`). A source naming none states none.
+ */
+export interface LimitReset {
+  readonly header: string;
+  readonly unit: "s" | "ms";
+  readonly cite: string;
 }
 
 /**

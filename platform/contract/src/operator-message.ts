@@ -59,7 +59,7 @@ export const OPERATOR_WINDOW_S = 600;
  * their own keys (`deploy/probe-keys.ts`): `canary.key` a key's id and its secret's hash, never
  * the secret, since the answer keeps its args, and `canary.revoke` its id; and the canary its
  * full run moved onto its owner's key (`canary.move`), by the run's id, and its owner's state
- * read (`canary.state`), which takes none. An op's values are its owner door's to check.
+ * read (`canary.state`), with that run's. An op's values are its owner door's to check.
  */
 export const OPERATOR_OPS = Object.freeze({
   "owner.state": Object.freeze([] as const),
@@ -73,7 +73,7 @@ export const OPERATOR_OPS = Object.freeze({
   "canary.key": Object.freeze(["key_id", "hash"] as const),
   "canary.revoke": Object.freeze(["key_id"] as const),
   "canary.move": Object.freeze(["run_id"] as const),
-  "canary.state": Object.freeze([] as const),
+  "canary.state": Object.freeze(["run_id"] as const),
   "restore.source": Object.freeze([] as const),
   "restore.begin": Object.freeze(["namespace", "gen"] as const),
   "restore.step": Object.freeze([] as const),

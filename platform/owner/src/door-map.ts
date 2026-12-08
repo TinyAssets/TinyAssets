@@ -585,7 +585,8 @@ export interface DoorMethods<H> {
     Promise<AnswerIn<H, "exportEnd">>;
   dataKeyRewrap(binding: Binding): Promise<AnswerIn<H, "dataKeyRewrap">>;
   gatewayReseal(binding: Binding): Promise<AnswerIn<H, "gatewayReseal">>;
-  probeState(binding: Binding): Promise<AnswerIn<H, "probeState">>;
+  probeState(binding: Binding, request?: RequestIn<H, "probeState">):
+    Promise<AnswerIn<H, "probeState">>;
   policyRead(binding: Binding): Promise<AnswerIn<H, "policyRead">>;
   policyReceipts(binding: Binding): Promise<AnswerIn<H, "policyReceipts">>;
   policyWrite(binding: Binding, request: RequestIn<H, "policyWrite">):

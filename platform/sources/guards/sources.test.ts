@@ -228,6 +228,30 @@ describe("the source records", () => {
     expect(providerFallbacks(bundledSources(), "custom")).toBeNull();
   });
 
+  it("say when a vendor's limit resets only as a gateway source's header, a unit the gateway " +
+     "reads and a cite", () => {
+    const reset = openrouter["limit_reset"] as Record<string, unknown>;
+    expect(sourceRecord(openrouter).limit_reset).toEqual({
+      header: "x-ratelimit-reset", unit: "ms",
+      cite: "https://openrouter.ai/docs/api_reference/limits" });
+    expect(sourceRecord({ ...openrouter, limit_reset: { ...reset, unit: "s" } }).limit_reset
+      ?.unit).toBe("s");
+    for (const bad of [{ header: "X-RateLimit-Reset" }, { header: "x reset" }, { header: "" },
+                       { unit: "seconds" }, { unit: "us" }, { unit: 1000 },
+                       { cite: "http://openrouter.ai/docs" }, { most: 3 }]) {
+      expect(() => sourceRecord({ ...openrouter, limit_reset: { ...reset, ...bad } }),
+             JSON.stringify(bad)).toThrow(SourceRecordError);
+    }
+    for (const missing of ["header", "unit", "cite"]) {
+      const { [missing]: _gone, ...rest } = reset;
+      expect(() => sourceRecord({ ...openrouter, limit_reset: rest }), missing)
+        .toThrow(SourceRecordError);
+    }
+    expect(() => sourceRecord({ ...claude, limit_reset: reset })).toThrow(SourceRecordError);
+    // A source that states none carries none.
+    expect(sourceRecord(anthropic).limit_reset).toBeUndefined();
+  });
+
   it("take an issuer, bare or with a path, and its RFC 9207 flag", () => {
     for (const issuer of ["https://auth.openai.com", "https://auth.openai.com/tenant"]) {
       const record = sourceRecord({ ...rfc6749, oauth: {
