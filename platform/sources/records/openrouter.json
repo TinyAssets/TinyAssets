@@ -131,6 +131,11 @@
     ],
     "cite": "https://openrouter.ai/docs/guides/routing/model-fallbacks"
   },
+  "limit_reset": {
+    "header": "x-ratelimit-reset",
+    "unit": "ms",
+    "cite": "https://openrouter.ai/docs/api_reference/limits"
+  },
   "oauth": {
     "protocol": "pkce_key_exchange",
     "authorization_endpoint": "https://openrouter.ai/auth",

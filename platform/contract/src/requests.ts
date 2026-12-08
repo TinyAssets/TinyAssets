@@ -144,6 +144,7 @@ export interface DoorRequests {
   readonly codeRun: { readonly script: string };
   readonly ownerExport: { readonly cursor?: string | null; readonly export_id?: string };
   readonly exportChunks: { readonly export_id: string; readonly sha256s: readonly unknown[] };
+  readonly probeState: { readonly run_id?: string };
   readonly policyWrite: {
     readonly expected_generation: number;
     readonly policy: Readonly<Record<string, unknown>>;

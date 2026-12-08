@@ -25,7 +25,7 @@ import {
   LOST_AFTER_S,
 } from "../src/egress";
 import {
-  EGRESS_DEADLINE_S, METERED_COST_MAX, RUN_FALLBACKS, SPEND_KEPT,
+  EGRESS_DEADLINE_S, METERED_COST_MAX, RESET_LATEST_S, RUN_FALLBACKS, SPEND_KEPT,
 } from "../../contract/src/limits";
 import { type Binding, PLATFORM_CALLER } from "../../contract/src/binding";
 import { apiRules } from "../../contract/src/api-rules";
@@ -1272,6 +1272,39 @@ describe("the spend caps", () => {
     // A settled charge never moves again.
     await expect(r.sql("UPDATE egress_reservations SET charge = 'held' WHERE charge = 'failed'"))
       .rejects.toThrow(/settled once/);
+  });
+
+  it("keep the reset a refused call's vendor stated on its run, whole seconds since the epoch " +
+     "up to RESET_LATEST_S, the latest of its calls'; refused as anything else", async () => {
+    const r = await gated();
+    const connection = await r.connect("sk-good");
+    const lease = await leased(r);
+    const reset = async () => (await r.sql("SELECT vendor_reset FROM runs WHERE id = ?",
+                                           lease.run))[0]!["vendor_reset"];
+    const refused = (reservation: string, spend: Record<string, unknown>) =>
+      r.stub.egressSettle(lease.as(), settle(reservation, { status: 429, spend }));
+    const first = await admitted(r, lease, connection);
+    for (const bad of [-1, 1.5, "60", null, RESET_LATEST_S + 1, Number.MAX_SAFE_INTEGER]) {
+      expect((await failure(() => refused(first.reservation, { state: "failed", reset: bad })))
+        .message, String(bad)).toBe("invalid egress settle");
+    }
+    // A reset is a refused call's: an outcome not known states none.
+    expect((await failure(() => refused(first.reservation, { state: "unknown", reset: 60 })))
+      .message).toBe("invalid egress settle");
+    expect(await reset()).toBeNull();
+    const at = Math.floor(Date.now() / 1000) + 60;
+    expect(await refused(first.reservation, { state: "failed", reset: at }))
+      .toEqual({ settled: true });
+    expect(await reset()).toBe(at);
+    // Each later call's reset moves it only later; a call that states none leaves it.
+    for (const [spend, kept] of [[{ state: "failed", reset: at - 30 }, at],
+                                 [{ state: "failed" }, at],
+                                 [{ state: "failed", reset: RESET_LATEST_S }, RESET_LATEST_S]] as
+           const) {
+      const call = await admitted(r, lease, connection);
+      expect(await refused(call.reservation, spend)).toEqual({ settled: true });
+      expect(await reset()).toBe(kept);
+    }
   });
 
   it("record a bill above its hold in full, every cap counting it, and refuse one past " +

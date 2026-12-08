@@ -96,12 +96,13 @@ export async function revokeProbeKey(platform: Platform, owner: string, keyId: s
 }
 
 /**
- * `owner`'s state as the platform's probe reads it (`probeState`): its notices' types and its
- * active connections', as codes, counts and times (`contract/src/owner.ts` `ProbeStateAnswer`).
+ * `owner`'s state as the platform's probe reads it (`probeState`): its notices' types, its
+ * active connections' and its run `runId`'s refused calls and reset, as codes, counts and times
+ * (`contract/src/owner.ts` `ProbeStateAnswer`).
  */
-export async function probeState(platform: Platform, owner: string):
+export async function probeState(platform: Platform, owner: string, runId: string):
     Promise<Record<string, unknown>> {
-  return await asked(platform, "canary.state", owner, {});
+  return await asked(platform, "canary.state", owner, { run_id: runId });
 }
 
 /**

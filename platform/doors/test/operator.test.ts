@@ -542,17 +542,21 @@ describe("the probes' ops, canary.key, canary.revoke, canary.move and canary.sta
     expect(await moves()).toEqual([]);
   });
 
-  it("canary.state reads a canary owner's state from its object, answering it whole; refused " +
-     "for an owner the record no longer names, the object never asked", async () => {
+  it("canary.state reads a canary owner's state from its object, with the run it names, " +
+     "answering it whole; refused for an owner the record no longer names, the object never " +
+     "asked", async () => {
     const owner = await canaryOwner();
+    const run = `run_${"0".repeat(32)}`;
     const reads = async () => (await env.OWNER_GATE.seen(owner))
-      .filter(({ method }) => method === "probeState").length;
-    expect(await asked(owner, "canary.state", {})).toMatchObject({ result: {
-      at: expect.any(Number), notices: expect.any(Array), connections: [] } });
-    expect(await reads()).toBe(1);
+      .filter(({ method }) => method === "probeState")
+      .map(({ args }) => (args as [unknown, unknown])[1]);
+    expect(await asked(owner, "canary.state", { run_id: run })).toMatchObject({ result: {
+      at: expect.any(Number), notices: expect.any(Array), connections: [], run: null } });
+    expect(await reads()).toEqual([{ run_id: run }]);
     await setControl(OPEN);
-    expect(refusedOf(await asked(owner, "canary.state", {}))).toMatchObject({ code: "refused" });
-    expect(await reads()).toBe(0);
+    expect(refusedOf(await asked(owner, "canary.state", { run_id: run })))
+      .toMatchObject({ code: "refused" });
+    expect(await reads()).toEqual([]);
   });
 });
 

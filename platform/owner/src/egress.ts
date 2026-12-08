@@ -69,7 +69,8 @@
  * provider's status, the bytes it streamed and the gateway's metered outcome, which settles
  * the charge once: `succeeded` at the cost pi-ai read and the catalog priced, `failed`
  * (nothing sent, or the provider refused before any output), or `unknown`, keeping the
- * whole charge. While it streams, its door beats it every `EGRESS_BEAT_S`; a reservation
+ * whole charge; a refused call's reset its vendor stated is its run's (`Runs.vendorReset`).
+ * While it streams, its door beats it every `EGRESS_BEAT_S`; a reservation
  * whose beats stop (its door's invocation lost: a deploy, an isolate's restart) is settled
  * `lost` past `LOST_AFTER_S` without one, its charge `unknown`, and any open one past its
  * door's own deadline (`EGRESS_DEADLINE_S`) is too.
@@ -101,7 +102,7 @@ import type {
   EgressOpened, EgressRefusal, EgressRequest, EgressReserved, ReserveRequest,
 } from "../../contract/src/owner";
 import { type EgressCode, Refusal } from "../../contract/src/refusal";
-import { EGRESS_PATH_MAX, RUN_FALLBACKS } from "../../contract/src/limits";
+import { EGRESS_PATH_MAX, RESET_LATEST_S, RUN_FALLBACKS } from "../../contract/src/limits";
 import type { ModelRecord } from "../../contract/src/model-record";
 import type { Call, Door, DoorUnits } from "./door";
 import type { Notices } from "./notices";
@@ -366,10 +367,21 @@ function reserveRequest(value: unknown): Required<ReserveRequest> {
   return { reservation, model, tier: tier as string | null, fallbacks: fallbacks as string[] };
 }
 
+/**
+ * The gateway's metered outcome, exactly, or `invalid`: a refused call's with the reset its
+ * vendor stated, whole seconds since the epoch to `RESET_LATEST_S`.
+ */
 function spendOutcome(value: unknown): MeterOutcome {
   if (keyed(value, ...taken("spend_ended"))
       && (value["state"] === "failed" || value["state"] === "unknown")) {
-    return { state: value["state"] };
+    const { reset } = value;
+    if (reset === undefined) {
+      return { state: value["state"] };
+    }
+    if (value["state"] === "failed" && Number.isSafeInteger(reset) && (reset as number) >= 0
+        && (reset as number) <= RESET_LATEST_S) {
+      return { state: "failed", reset: reset as number };
+    }
   }
   const served = typeof value === "object" && value !== null && "served" in value
     ? (value as { served: unknown }).served : undefined;
@@ -682,7 +694,7 @@ export class Egress {
    * refused, or presented by another token.
    */
   settle(sandbox: SandboxToken, request: SettleRequest, now: number):
-      { settled: false } | { settled: true; connection: string; version: number } {
+      { settled: false } | { settled: true; connection: string; version: number; run: string } {
     this.#recover(now);
     const row = this.#sql.exec<Row>("SELECT * FROM egress_reservations WHERE id = ?",
                                     request.reservation).toArray()[0];
@@ -715,7 +727,7 @@ export class Egress {
     }
     this.#release(request.reservation);
     this.#prune();
-    return { settled: true, connection: row.connection_id, version: row.version };
+    return { settled: true, connection: row.connection_id, version: row.version, run: row.run };
   }
 
   /**
@@ -763,6 +775,17 @@ export class Egress {
                        cost: row.cost, tokens: row.tokens, served: row.served,
                        opened_at: row.opened_at,
                        settled_at: row.settled_at }));
+  }
+
+  /**
+   * How `run`'s calls were refused, as its door settled them: each status outside 2xx its
+   * vendor answered, and how many of its kept receipts, by status. A read.
+   */
+  refusedOf(run: string): { status: number; count: number }[] {
+    return this.#sql.exec<{ status: number; count: number }>(
+      "SELECT status, COUNT(*) AS count FROM egress_reservations WHERE run = ? AND " +
+        "state = 'settled' AND (status < 200 OR status > 299) GROUP BY status ORDER BY status",
+      run).toArray();
   }
 
   #count(statement: string, ...params: SqlStorageValue[]): number {
@@ -856,7 +879,7 @@ export class Egress {
  */
 export interface EgressDoorNeeds extends Pick<DoorUnits, "door"> {
   readonly egress: Egress;
-  readonly runs: Pick<Runs, "grantFor">;
+  readonly runs: Pick<Runs, "grantFor" | "vendorReset">;
   readonly connections: {
     fresh(id: string): Promise<void>;
     resealed(id: string, version: number, resealed: unknown, nowMs: number): boolean;
@@ -923,8 +946,9 @@ export const egressDoors = Object.freeze({
   /**
    * One reservation's end, as the egress door saw it: its outcome, the provider's status
    * and the bytes it streamed; a blob the gateway resealed meanwhile is kept by the
-   * connection's compare-and-swap, and a status that says its key pays for nothing is the
-   * connection's to keep (`Connections.refused`).
+   * connection's compare-and-swap, a status that says its key pays for nothing is the
+   * connection's to keep (`Connections.refused`), and the reset its vendor stated for a call
+   * it refused is its run's (`Runs.vendorReset`).
    */
   egressSettle(o: EgressDoorNeeds, { binding, request }: Call<Record<string, unknown>, "egress">):
       { settled: boolean } {
@@ -932,6 +956,9 @@ export const egressDoors = Object.freeze({
     const settled = o.egress.settle(binding.sandbox, ended, clock());
     if (settled.settled) {
       o.connections.refused(settled.connection, ended.status, clock());
+      if (ended.spend.state === "failed" && ended.spend.reset !== undefined) {
+        o.runs.vendorReset(settled.run, ended.spend.reset, clock());
+      }
     }
     const resealed = request?.["resealed"];
     if (settled.settled && resealed !== undefined) {

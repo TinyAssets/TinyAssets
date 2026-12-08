@@ -29,11 +29,11 @@ import { SAID_BESIDE } from "../src/notices";
 import { periods } from "../src/money";
 import {
   NO_CONVERSATION, NO_RUN, PLACE_WAITING, PREFERENCE_UNMET, QUEUE_FULL, RUN_ENDED,
-  SESSION_REFUSED,
+  SESSION_REFUSED, VENDOR_HELD,
 } from "../src/runs";
 import { PLATFORM_TIER_ONLY } from "../src/admission";
 import { TIER_UNREAD } from "../src/files";
-import { catalog, gated, type Gated, OPENAI } from "./gateway-support";
+import { ANTHROPIC, catalog, gated, type Gated, OPENAI } from "./gateway-support";
 import { OPENROUTER_FIRST } from "../../ci/fixtures";
 import { MCP, MUSE, signedIn } from "./ledger-support";
 import {
@@ -1084,6 +1084,70 @@ describe("simultaneous runs", () => {
     await r.stub.runEvents(runnerBinding(r, onA.start), { frames: [], end: { exit_code: 0 } });
     expect(await call(onA.run.run_id, a)).toMatchObject({ ok: false, code: "egress_run_closed" });
     expect(await call(onB.run.run_id, b)).toMatchObject({ ok: true });
+  });
+});
+
+describe("the vendor's limit at the egress door (vendor-limit-reset.md)", () => {
+  it("holds an agent's schedules until the reset its vendor stated at the gateway, where its " +
+     "engine states none, whichever of the two lands first", async () => {
+    const [model] = await catalog(ANTHROPIC);
+    for (const settleFirst of [false, true]) {
+      const r = await gated();
+      const connection = await r.connect("sk-good");
+      const { start } = await ownerRun(r.stub, r.bind(), { engine: "pi",
+                                                           pin: keyPin(connection), scopes: [] });
+      await r.stub.agentRun(r.bind(), { agent: "main", input: "brief", cron: "0 7 * * *" });
+      const egress = r.bind({ sandbox: {
+        kind: "egress", generation: 1, secret: hashed(secretOf(start)), token: verifyToken(
+          env.ROUTING_KEYRING, "egress", egressTokenOf(start.network!.network)!)!.hash } });
+      const call = async () => {
+        const opened = await r.stub.egressOpen(egress, {
+          run: start.run, connection, method: "POST", path: "/v1/messages", bytes_hint: 120 });
+        expect(opened).toMatchObject({ ok: true, metered: true });
+        const { reservation } = opened as { reservation: string };
+        expect(await r.stub.egressReserve(egress, { reservation, model: model!.id, tier: null,
+                                                    fallbacks: [] })).toMatchObject({ ok: true });
+        return reservation;
+      };
+      // A call its vendor answered, which the probe never names among the refused.
+      expect(await r.stub.egressSettle(egress, {
+        reservation: await call(), outcome: "complete", status: 200, bytes: 42,
+        spend: { state: "succeeded", tokens: 1500, cost: 0.0042 } }))
+        .toEqual({ settled: true });
+      const reservation = await call();
+      const reset = Math.floor(Date.now() / 1000) + 3 * 86_400;
+      // The gateway's settle of the call its vendor refused, with the reset it stated.
+      const settled = async () => expect(await r.stub.egressSettle(egress, {
+        reservation, outcome: "complete", status: 429, bytes: 0,
+        spend: { state: "failed", reset } })).toEqual({ settled: true });
+      // pi's own report: its retries of the call spent, the vendor's words, no reset.
+      const limited = () => r.stub.runEvents(runnerBinding(r, start), { frames: [
+        { seq: 1, at: 1, event: { type: "auto_retry_end", success: false,
+                                  finalError: "429 Rate limit exceeded" } }] });
+      await (settleFirst ? settled() : limited());
+      await (settleFirst ? limited() : settled());
+      await r.stub.runEvents(runnerBinding(r, start), { frames: [], end: { exit_code: 1 } });
+      expect(await r.stub.agentStatus(r.bind(), { run_id: start.run }))
+        .toMatchObject({ state: "failed", code: "vendor_limit" });
+      // Its first time at or after the reset: 07:00 UTC on the day of the reset or the next.
+      const [held] = await r.sql("SELECT next_at, last_error FROM run_schedules") as
+        { next_at: number; last_error: string }[];
+      expect(held!.last_error, `settle first: ${settleFirst}`).toBe(VENDOR_HELD);
+      expect(held!.next_at).toBeGreaterThanOrEqual(reset);
+      expect(held!.next_at).toBeLessThan(reset + 86_400);
+      expect(new Date(held!.next_at * 1000).toISOString()).toMatch(/T07:00:00\.000Z$/);
+      const told = (await r.stub.noticeList(r.bind())).notices
+        .filter((notice) => notice.type === "vendor_limit");
+      expect(told.map(({ said }) => said)).toEqual([new Date(reset * 1000).toISOString()]);
+      // The platform's probe reads the run's refused calls by status, and its reset; none for
+      // a run it does not name, or one the owner does not hold.
+      const platform = { owner: r.name, caller: PLATFORM_CALLER, origin: null };
+      expect((await r.stub.probeState(platform, { run_id: start.run })).run)
+        .toEqual({ refused: [{ status: 429, count: 1 }], reset });
+      expect((await r.stub.probeState(platform)).run).toBeNull();
+      expect((await r.stub.probeState(platform, { run_id: `run_${"0".repeat(32)}` })).run)
+        .toBeNull();
+    }
   });
 });
 

@@ -731,7 +731,15 @@
       "door": "gatewayReseal", "class": "admission", "capability": null, "args": "none"
     },
     {
-      "door": "probeState", "class": "admission", "capability": null, "args": "none"
+      "door": "probeState", "class": "admission", "capability": null,
+      "args": {
+        "refused": "invalid probe request",
+        "required": {},
+        "optional": {
+          "run_id": { "type": "string", "description": "The run whose refused calls it names" }
+        },
+        "omitted": true
+      }
     },
     {
       "door": "policyRead", "class": "read", "capability": null, "args": "none",

@@ -205,6 +205,14 @@ export const ENGINE_SIGNINS = 64;
  * served on 2026-12-08, the list the decision's live line confirms the vendor takes.
  */
 export const RUN_FALLBACKS = 7;
+/**
+ * The latest reset a vendor may state for its limit, in seconds since the epoch: the latest
+ * time a `Date` holds (ECMA-262, Time Values), so the owner is told each one as a time
+ * (`owner/src/runs.ts` `vendorNotice`). Read from an engine's report (`run-events.ts`) and
+ * from a model call's settle (`owner/src/egress.ts` `spendOutcome`); no vendor states a bound
+ * of its own.
+ */
+export const RESET_LATEST_S = 8.64e12;
 
 // The owner's frozen bounds. Each number below is spelled in the owner's migrations, whose
 // SQL text is frozen from its first deploy (`owner/src/schema.ts`, pinned by
