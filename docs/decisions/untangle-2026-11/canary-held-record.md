@@ -31,6 +31,8 @@ This PR closes 1 and 3. Case 2 stays as it is on main (below).
   one. A record of the shape before this change is one: it is red as code 13 until the next
   deploy's `--full`, or the canary dispatched with `full`, writes a new one. No reader of the
   old shape is kept, which would be a shim for one record.
+  - Changed by `canary-vendor-wait.md`: `--full` reads it, holds only a wait for its vendor's
+    stated reset, and runs over anything else, a bad record too.
 - **A record is held only within the day after its `at`, never before it** (`0 <= now - at`):
   a record from the future is not held, and the full run runs and writes over it. So no record
   of the right shape holds the canary past a day.

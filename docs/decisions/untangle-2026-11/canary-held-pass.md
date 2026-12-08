@@ -33,6 +33,8 @@ it had read, and a file tool's conflict is a 200 that `called` took as written.
   anything else still stops the canary. So a day holds one full run, however it ended, and the
   next canary holds that day. A record written so has no receipt, and prints `its receipt
   unread (never read)`; one with no run prints `no run id known: its first converse failed`.
+  - Changed by `canary-vendor-wait.md`: a run that waits for its vendor's stated reset is held
+    until that reset, within its day, by `--full` too, so the first canary after it runs again.
 - **The failure that ended a run stays the one thrown.** When that record's own write fails,
   the original error propagates, the write's failure named beside it, so a bug is never masked
   by the write (Fact 8).

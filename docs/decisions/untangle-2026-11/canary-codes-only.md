@@ -26,6 +26,10 @@ key and no stage call.
   `unknown (lost)` names the class; the receipt names the rule.
 - **`vendor_limit` stays a failure**, as the research's §4 decides: it does not prove the
   answer path, and an exempt vendor outcome would let a broken one pass (Fact 8).
+  - Reversed by `canary-vendor-wait.md` for a run whose vendor stated its reset: it waits
+    until then, never passes, its line naming the reset and that the answer path is
+    unproven. Its key's own limit says nothing of the platform, and recurs on a free key.
+    With no reset stated it stays a failure.
 
 ## What else reaches the public log, and why it stays
 

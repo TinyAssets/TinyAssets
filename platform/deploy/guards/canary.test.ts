@@ -180,6 +180,31 @@ function platform(change: Partial<Platform> = {}): Platform {
            ...change };
 }
 
+/** The reset a vendor states for its daily limit: the UTC day's end after `NOW`. */
+const MIDNIGHT = Date.parse("2026-11-15T00:00:00Z") / 1000;
+
+/**
+ * A full run that ends `code`, whose four calls its vendor refused `429` with `reset` stated,
+ * or none, as its owner's probe reads them ten minutes after it was created.
+ */
+function limited(reset: number | null, code = "vendor_limit"): Platform {
+  return platform({ runState: "failed", receipt: { ...RECEIPT, code },
+                    state: { at: CREATED + 600, notices: ["vendor_limit"], connections: [],
+                             run: { refused: [{ status: 429, count: 4 }], reset } } });
+}
+
+/**
+ * A full run's wait for its vendor's reset, `reset` in seconds since the epoch, named from
+ * the clock of `w`, which the line was written at: its line up to the run's.
+ */
+const WAITS = (of: string, reset: number, w: World) => `the full run${of} waits, the answer ` +
+  `path unproven: its vendor refused the canary owner's key until reset=+${
+    reset - w.now().getTime() / 1000}s; the first canary after then runs it again (a ` +
+  "deploy's, or the clock's once it dispatches): ";
+/** `limited`'s run's line, to its reset from its owner's clock. */
+const LIMITED = `run r1 ended failed (vendor_limit), its error none; ${CREATED_LINE}, started ` +
+  "+12 s, settled +61 s; its owner's state: notices=vendor_limit; run: refused=429x4 reset=";
+
 const CF_API = "https://api.cloudflare.com/client/v4";
 const CONTROL_NS = "ns-control";
 
@@ -823,18 +848,21 @@ describe("the platform canary", () => {
   it("names how its vendor refused a failed full run's calls, by status and count, and the " +
      "reset it stated, as the owner's probe read them, codes and times alone", async () => {
     const at = CREATED + 600;
+    let w = world(platform());
     const lineOf = async (run: unknown) => {
       const p = platform({ runState: "failed", receipt: { ...RECEIPT, code: "vendor_limit" },
                            state: { at, notices: ["vendor_limit"], connections: [], run } });
-      const result = await canary(world(p), AUTO);
+      w = world(p);
+      const result = await canary(w, AUTO);
       expect(p.asked.filter(({ op }) => op === "canary.state").map(({ args }) => args))
         .toEqual([{ run_id: "r1" }]);
       return ran(result)[1];
     };
     const head = "the full run failed: run r1 ended failed (vendor_limit), its error none; " +
       `${CREATED_LINE}, started +12 s, settled +61 s; its owner's state: notices=vendor_limit; `;
+    // A reset stated waits for it (below).
     expect(await lineOf({ refused: [{ status: 429, count: 4 }], reset: at + 53 }))
-      .toBe(`${head}run: refused=429x4 reset=+53s`);
+      .toBe(`${WAITS("", at + 53, w)}${LIMITED}+53s`);
     expect(await lineOf({ refused: [{ status: 429, count: 1 }, { status: 502, count: 2 }],
                           reset: null })).toBe(`${head}run: refused=429x1,502x2 reset=none`);
     // The owner holds no such run.
@@ -845,6 +873,57 @@ describe("the platform canary", () => {
       .toBe(`${head}run: refused=?x?,?x? reset=?`);
     expect(await lineOf({ refused: "429x4::error::", reset: 1e300 }))
       .toBe(`${head}run: refused=? reset=?`);
+  });
+
+  it("waits, never passes, on a full run its vendor refused for the canary key's own limit, " +
+     "until the reset it stated; fails one it refused with no reset", async () => {
+    for (const full of [false, true]) {
+      const p = limited(MIDNIGHT);
+      const v = world(p);
+      const result = await canary(v, { ...AUTO, full });
+      expect([exitOf(result), result.outcomes.at(-1)!.state]).toEqual([0, "waiting"]);
+      expect(report(result).at(-1))
+        .toBe(`waits the full run: ${WAITS("", MIDNIGHT, v)}${LIMITED}+53400s`);
+      expect(p.record).toMatchObject({ passed: false, run: { code: "vendor_limit" } });
+    }
+    // No reset stated: nothing says when it lifts, and nothing guesses (Fact 8).
+    const p = limited(null);
+    const w = world(p);
+    expect(ran(await canary(w, AUTO))).toEqual([13, `the full run failed: ${LIMITED}none`]);
+    // The deploy's full run runs over that red, as before.
+    expect(ran(await canary(w, { ...AUTO, full: true })))
+      .toEqual([13, `the full run failed: ${LIMITED}none`]);
+    expect(p.started).toBe(2);
+    // A reset stated for a run that ended any other way is no wait.
+    expect(ran(await canary(world(limited(MIDNIGHT, "exit")), AUTO))[0]).toBe(13);
+  });
+
+  it("holds a full run that waits for its vendor's reset until then: the next canary before " +
+     "it, a deploy's too, starts no full run and prints the wait; the first after it runs one, " +
+     "and none is held past a day", async () => {
+    const p = limited(MIDNIGHT);
+    const w = world(p);
+    expect(exitOf(await canary(w, AUTO))).toBe(0);
+    const at = String((p.record as Json)["at"]);
+    await w.sleep(10 * 60_000);
+    for (const full of [false, true]) {
+      const result = await canary(w, { ...AUTO, full });
+      expect([exitOf(result), result.outcomes.at(-1)!.state]).toEqual([0, "waiting"]);
+      expect(result.outcomes.at(-1)!.line)
+        .toBe(`${WAITS(` of ${at}`, MIDNIGHT, w)}${LIMITED}+53400s`);
+    }
+    expect(p.started).toBe(1);
+    await w.sleep(MIDNIGHT * 1000 - w.now().getTime());
+    p.runState = "succeeded";
+    expect(ran(await canary(w, AUTO))).toEqual([0, "the full run passed: run r1 answered on pi"]);
+    expect(p.started).toBe(2);
+    // A reset past a day holds no longer than a day.
+    const later = limited(MIDNIGHT + 3 * 86_400);
+    const v = world(later);
+    expect(exitOf(await canary(v, AUTO))).toBe(0);
+    await v.sleep(86_400_000);
+    expect(exitOf(await canary(v, AUTO))).toBe(0);
+    expect(later.started).toBe(2);
   });
 
   it("asks a run moved on its last wait again, on a wait not counted, so its line is what it " +

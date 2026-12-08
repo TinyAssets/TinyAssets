@@ -1,0 +1,99 @@
+# canary-vendor-wait as built (2026-12-08)
+
+`untangle/canary-vendor-wait`, the research's PR order step 4 (`vendor-limit-fallbacks.research.md`
+§5 and §7, and `vendor-reset-body.research.md` §4, the coordinator's, not in the repo), owed by
+`vendor-limit-reset.md`. Read at main 9a1322d5c (#5966); no key, and nothing called on stage,
+production or a vendor.
+
+## Why
+
+On stage, 2026-12-08, the deploys' full runs from 09:37Z ended `vendor_limit` (429) on the
+canary owner's free OpenRouter key. Where that is the key's own account limit (50 counted
+requests a day under 10 credits, or 20 a minute), it is a property of the test fixture and
+says nothing of the platform: placement, the sandbox, the engine, the egress door, the gateway
+and the sealed key all reached the vendor. Yet each such run read red (exit 13), the held
+record kept that red a day, and an armed canary pages on the second red. The vendor states a
+reset for its own limits alone (`vendor-limit-reset.md`), so a stated reset is what tells it.
+
+## The outcome
+
+- **A full run that ended `vendor_limit` with a reset its vendor stated waits** (exit 0): the
+  check's state is `waiting`, never `passed`, and its line reads `the full run waits, the
+  answer path unproven: its vendor refused the canary owner's key until reset=+Ns; the first
+  canary after then runs it again (a deploy's, or the clock's once it dispatches): <the run's
+  line>`. The reset is named from the clock the line is written at, through `since`; the run's
+  line is the failed line's, codes, counts and times alone (`canary-codes-only.md`).
+- **The reset** is the run's own, as its owner's probe reads it (`ProbedRun.reset`: the latest
+  its vendor stated, at the gateway or by its engine, `vendor-limit-reset.md`). A run whose
+  vendor stated none (an upstream pool's 429), or any other code with a reset, fails, exit 13,
+  as before.
+- **The held record is due at the reset.** The record is the failed run's, unchanged
+  (`deploy:canary:full-run`); a wait is held while `now < reset`, within the day after its
+  `at` (no record of the right shape holds the canary past a day, `canary-held-record.md`: a
+  reset is bounded only by `RESET_LATEST_S`, a `Date`'s). Every canary before it, `--full`
+  among them, prints the wait and starts no full run; the first after it runs one.
+- **`--full` reads the record now**, and holds only that wait: a deploy still proves its own
+  code's full run over a held pass or red, and over a record of the wrong shape, which it
+  writes over as before.
+- **The run code is the contract's:** `VENDOR_LIMIT` moves from `owner/src/runs.ts` to
+  `contract/src/run-events.ts`, beside the runner's refusal codes, so the owner settles it and
+  the canary reads it from one value. The owner's behaviour is unchanged.
+
+## Why a wait is honest, and still loud
+
+- It never passes: the canary's rule is that a waiting check is not a pass, and its line says
+  the answer path is unproven and when the vendor said its limit lifts.
+- It needs the vendor's own stated reset. Nothing is inferred from timing (Fact 8).
+- The trust is the run's outcome's: the reset may be the engine's, the sandbox's report, which
+  could as well report a pass (`vendor-limit-reset.md` decision 1). A forged wait holds the
+  canary no longer than a forged pass: a day.
+
+## How the deploy kit and the alarm take it
+
+- **The kit** (`deploy.ts` `canary`) stops a deploy only on a non-zero exit, and the canary's
+  output is the apply job's (`stdio: "inherit"`). A wait exits 0, so the deploy goes on, and
+  its `waits the full run: …` line stays in the job's log. No distinct exit code is needed:
+  nothing in the kit reads a wait apart from a pass, and exit 13 stays the failure.
+- **The alarm** (`alarm.ts`) acts on failed checks alone, as for every wait: a wait neither
+  pages nor counts as the first red. That is the outcome wanted: no page for a fixture's limit.
+
+## Rejected
+
+- **Passing on `vendor_limit`:** a pass would claim an answer path no run proved (Fact 8).
+- **Failing every deploy until the reset (often 00:00Z):** red all day, paging once armed, for
+  the test key's own limit.
+- **Inferring "probably daily" from timing:** a real-looking guess where the vendor stated
+  nothing (Fact 8); a run with no reset fails.
+- **A distinct failing exit code:** it would still stop the deploy and page.
+
+## Decided past the research
+
+1. **`--full` holds a wait.** The research made the record due at the reset, but `--full`,
+   which every deploy passes, read no record. Without this a deploy would spend a run the
+   vendor refuses until then, and the day would never hold one run. It holds nothing else.
+2. **A wait is held within its day.** A stated reset is bounded only by a `Date`'s range.
+3. **`VENDOR_LIMIT` moved to the contract**, a source move in the owner with no behaviour
+   change: the kit may not import the owner's code, and a literal in the canary would copy it.
+4. **The fresh line names the reset from when it is written**, after the run and its probe,
+   not from the run's start.
+
+## Problems found (untangle step 2)
+
+- `vendor_limit` was the owner's private constant; the canary would have needed a copy.
+- `--full` skipped the record's read entirely, so the hold had two entry points; now one read
+  and one hold rule, `--full` deciding only which records hold.
+- `heldOf` threw for a record of the wrong shape, whatever the caller wanted; it answers none,
+  and the caller fails it, or, under `--full`, writes over it.
+
+## The tests that fail first
+
+`deploy/guards/canary.test.ts`, each failing on main:
+
+- "waits, never passes, on a full run its vendor refused for the canary key's own limit, until
+  the reset it stated; fails one it refused with no reset": fresh and under `--full`, exit 0,
+  `waiting`, the line names `reset=+Ns`; no reset is exit 13, and `--full` runs over it; a
+  reset on another code is exit 13.
+- "holds a full run that waits for its vendor's reset until then …": the canary ten minutes on,
+  and `--full`, start no run and print the wait; at the reset one runs; a reset three days on
+  is held a day.
+- "names how its vendor refused …": its stated-reset case now waits.
