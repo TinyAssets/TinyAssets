@@ -3616,6 +3616,17 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
   Object.freeze([
     "ALTER TABLE connection_model_reads ADD COLUMN failed_since REAL",
   ]),
+  // 47 (`connections.ts`; `untangle-2026-11/bring-forward-live.md`): how each connection's last
+  // models read ended, as a code, null once one is kept, which the platform's probe reads
+  // (`probeState`); and the digest of the record's sealed values it handed, so an object's
+  // start makes a read due only where a deploy moved them since. Its table is not exported.
+  // A connection's change rings the runs held for a place in its own unit (`Connections`
+  // `#changed`), its commit's among them, so migration 38's ring at a commit goes.
+  Object.freeze([
+    "ALTER TABLE connection_model_reads ADD COLUMN failure TEXT",
+    "ALTER TABLE connection_model_reads ADD COLUMN tried TEXT",
+    "DROP TRIGGER runs_rung_by_connection",
+  ]),
 ]);
 
 /**
@@ -3784,6 +3795,7 @@ export const FORWARD: readonly (string | null)[] = Object.freeze([
   SPACE_DROPPED,  // 44
   NAMES_RENAMED,  // 45
   null,  // 46
+  null,  // 47
 ]);
 
 /**

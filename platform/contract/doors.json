@@ -731,6 +731,9 @@
       "door": "gatewayReseal", "class": "admission", "capability": null, "args": "none"
     },
     {
+      "door": "probeState", "class": "admission", "capability": null, "args": "none"
+    },
+    {
       "door": "policyRead", "class": "read", "capability": null, "args": "none",
       "answer": {
         "required": {

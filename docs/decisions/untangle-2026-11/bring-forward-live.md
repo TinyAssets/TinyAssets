@@ -1,0 +1,78 @@
+# bring-forward-live as built (2026-12-08)
+
+`untangle/bring-forward-live`. Stage deploy run 47943254484 (main 4cd8871c8, #5947): the
+canary's full run waited `place_waiting` for all of its 10 minutes and was never placed. Its
+line said only `ended waiting (place_waiting) ... not started`. The research
+(`bring-forward-live.research.md`, the coordinator's, not in the repo) read the repo alone.
+
+## The cause
+
+- **No ring.** A run held for a place (`held = 'place'`) is looked at again only after a ring
+  (`runs.ts` `nextWaiting`). The rings were migration 38's triggers, `placeRung`,
+  `objectStarted` and a device's arrival. Nothing a models read, a credit read or a reseal
+  keeps rang: no trigger is on `connection_records`, `connection_credit`, `connections.version`
+  or `connections.egress`. #5947 added a reason to wait (`#runnable`: a built-in source's record
+  naming no API runs nowhere) whose cure, a kept bring-forward, rang nothing. Its own test
+  cancelled the waiting run before the read, so it never checked the run was placed after.
+- **No read at the deploy.** `recordsMoved` skipped every connection whose last read failed
+  (`due` within `modelsRetryS`). That is the very connection a moved record may fix. The
+  canary's had failed for two weeks, so its first read on the new code came at its hourly retry.
+- **No cause named.** The canary's key reads neither the owner's notices nor its connections.
+
+## Decided
+
+- **(a) A change to a connection rings the runs held for a place**, in code:
+  `Connections.#changed` (already "bumped by every unit that changes a connection, so `usable`
+  re-reads only then") runs `placeHeldRung` in the same unit. That covers records kept, a blob
+  brought forward, `pays` changed, a commit, a revoke, a sweep. A trigger would fire once per
+  `connection_records` row, about 400 a read. The runs lane is then woken: a lane's pass ends
+  by syncing every lane (`Schedule.onJob`), as a door's unit does (`#synced`), since a pass may
+  change another lane's rows. It is a no-op write for a job already in place.
+  - Migration 38's `runs_rung_by_connection` trigger (a commit's status to `active`) goes in
+    migration 47: the commit's own unit rings now, so the connection's ring is in one place.
+    `placeHeldRung`'s doc names the rings left in the schema (policy, sign-ins, control).
+- **(b) A start makes a read due where a deploy moved the record since the last read**, its
+  reads failing or not. `connection_model_reads.tried` (migration 47) keeps the SHA-256 of the
+  sealed values each models read handed (`triedOf`), owner-side, never sealed. `recordsMoved`
+  makes the read due now when the stored scope is not the record's sealed values and `tried`
+  is not their digest. An idle eviction finds `tried` equal and sends no key check (the review
+  of #5947). A migration's first start finds `tried` NULL, so each connection whose scope is not
+  its record's is read once at this deploy: the canary's among them.
+- **(d) The canary names the cause.** `connection_model_reads.failure` (migration 47) keeps how
+  the last models read ended: a refusal's code (`internal` for a throw that is none), `late`,
+  `no_verdict`, `reach_changed`, `no_models`, `unmatched`, `limit` or `swap_lost`; null once
+  kept. The operator's `canary.state`, gated as `canary.move` is (`canaryOwner`: the control
+  record, read fresh, names the owner a canary owner), reads the owner's reserved door
+  `probeState`: its notices' types and, per active connection, whether its scope matches its
+  record, its runnable model count, `pays`, the read's `due`, `failed_since` and `failure`
+  (`ProbeStateAnswer`). The canary's failed line for a run whose receipt says it never started
+  appends it as codes and counts: any value that is no code or number prints `?`, and no id,
+  name, model or key is printed. A refused or unanswered read prints that it went unread.
+
+## Left
+
+- (c) keeping a bring-forward whose listing failed waits until (d)'s line names the live
+  cause (Fact 14). If it is `upstream_unauthorized`, the key is dead and the fix is the owner's
+  reconnect. The live wait is `sealed-scope-forward.md`'s owed line.
+- A lost reseal swap still clears `failed_since`, so `modelsFailingS` never tells it. (d) now
+  names it (`swap_lost`). Whether it counts as a failing read is a design choice past the
+  research, reported to the coordinator.
+- A pass whose `credential()` throws for a missing secret still throws the pass. That is the
+  schedule's rule for a bug, and no live path leaves an active connection without its secret.
+
+## The tests that fail first
+
+- `owner/test/connections.test.ts`, "brings a connection sealed under an older record forward
+  ...": the run that waited for it is left waiting (held for a place), and one models read,
+  with no other door's call, places it; it then makes its own `POST /api/v1/messages` call. On
+  main it stays held.
+- `owner/test/runs.test.ts`, "places an auto run held on a key that pays for nothing at the
+  credit read that says it pays ...": the research's second ring, a `pays` change. On main the
+  run stays held.
+- `owner/test/connections.test.ts`, "is due at once at the object's start when its record's sealed values moved
+  since its last read ...": a connection whose read failed half an hour ago under an older
+  record is due at a start, and not at an eviction after a read of today's. `probeState` names
+  its scope, runnable count and `failure`. On main the due stays.
+- `deploy/guards/canary.test.ts`, "names why a full run was never placed ...": the failed
+  line carries the state's codes, and `?` for a value that is none.
+- `doors/test/operator.test.ts`, "canary.state reads a canary owner's state ...".

@@ -40,7 +40,7 @@
  *    take it now is never a refusal: the run is written `waiting`, unplaced, held for room
  *    at a place that would take it (`TIER_SANDBOXES`, `DEVICE_BUSY`, rung by migration 40's
  *    triggers and a device's arrival) or until what could place it changes (`PLACE_WAITING`,
- *    rung by migration 38's triggers and `placeRung`; `KEY_OFFERED` when a key could take
+ *    rung by `placeHeldRung`'s rings; `KEY_OFFERED` when a key could take
  *    it), and the owner is told why and which key could take it;
  * 7. every run is given its model (the agent's on its own engine's plan or a key that lists
  *    it, else its source's strongest by the same ranking), never its engine's own default;
@@ -538,7 +538,7 @@ export interface Unplaced {
  * What holds a waiting run until a ring: `room`, a place that would take it is full (rung by
  * a sandbox lease's row going, a device's run settling or a device arriving, the tier's
  * numbers or the owner's tier changing: migration 40's triggers and `placeHeldRung`); `place`,
- * no place it may use can take it (migration 38's rings).
+ * no place it may use can take it (`placeHeldRung`'s rings).
  */
 function heldFor(code: Unplaced["code"]): "room" | "place" {
   return code === TIER_SANDBOXES_CODE || code === DEVICE_BUSY ? "room" : "place";
@@ -1018,10 +1018,11 @@ export function runMeter(sql: OwnerStorage["sql"]): RunMeter {
 
 /**
  * In a unit: every run held for a place (`held` `place`) looked at again at the lane's next
- * pass. The schema rings them itself on each write that can change where a run may go
- * (migration 38's triggers); what is not a row rings here: an agent's `agent.json`
- * (`placeRung`), and the object's start (`objectStarted`), whose code (a record's verdicts,
- * the platform's orders) may be a new deploy's.
+ * pass. The schema rings them itself on a write of one row that can change where a run may go
+ * (migration 38's triggers: the policy, a sign-in, the control record); the rest rings here:
+ * an agent's `agent.json` (`placeRung`), the object's start (`objectStarted`), whose code (a
+ * record's verdicts, the platform's orders) may be a new deploy's, and every change to a
+ * connection (`Connections` `#changed`), whose models read keeps a row for each model.
  */
 export function placeHeldRung(sql: OwnerStorage["sql"]): void {
   sql.exec("UPDATE runs SET held = NULL WHERE held = 'place'");

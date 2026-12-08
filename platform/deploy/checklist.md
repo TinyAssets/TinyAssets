@@ -421,7 +421,9 @@ It never counts as "absent".
     (`key_offered`). The canary answers it for that run alone through the operator channel
     (`canary.move`, only for an owner the record names in `canary`), as the owner's "This
     run" would. Nothing is saved to the owner's policy
-    (`docs/decisions/untangle-2026-11/canary-key-choice.md`).
+    (`docs/decisions/untangle-2026-11/canary-key-choice.md`). A failed run that never started
+    ends its line with its owner's state, read the same way (`canary.state`): its notices'
+    types and each connection's state, as codes and counts (`bring-forward-live.md`).
 
     **The canary's key: no person mints it, nothing stores it.** Each run, the canary (the
     workflow's and the kit's after each mode alike) reads the control record with the

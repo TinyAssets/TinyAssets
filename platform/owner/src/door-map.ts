@@ -97,6 +97,8 @@ export interface DoorRows {
     { readonly module: "files"; readonly caller: "reserved"; readonly gate: "units" };
   readonly gatewayReseal:
     { readonly module: "connections"; readonly caller: "reserved"; readonly gate: "units" };
+  readonly probeState:
+    { readonly module: "connections"; readonly caller: "reserved"; readonly gate: "units" };
   readonly policyRead:
     { readonly module: "policy"; readonly caller: "owner"; readonly gate: "door" };
   readonly policyReceipts:
@@ -583,6 +585,7 @@ export interface DoorMethods<H> {
     Promise<AnswerIn<H, "exportEnd">>;
   dataKeyRewrap(binding: Binding): Promise<AnswerIn<H, "dataKeyRewrap">>;
   gatewayReseal(binding: Binding): Promise<AnswerIn<H, "gatewayReseal">>;
+  probeState(binding: Binding): Promise<AnswerIn<H, "probeState">>;
   policyRead(binding: Binding): Promise<AnswerIn<H, "policyRead">>;
   policyReceipts(binding: Binding): Promise<AnswerIn<H, "policyReceipts">>;
   policyWrite(binding: Binding, request: RequestIn<H, "policyWrite">):

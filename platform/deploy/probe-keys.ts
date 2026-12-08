@@ -5,9 +5,10 @@
  * with the deploy kit's Cloudflare token and `OPERATOR_KEYRING`) with only its id and its
  * secret's hash; the doors mint it for an owner the control record names a canary owner, and
  * retire that owner's probe keys an hour old (`contract/src/limits.ts` `PROBE_KEY_S`). The
- * secret lives in the probe's memory alone. `canary.revoke` revokes one now, by its id; and
+ * secret lives in the probe's memory alone. `canary.revoke` revokes one now, by its id;
  * `canary.move` moves a canary owner's run that waits for its key onto it, once, as the owner's
- * "This run" would (`canary-key-choice.md`).
+ * "This run" would (`canary-key-choice.md`); and `canary.state` reads its owner's state, for a
+ * full run that never started (`bring-forward-live.md`).
  */
 import { newKey } from "../contract/src/api-key.ts";
 import { type Control, CONTROL_KEY, servedOf } from "../contract/src/control.ts";
@@ -79,6 +80,15 @@ export async function revokeProbeKey(platform: Platform, owner: string, keyId: s
     Promise<{ revokedAt: number }> {
   const result = await asked(platform, "canary.revoke", owner, { key_id: keyId });
   return { revokedAt: Number(result["revoked_at_ms"]) };
+}
+
+/**
+ * `owner`'s state as the platform's probe reads it (`probeState`): its notices' types and its
+ * active connections', as codes, counts and times (`contract/src/owner.ts` `ProbeStateAnswer`).
+ */
+export async function probeState(platform: Platform, owner: string):
+    Promise<Record<string, unknown>> {
+  return await asked(platform, "canary.state", owner, {});
 }
 
 /**

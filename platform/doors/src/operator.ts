@@ -34,7 +34,9 @@
  * the platform's own test accounts and no other owner. A mint's args are the key's id and its
  * secret's hash, which the answer keeps; the secret never reaches the doors. `canary.move` is
  * the canary's full run moved onto its owner's key, for the same owners alone: the answer to
- * the key offer that no person makes for a test account (`canary-key-choice.md`).
+ * the key offer that no person makes for a test account (`canary-key-choice.md`); and
+ * `canary.state` reads such an owner's notices' types and connections' state, for a full run
+ * that never started to name why (`bring-forward-live.md`).
  */
 import {
   acceptance, acceptanceKey, acceptanceOf, addressed, answerKey, answerOf, locatedNamespaces,
@@ -75,7 +77,8 @@ function suspension(env: DoorsEnv, owner: string, { reason }: OperatorArgs,
 
 /**
  * The platform's reach into `owner` for its probes (`canary.key`, `canary.revoke`,
- * `canary.move`): refused unless the control record, read fresh, names the owner a canary owner.
+ * `canary.move`, `canary.state`): refused unless the control record, read fresh, names the owner
+ * a canary owner.
  */
 async function canaryOwner(env: DoorsEnv, owner: string): Promise<ReturnType<
                              typeof bindPlatformFor>> {
@@ -165,6 +168,11 @@ const OPS: Readonly<Record<OperatorOp, Op>> = Object.freeze({
   "canary.move": async (env, owner, { run_id }) => {
     const { binding, stub } = await canaryOwner(env, owner);
     return stub.probeRunMove(binding, { run_id: run_id as string });
+  },
+  // A canary owner's state, read: its notices' types and its connections' (`probeState`).
+  "canary.state": async (env, owner) => {
+    const { binding, stub } = await canaryOwner(env, owner);
+    return stub.probeState(binding);
   },
   "restore.source": (env, owner) => {
     const { binding, stub } = bindPlatformFor(env, owner);
