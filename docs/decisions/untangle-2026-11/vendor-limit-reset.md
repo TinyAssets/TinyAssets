@@ -98,7 +98,8 @@ Rejected:
 
 - `owner/test/runs.test.ts` "holds an agent's schedules until the reset its vendor stated at
   the gateway, where its engine states none, whichever of the two lands first": a pi run on a
-  key, a 429 settle with `reset` and pi's `auto_retry_end` report, in both orders: the cron's
+  key, a call its vendor answered, then a 429 settle with `reset` and pi's `auto_retry_end`
+  report, in both orders: the cron's
   `next_at` is its first 07:00 UTC at or after the reset, the one notice's reset is it, and the
   probe reads `{refused: [{status: 429, count: 1}], reset}`. On main the settle is refused
   `invalid` and the cron stops (`next_at` null).

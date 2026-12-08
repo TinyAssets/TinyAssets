@@ -1100,12 +1100,21 @@ describe("the vendor's limit at the egress door (vendor-limit-reset.md)", () => 
       const egress = r.bind({ sandbox: {
         kind: "egress", generation: 1, secret: hashed(secretOf(start)), token: verifyToken(
           env.ROUTING_KEYRING, "egress", egressTokenOf(start.network!.network)!)!.hash } });
-      const opened = await r.stub.egressOpen(egress, {
-        run: start.run, connection, method: "POST", path: "/v1/messages", bytes_hint: 120 });
-      expect(opened).toMatchObject({ ok: true, metered: true });
-      const { reservation } = opened as { reservation: string };
-      expect(await r.stub.egressReserve(egress, { reservation, model: model!.id, tier: null,
-                                                  fallbacks: [] })).toMatchObject({ ok: true });
+      const call = async () => {
+        const opened = await r.stub.egressOpen(egress, {
+          run: start.run, connection, method: "POST", path: "/v1/messages", bytes_hint: 120 });
+        expect(opened).toMatchObject({ ok: true, metered: true });
+        const { reservation } = opened as { reservation: string };
+        expect(await r.stub.egressReserve(egress, { reservation, model: model!.id, tier: null,
+                                                    fallbacks: [] })).toMatchObject({ ok: true });
+        return reservation;
+      };
+      // A call its vendor answered, which the probe never names among the refused.
+      expect(await r.stub.egressSettle(egress, {
+        reservation: await call(), outcome: "complete", status: 200, bytes: 42,
+        spend: { state: "succeeded", tokens: 1500, cost: 0.0042 } }))
+        .toEqual({ settled: true });
+      const reservation = await call();
       const reset = Math.floor(Date.now() / 1000) + 3 * 86_400;
       // The gateway's settle of the call its vendor refused, with the reset it stated.
       const settled = async () => expect(await r.stub.egressSettle(egress, {
