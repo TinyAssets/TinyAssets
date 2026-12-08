@@ -320,7 +320,7 @@
       "PI_CODING_AGENT_DIR": "{home}/.pi/agent"
     },
     "files": {
-      "{home}/.pi/agent/models.json": "{\"providers\": {\"{provider}\": {\"baseUrl\": \"{base_url}\"}}}"
+      "{home}/.pi/agent/models.json": "{\"providers\": {\"{provider}\": {\"baseUrl\": \"{base_url}\", \"modelOverrides\": {\"{model}\": {\"samplingParams\": \"{fallbacks}\"}}}}}"
     },
     "no_update": {
       "env": {
