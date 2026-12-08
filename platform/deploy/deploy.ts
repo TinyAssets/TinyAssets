@@ -3288,10 +3288,10 @@ async function answering(run: Run): Promise<string> {
  * serves `/mcp`: before `routes` the old stack, where it checks that the old stack still
  * answers and the doors' checks wait. `routes` asks for the doors' side: the doors must answer
  * `/mcp` and its resource document, and the old stack must not. Each runs the full run now
- * (`--full`) wherever the doors serve: a deploy proves its own code's full run, never reads a
- * held day's red record, which would fail it untried. A full run that waits for its vendor's
- * stated reset exits 0, so the deploy goes on, its `waits` line in this job's log
- * (`canary-vendor-wait.md`).
+ * (`--full`) wherever the doors serve: `--full` reads the held record but holds only its
+ * vendor's wait, so a deploy proves its own code's full run over a held red. A full run that
+ * waits for its vendor's stated reset exits 0, so the deploy goes on, its `waits` line in this
+ * job's log (`canary-vendor-wait.md`).
  */
 function canary(...side: [] | ["--side", "doors"]): readonly Held[] {
   return Steps.none.then(step(({ run }) => {

@@ -943,14 +943,25 @@ function resetOf({ passed, run, receipt, owner }: FullRun): number | null {
 }
 
 /**
- * A full run that waits for its vendor's stated reset (`canary-vendor-wait.md`): never a pass,
- * its answer path unproven, and the reset named from `now`.
+ * When `record` stops holding the canary, in ms since the epoch: a day after its `at`, since no
+ * record of the right shape holds it past a day, or its wait's reset before then.
  */
-function waited(record: FullRun, reset: number, now: Date, of: string): Ending {
+function heldTill(record: FullRun): number {
+  const reset = resetOf(record);
+  return Math.min(Date.parse(record.at) + FULL_RUN_EVERY_MS,
+                  reset === null ? Infinity : reset * 1000);
+}
+
+/**
+ * A full run that waits for its vendor's stated reset (`canary-vendor-wait.md`): never a pass,
+ * its answer path unproven, and its hold's end (`heldTill`) named from `now`, the vendor's own
+ * reset in the run's line.
+ */
+function waited(record: FullRun, now: Date, of: string): Ending {
   return { waits: `the full run${of} waits, the answer path unproven: its vendor refused the ` +
-    `canary owner's key until reset=${since(reset, now.getTime() / 1000)}; the first canary ` +
-    `after then runs it again (a deploy's, or the clock's once it dispatches): ${
-      lineOf(record)}` };
+    `canary owner's key; the first canary after ${since(heldTill(record) / 1000,
+      now.getTime() / 1000)} (its vendor's reset, held to its record's day) runs it again (a ` +
+    `deploy's, or the clock's once it dispatches): ${lineOf(record)}` };
 }
 
 /** Said of a full run `--full` ran where its held record could not be read. */
@@ -993,15 +1004,13 @@ async function heldOrRan(world: Keyed, now: Date, forced: boolean, text: string 
     throw new Failure(13, `${FULL_RUN} holds no full run's record; a full run (--full) ` +
                           "writes one");
   }
-  // A record from the future is not held: no record of the right shape holds the canary past
-  // a day. A wait is held only until its vendor's reset, and `--full` holds nothing else: a
-  // deploy proves its own code's full run, but the vendor refuses the key until that reset.
-  const age = held === null ? NaN : now.getTime() - Date.parse(held.at);
+  // A record from the future is not held. `--full` holds a wait alone: a deploy proves its own
+  // code's full run, but the vendor refuses the key until that reset.
   const reset = held === null ? null : resetOf(held);
-  if (held !== null && 0 <= age && age < FULL_RUN_EVERY_MS
-      && (reset === null ? !forced : now.getTime() < reset * 1000)) {
+  if (held !== null && Date.parse(held.at) <= now.getTime() && now.getTime() < heldTill(held)
+      && (reset !== null || !forced)) {
     if (reset !== null) {
-      return waited(held, reset, now, ` of ${held.at}`);
+      return waited(held, now, ` of ${held.at}`);
     }
     if (!held.passed) {
       throw new Failure(13, `the full run of ${held.at} failed, and runs again a day after it ` +
@@ -1069,7 +1078,7 @@ async function ran(world: Keyed, now: Date): Promise<Ending> {
   // A reset already past when its line is written is no wait: the run's red.
   const stated = resetOf(record);
   if (stated !== null && world.now().getTime() < stated * 1000) {
-    return waited(record, stated, world.now(), "");
+    return waited(record, world.now(), "");
   }
   if (!record.passed) {
     throw new Failure(13, `the full run failed: ${lineOf(record)}`);

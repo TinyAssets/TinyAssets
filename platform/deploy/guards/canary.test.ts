@@ -134,8 +134,9 @@ interface Platform {
   sends: Set<string>;
   started: number;
   starters: Map<string, string>;
-  /** Whether Cloudflare refuses the full run's record's write, or its read (a 500). */
+  /** Whether Cloudflare refuses the full run's record's write (a 500). */
   refusingRecord: boolean;
+  /** Whether Cloudflare refuses the full run's record's read (a 500). */
   unreadable: boolean;
 }
 
@@ -200,9 +201,9 @@ function limited(reset: number | null, code = "vendor_limit", times: Json = {}):
  * the clock of `w`, which the line was written at: its line up to the run's.
  */
 const WAITS = (of: string, reset: number, w: World) => `the full run${of} waits, the answer ` +
-  `path unproven: its vendor refused the canary owner's key until reset=+${
-    reset - w.now().getTime() / 1000}s; the first canary after then runs it again (a ` +
-  "deploy's, or the clock's once it dispatches): ";
+  `path unproven: its vendor refused the canary owner's key; the first canary after +${
+    reset - w.now().getTime() / 1000}s (its vendor's reset, held to its record's day) runs it ` +
+  "again (a deploy's, or the clock's once it dispatches): ";
 /** `limited`'s run's line, to its reset from its owner's clock. */
 const LIMITED = `run r1 ended failed (vendor_limit), its error none; ${CREATED_LINE}, started ` +
   "+12 s, settled +61 s; its owner's state: notices=vendor_limit; run: refused=429x4 reset=";
@@ -963,6 +964,22 @@ describe("the platform canary", () => {
     await v.sleep(86_400_000);
     expect(exitOf(await canary(v, AUTO))).toBe(0);
     expect(later.started).toBe(2);
+  });
+
+  it("names a wait whose stated reset is past its record's day by that day's end, when the " +
+     "next full run is due; the run's line keeps the vendor's reset", async () => {
+    const p = limited(MIDNIGHT + 3 * 86_400);
+    const w = world(p);
+    const result = await canary(w, AUTO);
+    const at = String((p.record as Json)["at"]);
+    const day = Date.parse(at) / 1000 + 86_400;
+    expect([exitOf(result), report(result).at(-1)])
+      .toEqual([0, `waits the full run: ${WAITS("", day, w)}${LIMITED}+312600s`]);
+    // A held wait, `--full`'s too, names the same day's end.
+    await w.sleep(10 * 60_000);
+    const held = await canary(w, { ...AUTO, full: true });
+    expect([exitOf(held), held.outcomes.at(-1)!.line])
+      .toEqual([0, `${WAITS(` of ${at}`, day, w)}${LIMITED}+312600s`]);
   });
 
   it("asks a run moved on its last wait again, on a wait not counted, so its line is what it " +
