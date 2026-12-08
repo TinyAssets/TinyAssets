@@ -76,6 +76,8 @@ so it fails on the old code every run.
 - (c) keeping a bring-forward whose listing failed waits until (d)'s line names the live
   cause (Fact 14). If it is `upstream_unauthorized`, the key is dead and the fix is the owner's
   reconnect. The live wait is `sealed-scope-forward.md`'s owed line.
+  - Done by `listing-failed-forward.md`: the line named `upstream_error`, which the key check
+    gives only for a redirect, so the key check passed (`listing-unscored.md`).
 - A pass whose `credential()` throws for a missing secret still throws the pass. That is the
   schedule's rule for a bug, and no live path leaves an active connection without its secret.
 
