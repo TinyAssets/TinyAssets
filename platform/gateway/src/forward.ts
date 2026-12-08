@@ -364,11 +364,14 @@ const UNKNOWN: MeterOutcome = Object.freeze({ state: "unknown" });
  * rounded up so no hold ends before it, and one a settle carries (`vendorReset`); else none.
  */
 export function statedReset(spec: LimitReset | undefined, headers: Headers): number | undefined {
-  const value = spec === undefined ? null : headers.get(spec.header);
+  if (spec === undefined) {
+    return undefined;
+  }
+  const value = headers.get(spec.header);
   if (value === null || !/^[0-9]+(?:[.][0-9]+)?$/.test(value)) {
     return undefined;
   }
-  const reset = Math.ceil(Number(value) / (spec!.unit === "ms" ? 1000 : 1));
+  const reset = Math.ceil(Number(value) / (spec.unit === "ms" ? 1000 : 1));
   return vendorReset(reset) ? reset : undefined;
 }
 
