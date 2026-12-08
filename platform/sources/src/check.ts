@@ -32,7 +32,7 @@ import {
   type Engine, type UseVerdict,
   type Install, type Instructions, type LoginSpec, type Mcp, type OAuthSpec, type PerCredential,
   type Listing, type Router, type SourceRecord, SourceRecordError, type ToolFilter,
-  type Unattended, type DevicePlacement,
+  type Unattended, type DevicePlacement, VENDOR_KEYS,
 } from "./schema";
 import { type CredentialKind, ENGINE_PLACES } from "../../contract/src/sandbox";
 
@@ -2062,15 +2062,17 @@ export function checkedTogether(records: readonly unknown[]): void {
                                 "its id is another record's");
   }
   const objects = records.filter(object);
-  // A run finds where its key's vendor reads fallbacks by its provider (`providerFallbacks`).
-  const places = new Map<unknown, string>();
-  for (const record of objects.filter((each) => each["provider"] !== undefined)) {
-    const place = JSON.stringify(record["fallbacks"] ?? null);
-    if ((places.get(record["provider"]) ?? place) !== place) {
-      throw new SourceRecordError(`source record ${JSON.stringify(String(record["id"]))}: ` +
-                                  "its fallbacks are not its provider's other records'");
+  // A run and the gateway find its vendor's fields by its provider (`providerVendor`).
+  for (const key of VENDOR_KEYS) {
+    const places = new Map<unknown, string>();
+    for (const record of objects.filter((each) => each["provider"] !== undefined)) {
+      const place = JSON.stringify(record[key] ?? null);
+      if ((places.get(record["provider"]) ?? place) !== place) {
+        throw new SourceRecordError(`source record ${JSON.stringify(String(record["id"]))}: ` +
+                                    `its ${key} are not its provider's other records'`);
+      }
+      places.set(record["provider"], place);
     }
-    places.set(record["provider"], place);
   }
   const keyExchange = objects.some((record) => object(record["oauth"])
     && record["oauth"]["protocol"] === "pkce_key_exchange");

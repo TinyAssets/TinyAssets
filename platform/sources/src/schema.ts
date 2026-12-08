@@ -548,6 +548,13 @@ export interface SourceRecord {
 }
 
 /**
+ * The fields a gateway source's vendor states the same for every record of its provider
+ * (`check.ts` `checkedTogether`), read by the provider alone (`catalog.ts` `providerVendor`).
+ */
+export const VENDOR_KEYS = Object.freeze(["fallbacks", "limit_reset"] as const);
+export type Vendor = Pick<SourceRecord, (typeof VENDOR_KEYS)[number]>;
+
+/**
  * Where a gateway source's vendor states, on a model call it refused for its own limit, when
  * that limit resets, from the vendor's page (`cite`): `header`, the response header that
  * carries it, and `unit`, what its number counts since the Unix epoch, seconds (`s`) or

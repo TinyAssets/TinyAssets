@@ -24,7 +24,7 @@ import { taken } from "./handed.ts";
 import type {
   CreditRead, EgressScope, ListedModel, ListingRead, ServiceSource, Source,
 } from "./egress-scope.ts";
-import { METERED_COST_MAX } from "./limits.ts";
+import { METERED_COST_MAX, RESET_LATEST_S } from "./limits.ts";
 import type { ModelRecord } from "./model-record.ts";
 import { Refusal } from "./refusal.ts";
 import { AUTH_HEADER } from "./wake-records.ts";
@@ -132,6 +132,16 @@ export type MeterOutcome =
  */
 export function meteredCost(cost: unknown): cost is number {
   return typeof cost === "number" && cost >= 0 && cost <= METERED_COST_MAX;
+}
+
+/**
+ * Whether `reset` is one a refused call settles with (`MeterOutcome`'s `failed`): whole
+ * seconds since the epoch, from 0 to `RESET_LATEST_S`. The gateway states none past it, and
+ * the owner's object refuses a settle that does.
+ */
+export function vendorReset(reset: unknown): reset is number {
+  return Number.isSafeInteger(reset) && (reset as number) >= 0
+    && (reset as number) <= RESET_LATEST_S;
 }
 
 /** A metered call's success at `cost` dollars, or `unknown` for a cost none settles at. */

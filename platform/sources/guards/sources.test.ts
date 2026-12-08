@@ -29,7 +29,7 @@ import { describe, expect, it } from "vitest";
 
 import { PLATFORM } from "../../ci/paths";
 import {
-  bundledRecords, bundledSources, catalogOf, providerFallbacks,
+  bundledRecords, bundledSources, catalogOf, providerVendor,
 } from "../src/catalog";
 import { sealedSource, sealedValues, sourceRecord } from "../src/check";
 import { RUN_BASICS, runEnv } from "../src/run-env";
@@ -219,13 +219,13 @@ describe("the source records", () => {
     expect(() => sourceRecord({ ...claude, fallbacks })).toThrow(SourceRecordError);
     // A run finds the place by its key's provider alone, so a provider's records name one.
     const twin = { ...openrouter, id: "openrouter_twin", display_name: "Twin" };
-    expect(providerFallbacks(catalogOf([...bundledRecords(), twin]), "openrouter"))
+    expect(providerVendor(catalogOf([...bundledRecords(), twin]), "openrouter").fallbacks)
       .toEqual(sourceRecord(openrouter).fallbacks);
     const { fallbacks: _none, ...placeless } = twin as Record<string, unknown>;
     expect(() => catalogOf([...bundledRecords(), placeless]))
       .toThrow("its fallbacks are not its provider's other records'");
-    expect(providerFallbacks(bundledSources(), "groq")).toBeNull();
-    expect(providerFallbacks(bundledSources(), "custom")).toBeNull();
+    expect(providerVendor(bundledSources(), "groq").fallbacks).toBeUndefined();
+    expect(providerVendor(bundledSources(), "custom").fallbacks).toBeUndefined();
   });
 
   it("say when a vendor's limit resets only as a gateway source's header, a unit the gateway " +
@@ -250,6 +250,14 @@ describe("the source records", () => {
     expect(() => sourceRecord({ ...claude, limit_reset: reset })).toThrow(SourceRecordError);
     // A source that states none carries none.
     expect(sourceRecord(anthropic).limit_reset).toBeUndefined();
+    // The gateway finds it by its key's provider alone, so a provider's records state one.
+    const twin = { ...openrouter, id: "openrouter_twin", display_name: "Twin" };
+    expect(providerVendor(catalogOf([...bundledRecords(), twin]), "openrouter").limit_reset)
+      .toEqual(sourceRecord(openrouter).limit_reset);
+    expect(() => catalogOf([...bundledRecords(), { ...twin, limit_reset: { ...reset,
+                                                                            unit: "s" } }]))
+      .toThrow("its limit_reset are not its provider's other records'");
+    expect(providerVendor(bundledSources(), "groq").limit_reset).toBeUndefined();
   });
 
   it("take an issuer, bare or with a path, and its RFC 9207 flag", () => {
