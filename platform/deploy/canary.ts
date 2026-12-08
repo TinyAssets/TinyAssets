@@ -51,9 +51,9 @@
  *   ended, and every run in between carries that ending, so a failed day stays red until a
  *   full run passes. `--full` runs it now: the kit passes it after every mode (`deploy.ts`
  *   `canary`), so a deploy proves its own code's full run, never a held day's red. A failed
- *   one's line is its receipt's (`run_status`): its state, code and error, the move's answer,
- *   and when it was created, started and settled; and, for one that never started, its owner's
- *   state (`canary.state`), as codes and counts, which name why it was never placed.
+ *   one's line is its receipt's (`run_status`): its state, code and its error's size (never its
+ *   text), the move's answer, and when it was created, started and settled; and its owner's
+ *   state (`canary.state`), as codes and counts, which name why it was never placed or failed.
  *
  * `--side` holds the side asked for (exit 8 if the other serves). `--clock` (the workflow's own
  * schedule, the watchdog) checks that the clock dispatched a run in the last 30 minutes.
@@ -686,12 +686,13 @@ function stateLine(state: Record<string, unknown>): string {
 
 /**
  * A failed full run's line: the run as its receipt holds it (`run_status`, with this run's
- * key), what its move onto the key answered, and when the run was created, started and
- * settled, each time after its creation. Its error is its engine's, or which rule found it
- * lost (`owner/src/runs.ts` `LOST_WHY`); never its result. A receipt that cannot be read
- * leaves the run as `converse` answered it, and says why by a status or a code alone, never
- * an answer's text: the line is still written, and the run still fails. A run its receipt
- * says never started ends with its owner's state (`stateLine`), or that it went unread.
+ * key), what its move onto the key answered, when the run was created, started and settled,
+ * each time after its creation, and its owner's state (`stateLine`), or that it went unread.
+ * Its error is its size alone, never its text: an engine's error is the sandbox's and its
+ * vendor's words, and the line is public (`canary-codes-only.md`); the receipt keeps it for
+ * the owner. Never its result. A receipt that cannot be read leaves the run as `converse`
+ * answered it, and says why by a status or a code alone: the line is still written, and the
+ * run still fails.
  */
 async function failedLine(world: Keyed, answered: Json, move: string | null): Promise<string> {
   let read: { status: number; body: Json | null } | string;
@@ -715,24 +716,21 @@ async function failedLine(world: Keyed, answered: Json, move: string | null): Pr
   };
   const unread = typeof read === "string" ? read : read.status === 200
     ? "run_status answered no created_at" : `run_status answered ${read.status}`;
-  let state = "";
-  if (receipt !== null && typeof receipt["started_at"] !== "number") {
-    let answer: Record<string, unknown> | null = null;
-    try {
-      answer = await probeState(world.platform, world.owner);
-    } catch {
-      // A refusal or no answer: its words are not the line's, which is public.
-    }
-    state = answer === null ? "; its owner's state unread"
-      : `; its owner's state: ${stateLine(answer)}`;
+  let state: Record<string, unknown> | null = null;
+  try {
+    state = await probeState(world.platform, world.owner);
+  } catch {
+    // A refusal or no answer: its words are not the line's, which is public.
   }
+  const error = run["error"];
   return `run ${String(run["run_id"])} ended ${String(run["state"])}${
-    run["code"] === null || run["code"] === undefined ? "" : ` (${String(run["code"])})`}${
-    typeof run["error"] === "string" ? `: ${run["error"]}` : ""}${
+    run["code"] === null || run["code"] === undefined ? "" : ` (${String(run["code"])})`
+  }, its error ${typeof error === "string" ? `${Buffer.byteLength(error)} bytes` : "none"}${
     move === null ? "" : `; its move onto the canary owner's key: ${move}`}; ${receipt !== null
     ? `created ${new Date(Number(created) * 1000).toISOString()}, ${after("started")}, ${
       after("settled")}`
-    : `its receipt unread (${unread})`}${state}`;
+    : `its receipt unread (${unread})`}; its owner's state${
+    state === null ? " unread" : `: ${stateLine(state)}`}`;
 }
 
 async function fullRun(world: Keyed, forced: boolean): Promise<string> {
