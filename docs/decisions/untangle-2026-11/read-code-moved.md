@@ -109,7 +109,11 @@ stage, vendor or workflow call.
 
 ## Owed
 
-- [ ] live: the deploy that ships this fix reads the canary owner's connection at its first
-  start (the canary's line reads `tried_now=true`), and its full run then answers, or its
-  failed line names the read's ending under this code (`failure=models_<code>` or
-  `listing_<code>`).
+- [x] live: the deploy that ships this fix does not re-read a healthy connection whose scope
+  is unmoved (the canary's line reads `tried_now=false` with `failure=null`).
+  - Met by stage deploy 48030586842 (2026-12-08, main 014f40305): `failure=null
+    tried_now=false`.
+- [ ] live: a deploy that starts after a failed read, or after the record's scope moved, reads
+  the canary owner's connection at its first start (`tried_now=true`), and its full run then
+  answers, or its failed line names the read's ending under this code (`failure=models_<code>`
+  or `listing_<code>`).
