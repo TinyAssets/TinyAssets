@@ -147,5 +147,7 @@ answers for the canary owner, so its full run waits until the canary gives up.
 
 ## Owed
 
-- [ ] live: the next stage deploy's canary passes the full run (exit 0), its line naming
+- [x] live: the next stage deploy's canary passes the full run (exit 0), its line naming
   the run answered on its engine after the canary moved it onto the canary owner's key.
+  - Met by stage deploy 48024760976 (2026-12-08): "the full run passed: run ... answered on pi,
+    moved onto the canary owner's key".
