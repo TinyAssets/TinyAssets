@@ -59,7 +59,7 @@ a connection's sealed copies of its source record are never brought forward.
       so the connection's records named no API and no run was placed for an hour or more. Such
       a read now keeps the blob, the scope and the gateway's records of the models the
       connection keeps now, each with its last score, and reads the listing again in an hour.
-      A lost swap still keeps none of them.
+      A lost swap still keeps none of them, and is a failing read (`swap_lost`).
   - A record reaching further leaves the connection as it was, read again hourly, and its owner
     is told once (`connection_reach_changed`, a state notice) which origins a reconnect adds.
     This is `listing-records.md`'s owed reconnect offer, narrowed to the one case a reconnect
