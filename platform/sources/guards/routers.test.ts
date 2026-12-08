@@ -103,6 +103,22 @@ describe("a source's routers", () => {
     // A model whose price is not known (listed at zero, no router and not free): never.
     expect(at(model("acme/unpriced", { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 })))
       .toBe(false);
+    // A router to a cheap model of a long output and a dear one of a short output is held at
+    // each one's rates for its own output: a fallback at the dear one's rates with the cheap
+    // one's output would bill past what was held, unless its output is the shortest.
+    const routes = { ...record, routers: [{ models: ["acme/router"], to: ["acme/a", "acme/b"],
+                                            cite: record.routers![0]!.cite }] };
+    const capped = (id: string, cost: Partial<ModelRecord["cost"]>, maxTokens: number) =>
+      ({ ...model(id, cost), maxTokens });
+    const routed = [capped("acme/router", { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+                           100_000),
+                    capped("acme/a", { input: 0.5, output: 1 }, 100_000),
+                    capped("acme/b", { output: 4 }, 4_000)];
+    const fallback = (maxTokens: number) => capped("acme/f", { output: 4 }, maxTokens);
+    const over = (maxTokens: number) => pricedAtMost(routes, [...routed, fallback(maxTokens)],
+                                                     fallback(maxTokens), routed[0]!);
+    expect(over(100_000)).toBe(false);
+    expect(over(4_000)).toBe(true);
   });
 
   it("are checked whole: model patterns, where each routes, and the vendor's page", () => {

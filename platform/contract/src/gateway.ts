@@ -141,9 +141,11 @@ export type Reservation = { readonly metering: Metering } | { readonly refused: 
 
 /**
  * The egress door's callback (over RPC, a stub to the door): the owner's object reserves the
- * admitted call for the model and tier its body names, as the gateway's one parse read them.
+ * admitted call for the model and tier its body names and every model it lists as a fallback
+ * (`api-rules.ts` `fallbackModels`), as the gateway's one parse read them.
  */
-export type Reserve = (call: { readonly model: string; readonly tier: string | null }) =>
+export type Reserve = (call: { readonly model: string; readonly tier: string | null;
+                               readonly fallbacks: readonly string[] }) =>
   Promise<Reservation>;
 
 /** A metered call's outcome as its one line on the outcome stream. */
