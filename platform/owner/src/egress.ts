@@ -69,7 +69,8 @@
  * provider's status, the bytes it streamed and the gateway's metered outcome, which settles
  * the charge once: `succeeded` at the cost pi-ai read and the catalog priced, `failed`
  * (nothing sent, or the provider refused before any output), or `unknown`, keeping the
- * whole charge. While it streams, its door beats it every `EGRESS_BEAT_S`; a reservation
+ * whole charge; a refused call's reset its vendor stated is its run's (`Runs.vendorReset`).
+ * While it streams, its door beats it every `EGRESS_BEAT_S`; a reservation
  * whose beats stop (its door's invocation lost: a deploy, an isolate's restart) is settled
  * `lost` past `LOST_AFTER_S` without one, its charge `unknown`, and any open one past its
  * door's own deadline (`EGRESS_DEADLINE_S`) is too.

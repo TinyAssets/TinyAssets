@@ -25,8 +25,11 @@ it had read, and a file tool's conflict is a 200 that `called` took as written.
   first `converse` that answered a 5xx, or whose held request dropped, may have started one. A
   new `client_send_id` cannot make a retry the same run: the owner keys a send by its key's
   client, and each canary mints a new key. The one exception is the doors' 4xx refusal of the
-  first `converse` (`Refusal`, its status typed, never read from the message), answered before
-  any launch: it spent nothing and writes nothing. A `Failure` still fails the check, and
+  first `converse` (`Refusal`, its status typed, never read from the message), a 4xx the owner
+  answers before its launch, which today is every one the canary can meet: it spent nothing and
+  writes nothing. Not every 4xx is answered before a launch (`agentSubmit` launches, then
+  `fittedRun` can refuse `result_too_large` and `settledWithin`'s door `owner_suspended`, both
+  403), but the canary's turn meets neither. A `Failure` still fails the check, and
   anything else still stops the canary. So a day holds one full run, however it ended, and the
   next canary holds that day. A record written so has no receipt, and prints `its receipt
   unread (never read)`; one with no run prints `no run id known: its first converse failed`.
@@ -71,7 +74,8 @@ record's `at`) where the agent cannot reach it, which is what bounds the spend.
 - **The old file stays in the canary owner's workspace, unread.** Code that removes it once
   would be a special case for one migration, and it is a test account's file.
 - **KV can serve a copy up to about 60 s old** (`deploy.ts` `KV_READ_BACK`). A clock canary
-  within a minute of the kit's `--full` can print the record before it once. That record is
+  within a minute of the kit's `--full` can print the record before it once, or, where that
+  stale copy is past its day, start one extra full run, at most one a deploy. That record is
   genuine, and it is one run: no read-back loop is added.
 - The first canary after this merges finds no record, and runs one full run. A revert reads the
   owner's file again, whose last record is over a day old: one full run follows.

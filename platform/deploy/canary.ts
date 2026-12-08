@@ -758,20 +758,40 @@ const CONNECTION: Readonly<Record<string, (value: unknown, at: unknown) => strin
   failed_since: since, failure: code, tried_now: flag };
 
 /**
- * A canary owner's state as its record keeps it: its clock, its notices' types and each active
- * connection's `CONNECTION` fields, nothing else of the answer.
+ * A canary owner's state as its record keeps it: its clock, its notices' types, each active
+ * connection's `CONNECTION` fields, and its full run's refused calls and reset, nothing else of
+ * the answer.
  */
 function stateOf(state: Json): Json {
   const connections = Array.isArray(state["connections"]) ? state["connections"] as unknown[]
     : [];
+  const run = state["run"] as Json | null | undefined;
   return { at: state["at"], notices: state["notices"], connections: connections.map((one) =>
     Object.fromEntries(Object.keys(CONNECTION).map((name) =>
-      [name, (one as Json | null)?.[name]]))) };
+      [name, (one as Json | null)?.[name]]))),
+           run: run === null ? null : { refused: run?.["refused"], reset: run?.["reset"] } };
+}
+
+/**
+ * A full run's part of its owner's state (`ProbedRun`), as its failed line prints it: each
+ * status its vendor refused its calls with and how many (`429x4`), and its reset from the
+ * owner's clock (`at`); `none` where the owner holds no such run.
+ */
+function runLine(run: unknown, at: unknown): string {
+  if (run === null) {
+    return "none";
+  }
+  const refused = (run as Json | undefined)?.["refused"];
+  return `refused=${!Array.isArray(refused) ? "?" : refused.length === 0 ? "none"
+    : refused.map((one) => `${count((one as Json | null)?.["status"])}x${
+      count((one as Json | null)?.["count"])}`).join(",")
+  } reset=${since((run as Json | undefined)?.["reset"], at)}`;
 }
 
 /**
  * A canary owner's state (`stateOf`) as its failed line's codes and counts: its notices' types,
- * and each connection's `CONNECTION` fields. A value that is no code or number is `?`.
+ * each connection's `CONNECTION` fields, and its full run's (`runLine`). A value that is no
+ * code or number is `?`.
  */
 function stateLine(state: Json): string {
   const notices = Array.isArray(state["notices"]) ? state["notices"].map(code) : [];
@@ -779,7 +799,8 @@ function stateLine(state: Json): string {
     : [];
   return [`notices=${notices.join(",") || "none"}`, ...connections.map((one, at) =>
     `connection ${at + 1}: ${Object.entries(CONNECTION).map(([name, shown]) =>
-      `${name}=${shown((one as Json | null)?.[name], state["at"])}`).join(" ")}`)].join("; ");
+      `${name}=${shown((one as Json | null)?.[name], state["at"])}`).join(" ")}`),
+          `run: ${runLine(state["run"], state["at"])}`].join("; ");
 }
 
 /** A run's fields as its record keeps them: its error as its size alone, never its result. */
@@ -866,7 +887,7 @@ async function failedFields(world: Keyed, answered: Json):
     ? read.body! : null;
   let owner: Json | null = null;
   try {
-    owner = stateOf(await probeState(world.platform, world.owner));
+    owner = stateOf(await probeState(world.platform, world.owner, String(answered["run_id"])));
   } catch (error) {
     // A refusal or no answer leaves it unread: its words are not the line's, which is public.
     noResult(error);
@@ -953,7 +974,8 @@ async function fullRun(world: Keyed, forced: boolean): Promise<string> {
     // Any run that may have begun is recorded however it ended, so the next canary holds its
     // day and starts none: the owner launches a run before it answers (`agentSubmit`), so a
     // first `converse` that failed may have started one. Only the doors' 4xx refusal of the
-    // first, answered before any launch, spent nothing and records nothing.
+    // first, a 4xx the owner answers before its launch, which today is every one the canary
+    // can meet, spent nothing and records nothing.
     const known = run["run_id"] !== undefined;
     if (known || !(error instanceof Refusal && error.status >= 400 && error.status < 500)) {
       try {

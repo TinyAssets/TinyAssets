@@ -48,9 +48,12 @@ Rejected:
   is the platform's own unit, which a record may state as is), the cite an https page.
   OpenRouter's: `x-ratelimit-reset`, `ms`, citing its limits page. Nothing reads it until
   part 2.
-- **Handed shape:** `handed.json` `spend_ended.optional: ["reset"]`; `MeterOutcome`'s
-  `failed` gains `reset`. The owner's `spendOutcome` takes a whole number of seconds from 0 to
-  `RESET_LATEST_S`, on a `failed` spend alone, and refuses anything else `invalid`.
+- **Handed shape:** `handed.json` `spend_ended.dropped: ["reset"]`, taken and not yet handed:
+  the gateway deploys before the owner, so the owner's version before must never be handed it
+  (`deploy/handed.ts`; the research wrote `optional`, which the guard refuses until the stage
+  serves this owner). `MeterOutcome`'s `failed` gains `reset`. The owner's `spendOutcome`
+  takes a whole number of seconds from 0 to `RESET_LATEST_S`, on a `failed` spend alone, and
+  refuses anything else `invalid`.
   `RESET_LATEST_S` (`limits.ts`, its reason there) was `run-events.ts`'s private `LATEST_S`,
   the engine's bound: one bound now holds both sides.
 - **Settle:** migration 48 adds `runs.vendor_reset`, the latest reset stated for the run
@@ -116,7 +119,8 @@ Rejected:
   `limit_reset` header on a refused call (`gateway/src/forward.ts`, the branch for a status
   outside 2xx) and settles `{"state": "failed", "reset": <s>}`, with its failing-first test
   (`gateway/test/entry.test.ts`: a 429 with the header, without it, a 2xx and a header that is
-  no number). It lands once this part's owner serves the stage. live: the next `vendor_limit`
+  no number), and `spend_ended`'s `reset` moves from `dropped` to `optional`. It lands once
+  this part's owner serves the stage. live: the next `vendor_limit`
   full run on stage prints `reset=+Ns` or `reset=none`, which says whether its refusal was the
   account's own limit.
 - [ ] `untangle/canary-vendor-wait` (the research's step 4, after part 2): a full run that

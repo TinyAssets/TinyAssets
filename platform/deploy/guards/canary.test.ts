@@ -586,7 +586,7 @@ describe("the platform canary", () => {
       "move onto the canary owner's key: ? in ?; its receipt unread (run_status answered ?); " +
       "its owner's state: notices=?; connection 1: scope_matches=? runnable=? scored=? pays=? " +
       "due=? failed_since=? failure=? tried_now=?; connection 2: scope_matches=? runnable=? " +
-      "scored=? pays=? due=? failed_since=? failure=? tried_now=?"]);
+      "scored=? pays=? due=? failed_since=? failure=? tried_now=?; run: refused=? reset=?"]);
     expect(report(result).join("\n")).not.toContain("::");
   });
 
@@ -622,7 +622,7 @@ describe("the platform canary", () => {
       `${NOW.toISOString()} failed, and runs again a day after it (or with --full): run r1 ` +
       `ended failed, its error none; ${CREATED_LINE}, started ?, settled ?; its owner's ` +
       "state: notices=none; connection 1: scope_matches=? runnable=? scored=? pays=? due=? " +
-      "failed_since=? failure=? tried_now=?"]);
+      "failed_since=? failure=? tried_now=?; run: refused=? reset=?"]);
   });
 
   it("holds no record from the future: the full run runs and writes over it", async () => {
@@ -706,13 +706,14 @@ describe("the platform canary", () => {
   it("fails a full run that does not succeed, and records it with its receipt's times and " +
      "its owner's state, though it started", async () => {
     const p = platform({ runState: "failed", receipt: { ...RECEIPT, code: "exit" },
-                         state: { at: CREATED, notices: [], connections: [] } });
+                         state: { at: CREATED, notices: [], connections: [],
+                                  run: { refused: [], reset: null } } });
     const w = world(p);
     const result = await canary(w, AUTO);
     expect(w.sent).toContain(`POST ${ORIGIN}/api/tools/run_status`);
     expect(ran(result)).toEqual([13, "the full run failed: run r1 ended failed (exit), its " +
       `error none; ${CREATED_LINE}, started +12 s, settled +61 s; its owner's state: ` +
-      "notices=none"]);
+      "notices=none; run: refused=none reset=none"]);
     expect(p.record).toMatchObject({ passed: false });
   });
 
@@ -807,7 +808,7 @@ describe("the platform canary", () => {
       { scope_matches: "openrouter", pays: "keyed" }] } });
     const result = await canary(world(p), AUTO);
     expect(p.asked.filter(({ op }) => op === "canary.state")
-      .map(({ owner, args }) => [owner, args])).toEqual([[OWNER, {}]]);
+      .map(({ owner, args }) => [owner, args])).toEqual([[OWNER, { run_id: "r1" }]]);
     expect(ran(result)).toEqual([13, "the full run failed: run r1 ended waiting " +
       `(place_waiting), its error none; ${CREATED_LINE}, not started, not settled; its ` +
       "owner's state: notices=connection_models_failing,place_waiting; connection 1: " +
@@ -815,8 +816,35 @@ describe("the platform canary", () => {
       "failure=listing_upstream_malformed tried_now=false; connection 2: scope_matches=null " +
       "runnable=? scored=? pays=true due=none failed_since=none failure=? tried_now=?; " +
       "connection 3: scope_matches=? runnable=? scored=? pays=? due=? failed_since=? failure=? " +
-      "tried_now=?"]);
+      "tried_now=?; run: refused=? reset=?"]);
     expect(JSON.stringify(p.record)).not.toContain("Alice");
+  });
+
+  it("names how its vendor refused a failed full run's calls, by status and count, and the " +
+     "reset it stated, as the owner's probe read them, codes and times alone", async () => {
+    const at = CREATED + 600;
+    const lineOf = async (run: unknown) => {
+      const p = platform({ runState: "failed", receipt: { ...RECEIPT, code: "vendor_limit" },
+                           state: { at, notices: ["vendor_limit"], connections: [], run } });
+      const result = await canary(world(p), AUTO);
+      expect(p.asked.filter(({ op }) => op === "canary.state").map(({ args }) => args))
+        .toEqual([{ run_id: "r1" }]);
+      return ran(result)[1];
+    };
+    const head = "the full run failed: run r1 ended failed (vendor_limit), its error none; " +
+      `${CREATED_LINE}, started +12 s, settled +61 s; its owner's state: notices=vendor_limit; `;
+    expect(await lineOf({ refused: [{ status: 429, count: 4 }], reset: at + 53 }))
+      .toBe(`${head}run: refused=429x4 reset=+53s`);
+    expect(await lineOf({ refused: [{ status: 429, count: 1 }, { status: 502, count: 2 }],
+                          reset: null })).toBe(`${head}run: refused=429x1,502x2 reset=none`);
+    // The owner holds no such run.
+    expect(await lineOf(null)).toBe(`${head}run: none`);
+    // Anything else is `?`, never its text.
+    expect(await lineOf({ refused: [{ status: "429 Too Many", count: 1.5 }, "x"],
+                          reset: "tomorrow" }))
+      .toBe(`${head}run: refused=?x?,?x? reset=?`);
+    expect(await lineOf({ refused: "429x4::error::", reset: 1e300 }))
+      .toBe(`${head}run: refused=? reset=?`);
   });
 
   it("asks a run moved on its last wait again, on a wait not counted, so its line is what it " +

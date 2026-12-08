@@ -424,9 +424,10 @@ It never counts as "absent".
     run" would. Nothing is saved to the owner's policy
     (`docs/decisions/untangle-2026-11/canary-key-choice.md`). A failed run's line prints its
     error's size, never its text (the job's log is public; the receipt keeps it), and ends
-    with its owner's state, read the same way (`canary.state`): its notices' types and each
-    connection's state, as codes and counts (`bring-forward-live.md`,
-    `canary-codes-only.md`).
+    with its owner's state, read the same way (`canary.state`): its notices' types, each
+    connection's state, and the run's refused calls by status and the reset its vendor stated,
+    as codes, counts and times (`bring-forward-live.md`, `canary-codes-only.md`,
+    `vendor-limit-reset.md`).
 
     **The canary's key: no person mints it, nothing stores it.** Each run, the canary (the
     workflow's and the kit's after each mode alike) reads the control record with the
