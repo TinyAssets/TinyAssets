@@ -190,7 +190,9 @@ Rejected:
   outside 2xx) and settles `{"state": "failed", "reset": <s>}`, with its failing-first test
   (`gateway/test/entry.test.ts`: a 429 with the header, without it, a 2xx and a header that is
   no number), and `spend_ended`'s `reset` moves from `dropped` to `optional`. It lands once
-  this part's owner serves the stage.
+  this part's owner serves the stage. live: the next `vendor_limit`
+  full run on stage prints `reset=+Ns` or `reset=none`, which says whether its refusal was the
+  account's own limit. Done in its branch, but for its live wait, open below.
 - [ ] live: the next `vendor_limit` full run on stage prints `reset=+Ns` or `reset=none`, which
   says whether its refusal was the account's own limit.
 - [ ] `untangle/canary-vendor-wait` (the research's step 4, after part 2): a full run that
