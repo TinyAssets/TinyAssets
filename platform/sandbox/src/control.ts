@@ -113,7 +113,7 @@ import { migrate } from "../../contract/src/migrate";
 import { Refusal, refusalOf } from "../../contract/src/refusal";
 import { ROUTE_METADATA, routeShaped } from "../../contract/src/routing-mac";
 import {
-  CREDENTIAL_KINDS, fallbackModels, METER_BATCH, type MeterEvent, type NetworkApplied,
+  CREDENTIAL_KINDS, startFallbacks, METER_BATCH, type MeterEvent, type NetworkApplied,
   type NetworkDocument, type NetworkReapply, type SandboxSignin, type SandboxStart, type Started,
 } from "../../contract/src/sandbox";
 
@@ -1397,7 +1397,7 @@ export class SandboxControl extends DurableObject<SandboxEnv> {
       if (!RUN_ID.test(start.run) || !AUTHORITY.test(start.authority)
           || !CREDENTIAL_KINDS.includes(start.credential)
           || typeof start.model !== "string" || start.model === ""
-          || !fallbackModels(start.fallbacks) || !LEASE.test(start.lease.lease_id)
+          || !startFallbacks(start.fallbacks) || !LEASE.test(start.lease.lease_id)
           || (start.tokens === null) !== (start.network === null)
           || !routeShaped(start.route)
           || !httpsDoors(start.urls) || !hostList(start.hosts)) {

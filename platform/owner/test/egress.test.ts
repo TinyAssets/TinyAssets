@@ -24,7 +24,9 @@ import {
   EGRESS_LIMITS, egressPrice,
   LOST_AFTER_S,
 } from "../src/egress";
-import { EGRESS_DEADLINE_S, METERED_COST_MAX, SPEND_KEPT } from "../../contract/src/limits";
+import {
+  EGRESS_DEADLINE_S, METERED_COST_MAX, RUN_FALLBACKS, SPEND_KEPT,
+} from "../../contract/src/limits";
 import { type Binding, PLATFORM_CALLER } from "../../contract/src/binding";
 import { apiRules } from "../../contract/src/api-rules";
 import { NO_SANDBOX, SANDBOX_DOORS, SANDBOX_ONLY } from "../src/owner-do";
@@ -52,6 +54,7 @@ import {
   type NetworkPlan, SANDBOX_WAITING, type SandboxSignin, type SandboxStart,
 } from "../../contract/src/sandbox";
 import { bundledSources } from "../../sources/src/catalog";
+import { pricedAtMost } from "../../sources/src/routers";
 import { RUN_BASICS, runEnv } from "../../sources/src/run-env";
 import { erasedWhole } from "./erasure-support";
 
@@ -158,15 +161,15 @@ beforeAll(async () => {
 
 /** The door's open of a call: `extra` its fields, but for the model and tier the reserve names. */
 function request(connection: string, extra: Record<string, unknown> = {}) {
-  const { model: _model, tier: _tier, ...open } = extra;
+  const { model: _model, tier: _tier, fallbacks: _fallbacks, ...open } = extra;
   return { run: RUN, connection, method: "POST", path: "/v1/messages", bytes_hint: 120,
            ...open };
 }
 
-/** The gateway's reserve of an admitted call: the model and tier its parse read. */
+/** The gateway's reserve of an admitted call: the model, tier and fallbacks its parse read. */
 function reserving(reservation: string, extra: Record<string, unknown> = {}) {
   return { reservation, model: extra["model"] === undefined ? MODEL : extra["model"],
-           tier: extra["tier"] ?? null };
+           tier: extra["tier"] ?? null, fallbacks: extra["fallbacks"] ?? [] };
 }
 
 /** An admitted call, and a model call's metering once reserved (null for a free call). */
@@ -774,6 +777,12 @@ async function pricedModels(r: Gated, connection: string) {
     .sort((a, b) => a.holds - b.holds);
 }
 
+/** A connection's priced chat-completions models that are no router, cheapest first. */
+function chatModels(priced: Awaited<ReturnType<typeof pricedModels>>) {
+  return priced.filter(({ model }) => model.api === "openai-completions"
+    && !model.id.startsWith("openrouter/"));
+}
+
 /** A lease open and applied on the owner's own caps, and its egress binding. */
 async function defaultLease(r: Gated): Promise<Leased> {
   return leased(r, false);
@@ -895,6 +904,76 @@ describe("a call's reservation", () => {
       .toMatchObject({ routed: false });
   });
 
+  it("holds a call at the dearer model it lists as a fallback, and the caps at that hold",
+     async () => {
+    const path = "/api/v1/chat/completions";
+    const r = await gated();
+    const connection = await r.connect("sk-good", OPENROUTER);
+    const chat = chatModels(await pricedModels(r, connection));
+    const [cheap, dear] = [chat[0]!, chat[Math.floor(chat.length / 2)]!];
+    // Its vendor may serve the call on the dearer one: held at the dearer's rates and window,
+    // for the output the gateway clamps the call to, the named model's cap.
+    const listed = Math.max(cheap.holds, egressPrice([dear.model], dear.model.contextWindow,
+                                                     cheap.model.maxTokens));
+    expect(listed).toBeGreaterThan(cheap.holds);
+    const lease = await leased(r);
+    expect((await admitted(r, lease, connection, { path, model: cheap.model.id,
+                                                   fallbacks: [dear.model.id] })).metering)
+      .toMatchObject({ model: cheap.model.id, max_output_tokens: cheap.model.maxTokens });
+    expect((await charges(r))[0]).toMatchObject({ est_cost: listed });
+    // A cap the named model's call fits whole refuses the listed one.
+    const capped = await gated();
+    const key = await capped.connect("sk-good", OPENROUTER);
+    const held = await cappedLeased(capped, { ...ROOMY, run_cost: cheap.holds });
+    expect(await refusedWith(capped, held.as(), key, { path, model: cheap.model.id,
+                                                       fallbacks: [dear.model.id] }))
+      .toBe("egress_spend_refused");
+    expect((await admitted(capped, held, key, { path, model: cheap.model.id })).metering)
+      .toMatchObject({ max_output_tokens: cheap.model.maxTokens });
+    expect((await charges(capped)).map((row) => [row["rule"], row["est_cost"]]))
+      .toEqual([["run_cost", null], [null, cheap.holds]]);
+  });
+
+  it("refuses a fallback the connection does not list on the call's API, or whose price is " +
+     "not known", async () => {
+    const path = "/api/v1/chat/completions";
+    const r = await gated();
+    const connection = await r.connect("sk-good", OPENROUTER);
+    const cheap = chatModels(await pricedModels(r, connection))[0]!;
+    const lease = await leased(r);
+    for (const fallback of ["no-such-model", "anthropic/claude-opus-5.5", "openrouter/fusion"]) {
+      expect(await refusedWith(r, lease.as(), connection, {
+        path, model: cheap.model.id, fallbacks: [cheap.model.id, fallback] }), fallback)
+        .toBe("egress_unknown_model");
+    }
+  });
+
+  it("holds the owner's own fallbacks as its chosen model alone, at the prices of the call, " +
+     "not of the pick", async () => {
+    const path = "/api/v1/chat/completions";
+    const r = await gated();
+    const connection = await r.connect("sk-good", OPENROUTER);
+    const models = await recordsOf(r, connection);
+    const record = bundledSources().get("openrouter");
+    const chat = chatModels(await pricedModels(r, connection));
+    // A priced chosen model and a priced fallback `auto` may hand beside it (`#pick`).
+    const [chosen, fallback] = chat.flatMap((than) => chat.filter((other) =>
+      other !== than && pricedAtMost(record, models, other.model, than.model))
+      .map((other) => [than, other] as const))[0]!;
+    const lease = await leased(r);
+    const call = { path, model: chosen.model.id, fallbacks: [fallback.model.id] };
+    await admitted(r, lease, connection, call);
+    // The catalog then raises the fallback's price, before the run's next call.
+    const dearer = { ...fallback.model, cost: { ...fallback.model.cost,
+                                                output: fallback.model.cost.output * 1000 } };
+    await r.sql("UPDATE connection_records SET record = ? WHERE connection = ? AND model = ?",
+                JSON.stringify(dearer), connection, dearer.id);
+    await admitted(r, lease, connection, call);
+    const raised = egressPrice([dearer], dearer.contextWindow, chosen.model.maxTokens);
+    expect(raised).toBeGreaterThan(chosen.holds);
+    expect((await charges(r)).map((row) => row["est_cost"])).toEqual([chosen.holds, raised]);
+  });
+
   it("refuses a model its vendor's listing no longer serves the key", async () => {
     const r = await gated();
     const probe = await r.connect("sk-good", OPENROUTER);
@@ -1001,9 +1080,16 @@ describe("admit, then reserve (egress shape research, A′)", () => {
       .message).toMatch(/^invalid egress reserve/);
     for (const bad of [{ reservation: opened.reservation, model: "a b", tier: null },
                        { reservation: opened.reservation, model: MODEL },
+                       { reservation: opened.reservation, model: MODEL, tier: null,
+                         fallbacks: MODEL },
+                       { reservation: opened.reservation, model: MODEL, tier: null,
+                         fallbacks: ["a b"] },
+                       { reservation: opened.reservation, model: MODEL, tier: null,
+                         fallbacks: Array<string>(RUN_FALLBACKS + 1).fill(MODEL) },
                        { reservation: "x", model: MODEL, tier: null }]) {
+      // Refused by its shape, before the settled call it names is looked at.
       expect((await failure(() => r.stub.egressReserve(lease.as(), bad as never))).message)
-        .toMatch(/^invalid egress reserve/);
+        .toBe("invalid egress reserve");
     }
   });
 

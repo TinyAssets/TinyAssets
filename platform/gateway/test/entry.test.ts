@@ -10,7 +10,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { Refusal } from "../../contract/src/refusal";
 import { guarded } from "../src/failure";
-import { EGRESS_BODY_MAX, METERED_COST_MAX } from "../../contract/src/limits";
+import { EGRESS_BODY_MAX, METERED_COST_MAX, RUN_FALLBACKS } from "../../contract/src/limits";
 import { GATEWAY_POOL_SLOTS, gatewaySlots } from "../src/held";
 import Gateway, { ConnectGateway, EgressGateway } from "../src/index";
 import { doorbellSecret, sealDoorbell } from "../src/doorbell";
@@ -305,13 +305,15 @@ describe("the gateway Worker", () => {
     // almost the whole bound.
     const large = "x".repeat(EGRESS_BODY_MAX - 200);
     for (const [text, expected] of [
-      [JSON.stringify({ model: model.id, input: "hi" }), { model: model.id, tier: null }],
+      [JSON.stringify({ model: model.id, input: "hi" }),
+       { model: model.id, tier: null, fallbacks: [] }],
       [JSON.stringify({ model: model.id, input: "hi", service_tier: "priority" }),
-       { model: model.id, tier: "priority" }],
+       { model: model.id, tier: "priority", fallbacks: [] }],
       [`{"model":"another-model","service_tier":"priority","input":"hi","model":${
-        JSON.stringify(model.id)},"service_tier":"flex"}`, { model: model.id, tier: "flex" }],
+        JSON.stringify(model.id)},"service_tier":"flex"}`,
+       { model: model.id, tier: "flex", fallbacks: [] }],
       [`{"input":"${large}","service_tier":"default","model":${JSON.stringify(model.id)}}`,
-       { model: model.id, tier: "default" }]] as const) {
+       { model: model.id, tier: "default", fallbacks: [] }]] as const) {
       asked.length = 0;
       const answer = await call(text);
       // The object's refusal reaches the caller, and nothing is sent.
@@ -367,6 +369,39 @@ describe("the gateway Worker", () => {
     const wrong = await call(text, other);
     expect([wrong.response.status, await wrong.response.json()])
       .toEqual([500, { error: { code: "internal", message: "internal" } }]);
+  });
+
+  it("reserves a call for every model it lists as a fallback, and refuses a list the " +
+     "reservation cannot bound before any reserve", async () => {
+    const egress = new EgressGateway(createExecutionContext(), env);
+    const blob = (await connect.seal("alice", C1, 1, "sk-or", OPENROUTER)).blob;
+    const paid = builtinCatalog().provider("openrouter")!.getModels()
+      .find((model) => model.api === "openai-completions" && model.cost.output > 0)!;
+    const asked: unknown[] = [];
+    const refusing: Reserve = async (call) => {
+      asked.push(call);
+      return { refused: "egress_spend_refused" };
+    };
+    const call = async (fields: Record<string, unknown>) => (await egress.forward(
+      "alice", C1, 1, blob, posted("/api/v1/chat/completions", JSON.stringify({
+        model: paid.id, stream: true, messages: [{ role: "user", content: "hi" }], ...fields })),
+      refusing, new ReadableStream())).response.json();
+    const listed: [Record<string, unknown>, string[]][] = [
+      [{}, []], [{ models: null }, []], [{ models: ["a/b", { model: "c/d" }] }, ["a/b", "c/d"]]];
+    for (const [fields, fallbacks] of listed) {
+      asked.length = 0;
+      expect(await call(fields)).toMatchObject({ error: { code: "egress_reserve_refused" } });
+      expect(asked).toEqual([{ model: paid.id, tier: null, fallbacks }]);
+    }
+    asked.length = 0;
+    for (const [fields, code] of [
+      [{ models: "a/b" }, "unmetered"],
+      [{ models: [{ model: "a/b", max_tokens: 999_999 }] }, "unmetered"],
+      [{ models: Array<string>(RUN_FALLBACKS + 1).fill("a/b") }, "unmetered"],
+      [{ models: ["a b"] }, "unknown_model"]] as const) {
+      expect(await call(fields), JSON.stringify(fields)).toMatchObject({ error: { code } });
+    }
+    expect(asked).toEqual([]);
   });
 
   it("settles a router's call at the model its answer says served it, as its reservation says",

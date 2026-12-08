@@ -46,7 +46,7 @@
  * sandbox binding at every door but the egress doors.
  */
 import {
-  type MeterOutcome, outcomeOf, type Reservation,
+  type MeterOutcome, outcomeOf, type Reservation, type Reserve,
 } from "../../contract/src/gateway";
 import {
   DECIDE_HEADER, decideCredential, DEVICE_HEADER, EGRESS_BEAT_S, EGRESS_ORIGIN, egressDoor,
@@ -582,13 +582,14 @@ async function egress(request: Request, env: DoorsEnv, ctx: ExecutionContext,
   // object's own code and receipt, whatever the gateway or the ended stream says.
   let reserving: Promise<unknown> | null = null;
   const kept: { rejected: Response | null } = { rejected: null };
-  const reserve = (call: { model: string; tier: string | null }): Promise<Reservation> => {
+  const reserve: Reserve = (call) => {
     if (stopped !== null) {
       // A call the door stopped is never reserved: nothing will be sent for it.
       return Promise.resolve({ refused: `egress_${stopped}` });
     }
     const asked = bound.stub.egressReserve(binding, { reservation, model: call.model,
-                                                      tier: call.tier })
+                                                      tier: call.tier,
+                                                      fallbacks: call.fallbacks })
       .then((reserved): Reservation => {
         if (reserved.ok) {
           return { metering: reserved.metering };

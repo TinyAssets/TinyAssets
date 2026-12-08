@@ -174,7 +174,7 @@ function reservingGateway(box: Pick<Sandbox, "model">,
                                           outcome: ReadableStream<Uint8Array> }): DoorsEnv {
   return { ...doorsEnv, EGRESS: {
     forward: async (_owner, _connection, _version, _blob, _request, reserve) => {
-      await reserve!({ model: box.model, tier: null });
+      await reserve!({ model: box.model, tier: null, fallbacks: [] });
       return answer();
     } } };
 }
@@ -384,7 +384,7 @@ describe("the egress door", () => {
     const other = await sandbox();
     const listed = await send(egressRequest(other, COMPLETIONS, {
       headers: { "user-agent": "snapshot" },
-      body: bodyOf(other, { models: [other.model, "someone/else"] }) }));
+      body: bodyOf(other, { models: [other.model] }) }));
     await listed.text();
     await settledOf(other.owner);
     expect(await spends(other.owner)).toMatchObject([{ state: "unknown", cost: null }]);
@@ -396,7 +396,7 @@ describe("the egress door", () => {
     let metered: unknown;
     const watching: DoorsEnv = { ...doorsEnv, EGRESS: {
       forward: async (_owner, _connection, _version, _blob, _request, reserve) => {
-        metered = await reserve!({ model: box.model, tier: null });
+        metered = await reserve!({ model: box.model, tier: null, fallbacks: [] });
         return { response: new Response("ok"),
                  outcome: new Response("{\"state\":\"unknown\"}\n").body! };
       } } };
@@ -410,7 +410,7 @@ describe("the egress door", () => {
     const unknown = await send(egressRequest(other, COMPLETIONS, {
       body: bodyOf(other, { stream: false, model: "no-such-model" }) }), { ...doorsEnv,
       EGRESS: { forward: async (_owner, _connection, _version, _blob, _request, reserve) => {
-        await reserve!({ model: "no-such-model", tier: null });
+        await reserve!({ model: "no-such-model", tier: null, fallbacks: [] });
         return { response: Response.json({ error: { code: "egress_reserve_refused" } },
                                          { status: 403 }),
                  outcome: new Response("{\"state\":\"failed\"}\n").body! };
@@ -445,9 +445,11 @@ describe("the egress door", () => {
                egressSettle: (binding: Binding, request: SettleSent) =>
                  real.egressSettle(binding, request) } as unknown as typeof real;
     });
-    // The model the last key, after the messages, as JSON allows anywhere in an object.
+    // The model the last key, after the messages, as JSON allows anywhere in an object;
+    // the models it lists as fallbacks handed on with it.
     const body = `{"messages":[{"role":"user","content":"hi"}],"stream":true,` +
-      `"max_completion_tokens":10,"model":${JSON.stringify(box.model)}}`;
+      `"max_completion_tokens":10,"models":[${JSON.stringify(box.model)}],` +
+      `"model":${JSON.stringify(box.model)}}`;
     const response = await send(egressRequest(box, COMPLETIONS, { body }));
     expect(response.status).toBe(200);
     await response.text();
@@ -455,7 +457,8 @@ describe("the egress door", () => {
     expect(asked.open).toEqual([{ run: box.run, connection: box.connection, method: "POST",
                                   path: COMPLETIONS,
                                   bytes_hint: new TextEncoder().encode(body).byteLength }]);
-    expect(asked.reserve).toMatchObject([{ model: box.model, tier: null }]);
+    expect(asked.reserve).toEqual([{ reservation: expect.any(String), model: box.model,
+                                     tier: null, fallbacks: [box.model] }]);
     await settledOf(box.owner);
     expect(await spends(box.owner)).toMatchObject([{ state: "succeeded" }]);
   });
@@ -962,7 +965,7 @@ describe("settlement", () => {
       forward: (_owner, _connection, _version, _blob, _request, reserve, stop) => {
         // The gateway's parse ends after the door stopped the call, then asks to reserve it.
         stop.getReader().read().then(async () => {
-          late = await reserve!({ model: box.model, tier: null });
+          late = await reserve!({ model: box.model, tier: null, fallbacks: [] });
         }, () => undefined);
         return new Promise(() => undefined);
       } } };

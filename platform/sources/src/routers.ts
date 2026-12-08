@@ -63,14 +63,16 @@ function charged({ cost }: ModelRecord): { input: number; output: number }[] {
 }
 
 /**
- * Whether a call of `model` costs no more than one reserved for `than`, both of a connection's
- * `models` on a source of `record`. The egress door reserves `than`'s call at the dearest rates
- * of each model it is priced by, its input at most `than`'s and that model's context window
- * (`owner/src/egress.ts` `#reserve`, `egressPrice`). So each model `model` is priced by
- * (`pricedBy`) must take no longer an input than the shortest window of those `than` is
- * priced by, and, at its dearest rates of any tier, cost at most one of them at its cheapest.
- * Then a fallback served in `than`'s place (`owner/src/runs.ts` `#pick`) stays within what the
- * door reserved; one whose price is not known never does.
+ * Whether a call of `model` costs no more than one reserved for `than` alone, both of a
+ * connection's `models` on a source of `record`. The egress door reserves `than`'s call at the
+ * dearest rates of each model it is priced by, each model's input at most its context window
+ * and its output at most its own cap (`owner/src/egress.ts` `#reserve`, `egressPrice`). So
+ * each model `model` is priced by (`pricedBy`) must take no longer an input than the shortest
+ * window of those `than` is priced by, give no more output than the smallest cap of theirs,
+ * and, at its dearest rates of any tier, cost at most one of them at its cheapest. Then a
+ * fallback the owner hands beside `than` (`owner/src/runs.ts` `#pick`) never raises the hold
+ * the door reserves over every model a call lists (it is held at its own price whatever this
+ * says); one whose price is not known is never handed.
  */
 export function pricedAtMost(record: SourceRecord | undefined, models: readonly ModelRecord[],
                              model: ModelRecord, than: ModelRecord): boolean {
@@ -80,9 +82,10 @@ export function pricedAtMost(record: SourceRecord | undefined, models: readonly 
     return false;
   }
   const window = Math.min(...bound.models.map((by) => by.contextWindow));
+  const most = Math.min(...bound.models.map((by) => by.maxTokens));
   return own.models.every((each) => {
     const top = charged(each);
-    return each.contextWindow <= window
+    return each.contextWindow <= window && each.maxTokens <= most
       && bound.models.some((by) => charged(by).every((floor) => top.every((rates) =>
         rates.input <= floor.input && rates.output <= floor.output)));
   });

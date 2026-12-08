@@ -101,17 +101,23 @@ import type {
   EgressOpened, EgressRefusal, EgressRequest, EgressReserved, ReserveRequest,
 } from "../../contract/src/owner";
 import { type EgressCode, Refusal } from "../../contract/src/refusal";
-import { EGRESS_PATH_MAX } from "../../contract/src/limits";
+import { EGRESS_PATH_MAX, RUN_FALLBACKS } from "../../contract/src/limits";
 import type { ModelRecord } from "../../contract/src/model-record";
 import type { Call, Door, DoorUnits } from "./door";
 import type { Notices } from "./notices";
 import type { Runs } from "./runs";
 import { bundledSources } from "../../sources/src/catalog";
-import { pricedBy } from "../../sources/src/routers";
+import { type PricedBy, pricedBy } from "../../sources/src/routers";
 import { clock, clockMs } from "./clock";
 
 /** The lease a call is under: a sandbox's, or a device's run's own; what both have. */
 export type CallLease = Pick<SandboxLease, "authority" | "lease_id" | "epoch" | "expires_at">;
+
+/** A model a call may be served on, and what its source record says prices it (`pricedBy`). */
+interface Candidate {
+  readonly model: ModelRecord;
+  readonly by: PricedBy;
+}
 
 /** The token kinds whose calls are admitted here: a sandbox's egress token, a device's run's. */
 const CALLS: readonly SandboxToken["kind"][] = Object.freeze(["egress", "device"]);
@@ -344,18 +350,20 @@ export function egressRequest(value: unknown): EgressRequest {
   return { run, connection, method, path, bytes_hint: hint };
 }
 
-/** A reserve's fields, exactly, or `invalid`. */
-function reserveRequest(value: unknown): ReserveRequest {
+/** A reserve's fields, exactly, or `invalid`; its fallbacks none while absent. */
+function reserveRequest(value: unknown): Required<ReserveRequest> {
   if (!keyed(value, ...taken("egress_reserve"))) {
     throw new Refusal("invalid", "invalid egress reserve");
   }
-  const { reservation, model, tier } = value;
+  const { reservation, model, tier, fallbacks = [] } = value;
   if (typeof reservation !== "string" || !HEX32.test(reservation)
       || typeof model !== "string" || !MODEL_NAME.test(model)
-      || (tier !== null && (typeof tier !== "string" || !MODEL_NAME.test(tier)))) {
+      || (tier !== null && (typeof tier !== "string" || !MODEL_NAME.test(tier)))
+      || !Array.isArray(fallbacks) || fallbacks.length > RUN_FALLBACKS
+      || !fallbacks.every((each) => typeof each === "string" && MODEL_NAME.test(each))) {
     throw new Refusal("invalid", "invalid egress reserve");
   }
-  return { reservation, model, tier: tier as string | null };
+  return { reservation, model, tier: tier as string | null, fallbacks: fallbacks as string[] };
 }
 
 function spendOutcome(value: unknown): MeterOutcome {
@@ -513,14 +521,15 @@ export class Egress {
 
   /**
    * In the door's unit, once the gateway parsed the admitted call's body: its charge, for
-   * the model and tier that parse read (`#reserve`), set on its open row, and the metering
-   * the gateway holds the call to; or refused, the row a refusal receipt with its code and
-   * its stream ended. The model must be one the connection lists, and, where its API's
-   * path names it, the path's; the tier one its rules price. Only an admitted model call
-   * still streaming, never reserved, by the egress token that opened it, is reserved, once;
-   * anything else is `invalid`.
+   * the model, tier and fallbacks that parse read (`#reserve`), set on its open row, and the
+   * metering the gateway holds the call to; or refused, the row a refusal receipt with its
+   * code and its stream ended. The model and each fallback must be one the connection lists
+   * on the call's API, its price known, and the model, where its API's path names it, the
+   * path's; the tier one its rules price. Only an admitted model call still streaming, never
+   * reserved, by the egress token that opened it, is reserved, once; anything else is
+   * `invalid`.
    */
-  reserve(sandbox: SandboxToken, request: ReserveRequest, now: number):
+  reserve(sandbox: SandboxToken, request: Required<ReserveRequest>, now: number):
       EgressReserved | EgressRefusal {
     this.#recover(now);
     const row = this.#sql.exec<Row>("SELECT * FROM egress_reservations WHERE id = ?",
@@ -548,26 +557,31 @@ export class Egress {
       return refuse("egress_connection_refused");
     }
     // The model the call names, where its API's rules read it (the body, as the gateway's
-    // parse read it, or the path), and its tier: the call is reserved for them alone. It is
-    // one the connection lists on that API.
+    // parse read it, or the path), its tier, and the models it lists as fallbacks, any of
+    // which its vendor may serve it on: the call is reserved for them alone. Each is one the
+    // connection lists on that API, and what its source record says bounds it is known: the
+    // model itself, or a router's routes.
     const path = rules.model === null
       ? meteredModel(api.meter!, row.method, row.path, {}) : null;
-    const model = connection.models.find((entry) => entry.id === request.model
-      && modelApi(scope, entry)?.api === api.api);
-    // What its source record says bounds it: the model itself, or a router's routes.
-    const by = model === undefined ? null
-      : pricedBy(bundledSources().get(connection.source), connection.models, model);
-    if (model === undefined || by === null
-        || (rules.model === null && path !== request.model)) {
+    const ids = [request.model, ...request.fallbacks];
+    const candidates = ids.flatMap((id): Candidate[] => {
+      const model = connection.models.find((entry) => entry.id === id
+        && modelApi(scope, entry)?.api === api.api);
+      const by = model === undefined ? null
+        : pricedBy(bundledSources().get(connection.source), connection.models, model);
+      return model === undefined || by === null ? [] : [{ model, by }];
+    });
+    if (candidates.length !== ids.length || (rules.model === null && path !== request.model)) {
       return refuse("egress_unknown_model");
     }
+    const { model, by } = candidates[0]!;
     const tier = rules.tier === null ? null : request.tier;
     const multiplier = tierMultiplier(rules, tier);
     if (multiplier === null) {
       return refuse("egress_unpriced_option");
     }
     this.#spendPruned(now);
-    const charge = this.#reserve(row.run, connection.source, model, by.models, multiplier, now);
+    const charge = this.#reserve(row.run, connection.source, candidates, multiplier, now);
     if (!charge.ok) {
       return refuse("egress_spend_refused", charge.rule);
     }
@@ -605,19 +619,22 @@ export class Egress {
    * The call's charge, against every cap, in the open's unit, so concurrent calls reserve
    * one after another and never pass a cap between them: its run's requests, tokens and
    * cost (its `runs` row), and the owner's and the source's day and month (the spend
-   * counters, read through `spent`). It is the named model's call:
-   * its input held at that model's context window (a body's bytes do not bound its tokens:
-   * a file or a cached context it names can be far larger), its output at that model's cap
-   * and what the caps leave (the gateway clamps every cap alias the call names to it, and
-   * refuses several choices and another model), at the dearest rates of `models`, what it is
-   * priced by (`pricedBy`: the model itself, or every model a router may route it to), times
-   * its tier's `multiplier`, so what it holds bounds what it can cost; the settle gives the
-   * difference back. Refused, with the cap that binds, below `MIN_OUTPUT`.
+   * counters, read through `spent`). It is a call of any of `candidates`, the named model
+   * first, then each the body lists as a fallback, which its vendor may serve it on instead:
+   * held as the dearest of them, each its input at its context window (a body's bytes do not
+   * bound its tokens: a file or a cached context it names can be far larger), its output at
+   * the named model's cap and what the caps leave (the gateway clamps every cap alias the call
+   * names to it, whichever model serves it, and refuses several choices and another model),
+   * at the dearest rates of what it is priced by (`pricedBy`: the model itself, or every model
+   * a router may route it to), times its tier's `multiplier`, so what it holds bounds what it
+   * can cost, at the prices of the call, not of the pick; the settle gives the difference
+   * back. Refused, with the cap that binds, below `MIN_OUTPUT`.
    */
-  #reserve(runId: string, source: string, model: ModelRecord, models: readonly ModelRecord[],
+  #reserve(runId: string, source: string, candidates: readonly Candidate[],
            multiplier: number, now: number):
       ({ ok: true } & Charged) | { ok: false; rule: string } {
-    const input = model.contextWindow;
+    const { model } = candidates[0]!;
+    const input = Math.max(...candidates.map((each) => each.model.contextWindow));
     const caps = this.#deps.caps(source);
     const run = this.#deps.runUsage(runId);
     if (caps.run_requests !== null && run.requests >= caps.run_requests) {
@@ -645,10 +662,10 @@ export class Egress {
     const floor = Math.min(most, MIN_OUTPUT);
     const byTokens = caps.run_tokens === null ? Number.POSITIVE_INFINITY
       : caps.run_tokens - run.tokens - input;
-    // Priced at the most any model it is priced by charges (`egressPrice`), non-decreasing
-    // in the output.
-    const price = (output: number) =>
-      Math.ceil(egressPrice(models, input, output) * multiplier);
+    // Priced at the most any model it may be served on charges (`egressPrice`),
+    // non-decreasing in the output.
+    const price = (output: number) => Math.ceil(Math.max(...candidates.map((each) =>
+      egressPrice(each.by.models, each.model.contextWindow, output))) * multiplier);
     const fits = (output: number) => price(output) <= costRoom;
     const output = largestFitting(Math.min(most, byTokens), fits);
     if (output < floor || output < 1) {

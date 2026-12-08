@@ -177,7 +177,7 @@ export function fill(text: string, values: Readonly<Record<string, string>>,
  * The run's fallbacks as the request body its key's vendor reads them in (`{fallbacks}`, a
  * JSON value): the list at its source's `fallbacks.path`; none (`{}`) for a run given none, or
  * on a provider whose source names no place. Its length is the start's rule
- * (`fallbackModels`, at both places a run starts).
+ * (`startFallbacks`, at both places a run starts).
  */
 function fallbackBody(start: StartDoc, provider: string | null): string {
   const place = provider === null ? null : providerFallbacks(bundledSources(), provider);

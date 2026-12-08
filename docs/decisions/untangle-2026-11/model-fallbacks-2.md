@@ -10,7 +10,7 @@ where each engine and vendor carries it. The research is the coordinator's
 
 - **Protocol 8 spoken.** `runner-speaks.json` is 8 and the Worker's `speaks.json` `[7, 8]`.
   `SandboxStart.fallbacks` and `StartDoc.fallbacks` are required.
-- **One check of a start's fallbacks** (`contract/src/sandbox.ts` `fallbackModels`, beside
+- **One check of a start's fallbacks** (`contract/src/sandbox.ts` `startFallbacks`, beside
   `SandboxStart`): at most `RUN_FALLBACKS` model ids. The sandbox Worker refuses a start
   without them (every owner since #5956 hands them). The desktop runner's `launchStart` reads a
   start without them as `[]`, an owner from before #5956, and holds a present list to the same
@@ -30,7 +30,7 @@ where each engine and vendor carries it. The research is the coordinator's
   only to OpenAI-compatible APIs"; "Unknown IDs are ignored": pi 1.6.0
   `docs/models-configuration.md`). An engine whose record writes no `{fallbacks}` sends none.
 - **No cap per API, and no clamp in the runner.** The list's one bound is `RUN_FALLBACKS`, held
-  by `fallbackModels` at both places a run starts. OpenRouter's documented cap of 3 is its
+  by `startFallbacks` at both places a run starts. OpenRouter's documented cap of 3 is its
   Messages API's own `fallbacks` parameter (`{model}` objects), not `models`
   (`model-fallbacks.md`, its ticked line).
 - **The template build and pin follow, not here.** The sandbox runs the runner its pinned
