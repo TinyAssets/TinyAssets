@@ -644,16 +644,15 @@ export class Cloudflare {
     throw new Error(`reading ${key} failed (${status}, ${codes(answer)})`);
   }
 
-  /** `value`, as JSON, written to the KV key; the API's status. */
-  async put(account: string, namespace: string, key: string, value: unknown): Promise<number> {
-    return this.putText(account, namespace, key, JSON.stringify(value));
+  /** `value`, as JSON, written to the KV key (`putText`). */
+  async put(account: string, namespace: string, key: string, value: unknown): Promise<void> {
+    await this.putText(account, namespace, key, JSON.stringify(value));
   }
 
-  /** `text`, as it is, written to the KV key; the API's status. */
-  async putText(account: string, namespace: string, key: string, text: string): Promise<number> {
-    const answer = await this.#call(valuePath(account, namespace, key), {
+  /** `text`, as it is, written to the KV key; any answer but success throws. */
+  async putText(account: string, namespace: string, key: string, text: string): Promise<void> {
+    await this.#ok(`writing ${key}`, valuePath(account, namespace, key), {
       method: "PUT", body: text, headers: { "Content-Type": "application/json" } });
-    return answer.status;
   }
 
   /** The account's KV namespaces: each one's id, by its title. */

@@ -2064,7 +2064,7 @@ describe("the route record", () => {
     // Cloudflare refuses the write.
     const refused = world({ held: true, refusing: KEY });
     await expect(runMode(refused, "routes", ["--yes"], RUN)).rejects.toThrow(
-      `writing the route record ${KEY} failed (500): nothing is changed`);
+      `writing ${KEY} failed (500, [10000])`);
     expect(refused.events.filter((event) => CHANGE.test(event))).toEqual([`cf PUT ${RECORD_AT}`]);
     // The key holds something that is not a record.
     const taken = world({ held: true });
@@ -2829,7 +2829,7 @@ describe("the rollout record and mode rollback", () => {
     expect(split.events.filter((event) => CHANGE.test(event))).toEqual([]);
     const refused = world({ held: true, refusing: ROLLOUT });
     await expect(runMode(refused, "dark", ["--yes"], RUN)).rejects.toThrow(
-      `writing ${ROLLOUT} failed (500)`);
+      `writing ${ROLLOUT} failed (500, [10000])`);
     expect(refused.events.filter((event) => event.startsWith("wrangler "))).toEqual([]);
   });
 

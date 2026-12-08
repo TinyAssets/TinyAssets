@@ -43,14 +43,19 @@ export async function platformOf(world: ProbeWorld): Promise<Platform> {
 }
 
 /**
- * The control record as every reader serves it (`servedOf`), or null: a text that is no record,
- * or none, holds no gate to read (each reader serves its own copy) and names no canary owner.
+ * The control record as every reader serves it (`servedOf`), and the namespace that holds it; or
+ * null: no namespace, or a text that is no record, or none, holds no gate to read (each reader
+ * serves its own copy) and names no canary owner.
  */
-export async function controlOf({ cloudflare, account }: Platform): Promise<Control | null> {
+export async function controlOf({ cloudflare, account }: Platform):
+    Promise<{ namespace: string; control: Control } | null> {
   const namespace = await controlNamespace(cloudflare, account);
-  const held = namespace === undefined ? undefined
-    : await cloudflare.text(account, namespace, CONTROL_KEY);
-  return held === undefined ? null : servedOf(held, null)?.control ?? null;
+  if (namespace === undefined) {
+    return null;
+  }
+  const held = await cloudflare.text(account, namespace, CONTROL_KEY);
+  const control = held === undefined ? null : servedOf(held, null)?.control ?? null;
+  return control === null ? null : { namespace, control };
 }
 
 /** The doors' refusal of an operator ask: its code, and its message. */

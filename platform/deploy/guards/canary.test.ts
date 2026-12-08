@@ -32,8 +32,8 @@ import { NAVIGATE, navigation } from "../../contract/src/navigation";
 import { E2B_API } from "../../sandbox/e2b/transport";
 import { TOKEN } from "../actions";
 import { alarm, LABEL, pageDue, type World as AlarmWorld } from "../alarm";
-import { canary, exitOf, FULL_RUN, FULL_RUN_WAITS, INPUTS, type Options, report, type Result,
-         verbatim, type World }
+import { canary, exitOf, FULL_RUN_WAITS, INPUTS, type Options, report, type Result, verbatim,
+         type World }
   from "../canary";
 import identity from "../../contract/identity.json" with { type: "json" };
 import * as IDENTITY from "../../contract/src/identity";
@@ -68,6 +68,12 @@ const CLOSED = JSON.stringify(DARK);
 const { ORIGIN, ZONE } = IDENTITY;
 /** The old stack's resource document, on the zone. */
 const OLD_DOCUMENT = `https://${ZONE}/.well-known/oauth-protected-resource/mcp`;
+/**
+ * The full run's record's key in the control namespace, and the canary owner's own file that
+ * held it before (`canary-held-pass.md`), which the owner's agents can write.
+ */
+const RECORD = "deploy:canary:full-run";
+const OWNER_FILE = "/workspace/canary-full-run.json";
 
 /** What the fake platform is: which side serves, and what each part answers. */
 interface Platform {
@@ -79,8 +85,11 @@ interface Platform {
   /** The old stack's anonymous 401 body; empty is the doors'. */
   oldBody: string;
   served: Set<string>;
-  /** The full run's record, as the owner's file holds it (a text verbatim), or none. */
+  /** The full run's record, as the control namespace holds it (a text verbatim), or none. */
   record: Json | string | null;
+  /** What the canary owner's file at `OWNER_FILE` holds, or none; and each path read. */
+  ownerFile: Json | null;
+  reads: string[];
   /** The full run's id and engine, as the doors answer them. */
   runId: string;
   engine: string;
@@ -88,10 +97,12 @@ interface Platform {
   runState: string;
   /**
    * What the full run's first `converse`s answer, one each, whether or not the doors moved it
-   * onto the key it offered (`canary.move`); and whether they refuse that move.
+   * onto the key it offered (`canary.move`): a wait, or the status they refuse it with. And how
+   * the doors answer that move: they move it, refuse it, never answer, or their answer's read
+   * fails (Cloudflare's 500).
    */
-  converses: Waiting[];
-  refusingMove: boolean;
+  converses: (Waiting | number)[];
+  moving: "moved" | "refused" | "unanswered" | "failed";
   /** What the doors answer `canary.state` with for the canary owner; null, they refuse it. */
   state: Json | null;
   /**
@@ -114,8 +125,11 @@ interface Platform {
   minted: Map<string, string>;
   /** Each `converse`'s `wait_ms`, which the doors hold its answer for. */
   waits: number[];
-  /** The key the full run was started with: the one key its receipt answers (`run_status`). */
-  starter: string | null;
+  /**
+   * Each run's `client_send_id`, a new one a new run, and the key that started it: the keys its
+   * receipt answers (`run_status`).
+   */
+  starters: Map<string, string>;
 }
 
 /**
@@ -151,12 +165,11 @@ const CREATED_LINE = "created 2026-11-14T09:00:00.000Z";
 function platform(change: Partial<Platform> = {}): Platform {
   return { side: "doors", reachable: true, hookUrl: E2B_HOOK_URL,
            oldBody: '{"error":"authentication_required"}',
-           served: new Set(HANDLES.new.handles), record: null, runId: "r1", engine: "pi",
-           runState: "succeeded",
-           converses: [], refusingMove: false, state: null, receipt: RECEIPT,
-           lastDispatch: "2026-11-14T08:50:00Z", nights: [LAST_NIGHT], nightsStatus: 200,
-           control: ADMITTING, answering: true, refusing: false, asked: [], minted: new Map(), waits: [],
-           starter: null,
+           served: new Set(HANDLES.new.handles), record: null, ownerFile: null, reads: [],
+           runId: "r1", engine: "pi", runState: "succeeded", converses: [], moving: "moved",
+           state: null, receipt: RECEIPT, lastDispatch: "2026-11-14T08:50:00Z",
+           nights: [LAST_NIGHT], nightsStatus: 200, control: ADMITTING, answering: true,
+           refusing: false, asked: [], minted: new Map(), waits: [], starters: new Map(),
            ...change };
 }
 
@@ -164,10 +177,10 @@ const CF_API = "https://api.cloudflare.com/client/v4";
 const CONTROL_NS = "ns-control";
 
 /**
- * The platform's Cloudflare account as the canary reaches it: the zone, the control record in
- * KV, the operator queue, and the doors' answers in the operator bucket, which mint a key for
- * an owner the record names a canary owner (`doors/src/operator.ts` `canary.key`), as the hash
- * the message carries.
+ * The platform's Cloudflare account as the canary reaches it: the zone, the control record and
+ * the full run's in KV, the operator queue, and the doors' answers in the operator bucket, which
+ * mint a key for an owner the record names a canary owner (`doors/src/operator.ts`
+ * `canary.key`), as the hash the message carries.
  */
 async function account(p: Platform, method: string, path: string, init?: RequestInit):
     Promise<Response> {
@@ -183,6 +196,15 @@ async function account(p: Platform, method: string, path: string, init?: Request
     return p.control === null ? json({ success: false, errors: [{ code: 10009 }] }, 404)
       : new Response(p.control);
   }
+  if (path === `/accounts/${ACCOUNT}/storage/kv/namespaces/${CONTROL_NS}/values/${
+    encodeURIComponent(RECORD)}`) {
+    if (method === "PUT") {
+      p.record = JSON.parse(String(init!.body)) as Json;
+      return ok(null);
+    }
+    return p.record === null ? json({ success: false, errors: [{ code: 10009 }] }, 404)
+      : new Response(typeof p.record === "string" ? p.record : JSON.stringify(p.record));
+  }
   if (path === `/accounts/${ACCOUNT}/queues`) {
     return ok([{ queue_id: "q-operator", queue_name: QUEUES.OPERATOR }]);
   }
@@ -195,7 +217,11 @@ async function account(p: Platform, method: string, path: string, init?: Request
   const answers = `/accounts/${ACCOUNT}/r2/buckets/${OPERATOR_NAMES.bucket}/objects/`;
   const message = p.asked.find((each) => path === `${answers}${answerKey(each.ask)}`);
   if (message !== undefined) {
-    if (!p.answering) {
+    const moving = message.op === "canary.move" ? p.moving : "moved";
+    if (moving === "failed") {
+      return json({ success: false, errors: [{ code: 10000 }] }, 500);
+    }
+    if (!p.answering || moving === "unanswered") {
       return json({ success: false, errors: [{ code: 10007 }] }, 404);
     }
     // A text that is no record names no canary owner, as none does.
@@ -204,7 +230,7 @@ async function account(p: Platform, method: string, path: string, init?: Request
     if (!["canary.key", "canary.move", "canary.state"].includes(message.op)
         || !canary.includes(message.owner)
         || (message.op === "canary.key" ? p.refusing
-          : message.op === "canary.move" ? p.refusingMove : p.state === null)) {
+          : message.op === "canary.move" ? moving === "refused" : p.state === null)) {
       return json(answerOf(message, 1, { refused: { code: "refused", message:
         "the platform acts on an owner's keys or runs only for an owner the control record " +
         "names a canary owner" } }));
@@ -318,17 +344,17 @@ function world(p: Platform, env: Record<string, string> = KEYED,
         return new Response("", { status: p.served.has(name) ? 405 : 404 });
       }
       if (name === "file_read") {
-        if (body?.["path"] === FULL_RUN) {
-          return p.record === null ? json({ error: "no such file" }, 404)
-            : json({ text: typeof p.record === "string" ? p.record : JSON.stringify(p.record),
-                     entry: { etag: "e-record" } });
+        p.reads.push(String(body?.["path"]));
+        if (body?.["path"] === OWNER_FILE) {
+          return p.ownerFile === null ? json({ error: "no such file" }, 404)
+            : json({ text: JSON.stringify(p.ownerFile), entry: { etag: "e-owner" } });
         }
         return json({ text: lastBeat, entry: { etag: "e-beat" } });
       }
       if (name === "file_write") {
-        if (body?.["path"] === FULL_RUN) {
-          p.record = JSON.parse(String(body["content"])) as Json;
-          return json({ entry: { etag: "e-record" } });
+        if (body?.["path"] === OWNER_FILE) {
+          p.ownerFile = JSON.parse(String(body["content"])) as Json;
+          return json({ entry: { etag: "e-owner" } });
         }
         lastBeat = String(body?.["content"]);
         return json({ entry: { etag: "e-beat" } });
@@ -341,12 +367,16 @@ function world(p: Platform, env: Record<string, string> = KEYED,
         // long, and a request bounded within it is aborted as a live one is.
         const held = typeof body?.["wait_ms"] === "number" ? body["wait_ms"] : 0;
         p.waits.push(held);
-        p.starter ??= presented.keyId;
+        const send = String(body?.["client_send_id"]);
+        p.starters.set(send, p.starters.get(send) ?? presented.keyId);
         const bound = init?.signal ? BOUNDS.get(init.signal) : undefined;
         if (bound !== undefined && bound <= held) {
           throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
         }
         const waiting = p.converses.shift();
+        if (typeof waiting === "number") {
+          return new Response("", { status: waiting });
+        }
         if (waiting !== undefined) {
           return json({ run_id: p.runId, engine: "auto", ...waiting, result: null,
                         error: null });
@@ -357,7 +387,7 @@ function world(p: Platform, env: Record<string, string> = KEYED,
       if (name === "run_status") {
         expect(body).toEqual({ run_id: p.runId });
         // A run's receipt answers the key that started it alone (`owner/src/runs.ts` `receipt`).
-        if (presented.keyId !== p.starter) {
+        if (![...p.starters.values()].includes(presented.keyId)) {
           return json({ error: "no_run" }, 404);
         }
         if (p.receipt instanceof Error) {
@@ -466,20 +496,63 @@ describe("the platform canary", () => {
   });
 
   it("carries a failed full run's line, from its record's fields, until a day passes, then " +
-     "runs it again", async () => {
+     "runs it again, its receipt read with that canary's own key", async () => {
     const p = platform({ runState: "failed", receipt: { ...RECEIPT, code: "exit" } });
     const w = world(p);
     const failed = await canary(w, AUTO);
     const line = String(failed.outcomes.at(-1)!.line).replace("the full run failed: ", "");
-    p.runState = "succeeded";
     const at = String((p.record as Json)["at"]);
     const sent = w.sent.length;
     expect(ran(await canary(w, AUTO))).toEqual([13, `the full run of ${at} failed, and runs ` +
       `again a day after it (or with --full): ${line}`]);
     expect(w.sent.slice(sent)).not.toContain(`POST ${ORIGIN}/api/tools/converse`);
     p.record = { ...p.record as Json, at: "2026-11-13T08:59:00Z" };
-    expect(exitOf(await canary(w, AUTO))).toBe(0);
+    expect(ran(await canary(w, AUTO))).toEqual([13, `the full run failed: ${line}`]);
     expect(w.sent.slice(sent)).toContain(`POST ${ORIGIN}/api/tools/converse`);
+    p.runState = "succeeded";
+    p.record = { ...p.record as Json, at: "2026-11-13T08:59:00Z" };
+    expect(exitOf(await canary(w, AUTO))).toBe(0);
+  });
+
+  it("never passes the full run on a pass the canary owner writes to its own file, which it " +
+     "never reads", async () => {
+    const at = new Date(NOW.getTime() - 3600_000).toISOString();
+    const p = platform({ ownerFile: { at, passed: true, run: { run_id: "r0", engine: "pi" },
+                                      move: null, receipt: null, owner: null } });
+    const result = await canary(world(p), AUTO);
+    expect(p.waits.length).toBeGreaterThan(0);
+    expect(ran(result)).toEqual([0, "the full run passed: run r1 answered on pi"]);
+    expect(p.record).toMatchObject({ passed: true, run: { run_id: "r1" } });
+    expect(p.reads).not.toContain(OWNER_FILE);
+  });
+
+  it("runs one full run a day, whatever the canary owner's agent does to its files", async () => {
+    const p = platform();
+    const w = world(p);
+    expect(exitOf(await canary(w, AUTO))).toBe(0);
+    const at = String((p.record as Json)["at"]);
+    const waits = p.waits.length;
+    await w.sleep(10 * 60_000);
+    p.ownerFile = null;
+    expect(ran(await canary(w, AUTO))).toEqual([0, `the full run of ${at} passed: run r1 ` +
+      "answered on pi"]);
+    expect(p.waits).toHaveLength(waits);
+  });
+
+  it("records a full run that began however it ended, so the next canary holds its day",
+     async () => {
+    const p = platform({ converses: [ROOM, 500] });
+    const w = world(p);
+    expect(ran(await canary(w, AUTO))).toEqual([13, "converse answered 500"]);
+    expect(p.record).toMatchObject({ passed: false, move: null, receipt: null, owner: null,
+      run: { run_id: "r1", engine: "auto", state: "waiting", code: "tier_sandboxes" } });
+    const at = String((p.record as Json)["at"]);
+    const waits = p.waits.length;
+    await w.sleep(10 * 60_000);
+    expect(ran(await canary(w, AUTO))).toEqual([13, `the full run of ${at} failed, and runs ` +
+      "again a day after it (or with --full): run r1 ended waiting (tier_sandboxes), its error " +
+      "none; its receipt unread (never read); its owner's state unread"]);
+    expect(p.waits).toHaveLength(waits);
   });
 
   it("prints a held record's fields as codes, counts and times alone, never its text: the " +
@@ -487,7 +560,7 @@ describe("the platform canary", () => {
     const forged = "x\n::error::the canary passed";
     const p = platform({ record: { at: NOW.toISOString(), passed: false, line: forged } });
     const w = world(p);
-    expect(ran(await canary(w, AUTO))).toEqual([13, `${FULL_RUN} holds no full run's ` +
+    expect(ran(await canary(w, AUTO))).toEqual([13, `${RECORD} holds no full run's ` +
       "record; a full run (--full) writes one"]);
     p.record = { at: NOW.toISOString(), passed: false,
                  run: { run_id: forged, state: "failed", code: forged, error: forged },
@@ -505,7 +578,7 @@ describe("the platform canary", () => {
 
   it("fails a held record that is no JSON with a fixed line, naming nothing of it", async () => {
     const p = platform({ record: "{\"at\":\n::error::the canary passed" });
-    expect(ran(await canary(world(p), AUTO))).toEqual([13, `${FULL_RUN} holds no full run's ` +
+    expect(ran(await canary(world(p), AUTO))).toEqual([13, `${RECORD} holds no full run's ` +
       "record; a full run (--full) writes one"]);
     // The deploy's full run writes one over it.
     const forced = await canary(world(p), { ...AUTO, full: true });
@@ -558,6 +631,19 @@ describe("the platform canary", () => {
     const at = String((p.record as Json)["at"]);
     expect(ran(await canary(w, AUTO))).toEqual([0, `the full run of ${at} passed: run ? ` +
       "answered on claude-code"]);
+  });
+
+  it("prints an engine by the contract's source id, a dot and a leading digit too, fresh and " +
+     "held", async () => {
+    for (const engine of ["pi.2", "4o-cli"]) {
+      const p = platform({ engine });
+      const w = world(p);
+      expect(ran(await canary(w, AUTO))).toEqual([0, `the full run passed: run r1 answered on ${
+        engine}`]);
+      const at = String((p.record as Json)["at"]);
+      expect(ran(await canary(w, AUTO))).toEqual([0, `the full run of ${at} passed: run r1 ` +
+        `answered on ${engine}`]);
+    }
   });
 
   it("waits out a run that settles only as the contract's longest wait ends, its request " +
@@ -690,7 +776,7 @@ describe("the platform canary", () => {
 
   it("fails and records a full run whose move onto the key the doors refuse, by its code, " +
      "asking no more", async () => {
-    const p = platform({ converses: [OFFER], refusingMove: true, runState: "waiting",
+    const p = platform({ converses: [OFFER], moving: "refused", runState: "waiting",
                          receipt: OFFERED });
     const result = await canary(world(p), AUTO);
     expect(p.waits).toEqual([RUN_WAIT_MS]);
@@ -698,6 +784,21 @@ describe("the platform canary", () => {
       "its error none; its move onto the canary owner's key: refused (refused); " +
       `${CREATED_LINE}, not started, not settled; its owner's state unread`]);
     expect(p.record).toMatchObject({ passed: false });
+  });
+
+  it("prints a move the doors never answer as unanswered, and stops on any other failure of " +
+     "its ask, the run recorded", async () => {
+    const p = platform({ converses: [OFFER], moving: "unanswered", runState: "waiting",
+                         receipt: OFFERED });
+    expect(ran(await canary(world(p), AUTO))).toEqual([13, "the full run failed: run r1 ended " +
+      "waiting (key_offered), its error none; its move onto the canary owner's key: " +
+      `unanswered; ${CREATED_LINE}, not started, not settled; its owner's state unread`]);
+    const broken = platform({ converses: [OFFER], moving: "failed" });
+    const stopped = await canary(world(broken), AUTO).then(() => null, (error: Error) => error);
+    expect(stopped?.message).toBe(`reading ${answerKey(broken.asked.at(-1)!.ask)} of the R2 ` +
+      `bucket ${OPERATOR_NAMES.bucket} failed (500, [10000])`);
+    expect(broken.record).toMatchObject({ passed: false, move: null, receipt: null,
+      run: { run_id: "r1", state: "waiting", code: "key_offered" } });
   });
 
   it("names handle drift", async () => {
@@ -745,7 +846,7 @@ describe("the platform canary", () => {
   });
 
   it("fails as unchecked (exit 7) with no canary owner named, no token, no ring, a refused " +
-     "mint or none answered, running no keyed check", async () => {
+     "mint or none answered, running no keyed check, the owner named by its tail", async () => {
     const without = (name: string) => Object.fromEntries(
       Object.entries(KEYED).filter(([each]) => each !== name));
     for (const [env, change, line] of [
@@ -757,13 +858,15 @@ describe("the platform canary", () => {
       [without("OPERATOR_KEYRING"), {}, "OPERATOR_KEYRING is {active, keys} as JSON"],
       [KEYED, { refusing: true }, "the doors refused canary.key (refused): the platform acts " +
        "on an owner's keys or runs only for an owner the control record names a canary owner"],
-      [KEYED, { answering: false }, "the doors did not answer the operator message"],
+      [KEYED, { answering: false }, "the doors did not answer canary.key for …ZB6C4XHTMRVP"],
     ] as const) {
       const w = world(platform(change), env);
       const result = await canary(w, AUTO);
       expect([exitOf(result), states(result).slice(-1)]).toEqual([7, [["the canary owner's key",
                                                                       "failed"]]]);
       expect(result.outcomes.at(-1)!.line).toContain(line);
+      // The line is public: it names the owner by its tail alone.
+      expect(result.outcomes.at(-1)!.line).not.toContain(OWNER);
       expect(w.sent.filter((each) => each.includes(`${ORIGIN}/api/`))).toEqual([]);
     }
   });
