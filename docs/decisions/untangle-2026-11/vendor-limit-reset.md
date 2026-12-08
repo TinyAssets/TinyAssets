@@ -342,10 +342,12 @@ in the owner's caps for a call that cost nothing. Both major SDKs (`@anthropic-a
    hands the gateway an empty body for a 429 sent with none, so only a null-body status
    reaches that default, and 304 is the one outside 2xx.
 3. **The race pin's first-chunk case, on a refusal in two chunks** (#5971's review), settles
-   `failed` with no reset and says `read failed`, 12 runs of 12: the stop ends the read before
-   the rest arrives. Part 4's claim held for a one-chunk refusal alone; corrected there. Reading
-   a refusal's bounded body past its caller's stop changes when the gateway aborts a provider's
-   request, so it is owed to its own research below.
+   `failed` with no reset and says `read failed`: the stop ends the read before the rest
+   arrives. The fake holds the second chunk until the provider's request is cut (#5972's
+   review), so the order is the test's, not a timing. Part 4's claim held for a one-chunk
+   refusal alone; corrected there. Reading a refusal's bounded body past its caller's stop
+   changes when the gateway aborts a provider's request, so it is owed to its own research
+   below.
 
 ## The tests that fail first (part 5)
 

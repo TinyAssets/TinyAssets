@@ -580,23 +580,33 @@ describe("the gateway Worker", () => {
     // The doors' `finish` closes the stop at the call's end, which aborts the provider's
     // request. Closed once the caller holds the refusal's last byte, the body's reset is still
     // read and settled. Closed sooner, once it holds the first of its two chunks (a caller that
-    // left), the abort ends the read before the rest arrives: `failed`, with no reset.
+    // left) and before the provider sends the second (the fake holds it until let go), the
+    // abort ends the read before the rest arrives: `failed`, with no reset.
     for (const whole of [true, false]) {
+      const id = `race-${String(whole)}`;
       const stop = new IdentityTransformStream();
       warn.mockClear();
       const ended = await egress.forward("alice", C1, 1, blob, posted(
         "/api/v1/chat/completions", JSON.stringify({
           model: "openrouter/auto", stream: true, messages: [{ role: "user", content: "hi" }] }),
-        steer({ mode: "say", status: "429", say: stated, cut: String(stated.length / 2 | 0) })),
+        steer({ mode: "say", status: "429", say: stated, cut: String(stated.length / 2 | 0),
+                id })),
         granting(), stop.readable);
       const caller = ended.response.body!.getReader();
       let held = new TextDecoder().decode((await caller.read()).value);
+      if (whole) {
+        await fetch(`https://status.test/release?id=${id}`);
+      }
       while (whole && held.length < stated.length) {
         held += new TextDecoder().decode((await caller.read()).value);
       }
       expect(held, String(whole)).toBe(whole ? stated : stated.slice(0, held.length));
       expect(held.length < stated.length, String(whole)).toBe(!whole);
       await stop.writable.getWriter().close();
+      if (!whole) {
+        // The stop's abort reaches the provider before it sends the rest, which it never does.
+        await cut(id);
+      }
       while (!(await caller.read()).done) { /* the rest, if the stop left any */ }
       expect(await outcome(ended), String(whole))
         .toEqual(whole ? { state: "failed", reset: 1796774400 } : { state: "failed" });

@@ -188,6 +188,9 @@ export const EGRESS_CHUNKS: readonly string[] = Object.freeze([
  * The reset `slow-refusal` states, in seconds since the epoch: as OpenRouter's account limit
  * states it, in milliseconds in its `x-ratelimit-reset` header.
  */
+/** The start of a key each source's fake takes for a model call; any other is `401`. */
+export const KEY_PREFIXES = Object.freeze({ groq: "gsk-good", openrouter: "sk-or-" });
+
 export const REFUSAL = Object.freeze({ reset: 1796774400 });
 
 async function completions(request: Request, key: string): Promise<Response> {
@@ -346,7 +349,7 @@ export default {
     const where = `${url.hostname}${url.pathname}`;
     switch (where) {
       case "api.groq.com/openai/v1/models":
-        return listed(bearer(request).startsWith("gsk-good"), bearer(request));
+        return listed(bearer(request).startsWith(KEY_PREFIXES.groq), bearer(request));
       case "generativelanguage.googleapis.com/v1beta/models": {
         const key = request.headers.get("x-goog-api-key") ?? "";
         return listed(key.startsWith("AIza-good"), key);
@@ -354,12 +357,12 @@ export default {
       case "openrouter.ai/api/v1/auth/keys":
         return keyExchange(request);
       case "openrouter.ai/api/v1/models/user":
-        return bearer(request).startsWith("sk-or-")
+        return bearer(request).startsWith(KEY_PREFIXES.openrouter)
           ? Response.json({ data: [{ id: "openrouter/auto", benchmarks: {
             artificial_analysis: { intelligence_index: 50 } } }] })
           : listed(false, bearer(request));
       case "openrouter.ai/api/v1/key":
-        return bearer(request).startsWith("sk-or-")
+        return bearer(request).startsWith(KEY_PREFIXES.openrouter)
           ? Response.json({ data: { is_free_tier: bearer(request).startsWith("sk-or-free"),
                                     limit_remaining: null } })
           : listed(false, bearer(request));
@@ -368,9 +371,9 @@ export default {
       case "api.openai.com/v1/models":
         return listed(bearer(request) === "at-good", bearer(request));
       case "api.groq.com/openai/v1/chat/completions":
-        return completions(request, "gsk-good");
+        return completions(request, KEY_PREFIXES.groq);
       case "openrouter.ai/api/v1/chat/completions":
-        return completions(request, "sk-or-");
+        return completions(request, KEY_PREFIXES.openrouter);
       default:
         return new Response(`no fake for ${where}`, { status: 599 });
     }

@@ -28,7 +28,7 @@ import { secretOf, until } from "../../ci/workerd";
 import { Refusal } from "../../contract/src/refusal";
 import doors from "../src/index";
 import { callDoor } from "../src/tools";
-import { EGRESS_CHUNKS, EGRESS_USAGE, REFUSAL } from "./fake-providers";
+import { EGRESS_CHUNKS, EGRESS_USAGE, KEY_PREFIXES, REFUSAL } from "./fake-providers";
 import {
   appPost, call, crossed, defineMain, doorsEnv, OPEN, ownDoor, reached, recorded,
   refuseOnce, serveFirstPartyDocument, setControl, signInApp, url,
@@ -100,9 +100,6 @@ async function over(box: Sandbox): Promise<void> {
   expect(ended.status).toBe(200);
 }
 
-/** A key each source's fake takes (`fake-providers.ts`). */
-const KEYS = { groq: "gsk-good", openrouter: "sk-or" } as const;
-
 /**
  * A signed-in owner with a key of `source` (Groq's unless said) connected, its sandbox's
  * lease open and its network marked as the start that opened it was dispatched; the owner's
@@ -110,10 +107,10 @@ const KEYS = { groq: "gsk-good", openrouter: "sk-or" } as const;
  */
 async function sandbox(models: Record<string, unknown> = {
   run_requests: 10_000, run_tokens: 1_000_000_000, run_cost: 1_000_000_000_000 },
-                       source: keyof typeof KEYS = "groq"): Promise<Sandbox> {
+                       source: keyof typeof KEY_PREFIXES = "groq"): Promise<Sandbox> {
   const owner = `user_${crypto.randomUUID().replace(/-/g, "")}`;
   const app = await signInApp({ owner });
-  const key = `${KEYS[source]}-${crypto.randomUUID()}`;
+  const key = `${KEY_PREFIXES[source]}${crypto.randomUUID()}`;
   const connected = await appPost("connections/key", app.access_token, app.session,
                                   { source, key });
   expect(connected.status).toBe(200);
