@@ -1124,6 +1124,22 @@ describe("settlement", () => {
     expect(stopped).toBe(true);
   });
 
+  it("stops a call whose client left while the door opened it: never sent, failed at no cost",
+     async () => {
+    const box = await sandbox();
+    await env.OWNER_GATE.arm({ method: "egressOpen", name: box.owner, hold: "before" });
+    const { pending, leave } = leavable(box);
+    const [open] = await env.OWNER_GATE.held(HELD_WAIT_MS);
+    leave();
+    await env.OWNER_GATE.release(open!.id);
+    const response = await pending;
+    expect([response.status, await codeOf(response)]).toEqual([503, "egress_aborted"]);
+    expect(await settleOf(box.owner)).toMatchObject({ outcome: "aborted", status: null,
+                                                      spend: { state: "failed" } });
+    expect(await spends(box.owner)).toMatchObject([{ state: "settled", est_cost: null }]);
+    expect(await forwarded()).toEqual([]);
+  });
+
   it("settles a call stopped before its answer by the gateway's word: never sent, failed at " +
      "no cost", async () => {
     for (const end of ["aborted", "ended"] as const) {

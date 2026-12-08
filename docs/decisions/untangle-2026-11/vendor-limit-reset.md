@@ -384,6 +384,10 @@ for a call never sent.
 - **Corrected in place:** the gateway's comment at the reserve ("the door settles a stopped
   call `unknown`"), `pass-doors.md` §3 ("nothing was sent for it"), the doors' header step 4
   and `OUTCOME_WAIT_MS`.
+- **Fixed on its review (Fact 17):** a client that left during the door's awaits (its
+  caller's check, `egressOpen`) had fired its signal before the door's listener was set, so
+  its call was reserved and sent to the vendor. The door now stops a call whose signal has
+  already aborted, through the same `stop`: never sent, `failed` at no cost.
 
 **The tests that fail first** (`doors/test/egress.test.ts`, "settlement"): "settles a call
 stopped before its answer by the gateway's word ..." (a stub's 499 `failed` after its reserve,

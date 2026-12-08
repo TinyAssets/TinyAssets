@@ -628,6 +628,10 @@ async function egress(request: Request, env: DoorsEnv, ctx: ExecutionContext,
   signal.read().then(() => stop("ended"), () => stop("ended"));
   timer = setTimeout(() => stop("deadline"), deadlineMs);
   request.signal?.addEventListener("abort", () => stop("aborted"));
+  // A client that left during the awaits above fired its signal before the listener was set.
+  if (request.signal?.aborted) {
+    stop("aborted");
+  }
   let answer: Forwarded | Stop;
   try {
     answer = await Promise.race([sent, halted]);
