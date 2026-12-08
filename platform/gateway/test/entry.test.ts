@@ -522,6 +522,106 @@ describe("the gateway Worker", () => {
     expect(await outcome(left)).toEqual({ state: "failed" });
   });
 
+  it("says how a refused call's reset was read, one line of codes and counts, and settles a " +
+     "body's reset whose caller's stop closes once it read the refusal's last byte", async () => {
+    const warn = vi.spyOn(console, "warn");
+    const egress = new EgressGateway(createExecutionContext(), env);
+    const blob = (await connect.seal("alice", C1, 1, "sk-or", OPENROUTER)).blob;
+    const lines = () => warn.mock.calls.map(([line]) => String(line))
+      .filter((line) => line.includes("read its reset"));
+    const said = async (words: Record<string, string>, stop = new ReadableStream()) => {
+      warn.mockClear();
+      const answer = await egress.forward("alice", C1, 1, blob, posted(
+        "/api/v1/chat/completions", JSON.stringify({
+          model: "openrouter/auto", stream: true, messages: [{ role: "user", content: "hi" }] }),
+        steer({ mode: "say", status: "429", ...words })), granting(), stop);
+      await answer.response.text();
+      return { outcome: await outcome(answer), lines: lines() };
+    };
+    const line = (how: string) =>
+      `a metered openai-completions call its provider refused (429) read its reset: ${how}`;
+    const sized = (how: string, body: string, media = "other") =>
+      line(`${how} (${new TextEncoder().encode(body).byteLength} bytes of ${media})`);
+    const json = { header: "content-type", value: "application/json; charset=utf-8" };
+    const copy = (headers: unknown) => JSON.stringify({ error: { code: 429,
+      message: "Rate limit exceeded",
+      metadata: { error_type: "rate_limit_exceeded",
+                  ...headers === undefined ? {} : { headers } } } });
+    // OpenRouter's documented body names no reset: two of the path's four keys are there.
+    const documented = copy(undefined);
+    expect(await said({ say: documented, ...json })).toEqual({ outcome: { state: "failed" },
+      lines: [sized("path reached 2 of 4", documented, "application/json")] });
+    // A copy under a lowercase key reaches three of them, and names none of its value.
+    const lower = copy({ "x-ratelimit-reset": "1796774400000" });
+    expect(await said({ say: lower })).toEqual({ outcome: { state: "failed" },
+      lines: [sized("path reached 3 of 4", lower)] });
+    const refusedValue = copy({ "X-RateLimit-Reset": "soon" });
+    expect(await said({ say: refusedValue })).toEqual({ outcome: { state: "failed" },
+      lines: [sized("value refused", refusedValue)] });
+    const stated = copy({ "X-RateLimit-Reset": "1796774400000" });
+    expect(await said({ say: stated, header: "content-type", value: "text/event-stream" }))
+      .toEqual({ outcome: { state: "failed", reset: 1796774400 },
+                 lines: [sized("body", stated, "text/event-stream")] });
+    expect(await said({ say: stated, header: "x-ratelimit-reset", value: "1765195260000" }))
+      .toEqual({ outcome: { state: "failed", reset: 1765195260 }, lines: [line("header")] });
+    expect(await said({ say: "Rate limit exceeded" })).toEqual({ outcome: { state: "failed" },
+      lines: [sized("not JSON", "Rate limit exceeded")] });
+    expect(await said({ say: "" })).toEqual({ outcome: { state: "failed" },
+      lines: [sized("no body", "")] });
+    const past = await said({ say: stated, pad: String(16 * 1024) });
+    expect(past.outcome).toEqual({ state: "failed" });
+    expect(past.lines).toHaveLength(1);
+    expect(past.lines[0]).toMatch(/^.* read its reset: past bound \(([0-9]+) bytes of other\)$/);
+    expect(Number(/\(([0-9]+) bytes/.exec(past.lines[0]!)![1])).toBeGreaterThan(16 * 1024);
+    // The doors' `finish` closes the stop once its caller read the refusal to its end, which
+    // aborts the provider's request. Closed once the caller holds the refusal's last byte, or
+    // sooner, once it holds its first chunk (the abort then lands while the body's read
+    // drains), the body's reset is still read and settled.
+    for (const whole of [true, false]) {
+      const stop = new IdentityTransformStream();
+      warn.mockClear();
+      const ended = await egress.forward("alice", C1, 1, blob, posted(
+        "/api/v1/chat/completions", JSON.stringify({
+          model: "openrouter/auto", stream: true, messages: [{ role: "user", content: "hi" }] }),
+        steer({ mode: "say", status: "429", say: stated })), granting(), stop.readable);
+      const caller = ended.response.body!.getReader();
+      let held = new TextDecoder().decode((await caller.read()).value);
+      while (whole && held.length < stated.length) {
+        held += new TextDecoder().decode((await caller.read()).value);
+      }
+      expect(held, String(whole)).toBe(whole ? stated : stated.slice(0, held.length));
+      await stop.writable.getWriter().close();
+      while (!(await caller.read()).done) { /* the rest, if the stop left any */ }
+      expect(await outcome(ended), String(whole))
+        .toEqual({ state: "failed", reset: 1796774400 });
+      expect(lines(), String(whole)).toEqual([sized("body", stated)]);
+    }
+    // A caller that leaves mid-refusal cuts the read with the provider's request.
+    warn.mockClear();
+    const left = await egress.forward("alice", C1, 1, blob, posted("/api/v1/chat/completions",
+      JSON.stringify({ model: "openrouter/auto", stream: true,
+                       messages: [{ role: "user", content: "hi" }] }),
+      steer({ mode: "stall", status: "429", id: "refusedline" })), granting(),
+      new ReadableStream());
+    const reader = left.response.body!.getReader();
+    expect((await reader.read()).done).toBe(false);
+    await reader.cancel();
+    expect(await outcome(left)).toEqual({ state: "failed" });
+    expect(lines()).toEqual([line("read failed")]);
+    // A source whose record names no reset (OpenAI's) says so.
+    warn.mockClear();
+    const openai = (await connect.seal("alice", C2, 1, "sk-fwd", OPENAI)).blob;
+    const model = await responsesModel();
+    const unnamed = await egress.forward("alice", C2, 1, openai, posted("/v1/responses",
+      JSON.stringify({ model: model.id, input: "hi" }),
+      steer({ mode: "say", status: "429", say: stated })), granting(), new ReadableStream());
+    await unnamed.response.text();
+    expect(await outcome(unnamed)).toEqual({ state: "failed" });
+    expect(lines()).toEqual(
+      ["a metered openai-responses call its provider refused (429) read its reset: no path"]);
+    warn.mockRestore();
+  });
+
   it("meters each call of a source of two APIs on the API whose model call it is, held to " +
      "that API's models", async () => {
     const egress = new EgressGateway(createExecutionContext(), env);
