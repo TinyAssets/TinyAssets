@@ -595,7 +595,7 @@ describe("credit", () => {
   it("answers a refused key, an answer of another shape and a redirect with fixed codes, " +
      "never following the redirect", async () => {
     expect(await read("sk-bad")).toMatchObject({ code: "upstream_unauthorized" });
-    expect(await read("sk-odd")).toMatchObject({ code: "upstream_error" });
+    expect(await read("sk-odd")).toMatchObject({ code: "upstream_malformed" });
     expect(await read("sk-redirect")).toMatchObject({ code: "upstream_error" });
     const evil = await (await fetch("https://status.test/evil")).json() as unknown[];
     expect(JSON.stringify(evil)).not.toContain("sk-redirect");
@@ -639,19 +639,23 @@ describe("listing", () => {
       { id: "nvidia/nemotron-3.5-super-vl:free", score: 13.6 },
       { id: "cohere/north-mini-code:free", score: null },
       { id: "google/gemma-4-26b-a4b-it:free", score: null }] });
-    // A vendor that gives no score: each model served, none scored.
-    expect(await read("sk-unscored", LISTED, UNSCORED)).toEqual({ models: [
-      { id: "cohere/north-mini-code:free", score: null }] });
+    // A listing that scores none of its rows, where the read names a score, and a vendor that
+    // gives none: each model served, none scored.
+    for (const asked of [READ, UNSCORED]) {
+      expect(await read("sk-unscored", LISTED, asked)).toEqual({ models: [
+        { id: "anthropic/claude-opus-5.5", score: null },
+        { id: "google/gemma-4-26b-a4b-it:free", score: null }] });
+    }
   });
 
-  it("answers a refused key and an answer of another shape, empty, or with no score where the " +
-     "read names one, with fixed codes", async () => {
+  it("answers a refused key, a redirect, and an answer of another shape or empty with fixed " +
+     "codes, the last two apart from any status's", async () => {
     expect(await read("sk-bad")).toMatchObject({ code: "upstream_unauthorized" });
-    for (const key of ["sk-odd", "sk-empty", "sk-noid", "sk-unscored"]) {
-      expect(await read(key), key).toMatchObject({ code: "upstream_error" });
-    }
-    for (const key of ["sk-odd", "sk-empty", "sk-noid"]) {
-      expect(await read(key, LISTED, UNSCORED), key).toMatchObject({ code: "upstream_error" });
+    expect(await read("sk-redirect")).toMatchObject({ code: "upstream_error" });
+    for (const asked of [READ, UNSCORED]) {
+      for (const key of ["sk-odd", "sk-empty", "sk-noid"]) {
+        expect(await read(key, LISTED, asked), key).toMatchObject({ code: "upstream_malformed" });
+      }
     }
   });
 

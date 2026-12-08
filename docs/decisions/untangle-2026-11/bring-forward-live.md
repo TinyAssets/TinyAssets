@@ -8,7 +8,7 @@ line said only `ended waiting (place_waiting) ... not started`. The research
 ## The cause
 
 - **No ring.** A run held for a place (`held = 'place'`) is looked at again only after a ring
-  (`runs.ts` `nextWaiting`). The rings were migration 38's triggers, `placeRung`,
+  (`runs.ts` `nextWaiting`). The rings were migration 40's triggers, `placeRung`,
   `objectStarted` and a device's arrival. Nothing a models read, a credit read or a reseal
   keeps rang: no trigger is on `connection_records`, `connection_credit`, `connections.version`
   or `connections.egress`. #5947 added a reason to wait (`#runnable`: a built-in source's record
@@ -28,7 +28,7 @@ line said only `ended waiting (place_waiting) ... not started`. The research
   `connection_records` row, about 400 a read. The runs lane is then woken: a lane's pass ends
   by syncing every lane (`Schedule.onJob`), as a door's unit does (`#synced`), since a pass may
   change another lane's rows. It is a no-op write for a job already in place.
-  - Migration 38's `runs_rung_by_connection` trigger (a commit's status to `active`) goes in
+  - Migration 40's `runs_rung_by_connection` trigger (a commit's status to `active`) goes in
     migration 47: the commit's own unit rings now, so the connection's ring is in one place.
     `placeHeldRung`'s doc names the rings left in the schema (policy, sign-ins, control).
 - **(b) A start makes a read due where a deploy moved the record since the last read**, its
@@ -39,9 +39,10 @@ line said only `ended waiting (place_waiting) ... not started`. The research
   of #5947). A migration's first start finds `tried` NULL, so each connection whose scope is not
   its record's is read once at this deploy: the canary's among them.
 - **(d) The canary names the cause.** `connection_model_reads.failure` (migration 47) keeps how
-  the last models read ended: a refusal's code (`internal` for a throw that is none), `late`,
-  `no_verdict`, `reach_changed`, `no_models`, `unmatched`, `limit` or `swap_lost`; null once
-  kept. The operator's `canary.state`, gated as `canary.move` is (`canaryOwner`: the control
+  the last models read ended: a refusal's code (`internal` for a throw that is none; since
+  `listing-unscored.md`, named by the call that refused, `models_<code>` or `listing_<code>`),
+  `late`, `no_verdict`, `reach_changed`, `no_models`, `unmatched`, `limit` or `swap_lost`; null
+  once kept. The operator's `canary.state`, gated as `canary.move` is (`canaryOwner`: the control
   record, read fresh, names the owner a canary owner), reads the owner's reserved door
   `probeState`: its notices' types and, per active connection, whether its scope matches its
   record, its runnable model count, `pays`, the read's `due`, `failed_since` and `failure`

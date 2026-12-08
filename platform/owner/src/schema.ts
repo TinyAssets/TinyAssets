@@ -3621,7 +3621,7 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
   // (`probeState`); and the digest of the record's sealed values it handed, so an object's
   // start makes a read due only where a deploy moved them since. Its table is not exported.
   // A connection's change rings the runs held for a place in its own unit (`Connections`
-  // `#changed`), its commit's among them, so migration 38's ring at a commit goes.
+  // `#changed`), its commit's among them, so migration 40's ring at a commit goes.
   Object.freeze([
     "ALTER TABLE connection_model_reads ADD COLUMN failure TEXT",
     "ALTER TABLE connection_model_reads ADD COLUMN tried TEXT",

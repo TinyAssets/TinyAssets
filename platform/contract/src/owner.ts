@@ -169,12 +169,22 @@ export interface ProbedConnection {
   readonly scope_matches: boolean | null;
   /** How many of its models a run may be given. */
   readonly runnable: number;
+  /**
+   * How many of its models its vendor's listing scores: 0 for a source that scores none, and
+   * for a renamed score path, which no read refuses (`egress-scope.ts` `listedBy`).
+   */
+  readonly scored: number;
   /** Whether its key pays for a priced model; null, not known. */
   readonly pays: boolean | null;
   /** When its models are read next, and since when its reads fail, in seconds; or null. */
   readonly due: number | null;
   readonly failed_since: number | null;
-  /** How its last models read ended, as a code: null once one is kept, or before any. */
+  /**
+   * How its last models read ended, as a code (`owner/src/connections.ts` `#modelsRead`): a
+   * gateway refusal's named by the call that refused, `models_<code>` (the key check, where a
+   * read brings its blob forward) or `listing_<code>` (its vendor's listing); or the owner's
+   * own. Null once one is kept, or before any.
+   */
   readonly failure: string | null;
 }
 

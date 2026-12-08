@@ -720,8 +720,7 @@ const LISTING_ANSWER_MAX = 4 * 1024 * 1024;
 
 /**
  * What an opened model credential's key can pay for (`credit_read`, checked here), read by
- * `sealedRead` to `CREDIT_ANSWER_MAX` and held to the read's tests; an answer of another
- * shape is `upstream_error`.
+ * `sealedRead` to `CREDIT_ANSWER_MAX` and held to the read's tests.
  */
 export async function credit(env: KeyringEnv, bound: Binding, blob: unknown,
                              value: unknown): Promise<KeyCredit> {
@@ -729,17 +728,14 @@ export async function credit(env: KeyringEnv, bound: Binding, blob: unknown,
     throw new Refusal("invalid_request");
   }
   const read = creditRead(value);
-  const pays = paysBy(read, await sealedRead(env, bound, blob, read.url, CREDIT_ANSWER_MAX));
-  if (pays === null) {
-    throw new Refusal("upstream_error");
-  }
-  return Object.freeze({ pays });
+  return Object.freeze({ pays: await sealedRead(env, bound, blob, read.url, CREDIT_ANSWER_MAX,
+                                                (body) => paysBy(read, body)) });
 }
 
 /**
  * The models the opened model credential's vendor lists its key served, with their scores
  * (`listing_read`, checked here), read by `sealedRead` to `LISTING_ANSWER_MAX` and held to the
- * read's paths (`listedBy`); an answer of another shape is `upstream_error`.
+ * read's paths (`listedBy`).
  */
 export async function listing(env: KeyringEnv, bound: Binding, blob: unknown,
                               value: unknown): Promise<ModelListing> {
@@ -747,22 +743,20 @@ export async function listing(env: KeyringEnv, bound: Binding, blob: unknown,
     throw new Refusal("invalid_request");
   }
   const read = listingRead(value);
-  const models = listedBy(read, await sealedRead(env, bound, blob, read.url,
-                                                 LISTING_ANSWER_MAX));
-  if (models === null) {
-    throw new Refusal("upstream_error");
-  }
+  const models = await sealedRead(env, bound, blob, read.url, LISTING_ANSWER_MAX,
+                                 (body) => listedBy(read, body));
   return Object.freeze({ models: Object.freeze(models) });
 }
 
 /**
  * A model credential's `GET` of `url`, only where its sealed endpoints allow one
- * (`endpoint_refused`), sent as `verify` sends: a 2xx answer's JSON, read to `max`. Anything
- * else is the upstream outcome's fixed code. A service's key has no such read
- * (`unsupported_source`).
+ * (`endpoint_refused`), sent as `verify` sends: a 2xx answer's JSON, read to `max`, as its read
+ * reads it (`readBy`). Any other status is the upstream outcome's fixed code; a 2xx answer its
+ * read cannot read (too large, not JSON, or of another shape: null) is `upstream_malformed`. A
+ * service's key has no such read (`unsupported_source`).
  */
-async function sealedRead(env: KeyringEnv, bound: Binding, blob: unknown, url: string,
-                          max: number): Promise<unknown> {
+async function sealedRead<T>(env: KeyringEnv, bound: Binding, blob: unknown, url: string,
+                             max: number, readBy: (body: unknown) => T | null): Promise<T> {
   const { credential } = await open(env, bound, blob);
   if (isService(credential.upstream)) {
     throw new Refusal("unsupported_source");
@@ -787,5 +781,9 @@ async function sealedRead(env: KeyringEnv, bound: Binding, blob: unknown, url: s
     await answer.body?.cancel();
     throw new Refusal(upstreamCode(answer.status));
   }
-  return boundedJson(answer, max);
+  const read = readBy(await boundedJson(answer, max));
+  if (read === null) {
+    throw new Refusal("upstream_malformed");
+  }
+  return read;
 }

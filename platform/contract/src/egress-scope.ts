@@ -643,9 +643,10 @@ export interface ListedModel {
 
 /**
  * The models a listing answer `body` serves, by `read`: each row's id, with its score where
- * `read` names one and the row has a finite number there. Null for an answer of another
- * shape: no list at `rows`, no row, a row with no id, or, where `read` names a score, not one
- * score in it (a renamed path would otherwise read as nothing served, or nothing scored).
+ * `read` names one and the row has a finite number there: a vendor may omit a row's score
+ * where it has no data, for any row or every one, so a renamed score path reads as nothing
+ * scored, which the platform's probe counts (`ProbedConnection.scored`). Null
+ * for an answer of another shape: no list at `rows`, no row, or a row with no id.
  */
 export function listedBy(read: ListingRead, body: unknown): ListedModel[] | null {
   const rows = valueAtPath(body, read.rows);
@@ -662,7 +663,7 @@ export function listedBy(read: ListingRead, body: unknown): ListedModel[] | null
     listed.push(Object.freeze({
       id, score: typeof score === "number" && Number.isFinite(score) ? score : null }));
   }
-  return read.score !== undefined && listed.every((one) => one.score === null) ? null : listed;
+  return listed;
 }
 
 /**

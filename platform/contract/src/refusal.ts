@@ -286,6 +286,9 @@ export const REFUSALS = Object.freeze({
   upstream_server_error: BAD_GATEWAY,
   upstream_unreachable: BAD_GATEWAY,
   upstream_error: BAD_GATEWAY,
+  // A read's 2xx answer the gateway cannot read (`forward.ts` `credit`, `listing`): too large,
+  // not JSON, or not the shape its source record names. Apart from a status's codes above.
+  upstream_malformed: BAD_GATEWAY,
   aborted: Object.freeze({ status: 499 }),
   oauth_invalid_grant: BAD_GATEWAY,
   oauth_rejected: BAD_GATEWAY,
@@ -305,7 +308,8 @@ export const GATEWAY_CODES = Object.freeze([
   "unsupported_source", "not_refreshable", "deadline", "keyring_unavailable", "internal",
   "upstream_unauthorized",
   "upstream_rate_limited", "upstream_timeout", "upstream_rejected", "upstream_overloaded",
-  "upstream_server_error", "upstream_unreachable", "upstream_error", "aborted",
+  "upstream_server_error", "upstream_unreachable", "upstream_error", "upstream_malformed",
+  "aborted",
   "oauth_invalid_grant", "oauth_rejected", "oauth_unavailable", "oauth_unreachable",
   "oauth_malformed",
 ] as const satisfies readonly RefusalCode[]);
