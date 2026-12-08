@@ -65,15 +65,18 @@ a connection's sealed copies of its source record are never brought forward.
     This is `listing-records.md`'s owed reconnect offer, narrowed to the one case a reconnect
     is still for.
   - At the object's start, each active model connection whose stored scope is not its record's
-    sealed values, and whose last read did not hand those values, has its models read due at
-    once (`recordsMoved`, beside `objectStarted`), its reads failing or not (corrected by
-    `bring-forward-live.md`: this read "whose last read answered and kept them", which skipped
-    a failing connection, the very one a moved record may fix). Records move only with a
-    deploy, which starts the object. No hash or version is sealed, and a record's rename
-    (#5933) needs nothing: the owner keeps the digest of the values each read handed
-    (`connection_model_reads.tried`), beside the read, never in the blob. An object also starts
-    after each idle eviction, far more often: it finds each read tried today's values, so such
-    a start makes no read due, and no key check is sent per wake (the review of #5947).
+    sealed values, or whose last read kept nothing, and whose last read ran under another
+    owner version, has its models read due at once (`readCodeMoved`, beside `objectStarted`),
+    its reads failing or not (corrected by `bring-forward-live.md`: this read "whose last read
+    answered and kept them", which skipped a failing connection, the very one a moved record
+    may fix; and by `read-code-moved.md`: this read "whose last read did not hand those
+    values", which missed a deploy that changed the read's code and moved no record). Records
+    and the read's code move only with a deploy, which starts the object under a new version.
+    Nothing is sealed, and a record's rename (#5933) needs nothing: the owner keeps the version
+    each read ran under (`connection_model_reads.tried`), beside the read, never in the blob.
+    An object also starts after each idle eviction, far more often: it runs the version each
+    read ran under, so such a start makes no read due, where a read failed or not, and no key
+    check is sent per wake (the review of #5947).
 - **A built-in source's model record naming no API runs nowhere** (the review of #5947, which
   folded `untangle/stale-records-loud` in). A connection whose bring-forward fails keeps its
   pi-ai 1.4.0 records, and `modelApi`'s one-API fallback sent a Claude alias to the chat base,
@@ -165,6 +168,9 @@ Two departures from this file's design (`bring-forward-live.md`):
   wakes every lane. A trigger would fire once per `connection_records` row a read keeps.
 - **A start makes a failing connection's read due** when its record's sealed values moved
   since its last read (`tried`), corrected in place above.
+  - Corrected again by `read-code-moved.md`: `tried` keeps the owner version a read ran
+    under, not a digest of the values it handed, and a read that kept nothing is due at a
+    start under a new version too, its record moved or not.
 
 ## Owed
 

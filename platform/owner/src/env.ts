@@ -16,6 +16,7 @@ import type {
 export interface OwnerEnv {
   readonly CONTROL: KVNamespace;
   readonly ERASURES: Queue<OwnerMessage>;
+  readonly CF_VERSION_METADATA: WorkerVersionMetadata;
   readonly ROUTING_KEYRING: string;
   readonly FILES: ChunkStore;
   readonly GATEWAY: GatewayService;

@@ -593,7 +593,8 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
       reseal: (subscription, version, blob) =>
         env.GATEWAY.resealDoorbell(owner(), subscription, version, blob),
     });
-    this.#connections = new Connections(storage, write, env.GATEWAY, owner, this.#notices);
+    this.#connections = new Connections(storage, write, env.GATEWAY, owner, this.#notices,
+                                        env.CF_VERSION_METADATA.id);
     this.#egress = new Egress(storage, {
       lease: (token, now) => this.#files.leaseByToken("egress", token, now),
       deviceLease: (sandbox, run) => this.#deviceLease(sandbox, run),
@@ -763,10 +764,11 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
       }
       await write(() => migrate(storage, MIGRATIONS));
       // This code may be a new deploy's: its records and orders (`objectStarted`), and its
-      // source records, which a connection's blob is brought forward to (`recordsMoved`).
+      // models read's code and source records, which a connection's blob is brought forward
+      // to (`readCodeMoved`).
       await write(() => {
         objectStarted(storage.sql, this.#notices, clock());
-        this.#connections.recordsMoved(clock());
+        this.#connections.readCodeMoved(clock());
       });
       // From here on, a unit that writes (not a quiet one) marks the owner changed for the
       // nightly manifest.

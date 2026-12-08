@@ -17,6 +17,8 @@ line said only `ended waiting (place_waiting) ... not started`. The research
 - **No read at the deploy.** `recordsMoved` skipped every connection whose last read failed
   (`due` within `modelsRetryS`). That is the very connection a moved record may fix. The
   canary's had failed for two weeks, so its first read on the new code came at its hourly retry.
+  Corrected by `read-code-moved.md`: the read's code, not only its record, can move at a
+  deploy, so a start that read only moved records missed #5953's fix to the listing's parse.
 - **No cause named.** The canary's key reads neither the owner's notices nor its connections.
 
 ## Decided
@@ -32,12 +34,16 @@ line said only `ended waiting (place_waiting) ... not started`. The research
     migration 47: the commit's own unit rings now, so the connection's ring is in one place.
     `placeHeldRung`'s doc names the rings left in the schema (policy, sign-ins, control).
 - **(b) A start makes a read due where a deploy moved the record since the last read**, its
-  reads failing or not. `connection_model_reads.tried` (migration 47) keeps the SHA-256 of the
-  sealed values each models read handed (`triedOf`), owner-side, never sealed. `recordsMoved`
-  makes the read due now when the stored scope is not the record's sealed values and `tried`
-  is not their digest. An idle eviction finds `tried` equal and sends no key check (the review
-  of #5947). A migration's first start finds `tried` NULL, so each connection whose scope is not
-  its record's is read once at this deploy: the canary's among them.
+  reads failing or not. `connection_model_reads.tried` (migration 47) keeps the owner version
+  (`CF_VERSION_METADATA.id`) each models read ran under, owner-side, never sealed. A start
+  (`readCodeMoved`, named `recordsMoved` until `read-code-moved.md`) makes the read due now
+  when its last read kept nothing (`failure`) or the stored scope is not the record's sealed
+  values, and `tried` is not the serving version. An idle eviction runs the same version and
+  sends no key check (the review of #5947). Corrected by `read-code-moved.md`: `tried` kept
+  the SHA-256 of the sealed values each read handed (`triedOf`), so a deploy that changed the
+  read's code and moved no record read nothing. A migration's first start found `tried` NULL,
+  so each connection whose scope is not its record's was read once at this deploy: the
+  canary's among them.
 - **(d) The canary names the cause.** `connection_model_reads.failure` (migration 47) keeps how
   the last models read ended: a refusal's code (`internal` for a throw that is none; since
   `listing-unscored.md`, named by the call that refused, `models_<code>` or `listing_<code>`),
@@ -92,8 +98,10 @@ so it fails on the old code every run.
   run stays held.
 - `owner/test/connections.test.ts`, "is due at once at the object's start when its record's
   sealed values moved since its last read ...": a connection whose read failed half an hour
-  ago under an older record is due at a start, and not at an eviction after a read of
-  today's. `probeState` names its scope, runnable count and `failure`. On main the due stays.
+  ago under an older record is due at a start, and not at a start after a read under the
+  same version. `probeState` names its scope, runnable count and `failure`. On main the due
+  stays. Replaced by `read-code-moved.md`'s "is due at once at a start under a new version
+  ...".
 - `deploy/guards/canary.test.ts`, "names why a full run was never placed ...": the failed
   line carries the state's codes, and `?` for a value that is none.
 - `owner/test/connections.test.ts`, "counts a bring-forward that loses its compare-and-swap
