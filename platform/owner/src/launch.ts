@@ -714,7 +714,8 @@ export class Launcher implements RunHost {
       const start: RunStart = {
         run: admitted.run, agent: made.agent, conversation: admitted.conversation,
         engine: admitted.engine, credential: admitted.credential, model: admitted.model,
-        session_id: admitted.session_id, prompt: admitted.prompt, unattended: made.unattended,
+        fallbacks: admitted.fallbacks, session_id: admitted.session_id, prompt: admitted.prompt,
+        unattended: made.unattended,
         authority: admitted.authority, lease: admitted.lease, config: admitted.config,
         urls: runUrls(admitted.run, admitted.secret), hooks: own.hooks,
         mcp_servers: throughConnectors(own.servers, bound, admitted.run, admitted.secret) };
