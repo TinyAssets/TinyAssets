@@ -678,6 +678,14 @@ function code(value: unknown): string {
     : value === null || typeof value === "boolean" ? String(value) : "?";
 }
 
+/**
+ * A yes or no of a public line: `true`, `false` or `null`, or `?`. Never a code: a slug such as
+ * a version id would print as one.
+ */
+function flag(value: unknown): string {
+  return value === null || typeof value === "boolean" ? String(value) : "?";
+}
+
 /** A count of a public line: a whole number, or `?`. */
 function count(value: unknown): string {
   return Number.isSafeInteger(value) ? String(value) : "?";
@@ -714,7 +722,7 @@ function instant(seconds: unknown): string {
  */
 const CONNECTION: Readonly<Record<string, (value: unknown, at: unknown) => string>> = {
   scope_matches: code, runnable: count, scored: count, pays: code, due: since,
-  failed_since: since, failure: code, tried_now: code };
+  failed_since: since, failure: code, tried_now: flag };
 
 /**
  * A canary owner's state as its record keeps it: its clock, its notices' types and each active
