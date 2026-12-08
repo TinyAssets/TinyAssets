@@ -97,12 +97,14 @@ import type { OwnerStorage } from "./gate";
 import type { SandboxLease } from "./files";
 import { costMicros, keptFrom, largestFitting, periods, priced, SETTLED_WITHIN_S } from "./money";
 import { EGRESS_BEAT_S, type Outcome, OUTCOMES } from "../../contract/src/egress";
-import { meteredCost, type MeterOutcome, MODEL_NAME } from "../../contract/src/gateway";
+import {
+  meteredCost, type MeterOutcome, MODEL_NAME, vendorReset,
+} from "../../contract/src/gateway";
 import type {
   EgressOpened, EgressRefusal, EgressRequest, EgressReserved, ReserveRequest,
 } from "../../contract/src/owner";
 import { type EgressCode, Refusal } from "../../contract/src/refusal";
-import { EGRESS_PATH_MAX, RESET_LATEST_S, RUN_FALLBACKS } from "../../contract/src/limits";
+import { EGRESS_PATH_MAX, RUN_FALLBACKS } from "../../contract/src/limits";
 import type { ModelRecord } from "../../contract/src/model-record";
 import type { Call, Door, DoorUnits } from "./door";
 import type { Notices } from "./notices";
@@ -369,7 +371,7 @@ function reserveRequest(value: unknown): Required<ReserveRequest> {
 
 /**
  * The gateway's metered outcome, exactly, or `invalid`: a refused call's with the reset its
- * vendor stated, whole seconds since the epoch to `RESET_LATEST_S`.
+ * vendor stated (`vendorReset`).
  */
 function spendOutcome(value: unknown): MeterOutcome {
   if (keyed(value, ...taken("spend_ended"))
@@ -378,9 +380,8 @@ function spendOutcome(value: unknown): MeterOutcome {
     if (reset === undefined) {
       return { state: value["state"] };
     }
-    if (value["state"] === "failed" && Number.isSafeInteger(reset) && (reset as number) >= 0
-        && (reset as number) <= RESET_LATEST_S) {
-      return { state: "failed", reset: reset as number };
+    if (value["state"] === "failed" && vendorReset(reset)) {
+      return { state: "failed", reset };
     }
   }
   const served = typeof value === "object" && value !== null && "served" in value

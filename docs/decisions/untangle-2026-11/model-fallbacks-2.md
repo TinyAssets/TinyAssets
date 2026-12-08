@@ -20,7 +20,8 @@ where each engine and vendor carries it. The research is the coordinator's
   (`api-rules.ts` `fallbacks`), so whichever API the run's model speaks, the gateway meters the
   call by the model that served it. OpenRouter's is `["models"]`, citing its model-fallbacks
   guide. The records of one provider name one place (`checkedTogether`), since a run knows its
-  key's provider, from its environment, and not its source (`catalog.ts` `providerFallbacks`).
+  key's provider, from its environment, and not its source (`catalog.ts` `providerVendor`,
+  once `providerFallbacks`).
 - **An engine record writes it where its engine adds body fields.** `{fallbacks}` is a JSON
   value, a whole string value of a `.json` file the record writes and nowhere else (the record
   check). The runner fills it with the body its key's vendor reads the list in

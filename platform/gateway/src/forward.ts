@@ -38,7 +38,7 @@ import {
 } from "../../contract/src/egress-scope";
 import {
   type KeyCredit, metering, MODEL_NAME, type MeterOutcome, type ModelListing, type Resealed,
-  type Reservation, type Reserve, type SealedModels, succeeded, type Verified,
+  type Reservation, type Reserve, type SealedModels, succeeded, vendorReset, type Verified,
 } from "../../contract/src/gateway";
 import { taken } from "../../contract/src/handed";
 import { boundedJson } from "./answer";
@@ -53,7 +53,8 @@ import {
   clamped, meteredRecord, meteredUsage, Meters, type Pricing,
 } from "./meter";
 import { type Binding, type KeyringEnv, open, type Opened, reseal } from "./keyring";
-import { bundledSources } from "../../sources/src/catalog";
+import { bundledSources, providerVendor } from "../../sources/src/catalog";
+import type { LimitReset } from "../../sources/src/schema";
 import { sealedValues } from "../../sources/src/check";
 import {
   gatewaySlots, heldDeadlineMs, Hold, raced, weighedBody, weightSlots,
@@ -357,6 +358,20 @@ export async function forwardRead(env: KeyringEnv, bound: Binding, blob: unknown
 const FAILED: MeterOutcome = Object.freeze({ state: "failed" });
 const UNKNOWN: MeterOutcome = Object.freeze({ state: "unknown" });
 
+/**
+ * The reset a vendor stated in `headers`, on a call it refused, where its source's record says
+ * which header states one and in what unit (`limit_reset`): whole seconds since the epoch,
+ * rounded up so no hold ends before it, and one a settle carries (`vendorReset`); else none.
+ */
+export function statedReset(spec: LimitReset | undefined, headers: Headers): number | undefined {
+  const value = spec === undefined ? null : headers.get(spec.header);
+  if (value === null || !/^[0-9]+(?:[.][0-9]+)?$/.test(value)) {
+    return undefined;
+  }
+  const reset = Math.ceil(Number(value) / (spec!.unit === "ms" ? 1000 : 1));
+  return vendorReset(reset) ? reset : undefined;
+}
+
 /** One admitted call: metered (its reserve and catalog), or, with none, a free call. */
 async function send(env: KeyringEnv, bound: Binding, blob: unknown, request: Request,
                     stop: ReadableStream<Uint8Array>,
@@ -508,7 +523,10 @@ async function send(env: KeyringEnv, bound: Binding, blob: unknown, request: Req
   if (metered !== null && call !== null && priced !== null) {
     if (upstream.status < 200 || upstream.status >= 300) {
       // A refusal before any output: the provider produced nothing.
-      outcome = Promise.resolve(FAILED);
+      const reset = statedReset(providerVendor(bundledSources(), priced.provider).limit_reset,
+                                upstream.headers);
+      outcome = Promise.resolve(reset === undefined ? FAILED
+        : Object.freeze({ state: "failed", reset }));
     } else if (source !== null) {
       const [toCaller, toMeters] = source.tee();
       const [toMeter, toTier] = toMeters.tee();

@@ -10,11 +10,14 @@ import { describe, expect, it, vi } from "vitest";
 
 import { Refusal } from "../../contract/src/refusal";
 import { guarded } from "../src/failure";
-import { EGRESS_BODY_MAX, METERED_COST_MAX, RUN_FALLBACKS } from "../../contract/src/limits";
+import {
+  EGRESS_BODY_MAX, METERED_COST_MAX, RESET_LATEST_S, RUN_FALLBACKS,
+} from "../../contract/src/limits";
 import { GATEWAY_POOL_SLOTS, gatewaySlots } from "../src/held";
 import Gateway, { ConnectGateway, EgressGateway } from "../src/index";
 import { doorbellSecret, sealDoorbell } from "../src/doorbell";
 import { open, openValue } from "../src/keyring";
+import { statedReset } from "../src/forward";
 import { until } from "../../ci/workerd";
 import {
   ALICE, ANTHROPIC, C1, C2, granting, meterable, OPENAI, OPENROUTER_FIRST, outcome, posted,
@@ -427,6 +430,53 @@ describe("the gateway Worker", () => {
     // its reservation. Reserved as no router, it is priced as the model it named.
     expect(await settled(true)).toEqual({ state: "unknown" });
     expect(await settled(false)).toMatchObject({ state: "succeeded", cost: 0 });
+  });
+
+  it("settles a call its vendor refused with the reset the header its source's record names " +
+     "states, in whole seconds, and none where it states none", async () => {
+    const egress = new EgressGateway(createExecutionContext(), env);
+    const blob = (await connect.seal("alice", C1, 1, "sk-or", OPENROUTER)).blob;
+    const settled = async (status: number, value?: string) => {
+      const answer = await egress.forward("alice", C1, 1, blob, posted("/api/v1/chat/completions",
+        JSON.stringify({ model: "openrouter/auto", stream: true,
+                         messages: [{ role: "user", content: "hi" }] }),
+        steer({ mode: "say", status: String(status),
+                ...value === undefined ? {} : { header: "x-ratelimit-reset", value } })),
+        granting(), new ReadableStream());
+      expect(answer.response.status).toBe(status);
+      await answer.response.text();
+      return outcome(answer);
+    };
+    // OpenRouter's record: `x-ratelimit-reset`, milliseconds since the epoch, rounded up.
+    expect(await settled(429, "1765195260123")).toEqual({ state: "failed", reset: 1765195261 });
+    expect(await settled(429, "1765195260000")).toEqual({ state: "failed", reset: 1765195260 });
+    expect(await settled(503, "1765195260000")).toEqual({ state: "failed", reset: 1765195260 });
+    expect(await settled(429, String(RESET_LATEST_S * 1000)))
+      .toEqual({ state: "failed", reset: RESET_LATEST_S });
+    // No header, or one that is no number, or past the latest reset a settle carries: none.
+    for (const value of [undefined, "", "soon", "-1000", "1e15", "1,2", "0x10",
+                         String(RESET_LATEST_S * 1000 + 1000), "9".repeat(400)]) {
+      expect(await settled(429, value), String(value)).toEqual({ state: "failed" });
+    }
+    // A call its vendor served is no refusal, whatever it states.
+    expect(await settled(200, "1765195260000")).toEqual({ state: "unknown" });
+    // A source whose record names no header (OpenAI's) states none.
+    const openai = (await connect.seal("alice", C2, 1, "sk-fwd", OPENAI)).blob;
+    const model = await responsesModel();
+    const refused = await egress.forward("alice", C2, 1, openai, posted("/v1/responses",
+      JSON.stringify({ model: model.id, input: "hi" }),
+      steer({ mode: "say", status: "429", header: "x-ratelimit-reset", value: "1765195260" })),
+      granting(), new ReadableStream());
+    await refused.response.text();
+    expect(await outcome(refused)).toEqual({ state: "failed" });
+    // A record in seconds since the epoch reads the number as is, rounded up.
+    const seconds = { header: "x-reset-at", unit: "s", cite: "https://vendor.test" } as const;
+    const stating = (value: string) => new Headers({ "x-reset-at": value });
+    expect(statedReset(seconds, stating("1765195260"))).toBe(1765195260);
+    expect(statedReset(seconds, stating("1765195260.2"))).toBe(1765195261);
+    expect(statedReset(seconds, stating(String(RESET_LATEST_S + 1)))).toBeUndefined();
+    expect(statedReset(seconds, new Headers())).toBeUndefined();
+    expect(statedReset(undefined, stating("1765195260"))).toBeUndefined();
   });
 
   it("meters each call of a source of two APIs on the API whose model call it is, held to " +

@@ -115,16 +115,84 @@ Rejected:
 - `doors/test/operator.test.ts` "canary.state reads ... with the run it names": the doors hand
   the owner the run's id.
 
+## As built (part 2)
+
+`untangle/vendor-limit-reset-gateway`, the research's PR order step 3, after #5965 merged.
+
+- **Gateway:** a metered call its vendor answered outside 2xx settles `failed` with the reset
+  the header its provider's record names states (`forward.ts` `statedReset`): a plain decimal
+  number in the record's unit, `ms` divided by 1000, rounded up to whole seconds since the
+  epoch so no hold ends before the vendor's reset. No header, a value that is no plain
+  number (`1e15`, `-1000`, `0x10`, two values joined), a call it served, or a provider whose
+  record names none: `failed` with no reset, as before.
+- **One bound, both sides:** `contract/src/gateway.ts` `vendorReset` is the reset a settle
+  carries, whole seconds from 0 to `RESET_LATEST_S`. The owner's `spendOutcome` refuses a
+  settle outside it (`invalid`), and the gateway states none outside it, so a vendor's past-bound
+  header costs the call its reset, never its settle.
+- **The record by its provider:** the gateway knows a key's sealed upstream, not its source,
+  as a run knows its key's provider and not its source. `catalog.ts` `providerVendor` (once
+  `providerFallbacks`) answers the fields a vendor states the same for each record of its
+  provider, `schema.ts` `VENDOR_KEYS` (`fallbacks`, `limit_reset`), and `checkedTogether` holds
+  each of them to one value a provider. The runner reads its `fallbacks`, the gateway its
+  `limit_reset`.
+- **Handed shape:** `spend_ended.reset` moves from `dropped` to `optional`: the owner on main
+  takes it (#5965), and the gateway now hands it.
+
+## Decided past the research (part 2)
+
+1. **The record is found by the key's provider**, through the one lookup the runner already
+   used for `fallbacks`, made general; the research said the gateway reads it "as it reads the
+   record's `credit` and `fallbacks`", but the gateway is handed `credit` by the owner and never
+   read `fallbacks`. Handing it with the reservation instead would change `metering`'s shape
+   for data the gateway already bundles.
+2. **Rounded up, not down:** a reset in milliseconds, or a fractional second, holds to the
+   next whole second, so the owner never runs a schedule before the vendor's limit lifts.
+3. **Any status outside 2xx**, not 429 alone: the record names the header, and a vendor that
+   states one on another refusal states when that call may go again.
+
+## Carried from #5965's review
+
+- **The late settle.** A run that ended `vendor_limit` whose last refused call settles, with a
+  reset, after a later run of the same agent and client was served re-holds that agent's
+  schedules to the stated reset (`Runs.vendorReset`, where the run's code is `vendor_limit`).
+  It stands: the settle is a refusal the vendor answered, with its own reset, so the hold
+  ends at that reset or at the next served run. Part 2 keeps it rare: the egress door settles a
+  refused call once its answer ends, as its engine reads the refusal, well before its run can
+  end and a later one be served (`doors/src/egress.ts`, step 4); a settle that does not land
+  then, after its one retry, is settled `lost` by the owner, with no reset.
+- **The kit and doors order.** A canary ahead of the doors' version is refused `invalid` for
+  `canary.state`'s `run_id`, and its failed line omits the owner's state (`unread`) until the
+  doors serve the version.
+
+## Problems found (untangle step 2, part 2)
+
+- The reset bound was spelled out in `spendOutcome` and would have been again in the gateway:
+  one predicate, `vendorReset`.
+- Finding a vendor's field by provider was a function and a check for `fallbacks` alone; a
+  second field would have copied both: `VENDOR_KEYS` and `providerVendor`.
+
+## The tests that fail first (part 2)
+
+- `gateway/test/entry.test.ts` "settles a call its vendor refused with the reset the header its
+  source's record names states ...": OpenRouter's 429 with `x-ratelimit-reset` in milliseconds
+  settles `failed` with its reset in whole seconds, rounded up, and at `RESET_LATEST_S`; no
+  header, a value that is no plain number or past the bound, a 200, and OpenAI's (whose record
+  names none) give none; a record in seconds reads the number as is. On main every refused call
+  settles `{"state": "failed"}`.
+- `sources/guards/sources.test.ts` "say when a vendor's limit resets only as ...": a provider's
+  records that state two `limit_reset`s are refused, and the provider's is read by its
+  provider. On main the two load.
+
 ## Owed
 
-- [ ] `untangle/vendor-limit-reset-gateway` (part 2): the gateway reads the record's
+- [x] `untangle/vendor-limit-reset-gateway` (part 2): the gateway reads the record's
   `limit_reset` header on a refused call (`gateway/src/forward.ts`, the branch for a status
   outside 2xx) and settles `{"state": "failed", "reset": <s>}`, with its failing-first test
   (`gateway/test/entry.test.ts`: a 429 with the header, without it, a 2xx and a header that is
   no number), and `spend_ended`'s `reset` moves from `dropped` to `optional`. It lands once
-  this part's owner serves the stage. live: the next `vendor_limit`
-  full run on stage prints `reset=+Ns` or `reset=none`, which says whether its refusal was the
-  account's own limit.
+  this part's owner serves the stage.
+- [ ] live: the next `vendor_limit` full run on stage prints `reset=+Ns` or `reset=none`, which
+  says whether its refusal was the account's own limit.
 - [ ] `untangle/canary-vendor-wait` (the research's step 4, after part 2): a full run that
   ended `vendor_limit` with a stated reset waits, exit 0, saying the answer path is unproven,
   its held record due at the reset; with none it fails, exit 13. It reverses

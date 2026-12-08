@@ -49,7 +49,7 @@ import { join, relative } from "node:path";
 
 import type { CliSpec, DevicePlacement, Engine, Mcp } from "../../../sources/src/schema";
 import { pluginFiles } from "./plugin";
-import { bundledSources, providerFallbacks } from "../../../sources/src/catalog";
+import { bundledSources, providerVendor } from "../../../sources/src/catalog";
 import { mcpFileAt, runFiles } from "../../../sources/src/run-files";
 import type { Served } from "../../../sources/src/served";
 import { type HookKind, toolPatterns, type ToolNames } from "../../../contract/src/acts";
@@ -180,8 +180,9 @@ export function fill(text: string, values: Readonly<Record<string, string>>,
  * (`startFallbacks`, at both places a run starts).
  */
 function fallbackBody(start: StartDoc, provider: string | null): string {
-  const place = provider === null ? null : providerFallbacks(bundledSources(), provider);
-  return JSON.stringify(place === null || start.fallbacks.length === 0 ? {}
+  const place = provider === null ? undefined
+    : providerVendor(bundledSources(), provider).fallbacks;
+  return JSON.stringify(place === undefined || start.fallbacks.length === 0 ? {}
     : place.path.reduceRight<unknown>((inner, key) => ({ [key]: inner }), start.fallbacks));
 }
 
