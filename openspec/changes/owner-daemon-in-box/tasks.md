@@ -229,7 +229,7 @@ broker and waker get no new business logic.
 
 ### Next, once C6 closes
 
-The founder-approved primitives (docs/architecture.md, Shape registry N rows)
+The founder-approved primitives (docs/retiring/architecture.md, Shape registry N rows)
 that wait only on C6: N4 live takeover view, N5 owner egress gate, N6 undo by
 snapshot, N8 optional PC link, N10 owner-only policy. N1 (inbound door) is
 unblocked now. Specs first: N1 on `spec/n1-inbound-door`, N5 and N6 on

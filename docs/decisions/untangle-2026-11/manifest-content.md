@@ -170,9 +170,12 @@ The site's links to the deleted `openspec/specs` (the developers page, `lib/site
 
 ## 5. Owed
 
-- [ ] `docs/architecture.md` and `docs/host-actions.md`: split each old part into a file the
+- [x] `docs/architecture.md` and `docs/host-actions.md`: split each old part into a file the
   manifest deletes, and drop their owed rows (untangle/manifest-split-docs, after #5696 and
   #5343).
+  - #5343 was not waited for: it is a stale draft whose doc hunks fall inside the moved old
+    parts, now in `docs/retiring/`, where they re-apply if it is revived
+    (`manifest-split-docs.md`).
 - [ ] `.github/workflows/tests.yml`: the old suite's jobs into a workflow of their own the
   manifest deletes (untangle/manifest-split-tests).
 - [ ] The hygiene gate's pytest half; `pr-scope-guard.yml`'s old-suite comment; and the

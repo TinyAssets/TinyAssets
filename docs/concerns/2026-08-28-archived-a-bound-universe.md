@@ -45,5 +45,5 @@ behaviour belongs there too.
 
 ## Related
 
-`docs/host-actions.md` — "Legacy pre-credential data in `/data`" carries the two decisions
+`docs/retiring/host-actions.md` — "Legacy pre-credential data in `/data`" carries the two decisions
 this left open (twelve legacy workspaces, and `u-tiny` being unbound).
