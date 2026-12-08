@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 import { calculateCost } from "@earendil-works/pi-ai/models";
 
 import {
-  apiRules, declaredApi, fallbackList, freeCall, manyChoices, paidTool, tierMultiplier,
+  apiRules, declaredApi, fallbackModels, freeCall, manyChoices, paidTool, tierMultiplier,
 } from "../../contract/src/api-rules";
 import { builtinCatalog } from "../src/catalog";
 import {
@@ -544,14 +544,23 @@ describe("what a metered call could escape its reservation by", () => {
     expect(sent[other]).toBe(1_000);
     expect(clamped(meter, { model: "m" }, 1_000, spoken(GROQ))[other]).toBeUndefined();
     const completions = apiRules("openai-completions")!;
-    expect(fallbackList(completions, { models: ["a", "b"] })).toBe(true);
-    expect(fallbackList(completions, { models: [] })).toBe(false);
-    expect(fallbackList(completions, { model: "a" })).toBe(false);
+    expect(fallbackModels(completions, { models: ["a", "b"] })).toEqual(["a", "b"]);
+    expect(fallbackModels(completions, { models: [] })).toEqual([]);
+    expect(fallbackModels(completions, { models: null })).toEqual([]);
+    expect(fallbackModels(completions, { model: "a" })).toEqual([]);
     // OpenRouter's Messages API lists fallbacks in either; Anthropic's own takes `fallbacks`.
     const messages = apiRules("anthropic-messages")!;
-    expect(fallbackList(messages, { models: ["a"] })).toBe(true);
-    expect(fallbackList(messages, { fallbacks: [{ model: "a" }] })).toBe(true);
-    expect(fallbackList(messages, { fallbacks: [] })).toBe(false);
+    expect(fallbackModels(messages, { models: ["a"] })).toEqual(["a"]);
+    expect(fallbackModels(messages, { fallbacks: [{ model: "a" }] })).toEqual(["a"]);
+    expect(fallbackModels(messages, { models: ["a"], fallbacks: [{ model: "b" }] }))
+      .toEqual(["a", "b"]);
+    expect(fallbackModels(messages, { fallbacks: [] })).toEqual([]);
+    // What it cannot read as a list of ids is no list: an entry carrying more than its model
+    // (its own output cap) could pass what the call was reserved for.
+    for (const fallbacks of ["a", { model: "a" }, [1], [["a"]], [{ id: "a" }], [{ model: 1 }],
+                             [{ model: "a", max_tokens: 1_000_000 }]]) {
+      expect(fallbackModels(messages, { fallbacks }), JSON.stringify(fallbacks)).toBeNull();
+    }
     expect(manyChoices(completions, { n: 8 })).toBe(true);
     expect(manyChoices(completions, { n: 1 })).toBe(false);
     expect(manyChoices(completions, {})).toBe(false);

@@ -403,12 +403,33 @@ export function paidTool(rules: ApiRules, body: unknown): boolean {
   });
 }
 
-/** Whether the request lists fallback models, any of which may serve it. */
-export function fallbackList(rules: ApiRules, body: unknown): boolean {
-  return rules.fallbacks.some((path) => {
+/**
+ * The models the request lists as fallbacks, any of which may serve it, in the order listed
+ * (none: `[]`); or null for a list it cannot read. Each fallback path holds a list or null
+ * (none), and each entry is a model's id, or an object holding only `model`, its id
+ * (OpenRouter's Messages API, whose entries take no per-attempt overrides): an entry with
+ * other keys could carry what the reservation does not bound, such as its own output cap.
+ */
+export function fallbackModels(rules: ApiRules, body: unknown): readonly string[] | null {
+  const models: string[] = [];
+  for (const path of rules.fallbacks) {
     const listed = valueAtPath(body, path);
-    return Array.isArray(listed) && listed.length > 0;
-  });
+    if (listed === undefined || listed === null) {
+      continue;
+    }
+    if (!Array.isArray(listed)) {
+      return null;
+    }
+    for (const entry of listed) {
+      const id = typeof entry === "object" && entry !== null && !Array.isArray(entry)
+          && Object.keys(entry).length === 1 ? (entry as { model?: unknown }).model : entry;
+      if (typeof id !== "string") {
+        return null;
+      }
+      models.push(id);
+    }
+  }
+  return models;
 }
 
 /**

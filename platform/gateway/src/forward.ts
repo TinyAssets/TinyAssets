@@ -45,7 +45,7 @@ import { boundedJson } from "./answer";
 import { type GatewayCode, Refusal } from "../../contract/src/refusal";
 import { codeOf, failureResponse, upstreamCode } from "./failure";
 import {
-  aliased, apiRules, fallbackList, manyChoices, paidTool, READS, servedPriced,
+  aliased, apiRules, fallbackModels, manyChoices, paidTool, READS, servedPriced,
   tierMultiplier, unpricedOption,
 } from "../../contract/src/api-rules";
 import { keyed, valueAtPath } from "../../contract/src/checks";
@@ -61,7 +61,9 @@ import {
 import { timeout } from "./deadline";
 import { redaction } from "./redact";
 import { RESEALED_HEADER } from "../../contract/src/egress";
-import { EGRESS_BODY_MAX, EGRESS_DEADLINE_S, SLOT_WAIT_MS } from "../../contract/src/limits";
+import {
+  EGRESS_BODY_MAX, EGRESS_DEADLINE_S, RUN_FALLBACKS, SLOT_WAIT_MS,
+} from "../../contract/src/limits";
 
 /**
  * The longest one forwarded request may run: the egress deadline (`EGRESS_DEADLINE_S`, a
@@ -296,7 +298,17 @@ async function serialized(read: Awaited<ReturnType<typeof weighedBody>>, method:
   if (tierMultiplier(rules, tier) === null) {
     return { refused: "egress_unpriced_option" };
   }
-  // The call reserved for the model and tier this parse read, the only reading there is.
+  // The models the vendor may serve the call on instead, each reserved for as the named one:
+  // a list it cannot read, or longer than any the owner hands a run, is not bounded.
+  const fallbacks = fallbackModels(rules, parsed);
+  if (fallbacks === null || fallbacks.length > RUN_FALLBACKS) {
+    return { refused: "unmetered" };
+  }
+  if (!fallbacks.every((each) => MODEL_NAME.test(each))) {
+    return { refused: "unknown_model" };
+  }
+  // The call reserved for the model, tier and fallbacks this parse read, the only reading
+  // there is.
   // The reserve, to the caller's stop and the pool's wait: an object that does not answer
   // within it leaves the call `busy`, its units let go. A reserve already in flight when the
   // caller stops may still commit at the owner's object, which then keeps the charge (the
@@ -305,7 +317,7 @@ async function serialized(read: Awaited<ReturnType<typeof weighedBody>>, method:
   const late = setTimeout(() => reserving.abort(new Refusal("busy")), SLOT_WAIT_MS);
   let reserved: Reservation;
   try {
-    reserved = await raced(reserve({ model: id, tier }),
+    reserved = await raced(reserve({ model: id, tier, fallbacks }),
                            AbortSignal.any([signal, reserving.signal]));
   } finally {
     clearTimeout(late);
@@ -320,7 +332,7 @@ async function serialized(read: Awaited<ReturnType<typeof weighedBody>>, method:
   if (read.bytes > terms.input_bytes) {
     return { refused: "invalid_request" };
   }
-  const pricing = { fallbacks: fallbackList(rules, parsed), routed: terms.routed };
+  const pricing = { fallbacks: fallbacks.length > 0, routed: terms.routed };
   const text = JSON.stringify(clamped(meter, parsed as Record<string, unknown>,
                                       terms.max_output_tokens,
                                       { provider: upstream.provider, api: row.api }));

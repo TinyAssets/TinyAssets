@@ -46,16 +46,19 @@ part is the expand step, and part 2 lands once its Worker serves the stage.
   chosen (`sources/src/routers.ts` `pricedAtMost`), at most `RUN_FALLBACKS`. None on a plan,
   and none when the agent names a model. On a key that pays for nothing, `pickable` admits only
   its record's `credit.free` models, so only free models are listed and the call stays free.
-  - "Priced no higher" is what the egress door reserved: it reserves the call for the `model`
-    the body names, at the dearest rates of every model that one is priced by, its input at
-    the named model's and each such model's context window (`#reserve`, `egressPrice`). So
-    each model a fallback is priced by (a router's routes, else itself) must take no longer an
-    input than the shortest window of those the chosen is priced by (a longer one would be
-    served a body the chosen refuses for its length, past what was reserved; one not known is
-    never admitted), and, at its dearest rate of any tier, cost at most one the chosen is
-    priced by at its cheapest. A router that may route to a dearer model is never one; a model
-    whose price is not known is never one. (The review of #5956, thread 4836894564, added the
-    window.)
+  - "Priced no higher" keeps the list from raising a call's hold. The egress door reserves a
+    call over the `model` the body names and every model it lists as a fallback, each at the
+    dearest rates of every model it is priced by, its input at its own context window and
+    each such model's, its output at each one's cap (`#reserve`, `egressPrice`;
+    `fallback-reserve.md`, which corrected this line: it said the door reserved the named
+    model alone). So each model a fallback is priced by (a router's routes, else itself) must
+    take no longer an input than the shortest window of those the chosen is priced by (a
+    longer one would be served a body the chosen refuses for its length; one not known is
+    never admitted), give no more output than the smallest cap of theirs, and, at its dearest
+    rate of any tier, cost at most one the chosen is priced by at its cheapest. A router that
+    may route to a dearer model is never one; a model whose price is not known is never one.
+    (The review of #5956, thread 4836894564, added the window; `fallback-reserve.md` the
+    output cap.)
   - It is handed whatever the source's vendor takes: the owner reads no record field for it.
     Part 2's records say where each engine and vendor carries it, and a run on an engine or
     vendor that names no place sends none.
@@ -129,10 +132,10 @@ together:
   `[]`; the research's runner and sources failing-first tests; the drift of ADR-040 decision 2
   and `place-rule.md:203` (the key-side "next model on the same key"), `vendor-limit-stop.md:28`
   and ADR-034 decision 7. It lands once this part's sandbox Worker serves the stage.
-- [ ] untangle/fallback-reserve (pre-existing, the review of #5956): the gateway forwards a
+- [x] untangle/fallback-reserve (pre-existing, the review of #5956): the gateway forwards a
   body's own fallback list (`models`, or the Messages API's `fallbacks`) unchecked, and the
   egress door reserves only the named model, so a sandbox can name dear fallbacks past the
-  owner's caps today. Its own PR after this one merges.
+  owner's caps today. Its own PR after this one merges. Done: `fallback-reserve.md`.
 - [ ] live: on stage, after part 2, a full run on the free key whose first free model is
   refused is served by a fallback, and its egress settle names `served`, or this line names
   why not.

@@ -411,12 +411,16 @@ export interface EgressRequest {
 
 /**
  * An admitted model call's reserve, as the gateway's one parse of its body read it: the
- * model the body (or the path) names, and its tier option's value, or null when absent.
+ * model the body (or the path) names, its tier option's value, or null when absent, and the
+ * models the body lists as fallbacks, any of which may serve it (`api-rules.ts`
+ * `fallbackModels`). Absent, while the doors' version before hands none (`handed.json`
+ * `always`): none.
  */
 export interface ReserveRequest {
   readonly reservation: string;
   readonly model: string;
   readonly tier: string | null;
+  readonly fallbacks?: readonly string[];
 }
 
 /** A sync op: what the sandbox's scan found, against the version it last synced. */
