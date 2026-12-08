@@ -2653,21 +2653,26 @@ export class Runs {
    * (ADR-040 decision 7): it goes on when its device comes back with it, and is settled only by
    * its device's report without it, a revoke, a Stop, or the owner's own bound on away
    * (`places.away_s`, off by default), past which it is settled `unknown` (`away_bound`). It
-   * reads the runs' own rows, never their grants, so a run whose grant is gone is still found.
-   * Each lost one's error says which rule found it (`LOST_WHY`). The lost sandbox runs' ids, to
-   * stop in the sandbox.
+   * finds them by the runs' own rows; only choosing the reason reads a grant, so a run whose
+   * grant is gone is still found. Each lost one's error says which rule found it (`LOST_WHY`),
+   * then the error its batches left, if any, cut as every error is. The lost sandbox runs' ids,
+   * to stop in the sandbox.
    */
   lost(now: number): string[] {
     const leases = new Set(this.#host.leases(now)
       .map((lease) => `${lease.lease_id}/${lease.epoch}`));
     const beating = this.#sql.exec<{ run: string; lease_id: string; epoch: number;
-                                     beat_at: number; place: string; cancel_requested: number }>(
-      "SELECT id AS run, lease_id, epoch, beat_at, place, cancel_requested FROM runs WHERE " +
-        `${BEATING} ORDER BY seq`).toArray();
+                                     beat_at: number; place: string; cancel_requested: number;
+                                     error: string | null }>(
+      "SELECT id AS run, lease_id, epoch, beat_at, place, cancel_requested, error FROM runs " +
+        `WHERE ${BEATING} ORDER BY seq`).toArray();
     const lost = beating.filter((row) => !atDevice(row.place)
       && (!leases.has(`${row.lease_id}/${row.epoch}`) || row.beat_at + LEASE_TTL_S <= now));
     for (const row of lost) {
-      this.#sql.exec("UPDATE runs SET error = ? WHERE id = ?", this.#lostWhy(row, now), row.run);
+      const why = this.#lostWhy(row, now);
+      this.#sql.exec("UPDATE runs SET error = ? WHERE id = ?",
+                     cut(row.error === null ? why : `${why}; ${row.error}`, ERROR_BYTES).text,
+                     row.run);
       this.settle(row.run, "unknown", "lost", null, now);
     }
     // A device's run the owner stopped, whose runner never ended it: settled as a Stop of an

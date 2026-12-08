@@ -16,7 +16,7 @@ import {
 } from "../../contract/src/socket-shape";
 import { AGENT_DISABLED, AGENT_FILES, agentPath } from "../../contract/src/agent-definition";
 import { AGENT_CHANGED } from "../src/launch";
-import { INLINE_BYTES, LEASE_TTL_S, RUN_WAIT_MS } from "../../contract/src/limits";
+import { ERROR_BYTES, INLINE_BYTES, LEASE_TTL_S, RUN_WAIT_MS } from "../../contract/src/limits";
 import { SAID_BESIDE } from "../src/notices";
 import { SIGNIN_REQUIRED } from "../../contract/src/sandbox";
 import { NO_CONVERSATION, RUN_ENDED, type RunReceipt, RUNS_KEPT } from "../src/runs";
@@ -744,6 +744,27 @@ describe("a run's cancel and its heartbeat", () => {
                "lease's life"]] as const) {
       expect(await settled(run.run)).toMatchObject({ state: "unknown", code: "lost", error: why });
     }
+  });
+
+  it("keeps the error a lost run's batch left after the rule that found it, the whole cut to " +
+     "its bound", async () => {
+    const r = await gated();
+    const short = await ownerRun(r.stub, r.bind(), SIGNED_IN, "short");
+    const long = await ownerRun(r.stub, r.bind(), SIGNED_IN, "long");
+    const failed = (text: string) => ({ frames: [{ seq: 1, at: 1, event: {
+      type: "result", is_error: true, result: text } }] });
+    await r.stub.runEvents(runnerBinding(r, short.start), failed("out of memory"));
+    await r.stub.runEvents(runnerBinding(r, long.start), failed("é".repeat(ERROR_BYTES)));
+    later();
+    await laneRuns(r);
+    const stopped = `its runner's reports stopped: none was taken for ${LEASE_TTL_S} s`;
+    expect(await r.stub.agentStatus(r.bind(), { run_id: short.run.run_id })).toMatchObject({
+      state: "unknown", code: "lost", error: `${stopped}; out of memory` });
+    const cut = (await r.stub.agentStatus(r.bind(), { run_id: long.run.run_id }) as RunReceipt)
+      .error!;
+    expect(cut.startsWith(`${stopped}; é`)).toBe(true);
+    expect(new TextEncoder().encode(cut).byteLength).toBeLessThanOrEqual(ERROR_BYTES);
+    expect(new TextEncoder().encode(`${cut}é`).byteLength).toBeGreaterThan(ERROR_BYTES);
   });
 
   it("settles every run unknown from the lane alone once their lease lapsed", async () => {
