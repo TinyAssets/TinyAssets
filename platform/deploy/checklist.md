@@ -416,7 +416,12 @@ It never counts as "absent".
     the key `deploy:canary:full-run` in the control namespace, which only the kit's token
     writes, and every full run that began is recorded; a failed day stays red until a full
     run passes; dispatch with `full` to run it now). The kit's canary after each mode runs it now
-    (`--full`), so a deploy proves its own full run and never fails on a held day's red. It
+    (`--full`), so a deploy proves its own full run and never fails on a held day's red. A full
+    run that ended `vendor_limit` with a reset its vendor stated, after the run settled and
+    still ahead, waits (exit 0, never a pass, the line naming the reset and that the answer
+    path is unproven), and every canary before that reset, the deploy's too, waits on its
+    record without a run; with no such reset it fails. A deploy's canary takes a held record
+    it cannot read as none, and says so (`canary-vendor-wait.md`). It
     boots one sandbox a day, and one each deploy. That source is a key
     and the owner has no plan, so the run waits for the owner's choice of the key
     (`key_offered`). The canary answers it for that run alone through the operator channel

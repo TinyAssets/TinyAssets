@@ -97,7 +97,7 @@ import {
 } from "../../sources/src/served";
 import {
   definitionDirs, EVENTS_RACED, type Frame, FRAME_VERSION, readEvent, RUN_REFUSALS,
-  type RunRefusalCode, SESSION_ID,
+  type RunRefusalCode, SESSION_ID, VENDOR_LIMIT,
 } from "../../contract/src/run-events";
 import type { CliSpec } from "../../sources/src/schema";
 
@@ -808,12 +808,6 @@ export const SESSION_REFUSED = "session_id_refused: the engine named a session i
  * card, so its result is no reply. Kept on the row from the batch that brought the stop.
  */
 export const TOOL_DEFERRED = "tool_deferred";
-/**
- * The code a run settles with when it failed and its engine reported the vendor's refusal for
- * its own rate limit, quota or billing (its record's `vendor_limit` matcher, ADR-034 decision
- * 7). Kept on the row from the batch that brought the refusal.
- */
-export const VENDOR_LIMIT = "vendor_limit";
 /**
  * A schedule's `last_error` while the vendor's limit holds it (`Runs.#hold`), a fixed text, so
  * the hold's lift finds the schedules it held, and the owner reads why one waits.

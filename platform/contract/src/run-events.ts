@@ -249,6 +249,14 @@ export function readEvent(events: EngineEvents, event: unknown): Read {
 }
 
 /**
+ * The code a run settles with when it failed and its engine reported the vendor's refusal for
+ * its own rate limit, quota or billing (its record's `vendor_limit` matcher, ADR-034 decision
+ * 7), as every client reads it: the canary waits on one whose vendor stated its reset
+ * (`deploy/canary.ts`). Kept on the run from the batch that brought the refusal.
+ */
+export const VENDOR_LIMIT = "vendor_limit";
+
+/**
  * The runner's refusals of a run before its CLI starts, the codes of its `ta.refused` frame
  * (`sandbox/runner/core/guards.ts`; a device's, `desktop/runner/run.ts`): the object repeats a
  * frame's code only when it is one of these (`owner/src/runs.ts`), since the VM is untrusted.
