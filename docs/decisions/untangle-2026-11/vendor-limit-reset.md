@@ -360,6 +360,40 @@ in the owner's caps for a call that cost nothing. Both major SDKs (`@anthropic-a
 - "keeps the whole charge of the gateway's own refusal its client left ..." and "trusts the
   meter only for an answer that completed ..." pass on main: they pin options (c) and (a) out.
 
+## As built (part 6, the halted settle)
+
+`untangle/halted-settle`: the recommendation for its line in `refusal-read-past-stop.research.md`
+(the coordinator's, not in the repo), which read #5972's head and no vendor. Doors only, but
+for one gateway comment and these docs; no owner, contract, handed-shape or deploy-order
+change.
+
+**Why.** A call the door stopped before it held the gateway's answer settled `unknown` at once,
+whatever the gateway then said: `finish` read the spend from variables the door's flow had not
+set yet. Where the reserve committed (in flight at the stop, or committed before the fetch),
+the gateway answers its own 499 `aborted`, `failed`, yet the hold stayed in the owner's caps
+for a call never sent.
+
+- **The rule:** the spend is the gateway's answer, whenever it comes (`spendOf`, one
+  `OUTCOME_WAIT_MS` for the answer and its line together), by part 5's predicate. The
+  settle's `status` stays what the client was answered, null on a stopped call: the late 499
+  is the gateway's, not the vendor's, so `Connections.refused` and the probe never count it.
+- **The research's optional step, taken:** `finish` settles after the reserve the door sent,
+  so it settles the charge that reserve held whatever order the two calls reach the object
+  in; that held before only because calls on one stub arrive in order. The real gateway's
+  test needs it, its reserve held at the gate.
+- **Corrected in place:** the gateway's comment at the reserve ("the door settles a stopped
+  call `unknown`"), `pass-doors.md` §3 ("nothing was sent for it"), the doors' header step 4
+  and `OUTCOME_WAIT_MS`.
+
+**The tests that fail first** (`doors/test/egress.test.ts`, "settlement"): "settles a call
+stopped before its answer by the gateway's word ..." (a stub's 499 `failed` after its reserve,
+the call `aborted` and `ended`) is `unknown` on main; "settles a call stopped while the owner's
+object held its reserve through the real gateway ..." is, on main, settled before the held
+reserve, which the object then refuses. "keeps the whole charge of a stopped call the gateway
+may have sent" (502 `unknown`), "... whose late answer was served" (200, its line claiming
+`succeeded`) and "settles unknown when the gateway never answers the stop" (the fake clock past
+`OUTCOME_WAIT_MS`) pass on main: they pin the rule's other sides and the bound.
+
 ## Owed
 
 - [x] `untangle/vendor-limit-reset-gateway` (part 2): the gateway reads the record's
@@ -397,13 +431,27 @@ in the owner's caps for a call that cost nothing. Both major SDKs (`@anthropic-a
   - Done (part 5): the doors read the gateway's outcome on a `complete` end and on every end
     of a refusal (`refusedStatus`, outside 2xx), whose outcome is its status's however much of
     it was read; a served answer's is still read only once it completed.
-- [ ] `untangle/halted-settle` (research first, Fact 14): a call the door stops before its
+- [x] `untangle/halted-settle` (research first, Fact 14): a call the door stops before its
   answer (the `halted` race: its client leaves during the upload or the reserve, its
   `deadline`, or `ended`) settles `unknown` (`doors/src/egress.ts`), its hold kept whole even
   where the gateway reports `failed` because nothing was sent; releasing it needs the door to
   read the late `sent`'s line after answering its client (part 5).
-- [ ] `untangle/refusal-read-past-stop` (research first, Fact 14): a refusal whose client
+  - Done (part 6): a stopped call's spend is the gateway's answer whenever it comes within
+    `OUTCOME_WAIT_MS` (`spendOf`), by part 5's rule: its line on a `complete` end or on any
+    end of a refusal, the gateway's own 499 `failed` among them; its 502 or 504 and a late 2xx
+    stay `unknown`. The settle's `status` stays null on a stopped call.
+- [x] `untangle/refusal-read-past-stop` (research first, Fact 14): a refusal whose client
   leaves before its body arrived loses the reset its body states: the caller's stop aborts the
   provider's request, which ends the gateway's read (`gateway/src/forward.ts` `abortable`,
   `read failed`); it settles `failed` at no cost, with no reset (part 5, decided past the
   research, 3).
+  - Closed, not done (its research, 2026-12-08). Since #5972 it loses only a reset, never
+    money: the call settles `failed` at no cost. It reaches only a refusal whose record states
+    its reset in the body alone (OpenRouter's forwarded upstream errors), and an SDK that
+    cancels a retried refusal still reads its last attempt's body, so the run's latest reset
+    is kept. Both fixes cost more than they buy: draining the read past the stop does gateway
+    work for a client that has left, its bound tied to the doors' `OUTCOME_WAIT_MS`; reading
+    the refusal before the caller's copy delays every such refusal's headers. It is measured
+    live: `logRefused` prints `read failed`. A `read failed` on a real vendor's refusal is the
+    trigger to research again and build option (b), the refusal read before the caller's
+    copy, in the gateway alone, after these doors (part 6) serve stage and production.

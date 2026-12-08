@@ -335,8 +335,8 @@ async function serialized(read: Awaited<ReturnType<typeof weighedBody>>, method:
   // there is.
   // The reserve, to the caller's stop and the pool's wait: an object that does not answer
   // within it leaves the call `busy`, its units let go. A reserve already in flight when the
-  // caller stops may still commit at the owner's object, which then keeps the charge (the
-  // door settles a stopped call `unknown`).
+  // caller stops may still commit at the owner's object; the call is then `aborted` here,
+  // `failed`, and the door settles that charge by it (`spendOf`), at no cost.
   const reserving = new AbortController();
   const late = setTimeout(() => reserving.abort(new Refusal("busy")), SLOT_WAIT_MS);
   let reserved: Reservation;

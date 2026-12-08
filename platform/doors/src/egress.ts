@@ -30,9 +30,11 @@
  *    reserve is answered with the object's own code and receipt. The provider's answer
  *    streams back as it comes, but for the gateway's own headers (`x-ta-resealed`, which goes
  *    to the settle).
- * 4. **Settle** (`egressSettle`), once, on every end, with the bytes this door streamed and
- *    the gateway's metered outcome (`unknown` unless the answer completed or was a refusal,
- *    `refusedStatus`, which settles by its status however much of it was read): `complete`,
+ * 4. **Settle** (`egressSettle`), once, on every end, after any reserve the door sent, with
+ *    the bytes this door streamed and the gateway's metered outcome, from the gateway's
+ *    answer whenever it comes (`spendOf`: `unknown` unless the answer completed or was a
+ *    refusal, `refusedStatus`, which settles by its status however much of it was read, the
+ *    gateway's own to a call stopped before it was sent among them): `complete`,
  *    `aborted` (the client stopped reading, or left before the answer), `failed` (the
  *    gateway failed), `deadline` (`EGRESS_DEADLINE_S`, the gateway's own bound, kept here
  *    too) or `ended` (the object's end signal: a policy write, a suspension, a revoke, the
@@ -47,7 +49,8 @@
  * sandbox binding at every door but the egress doors.
  */
 import {
-  type MeterOutcome, outcomeOf, refusedStatus, type Reservation, type Reserve,
+  type EgressService, type MeterOutcome, outcomeOf, refusedStatus, type Reservation,
+  type Reserve,
 } from "../../contract/src/gateway";
 import {
   DECIDE_HEADER, decideCredential, DEVICE_HEADER, EGRESS_BEAT_S, EGRESS_ORIGIN, egressDoor,
@@ -84,12 +87,14 @@ function secretOf(request: Request, inPath: string | undefined): string | undefi
 const LENGTH = /^[0-9]{1,15}$/;
 const EGRESS_DEADLINE_MS = EGRESS_DEADLINE_S * 1000;
 /**
- * How long a metered outcome the door reads (`finish`) is waited for before it is `unknown`.
- * The gateway writes it as the answer ends (`EgressGateway.forward`), or as a refusal's
- * reset read ends at its caller's cancel, so it comes at once; the wait bounds only a gateway
- * that never writes it, and `unknown` keeps the reservation whole.
+ * How long the gateway's answer and its metered outcome (`spendOf`) are waited for, together,
+ * before the spend is `unknown`. The gateway answers a call the door stopped at once (each of
+ * its steps before the fetch is raced on the stop, and the fetch takes it too), and writes
+ * the outcome as the answer ends (`EgressGateway.forward`), or as a refusal's reset read ends
+ * at its caller's cancel; the wait bounds only a gateway that never answers or never writes
+ * it, and `unknown` keeps the reservation whole.
  */
-const OUTCOME_WAIT_MS = 10_000;
+export const OUTCOME_WAIT_MS = 10_000;
 
 /**
  * The door's own refusal, by one of its codes (`EGRESS_CODES`), thrown and answered in the
@@ -104,13 +109,22 @@ function refused(code: EgressCode): Refusal {
 /** How the door stopped a stream before its answer: its deadline, the client, the object. */
 type Stop = "aborted" | "deadline" | "ended";
 
-/** The gateway's metered outcome, read from its one line (`outcomeOf`), or `unknown`. */
-async function spendOf(outcome: ReadableStream<Uint8Array> | null): Promise<MeterOutcome> {
-  if (outcome === null) {
-    return { state: "unknown" };
-  }
-  const read = new Response(outcome).text().then(outcomeOf,
-                                                 (): MeterOutcome => ({ state: "unknown" }));
+/** The gateway's answer to a forwarded call: the provider's, or its own, and its outcome. */
+type Forwarded = Awaited<ReturnType<EgressService["forward"]>>;
+
+/**
+ * The spend of a call that ended `end`, from the gateway's own answer (`sent`), whenever it
+ * comes: its metered outcome, read from its one line (`outcomeOf`), for an answer read to its
+ * end, or for a refusal however much of it was read (`refusedStatus`), the gateway's own to a
+ * call stopped before it was sent among them. A served answer cut early, or one that came
+ * after the door stopped its call, may have cost anything up to the reservation, as may a
+ * gateway that failed or never answered: `unknown`, which keeps it whole.
+ */
+function spendOf(sent: Promise<Forwarded>, end: Outcome): Promise<MeterOutcome> {
+  const read = sent.then(({ response, outcome }): Promise<MeterOutcome> | MeterOutcome =>
+    end === "complete" || refusedStatus(response.status)
+      ? new Response(outcome).text().then(outcomeOf)
+      : { state: "unknown" });
   const late = new Promise<MeterOutcome>((resolve) =>
     setTimeout(() => resolve({ state: "unknown" }), OUTCOME_WAIT_MS));
   return Promise.race([read, late]).catch((): MeterOutcome => ({ state: "unknown" }));
@@ -530,56 +544,17 @@ async function egress(request: Request, env: DoorsEnv, ctx: ExecutionContext,
   let status: number | null = null;
   let bytes = 0;
   let resealed: unknown;
-  let outcome: ReadableStream<Uint8Array> | null = null;
   let settled: Promise<void> | null = null;
   let stopped: Stop | null = null;
   let upstream: ReadableStreamDefaultReader<Uint8Array> | null = null;
   const signal = opened.ended.getReader();
   const halt = new IdentityTransformStream();
   const halter = halt.writable.getWriter();
-  let timer: ReturnType<typeof setTimeout> | undefined;
   // The door beats its open reservation while it streams, so the object settles it lost
   // within minutes once the beats stop (a deploy, a restart), never a day on.
   const beat = setInterval(() => {
     bound.stub.egressBeat(bound.binding, { reservation }).catch(() => undefined);
   }, EGRESS_BEAT_S * 1000);
-  const finish = (end: Outcome): Promise<void> => {
-    if (settled === null) {
-      clearTimeout(timer);
-      clearInterval(beat);
-      signal.cancel().catch(() => undefined);
-      halter.close().catch(() => undefined);  // the provider's request ends with the stream
-      // A refusal's outcome is its status's however its read ended (`refusedStatus`); a
-      // served answer cut early may have cost anything up to the reservation, which
-      // `unknown` keeps whole.
-      settled = (end === "complete" || (status !== null && refusedStatus(status))
-        ? spendOf(outcome)
-        : Promise.resolve<MeterOutcome>({ state: "unknown" }))
-        .then((spend) => settleOnce(env, bound, {
-          reservation, outcome: end, status, bytes, spend,
-          ...(resealed === undefined ? {} : { resealed }) }))
-        .then(() => undefined, (error: unknown) => {
-          console.error("egress settle failed; the object settles it as lost", error);
-        })
-        .finally(() => settledDone());
-    }
-    return settled;
-  };
-  // The object's end signal, the door's deadline and the client's leaving stop the stream.
-  let stop: (end: Stop) => void = () => undefined;
-  const halted = new Promise<Stop>((resolve) => {
-    stop = (end) => {
-      if (stopped === null && settled === null) {
-        stopped = end;
-        resolve(end);
-        upstream?.cancel().catch(() => undefined);
-        void finish(end);
-      }
-    };
-  });
-  signal.read().then(() => stop("ended"), () => stop("ended"));
-  timer = setTimeout(() => stop("deadline"), deadlineMs);
-  request.signal?.addEventListener("abort", () => stop("aborted"));
 
   // A model call's reserve, which the gateway calls back (a stub to this function) once its
   // one parse read the body's model and tier; a refusal is kept, so the door answers the
@@ -618,7 +593,42 @@ async function egress(request: Request, env: DoorsEnv, ctx: ExecutionContext,
   });
   const sent = env.EGRESS.forward(binding.owner, connection, version, blob, forwarded,
                                   opened.metered ? reserve : null, halt.readable);
-  let answer: { response: Response; outcome: ReadableStream<Uint8Array> } | Stop;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const finish = (end: Outcome): Promise<void> => {
+    if (settled === null) {
+      clearTimeout(timer);
+      clearInterval(beat);
+      signal.cancel().catch(() => undefined);
+      halter.close().catch(() => undefined);  // the provider's request ends with the stream
+      // The settle follows the reserve this door sent, so it settles the charge that reserve
+      // held, whatever order the two calls reach the object in.
+      settled = Promise.all([spendOf(sent, end), reserving])
+        .then(([spend]) => settleOnce(env, bound, {
+          reservation, outcome: end, status, bytes, spend,
+          ...(resealed === undefined ? {} : { resealed }) }))
+        .then(() => undefined, (error: unknown) => {
+          console.error("egress settle failed; the object settles it as lost", error);
+        })
+        .finally(() => settledDone());
+    }
+    return settled;
+  };
+  // The object's end signal, the door's deadline and the client's leaving stop the stream.
+  let stop: (end: Stop) => void = () => undefined;
+  const halted = new Promise<Stop>((resolve) => {
+    stop = (end) => {
+      if (stopped === null && settled === null) {
+        stopped = end;
+        resolve(end);
+        upstream?.cancel().catch(() => undefined);
+        void finish(end);
+      }
+    };
+  });
+  signal.read().then(() => stop("ended"), () => stop("ended"));
+  timer = setTimeout(() => stop("deadline"), deadlineMs);
+  request.signal?.addEventListener("abort", () => stop("aborted"));
+  let answer: Forwarded | Stop;
   try {
     answer = await Promise.race([sent, halted]);
   } catch {
@@ -638,7 +648,6 @@ async function egress(request: Request, env: DoorsEnv, ctx: ExecutionContext,
     throw refused(`egress_${answer}`);
   }
   const { response } = answer;
-  outcome = answer.outcome;
   status = response.status;
   const headers = new Headers(response.headers);
   const reseal = headers.get(RESEALED_HEADER);

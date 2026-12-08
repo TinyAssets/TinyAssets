@@ -21,7 +21,7 @@ import {
   SANDBOX_HEADER,
 } from "../../contract/src/egress";
 import type { DoorsEnv } from "../src/env";
-import { serveEgress } from "../src/egress";
+import { OUTCOME_WAIT_MS, serveEgress } from "../src/egress";
 import { mintToken, verifyToken } from "../../contract/src/routing-mac";
 import { HELD_WAIT_MS, keyring } from "../../ci/fixtures";
 import { secretOf, until } from "../../ci/workerd";
@@ -170,14 +170,53 @@ function egressRequest(box: Pick<Sandbox, "token" | "connection" | "model" | "ru
  * A gateway that reserves the call for the box's model, as the real one does once its parse
  * read it, then gives `answer`.
  */
-function reservingGateway(box: Pick<Sandbox, "model">,
-                          answer: () => { response: Response;
-                                          outcome: ReadableStream<Uint8Array> }): DoorsEnv {
+function reservingGateway(box: Pick<Sandbox, "model">, answer: () => Answer): DoorsEnv {
   return { ...doorsEnv, EGRESS: {
     forward: async (_owner, _connection, _version, _blob, _request, reserve) => {
       await reserve!({ model: box.model, tier: null, fallbacks: [] });
       return answer();
     } } };
+}
+
+/** A gateway's answer to a forwarded call. */
+type Answer = Awaited<ReturnType<DoorsEnv["EGRESS"]["forward"]>>;
+
+/** An answer at `status`, its outcome line saying `outcome`. */
+function answerOf(status: number, outcome: Record<string, unknown>): Answer {
+  return { response: new Response("{}", { status }),
+           outcome: new Response(`${JSON.stringify(outcome)}\n`).body! };
+}
+
+/** The real gateway's answer to a call stopped before it was sent: its own `499`, `failed`. */
+function unsent(): Answer {
+  return answerOf(499, { state: "failed" });
+}
+
+/**
+ * A gateway that reserves the call (`reservingGateway`), then holds it until the door stops
+ * it, and answers the stop with `answer`, or never.
+ */
+function stoppedGateway(box: Pick<Sandbox, "model">, answer: (() => Answer) | null): DoorsEnv {
+  return { ...doorsEnv, EGRESS: {
+    forward: async (_owner, _connection, _version, _blob, _request, reserve, stop) => {
+      await reserve!({ model: box.model, tier: null, fallbacks: [] });
+      await stop.getReader().read();
+      return answer === null ? new Promise<Answer>(() => undefined) : answer();
+    } } };
+}
+
+/** The call's reserve committed at the owner's object: its charge held. */
+async function heldOf(owner: string): Promise<void> {
+  await until(async () => (await spends(owner))[0]?.state === "held", "the reserve", 400);
+}
+
+/** One egress call its client can leave (`leave`), sent through `environment`. */
+function leavable(box: Sandbox, environment: DoorsEnv = doorsEnv,
+                  request: Request = egressRequest(box)):
+    { pending: Promise<Response>; leave: () => void } {
+  const leaving = new AbortController();
+  return { pending: send(new Request(request, { signal: leaving.signal }), environment),
+           leave: () => leaving.abort() };
 }
 
 /** What the fake providers received at Groq's chat completions. */
@@ -237,6 +276,13 @@ async function drained(reader: ReadableStreamDefaultReader<Uint8Array>): Promise
 async function settledOf(owner: string): Promise<void> {
   await until(async () => (await reservations(owner))[0]!["state"] === "settled", "the settle",
               400);
+}
+
+/** The settle the door sent the owner's object, as it crossed the gate, once it settled. */
+async function settleOf(owner: string): Promise<Record<string, unknown>> {
+  await settledOf(owner);
+  return ((await env.OWNER_GATE.seen(owner)).find((call) => call.method === "egressSettle")!
+    .args as [Binding, Record<string, unknown>])[1];
 }
 
 /**
@@ -910,11 +956,6 @@ describe("settlement", () => {
         },
       }), { status: 429 }),
       outcome: new Response(`${JSON.stringify({ state: "failed", reset })}\n`).body! }));
-    const settleOf = async (owner: string) => {
-      await settledOf(owner);
-      return ((await env.OWNER_GATE.seen(owner)).find((call) => call.method === "egressSettle")!
-        .args as [Binding, Record<string, unknown>])[1];
-    };
     // Each settles at no cost, its reservation released.
     const settles = async (owner: string, outcome: string) => {
       expect(await settleOf(owner), outcome).toMatchObject({
@@ -1024,9 +1065,10 @@ describe("settlement", () => {
     const box = await sandbox();
     let stopped = false;
     const holding: DoorsEnv = { ...doorsEnv, EGRESS: {
-      forward: (_owner, _connection, _version, _blob, _request, _metering, stop) => {
-        stop.getReader().read().then(() => { stopped = true; }, () => { stopped = true; });
-        return new Promise(() => undefined);  // the provider never answers
+      forward: async (_owner, _connection, _version, _blob, _request, _metering, stop) => {
+        await stop.getReader().read();
+        stopped = true;
+        return unsent();
       } } };
     const pending = send(egressRequest(box), holding);
     await until(async () => (await reservations(box.owner)).length === 1, "the open", 400);
@@ -1045,12 +1087,11 @@ describe("settlement", () => {
     const box = await sandbox();
     let late: unknown = null;
     const holding: DoorsEnv = { ...doorsEnv, EGRESS: {
-      forward: (_owner, _connection, _version, _blob, _request, reserve, stop) => {
+      forward: async (_owner, _connection, _version, _blob, _request, reserve, stop) => {
         // The gateway's parse ends after the door stopped the call, then asks to reserve it.
-        stop.getReader().read().then(async () => {
-          late = await reserve!({ model: box.model, tier: null, fallbacks: [] });
-        }, () => undefined);
-        return new Promise(() => undefined);
+        await stop.getReader().read();
+        late = await reserve!({ model: box.model, tier: null, fallbacks: [] });
+        return unsent();
       } } };
     const pending = send(egressRequest(box), holding);
     await until(async () => (await reservations(box.owner)).length === 1, "the open", 400);
@@ -1063,25 +1104,112 @@ describe("settlement", () => {
     expect(await spends(box.owner)).toMatchObject([{ state: "settled", est_cost: null }]);
   });
 
-  it("settles a call whose client left before any answer at once (its request's signal)",
+  it("settles a call whose client left before any answer (its request's signal)",
      async () => {
     const box = await sandbox();
     let stopped = false;
     const holding: DoorsEnv = { ...doorsEnv, EGRESS: {
-      forward: (_owner, _connection, _version, _blob, _request, _metering, stop) => {
-        stop.getReader().read().then(() => { stopped = true; }, () => { stopped = true; });
-        return new Promise(() => undefined);  // the provider never answers
+      forward: async (_owner, _connection, _version, _blob, _request, _metering, stop) => {
+        await stop.getReader().read();
+        stopped = true;
+        return unsent();
       } } };
-    const leaving = new AbortController();
-    const request = new Request(egressRequest(box), { signal: leaving.signal });
-    const pending = send(request, holding);
+    const { pending, leave } = leavable(box, holding);
     await until(async () => (await reservations(box.owner)).length === 1, "the open", 400);
-    leaving.abort();
+    leave();
     const response = await pending;
     expect([response.status, await codeOf(response)]).toEqual([503, "egress_aborted"]);
     await settledOf(box.owner);
     expect(await reservations(box.owner)).toMatchObject([{ outcome: "aborted" }]);
     expect(stopped).toBe(true);
+  });
+
+  it("settles a call stopped before its answer by the gateway's word: never sent, failed at " +
+     "no cost", async () => {
+    for (const end of ["aborted", "ended"] as const) {
+      const box = await sandbox();
+      const { pending, leave } = leavable(box, stoppedGateway(box, unsent));
+      await heldOf(box.owner);
+      if (end === "aborted") {
+        leave();
+      } else {
+        await over(box);
+      }
+      const response = await pending;
+      expect([response.status, await codeOf(response)], end).toEqual([503, `egress_${end}`]);
+      expect(await settleOf(box.owner), end).toMatchObject({ outcome: end, status: null,
+                                                            spend: { state: "failed" } });
+      expect(await spends(box.owner), end).toMatchObject([{ state: "failed", cost: 0 }]);
+    }
+  });
+
+  it("settles a call stopped while the owner's object held its reserve through the real " +
+     "gateway: never sent, failed at no cost", async () => {
+    const box = await sandbox();
+    let answered: number | null = null;
+    // The real gateway, its answer watched: it answers the stop while the reserve is held.
+    const watched: DoorsEnv = { ...doorsEnv, EGRESS: {
+      forward: async (...args) => {
+        const answer = await doorsEnv.EGRESS.forward(...args);
+        answered = answer.response.status;
+        return answer;
+      } } };
+    await env.OWNER_GATE.arm({ method: "egressReserve", name: box.owner, hold: "before" });
+    const { pending, leave } = leavable(box, watched);
+    const [reserve] = await env.OWNER_GATE.held(HELD_WAIT_MS);
+    leave();
+    await until(async () => answered !== null, "the gateway's answer", 400);
+    expect(answered).toBe(499);
+    // The reserve commits after the gateway's answer: the charge it holds is settled.
+    await env.OWNER_GATE.release(reserve!.id);
+    expect(await codeOf(await pending)).toBe("egress_aborted");
+    expect(await settleOf(box.owner)).toMatchObject({ outcome: "aborted", status: null,
+                                                      spend: { state: "failed" } });
+    expect(await spends(box.owner)).toMatchObject([{ state: "failed", cost: 0 }]);
+    expect(await forwarded()).toEqual([]);
+  });
+
+  it("keeps the whole charge of a stopped call the gateway may have sent", async () => {
+    const box = await sandbox();
+    const { pending, leave } = leavable(box, stoppedGateway(box, () =>
+      answerOf(502, { state: "unknown" })));
+    await heldOf(box.owner);
+    leave();
+    expect(await codeOf(await pending)).toBe("egress_aborted");
+    expect(await settleOf(box.owner)).toMatchObject({ outcome: "aborted", status: null,
+                                                      spend: { state: "unknown" } });
+    expect(await spends(box.owner)).toMatchObject([{ state: "unknown", cost: null,
+                                                     est_cost: expect.any(Number) }]);
+  });
+
+  it("keeps the whole charge of a stopped call whose late answer was served", async () => {
+    const box = await sandbox();
+    // A meter that claims a cost for an answer no client read.
+    const { pending, leave } = leavable(box, stoppedGateway(box, () =>
+      answerOf(200, { state: "succeeded", tokens: 1, cost: 0.000001 })));
+    await heldOf(box.owner);
+    leave();
+    expect(await codeOf(await pending)).toBe("egress_aborted");
+    expect(await settleOf(box.owner)).toMatchObject({ outcome: "aborted", status: null,
+                                                      spend: { state: "unknown" } });
+    expect(await spends(box.owner)).toMatchObject([{ state: "unknown", cost: null,
+                                                     est_cost: expect.any(Number) }]);
+  });
+
+  it("settles unknown when the gateway never answers the stop", async () => {
+    const box = await sandbox();
+    const { pending, leave } = leavable(box, stoppedGateway(box, null));
+    await heldOf(box.owner);
+    // The doors' clock is faked: the door's wait for the gateway's answer passes with none.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldClearNativeTimers: true });
+    leave();
+    vi.advanceTimersByTime(OUTCOME_WAIT_MS);
+    vi.useRealTimers();
+    expect(await codeOf(await pending)).toBe("egress_aborted");
+    expect(await settleOf(box.owner)).toMatchObject({ outcome: "aborted",
+                                                      spend: { state: "unknown" } });
+    expect(await spends(box.owner)).toMatchObject([{ state: "unknown", cost: null,
+                                                     est_cost: expect.any(Number) }]);
   });
 
   it("records the gateway's failure", async () => {
