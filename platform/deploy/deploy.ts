@@ -1659,10 +1659,7 @@ async function keepRecord({ run, say, summarize: add }: Context, got: Pick<Value
   }
   const record = routeRecord(run.job, run.io.now(), got.zone, got.table, got.changes, domain,
                              got.placed, hook);
-  const status = await got.cloudflare.put(got.account, namespace, key, record);
-  if (status !== 200) {
-    throw new Error(`writing the route record ${key} failed (${status}): nothing is changed`);
-  }
+  await got.cloudflare.put(got.account, namespace, key, record);
   // A copy beside the plan, in the job summary, for the founder to read.
   add(`Route record ${key}:\n\n\`\`\`json\n${JSON.stringify(record, null, 2)}\n\`\`\`\n\n`);
   return { kept: { record, namespace, key } };
@@ -1714,11 +1711,7 @@ const hostRecord = step<"cloudflare" | "zone" | "account" | "placed" | "kept", "
     const made = got.placed.length > 0 ? got.placed
       : [await got.cloudflare.makeDns(got.zone, HOST, PLACEHOLDER)];
     const written = { ...record, host: { ...record.host, made } };
-    const status = await got.cloudflare.put(got.account, namespace, key, written);
-    if (status !== 200) {
-      throw new Error(`writing the DNS record made on ${HOST} into ${key} failed (${status}): ` +
-                      "run routes again, which reads and writes it once more");
-    }
+    await got.cloudflare.put(got.account, namespace, key, written);
     did(`record in ${key} the DNS record made on ${HOST}: ${named(made, HOST)}`);
     return { kept: { record: written, namespace, key } };
   });
@@ -1923,7 +1916,7 @@ const rollout = step<"cloudflare" | "account" | "ids" | "deployed" | "setting" |
     const record: RolloutRecord = { kind: ROLLOUT_KIND, run: run.job.id, attempt: run.job.attempt,
                                     at: run.io.now().toISOString(), commit: run.io.commit(),
                                     workers };
-    await putOrStop(got, namespace!, key, JSON.stringify(record));
+    await got.cloudflare.put(got.account, namespace!, key, record);
     add(`Rollout record ${key}:\n\n\`\`\`json\n${JSON.stringify(record, null, 2)}\n\`\`\`\n\n`);
     return { rolled: workers };
   });
@@ -2268,15 +2261,6 @@ const retired = step<"cloudflare" | "account" | "deployed">(async ({ run, say },
   }
 });
 
-/** `text` written to `key` as it is, or a loud stop. */
-async function putOrStop({ cloudflare, account }: Pick<Values, "cloudflare" | "account">,
-                         namespace: string, key: string, text: string): Promise<void> {
-  const status = await cloudflare.putText(account, namespace, key, text);
-  if (status !== 200) {
-    throw new Error(`writing ${key} failed (${status})`);
-  }
-}
-
 /**
  * How long the control record just written is read back for, and how often. KV is eventually
  * consistent: a read is served from a location's cache, which keeps a value for `cacheTtl`, 60 s
@@ -2289,13 +2273,13 @@ async function putOrStop({ cloudflare, account }: Pick<Values, "cloudflare" | "a
 const KV_READ_BACK: Bound = Object.freeze({ ms: 120_000, everyMs: 5_000 });
 
 /**
- * The control record `text` written (`putOrStop`), then read (`reread`, `KV_READ_BACK`) until KV
+ * The control record `text` written, then read (`reread`, `KV_READ_BACK`) until KV
  * answers it byte for byte, so what this run reads of it after (the canary's `--closed`) is it.
  * Past the bound a loud stop that says the write landed, so it is read before it is made again.
  */
 async function controlWritten(run: Run, got: Pick<Values, "cloudflare" | "account">,
                               namespace: string, text: string): Promise<void> {
-  await putOrStop(got, namespace, CONTROL_KEY, text);
+  await got.cloudflare.putText(got.account, namespace, CONTROL_KEY, text);
   await reread(run, KV_READ_BACK, () => got.cloudflare.text(got.account, namespace, CONTROL_KEY),
                (back) => back === text, (back) =>
                  `the control record read back is not the one written ${KV_READ_BACK.ms / 1000
@@ -2516,7 +2500,7 @@ const controlEdit = step<"cloudflare" | "account">(async ({ run, say }, got) => 
   }
   if (held !== undefined
       && await got.cloudflare.text(got.account, namespace, kept) === undefined) {
-    await putOrStop(got, namespace, kept, held);
+    await got.cloudflare.putText(got.account, namespace, kept, held);
   }
   await controlWritten(run, got, namespace, text);
   say("read the control record back: it is the one written");
@@ -3241,12 +3225,8 @@ const customDomain = step<"cloudflare" | "zone" | "account" | "wrangler" | "stag
     const { record, namespace, key } = got.kept;
     if (record.domain.service === null && record.domain.created === null) {
       const created = await got.cloudflare.dnsRecords(got.zone, EGRESS_HOST);
-      const status = await got.cloudflare.put(got.account, namespace, key,
-                                              { ...record, domain: { ...record.domain, created } });
-      if (status !== 200) {
-        throw new Error(`writing the custom domain's DNS records into ${key} failed (${
-          status}): run routes again, which reads and writes them once more`);
-      }
+      await got.cloudflare.put(got.account, namespace, key,
+                               { ...record, domain: { ...record.domain, created } });
       did(`record in ${key} the DNS records the custom domain made: ${
         created.length === 0 ? "none" : created.map((each) => each.type).join(", ")}`);
     }

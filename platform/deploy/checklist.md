@@ -413,8 +413,9 @@ It never counts as "absent".
     /api/tools/<name>` a name: each doors tool `405`, each old-only handle `404`), a file
     written, read and removed in the owner's workspace, and **the full run**: one short turn
     of the owner's main agent on the model source connected to it, once a day (its record is
-    `/workspace/canary-full-run.json`; a failed day stays red until a full run passes;
-    dispatch with `full` to run it now). The kit's canary after each mode runs it now
+    the key `deploy:canary:full-run` in the control namespace, which only the kit's token
+    writes, and every full run that began is recorded; a failed day stays red until a full
+    run passes; dispatch with `full` to run it now). The kit's canary after each mode runs it now
     (`--full`), so a deploy proves its own full run and never fails on a held day's red. It
     boots one sandbox a day, and one each deploy. That source is a key
     and the owner has no plan, so the run waits for the owner's choice of the key

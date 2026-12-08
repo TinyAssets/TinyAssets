@@ -42,8 +42,13 @@ This PR closes 1 and 3. Case 2 stays as it is on main (below).
   reads the code from the answer, never from the message.
 - **`code` takes a hyphen**: an engine is a CLI source record's id (`claude-code`), and a
   hyphen cannot make `::` or a line break.
+  - Changed by `canary-held-pass.md`: an engine prints through the contract's `SOURCE_ID`,
+    so `code` takes no hyphen again.
 
 ## Case 2 stays as on main
+
+- Closed by `canary-held-pass.md`: the record moved to the control namespace, which the
+  canary owner's agents cannot write, so no read of the run is needed.
 
 A held pass of the right shape within the day counts, as on main: a forged `passed: true`
 still makes the full run pass for that day, though its line now prints only the guarded
@@ -80,6 +85,6 @@ reader-first split. That is past this PR's research (Fact 14), so it is owed bel
 
 ## Owed
 
-- [ ] `untangle/canary-held-pass`: a forged held pass (case 2) cannot make the full run pass:
+- [x] `untangle/canary-held-pass`: a forged held pass (case 2) cannot make the full run pass:
   research how the canary reads the held run as the platform (an operator read beside
   `canary.state`, its `forward` entry and a reader-first split), then build.

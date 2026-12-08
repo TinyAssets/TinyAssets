@@ -552,12 +552,8 @@ export interface RestoreControl {
 /** The restore record put as begun at `now`: its `began`, or a loud stop on any refusal. */
 async function recordRestore(control: RestoreControl, now: Date): Promise<number> {
   const began = Math.floor(now.getTime() / 1000);
-  const status = await control.cloudflare.put(control.account, control.namespace, RESTORE_KEY,
-                                              { kind: RESTORE_KIND, began });
-  if (status !== 200) {
-    throw new Error(`writing the restore record ${RESTORE_KEY} failed (${status}): nothing is ` +
-                    "written into R2");
-  }
+  await control.cloudflare.put(control.account, control.namespace, RESTORE_KEY,
+                               { kind: RESTORE_KIND, began });
   return began;
 }
 
