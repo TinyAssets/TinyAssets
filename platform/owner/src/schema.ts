@@ -3630,9 +3630,52 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
   ]),
   // 48 (`runs.ts`; `untangle-2026-11/vendor-limit-reset.md`): the latest reset its vendor
   // stated for a run, from its engine's report or a refused call's settle at the egress door,
-  // so the hold reads one reset whichever lands first.
+  // so the hold reads one reset whichever lands first. Its table is exported, so its capture
+  // triggers image the column.
   Object.freeze([
     "ALTER TABLE runs ADD COLUMN vendor_reset REAL",
+    "DROP TRIGGER runs_logged_insert",
+    "DROP TRIGGER runs_logged_update",
+    "CREATE TRIGGER runs_logged_insert AFTER INSERT ON runs WHEN (SELECT capturing FROM " +
+      "log_capture) = 1 BEGIN INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image " +
+      "AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT " +
+      "json_object('t', 'row', 'table', 'runs', 'row', json_object('seq', NEW.seq, 'id', " +
+      "NEW.id, 'agent', NEW.agent, 'conversation', NEW.conversation, 'source', NEW.source, " +
+      "'credential', NEW.credential, 'place', NEW.place, 'model', NEW.model, 'state', " +
+      "NEW.state, 'initiator', NEW.initiator, 'client', NEW.client, 'stamp', NEW.stamp, " +
+      "'request', NEW.request, 'unattended', NEW.unattended, 'mail', NEW.mail, " +
+      "'cancel_requested', NEW.cancel_requested, 'requests', NEW.requests, 'tokens', " +
+      "NEW.tokens, 'cost', NEW.cost, 'last_seq', NEW.last_seq, 'result', NEW.result, " +
+      "'result_cut', NEW.result_cut, 'error', NEW.error, 'code', NEW.code, 'exit_code', " +
+      "NEW.exit_code, 'created_at', NEW.created_at, 'started_at', NEW.started_at, " +
+      "'settled_at', NEW.settled_at, 'epoch', NEW.epoch, 'beat_at', NEW.beat_at, 'sandbox_ms', " +
+      "NEW.sandbox_ms, 'held', NEW.held, 'vendor_reset', NEW.vendor_reset)) AS image) WHERE " +
+      "(SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168; " +
+      "UPDATE log_capture SET capturing = 0, overflow = 1 WHERE capturing = 1 AND (bytes >= " +
+      "71303168 OR (SELECT line FROM change_log WHERE seq = log_capture.last) = " +
+      "'{\"t\":\"wide\"}'); END",
+    "CREATE TRIGGER runs_logged_update AFTER UPDATE ON runs WHEN (SELECT capturing FROM " +
+      "log_capture) = 1 BEGIN INSERT INTO change_log (line) SELECT CASE WHEN length(CAST(image " +
+      "AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM (SELECT " +
+      "json_object('t', 'gone', 'table', 'runs', 'key', json_array(OLD.seq)) AS image) WHERE " +
+      "(SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168 " +
+      "AND NOT (OLD.seq IS NEW.seq); INSERT INTO change_log (line) SELECT CASE WHEN " +
+      "length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM " +
+      "(SELECT json_object('t', 'row', 'table', 'runs', 'row', json_object('seq', NEW.seq, " +
+      "'id', NEW.id, 'agent', NEW.agent, 'conversation', NEW.conversation, 'source', " +
+      "NEW.source, 'credential', NEW.credential, 'place', NEW.place, 'model', NEW.model, " +
+      "'state', NEW.state, 'initiator', NEW.initiator, 'client', NEW.client, 'stamp', " +
+      "NEW.stamp, 'request', NEW.request, 'unattended', NEW.unattended, 'mail', NEW.mail, " +
+      "'cancel_requested', NEW.cancel_requested, 'requests', NEW.requests, 'tokens', " +
+      "NEW.tokens, 'cost', NEW.cost, 'last_seq', NEW.last_seq, 'result', NEW.result, " +
+      "'result_cut', NEW.result_cut, 'error', NEW.error, 'code', NEW.code, 'exit_code', " +
+      "NEW.exit_code, 'created_at', NEW.created_at, 'started_at', NEW.started_at, " +
+      "'settled_at', NEW.settled_at, 'epoch', NEW.epoch, 'beat_at', NEW.beat_at, 'sandbox_ms', " +
+      "NEW.sandbox_ms, 'held', NEW.held, 'vendor_reset', NEW.vendor_reset)) AS image) WHERE " +
+      "(SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168; " +
+      "UPDATE log_capture SET capturing = 0, overflow = 1 WHERE capturing = 1 AND (bytes >= " +
+      "71303168 OR (SELECT line FROM change_log WHERE seq = log_capture.last) = " +
+      "'{\"t\":\"wide\"}'); END",
   ]),
 ]);
 
