@@ -58,7 +58,8 @@ Rejected:
   the engine's bound: one bound now holds both sides.
 - **Settle:** migration 48 adds `runs.vendor_reset`, the latest reset stated for the run
   (exported with the run; `FORWARD`'s `RUNS_RESET`, declared before the cutover, when no owner
-  keeps a generation). The settle door hands a stated reset to `Runs.vendorReset`.
+  keeps a generation; its capture triggers rebuilt to image it). The settle door hands a
+  stated reset to `Runs.vendorReset`.
 - **Hold:** `events` holds a run that brings the limit to `latest(vendor_reset, the batch's)`,
   as before from the batch; `vendorReset` keeps a later reset and, where the run already
   settled the limit into its code, holds again and sets the notice's reset, as a later batch
