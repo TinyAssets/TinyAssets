@@ -12,6 +12,8 @@ at #5955's head:
 3. A record that is no JSON threw a `SyntaxError`, which is no `Failure`: `outcome()` rethrew
    it, and the canary printed `it stopped: <message>`, which quotes part of the file.
 
+This PR closes 1 and 3. Case 2 stays as it is on main (below).
+
 ## The rule
 
 - **The record holds the line's fields, never a line.** `FullRun` keeps the run's id, engine,
@@ -29,24 +31,29 @@ at #5955's head:
   one. A record of the shape before this change is one: it is red as code 13 until the next
   deploy's `--full`, or the canary dispatched with `full`, writes a new one. No reader of the
   old shape is kept, which would be a shim for one record.
-- **A held pass stands only as far as the platform's own record of the run.** The canary
-  reads the held run's receipt (`run_status`, with this run's key) and keeps the pass only
-  when it holds the run succeeded with an answer, created within the day (`heldPass`).
-  Otherwise the full run runs now. This trusts a held pass exactly as far as a fresh one, whose
-  pass is the same receipt's: the record can no longer say more than the receipt does. A run
-  the owner's agent started itself, that succeeded today, would stand for the day. That is
-  still a run of the owner's that answered on the platform within the day, so the path the
-  full run proves worked. A held failure needs no check: forging one only makes the canary red
-  for at most a day. A record whose `at` is in the future is not held (`0 <= now - at`): the
-  full run runs and writes over it, so no record holds the canary past a day.
-- **Every time printed is a finite number or `?`**: `since` and the receipt's offsets take
-  `Number.isFinite` values alone, as `count` takes safe integers, so JSON's `1e999`
-  (`Infinity`) prints `?`, never an exponent.
+- **A record is held only within the day after its `at`, never before it** (`0 <= now - at`):
+  a record from the future is not held, and the full run runs and writes over it. So no record
+  of the right shape holds the canary past a day.
+- **Every time printed is a whole number of seconds or `?`**: `since` and the receipt's
+  offsets print a difference only when it rounds to a safe integer (`seconds`), as `count`
+  takes safe integers, so JSON's `1e999` (`Infinity`) and `1e300` print `?`, never an exponent.
 - **The move's refusal prints its code**, `refused (<code>)`, and a move that got no answer
   prints `unanswered`. `probe-keys.ts` throws `Refused`, with its code, for a refusal: the line
   reads the code from the answer, never from the message.
 - **`code` takes a hyphen**: an engine is a CLI source record's id (`claude-code`), and a
   hyphen cannot make `::` or a line break.
+
+## Case 2 stays as on main
+
+A held pass of the right shape within the day counts, as on main: a forged `passed: true`
+still makes the full run pass for that day, though its line now prints only the guarded
+fields. Checking a held pass against the platform's own record of the run needs a read this
+PR cannot make. A run's receipt (`run_status`) answers only the API key that started the run
+(`owner/src/runs.ts` `receipt`), and the canary mints a new key each run, so its read would
+never find the held run and the full run would run on every canary. The other read, through
+the operator channel beside `canary.state`, takes args that op does not (its args are exact,
+`OPERATOR_OPS`), and the doors and owner Workers before it refuse them: a `forward` entry and a
+reader-first split. That is past this PR's research (Fact 14), so it is owed below.
 
 ## Reversed
 
@@ -60,13 +67,19 @@ at #5955's head:
 - "prints a held record's fields as codes, counts and times alone, never its text": the
   forged record of case 1 fails with the fixed line, and a record of the new shape whose every
   field holds that text prints `?` for each. On main the `::error::` line is printed.
-- "trusts a held pass only as its run's receipt holds it": a held pass whose receipt is failed,
-  or created two days ago, runs the full run; one the receipt holds answered today stands. On
-  main the forged pass passes.
 - "fails a held record that is no JSON with a fixed line, naming nothing of it", and `--full`
   writes over it. On main the canary stops on the `SyntaxError`.
 - "fails and records a full run whose move onto the key the doors refuse, by its code": the
   line says `refused (refused)`. On main it holds the doors' message.
-- From review: "prints a held time that is no finite number as `?`" and "holds no record from
-  the future" fail on this PR's first head; "prints a passing run's engine by its hyphenated
-  id" pins `code`'s hyphen and a forged run id's `?`, fresh and held.
+- "prints a held time that is no whole number of seconds as `?`, never an exponent" and
+  "holds no record from the future": from review, each failing on this PR's first head.
+- "prints a passing run's engine by its hyphenated id" pins `code`'s hyphen and a forged run
+  id's `?`, fresh and held; "carries a held pass of the right shape" prints a held pass from
+  its fields alone. The fake's `run_status` answers only the key that started the run, as the
+  owner does.
+
+## Owed
+
+- [ ] `untangle/canary-held-pass`: a forged held pass (case 2) cannot make the full run pass:
+  research how the canary reads the held run as the platform (an operator read beside
+  `canary.state`, its `forward` entry and a reader-first split), then build.

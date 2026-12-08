@@ -33,7 +33,7 @@ key and no stage call.
   and counts as well. A record written by the canary before this change is replaced by the
   deploy's own `--full` run.
   - Reversed by `canary-held-record.md`: the record holds the line's fields, never a line,
-    printed as codes, counts and times alone, and a held pass stands only as its receipt does.
+    printed as codes, counts and times alone.
 - **The move's answer**: its state and place are the doors' codes; its refusal is the doors'
   own message (`probe-keys.ts` `asked`), never the run's, the engine's or the vendor's.
   - Changed by `canary-held-record.md`: its refusal prints its code alone, as the record

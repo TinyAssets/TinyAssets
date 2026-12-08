@@ -55,8 +55,7 @@
  *   text), the move's answer, and when it was created, started and settled; and its owner's
  *   state (`canary.state`), as codes and counts, which name why it was never placed or failed.
  *   The record is the owner's file, which its sandbox agent can write: it holds the line's
- *   fields, printed as codes, counts and times alone, and a held pass stands only while its
- *   run's receipt holds it answered within the day (`canary-held-record.md`).
+ *   fields, printed as codes, counts and times alone (`canary-held-record.md`).
  *
  * `--side` holds the side asked for (exit 8 if the other serves). `--clock` (the workflow's own
  * schedule, the watchdog) checks that the clock dispatched a run in the last 30 minutes.
@@ -684,19 +683,20 @@ function count(value: unknown): string {
   return Number.isSafeInteger(value) ? String(value) : "?";
 }
 
+/** Whole seconds from `from` to `to`; null unless both are numbers a safe integer apart. */
+function seconds(from: unknown, to: unknown): number | null {
+  const whole = typeof from === "number" && typeof to === "number" ? Math.round(to - from)
+    : NaN;
+  return Number.isSafeInteger(whole) ? whole : null;
+}
+
 /**
  * A time of the owner's state, in whole seconds from the owner's clock (`at`), or `none`; `?`
- * unless both are finite numbers.
+ * unless they are a safe integer apart, so no exponent form prints.
  */
 function since(value: unknown, at: unknown): string {
-  if (value === null) {
-    return "none";
-  }
-  if (!Number.isFinite(value) || !Number.isFinite(at)) {
-    return "?";
-  }
-  const [from, to] = [Number(at), Number(value)];
-  return `${to >= from ? "+" : ""}${Math.round(to - from)}s`;
+  const apart = seconds(at, value);
+  return value === null ? "none" : apart === null ? "?" : `${apart >= 0 ? "+" : ""}${apart}s`;
 }
 
 /** A time in seconds since the epoch, as its instant, or `?`. */
@@ -740,12 +740,6 @@ function stateLine(state: Json): string {
       `${name}=${shown((one as Json | null)?.[name], state["at"])}`).join(" ")}`)].join("; ");
 }
 
-/** A run that answered: it succeeded, with a result. */
-function answeredRun(run: Json): boolean {
-  return run["state"] === "succeeded" && typeof run["result"] === "string"
-    && run["result"].trim() !== "";
-}
-
 /** A run's fields as its record keeps them: its error as its size alone, never its result. */
 function fieldsOf(run: Json): Json {
   const error = run["error"];
@@ -773,9 +767,9 @@ function lineOf({ passed, run, move, receipt, owner }: FullRun): string {
   const created = receipt?.["created"];
   const after = (name: "started" | "settled") => {
     const at = receipt?.[name];
+    const apart = seconds(created, at);
     return at === null || at === undefined ? `not ${name}`
-      : Number.isFinite(at) && Number.isFinite(created)
-        ? `${name} +${Math.round(Number(at) - Number(created))} s` : `${name} ?`;
+      : `${name} ${apart === null ? "?" : `+${apart} s`}`;
   };
   const answered = receipt?.["answered"];
   const unread = receipt !== null && "failed" in receipt
@@ -848,22 +842,6 @@ function heldOf(text: unknown): FullRun {
   return { ...record as unknown as FullRun, at: new Date(at).toISOString() };
 }
 
-/**
- * Whether a held pass stands: its run's receipt, read with this run's key, holds it answered
- * and created within the day. The record is the owner's file, so the canary trusts a pass only
- * as far as the platform's own record of the run (`canary-held-record.md`).
- */
-async function heldPass(world: Keyed, held: FullRun): Promise<boolean> {
-  const runId = held.run["run_id"];
-  if (typeof runId !== "string") {
-    return false;
-  }
-  const { status, body } = await tool(world, "run_status", { run_id: runId });
-  const created = body?.["created_at"];
-  return status === 200 && answeredRun(body!) && typeof created === "number"
-    && world.now().getTime() - created * 1000 < FULL_RUN_EVERY_MS;
-}
-
 async function fullRun(world: Keyed, forced: boolean): Promise<string> {
   const now = world.now();
   const { status, body } = await tool(world, "file_read", { path: FULL_RUN });
@@ -871,16 +849,15 @@ async function fullRun(world: Keyed, forced: boolean): Promise<string> {
     throw new Failure(13, `file_read of ${FULL_RUN} answered ${status}`);
   }
   const held = status === 200 && !forced ? heldOf(body?.["text"]) : null;
-  // A record from the future is not held: no record holds the canary past a day.
+  // A record from the future is not held: no record of the right shape holds the canary past
+  // a day.
   const age = held === null ? NaN : now.getTime() - Date.parse(held.at);
   if (held !== null && 0 <= age && age < FULL_RUN_EVERY_MS) {
     if (!held.passed) {
       throw new Failure(13, `the full run of ${held.at} failed, and runs again a day after it ` +
                             `(or with --full): ${lineOf(held)}`);
     }
-    if (await heldPass(world, held)) {
-      return `the full run of ${held.at} passed: ${lineOf(held)}`;
-    }
+    return `the full run of ${held.at} passed: ${lineOf(held)}`;
   }
   const turn = { message: FULL_RUN_MESSAGE, client_send_id: `canary-${now.getTime()}`,
                  wait_ms: RUN_WAIT_MS };
@@ -906,7 +883,8 @@ async function fullRun(world: Keyed, forced: boolean): Promise<string> {
       break;
     }
   }
-  const passed = answeredRun(run);
+  const passed = run["state"] === "succeeded" && typeof run["result"] === "string"
+    && run["result"].trim() !== "";
   const record: FullRun = { at: now.toISOString(), passed, move,
     ...passed ? { run: fieldsOf(run), receipt: null, owner: null }
       : await failedFields(world, run) };

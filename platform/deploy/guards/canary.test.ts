@@ -114,6 +114,8 @@ interface Platform {
   minted: Map<string, string>;
   /** Each `converse`'s `wait_ms`, which the doors hold its answer for. */
   waits: number[];
+  /** The key the full run was started with: the one key its receipt answers (`run_status`). */
+  starter: string | null;
 }
 
 /**
@@ -154,6 +156,7 @@ function platform(change: Partial<Platform> = {}): Platform {
            converses: [], refusingMove: false, state: null, receipt: RECEIPT,
            lastDispatch: "2026-11-14T08:50:00Z", nights: [LAST_NIGHT], nightsStatus: 200,
            control: ADMITTING, answering: true, refusing: false, asked: [], minted: new Map(), waits: [],
+           starter: null,
            ...change };
 }
 
@@ -338,6 +341,7 @@ function world(p: Platform, env: Record<string, string> = KEYED,
         // long, and a request bounded within it is aborted as a live one is.
         const held = typeof body?.["wait_ms"] === "number" ? body["wait_ms"] : 0;
         p.waits.push(held);
+        p.starter ??= presented.keyId;
         const bound = init?.signal ? BOUNDS.get(init.signal) : undefined;
         if (bound !== undefined && bound <= held) {
           throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
@@ -352,6 +356,10 @@ function world(p: Platform, env: Record<string, string> = KEYED,
       }
       if (name === "run_status") {
         expect(body).toEqual({ run_id: p.runId });
+        // A run's receipt answers the key that started it alone (`owner/src/runs.ts` `receipt`).
+        if (presented.keyId !== p.starter) {
+          return json({ error: "no_run" }, 404);
+        }
         if (p.receipt instanceof Error) {
           throw p.receipt;
         }
@@ -504,31 +512,25 @@ describe("the platform canary", () => {
     expect(ran(forced)).toEqual([0, "the full run passed: run r1 answered on pi"]);
   });
 
-  it("trusts a held pass only as its run's receipt holds it: answered, and created within " +
-     "the day", async () => {
-    const held = { at: NOW.toISOString(), passed: true, run: { run_id: "r1", engine: "pi" },
-                   move: null, receipt: null, owner: null };
-    const p = platform({ record: { ...held }, runState: "failed", receipt: RECEIPT });
+  it("carries a held pass of the right shape for the day, its line from its fields alone",
+     async () => {
+    const at = new Date(NOW.getTime() - 3600_000).toISOString();
+    const p = platform({ record: { at, passed: true,
+                                   run: { run_id: "r0", engine: "pi", result: "Pi says ok" },
+                                   move: {}, receipt: null, owner: null } });
     const w = world(p);
-    expect(exitOf(await canary(w, AUTO))).toBe(13);
-    expect(w.sent).toContain(`POST ${ORIGIN}/api/tools/converse`);
-    const old = platform({ record: { ...held },
-                           receipt: { ...RECEIPT, created_at: CREATED - 2 * 86_400 } });
-    const fresh = world(old);
-    expect(exitOf(await canary(fresh, AUTO))).toBe(0);
-    expect(fresh.sent).toContain(`POST ${ORIGIN}/api/tools/converse`);
-    const standing = world(platform({ record: { ...held } }));
-    expect(ran(await canary(standing, AUTO))).toEqual([0, `the full run of ${
-      NOW.toISOString()} passed: run r1 answered on pi`]);
-    expect(standing.sent).not.toContain(`POST ${ORIGIN}/api/tools/converse`);
+    expect(ran(await canary(w, AUTO))).toEqual([0, `the full run of ${at} passed: run r0 ` +
+      "answered on pi, moved onto the canary owner's key"]);
+    expect(w.sent).not.toContain(`POST ${ORIGIN}/api/tools/converse`);
   });
 
-  it("prints a held time that is no finite number as `?`, never an exponent", async () => {
-    // JSON reads 1e999 as Infinity.
+  it("prints a held time that is no whole number of seconds as `?`, never an exponent",
+     async () => {
+    // JSON reads 1e999 as Infinity; 1e300 is finite, but no safe integer.
     const record = `{"at":"${NOW.toISOString()}","passed":false,"run":{"run_id":"r1",` +
       `"state":"failed","code":null,"error":null},"move":null,"receipt":{"created":${CREATED},` +
-      `"started":1e999,"settled":-1e999},"owner":{"at":0,"notices":[],"connections":[` +
-      `{"due":1e999,"failed_since":-1e999}]}}`;
+      `"started":1e999,"settled":1e300},"owner":{"at":0,"notices":[],"connections":[` +
+      `{"due":1e300,"failed_since":-1e999}]}}`;
     expect(ran(await canary(world(platform({ record })), AUTO))).toEqual([13, "the full run of " +
       `${NOW.toISOString()} failed, and runs again a day after it (or with --full): run r1 ` +
       `ended failed, its error none; ${CREATED_LINE}, started ?, settled ?; its owner's ` +
