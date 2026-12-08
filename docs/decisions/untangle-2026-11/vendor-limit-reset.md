@@ -269,10 +269,10 @@ Rejected:
   account's own limit. Done in its branch, but for its live wait, open below.
 - [ ] live: the next `vendor_limit` full run on stage prints `reset=+Ns` or `reset=none`, which
   says whether its refusal was the account's own limit.
-- [ ] `untangle/canary-vendor-wait` (the research's step 4, after part 2): a full run that
+- [x] `untangle/canary-vendor-wait` (the research's step 4, after part 2): a full run that
   ended `vendor_limit` with a stated reset waits, exit 0, saying the answer path is unproven,
   its held record due at the reset; with none it fails, exit 13. It reverses
-  `canary-codes-only.md`'s "`vendor_limit` stays a failure" in place for that case.
+  `canary-codes-only.md`'s "`vendor_limit` stays a failure" in place for that case. Done (#5969).
 - [x] live: once the stage serves this doors, `probeState`'s `run_id` is required and its
   request no longer omitted (`contract/doors.json`).
   - Closed, not done (`untangle/probe-run-required`, after stage deploy 48051708497 served

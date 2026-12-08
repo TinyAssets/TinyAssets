@@ -116,11 +116,16 @@ stage, vendor or workflow call.
   - Closed as worded, unmet: deploy 48030586842 shipped this fix, but the connection was
     healthy (`failure=null`) and its scope unmoved, so no read was due and `tried_now=false`
     was correct. The two lines below replace it.
+  - Deploy 48024760976 (main e56405705) did not ship this fix: #5960 (4c2354402) is not in
+    e56405705's history (`git merge-base --is-ancestor 4c2354402 e56405705` is false).
 - [x] live: the deploy that ships this fix does not re-read a healthy connection whose scope
   is unmoved (the canary's line reads `tried_now=false` with `failure=null`).
   - Met by stage deploy 48030586842 (2026-12-08, main 014f40305): `failure=null
-    tried_now=false`.
+    tried_now=false`, and its scope unmoved, `scope_matches=true`, on the same line.
 - [ ] live: a deploy that starts after a failed read, or after the record's scope moved, reads
   the canary owner's connection at its first start (`tried_now=true`), and its full run then
   answers, or its failed line names the read's ending under this code (`failure=models_<code>`
   or `listing_<code>`).
+  - Meanwhile `owner/test/connections.test.ts` "is due at once at a start under a new version
+    where its last read kept nothing or its record moved, and not at a start under the version
+    its last read ran" holds the rule.
