@@ -273,8 +273,17 @@ Rejected:
   ended `vendor_limit` with a stated reset waits, exit 0, saying the answer path is unproven,
   its held record due at the reset; with none it fails, exit 13. It reverses
   `canary-codes-only.md`'s "`vendor_limit` stays a failure" in place for that case.
-- [ ] live: once the stage serves this doors, `probeState`'s `run_id` is required and its
+- [x] live: once the stage serves this doors, `probeState`'s `run_id` is required and its
   request no longer omitted (`contract/doors.json`).
+  - Closed, not done (`untangle/probe-run-required`, after stage deploy 48051708497 served
+    these doors). The door table has no `always` step (`deploy/handed.ts`): the guard reads the
+    base's `run_id` as optional, so it refuses a required one for as long as any release lists
+    it optional. A probe that names no run answers `run: null`, which is true. A new table step
+    for one internal door would cost more than it buys, so the field stays optional. The guard
+    holds one other route with no new code: a door of a new name that requires `run_id`, with
+    `probeState` marked `dropped` until the stage serves no doors version that calls it, then
+    removed. It was not taken either: it renames one internal door across contract, owner and
+    doors for no change in what the canary reads.
 - [ ] live: the next `vendor_limit` full run on stage, once its gateway reads the refusal's
   body (part 3), prints `reset=+Ns` or `reset=none`: N about the seconds to the next 00:00Z
   means the daily limit, 60 or less the per-minute one, and `none` an upstream refusal.
