@@ -76,10 +76,14 @@ is read once per process and kept, as it cannot change while the process lives.
 - `pid-lock.test.ts` runs every case on both systems: Linux in the root suite, macOS in
   `platform-lock-macos.yml` `process-lock`, a workflow of its own so a lock change runs no
   other macOS job; a change to the lock, its test, the runner project's file picking
-  (`sandbox/vitest.config.ts`, `ci/project.ts`, `ci/classes.ts`) or the lockfile runs it.
+  (`sandbox/vitest.config.ts`, `ci/project.ts`, `ci/classes.ts`, the setup file
+  `ci/class-check.ts`), the package files, the lockfile or the workflow runs it. The rest of
+  what those configs import is left out, the residual its header names.
   Its pid-1 start case is now a live child holder, so it reads no `/proc` itself; the
   boot-id-hidden case, which needs a Linux mount namespace, is `pid-lock-boot.test.ts`.
 - Each system's parsing is unit-tested on text in its documented form; the macOS job reads
   the real `sysctl` and `ps`. Two readers in other zones and locales must read a live pid's
-  start as this process does, which holds `COMMAND_ENV` on macOS (Linux's `/proc` reads no
-  environment, so there the case cannot fail).
+  start as this process does, which should hold `COMMAND_ENV` on macOS: read from the code
+  (a `de_DE` reader's `ps` start fails `LSTART`, a New York reader's is 5 hours off), as no
+  Mac run of M10 (`env: process.env`) has shown it. Linux's `/proc` reads no environment, so
+  there the case cannot fail.
