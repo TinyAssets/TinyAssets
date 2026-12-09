@@ -85,8 +85,9 @@ the deploy guard then allowed the step that stops taking it.
   `SENDS`): a table from each method a shape is sent through to the argument that carries it
   and its shapes; every call of that method in the sender's Worker or the contract, read as
   TypeScript, has `hand("<shape>", ...)` as that argument. Every other shape still handed
-  (`BUILT`: the 11 answers and the 15 bindings) is built at one site and handed there; its
-  sender's tests drive that site. Each shape still handed is in exactly one of the two.
+  (`BUILT`: the 11 answers, and the 15 bindings, read as the shapes `contract/src/binding.ts`
+  hands) is built at one site and handed there; its sender's tests drive that site. Each
+  shape still handed is in exactly one of the two.
 - **`hands` is the one statement of what a sender hands**, as `takes` is of what a parser
   takes: `deploy/handed.ts` reads it, so the hold and the senders read one rule.
 - **The binding's parsers build through `hand`**: what the binder hands is what they build,
@@ -153,7 +154,10 @@ Rejected:
    way (renamed, passed on) escapes it; a new method sending a listed shape escapes it until
    it is listed, and the guard's "exactly one of the two" fails for a new shape in neither.
    For it to read the send, the settle's `hand` moved from its caller into `settleOnce`'s two
-   calls, and `ring_request`'s from `doorbellRequest` to `ringDoorbell`'s call.
+   calls, and `ring_request`'s from `doorbellRequest` to `ringDoorbell`'s call. The bindings
+   in `BUILT` are read from `binding.ts`, not listed: a list named the import kind's shapes,
+   which the cutover takes out (`platform/cutover.json`), and the ci cutover guard refused the
+   quoted name; read, they leave with the parsers.
 
 ## Problems found (untangle step 2)
 

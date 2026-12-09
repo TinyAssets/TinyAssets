@@ -59,15 +59,14 @@ const SENDS: Readonly<Record<string, readonly [number, readonly ShapeName[]]>> =
 
 /**
  * Each other shape still handed, built at one site and handed there by name: what a Worker
- * answers its caller with, and the bindings the doors' binder hands the owner
- * (`contract/src/binding.ts`). Its sender's tests drive that site.
+ * answers its caller with, and each binding the doors' binder hands the owner, as its parser
+ * builds it (each shape `contract/src/binding.ts` hands). Its sender's tests drive that site.
  */
-const BUILT: readonly ShapeName[] = [
+const BUILT: readonly string[] = [
   "spend_succeeded", "spend_ended", "listed_model", "resealed", "started", "not_started",
   "network_answer", "meter_read", "meter_event", "metering", "subscription_limit",
-  "account", "origin", "source", "vendor", "sandbox", "egress_token", "sync_token",
-  "device_token", "run", "device", "inbound", "inbound_route", "reserved", "import",
-  "import_bundle",
+  ...new Set([...SOURCES.get("contract/src/binding.ts")!.matchAll(/\bhand\("(\w+)"/g)]
+    .map(([, name]) => name!)),
 ];
 
 /** Each call of `method` in `files`, by its file and line, and the argument it sends. */
@@ -121,7 +120,7 @@ describe("the shapes one Worker hands another (handed.json)", () => {
     const sent = Object.values(SENDS).flatMap(([, shapes]) => shapes);
     const held = SHAPES.filter(([, shape]) => shape.handed !== false).map(([name]) => name);
     expect([...new Set(sent), ...BUILT].sort()).toEqual(held.sort());
-    expect(BUILT.filter((name) => sent.includes(name))).toEqual([]);
+    expect(BUILT.filter((name) => sent.includes(name as ShapeName))).toEqual([]);
   });
 
   it.each(Object.entries(SENDS))("every call of %s hands its shape by name", (method, sends) => {
