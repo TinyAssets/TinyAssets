@@ -21,6 +21,14 @@ from pathlib import Path
 
 RULESET = Path(__file__).resolve().parent.parent / "docs" / "ops" / "merge-queue-ruleset.json"
 RULES = json.loads(RULESET.read_text(encoding="utf-8"))["rules"]
+#: The required checks' names. A workflow run's job among them is its gate: Actions posts a
+#: job's check under the job's name, and no job takes another App's check's name. The gate
+#: needs every job that runs beside it on the merge group and a pull request, so it fails
+#: through them, or alone naming no test (`platform/ci/guards/required-checks.test.ts`
+#: holds both).
+REQUIRED_CHECKS = frozenset(check["context"] for rule in RULES
+                            if rule["type"] == "required_status_checks"
+                            for check in rule["parameters"]["required_status_checks"])
 
 
 def gate_drift(declared: list[dict], live: list[dict]) -> list[str]:
