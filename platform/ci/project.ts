@@ -18,6 +18,7 @@ import { keyed } from "../contract/src/checks.ts";
 
 import { CLASS_CHECK, LARGE, medium, type ProjectName, PROJECTS } from "./classes.ts";
 import { installed } from "./deps.ts";
+import { RECORDS } from "./record.ts";
 import { once, pool } from "./workers.ts";
 
 type Inline = TestProjectInlineConfiguration;
@@ -140,12 +141,6 @@ export function configProblems(workspace: string, config: ViteUserConfig): strin
   }
   return found;
 }
-
-/**
- * A workspace's recorders' folder (`record.ts`): its `*.record.ts`, which no
- * project's `include` names, and the config that runs them, `record.config.ts`.
- */
-export const RECORDS = "test/record";
 
 /**
  * The config that runs a workspace's recorders: its own config's workerd project, its pool,
