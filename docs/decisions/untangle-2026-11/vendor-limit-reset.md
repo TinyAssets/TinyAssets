@@ -516,6 +516,9 @@ Rejected:
   migration's or a schema's number. At the reviewed head `SESSIONS_PLACED` rewritten
   "migration 50 adds ..." passed; it fails now, and `UNREPLAYABLE` and `LEASE_SYNC_MARKED` name
   what they refer to by what it did.
+- From #5984's fourth review (of 6e95aa792): the same guard's pattern missed the plural, so
+  `UNREPLAYABLE` rewritten "comes at or before migrations 7 and 9, which ..." passed; it now
+  reads `migrations N` and `schemas N` too, and that rewrite fails.
 
 ## Owed
 

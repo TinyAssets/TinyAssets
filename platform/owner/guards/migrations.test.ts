@@ -157,7 +157,7 @@ describe("every migration says how a generation from before it is brought forwar
     // Every reason, not only the floor's a refusal reads today: a later migration's floor
     // makes an older reason the one told.
     expect(FORWARD.flatMap((reason, at) => reason !== null
-      && /\b(?:migration|schema)[ -]\d+/i.test(reason) ? [`${at + 1}: ${reason}`] : []))
+      && /\b(?:migration|schema)s?[ -]\d+/i.test(reason) ? [`${at + 1}: ${reason}`] : []))
       .toEqual([]);
     const named = (schema: number) => new Set([...unforwardable(schema)!
       .matchAll(/\bmigration (\d+)/g)].map((each) => Number(each[1])));
