@@ -8,11 +8,11 @@
  * link when the capacity is set; an engine not installed refused loudly; and the layout under
  * the data folder's real path.
  */
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync,
-         rmSync, symlinkSync, watch, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync,
+         renameSync, rmSync, symlinkSync, watch, writeFileSync } from "node:fs";
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -25,6 +25,7 @@ import { bundledSources } from "../../sources/src/catalog.ts";
 import { runEnv } from "../../sources/src/run-env.ts";
 import { served } from "../../sources/src/served.ts";
 import type { StartDoc } from "../../sandbox/runner/protocol.ts";
+import { feedOf, type Files } from "../../sandbox/runner/test/sync-door.ts";
 
 import { sha256Hex } from "../../contract/src/digest.ts";
 import { RUN_FALLBACKS } from "../../contract/src/limits.ts";
@@ -65,8 +66,11 @@ let layout: DeviceLayout;
 let ruled: string[] = [];
 /** What the fake sync door does once as it is first asked for changes (the sync-in). */
 let onSync: (() => void) | null = null;
-/** The owner's files the fake sync door holds. */
-const FILES = new Map<string, { version: number; text: string | null }>();
+/** The owner's files the fake sync door holds, and the paths its commit refuses, storage full. */
+const FILES: Files = new Map();
+const REFUSED = new Set<string>();
+/** The owner's sync doors over them, as the owner's object answers (`feedOf`). */
+const sync = feedOf(FILES, [], REFUSED);
 
 /** The doors' answer to one call. */
 function answer(path: string, body: string): { status: number; body: unknown } {
@@ -79,31 +83,15 @@ function answer(path: string, body: string): { status: number; body: unknown } {
   if (path.endsWith("/mcp")) {
     return { status: 200, body: { mcp: true } };
   }
-  const asked = JSON.parse(body) as Record<string, unknown>;
   if (path === "/sync/changes") {
     const during = onSync;
     onSync = null;
     during?.();
-    const after = asked["after"] as number;
-    const changes = [...FILES].filter(([, file]) => file.version > after)
-      .map(([at, file]) => ({ path: at, kind: file.text === null ? "dir" : "file",
-                              version: file.version }));
-    return { status: 200, body: { changes, reset: false,
-                                  cursor: Math.max(after, ...changes.map((c) => c.version)) } };
   }
-  if (path === "/sync/read") {
-    const file = FILES.get(asked["path"] as string);
-    return file === undefined ? { status: 404, body: {} } : file.text === null
-      ? { status: 200, body: { entry: { version: file.version, mode: 0, kind: "dir" } } }
-      : { status: 200, body: { entry: { version: file.version, mode: 0, kind: "file" },
-                               inline: Buffer.from(file.text).toString("base64") } };
-  }
-  if (path === "/sync/commit") {
-    const ops = asked["ops"] as { path: string }[];
-    return { status: 200, body: { outcomes: ops.map((op) => ({
-      path: op.path, outcome: "committed", entry: { version: 100 } })) } };
-  }
-  return { status: 404, body: {} };
+  return path.startsWith("/sync/")
+    ? sync(path.slice("/sync/".length), JSON.parse(body) as Record<string, unknown>) as
+      { status: number; body: unknown }
+    : { status: 404, body: {} };
 }
 
 /** The app's network, in a test: the doors' and the egress host's origins are the fake's. */
@@ -115,10 +103,10 @@ beforeEach(async () => {
   ruled = [];
   onSync = null;
   FILES.clear();
-  for (const [at, text] of [["/workspace/agents", null], ["/workspace/agents/main", null],
-                            ["/workspace/agents/main/agent.json", "{}"]] as const) {
-    FILES.set(at, { version: FILES.size + 1, text });
-  }
+  REFUSED.clear();
+  FILES.set("/workspace/agents", { version: 1, text: null, kind: "dir" });
+  FILES.set("/workspace/agents/main", { version: 2, text: null, kind: "dir" });
+  FILES.set("/workspace/agents/main/agent.json", { version: 3, text: "{}" });
   doors = createServer((request, response) => {
     const parts: Buffer[] = [];
     request.on("data", (chunk: Buffer) => { parts.push(chunk); });
@@ -150,14 +138,15 @@ function piStart(over: Partial<StartDoc> = {}): StartDoc {
 
 /** `engine`'s start on a key of `provider`'s, as the object launches it at a device. */
 function keyStart(engine: string, provider: string, over: Partial<StartDoc> = {}): StartDoc {
+  const run = over.run ?? RUN;
   const connection = `c${"3".repeat(24)}`;
   const made = runEnv(bundledSources(), engine, "api_key");
   const keyed = sandboxEnv(
     [{ connection, provider,
        egress: { apis: [{ api: "x", base_url: "https://api.example/v1", meter: null }],
                  endpoints: [] } }],
-    () => "4".repeat(32), { ...made, run: RUN, secret: SECRET, connection, api: "x" });
-  return { run: RUN, agent: "main", conversation: `cv_${"c".repeat(32)}`, engine,
+    () => "4".repeat(32), { ...made, run, secret: SECRET, connection, api: "x" });
+  return { run, agent: "main", conversation: `cv_${"c".repeat(32)}`, engine,
            credential: "api_key", model: "model-1", fallbacks: [], session_id: null,
            session_moved: false, prompt: "hello",
            unattended: true, authority: "owner", lease: { lease_id: "b".repeat(32), epoch: 7 },
@@ -224,9 +213,9 @@ async function runner(install: InstallState = "proven"):
   return { device, reattached: () => reattached };
 }
 
-/** The frames the run's event door took, and its end. */
-function posted(): { frames: { event: Record<string, unknown> }[]; end: unknown } {
-  const posts = took.filter((call) => call.path === `/r/${RUN}/events`)
+/** The frames `run`'s event door took, and its end. */
+function posted(run = RUN): { frames: { event: Record<string, unknown> }[]; end: unknown } {
+  const posts = took.filter((call) => call.path === `/r/${run}/events`)
     .map((call) => JSON.parse(call.body) as { frames: { event: Record<string, unknown> }[];
                                               end?: unknown });
   return { frames: posts.flatMap((post) => post.frames), end: posts.at(-1)?.end };
@@ -464,9 +453,10 @@ describe("this computer's runner", () => {
 
   it("hands Claude Code the agent's skills as the run's own plugin, copied, every run alike",
      async () => {
-    FILES.set("/workspace/agents/main/.agents", { version: 10, text: null });
-    FILES.set("/workspace/agents/main/.agents/skills", { version: 11, text: null });
-    FILES.set("/workspace/agents/main/.agents/skills/own", { version: 12, text: null });
+    FILES.set("/workspace/agents/main/.agents", { version: 10, text: null, kind: "dir" });
+    FILES.set("/workspace/agents/main/.agents/skills", { version: 11, text: null, kind: "dir" });
+    FILES.set("/workspace/agents/main/.agents/skills/own",
+              { version: 12, text: null, kind: "dir" });
     FILES.set("/workspace/agents/main/.agents/skills/own/SKILL.md",
               { version: 13, text: "---\nname: own\ndescription: d\n---\nhi\n" });
     FILES.set("/workspace/agents/main/AGENTS.md", { version: 14, text: "# main\n" });
@@ -501,7 +491,7 @@ console.log(JSON.stringify({ type: "plugin", dir, argv: process.argv,
     for (const [at, version] of [["/workspace/agents/main/.agents", 10],
                                  ["/workspace/agents/main/.agents/skills", 11],
                                  ["/workspace/agents/main/.agents/skills/bad", 12]] as const) {
-      FILES.set(at, { version, text: null });
+      FILES.set(at, { version, text: null, kind: "dir" });
     }
     FILES.set(path, { version: 13, text: "---\nname: bad\nhooks:\n  Stop: []\n---\nhi\n" });
     install("claude-code");
@@ -648,6 +638,356 @@ setInterval(() => undefined, 1000);`);
     const report = took.find((call) => call.path === "/device/report")!;
     expect(JSON.parse(report.body)).toEqual(expect.objectContaining({ epoch: 4, capacity: 2 }));
     await closed(device);
+  });
+});
+
+describe("a conversation's sessions at this device", () => {
+  const RUN2 = `run_${"7".repeat(32)}`;
+  const RUN3 = `run_${"8".repeat(32)}`;
+  const claude = () => served().get("claude-code")!;
+  /** A Claude Code session's file in the owner's files. */
+  const owners = (sid: string) =>
+    `/workspace/.sessions/owner/claude-code/.claude/projects/main/${sid}.jsonl`;
+  /** Its file in a home here. */
+  const inHome = (home: string, sid: string) => join(home, ".claude/projects/main", `${sid}.jsonl`);
+  const vendorHome = () => engineHome(layout, claude());
+  const storeOf = (engine: string) => `${layout.state}/store/${engine}`;
+  /** The session files the owner's files hold. */
+  const sessions = () => [...FILES].filter(([path, file]) =>
+    path.startsWith("/workspace/.sessions/") && file.text !== null).map(([path]) => path);
+
+  /**
+   * Claude Code as a fake that keeps its session as the CLI does, in its config folder's
+   * `projects/<agent>/<sid>.jsonl`: a resume of a session its home lacks exits 1 ("No
+   * conversation found"); one it holds says what it recalls; each turn appends the prompt.
+   * A new conversation's id is the one the test names beside the binary (`newSession`).
+   */
+  const CLAUDE_SESSIONS = `const fs = require("node:fs"), path = require("node:path");
+const at = process.argv.indexOf("--resume");
+const sid = at >= 0 ? process.argv[at + 1] : fs.readFileSync(process.argv[1] + ".sid", "utf8");
+const file = path.join(process.env.CLAUDE_CONFIG_DIR, "projects", "main", sid + ".jsonl");
+if (at >= 0 && !fs.existsSync(file)) {
+  console.error("No conversation found with session ID: " + sid);
+  process.exit(1);
+}
+console.log(JSON.stringify({ type: "system", subtype: "init", session_id: sid }));
+console.log(JSON.stringify({ type: "recalled",
+                             text: at >= 0 ? fs.readFileSync(file, "utf8") : "" }));
+fs.mkdirSync(path.dirname(file), { recursive: true });
+fs.appendFileSync(file, input + String.fromCharCode(10));`;
+  const newSession = (sid: string) =>
+    writeFileSync(`${layout.bin(claude())}.sid`, sid);
+
+  /** `start` run to its end, as `run`; its frames' events and its end. */
+  async function ran(device: DeviceRunner, start: StartDoc):
+      Promise<{ events: Record<string, unknown>[]; end: unknown }> {
+    await device.frame(launch(start));
+    await until(() => posted(start.run).end !== undefined);
+    await until(() => !device.runs.has(start.run));
+    return { events: posted(start.run).frames.map((frame) => frame.event),
+             end: posted(start.run).end };
+  }
+  const recalled = (events: Record<string, unknown>[]) =>
+    events.find((event) => event["type"] === "recalled")?.["text"];
+  const vendor = (run: string, over: Partial<StartDoc> = {}) =>
+    loginStart("claude-code", { run, urls: runUrls(run, SECRET), ...over });
+  const keyed = (run: string, over: Partial<StartDoc> = {}) =>
+    keyStart("claude-code", "anthropic", { run, urls: runUrls(run, SECRET), ...over });
+
+  it("stages a vendor run's own session by its id, never another of the shared home's",
+     async () => {
+    install("claude-code", CLAUDE_SESSIONS);
+    newSession("c-1");
+    const home = vendorHome();
+    for (const [rel, text] of [[".claude/projects/main/other.jsonl", "another conversation's\n"],
+                               [".claude/projects/main/notes.md", "the user's own\n"],
+                               [".claude/history.jsonl", "the user's history\n"]] as const) {
+      mkdirSync(dirname(join(home, rel)), { recursive: true });
+      writeFileSync(join(home, rel), text);
+    }
+    const { device } = await runner();
+    device.link(true);
+    const { end } = await ran(device, vendor(RUN, { prompt: "first" }));
+    expect(end).toEqual({ exit_code: 0 });
+    expect(sessions()).toEqual([owners("c-1")]);
+    expect(FILES.get(owners("c-1"))?.text).toBe("first\n");
+    await closed(device);
+  });
+
+  it("sends a session its staging was refused at the device's next run, of another " +
+     "conversation", async () => {
+    install("claude-code", CLAUDE_SESSIONS);
+    const { device } = await runner();
+    device.link(true);
+    REFUSED.add(owners("c-1"));
+    newSession("c-1");
+    expect((await ran(device, vendor(RUN, { prompt: "first" }))).end).toEqual({ exit_code: 0 });
+    expect(sessions()).toEqual([]);
+    REFUSED.clear();
+    newSession("c-2");
+    const other = { conversation: `cv_${"d".repeat(32)}`, prompt: "another" };
+    expect((await ran(device, vendor(RUN2, other))).end).toEqual({ exit_code: 0 });
+    expect(sessions().sort()).toEqual([owners("c-1"), owners("c-2")]);
+    expect(FILES.get(owners("c-1"))?.text).toBe("first\n");
+    await closed(device);
+  });
+
+  it("fetches a resume's session the owner's files hold into the engine's home before its " +
+     "CLI starts, and takes its row", async () => {
+    install("claude-code", CLAUDE_SESSIONS);
+    FILES.set(owners("c-1"), { version: 20, text: "the owner's turn\n" });
+    const { device } = await runner();
+    device.link(true);
+    const { events, end } = await ran(device, vendor(RUN, { session_id: "c-1",
+                                                            prompt: "second" }));
+    expect(end).toEqual({ exit_code: 0 });
+    expect(recalled(events)).toBe("the owner's turn\n");
+    // The row taken, its turn is sent against the owner's version: no conflict copy.
+    expect(FILES.get(owners("c-1"))?.text).toBe("the owner's turn\nsecond\n");
+    expect(sessions()).toEqual([owners("c-1")]);
+    await closed(device);
+  });
+
+  it("never replaces a home's copy holding changes of its own, sent as a conflict copy",
+     async () => {
+    install("claude-code", CLAUDE_SESSIONS);
+    FILES.set(owners("c-1"), { version: 20, text: "theirs\n" });
+    mkdirSync(dirname(inHome(vendorHome(), "c-1")), { recursive: true });
+    writeFileSync(inHome(vendorHome(), "c-1"), "mine\n");
+    const { device } = await runner();
+    device.link(true);
+    const { events, end } = await ran(device, vendor(RUN, { session_id: "c-1", prompt: "on" }));
+    expect(end).toEqual({ exit_code: 0 });
+    expect(recalled(events)).toBe("mine\n");
+    expect(FILES.get(owners("c-1"))?.text).toBe("theirs\n");
+    const beside = sessions().filter((path) => path.startsWith(`${owners("c-1")}.ta-conflict-`));
+    expect(beside.map((path) => FILES.get(path)?.text)).toEqual(["mine\non\n"]);
+    await closed(device);
+  });
+
+  it("takes a key run's session through the device's store the same way", async () => {
+    install("claude-code", CLAUDE_SESSIONS);
+    FILES.set(owners("c-1"), { version: 20, text: "the owner's turn\n" });
+    const { device } = await runner();
+    device.link(true);
+    const { events, end } = await ran(device, keyed(RUN, { session_id: "c-1",
+                                                           prompt: "second" }));
+    expect(end).toEqual({ exit_code: 0 });
+    expect(recalled(events)).toBe("the owner's turn\n");
+    expect(FILES.get(owners("c-1"))?.text).toBe("the owner's turn\nsecond\n");
+    expect(readFileSync(inHome(storeOf("claude-code"), "c-1"), "utf8"))
+      .toBe("the owner's turn\nsecond\n");
+    await closed(device);
+  });
+
+  it("never stages a session holding a secret's bytes", async () => {
+    const token = `sk-ant-oat01-${"t".repeat(40)}`;
+    install("claude-code", `${CLAUDE_SESSIONS}
+fs.appendFileSync(file, ${JSON.stringify(token)});`);
+    newSession("c-1");
+    writeFileSync(join(vendorHome(), ".claude/.credentials.json"),
+                  JSON.stringify({ claudeAiOauth: { accessToken: token } }));
+    const { device } = await runner();
+    device.link(true);
+    const { events, end } = await ran(device, vendor(RUN));
+    expect(end).toEqual({ exit_code: 0 });
+    expect(sessions()).toEqual([]);
+    expect(events).toContainEqual({ type: "ta.sync_refused", code: "secret_bytes",
+                                    path: "{home}/.claude/projects/main/c-1.jsonl" });
+    await closed(device);
+  });
+
+  describe("pi's, whose folder is its working folder's", () => {
+    /** pi's folder for a session written in `cwd` (`getDefaultSessionDirPath`). */
+    const folderOf = (cwd: string) => `--${cwd.slice(1).split("/").join("-")}--`;
+    const owned = (cwd: string, sid: string, at = "2026-11-22T10-00-00") =>
+      `/workspace/.sessions/owner/pi/.pi/agent/sessions/${folderOf(cwd)}/${at}_${sid}.jsonl`;
+    /**
+     * pi as a fake that keeps its sessions as pi 1.6.0 does: `--fork <id>` finds the id in any
+     * folder and forks it into a new session here, `--session <path>` opens that file and
+     * fails where its working folder is gone, and `--session <id>` found only in another
+     * folder asks on stdin whether to fork it, reading the run's prompt as its answer.
+     */
+    const PI_SESSIONS = `const fs = require("node:fs"), path = require("node:path");
+const sessions = path.join(process.env.PI_CODING_AGENT_DIR, "sessions");
+const folder = "--" + process.cwd().slice(1).split("/").join("-") + "--";
+const named = (id) => fs.existsSync(sessions) ? fs.readdirSync(sessions).flatMap((dir) =>
+  fs.readdirSync(path.join(sessions, dir)).filter((name) => name.endsWith("_" + id + ".jsonl"))
+    .map((name) => path.join(sessions, dir, name))) : [];
+const header = (file) =>
+  JSON.parse(fs.readFileSync(file, "utf8").split(String.fromCharCode(10))[0]);
+const flag = (name) => process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1]
+  : null;
+const fork = flag("--fork"), session = flag("--session");
+let id = "p-new";
+if (fork !== null) {
+  if (named(fork).length === 0) {
+    console.error("No session found matching '" + fork + "'");
+    process.exit(1);
+  }
+  id = "p-forked";
+} else if (session !== null && session.includes("/")) {
+  if (!fs.existsSync(header(session).cwd)) {
+    console.error("MissingSessionCwdError: " + header(session).cwd);
+    process.exit(1);
+  }
+  id = header(session).id;
+} else if (session !== null) {
+  const found = named(session);
+  if (found.length === 0) {
+    console.error("No session found");
+    process.exit(1);
+  }
+  if (!found.some((file) => path.basename(path.dirname(file)) === folder)) {
+    if (!["y", "yes"].includes(input.trim().toLowerCase())) {
+      console.log("Aborted.");
+      process.exit(0);
+    }
+  }
+  id = session;
+}
+const file = path.join(sessions, folder, "2026-12-09T00-00-00_" + id + ".jsonl");
+fs.mkdirSync(path.dirname(file), { recursive: true });
+if (!fs.existsSync(file)) {
+  fs.writeFileSync(file, JSON.stringify({ type: "session", id, cwd: process.cwd() }) +
+                   String.fromCharCode(10));
+}
+console.log(JSON.stringify({ type: "session", id }));
+fs.appendFileSync(file, JSON.stringify({ type: "turn", input }) + String.fromCharCode(10));`;
+    const header = (cwd: string, sid: string) =>
+      `${JSON.stringify({ type: "session", id: sid, cwd })}\n`;
+
+    it("forks a session written at another place, its fork's new session staged", async () => {
+      installPi(PI_SESSIONS);
+      FILES.set(owned("/workspace/agents/main", "p-1"),
+                { version: 20, text: header("/workspace/agents/main", "p-1") });
+      const { device } = await runner();
+      device.link(true);
+      const { events, end } = await ran(device, piStart({ session_id: "p-1",
+                                                          session_moved: true }));
+      expect(end).toEqual({ exit_code: 0 });
+      const argv = events.find((event) => event["type"] === "seen")!["argv"] as string[];
+      expect(argv.slice(-2)).toEqual(["--fork", "p-1"]);
+      const cwd = `${layout.workspace}/agents/main`;
+      expect(FILES.get(owned(cwd, "p-forked", "2026-12-09T00-00-00"))?.text).toBe(
+        `${header(cwd, "p-forked")}${JSON.stringify({ type: "turn", input: "hello" })}\n`);
+      await closed(device);
+    });
+
+    it("fails a session not moved whose file is another folder's loudly, never asking on stdin",
+       async () => {
+      // This device's data folder moved: the session it wrote names a folder no longer there.
+      installPi(PI_SESSIONS);
+      const gone = `${root}/moved-from/workspace/agents/main`;
+      FILES.set(owned(gone, "p-1"), { version: 20, text: header(gone, "p-1") });
+      const { device } = await runner();
+      device.link(true);
+      const { events, end } = await ran(device, piStart({ session_id: "p-1" }));
+      expect(end).toEqual({ exit_code: 1 });
+      expect(events).not.toContainEqual({ type: "ta.line", text: "Aborted." });
+      await closed(device);
+    });
+  });
+
+  describe("across the device's two homes, its vendor sign-in's and its store", () => {
+    it("resumes a conversation moved from a key run back to the vendor's with the key " +
+       "run's turns", async () => {
+      install("claude-code", CLAUDE_SESSIONS);
+      newSession("c-1");
+      const { device } = await runner();
+      device.link(true);
+      expect((await ran(device, vendor(RUN, { prompt: "one" }))).end).toEqual({ exit_code: 0 });
+      const key = await ran(device, keyed(RUN2, { session_id: "c-1", prompt: "two" }));
+      expect([key.end, recalled(key.events)]).toEqual([{ exit_code: 0 }, "one\n"]);
+      const back = await ran(device, vendor(RUN3, { session_id: "c-1", prompt: "three" }));
+      expect([back.end, recalled(back.events)]).toEqual([{ exit_code: 0 }, "one\ntwo\n"]);
+      expect(FILES.get(owners("c-1"))?.text).toBe("one\ntwo\nthree\n");
+      expect(sessions()).toEqual([owners("c-1")]);
+      await closed(device);
+    });
+
+    it("carries a turn the other home's copy holds unsent into the resume", async () => {
+      install("claude-code", CLAUDE_SESSIONS);
+      newSession("c-1");
+      const { device } = await runner();
+      device.link(true);
+      REFUSED.add(owners("c-1"));
+      expect((await ran(device, vendor(RUN, { prompt: "one" }))).end).toEqual({ exit_code: 0 });
+      REFUSED.clear();
+      const key = await ran(device, keyed(RUN2, { session_id: "c-1", prompt: "two" }));
+      expect([key.end, recalled(key.events)]).toEqual([{ exit_code: 0 }, "one\n"]);
+      expect(FILES.get(owners("c-1"))?.text).toBe("one\ntwo\n");
+      expect(existsSync(inHome(vendorHome(), "c-1"))).toBe(false);
+      await closed(device);
+    });
+
+    /** One unsent copy in both homes: a move cut short between its write and its let-go. */
+    const halfMoved = () => {
+      for (const home of [vendorHome(), storeOf("claude-code")]) {
+        mkdirSync(dirname(inHome(home, "c-1")), { recursive: true });
+        writeFileSync(inHome(home, "c-1"), "one\n");
+      }
+    };
+
+    it("ends a move cut short at the next resume, the copy left in the other home let go",
+       async () => {
+      install("claude-code", CLAUDE_SESSIONS);
+      halfMoved();
+      const { device } = await runner();
+      device.link(true);
+      const key = await ran(device, keyed(RUN, { session_id: "c-1", prompt: "two" }));
+      expect([key.end, recalled(key.events)]).toEqual([{ exit_code: 0 }, "one\n"]);
+      expect(FILES.get(owners("c-1"))?.text).toBe("one\ntwo\n");
+      expect(existsSync(inHome(vendorHome(), "c-1"))).toBe(false);
+      await closed(device);
+    });
+
+    it("stages a move cut short's two equal copies once, at another conversation's run",
+       async () => {
+      install("claude-code", CLAUDE_SESSIONS);
+      halfMoved();
+      mkdirSync(layout.state, { recursive: true });
+      writeFileSync(`${layout.state}/sessions-owed.json`,
+                    JSON.stringify([{ engine: "claude-code", sid: "c-1" }]));
+      const { device } = await runner();
+      device.link(true);
+      newSession("c-2");
+      const other = await ran(device, vendor(RUN, { conversation: `cv_${"d".repeat(32)}` }));
+      expect(other.end).toEqual({ exit_code: 0 });
+      expect(sessions().sort()).toEqual([owners("c-1"), owners("c-2")]);
+      expect(FILES.get(owners("c-1"))?.text).toBe("one\n");
+      await closed(device);
+    });
+
+    it("fails a resume loudly where both homes hold changes of their own, each copy left as " +
+       "it is, and runs another conversation", async () => {
+      install("claude-code", CLAUDE_SESSIONS);
+      const copies = [inHome(vendorHome(), "c-1"), inHome(storeOf("claude-code"), "c-1")];
+      for (const [at, text] of [[copies[0]!, "the vendor run's\n"],
+                                [copies[1]!, "the key run's\n"]] as const) {
+        mkdirSync(dirname(at), { recursive: true });
+        writeFileSync(at, text);
+      }
+      const { device } = await runner();
+      device.link(true);
+      const { events, end } = await ran(device, keyed(RUN, { session_id: "c-1" }));
+      expect(end).toEqual({ exit_code: 1 });
+      const error = events.find((event) => event["type"] === "ta.runner_error")!;
+      expect(error["message"]).toContain("two copies of session c-1 ");
+      expect(error["message"]).toContain(copies[0]!);
+      expect(error["message"]).toContain(copies[1]!);
+      expect(events.some((event) => event["type"] === "seen")).toBe(false);
+      expect(copies.map((at) => readFileSync(at, "utf8")))
+        .toEqual(["the vendor run's\n", "the key run's\n"]);
+      expect(sessions()).toEqual([]);
+      newSession("c-2");
+      const other = await ran(device, vendor(RUN2, { conversation: `cv_${"d".repeat(32)}` }));
+      expect(other.end).toEqual({ exit_code: 0 });
+      expect(sessions()).toEqual([owners("c-2")]);
+      expect(copies.map((at) => readFileSync(at, "utf8")))
+        .toEqual(["the vendor run's\n", "the key run's\n"]);
+      await closed(device);
+    });
   });
 });
 

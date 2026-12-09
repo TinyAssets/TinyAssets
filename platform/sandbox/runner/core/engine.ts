@@ -1,8 +1,8 @@
 /**
  * One run's invocation, from its engine's source record as data (ADR-034 decision 4.3;
  * `sources/src/schema.ts`'s `CliSpec`): the argv, stdin, environment, cwd and the files
- * the record's templates make. Pure: the runner (`../runner.ts`) does the I/O. No provider is
- * named here; every difference is the record's.
+ * the record's templates make. It reads, never writes: the runner (`../runner.ts`) does the
+ * rest of the I/O. No provider is named here; every difference is the record's.
  *
  * - The environment is the run's allow-list alone (`config.env`, the lease's `runEnv` and
  *   `sandboxEnv`), its templates filled, and the process basics it keeps (`config.inherit`)
@@ -15,8 +15,10 @@
  *   (`definition.native.argv`, every run), the agent's skills where the engine
  *   takes each by its argv (`definition.skills.argv_each`), the MCP arguments, the update
  *   switch, then the record's `argv`, or `resume_argv` past its binary (`fork_argv` where the
- *   start says its session moved and the record has one). The prompt goes on stdin where the
- *   record says so, or joined to its option (`--prompt={prompt}`), never bare.
+ *   start says its session moved and the record has one), its session named by its id
+ *   (`{sid}`) or by its one file in the run's home (`{session_file}`, `sessionFile`). The
+ *   prompt goes on stdin where the record says so, or joined to its option
+ *   (`--prompt={prompt}`), never bare.
  * - The run's MCP servers (`cli.mcp`): its door, `urls.mcp` (or `urls.mcp_bare` where the
  *   record's template sends the run's secret as a header, `{run_secret}`, so the secret is out
  *   of the URL), then the agent's own as its admission kept them (`mcp_servers`), each in the
@@ -67,6 +69,7 @@ import { forbids } from "../../../contract/src/text";
 import { COMMAND, type DocHook, type DocMcpServer, type StartDoc } from "../protocol";
 
 import { DECIDE_ENV, helperArgv, helperCommand, matcherOf } from "./decide";
+import { walkFiles } from "./fsafe";
 import type { Layout } from "./layout";
 
 /** The run's own hooks on `event`, in its system directory; none there, it has none on it. */
@@ -334,6 +337,13 @@ export function invocation(record: Served, start: StartDoc,
                                       readonly layout: Layout;
                                       /** The run's own home and system directory. */
                                       readonly home: string; readonly system: string;
+                                      /**
+                                       * The run's session home: where its session's files are
+                                       * as the invocation is made (a store, or the engine's
+                                       * home a vendor run or a live run writes), its home
+                                       * holding them at the same paths once made.
+                                       */
+                                      readonly sessions: string;
                                       /** The agent's skills' directories (`skillsOf`). */
                                       readonly skills: readonly string[];
                                       /**
@@ -417,6 +427,10 @@ export function invocation(record: Served, start: StartDoc,
   const base = !resumed ? cli.engine.argv
     : start.session_moved ? cli.engine.fork_argv ?? cli.engine.resume_argv
       : cli.engine.resume_argv;
+  if (base.some((arg) => arg.includes("{session_file}"))) {
+    values["session_file"] = sessionFile(record, options.sessions, home,
+                                         start.session_id!);
+  }
   const prompt = asText(options.prompt ?? start.prompt, cli.engine.commands);
   const promptValues = { ...values, prompt };
   const credential = cli.per_credential?.[start.credential];
@@ -579,9 +593,10 @@ export function keptPaths(record: Served): { secrets: string[]; sessions: string
 }
 
 /**
- * The store files a resume of `session` reads (the record's `resume_paths`, `{sid}` filled),
- * each from its home; none for a new conversation (null). One outside `SESSION_ID`'s shape
- * (a `/` or a `*` would reach past its own files) fails loudly.
+ * The store files a resume of `session` reads (the record's `resume_paths`, `{sid}` filled
+ * with the id, `{sid:N}` with its first N characters), each from its home; none for a new
+ * conversation (null). One outside `SESSION_ID`'s shape (a `/` or a `*` would reach past its
+ * own files) fails loudly.
  */
 export function resumePaths(record: Served, session: string | null): string[] {
   if (session === null) {
@@ -590,8 +605,25 @@ export function resumePaths(record: Served, session: string | null): string[] {
   if (!SESSION_ID.test(session)) {
     throw new Error(`the session id ${JSON.stringify(session)} is not one name`);
   }
-  return record.cli.resume_paths.map((path) =>
-    path.slice("{home}/".length).replaceAll("{sid}", session));
+  return record.cli.resume_paths.map((path) => path.slice("{home}/".length)
+    .replace(/\{sid(?::(\d+))?\}/g, (_, n?: string) =>
+      n === undefined ? session : session.slice(0, Number(n))));
+}
+
+/**
+ * The one file a resume of `session` reads (`{session_file}`), found in the run's session
+ * home (`sessions`) and named where the run's `home` holds it: a CLI handed a path opens that
+ * file and never searches for the id elsewhere, so a session written at another place fails
+ * loudly instead of meeting pi's question on stdin (`device-sync.md`). None, or more than
+ * one, fails the run loudly.
+ */
+function sessionFile(record: Served, sessions: string, home: string, session: string): string {
+  const found = [...keptFiles(sessions, resumePaths(record, session))];
+  if (found.length !== 1) {
+    throw new Error(`the resume of ${session} finds ${found.length} session files in its ` +
+                    "session home, not one");
+  }
+  return join(home, found[0]!);
 }
 
 /**
@@ -601,14 +633,41 @@ export function resumePaths(record: Served, session: string | null): string[] {
 export function isKept(kept: readonly string[], rel: string): boolean {
   const parts = rel.split("/");
   return kept.some((path) => {
-    const tree = path.endsWith("/");
-    const want = (tree ? path.slice(0, -1) : path).split("/");
+    const { tree, want } = shapeOf(path);
     if (tree ? parts.length <= want.length : parts.length !== want.length) {
       return false;
     }
-    return want.every((segment, i) => segment.includes("*")
-      ? new RegExp(`^${segment.split("*").map((piece) =>
-        piece.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join("[^/]*")}$`, "su").test(parts[i]!)
-      : segment === parts[i]);
+    return want.every((segment, i) => matches(segment, parts[i]!));
   });
+}
+
+/** The files of `kept` in `dir` (`isKept`), no folder walked that none of them is under. */
+export function* keptFiles(dir: string, kept: readonly string[]): Generator<string> {
+  const holds = (rel: string) => {
+    const parts = rel.split("/");
+    return kept.some((path) => {
+      const { tree, want } = shapeOf(path);
+      return (tree || parts.length < want.length) && want.slice(0, parts.length)
+        .every((segment, i) => matches(segment, parts[i]!));
+    });
+  };
+  for (const rel of walkFiles(dir, { sorted: true, skip: (rel, isDir) => isDir && !holds(rel) })) {
+    if (isKept(kept, rel)) {
+      yield rel;
+    }
+  }
+}
+
+/** A kept path's segments, and whether it names a tree (`a/`). */
+function shapeOf(path: string): { tree: boolean; want: string[] } {
+  const tree = path.endsWith("/");
+  return { tree, want: (tree ? path.slice(0, -1) : path).split("/") };
+}
+
+/** Whether a path's `part` is `segment`'s, a `*` any run of characters within it. */
+function matches(segment: string, part: string): boolean {
+  return segment.includes("*")
+    ? new RegExp(`^${segment.split("*").map((piece) =>
+      piece.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join("[^/]*")}$`, "su").test(part)
+    : segment === part;
 }

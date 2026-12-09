@@ -11,23 +11,29 @@
  * 2. Its engine's CLI must be installed here, its record's pinned package (`engineBin`); one
  *    that is not is refused, never a CLI found on the user's `PATH`.
  * 3. A run that carries a hook (the owner's rules naming a tool its CLI's hook matches, or the
- *    agent's own hooks) is refused here until the device's hook files by place land
- *    (`untangle/device-hooks`), so no rule is skipped at a device.
+ *    agent's own hooks) runs only where its record places that hook at a device and the
+ *    device's policy tier holds for its credential (`placesAt`, `tierCovers`); any other is
+ *    refused `device_hooks_owed`, so no rule is skipped at a device.
  * 4. The owner's files are synced in (the core's `syncIn`, by the device's own credential),
  *    and the agent's skills projected, one sync at a time here.
- * 5. Its home: the engine's one home for a vendor sign-in, whose per-run files (Claude Code's
- *    MCP file) make its runs here go one at a time, a ceiling `device-hooks` lifts by moving
- *    them under each run's own folder; a key run's own, made fresh and kept back into the
- *    engine's store at its end, as the sandbox's.
+ * 5. Its home: the engine's one home for a vendor sign-in, which its runs here share, at once,
+ *    each run's own files under its own folder (`{system}`); a key run's own, made fresh from
+ *    the engine's store and kept back into it at its end, as the sandbox's. The vendor home
+ *    and the store are the device's two session homes of an engine (`sessionHomes`): a
+ *    resume's session is gathered into the run's and fetched in from the owner's files before
+ *    its CLI starts (the core's `storeResume`).
  * 6. Its CLI's doors are the forwarder's (`relocated`); its frames are its lines, its session
- *    id read from them.
- * 7. At its end, its files are synced out, what the sync reported said, and its end posted.
+ *    ids read from them.
+ * 7. At its end, its sessions are staged out by id (`#stage`), its files synced out, what the
+ *    sync reported said, and its end posted.
  */
 import { existsSync, lstatSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { createInterface } from "node:readline";
 
-import { FRAME_UNITS_MAX, type RunRefusalCode } from "../../contract/src/run-events.ts";
+import {
+  FRAME_UNITS_MAX, readEvent, type RunRefusalCode, SESSION_ID,
+} from "../../contract/src/run-events.ts";
 import { sha256Hex } from "../../contract/src/digest.ts";
 import { EGRESS_ORIGIN, decideDoor } from "../../contract/src/egress.ts";
 import { CODE_LOADING_ENV } from "../../sources/src/run-env.ts";
@@ -39,7 +45,7 @@ import {
 } from "../../sandbox/runner/core/checks.ts";
 import { DECIDE_ENV, hookTools } from "../../sandbox/runner/core/decide.ts";
 import {
-  type Invocation, invocation, isKept, keptPaths,
+  type Invocation, invocation, isKept, keptPaths, resumePaths,
 } from "../../sandbox/runner/core/engine.ts";
 import { SkillRefused } from "../../sandbox/runner/core/plugin.ts";
 import { WORKSPACE } from "../../contract/src/paths.ts";
@@ -54,12 +60,13 @@ import {
 import { project, skillsOf } from "../../sandbox/runner/core/project.ts";
 import type { Send } from "../../sandbox/runner/core/send.ts";
 import {
-  type Bounded, dropHome, homeOf, keepHome, KILLED_BY_TERM, makeHome, record, sortedWalk,
-  spawnBounded, storeDir, systemOf,
+  type Bounded, dropHome, homeOf, keepHome, KILLED_BY_TERM, makeHome, readJson, record,
+  type SessionHome, sortedWalk, spawnBounded, storeDir, storeHome, systemOf, withLocked,
 } from "../../sandbox/runner/core/session.ts";
 import {
-  openMirror, type Place, reportSync, sessionsIn, sessionsOut, SyncClient, SyncFenced, syncIn,
-  syncOut, type SyncReport,
+  fetchSessions, heldOf, type Mirror, openMirror, type Place, reportSync, type SessionSource,
+  sessionsIn, sessionsOut, stageSessions, storeResume, SyncClient, SyncFenced, syncIn, syncOut,
+  type SyncReport, tookSessions,
 } from "../../sandbox/runner/core/sync.ts";
 
 import { Fence } from "./fence.ts";
@@ -69,6 +76,29 @@ import { engineHome, policyTier } from "./signins.ts";
 /** Whether a start carries the agent's own hooks. */
 function ownHooks(start: Pick<StartDoc, "hooks">): boolean {
   return Object.values(start.hooks).some((hooks) => hooks.length > 0);
+}
+
+/**
+ * A device's two session homes of an engine (`device-sync.md`): its vendor sign-in's one home
+ * (`engine`, under its own lock) and its store (`store`, a key run's), each a cache of the
+ * owner's files.
+ */
+type HomeKind = "engine" | "store";
+
+function sessionHomes(layout: DeviceLayout, rec: Served): Record<HomeKind, SessionHome> {
+  const name = engineHomeName(rec);
+  return { engine: { dir: homeOf(layout, name), hold: (act) => withLocked(layout, name, act) },
+           store: storeHome(layout, rec) };
+}
+
+/**
+ * A session this device ran whose staging has not landed, by its engine and its id
+ * (`state/sessions-owed.json`): staged again at each of the device's runs until every file of
+ * it, in either of the engine's homes, is synced as it is.
+ */
+interface Owed {
+  readonly engine: string;
+  readonly sid: string;
 }
 
 /** Work that runs one at a time by its key (one sync here). */
@@ -123,6 +153,8 @@ export class DeviceRun {
   readonly outbox = new Outbox();
   readonly poster: Poster;
   readonly #place: RunPlace;
+  /** The session ids its CLI reported (`readEvent`): a new conversation's, a pi fork's. */
+  readonly #ids = new Set<string>();
   #cli: Bounded | null = null;
   #stopped = false;
   #pump: ReturnType<typeof setInterval> | null = null;
@@ -156,15 +188,17 @@ export class DeviceRun {
     const place: Place = { local: layout.workspace, sessionsIn: sessionsIn(layout, this.start.run),
                            sessionsOut: sessionsOut(layout, this.start.run),
                            authority: this.start.authority, records: served() };
+    let rec: Served | null = null;
     try {
-      const rec = record(this.start.engine);
+      rec = record(this.start.engine);
       if (!existsSync(layout.bin(rec))) {
         this.#refuse("engine_not_installed");
       }
       const hook = await this.#hookOf(rec);
-      await serial.run("sync", () => this.#syncIn(client, place, rec));
+      await serial.run("sync", () => this.#syncIn(client, place, rec!));
       synced = true;
-      exitCode = this.start.credential === "vendor_login"
+      await this.#resume(client, place, rec);
+      exitCode = this.#kind() === "engine"
         ? await this.#runCli(rec, engineHome(layout, rec), hook)
         : await this.#keyRun(rec, hook);
     } catch (error) {
@@ -178,16 +212,13 @@ export class DeviceRun {
       try {
         remove(systemOf(layout, this.start.run));
         if (synced) {
-          await serial.run("sync", async () => {
-            const mirror = openMirror(this.#mirror());
-            try {
-              const startedAt = Date.now();
-              reportSync(this.outbox, await syncOut(client, place, mirror, this.start.lease,
-                                                    this.#atoms()) as SyncReport | null,
-                         startedAt);
-            } finally {
-              mirror.close();
-            }
+          await this.#mirrored(async (mirror) => {
+            const atoms = this.#atoms();
+            await this.#stage(mirror, atoms, rec!);
+            const startedAt = Date.now();
+            reportSync(this.outbox, await syncOut(client, place, mirror, this.start.lease,
+                                                  atoms) as SyncReport | null, startedAt);
+            remove(place.sessionsOut);
           });
         }
       } catch (error) {
@@ -293,6 +324,83 @@ export class DeviceRun {
     return `${this.#place.layout.sync}/mirror.db`;
   }
 
+  /** `act` on the device's mirror, under the sync's turn. */
+  #mirrored<T>(act: (mirror: Mirror) => T | Promise<T>): Promise<T> {
+    return this.#place.serial.run("sync", async () => {
+      const mirror = openMirror(this.#mirror());
+      try {
+        return await act(mirror);
+      } finally {
+        mirror.close();
+      }
+    });
+  }
+
+  /** Which of its engine's session homes the run's sessions stay in between runs. */
+  #kind(): HomeKind {
+    return this.start.credential === "vendor_login" ? "engine" : "store";
+  }
+
+  /**
+   * A resume's session in the run's session home before its CLI starts (the core's
+   * `storeResume`): gathered from the engine's other home here, then fetched from the owner's
+   * files where the home lacks it or holds it stale, by the device's own calls under the
+   * sync's turn.
+   */
+  async #resume(client: SyncClient, place: Place, rec: Served): Promise<void> {
+    const { layout } = this.#place;
+    const homes = sessionHomes(layout, rec);
+    const kind = this.#kind();
+    const session = this.start.session_id;
+    await storeResume(layout, this.start.run, rec, this.start.authority, session, homes[kind],
+                      [homes[kind === "engine" ? "store" : "engine"]], {
+      fetch: (have) => this.#mirrored(async (mirror) => {
+        safeDirs("/", place.sessionsIn, 0o700);
+        return await fetchSessions(client, place, mirror, rec.id, resumePaths(rec, session),
+                                   new Map(Object.entries(have)));
+      }),
+      took: (took, cursor) => this.#mirrored((mirror) => tookSessions(mirror, took, cursor)),
+      known: (paths) => this.#mirrored((mirror) => heldOf(mirror, paths)),
+    });
+  }
+
+  /**
+   * The run's sessions staged out by their ids (`device-sync.md`), never the rest of a home
+   * the user's own CLI may share: the start's, each its CLI reported, and each the owed set
+   * names (`Owed`), from both of its engine's homes here. An id stays owed while a file of it
+   * is unsent, so a staging refused or cut short is offered again at this device's next run of
+   * any conversation. A session holding a secret's bytes is refused, as the sandbox's is.
+   */
+  async #stage(mirror: Mirror, atoms: readonly string[], rec: Served): Promise<void> {
+    const { layout } = this.#place;
+    safeDirs("/", layout.state, 0o700);
+    const owedAt = `${layout.state}/sessions-owed.json`;
+    const records = served();
+    // An id no session file can be named by (`SESSION_ID`) has none to stage.
+    const mine = [this.start.session_id, ...this.#ids]
+      .filter((sid): sid is string => sid !== null && SESSION_ID.test(sid))
+      .map((sid): Owed => ({ engine: rec.id, sid }));
+    const entries = [...new Map([...existsSync(owedAt) ? readJson<Owed[]>(owedAt) : [], ...mine]
+      .filter((each) => records.has(each.engine))
+      .map((each) => [JSON.stringify([each.engine, each.sid]), each])).values()];
+    const sources = [...new Set(entries.map((each) => each.engine))].flatMap((engine) => {
+      const own = records.get(engine)!;
+      const kept = entries.filter((each) => each.engine === engine)
+        .flatMap((each) => resumePaths(own, each.sid));
+      return Object.values(sessionHomes(layout, own))
+        .map((home): SessionSource => ({ rec: own, home, kept }));
+    });
+    const { refused, unsent } = await stageSessions(
+      layout, this.start.authority, this.start.run, atoms,
+      (paths) => Promise.resolve(heldOf(mirror, paths)), sources);
+    for (const path of refused) {
+      this.outbox.push({ type: "ta.sync_refused", path, code: "secret_bytes" });
+    }
+    const owed = entries.filter((each) => unsent.some((session) =>
+      session.rec.id === each.engine && isKept(resumePaths(session.rec, each.sid), session.rel)));
+    safeWrite(layout.state, owedAt, new TextEncoder().encode(JSON.stringify(owed)), 0o600);
+  }
+
   /** The owner's files synced in, and the agent's skills projected, under the sync's turn. */
   async #syncIn(client: SyncClient, place: Place, rec: Served): Promise<void> {
     const { layout } = this.#place;
@@ -365,7 +473,8 @@ export class DeviceRun {
     const program = hook === undefined ? null : this.#program();
     const call = this.#invoked(() => invocation(rec, relocated(this.start, this.#place.doors),
                                                 process.env, {
-      layout, home, system, skills: [...skillsOf(layout.workspace, this.start.agent).values()],
+      layout, home, sessions: sessionHomes(layout, rec)[this.#kind()].dir, system,
+      skills: [...skillsOf(layout.workspace, this.start.agent).values()],
       ...(hook === undefined ? {} : { hook }) }));
     if (!existsSync(join(call.cwd, "agent.json"))) {
       this.#refuse("agent_missing");
@@ -407,7 +516,7 @@ export class DeviceRun {
       if (altered || !fence.now()) {
         this.#refuse("rules_altered");
       }
-      const code = await this.#spawn(call, home);
+      const code = await this.#spawn(call, home, rec);
       if (altered || !await fence.held()) {
         this.#refuse("rules_altered");
       }
@@ -417,8 +526,8 @@ export class DeviceRun {
     }
   }
 
-  /** The CLI spawned by `call`, its lines its frames, to its exit. */
-  async #spawn(call: Invocation, home: string): Promise<number> {
+  /** The CLI spawned by `call`, its lines its frames and its session ids, to its exit. */
+  async #spawn(call: Invocation, home: string, rec: Served): Promise<number> {
     const cli = spawnBounded(call.argv, {
       cwd: call.cwd, env: { ...call.env, TMPDIR: join(home, "tmp") },
       stdio: [call.stdin === null ? "ignore" : "pipe", "pipe", "pipe"] },
@@ -438,7 +547,12 @@ export class DeviceRun {
     });
     createInterface({ input: cli.child.stdout! }).on("line", (line) => {
       if (line.trim() !== "") {
-        this.outbox.push(lineEvent(line));
+        const event = lineEvent(line);
+        this.outbox.push(event);
+        const { session_id } = readEvent(rec.cli.engine.events, event);
+        if (session_id !== null) {
+          this.#ids.add(session_id);
+        }
       }
     });
     const code = await cli.exit;

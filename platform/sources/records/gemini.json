@@ -354,7 +354,8 @@
       "{home}/.gemini/tmp/*/chats/"
     ],
     "resume_paths": [
-      "{home}/.gemini/tmp/*/chats/"
+      "{home}/.gemini/tmp/*/chats/session-*-{sid:8}.jsonl",
+      "{home}/.gemini/tmp/*/chats/{sid}/"
     ],
     "hosts": {
       "registry": [

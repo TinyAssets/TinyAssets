@@ -90,7 +90,7 @@
         "--mode",
         "json",
         "--session",
-        "{sid}"
+        "{session_file}"
       ],
       "fork_argv": [
         "{bin}",

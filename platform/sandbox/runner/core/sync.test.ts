@@ -33,7 +33,7 @@ import { CHUNK_BYTES, INLINE_BYTES, INTENT_ID_BYTES, MAX_PATH_BYTES, MAX_SYNC_OP
 import { sha256Hex } from "../../../contract/src/digest";
 import { WORKSPACE } from "../../../contract/src/paths";
 import { served } from "../../../sources/src/served";
-import { isKept, resumePaths } from "./engine";
+import { isKept, keptFiles, resumePaths } from "./engine";
 import { walkFiles } from "./fsafe";
 import { AGENT_PEAK, HEAP_PER_LIST_BYTE, SANDBOX_HEAP } from "../sizing";
 import { Outbox } from "./frames";
@@ -1119,12 +1119,45 @@ describe("what a resume reads of an engine's store", () => {
             reads("codex", "t-1", `${rollout}t-1.jsonl.zst`),
             reads("codex", "t-1", `${rollout}t-2.jsonl`),
             reads("pi", "p-1", `${pi}p-1.jsonl`), reads("pi", "p-1", `${pi}p-10.jsonl`),
-            reads("codex", "t.1", `${rollout}tx1.jsonl`),
-            reads("gemini", "g-1", ".gemini/tmp/main/chats/session-2026-11-22T10-00-ab.jsonl")])
-      .toEqual([true, true, false, true, false, false, true]);
+            reads("codex", "t.1", `${rollout}tx1.jsonl`)])
+      .toEqual([true, true, false, true, false, false]);
     expect(resumePaths(rec("pi"), null)).toEqual([]);
     for (const sid of ["a/b", "*", ""]) {
       expect(() => resumePaths(rec("pi"), sid)).toThrow("is not one name");
+    }
+  });
+});
+
+describe("what a resume reads of Gemini's chats", () => {
+  // Gemini names a chat `session-<time>-<the id's first 8>.jsonl` (`-<n>-` before them on a
+  // name's collision), its subagents' under `<the whole id>/` (`chatRecordingService.ts`).
+  const sid = "0a1b2c3d-4e5f-4a6b-8c9d-0e1f2a3b4c5d";
+  const chats = ".gemini/tmp/main/chats";
+  const own = [`${chats}/${sid}/sub-1.jsonl`, `${chats}/session-2026-11-22T10-00-0a1b2c3d.jsonl`,
+               `${chats}/session-2026-11-22T10-00-2-0a1b2c3d.jsonl`];
+  const others = [`${chats}/session-2026-11-22T10-00-ffffffff.jsonl`,
+                  `${chats}/0a1b2c3d/sub-1.jsonl`,
+                  `${chats}/session-2026-11-22T10-00-0a1b2c3d.json`,
+                  `${chats}/ffffffff-4e5f-4a6b-8c9d-0e1f2a3b4c5d/sub-1.jsonl`,
+                  ".gemini/tmp/main/logs.json"];
+
+  it("is the conversation's own chats and its subagents' folder, never another's", () => {
+    const gemini = served().get("gemini")!;
+    const reads = (rel: string) => isKept(resumePaths(gemini, sid), rel);
+    expect(own.map(reads)).toEqual([true, true, true]);
+    expect(others.map(reads)).toEqual([false, false, false, false, false]);
+  });
+
+  it("is found in a home by those files alone", () => {
+    const home = mkdtempSync(join(tmpdir(), "gemini-home-"));
+    try {
+      for (const rel of [...own, ...others]) {
+        mkdirSync(join(home, dirname(rel)), { recursive: true });
+        writeFileSync(join(home, rel), "{}");
+      }
+      expect([...keptFiles(home, resumePaths(served().get("gemini")!, sid))]).toEqual(own);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
     }
   });
 });

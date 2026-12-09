@@ -339,10 +339,12 @@ reattaches, so the next report says it.
     `invocation` when the start says the session moved (runner protocol 9), the owner
     knowing where each session was written (`conversations.session_place`); the device
     reads it.
-  - Left, each owed in `device-sync.md`: the sandbox's runner forking a moved pi session
-    (protocol 9) and the route probe's cross-place turn (`untangle/device-sync-2`); sessions
-    staged out by session id from both of a device's homes, and a cross-place resume's
-    sessions fetched in (`untangle/device-sync-3`).
+  - [x] Sessions staged out by session id from both of a device's homes, and a cross-place
+    resume's sessions fetched in: `untangle/device-sync-3`. Done there (`device-sync-3.md`):
+    one core `storeResume` for both shells, one copy of a session per device, Gemini's
+    `{sid:N}`, pi's resume by its file.
+  - Left, owed in `device-sync.md`: the sandbox's runner forking a moved pi session
+    (protocol 9) and the route probe's cross-place turn (`untangle/device-sync-2`).
 - [ ] §9.3 across places, live: one conversation that runs in the sandbox, then on the
   founder's computer, then in the sandbox again, each answer recalling the turns before it,
   once `untangle/device-sync-2` and `untangle/device-sync-3` are deployed: `live:` the

@@ -182,7 +182,7 @@ const PLACEHOLDERS: readonly string[] = Object.freeze([
   "{mcp_config}", "{base_url}", "{tools}", "{tool}", "{run_secret}", "{system}",
   "{matcher}", "{decide}", "{decide_argv}", "{decide_url}", "{decide_header}", "{decide_env}",
   "{skill}", "{dispatcher}", "{dispatcher_argv}", "{hook_events}", "{event}", "{native}",
-  "{on_failure}", "{inline}", "{instructions}", "{fallbacks}",
+  "{on_failure}", "{inline}", "{instructions}", "{fallbacks}", "{session_file}",
 ]);
 /** The placeholders only the hook's template takes (`cli.decide.template`). */
 const HOOK_PLACEHOLDERS: readonly string[] = Object.freeze([
@@ -205,7 +205,10 @@ const RUNS_CARRY = Object.freeze({
  * reads stdin, the prompt goes there instead (`engine.stdin`).
  */
 const PROMPT_ARG = /^--[A-Za-z0-9][A-Za-z0-9-]*=\{prompt\}$/;
-/** The argvs that go on with a session, by its id (`{sid}`): in its place, or moved. */
+/**
+ * The argvs that go on with a session, by its id (`{sid}`) or its one file in the run's home
+ * (`{session_file}`): in its place, or moved.
+ */
 const RESUMES: readonly string[] = Object.freeze(["cli.engine.resume_argv",
                                                   "cli.engine.fork_argv"]);
 /** The one shape `{name}` takes, for the same reason: an agent's server may be named `-y`. */
@@ -329,8 +332,11 @@ function settingsOf(path: string, text: string):
 const DOTTED = /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*){0,7}$/;
 /** A path segment: no `.` or `..`, a `*` only whole (any one segment). */
 const SEGMENT = /^(?:\*|(?!\.{1,2}$)[A-Za-z0-9._-]{1,128})$/;
-/** A resume path's segment: a name's characters, `*` and `{sid}`, never `.` or `..`. */
-const RESUME_SEGMENT = /^(?!\.{1,2}$)(?:[A-Za-z0-9._*-]|\{sid\}){1,128}$/;
+/**
+ * A resume path's segment: a name's characters, `*`, `{sid}` and `{sid:N}` (the id's first N
+ * characters), never `.` or `..`.
+ */
+const RESUME_SEGMENT = /^(?!\.{1,2}$)(?:[A-Za-z0-9._*-]|\{sid(?::[1-9][0-9]?)?\}){1,128}$/;
 const DATE = /^20\d\d-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$/;
 const REASON = /^[^\p{Cc}]{1,512}$/u;
 const TEMPLATE_MAX = 64 * 1024;
@@ -677,7 +683,7 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
     }
   }
   // What a resume reads is some of the sessions, so never a secret: under a session path, a
-  // segment's `*` a run of characters in it, `{sid}` the session id.
+  // segment's `*` a run of characters in it, `{sid}` the session id, `{sid:N}` its first N.
   const resumes = check.strings(fields["resume_paths"], "cli.resume_paths", /^.{1,512}$/su, 16);
   if (resumes.length === 0) {
     check.fail("cli.resume_paths lists at least one path: every engine resumes");
@@ -689,7 +695,7 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
         || !sessionSegments.some((session) => session.length <= segments.length
           && session.every((segment, i) => segment === segments[i]))) {
       check.fail(`cli.resume_paths ${path} is under one of cli.session_paths, each segment ` +
-                 "names, * and {sid} alone, with no . or .. segment");
+                 "names, *, {sid} and {sid:N} alone, with no . or .. segment");
     }
   }
   const login = signsIn ? loginSpec(check, fields["login"], argv) : undefined;
@@ -712,8 +718,8 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
       if (!PLACEHOLDERS.includes(found)) {
         check.fail(`${what} uses ${found}, which is not a placeholder the runner fills`);
       }
-      if (found === "{sid}" && !RESUMES.includes(what)) {
-        check.fail(`${what} uses {sid}, which only the resume and fork argvs carry`);
+      if ((found === "{sid}" || found === "{session_file}") && !RESUMES.includes(what)) {
+        check.fail(`${what} uses ${found}, which only the resume and fork argvs carry`);
       }
       // A prompt is read as text, never as an option or a file include: on stdin, or
       // joined to its option in the engine's own argv.
@@ -1016,11 +1022,15 @@ function engineSpec(check: ReturnType<typeof checker>, value: unknown, argv: Arg
   if ([run, resume, fork ?? run].some((list) => list[0] !== "{bin}")) {
     check.fail("cli.engine's argv, resume_argv and fork_argv each run {bin}");
   }
-  if (!resume.some((item) => item.includes("{sid}"))) {
-    check.fail("cli.engine.resume_argv carries {sid}: a run resumes by its session id");
+  const named = (list: readonly string[]) =>
+    list.some((item) => item.includes("{sid}") || item.includes("{session_file}"));
+  if (!named(resume)) {
+    check.fail("cli.engine.resume_argv carries {sid} or {session_file}: a run resumes its " +
+               "session");
   }
-  if (fork !== undefined && !fork.some((item) => item.includes("{sid}"))) {
-    check.fail("cli.engine.fork_argv carries {sid}: a run forks the session it moved with");
+  if (fork !== undefined && !named(fork)) {
+    check.fail("cli.engine.fork_argv carries {sid} or {session_file}: a run forks the session " +
+               "it moved with");
   }
   if (fields["stdin"] !== undefined && fields["stdin"] !== "{prompt}") {
     check.fail("cli.engine.stdin is {prompt} or absent");

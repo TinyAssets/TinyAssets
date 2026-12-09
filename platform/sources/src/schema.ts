@@ -512,7 +512,8 @@ export interface CliSpec {
   readonly session_paths: readonly string[];
   /**
    * The files of its sessions a resume of `{sid}` reads, each under one of its
-   * `session_paths` (a `*` any run of characters within a segment, a trailing `/` a tree):
+   * `session_paths` (a `*` any run of characters within a segment, `{sid:N}` the id's first N
+   * characters, a trailing `/` a tree):
    * all a resumed run's home holds of its store, fetched from the owner's files first where
    * the store lacks them.
    */
