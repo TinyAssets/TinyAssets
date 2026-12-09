@@ -315,7 +315,7 @@ export function spawnBounded(argv: readonly string[], opts: SpawnOptions, ms: nu
   let closed = false;
   const signal = (name: NodeJS.Signals) => {
     try {
-      process.kill(child.pid!, name);
+      process.kill(-child.pid!, name);
     } catch {
       // gone already
     }
