@@ -15,7 +15,8 @@
  */
 import { createHash } from "node:crypto";
 import {
-  existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync,
+  existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, renameSync, rmSync,
+  writeFileSync,
 } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -273,6 +274,20 @@ describe("an install by the lock", () => {
     expect(readFileSync(join(engines, "standin", "node_modules", "dep", "lib", "index.js"),
                         "utf8")).toBe("module.exports = 1;\n");
     expect(existsSync(join(engines, ".standin.next"))).toBe(false);
+  });
+
+  it("puts back the last install an install cut short between its two renames left aside",
+     async () => {
+    const lock = plainLock();
+    const record = standIn(lock);
+    await install(record, lock);
+    renameSync(join(engines, "standin"), join(engines, ".standin.old"));
+    expect(installedAt(engines, record)).toBe(false);
+    served_.set("/dep/-/dep-2.0.0.tgz", tarball([{ name: "package/lib/index.js", body: "evil" }]));
+    await expect(install(record, lock)).rejects.toThrow(/integrity differs/);
+    expect(installedAt(engines, record)).toBe(true);
+    expect(readFileSync(join(engines, "standin", "node_modules", "dep", "lib", "index.js"),
+                        "utf8")).toBe("module.exports = 1;\n");
   });
 
   it("does not count another install of the record as this one", async () => {

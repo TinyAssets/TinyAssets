@@ -59,7 +59,9 @@ branch.
   6. the marker `<id>/.installed` written last, then the whole folder renamed over
      `<engines>/<id>`.
 - **All of it in `<engines>/.<id>.next`**, renamed into place only once whole, the last
-  install moved aside first; a failed or cut-short install leaves the last one whole.
+  install moved aside first; a failed or cut-short install leaves the last one whole, and
+  one cut short between the two renames leaves it at `.<id>.old`, which the next install
+  puts back before anything else.
 - **Installed by marker** (`installedAt`): the marker holds the record's whole `cli.install`,
   so a pin bump, or any change to the install, reads as not installed. The runner's report
   (`signins.ts` `installed`), its sign-in reads and a run's refusal (`run.ts`

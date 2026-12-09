@@ -19,6 +19,8 @@
  *   (`markInstalled`) written last.
  * - **All of it in `<engines>/.<id>.next`**, renamed over `<engines>/<id>` only once whole, so
  *   no run and no `installedAt` sees half an install, and a failed one leaves the last whole.
+ *   The last is moved aside to `.<id>.old` for the swap; an install cut short between the
+ *   two renames leaves it there, and the next install puts it back before anything else.
  *
  * The tar reader is this module's own: the pinned tarballs hold ustar regular files, folders
  * (`@types/node`'s) and pax headers that only restate the next file's path and size
@@ -497,6 +499,12 @@ async function verified(record: Served, install: NpmInstall, bin: string, home: 
 export async function installEngine(o: InstallOptions): Promise<void> {
   const { record } = o;
   const install = npmOf(record);
+  const dest = join(o.engines, record.id);
+  const old = join(o.engines, `.${record.id}.old`);
+  if (lstatSync(dest, { throwIfNoEntry: false }) === undefined
+      && lstatSync(old, { throwIfNoEntry: false }) !== undefined) {
+    renameSync(old, dest);
+  }
   if (lockDigest(o.lock) !== install.lock_sha256) {
     throw new InstallRefused(`${record.id}'s lock is not its record's (lock_sha256)`);
   }
@@ -529,8 +537,6 @@ export async function installEngine(o: InstallOptions): Promise<void> {
     const bin = linkBin(next, install, packages);
     await verified(record, install, bin, join(o.engines, `.${record.id}.home`));
     markInstalled(next, record);
-    const dest = join(o.engines, record.id);
-    const old = join(o.engines, `.${record.id}.old`);
     rmSync(old, { recursive: true, force: true });
     if (lstatSync(dest, { throwIfNoEntry: false }) !== undefined) {
       renameSync(dest, old);
