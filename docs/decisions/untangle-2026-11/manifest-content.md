@@ -255,10 +255,12 @@ is its first item.
       `heredocs` and `readsInput`): a heredoc is read as Python's when a `python` on its line,
       before its `<<` or after the first `|` past it that is not `||` or `>|` (with the lines
       a `\` continues the line into; the heredoc starts after them), has no script, `-c` or
-      `-m` among its options (a value attached, `-Xutf8`, or apart, `-X utf8`), and then,
-      after an optional `--`: `-`, `/dev/stdin`, `/dev/fd/0`, `/proc/self/fd/0`, a quoted
-      word, a redirection or nothing. Where that over-reads, the guard refuses loudly rather
-      than skip, so these are read as Python's and refused:
+      `-m` among its options (a value attached, `-Xutf8`, or apart, `-X utf8`; a long option
+      passed over, with the next word where `READERS` says it takes a value: Python's
+      `--check-hash-based-pycs`, a shell's `--rcfile` and `--init-file`), and then, after an
+      optional `--`: `-`, `/dev/stdin`, `/dev/fd/0`, `/proc/self/fd/0`, a quoted word, a
+      redirection or nothing. Where that over-reads, the guard refuses loudly rather than
+      skip, so these are read as Python's and refused:
       - a heredoc after a `python3` on its line, unquoted (`python3 - <<'PY'; cat <<B`);
       - a heredoc before a `| python3 -` on its line that the `|` does not pipe on from
         (`cat <<'A' > f; a | python3 -`), compiled as Python;
@@ -269,9 +271,8 @@ is its first item.
 
       No workflow has these forms; the author splits the line or quotes the tag. What the
       rule does not read goes unchecked; known: Python reached through a name the line does
-      not spell (a variable, `"$PY" -`, a function, an alias); a long option before the
-      program (`python3 --check-hash-based-pycs always -`, `bash --norc -s`); a pipe that
-      goes on past the heredoc's tag line (`cat <<'PY' |`, then `python3 -` after `PY`), or
+      not spell (a variable, `"$PY" -`, a function, an alias); a pipe that goes on past the
+      heredoc's tag line (`cat <<'PY' |`, then `python3 -` after `PY`), or
       an fd held across lines (`exec 3<<'PY'`, then `python3 - <&3`); and a heredoc whose
       text Python runs other than as its input (a `-c` argument, `python3 -c "$(cat <<'PY'`,
       or a file it is written to, `cat > x.py <<'PY'`).
