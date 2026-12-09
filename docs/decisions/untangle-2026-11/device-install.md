@@ -127,13 +127,17 @@ So the reader takes these two shapes, and nothing more (the coordinator's call):
   engine through the app: the app shows only its real records, so a stand-in engine there
   would need a door into the app for the test alone. The runner's half is
   `desktop/runner/device.test.ts`, the core's `sandbox/runner/core/install.test.ts` against a
-  loopback registry, and the real install the package check's step 8 on both Macs.
+  loopback registry, and the core's install from the real registry the package check's
+  step 8 on both Macs.
 - **`desktop/app/main.ts`** gains the one argument that hands the window the runner's host,
   though the file is `untangle/device-node`'s; this branch merged `main` after #6006.
 - **The package check's step 8** was #6006's engines on the app's Node, installed by npm with
   scripts off; it now installs them by the core (`desktop/test/engines.mjs --packaged`), on the
   PATH the app's host gives its runner (`runnerPath`), so each engine that starts by
   `#!/usr/bin/env node` is proved on the app's Node, and Claude Code's native CLI with it.
+  It runs the core in the job's own Node with its `fetch`, not in the runner's utility
+  process on Electron's `net.fetch`: that path is proved by the founder's first device run
+  (owed below).
 
 ## The runner by digest
 
