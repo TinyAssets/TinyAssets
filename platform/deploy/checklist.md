@@ -796,7 +796,9 @@ command line. **Reserve the IP first:** the job's two Cloudflare tokens are mint
      reaches (`tinyassets/auth/provider.py` `CANARY`), when the census report's
      `owners.not_authkit` (owners whose principal is no WorkOS id) is 1. At 0 the backup
      holds no `canary` box: leave the line out. Above 1 it holds an owner no line names,
-     which `bundle` would import: stop and find whose it is first.
+     which `bundle` would import: stop and find whose it is first. At 1, if `bundle` refuses
+     the list while the other two lines are right, that one owner is not `canary`: stop the
+     same way.
 
    Then `gh secret set IMPORT_EXCLUSION_LIST --env production`. An empty list stops
    `bundle`, and so does a name that is no owner in the backup, before anything is
