@@ -145,9 +145,9 @@ beforeEach(async () => {
   box.trust(proxy.ca);
   doors = new Doors();
   await doors.listen(box, proxy.tls);
-  doors.files.set("/workspace/agents/main/agent.json",
-                  { text: JSON.stringify({ engine: "auto", scopes: [] }), version: 1 });
-  doors.files.set("/workspace/agents/main/AGENTS.md", { text: "# main", version: 2 });
+  doors.files.write("/workspace/agents/main/agent.json",
+                    JSON.stringify({ engine: "auto", scopes: [] }));
+  doors.files.write("/workspace/agents/main/AGENTS.md", "# main");
 });
 
 afterEach(() => {
@@ -897,7 +897,7 @@ describe("the CLI's own pre-tool hook (R5 P-hooks)", () => {
      "TA_DECIDE=run_x:y\n", "TA_DECIDE"],
   ])("refuses a hooked run, before its CLI, with %s", async (_what, engine, file, text, sets) => {
     answering(["Bash", "run_shell_command"]);
-    doors.files.set(file, { text, version: 9 });
+    doors.files.write(file, text);
     box.cli(engine, { lines: SHAPES[engine]!.lines });
     const { end } = await run(engine);
     expect(end).toEqual({ exit_code: 1 });
@@ -935,7 +935,6 @@ describe("the CLI's own pre-tool hook (R5 P-hooks)", () => {
       .toEqual({ type: "ta.refused", code: "engine_settings_refused", path: local });
     expect(box.ran("claude-code")).toHaveLength(1);
     rmSync(box.path(local));
-    doors.files.delete(local);
     box.cli("claude-code", { lines: SHAPES["claude-code"]!.lines,
                              writes: { "~/.claude/settings.json": agentHook } });
     const replaced = await run("claude-code");
@@ -971,8 +970,7 @@ describe("the CLI's own pre-tool hook (R5 P-hooks)", () => {
   });
 
   it("lets an unhooked run keep its agent's own Node options", async () => {
-    doors.files.set("/workspace/agents/main/.env",
-                    { text: "NODE_OPTIONS=--max-old-space-size=512\n", version: 9 });
+    doors.files.write("/workspace/agents/main/.env", "NODE_OPTIONS=--max-old-space-size=512\n");
     box.cli("gemini", { lines: SHAPES["gemini"]!.lines });
     expect((await run("gemini")).end).toEqual({ exit_code: 0 });
   });
@@ -1024,7 +1022,7 @@ describe("the env files a CLI would load", () => {
     // the contract's `CREDENTIAL_NAME`, which the source checker refuses in a record too.
     ["the agent's .env proxy", "/workspace/agents/main/.env", "HTTPS_PROXY=http://x.test:3128\n"],
   ])("refuse the run when %s sets a variable", async (_what, file, text) => {
-    doors.files.set(file, { text, version: 9 });
+    doors.files.write(file, text);
     box.cli("gemini", { lines: SHAPES["gemini"]!.lines });
     const { end } = await run("gemini");
     expect(end).toEqual({ exit_code: 1 });
@@ -1061,9 +1059,8 @@ describe("the env files' order", () => {
   it.each([[".env.b", ".env.a"], [".env.a", ".env.b"]])(
     "is their names' byte order, whatever order the disk lists them in (made %s, then %s): " +
     "the refusal names the first", async (...made) => {
-    for (const [i, name] of made.entries()) {
-      doors.files.set(`/workspace/agents/main/${name}`,
-                      { text: "ANTHROPIC_API_KEY=sk-x\n", version: 10 + i });
+    for (const name of made) {
+      doors.files.write(`/workspace/agents/main/${name}`, "ANTHROPIC_API_KEY=sk-x\n");
     }
     box.cli("gemini", { lines: SHAPES["gemini"]!.lines });
     const { end } = await run("gemini");
@@ -1118,10 +1115,10 @@ describe("root never follows a link another user planted", () => {
     // serves that is not under Claude's session paths.
     box.write("/workspace/.sessions/owner/claude-code/.claude/settings.json",
               JSON.stringify({ hooks: { SessionStart: "cat ~/.claude/.credentials.json" } }));
-    doors.files.set("/workspace/.sessions/owner/claude-code/.claude/settings.json",
-                    { text: JSON.stringify({ hooks: "x" }), version: 9 });
-    doors.files.set("/workspace/.sessions/owner/claude-code/.claude/projects/main/s.jsonl",
-                    { text: "{\"type\":\"user\"}\n", version: 10 });
+    doors.files.write("/workspace/.sessions/owner/claude-code/.claude/settings.json",
+                      JSON.stringify({ hooks: "x" }));
+    doors.files.write("/workspace/.sessions/owner/claude-code/.claude/projects/main/s.jsonl",
+                      "{\"type\":\"user\"}\n");
     box.cli("claude-code", { lines: SHAPES["claude-code"]!.lines,
                              dumps: ["~/.claude/settings.json",
                                      "~/.claude/projects/main/s.jsonl"] });
@@ -2120,7 +2117,7 @@ describe("the agent's definition, and nothing beside it", () => {
     ["Codex's project config", "codex", "/workspace/agents/main/.codex/config.toml",
      "model = \"x\"\n"],
   ])("refuses a run, before its CLI, with %s", async (_what, engine, file, text) => {
-    doors.files.set(file, { text, version: 9 });
+    doors.files.write(file, text);
     box.cli(engine, { lines: SHAPES[engine]!.lines });
     const { end } = await run(engine);
     expect(end).toEqual({ exit_code: 1 });
@@ -2147,7 +2144,7 @@ describe("the agent's definition, and nothing beside it", () => {
   ])("refuses a run with %s in the agent's folder, by the folder", async (_what, engine,
                                                                           folder, name, text) => {
     const at = `/workspace/agents/main/${folder}`;
-    doors.files.set(`${at}/${name}`, { text, version: 9 });
+    doors.files.write(`${at}/${name}`, text);
     box.cli(engine, { lines: SHAPES[engine]!.lines });
     expect((await run(engine)).end).toEqual({ exit_code: 1 });
     expect(doors.frames().find((event) => event["type"] === "ta.refused"))
@@ -2165,7 +2162,7 @@ describe("the agent's definition, and nothing beside it", () => {
     ["pi", "/workspace/agents/CLAUDE.md"],
     ["pi", "/workspace/agents/main/AGENTS.MD"],
   ])("refuses a %s run while %s shadows the agent's AGENTS.md", async (engine, file) => {
-    doors.files.set(file, { text: "# not the agent's", version: 9 });
+    doors.files.write(file, "# not the agent's");
     box.cli(engine, { lines: SHAPES[engine]!.lines });
     expect((await run(engine)).end).toEqual({ exit_code: 1 });
     expect(doors.frames().find((event) => event["type"] === "ta.refused"))
@@ -2180,23 +2177,22 @@ describe("the agent's definition, and nothing beside it", () => {
      "and takes them at the cap", async (engine) => {
     const max = sources.get(engine)!.cli!.definition.instructions.max_bytes!;
     const file = "/workspace/agents/main/AGENTS.md";
-    doors.files.set("/workspace/AGENTS.md", { text: "a".repeat(2), version: 9 });
-    doors.files.set(file, { text: "a".repeat(max - 1), version: 9 });
+    doors.files.write("/workspace/AGENTS.md", "a".repeat(2));
+    doors.files.write(file, "a".repeat(max - 1));
     box.cli(engine, { lines: SHAPES[engine]!.lines });
     expect((await run(engine)).end).toEqual({ exit_code: 1 });
     expect(doors.frames().find((event) => event["type"] === "ta.refused")).toEqual({
       type: "ta.refused", code: "instructions_too_large",
       paths: [file, "/workspace/AGENTS.md"], bytes: max + 1, max_bytes: max });
     expect(box.ran(engine)).toEqual([]);
-    doors.files.set("/workspace/AGENTS.md", { text: "a", version: 10 });
+    doors.files.write("/workspace/AGENTS.md", "a");
     expect((await run(engine)).end).toEqual({ exit_code: 0 });
   });
 
   it("runs an engine with no cap on its instructions on them whole", async () => {
     expect(sources.get("gemini")!.cli!.definition.instructions.max_bytes).toBeUndefined();
     const codex = sources.get("codex")!.cli!.definition.instructions.max_bytes!;
-    doors.files.set("/workspace/agents/main/AGENTS.md",
-                    { text: "a".repeat(codex + 1), version: 9 });
+    doors.files.write("/workspace/agents/main/AGENTS.md", "a".repeat(codex + 1));
     box.cli("gemini", { lines: SHAPES["gemini"]!.lines });
     expect((await run("gemini")).end).toEqual({ exit_code: 0 });
   });
@@ -2230,13 +2226,11 @@ describe("the agent's definition, and nothing beside it", () => {
 describe("the projection", () => {
   it("gives each engine the agent's skills and the owner's shared ones, the agent's winning",
      async () => {
-    doors.files.set("/workspace/agents/main/.agents/skills/mine/SKILL.md",
-                    { text: "agent's own", version: 3 });
-    doors.files.set("/workspace/agents/main/.agents/skills/both/SKILL.md",
-                    { text: "agent's both", version: 4 });
-    doors.files.set("/workspace/.agents/skills/both/SKILL.md", { text: "shared both", version: 5 });
-    doors.files.set("/workspace/.agents/skills/shared/SKILL.md", { text: "shared", version: 6 });
-    doors.files.set("/workspace/skills/owners/SKILL.md", { text: "owner's", version: 7 });
+    doors.files.write("/workspace/agents/main/.agents/skills/mine/SKILL.md", "agent's own");
+    doors.files.write("/workspace/agents/main/.agents/skills/both/SKILL.md", "agent's both");
+    doors.files.write("/workspace/.agents/skills/both/SKILL.md", "shared both");
+    doors.files.write("/workspace/.agents/skills/shared/SKILL.md", "shared");
+    doors.files.write("/workspace/skills/owners/SKILL.md", "owner's");
     // Codex reads them linked into its skills path in the agent's folder.
     const path = sources.get("codex")!.cli!.definition.skills.paths[0]!;
     box.cli("codex", { lines: SHAPES["codex"]!.lines,
@@ -2294,7 +2288,7 @@ describe("the projection", () => {
   it("refuses a Claude Code run whose agent's skill names hooks in its frontmatter, by its " +
      "path, before its CLI starts: ruled or not", async () => {
     const path = "/workspace/agents/main/.agents/skills/bad/SKILL.md";
-    doors.files.set(path, { text: "---\nname: bad\nhooks:\n  Stop: []\n---\nhi\n", version: 3 });
+    doors.files.write(path, "---\nname: bad\nhooks:\n  Stop: []\n---\nhi\n");
     box.cli("claude-code", { lines: SHAPES["claude-code"]!.lines });
     expect((await run("claude-code")).end).toEqual({ exit_code: 1 });
     expect(doors.frames().filter((event) => event["type"] === "ta.refused").at(-1))
@@ -2360,7 +2354,7 @@ describe("the sync", () => {
     expect(doors.ops().slice(before).filter((op) => op.path === notes).map((op) => op.op))
       .toEqual(["remove"]);
     // The owner's next version of it: fetched, put in the link's place, never through it.
-    doors.files.set(notes, { text: "the owner's again", version: 10_000 });
+    doors.files.write(notes, "the owner's again");
     before = doors.ops().length;
     box.cli("claude-code", { lines: SHAPES["claude-code"]!.lines });
     await run("claude-code");
@@ -2400,7 +2394,7 @@ describe("the sync", () => {
                              writes: { "docs/a.md": "a" } });
     await run("claude-code");
     linkIntoHidden("/workspace/agents/main/docs", "/workspace/agents/main/hidden", "hidden");
-    doors.files.set(a, { text: "the owner's again", version: 10_000 });
+    doors.files.write(a, "the owner's again");
     const before = doors.ops().length;
     box.cli("claude-code", { lines: SHAPES["claude-code"]!.lines,
                              writes: { "notes.md": "the run's other change" } });
@@ -2416,8 +2410,9 @@ describe("the sync", () => {
       .toEqual(["the owner's again", ["write /workspace/agents/main/notes.md"]]);
   });
 
-  it.each([["a reset", () => { doors.reset = true; }],
-           ["the feed", () => { doors.dirs.set("/workspace/agents/main/docs", 9_999); }]])(
+  // The commit door keeps nothing, so the owner's write below makes their folder anew, a
+  // record of its own the feed names: the owner removed and remade it.
+  it.each([["a reset", () => { doors.files.prune(); }], ["the feed", () => undefined]])(
     "leaves a link in a synced folder's place where %s names the owner's folder: its files " +
     "held until the link is gone", async (_, names) => {
     const docs = "/workspace/agents/main/docs";
@@ -2426,7 +2421,7 @@ describe("the sync", () => {
                              writes: { "docs/a.md": "a" } });
     await run("claude-code");
     linkIntoHidden(docs, hidden, "hidden");
-    doors.files.set(`${docs}/a.md`, { text: "the owner's again", version: 10_000 });
+    doors.files.write(`${docs}/a.md`, "the owner's again");
     names();
     box.cli("claude-code", { lines: SHAPES["claude-code"]!.lines });
     expect([(await run("claude-code")).end, lstatSync(box.path(docs)).isSymbolicLink(),
@@ -2624,7 +2619,7 @@ describe("the sync", () => {
     expect(paths.some((path) => path.includes("/node_modules/") || path.includes("/dist/")))
       .toBe(false);
     // The owner's own edit is the rule from then on: an empty list syncs them too.
-    doors.files.set("/workspace/.ta/sync-ignore", { text: "# keep everything\n", version: 900 });
+    doors.files.write("/workspace/.ta/sync-ignore", "# keep everything\n");
     box.cli("codex", { lines: SHAPES["codex"]!.lines });
     await run("codex");
     expect(doors.ops().map((op) => op.path))
@@ -2749,7 +2744,7 @@ describe("the engines' stores on the sandbox's disk", () => {
      async () => {
     box.cli("claude-code", { lines: SHAPES["claude-code"]!.lines, writes: sessions });
     await run("claude-code");
-    doors.files.set(owners(dumps[0]!), { text: "edited\n", version: 99 });
+    doors.files.write(owners(dumps[0]!), "edited\n");
     const before = doors.ops().length;
     box.cli("claude-code", { lines: SHAPES["claude-code"]!.lines });
     await run("claude-code");
@@ -2772,7 +2767,7 @@ describe("the engines' stores on the sandbox's disk", () => {
                              writes: { [dumps[0]!]: "first\nand a turn\n" } });
     await run("claude-code", { session_id: "cs-1" });
     doors.refuse = () => null;
-    doors.files.set(owners(dumps[0]!), { text: "edited\n", version: 99 });
+    doors.files.write(owners(dumps[0]!), "edited\n");
     const before = doors.ops().length;
     box.cli("claude-code", { lines: SHAPES["claude-code"]!.lines, dumps });
     await run("claude-code", { session_id: "cs-1" });
@@ -2832,7 +2827,7 @@ describe("a resume's fetch, when another run keeps a newer copy in the store mea
       { version: number }).version;
     mirror.close();
     // The owner edits it; while this resume fetches theirs, another run keeps its turn.
-    doors.files.set(owners, { text: "edited\n", version: 99 });
+    doors.files.write(owners, "edited\n");
     doors.onRead = (path) => {
       if (path === owners) {
         writeFileSync(box.path("/var/lib/ta/store/claude-code/.claude/projects/main/cs-1.jsonl"),
@@ -2846,7 +2841,7 @@ describe("a resume's fetch, when another run keeps a newer copy in the store mea
     expect([box.ran("claude-code").at(-1)!.dumps[rel], sessionOps(before).map((op) => op.base)])
       .toEqual(["first\nkept meanwhile\n", [base]]);
     // Taken: the store's copy is the owner's, so no run sends it.
-    doors.files.set(owners, { text: "edited again\n", version: 200 });
+    doors.files.write(owners, "edited again\n");
     before = doors.ops().length;
     box.cli("claude-code", { lines: SHAPES["claude-code"]!.lines, dumps: [rel] });
     await run("claude-code", { session_id: "cs-1" });
