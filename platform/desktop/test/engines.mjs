@@ -3,7 +3,7 @@
 // no script, and run. It fetches from each record's registry, so it runs where that is
 // reachable (CI's runners; `platform-desktop-package.yml`).
 //
-//   node desktop/test/engines.mjs
+//   node desktop/test/engines.mjs --packaged <dir>
 import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -23,5 +23,5 @@ const built = await esbuild.build({
                 "const require = __ta(import.meta.url);" },
   write: false, outfile: bundle });
 writeFileSync(bundle, built.outputFiles[0].contents);
-const ran = spawnSync(process.execPath, [bundle], { stdio: "inherit" });
+const ran = spawnSync(process.execPath, [bundle, ...process.argv.slice(2)], { stdio: "inherit" });
 process.exit(ran.status ?? 1);

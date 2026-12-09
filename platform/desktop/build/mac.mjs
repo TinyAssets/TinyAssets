@@ -1,7 +1,10 @@
 // The packaged Mac app's settings, as data (`docs/decisions/untangle-2026-11/
 // desktop-release.md`): its name, bundle id and icon, Electron's fuses as `package.mjs` flips
 // them and the package check reads them back (`test/packaged.mjs`), and each kind of signature
-// `sign-app.mjs` makes. It loads nothing, so the signing job, which installs nothing, reads it.
+// `sign-app.mjs` makes. It loads only the repository's own code, which loads only `node:`
+// modules, so the signing job, which installs nothing, reads it.
+import { APP_NODE } from "../app/runner-bundle.ts";
+import { RUNTIME_ENTITLEMENTS } from "../install/system.ts";
 
 /** The app's name: its bundle's (`TinyAssets.app`), its menu's and its windows'. */
 export const PRODUCT = "TinyAssets";
@@ -22,11 +25,12 @@ export const ICON = "assets/brand/tinyassets-app.icns";
  * (`strictlyRequireAllFuses`), and the package check refuses one it reads that differs.
  */
 export const FUSES = Object.freeze({
-  // On for now: the device runner's hooks run on the app's own binary as Node
-  // (`runner/layout.ts` `node`), so any process of the user's can run code as the app
-  // (`desktop-release.md`). Off once the app carries the release's own Node
-  // (`untangle/device-install`).
-  RunAsNode: true,
+  // Off: no process of the user's runs code as the app's binary by `ELECTRON_RUN_AS_NODE`, and
+  // so as the app the keychain grants "TinyAssets Safe Storage" to (`desktop-release.md`). The
+  // runner's hooks and engines run on the release's pinned Node the app carries
+  // (`APP_NODE`), and the runner is a utility process, which needs no fuse; with it off,
+  // `child_process.fork` throws, and nothing of the app's calls it (`device-node.md`).
+  RunAsNode: false,
   // The app keeps nothing in cookies (its sign-in is sealed by `safeStorage`), and on would
   // open the keychain at every start, which is one-way.
   EnableCookieEncryption: false,
@@ -45,6 +49,14 @@ export const FUSES = Object.freeze({
   // Electron's default: no reason to slow WebAssembly.
   WasmTrapHandlers: true,
 });
+
+/**
+ * The code in the app signed with entitlements of its own, whatever the kind, by its path in
+ * the app: the pinned Node with exactly the protected install's runtime's
+ * (`install/system.ts` `RUNTIME_ENTITLEMENTS`: V8's, and none that lets a process of the
+ * user's into it), as it runs there, never the app's.
+ */
+export const OWN_ENTITLEMENTS = Object.freeze({ [`Contents/${APP_NODE}`]: RUNTIME_ENTITLEMENTS });
 
 /**
  * Each kind of signature, by the name the release workflow gives it: the identity `codesign`

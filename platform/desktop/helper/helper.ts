@@ -55,6 +55,7 @@ import { heldTokenHash } from "../../contract/src/routing-mac.ts";
 import { type Served, served } from "../../sources/src/served.ts";
 import { engineBin } from "../../sandbox/runner/core/layout.ts";
 
+import { runnerPath } from "../install/env.ts";
 import { PROVEN, type Proof, proveInstall } from "../install/proof.ts";
 import type { Account } from "../install/system.ts";
 import { Link, type LinkNet, NODE_NET } from "../runner/link.ts";
@@ -62,6 +63,17 @@ import { type Call, type Down, KEY_STAND_IN, lines, type Up } from "../runner/re
 
 import { helperIdentity, publicKeyOf, stateFolder } from "./identity.ts";
 import { helperSocket } from "./paths.ts";
+
+/**
+ * The environment `account`'s runner runs on, started on `runtime` (the install's Node): who
+ * it is, and the runner's PATH (`runnerPath`), so an engine started by `#!/usr/bin/env node`
+ * runs on the install's Node, never a `node` in `/usr/local/bin`, which Homebrew gives an Intel
+ * Mac's user to write (`docs/decisions/untangle-2026-11/device-node.md`).
+ */
+export function runnerEnv(account: Account, runtime: string): Record<string, string> {
+  return { HOME: account.home, USER: account.name, LOGNAME: account.name,
+           PATH: runnerPath(runtime), LANG: "C.UTF-8" };
+}
 
 /** A device as the app was handed it at pairing (`app/pairing.ts` `Device`). */
 export interface HeldDevice {
@@ -436,12 +448,10 @@ export class Helper {
       return `the protected install is ${proof.state}: ${proof.why}`;
     }
     const install: InstallState = proof.state;
-    const { uid, gid, home, name } = user.account;
-    const runner = spawn(join(this.#o.root, PROVEN.runtime),
-                         [join(this.#o.root, PROVEN.runner)], {
-      uid, gid, cwd: home,
-      env: { HOME: home, USER: name, LOGNAME: name, PATH: "/usr/local/bin:/usr/bin:/bin",
-             LANG: "C.UTF-8" },
+    const { uid, gid, home } = user.account;
+    const runtime = join(this.#o.root, PROVEN.runtime);
+    const runner = spawn(runtime, [join(this.#o.root, PROVEN.runner)], {
+      uid, gid, cwd: home, env: runnerEnv(user.account, runtime),
       stdio: ["ignore", "inherit", "inherit", "pipe"] });
     user.runner = runner;
     const pipe = runner.stdio[3] as Socket;

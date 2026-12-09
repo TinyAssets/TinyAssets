@@ -20,6 +20,11 @@
  * signed path (`desktop-release.md`, "The runner's bundle"); a runner fetched by digest into a
  * place the user cannot write is the protected install's (`device-root-install.md`).
  *
+ * The runner is handed the Node its hooks run on at its open, and runs on a PATH with that
+ * Node's folder first (`runnerPath`), so the engines it starts by `#!/usr/bin/env node` run on
+ * it too, whatever PATH the app was opened with (`docs/decisions/untangle-2026-11/
+ * device-node.md`).
+ *
  * The engines the runner installs here go up as it tells them (`engines`, each as the window
  * shows it, none while no runner runs), and the owner's Install goes down to it (`install`);
  * each change is said (`changed`).
@@ -29,6 +34,7 @@ import { existsSync } from "node:fs";
 
 import { type UtilityProcess, utilityProcess } from "electron";
 
+import { runnerPath } from "../install/env.ts";
 import type { Frame, Link, LinkState } from "./link.ts";
 import type { Pairing } from "./pairing.ts";
 import { checkRunner, type RunnerAt, RunnerUnfit } from "./runner-bundle.ts";
@@ -114,9 +120,19 @@ export class RunnerHost extends EventEmitter<{ changed: [] }> {
       }
       return;
     }
-    if (!existsSync(this.#runner.bundle)) {
+    const missing = [this.#runner.bundle, this.#runner.node].filter((path) => !existsSync(path));
+    if (missing.length > 0) {
       console.error("this computer runs no agents: its runner is not built at " +
-                    `${this.#runner.bundle} (\`npm run build:runner -w desktop\`)`);
+                    `${missing.join(" and ")} (\`npm run build:runner -w desktop\`)`);
+      return;
+    }
+    let path: string;
+    try {
+      path = runnerPath(this.#runner.node);
+    } catch (error) {
+      // An app moved into a folder whose name holds a ":" (a "/" in Finder): no PATH can name
+      // its Node's folder, so this computer runs no agents, and the app runs on.
+      console.error(`this computer runs no agents: ${(error as Error).message}`);
       return;
     }
     if (this.#unfit()) {
@@ -124,12 +140,12 @@ export class RunnerHost extends EventEmitter<{ changed: [] }> {
     }
     const child = utilityProcess.fork(this.#runner.bundle, [], {
       serviceName: "TinyAssets runner", stdio: "inherit",
-      // The user's own environment, which the key is never in; each CLI's is its record's
-      // allow-list alone (`invocation`).
-      env: { ...process.env } });
+      // The user's own environment, which the key is never in, on the runner's PATH; each
+      // CLI's is its record's allow-list alone (`invocation`).
+      env: { ...process.env, PATH: path } });
     this.#child = child;
     this.#link = link;
-    child.postMessage({ type: "open", key });
+    child.postMessage({ type: "open", key, node: this.#runner.node });
     child.postMessage({ type: "link", up: link.state.kind === "online" });
     link.on("frame", this.#frame);
     link.on("state", this.#state);

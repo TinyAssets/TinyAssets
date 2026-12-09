@@ -3,8 +3,11 @@
  * Node release for each system, its tarball's SHA-256 pinned here (nodejs.org's
  * `SHASUMS256.txt`). A release's manifest names each, signed, and its fresh-download installer
  * carries them (`build-release.mjs`), so a desktop with no Node of its own installs too, and
- * checks the Node it runs on before it runs it.
+ * checks the Node it runs on before it runs it. The desktop app carries the same Node
+ * (`build/node.mjs`, `docs/decisions/untangle-2026-11/device-node.md`), so a device runs one
+ * Node whether or not the protected install is there.
  */
+import { sha256Hex } from "../../contract/src/digest.ts";
 
 /**
  * The Node release installed, and each tarball's SHA-256 (its `SHASUMS256.txt`), by Node's own
@@ -36,6 +39,25 @@ export function nodeTarball(system: string): string {
     throw new Error(`no Node release is pinned for ${system}`);
   }
   return `node-${NODE_RELEASE.version}-${system}.tar.xz`;
+}
+
+/**
+ * The pinned tarball for `system` (`nodeSystem`), fetched from nodejs.org and checked against
+ * its pinned size and SHA-256, or the refusal of one that is not: the bytes a build or a trial
+ * unpacks Node from.
+ */
+export async function pinnedNodeTarball(system: string = nodeSystem()): Promise<Uint8Array> {
+  const pinned = nodeTarballs()[system];
+  if (pinned === undefined) {
+    throw new Error(`no Node release is pinned for ${system}`);
+  }
+  const answer = await fetch(pinned.url);
+  const bytes = new Uint8Array(await answer.arrayBuffer());
+  if (!answer.ok || bytes.length !== pinned.size || sha256Hex(bytes) !== pinned.sha256) {
+    throw new Error(`${pinned.url} is not the pinned ${nodeTarball(system)}: HTTP ${
+      answer.status}, ${bytes.length} bytes`);
+  }
+  return bytes;
 }
 
 /**

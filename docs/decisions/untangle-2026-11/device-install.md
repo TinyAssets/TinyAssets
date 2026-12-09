@@ -30,11 +30,11 @@ branch.
 - **The tar reader is our own**: node-tar's current line shipped five releases in the week to
   2026-12-09, none two weeks old, and a reader of exactly the shapes the locks hold refuses
   everything else by construction, smaller than the dependency.
-- **Two defects found**, each owed to the PR it lands in: the engines' `node` is whatever
-  `node` the PATH finds (none from Finder; `untangle/device-node`), and Codex's device-code
-  sign-in needs a ChatGPT setting (`untangle/device-signin`). One open risk: a helped runner
-  started by a root daemon may not reach the user's login keychain, where Claude Code keeps its
-  macOS sign-in (`untangle/device-install-helper-signin`).
+- **Two defects found**, each owed to the PR it lands in: the engines' `node` was whatever
+  `node` the PATH finds (none from Finder; fixed by `untangle/device-node`, #6006), and Codex's
+  device-code sign-in needs a ChatGPT setting (`untangle/device-signin`). One open risk: a
+  helped runner started by a root daemon may not reach the user's login keychain, where Claude
+  Code keeps its macOS sign-in (`untangle/device-install-helper-signin`).
 
 ## The design, as built
 
@@ -123,13 +123,13 @@ So the reader takes these two shapes, and nothing more (the coordinator's call):
   engine through the app: the app shows only its real records, so a stand-in engine there
   would need a door into the app for the test alone. The runner's half is
   `desktop/runner/device.test.ts`, the core's `sandbox/runner/core/install.test.ts` against a
-  loopback registry, and the real install the package check's step 6 on both Macs.
+  loopback registry, and the real install the package check's step 8 on both Macs.
 - **`desktop/app/main.ts`** gains the one argument that hands the window the runner's host,
-  though the file is `untangle/device-node`'s: whichever of the two lands second merges `main`.
-- **Codex, Gemini and pi need a `node` on the PATH** to run, and so to pass the install's own
-  `verify_argv`: from an app opened in Finder they fail loudly with why, until
-  `untangle/device-node` gives the runner the app's Node. The package check runs from a shell
-  with one, so it proves their installs; Claude Code is native and needs none.
+  though the file is `untangle/device-node`'s; this branch merged `main` after #6006.
+- **The package check's step 8** was #6006's engines on the app's Node, installed by npm with
+  scripts off; it now installs them by the core (`desktop/test/engines.mjs --packaged`), on the
+  PATH the app's host gives its runner (`runnerPath`), so each engine that starts by
+  `#!/usr/bin/env node` is proved on the app's Node, and Claude Code's native CLI with it.
 
 ## The runner by digest
 
@@ -189,9 +189,9 @@ So the reader takes these two shapes, and nothing more (the coordinator's call):
   for or is in `inert_scripts`.
 - `desktop/test/window.e2e.mjs` (Linux CI): the Engines section's text for each state, no
   button while installing or once installed, and Install and Update asking for that engine.
-- The package check (`platform-desktop-package.yml` step 6, `desktop/test/engines.mjs`), on
+- The package check (`platform-desktop-package.yml` step 8, `desktop/test/engines.mjs`), on
   `macos-15` and `macos-15-intel`: all four engines installed by the core from the real
-  registry, each `verify_argv` naming its version.
+  registry, each `verify_argv` naming its version on the app's Node.
 - Each mutation was run once against its test and failed it (the PR's body holds the table).
 
 ## Owed
@@ -199,9 +199,9 @@ So the reader takes these two shapes, and nothing more (the coordinator's call):
 - [ ] Each engine's vendor sign-in from the window (`onTerminal` by system, the runner's
   `login`, `code`, `cancel-login` and `logout`, the paste box), and Codex's device-code
   sign-in as record data (`login.device`): `untangle/device-signin` (B).
-- [ ] The app's own pinned Node at `Contents/Helpers/node`, `runAsNode` off, `layout.node`
+- [x] The app's own pinned Node at `Contents/Helpers/node`, `runAsNode` off, `layout.node`
   from the host, and the runner's PATH, so Codex, Gemini and pi run from an app opened in
-  Finder: `untangle/device-node` (C).
+  Finder: `untangle/device-node` (C). Done in #6006 (`device-node.md`).
 - [ ] The capacity setting kept in the app, sent at each runner open, and the helper's op:
   `untangle/device-capacity` (D).
 - [ ] A helped runner's vendor sign-in, after a probe that a root daemon's child reaches the

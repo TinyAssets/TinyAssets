@@ -12,7 +12,10 @@
  * - the install proves, or is `unprotected` for SIP alone where this runner runs with it off,
  *   and every path in it is root's;
  * - its Node is re-signed with the hardened runtime and no `get-task-allow`, and runs, as does
- *   the engine installed from its lock, as the user;
+ *   the engine installed from its lock, as the user, on the helped runner's environment;
+ * - an engine started by `#!/usr/bin/env node` (Codex) runs on the install's Node on that
+ *   environment, never on a `node` planted in `/usr/local/bin`, which Homebrew gives an Intel
+ *   Mac's user to write (`device-node.md`);
  * - the helper runs under launchd, its fingerprint in its root-owned file, and answers the user
  *   at their own socket with the same key;
  * - a program the installed runtime starts doesn't hold the pipe the helper hands it at fd 3,
@@ -26,8 +29,8 @@
  */
 import { spawn, spawnSync } from "node:child_process";
 import {
-  chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync,
-  writeFileSync,
+  chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync,
+  statSync, writeFileSync,
 } from "node:fs";
 import { createServer } from "node:https";
 import { join, relative } from "node:path";
@@ -35,10 +38,11 @@ import { join, relative } from "node:path";
 import { helperFingerprintFile } from "../../contract/src/device.ts";
 import { engineBin } from "../../sandbox/runner/core/layout.ts";
 import { served } from "../../sources/src/served.ts";
+import { runnerEnv } from "../helper/helper.ts";
 import { helperSocket } from "../helper/paths.ts";
 import { BUILD_USER } from "../install/install.ts";
 import { PROVEN, proveInstall } from "../install/proof.ts";
-import { NODE_RELEASE, nodeSystem, nodeTarball } from "../install/runtime.ts";
+import { nodeSystem, nodeTarball, pinnedNodeTarball } from "../install/runtime.ts";
 import { accountOf, DAEMON_LABEL, runtimeOpen, sipHeld, SYSTEMS } from "../install/system.ts";
 import { madeRelease } from "./made-release.ts";
 
@@ -70,16 +74,13 @@ if (process.getuid?.() !== 0 || process.platform !== "darwin" || !Number.isInteg
   process.exit(1);
 }
 const USER = { uid: UID, gid: GID };
-const HOME = accountOf(MAC, UID)?.home ?? "";
+const ACCOUNT = accountOf(MAC, UID);
+const HOME = ACCOUNT?.home ?? "";
 rmSync(WORK, { recursive: true, force: true });
 mkdirSync(`${WORK}/releases/node`, { recursive: true, mode: 0o755 });
 
 // The pinned Node for this Mac, as nodejs.org serves it, served again here for the release.
-const tarball = nodeTarball(nodeSystem());
-{
-  const answer = await fetch(`https://nodejs.org/dist/${NODE_RELEASE.version}/${tarball}`);
-  writeFileSync(`${WORK}/releases/node/${tarball}`, new Uint8Array(await answer.arrayBuffer()));
-}
+writeFileSync(`${WORK}/releases/node/${nodeTarball(nodeSystem())}`, await pinnedNodeTarball());
 
 // A certificate of the trial's own for 127.0.0.1, by a config both OpenSSL and LibreSSL read.
 writeFileSync(`${WORK}/tls.cnf`, ["[req]", "distinguished_name = dn", "x509_extensions = ext",
@@ -164,13 +165,48 @@ const sip = run(["csrutil", "status"]).out.trim();
   const display = run(["codesign", "--display", "--verbose=1", RUNTIME]);
   const entitlements = run(["codesign", "--display", "--entitlements", "-", "--xml", RUNTIME]);
   const runs = run([RUNTIME, "-e", "console.log(6 * 7)"], USER);
-  const engine = run([entry, "--version"], USER,
-                     { PATH: `${join(ROOT, "runtime")}:/usr/bin:/bin`, HOME });
+  const engine = run([entry, "--version"], USER, runnerEnv(ACCOUNT!, RUNTIME));
   const open = runtimeOpen(display.err, entitlements.out);
   said("the runtime is hardened and runs, and the engine runs on it", open === null && HOME !== ""
     && runs.out.trim() === "42" && engine.status === 0,
   { open, flags: display.err.match(/flags=\S+/)?.[0], runs: runs.out.trim() || runs.err,
     engine: (engine.out || engine.err).trim().slice(0, 300) });
+}
+
+// An engine started by `#!/usr/bin/env node` (Codex), as the user on the helped runner's
+// environment: it runs on the install's Node, and a `node` planted in `/usr/local/bin`, which
+// marks that it ran, never runs.
+{
+  const codex = served().get("codex")!;
+  const planted = "/usr/local/bin/node";
+  const mark = "/private/tmp/ta-planted-node-ran";
+  const kept = `${planted}.ta-trial`;
+  const had = (() => {
+    try {
+      lstatSync(planted);
+      return true;
+    } catch {
+      return false;
+    }
+  })();
+  rmSync(mark, { force: true });
+  mkdirSync("/usr/local/bin", { recursive: true });
+  if (had) {
+    renameSync(planted, kept);
+  }
+  writeFileSync(planted, `#!/bin/sh\ntouch ${mark}\nexit 1\n`, { mode: 0o755 });
+  const ran = run([engineBin(join(ROOT, "engines"), codex), "--version"], USER,
+                  runnerEnv(ACCOUNT!, RUNTIME));
+  const plantedRan = existsSync(mark);
+  rmSync(planted, { force: true });
+  if (had) {
+    renameSync(kept, planted);
+  }
+  rmSync(mark, { force: true });
+  said("an engine started by env's node runs on the install's Node, never a planted one",
+       ran.status === 0 && ran.out.includes(codex.cli.install.version) && !plantedRan,
+       { status: ran.status, out: (ran.out || ran.err).trim().slice(0, 300), plantedRan,
+         path: runnerEnv(ACCOUNT!, RUNTIME)["PATH"] });
 }
 
 // The helper under launchd, its key in its root-owned file and at the user's own socket.

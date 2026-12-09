@@ -59,7 +59,9 @@ process.on("SIGTERM", () => end(128 + 15));
 
 /** The runner, opened at the device's layout, its install's state as the helper proved it. */
 async function open(o: Extract<Down, { type: "open" }>): Promise<DeviceRunner> {
-  const layout = deviceLayout(dataFolder(deviceSystem(), process.env), o.engines);
+  // Its hooks run on the Node it runs on: the install's, which the helper starts it by.
+  const layout = deviceLayout(dataFolder(deviceSystem(), process.env), process.execPath,
+                              o.engines);
   opened = await DeviceRunner.open({
     layout, key: KEY_STAND_IN, fetch: relay.fetch,
     reattach: () => up({ type: "reattach" }),

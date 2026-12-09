@@ -14,9 +14,10 @@
  *   link stays the guard it is.
  * - **The rule owner is the user.** Every run is the user's own authority on the user's own
  *   computer (ADR-040 decision 3, condition 5); the agent, as the user, may edit its rule
- *   files here (decision 8), and the app says so. A run's hooks start Node as the desktop
- *   app's binary does (`node`), and the record's hook specs are placed as a device places
- *   them (`place`; `device-hooks.md`).
+ *   files here (decision 8), and the app says so. A run's hooks start the Node its starter
+ *   names (`node`): the release's pinned one, which the app carries and the protected install
+ *   runs on (`device-node.md`), never the app's own binary as Node. The record's hook specs are
+ *   placed as a device places them (`place`; `device-hooks.md`).
  * - **Each engine's CLI** is the record's pinned package, installed under `engines/` in the
  *   layout every place shares (`engineBin`); one not installed fails its run loudly
  *   (`DeviceRun`), never a CLI found on the user's `PATH`.
@@ -67,10 +68,11 @@ export interface DeviceLayout extends Layout {
 
 /**
  * The layout under `folder`, made (0700, the user's alone) and its real path taken once, so
- * every folder the core makes is under a path with no link. Its engines are under it, or, for
- * the protected install's runner, under the install (`engines`, root-owned).
+ * every folder the core makes is under a path with no link; its hooks run on `node`, the Node
+ * the runner's starter names. Its engines are under it, or, for the protected install's runner,
+ * under the install (`engines`, root-owned).
  */
-export function deviceLayout(folder: string, engines_?: string): DeviceLayout {
+export function deviceLayout(folder: string, node: string, engines_?: string): DeviceLayout {
   mkdirSync(folder, { recursive: true, mode: 0o700 });
   const root = realpathSync.native(folder);
   const engines = engines_ ?? `${root}/engines`;
@@ -82,7 +84,7 @@ export function deviceLayout(folder: string, engines_?: string): DeviceLayout {
     bin: (record: Served) => engineBin(engines, record),
     hookProgram: (digest: string) => hookProgramAt(root, digest),
     place: "device" as const,
-    node: Object.freeze(["/usr/bin/env", "ELECTRON_RUN_AS_NODE=1", process.execPath]),
+    node: Object.freeze([node]),
     doorsPort: 0,
   });
 }
