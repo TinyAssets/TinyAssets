@@ -1221,6 +1221,33 @@ describe("what a key can pay for", () => {
   });
 });
 
+describe("the platform's probe of a run", () => {
+  it("names the limit its vendor refused the run's calls for, as their settles stated it: " +
+     "none until one is refused, the account's over an upstream provider's", async () => {
+    const r = await gated();
+    const connection = await r.connect("sk-good");
+    const binding = await sandboxOf(r);
+    const probed = async () => (await r.stub.probeState({ owner: r.name,
+                                                          caller: PLATFORM_CALLER,
+                                                          origin: null }, { run_id: RUN })).run;
+    const settled = async (spend: Record<string, unknown>) => {
+      const answer = await r.stub.egressOpen(binding, listing(connection));
+      if (!answer.ok) {
+        throw new Error(`refused ${answer.code}`);
+      }
+      await r.stub.egressSettle(binding, { reservation: answer.reservation, outcome: "complete",
+                                           status: 429, bytes: 1, spend });
+    };
+    expect(await probed()).toEqual({ refused: [], reset: null, limit: null });
+    await settled({ state: "failed", limit: "upstream" });
+    expect(await probed()).toEqual({ refused: [{ status: 429, count: 1 }], reset: null,
+                                     limit: "upstream" });
+    await settled({ state: "failed", limit: "account" });
+    expect(await probed()).toEqual({ refused: [{ status: 429, count: 2 }], reset: null,
+                                     limit: "account" });
+  });
+});
+
 describe("the models it reaches now", () => {
   const OPENROUTER = "openrouter";
   /** Each connection's kept models, their ids and scores by id, and whether a read is due. */

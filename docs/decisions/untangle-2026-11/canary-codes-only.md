@@ -30,6 +30,9 @@ key and no stage call.
     until then, never passes, its line naming the reset and that the answer path is
     unproven. Its key's own limit says nothing of the platform, and recurs on a free key.
     With no reset stated it stays a failure.
+  - To be reversed in part by `untangle/canary-upstream-wait` (`vendor-limit-reset.md` part 7,
+    its part 3, owed): an upstream refusal, as the gateway reads its class from the vendor's
+    own field, waits within a day instead of failing; `unknown` stays a failure.
 
 ## What else reaches the public log, and why it stays
 

@@ -51,7 +51,8 @@ export function bundledRecords(): readonly unknown[] {
 /**
  * What the vendor of a key of `provider` states the same for each of its records
  * (`VENDOR_KEYS`, one place a provider, `checkedTogether`): where it reads a request's fallback
- * models, and where it states when the limit it refused a call for resets; each absent where
+ * models, and where it states when the limit it refused a call for resets and whose limit it
+ * was; each absent where
  * no record of it names one. A run knows its key's provider, by its environment, and the
  * gateway by the key's sealed upstream, and not its source.
  */
