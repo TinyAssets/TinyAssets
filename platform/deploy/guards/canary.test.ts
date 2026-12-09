@@ -6,7 +6,8 @@
  * a keyed check unchecked is a failure, the full run runs once a day and its ending is
  * carried, and the off-account copy must have passed a night inside two once configured; the
  * alarm acts only when armed and the doors serve, pages at the second red in a row or a
- * stopped clock, climbs its ladder, stops at the founder's answer and closes on green.
+ * stopped clock, climbs its ladder, stops at the founder's answer and closes on green alone: a
+ * wait opens, closes and pages nothing, and a red after it starts the ladder again.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { createServer, type IncomingHttpHeaders } from "node:http";
@@ -186,14 +187,16 @@ function platform(change: Partial<Platform> = {}): Platform {
 const MIDNIGHT = Date.parse("2026-11-15T00:00:00Z") / 1000;
 
 /**
- * A full run that ends `code`, whose four calls its vendor refused `429` with `reset` stated,
- * or none, as its owner's probe reads them ten minutes after it was created; its receipt's
- * times `RECEIPT`'s but for `times`.
+ * A full run that ends `code`, whose four calls its vendor refused `429` for `limit`'s limit
+ * (the account's unless named) with `reset` stated, or none, as its owner's probe reads them
+ * ten minutes after it was created; its receipt's times `RECEIPT`'s but for `times`.
  */
-function limited(reset: number | null, code = "vendor_limit", times: Json = {}): Platform {
+function limited(reset: number | null,
+                 { code = "vendor_limit", times = {}, limit = "account" }:
+                   { code?: string; times?: Json; limit?: unknown } = {}): Platform {
   return platform({ runState: "failed", receipt: { ...RECEIPT, code, ...times },
                     state: { at: CREATED + 600, notices: ["vendor_limit"], connections: [],
-                             run: { refused: [{ status: 429, count: 4 }], reset } } });
+                             run: { refused: [{ status: 429, count: 4 }], reset, limit } } });
 }
 
 /**
@@ -207,6 +210,18 @@ const WAITS = (of: string, reset: number, w: World) => `the full run${of} waits,
 /** `limited`'s run's line, to its reset from its owner's clock. */
 const LIMITED = `run r1 ended failed (vendor_limit), its error none; ${CREATED_LINE}, started ` +
   "+12 s, settled +61 s; its owner's state: notices=vendor_limit; run: refused=429x4 reset=";
+/**
+ * A full run's wait on its vendor's upstream provider, unproven since `since` (an instant), its
+ * line written at the clock of `w`: its line up to the run's.
+ */
+const BUSY = (since: string, w: World) => {
+  const now = w.now().getTime();
+  return `the full run waits, the answer path unproven for +${
+    (now - Date.parse(since)) / 1000}s: its vendor's providers refused every model the canary ` +
+    "owner's key may use (upstream), no limit of the key's; the next canary runs it again, " +
+    `and one so refused fails from +${(Date.parse(since) + 86_400_000 - now) / 1000}s, a day ` +
+    "unproven: ";
+};
 
 const CF_API = "https://api.cloudflare.com/client/v4";
 const CONTROL_NS = "ns-control";
@@ -551,11 +566,12 @@ describe("the platform canary", () => {
     expect(ran(await canary(w, AUTO))).toEqual([13, `the full run of ${at} failed, and runs ` +
       `again a day after it (or with --full): ${line}`]);
     expect(w.sent.slice(sent)).not.toContain(`POST ${ORIGIN}/api/tools/converse`);
-    p.record = { ...p.record as Json, at: "2026-11-13T08:59:00Z" };
+    const day = { at: "2026-11-13T08:59:00Z", unproven_since: "2026-11-13T08:59:00Z" };
+    p.record = { ...p.record as Json, ...day };
     expect(ran(await canary(w, AUTO))).toEqual([13, `the full run failed: ${line}`]);
     expect(w.sent.slice(sent)).toContain(`POST ${ORIGIN}/api/tools/converse`);
     p.runState = "succeeded";
-    p.record = { ...p.record as Json, at: "2026-11-13T08:59:00Z" };
+    p.record = { ...p.record as Json, ...day };
     expect(exitOf(await canary(w, AUTO))).toBe(0);
   });
 
@@ -610,14 +626,16 @@ describe("the platform canary", () => {
     p.record = { at: NOW.toISOString(), passed: false,
                  run: { run_id: forged, state: "failed", code: forged, error: forged },
                  move: { state: forged, place: forged }, receipt: { created: forged },
-                 owner: { at: 0, notices: [forged], connections: [{ failure: forged }, forged] } };
+                 owner: { at: 0, notices: [forged], connections: [{ failure: forged }, forged] },
+                 unproven_since: NOW.toISOString() };
     const result = await canary(w, AUTO);
     expect(ran(result)).toEqual([13, `the full run of ${NOW.toISOString()} failed, and runs ` +
       "again a day after it (or with --full): run ? ended failed (?), its error ? bytes; its " +
       "move onto the canary owner's key: ? in ?; its receipt unread (run_status answered ?); " +
       "its owner's state: notices=?; connection 1: scope_matches=? runnable=? scored=? pays=? " +
       "due=? failed_since=? failure=? tried_now=?; connection 2: scope_matches=? runnable=? " +
-      "scored=? pays=? due=? failed_since=? failure=? tried_now=?; run: refused=? reset=?"]);
+      "scored=? pays=? due=? failed_since=? failure=? tried_now=?; run: refused=? reset=? " +
+      "limit=?"]);
     expect(report(result).join("\n")).not.toContain("::");
   });
 
@@ -635,7 +653,8 @@ describe("the platform canary", () => {
     const at = new Date(NOW.getTime() - 3600_000).toISOString();
     const p = platform({ record: { at, passed: true,
                                    run: { run_id: "r0", engine: "pi", result: "Pi says ok" },
-                                   move: {}, receipt: null, owner: null } });
+                                   move: {}, receipt: null, owner: null,
+                                   unproven_since: null } });
     const w = world(p);
     expect(ran(await canary(w, AUTO))).toEqual([0, `the full run of ${at} passed: run r0 ` +
       "answered on pi, moved onto the canary owner's key"]);
@@ -648,18 +667,19 @@ describe("the platform canary", () => {
     const record = `{"at":"${NOW.toISOString()}","passed":false,"run":{"run_id":"r1",` +
       `"state":"failed","code":null,"error":null},"move":null,"receipt":{"created":${CREATED},` +
       `"started":1e999,"settled":1e300},"owner":{"at":0,"notices":[],"connections":[` +
-      `{"due":1e300,"failed_since":-1e999}]}}`;
+      `{"due":1e300,"failed_since":-1e999}]},"unproven_since":"${NOW.toISOString()}"}`;
     expect(ran(await canary(world(platform({ record })), AUTO))).toEqual([13, "the full run of " +
       `${NOW.toISOString()} failed, and runs again a day after it (or with --full): run r1 ` +
       `ended failed, its error none; ${CREATED_LINE}, started ?, settled ?; its owner's ` +
       "state: notices=none; connection 1: scope_matches=? runnable=? scored=? pays=? due=? " +
-      "failed_since=? failure=? tried_now=?; run: refused=? reset=?"]);
+      "failed_since=? failure=? tried_now=?; run: refused=? reset=? limit=?"]);
   });
 
   it("holds no record from the future: the full run runs and writes over it", async () => {
     const at = new Date(NOW.getTime() + 2 * 86_400_000).toISOString();
     const p = platform({ record: { at, passed: false, run: { run_id: "r0", state: "failed" },
-                                   move: null, receipt: { answered: 404 }, owner: null } });
+                                   move: null, receipt: { answered: 404 }, owner: null,
+                                   unproven_since: at } });
     const w = world(p);
     expect(ran(await canary(w, AUTO))).toEqual([0, "the full run passed: run r1 answered on pi"]);
     expect(w.sent).toContain(`POST ${ORIGIN}/api/tools/converse`);
@@ -738,13 +758,13 @@ describe("the platform canary", () => {
      "its owner's state, though it started", async () => {
     const p = platform({ runState: "failed", receipt: { ...RECEIPT, code: "exit" },
                          state: { at: CREATED, notices: [], connections: [],
-                                  run: { refused: [], reset: null } } });
+                                  run: { refused: [], reset: null, limit: null } } });
     const w = world(p);
     const result = await canary(w, AUTO);
     expect(w.sent).toContain(`POST ${ORIGIN}/api/tools/run_status`);
     expect(ran(result)).toEqual([13, "the full run failed: run r1 ended failed (exit), its " +
       `error none; ${CREATED_LINE}, started +12 s, settled +61 s; its owner's state: ` +
-      "notices=none; run: refused=none reset=none"]);
+      "notices=none; run: refused=none reset=none limit=none"]);
     expect(p.record).toMatchObject({ passed: false });
   });
 
@@ -847,12 +867,13 @@ describe("the platform canary", () => {
       "failure=listing_upstream_malformed tried_now=false; connection 2: scope_matches=null " +
       "runnable=? scored=? pays=true due=none failed_since=none failure=? tried_now=?; " +
       "connection 3: scope_matches=? runnable=? scored=? pays=? due=? failed_since=? failure=? " +
-      "tried_now=?; run: refused=? reset=?"]);
+      "tried_now=?; run: refused=? reset=? limit=?"]);
     expect(JSON.stringify(p.record)).not.toContain("Alice");
   });
 
-  it("names how its vendor refused a failed full run's calls, by status and count, and the " +
-     "reset it stated, as the owner's probe read them, codes and times alone", async () => {
+  it("names how its vendor refused a failed full run's calls, by status and count, the reset " +
+     "it stated and whose limit refused them, as the owner's probe read them, codes and times " +
+     "alone", async () => {
     const at = CREATED + 600;
     let w = world(platform());
     const lineOf = async (run: unknown) => {
@@ -867,18 +888,25 @@ describe("the platform canary", () => {
     const head = "the full run failed: run r1 ended failed (vendor_limit), its error none; " +
       `${CREATED_LINE}, started +12 s, settled +61 s; its owner's state: notices=vendor_limit; `;
     // A reset stated waits for it (below).
-    expect(await lineOf({ refused: [{ status: 429, count: 4 }], reset: at + 53 }))
-      .toBe(`${WAITS("", at + 53, w)}${LIMITED}+53s`);
+    expect(await lineOf({ refused: [{ status: 429, count: 4 }], reset: at + 53,
+                          limit: "account" }))
+      .toBe(`${WAITS("", at + 53, w)}${LIMITED}+53s limit=account`);
     expect(await lineOf({ refused: [{ status: 429, count: 1 }, { status: 502, count: 2 }],
-                          reset: null })).toBe(`${head}run: refused=429x1,502x2 reset=none`);
+                          reset: null, limit: "unknown" }))
+      .toBe(`${head}run: refused=429x1,502x2 reset=none limit=unknown`);
+    expect(await lineOf({ refused: [{ status: 429, count: 4 }], reset: null, limit: "account" }))
+      .toBe(`${head}run: refused=429x4 reset=none limit=account`);
+    // None of its calls refused.
+    expect(await lineOf({ refused: [], reset: null, limit: null }))
+      .toBe(`${head}run: refused=none reset=none limit=none`);
     // The owner holds no such run.
     expect(await lineOf(null)).toBe(`${head}run: none`);
     // Anything else is `?`, never its text.
     expect(await lineOf({ refused: [{ status: "429 Too Many", count: 1.5 }, "x"],
-                          reset: "tomorrow" }))
-      .toBe(`${head}run: refused=?x?,?x? reset=?`);
-    expect(await lineOf({ refused: "429x4::error::", reset: 1e300 }))
-      .toBe(`${head}run: refused=? reset=?`);
+                          reset: "tomorrow", limit: "upstream_provider_shared_pool::error::" }))
+      .toBe(`${head}run: refused=?x?,?x? reset=? limit=?`);
+    expect(await lineOf({ refused: "429x4::error::", reset: 1e300, limit: 1 }))
+      .toBe(`${head}run: refused=? reset=? limit=?`);
   });
 
   it("waits, never passes, on a full run its vendor refused for the canary key's own limit, " +
@@ -889,19 +917,20 @@ describe("the platform canary", () => {
       const result = await canary(v, { ...AUTO, full });
       expect([exitOf(result), result.outcomes.at(-1)!.state]).toEqual([0, "waiting"]);
       expect(report(result).at(-1))
-        .toBe(`waits the full run: ${WAITS("", MIDNIGHT, v)}${LIMITED}+53400s`);
+        .toBe(`waits the full run: ${WAITS("", MIDNIGHT, v)}${LIMITED}+53400s limit=account`);
       expect(p.record).toMatchObject({ passed: false, run: { code: "vendor_limit" } });
     }
     // No reset stated: nothing says when it lifts, and nothing guesses (Fact 8).
     const p = limited(null);
     const w = world(p);
-    expect(ran(await canary(w, AUTO))).toEqual([13, `the full run failed: ${LIMITED}none`]);
+    expect(ran(await canary(w, AUTO)))
+      .toEqual([13, `the full run failed: ${LIMITED}none limit=account`]);
     // The deploy's full run runs over that red, as before.
     expect(ran(await canary(w, { ...AUTO, full: true })))
-      .toEqual([13, `the full run failed: ${LIMITED}none`]);
+      .toEqual([13, `the full run failed: ${LIMITED}none limit=account`]);
     expect(p.started).toBe(2);
     // A reset stated for a run that ended any other way is no wait.
-    expect(ran(await canary(world(limited(MIDNIGHT, "exit")), AUTO))[0]).toBe(13);
+    expect(ran(await canary(world(limited(MIDNIGHT, { code: "exit" })), AUTO))[0]).toBe(13);
   });
 
   it("fails, never waits, a full run whose vendor's stated reset passed before it settled or " +
@@ -921,9 +950,9 @@ describe("the platform canary", () => {
       .toMatch(new RegExp(`^the full run of ${at.replace(/[.]/g, "[.]")} failed`));
     expect(p.started).toBe(1);
     // Settled before its reset, which then passed before its line was written.
-    const lifted = limited(CREATED - 200, "vendor_limit",
-                           { created_at: CREATED - 600, started_at: CREATED - 590,
-                             settled_at: CREATED - 300 });
+    const lifted = limited(CREATED - 200, { times: { created_at: CREATED - 600,
+                                                     started_at: CREATED - 590,
+                                                     settled_at: CREATED - 300 } });
     expect(exitOf(await canary(world(lifted), AUTO))).toBe(13);
   });
 
@@ -950,7 +979,7 @@ describe("the platform canary", () => {
       const result = await canary(w, { ...AUTO, full });
       expect([exitOf(result), result.outcomes.at(-1)!.state]).toEqual([0, "waiting"]);
       expect(result.outcomes.at(-1)!.line)
-        .toBe(`${WAITS(` of ${at}`, MIDNIGHT, w)}${LIMITED}+53400s`);
+        .toBe(`${WAITS(` of ${at}`, MIDNIGHT, w)}${LIMITED}+53400s limit=account`);
     }
     expect(p.started).toBe(1);
     await w.sleep(MIDNIGHT * 1000 - w.now().getTime());
@@ -974,12 +1003,124 @@ describe("the platform canary", () => {
     const at = String((p.record as Json)["at"]);
     const day = Date.parse(at) / 1000 + 86_400;
     expect([exitOf(result), report(result).at(-1)])
-      .toEqual([0, `waits the full run: ${WAITS("", day, w)}${LIMITED}+312600s`]);
+      .toEqual([0, `waits the full run: ${WAITS("", day, w)}${LIMITED}+312600s limit=account`]);
     // A held wait, `--full`'s too, names the same day's end.
     await w.sleep(10 * 60_000);
     const held = await canary(w, { ...AUTO, full: true });
     expect([exitOf(held), held.outcomes.at(-1)!.line])
-      .toEqual([0, `${WAITS(` of ${at}`, day, w)}${LIMITED}+312600s`]);
+      .toEqual([0, `${WAITS(` of ${at}`, day, w)}${LIMITED}+312600s limit=account`]);
+  });
+
+  it("waits, never passes, on a full run its vendor's upstream provider refused, holding " +
+     "nothing: every canary runs one again, within a day of the first run since the last pass; " +
+     "past it one so refused fails, and its red holds its day", async () => {
+    const p = limited(null, { limit: "upstream" });
+    const w = world(p);
+    const first = await canary(w, AUTO);
+    const since = String((p.record as Json)["at"]);
+    expect([exitOf(first), first.outcomes.at(-1)!.state]).toEqual([0, "waiting"]);
+    expect(report(first).at(-1))
+      .toBe(`waits the full run: ${BUSY(since, w)}${LIMITED}none limit=upstream`);
+    expect(p.record).toMatchObject({ passed: false, unproven_since: since });
+    // No hold: the next canary and a deploy's each run one, unproven since the first.
+    for (const full of [false, true]) {
+      await w.sleep(10 * 60_000);
+      const result = await canary(w, { ...AUTO, full });
+      expect([exitOf(result), result.outcomes.at(-1)!.line])
+        .toEqual([0, `${BUSY(since, w)}${LIMITED}none limit=upstream`]);
+      expect(p.record).toMatchObject({ unproven_since: since });
+      expect(Date.parse(String((p.record as Json)["at"]))).toBeGreaterThan(Date.parse(since));
+    }
+    expect(p.started).toBe(3);
+    // A day unproven: a run so refused fails, and its red holds its day.
+    await w.sleep(Date.parse(since) + 86_400_000 - w.now().getTime());
+    expect(ran(await canary(w, AUTO)))
+      .toEqual([13, `the full run failed: ${LIMITED}none limit=upstream`]);
+    const red = String((p.record as Json)["at"]);
+    expect(p.record).toMatchObject({ unproven_since: since });
+    await w.sleep(10 * 60_000);
+    expect(ran(await canary(w, AUTO))[1])
+      .toMatch(new RegExp(`^the full run of ${red.replace(/[.]/g, "[.]")} failed, and runs`));
+    expect(p.started).toBe(4);
+  });
+
+  it("counts a day unproven from the first run since the last pass, a red's too, and a pass " +
+     "starts it again; whose limit is unknown, or none named, fails, as before", async () => {
+    const p = limited(null, { code: "exit", limit: "upstream" });
+    const w = world(p);
+    expect(exitOf(await canary(w, AUTO))).toBe(13);
+    const since = String((p.record as Json)["at"]);
+    expect(p.record).toMatchObject({ unproven_since: since });
+    // A day after that red, an upstream refusal is a day unproven already.
+    await w.sleep(86_400_000);
+    p.receipt = { ...RECEIPT, code: "vendor_limit" };
+    expect(ran(await canary(w, AUTO)))
+      .toEqual([13, `the full run failed: ${LIMITED}none limit=upstream`]);
+    expect(p.record).toMatchObject({ unproven_since: since });
+    p.runState = "succeeded";
+    expect(exitOf(await canary(w, { ...AUTO, full: true }))).toBe(0);
+    expect(p.record).toMatchObject({ passed: true, unproven_since: null });
+    p.runState = "failed";
+    await w.sleep(10 * 60_000);
+    const after = await canary(w, { ...AUTO, full: true });
+    const fresh = String((p.record as Json)["at"]);
+    expect(ran(after)).toEqual([0, `${BUSY(fresh, w)}${LIMITED}none limit=upstream`]);
+    expect(p.record).toMatchObject({ unproven_since: fresh });
+    // Nothing says whose limit refused it: no wait, fresh or the deploy's.
+    for (const limit of ["unknown", null]) {
+      for (const full of [false, true]) {
+        expect(ran(await canary(world(limited(null, { limit })), { ...AUTO, full })))
+          .toEqual([13, `the full run failed: ${LIMITED}none limit=${limit ?? "none"}`]);
+      }
+    }
+  });
+
+  it("fails, never waits, an upstream refusal a deploy's full run meets over a held record it " +
+     "cannot read or of the wrong shape: nothing bounds its wait, so it never restarts one",
+     async () => {
+    const line = `${LIMITED}none limit=upstream`;
+    const unread = limited(null, { limit: "upstream" });
+    unread.unreadable = true;
+    expect(ran(await canary(world(unread), { ...AUTO, full: true }))).toEqual([13, "the full " +
+      "run failed, never waiting: nothing bounds an upstream wait, its held record unread or of " +
+      `the wrong shape: ${line}; its held record unread, so --full ran it as with none`]);
+    // Its record counts from its own red, which the next canary's bound starts from.
+    expect(unread.record).toMatchObject({ unproven_since: (unread.record as Json)["at"] });
+    const shapeless = limited(null, { limit: "upstream" });
+    shapeless.record = "{\"at\":";
+    expect(ran(await canary(world(shapeless), { ...AUTO, full: true }))).toEqual([13, "the full " +
+      "run failed, never waiting: nothing bounds an upstream wait, its held record unread or of " +
+      `the wrong shape: ${line}`]);
+    expect(shapeless.started).toBe(1);
+    // A parseable record written before unproven_since, as the first deploy after it meets.
+    const old = limited(null, { limit: "upstream" });
+    old.record = { at: new Date(NOW.getTime() - 3600_000).toISOString(), passed: false,
+                   move: null, receipt: { answered: 404 }, owner: null,
+                   run: { run_id: "r0", state: "failed", code: "exit", error: null } };
+    expect(ran(await canary(world(old), { ...AUTO, full: true }))).toEqual([13, "the full " +
+      "run failed, never waiting: nothing bounds an upstream wait, its held record unread or of " +
+      `the wrong shape: ${line}`]);
+  });
+
+  it("holds no record whose unproven_since is missing, no instant, after its at, set on a " +
+     "pass or none on a red: a fixed line, starting none", async () => {
+    const at = new Date(NOW.getTime() - 3600_000).toISOString();
+    const red = { at, passed: false, move: null, receipt: { answered: 404 }, owner: null,
+                  run: { run_id: "r0", state: "failed", code: "exit", error: null } };
+    const pass = { at, passed: true, run: { run_id: "r0", engine: "pi" }, move: null,
+                   receipt: null, owner: null };
+    for (const record of [red, { ...red, unproven_since: null },
+                          { ...red, unproven_since: "yesterday" },
+                          { ...red, unproven_since: NOW.toISOString() },
+                          { ...pass, unproven_since: at }, pass]) {
+      const p = platform({ record });
+      expect(ran(await canary(world(p), AUTO))).toEqual([13, `${RECORD} holds no full run's ` +
+        "record; a full run (--full) writes one"]);
+      expect(p.started).toBe(0);
+    }
+    const held = platform({ record: { ...red, unproven_since: "2026-11-12T09:00:00Z" } });
+    expect(ran(await canary(world(held), AUTO))[1])
+      .toMatch(new RegExp(`^the full run of ${at.replace(/[.]/g, "[.]")} failed, and runs`));
   });
 
   it("asks a run moved on its last wait again, on a wait not counted, so its line is what it " +
@@ -1347,6 +1488,9 @@ const RED: Result = { side: "doors", outcomes: [
   { check: "the app", state: "failed", line: "/app answered 502", code: 2, alone: false }] };
 const GREEN: Result = { side: "doors", outcomes: [
   { check: "the app", state: "passed", line: "served", code: 0, alone: false }] };
+const WAITING: Result = { side: "doors", outcomes: [...GREEN.outcomes,
+  { check: "the full run", state: "waiting", line: "its vendor's reset, reset=+3600s", code: 0,
+    alone: false }] };
 const STOPPED: Result = { side: "doors", outcomes: [
   { check: "the clock", state: "failed", line: "stopped", code: 14, alone: true }] };
 const ARMED = { CANARY_ARMED: "true", GITHUB_RUN_ID: "9", GITHUB_TOKEN: "run-token",
@@ -1358,11 +1502,13 @@ interface Hub {
   previous: Json | null;
   issue: Json | null;
   comments: Json[];
+  /** Each login's repository permission as GitHub states it, or the status it answers. */
+  perms: Record<string, string | number>;
 }
 
 function hub(change: Partial<Hub> = {}) {
   const h: Hub = { previous: { id: 8, conclusion: "success", updated_at: "2026-11-14T08:50:00Z" },
-                   issue: null, comments: [], ...change };
+                   issue: null, comments: [], perms: { founder: "admin" }, ...change };
   const sent: string[] = [];
   const pages: URLSearchParams[] = [];
   const w: AlarmWorld = { env: ARMED, now: () => NOW, fetch: async (url, init) => {
@@ -1382,6 +1528,12 @@ function hub(change: Partial<Hub> = {}) {
     }
     if (path === "/labels") {
       return json({}, 422);
+    }
+    const asked = /^\/collaborators\/([^/]+)\/permission$/.exec(path);
+    if (asked !== null) {
+      const perm = h.perms[decodeURIComponent(asked[1]!)];
+      return perm === undefined ? json({ message: "Not Found" }, 404)
+        : typeof perm === "number" ? json({}, perm) : json({ permission: perm });
     }
     if (path === "/issues" && method === "POST") {
       h.issue = { number: 7, ...body };
@@ -1446,17 +1598,84 @@ describe("the platform canary's alarm", () => {
       .toEqual(["red: #7, paged (no answer 1 h after the last page)"]);
     expect(pageDue([page("2026-11-14T07:30:00Z"),
                     { body: "looking", created_at: "2026-11-14T07:40:00Z",
-                      user: { login: "founder" } }], NOW)).toBeNull();
-    expect(pageDue([page("2026-11-14T03:00:00Z"), page("2026-11-14T06:00:00Z")], NOW))
+                      user: { login: "founder" } }], NOW, new Set(["founder"])))
       .toBeNull();
-    expect(pageDue([page("2026-11-13T03:00:00Z"), page("2026-11-13T04:00:00Z")], NOW))
-      .toBe("no answer 4 h after the last page");
+    expect(pageDue([page("2026-11-14T03:00:00Z"), page("2026-11-14T06:00:00Z")], NOW,
+                   new Set())).toBeNull();
+    expect(pageDue([page("2026-11-13T03:00:00Z"), page("2026-11-13T04:00:00Z")], NOW,
+                   new Set())).toBe("no answer 4 h after the last page");
   });
 
   it("closes the open issue on green", async () => {
     const { w, sent } = hub({ issue: { number: 7 } });
     expect(await alarm(w, GREEN)).toEqual(["green: closed #7"]);
     expect(sent.slice(-2)).toEqual(["POST /issues/7/comments", "PATCH /issues/7"]);
+  });
+
+  it("keeps the open issue open on a wait, saying what waits, and pages no one", async () => {
+    const { h, w, sent, pages } = hub({ issue: { number: 7 },
+                                        comments: [page("2026-11-13T03:00:00Z")] });
+    expect(await alarm(w, WAITING)).toEqual(["waits: #7 stays open, nothing proven"]);
+    expect(sent).not.toContain("PATCH /issues/7");
+    expect(h.comments.at(-1)!["body"]).toBe(
+      "WAITING: a run by hand\n\n- the full run: its vendor's reset, reset=+3600s");
+    expect(pages).toEqual([]);
+  });
+
+  it("opens no issue on a wait, even after a red", async () => {
+    const { h, w, pages } = hub({ previous: { id: 8, conclusion: "failure",
+                                              updated_at: "2026-11-14T08:50:00Z" } });
+    expect(await alarm(w, WAITING)).toEqual(["waits: nothing proven, and no issue is open"]);
+    expect([h.issue, pages]).toEqual([null, []]);
+  });
+
+  it("starts the ladder again at a red after a wait, though the founder answered before it",
+     async () => {
+    const issue = { number: 7 };
+    const answered = [page("2026-11-14T07:30:00Z"),
+                      { body: "looking", created_at: "2026-11-14T07:40:00Z",
+                        user: { login: "founder" } }];
+    const unbroken = hub({ issue, comments: [...answered] });
+    expect(await alarm(unbroken.w, RED)).toEqual(["red: #7, no page due"]);
+    const waited = hub({ issue, comments: [...answered,
+      { body: "WAITING: x", created_at: "2026-11-14T08:00:00Z",
+        user: { login: "github-actions[bot]" } }] });
+    expect(await alarm(waited.w, RED)).toEqual(["red: #7, paged (the first page)"]);
+    expect(waited.pages).toHaveLength(1);
+  });
+
+  it("reads its marks only from its own login and an answer only from a writer", async () => {
+    const issue = { number: 7 };
+    const by = (login: string, body: string, at: string) =>
+      ({ body, created_at: at, user: { login } });
+    const answered = [page("2026-11-14T07:30:00Z"),
+                      by("founder", "looking", "2026-11-14T07:40:00Z")];
+    const restart = hub({ issue, comments: [...answered,
+                                            by("someone", "WAITING: x", "2026-11-14T08:00:00Z")] });
+    expect(await alarm(restart.w, RED)).toEqual(["red: #7, no page due"]);
+    expect(restart.pages).toEqual([]);
+    const due = "red: #7, paged (no answer 1 h after the last page)";
+    for (const perms of [{}, { reader: "read" }]) {
+      const login = Object.keys(perms)[0] ?? "someone";
+      const comments = [page("2026-11-14T07:30:00Z"),
+                        by(login, "looking", "2026-11-14T07:40:00Z")];
+      const unanswered = hub({ issue, perms, comments });
+      expect(await alarm(unanswered.w, RED)).toEqual([due]);
+    }
+    const forged = hub({ issue, comments: [page("2026-11-14T07:30:00Z"),
+      by("someone", "[PAGED 2026-11-14T08:50:00Z] x", "2026-11-14T08:50:00Z")] });
+    expect(await alarm(forged.w, RED)).toEqual([due]);
+    const refused = hub({ issue, perms: { founder: 403 }, comments: [...answered] });
+    expect(await alarm(refused.w, RED)).toEqual([due + "; 1 commenter permission(s) unread " +
+      "(GitHub answered 403), so none of theirs is an answer"]);
+    // Asked only of those who wrote after the last page, the newest first, until one writes.
+    const history = hub({ issue, perms: { founder: "admin", earlier: "admin" },
+                          comments: [by("before", "hi", "2026-11-14T07:00:00Z"), ...answered,
+                                     by("later", "me too", "2026-11-14T07:45:00Z"),
+                                     by("earlier", "+1", "2026-11-14T07:35:00Z")] });
+    expect(await alarm(history.w, RED)).toEqual(["red: #7, no page due"]);
+    expect(history.sent.filter((one) => one.includes("/collaborators/"))).toEqual([
+      "GET /collaborators/later/permission", "GET /collaborators/founder/permission"]);
   });
 });
 
