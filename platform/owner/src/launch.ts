@@ -217,7 +217,7 @@ export interface LauncherNeeds extends Pick<DoorUnits, "door" | "sync">,
   readonly ledger: Pick<Ledger, "agents" | "answer" | "callbacks" | "hold" | "mailDue" | "mailFor"
     | "misses" | "nextMail" | "post" | "postedAs" | "release" | "roomOf" | "settled" | "taken"
     | "undeliverable" | "withdraw">;
-  readonly notices: Pick<Notices, "add" | "once" | "outdated" | "refused" | "state">;
+  readonly notices: Pick<Notices, "add" | "once" | "outdated" | "refused" | "saidGone" | "state">;
   readonly policy: {
     egressGeneration(): number;
     models(): SpendCaps;
@@ -372,6 +372,10 @@ export class Launcher implements RunHost {
 
   noticeOutdated(type: string, subject: string, current: string): void {
     this.#o.notices.outdated(type, subject, current);
+  }
+
+  noticeSaidGone(type: string, subject: string, words: string): void {
+    this.#o.notices.saidGone(type, subject, words);
   }
 
   limitOf(run: string): RunLimit | null {

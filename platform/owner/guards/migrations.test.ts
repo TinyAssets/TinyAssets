@@ -152,6 +152,14 @@ describe("every migration says how a generation from before it is brought forwar
       .toEqual(schemas.filter((schema) => schema >= 49 && schema <= MIGRATIONS.length));
   });
 
+  it("names in a refusal only the migration that refuses, by its place", () => {
+    const named = (schema: number) => new Set([...unforwardable(schema)!
+      .matchAll(/\bmigration (\d+)/g)].map((each) => Number(each[1])));
+    const floor = FORWARD.findLastIndex((reason) => reason !== null) + 1;
+    expect(Array.from({ length: floor - 1 }, (_, at) => named(at + 1)))
+      .toEqual(Array.from({ length: floor - 1 }, () => new Set([floor])));
+  });
+
   it("holds the export's shape to the schema it is of", () => {
     expect({ schema: MIGRATIONS.length, sha256: createHash("sha256")
       .update(JSON.stringify(exported())).digest("hex") }).toEqual(EXPORT_SHAPE);

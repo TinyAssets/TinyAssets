@@ -1209,6 +1209,68 @@ describe("the vendor's limit at the egress door (vendor-limit-reset.md)", () => 
       }
     }
   });
+
+  it("lets go the notice of a hold a later run lifts, on another engine or credential: " +
+     "served, or refused by an upstream provider", async () => {
+    const [gpt] = await catalog(OPENAI);
+    for (const served of [true, false]) {
+      const what = served ? "served" : "upstream";
+      const r = await gated();
+      const b = await r.connect("sk-good-2", OPENAI, "B");
+      // One refused call of `start`'s run on `connection`, settled as its gateway would.
+      const refuse = async (start: SandboxStart, connection: string, model: string,
+                            path: string, spend: Record<string, unknown>) => {
+        const egress = r.bind({ sandbox: {
+          kind: "egress", generation: 1, secret: hashed(secretOf(start)), token: verifyToken(
+            env.ROUTING_KEYRING, "egress", egressTokenOf(start.network!.network)!)!.hash } });
+        const opened = await r.stub.egressOpen(egress, {
+          run: start.run, connection, method: "POST", path, bytes_hint: 120 });
+        const { reservation } = opened as { reservation: string };
+        expect(await r.stub.egressReserve(egress, { reservation, model, tier: null,
+                                                    fallbacks: [] })).toMatchObject({ ok: true });
+        expect(await r.stub.egressSettle(egress, {
+          reservation, outcome: "complete", status: 429, bytes: 0, spend }))
+          .toEqual({ settled: true });
+        await r.stub.runEvents(runnerBinding(r, start), { frames: [
+          { seq: 1, at: 1, event: { type: "auto_retry_end", success: false,
+                                    finalError: "429 Rate limit exceeded" } }] });
+        await r.stub.runEvents(runnerBinding(r, start), { frames: [], end: { exit_code: 1 } });
+      };
+      // `main` on Claude's plan: Claude Code reports its window rejected to a stated reset,
+      // which holds the cron to it, and the notice says no scheduled run starts before it.
+      const first = await ownerRun(r.stub, r.bind(), SIGNED_IN);
+      await r.stub.agentRun(r.bind(), { agent: "main", input: "brief", cron: "0 7 * * *" });
+      const reset = Math.floor(Date.now() / 1000) + 3 * 86_400;
+      await r.stub.runEvents(runnerBinding(r, first.start), { frames: [
+        { seq: 1, at: 1, event: { type: "rate_limit_event", session_id: "s", rate_limit_info: {
+          status: "rejected", resetsAt: reset, rateLimitType: "seven_day",
+          isUsingOverage: false } } },
+        { seq: 2, at: 2, event: { type: "result", is_error: true, result: "limit reached" } }],
+        end: { exit_code: 1 } });
+      const vendorNotices = async () => (await r.stub.noticeList(r.bind())).notices
+        .filter((notice) => notice.type === "vendor_limit").map(({ detail }) => detail);
+      expect(await vendorNotices(), what).toEqual([
+        expect.stringMatching(/^main: Claude refused a run on its plan's sign-in for the /)]);
+      // `main` again, on an API key: served, or refused by an upstream provider.
+      const second = await ownerRun(r.stub, r.bind(), { engine: "pi", pin: keyPin(b, "openai"),
+                                                        scopes: [] });
+      if (served) {
+        await r.stub.runEvents(runnerBinding(r, second.start), { frames: [],
+                                                                 end: { exit_code: 0 } });
+      } else {
+        await refuse(second.start, b, gpt!.id, "/v1/responses",
+                     { state: "failed", limit: "upstream" });
+      }
+      // The cron is let go, before the reset; the plan's hold's notice, which says no
+      // scheduled run starts before it, goes with it.
+      const [schedule] = await r.sql("SELECT next_at, last_error FROM run_schedules") as
+        { next_at: number; last_error: string | null }[];
+      expect(schedule!.last_error, what).toBeNull();
+      expect(schedule!.next_at, what).toBeLessThan(reset);
+      expect(await vendorNotices(), what).toEqual(served ? []
+        : [expect.stringMatching(/provider was busy/)]);
+    }
+  });
 });
 
 describe("a client's run doors", () => {

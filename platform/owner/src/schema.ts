@@ -3728,137 +3728,134 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
 ]);
 
 /**
- * Why no generation from before migration 9 can be brought forward: neither migration 7's nor
+ * Why no generation from before its migration can be brought forward: neither migration 7's nor
  * 9's writes to an exported table are a function of what a generation holds.
  */
-const UNREPLAYABLE = "before a restore could bring a generation forward: migration 7 re-keys " +
-  "collection history by insertion order and migration 9 reads other tables' rows, neither of " +
-  "which a generation holds";
+const UNREPLAYABLE = "is one of the first nine, of which migration 7 re-keys collection history " +
+  "by insertion order and migration 9 reads other tables' rows, neither of which a generation " +
+  "holds";
 
-/** Why no generation from before migration 19 can be brought forward. */
-const ROOMS_BACKFILLED = "before a restore could bring a generation forward: migration 19 " +
-  "makes each room's rows from the mail's rows, which a generation's lines do not follow";
+/** Why no generation from before its migration can be brought forward. */
+const ROOMS_BACKFILLED = "makes each room's rows from the mail's rows, which a generation's " +
+  "lines do not follow";
 
 /**
- * Why no generation from before migration 23 can be brought forward. Declared before the
+ * Why no generation from before its migration can be brought forward. Declared before the
  * cutover, when no owner keeps a generation (`untangle-2026-11/registered-agent.md`).
  */
-const GRANT_AGENT = "before a restore could bring a generation forward: migration 23 names " +
-  "each grant's agent, which a generation's grant lines do not hold";
+const GRANT_AGENT = "names each grant's agent, which a generation's grant lines do not hold";
 
 /**
- * Why no generation from before migration 24 can be brought forward. Declared before the
+ * Why no generation from before its migration can be brought forward. Declared before the
  * cutover, when no owner keeps a generation (`untangle-2026-11/drop-temp-area.md`).
  */
-const TEMPS_DROPPED = "before a restore could bring a generation forward: migration 24 drops " +
-  "the temporary directories' table, whose lines this schema has no table for";
+const TEMPS_DROPPED = "drops the temporary directories' table, whose lines this schema has no " +
+  "table for";
 
 /**
- * Why no generation from before migration 25 can be brought forward. Declared before the
+ * Why no generation from before its migration can be brought forward. Declared before the
  * cutover, when no owner keeps a generation (`untangle-2026-11/spend-periods.md`).
  */
-const SPEND_PERIODS = "before a restore could bring a generation forward: migration 25 keeps " +
-  "fewer spend counters than a generation's lines may hold";
+const SPEND_PERIODS = "keeps fewer spend counters than a generation's lines may hold";
 
 /**
- * Why no generation from before migration 26 can be brought forward. Declared before the
+ * Why no generation from before its migration can be brought forward. Declared before the
  * cutover, when no owner keeps a generation (`untangle-2026-11/model-reservations.md`).
  */
-const RESERVATIONS_DROPPED = "before a restore could bring a generation forward: migration " +
-  "26 drops the model reservations' table, whose lines this schema has no table for";
+const RESERVATIONS_DROPPED = "drops the model reservations' table, whose lines this schema has " +
+  "no table for";
 
 /**
- * Why no generation from before migration 31 can be brought forward. Declared before the
+ * Why no generation from before its migration can be brought forward. Declared before the
  * cutover, when no owner keeps a generation (`untangle-2026-11/private-keys.md`).
  */
-const PRIVATE_SPACES = "before a restore could bring a generation forward: migration 31 keys " +
-  "each private row by its writer, which a generation's lines for a row gone do not name";
+const PRIVATE_SPACES = "keys each private row by its writer, which a generation's lines for a " +
+  "row gone do not name";
 
 /**
- * Why no generation from before migration 36 can be brought forward. Declared before the
+ * Why no generation from before its migration can be brought forward. Declared before the
  * cutover, when no owner keeps a generation (`untangle-2026-11/place-shapes.md`).
  */
-const PLACES_KEYED = "before a restore could bring a generation forward: migration 36 keys " +
-  "each sign-in by its place and names each run's, which a generation's lines do not hold";
+const PLACES_KEYED = "keys each sign-in by its place and names each run's, which a generation's " +
+  "lines do not hold";
 
 /**
- * Why no generation from before migration 38 can be brought forward. Declared before the
+ * Why no generation from before its migration can be brought forward. Declared before the
  * cutover, when no owner keeps a generation (`untangle-2026-11/place-rule.md`).
  */
-const RUNS_UNPLACED = "before a restore could bring a generation forward: migration 38 leaves " +
-  "a waiting run unplaced and names why it is held, which a generation's lines do not hold";
+const RUNS_UNPLACED = "leaves a waiting run unplaced and names why it is held, which a " +
+  "generation's lines do not hold";
 
 /**
- * Why no generation from before migration 39 can be brought forward. Declared before the
+ * Why no generation from before its migration can be brought forward. Declared before the
  * cutover, when no owner keeps a generation (`untangle-2026-11/owner-notice-agent-text.md`).
  */
-const NOTICES_SAID = "before a restore could bring a generation forward: migration 39 adds " +
-  "a refusal's own words beside its notice, which a generation's notice lines do not hold";
+const NOTICES_SAID = "adds a refusal's own words beside its notice, which a generation's notice " +
+  "lines do not hold";
 
 /**
- * Why no generation from before migration 40 can be brought forward. Declared before the
+ * Why no generation from before its migration can be brought forward. Declared before the
  * cutover, when no owner keeps a generation (`untangle-2026-11/device-run.md`).
  */
-const RUNS_AWAY = "before a restore could bring a generation forward: migration 40 remakes " +
-  "the runs with a device's away state and a hold for room, which a generation's lines do not " +
-  "hold";
+const RUNS_AWAY = "remakes the runs with a device's away state and a hold for room, which a " +
+  "generation's lines do not hold";
 
 /**
- * Why no generation from before migration 41 can be brought forward. A schema-40
+ * Why no generation from before its migration can be brought forward. A schema-40
  * generation's exported lines are unchanged by it: it adds a column to `sandbox_leases`, which
  * no generation holds. But migration 40's triggers on that table write `runs`, an exported
  * table, and the migrations guard refuses a null entry for a migration that reaches one. Declared
  * before the cutover, when no owner keeps a generation (`untangle-2026-11/sync-unnamed-clear.md`).
  */
-const LEASE_SYNC_MARKED = "before a restore could bring a generation forward: migration 41 " +
-  "alters the sandbox leases, whose triggers write the runs, so it is held to a reason, " +
-  "though a schema-40 generation's lines are otherwise unchanged";
+const LEASE_SYNC_MARKED = "alters the sandbox leases, whose triggers write the runs, so it is " +
+  "held to a reason, though a schema-40 generation's lines are otherwise unchanged";
 
 /**
- * Why no generation from before migration 43 can be brought forward. Declared before the
+ * Why no generation from before its migration can be brought forward. Declared before the
  * cutover, when no owner keeps a generation (`untangle-2026-11/place-unattended.md`).
  */
-const SCHEDULES_DUE = "before a restore could bring a generation forward: migration 43 adds " +
-  "a schedule's due, which a generation's schedule lines do not hold";
+const SCHEDULES_DUE = "adds a schedule's due, which a generation's schedule lines do not hold";
 
 /**
- * Why no generation from before migration 44 can be brought forward. Declared before the
+ * Why no generation from before its migration can be brought forward. Declared before the
  * cutover, when no owner keeps a generation (`untangle-2026-11/ledger-shape.md`).
  */
-const SPACE_DROPPED = "before a restore could bring a generation forward: migration 44 drops " +
-  "each registration's and message's place, which a generation's lines hold";
+const SPACE_DROPPED = "drops each registration's and message's place, which a generation's " +
+  "lines hold";
 
 /**
- * Why no generation from before migration 45 can be brought forward. Declared before the
+ * Why no generation from before its migration can be brought forward. Declared before the
  * cutover, when no owner keeps a generation (`untangle-2026-11/old-names.md`).
  */
-const NAMES_RENAMED = "before a restore could bring a generation forward: migration 45 names " +
-  "anew the capabilities and the source a generation's grant, run and spend lines hold";
+const NAMES_RENAMED = "names anew the capabilities and the source a generation's grant, run and " +
+  "spend lines hold";
 
 /**
- * Why no generation from before migration 48 can be brought forward. Declared before the
+ * Why no generation from before its migration can be brought forward. Declared before the
  * cutover, when no owner keeps a generation (`untangle-2026-11/vendor-limit-reset.md`).
  */
-const RUNS_RESET = "before a restore could bring a generation forward: migration 48 adds " +
-  "the reset a run's vendor stated, which a generation's run lines do not hold";
+const RUNS_RESET = "adds the reset a run's vendor stated, which a generation's run lines do not " +
+  "hold";
 
 /**
- * Why no generation from before migration 49 can be brought forward. Declared before the
+ * Why no generation from before its migration can be brought forward. Declared before the
  * cutover, when no owner keeps a generation (`untangle-2026-11/vendor-limit-reset.md`).
  */
-const CALLS_LIMITED = "before a restore could bring a generation forward: migration 49 adds " +
-  "the limit a call's vendor refused it for, which a generation's reservation lines do not hold";
+const CALLS_LIMITED = "adds the limit a call's vendor refused it for, which a generation's " +
+  "reservation lines do not hold";
 
 /**
  * How a generation of an older schema is brought forward across each migration, one entry a
  * migration in `MIGRATIONS`' order (`restore.ts`; `untangle-2026-11/r-restore-schema.md`):
  * null where the migration changes no exported table (`export.ts` `exported`), so each line
- * of the schema before is the same line after it; else why no generation from before it can
- * be brought forward, in the words a restore refuses it with. The migrations guard holds one
- * entry a migration, and a null one's text to naming no exported table, nor a table whose
- * triggers write one (`guards/migrations.test.ts`). A migration that changes an exported table
- * declares a form that brings each line forward alone, built in its own PR; declaring one refused
- * after the cutover strands every owner's kept generations, which is the founder's call.
+ * of the schema before is the same line after it; else what it does that no generation from
+ * before it is brought forward across, in the words a restore refuses it with
+ * (`unforwardable`, which names the migration by its place, so no reason writes its number).
+ * The migrations guard holds one entry a migration, and a null one's text to naming no
+ * exported table, nor a table whose triggers write one (`guards/migrations.test.ts`). A
+ * migration that changes an exported table declares a form that brings each line forward
+ * alone, built in its own PR; declaring one refused after the cutover strands every owner's
+ * kept generations, which is the founder's call.
  */
 export const FORWARD: readonly (string | null)[] = Object.freeze([
   UNREPLAYABLE,  // 1
@@ -3930,7 +3927,7 @@ export function unforwardable(schema: unknown): string | null {
     const refused = FORWARD[migration - 1];
     if (refused !== null) {
       return `the generation is of schema ${schema}: migration ${migration} cannot bring it ` +
-        `forward, as it came ${refused}`;
+        `forward, as it came before a restore could bring a generation forward and ${refused}`;
     }
   }
   return null;

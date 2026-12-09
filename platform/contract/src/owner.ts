@@ -175,7 +175,7 @@ export interface ProbedRun {
   readonly refused: readonly { readonly status: number; readonly count: number }[];
   /**
    * The latest reset its vendor stated for it, by its engine or at its egress door
-   * (`owner/src/runs.ts` `vendorReset`), in seconds since the epoch; null, none.
+   * (`owner/src/runs.ts` `vendorRefused`), in seconds since the epoch; null, none.
    */
   readonly reset: number | null;
   /** Whose limit its vendor refused its calls for (`RunLimit`); null, none refused. */

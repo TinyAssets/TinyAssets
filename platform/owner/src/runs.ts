@@ -188,8 +188,10 @@ export const DEVICE_BUSY = "device_busy";
 export const DEVICE_LOST = "device_lost";
 export const AWAY_BOUND = "away_bound";
 /**
- * Why a sandbox's run settled `unknown` (`lost`), as its error: which of `Runs.lost`'s rules
- * found it. Fixed text, naming no id and no secret, read by its owner and by the canary.
+ * Why a sandbox's run settled `unknown` (`lost`): which of `Runs.lost`'s rules found it, fixed
+ * text naming no id and no secret. It leads the run's error, read by its owner and by the
+ * canary; the error its batches left, if any, follows it, and the whole is cut to
+ * `ERROR_BYTES`, as every error is.
  */
 export const LOST_WHY = Object.freeze({
   cancelled: "it was cancelled, and its runner never ended it",
@@ -325,6 +327,11 @@ export interface RunHost {
    * (`Notices.outdated`).
    */
   noticeOutdated(type: string, subject: string, current: string): void;
+  /**
+   * In the unit: `type`'s notices whose words start with `subject` and say `words` after it
+   * let go (`Notices.saidGone`).
+   */
+  noticeSaidGone(type: string, subject: string, words: string): void;
   /** Whose limit `run`'s vendor refused its calls for (`egress.ts` `limitOf`). A read. */
   limitOf(run: string): RunLimit | null;
   /** In the unit: the owner's notice of a state `subject` is in, or null (`Notices.state`). */
@@ -2457,7 +2464,7 @@ export class Runs {
                    now, now, runId);
     // The vendor's limit holds the schedules from the batch that brings it, to the run's reset
     // (a refused call's settle may have stated one first), and again where a later batch
-    // states the vendor's reset, as a later settle does (`vendorReset`).
+    // states the vendor's reset, as a later settle does (`vendorRefused`).
     if (limit !== null && (row.code !== VENDOR_LIMIT || limit.reset !== null)) {
       this.#limited(row, reset, now);
     }
@@ -3032,7 +3039,8 @@ export class Runs {
   /**
    * In a unit: the schedules `#hold` held for `run`'s agent and authority, let go, since the
    * vendor served one of its runs: each cron at its next occurrence from `now`, a one-shot at
-   * its time.
+   * its time. The notice of every hold of theirs goes with them, whichever engine and
+   * credential it names, since none of them holds a schedule now.
    */
   #lift(run: RunRow, now: number): void {
     for (const row of this.#sql.exec<ScheduleRow>(
@@ -3042,6 +3050,7 @@ export class Runs {
                      row.trigger === "at" ? row.next_at
                        : nextOccurrence(parseCron(row.cron), now), row.id);
     }
+    this.#host.noticeSaidGone(VENDOR_LIMIT, heldSubject(run), VENDOR_HOLDS);
   }
 }
 
@@ -3071,19 +3080,31 @@ function vendorNotice(row: RunRow, engine: string, limit: RunLimit | null): stri
       "provider's, not of this key or its billing, so nothing needs clearing and its schedules " +
       "keep their times. A run may be refused again while the provider is busy.";
   }
-  return `${subject} for the vendor's own rate limit, ` +
-    "usage limit, quota or billing. Where the vendor stated its reset, it is beside this " +
+  return `${subject}${VENDOR_HOLDS} Where the vendor stated its reset, it is beside this ` +
     "notice: none of its scheduled runs starts before it, a repeating one next at its first " +
     "time after it. Where it stated none, its repeating schedules wait until one of its runs " +
     "is served again: once the limit or billing is cleared, run it yourself and they resume. " +
     "A run you start before then may be refused again.";
 }
 
+/**
+ * What a `vendorNotice` of a limit that holds says after its subject, and no other's: how
+ * `#lift` knows the notices of the holds it lets go.
+ */
+const VENDOR_HOLDS = " for the vendor's own rate limit, usage limit, quota or billing.";
+
 /** What `vendorNotice`'s words of `row` start with, whatever its limit: its agent and engine. */
 function vendorSubject(row: RunRow, engine: string): string {
   const on = row.credential === "api_key" ? "its API key" : "its plan's sign-in";
-  return `${row.agent}${row.client === null ? "" : ` (in ${row.client}'s sandbox)`}: ${
-    engine} refused a run on ${on}`;
+  return `${heldSubject(row)}${engine} refused a run on ${on}`;
+}
+
+/**
+ * What every `vendorNotice` of `row`'s agent and authority starts with, whichever engine and
+ * credential it names: whose schedules `#hold` holds.
+ */
+function heldSubject(row: RunRow): string {
+  return `${row.agent}${row.client === null ? "" : ` (in ${row.client}'s sandbox)`}: `;
 }
 
 /** A schedule row's stamp and origin, as the lane admits its run. */

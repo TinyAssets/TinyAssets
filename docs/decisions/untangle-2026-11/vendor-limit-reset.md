@@ -468,7 +468,10 @@ Rejected:
    first; `Notices.outdated`, the versions rule `definition.ts` uses, keeps one of the two.
 4. **`upstream` lets go every hold of the agent and authority**, as a served run does, an
    earlier run's account hold among them: a hold names no run, and a table of holds is past this
-   PR. The next account refusal holds again.
+   PR. The next account refusal holds again. Every notice of a holding limit of that agent and
+   authority goes with the holds (`#lift`, `Notices.saidGone`), whichever engine and credential
+   it names: before #5984's review a served run let go the schedules of a plan's hold and kept
+   its notice, which still said no scheduled run starts before the reset.
 5. **A run's limit reads its refused calls by status** (outside 2xx), as `refusedOf` does, so a
    refusal the gateway settled `unknown` names none, and the run's limit is `unknown`: it holds.
 6. **No limit on a run list's rows:** `limitOf` reads the reservations once a run, and a page is
@@ -495,6 +498,12 @@ Rejected:
   goes null. Its sibling's probe now reads `limit: "unknown"`.
 - `owner/test/connections.test.ts` "names the limit its vendor refused the run's calls for ...":
   null, then `upstream`, then `account`. On main the probe's run has no `limit`.
+- From #5984's review: `owner/test/runs.test.ts` "lets go the notice of a hold a later run
+  lifts ...": a plan's hold to a stated reset, then a run on a key served or refused upstream;
+  at the reviewed head the plan's notice stayed. `owner/guards/migrations.test.ts` "names in a
+  refusal only the migration that refuses ...": at the reviewed head a reason that wrote the
+  wrong number (`migration 50` in migration 49's) passed every test; the reasons now write
+  none, and the refusal names the migration by its place (`unforwardable`).
 
 ## Owed
 
