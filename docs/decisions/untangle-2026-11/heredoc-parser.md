@@ -1,29 +1,115 @@
-# heredoc-parser: how the cutover guard finds the Python a step runs (research, 2026-12-09)
+# ci/heredoc-parser-2 (#6000) as built (2026-12-09)
 
-(a) was chosen and built in #5994 (08549533d), with unbash pinned to 6.0.5, the newest version
-at least 14 days old. The record of the rule as built is `manifest-content.md` section 6; the
-research for review 6255958900's findings, built in its follow-up, is the last section here.
+The cutover guard's heredoc reader (`platform/ci/guards/cutover.test.ts` `heredocs`), after
+review 6257300499 blocked #6000's first head. Each review round since #5982 found shell
+semantics the reader's walk missed; the last found two more (a fed script's stdin reaching
+Python through another command, and an fd path in a command line a word holds). Under Fact 14
+that is a shape problem, so the shape was researched again before any patch. Measured at main
+a26182026, its 61 workflows and its manifest (`platform/cutover.json`).
 
-This was research only. I read the code at `origin/main` 3b197b6ab, whose `cutover.test.ts`
-scanner is #5989's (44732c02f). I also used #5991's head 7db55a70c (then not yet on main). The
-workflows are main's 61 files.
+## What the guard is for
 
-The experiment was a scratch directory, not in the repo. The downloaded packages were
-installed with `--ignore-scripts` in a scratch directory of their own.
-- `corpus.mjs` holds 43 forms: every form #5982, #5989 and #5991's reviews named, plus
-  section 6's over-reads and residue. `corpus2.mjs` holds 22 forms that no review has named
-  yet, which I wrote for this research.
-- `evaluate.mjs` / `evaluate2.mjs` take bash as the truth. Each form runs under real bash in
-  a fresh empty directory with a `python3` that logs its `SyntaxError`, and with stubs for
-  `ssh`, `npm`, `git` and the like. Each form is then judged by main's scanner (`main2.mts`),
-  by 7db55a7's (`br3.mts`), by an unbash prototype (`unbash-reader.mjs`), and by whether
-  sh-syntax and tree-sitter-bash parse it and find the body.
-  - Results: `evaluate.out`, `evaluate2.out`.
-- `repo.mjs` runs the same comparison over every step of the 61 workflows, plus `bash -n`,
-  timings and the inputs approach (b) would need. Result: `repo.out`.
-- `declare.sh` prints bash's own static parse of a script.
+`workflowProblems` holds each workflow the manifest edits, as each phase leaves it, to run:
+the edit cuts whole lines, so a cut inside a Python program a step runs could leave Python that
+no longer compiles, which nothing would notice until the step ran. That is the guarantee: a
+workflow the cutover edits runs no Python the edit broke. Until now the guard read every
+heredoc of every step of an edited workflow, and the repo test held all 61 workflows to that
+reader, so a later edit would find none it could not read.
 
-## Recommendation
+What the manifest touches today:
+- **29 Python heredocs on main.** 22 are in workflows the cutover deletes. 7 stay through the
+  cutover: `ios-release.yml` (5), `secrets-expiry-check.yml` (1) and `dns-canary.yml` (1,
+  deleted at the hold).
+- **8 workflows edited.** Their edits change the script of 3 steps, the same at both phases:
+  `desktop-chat-release.yml`'s signing check (pwsh), `pr-scope-guard.yml`'s release-critical
+  count (no heredoc) and `secrets-expiry-check.yml`'s expiry check, whose one heredoc,
+  `python - <<'PY'`, loses five rows. `restart-daemon.yml`'s heredoc is in the step its edit
+  takes whole.
+
+So one heredoc on main is ever cut, and it is in the plainest form. A step the edit leaves
+as it was, its script and its shell, runs as it did: its Python is as it was.
+
+## The shapes measured
+
+- **(1) Refuse a run that names Python, feeds a shell its script on stdin or uses an fd path,
+  unless a reviewed list names its step.** On main it flags 185 of 399 run steps (174 name
+  Python, 16 feed a shell, 21 use an fd form), 60 of them in workflows the cutover keeps and
+  54 after the hold. Each needs a list entry. A list compiles nothing, so a listed step's
+  heredocs still need a reader; and a list of steps is a special case per step.
+- **(2) Move every Python heredoc into a checked-in file.** 7 heredocs move (the 22 others go
+  with their workflows), across three workflows, one of them a release (`ios-release.yml`).
+  `secrets-expiry-check.yml`'s rows, which the manifest cuts and `expiryRows` reads, move
+  into a Python file, and the manifest's entry with them. The guard still parses each run to
+  refuse a heredoc. Its reader goes (about -380 lines); the workflows and manifest change.
+- **(3) Keep the walk and close (a) and (b) as the review proposes.** A fed script's stdin
+  read as a heredoc on fd 0 of each command that takes it, through `readersOf` and `fdsOf`;
+  a command line a word holds read with the outer fds and its own dups, and its words
+  checked for fd paths. About +40 lines on 378. It reads all 61 workflows and refuses none.
+  It keeps the shape every round has found wanting: the walk follows data through bash, and
+  the next flows are already in view (a fed script's `read` or `head` taking lines of the
+  script, dash reading it a block at a time).
+- **(4) Read only the steps an edit changes, and only one form there.** A step the edit
+  leaves as it was is not read: it runs as it did. In a step it changes, a heredoc is read
+  only as `python3 - <<'TAG'`'s, Python's program by bash's own rule, which needs no walk,
+  and compiled; any other heredoc there is refused, true or not, and so is a word that names
+  Python anywhere but as that command's name or a file's runner (`python3 x.py`,
+  `python3 -m x`). On the manifest it reads 3 steps and the one heredoc, which compiles, and
+  refuses none. The reader goes from 378 lines to 117; no workflow changes.
+
+## Decision
+
+(4). It holds the guarantee by construction rather than by emulation: an edit either leaves a
+step's text as it was, or the step's Python is in the one form whose reader is the shell's
+grammar, not its data flow. Every form a review has named, (a) and (b) among them, is refused
+in a step an edit changes, or read as Python when it is that form. (1) and (2) refuse or move
+far more than the cutover touches; (3) keeps the open-ended walk.
+
+What it gives up: the repo test no longer reads every heredoc of every workflow. That read
+was the walk's own check that it could read the tree; under (4) a later edit that changes a
+step holding any other form is refused at the edit, loudly, and its author takes the step
+whole or writes its Python as `python3 - <<'TAG'`.
+
+## The rule as built
+
+- **Which steps.** In a workflow the manifest edits, as each phase leaves it, each step whose
+  script or shell (its own, its job's or workflow's default, or its runner's) is not one the
+  same job ran before the edit.
+- **By its shell.** bash and sh are parsed (unbash 6.0.5); `python {0}` is compiled whole;
+  pwsh, powershell and cmd are not parsed, and one whose text names Python is refused; any
+  other shell, and a runner that may be Windows or not, is refused.
+- **The one form.** A heredoc on fd 0 of a command named by a literal Python interpreter
+  (`python`, `python3`, `python3.N`, any path), whose first argument is `-` or none, with no
+  other input on fd 0. An assignment before it, arguments after `-` and output redirections
+  are its own. Its tag is quoted, a line ends it, and its text compiles.
+- **Refused in such a step.** A script bash cannot parse; any other heredoc; a heredoc of the
+  form with an empty delimiter, no end line or an unquoted tag; and a word that names Python
+  (`NAMES_PYTHON`: one ending in `python`, `python3` or `python3.N`) but as the form's command
+  name or a file's runner (first argument a literal `*.py`, or `-m` and a literal module).
+- **The residue.** Python a changed step runs from no heredoc, by an interpreter no word of
+  its text names (`"$PYTHON" -c '...'`, a wrapper script that runs Python): no word says
+  Python runs, and its program is an argument or a file, not a heredoc. In pwsh and cmd, only
+  the name is looked for.
+- **The probes.** `ci/guards/fixtures/heredoc-forms.ts`: every form the reviews of #5982,
+  #5989, #5991, #5994 and #6000 named, each with what the rule reads of it in a changed step.
+
+## The research that led here
+
+The two sections below are the research this record builds on: the parser's (#5994, which
+chose unbash for the walk), and review 6255958900's (#6000's first head, which grew the walk).
+The walk they describe is gone; unbash stays as the parser, and the bash semantics they
+measured are why the walk was dropped.
+
+## The parser's research (#5994, 2026-12-09)
+
+Read at main 3b197b6ab, whose scanner was #5989's (44732c02f), and #5991's head 7db55a70c.
+The experiment ran outside the repo: 43 forms (every form #5982's, #5989's and #5991's
+reviews named, and section 6's over-reads and residue) and 22 more no review had named, each
+run under real bash with a `python3` that logs its `SyntaxError` and stubs for `ssh`, `npm`,
+`git` and the like, then read by main's scanner, 7db55a7's, an unbash prototype, sh-syntax
+and tree-sitter-bash; the same over every step of the 61 workflows. The downloaded packages
+were installed with `--ignore-scripts`, apart.
+
+### Recommendation
 
 Choose **(a) with unbash**. Replace the hand splitting (`heredocs`, `commandOf`, `past`,
 `wordLength`) with unbash's AST. Keep the reader rule as data: `READERS`, and a word-level
@@ -48,7 +134,7 @@ research found:
 - **`python3 -X <(echo a b) - <<'PY'`.** A process substitution holding a space, as an
   option's value, is skipped silently by 7db55a7.
 
-## The forms so far, by kind
+### The forms so far, by kind
 
 The reviews of #5982, #5989 and #5991 named 35 forms:
 - **23 are shell grammar:** how bash splits words, nests, continues lines and wires heredocs
@@ -66,7 +152,7 @@ The reviews of #5982, #5989 and #5991 named 35 forms:
 Every round's new finds were grammar forms. The CLI forms are data in `READERS` under every
 approach, and they stopped recurring once they became data (#5989's second commit).
 
-## (a) A real shell parser
+### (a) A real shell parser
 
 **The lockfile has none.** `npm ls --all --package-lock-only unbash sh-syntax mvdan-sh
 bash-parser tree-sitter-bash web-tree-sitter shell-quote bash-ast` from `platform/` prints
@@ -111,7 +197,7 @@ be a false refusal on a real workflow pattern. It also rejects a raw `${{ }}`.
 
 Its tree is a CST: it gives node text, not word values.
 
-**Prototype.** `unbash-reader.mjs` is 129 lines, 110 of them code. It walks the AST:
+**Prototype.** 129 lines, 110 of them code. It walks the AST:
 - **Which heredocs feed a command.** A heredoc feeds its command when its fd is 0, or when a
   `<&fd` on the same command moves it.
 - **Who reads it.** Its readers are every command under that command (for a compound, the
@@ -127,7 +213,7 @@ Its tree is a CST: it gives node text, not word values.
 - **GitHub expressions.** `${{ ... }}` is replaced before parsing, as GitHub does before bash
   sees the script.
 
-**On the corpus** (`evaluate.out`, `evaluate2.out`):
+**On the corpus:**
 
 | missed | review forms (35) | unreviewed forms (22) | section 6 residue (5) | over-reads (3) |
 |---|---|---|---|---|
@@ -141,7 +227,7 @@ Notes on this table:
 - unbash closes them by construction: it resolves `((` with bash's own rule, so it needs no
   special case.
 
-**On main's workflows** (`repo.out`):
+**On main's workflows:**
 - **The steps.** There are 658 steps; 397 run a script (227 KB), and 35 of them hold a
   heredoc.
 - **Heredocs and verdicts.** unbash finds the same 46 heredocs and 29 Python ones as both
@@ -192,14 +278,14 @@ Notes on this table:
   Python read. If the rule is meant literally, the build can keep those three loud by policy
   at a cost of a few lines. I'd let them go.
 
-## (b) Asking bash itself
+### (b) Asking bash itself
 
 **`bash -n`.** It only answers whether the syntax is valid; it lists no heredocs. One process
 per run costs 2.5-3.1 s for the 397 runs (one batched process would take milliseconds). It
 fails on the same 4 pwsh steps. It is useful only as a cross-check.
 
 **`declare -f` (static, safe).** Wrapping a run in `f() { ...; }` and printing `declare -f f`
-gives bash's own normalised parse without running anything (`declare.sh`).
+gives bash's own normalised parse without running anything.
 - **What it normalises:**
   - continuations are joined;
   - `((cd ...))` becomes `( ( cd ... ) )`;
@@ -209,7 +295,7 @@ gives bash's own normalised parse without running anything (`declare.sh`).
   over its output, so this narrows the hand scanner's job but keeps its shape.
 
 **Running the steps with recording stubs.** This means a fake `python3` and fake shells on
-PATH that log their stdin and argv. `evaluate.mjs`'s truth harness is this approach in
+PATH that log their stdin and argv. The experiment's truth harness is this approach in
 miniature.
 - **What it handles by construction:** every grammar form on a path that actually runs, and
   4 of the 5 residue forms: Python by a variable, `exec 3<<` then `<&3`, a `-c
@@ -242,13 +328,13 @@ miniature.
 - **"Never less": violated.** main reads heredocs in untaken branches statically, and this
   does not.
 
-## (c) Keep the hand scanner and close the four forms
+### (c) Keep the hand scanner and close the four forms
 
 **The work:**
 - In `past`, `$'...'` takes backslash escapes (about 3 lines).
 - `${...}` becomes balanced, with nesting and quotes (about 8 lines).
 - `<(...)` and `>(...)` nest like `$(...)` (1 line). This closes the new miss above.
-- `$( (echo utf8) )` and `"$(echo "a b")"` already pass at 7db55a7 (`evaluate.out`) and only
+- `$( (echo utf8) )` and `"$(echo "a b")"` already pass at 7db55a7 and only
   need probes.
 - Each comes with fail-first probes and a mutation.
 
@@ -271,7 +357,7 @@ round found more grammar forms, and the first 22 unreviewed forms I tried found 
 
 7db55a7 passes the ones tried here, but each new form is another probe-and-patch round.
 
-## Summary
+### Summary
 
 | | (a) unbash | (b) run under bash | (c) hand scanner |
 |---|---|---|---|
@@ -282,11 +368,13 @@ round found more grammar forms, and the first 22 unreviewed forms I tried found 
 | CI time | about +0.1 s | +5-15 s | none |
 | never less than main | yes (3 non-Python over-reads become correct) | no | yes |
 
-## Review 6255958900's findings (research, 2026-12-09)
+## Review 6255958900's research (#6000's first head, 2026-12-09)
 
 Read at main 08549533d (#5994). Each case ran under bash 5.2.21 and dash 0.5.12, the versions
 on GitHub's ubuntu-24.04 runner, with a `python3 -` that prints what it read. Nothing was
-called but local shells.
+called but local shells. The rules below were built on #6000's first head and dropped by the
+decision above; review 6257300499 found (a) and (b) past them. Under the decision, every form
+here is refused in a step an edit changes.
 
 ### 1. A stdin reader in a script a shell reads from its stdin
 
@@ -310,27 +398,26 @@ called but local shells.
   `restart-daemon` and `dr-drill` (over ssh). None holds a Python reader with no input of its
   own.
 
-**Rule.** In a heredoc fed to a shell, a command that runs Python on its input and takes the
-shell's stdin is refused, whatever the shell: bash decides it as a misread, dash as
-undecidable. `source /dev/stdin` is refused the same way, which is loud, and no step has it.
-The rescan of main's 61 workflows (46 heredocs) reads every one as main does.
+**The rule built, then dropped.** In a heredoc fed to a shell, a command that runs Python on
+its input and takes the shell's stdin was refused. It missed stdin reaching Python through
+another command (`cat | python3 -`, `python3 - < <(cat)`, `python3 - 3<&0 <&3`): review
+6257300499's (a).
 
 ### 2. A program the step's text does not define
 
 `. ./lib.sh; run_py <<'PY'` and `./run-py.sh <<'PY'`: what runs is in a file, not in the
-step's text. Such a command is a literal name with no definition in the text, as a system tool
-(`jq`, `cat`) is, so a rule that refuses one refuses every heredoc fed to a tool. Reading the
-named file is no rule either: an earlier step may write it, fetch it, or find it on the runner.
-No step sources a file, and none feeds a heredoc to a repo script by path; the path-named
-programs that take heredocs are `sudo python3 /tmp/retire-cheat-loop-deploy-fence.py ... --
-/bin/bash -se`, which the walk reads as a shell by its `/bin/bash -se` word. Not decidable:
-residue (`manifest-content.md` section 6).
+step's text. Refusing every literal name the text does not define would refuse every heredoc
+fed to a system tool (`jq`, `cat`). Two narrower rules are decidable from the text, as review
+6257300499 noted, and neither refuses a step on main: a step that sources a file leaves each
+later name it does not define unknown, and a program named by a relative path is no system
+tool. The first head left both as residue instead. Under the decision neither is needed: each
+form holds a heredoc not of the one form, refused in a step an edit changes.
 
 ### 3. A function defined more than once
 
 Bash runs the body defined last before the call, which a later definition or an `if` branch
-decides only when the step runs. A call to a name the step defines more than once is refused.
-No heredoc on main reaches such a call.
+decides only when the step runs. The first head refused a call to a name the step defines
+more than once; under the decision such a heredoc is not of the one form.
 
 ### 4. `/dev/fd/N` and `/proc/self/fd/N`
 
@@ -340,9 +427,8 @@ fd N (`python3 /dev/fd/3 3<<'PY'`, and in a compound, `{ true <&3; python3 /dev/
 (`>&` onto fd 1 when it names no fd). A dup written before the heredoc copies the fd as it was
 (`4<&0 <<'PY'`: the old stdin), and an fd not open fails to open.
 
-**Rule.** The fds a heredoc is on are its own and each one a dup on its command or compound, or
-on a command in it, copies from one of them, in any order. Order is not followed: more fds
-read as the heredoc is loud, since Python's text is then compiled. For each fd, `/dev/fd/N` and
-`/proc/self/fd/N` name it; `-`, `/dev/stdin`, a shell's `-s` and no argument name fd 0 only. A
-reader that names an fd path other than 0 that the heredoc is not on is refused. No step names
-an fd path or moves an fd.
+**The rule built, then dropped.** The fds a heredoc is on, closed over the dups on its
+command or compound, were read as `/dev/fd/N` and `/proc/self/fd/N`, and a reader naming
+another fd path was refused. It missed a reader inside a command line a word holds
+(`bash -c 'python3 /dev/fd/6 6<&0' <<'PY'`, `ssh h 'python3 /dev/fd/3 3<&0'`): review
+6257300499's (b). No step names an fd path or moves an fd.
