@@ -631,7 +631,7 @@ describe("the protected install's helper, the one word for a device's install (Â
     expect(await submit(r, "main")).toMatchObject({ place: "sandbox" });
     const told = async () => (await r.stub.noticeList(r.bind())).notices
       .filter((notice) => notice.type === NOT_PROTECTED).map((notice) => notice.detail);
-    expect(await told()).toEqual([`Your computer ${device.slice(0, 6)} (Laptop) holds none of ` +
+    expect(await told()).toEqual([`Your computer ${device} (Laptop) holds none of ` +
                                   "your rules there: install its protected copy, or approve the " +
                                   "pairing it asks for"]);
     // Its helper's claim replaces it; the helper's signed report lets the notice go.
@@ -660,7 +660,7 @@ describe("the protected install's helper, the one word for a device's install (Â
     for (const device of devices) {
       await report(r, device, await attach(r, device));
     }
-    const said = (device: string) => `Your computer ${device.slice(0, 6)} (MacBook-Pro) holds ` +
+    const said = (device: string) => `Your computer ${device} (MacBook-Pro) holds ` +
       "none of your rules there: install its protected copy, or approve the pairing it asks for";
     expect(await told()).toEqual(devices.map(said).sort());
     // Revoking one lets go of its notice alone.
@@ -766,7 +766,7 @@ describe("a device's sync report", () => {
     };
     const a = (await placedAt(r, device, link, "desk")).start;
     const b = (await placedAt(r, device, link, "desk")).start;
-    const desk = said(`Your computer ${device.slice(0, 6)} (Desk)`, "in its TinyAssets folder");
+    const desk = said(`Your computer ${device} (Desk)`, "in its TinyAssets folder");
     // B's sync, started second, finds some; A's, started first, lands after with none.
     await post(b, synced(1, 2_000));
     expect(await told()).toEqual([desk, sandbox].sort());
@@ -798,8 +798,8 @@ describe("a device's notices", () => {
     paths: count === 0 ? [] : ["/workspace/f\\xffo"], count, synced_at: at });
 
   /** A run of `desk` placed at a new device named `name`, reported, and its run's poster. */
-  async function deskRun(r: Gated, name = "Desk", app = false) {
-    const device = await paired(r, name, app);
+  async function deskRun(r: Gated, name = "Desk", app = false, key?: string) {
+    const device = await paired(r, name, app, key);
     const link = await attach(r, device);
     await report(r, device, link);
     const { start } = await placedAt(r, device, link, "desk");
@@ -823,7 +823,7 @@ describe("a device's notices", () => {
     await deskAgent(r);
     for (const skew of [120_000, -120_000]) {
       const { device, post } = await deskRun(r);
-      const named = `Your computer ${device.slice(0, 6)} (Desk)`;
+      const named = `Your computer ${device} (Desk)`;
       const clock = () => Date.now() + skew;
       // Its sync started a second before its post, both on its own clock.
       await post(synced(1, clock() - 1_000), clock());
@@ -841,7 +841,7 @@ describe("a device's notices", () => {
     // A computer named as the sandbox's subject: the sandbox's none and some leave its own.
     const { device, post } = await deskRun(r, "Your sandbox:");
     await post(synced(1, 1_000));
-    const named = unnamed(`Your computer ${device.slice(0, 6)} (Your sandbox:)`,
+    const named = unnamed(`Your computer ${device} (Your sandbox:)`,
                           "in its TinyAssets folder");
     const atSandbox = await ownerRun(r.stub, r.bind(), undefined, "main");
     const sandbox = (count: number, seq: number, at: number) => r.stub.runEvents(
@@ -859,7 +859,29 @@ describe("a device's notices", () => {
     }
     await r.stub.deviceRevoke(r.bind(), { device_id: desk });
     expect(await notices(r, NOT_PROTECTED)).toEqual([
-      unprotected(`Your computer ${twin.slice(0, 6)} (Desk (${desk.slice(0, 6)}))`)]);
+      unprotected(`Your computer ${twin} (Desk (${desk.slice(0, 6)}))`)]);
+  });
+
+  it("keeps apart the notices of two devices whose key ids share their first six", async () => {
+    const r = await gated();
+    await deskAgent(r);
+    const tail = randomHex(4);
+    const [one, two] = [await deskRun(r, "Desk", true, `abcdef01${tail}`),
+                        await deskRun(r, "Desk", true, `abcdef99${tail}`)];
+    const of = (device: string) => `Your computer ${device} (Desk)`;
+    await one.post(synced(1, 1_000));
+    await two.post(synced(1, 1_000));
+    expect(await notices(r, "sync_unnamed")).toHaveLength(2);
+    // One's none leaves the other's some.
+    await one.post(synced(0, 2_000));
+    expect(await notices(r, "sync_unnamed"))
+      .toEqual([unnamed(of(two.device), "in its TinyAssets folder")]);
+    await one.post(synced(1, 3_000));
+    // Revoking one leaves the other's notices.
+    await r.stub.deviceRevoke(r.bind(), { device_id: one.device });
+    expect(await notices(r, NOT_PROTECTED)).toEqual([unprotected(of(two.device))]);
+    expect(await notices(r, "sync_unnamed"))
+      .toEqual([unnamed(of(two.device), "in its TinyAssets folder")]);
   });
 
   it("lets go of a device's notices at its revoke after a restore's fence revoked it",

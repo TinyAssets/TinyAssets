@@ -644,13 +644,14 @@ function helperOf(devices: Pick<Devices, "named">, os: string, key: unknown,
 
 /**
  * The key of device `device`'s notices (`Notices.state` keys a state by its detail's start):
- * `Your computer` and its key id's first six, so two computers of one name keep their own.
- * Fixed in form and length, its name after it, so no name, a device's or a sandbox's, makes
- * one place's key a prefix of another's; and its key id's alone, so it is let go whatever its
- * row says (a restore's fence revokes every device, `Devices.fenced`).
+ * `Your computer` and its whole key id (16 hex, `deviceId`), so two computers keep their own
+ * whatever their names or ids share. Fixed in form and length, its name after it, so one
+ * device's key is another's only when they are the same device, and no name, a device's or
+ * a sandbox's, makes one place's key a prefix of another's; and its key id's alone, so it is
+ * let go whatever its row says (a restore's fence revokes every device, `Devices.fenced`).
  */
 export function noticeKey(device: string): string {
-  return `Your computer ${device.slice(0, 6)}`;
+  return `Your computer ${device}`;
 }
 
 /** How device `device`'s notices name it: their key, then its name; null once it is gone. */

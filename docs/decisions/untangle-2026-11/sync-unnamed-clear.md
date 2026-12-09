@@ -120,10 +120,10 @@ zero: the notice is told but never let go, as it was an event before.
   once a device's run syncs and reports a count (#5888's decision file owes the device sync).
   Today a run whose place is no sandbox reports none and its batch is read for none
   (`untangle/device-sync`).
-  - Done there (`device-sync.md`): the device's words name it `Your computer <six> (<name>):`
-    and its TinyAssets folder, keyed so no name reaches another place's notice; a
-    later-started none lets it go and an earlier one landing later changes nothing, by the
-    device's own mark (`device_syncs`); a revoke lets it go.
+  - Done there (`device-sync.md`): the device's words name it
+    `Your computer <key id> (<name>):` and its TinyAssets folder, keyed so no name reaches
+    another place's notice; a later-started none lets it go and an earlier one landing later
+    changes nothing, by the device's own mark (`device_syncs`); a revoke lets it go.
 
 - [x] A revoked client's sandbox's state notices are let go with its grant: `sync_unnamed`
   (`<client>'s sandbox:`), and the client-keyed placement states (`runsOf`'s `, in <client>'s

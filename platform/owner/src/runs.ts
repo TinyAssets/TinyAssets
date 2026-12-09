@@ -1002,7 +1002,7 @@ function unnamedReport(event: unknown): { count: number; at: number | null } | n
  * The owner's notice of a place whose files or folders have names that are not UTF-8: a state
  * of the place's workspace, which every agent's run there syncs. A sandbox's subject is the
  * authority's (`Your sandbox:`, `<client>'s sandbox:`), its files in it; a device's is its
- * notices' own (`<name> (<six>):`), its files in its TinyAssets folder.
+ * notices' own (`Your computer <key id> (<name>):`), its files in its TinyAssets folder.
  */
 function unnamedNotice(subject: string, folder: string): string {
   return `${subject} files or folders ${folder} have names that are not UTF-8, which do not ` +

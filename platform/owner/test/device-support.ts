@@ -65,13 +65,14 @@ const helpers = new Map<string, Helper>();
 /**
  * A device paired in the object: asked, approved in the owner's session, claimed. By its own
  * helper, unless `app`: its key in the pairing, its proof at the claim, its reports signed.
+ * Its id is `key`, a new one unless given.
  */
-export async function paired(r: Gated, name = "Desk", app = false): Promise<string> {
+export async function paired(r: Gated, name = "Desk", app = false,
+                             key = randomHex(8)): Promise<string> {
   const held = app ? null : await helper();
   const asked = await r.stub.devicePair(r.bind(), {
     name, os: "linux", ...held === null ? {} : { helper_key: held.key } });
   const code = verifyToken(env.ROUTING_KEYRING, "pair", asked.device_code)!.hash;
-  const key = randomHex(8);
   await r.stub.devicePairAnswer(r.bind({ session: (await r.stub.sessionOpen(
     r.bind({ authenticated_at: signedIn() }))).session }),
                                 { user_code: asked.user_code, approve: true });

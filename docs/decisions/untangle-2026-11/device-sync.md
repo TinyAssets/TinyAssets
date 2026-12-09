@@ -85,17 +85,22 @@ the intent, then built as the research's part A, and nothing past it.
   absent read as false (an owner from before it). No `LINK_VERSION` change: an older device
   ignores the field, and no device fetches a session in before C. No `handed.json` change.
 - **A device's `sync_unnamed` is its own** (research §3.5).
-  - Its words name it `Your computer <six> (<name>):`, never `Your sandbox:`, and its
-    TinyAssets folder. A count of none lets it go, and the run's events say none in the app's
-    words for it (`sync-unnamed-clear.md`).
+  - Its words name it `Your computer <key id> (<name>):`, its whole key id (16 hex), never
+    `Your sandbox:`, and its TinyAssets folder. A count of none lets it go, and the run's
+    events say none in the app's words for it (`sync-unnamed-clear.md`).
   - **Each place's notices have a key no name can reach** (review of `344f53095`).
     `Notices.state` keys a state by its detail's start, and a device's name is free text, so
     `<name> (<six>)` let a computer named `Your sandbox:` take the sandbox's notice, and one
     named `Desk (<six>)` lose its own at another's revoke. A device's key is now
-    `Your computer <six>` (`noticeKey`), fixed in form and length, its name after it; a
-    sandbox's is `Your sandbox:` or `<client>'s sandbox:`, the client a 64-character id. No
-    key is a prefix of another place's, whatever the names, and no name is refused. A
-    device's `device_not_protected` notice is keyed and worded the same way.
+    `Your computer <key id>` (`noticeKey`), its whole key id, fixed in form and length, its
+    name after it; a sandbox's is `Your sandbox:` or `<client>'s sandbox:`, the client a
+    64-character id. No key is a prefix of another place's, whatever the names, and no name
+    is refused. A device's `device_not_protected` notice is keyed and worded the same way.
+  - **Two devices' keys are equal only when they are one device** (review of `810a0bb05`).
+    The key first held the id's first six alone, so two of an owner's devices sharing them
+    (`abcdef01…`, `abcdef99…`) had one key: one's none let go of the other's some, and
+    revoking one let go of both devices' notices. A whole 16-hex id is the same length for
+    every device, so one device's key is a prefix of another's only when the ids are equal.
   - Its out-of-order mark is a new unexported table, `device_syncs (key_id, unnamed_at)`, the
     analogue of `sandbox_leases.unnamed_at`: a device's runs post from outboxes of their own,
     and an away run's batches land after a reattach. Not a column on `devices` (a logged
@@ -126,15 +131,16 @@ the intent, then built as the research's part A, and nothing past it.
   id kept there makes the device's next run not moved; back at the sandbox it moved. The
   device's start is read from its launch frame.
 - `owner/test/device-run.test.ts`, "a device's sync report": some tells
-  `Your computer <six> (Desk): files or folders in its TinyAssets folder …`; an
+  `Your computer <key id> (Desk): files or folders in its TinyAssets folder …`; an
   earlier-started none landing later changes nothing; a later-started none lets it go; some
   again tells it; a revoke lets it go and deletes its mark; the sandbox's notice is untouched
   throughout.
 - `owner/test/device-run.test.ts`, "a device's notices": a computer whose clock is 2 minutes
   ahead, and one 2 minutes behind, each told and let go; a computer named `Your sandbox:`
   keeps its notice through the sandbox's none and some, and one named `Desk (<six>)` keeps its
-  own at the other's revoke; a device fenced as a restore fences it has both its notices let
-  go at its revoke.
+  own at the other's revoke; two devices whose key ids share their first six keep their own
+  notices through one's none and one's revoke; a device fenced as a restore fences it has
+  both its notices let go at its revoke.
 - `sandbox/runner/core/frames.test.ts`: each post carries its sender's clock as it is sent,
   a post held and sent again its later one.
 - `owner/test/restore.test.ts`: an export and its import carry `session_place`.
@@ -155,7 +161,8 @@ the intent, then built as the research's part A, and nothing past it.
   body holds the table): `session_moved` from the last run's place; `session_place` never
   set; `invocation` ignoring moved; the device's subject `Your sandbox:`; no device mark; a
   revoke keeping the notice. And the review's: the shift dropped; a device's key its name
-  first; its notices let go by its row, which a fence revoked.
+  first; its notices let go by its row, which a fence revoked. And the review of `810a0bb05`'s:
+  a device's key its id's first six alone.
 
 ## Owed
 
