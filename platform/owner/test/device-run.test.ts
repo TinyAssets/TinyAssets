@@ -8,10 +8,11 @@
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { sqlIn, until } from "../../ci/workerd";
+import { secretOf, sqlIn, until } from "../../ci/workerd";
 import { AGENTS_DIR } from "../../contract/src/paths";
 import { served } from "../../sources/src/served";
 import { RUNS_CEILING } from "../../contract/src/control";
+import type { SandboxStart } from "../../contract/src/sandbox";
 import {
   claimMessage, DEVICE_CLOSE, helperFingerprint, helperFingerprintFile, reportMessage,
 } from "../../contract/src/device";
@@ -24,12 +25,13 @@ import {
 } from "../src/devices";
 import { AWAY_BOUND, DEVICE_BUSY, DEVICE_LOST } from "../src/runs";
 import {
-  attach, cancelled, CLAUDE, helper, keyed, lanePass, launched, paired, placedAt, report,
-  signedReport, status, submit,
+  asRun, attach, cancelled, CLAUDE, deviceToken, helper, keyed, lanePass, launched, paired,
+  placedAt, report, signedReport, status, submit,
 } from "./device-support";
 import { gated, type Gated } from "./gateway-support";
 import {
-  defineAgent, keyPin, later, meteredFallback, ownerFile, ownerPlaces, pinSource, recorder,
+  defineAgent, keyPin, later, meteredFallback, ownerFile, ownerPlaces, ownerRun, pinSource,
+  recorder, runnerBinding, startOf,
 } from "./runs-support";
 import { signedIn } from "./ledger-support";
 import { failure } from "./support";
@@ -629,9 +631,9 @@ describe("the protected install's helper, the one word for a device's install (Â
     expect(await submit(r, "main")).toMatchObject({ place: "sandbox" });
     const told = async () => (await r.stub.noticeList(r.bind())).notices
       .filter((notice) => notice.type === NOT_PROTECTED).map((notice) => notice.detail);
-    expect(await told()).toEqual([`Laptop (${device.slice(0, 6)}) holds none of your rules ` +
-                                  "there: install its protected copy, or approve the pairing it " +
-                                  "asks for"]);
+    expect(await told()).toEqual([`Your computer ${device} (Laptop) holds none of ` +
+                                  "your rules there: install its protected copy, or approve the " +
+                                  "pairing it asks for"]);
     // Its helper's claim replaces it; the helper's signed report lets the notice go.
     const held = await helper();
     const { code } = await helperPairing(r, held, device);
@@ -658,12 +660,243 @@ describe("the protected install's helper, the one word for a device's install (Â
     for (const device of devices) {
       await report(r, device, await attach(r, device));
     }
-    const said = (device: string) => `MacBook-Pro (${device.slice(0, 6)}) holds none of your ` +
-      "rules there: install its protected copy, or approve the pairing it asks for";
+    const said = (device: string) => `Your computer ${device} (MacBook-Pro) holds ` +
+      "none of your rules there: install its protected copy, or approve the pairing it asks for";
     expect(await told()).toEqual(devices.map(said).sort());
     // Revoking one lets go of its notice alone.
     await r.stub.deviceRevoke(r.bind({ session: (await r.stub.sessionOpen(
       r.bind({ authenticated_at: signedIn() }))).session }), { device_id: devices[0]! });
     expect(await told()).toEqual([said(devices[1]!)]);
+  });
+});
+
+/** Claude Code's stream-json event naming its session, as its record's matcher reads it. */
+const INIT = (session: string) => ({ type: "system", subtype: "init", session_id: session });
+
+/** `events` as one batch's frames, from `seq` on. */
+function framed(seq: number, ...events: unknown[]) {
+  return events.map((event, i) => ({ seq: seq + i, at: 1_800_000_000 + i, event }));
+}
+
+describe("a conversation's session across its places", () => {
+  it("tells a run its session moved only when the session was named at another place, and " +
+     "keeps a run refused before its engine started from moving it", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+    const at = (place: "sandbox" | "device") => ownerPlaces(r.stub, r.bind(), (places) => ({
+      ...places, agents: { main: { places: [place] } } }));
+    const device = await paired(r);
+    const link = await attach(r, device);
+    await report(r, device, link);
+    const atDevice = async (conversation: string): Promise<SandboxStart> =>
+      (await placedAt(r, device, link, "main", conversation)).start;
+    const ended = (start: SandboxStart, ...events: unknown[]) => r.stub.runEvents(
+      asRun(r, deviceToken("device", device, secretOf(start)), start.run),
+      { frames: framed(1, ...events), end: { exit_code: events.length === 0 ? 0 : 1 } });
+    // At the sandbox, its first run names sess-1.
+    await at("sandbox");
+    const first = await submit(r, "main");
+    const conversation = first.conversation_id;
+    let start = await startOf(r.stub, first.run_id);
+    expect(start).toMatchObject({ session_id: null, session_moved: false });
+    await r.stub.runEvents(runnerBinding(r, start), { frames: framed(1, INIT("sess-1")),
+                                                      end: { exit_code: 0 } });
+    expect(await sqlIn(r.stub, "SELECT session_id, session_place FROM conversations"))
+      .toEqual([{ session_id: "sess-1", session_place: "sandbox" }]);
+    // At the device: moved. Refused there before its engine started, it names no session.
+    await at("device");
+    start = await atDevice(conversation);
+    expect(start).toMatchObject({ session_id: "sess-1", session_moved: true });
+    await ended(start, { type: "ta.refused", code: "agent_missing" });
+    // So the sandbox's next run is not moved, though the last run was the device's.
+    await at("sandbox");
+    start = await startOf(r.stub, (await submit(r, "main", conversation)).run_id);
+    expect(start).toMatchObject({ session_id: "sess-1", session_moved: false });
+    await r.stub.runEvents(runnerBinding(r, start), { frames: [], end: { exit_code: 0 } });
+    // At the device again: moved, and its fork names a new session there.
+    await at("device");
+    start = await atDevice(conversation);
+    expect(start).toMatchObject({ session_id: "sess-1", session_moved: true });
+    await r.stub.runEvents(asRun(r, deviceToken("device", device, secretOf(start)), start.run),
+      { frames: framed(1, INIT("sess-2")), end: { exit_code: 0 } });
+    expect(await sqlIn(r.stub, "SELECT session_id, session_place FROM conversations"))
+      .toEqual([{ session_id: "sess-2", session_place: `device:${device}` }]);
+    start = await atDevice(conversation);
+    expect(start).toMatchObject({ session_id: "sess-2", session_moved: false });
+    await ended(start);
+    // And back at the sandbox, it moved.
+    await at("sandbox");
+    start = await startOf(r.stub, (await submit(r, "main", conversation)).run_id);
+    expect(start).toMatchObject({ session_id: "sess-2", session_moved: true });
+  });
+});
+
+describe("a device's sync report", () => {
+  /** The owner's notice of a place's files whose names are not UTF-8, in its words. */
+  const said = (subject: string, folder: string) => `${subject}: files or folders ${folder} ` +
+    "have names that are not UTF-8, which do not sync to your files. The runs that find them " +
+    "name them in their events; rename them to sync them.";
+
+  it("keeps the device's notice its own, under its name: told by some, let go only by a none " +
+     "started later, and by its revoke", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "desk", CLAUDE);
+    await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+    await ownerPlaces(r.stub, r.bind(), (places) => ({ ...places,
+      agents: { desk: { places: ["device"] }, main: { places: ["sandbox"] } } }));
+    const told = async () => (await r.stub.noticeList(r.bind())).notices
+      .filter((notice) => notice.type === "sync_unnamed").map((notice) => notice.detail).sort();
+    const synced = (count: number, at: number) => ({ type: "ta.sync_unnamed",
+      paths: count === 0 ? [] : ["/workspace/f\\xffo"], count, synced_at: at });
+    // The sandbox's own notice, which the device's never touches.
+    const atSandbox = await ownerRun(r.stub, r.bind(), undefined, "main");
+    await r.stub.runEvents(runnerBinding(r, atSandbox.start),
+                           { frames: framed(1, synced(1, 1_000)) });
+    const sandbox = said("Your sandbox", "in it");
+    expect(await told()).toEqual([sandbox]);
+    const device = await paired(r);
+    const link = await attach(r, device);
+    await report(r, device, link);
+    const posts = new Map<string, number>();
+    const post = async (start: SandboxStart, event: unknown) => {
+      const seq = (posts.get(start.run) ?? 0) + 1;
+      posts.set(start.run, seq);
+      await r.stub.runEvents(asRun(r, deviceToken("device", device, secretOf(start)),
+                                   start.run), { frames: framed(seq, event) });
+    };
+    const a = (await placedAt(r, device, link, "desk")).start;
+    const b = (await placedAt(r, device, link, "desk")).start;
+    const desk = said(`Your computer ${device} (Desk)`, "in its TinyAssets folder");
+    // B's sync, started second, finds some; A's, started first, lands after with none.
+    await post(b, synced(1, 2_000));
+    expect(await told()).toEqual([desk, sandbox].sort());
+    await post(a, synced(0, 1_000));
+    expect(await told()).toEqual([desk, sandbox].sort());
+    // A sync started after B's that finds none lets it go; one that finds some tells it again.
+    await post(a, synced(0, 3_000));
+    expect(await told()).toEqual([sandbox]);
+    await post(b, synced(1, 4_000));
+    expect(await told()).toEqual([desk, sandbox].sort());
+    // Its revoke lets it go, and its mark with it.
+    await r.stub.deviceRevoke(r.bind({ session: (await r.stub.sessionOpen(
+      r.bind({ authenticated_at: signedIn() }))).session }), { device_id: device });
+    expect(await told()).toEqual([sandbox]);
+    expect(await sqlIn(r.stub, "SELECT COUNT(*) AS n FROM device_syncs")).toEqual([{ n: 0 }]);
+  });
+});
+
+describe("a device's notices", () => {
+  /** The owner's notices of `type`, their details sorted. */
+  const notices = async (r: Gated, type: string) => (await r.stub.noticeList(r.bind())).notices
+    .filter((notice) => notice.type === type).map((notice) => notice.detail).sort();
+  const unnamed = (named: string, folder: string) => `${named}: files or folders ${folder} ` +
+    "have names that are not UTF-8, which do not sync to your files. The runs that find them " +
+    "name them in their events; rename them to sync them.";
+  const unprotected = (named: string) => `${named} holds none of your rules there: install ` +
+    "its protected copy, or approve the pairing it asks for";
+  const synced = (count: number, at: number) => ({ type: "ta.sync_unnamed",
+    paths: count === 0 ? [] : ["/workspace/f\\xffo"], count, synced_at: at });
+
+  /** A run of `desk` placed at a new device named `name`, reported, and its run's poster. */
+  async function deskRun(r: Gated, name = "Desk", app = false, key?: string) {
+    const device = await paired(r, name, app, key);
+    const link = await attach(r, device);
+    await report(r, device, link);
+    const { start } = await placedAt(r, device, link, "desk");
+    let seq = 0;
+    const post = (event: unknown, sent?: number) => r.stub.runEvents(
+      asRun(r, deviceToken("device", device, secretOf(start)), start.run),
+      { frames: framed(++seq, event), ...sent === undefined ? {} : { sent_at: sent } });
+    return { device, post };
+  }
+
+  async function deskAgent(r: Gated) {
+    await defineAgent(r.stub, r.bind(), "desk", CLAUDE);
+    await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+    await ownerPlaces(r.stub, r.bind(), (places) => ({ ...places,
+      agents: { desk: { places: ["device"] }, main: { places: ["sandbox"] } } }));
+  }
+
+  it("orders a device's sync reports on the object's clock by the clock each post carries, " +
+     "a computer's clock minutes ahead or behind", async () => {
+    const r = await gated();
+    await deskAgent(r);
+    for (const skew of [120_000, -120_000]) {
+      const { device, post } = await deskRun(r);
+      const named = `Your computer ${device} (Desk)`;
+      const clock = () => Date.now() + skew;
+      // Its sync started a second before its post, both on its own clock.
+      await post(synced(1, clock() - 1_000), clock());
+      expect(await notices(r, "sync_unnamed"), `${skew}`)
+        .toEqual([unnamed(named, "in its TinyAssets folder")]);
+      await post(synced(0, clock()), clock());
+      expect(await notices(r, "sync_unnamed"), `${skew}`).toEqual([]);
+    }
+  });
+
+  it("keeps a device's notices apart from a sandbox's and another device's, whatever its " +
+     "name", async () => {
+    const r = await gated();
+    await deskAgent(r);
+    // A computer named as the sandbox's subject: the sandbox's none and some leave its own.
+    const { device, post } = await deskRun(r, "Your sandbox:");
+    await post(synced(1, 1_000));
+    const named = unnamed(`Your computer ${device} (Your sandbox:)`,
+                          "in its TinyAssets folder");
+    const atSandbox = await ownerRun(r.stub, r.bind(), undefined, "main");
+    const sandbox = (count: number, seq: number, at: number) => r.stub.runEvents(
+      runnerBinding(r, atSandbox.start), { frames: framed(seq, synced(count, at)) });
+    await sandbox(0, 1, 2_000);
+    expect(await notices(r, "sync_unnamed")).toEqual([named]);
+    await sandbox(1, 2, 3_000);
+    expect(await notices(r, "sync_unnamed"))
+      .toEqual([named, unnamed("Your sandbox", "in it")].sort());
+    // A computer named as another's notices name it: revoking that other leaves its own.
+    const desk = await paired(r, "Desk", true);
+    const twin = await paired(r, `Desk (${desk.slice(0, 6)})`, true);
+    for (const each of [desk, twin]) {
+      await report(r, each, await attach(r, each));
+    }
+    await r.stub.deviceRevoke(r.bind(), { device_id: desk });
+    expect(await notices(r, NOT_PROTECTED)).toEqual([
+      unprotected(`Your computer ${twin} (Desk (${desk.slice(0, 6)}))`)]);
+  });
+
+  it("keeps apart the notices of two devices whose key ids share their first six", async () => {
+    const r = await gated();
+    await deskAgent(r);
+    const tail = randomHex(4);
+    const [one, two] = [await deskRun(r, "Desk", true, `abcdef01${tail}`),
+                        await deskRun(r, "Desk", true, `abcdef99${tail}`)];
+    const of = (device: string) => `Your computer ${device} (Desk)`;
+    await one.post(synced(1, 1_000));
+    await two.post(synced(1, 1_000));
+    expect(await notices(r, "sync_unnamed")).toHaveLength(2);
+    // One's none leaves the other's some.
+    await one.post(synced(0, 2_000));
+    expect(await notices(r, "sync_unnamed"))
+      .toEqual([unnamed(of(two.device), "in its TinyAssets folder")]);
+    await one.post(synced(1, 3_000));
+    // Revoking one leaves the other's notices.
+    await r.stub.deviceRevoke(r.bind(), { device_id: one.device });
+    expect(await notices(r, NOT_PROTECTED)).toEqual([unprotected(of(two.device))]);
+    expect(await notices(r, "sync_unnamed"))
+      .toEqual([unnamed(of(two.device), "in its TinyAssets folder")]);
+  });
+
+  it("lets go of a device's notices at its revoke after a restore's fence revoked it",
+     async () => {
+    const r = await gated();
+    await deskAgent(r);
+    const { device, post } = await deskRun(r, "Desk", true);
+    await post(synced(1, 1_000));
+    expect(await notices(r, NOT_PROTECTED)).toHaveLength(1);
+    expect(await notices(r, "sync_unnamed")).toHaveLength(1);
+    // The fence, as a restore's (`Devices.fenced`): its row kept, revoked.
+    await sqlIn(r.stub, "UPDATE devices SET revoked_at = ? WHERE revoked_at IS NULL",
+                Math.floor(Date.now() / 1000));
+    await r.stub.deviceRevoke(r.bind(), { device_id: device });
+    expect(await notices(r, NOT_PROTECTED)).toEqual([]);
+    expect(await notices(r, "sync_unnamed")).toEqual([]);
   });
 });

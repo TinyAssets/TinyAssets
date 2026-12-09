@@ -767,8 +767,8 @@ def _decide(tmp_path: Path, checkout: Path, data: dict, **env: str):
     Returns the run, this decision's calls, and the fake's data after it, which a
     later decision can be handed to see what this one left on GitHub."""
     # The script runs jq itself, as GitHub's ubuntu-latest runner provides it, and the
-    # fake applies `--jq` with it as gh's embedded jq would. CI's oracle image installs
-    # it (docker/linux-oracle.Dockerfile); a missing jq is a broken venue, not a skip.
+    # fake applies `--jq` with it as gh's embedded jq would. The process leg runs on that
+    # runner, so a missing jq is a broken venue, not a skip.
     assert shutil.which("jq"), "jq is not on PATH: review.yml's script needs it"
     _, decide = _decide_steps()
     (checkout / "scripts").mkdir(exist_ok=True)

@@ -65,7 +65,7 @@ import { clock, inTime } from "./clock";
 import { agentServers, connectorsOf, networkDocument, throughConnectors } from "./network";
 import { type Notices, SAID_BESIDE, WAITING_ON_HOME } from "./notices";
 import type { Relay } from "./relay";
-import type { DeviceLink } from "./devices";
+import { type DeviceLink, type Devices, noticeKey, noticeSubject } from "./devices";
 import { canOf, kindFor } from "../../contract/src/wake-records";
 import { LINK_VERSION } from "../../contract/src/device";
 import {
@@ -227,6 +227,8 @@ export interface LauncherNeeds extends Pick<DoorUnits, "door" | "sync">,
   readonly starter: Pick<Starter, "seeded">;
   /** The owner's devices' links: the places they are, and the commands down them. */
   readonly link: Pick<DeviceLink, "command" | "places">;
+  /** The owner's devices' rows: each one's name, and its sync's mark. */
+  readonly devices: Pick<Devices, "named" | "syncReported">;
 }
 
 /** A run's ask as its caller makes it: what its agent's read adds is left out. */
@@ -349,8 +351,15 @@ export class Launcher implements RunHost {
     this.#o.ledger.settled(mail, agent);
   }
 
-  syncReported(lease: LiveLease, at: number): boolean {
-    return this.#o.files.syncReported(lease.lease_id, lease.epoch, at);
+  syncReported(place: string, lease: LiveLease, at: number): boolean {
+    const device = deviceOf(place);
+    return device === null ? this.#o.files.syncReported(lease.lease_id, lease.epoch, at)
+      : this.#o.devices.syncReported(device, at);
+  }
+
+  deviceSubject(device: string): { key: string; named: string } | null {
+    const named = noticeSubject(this.#o.devices, device);
+    return named === null ? null : { key: noticeKey(device), named };
   }
 
   noticeOnce(type: string, detail: string): void {
@@ -714,7 +723,8 @@ export class Launcher implements RunHost {
       const start: RunStart = {
         run: admitted.run, agent: made.agent, conversation: admitted.conversation,
         engine: admitted.engine, credential: admitted.credential, model: admitted.model,
-        fallbacks: admitted.fallbacks, session_id: admitted.session_id, prompt: admitted.prompt,
+        fallbacks: admitted.fallbacks, session_id: admitted.session_id,
+        session_moved: admitted.session_moved, prompt: admitted.prompt,
         unattended: made.unattended,
         authority: admitted.authority, lease: admitted.lease, config: admitted.config,
         urls: runUrls(admitted.run, admitted.secret), hooks: own.hooks,

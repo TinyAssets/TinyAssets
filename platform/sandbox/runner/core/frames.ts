@@ -221,9 +221,11 @@ export class Poster {
     const last = end !== null && frames.length === this.outbox.pending;
     let response: Response;
     try {
+      // Its clock as it posts (`sent_at`): the owner reads a sync's start, on this clock, on its
+      // own by it, however far this machine's clock is off (`runs.ts` `syncStart`).
       response = await this.send(this.url, {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ frames, ...(last ? { end } : {}) }) });
+        body: JSON.stringify({ frames, ...(last ? { end } : {}), sent_at: Date.now() }) });
     } catch (error) {
       // In the job's log, once a kind: a post that cannot reach the door (a trust the proxy's
       // CA is not in, a refused connection) says why, long before its job lapses.

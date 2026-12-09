@@ -3677,6 +3677,49 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
       "71303168 OR (SELECT line FROM change_log WHERE seq = log_capture.last) = " +
       "'{\"t\":\"wide\"}'); END",
   ]),
+  // 49 (`runs.ts`, `devices.ts`; `untangle-2026-11/device-sync.md`): the place where each
+  // conversation's session was written (`session_place`), the place of the run whose events
+  // named it, so a run placed elsewhere is told its session moved. Every session from
+  // before was the sandbox's: no device's run's session reached another place. Its table is
+  // exported, so its capture triggers image the column. And each device's newest applied
+  // sync report (`device_syncs`), a sandbox lease's `unnamed_at` for a device, not exported.
+  Object.freeze([
+    "ALTER TABLE conversations ADD COLUMN session_place TEXT CHECK (session_place IS NULL " +
+      "OR session_place = 'sandbox' OR ((session_place GLOB 'device:?*' OR session_place GLOB " +
+      "'main:?*') AND length(session_place) <= 160 AND session_place NOT GLOB '*[^!-~]*'))",
+    "DROP TRIGGER conversations_logged_insert",
+    "DROP TRIGGER conversations_logged_update",
+    "CREATE TRIGGER conversations_logged_insert AFTER INSERT ON conversations WHEN (SELECT " +
+      "capturing FROM log_capture) = 1 BEGIN INSERT INTO change_log (line) SELECT CASE WHEN " +
+      "length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM " +
+      "(SELECT json_object('t', 'row', 'table', 'conversations', 'row', json_object('id', " +
+      "NEW.id, 'agent', NEW.agent, 'source', NEW.source, 'client', NEW.client, 'session_id', " +
+      "NEW.session_id, 'last_run', NEW.last_run, 'created_at', NEW.created_at, 'last_at', " +
+      "NEW.last_at, 'session_place', NEW.session_place)) AS image) WHERE (SELECT capturing " +
+      "FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < 71303168; UPDATE " +
+      "log_capture SET capturing = 0, overflow = 1 WHERE capturing = 1 AND (bytes >= 71303168 " +
+      "OR (SELECT line FROM change_log WHERE seq = log_capture.last) = '{\"t\":\"wide\"}'); " +
+      "END",
+    "CREATE TRIGGER conversations_logged_update AFTER UPDATE ON conversations WHEN (SELECT " +
+      "capturing FROM log_capture) = 1 BEGIN INSERT INTO change_log (line) SELECT CASE WHEN " +
+      "length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM " +
+      "(SELECT json_object('t', 'gone', 'table', 'conversations', 'key', json_array(OLD.id)) " +
+      "AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM " +
+      "log_capture) < 71303168 AND NOT (OLD.id IS NEW.id); INSERT INTO change_log (line) " +
+      "SELECT CASE WHEN length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE " +
+      "'{\"t\":\"wide\"}' END FROM (SELECT json_object('t', 'row', 'table', 'conversations', " +
+      "'row', json_object('id', NEW.id, 'agent', NEW.agent, 'source', NEW.source, 'client', " +
+      "NEW.client, 'session_id', NEW.session_id, 'last_run', NEW.last_run, 'created_at', " +
+      "NEW.created_at, 'last_at', NEW.last_at, 'session_place', NEW.session_place)) AS image) " +
+      "WHERE (SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < " +
+      "71303168; UPDATE log_capture SET capturing = 0, overflow = 1 WHERE capturing = 1 AND " +
+      "(bytes >= 71303168 OR (SELECT line FROM change_log WHERE seq = log_capture.last) = " +
+      "'{\"t\":\"wide\"}'); END",
+    "UPDATE conversations SET session_place = 'sandbox' WHERE session_id IS NOT NULL",
+    "CREATE TABLE device_syncs (key_id TEXT PRIMARY KEY CHECK (length(key_id) = 16 AND " +
+      "key_id NOT GLOB '*[^0-9a-f]*'), unnamed_at INTEGER NOT NULL CHECK (unnamed_at >= 0)) " +
+      "WITHOUT ROWID",
+  ]),
 ]);
 
 /**
@@ -3795,6 +3838,14 @@ const RUNS_RESET = "before a restore could bring a generation forward: migration
   "the reset a run's vendor stated, which a generation's run lines do not hold";
 
 /**
+ * Why no generation from before migration 49 can be brought forward. Declared before the
+ * cutover, when no owner keeps a generation (`untangle-2026-11/device-sync.md`).
+ */
+const SESSIONS_PLACED = "before a restore could bring a generation forward: migration 49 " +
+  "adds the place of a conversation's session, which a generation's conversation lines do " +
+  "not hold";
+
+/**
  * How a generation of an older schema is brought forward across each migration, one entry a
  * migration in `MIGRATIONS`' order (`restore.ts`; `untangle-2026-11/r-restore-schema.md`):
  * null where the migration changes no exported table (`export.ts` `exported`), so each line
@@ -3854,6 +3905,7 @@ export const FORWARD: readonly (string | null)[] = Object.freeze([
   null,  // 46
   null,  // 47
   RUNS_RESET,  // 48
+  SESSIONS_PLACED,  // 49
 ]);
 
 /**

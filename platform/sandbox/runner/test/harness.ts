@@ -1170,7 +1170,8 @@ export function startDoc(engine: string, over: Partial<StartDoc> = {}): StartDoc
   const credential = over.credential ?? rec.cli.credential[0]!;
   return {
     run, agent: "main", conversation: `cv_${"c".repeat(32)}`, engine, credential,
-    model: "model-1", fallbacks: [], session_id: null, prompt: "do the thing",
+    model: "model-1", fallbacks: [], session_id: null, session_moved: false,
+    prompt: "do the thing",
     unattended: false,
     authority: "owner", lease: { lease_id: "b".repeat(32), epoch: 1 },
     config: { generation: 1, egress: { mode: "open", destinations: [] },

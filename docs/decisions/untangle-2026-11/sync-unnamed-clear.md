@@ -116,10 +116,14 @@ zero: the notice is told but never let go, as it was an event before.
 
 ## Owed
 
-- [ ] A computer's run's `sync_unnamed`: its own subject, the device, never `Your sandbox:`,
+- [x] A computer's run's `sync_unnamed`: its own subject, the device, never `Your sandbox:`,
   once a device's run syncs and reports a count (#5888's decision file owes the device sync).
   Today a run whose place is no sandbox reports none and its batch is read for none
   (`untangle/device-sync`).
+  - Done there (`device-sync.md`): the device's words name it
+    `Your computer <key id> (<name>):` and its TinyAssets folder, keyed so no name reaches
+    another place's notice; a later-started none lets it go and an earlier one landing later
+    changes nothing, by the device's own mark (`device_syncs`); a revoke lets it go.
 
 - [x] A revoked client's sandbox's state notices are let go with its grant: `sync_unnamed`
   (`<client>'s sandbox:`), and the client-keyed placement states (`runsOf`'s `, in <client>'s
@@ -130,8 +134,8 @@ zero: the notice is told but never let go, as it was an event before.
   (`revoked-sandbox-notices.md`): every notice of that sandbox, states and events alike.
 
 (Since #5888 a device's run does report `ta.sync_unnamed`: the runner core's `reportSync`,
-called by `DeviceRun.run`. The object leaves it out of the notice by `row.place`, so the
-`untangle/device-sync` line above has only the device's own subject left to add.)
+called by `DeviceRun.run`. The object left it out of the notice by `row.place` until
+`untangle/device-sync` gave the device its own subject.)
 
 ## Rejected
 

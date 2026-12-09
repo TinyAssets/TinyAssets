@@ -1337,7 +1337,7 @@
       "door": "runEvents", "class": "reduce", "capability": null,
       "args": {
         "refused": "invalid run events", "required": { "frames": { "type": "array" } },
-        "optional": { "end": { "type": "object" } }
+        "optional": { "end": { "type": "object" }, "sent_at": { "type": "integer" } }
       }
     },
     {

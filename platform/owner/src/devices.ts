@@ -43,7 +43,7 @@ import { type Call, type Door, type DoorUnits, type LiveSession, type ObjectRead
 import type { OwnerEnv } from "./env";
 import type { OwnerStorage } from "./gate";
 import type { Notices } from "./notices";
-import type { DevicePlace, Runs } from "./runs";
+import { type DevicePlace, type Runs, SYNC_UNNAMED } from "./runs";
 import { deviceReportRequest } from "./reports";
 import { type Connection, NOT_BINDER_SHAPE, type SocketKind, type Sockets } from "./sockets";
 
@@ -353,9 +353,23 @@ export class Devices {
       Math.floor(now), id, Math.floor(now) - SEEN_INTERVAL_S);
   }
 
-  /** In a unit: the device's row gone. Whether it stood. */
+  /**
+   * In the caller's unit: whether device `id`'s sync report whose sync started `at` (its own
+   * clock, ms) is newer than the last it applied, and if so, marks it the last
+   * (`device_syncs`), as a sandbox's lease does (`Files.syncReported`): its runs' batches land
+   * in any order, an away run's after a reattach. A device gone marks nothing.
+   */
+  syncReported(id: string, at: number): boolean {
+    return this.named(id) !== null && this.#storage.sql.exec(
+      "INSERT INTO device_syncs (key_id, unnamed_at) VALUES (?, ?) ON CONFLICT (key_id) DO " +
+        "UPDATE SET unnamed_at = excluded.unnamed_at WHERE unnamed_at < excluded.unnamed_at " +
+        "RETURNING 1", id, at).toArray().length > 0;
+  }
+
+  /** In a unit: the device's row gone, and what is kept beside it. Whether it stood. */
   remove(id: string): boolean {
     this.#storage.sql.exec("DELETE FROM device_helpers WHERE key_id = ?", id);
+    this.#storage.sql.exec("DELETE FROM device_syncs WHERE key_id = ?", id);
     return this.#storage.sql.exec("DELETE FROM devices WHERE key_id = ? RETURNING key_id", id)
       .toArray().length === 1;
   }
@@ -629,21 +643,30 @@ function helperOf(devices: Pick<Devices, "named">, os: string, key: unknown,
 }
 
 /**
- * The subject of device `device`'s notice: its name and its key id's first six, so two
- * computers of one name keep their own; null once it is gone.
+ * The key of device `device`'s notices (`Notices.state` keys a state by its detail's start):
+ * `Your computer` and its whole key id (16 hex, `deviceId`), so two computers keep their own
+ * whatever their names or ids share. Fixed in form and length, its name after it, so one
+ * device's key is another's only when they are the same device, and no name, a device's or
+ * a sandbox's, makes one place's key a prefix of another's; and its key id's alone, so it is
+ * let go whatever its row says (a restore's fence revokes every device, `Devices.fenced`).
  */
-function noticeSubject(devices: Pick<Devices, "named">, device: string): string | null {
-  const name = devices.named(device);
-  return name === null ? null : `${name} (${device.slice(0, 6)})`;
+export function noticeKey(device: string): string {
+  return `Your computer ${device}`;
 }
 
-/** In a unit: device `device`'s notice that no helper holds it let go, as it goes. */
-function letGo(o: Pick<DevicesDoorNeeds, "devices" | "notices">, device: string, now: number):
-    void {
-  const subject = noticeSubject(o.devices, device);
-  if (subject !== null) {
-    o.notices.state(NOT_PROTECTED, subject, null, now);
-  }
+/** How device `device`'s notices name it: their key, then its name; null once it is gone. */
+export function noticeSubject(devices: Pick<Devices, "named">, device: string): string | null {
+  const name = devices.named(device);
+  return name === null ? null : `${noticeKey(device)} (${name})`;
+}
+
+/**
+ * In a unit: device `device`'s states let go, as it goes: that no helper holds it, and that its
+ * files have names that do not sync (`runs.ts` `unnamedNotice`).
+ */
+function letGo(o: Pick<DevicesDoorNeeds, "notices">, device: string, now: number): void {
+  o.notices.state(NOT_PROTECTED, noticeKey(device), null, now);
+  o.notices.state(SYNC_UNNAMED, noticeKey(device), null, now);
 }
 
 /** Whether `signed` is the helper key `key`'s over device `device`'s report of `epoch`. */
@@ -770,8 +793,9 @@ export const devicesDoors = Object.freeze({
       // A device no helper holds is told the owner while it reports, and let go once one does.
       const subject = noticeSubject(o.devices, device);
       if (subject !== null) {
-        o.notices.state(NOT_PROTECTED, subject, helperHeld ? null : `${subject} holds none of ` +
-          "your rules there: install its protected copy, or approve the pairing it asks for", now);
+        o.notices.state(NOT_PROTECTED, noticeKey(device), helperHeld ? null : `${subject} ` +
+          "holds none of your rules there: install its protected copy, or approve the pairing " +
+          "it asks for", now);
       }
       o.runs.reportDeviceSignins(device, report.signins, now);
       const cancel = o.runs.deviceReported(device, report.epoch, report.runs, now);

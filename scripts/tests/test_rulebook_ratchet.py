@@ -283,11 +283,11 @@ def test_growth_past_a_pin_goes_red(cb, tmp_path: Path) -> None:
 def test_growth_in_an_unpinned_file_still_goes_red(cb, tmp_path: Path) -> None:
     """The offload hole Fable named: a new rule written where no per-file pin looks.
 
-    `docs/reference/cloud-prepush-oracle.md` has no pin of its own. Growing it has
-    to fail anyway, or the aggregate is decoration.
+    A file under `docs/reference/` with no pin of its own. Growing it has to fail
+    anyway, or the aggregate is decoration.
     """
     _fake_repo(cb, tmp_path)
-    offload = tmp_path / "docs" / "reference" / "cloud-prepush-oracle.md"
+    offload = tmp_path / "docs" / "reference" / "unpinned.md"
     offload.write_bytes(b"y" * 400)
 
     results, _combined, hard_busted, _imported, _missing = cb.run(tmp_path)

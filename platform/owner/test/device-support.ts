@@ -15,7 +15,8 @@ import { randomHex } from "../../contract/src/ids";
 import { verifyToken } from "../../contract/src/routing-mac";
 import { BINDING_HEADER } from "../../contract/src/socket-shape";
 import { served } from "../../sources/src/served";
-import type { Binding } from "../../contract/src/binding";
+import type { Binding, SandboxToken } from "../../contract/src/binding";
+import type { SandboxStart } from "../../contract/src/sandbox";
 import type { RunReceipt } from "../src/runs";
 import type { Gated } from "./gateway-support";
 import { signedIn } from "./ledger-support";
@@ -64,13 +65,14 @@ const helpers = new Map<string, Helper>();
 /**
  * A device paired in the object: asked, approved in the owner's session, claimed. By its own
  * helper, unless `app`: its key in the pairing, its proof at the claim, its reports signed.
+ * Its id is `key`, a new one unless given.
  */
-export async function paired(r: Gated, name = "Desk", app = false): Promise<string> {
+export async function paired(r: Gated, name = "Desk", app = false,
+                             key = randomHex(8)): Promise<string> {
   const held = app ? null : await helper();
   const asked = await r.stub.devicePair(r.bind(), {
     name, os: "linux", ...held === null ? {} : { helper_key: held.key } });
   const code = verifyToken(env.ROUTING_KEYRING, "pair", asked.device_code)!.hash;
-  const key = randomHex(8);
   await r.stub.devicePairAnswer(r.bind({ session: (await r.stub.sessionOpen(
     r.bind({ authenticated_at: signedIn() }))).session }),
                                 { user_code: asked.user_code, approve: true });
@@ -172,18 +174,45 @@ export function cancelled(link: Link): string[] {
     .map((frame) => frame["run"] as string);
 }
 
-/** A run of `agent` placed at `device`, launched down `link`: its receipt and its epoch. */
+/**
+ * A run of `agent` placed at `device`, launched down `link`: its receipt, its epoch and its
+ * start as its launch carried it.
+ */
 export async function placedAt(r: Gated, device: string, link: Link, agent = "main",
-                        conversation?: string): Promise<{ run: RunReceipt; epoch: number }> {
+                               conversation?: string):
+    Promise<{ run: RunReceipt; epoch: number; start: SandboxStart }> {
   const run = await submit(r, agent, conversation);
   expect(run).toMatchObject({ place: `device:${device}`, credential: "vendor_login",
                               engine: "claude-code" });
   await until(() => launched(link).includes(run.run_id), "the launch frame");
   const start = link.frames.find((frame) => frame.type === "launch"
-    && (frame["start"] as { run: string }).run === run.run_id)!["start"] as
-    { lease: { lease_id: string; epoch: number }; authority: string; tokens?: unknown };
+    && (frame["start"] as { run: string }).run === run.run_id)!["start"] as SandboxStart;
   expect(start.authority).toBe("owner");
-  expect(start.tokens).toBeUndefined();
-  return { run, epoch: start.lease.epoch };
+  expect((start as Partial<SandboxStart>).tokens).toBeUndefined();
+  return { run, epoch: start.lease.epoch, start };
 }
 
+/** What the doors' directory holds of the device's key: its secret's SHA-256, any 64 hex. */
+export const KEY_HASH = "b".repeat(64);
+
+/** A device's run's token of `kind`, as the doors make it from its key and its secret. */
+export function deviceToken(kind: "device" | "device_sync", device: string,
+                            secret: string): SandboxToken {
+  return { kind, device, token: KEY_HASH, secret: sha256Hex(secret) } as SandboxToken;
+}
+
+/** The owner's own binding's parts, which a device's run's calls carry. */
+export function owned(r: Gated): Pick<Binding, "owner" | "caller" | "origin"> {
+  const { owner } = r.bind();
+  return { owner, caller: owner, origin: null };
+}
+
+/** A run's call at its own doors (MCP, events, decide) by `sandbox`. */
+export function asRun(r: Gated, sandbox: SandboxToken, run: string): Binding {
+  return { ...owned(r), sandbox, run } as Binding;
+}
+
+/** A call at the sync doors, or the egress doors, by `sandbox`. */
+export function asToken(r: Gated, sandbox: SandboxToken): Binding {
+  return { ...owned(r), sandbox } as Binding;
+}

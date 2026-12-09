@@ -46,7 +46,8 @@ const FROZEN = Object.freeze({
                "5": "84ef8b5bc0a4bfbe04a6e4e01b3104e2d0ad3ea48bf14bc0912a1ec0a221d8fb",
                "6": "74bab57cac1f2b3490b61fd85db890491099da46689ca9bdeff7971043a2f295",
                "7": "5909d0fb735e2ce1693ef1c206034859c6587e3fe0275c198c847d103f6c3810",
-               "8": "84013962d621bd203dd9187754dd8375cc8d1b7751c892d2f46cca8e3a588651" },
+               "8": "84013962d621bd203dd9187754dd8375cc8d1b7751c892d2f46cca8e3a588651",
+               "9": "b91589cd63153dfdde6827df87416a1a0aac05549038acee41ffb9f7bf274145" },
 });
 
 const digest = (value: unknown) => createHash("sha256").update(canonical(value)).digest("hex");

@@ -291,6 +291,8 @@ describe("a start", () => {
     expect(JSON.parse(doc).hooks).toEqual(AGENT_HOOKS);
     // A start that hands no fallbacks: the document says none.
     expect(JSON.parse(doc).fallbacks).toEqual([]);
+    // An owner from before `session_moved` says nothing of it: the document says not moved.
+    expect(JSON.parse(doc).session_moved).toBe(false);
     // The look is armed a lease's TTL on, for the idle reap, before its renewal window.
     const look = await alarmOf(who);
     expect(look!).toBeGreaterThanOrEqual(began + LEASE_TTL_S * 1000);
@@ -343,6 +345,13 @@ describe("a start", () => {
         stub(who).start(start({ fallbacks: fallbacks as never })));
       expect(got).toBe("sandbox_start_failed");
       expect(String(causes)).toMatch(/its fallbacks/);
+    }
+    // Whether its session moved, when it says, is true or false.
+    for (const moved of [null, "true", 1]) {
+      const { got, causes } = await faulted(() =>
+        stub(who).start(start({ session_moved: moved as never })));
+      expect(got).toBe("sandbox_start_failed");
+      expect(String(causes)).toMatch(/whether its session moved/);
     }
     expect((await seen()).calls).toEqual([]);
   });
@@ -437,12 +446,14 @@ describe("a start", () => {
   it("runs an API-key run with no sign-in check and no vendor hosts", async () => {
     const who = owner();
     const fallbacks = ["free/m-1:free", "free/m-2:free"];
-    expect(await stub(who).start(start({ ...ON_KEY, fallbacks })))
+    expect(await stub(who).start(start({ ...ON_KEY, fallbacks, session_id: "sess-1",
+                                          session_moved: true })))
       .toEqual({ started: true });
     const state = await seen();
-    // Its fallbacks in its document, in their order.
-    expect(JSON.parse(state.files[`${state.sandboxes[0]!.id}:${inboxDoc(RUN)}`]!).fallbacks)
-      .toEqual(fallbacks);
+    // Its fallbacks in its document, in their order, and its session moved.
+    const doc = JSON.parse(state.files[`${state.sandboxes[0]!.id}:${inboxDoc(RUN)}`]!);
+    expect(doc.fallbacks).toEqual(fallbacks);
+    expect(doc).toMatchObject({ session_id: "sess-1", session_moved: true });
     expect(state.sandboxes[0]!.network.allowOut).toEqual(["github.com", EGRESS_HOST]);
     expect(state.commands.map((command) => command.argv[1]))
       .toEqual(["install", "prepare", "launch"]);

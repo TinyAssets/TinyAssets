@@ -1026,6 +1026,38 @@ describe("the cutover's manifest", () => {
                 ["its shell expands it: its tag is not quoted"],
                 ["read", "its shell expands it: its tag is not quoted"],
                 ["it goes into a compound or group whose start is not found"]]);
+    // A heredoc's command is its whole line up to `<<`: whatever separators, substitutions,
+    // expansions, parentheses or other fds stand there, a `python3` there reads it as Python's.
+    // A narrower reading tried in a review skipped each of these silently.
+    const pythonLines = ["python3 - \"$(git rev-parse HEAD | cut -c1-7)\" <<'PY'",
+                         "python3 - $(date | tr -d :) <<'PY'", "python3 - <(a | b) <<'PY'",
+                         "python3 - `date | tr -d :` <<'PY'", "python3 - ${PATHS//;/ } <<'PY'",
+                         "python3 - \"`echo \"a|b\"`\" <<'PY'",
+                         "python3 - \"${X:-\"a;b\"}\" <<'PY'", "python3 - 2>&1 <<'PY'",
+                         "a | python3 - \\\n  \"$(b | c)\" <<'PY'",
+                         "((cd platform && npm ci) || exit 1)\npython3 - <<'PY'",
+                         "[[ $v =~ ((a)|b) ]]\npython3 - <<'PY'",
+                         "((echo '))'; python3 - <<'PY')", "(( n == \"))\" )); python3 - <<'PY'"];
+    expect([...pythonLines.map((line) => `${line}\nprint(1)\nPY`),
+            "ssh h 'bash -s' <<'SH'\npython3 - \"$(a | b)\" <<'PY'\nprint(1)\nPY\nSH"]
+      .map((run) => heredocs(run).map(({ python, unread }) => `${unread ?? "read"} ${python}`)))
+      .toEqual([...pythonLines.map(() => ["read true"]), ["read false", "read true"]]);
+    // So the guard reads more than bash runs, and refuses it loudly, never skips it silently:
+    // a heredoc after a `python3` on its line, unquoted; a `<<` shift in arithmetic, which
+    // nothing ends; and a heredoc on another fd, which `<&3` may yet feed to Python, compiled.
+    // No workflow has these forms; the author splits the line or quotes the tag.
+    expect(["(python3 -; cat <<B\n$x\nB\n)",
+            "cat <<'A'; python3 - <<'PY'; cat <<B\na\nA\nprint(1)\nPY\n$x\nB",
+            "(( n = 1 << 2 ))", "for ((i = 1 << 1; i; i--)); do :; done",
+            "python3 - 3<<'PY' <&3\nprint(\nPY",
+            "python3 - 3<<'CFG' <<'PY'\nkey = (\nCFG\nprint(1)\nPY"]
+      .map((run) => heredocs(run).map(({ python, script, unread }) => unread !== undefined
+        ? `${unread} ${python}`
+        : `read ${python}${python && noCompile(script) !== undefined ? ", refused" : ""}`)))
+      .toEqual([["its shell expands it: its tag is not quoted true"],
+                ["read false", "read true", "its shell expands it: its tag is not quoted true"],
+                ["no 2 line ends it false"], ["no 1 line ends it false"],
+                ["read true, refused"], ["read true, refused", "read true"]]);
     // An edit that cuts a line from such a script, or its tag.
     const what = "a probe";
     const paths = [".github/workflows/fetch-prod-logs.yml", ".github/workflows/dns-canary.yml",
