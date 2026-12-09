@@ -498,31 +498,34 @@ function commandOf(lines: readonly string[], start: number, n: number, at: numbe
   return null;
 }
 
-/** Each program whose input a heredoc may be: its name, the options that take its program as an
- * argument instead, the options that take a value, and the long options that take one (from
- * `python3 --help` and `bash --help`; every other `--name` takes none). */
+/** Each program whose input a heredoc may be: its name, the signs its short options take, the
+ * options that take its program as an argument instead, the options that take a value, and the
+ * long options that take one (from `python3 --help` and `bash --help`; every other `--name`
+ * takes none). */
 const READERS = {
-  python: { name: "python(?:3(?:\\.\\d+)?)?", script: /[cm]/, value: /[XW]/,
+  python: { name: "python(?:3(?:\\.\\d+)?)?", sign: "-", script: /[cm]/, value: /[XW]/,
             long: /^check-hash-based-pycs$/ },
-  shell: { name: "(?:ba|da|z)?sh", script: /c/, value: /[oO]/, long: /^(?:rcfile|init-file)$/ },
+  shell: { name: "(?:ba|da|z)?sh", sign: "[-+]", script: /c/, value: /[oO]/,
+           long: /^(?:rcfile|init-file)$/ },
 } as const;
 
 /**
  * Whether a `python` (or a shell) in `command` reads its program from its input: no script,
- * `-c` or `-m` after its options, and then `--`, `-`, a path that is stdin or no argument (a
- * shell's `-s` reads it whatever follows). An option's first letter that takes a script or a
- * value takes the rest of its word (`-Xutf8`), or else the next word; a long option that takes
- * a value takes the next word, unless its word holds it (`--name=value`).
+ * `-c` or `-m` after its options (a shell's `-e` or `+e`), and then `--`, `-`, a path that is
+ * stdin, a quoted word, an expansion (`$FLAGS`, `$(...)`, backticks), a redirection or no
+ * argument (a shell's `-s` reads it whatever follows). An option's first letter that takes a
+ * script or a value takes the rest of its word (`-Xutf8`), or else the next word; a long option
+ * that takes a value takes the next word, unless its word holds it (`--name=value`).
  */
 function readsInput(command: string, reader: keyof typeof READERS): boolean {
-  const { name, script, value, long } = READERS[reader];
+  const { name, sign, script, value, long } = READERS[reader];
   const word = new RegExp(`(?<![\\w.-])(?:[\\w./-]*/)?${name}(?![\\w.-])`, "g");
   const arg = String.raw`(?:[^\s"']|"[^"]*"|'[^']*')`;
-  const option = new RegExp(String.raw`^\s+(?:--([A-Za-z][\w-]*)|-([A-Za-z]+))(${arg}*)`);
+  const option = new RegExp(String.raw`^\s+(?:--([A-Za-z][\w-]*)|${sign}([A-Za-z]+))(${arg}*)`);
   const next = new RegExp(String.raw`^\s+${arg}+`);
   const ends = String.raw`(?=[\s"'<>;|&)]|$)`;
   const stdin = new RegExp(String.raw`^(?:\s+--${ends})?(?:\s+(?:-|/dev/stdin|/dev/fd/0|` +
-    String.raw`/proc/self/fd/0)${ends}|\s*(?=[<>"';|&)]|$)|\s+\d*[<>])`);
+    String.raw`/proc/self/fd/0)${ends}|\s*(?=[<>"'$\`;|&)]|$)|\s+\d*[<>])`);
   return [...command.matchAll(word)].some((match) => {
     let tail = command.slice(match.index + match[0].length).replace(/\\\n/g, " ");
     let shellStdin = false;
@@ -1096,13 +1099,17 @@ describe("the cutover's manifest", () => {
                 ["read false", "read true", "its shell expands it: its tag is not quoted true"],
                 ["read true, refused"], ["no 2 line ends it false"], ["no 1 line ends it false"],
                 ["read true, refused"], ["read true, refused", "read true"]]);
-    // Python reads its program from its input past an option's attached value or a long
-    // option's value, after `--`, by a path that is stdin, and piped on after the `<<` (a `\`
-    // continues its line: the heredoc starts after it); not after `||` or `>|`.
+    // Python reads its program from its input past an option's value, attached or apart, a
+    // long option's value or an expansion (read as a quoted word is), after `--`, by a path
+    // that is stdin, and piped on after the `<<` (a `\` continues its line: the heredoc starts
+    // after it); not after `||` or `>|`.
     const fed = ["python3 -Xutf8 - <<'PY'", "python3 -Wignore::DeprecationWarning - <<'PY'",
-                 "python3 --check-hash-based-pycs always - <<'PY'",
+                 "python3 -X utf8 - <<'PY'", "python3 --check-hash-based-pycs always - <<'PY'",
+                 "python3 $PYFLAGS - <<'PY'", "python3 ${ARGS[@]} - <<'PY'",
+                 "python3 $(cat flags) - <<'PY'", "python3 `cat flags` - <<'PY'",
                  "python3 -- <<'PY'", "python3 -- - <<'PY'", "python3 /dev/stdin <<'PY'",
-                 "python3 /dev/fd/0 <<'PY'", "cat <<'PY' | python3 -",
+                 "python3 /dev/fd/0 <<'PY'", "python3 /proc/self/fd/0 <<'PY'",
+                 "cat <<'PY' | python3 -",
                  "cat <<'PY' \\\n  | python3 -", "python3 - <<'PY' \\\n  > out"];
     expect([...fed.map((line) => `${line}\nprint(${line.endsWith("out") ? "1)" : ""}\nPY`),
             "cat <<'PY' || python3 -\nprint(\nPY", "cat <<'PY' >| out; python3 -\nprint(\nPY"]
@@ -1110,12 +1117,15 @@ describe("the cutover's manifest", () => {
         python}${python && noCompile(script) !== undefined ? ", refused" : ""}`)))
       .toEqual([...fed.slice(0, -1).map(() => ["read true, refused"]), ["read true"],
                 ["read false"], ["read false"]]);
-    // A shell reads its program past a long option, and past its value where it takes one:
-    // its heredoc is read in turn, and the Python in it refused.
-    expect(["bash --norc -s", "bash --rcfile x -s"]
+    // A shell reads its program past a long option, and past its value where it takes one,
+    // and past a `+` option (`+o` takes a value as `-o` does): its heredoc is read in turn,
+    // and the Python in it refused.
+    const shells = ["bash --norc -s", "bash --rcfile x -s", "ssh h 'bash +e'",
+                    "bash +o posix -s"];
+    expect(shells
       .map((line) => heredocs(`${line} <<'SH'\npython3 - <<'PY'\nprint(\nPY\nSH`)
         .map(({ python, script }) => python && noCompile(script) !== undefined)))
-      .toEqual([[false, true], [false, true]]);
+      .toEqual(shells.map(() => [false, true]));
     // An edit that cuts a line from such a script, or its tag.
     const what = "a probe";
     const paths = [".github/workflows/fetch-prod-logs.yml", ".github/workflows/dns-canary.yml",
