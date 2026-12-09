@@ -32,7 +32,9 @@ import { Forwarder } from "../../sandbox/runner/core/forwarder.ts";
 import type { Fetch, Send } from "../../sandbox/runner/core/send.ts";
 
 import { type DeviceLayout, deviceSystem } from "./layout.ts";
-import { DeviceRun, type HookProgram, runSecret, Serial, Writing } from "./run.ts";
+import {
+  DeviceRun, type HookProgram, reclaimHomes, runSecret, Serial, Writing,
+} from "./run.ts";
 import { launchStart } from "./start.ts";
 import { installed, policyTier, type Signin, signins, statusesOnce } from "./signins.ts";
 
@@ -83,6 +85,8 @@ export class DeviceRunner {
   }
 
   static async open(o: DeviceOptions): Promise<DeviceRunner> {
+    // Before it takes any run: the key runs' homes a stopped runner left, kept back.
+    await reclaimHomes(o.layout);
     let runner: DeviceRunner | null = null;
     const forwarder = await Forwarder.open(o.layout.doorsPort, { [DEVICE_HEADER]: o.key },
                                            o.fetch, (run) => runner!.#runs.has(run));

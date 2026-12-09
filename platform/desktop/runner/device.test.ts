@@ -745,9 +745,10 @@ if (fs.existsSync(process.argv[1] + ".hang")) {
     return `${layout.bin(claude())}.hang`;
   };
   const owedSet = () => JSON.parse(readFileSync(`${layout.state}/sessions-owed.json`, "utf8"));
-  /** `run`'s CLI has named session `sid` and written it, its line posted. */
-  const named = (run: string, sid: string) => until(() => existsSync(inHome(vendorHome(), sid))
-    && posted(run).frames.some((frame) => frame.event["session_id"] === sid));
+  /** `run`'s CLI has named session `sid` and written it in `home`, its line posted. */
+  const named = (run: string, sid: string, home = vendorHome()) =>
+    until(() => existsSync(inHome(home, sid))
+      && posted(run).frames.some((frame) => frame.event["session_id"] === sid));
 
   it("sends a session whose run was cut short after its CLI named it, at the device's next " +
      "run of another conversation", async () => {
@@ -767,6 +768,42 @@ if (fs.existsSync(process.argv[1] + ".hang")) {
     expect(other.end).toEqual({ exit_code: 0 });
     expect(sessions().sort()).toEqual([owners("c-1"), owners("c-2")]);
     expect(FILES.get(owners("c-1"))?.text).toBe("first\n");
+    await closed(device);
+    await closed(quit.device);
+  });
+
+  it("sends a key run's session whose run was cut short after its CLI named it, its home kept " +
+     "back into the store as the next runner opens, and no other home", async () => {
+    const hanging = hangingClaude();
+    writeFileSync(hanging, "");
+    newSession("c-1");
+    // The user's own vendor home, and a run's home an earlier runner left, whose snapshot
+    // names no engine: each stays as it is.
+    const users = join(vendorHome(), ".claude/history.jsonl");
+    mkdirSync(dirname(users), { recursive: true });
+    writeFileSync(users, "the user's history\n");
+    const earlier = `run_${"9".repeat(32)}`;
+    mkdirSync(join(layout.homes, earlier), { recursive: true });
+    writeFileSync(join(layout.homes, earlier, "turn"), "its own\n");
+    mkdirSync(`${layout.state}/kept`, { recursive: true });
+    writeFileSync(`${layout.state}/kept/${earlier}.json`,
+                  JSON.stringify({ generation: 0, secrets: {}, signedIn: false }));
+    const quit = await runner();
+    quit.device.link(true);
+    const keyHome = join(layout.homes, RUN);
+    await quit.device.frame(launch(keyed(RUN, { prompt: "first" })));
+    await named(RUN, "c-1", keyHome);
+    rmSync(hanging);
+    const { device } = await runner();
+    expect(existsSync(keyHome)).toBe(false);
+    device.link(true);
+    newSession("c-2");
+    const other = await ran(device, keyed(RUN2, { conversation: `cv_${"d".repeat(32)}` }));
+    expect(other.end).toEqual({ exit_code: 0 });
+    expect(sessions().sort()).toEqual([owners("c-1"), owners("c-2")]);
+    expect(FILES.get(owners("c-1"))?.text).toBe("first\n");
+    expect(readFileSync(users, "utf8")).toBe("the user's history\n");
+    expect(readFileSync(join(layout.homes, earlier, "turn"), "utf8")).toBe("its own\n");
     await closed(device);
     await closed(quit.device);
   });

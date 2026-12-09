@@ -27,7 +27,7 @@
  * 7. At its end, its sessions are staged out by id (`#stage`), its files synced out, what the
  *    sync reported said, and its end posted.
  */
-import { existsSync, lstatSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { createInterface } from "node:readline";
 
@@ -36,6 +36,7 @@ import {
 } from "../../contract/src/run-events.ts";
 import { sha256Hex } from "../../contract/src/digest.ts";
 import { EGRESS_ORIGIN, decideDoor } from "../../contract/src/egress.ts";
+import { RUN_ID } from "../../contract/src/ids.ts";
 import { CODE_LOADING_ENV } from "../../sources/src/run-env.ts";
 import type { Decide, DefinitionHooks } from "../../sources/src/schema.ts";
 import { placesAt, type Served, served, tierCovers } from "../../sources/src/served.ts";
@@ -60,7 +61,7 @@ import {
 import { agentFolder, project, skillsOf } from "../../sandbox/runner/core/project.ts";
 import type { Send } from "../../sandbox/runner/core/send.ts";
 import {
-  type Bounded, dropHome, homeOf, keepHome, KILLED_BY_TERM, makeHome, readJson, record,
+  type Bounded, dropHome, homeOf, keepHome, KILLED_BY_TERM, madeFor, makeHome, readJson, record,
   type SessionHome, sortedWalk, spawnBounded, storeDir, storeHome, systemOf, withLocked,
 } from "../../sandbox/runner/core/session.ts";
 import {
@@ -144,6 +145,37 @@ export class Writing {
 
   count(each: Owed): number {
     return this.#runs.get(owedKey(each)) ?? 0;
+  }
+}
+
+/**
+ * Each key run's home a stopped runner left here (the app quit, the computer shut down, before
+ * its run's end kept it back), kept back into its engine's store and dropped, as the device's
+ * runner opens (`DeviceRunner.open`), as the sandbox's `recover` keeps a rebooted run's: so
+ * the session it owes (`Owed`) is in the store, and the device's next run stages it. A runner
+ * that opens holds no run (`main.ts`), and one runner holds the device's layout (the app's
+ * single-instance lock), so each run's home here is a stopped runner's. Only a run's home is
+ * one (`RUN_ID`), never an engine's (`engineHomeName`). One with no snapshot holds nothing a
+ * CLI wrote, and goes; one whose snapshot names no engine served here (an earlier runner's)
+ * is left as it is, never guessed at. A secret goes back by `keepHome`'s compare-and-swap, so
+ * a stale copy never wins (a key run's home carries none).
+ */
+export async function reclaimHomes(layout: DeviceLayout): Promise<void> {
+  const records = served();
+  for (const name of existsSync(layout.homes) ? readdirSync(layout.homes).sort() : []) {
+    if (!RUN_ID.test(name)) {
+      continue;
+    }
+    const home = homeOf(layout, name);
+    const engine = madeFor(layout, home);
+    if (engine !== null) {
+      const rec = engine === undefined ? undefined : records.get(engine);
+      if (rec === undefined) {
+        continue;  // an earlier runner's, or an engine not served here: left as it is
+      }
+      await keepHome(layout, home, rec);
+    }
+    dropHome(layout, home);
   }
 }
 
@@ -430,7 +462,9 @@ export class DeviceRun {
    * `sid`'s session owed (`Owed`) from the moment it can have bytes here, under the sync's
    * turn: the start's before its resume and CLI, each its CLI reports as its line arrives. A
    * run cut short before its staging (the app quit, the computer shut down) so leaves it owed,
-   * and the device's next run of any conversation stages it.
+   * and the device's next run of any conversation stages it: a vendor run's from the engine's
+   * home, a key run's from the store, its own home kept back into it as the runner next opens
+   * (`reclaimHomes`).
    */
   #owe(rec: Served, sid: string | null): Promise<void> {
     // An id no session file can be named by (`SESSION_ID`) has none to stage.

@@ -142,10 +142,12 @@ export function nextGeneration(layout: Layout, rec: Served): void {
 }
 
 /**
- * What a home was made from: its store's generation, each secret's digest as copied, and
- * whether it carries the store's secrets at all (an API-key run's never does).
+ * What a home was made from: its engine (whose store a home a stopped runner left is kept
+ * back into, `madeFor`), its store's generation, each secret's digest as copied, and whether
+ * it carries the store's secrets at all (an API-key run's never does).
  */
 export interface Snapshot {
+  readonly engine: string;
   readonly generation: number;
   readonly secrets: Readonly<Record<string, string>>;
   readonly signedIn: boolean;
@@ -163,6 +165,21 @@ export function homeOf(layout: Layout, name: string): string {
 /** The own directory of a session named `name`, for the files a CLI takes only there. */
 export function systemOf(layout: Layout, name: string): string {
   return `${layout.systems}/${name}`;
+}
+
+/**
+ * The engine a home on disk was made for, by its snapshot (`makeHome`): null where it has
+ * none, so nothing its CLI wrote is in it (made no further than its copy, which comes before
+ * any CLI, or kept back already, which removes it); undefined where its snapshot names no
+ * engine (an earlier runner's, from before it named one).
+ */
+export function madeFor(layout: Layout, home: string): string | null | undefined {
+  const path = snapshotOf(layout, home);
+  if (!existsSync(path)) {
+    return null;
+  }
+  const engine = readJson<Partial<Snapshot>>(path).engine;
+  return typeof engine === "string" ? engine : undefined;
 }
 
 /** A home gone, and the snapshot it was made under: none is left behind. */
@@ -208,7 +225,7 @@ export async function makeHome(layout: Layout, name: string, rec: Served, signed
     return generation(layout, rec);
   });
   safeDirs("/", `${layout.state}/kept`, 0o700);
-  const snapshot: Snapshot = { generation: made, secrets: copied, signedIn };
+  const snapshot: Snapshot = { engine: rec.id, generation: made, secrets: copied, signedIn };
   safeWrite(`${layout.state}/kept`, snapshotOf(layout, home),
             new TextEncoder().encode(JSON.stringify(snapshot)), 0o600);
   // Each directory the record's home variables name, made: a CLI may refuse a configured
