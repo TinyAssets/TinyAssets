@@ -189,12 +189,19 @@ never stacked:
    - Until it lands, a conversation's session is handed to whichever place takes its next
      run, and a place that lacks it fails loudly there: nothing kept a conversation at the
      place of its last run. It is built as the four PRs of `device-sync.md`.
-4. **`untangle/device-install`:**
-   - the runner's bytes fetched by digest from the doors and checked;
-   - each engine installed by its record's integrity under `engines/`;
-   - each engine's vendor sign-in on the device, by that CLI's own login in its home;
-   - the capacity setting, and the Morphy-like window;
-   - the release's signing (§10).
+4. **`untangle/device-install`**, split by its research (`device-install.md`):
+   - each engine installed by its record's integrity under `engines/`, from the app's
+     window's Engines, with no npm and no install script: done in `untangle/device-install`;
+   - the runner's bytes fetched by digest and checked: closed for the protected install
+     (#5902, #5903), whose release is the attested one, not the doors'; for the keychain
+     runner a stated ceiling until the signed path (`desktop-release.md`, "The runner's
+     bundle");
+   - each engine's vendor sign-in on the device, by that CLI's own login in its home, from
+     the window: `untangle/device-signin`;
+   - the app's own pinned Node, with `runAsNode` off: `untangle/device-node`;
+   - the capacity setting: `untangle/device-capacity`; the rest of the Morphy-like window
+     is `desktop-app.md`'s (keep-awake, the tray, folder grants);
+   - the release's signing (§10): `untangle/desktop-release-signed`.
 
 ### 10. Signing
 
@@ -208,19 +215,20 @@ never stacked:
     SmartScreen warns at every install;
   - on Linux, none: a signed repository is optional.
 - These are spending and outward-facing acts, each the founder's (Fact 4), owed with
-  `untangle/device-install`.
+  `untangle/desktop-release-signed` (macOS) and `untangle/device-windows`.
 
 ### 11. The founder's first real desktop run
 
 It needs all four PRs merged. Then, on a Mac:
 
 1. **Install.** Clone, `npm ci` in `platform/`, `npm run build:runner -w desktop`, then
-   `npx electron platform/desktop`. Until `device-install`, install each engine by hand: its
-   record's pinned package under `~/Library/Application Support/TinyAssets/engines/<id>`.
+   `npx electron platform/desktop`, or the release's app as `desktop-release.md` says.
 2. **Pair.** In the app, Pair. Approve the code in the owner app. The window shows the link
-   online.
-3. **Sign in.** In the app (once `device-install` lands), sign in to each engine with its own
-   login. The next report names it signed in.
+   online. Then, in the window's **Engines**, choose **Install** beside each engine and wait
+   for "Installed" (`device-install.md`). No Terminal step installs an engine.
+3. **Sign in.** Until `untangle/device-signin` puts it in the window, sign in to each engine
+   with its own login in its home on this computer (`device-install.md`, "The founder's
+   steps"). The next report names it signed in.
 4. **Watch:**
    - **the keychain:** quit and reopen; the app stays paired and asks nothing;
    - **sleep and wake:** start a long run and close the lid. The run shows `away`. On wake the
@@ -349,10 +357,14 @@ reattaches, so the next report says it.
   founder's computer, then in the sandbox again, each answer recalling the turns before it,
   once `untangle/device-sync-2` and `untangle/device-sync-3` are deployed: `live:` the
   founder's step 7b.
-- [ ] The runner's bytes by digest, each engine installed by its record's integrity, each
+- [x] The runner's bytes by digest, each engine installed by its record's integrity, each
   engine's vendor sign-in on the device, the capacity setting, the Morphy-like window, and the
   release's signing (§9.4, §10):
-  `untangle/device-install`.
+  `untangle/device-install`. Split by its research in `device-install.md`: the installs done
+  there, from the window; the bytes by digest closed for the protected install and a stated
+  ceiling for the keychain runner; the sign-in, the app's Node and the capacity owed there
+  (`untangle/device-signin`, `untangle/device-node`, `untangle/device-capacity`); the
+  release's signing in `desktop-release.md` (`untangle/desktop-release-signed`).
 - [ ] The founder's first real desktop run, as §11 says: `live:` the founder's first device
   run.
 - [ ] `deviceReport`'s `installed` and `hooks` required, their fail-safe defaults gone, once the

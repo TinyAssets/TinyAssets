@@ -32,6 +32,8 @@ import {
   bundledRecords, bundledSources, catalogOf, providerVendor,
 } from "../src/catalog";
 import { sealedSource, sealedValues, sourceRecord } from "../src/check";
+import { LOCKS as LOCK_JSON } from "../src/locks";
+import { lockDigest, scriptProblems } from "../src/lock";
 import { RUN_BASICS, runEnv } from "../src/run-env";
 import { type Install, type SourceRecord, SourceRecordError } from "../src/schema";
 import { placesAt } from "../src/served";
@@ -397,7 +399,54 @@ describe("the engine records", () => {
       const scripted = Object.values(lock.packages).some((item) =>
         item["hasInstallScript"] === true);
       expect(install.lifecycle_scripts === true, record.id).toBe(scripted);
+      // The lock the runner's install reads (`src/locks.ts`) is this one, by the digest it checks.
+      expect(lockDigest(LOCK_JSON[record.id]), record.id).toBe(install.lock_sha256);
     }
+  });
+
+  it("say what each install script does where an engine installs with none: the file it " +
+     "places, or why it changes nothing the CLI runs on", () => {
+    // Claude Code's script places its native binary; the others' are no-ops or optional
+    // native builds. A pin bump whose lock adds a script, drops one, or moves a scripted
+    // package off the version its script was read at, fails here.
+    for (const record of engines.filter((each) => each.cli!.install.manager === "npm")) {
+      const install = record.cli!.install as Extract<Install, { manager: "npm" }>;
+      expect(scriptProblems(install, LOCK_JSON[record.id]), record.id).toEqual([]);
+    }
+  });
+
+  it("read an inert script again when a pin bump moves its package to another version", () => {
+    const install = sourceRecord(pi).cli!.install as Extract<Install, { manager: "npm" }>;
+    const script = install.inert_scripts![0]!;
+    const lock = structuredClone(LOCK_JSON["pi"]) as { packages: Record<string, Json> };
+    lock.packages[script.package] = { ...lock.packages[script.package], version: "99.0.0" };
+    expect(scriptProblems(install, lock)).toEqual([
+      `${script.package} is 99.0.0 in the lock, but its script was read at ${script.version}`]);
+    // Its cite is the script's source at that version, so the version moved alone is refused.
+    expect(refused(cli((spec) => {
+      (at(spec, "install")["inert_scripts"] as Json[])[0]!["version"] = "99.0.0";
+    }, pi))).toMatch(/inert_scripts\[0\]\.cite is the script's source at its version/);
+    // And it is that package's source: another package at the same version is refused.
+    expect(refused(cli((spec) => {
+      const protobufjs = (at(spec, "install")["inert_scripts"] as Json[])[1]!;
+      expect([protobufjs["package"], protobufjs["version"]])
+        .toEqual(["node_modules/protobufjs", "7.6.6"]);
+      protobufjs["cite"] = "https://unpkg.com/@google/genai@7.6.6/package.json";
+    }, pi))).toMatch(/inert_scripts\[1\]\.cite is the script's source at its version/);
+    // Nor another package whose name ends in its name: the path starts with it.
+    expect(refused(cli((spec) => {
+      const protobufjs = (at(spec, "install")["inert_scripts"] as Json[])[1]!;
+      protobufjs["cite"] = "https://unpkg.com/@someone/protobufjs@7.6.6/scripts/postinstall.js";
+    }, pi))).toMatch(/inert_scripts\[1\]\.cite is the script's source at its version/);
+  });
+
+  it("read the placed script again when a pin bump moves its package to another version", () => {
+    const install = sourceRecord(claude).cli!.install as Extract<Install, { manager: "npm" }>;
+    const lock = structuredClone(LOCK_JSON["claude-code"]) as { packages: Record<string, Json> };
+    const path = "node_modules/@anthropic-ai/claude-code";
+    lock.packages[path] = { ...lock.packages[path], version: "2.2.0" };
+    expect(scriptProblems(install, lock)).toEqual([
+      `${path} is 2.2.0 in the lock, but placed.cite was not read at it`]);
   });
 
   it("carry the gateway's own copy of every package the gateway runs on", () => {

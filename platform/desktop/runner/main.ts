@@ -6,9 +6,11 @@
  * - down: `{type: "open", key, node}` first (the device's key, from the keychain, and the Node
  *   its hooks run on, the one the app carries, `app/runner-bundle.ts`), then each link
  *   frame `{type: "frame", frame}`, the link's state `{type: "link", up}`, the owner's
- *   capacity `{type: "capacity", capacity}`, and `{type: "signins"}` once a sign-in here
- *   changed;
- * - up: `{type: "reattach"}`, for a fresh link and so a fresh check, and `{type: "ready"}`.
+ *   capacity `{type: "capacity", capacity}`, `{type: "signins"}` once a sign-in here
+ *   changed, and the owner's `{type: "install", engine}` from the app's window;
+ * - up: `{type: "reattach"}`, for a fresh link and so a fresh check, `{type: "ready"}`, and
+ *   `{type: "engines", engines}`, each engine as the window shows it (`EngineRow`), once open
+ *   and at each step of an install.
  *
  * Its calls to the doors go by Electron's `net.fetch`, Chromium's network in this process
  * (the owner's system proxy and certificate store), as the app's own calls do.
@@ -28,7 +30,8 @@ type Down =
   | { readonly type: "frame"; readonly frame: Frame }
   | { readonly type: "link"; readonly up: boolean }
   | { readonly type: "capacity"; readonly capacity: number }
-  | { readonly type: "signins" };
+  | { readonly type: "signins" }
+  | { readonly type: "install"; readonly engine: string };
 
 const port = process.parentPort;
 let runner: DeviceRunner | null = null;
@@ -49,7 +52,14 @@ function handle(message: Down): void {
     runner.capacity = message.capacity;
   } else if (message.type === "signins") {
     void runner.signinsChanged();
+  } else if (message.type === "install") {
+    void runner.install(message.engine, engines);
   }
+}
+
+/** Each engine as the window shows it, told to the host. */
+function engines(): void {
+  port.postMessage({ type: "engines", engines: runner?.engines() ?? [] });
 }
 
 // Its end (`RunnerHost` kills this process): each run's CLI stopped with it (`halt`).
@@ -81,6 +91,7 @@ port.on("message", (event: { data: Down }) => {
     // A runner that starts holds no run, so its device's runs are asked of it afresh.
     port.postMessage({ type: "reattach" });
     port.postMessage({ type: "ready" });
+    engines();
   }, (error: unknown) => {
     console.error("this computer's runner could not start", error);
     process.exit(1);

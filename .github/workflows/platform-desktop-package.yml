@@ -2,8 +2,9 @@ name: Desktop app package (macOS)
 
 # The installable Mac app (docs/decisions/untangle-2026-11/desktop-release.md), packaged and
 # signed on each system's own runner by the scripts the release workflow runs, then checked:
-# its signature, its fuses, its archive, its launch, where it keeps its data, and the pinned
-# Node it carries in place of its own binary as Node (device-node.md). Each check is
+# its signature, its fuses, its archive, its launch, where it keeps its data, the pinned
+# Node it carries in place of its own binary as Node (device-node.md), and each engine
+# installed as its runner installs it, run on that Node (device-install.md). Each check is
 # a step of its own, and each runs once the app is packaged, whatever an earlier check said, so
 # one run shows every failure.
 #
@@ -107,7 +108,8 @@ jobs:
         if: ${{ !cancelled() && steps.packaged.outcome == 'success' }}
         run: node desktop/test/packaged.mjs as-node-off --packaged "$RUNNER_TEMP/app"
 
-      # The engines from their records' locks, by npm with scripts off, as this job's install.
-      - name: "8. Each Node engine runs on its Node from launchd's PATH"
+      # The engines as the runner installs them (its core install, from each record's lock and
+      # registry, no npm and no script), each run on the app's Node from launchd's PATH.
+      - name: "8. Each engine installs with no script, and runs on its Node from launchd's PATH"
         if: ${{ !cancelled() && steps.packaged.outcome == 'success' }}
-        run: node desktop/test/packaged.mjs engines --packaged "$RUNNER_TEMP/app"
+        run: node desktop/test/engines.mjs --packaged "$RUNNER_TEMP/app"

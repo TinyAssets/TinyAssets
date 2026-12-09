@@ -16,7 +16,20 @@
       "verify_argv": [
         "{bin}",
         "--version"
-      ]
+      ],
+      "placed": {
+        "from": "node_modules/@anthropic-ai/claude-code-{system}/claude",
+        "to": "node_modules/@anthropic-ai/claude-code/bin/claude.exe",
+        "systems": [
+          "darwin-arm64",
+          "darwin-x64",
+          "linux-x64",
+          "linux-arm64"
+        ],
+        "why": "Its postinstall links the native binary over this stub, which runs nothing.",
+        "cite": "https://unpkg.com/@anthropic-ai/claude-code@2.1.309/install.cjs",
+        "read": "2026-12-09"
+      }
     },
     "credential": [
       "vendor_login",

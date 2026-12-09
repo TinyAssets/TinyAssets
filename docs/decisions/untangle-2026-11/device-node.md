@@ -110,9 +110,10 @@ Node, while a `node` planted in `/usr/local/bin` never runs.
 
 ## Owed
 
-- [ ] Step 8 installs the engines by npm, as nothing else installs them on a Mac yet: once
+- [x] Step 8 installs the engines by npm, as nothing else installs them on a Mac yet: once
   the script-free install lands, the step installs them by it instead
-  (`untangle/device-install`).
+  (`untangle/device-install`). Done in #6007: `desktop/test/engines.mjs --packaged`, the
+  runner's core install, each engine run on the app's Node (`device-install.md`).
 - [ ] From the `desktop-v<N>` app opened in Finder on the founder's Mac, a Codex run placed on
   that computer starts its CLI on the app's Node (`live:` the founder's first Codex run on a
   device, after `untangle/device-signin`).

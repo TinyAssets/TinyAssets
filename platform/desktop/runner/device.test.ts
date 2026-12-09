@@ -30,6 +30,7 @@ import type { StartDoc } from "../../sandbox/runner/protocol.ts";
 import { feedOf, Files } from "../../sandbox/runner/test/sync-door.ts";
 import { alive, processLine } from "../../sandbox/runner/core/pid-lock.ts";
 import { KILL_GRACE_MS } from "../../sandbox/runner/core/session.ts";
+import { markInstalled } from "../../sandbox/runner/core/layout.ts";
 
 import { sha256Hex } from "../../contract/src/digest.ts";
 import { RUN_FALLBACKS } from "../../contract/src/limits.ts";
@@ -210,6 +211,7 @@ console.log(JSON.stringify({ type: "seen", cwd: process.cwd(), input, argv: proc
 ${then}
 `);
   chmodSync(bin, 0o755);
+  markInstalled(join(layout.engines, engine), served().get(engine)!);
 }
 
 /**
@@ -347,6 +349,65 @@ describe("this computer's runner", () => {
     await device.frame({ v: LINK_VERSION, type: "signin-check", epoch: 4 });
     const next = took.filter((call) => call.path === "/device/report").at(-1)!;
     expect(JSON.parse(next.body)).toMatchObject({ epoch: 4, installed: ["pi"] });
+    await closed(device);
+  });
+
+  it("shows each engine it installs as installed, of another version, or missing", async () => {
+    const { device } = await runner();
+    const states = () =>
+      Object.fromEntries(device.engines().map((row) => [row.engine, row.state]));
+    const npm = [...served().values()].filter((rec) => rec.cli.install.manager === "npm");
+    expect(device.engines().map((row) => row.engine)).toEqual(npm.map((rec) => rec.id));
+    expect(Object.values(states())).toEqual(npm.map(() => "missing"));
+    installPi();
+    expect(states()["pi"]).toBe("installed");
+    // An install of another pin is not this record's: it is not counted installed.
+    writeFileSync(join(layout.engines, "pi", ".installed"), "{}\n");
+    expect(states()["pi"]).toBe("outdated");
+    await device.frame({ v: LINK_VERSION, type: "signin-check", epoch: 1 });
+    expect(JSON.parse(took.filter((call) => call.path === "/device/report").at(-1)!.body))
+      .toMatchObject({ installed: [] });
+    await closed(device);
+  });
+
+  it("installs an engine from its record's registry alone, and says why one failed", async () => {
+    const asked: string[] = [];
+    const device = await DeviceRunner.open({
+      layout, key: KEY, program: PROGRAM, reattach: () => undefined, install: "proven",
+      fetch: (url, init) => {
+        if (!url.startsWith(ORIGIN) && !url.startsWith(EGRESS_ORIGIN)) {
+          asked.push(new URL(url).host);
+          return Promise.resolve(new Response("", { status: 404 }));
+        }
+        return fetchHere(url, init);
+      } });
+    const told: string[] = [];
+    await device.install("pi", () => {
+      told.push(device.engines().find((row) => row.engine === "pi")!.state);
+    });
+    expect(told[0]).toBe("installing");
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked.filter((host) => !served().get("pi")!.cli.hosts.registry.includes(host)))
+      .toEqual([]);
+    const row = device.engines().find((each) => each.engine === "pi")!;
+    expect(row).toMatchObject({ state: "failed" });
+    expect((row as { said: string }).said).toMatch(/answered 404$/);
+    expect(existsSync(join(layout.engines, "pi"))).toBe(false);
+    await closed(device);
+  });
+
+  it("installs no engine over a live run of it", async () => {
+    installPi("setInterval(() => undefined, 1000);");
+    const { device } = await runner();
+    device.link(true);
+    await device.frame(launch(piStart()));
+    await until(() => posted().frames.some((frame) => frame.event["type"] === "seen"));
+    await device.install("pi", () => undefined);
+    expect(device.engines().find((row) => row.engine === "pi")).toMatchObject(
+      { state: "failed", said: expect.stringMatching(/is going here now/) });
+    expect(readFileSync(layout.bin(served().get("pi")!), "utf8")).toContain("seen");
+    await device.frame({ v: LINK_VERSION, type: "cancel", run: RUN });
+    await until(() => posted().end !== undefined);
     await closed(device);
   });
 

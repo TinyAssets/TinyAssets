@@ -90,7 +90,7 @@ if (!app.requestSingleInstanceLock()) {
       const host = new RunnerHost(pairing, runner,
                                   (error) => stopped("TinyAssets stopped its runner", error));
       app.on("will-quit", () => host.stop());
-      window = await openWindow(owner, pairing);
+      window = await openWindow(owner, pairing, host);
     })
     .catch((error: unknown) => stopped("TinyAssets could not start", error));
 }

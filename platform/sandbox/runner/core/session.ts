@@ -211,13 +211,20 @@ export async function makeHome(layout: Layout, name: string, rec: Served, signed
   const snapshot: Snapshot = { generation: made, secrets: copied, signedIn };
   safeWrite(`${layout.state}/kept`, snapshotOf(layout, home),
             new TextEncoder().encode(JSON.stringify(snapshot)), 0o600);
-  // Each directory the record's home variables name, made: a CLI may refuse a configured
-  // home that is not there yet (a first sign-in has nothing in its store).
+  homeDirs(home, rec);
+  return home;
+}
+
+/**
+ * Each directory `rec`'s home variables name under `home`, and its `tmp`, made the user's
+ * alone: a CLI may refuse a configured home that is not there yet (a first sign-in has nothing
+ * in its store).
+ */
+export function homeDirs(home: string, rec: Served): void {
   for (const value of Object.values(rec.cli.home_env)) {
     safeDirs(home, value.replaceAll("{home}", home), 0o700);
   }
-  mkdirSync(join(home, "tmp"), { mode: 0o700 });
-  return home;
+  safeDirs(home, join(home, "tmp"), 0o700);
 }
 
 /**

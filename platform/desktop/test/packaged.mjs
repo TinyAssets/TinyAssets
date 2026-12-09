@@ -9,7 +9,6 @@
 //   node desktop/test/packaged.mjs user-data --packaged <dir>   its lock in the runner's folder
 //   node desktop/test/packaged.mjs runtime --packaged <dir>     it carries the pinned Node
 //   node desktop/test/packaged.mjs as-node-off --packaged <dir> its binary runs no script
-//   node desktop/test/packaged.mjs engines --packaged <dir>     Node's engines run on its Node
 //
 // The app's lock is read on a home of its own, new, as is its start as Node. Its window opens
 // on the runner's own home, where a hosted runner, new each job, has never run it: a new home
@@ -20,8 +19,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import {
-  closeSync, copyFileSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync,
-  realpathSync, rmSync, writeFileSync,
+  mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, relative, resolve } from "node:path";
@@ -31,22 +29,16 @@ import { extractFile, listPackage } from "@electron/asar";
 import { FuseState, FuseV1Options, getCurrentFuseWire } from "@electron/fuses";
 import { chromium } from "playwright";
 
-import { sha256Hex } from "../../contract/src/digest.ts";
-import { engineBin } from "../../sandbox/runner/core/layout.ts";
 import { checkRunner, digestOf, RUNNER_BUNDLE, runnerAt } from "../app/runner-bundle.ts";
 import { stageApp } from "../build/app.mjs";
 import { FUSES, PRODUCT } from "../build/mac.mjs";
 import { build } from "../build/runner.mjs";
-import { runnerPath } from "../install/env.ts";
 import { NODE_RELEASE } from "../install/runtime.ts";
 import { entitlementKeys, RUNTIME_ENTITLEMENTS, runtimeOpen } from "../install/system.ts";
 import { dataFolder } from "../runner/layout.ts";
 
 /** How long the app has to open its window, or to quit: a liveness bound only. */
 const BOUND_MS = 60_000;
-
-/** The engines' records and their locks, by id. */
-const SOURCES = join(import.meta.dirname, "..", "..", "sources");
 
 /** The PATH launchd gives an app opened in Finder, which the app's host replaces. */
 const LAUNCHD_PATH = "/usr/bin:/bin:/usr/sbin:/sbin";
@@ -318,65 +310,8 @@ async function asNodeOff(app) {
   }, "SIGKILL");
 }
 
-/** The first `bytes` bytes of the file at `path`, as text. */
-function head(path, bytes = 64) {
-  const fd = openSync(path, "r");
-  try {
-    const read = Buffer.alloc(bytes);
-    return read.subarray(0, readSync(fd, read, 0, bytes, 0)).toString("utf8");
-  } finally {
-    closeSync(fd);
-  }
-}
-
-/**
- * Each engine whose CLI starts by `#!/usr/bin/env node` runs on the app's Node from an app
- * opened in Finder: installed from its record's lock (by npm, scripts off), its `verify_argv`
- * run on launchd's PATH as the app's host replaces it for its runner (`runnerPath`), and says
- * its record's version. Claude Code's CLI is native: its bin, the stub its install script
- * replaces, starts by no Node, and is passed over.
- */
-async function engines(app) {
-  const at = nodeOf(app);
-  const work = mkdtempSync(join(tmpdir(), "ta-engines-"));
-  try {
-    const ran = [];
-    for (const id of readdirSync(join(SOURCES, "locks")).sort()) {
-      const record = JSON.parse(readFileSync(join(SOURCES, "records", `${id}.json`), "utf8"));
-      const { install } = record.cli;
-      const into = join(work, "engines", id);
-      mkdirSync(into, { recursive: true });
-      for (const file of ["package.json", "package-lock.json"]) {
-        copyFileSync(join(SOURCES, "locks", id, file), join(into, file));
-      }
-      assert.equal(sha256Hex(readFileSync(join(into, "package-lock.json"), "utf8")),
-                   install.lock_sha256, `${id}'s lock is not its record's`);
-      const npm = spawnSync("npm", ["ci", "--ignore-scripts", "--no-audit", "--no-fund"],
-                            { cwd: into, encoding: "utf8" });
-      assert.equal(npm.status, 0, `npm ci of ${id}'s lock: ${npm.stderr}`);
-      const bin = engineBin(join(work, "engines"), record);
-      if (!head(realpathSync(bin)).startsWith("#!/usr/bin/env node")) {
-        console.log(`${id}: its CLI starts by no Node`);
-        continue;
-      }
-      const home = join(work, "homes", id);
-      mkdirSync(home, { recursive: true });
-      const argv = install.verify_argv.map((arg) => arg.replaceAll("{bin}", bin));
-      const done = spawnSync(argv[0], argv.slice(1), {
-        encoding: "utf8", env: { PATH: runnerPath(at), HOME: home } });
-      assert.ok(done.status === 0 && done.stdout.includes(install.version),
-                `${id} on the app's Node (${done.status}): ${done.stdout}${done.stderr}`);
-      console.log(`${id} on the app's Node: ${done.stdout.trim()}`);
-      ran.push(id);
-    }
-    assert.notDeepEqual(ran, [], "no engine's CLI starts by Node");
-  } finally {
-    rmSync(work, { recursive: true, force: true });
-  }
-}
-
 const CHECKS = Object.freeze({ fuses, archive, launch, "user-data": userData, runtime,
-                               "as-node-off": asNodeOff, engines });
+                               "as-node-off": asNodeOff });
 
 if (process.argv[1] !== undefined
     && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
