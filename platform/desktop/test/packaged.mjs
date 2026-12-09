@@ -107,14 +107,14 @@ function bounded(promise, what) {
 }
 
 /**
- * The app quit by SIGTERM, as a log-out quits it, and its home removed. One still running past
- * the bound is killed, so no check leaves it behind, and fails.
+ * The app quit by `by` (SIGTERM, as a log-out quits it), and its home removed. One still
+ * running past the bound is killed, so no check leaves it behind, and fails.
  */
-async function quit(run) {
-  run.child.kill("SIGTERM");
+async function quit(run, by) {
+  run.child.kill(by);
   try {
-    const { code, signal } = await bounded(run.exited, "the app did not quit at its SIGTERM");
-    assert.ok(code === 0 || signal === "SIGTERM", `the app quit with ${code ?? signal}`);
+    const { code, signal } = await bounded(run.exited, `the app did not quit at its ${by}`);
+    assert.ok(code === 0 || signal === by, `the app quit with ${code ?? signal}`);
   } finally {
     if (run.child.exitCode === null && run.child.signalCode === null) {
       run.child.kill("SIGKILL");
@@ -126,10 +126,10 @@ async function quit(run) {
 }
 
 /**
- * `check` on `run`, then the app quit: the first failure is the one thrown, after what the app
- * itself said, so a failure to quit never hides the check's own.
+ * `check` on `run`, then the app quit by `by`: the first failure is the one thrown, after what
+ * the app itself said, so a failure to quit never hides the check's own.
  */
-async function checked(run, check) {
+async function checked(run, check, by = "SIGTERM") {
   let failure = null;
   try {
     await check();
@@ -137,7 +137,7 @@ async function checked(run, check) {
     failure = error;
   }
   try {
-    await quit(run);
+    await quit(run, by);
   } catch (error) {
     failure ??= error;
   }
@@ -233,7 +233,10 @@ async function userData(app) {
     assert.equal(lock, join(dataFolder("darwin", {}, home), "app", "SingletonLock"),
                  "the app's lock is not in its runner's folder");
     console.log(`the app's lock: ${lock}`);
-  });
+    // Killed: on a new home there is no login keychain, and the app's keychain read, just
+    // after its lock, can wait on a dialog nobody answers, past its SIGTERM. Its quit is
+    // `launch`'s to check.
+  }, "SIGKILL");
 }
 
 const CHECKS = Object.freeze({ fuses, archive, launch, "user-data": userData });

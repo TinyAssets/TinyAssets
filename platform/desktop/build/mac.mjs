@@ -50,11 +50,12 @@ export const FUSES = Object.freeze({
  * with the hardened runtime and V8's JIT. A kind with no identity signs nothing.
  */
 export const SIGNING = Object.freeze({
-  // Before any Apple certificate. Ad-hoc code has no Team ID, so library validation would
-  // refuse Electron's own frameworks to its own helpers.
+  // Before any Apple certificate. Ad-hoc code has no Team ID, but signed by one identity
+  // inside-out, Electron's frameworks load in its helpers with library validation on: the
+  // package check launches it without `disable-library-validation` (desktop-release.md).
   "ad-hoc": Object.freeze({
     identity: "-",
-    entitlements: Object.freeze(["com.apple.security.cs.allow-jit"]), // MUTATION M3
+    entitlements: Object.freeze(["com.apple.security.cs.allow-jit"]),
     timestamp: false,
     says: /^Signature=adhoc$/m,
   }),

@@ -31,10 +31,13 @@ build settled recorded below. Linux, the app's own version feed, the Developer I
   preload's few calls, never the main process's keys. The package check uses that switch to
   see the packaged page.
 - **Signing:** `build/sign-app.mjs`, one step whose identity and entitlements come from one
-  table keyed by kind (`mac.mjs` `SIGNING`): `ad-hoc` now (identity `-`, the hardened runtime,
-  V8's JIT and `disable-library-validation`, since ad-hoc code has no Team ID), and
-  `developer-id`, which has no identity yet and so refuses to sign rather than fall back to ad
-  hoc. It signs inside-out (deepest first, a bundle's main executable before its other code,
+  table keyed by kind (`mac.mjs` `SIGNING`): `ad-hoc` now (identity `-`, the hardened runtime
+  and V8's JIT), and `developer-id`, which has no identity yet and so refuses to sign rather
+  than fall back to ad hoc. The research expected the ad-hoc kind to need
+  `disable-library-validation` too, since ad-hoc code has no Team ID (electron-builder adds
+  it); the package check launched the app without it on both Macs, so it is not taken, as the
+  protected install's runtime does not take it either (`install/system.ts`). It signs
+  inside-out (deepest first, a bundle's main executable before its other code,
   as `@electron/osx-sign` orders it), runs `codesign --verify --deep --strict`, checks
   `codesign --display` says the kind (`Signature=adhoc`), and zips with
   `ditto -c -k --keepParent`, which keeps the frameworks' links and so their seals. It loads
@@ -106,6 +109,29 @@ build settled recorded below. Linux, the app's own version feed, the Developer I
 - `ci/kit/layers.ts`: the app may take `dataFolder` and `deviceSystem` of the runner's layout;
   the desktop's build may take `RUNNER_BUNDLE`, `APP_SYSTEMS` and `appFile`, and the packager,
   the fuses, `electron`'s own data files, `node:child_process` and `node:os`.
+
+### What the package check's runs showed
+
+- A new `HOME` has no login keychain on a hosted Mac, and the app's first keychain read
+  (`app/keychain.ts`, before its window) then waits on a dialog nobody answers: no window, and
+  no quit at `SIGTERM`. So the window opens on the runner's own home (step 4), and the lock
+  check, on a new home, stops the app with `SIGKILL` once it has read the lock (step 5).
+- On macOS, Electron's default `userData` is under the account's home directory, not `$HOME`;
+  the runner's folder (`dataFolder`) follows `$HOME`, as Node's `homedir()` does. With
+  `userData` at Electron's default (mutation M1), the lock was not under the check's home at
+  all. For a real user the two homes are one.
+- An arm64 app whose signing was skipped (mutation M2) still launched unquarantined: packager
+  leaves the linker's ad-hoc signature on the main binary. Step 1 refuses it (`codesign
+  --verify --deep --strict`: "code has no resources but signature indicates they must be
+  present" on arm64, "code object is not signed at all" on x64); step 4 does not.
+- Mutations, each run once against its check: a fuse applied other than the table says, and
+  `strictlyRequireAllFuses` removed with a fuse left out of the table, fail step 2 (locally,
+  on an app packaged on Linux); `page/` left out of staging fails step 4, and `userData` at
+  Electron's default fails step 5, on both Macs; signing skipped fails step 1 on both Macs;
+  `check-release.mjs` not requiring the zips fails `runner/release.test.ts`; the PR workflow
+  given `contents: write` or a `gh release` step fails `release-signing.test.ts`. The fuse
+  table itself is the design's one statement of the fuses, so a change to it is a design
+  change, held by review, not by a check.
 
 ### The runner's start from the archive (the research's open question)
 
