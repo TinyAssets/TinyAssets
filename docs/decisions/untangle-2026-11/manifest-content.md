@@ -253,14 +253,19 @@ is its first item.
       reaches every step; a cut anywhere inside a job (a `run`, a whole step, its `strategy`,
       `env`, `container`) reaches all its steps, since a step passes `$GITHUB_ENV`, outputs and
       files on, and the steps of each job that needs it, as far as `needs` goes. A job no cut
-      reaches runs as it did, so its Python is as it was, and it is not read. On the manifest
-      that is 66 steps of the 8 workflows, none refused.
-    - By the step's `shell:` (its own, else its job's or its workflow's default, else its
-      runner's: pwsh on Windows, bash on any other): bash and sh are parsed (unbash, pinned to
-      6.0.5, the newest version at least 14 days old), each `${{ }}` stood in for by an
-      expansion as long, since GitHub puts it in before bash runs; `python {0}` is compiled
+      reaches runs as it did, so its Python is as it was, and it is not read. In a workflow
+      with an alias (`*name`), a cut reaches every step. On the manifest that is 66 steps of
+      the 8 workflows, none refused.
+    - A local reusable workflow or action a reached job or step calls (`uses: ./...`), and an
+      edited `action.yml`, is read whole, each of its steps as a reached step; one whose code
+      is not in the tree or not composite steps is refused.
+    - By the step's `shell:`, a bare name (its own, else its job's or its workflow's default,
+      else its runner's: pwsh on Windows, bash on any other): bash and sh are parsed (unbash,
+      pinned to 6.0.5, the newest version at least 14 days old), each `${{ }}` stood in for by
+      an expansion as long, since GitHub puts it in before bash runs; `python` is compiled
       whole; pwsh, powershell and cmd are not parsed, and one whose text names Python is
-      refused; any other shell is refused. A runner is the labels `runs-on` names (a label, a
+      refused; any other shell is refused, a template (`bash -c "python3 {0}"`) among them. A
+      step that may set `PYTHONINSPECT` is refused. A runner is the labels `runs-on` names (a
       list, or an object's `labels`, never a group's name), each value a matrix gives read,
       and its OS the one its whole labels name (`windows`, `windows-*`; `ubuntu`, `macos`,
       `linux` and theirs). A runner whose labels name no OS or two, one an expression hides,
@@ -271,27 +276,33 @@ is its first item.
       does) (`python3 - "$a" <<'PY'`). Bash's grammar makes its text Python's program, with no
       walk of where data goes. Its tag is quoted, a line ends it, and its text compiles.
     - Refused there, true or not: a script bash cannot parse; every other heredoc; and a name
-      of Python (one ending in `python`, `python3` or `python3.N`, or that may begin to before
-      an expansion: `python3.$V`, `py$x`, `{python3,}`) in a command's words as bash gives
-      them (quotes and escapes taken out, joined as it runs them; the one form's apart) or in
-      a word no command runs (an assignment's value), but as a file's runner, a name followed
-      by a literal `*.py` path wherever it is (`python3 x.py`, `sudo python3 /tmp/x.py`; not
-      `-m`, whose module may read stdin). So every form the reviews named (a reader through a
+      of Python (an interpreter's or launcher's as a path's last part or glued to options:
+      `python3`, `python3.13t`, `pypy3`, `ipython`, Windows' `py` and `python.exe`,
+      `-vSpython3`; or one that may begin before an expansion: `python3.$V`, `py$x`,
+      `{python3,}`) in a command's words as bash gives them (quotes and escapes taken out,
+      joined as it runs them; the one form's but its name) or in a word no command runs (an
+      assignment's value), in the text as a shell that parses it again may spell it
+      (`spelled`: `py""thon3`, `p\ython3`, `C:\Py\python.exe`, `pyt%X%hon3`), but as a file's
+      runner: the name, spaces or tabs, a path of path characters ending in `.py`, then a
+      space or the end (`python3 x.py`, `sudo python3 /tmp/x.py`; not `-m`, whose module may
+      read stdin, nor `python3 >out.py`). So every form the reviews named (a reader through a
       pipe, a substitution, a function, an fd path or dup, a shell fed its script, `-c`, `-m`,
       `eval`, a file a heredoc writes, a sourced file, a variable's program, a quoted, escaped
-      or braced name) is refused in a step a cut reaches.
+      or braced name) is refused in a step a cut reaches. Each place the rule lets a name or a
+      form pass is listed in `heredoc-parser.md` ("Every allowance"), with its edge's probes.
     - The residue: data that reaches a job other than through `needs` (a cache, an artifact,
-      a run another workflow starts); Python a step a cut reaches runs from no heredoc, where
-      no word's text names it (an interpreter an expansion names or makes,
-      `"$PYTHON" -c '...'`; a name a shell re-parses from a word under another spelling,
-      `bash -c 'py""thon3 ...'`; a wrapper script that runs Python); and a file's program,
-      whatever wrote it, since a file's runner names Python freely
-      (`printf ... > x.py; python3 x.py`). In pwsh and cmd, only the name is looked for.
+      a run another workflow starts), and a remote action's or workflow's code; Python a step
+      a cut reaches runs from no heredoc, where no word's text names it (an interpreter an
+      expansion or expression names or makes, `"$PYTHON" -c '...'`, `$(echo pyt)hon3`, pwsh's
+      `("pyt" + "hon3")`; a wrapper script that runs Python; Python a read program makes from
+      data); and a file's program, whatever wrote or links it, since a file's runner names
+      Python freely (`printf ... > x.py; python3 x.py`).
     - The probes are `ci/guards/fixtures/heredoc-forms.ts`, each with what is read of it as the
       script of a step a cut reaches: every form the reviews of #5982, #5989, #5991, #5994 and
-      #6000 found, the forms the parser's research found that no review had named, and the
-      residue; and the `reached` probes beside it in `cutover.test.ts` (a top-level `env` cut,
-      an `on` input, a matrix `include` leg, a `$GITHUB_ENV` line, `${{ env.X }}`).
+      #6000 found, the forms the parser's research found that no review had named, each
+      allowance's edge, and the residue; and the `reached` probes beside it in
+      `cutover.test.ts` (a top-level `env` cut, an `on` input, a matrix `include` leg, a
+      `$GITHUB_ENV` line, `${{ env.X }}`, an alias, local calls and an edited action).
   It reads the cuts by `ci/kit/cutover.ts` `reaches`, now exported, against the steps'
   positions in the YAML. All four checks failed on main's manifest first. Two probes run the
   real `tests.yml` edit with a reviewer's case each: without its leaving `needs` name

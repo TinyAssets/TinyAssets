@@ -72,9 +72,10 @@ What it gives up: the repo test no longer reads every heredoc of every workflow.
 was the walk's own check that it could read the tree; under (4) a later edit that reaches a
 step holding any other form is refused at the edit, loudly, and its author takes the step
 whole or writes its Python as `python3 - <<'TAG'`. Measured over main's 61 workflows, each
-read whole as a cut outside its jobs would have it: 26 hold 76 refusals, 6 of them kept by
-the cutover with 14 (`tests.yml` 7, `ios-review-video.yml` 3, and 1 each in
-`app-store-review-account.yml`, `ios-build.yml`, `review.yml` and `sandbox-template.yml`).
+read whole as a cut outside its jobs would have it, with the local workflows and actions it
+calls: 26 hold 79 refusals, 6 of them kept by the cutover with 17 (`tests.yml` 7,
+`ios-build.yml` 4, 3 of them in the `ios-review-video.yml` it calls, `ios-review-video.yml`
+3, and 1 each in `app-store-review-account.yml`, `review.yml` and `sandbox-template.yml`).
 
 ## The rule as built
 
@@ -90,10 +91,26 @@ the cutover with 14 (`tests.yml` 7, `ios-review-video.yml` 3, and 1 each in
   or a needing job runs. So any cut reaches its whole job and the jobs that need it. On the
   manifest that reads 66 steps (`tests.yml` 11, `okf-watch.yml` 15, `platform-deploy.yml` 15,
   `restart-daemon.yml` 7, `desktop-chat-release.yml` 6, `pr-scope-guard.yml` 6,
-  `secrets-expiry-check.yml` 3, `main-red.yml` 3), against 3 before, and refuses none.
-- **By its shell.** bash and sh are parsed (unbash 6.0.5); `python {0}` is compiled whole;
-  pwsh, powershell and cmd are not parsed, and one whose text names Python is refused; any
-  other shell, and a runner that may be Windows or not, is refused.
+  `secrets-expiry-check.yml` 3, `main-red.yml` 3), against 3 before, and refuses none. In a
+  workflow with an alias (`*name`), a cut reaches every step, since an anchor's value is in
+  each job that names it; main has none.
+- **What a reached step calls** (review 6258739234). A local reusable workflow
+  (`uses: ./.github/workflows/x.yml`, with `with:` or `secrets:`) or local action
+  (`uses: ./.github/actions/x`) that a reached job or step calls is read whole, as the phase
+  leaves it, since what it is passed may have changed: a workflow's every job and step, a
+  composite action's every step, each as a step a cut reaches, and what they call in turn. One
+  whose code is not in the tree, or not composite steps (a JavaScript or Docker action), is
+  refused. An edited `action.yml` is read the same way, whoever calls it. Of the two choices
+  the review gave, this one was taken: it is cheap, since the manifest's reached steps call
+  one local action, `platform-deploy.yml`'s `./.github/actions/rclone` (bash, no Python), and
+  no reusable workflow.
+- **By its shell**, its bare name. bash and sh are parsed (unbash 6.0.5); `python` is compiled
+  whole; pwsh, powershell and cmd are not parsed, and one whose text, as `spelled` gives it,
+  names Python is refused; any other shell is refused, a template among them
+  (`bash -c "python3 {0}"` runs the script as Python), as is a runner that may be Windows or
+  not. On main every `shell:` is a bare `bash` (36) or `pwsh` (5). A step that may set
+  `PYTHONINSPECT` (its own text or `env`, its job's or its workflow's `env`) is refused: Python
+  then reads its stdin after a file's program.
 - **The one form.** A heredoc on fd 0 of a command named by a literal Python interpreter
   (`python`, `python3`, `python3.N`, any path), whose first argument is `-` or none, and
   nothing else setting fd 0. A redirection sets the fd its descriptor names, else 0 for an
@@ -104,22 +121,36 @@ the cutover with 14 (`tests.yml` 7, `ios-review-video.yml` 3, and 1 each in
   form with an empty delimiter, no end line or an unquoted tag; and a word whose text, as bash
   gives it (`textOf`: quotes and escapes taken out, each expansion stood in for, a brace
   expansion followed by its own text), names Python or may begin to before an expansion
-  (`NAMES_PYTHON`: `python3`, `py""thon3`, `p\ython3`, `python3.$V`, `py$x`, `py{thon3,}`,
-  `{python3,}`). It is looked for in each command's words, joined as it runs them (the one
-  form's apart), and in each word no command runs (an assignment's value, a redirection's
-  target). A file's runner, a name followed by a literal `*.py` path, names Python freely
-  wherever it is (`python3 x.py`, `sudo python3 /tmp/x.py`, `ssh h "sudo python3 x.py"`, as
-  `restart-daemon.yml` runs its fence). `-m` is not a file's runner: its module may take its
-  program from stdin (`python3 -m code`), so `python3 -m x` is refused. On main, 12 steps in
-  workflows the cutover keeps run `python -m`; the manifest changes none of them.
+  (`NAMES_PYTHON`). A name is an interpreter's or launcher's, as a path's last part or glued
+  to options (`python3`, `python3.13t`, `pythonw`, `python3-dbg`, `ipython`, `pypy3`, Windows'
+  `py` and `python.exe`, `-vSpython3`), and it is looked for in the text as a shell that
+  parses it again may spell it (`spelled`: quotes, escapes, backticks and `^` taken out; a
+  backslash read both as an escape and as a path's separator; `$` and `%` an expansion), so
+  `py""thon3`, `p\ython3`, `python3.$V`, `py$x`, `py{thon3,}`, `C:\Py\python.exe` and
+  `pyt%X%hon3` name it, in `bash -c`, `ssh`, `sudo sh -c` or pwsh text alike. It is looked for
+  in each command's words, joined as it runs them (the one form's but its name), and in each
+  word no command runs (an assignment's value, a redirection's target). A file's runner names
+  Python freely: the name, then spaces or tabs, then a path of path characters
+  (`[\w./~@+-]`, not starting with `-`, `@` or `+`) ending in `.py`, then a space or the end
+  (`python3 x.py`, `sudo python3 /tmp/x.py`, `ssh h "sudo python3 x.py"`, as
+  `restart-daemon.yml` runs its fence). Review 6258739234 found the earlier runner, any
+  whitespace and then any token ending in `.py`, passed an operator, a redirection, a comment
+  or a newline before the token (`bash -c 'python3 >out.py'`, `$'python3\nx.py'`), which
+  leaves Python reading stdin. `-m` is not a file's runner: its module may take its program
+  from stdin (`python3 -m code`), so `python3 -m x` is refused. On main, 12 steps in workflows
+  the cutover keeps run `python -m`; the manifest changes none of them.
 - **The residue.** Data that reaches a job other than through `needs` (a cache, an artifact
-  or a run another workflow starts). Python a step a cut reaches runs from no heredoc, where
-  no word's text names it:
-  an interpreter an expansion names or makes (`"$PYTHON" -c '...'`, `$(echo py)thon3`), a
-  name a shell re-parses from a word's text under another spelling (`bash -c 'py""thon3'`),
-  a wrapper script that runs Python; and a file's program, whatever wrote it
-  (`printf ... > x.py; python3 x.py`), since a file's runner names Python freely. In pwsh and
-  cmd, only the name is looked for, in the raw text.
+  or a run another workflow starts), and the code of a remote action or workflow
+  (`owner/repo@ref`, `docker://`), whose `with` a cut changes only through an expression,
+  since a cut inside it is refused. Python a step a cut reaches runs from no heredoc, where no
+  word's text names it: an interpreter an expansion or expression names or makes
+  (`"$PYTHON" -c '...'`, `${{ env.PY }}`, `$(echo pyt)hon3`, in another shell's text too, and
+  pwsh's `("pyt" + "hon3")`), a wrapper script that runs Python, and Python a read program
+  makes from data (`exec(sys.argv[1])`); and a file's program, whatever wrote or links it
+  (`printf ... > x.py; python3 x.py`, `ln -s /dev/stdin x.py`), since a file's runner names
+  Python freely. A `.py` file the cutover leaves is compiled (`pythonProblems`); a shell
+  script a step runs is not read: the one the manifest edits, `scripts/git-hooks/pre-commit`,
+  runs only `.py` files, and no workflow runs it.
 - **Why words' text.** Review 6257785972 found that searching the raw text missed
   `py""thon3`, `p\ython3` and `python3.$V`. Measured over main's 392 bash run steps, each taken
   as changed: the raw text names Python in 174 and words' text in 66 (4 in workflows the
@@ -129,9 +160,79 @@ the cutover with 14 (`tests.yml` 7, `ios-review-video.yml` 3, and 1 each in
   `bash -c` through, so it was not taken.
 - **The probes.** `ci/guards/fixtures/heredoc-forms.ts`: every form the reviews of #5982,
   #5989, #5991, #5994 and #6000 named, each with what the rule reads of it in a step a cut
-  reaches; and, beside the `reached` test, a top-level `env` cut (review 6258114263's case),
-  an `on` input cut, an `include` leg cut, a `$GITHUB_ENV` line cut, a `${{ env.X }}` step
-  and a job no cut reaches.
+  reaches, and each allowance's edge below; and, beside the `reached` test, a top-level `env`
+  cut (review 6258114263's case), an `on` input cut, an `include` leg cut, a `$GITHUB_ENV`
+  line cut, a `${{ env.X }}` step, a job no cut reaches, an alias, a local reusable workflow
+  and actions called and an edited action, and each shell's and runner's reading. Each part of
+  the rule is held by a mutation the tests catch (48, run by hand at each head).
+
+## Every allowance (review 6258739234)
+
+Four review rounds each found a hole in the newest allowance, so each place the guard lets a
+name of Python or a form pass was listed, its edge probed in text another shell parses
+(`bash -c`, `ssh`, `sudo sh -c`, pwsh), and every one that failed tightened.
+
+| # | Allowance | Edge probed | Result |
+|---|---|---|---|
+| 1 | Job no cut reaches | `env`, `on`, leg, `$GITHUB_ENV`, `needs`, alias | alias: tightened |
+| 2 | Local `uses:` | reusable workflow, composite, JS action, edited action | tightened |
+| 3 | Shell's name | template, pwsh `#x.py`, ``p`ython3``, `C:\Py\python.exe`, `py` | tightened |
+| 4 | The one form | in another shell's text; a name in its arguments | args: tightened |
+| 5 | Name's edges | `-vSpython3`, `python3-dbg`, `python3.13t`, `pypy3`, `py` | tightened |
+| 6 | File's runner | review's six, `-x.py`, `x.py>out`, `./$D.py`, `PYTHONINSPECT` | tightened |
+| 7 | `spelled` | `py""thon3`, `p\ython3`, `py$x`, `C:\Py\python.exe`, `pyt%X%hon3` | tightened |
+| 8 | An expansion's value | `"$PYTHON"`, `$(echo pyt)hon3`, pwsh `"pyt" + "hon3"` | residue |
+| 9 | A call already being read | an action that calls itself | holds |
+| 10 | YAML no runner reads as steps | the manifest's `openspec/config.yaml` | holds |
+
+1. **A job no cut reaches** (`reached`'s skip). Lets pass every line of a job that no cut's
+   lines fall in and that needs no job a cut reaches, in a workflow with no alias. It runs as
+   it did: its own text is unchanged, a cut to a top-level key reaches every job, and a job
+   passes what it writes on only through `needs`, which is followed. A YAML anchor's value
+   is in each job that names it, so a cut in one job changed another's steps: a workflow with
+   an alias is now read whole.
+2. **Local `uses:`.** Lets pass nothing it does not read: the called workflow's or composite
+   action's every step, as a reached step. Before, an edited `action.yml` was read as no
+   workflow, so its steps were not read; it now is, whoever calls it.
+3. **A shell by its bare name.** Lets pass, in pwsh, powershell and cmd, text in which no
+   name of Python is spelled: a shell runs Python only by a command naming it, and none runs
+   bash's heredocs. Windows' names (`py`, `python.exe`) and a backslashed path passed: now
+   names (5, 7). A template (`bash -c "python3 {0}"`) and every other shell are refused. sh
+   is parsed as bash: where dash's syntax differs (`$'..'`, `$".."`, braces), bash's reading
+   gives the name and dash's a literal word.
+4. **The one form.** Lets pass `python3 - <<'TAG'`'s text, which is compiled: bash's grammar
+   gives the body to fd 0, and Python given `-` or no script reads its program from fd 0 to
+   its end. Written in text another shell parses, it is no heredoc of the step's, and its
+   name is refused. Its arguments were not searched (`python3 - 'python3 -c x' <<'PY'`); now
+   all its words but its name are.
+5. **A name's edges** (`NAMES_PYTHON`). Lets pass a word in which an interpreter's name is
+   preceded by a word character, `.`, `-` or `$` (but an option's glue) or followed by one of
+   `\w`, `.` or `-` (but a build's suffix): `setup-python`, `python_names.py`, `numpy`,
+   `py.typed`, `py312`, `python3-config`, `--with-python`. None names an interpreter, whose
+   name is the whole of a path's last part. Glue after more than one letter, a build's
+   suffix, another interpreter and Windows' names passed: now names.
+6. **A file's runner.** Lets pass a name, then spaces or tabs, then a path of `[\w./~@+-]`
+   starting with `[\w./~]` and ending in `.py`, then a space or the end. Python runs that
+   file's program, and reads neither stdin nor an argument as code. Any whitespace and any
+   token passed an operator, a redirection, a comment or a newline before the `.py`, leaving
+   Python on stdin (review 6258739234); and `PYTHONINSPECT`, from a step's text or any `env`
+   it runs with, makes Python read stdin after the file: both now refused.
+7. **`spelled`.** Lets pass text in which no spelling of a name is left once quotes,
+   escapes, backticks and `^` are out and `$` and `%` stand for an expansion: the spellings
+   bash, sh, pwsh and cmd give a literal word. A backslash read only as an escape joined a
+   Windows path (`C:\Py\python.exe` gave `C:Pypython.exe`), and cmd's `%X%` was literal: both
+   readings are now taken, and `%` is an expansion.
+8. **An expansion's value** (`textOf`'s stand-in). Lets pass what bash alone knows: the
+   residue, kept since review 6257785972, where refusing every command a literal does not
+   name would refuse 5 kept steps and still let `sudo "$PY"` through.
+9. **A call already being read** (`calls`' `seen`). Lets pass a workflow or action that a
+   call up the chain is reading: its steps are read there.
+10. **YAML no runner reads as steps.** An edited YAML file outside `.github/workflows/` that is
+    no action is held only to parse: nothing runs it as steps.
+
+Measured over main's 61 workflows, the tightening refuses nothing more: 79 refusals in 26
+read whole either way, 55 of 392 bash steps naming Python either way; and on the manifest the
+66 steps it reads still refuse none.
 
 ## The research that led here
 

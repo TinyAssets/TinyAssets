@@ -147,7 +147,7 @@ export const FORMS: readonly (readonly [string, readonly string[]])[] = [
   [`"$PY" - <<'PY'\n${BROKEN}`, [FORM]],
   [`\${{ inputs.py }} - <<'PY'\n${BROKEN}`, [FORM]],
   [`alias py=python3\npy - <<'PY'\n${BROKEN}`, [FORM, NAMES]],
-  [`shopt -s expand_aliases\n. ./aliases\npy - <<'PY'\n${BROKEN}`, [FORM]],
+  [`shopt -s expand_aliases\n. ./aliases\npy - <<'PY'\n${BROKEN}`, [FORM, NAMES]],
   [`exec <<'PY'\n${BROKEN}\npython3 -`, [FORM, NAMES]],
   [`exec 3<<'PY'\n${BROKEN}\npython3 - <&3`, [FORM, NAMES]],
   [`exec > >(python3 -)\ncat <<'PY'\n${BROKEN}`, [FORM, NAMES]],
@@ -215,6 +215,40 @@ export const FORMS: readonly (readonly [string, readonly string[]])[] = [
   ["sudo python3 -c 'print('", [NAMES]],
   ["python3 -u x.py", [NAMES]],
   ["python3 $D/x.py", [NAMES]],
+  // Review 6258739234, each allowance's edge in text another shell parses. A file's runner only
+  // as the name, spaces or tabs, a path of path characters ending in `.py`, then a space or the
+  // end: an operator, a redirection, a comment or a newline before the `.py` token is refused.
+  ["printf '%s\\n' 'print(' | bash -c 'python3 >out.py'", [NAMES]],
+  ["bash -c 'python3 ;x.py'\nbash -c 'python3 |x.py'", [NAMES]],
+  ["bash -c 'python3 #x.py'", [NAMES]],
+  ["ssh h 'python3 &&x.py'", [NAMES]],
+  ["bash -c $'python3\\nx.py'", [NAMES]],
+  ["sudo sh -c 'python3 -x.py'", [NAMES]],
+  ["bash -c 'python3 x.py>out'", [NAMES]],
+  ["python3 ./$D.py", [NAMES]],
+  ["bash -c 'python3 x.py'\nsudo sh -c 'python3 /tmp/x.py arg'", []],
+  // A name another shell spells with quotes, escapes or an expansion, or glues to an option; the
+  // one form, written in text another shell parses, is no heredoc of this script's: refused.
+  ["bash -c 'py\"\"thon3 -c x'", [NAMES]],
+  ["ssh h 'p\\ython3 -c x'", [NAMES]],
+  ["sudo sh -c 'python3.$V -c x'", [NAMES]],
+  ["bash -c 'py$x -c x'", [NAMES]],
+  ["env -S'python3 -c x'", [NAMES]],
+  ["bash -c \"python3 - <<'PY'\nprint(1)\nPY\"", [NAMES]],
+  // Every allowance's edge (heredoc-parser.md, "Every allowance"). A name is any interpreter's
+  // or launcher's, a build's suffix or Windows' path, an option glued after others, or one cmd's
+  // `%X%` may begin; the one form's arguments are searched, all but its name.
+  ["bash -c 'python3-dbg -c x'", [NAMES]],
+  ["python3.13t -c x", [NAMES]],
+  ["ssh h 'pypy3 -c x'", [NAMES]],
+  ["sudo sh -c 'ipython -c x'", [NAMES]],
+  ["ssh h 'py -3 -c x'", [NAMES]],
+  ["bash -c 'python.exe -c x'", [NAMES]],
+  ["bash -c 'C:\\Py\\python.exe -c x'", [NAMES]],
+  ["env -vSpython3 -c x", [NAMES]],
+  ["cmd //c 'pyt%X%hon3 -c x'", [NAMES]],
+  ["python3 - 'python3 -c x' <<'PY'\nprint(1)\nPY", ["python", NAMES]],
+  ["echo numpy py.typed py312 python3-config --with-python", []],
   // The one form: a literal interpreter, its path or not, an assignment before it, arguments
   // after `-`, output redirected, fds other than 0 set. Not it: a second input on fd 0, another
   // heredoc, `-c`, a here-string, an interpreter named but not run, a name an expansion holds.
@@ -231,11 +265,11 @@ export const FORMS: readonly (readonly [string, readonly string[]])[] = [
   ["\"$VENV/bin/python3\" - <<'PY'\nprint(1)\nPY", [FORM, NAMES]],
   ["python3 scripts/x.py --flag\necho python_names.py setup-python $python pyx p", []],
   // The residue (manifest-content.md section 6): Python run by an interpreter no word's text
-  // names, from no heredoc: one an expansion names or makes, one a shell re-parses from a word's
-  // text under another spelling; and a file's program, whatever wrote it.
+  // names, from no heredoc: one an expansion names or makes, in this script or in text another
+  // shell parses; and a file's program, whatever wrote it.
   ["\"$PYTHON\" -c 'print(1)'", []],
-  ["$(echo py)thon3 -c 'print('", []],
-  ["bash -c 'py\"\"thon3 -c x'", []],
+  ["$(echo pyt)hon3 -c 'print('", []],
+  ["bash -c '$(echo pyt)hon3 -c x'", []],
   ["printf '%s\\n' 'print(' > x.py\npython3 x.py", []],
   // What #5994 left as residue: text run as a program from an argument (`-c`, `eval`), a file
   // written and run, a wrapper whose program is a variable, a program the step's text does not
