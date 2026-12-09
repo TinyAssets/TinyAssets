@@ -185,7 +185,7 @@ function placedLock(): unknown {
 const PLACED = { from: "node_modules/standin-{system}/native",
                  to: "node_modules/standin/bin/cli.sh",
                  systems: [`${OS}-${CPU}`, `${OS}-${OTHER_CPU}`], why: "its script places it",
-                 cite: "https://example.com/install.cjs", read: "2026-12-09" };
+                 cite: "https://unpkg.com/standin@1.2.3/install.cjs", read: "2026-12-09" };
 
 let engines: string;
 let steps: Progress[];
