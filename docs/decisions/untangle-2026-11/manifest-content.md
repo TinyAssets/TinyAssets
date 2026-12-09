@@ -251,9 +251,10 @@ is its first item.
     read in turn. Not read: no end line, a delimiter not a word, an unquoted tag Python runs,
     a compound whose start is not found. It reads all 29 Python heredocs in the repository's
     workflows; the old pattern read only `python - <<TAG`.
-    - The scanner may read more as Python than bash runs, never less. That is the accepted
-      trade: the guard may refuse loudly, never skip silently. A heredoc's command is its
-      whole line up to `<<`, so these are read as Python's and refused loudly:
+    - The scanner may read more as Python than bash runs, never less, except for a shift's
+      number standing alone on a later line (below). That is the accepted trade: the guard
+      may refuse loudly, never skip silently. A heredoc's command is its whole line up to
+      `<<`, so these are read as Python's and refused loudly:
       - a heredoc after a `python3` on its line, unquoted (`python3 - <<'PY'; cat <<B`);
       - a `<<` shift in a bare `((`, read as a heredoc whose tag is the shift's number: loud
         while no later line is that number, as in every workflow today;
