@@ -29,6 +29,14 @@ the intent, then built as the research's part A, and nothing past it.
    the fork's id, but two files of one id at two places would let `--session` at the first
    place resume its stale copy (a local lookup wins), silently dropping the turns made
    elsewhere. The owner keeps the fork's new id, from its session event.
+   - **`--fork` of an id pi cannot find** (review of `344f53095`; pi 1.6.0's
+     `dist/main.js`, `createSessionManager`, read at
+     `unpkg.com/@earendil-works/pi-coding-agent@1.6.0` on 2026-12-09). The id is resolved
+     locally, then across every project (`resolveSessionPath`); none found, pi prints
+     `No session found matching '<id>'` and calls `process.exit(1)` before any model call. So
+     a moved pi run at a device, which holds no session of another place's until C, fails
+     loudly, as `--session` did: never a fresh session with its context lost (Fact 8). B's
+     route probe proves it live at the pinned version (owed below).
 4. **Gemini's `resume_paths` is the whole chats tree** (research §2.3, §3.4): every Gemini
    resume copies every agent's chats, and a device cannot name a run's own session. Its exact
    set is `session-*-{sid:8}.jsonl` and `{sid}/` under the project's `chats/`, which needs one
@@ -77,19 +85,38 @@ the intent, then built as the research's part A, and nothing past it.
   absent read as false (an owner from before it). No `LINK_VERSION` change: an older device
   ignores the field, and no device fetches a session in before C. No `handed.json` change.
 - **A device's `sync_unnamed` is its own** (research §3.5).
-  - Its subject is the device's notice subject, `<name> (<six>):`, never `Your sandbox:`, and
-    its words name its TinyAssets folder. A count of none lets it go, and the run's events say
-    none in the app's words for it (`sync-unnamed-clear.md`).
+  - Its words name it `Your computer <six> (<name>):`, never `Your sandbox:`, and its
+    TinyAssets folder. A count of none lets it go, and the run's events say none in the app's
+    words for it (`sync-unnamed-clear.md`).
+  - **Each place's notices have a key no name can reach** (review of `344f53095`).
+    `Notices.state` keys a state by its detail's start, and a device's name is free text, so
+    `<name> (<six>)` let a computer named `Your sandbox:` take the sandbox's notice, and one
+    named `Desk (<six>)` lose its own at another's revoke. A device's key is now
+    `Your computer <six>` (`noticeKey`), fixed in form and length, its name after it; a
+    sandbox's is `Your sandbox:` or `<client>'s sandbox:`, the client a 64-character id. No
+    key is a prefix of another place's, whatever the names, and no name is refused. A
+    device's `device_not_protected` notice is keyed and worded the same way.
   - Its out-of-order mark is a new unexported table, `device_syncs (key_id, unnamed_at)`, the
     analogue of `sandbox_leases.unnamed_at`: a device's runs post from outboxes of their own,
     and an away run's batches land after a reattach. Not a column on `devices` (a logged
     table, so every mark would write a change-log line), nor the attach's socket state (a
-    reattach resets it exactly when the delayed batches flush). `SYNC_AHEAD_MS` holds a
-    device's start as a sandbox's.
+    reattach resets it exactly when the delayed batches flush).
+  - **A start on the object's clock** (review of `344f53095`). A device's `synced_at` is the
+    owner's computer's clock, which may be minutes off, so a computer 2 minutes fast had every
+    report dropped by the `SYNC_AHEAD_MS` clamp, and its notice never told. Every post of a
+    run's events, a sandbox's and a device's alike, now carries its sender's clock as it is
+    sent (`runEvents`' `sent_at`, the core's `Poster`), and the owner shifts the report's start
+    by the object's now minus it before the clamp and the mark (`syncStart`). The clamp stays,
+    a sanity bound on the shifted start. A post without `sent_at`, from a runner or a desktop
+    from before it, is judged on its sender's clock, unshifted, as before. The owner takes the
+    field before any sender sends it: it deploys before the Workers that bind it, so a runner
+    posts it only to an owner that reads it (`deploy/handed.ts`).
   - One `syncReported(place, lease, at)` marks the place's own row, the lease's or the
     device's; there is no second method.
   - A revoke, or a helper's claim that replaces the device, lets the notice go and deletes the
-    mark.
+    mark. Its notices are let go by its key id alone, so a device a restore's fence revoked
+    (`Devices.fenced`, its row kept) is let go at the owner's revoke too, and its
+    `device_not_protected` notice with it, which leaked before (review of `344f53095`).
 
 ## How it was proved
 
@@ -99,9 +126,17 @@ the intent, then built as the research's part A, and nothing past it.
   id kept there makes the device's next run not moved; back at the sandbox it moved. The
   device's start is read from its launch frame.
 - `owner/test/device-run.test.ts`, "a device's sync report": some tells
-  `Desk (<six>): files or folders in its TinyAssets folder …`; an earlier-started none landing
-  later changes nothing; a later-started none lets it go; some again tells it; a revoke lets
-  it go and deletes its mark; the sandbox's notice is untouched throughout.
+  `Your computer <six> (Desk): files or folders in its TinyAssets folder …`; an
+  earlier-started none landing later changes nothing; a later-started none lets it go; some
+  again tells it; a revoke lets it go and deletes its mark; the sandbox's notice is untouched
+  throughout.
+- `owner/test/device-run.test.ts`, "a device's notices": a computer whose clock is 2 minutes
+  ahead, and one 2 minutes behind, each told and let go; a computer named `Your sandbox:`
+  keeps its notice through the sandbox's none and some, and one named `Desk (<six>)` keeps its
+  own at the other's revoke; a device fenced as a restore fences it has both its notices let
+  go at its revoke.
+- `sandbox/runner/core/frames.test.ts`: each post carries its sender's clock as it is sent,
+  a post held and sent again its later one.
 - `owner/test/restore.test.ts`: an export and its import carry `session_place`.
 - `sandbox/runner/runner.test.ts`, "the invocation": pi moved runs `--fork <sid>`, never
   `--session`; pi not moved runs `--session <sid>`; Claude Code moved keeps `--resume`. And a
@@ -119,15 +154,18 @@ the intent, then built as the research's part A, and nothing past it.
 - Each of the research's mutations was run once against its test and failed it (the PR's
   body holds the table): `session_moved` from the last run's place; `session_place` never
   set; `invocation` ignoring moved; the device's subject `Your sandbox:`; no device mark; a
-  revoke keeping the notice.
+  revoke keeping the notice. And the review's: the shift dropped; a device's key its name
+  first; its notices let go by its row, which a fence revoked.
 
 ## Owed
 
 - [ ] The sandbox runner speaks protocol 9 (`runner-speaks.json`), passing the start's
   `session_moved` to the core, so it forks a moved pi session; `SandboxStart.session_moved`
-  required once no owner from before it is served; the template's route probe gains a third
-  turn per engine at another working folder, pi by `fork_argv`, so the deploy's `pair` job
-  proves each engine's cross-place resume at its pinned version (research §6 B):
+  required once no owner from before it is served, and `runEvents`' `sent_at` once no runner
+  or desktop from before it posts (its unshifted path gone); the template's route probe gains
+  a third turn per engine at another working folder, pi by `fork_argv`, so the deploy's `pair` job
+  proves each engine's cross-place resume at its pinned version (research §6 B), and that pi's
+  `--fork` of an id it cannot find exits 1, never a fresh session (finding 3):
   `untangle/device-sync-2`, once this PR's Worker serves the stage.
 - [ ] The device's half (research §6 C): staging by the run's session ids plus an owed set
   (`state/sessions-owed.json`); the fetch-in through `storeResume`, moved from the sandbox's
@@ -140,9 +178,9 @@ the intent, then built as the research's part A, and nothing past it.
 - The case and normalization fold (research §3.6) is owed already, by `stage-batch-3.md`'s
   `untangle/device-runner` line; `untangle/device-case` (research §6 D) builds it, beside
   this PR, in `core/sync.ts`, which this PR does not touch.
-- The live checks stay owed where they are: `device-shell.md`'s `untangle/device-sync` line
-  and `device-runner.md`'s cross-place `live:` line, at the founder's step 7b once A, B and C
-  are deployed.
+- The live checks stay owed where they are: `device-shell.md`'s §9.3 `live:` line and
+  `device-runner.md`'s cross-place `live:` line, at the founder's step 7b once A, B and C are
+  deployed.
 
 ## Rejected
 

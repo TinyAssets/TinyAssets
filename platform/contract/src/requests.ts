@@ -264,6 +264,7 @@ export interface DoorRequests {
   readonly runEvents: {
     readonly frames: readonly unknown[];
     readonly end?: Readonly<Record<string, unknown>>;
+    readonly sent_at?: number;
   };
   readonly runDecide: {
     readonly check?: boolean;

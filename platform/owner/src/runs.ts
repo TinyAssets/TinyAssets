@@ -317,10 +317,10 @@ export interface RunHost {
    */
   syncReported(place: string, lease: LiveLease, at: number): boolean;
   /**
-   * The subject of device `device`'s notices, its name and its key id's first six
-   * (`devices.ts` `noticeSubject`); null once it is gone.
+   * Device `device`'s notices' key, fixed in form whatever its name, and how they name it
+   * (`devices.ts` `noticeKey`, `noticeSubject`); null once it is gone.
    */
-  deviceSubject(device: string): string | null;
+  deviceSubject(device: string): { key: string; named: string } | null;
   /** In the unit: the owner's notice of an event that recurs (`Notices.once`). */
   noticeOnce(type: string, detail: string): void;
   /** Whether the owner's files hold a file at `path` (a skill's manifest a refusal names). */
@@ -957,6 +957,28 @@ function refusedOf(event: unknown, cli: CliSpec, agent: string,
 }
 
 /**
+ * How far ahead of the object's clock a sync's start may be, once it is on the object's clock
+ * (`syncStart`). A start past it is no clock's, so it changes nothing: one report could
+ * otherwise set its place's mark past every later one (`syncReported`). On the object's clock,
+ * a start is behind it by the sync's own time and its post's, so one lease's TTL, the time
+ * the platform already lets a sandbox go unheard (`LEASE_TTL_S`), is a sanity bound only.
+ */
+const SYNC_AHEAD_MS = LEASE_TTL_S * 1000;
+
+/**
+ * A sync's start (`at`, on its sender's clock) on the object's clock: shifted by how far the
+ * sender's clock at its post (`sent`, the post's `sent_at`) is from the object's (`now`, in
+ * seconds), so a place's clock, a sandbox's host's or the owner's own computer's, however far
+ * off, orders its reports on one clock. A post without its sender's clock (a runner or a
+ * device from before `sent_at`) is judged on its sender's clock, as it was. Null where the
+ * shifted start is no time at all (before the epoch), which changes nothing.
+ */
+function syncStart(at: number, sent: number | null, now: number): number | null {
+  const start = sent === null ? at : at + Math.round(now * 1000) - sent;
+  return start >= 0 ? start : null;
+}
+
+/**
  * A sync-out's report, a sandbox's or a device's, of its files or folders whose names are not
  * UTF-8, which never sync (`ta.sync_unnamed`, zero included): how many, and when the sync
  * started on its place's clock (null from a runner that does not say, which never reports
@@ -965,15 +987,6 @@ function refusedOf(event: unknown, cli: CliSpec, agent: string,
  * notice: the count and the paths are the VM's, and the run's events, which the app shows,
  * keep them.
  */
-/**
- * How far ahead of the object's clock a place may say its sync started. A start past it is no
- * clock's, so it changes nothing: one report could otherwise set its place's mark past every
- * later one (`syncReported`). A sandbox's clock is its host's, set at its start, so it differs
- * from the Worker's by little. One lease's TTL is the time the platform already lets a sandbox
- * go unheard (`LEASE_TTL_S`), and so the skew it already allows a sandbox; a device's run is
- * held to the same.
- */
-const SYNC_AHEAD_MS = LEASE_TTL_S * 1000;
 
 function unnamedReport(event: unknown): { count: number; at: number | null } | null {
   if (typeof event !== "object" || event === null) {
@@ -2390,7 +2403,7 @@ export class Runs {
   }
 
   events(runId: string, lease: LiveLease, frames: readonly PostedFrame[],
-         end: { readonly exit_code: number | null } | null, now: number):
+         end: { readonly exit_code: number | null } | null, sent: number | null, now: number):
       { conversation: string; frames: Frame[]; settled: RunState | null } {
     const row = this.liveUnder(runId, lease) ? this.#run(runId) : undefined;
     if (row === undefined) {
@@ -2409,23 +2422,27 @@ export class Runs {
     // included (`unnamedReport`): some tells it, none lets it go, each only when newer by its
     // sync's start than the last its place applied, as another run's sync there can land first,
     // an away run's batches after a reattach, and a refused batch is posted again
-    // (`syncReported`). A batch with no such report (a fenced or failed sync) leaves it as it
-    // is (Fact 8), as does an older runner's, which says no start: only some, which it tells;
-    // and one whose start is past the object's clock (`SYNC_AHEAD_MS`).
+    // (`syncReported`), its start on the object's clock (`syncStart`). A batch with no such
+    // report (a fenced or failed sync) leaves it as it is (Fact 8), as does an older runner's,
+    // which says no start: only some, which it tells; and one whose start is past the object's
+    // clock (`SYNC_AHEAD_MS`). Each place's notice has a key of its own, which no name makes a
+    // prefix of another's (`Notices.state`): a sandbox's its authority's, a device's its key
+    // id's (`noticeKey`), its name after it.
     const device = deviceOf(row.place);
-    const named = device === null ? null : this.#host.deviceSubject(device);
-    const at = row.place === "sandbox"
-      ? { subject: row.client === null ? "Your sandbox:" : `${row.client}'s sandbox:`,
-          folder: "in it" }
-      : named === null ? null : { subject: `${named}:`, folder: "in its TinyAssets folder" };
+    const shown = device === null ? null : this.#host.deviceSubject(device);
+    const sandbox = row.client === null ? "Your sandbox:" : `${row.client}'s sandbox:`;
+    const at = row.place === "sandbox" ? { key: sandbox, named: sandbox, folder: "in it" }
+      : shown === null ? null
+        : { key: shown.key, named: `${shown.named}:`, folder: "in its TinyAssets folder" };
     const report = at === null ? undefined : frames
       .filter((frame) => frame.seq > row.last_seq).map((frame) => unnamedReport(frame.event))
       .filter((each) => each !== null).at(-1);
+    const start = report?.at == null ? null : syncStart(report.at, sent, now);
     if (at !== null && report !== undefined && (report.at === null ? report.count > 0
-      : report.at <= now * 1000 + SYNC_AHEAD_MS
-        && this.#host.syncReported(row.place!, lease, report.at))) {
-      this.#host.noticeState(SYNC_UNNAMED, at.subject, report.count === 0 ? null
-        : unnamedNotice(at.subject, at.folder));
+      : start !== null && start <= now * 1000 + SYNC_AHEAD_MS
+        && this.#host.syncReported(row.place!, lease, start))) {
+      this.#host.noticeState(SYNC_UNNAMED, at.key, report.count === 0 ? null
+        : unnamedNotice(at.named, at.folder));
     }
     // A run tells the owner its first refusal, whatever its batches hold, keyed on its agent
     // and the code alone: at most four notices an agent while they are kept, however many
@@ -3176,10 +3193,14 @@ export interface MoveRequest {
 export type RunView = RunReceipt;
 /** What a run door the owner's app moves runs from answers: the run and the owner's choices. */
 export type RunChosen = RunReceipt & Choices;
-/** The runner's report (`runEvents`): its new frames, and its end once the CLI exited. */
+/**
+ * The runner's report (`runEvents`): its new frames, its end once the CLI exited, and its
+ * clock when it posted them (`syncStart`).
+ */
 export interface EventsRequest {
   readonly frames: PostedFrame[];
   readonly end?: { readonly exit_code: number | null };
+  readonly sent_at?: number;
 }
 export interface RunListRequest {
   readonly before?: number;
@@ -3450,7 +3471,7 @@ export const runsDoors = Object.freeze({
           throw new Refusal("events_raced", EVENTS_RACED);
         }
         return { run: call.binding.run, ...o.launcher.withReply(placed, () =>
-          o.runs.events(call.binding.run, lease, r.frames, r.end, clock())) };
+          o.runs.events(call.binding.run, lease, r.frames, r.end, r.sent, clock())) };
       });
       o.relay.relay(done.conversation, done.frames);
       if (done.settled !== null) {

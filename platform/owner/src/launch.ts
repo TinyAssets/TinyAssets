@@ -65,7 +65,7 @@ import { clock, inTime } from "./clock";
 import { agentServers, connectorsOf, networkDocument, throughConnectors } from "./network";
 import { type Notices, SAID_BESIDE, WAITING_ON_HOME } from "./notices";
 import type { Relay } from "./relay";
-import { type DeviceLink, type Devices, noticeSubject } from "./devices";
+import { type DeviceLink, type Devices, noticeKey, noticeSubject } from "./devices";
 import { canOf, kindFor } from "../../contract/src/wake-records";
 import { LINK_VERSION } from "../../contract/src/device";
 import {
@@ -357,8 +357,9 @@ export class Launcher implements RunHost {
       : this.#o.devices.syncReported(device, at);
   }
 
-  deviceSubject(device: string): string | null {
-    return noticeSubject(this.#o.devices, device);
+  deviceSubject(device: string): { key: string; named: string } | null {
+    const named = noticeSubject(this.#o.devices, device);
+    return named === null ? null : { key: noticeKey(device), named };
   }
 
   noticeOnce(type: string, detail: string): void {

@@ -255,8 +255,11 @@ describe.each(Object.keys(SHAPES))("a run of %s", (engine) => {
     const { start, end } = await run(engine);
     expect(end).toEqual({ exit_code: 0 });
     const posts = doors.events();
-    // The first post is the empty heartbeat, before the sign-ins and the sync.
-    expect(posts[0]!.body).toEqual({ frames: [] });
+    // The first post is the empty heartbeat, before the sign-ins and the sync, with the
+    // runner's clock as it sent it.
+    const { sent_at: sentAt, ...heartbeat } = posts[0]!.body;
+    expect(heartbeat).toEqual({ frames: [] });
+    expect(Number.isSafeInteger(sentAt)).toBe(true);
     expect(doors.posts.indexOf(posts[0]!)).toBe(0);
     expect(posts.every((post) => post.headers["x-ta-runner"] === "r".repeat(64))).toBe(true);
     const frames = posts.flatMap((post) => post.body["frames"] as

@@ -643,25 +643,29 @@ function helperOf(devices: Pick<Devices, "named">, os: string, key: unknown,
 }
 
 /**
- * The subject of device `device`'s notices: its name and its key id's first six, so two
- * computers of one name keep their own; null once it is gone.
+ * The key of device `device`'s notices (`Notices.state` keys a state by its detail's start):
+ * `Your computer` and its key id's first six, so two computers of one name keep their own.
+ * Fixed in form and length, its name after it, so no name, a device's or a sandbox's, makes
+ * one place's key a prefix of another's; and its key id's alone, so it is let go whatever its
+ * row says (a restore's fence revokes every device, `Devices.fenced`).
  */
+export function noticeKey(device: string): string {
+  return `Your computer ${device.slice(0, 6)}`;
+}
+
+/** How device `device`'s notices name it: their key, then its name; null once it is gone. */
 export function noticeSubject(devices: Pick<Devices, "named">, device: string): string | null {
   const name = devices.named(device);
-  return name === null ? null : `${name} (${device.slice(0, 6)})`;
+  return name === null ? null : `${noticeKey(device)} (${name})`;
 }
 
 /**
  * In a unit: device `device`'s states let go, as it goes: that no helper holds it, and that its
  * files have names that do not sync (`runs.ts` `unnamedNotice`).
  */
-function letGo(o: Pick<DevicesDoorNeeds, "devices" | "notices">, device: string, now: number):
-    void {
-  const subject = noticeSubject(o.devices, device);
-  if (subject !== null) {
-    o.notices.state(NOT_PROTECTED, subject, null, now);
-    o.notices.state(SYNC_UNNAMED, subject, null, now);
-  }
+function letGo(o: Pick<DevicesDoorNeeds, "notices">, device: string, now: number): void {
+  o.notices.state(NOT_PROTECTED, noticeKey(device), null, now);
+  o.notices.state(SYNC_UNNAMED, noticeKey(device), null, now);
 }
 
 /** Whether `signed` is the helper key `key`'s over device `device`'s report of `epoch`. */
@@ -788,8 +792,9 @@ export const devicesDoors = Object.freeze({
       // A device no helper holds is told the owner while it reports, and let go once one does.
       const subject = noticeSubject(o.devices, device);
       if (subject !== null) {
-        o.notices.state(NOT_PROTECTED, subject, helperHeld ? null : `${subject} holds none of ` +
-          "your rules there: install its protected copy, or approve the pairing it asks for", now);
+        o.notices.state(NOT_PROTECTED, noticeKey(device), helperHeld ? null : `${subject} ` +
+          "holds none of your rules there: install its protected copy, or approve the pairing " +
+          "it asks for", now);
       }
       o.runs.reportDeviceSignins(device, report.signins, now);
       const cancel = o.runs.deviceReported(device, report.epoch, report.runs, now);
