@@ -9,11 +9,6 @@ import type { Owed } from "../kit/owed";
 const cutover = (what: string): Owed => Object.freeze({ guard: "cutover", what, fix: "B24" });
 
 export const OWED: readonly Owed[] = Object.freeze([
-  // Queue-attempts' test's old-suite fixtures, left after #5722 moved the tests beside their
-  // code (untangle/p6-queue-helpers).
-  cutover("scripts/tests/test_queue_attempts.py"),
-  // Main-red's reading of the old suite's junit and quarantine (untangle/p6-queue-helpers).
-  cutover("scripts/main_red.py"),
   // The site's links to the old specs, at the site's cutover PR (tasks.md §10 step 5).
   cutover("WebSite/site-react/app/developers/page.tsx"),
   cutover("WebSite/site-react/lib/site.ts"),

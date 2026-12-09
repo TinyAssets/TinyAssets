@@ -191,7 +191,7 @@ The site's links to the deleted `openspec/specs` (the developers page, `lib/site
   - The hygiene gate's ledger rules are one function, `_ledger_delta`, which the edit names
     whole with `LEDGER` and its call; the two tests name nothing that goes. Three rows dropped
     (untangle/p6-tests-beside).
-  - `test_queue_attempts.py`'s part is untangle/p6-queue-helpers' (#5979), which drops its
+  - `test_queue_attempts.py`'s part was untangle/p6-queue-helpers' (#5979), which dropped its
     row: both its problems test `queue_attempts.py`'s old half (the old-suite split's
     research, section 4).
 - [ ] `secrets-expiry-check.yml`'s Cloudflare and Pushover rows, and its issue body, name
@@ -200,7 +200,7 @@ The site's links to the deleted `openspec/specs` (the developers page, `lib/site
   `CLOUDFLARE_ZONE_ID`, so this item adds the zone id there or takes that row. Until it lands,
   the cutover's expiry issues name no runbook: the edit cuts each kept row's `runbook` line and
   the body's `Rotation runbook:` line (untangle/expiry-runbook-checklist).
-- [ ] `scripts/main_red.py`'s junit and quarantine reading (untangle/p6-queue-helpers).
+- [x] `scripts/main_red.py`'s junit and quarantine reading (untangle/p6-queue-helpers).
 - [ ] The dry run applies every edit (`edited`) and runs the edited tests instead of setting
   them aside. That needs the TS, JSON and Markdown names made exact too
   (untangle/manifest-apply).
