@@ -3,7 +3,7 @@
  * over from a holder that is gone (dead, or of another or an unnamed boot), by one taker
  * alone however many race for it; waited for, sleeping, and refused loudly past the wait's bound.
  * Every case here runs on each system the runner runs on (Linux in the root suite, macOS in
- * `platform-desktop-macos.yml` `process-lock`); what only Linux can show is in
+ * `platform-lock-macos.yml` `process-lock`); what only Linux can show is in
  * `pid-lock-boot.test.ts`.
  */
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
@@ -92,11 +92,16 @@ describe("each system's way of naming a process", () => {
     const darwin = systemOf("darwin");
     expect(darwin.began("Wed Dec  9 10:11:12 2026    \n"))
       .toBe(String(Date.UTC(2026, 11, 9, 10, 11, 12) / 1000));
-    expect(darwin.began("Sat Feb 29 23:59:59 2028\n"))
+    expect(darwin.began("Tue Feb 29 23:59:59 2028\n"))
       .toBe(String(Date.UTC(2028, 1, 29, 23, 59, 59) / 1000));
     // Another locale's or zone's form is refused loudly, never read as no start.
     expect(() => darwin.began("Mi  9 Dez 10:11:12 2026\n")).toThrow(/not in C's form/);
     expect(() => darwin.began("Wed Dec  9 10:11:12 CET 2026\n")).toThrow(/not in C's form/);
+    // So is a date no calendar has, or a weekday not its date's, never rolled over.
+    for (const text of ["Wed Dec 32 10:11:12 2026", "Fri Feb 30 10:11:12 2026",
+                        "Wed Dec  9 24:11:12 2026", "Thu Dec  9 10:11:12 2026"]) {
+      expect(() => darwin.began(`${text}\n`), text).toThrow(/not a date in C's form/);
+    }
   });
 
   it("refuses loudly on a system it cannot read, so no lock there fails to lock", () => {

@@ -46,7 +46,10 @@ do not do.
 `kill(pid, 0)` fails with `EPERM` for a live process of another user (macOS's pid 1, run as
 root, from the runner's user): the old `alive` read that as dead, so a lock held by another
 user's live process would be taken over. It now reads `EPERM` as alive, on Linux too, where
-the root runner never met it.
+the root runner never met it. The one residual: a lock in an earlier runner's form, naming no
+start (`<pid> <boot>`), whose pid another user's process has taken since, is held until that
+process exits, where before it was taken over at once. No taker meets it today: the in-VM
+runner is root, and macOS never wrote that form (its lock threw); a non-root Linux taker would.
 
 **How often the lock is read.** `withStore` (each home made and kept, each sign-in and
 sign-out), a pool user's take (`users.ts`), the carry-out and forwarder records
@@ -63,14 +66,17 @@ is read once per process and kept, as it cannot change while the process lives.
   every take read through it alone (`read`, `systemOf`). Linux's entry reads exactly what the
   lock read before, so a Linux lock file is byte for byte the same.
 - **Loud:** a system with no entry (Windows) refuses every lock, naming
-  `untangle/device-windows`. A command that fails, or a `ps` start in any form but C's, throws;
+  `untangle/device-windows`. A command that fails, or a `ps` start in any form but C's (a
+  date no calendar has, or a weekday not its date's, included), throws;
   only "no such file" or "no such process" (`ps` exit 1, printing nothing) reads as gone.
 - `startOf` is exported: #5992's `processLine` and the tests read a process as the lock does.
 
 ## Proof
 
 - `pid-lock.test.ts` runs every case on both systems: Linux in the root suite, macOS in
-  `platform-desktop-macos.yml` `process-lock`, which a change to the lock or its test runs.
+  `platform-lock-macos.yml` `process-lock`, a workflow of its own so a lock change runs no
+  other macOS job; a change to the lock, its test, the runner project's file picking
+  (`sandbox/vitest.config.ts`, `ci/project.ts`, `ci/classes.ts`) or the lockfile runs it.
   Its pid-1 start case is now a live child holder, so it reads no `/proc` itself; the
   boot-id-hidden case, which needs a Linux mount namespace, is `pid-lock-boot.test.ts`.
 - Each system's parsing is unit-tested on text in its documented form; the macOS job reads

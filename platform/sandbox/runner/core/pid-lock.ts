@@ -50,11 +50,20 @@ export interface ProcessSystem {
  */
 const COMMAND_ENV = Object.freeze({ LC_ALL: "C", TZ: "UTC0" });
 
+const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov",
                 "Dec"];
 /** C's `%c`, as `ps -o lstart` prints a start: `Wed Dec  9 10:11:12 2026`. */
-const LSTART = new RegExp(`^(?:Sun|Mon|Tue|Wed|Thu|Fri|Sat) (${MONTHS.join("|")}) +` +
+const LSTART = new RegExp(`^(?:${DAYS.join("|")}) (${MONTHS.join("|")}) +` +
                           "([0-9]{1,2}) ([0-9]{2}):([0-9]{2}):([0-9]{2}) ([0-9]{4})$");
+
+/** `date` in C's `%c`, but its day of the month unpadded, as `lstartBegan` compares it. */
+function cDate(date: Date): string {
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${DAYS[date.getUTCDay()]!} ${MONTHS[date.getUTCMonth()]!} ${date.getUTCDate()} ` +
+    `${two(date.getUTCHours())}:${two(date.getUTCMinutes())}:${two(date.getUTCSeconds())} ` +
+    `${date.getUTCFullYear()}`;
+}
 
 /** A process's start in its `/proc/<pid>/stat`: clock ticks since boot, its 22nd field. */
 function statBegan(stat: string): string | null {
@@ -72,8 +81,14 @@ function lstartBegan(text: string): string {
     throw new Error(`ps names a process's start ${JSON.stringify(text)}, not in C's form`);
   }
   const [, month, day, hour, minute, second, year] = found;
-  return String(Date.UTC(Number(year), MONTHS.indexOf(month!), Number(day), Number(hour),
-                         Number(minute), Number(second)) / 1000);
+  const at = Date.UTC(Number(year), MONTHS.indexOf(month!), Number(day), Number(hour),
+                      Number(minute), Number(second));
+  // Date.UTC rolls a day, hour or minute past its end over in silence (`Feb 30` is `Mar 2`),
+  // and the weekday is not its input: the date written back must be the text read.
+  if (cDate(new Date(at)) !== text.trim().replace(/ +/g, " ")) {
+    throw new Error(`ps names a process's start ${JSON.stringify(text)}, not a date in C's form`);
+  }
+  return String(at / 1000);
 }
 
 /**
