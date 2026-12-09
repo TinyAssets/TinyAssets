@@ -140,13 +140,17 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     // device's runner holds under the helper too (on Chromium's network here), and the helper
     // only at its socket. Of the install, only the release page it opens (`device-root-install.md`
     // §13), and which system's install this is (where its helper's socket and key's file are):
-    // it never installs from its own files.
+    // it never installs from its own files. Of the runner's layout, only its data folder, which
+    // holds the app's own data too (`userData`), so one name decides both
+    // (`desktop-release.md`).
     name: "the desktop app",
     files: ["platform/desktop/app/**", ...NOT_TESTS],
     may: ["platform/desktop/app/**", "platform/desktop/runner/link.ts",
-          "platform/desktop/helper/paths.ts", "platform/desktop/install/release.ts",
-          "platform/desktop/install/system.ts", ...CONTRACT, ...NOT_TESTS],
-    names: { "platform/desktop/install/release.ts": ["RELEASES_PAGE"],
+          "platform/desktop/runner/layout.ts", "platform/desktop/helper/paths.ts",
+          "platform/desktop/install/release.ts", "platform/desktop/install/system.ts",
+          ...CONTRACT, ...NOT_TESTS],
+    names: { "platform/desktop/runner/layout.ts": ["dataFolder", "deviceSystem"],
+             "platform/desktop/install/release.ts": ["RELEASES_PAGE"],
              "platform/desktop/install/system.ts": ["DEVICE_OS", "InstallSystem", "systemOf"] },
   },
   {
@@ -179,11 +183,20 @@ export const LAYERS: readonly Layer[] = Object.freeze([
                                                      "HookCommand", "StartDoc"] },
   },
   {
-    // The device runner's bundle, by the workspace's esbuild, from its entry named by path.
+    // The device runner's bundle, by the workspace's esbuild, from its entry named by path;
+    // and the Mac app, staged, packaged and its fuses set by the pinned packager, then signed
+    // by `codesign` and zipped by `ditto` (`desktop-release.md`). Of the app, only where its
+    // runner's bundle sits; of the release, only the systems the app is built for and their
+    // zips' names.
     name: "the desktop's build",
     files: ["platform/desktop/build/**", ...NOT_TESTS],
-    may: ["platform/desktop/build/**", ...NOT_TESTS],
-    packages: ["esbuild", "node:crypto", "node:fs", "node:module", "node:path", "node:url"],
+    may: ["platform/desktop/build/**", "platform/desktop/app/runner-bundle.ts",
+          "platform/desktop/install/release.ts", ...NOT_TESTS],
+    names: { "platform/desktop/app/runner-bundle.ts": ["RUNNER_BUNDLE"],
+             "platform/desktop/install/release.ts": ["APP_SYSTEMS", "appFile"] },
+    packages: ["@electron/fuses", "@electron/packager", "electron", "esbuild",
+               "node:child_process", "node:crypto", "node:fs", "node:module", "node:os",
+               "node:path", "node:url"],
   },
   {
     // What every place a run runs on runs (`core/layout.ts`), as whatever user it gives: never

@@ -1,11 +1,11 @@
 /**
- * The desktop's attested release (`docs/decisions/untangle-2026-11/device-root-install.md` §13)
- * is attested and published by one workflow alone, by the founder's hand, with no key anybody
- * holds, and its attestation can't be skipped:
+ * The desktop's attested release (`docs/decisions/untangle-2026-11/device-root-install.md` §13,
+ * `desktop-release.md`) is attested and published by one workflow alone, dispatched on the
+ * founder's go, with no key anybody holds, and its attestation can't be skipped:
  * - `platform-desktop-release.yml` runs only by `workflow_dispatch` (publishing is outward: the
  *   files are public), with no input: its version is one above the last `desktop-v` release,
- *   found before the build and held again before publishing, so no dispatch can set it, nor
- *   freeze every later release by setting it high;
+ *   found once before the build and held again before publishing, so no dispatch can set it,
+ *   nor freeze every later release by setting it high;
  * - one job attests, by `actions/attest`, with no `if:` and no `continue-on-error`, in the
  *   main-only `production` environment, and it alone may mint the workflow's identity token
  *   (`id-token: write`) or write attestations: the certificate names the workflow, not the job,
@@ -15,13 +15,20 @@
  *   build; the release's files are built in a job of its own before it, and verified, as a
  *   device verifies them, in a job of its own after it (`verify-release.mjs`), which the
  *   publishing job needs; the builder and the verifier name none of the trials' overrides;
+ * - the app is packaged and signed on a Mac of each system it is built for (`release.ts`
+ *   `APP_SYSTEMS`), by jobs that may only read, in no environment while it is signed ad hoc;
+ *   the signing job installs nothing, and its signer loads only `node:` modules, so no
+ *   dependency runs beside a certificate once it holds one; the notes fetch each system's zip
+ *   by the name `appFile` gives it;
  * - no job runs code a dependency ships where a token could be taken, as
  *   `desktop-chat-release.yml` holds its own: every action pinned by its commit's SHA, every
  *   checkout keeping no token (`persist-credentials: false`), every `npm ci` with
  *   `--ignore-scripts`, and every artifact kept in the runner's own temporary folder;
  * - no workflow names the release-signing key the keyed design had, and no other workflow
  *   attests a release or publishes a `desktop-v` one. The root trials attest with a stand-in
- *   Sigstore on every pull request, and publish nothing.
+ *   Sigstore on every pull request, and publish nothing; the app's package check
+ *   (`platform-desktop-package.yml`) packages, signs and launches the app on every pull request
+ *   that touches it, may only read, and uploads and publishes nothing.
  */
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -31,7 +38,14 @@ import { describe, expect, it } from "vitest";
 import { PLATFORM } from "../paths";
 import { type Data, workflow, workflowNames, WORKFLOWS } from "../workflows";
 
+/** The systems the app is built for, and each one's zip, as the release names them. */
+const { APP_SYSTEMS, appFile } = await import(join(PLATFORM, "desktop/install/release.ts")) as
+  { APP_SYSTEMS: readonly string[]; appFile: (system: string) => string };
+
 const RELEASE = "platform-desktop-release.yml";
+const PACKAGE_CHECK = "platform-desktop-package.yml";
+const PACKAGER = "desktop/build/package.mjs";
+const SIGNER = "desktop/build/sign-app.mjs";
 const CHECKER = "desktop/install/check-release.mjs";
 const BUILDER = "desktop/install/build-release.mjs";
 const VERIFIER = "desktop/install/verify-release.mjs";
@@ -90,6 +104,11 @@ function oneStep(data: Data, text: string): { id: string; job: Data; step: Data 
   return found[0]!;
 }
 
+/** The jobs `job` needs, by their ids. */
+function needs(job: Data): string[] {
+  return [job.needs ?? []].flat() as string[];
+}
+
 /** The steps of `job` whose `run` matches `pattern`. */
 function running(job: Data, pattern: RegExp): Data[] {
   return (job.steps as Data[]).filter((step) => pattern.test(String(step.run ?? "")));
@@ -129,7 +148,6 @@ describe("the desktop's attested release", () => {
     expect(checking.id).toBe(attesting.id);
     const steps = attesting.job.steps as Data[];
     expect(steps.indexOf(checking.step)).toBeLessThan(steps.indexOf(attesting.step));
-    const needs = (job: Data) => [job.needs ?? []].flat() as string[];
     expect(needs(attesting.job)).toContain(building.id);
     expect(needs(verifying.job)).toContain(attesting.id);
     expect(needs(publishing.job)).toContain(verifying.id);
@@ -162,16 +180,13 @@ describe("the desktop's attested release", () => {
      "held again before it is published", () => {
     const data = workflow(RELEASE);
     expect(data.on.workflow_dispatch ?? null).toBeNull();
-    const building = oneStep(data, BUILDER);
-    const steps = building.job.steps as Data[];
-    const found = steps.findIndex((step) => step.id === "version");
-    expect(String(steps[found]?.run)).toContain(`echo "version=${NEXT}" >> "$GITHUB_OUTPUT"`);
-    expect(found).toBeLessThan(steps.indexOf(building.step));
-    expect(building.step.env?.VERSION).toBe("${{ steps.version.outputs.version }}");
-    expect(building.job.outputs?.version).toBe("${{ steps.version.outputs.version }}");
-    for (const script of [CHECKER, VERIFIER, PUBLISHER]) {
-      expect(oneStep(data, script).step.env?.VERSION, script)
-        .toBe("${{ needs.build.outputs.version }}");
+    const finding = oneStep(data, `echo "version=${NEXT}" >> "$GITHUB_OUTPUT"`);
+    expect(finding.step.id).toBe("version");
+    expect(finding.job.outputs?.version).toBe("${{ steps.version.outputs.version }}");
+    for (const script of [PACKAGER, BUILDER, CHECKER, VERIFIER, PUBLISHER]) {
+      const { job, step } = oneStep(data, script);
+      expect(step.env?.VERSION, script).toBe(`\${{ needs.${finding.id}.outputs.version }}`);
+      expect(needs(job), script).toContain(finding.id);
     }
     const publishing = oneStep(data, PUBLISHER).job.steps as Data[];
     const held = publishing.findIndex((step) =>
@@ -191,7 +206,7 @@ describe("the desktop's attested release", () => {
         .toMatch(/^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/);
     }
     const checkouts = actions.filter((step) => String(step.uses).startsWith("actions/checkout@"));
-    expect(checkouts).toHaveLength(3);
+    expect(checkouts).toHaveLength(5);
     for (const checkout of checkouts) {
       expect(checkout.with?.["persist-credentials"]).toBe(false);
     }
@@ -206,6 +221,58 @@ describe("the desktop's attested release", () => {
     for (const step of artifacts) {
       expect(String(step.with?.path)).toMatch(/^\$\{\{ runner\.temp \}\}\//);
     }
+  });
+
+  it("packages and signs the app on a Mac of each system it is built for, by jobs that may " +
+     "only read, the signing job installing nothing and loading no dependency", () => {
+    const data = workflow(RELEASE);
+    const packaging = oneStep(data, PACKAGER);
+    const signing = oneStep(data, SIGNER);
+    expect(data.env?.SIGNATURE).toBe("ad-hoc");
+    for (const { id, job } of [packaging, signing]) {
+      expect(job.permissions, id).toEqual({ contents: "read" });
+      expect(job.environment, id).toBeUndefined();
+      expect(((job.strategy?.matrix?.include ?? []) as Data[]).map((row) => row.system), id)
+        .toEqual([...APP_SYSTEMS]);
+    }
+    expect(needs(signing.job)).toContain(packaging.id);
+    expect(needs(oneStep(data, BUILDER).job)).toContain(signing.id);
+    expect(running(signing.job, /\b(?:npm|npx|yarn|pnpm)\b/)).toEqual([]);
+    expect(String(signing.step.run)).toContain('--kind "$SIGNATURE"');
+    const { files, packages } = loaded(SIGNER);
+    expect(files).toContain("desktop/install/release.ts");
+    expect(packages.filter((name) => !name.startsWith("node:"))).toEqual([]);
+    // The notes fetch each system's zip by `uname -m`, `x86_64` read as `x64`.
+    const notes = String(oneStep(data, PUBLISHER).step.run);
+    expect(notes).toContain(`a=$(uname -m); [ "$a" = x86_64 ] && a=x64`);
+    const fetched = /curl -fLO "%s\/([^"]+)"/.exec(notes)?.[1] ?? "";
+    expect(APP_SYSTEMS.map((system) => fetched.replace("$a", system.split("-")[1]!)))
+      .toEqual(APP_SYSTEMS.map(appFile));
+  });
+
+  it("checks the app on pull requests by a workflow that may only read, and uploads and " +
+     "publishes nothing", () => {
+    const data = workflow(PACKAGE_CHECK);
+    expect(Object.keys(data.on)).toEqual(["pull_request"]);
+    expect(data.permissions).toEqual({ contents: "read" });
+    for (const [id, job] of jobs(data)) {
+      expect(job.permissions ?? { contents: "read" }, id).toEqual({ contents: "read" });
+      expect(job.environment, id).toBeUndefined();
+      for (const step of job.steps as Data[]) {
+        if (step.uses !== undefined) {
+          expect(String(step.uses), "an action pinned by its commit's SHA")
+            .toMatch(/^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/);
+        }
+        if (String(step.uses).startsWith("actions/checkout@")) {
+          expect(step.with?.["persist-credentials"], id).toBe(false);
+        }
+        if (/\bnpm (ci|install|i)\b/.test(String(step.run ?? ""))) {
+          expect(String(step.run), "an install with no scripts").toMatch(/--ignore-scripts\b/);
+        }
+      }
+    }
+    const text = readFileSync(join(WORKFLOWS, PACKAGE_CHECK), "utf8");
+    expect(text).not.toMatch(/contents:\s*write|gh release|upload-artifact|secrets\./);
   });
 
   it("is attested and published by no other workflow, and no workflow names a release key",

@@ -15,7 +15,11 @@
  *   files by name alone, no folders);
  * - `tinyassets-install`, the fresh-download installer, which carries the digests of the Node
  *   tarballs and of `installer.mjs`; `installer.mjs` carries the Sigstore trusted root and the
- *   release workflow's identity it verifies by (`verify.ts`).
+ *   release workflow's identity it verifies by (`verify.ts`);
+ * - the desktop app itself, one zip of it for each system it is built for (`appFile`): attested
+ *   with the rest and listed in `SHA256SUMS`, but not in `release.json`, so the protected
+ *   install, which fetches every file the manifest names, never downloads it
+ *   (`docs/decisions/untangle-2026-11/desktop-release.md`).
  */
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -30,6 +34,17 @@ export const INSTALLER_SCRIPT = "tinyassets-install";
 /** An engine's lock files, by its id, as a release names them. */
 export function lockFiles(id: string): { readonly manifest: string; readonly lock: string } {
   return { manifest: `lock-${id}.package.json`, lock: `lock-${id}.package-lock.json` };
+}
+
+/**
+ * The systems the desktop app is built for, by Node's name for each (`runtime.ts` `nodeSystem`),
+ * as the installer and the app's install line pick one by `uname -m`.
+ */
+export const APP_SYSTEMS = Object.freeze(["darwin-arm64", "darwin-x64"] as const);
+
+/** The desktop app's zip for `system`, as a release names it. */
+export function appFile(system: (typeof APP_SYSTEMS)[number]): string {
+  return `TinyAssets-${system}.zip`;
 }
 
 /** The repository that builds and attests every release. */

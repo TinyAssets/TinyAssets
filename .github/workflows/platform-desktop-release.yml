@@ -1,9 +1,10 @@
 name: Platform desktop release (manual, founder-approved)
 
-# An attested release of the protected install (docs/decisions/untangle-2026-11/
-# device-root-install.md §13), run by hand from `main` only. Publishing is outward-facing (the
-# release's files are public), so only the founder's dispatch publishes one, and nothing else
-# runs this file: no push, pull request or schedule.
+# An attested release of the desktop app and its protected install (docs/decisions/
+# untangle-2026-11/device-root-install.md §13, desktop-release.md), run by hand from `main`
+# only. Publishing is outward-facing (the release's files are public), so a release is
+# published only by a dispatch made on the founder's go, and nothing else runs this file: no
+# push, pull request or schedule.
 #
 # Nobody holds a signing key. The release is vouched for by a GitHub artifact attestation:
 # Sigstore keyless, from Sigstore's public-good instance, its certificate issued to this
@@ -13,35 +14,53 @@ name: Platform desktop release (manual, founder-approved)
 # (platform/desktop/install/verify.ts `RELEASE_SIGNER`).
 #
 # The version is not an input: it is one above the last `desktop-v` release, so no dispatch can
-# set it high and freeze every later release. Four jobs, each on its own runner, so nothing the
-# build or a dependency runs is near the job that can mint this workflow's identity token:
+# set it high and freeze every later release. Each job on its own runner, so nothing the build
+# or a dependency runs is near the job that can mint this workflow's identity token:
 #
-#   build   - no token beyond reading, no environment: the version found, then the platform's
-#             pinned tools installed with no install scripts (`--ignore-scripts`), from
-#             SHA-pinned actions, the checkout keeping no token (`persist-credentials: false`),
-#             as desktop-chat-release.yml; then the release's files (bundles by esbuild, locks,
-#             manifest, installer, `build-release.mjs`), uploaded as this run's artifact. What
-#             it builds is what the release holds: the attestation covers the files this job
-#             built, so its output is trusted for that release's content.
-#   attest  - `needs: build`, in the main-only `production` environment (a second refusal of
-#             any ref but `main`), the only job with `id-token: write` and
-#             `attestations: write`. It checks out keeping no token and installs nothing: the
-#             checker (`check-release.mjs`) loads only `node:` modules and the repository's own
-#             `release.ts`, TypeScript Node 22 runs as it is. It checks each built file against
-#             release.json's size and SHA-256 and the manifest's version, writes SHA256SUMS, and
-#             attests every file (`actions/attest`, SHA-pinned, GitHub's own), the attestation
-#             saved beside them as `release.json.sigstore.json`.
-#   verify  - `needs: attest`, no token beyond reading: the pinned tools installed with no
-#             scripts, then `verify-release.mjs` verifies the attestation against the committed
-#             Sigstore trusted root by the policy a device verifies by. One a device would
-#             refuse fails here, and nothing is published.
-#   publish - `needs: verify`, the only job that may write a release: it installs and builds
-#             nothing, checks the version is still one above the last `desktop-v` release, and
-#             publishes the files as `desktop-v<version>`, the notes listing every file's
-#             SHA-256, the fresh-download installer's first.
+#   version     - no token beyond reading: the version found, once, for every job after it.
+#   package-app - for each system the app is built for (`release.ts` `APP_SYSTEMS`), on a Mac
+#                 of that system, no token beyond reading, no environment: the platform's
+#                 pinned tools installed with no install scripts (`--ignore-scripts`), from
+#                 SHA-pinned actions, the checkout keeping no token (`persist-credentials:
+#                 false`), as desktop-chat-release.yml; then the app staged, packaged and its
+#                 fuses set (`desktop/build/package.mjs`), unsigned, uploaded as this run's
+#                 artifact.
+#   sign-app    - for each system, on its Mac: it installs nothing, and its signer
+#                 (`desktop/build/sign-app.mjs`) loads only `node:` modules and the
+#                 repository's own code, so once a certificate is in its keychain no
+#                 dependency's code runs beside it. It signs the app as `SIGNATURE` says,
+#                 verifies it, and zips it under the name the release gives it. Ad hoc, it
+#                 holds nothing; Developer ID, it gains the `production` environment
+#                 (`untangle/desktop-release-signed`).
+#   build       - no token beyond reading, no environment: the pinned tools installed with no
+#                 scripts, then the release's files (bundles by esbuild, locks, manifest,
+#                 installer, `build-release.mjs`), the signed apps beside them, uploaded as this
+#                 run's artifact. What the jobs before attest build is what the release holds:
+#                 the attestation covers the files they built, so their output is trusted for
+#                 that release's content.
+#   attest      - `needs: build`, in the main-only `production` environment (a second refusal
+#                 of any ref but `main`), the only job with `id-token: write` and
+#                 `attestations: write`. It checks out keeping no token and installs nothing:
+#                 the checker (`check-release.mjs`) loads only `node:` modules and the
+#                 repository's own `release.ts`, TypeScript Node 22 runs as it is. It checks each
+#                 built file against release.json's size and SHA-256, the manifest's version and
+#                 each system's app, writes SHA256SUMS, and attests every file (`actions/attest`,
+#                 SHA-pinned, GitHub's own), the attestation saved beside them as
+#                 `release.json.sigstore.json`.
+#   verify      - `needs: attest`, no token beyond reading: the pinned tools installed with no
+#                 scripts, then `verify-release.mjs` verifies the attestation against the
+#                 committed Sigstore trusted root by the policy a device verifies by. One a
+#                 device would refuse fails here, and nothing is published.
+#   publish     - `needs: verify`, the only job that may write a release: it installs and builds
+#                 nothing, checks the version is still one above the last `desktop-v` release,
+#                 and publishes the files as `desktop-v<version>`, the notes giving the app's
+#                 install line and listing every file's SHA-256, the fresh-download installer's
+#                 first.
 #
 # The root trials run the same builder, checker and verifier on every pull request, attested by
-# a stand-in Sigstore, and upload nothing (platform/desktop/test/root-trials.ts).
+# a stand-in Sigstore, and upload nothing (platform/desktop/test/root-trials.ts); the package
+# check packages and signs the app as this file does, and launches it
+# (platform-desktop-package.yml).
 
 on:
   workflow_dispatch:
@@ -53,11 +72,16 @@ concurrency:
   group: platform-desktop-release
   cancel-in-progress: false
 
+env:
+  # The app's signature (`desktop/build/mac.mjs` `SIGNING`): ad hoc until the founder's
+  # Developer ID certificate, said in the release's notes.
+  SIGNATURE: ad-hoc
+
 jobs:
-  build:
+  version:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 5
     permissions:
       contents: read
     outputs:
@@ -74,6 +98,109 @@ jobs:
             --jq '.[].tag_name' | sed -n 's/^desktop-v\([1-9][0-9]*\)$/\1/p' | sort -n | tail -n 1)
           echo "version=$(( ${latest:-0} + 1 ))" >> "$GITHUB_OUTPUT"
 
+  package-app:
+    needs: version
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      matrix:
+        include:
+          - system: darwin-arm64
+            runner: macos-15
+          - system: darwin-x64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '22'
+
+      - name: Install the platform's pinned tools (no scripts, no secrets)
+        working-directory: platform
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Package the app, unsigned
+        working-directory: platform
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          SYSTEM: ${{ matrix.system }}
+        run: >-
+          node desktop/build/package.mjs --version "$VERSION" --system "$SYSTEM"
+          --out "$RUNNER_TEMP/app"
+
+      # Zipped by `ditto`, which keeps the bundle's links and modes, as an artifact would not.
+      - name: Keep the app whole for the signing job
+        run: |
+          mkdir "$RUNNER_TEMP/unsigned"
+          ditto -c -k "$RUNNER_TEMP/app" "$RUNNER_TEMP/unsigned/app.zip"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: desktop-app-unsigned-${{ matrix.system }}
+          path: ${{ runner.temp }}/unsigned
+          if-no-files-found: error
+          retention-days: 1
+
+  sign-app:
+    needs: package-app
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      matrix:
+        include:
+          - system: darwin-arm64
+            runner: macos-15
+          - system: darwin-x64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      # Node alone: the signer installs and loads no dependency.
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '22'
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: desktop-app-unsigned-${{ matrix.system }}
+          path: ${{ runner.temp }}/unsigned
+
+      - name: Sign the app and zip it
+        working-directory: platform
+        env:
+          SYSTEM: ${{ matrix.system }}
+        run: |
+          set -euo pipefail
+          ditto -x -k "$RUNNER_TEMP/unsigned/app.zip" "$RUNNER_TEMP/app"
+          node desktop/build/sign-app.mjs --kind "$SIGNATURE" --system "$SYSTEM" \
+            --packaged "$RUNNER_TEMP/app" --out "$RUNNER_TEMP/signed"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: desktop-app-${{ matrix.system }}
+          path: ${{ runner.temp }}/signed
+          if-no-files-found: error
+          retention-days: 1
+
+  build:
+    needs: [version, sign-app]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
@@ -90,8 +217,15 @@ jobs:
       - name: Build the release
         working-directory: platform
         env:
-          VERSION: ${{ steps.version.outputs.version }}
+          VERSION: ${{ needs.version.outputs.version }}
         run: node desktop/install/build-release.mjs --version "$VERSION" --out "$RUNNER_TEMP/release"
+
+      # Each system's signed app, beside the release's own files.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: desktop-app-darwin-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/release
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -101,7 +235,7 @@ jobs:
           retention-days: 1
 
   attest:
-    needs: build
+    needs: [version, build]
     environment: production
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -128,7 +262,7 @@ jobs:
       - name: Check the release
         working-directory: platform
         env:
-          VERSION: ${{ needs.build.outputs.version }}
+          VERSION: ${{ needs.version.outputs.version }}
         run: node desktop/install/check-release.mjs --version "$VERSION" --out "$RUNNER_TEMP/release"
 
       - name: Attest the release
@@ -150,7 +284,7 @@ jobs:
           retention-days: 1
 
   verify:
-    needs: [build, attest]
+    needs: [version, attest]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -177,11 +311,11 @@ jobs:
       - name: Verify the attestation as a device does
         working-directory: platform
         env:
-          VERSION: ${{ needs.build.outputs.version }}
+          VERSION: ${{ needs.version.outputs.version }}
         run: node desktop/install/verify-release.mjs --version "$VERSION" --out "$RUNNER_TEMP/release"
 
   publish:
-    needs: [build, verify]
+    needs: [version, verify]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -196,7 +330,7 @@ jobs:
       - name: Require the version one above the last desktop-v release
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.build.outputs.version }}
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
           set -euo pipefail
           latest=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate \
@@ -206,19 +340,37 @@ jobs:
             exit 1
           fi
 
-      - name: Publish desktop-v${{ needs.build.outputs.version }}
+      # The app's install line picks its zip as the installer does, by `uname -m`; a file
+      # `curl` fetches carries no quarantine flag, so an app signed ad hoc opens with no
+      # Gatekeeper step (desktop-release.md).
+      - name: Publish desktop-v${{ needs.version.outputs.version }}
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.build.outputs.version }}
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/release"
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/desktop-v$VERSION"
           {
-            echo "TinyAssets' protected install, release $VERSION."
+            echo "TinyAssets desktop, release $VERSION: the Mac app, and the protected install."
             echo
-            echo "Download \`tinyassets-install\` and run it with \`sudo sh tinyassets-install\`."
-            echo "To check the download first:"
+            echo "The Mac app, signed $SIGNATURE. To install it, run in Terminal:"
+            echo
+            echo '```sh'
+            echo 'cd ~/Downloads'
+            echo 'a=$(uname -m); [ "$a" = x86_64 ] && a=x64'
+            printf 'curl -fLO "%s/TinyAssets-darwin-$a.zip"\n' "$base"
+            echo 'ditto -x -k "TinyAssets-darwin-$a.zip" /Applications'
+            echo 'open /Applications/TinyAssets.app'
+            echo '```'
+            echo
+            echo "To check the app's download first, before \`ditto\`:"
+            echo "\`gh attestation verify \"TinyAssets-darwin-\$a.zip\" -R $GITHUB_REPOSITORY\`."
+            echo
+            echo "The protected install: download \`tinyassets-install\` and run it with"
+            echo "\`sudo sh tinyassets-install\`. To check the download first:"
             echo "\`gh attestation verify tinyassets-install -R $GITHUB_REPOSITORY\`."
+            echo
             echo "Each file's SHA-256 is below, the installer's first. That catches a download"
             echo "corrupted on its way, not a release someone changed, who could change this"
             echo "page too."
@@ -228,5 +380,5 @@ jobs:
             echo '```'
           } > "$RUNNER_TEMP/notes.md"
           gh release create "desktop-v$VERSION" --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" --title "Desktop protected install $VERSION" \
+            --target "$GITHUB_SHA" --title "TinyAssets desktop $VERSION" \
             --notes-file "$RUNNER_TEMP/notes.md" ./*

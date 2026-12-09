@@ -15,20 +15,22 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+
+import { RUNNER_BUNDLE } from "../app/runner-bundle.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const platform = join(here, "..", "..");
 const require = createRequire(join(platform, "package.json"));
 const esbuild = require("esbuild");
 
-/** Where the app's host looks for the bundle (`app/main.ts`). */
-export const BUNDLE = join(here, "..", "out", "device-runner.mjs");
+/** Where the app's host looks for the bundle in a run from this tree (`app/main.ts`). */
+export const BUNDLE = join(here, "..", RUNNER_BUNDLE);
 
 /** Each bundle by its entry: its file in `out/`. */
 export const BUNDLES = Object.freeze({
-  "desktop/runner/main.ts": "device-runner.mjs",
+  "desktop/runner/main.ts": basename(BUNDLE),
   "desktop/runner/helped.ts": "helped-runner.mjs",
   "desktop/helper/main.ts": "helper.mjs",
   "desktop/install/main.ts": "installer.mjs",

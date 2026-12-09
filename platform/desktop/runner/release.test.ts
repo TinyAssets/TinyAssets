@@ -18,7 +18,8 @@ import { HELPER_STATES } from "../../contract/src/device.ts";
 import { sha256Hex } from "../../contract/src/digest.ts";
 import { certificatesOf } from "../install/install.ts";
 import {
-  type Release, RELEASE_BUNDLE, RELEASE_BUNDLE_MAX, RELEASE_JSON, RELEASE_JSON_MAX, releaseOf,
+  APP_SYSTEMS, appFile, type Release, RELEASE_BUNDLE, RELEASE_BUNDLE_MAX, RELEASE_JSON,
+  RELEASE_JSON_MAX, releaseOf,
 } from "../install/release.ts";
 import { nodeTarballs } from "../install/runtime.ts";
 import { installSystem, SYSTEMS } from "../install/system.ts";
@@ -235,17 +236,27 @@ describe("the builder and the checker (`build-release.mjs`, `check-release.mjs`)
       writeFileSync(join(dir, name), text);
     }
     writeFileSync(join(dir, "tinyassets-install"), "#!/bin/sh\n");
+    const apps = APP_SYSTEMS.map(appFile);
+    for (const name of apps) {
+      writeFileSync(join(dir, name), `${name}\n`);
+    }
     expect(running("check-release.mjs", ["--version", "2"]).said)
       .toMatch(/release.json is release 1, not "2", so this release is not published/);
     writeFileSync(join(dir, "helper.mjs"), "// THE HELPER\n");
     expect(running("check-release.mjs", ["--version", "1"]).said)
       .toMatch(/helper.mjs is not the file release.json names/);
-    expect(readdirSync(dir)).not.toContain("SHA256SUMS");
     writeFileSync(join(dir, "helper.mjs"), FILES["helper.mjs"]!);
+    for (const name of apps) {
+      renameSync(join(dir, name), join(dir, `${name}.away`));
+      expect(running("check-release.mjs", ["--version", "1"]).said, name)
+        .toBe(`${name}, the desktop app's zip, is not there, so this release is not published`);
+      renameSync(join(dir, `${name}.away`), join(dir, name));
+    }
+    expect(readdirSync(dir)).not.toContain("SHA256SUMS");
     expect(running("check-release.mjs", ["--version", "1"]).status).toBe(0);
     expect(readFileSync(join(dir, "SHA256SUMS"), "utf8").split("\n").map((line) =>
       line.split("  ")[1]).filter(Boolean))
-      .toEqual(["tinyassets-install", RELEASE_JSON, ...Object.keys(FILES)]);
+      .toEqual(["tinyassets-install", RELEASE_JSON, ...Object.keys(FILES), ...apps]);
   });
 });
 

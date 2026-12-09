@@ -1,0 +1,90 @@
+name: Desktop app package (macOS)
+
+# The installable Mac app (docs/decisions/untangle-2026-11/desktop-release.md), packaged and
+# signed on each system's own runner by the scripts the release workflow runs, then checked:
+# its signature, its fuses, its archive, its launch and where it keeps its data. Each check is
+# a step of its own, and each runs once the app is packaged, whatever an earlier check said, so
+# one run shows every failure.
+#
+# It publishes and uploads nothing: it reads the repository alone, and the app it builds is
+# discarded with the runner (platform/ci/guards/release-signing.test.ts). Only a pull request
+# that changes what it packages runs it (no platform build on every PR, ADR-020's lean
+# pipeline). Hosted macOS runners cost a public repository nothing.
+
+on:
+  pull_request:
+    paths:
+      - "platform/desktop/app/**"
+      - "platform/desktop/build/**"
+      - "platform/desktop/install/release.ts"
+      - "platform/desktop/package.json"
+      - "platform/desktop/test/packaged.mjs"
+      - ".github/workflows/platform-desktop-package.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: platform-desktop-package-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    name: Mac app (${{ matrix.system }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: darwin-arm64
+            runner: macos-15
+          - system: darwin-x64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    # A watchdog: npm's install, Electron's download, the packaging and four launches.
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: platform
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: platform/package-lock.json
+      # No install scripts: Electron's zip is packager's to fetch, checked by its SHA-256.
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Package the app, unsigned
+        id: packaged
+        env:
+          SYSTEM: ${{ matrix.system }}
+        run: node desktop/build/package.mjs --version 0 --system "$SYSTEM" --out "$RUNNER_TEMP/app"
+
+      - name: "1. Signed ad hoc, verified strictly, and says so"
+        if: ${{ !cancelled() && steps.packaged.outcome == 'success' }}
+        env:
+          SYSTEM: ${{ matrix.system }}
+        run: >-
+          node desktop/build/sign-app.mjs --kind ad-hoc --system "$SYSTEM"
+          --packaged "$RUNNER_TEMP/app" --out "$RUNNER_TEMP/zipped"
+
+      - name: "2. Each fuse as the table sets it"
+        if: ${{ !cancelled() && steps.packaged.outcome == 'success' }}
+        run: node desktop/test/packaged.mjs fuses --packaged "$RUNNER_TEMP/app"
+
+      - name: "3. The archive holds what is staged, the runner this tree's"
+        if: ${{ !cancelled() && steps.packaged.outcome == 'success' }}
+        run: node desktop/test/packaged.mjs archive --packaged "$RUNNER_TEMP/app"
+
+      - name: "4. It opens its own page, signed out, with no error"
+        if: ${{ !cancelled() && steps.packaged.outcome == 'success' }}
+        run: node desktop/test/packaged.mjs launch --packaged "$RUNNER_TEMP/app"
+
+      - name: "5. Its lock is in its runner's folder"
+        if: ${{ !cancelled() && steps.packaged.outcome == 'success' }}
+        run: node desktop/test/packaged.mjs user-data --packaged "$RUNNER_TEMP/app"

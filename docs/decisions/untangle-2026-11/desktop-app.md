@@ -249,9 +249,12 @@ Left, with reasons:
 
 ## Founder asks (none made; no spending, accounts or certificates in this PR)
 
-- **macOS:** the Apple Developer Program, 99 USD a membership year, for a Developer ID and
-  notarization, with no separate notarization fee [A1]. Without it, Gatekeeper blocks the app and
-  update.electronjs.org will not serve macOS [E2].
+- **macOS (no spending):** the Apple Developer Program membership [A1] is already active
+  (checked 2026-09-03, renewal 2027: `docs/ops/mobile-launch-handoff.md`,
+  `device-root-install.md` §3). The ask is a Developer ID Application certificate, which only
+  the Account Holder can create, stored as secrets, and whether the `app-store` environment's
+  App Store Connect key may notarize (`desktop-release.md`). Until then the app is signed ad hoc
+  and installs by a Terminal line, and update.electronjs.org will not serve macOS [E2].
 - **Windows:** a code-signing identity: Azure Artifact Signing (Basic or Premium SKU, open to
   some countries only) [E3][M3], or an EV certificate on hardware or a cloud HSM. Without it,
   SmartScreen warns at every install. The old shell's `DESKTOP_WIN_CSC_*` secrets were never
@@ -273,10 +276,12 @@ Left, with reasons:
   window leaves a run going (`untangle/desktop-keep-awake`).
 - [ ] Folder grants one at a time, through the system's folder picker, never synced or counted
   (`untangle/desktop-folders`).
-- [ ] The release: packaging (Electron Forge or electron-builder, researched there), Electron's
+- [x] The release: packaging (Electron Forge or electron-builder, researched there), Electron's
   fuses (checklist item 19), signing and notarization once the founder's asks above are
   answered, updates (update.electronjs.org or a static feed), a CI build of each installer, and
-  the app's own version feed (`untangle/desktop-release`).
+  the app's own version feed (`untangle/desktop-release`). Done for macOS, signed ad hoc
+  (`untangle/desktop-release`, `desktop-release.md`); Linux, the version feed and the signed
+  path are owed there, each with its branch.
 - [ ] The old shell retired: `desktop-app/`, `desktop-chat-app.yml`, `desktop-chat-release.yml`
   and their concern deleted, and the site's desktop link (`WebSite/site-react/lib/site.ts`
   `desktopSource`, its brand-parity test) pointed at `platform/desktop/`, in the cutover's

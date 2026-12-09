@@ -1,0 +1,229 @@
+# untangle/desktop-release as built (2026-12-09)
+
+`untangle/desktop-release`, owed by `desktop-app.md` (its release line): the installable Mac
+build of `platform/desktop/`. The research came first (Fact 14), read from `main` at
+`9e1f3d8c5`; this is its first slice, macOS signed ad hoc, as designed there, with what the
+build settled recorded below. Linux, the app's own version feed, the Developer ID-signed path,
+`runAsNode` off and Windows are each owed below with their branch.
+
+## The design, from the research
+
+- **Packaging:** `@electron/packager` 20.3.0 and `@electron/fuses` 2.1.3 directly, the two
+  pieces of Electron Forge the app needs, without Forge's makers (its dmg maker needs a native
+  module's install script, and every install here runs `--ignore-scripts`), publishers (only
+  the release workflow's `publish` job writes a release) or config loader. electron-builder 26
+  was weighed and not chosen: a large tree pinning older `@electron/*` packages, its own
+  signing and updater semantics, and a config surface in flux. Both new pins are the newest at
+  least two weeks old, and neither, nor any of the 33 packages they bring, runs an install
+  script.
+- **One release, two zips:** the app is two more files of the attested `desktop-v<N>` release
+  the protected install already uses, `TinyAssets-darwin-arm64.zip` and
+  `TinyAssets-darwin-x64.zip` (`install/release.ts` `APP_SYSTEMS`, `appFile`), so there is one
+  version, one attestation, one workflow and one feed. They are not in `release.json`'s
+  files, so a protected install fetches none of them; `check-release.mjs` requires both, lists
+  them last in `SHA256SUMS`, and `actions/attest` takes them as subjects, so
+  `gh attestation verify` checks a download.
+- **Fuses** (Electron's checklist item 19): one table, `build/mac.mjs` `FUSES`, with each
+  reason beside it. `package.mjs` flips them with `strictlyRequireAllFuses`, so an Electron
+  with a fuse the table leaves out fails the build, and the package check reads each back.
+  `--remote-debugging-port` is a Chromium switch, not a fuse, and a packaged app still takes
+  it: a process of the user's could drive the window's page, and through it only the
+  preload's few calls, never the main process's keys. The package check uses that switch to
+  see the packaged page.
+- **Signing:** `build/sign-app.mjs`, one step whose identity and entitlements come from one
+  table keyed by kind (`mac.mjs` `SIGNING`): `ad-hoc` now (identity `-`, the hardened runtime,
+  V8's JIT and `disable-library-validation`, since ad-hoc code has no Team ID), and
+  `developer-id`, which has no identity yet and so refuses to sign rather than fall back to ad
+  hoc. It signs inside-out (deepest first, a bundle's main executable before its other code,
+  as `@electron/osx-sign` orders it), runs `codesign --verify --deep --strict`, checks
+  `codesign --display` says the kind (`Signature=adhoc`), and zips with
+  `ditto -c -k --keepParent`, which keeps the frameworks' links and so their seals. It loads
+  only `node:` modules and the repository's own code.
+- **Packaging and signing are two jobs** in the release workflow, so that once a certificate is
+  in the signing job's keychain no dependency's code runs beside it: `package-app` (each Mac,
+  no secret, the pinned tools) and `sign-app` (each Mac, installs nothing). Ad hoc,
+  `sign-app` holds nothing; the signed path gives it the `production` environment and
+  notarization. A `version` job finds the release's number once, for every job after it.
+  `build` puts the signed zips beside the protected install's files, and `attest`, `verify` and
+  `publish` are as they were, the notes giving the Terminal install lines and the kind.
+- **The install, before certificates:** one `curl` line in Terminal. A file `curl` fetches
+  carries no quarantine flag, so an app signed ad hoc opens with no Gatekeeper step, and its
+  valid signature means no "damaged" message on Apple silicon. A browser download falls back
+  to System Settings > Privacy & Security > Open Anyway, which no source confirms for an
+  ad-hoc app on macOS 26. update.electronjs.org and Squirrel.Mac are not used: both need a
+  Developer ID signature, and `device-root-install.md` §3 already rejects ShipIt's
+  user-writable staging.
+- **The app's version is the release's:** the staged `package.json` says `<N>.0.0`, so
+  `app.getVersion()` and the bundle's `CFBundleShortVersionString` say `N`.
+
+## As built
+
+- `platform/desktop/build/`: `app.mjs` stages the app as esbuild output (`app/main.mjs`,
+  `app/preload.cjs`, `app/page/`, the runner's bundle, the staged `package.json`), with no
+  `node_modules`; `package.mjs` packages it for `darwin` on `arm64` or `x64` (the bundle id
+  `io.tinyassets.desktop`, the icon `assets/brand/tinyassets-app.icns`, Electron's zip checked
+  against the pinned `electron` package's own `checksums.json`, `asar` with its integrity, the
+  fuses flipped in `afterCopy`), unsigned; `sign-app.mjs` signs and zips it; `mac.mjs` holds
+  the tables.
+- `app/main.ts`: `userData` is `<the runner's data folder>/app`, set before the instance lock
+  (A3.1, below), and the runner's bundle path is named once, `app/runner-bundle.ts`
+  `RUNNER_BUNDLE`, which `main.ts`, `build/runner.mjs`, `build/app.mjs` and
+  `build/package.mjs` read (A3.2).
+- `install/release.ts` `APP_SYSTEMS` and `appFile`; `check-release.mjs` requires each system's
+  zip and lists it; `test/made-release.ts` writes stand-in zips, so the root trials and
+  `runner/release.test.ts` check a release with them.
+- `.github/workflows/platform-desktop-release.yml`: the `version`, `package-app` and `sign-app`
+  jobs, `build` taking the zips, every job's version from `version`, the notes' install lines.
+  `ci/guards/release-signing.test.ts` holds the new jobs to read access only, no environment
+  while the kind is `ad-hoc`, the signing job installing nothing and its signer loading only
+  `node:` modules, their matrices to `APP_SYSTEMS`, and the notes' zip name to `appFile`.
+- `.github/workflows/platform-desktop-package.yml`, the package check, on every pull request
+  that touches the app, its build, `release.ts`, the desktop's `package.json` or the check, on
+  `macos-15` (arm64) and `macos-15-intel` (x64), with `contents: read` alone, uploading and
+  publishing nothing (the same guard holds it). Each check is a step of its own, run once the
+  app is packaged whatever an earlier one said:
+  1. the app signs ad hoc, `codesign --verify --deep --strict` passes, and `codesign
+     --display` says `Signature=adhoc` (`sign-app.mjs`);
+  2. the packaged binary's fuses are the table's, fuse for fuse (`test/packaged.mjs fuses`,
+     `@electron/fuses`' own reader, which its CLI's `read` prints);
+  3. `app.asar` lists exactly the staged files, the runner's bundle is its only unpacked file,
+     and that file is the bytes `build()` makes (`archive`, `@electron/asar` `listPackage`,
+     packager's own dependency);
+  4. the packaged app, launched with a fresh `HOME` and `--remote-debugging-port=0`, opens
+     its window at `app://page/index.html` and paints the signed-out view with no console
+     error, seen over CDP by Playwright's `connectOverCDP` (the `nodeCliInspect` fuse off
+     refuses Playwright's own Electron launch, which passes `--inspect=0`), then quits on
+     `SIGTERM` (`launch`). This checks the bundled ESM main in the archive, the page served
+     from it, the hardened ad-hoc launch on each arch, and `grantFileProtocolExtraPrivileges`
+     off;
+  5. the window's process takes its instance lock at `<the runner's data folder>/app`
+     (`user-data`: the first `SingletonLock` under the fresh home).
+- `test/app.e2e.mjs`: its launches no longer pass `--user-data-dir`, which `main.ts` now
+  overrides; the kept sign-in and device files are read where the app keeps them.
+- `ci/kit/layers.ts`: the app may take `dataFolder` and `deviceSystem` of the runner's layout;
+  the desktop's build may take `RUNNER_BUNDLE`, `APP_SYSTEMS` and `appFile`, and the packager,
+  the fuses, `electron`'s own data files, `node:child_process` and `node:os`.
+
+### The runner's start from the archive (the research's open question)
+
+Whether `utilityProcess.fork` can start a module inside `app.asar` was left open by the
+research: Electron 45's `docs/api/utility-process.md` and `docs/tutorial/asar-archives.md` say
+nothing of it. Electron's source, read on GitHub at `45-x-y` and not run, wraps Node's file
+system for archives in every Node environment it starts (`lib/node/init.ts`, its
+`wrapFsWithAsar`, run from the node bindings' preload), which suggests a utility process reads
+the archive as the main process does. A reading of the source is not a promise of the docs,
+and nothing here could run it (an Electron run in this session was refused by the permission
+system), so it does not settle the question. The research's fallback is taken: packager's
+`asar.unpack` keeps the runner's bundle in `app.asar.unpacked`, which the signature still
+seals, and `main.ts` starts it from there, so the runner's start needs no archive support at
+all. The package check holds the bundle there (step 3); the first live run starts it.
+
+### `runAsNode` stays on
+
+The device runner's hooks run on the app's own binary as Node
+(`ELECTRON_RUN_AS_NODE=1`, `runner/layout.ts` `node`), so the fuse cannot go off yet. Its
+exposure until then: any process of the user's can run code as the app's binary
+(`ELECTRON_RUN_AS_NODE=1 /Applications/TinyAssets.app/Contents/MacOS/TinyAssets -e …`), and
+since the keychain grants the app's items to the app's code requirement, that code reads
+"TinyAssets Safe Storage" (the kept sign-in and a keychain-kept device key) with no prompt.
+Electron's checklist item 19 names exactly this, and Electron recommends the fuse off. What
+bounds it meanwhile: a keychain-kept device runs no ruled run (`store.ts`), and the sign-in
+token reads the owner surface only (`desktop-app.md`). It goes off in
+`untangle/device-install`, where the app carries the release's own pinned Node and
+`layout.node` points at it, owed below.
+
+### Found while reading, fixed here (Fact 17)
+
+- **A3.1, the instance lock and the runner's folder were keyed on different names.** Electron
+  scopes the instance lock to `userData`, named by the app's name (a run from the tree is
+  `@tinyassets/desktop`, the packaged app `TinyAssets`), while `dataFolder` gives both runs
+  one runner folder; and packaged as `TinyAssets` on macOS, `userData` was the runner's root,
+  Chromium's profile beside `workspace/` and `engines/`. Two instances could have run two
+  runners over one layout. `main.ts` now sets `userData` to `<dataFolder>/app` before the
+  lock, so one name decides both. A Windows computer now stops at that line, where
+  `deviceSystem()` refuses it (`untangle/device-windows`), before it could take a lock no
+  runner's folder backs; no Windows build is made.
+- **A3.2, the runner's bundle path depended on the source tree's layout**
+  (`import.meta.dirname/../out`). It is named once (`RUNNER_BUNDLE`), and the build writes
+  that layout.
+- **A3.5, the founder's macOS ask was out of date:** it asked for a 99 USD membership that has
+  been active since before 2026-09-03. Corrected in `desktop-app.md`: no spending, a Developer
+  ID Application certificate from the Account Holder.
+- A3.3 is `runAsNode` (above, `untangle/device-install`), and A3.4, the device report's
+  release and the floor for the app's own runner, is the version feed's (owed below).
+
+## The founder's install (once this is merged and the founder says go)
+
+1. On the founder's go, the coordinator dispatches "Platform desktop release (manual,
+   founder-approved)" on `main`. It publishes the next `desktop-v` release, `desktop-v2` if
+   none comes before it: the protected install and the app.
+2. In Terminal:
+
+   ```sh
+   cd ~/Downloads
+   a=$(uname -m); [ "$a" = x86_64 ] && a=x64
+   r=https://github.com/TinyAssets/TinyAssets/releases/download/desktop-v2
+   curl -fLO "$r/TinyAssets-darwin-$a.zip"
+   ditto -x -k "TinyAssets-darwin-$a.zip" /Applications
+   open /Applications/TinyAssets.app
+   ```
+
+   Optional, with the GitHub CLI, before `ditto`:
+   `gh attestation verify "TinyAssets-darwin-$a.zip" -R TinyAssets/TinyAssets`.
+3. For ruled or hooked runs, also install or upgrade the protected install from the same
+   release (`curl -fLO …/desktop-v2/tinyassets-install && sudo sh tinyassets-install`, as
+   `device-root-install.md` says), so its helper and the app are one release.
+4. Open TinyAssets, sign in in the browser, choose Pair, and approve in the TinyAssets web app.
+   Where the protected install runs, first check that the key on the approval page is the one
+   the installer printed.
+5. Only if the app was downloaded in a browser instead: open it once, then System Settings >
+   Privacy & Security > Open Anyway (within about an hour), and the login password, leaving
+   Gatekeeper on. If no Open Anyway appears, use step 2.
+6. After a later release, macOS may ask once to let TinyAssets use "TinyAssets Safe Storage" in
+   the keychain: enter the login password and choose Always Allow. Deny signs the app out (and
+   a keychain-kept pairing must be redone), and the app says so.
+
+## Owed
+
+- [ ] The first packaged install, on the founder's Mac, by the steps above: no Gatekeeper
+  step, `codesign -dv /Applications/TinyAssets.app` saying ad hoc, signed in, quit and opened
+  again still signed in, pairing showing the link online, one run reaching the device's runner
+  (its start from `app.asar.unpacked`), and every prompt macOS showed recorded, with `xattr -l`
+  on the zip showing no quarantine (`live:` the founder's first packaged install, 7b's start).
+- [ ] Linux: `package-app` for `linux-x64` and `linux-arm64`, a `.deb` built with `dpkg-deb`
+  (`chrome-sandbox` 4755 and an AppArmor profile, as Ubuntu 24.04 requires), and its launch
+  check on Ubuntu (`untangle/desktop-release-linux`).
+- [ ] The app's own version feed: the app reads the doors' release list and shows its release,
+  the helper's and any newer one with the install line; `release` in the app runner's report;
+  the owner's floor for a device below `min_release` (A3.4), after
+  `untangle/device-release-updates` lands the list (`untangle/desktop-version-feed`).
+- [ ] The signed path, on the founder's Developer ID certificate: `sign-app` in `production`
+  with the `developer-id` kind, notarization and stapling, the install words a browser
+  download, then the helper installing and updating the app (`release.json` gains `app`)
+  (`untangle/desktop-release-signed`, with `untangle/device-install-macos-signed`).
+- [ ] `runAsNode` off: the app carries the release's own Node, `layout.node` and the engines'
+  `node` point at it, and the fuse table and its check change with it
+  (`untangle/device-install`).
+- [ ] Windows: a build only with a Windows runner and a signing identity, since Smart App
+  Control blocks an unsigned app with no override (`untangle/device-windows`).
+- [ ] At the cutover, the site's desktop link pointed at the release page and the repository's
+  releases made immutable once nothing uploads `--clobber` (`untangle/shells-cutover`).
+
+## Sources (read 2026-12-09)
+
+- Electron 45 (`45-x-y`): `docs/tutorial/fuses.md` and `build/fuses/fuses.json5`,
+  `docs/tutorial/code-signing.md`, `docs/tutorial/updates.md`, `docs/api/app.md` (`userData`,
+  the instance lock), `docs/api/utility-process.md`, `docs/tutorial/asar-archives.md`,
+  `lib/node/init.ts`; the security checklist, item 19:
+  https://www.electronjs.org/docs/latest/tutorial/security
+- `@electron/packager` 20.3.0, `@electron/fuses` 2.1.3, `@electron/osx-sign` 2.7.2 (its
+  signing order), playwright-core 1.63.0 (its Electron launch passes `--inspect=0`).
+- Apple: "Open apps safely on your Mac" (https://support.apple.com/en-us/102445), the Big Sur
+  Universal Apps notes (ad hoc is enough on Apple silicon), TN3127 (an ad-hoc signature has no
+  stable designated requirement).
+- Eclectic Light, "How can you run code that hasn't been notarised?" (2026-08-11, macOS 26.6.1):
+  https://eclecticlight.co/2026/08/11/how-can-you-run-code-that-hasnt-been-notarised/
+- Microsoft Support, "What is Smart App Control?" (support.microsoft.com): "There is
+  currently no way to bypass Smart App Control protection for individual apps".
+- GitHub-hosted runners (`macos-15` arm64, `macos-15-intel` x64):
+  https://docs.github.com/en/actions/reference/runners/github-hosted-runners

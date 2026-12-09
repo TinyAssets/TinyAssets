@@ -9,12 +9,15 @@
  * for the entry module to finish evaluating when a loader is attached (Playwright's), so a
  * module awaiting ready at its top would wait on itself.
  */
-import { join } from "node:path";
+import { mkdirSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 import { app, type BrowserWindow, dialog } from "electron";
 
+import { dataFolder, deviceSystem } from "../runner/layout.ts";
 import { Owner } from "./account.ts";
 import { Pairing, type Replacing } from "./pairing.ts";
+import { RUNNER_BUNDLE } from "./runner-bundle.ts";
 import { RunnerHost } from "./runner-host.ts";
 import { type DeviceStore, HelperStore, KeychainStore } from "./store.ts";
 import { openWindow, registerPageScheme } from "./window.ts";
@@ -39,6 +42,26 @@ async function deviceStore(file: string):
              : { device_id: kept.device_id, name: kept.name, forget: () => local.forget() } };
 }
 
+/**
+ * The app's own data (`userData`: its kept sign-in, its keychain-kept device, Chromium's
+ * profile), in a folder of its own under its runner's (`runner/layout.ts`), the user's alone.
+ * Electron scopes the instance lock below to `userData`, whose default is named by the app's
+ * name (a run from this tree's `@tinyassets/desktop`, a packaged app's `TinyAssets`), while the
+ * runner's folder is one by system: so one name decides both, and any two runs of the app on
+ * one computer share one lock, as they share one runner's folder.
+ */
+const userData = join(dataFolder(deviceSystem(), process.env), "app");
+mkdirSync(userData, { recursive: true, mode: 0o700 });
+app.setPath("userData", userData);
+
+/**
+ * The runner's bundle (`runner-bundle.ts`), from the app's root: in a packaged app, its archive
+ * (`app.asar`) holds the rest, and the bundle is beside it in `app.asar.unpacked`
+ * (`build/package.mjs`), a file Node in a utility process loads as any other.
+ */
+const root = dirname(import.meta.dirname);
+const runnerBundle = join(root.endsWith(".asar") ? `${root}.unpacked` : root, RUNNER_BUNDLE);
+
 // A second launch focuses the first, so two never hold the same sign-in.
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -56,12 +79,10 @@ if (!app.requestSingleInstanceLock()) {
   registerPageScheme();
   app.whenReady()
     .then(async () => {
-      const owner = await Owner.open(join(app.getPath("userData"), "signin.bin"));
-      const { store, replacing } = await deviceStore(join(app.getPath("userData"),
-                                                          "device.bin"));
+      const owner = await Owner.open(join(userData, "signin.bin"));
+      const { store, replacing } = await deviceStore(join(userData, "device.bin"));
       const pairing = await Pairing.open(store, owner, replacing);
-      const host = new RunnerHost(pairing,
-                                  join(import.meta.dirname, "..", "out", "device-runner.mjs"));
+      const host = new RunnerHost(pairing, runnerBundle);
       app.on("will-quit", () => host.stop());
       window = await openWindow(owner, pairing);
     })
