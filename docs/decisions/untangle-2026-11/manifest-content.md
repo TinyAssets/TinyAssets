@@ -270,8 +270,9 @@ is its first item.
       `{ python3 -; } < <(...)`). A call to a function the step defines runs its body's
       commands on what it takes (`f() { python3 -; }; f <<'PY'`). Refused: a word anywhere
       else (an assignment, `x=$(cat <<'PY'...)`), a node the walk does not know (a
-      coprocess), and a command whose name is not a literal word (`"$PY" -`,
-      `${{ inputs.py }} -`), which only the run knows.
+      coprocess), a command whose name is not a literal word (`"$PY" -`,
+      `${{ inputs.py }} -`), which only the run knows, and a builtin that reads it into a
+      variable (`read`, `mapfile`, `readarray`), where the walk cannot follow it.
     - A step that changes its own commands or fds past what the parse shows is refused
       whole: one that defines an alias, or turns on `expand_aliases` (non-interactive bash
       expands no alias otherwise; sh expands any it defines), and one that runs a bare
@@ -305,11 +306,11 @@ is its first item.
       - text a program runs from an argument, not its input: a `-c` argument
         (`python3 -c "$(cat <<'PY'`, a shell's), or `eval "$(cat <<'SH'`;
       - a file it is written to and run later (`cat > x.py <<'PY'`);
-      - a variable a builtin reads it into and a later command uses
-        (`read -rd '' x <<'PY'`);
-      - a wrapper whose program is a variable (`sudo "$PY" - <<'PY'`): only a command's own
-        name is held to be a literal word, since many a command takes its input with an
-        expansion among its arguments (`gh api "$url" --input -`).
+      - a wrapper whose program is a variable (`sudo "$PY" - <<'PY'`): a reader is found at
+        any word of a command, with no list of wrappers, so a wrapper's program is not told
+        from its other arguments, and only a command's own name is held to be a literal
+        word; many a command takes its input with an expansion among its arguments
+        (`gh api "$url" --input -`, `ssh "$user@$host" 'bash -s'`).
 
       Main's list, item by item: Python named by a variable (`"$PY" -`) and an alias are now
       refused; a function and a pipe past the heredoc's tag line are read; an fd held across

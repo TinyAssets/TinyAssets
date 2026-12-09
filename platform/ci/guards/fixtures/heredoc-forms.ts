@@ -159,13 +159,18 @@ export const FORMS: readonly (readonly [string, readonly string[]])[] = [
     "fds, which the guard does not follow"]],
   [`exec > >(python3 -)\ncat <<'PY'\n${BROKEN}`, ["unread: its bare `exec` moves the shell's " +
     "own fds, which the guard does not follow"]],
+  // Text a builtin reads into a variable, where the walk cannot follow it: refused.
+  [`read -rd '' x <<'PY'\n${BROKEN}\necho "$x" | python3 -`,
+   ["unread: a command it reaches reads it into a variable"]],
+  [`mapfile -t lines <<'PY'\n${BROKEN}`, ["unread: a command it reaches reads it into a variable"]],
+  [`readarray -t lines < <(cat <<'PY'\n${BROKEN}\n)`,
+   ["unread: a command it reaches reads it into a variable"]],
   // The residue, which a static parse cannot read (manifest-content.md section 6): text run as
-  // a program from an argument (`-c`, `eval`), a file written and run, a variable a builtin
-  // reads it into, a wrapper whose program is a variable.
+  // a program from an argument (`-c`, `eval`), a file written and run, a wrapper whose program
+  // is a variable.
   [`python3 -c "$(cat <<'PY'\n${BROKEN}\n)"`, ["not python"]],
   [`eval "$(cat <<'SH'\npython3 - <<'PY'\n${BROKEN}\nSH\n)"`, ["not python"]],
   [`cat > x.py <<'PY'\n${BROKEN}\npython3 x.py`, ["not python"]],
-  [`read -rd '' x <<'PY'\n${BROKEN}\necho "$x" | python3 -`, ["not python"]],
   [`sudo "$PY" - <<'PY'\n${BROKEN}`, ["not python"]],
   // Not read: no line ends it, an empty delimiter, an unquoted tag Python reads (here, or in a
   // heredoc a shell runs), a script bash cannot parse.

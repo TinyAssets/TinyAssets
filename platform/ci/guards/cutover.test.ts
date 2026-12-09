@@ -543,6 +543,9 @@ const PASSES = new Set(["Script", "Statement", "CompoundList", "BraceGroup", "Su
 /** The parts of a word a substitution may be quoted in. */
 const QUOTES = new Set(["DoubleQuoted", "LocaleString"]);
 
+/** The builtins that read their input into a variable, where the walk cannot follow it. */
+const STORES = /^(?:read|mapfile|readarray)$/;
+
 /**
  * The commands that run on a heredoc's text, `start` being the command or compound it is the
  * input of: every command in `start`, and every one its text reaches on its way out to the
@@ -550,8 +553,9 @@ const QUOTES = new Set(["DoubleQuoted", "LocaleString"]);
  * `<(...)`; or its output, `$(...)`) is in a word, which a command takes as an argument and
  * passes on, or a here-string or redirection takes for its command or compound. A call to a
  * function the script defines runs its body's commands on what it takes. `why` says where the
- * walk proves no end for it: a node it does not know (an assignment, a coprocess), or a
- * command whose name is not a literal word (a variable, a `${{ }}`), which bash alone knows.
+ * walk proves no end for it: a node it does not know (an assignment, a coprocess), a command
+ * whose name is not a literal word (a variable, a `${{ }}`), which bash alone knows, or one
+ * that reads it into a variable (`STORES`).
  */
 function readersOf(start: Node, parents: ReadonlyMap<Node, Node>,
                    functions: ReadonlyMap<string, Node>):
@@ -598,6 +602,8 @@ function readersOf(start: Node, parents: ReadonlyMap<Node, Node>,
     const body = command.name === undefined ? undefined : functions.get(command.name.value);
     if (command.name !== undefined && dynamic(command.name)) {
       return "a command it reaches is not named by a literal word";
+    } else if (STORES.test(command.name?.value ?? "")) {
+      return "a command it reaches reads it into a variable";
     } else if (body !== undefined && !called.has(body)) {
       called.add(body);
       return commandsOf(body).map(runs).find((why) => why !== undefined);
