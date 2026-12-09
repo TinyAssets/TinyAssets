@@ -84,6 +84,7 @@ is read once per process and kept, as it cannot change while the process lives.
 - Each system's parsing is unit-tested on text in its documented form; the macOS job reads
   the real `sysctl` and `ps`. Two readers in other zones and locales must read a live pid's
   start as this process does, which should hold `COMMAND_ENV` on macOS: read from the code
-  (a `de_DE` reader's `ps` start fails `LSTART`, a New York reader's is 5 hours off), as no
-  Mac run of M10 (`env: process.env`) has shown it. Linux's `/proc` reads no environment, so
+  (each reader's `ps` start, in its locale's form, fails `LSTART`; were the locale ignored, the
+  New York reader's would be off by its zone's offset), as no Mac run of M10
+  (`env: process.env`) has shown it. Linux's `/proc` reads no environment, so
   there the case cannot fail.
