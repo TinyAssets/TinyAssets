@@ -440,7 +440,7 @@ export async function installEngine(o: InstallOptions): Promise<void> {
       }
       o.progress({ done: done + 1, of: plan.length });
     }
-    void place; // MUTATION: placed skipped (reverted by the next commit)
+    place(next, install, system);
     const bin = linkBin(next, install, packages);
     await verified(record, install, bin, join(o.engines, `.${record.id}.home`));
     markInstalled(next, record);
