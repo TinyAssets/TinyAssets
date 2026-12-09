@@ -73,6 +73,27 @@ const LEG_JOBS = ["platform-tests", "platform-checks"];
 const JOB_KEYS = ["defaults", "name", "runs-on", "steps", "strategy", "timeout-minutes"];
 /** A job's `defaults`: the platform folder, and no shell of its own. */
 const DEFAULTS = { run: { "working-directory": "platform" } };
+/**
+ * The steps a `runs-in=` job takes before its one proving step, whole: a checkout that keeps
+ * no credential, Node 22 with the platform's npm cache, and an install that runs no package's
+ * script. A step that is not one of these could rewrite what the proving step runs.
+ */
+const GUARD_SETUP = [
+  { uses: "actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09",
+    with: { "persist-credentials": false } },
+  { uses: "actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444",
+    with: { "node-version": "22", cache: "npm",
+            "cache-dependency-path": "platform/package-lock.json" } },
+  { run: "npm ci --ignore-scripts --no-audit --no-fund" },
+];
+/** A `runs-in=` job's keys: a leg job's, but no `strategy`, whose matrix could run it never. */
+const GUARD_JOB_KEYS = JOB_KEYS.filter((key) => key !== "strategy");
+/**
+ * A `runs-in=` job's workflow's own keys. No `env` or `defaults` but `DEFAULTS`, which reach
+ * every step. Its other jobs cannot reach this one: each runs on its own runner, its `env`
+ * and `$GITHUB_ENV` its own, and this job has no `needs` to read their outputs.
+ */
+const GUARD_WORKFLOW_KEYS = ["concurrency", "defaults", "jobs", "name", "on", "permissions"];
 
 function tests(): Data {
   return workflow("tests.yml");
@@ -384,8 +405,9 @@ async function stepMiss(step: Data, folder: string | undefined, ws: string, file
  * Each way a platform guard's tests could go unrun: a guard not of the one exact form the
  * tamper check counts apart (so it holds everything the check stops counting), no `runs-in=`
  * job that exists, a guard inside a guard of another platform, a job on another platform's
- * runner, a job that could be skipped or kept from failing (the legs' own keys), no step of the
- * job that runs the file, and a pull request changing the file that would not run the job.
+ * runner, a workflow or job carrying a key beyond the allowed ones (which could skip the job or
+ * keep it from failing), steps other than `GUARD_SETUP` and one last step that runs the file,
+ * and a pull request changing the file that would not run the job.
  */
 export async function guardProblems(guards: readonly FoundGuard[],
                                     workflows: Readonly<Record<string, Data>>):
@@ -412,20 +434,30 @@ export async function guardProblems(guards: readonly FoundGuard[],
         && (typeof job["runs-on"] !== "string" || !runner.test(job["runs-on"]))) {
       found.push(`${at}: ${guard.runsIn!.job} runs on ${job["runs-on"]}, not ${runner}`);
     }
-    if (!keyed(job, ["runs-on", "steps"], JOB_KEYS)
-        || (job.defaults !== undefined
-            && JSON.stringify(job.defaults) !== JSON.stringify(DEFAULTS))) {
+    const defaulted = (each: Data) =>
+      each.defaults === undefined || JSON.stringify(each.defaults) === JSON.stringify(DEFAULTS);
+    if (!keyed(flow, ["jobs", "on"], GUARD_WORKFLOW_KEYS) || !defaulted(flow)) {
+      found.push(`${at}: ${guard.runsIn!.workflow} carries keys that may change every step ` +
+                 `(only ${GUARD_WORKFLOW_KEYS}, defaults.run the platform folder alone): ` +
+                 Object.keys(flow).sort().join(", "));
+    }
+    if (!keyed(job, ["runs-on", "steps"], GUARD_JOB_KEYS) || !defaulted(job)) {
       found.push(`${at}: ${guard.runsIn!.job} carries keys that may skip it or keep it from ` +
-                 `failing (only ${JOB_KEYS}; defaults.run the platform folder alone): ` +
+                 `failing (only ${GUARD_JOB_KEYS}; defaults.run the platform folder alone): ` +
                  Object.keys(job).sort().join(", "));
     }
-    const [, ws, ...rest] = guard.file.split("/");
-    const folder = job.defaults?.run?.["working-directory"];
-    const runs = (job.steps ?? []).filter((step: Data) => step.run !== undefined);
-    const misses = await Promise.all(runs.map((step: Data) =>
-      stepMiss(step, folder, ws!, rest.join("/"), guard)));
-    if (!misses.includes(null)) {
-      found.push(`${at}: no step of ${guard.runsIn!.job} runs it: ${misses.join("; ")}`);
+    const steps: Data[] = Array.isArray(job.steps) ? job.steps : [];
+    if (steps.length !== GUARD_SETUP.length + 1
+        || JSON.stringify(steps.slice(0, -1)) !== JSON.stringify(GUARD_SETUP)) {
+      found.push(`${at}: ${guard.runsIn!.job}'s steps are not the setup (checkout, setup-node, ` +
+                 "npm ci --ignore-scripts --no-audit --no-fund), each whole, then one step");
+    } else {
+      const [, ws, ...rest] = guard.file.split("/");
+      const miss = await stepMiss(steps.at(-1), job.defaults?.run?.["working-directory"], ws!,
+                                  rest.join("/"), guard);
+      if (miss !== null) {
+        found.push(`${at}: ${guard.runsIn!.job}'s last step does not run it: ${miss}`);
+      }
     }
     if (!triggeredBy(flow.on, guard.file)) {
       found.push(`${at}: a pull request changing it does not run ${guard.runsIn!.workflow}`);
@@ -572,7 +604,7 @@ describe("platform guards", () => {
     on: { pull_request: { paths: [FILE, `.github/workflows/${FLOW}`] } },
     jobs: { "fold-disk": {
       "runs-on": "macos-15", defaults: { run: { "working-directory": "platform" } },
-      steps: [{ uses: "actions/checkout@v5" }, { run: "npm ci --ignore-scripts" },
+      steps: [...structuredClone(GUARD_SETUP),
               { run: "npm run test:guards -w desktop -- runner/fold.test.ts" }] } },
   };
   const problems = (source: string, flow: Data): Promise<string[]> => guardProblems(
@@ -600,6 +632,7 @@ describe("platform guards", () => {
   });
 
   const at = (from: string, to: string) => (source: string) => source.replace(from, to);
+  const proving = (flow: Data): Data => flow.jobs["fold-disk"].steps.at(-1);
   // Each one rule broken, which must give one problem.
   const mutations: Record<string, [(source: string) => string, (flow: Data) => void]> = {
     "an os.platform() condition": [at("process.platform", "os.platform()"), () => {}],
@@ -610,7 +643,7 @@ describe("platform guards", () => {
     }],
     "no run step": [(source) => source, (flow) => { flow.jobs["fold-disk"].steps.pop(); }],
     "a filter naming another file": [(source) => source, (flow) => {
-      flow.jobs["fold-disk"].steps[2].run = "npm run test:guards -w desktop -- runner/x.test.ts";
+      proving(flow).run = "npm run test:guards -w desktop -- runner/x.test.ts";
     }],
     "tagged large, under a leg that leaves large out": [
       at('disks", ', 'disks", { tags: ["large"] }, '), () => {}],
@@ -621,13 +654,29 @@ describe("platform guards", () => {
       flow.on.pull_request.branches = ["release"];
     }],
     "a step shell that runs nothing": [(source) => source, (flow) => {
-      flow.jobs["fold-disk"].steps[2].shell = "true {0}";
+      proving(flow).shell = "true {0}";
     }],
     "a step allowed to fail": [(source) => source, (flow) => {
-      flow.jobs["fold-disk"].steps[2]["continue-on-error"] = true;
+      proving(flow)["continue-on-error"] = true;
     }],
     "a job that never runs": [(source) => source, (flow) => {
       flow.jobs["fold-disk"].if = false;
+    }],
+    "a setup step that writes GITHUB_ENV": [(source) => source, (flow) => {
+      flow.jobs["fold-disk"].steps.splice(-1, 0,
+        { run: 'echo npm_config_script_shell=true >> "$GITHUB_ENV"' });
+    }],
+    "a changed npm ci step": [(source) => source, (flow) => {
+      flow.jobs["fold-disk"].steps[2].run = "npm pkg set scripts.test:guards=true -w desktop";
+    }],
+    "a workflow default shell that runs nothing": [(source) => source, (flow) => {
+      flow.defaults = { run: { shell: "true {0}" } };
+    }],
+    "a workflow env that makes npm scripts no-ops": [(source) => source, (flow) => {
+      flow.env = { npm_config_script_shell: "true" };
+    }],
+    "a matrix that may run the job never": [(source) => source, (flow) => {
+      flow.jobs["fold-disk"].strategy = { matrix: { never: [] } };
     }],
     "a case inside tagged large, under a leg that leaves large out": [
       at('it("folds", ', 'it("folds", { tags: ["large"] }, '), () => {}],

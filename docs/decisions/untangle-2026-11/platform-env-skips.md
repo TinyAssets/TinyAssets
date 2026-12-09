@@ -23,15 +23,18 @@ One keyword, two halves, each where it can see what it checks:
    `platformGuards()` beside `largeTests()` in `platform/ci/timeouts.ts` reads every guard
    on `platform`; `guardProblems()` fails one that is not the exact form, names no existing
    `runs-in=<workflow>:<job>`, sits inside a guard of another platform, whose job's `runs-on`
-   is not that platform's runner family, whose job or proving step carries a key that could
-   skip it or keep it from failing (the legs' own `JOB_KEYS` and `DEFAULTS`; no step `shell`,
-   `env`, `if` or `continue-on-error`), whose job runs no step that takes the file (project
-   `include`, `--tags-filter` against the guard and the cases in it, filters), or whose
-   workflow's `pull_request` paths leave the file out or name `branches`, `branches-ignore`
-   or `types`, which it does not read.
+   is not that platform's runner family, or that is not held by an allow-list, the way the
+   legs' `STEPS` hold theirs: the workflow's keys (`GUARD_WORKFLOW_KEYS`, no `env`, `defaults`
+   only `DEFAULTS`), the job's (`JOB_KEYS` but `strategy`), and its steps exactly
+   `GUARD_SETUP` then one proving step carrying only `run`, `name` and `working-directory`.
+   The proving step must take the file (project `include`, `--tags-filter` against the guard
+   and the cases in it, filters), and the workflow's `pull_request` paths must take it and
+   name no `branches`, `branches-ignore` or `types`, which the guard does not read. The
+   workflow's other jobs cannot reach this one: each runs on its own runner with its own
+   `env` and `$GITHUB_ENV`, and this job has no `needs`.
 3. **The review covers the run.** The `runs-in=` job is path-filtered and not a required
-   check, so `REVIEW.md` counts a red, pending or absent run of it, on a PR its paths
-   trigger, as Important.
+   check, so `REVIEW.md` counts a red or absent run of it, on a PR the job's paths trigger,
+   as Important, and the reviewer posts only once that run settles.
 
 Not built: a `guards` count on `Counts` (nothing but a test would read it).
 
