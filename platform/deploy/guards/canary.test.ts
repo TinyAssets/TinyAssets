@@ -1450,7 +1450,8 @@ describe("the platform canary's alarm", () => {
       .toEqual(["red: #7, paged (no answer 1 h after the last page)"]);
     expect(pageDue([page("2026-11-14T07:30:00Z"),
                     { body: "looking", created_at: "2026-11-14T07:40:00Z",
-                      user: { login: "founder" } }], NOW)).toBeNull();
+                      user: { login: "founder" }, author_association: "OWNER" }], NOW))
+      .toBeNull();
     expect(pageDue([page("2026-11-14T03:00:00Z"), page("2026-11-14T06:00:00Z")], NOW))
       .toBeNull();
     expect(pageDue([page("2026-11-13T03:00:00Z"), page("2026-11-13T04:00:00Z")], NOW))
@@ -1485,7 +1486,7 @@ describe("the platform canary's alarm", () => {
     const issue = { number: 7 };
     const answered = [page("2026-11-14T07:30:00Z"),
                       { body: "looking", created_at: "2026-11-14T07:40:00Z",
-                        user: { login: "founder" } }];
+                        user: { login: "founder" }, author_association: "OWNER" }];
     const unbroken = hub({ issue, comments: [...answered] });
     expect(await alarm(unbroken.w, RED)).toEqual(["red: #7, no page due"]);
     const waited = hub({ issue, comments: [...answered,
@@ -1493,6 +1494,25 @@ describe("the platform canary's alarm", () => {
         user: { login: "github-actions[bot]" } }] });
     expect(await alarm(waited.w, RED)).toEqual(["red: #7, paged (the first page)"]);
     expect(waited.pages).toHaveLength(1);
+  });
+
+  it("reads its marks only from its own login and an answer only from a writer", async () => {
+    const issue = { number: 7 };
+    const stranger = (body: string, at: string) =>
+      ({ body, created_at: at, user: { login: "someone" }, author_association: "NONE" });
+    const answered = [page("2026-11-14T07:30:00Z"),
+                      { body: "looking", created_at: "2026-11-14T07:40:00Z",
+                        user: { login: "founder" }, author_association: "OWNER" }];
+    const restart = hub({ issue, comments: [...answered,
+                                            stranger("WAITING: x", "2026-11-14T08:00:00Z")] });
+    expect(await alarm(restart.w, RED)).toEqual(["red: #7, no page due"]);
+    expect(restart.pages).toEqual([]);
+    expect(pageDue([page("2026-11-14T07:30:00Z"),
+                    stranger("looking", "2026-11-14T07:40:00Z")], NOW))
+      .toBe("no answer 1 h after the last page");
+    expect(pageDue([page("2026-11-14T07:30:00Z"),
+                    stranger("[PAGED 2026-11-14T08:50:00Z] x", "2026-11-14T08:50:00Z")], NOW))
+      .toBe("no answer 1 h after the last page");
   });
 });
 

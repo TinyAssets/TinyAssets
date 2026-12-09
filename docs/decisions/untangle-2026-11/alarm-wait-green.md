@@ -47,6 +47,16 @@ not yet configured) exits 0 and proves nothing, yet closed a red's issue as reco
     comments, with one constant (`WAITING`) for the writer and the reader, as `[PAGED` is.
   - Rejected: opening a new issue for a red after a wait. The old one would have to close
     unproven (the defect), or two would be open at once.
+  - **The price: a flapping run pages at every red.** With the issue open and answered, red,
+    wait, red, wait pages from the first rung at each red, at emergency priority, and no
+    answer stops it; a green or closing the issue does. That is the rule working, not a bug:
+    each red after a wait is read as a new outage.
+- **Only the alarm's own marks and a writer's answer count** (review of bb41b19cb). The issue
+  is public, so `pageDue` reads `WAITING:` and `[PAGED` only from the workflow's login, and an
+  answer only from a comment whose author can write to the repository (`author_association`
+  `OWNER`, `MEMBER` or `COLLABORATOR`). Before, any login's `WAITING:` restarted the ladder (a
+  stranger could force a page at every red), and any login's comment or `[PAGED` silenced or
+  delayed it; the last was on main too, and is fixed here (Fact 17).
 - A waiting run between two reds breaks the row (`previousRed` reads the workflow's
   conclusion, and a wait exits 0): nothing it ran failed. Unchanged.
 

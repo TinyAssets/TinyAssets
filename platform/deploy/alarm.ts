@@ -15,8 +15,11 @@
  *   failure enough alone (the clock stopped, or no night of the off-account copy passed in
  *   two), opens the `platform-down` issue; while one is open, every red comments on it. It
  *   pages the founder at Pushover's emergency priority: at once when the issue opens, then
- *   1 h, 4 h and 24 h after the last page (and every 24 h after), unless someone commented on
- *   the issue since that page. Each page leaves a `[PAGED` comment, the ladder's one state.
+ *   1 h, 4 h and 24 h after the last page (and every 24 h after), unless someone who can write
+ *   to the repository commented on the issue since that page. Each page leaves a `[PAGED`
+ *   comment, the ladder's one state. The issue is public, so the ladder reads its own marks
+ *   only from the workflow's login and an answer only from a writer: a stranger's comment
+ *   neither silences nor restarts it.
  * - **Waiting** (none failed, one waits, as for its vendor's stated reset): nothing is proven,
  *   so it neither opens, closes nor pages. While the issue is open it comments what waits, and
  *   a red after it starts the ladder again: the comments before it are read no more.
@@ -45,8 +48,10 @@ const LADDER_S: readonly number[] = Object.freeze([3600, 4 * 3600, 24 * 3600]);
 const PAGED = "[PAGED";
 /** What begins the comment each waiting run leaves on an open issue. */
 const WAITING = "WAITING:";
-/** The workflow's own token's login, whose comments are never the founder's answer. */
+/** The workflow's own token's login: the one writer of the alarm's marks, never an answer. */
 const BOT = "github-actions[bot]";
+/** Who can answer a page: those who can write to the repository, never a stranger. */
+const WRITERS: ReadonlySet<string> = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 
 /** Every row of the GitHub listing at `path`. */
 async function all(world: World, path: string): Promise<Json[]> {
@@ -74,18 +79,18 @@ async function previousRed(world: World): Promise<boolean> {
  */
 export function pageDue(listed: readonly Json[], now: Date): string | null {
   const at = (comment: Json) => Date.parse(String(comment["created_at"]));
-  const begins = (comment: Json, mark: string) =>
-    String(comment["body"] ?? "").trimStart().startsWith(mark);
-  const waited = Math.max(-Infinity, ...listed.filter((one) => begins(one, WAITING)).map(at));
+  const login = (comment: Json) => (comment["user"] as Json | undefined)?.["login"];
+  const ours = (comment: Json, mark: string) => login(comment) === BOT
+    && String(comment["body"] ?? "").trimStart().startsWith(mark);
+  const waited = Math.max(-Infinity, ...listed.filter((one) => ours(one, WAITING)).map(at));
   const comments = listed.filter((comment) => at(comment) > waited);
-  const marker = (comment: Json) => begins(comment, PAGED);
-  const paged = comments.filter(marker).map(at).sort((a, b) => a - b);
+  const paged = comments.filter((one) => ours(one, PAGED)).map(at).sort((a, b) => a - b);
   const last = paged.at(-1);
   if (last === undefined) {
     return "the first page";
   }
-  if (comments.some((comment) => !marker(comment) && at(comment) > last
-                     && (comment["user"] as Json | undefined)?.["login"] !== BOT)) {
+  if (comments.some((comment) => at(comment) > last && login(comment) !== BOT
+                     && WRITERS.has(String(comment["author_association"])))) {
     return null;
   }
   const rung = LADDER_S[Math.min(paged.length - 1, LADDER_S.length - 1)]!;
