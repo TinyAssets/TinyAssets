@@ -100,8 +100,9 @@ function sessionHomes(layout: DeviceLayout, rec: Served): Record<HomeKind, Sessi
  * A session this device ran whose staging has not landed, by its engine and its id
  * (`state/sessions-owed.json`): owed from the moment it can have bytes here (`#owe`), and
  * staged again at each of the device's runs until every file of it, in either of the engine's
- * homes, is synced as it is. So the set holds the sessions with bytes unsent and those live
- * runs write now (`Writing`), no more.
+ * homes, is synced as it is, and no key run's home here holds one (`unkept`). So the set
+ * holds the sessions with bytes unsent, those live runs write now (`Writing`), and those a
+ * key run's home not yet kept back holds, no more.
  */
 interface Owed {
   readonly engine: string;
@@ -220,7 +221,8 @@ async function endGroup(record: string): Promise<boolean> {
     } catch {
       // gone meanwhile
     }
-    for (const until = Date.now() + KILL_GRACE_MS; groupLeft(record) !== "gone";) {
+    // Only while its leader is still the CLI: a group gone, or left with none, is not waited on.
+    for (const until = Date.now() + KILL_GRACE_MS; typeof groupLeft(record) === "number";) {
       if (Date.now() >= until) {
         break;
       }
@@ -242,11 +244,12 @@ async function endGroup(record: string): Promise<boolean> {
  * (`cliRecord`) is ended first (`endGroup`), its last write in its home before the home is
  * kept back. One not shown to be ended (`groupLeft`'s `unknown`) is never signalled: its home
  * and its record stay, said loudly, for a later open to take once nothing of its group is
- * left, at the latest the next boot's. A runner killed between its CLI's spawn and its record
- * (a few calls with no await) leaves that CLI unnamed, and its home is kept back under it. A
- * secret goes back only by `keepHome`'s compare-and-swap, so a stale copy never wins (a key
- * run's home carries none). One whose engine is not served here, or named otherwise (an
- * earlier runner's, `run_<id>`), is left as it is, never guessed at.
+ * left, at the latest the next boot's, and its sessions stay owed till then, since its home
+ * holds them (`unkept`). A runner killed between its CLI's spawn and its record (a few calls
+ * with no await) leaves that CLI unnamed, and its home is kept back under it. A secret goes
+ * back only by `keepHome`'s compare-and-swap, so a stale copy never wins (a key run's home
+ * carries none). One whose engine is not served here, or named otherwise (an earlier
+ * runner's, `run_<id>`), is left as it is, never guessed at.
  */
 export async function reclaimHomes(layout: DeviceLayout): Promise<void> {
   const clis = dirname(cliRecord(layout, "x"));
@@ -271,6 +274,24 @@ export async function reclaimHomes(layout: DeviceLayout): Promise<void> {
       dropHome(layout, home);
     }
   }
+}
+
+/**
+ * The files each key run's home here holds, by its engine: a home not yet kept back into the
+ * engine's store, a live run's or one a stopped runner left while its CLI's group may still
+ * run (`reclaimHomes`). A key run's home holds only its run's sessions (`makeHome`), and goes
+ * only once kept back (`keepHome`, then `dropHome`), so an id with a file in one is not yet in
+ * the store, and stays owed (`Owed`); no staging reads one.
+ */
+function unkept(layout: DeviceLayout): Map<string, string[]> {
+  const held = new Map<string, string[]>();
+  for (const name of existsSync(layout.homes) ? readdirSync(layout.homes) : []) {
+    const engine = KEY_HOME.exec(name)?.[1];
+    if (engine !== undefined) {
+      held.set(engine, [...(held.get(engine) ?? []), ...sortedWalk(homeOf(layout, name))]);
+    }
+  }
+  return held;
 }
 
 /** Work that runs one at a time by its key (one sync here). */
@@ -555,10 +576,11 @@ export class DeviceRun {
   /**
    * `sid`'s session owed (`Owed`) from the moment it can have bytes here, under the sync's
    * turn: the start's before its resume and CLI, each its CLI reports as its line arrives. A
-   * run cut short before its staging (the app quit, the computer shut down) so leaves it owed,
-   * and the device's next run of any conversation stages it: a vendor run's from the engine's
-   * home, a key run's from the store, its own home kept back into it as the runner next opens
-   * (`reclaimHomes`).
+   * run cut short before its staging (the app quit, the computer shut down) so leaves it owed:
+   * a vendor run's is staged from the engine's home at the device's next run of any
+   * conversation; a key run's from the store once its own home is kept back into it
+   * (`reclaimHomes`, as a runner opens and finds its CLI ended), and it stays owed till then,
+   * however many runs stage meanwhile (`unkept`).
    */
   #owe(rec: Served, sid: string | null): Promise<void> {
     // An id no session file can be named by (`SESSION_ID`) has none to stage.
@@ -584,9 +606,11 @@ export class DeviceRun {
    * The run's sessions staged out by their ids (`device-sync.md`), never the rest of a home
    * the user's own CLI may share: those it owes (`#owe`) and each the owed set names, from
    * both of its engine's homes here, but one another live run here writes (`Writing`), which
-   * is that run's to stage. An id stays owed while a file of it is unsent, so a staging refused
-   * or cut short is offered again at this device's next run of any conversation. A session
-   * holding a secret's bytes is refused, as the sandbox's is.
+   * is that run's to stage. An id stays owed while a file of it is unsent, or a key run's home
+   * here not yet kept back holds one (`unkept`), which is never read: so a staging refused or
+   * cut short is offered again at this device's next run of any conversation, and a cut-short
+   * key run's session once its home is kept back. A session holding a secret's bytes is
+   * refused, as the sandbox's is.
    */
   async #stage(mirror: Mirror, atoms: readonly string[]): Promise<void> {
     const { layout, writing } = this.#place;
@@ -611,8 +635,11 @@ export class DeviceRun {
     for (const path of refused) {
       this.outbox.push({ type: "ta.sync_refused", path, code: "secret_bytes" });
     }
-    writeOwed(layout, [...entries.filter(others), ...ours.filter((each) => unsent.some(
-      (session) => session.rec.id === each.engine
+    const held = unkept(layout);
+    writeOwed(layout, [...entries.filter(others), ...ours.filter((each) =>
+      (held.get(each.engine) ?? []).some((rel) =>
+        isKept(resumePaths(records.get(each.engine)!, each.sid), rel))
+      || unsent.some((session) => session.rec.id === each.engine
         && isKept(resumePaths(session.rec, each.sid), session.rel)))]);
   }
 

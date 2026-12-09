@@ -16,7 +16,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { type InstallState, LINK_VERSION } from "../../contract/src/device.ts";
 import {
@@ -29,6 +29,7 @@ import { served } from "../../sources/src/served.ts";
 import type { StartDoc } from "../../sandbox/runner/protocol.ts";
 import { feedOf, Files } from "../../sandbox/runner/test/sync-door.ts";
 import { alive, processLine } from "../../sandbox/runner/core/pid-lock.ts";
+import { KILL_GRACE_MS } from "../../sandbox/runner/core/session.ts";
 
 import { sha256Hex } from "../../contract/src/digest.ts";
 import { RUN_FALLBACKS } from "../../contract/src/limits.ts";
@@ -126,6 +127,12 @@ beforeEach(async () => {
   origin = `http://127.0.0.1:${(doors.address() as { port: number }).port}`;
   root = mkdtempSync(join(tmpdir(), "ta-device-"));
   layout = deviceLayout(join(root, "data"));
+});
+
+afterAll(() => {
+  if (quitBundle !== null) {
+    rmSync(dirname(quitBundle), { recursive: true, force: true });
+  }
 });
 
 afterEach(async () => {
@@ -243,10 +250,27 @@ const launch = (start: StartDoc) => ({ v: LINK_VERSION, type: "launch", start })
  * group of its own, lives on.
  */
 async function quitAfter(start: StartDoc, ready: () => boolean): Promise<void> {
-  const entry = join(root, "quit-runner.mjs");
   const options = join(root, "quit-runner.json");
   writeFileSync(options, JSON.stringify({ data: join(root, "data"), origin, key: KEY,
                                           program: PROGRAM, start }));
+  const child = spawn(process.execPath, [quitRunner(), options],
+                      { stdio: ["ignore", "ignore", "inherit"] });
+  const exited = new Promise((resolve) => child.once("exit", resolve));
+  try {
+    await until(ready, 20_000);
+  } finally {
+    child.kill("SIGKILL");
+    await exited;
+  }
+}
+
+/** `quitAfter`'s runner, bundled once for this file: its start is its options file's. */
+let quitBundle: string | null = null;
+function quitRunner(): string {
+  if (quitBundle !== null) {
+    return quitBundle;
+  }
+  const entry = join(mkdtempSync(join(tmpdir(), "ta-quit-runner-")), "quit-runner.mjs");
   const require = createRequire(join(import.meta.dirname, "..", "..", "package.json"));
   (require("esbuild") as { buildSync: (options: unknown) => void }).buildSync({
     stdin: { contents: `
@@ -271,15 +295,8 @@ async function quitAfter(start: StartDoc, ready: () => boolean): Promise<void> {
     banner: { js: "import { createRequire as __r } from 'node:module'; " +
                   "const require = __r(import.meta.url);" },
     logLevel: "error" });
-  const child = spawn(process.execPath, [entry, options],
-                      { stdio: ["ignore", "ignore", "inherit"] });
-  const exited = new Promise((resolve) => child.once("exit", resolve));
-  try {
-    await until(ready, 20_000);
-  } finally {
-    child.kill("SIGKILL");
-    await exited;
-  }
+  quitBundle = entry;
+  return entry;
 }
 
 /**
@@ -972,6 +989,71 @@ setInterval(() => undefined, 60_000);`);
     } finally {
       try {
         process.kill(-daemon.pid!, "SIGKILL");
+      } catch {
+        // ended already
+      }
+    }
+  });
+
+  it("keeps a cut-short key run's session owed while its home waits on a group its CLI " +
+     "left, and sends its last turn once a later open keeps the home back", async () => {
+    // Claude Code's fake, which, while its binary's `.hang` is there, leaves a child in its
+    // group that outlives the SIGTERM ending its leader (a background child), and runs on.
+    install("claude-code", `${CLAUDE_SESSIONS}
+if (fs.existsSync(process.argv[1] + ".hang")) {
+  require("node:child_process").spawn(process.execPath, ["-e",
+    "process.on('SIGTERM', () => undefined);" +
+    "require('node:fs').writeFileSync(process.argv[1], String(process.pid));" +
+    "setInterval(() => undefined, 1000);", process.argv[1] + ".kid"], { stdio: "ignore" });
+  setInterval(() => undefined, 60_000);
+}`);
+    const hanging = `${layout.bin(claude())}.hang`;
+    const kidAt = `${layout.bin(claude())}.kid`;
+    writeFileSync(hanging, "");
+    newSession("c-1");
+    const keys = () => (existsSync(layout.homes) ? readdirSync(layout.homes) : [])
+      .filter((name) => name.startsWith("key-"));
+    const owesIt = () => owedSet().some((each: { sid: string }) => each.sid === "c-1");
+    await quitAfter(keyed(RUN, { prompt: "first" }), () => existsSync(kidAt)
+      && keys().some((name) => isNamed(RUN, "c-1", join(layout.homes, name))));
+    rmSync(hanging);
+    const group = Number(readFileSync(`${layout.state}/clis/${RUN}`, "utf8").split(" ")[0]);
+    const kid = Number(readFileSync(kidAt, "utf8"));
+    try {
+      expect(owesIt()).toBe(true);
+      // Its leader ends at its SIGTERM, its child does not: no longer shown to be the CLI's,
+      // the group is waited on no longer, and its home stays.
+      const opened = Date.now();
+      const { device } = await runner();
+      expect(Date.now() - opened).toBeLessThan(KILL_GRACE_MS);
+      expect(alive(group)).toBe(false);
+      expect(alive(kid)).toBe(true);
+      expect(keys()).toHaveLength(1);
+      // Another conversation's run stages meanwhile: the session stays owed.
+      device.link(true);
+      newSession("c-2");
+      const other = await ran(device, keyed(RUN2, { conversation: `cv_${"d".repeat(32)}` }));
+      expect(other.end).toEqual({ exit_code: 0 });
+      expect(sessions()).toEqual([owners("c-2")]);
+      expect(owesIt()).toBe(true);
+      await closed(device);
+      process.kill(-group, "SIGKILL");
+      await until(() => !alive(kid));
+      // A later open finds nothing of the group left, keeps the home back, and the next run
+      // sends the session's last turn.
+      const again = await runner();
+      expect(keys()).toEqual([]);
+      expect(owesIt()).toBe(true);
+      again.device.link(true);
+      newSession("c-3");
+      const third = await ran(again.device,
+                              keyed(RUN3, { conversation: `cv_${"e".repeat(32)}` }));
+      expect(third.end).toEqual({ exit_code: 0 });
+      expect(FILES.get(owners("c-1"))?.text).toBe("first\n");
+      await closed(again.device);
+    } finally {
+      try {
+        process.kill(-group, "SIGKILL");
       } catch {
         // ended already
       }

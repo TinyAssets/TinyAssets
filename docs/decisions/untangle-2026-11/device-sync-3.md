@@ -27,13 +27,15 @@ of a session per device, recorded with its traces and its proof in `device-sync.
   owed from the moment its session can have bytes here (`#owe`): the start's is written to
   `state/sessions-owed.json` before its resume and CLI, and each its CLI's lines name
   (`readEvent`) as its line arrives, under the sync's turn, whole or not at all (`safeWrite`).
-  So a runner stopped before its run's end (the app quit, a shutdown) leaves it owed, and the
-  device's next run sends it: a vendor run's from the engine's home, a key run's from the
-  store, its own home kept back into it as the runner next opens (`reclaimHomes`, below). A
-  session another live run here writes (`Writing`) is that
-  run's to stage: no other run's staging sends it mid-write or lets its id go. It returns the
-  unsent copies, and an id stays owed while a copy of it in either home is unsent, so the set
-  holds the sessions with bytes unsent and those live runs write, no more. An entry is
+  So a runner stopped before its run's end (the app quit, a shutdown) leaves it owed: a
+  vendor run's is sent by the device's next run, from the engine's home; a key run's from the
+  store, once its own home is kept back into it (`reclaimHomes`, below: as the runner next
+  opens, or at a later open while its CLI's group may live), owed till then. A session
+  another live run here writes (`Writing`) is that run's to stage: no other run's staging
+  sends it mid-write or lets its id go. It returns the unsent copies, and an id stays owed
+  while a copy of it in either home is unsent, or a key run's home here holds one (`unkept`),
+  so the set holds the sessions with bytes unsent, those live runs write, and those a key
+  run's home not yet kept back holds, no more. An entry is
   `{engine, sid}`, not the research's `{engine, home, sid}`: both homes are staged, and a
   session a resume moved between them stays owed by its id. A refused session's
   `ta.sync_refused` (`secret_bytes`) is the device's run event, as the sandbox's is.
@@ -70,12 +72,13 @@ of a session per device, recorded with its traces and its proof in `device-sync.
     record. As the runner opens, before any home is kept back, each named CLI's group whose
     leader is shown to be that very process (`groupLeft`, by the lock's `processNamed`: its
     pid, boot and start as named) is sent SIGTERM, then SIGKILL after `KILL_GRACE_MS`, each
-    only while that still holds, and waited for (`endGroup`). A group is gone when its record
-    is of another boot, its leader is dead with no group of its id, or its leader's id is
-    another process's (an id is never reused while a group of it is there). A clean exit stops
-    its CLIs too (`DeviceRunner.halt`, from the entries' SIGTERM and the helper's close), and
-    the next open confirms them gone. This ends a vendor run's left CLI as well, before the
-    next run stages its session.
+    only while that still holds, and waited for only while its leader is still the CLI
+    (`endGroup`: a group gone, or left with no leader, is waited on no longer). A group is
+    gone when its record is of another boot, its leader is dead with no group of its id, or
+    its leader's id is another process's (an id is never reused while a group of it is
+    there). A clean exit stops its CLIs too (`DeviceRunner.halt`, from the entries' SIGTERM
+    and the helper's close), and the next open confirms them gone. This ends a vendor run's
+    left CLI as well, before the next run stages its session.
   - Never signal a group not shown to be the CLI's (review of 454486505). A group of the
     record's id with no leader may be the CLI's own, its leader gone while its children write,
     or another process's that took the id after the CLI's group ended (a daemon's `setsid`,
@@ -91,6 +94,21 @@ of a session per device, recorded with its traces and its proof in `device-sync.
     gone). The same holds for a group that outlives its SIGKILL, so no open fails on one and
     no home is kept under it. A vendor run's group left so is not ended either, so the
     engine's next run may meet its writes, as before this PR.
+  - A home left so keeps its sessions owed (review of 719f99ae3). A key run's session, owed,
+    sits in its deferred home alone, so another conversation's run staged it from the engine's
+    home and the store, found nothing unsent, and let the id go before the home was kept back.
+    The rule: an id stays owed until the home holding it is kept back and staged. Re-checked
+    before building, this being the reclaim's fifth round: the owed set cannot be derived from
+    disk whole, since a vendor run's home is shared with the user's own CLI and only the set
+    names which of its sessions are the device's. A key run's home can be: it holds its run's
+    sessions alone (`makeHome`), and is there exactly until it is kept back (`keepHome`, then
+    `dropHome`). So the let-go reads what is on disk, with no new state to keep in step: an id
+    with a file in a key run's home here (`unkept`, by `KEY_HOME`) stays owed, and that home
+    is never read as a source, so nothing is sent from under a CLI that may write. A live key
+    run's home keeps its ids owed the same way, which `Writing` already does; the let-go of
+    an id the store sent waits for the next run after its home goes. Chosen over the owed set
+    kept in step by hand at each place a home is deferred or kept, which this round's case
+    shows is easy to miss.
   - Its CLI is the run's before it is named (review of 454486505): `#spawn` holds it first, and
     a record that cannot be written (a full disk, an unwritable `state`) stops it and awaits its
     end before the run fails, so no CLI runs on with no runner and no record, and no home is
@@ -196,6 +214,11 @@ of a session per device, recorded with its traces and its proof in `device-sync.
   pi's not-moved test passes there, since main fetches no pi session; its mutation shows it.
   The two cut-short tests, added after that run, each assert a session staged, which main
   never does at a device.
+- The review of 719f99ae3: a key run cut short whose CLI leaves a child in its group past
+  the SIGTERM ending its leader (a background child); the next open defers its home without
+  waiting out `KILL_GRACE_MS`; another conversation's run then leaves the session owed; once
+  the group is gone a later open keeps the home back, and the next run sends the session's
+  last turn. It failed on 719f99ae3.
 - The review of 454486505: a dead CLI's id that is now another process's leaderless group (a
   `setsid` child that exits after forking) is not signalled, and its run's home and record
   stay until a later open finds nothing of that group left, which keeps the home back; a
@@ -233,4 +256,5 @@ of a session per device, recorded with its traces and its proof in `device-sync.
   a left group's record removed; an unread start taken for gone; the start compare dropped; a
   CLI left unowned when naming it throws; an unnamed CLI stopped with its end not awaited; the
   host forking without the old runner's exit; the host never sending SIGKILL at its bound; the
-  host forking at its bound without awaiting its SIGKILL's exit.
+  host forking at its bound without awaiting its SIGKILL's exit; no key run's home read as a
+  reason to keep an id owed; a group waited on while it has no leader.
