@@ -26,15 +26,20 @@
  * device-node.md`).
  *
  * The engines the runner installs here go up as it tells them (`engines`, each as the window
- * shows it, none while no runner runs), and the owner's Install goes down to it (`install`);
- * each change is said (`changed`).
+ * shows it, none while no runner runs), and so does the last report of a sign-in or sign-out
+ * (`signin`); the owner's asks go down to it (`ask`: Install, Sign in, a pasted code, Cancel,
+ * Sign out); each change is said (`changed`). The sign-in's page reaches the owner's browser
+ * only through `signinPage`, held again to its record's device page.
  */
 import { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
 
 import { type UtilityProcess, utilityProcess } from "electron";
 
+import { signinShape } from "../../sources/src/signin.ts";
+import { servedRecord } from "../../sources/src/served.ts";
 import { runnerPath } from "../install/env.ts";
+import type { Ask } from "../runner/device.ts";
 import type { Frame, Link, LinkState } from "./link.ts";
 import type { Pairing } from "./pairing.ts";
 import { checkRunner, type RunnerAt, RunnerUnfit } from "./runner-bundle.ts";
@@ -47,6 +52,13 @@ const MOST_S = 60;
  * (a large mirror or staging step).
  */
 export const END_MS = 10_000;
+
+/** A sign-in's report as the runner tells it (`runner/signin.ts` `SigninReport`). */
+interface Signin {
+  readonly engine?: unknown;
+  readonly state?: unknown;
+  readonly url?: unknown;
+}
 
 export class RunnerHost extends EventEmitter<{ changed: [] }> {
   readonly #pairing: Pairing;
@@ -61,6 +73,8 @@ export class RunnerHost extends EventEmitter<{ changed: [] }> {
   #stopped = false;
   /** The engines as the running runner last told them; none while no runner runs. */
   #engines: unknown = null;
+  /** The last report of a sign-in or sign-out the running runner told; none before one. */
+  #signin: Signin | null = null;
   readonly #frame = (frame: Frame) => this.#child?.postMessage({ type: "frame", frame });
   readonly #state = (state: LinkState) =>
     this.#child?.postMessage({ type: "link", up: state.kind === "online" });
@@ -87,9 +101,29 @@ export class RunnerHost extends EventEmitter<{ changed: [] }> {
     return this.#engines;
   }
 
-  /** The owner's install of `engine`, asked of the running runner (none: nothing to ask). */
-  install(engine: string): void {
-    this.#child?.postMessage({ type: "install", engine });
+  /** The last sign-in's or sign-out's report, as the running runner told it; null if none. */
+  get signin(): unknown {
+    return this.#signin;
+  }
+
+  /** The owner's ask, of the running runner (none: nothing to ask). */
+  ask(ask: Ask): void {
+    this.#child?.postMessage(ask);
+  }
+
+  /**
+   * The page the going sign-in showed, to open in the owner's browser: only while it waits on
+   * the owner, and only the record's own device page (`signinShape`), else refused, loudly.
+   */
+  signinPage(): string {
+    const shown = this.#signin;
+    const rec = typeof shown?.engine === "string" ? servedRecord(shown.engine) : undefined;
+    if (rec === undefined || typeof shown?.url !== "string"
+        || !["open", "code_sent"].includes(String(shown.state))
+        || signinShape(rec, "device", shown.url, null) !== null) {
+      throw new Error("no sign-in here shows its vendor's own page now");
+    }
+    return shown.url;
   }
 
   /** The runner stopped for good, at the app's quit. */
@@ -157,6 +191,9 @@ export class RunnerHost extends EventEmitter<{ changed: [] }> {
       } else if (message.type === "engines" && this.#child === child) {
         this.#engines = (message as { engines?: unknown }).engines ?? null;
         this.emit("changed");
+      } else if (message.type === "signin" && this.#child === child) {
+        this.#signin = message as Signin;
+        this.emit("changed");
       }
     });
     child.once("exit", () => {
@@ -190,8 +227,9 @@ export class RunnerHost extends EventEmitter<{ changed: [] }> {
     this.#link?.off("frame", this.#frame);
     this.#link?.off("state", this.#state);
     this.#link = null;
-    if (this.#engines !== null) {
+    if (this.#engines !== null || this.#signin !== null) {
       this.#engines = null;
+      this.#signin = null;
       this.emit("changed");
     }
   }

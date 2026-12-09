@@ -4,13 +4,15 @@
  * the owner sees (`url_pattern`, `code_pattern`: each pattern's first group, and nothing else
  * of the output, then held to the record's pinned page, `signinShape`), whether it takes a
  * pasted code on its stdin (`accepts_code`), and how it is known done (its exit, or
- * `state_checks` met when `complete_on_state`). Every login runs on a terminal of its own. No
- * vendor's name is in this module.
+ * `state_checks` met when `complete_on_state`). Every login runs on a terminal of its own, by
+ * its system's `script` (`onTerminal`). No vendor's name is in this module; the sandbox's
+ * runner and a device's (`desktop/runner/signin.ts`) each drive one by it.
  *
  * What is relayed is the vendor's own prompt, a URL to open in the owner's browser or a code
  * to type there, never a token: a value holding a secret file's atom, or credential-shaped
  * (`credentialLike`, checked again on the trusted side), is refused, and the sign-in ends.
  */
+import { SIGNIN_PASTE_MAX } from "../../../contract/src/limits";
 import type { LoginSpec } from "../../../sources/src/schema";
 import { credentialLike } from "../../../sources/src/signin";
 
@@ -57,11 +59,34 @@ function quoted(arg: string): string {
 }
 
 /**
- * A command run on a terminal of its own (every sign-in: some CLIs prompt only on one):
- * util-linux's `script`, its typescript discarded, its exit the command's.
+ * How each system's `script` runs a command on a terminal of its own, its typescript
+ * discarded: util-linux's (the sandbox's, a Linux device's) takes the command as one shell
+ * line, its exit the command's (`-e`), each write flushed (`-f`); BSD's (macOS's) takes the
+ * file, then the command's own argv, with no shell. A device's system names its own
+ * (`desktop/install/system.ts`).
  */
-export function onTerminal(argv: readonly string[]): string[] {
-  return ["script", "-qfec", argv.map(quoted).join(" "), "/dev/null"];
+const TERMINALS = Object.freeze({
+  "util-linux": (argv: readonly string[]) =>
+    ["script", "-qfec", argv.map(quoted).join(" "), "/dev/null"],
+  bsd: (argv: readonly string[]) => ["script", "-q", "/dev/null", ...argv],
+});
+export type Terminal = keyof typeof TERMINALS;
+
+/** A command run on a terminal of its own (every sign-in: some CLIs prompt only on one). */
+export function onTerminal(argv: readonly string[], terminal: Terminal): string[] {
+  return TERMINALS[terminal](argv);
+}
+
+/**
+ * The line a pasted code is written to the CLI's stdin as, or null when it is dropped: only a
+ * sign-in that takes one (`accepts_code`), its prompt shown, gets one, a single line of at
+ * most `SIGNIN_PASTE_MAX` characters, never empty. It is written nowhere else.
+ */
+export function pastedLine(login: LoginSpec, shown: Prompt, pasted: string): string | null {
+  const code = pasted.trim();
+  return login.accepts_code !== true || (shown.url === null && shown.code === null)
+    || code === "" || code.length > SIGNIN_PASTE_MAX || /[\r\n]/.test(code) ? null
+    : `${code}\n`;
 }
 
 /** A dotted path's value in a parsed JSON document, or undefined. */

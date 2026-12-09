@@ -143,34 +143,44 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     // §13), and which system's install this is (where its helper's socket and key's file are):
     // it never installs from its own files. Of the runner's layout, only its data folder, which
     // holds the app's own data too (`userData`), so one name decides both
-    // (`desktop-release.md`). Of the install's environments, only the PATH its runner runs on,
-    // which the helper sets alike (`device-node.md`).
+    // (`desktop-release.md`); of the runner itself, only the owner's asks it takes (`Ask`).
+    // Of the install's environments, only the PATH its runner runs on,
+    // which the helper sets alike (`device-node.md`). Of the source records, only an engine's
+    // sign-in page as its record pins it, which it checks again before the owner's browser
+    // opens it, and a refusal's words (`device-signin.md`).
     name: "the desktop app",
     files: ["platform/desktop/app/**", ...NOT_TESTS],
     may: ["platform/desktop/app/**", "platform/desktop/runner/link.ts",
-          "platform/desktop/runner/layout.ts", "platform/desktop/helper/paths.ts",
+          "platform/desktop/runner/layout.ts", "platform/desktop/runner/device.ts",
+          "platform/desktop/helper/paths.ts",
           "platform/desktop/install/release.ts", "platform/desktop/install/system.ts",
-          "platform/desktop/install/env.ts", ...CONTRACT, ...NOT_TESTS],
+          "platform/desktop/install/env.ts", "platform/sources/src/signin.ts",
+          "platform/sources/src/served.ts", ...CONTRACT, ...NOT_TESTS],
     names: { "platform/desktop/runner/layout.ts": ["dataFolder", "deviceSystem"],
+             "platform/desktop/runner/device.ts": ["Ask"],
              "platform/desktop/install/release.ts": ["RELEASES_PAGE"],
              "platform/desktop/install/system.ts": ["DEVICE_OS", "InstallSystem", "systemOf"],
-             "platform/desktop/install/env.ts": ["runnerPath"] },
+             "platform/desktop/install/env.ts": ["runnerPath"],
+             "platform/sources/src/signin.ts": ["SIGNIN_REFUSALS", "signinShape"],
+             "platform/sources/src/served.ts": ["servedRecord"] },
   },
   {
     // The device's protected install and its helper, run as root from the install
     // (`device-root-install.md`): the install's proof, its installer, and the helper that keeps
     // the device key, starts the runner as its user, and holds its link and its pipe (the
     // runner's `link.ts` and `relay.ts`). Of the runner's core, only where an engine's entry
-    // sits in a layout, and the mark that says it is its record's install. Its release's
-    // builder builds the bundles a release carries, by the desktop's build (§13); its checker,
-    // which runs where the release is attested, never.
+    // sits in a layout, the mark that says it is its record's install, and the kinds of
+    // `script` its system table names for a sign-in's terminal (`device-signin.md`). Its
+    // release's builder builds the bundles a release carries, by the desktop's build (§13); its
+    // checker, which runs where the release is attested, never.
     name: "the device's install and helper",
     files: ["platform/desktop/install/**", "platform/desktop/helper/**", ...NOT_TESTS],
     may: ["platform/desktop/install/**", "platform/desktop/helper/**",
           "platform/desktop/runner/link.ts", "platform/desktop/runner/relay.ts",
-          "platform/sandbox/runner/core/layout.ts", "platform/desktop/build/runner.mjs",
-          ...CONTRACT, ...SOURCES, ...NOT_TESTS],
+          "platform/sandbox/runner/core/layout.ts", "platform/sandbox/runner/core/login.ts",
+          "platform/desktop/build/runner.mjs", ...CONTRACT, ...SOURCES, ...NOT_TESTS],
     names: { "platform/sandbox/runner/core/layout.ts": ["engineBin", "markInstalled"],
+             "platform/sandbox/runner/core/login.ts": ["Terminal"],
              "platform/desktop/build/runner.mjs": ["build"] },
   },
   {
@@ -178,13 +188,16 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     // the runner's core composed at the device's layout, as the sandbox's shell composes it at
     // the sandbox's. It takes the app's frames by message, so never the app's own modules, and
     // never the sandbox's shell (its root, users and envd commands); of the wire, only what
-    // the core may take.
+    // the core may take. Of the install's system table, only each system's entries, whose
+    // `script` runs a sign-in's terminal (`device-signin.md`).
     name: "the device's runner",
     files: ["platform/desktop/runner/**", ...NOT_TESTS],
     may: ["platform/desktop/runner/**", "platform/sandbox/runner/core/**",
-          "platform/sandbox/runner/protocol.ts", ...CONTRACT, ...SOURCES, ...NOT_TESTS],
+          "platform/sandbox/runner/protocol.ts", "platform/desktop/install/system.ts",
+          ...CONTRACT, ...SOURCES, ...NOT_TESTS],
     names: { "platform/sandbox/runner/protocol.ts": ["COMMAND", "COMMAND_MS", "EXIT",
-                                                     "HookCommand", "StartDoc"] },
+                                                     "HookCommand", "StartDoc"],
+             "platform/desktop/install/system.ts": ["SYSTEMS"] },
   },
   {
     // The device runner's bundle, by the workspace's esbuild, from its entry named by path;

@@ -206,20 +206,82 @@ const ENGINE = Object.freeze({
   failed: (row) => [`Not installed: ${row.said}`, "Install"],
 });
 
-function engines({ engines: rows }) {
+/** A sign-in's states while it waits (`SIGNIN_STATES`), each in plain words. */
+const WAITING = Object.freeze({
+  starting: () => "Starting the sign-in…",
+  open: (report) => report.code === null
+    ? "Sign in on the page your browser opened. If none opened, open it here."
+    : `Sign in on the page your browser opened, with the code ${report.code}.`,
+  code_sent: () => "Code sent. Finishing the sign-in…",
+});
+
+/** How a sign-in ended, where the engine's own line does not say it already. */
+const ENDED = Object.freeze({
+  failed: () => "The last sign-in did not finish.",
+  cancelled: () => "The last sign-in was cancelled.",
+  expired: () => "The last sign-in's page expired before it finished.",
+  refused: (report) => `The last sign-in was stopped: ${
+    report.said ?? "it showed something a sign-in never shows"}.`,
+});
+
+/** The box a sign-in's code is pasted into, while its CLI waits for one, and its Send. */
+function pasteBox(row) {
+  const box = h("input", { type: "text", autocomplete: "off", spellcheck: "false",
+                           "aria-label": `The code ${row.name}'s sign-in page showed` });
+  return h("p", {}, "If the page shows a code, paste it here: ", box,
+    act("Send the code", async () => {
+      const code = box.value;
+      box.value = "";
+      await window.tinyassets.sendCode(row.engine, code);
+    }));
+}
+
+/**
+ * An installed engine's vendor sign-in here, where a device makes one (`signed_in` true or false):
+ * while one waits on the owner, what to do, its page's button, the paste box where its CLI
+ * takes a code, and Cancel; else whether it is signed in, how the last one ended, and Sign in
+ * or Sign out, while no sign-in is going here.
+ */
+function signin(row, report) {
+  if (typeof row.signed_in !== "boolean" || row.state !== "installed") {
+    return null;
+  }
+  const mine = report !== null && report.engine === row.engine ? report : null;
+  if (mine !== null && Object.hasOwn(WAITING, mine.state)) {
+    return h("div", { class: "signin" },
+      h("p", {}, WAITING[mine.state](mine)),
+      mine.url === null ? null
+        : act("Open the sign-in page", () => window.tinyassets.openSigninPage()),
+      mine.accepts_code && mine.state === "open" ? pasteBox(row) : null,
+      act("Cancel the sign-in", () => window.tinyassets.cancelSignIn(), true));
+  }
+  const going = report !== null && Object.hasOwn(WAITING, report.state);
+  return h("div", { class: "signin" },
+    mine !== null && Object.hasOwn(ENDED, mine.state)
+      ? h("p", { class: "bad" }, ENDED[mine.state](mine)) : null,
+    h("p", {}, row.signed_in ? `Signed in to ${row.name} here.`
+      : `Not signed in to ${row.name} here.`),
+    going ? null : row.signed_in
+      ? act(`Sign out of ${row.name}`, () => window.tinyassets.signOutEngine(row.engine), true)
+      : act(`Sign in to ${row.name}`, () => window.tinyassets.signInEngine(row.engine)));
+}
+
+function engines({ engines: rows, signin: report }) {
   if (rows === null || rows === undefined) {
     return null;
   }
   return h("section", {},
     h("h2", {}, "Engines"),
     h("p", { class: "muted" }, "Each engine is its maker's own command-line agent, installed " +
-      "here as TinyAssets pins it, byte for byte. Your agents run on the ones installed here."),
+      "here as TinyAssets pins it, byte for byte, and signed in with its maker's own sign-in. " +
+      "Your agents run on the ones installed here."),
     rows.map((row) => {
       const [said, label] = (ENGINE[row.state] ?? ENGINE.missing)(row);
       return h("div", { class: "engine" },
         h("p", {}, h("strong", {}, row.name), ` ${said}`),
         label === null ? null : act(`${label} ${row.name}`,
-                                    () => window.tinyassets.installEngine(row.engine)));
+                                    () => window.tinyassets.installEngine(row.engine)),
+        signin(row, report ?? null));
     }));
 }
 

@@ -174,7 +174,12 @@ def test_a_change_keeps_every_open_owed_item_until_it_is_ticked(tmp_path: Path) 
                           "- [x] ~~`b.ts` `g`'s retry is decided (live: the dark deploy).~~"
                           " Closed: decided for `g` by #5731; `h`'s is not, a stated ceiling.")
     assert decided({log: struck}).stdout.strip() == "allow"
-    restruck = decided({log: struck.replace("~~`b.ts` `g`'s", "~~`b.ts` `g`")})
+    # Only whitespace may follow the closing `~~`: a close run on is refused, its refusal
+    # naming the struck form.
+    joined = decided({log: struck.replace(".~~ Closed:", ".~~: Closed:")})
+    assert joined.stdout.strip() == "deny" and \
+        "~~<its text>~~ <what was done>, with a space after the strike" in joined.stderr
+    restruck =decided({log: struck.replace("~~`b.ts` `g`'s", "~~`b.ts` `g`")})
     assert restruck.stdout.strip() == "deny" and "reworded" in restruck.stderr
     open_struck = decided({log: struck.replace("- [x] ~~", "- [ ] ~~")})
     assert open_struck.stdout.strip() == "deny" and "reworded" in open_struck.stderr

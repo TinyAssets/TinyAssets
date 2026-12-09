@@ -21,6 +21,7 @@ import { readFileSync, readlinkSync } from "node:fs";
 import { dirname } from "node:path";
 
 import { HELPER_STATES } from "../../contract/src/device.ts";
+import type { Terminal } from "../../sandbox/runner/core/login.ts";
 
 import { networkEnv, SYSTEM_PATH } from "./env.ts";
 
@@ -112,6 +113,12 @@ export interface InstallSystem {
    */
   readonly unprotected: (o: { readonly runtime: string; readonly ptraceScope?: string }) =>
     string | null;
+  /**
+   * The system's `script`, by which a device's runner runs a vendor's sign-in on a terminal of
+   * its own (`onTerminal`), with no native terminal module: util-linux's on Linux, BSD's on
+   * macOS (its own synopsis, `script [-q] [file [command ...]]`).
+   */
+  readonly terminal: Terminal;
 }
 
 /** The helper's launch daemon's label (macOS). */
@@ -286,6 +293,7 @@ const LINUX: InstallSystem = {
     return scope >= 1 ? null : "kernel.yama.ptrace_scope is not 1 or more, so any process of " +
       "the user's could read or change the runner's memory";
   },
+  terminal: "util-linux",
 };
 
 const MACOS: InstallSystem = {
@@ -354,6 +362,7 @@ const MACOS: InstallSystem = {
     return runtimeOpen(ran(["codesign", "--display", "--verbose=1", runtime]).err,
                        ran(["codesign", "--display", "--entitlements", "-", "--xml", runtime]).out);
   },
+  terminal: "bsd",
 };
 
 /** Every system the protected install installs on, by Node's name for it. */

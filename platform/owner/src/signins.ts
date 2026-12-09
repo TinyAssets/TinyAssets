@@ -271,7 +271,7 @@ export class Signins {
         const nextUrl = typeof event["url"] === "string" ? event["url"] : null;
         const nextCode = typeof event["code"] === "string" ? event["code"] : null;
         const why = nextUrl === null && nextCode === null ? "state"
-          : signinShape(rec, nextUrl, nextCode);
+          : signinShape(rec, "sandbox", nextUrl, nextCode);
         if (why !== null) {
           refuse(why);
           continue;

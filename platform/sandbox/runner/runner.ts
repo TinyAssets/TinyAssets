@@ -121,8 +121,8 @@ import { agentFolder, project, skillsOf } from "./core/project";
 import { diskLow, type DiskLow, diskOf, keepReserve, letGoSessions, low, markUsed,
          pruneScratch, readIndex, RESERVE_BYTES, SCRATCH, scratchCleared, type ScratchCleared,
          scratchEnv, writeOrRelease } from "./scratch";
-import { credentialShaped, loginArgv, onTerminal, plain, type Prompt, prompted,
-         statesHold } from "./core/login";
+import { credentialShaped, loginArgv, onTerminal, pastedLine, plain, type Prompt,
+         prompted, statesHold } from "./core/login";
 import {
   carryIn, carryOut, type Fetch, fetchSessions, type Held, heldOf, keepSeen, openMirror,
   type ResumeDoor, sessionsIn, sessionsOut, sessionsSeen, synced, stageSessions, stillHashed,
@@ -138,7 +138,7 @@ import { type Bounded, dropHome, engineEnv, generationsDir, homeOf, keepHome, KI
          locksDir, nextGeneration, readJson, record, sortedWalk, spawnBounded, storeDir,
          storeHome, systemOf, withStore } from "./core/session";
 import { loginFiles, withRunUser } from "./run-user";
-import { binPath, SANDBOX, SYNC_HOME } from "./sandbox";
+import { binPath, SANDBOX, SYNC_HOME, TERMINAL } from "./sandbox";
 import { DOORS, openForwarder } from "./forward";
 import { checkFormat, dropRunners } from "./state-format";
 import { asUser, E2B_USER, group, killAll, POOL_PREFIX, shared, SHARED_GROUP, SYNC_USER, user,
@@ -2002,9 +2002,10 @@ async function loginRun(id: string): Promise<number> {
         let text = "";
         let complete = false;
         // Always on a terminal of its own: some CLIs prompt only on one.
-        const cliRun = spawnBounded(asUser(as, [shared()], onTerminal(command)), {
-          env: engineEnv(rec, home), cwd: home, stdio: ["pipe", "pipe", "pipe"] },
-        Number.POSITIVE_INFINITY);
+        const cliRun = spawnBounded(
+          asUser(as, [shared()], onTerminal(command, TERMINAL)),
+          { env: engineEnv(rec, home), cwd: home, stdio: ["pipe", "pipe", "pipe"] },
+          Number.POSITIVE_INFINITY);
         const { child } = cliRun;
         work.cli = cliRun;
         // Only the record's patterns' groups leave the VM, and none credential-shaped.
@@ -2017,7 +2018,7 @@ async function loginRun(id: string): Promise<number> {
           }
           // Only the record's own shapes leave the VM (its login hosts, a device code); a
           // credential-shaped value is refused as a second line.
-          const why = signinShape(rec, next.url, next.code)
+          const why = signinShape(rec, "sandbox", next.url, next.code)
             ?? ([next.url, next.code].some((value) => value !== null
               && credentialShaped(value, secrets)) ? "credential" : null);
           if (why !== null) {
@@ -2035,15 +2036,11 @@ async function loginRun(id: string): Promise<number> {
         // A pasted code comes on the sign-in's channel, a socket in its root-only directory,
         // straight to the CLI's stdin: never on disk, never logged. Open while the CLI runs.
         work.listen(VERB.code.length + 1 + SIGNIN_PASTE_MAX + 2, (verb, pasted) => {
-          const code = pasted.trim();
-          // Only a sign-in that takes a pasted code, shown its prompt, gets one: one line,
-          // at most a terminal line's length.
-          if (verb !== VERB.code || login.accepts_code !== true
-              || (shown.url === null && shown.code === null)
-              || code === "" || code.length > SIGNIN_PASTE_MAX || /[\r\n]/.test(code)) {
+          const line = verb === VERB.code ? pastedLine(login, shown, pasted) : null;
+          if (line === null) {
             return;
           }
-          child.stdin!.write(`${code}\n`);
+          child.stdin!.write(line);
           outbox.push({ type: "ta.signin", state: "code_sent" });
         });
         // The vendor's code's lifetime (`expires`, cited), past which its prompt is dead.

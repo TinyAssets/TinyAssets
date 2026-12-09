@@ -6,6 +6,11 @@
 // with, so each engine that starts by `#!/usr/bin/env node` runs on the app's own Node. Each
 // lands in a temporary folder of its own, gone when this ends.
 //
+// Then each engine whose sign-in a device may make starts it as the runner does (`signIn`,
+// `desktop/runner/signin.ts`): its real login, on a terminal of the system's own `script`, in
+// a fresh engine home, shows a page of its record's device shape (`signinShape`) within
+// `SHOWN_MS`, and is cancelled. No sign-in is made: no account, and no code is sent.
+//
 //   engines.mjs --packaged <dir>
 import { join, resolve } from "node:path";
 
@@ -13,12 +18,18 @@ import { runnerAt } from "../app/runner-bundle.ts";
 // @ts-expect-error: the build's module is plain JavaScript, typed by its use here
 import { PRODUCT } from "../build/mac.mjs";
 import { runnerPath } from "../install/env.ts";
+import { SYSTEMS } from "../install/system.ts";
+import { deviceLayout, deviceSystem } from "../runner/layout.ts";
+import { signIn, type SigninReport, signsInHere } from "../runner/signin.ts";
 import { installEngine } from "../../sandbox/runner/core/install.ts";
 import { installedAt } from "../../sandbox/runner/core/layout.ts";
 import { LOCKS } from "../../sources/src/locks.ts";
-import { npmInstalled, served } from "../../sources/src/served.ts";
+import { npmInstalled, served, signsIn } from "../../sources/src/served.ts";
 // @ts-expect-error: the probes' shared module is plain JavaScript, typed by its use here
 import { temporaryFolder } from "../../sources/test/temporary.mjs";
+
+/** How long a login may take to show its page: its CLI's start on a cold disk, with room. */
+const SHOWN_MS = 90_000;
 
 const at = process.argv.indexOf("--packaged");
 if (at < 0 || process.argv[at + 1] === undefined) {
@@ -31,14 +42,14 @@ const node = runnerAt(join(app, "Contents", "Resources", "app.asar")).node;
 process.env["PATH"] = runnerPath(node);
 console.log(`on the app's Node, ${node}`);
 
-const engines = join(temporaryFolder("ta-engines-"), "engines");
+const layout = deviceLayout(join(temporaryFolder("ta-engines-"), "data"), node);
 const failed: string[] = [];
 for (const record of [...served().values()].filter(npmInstalled)) {
   const started = Date.now();
   try {
-    await installEngine({ engines, record, lock: LOCKS[record.id], fetch,
+    await installEngine({ engines: layout.engines, record, lock: LOCKS[record.id], fetch,
                           progress: () => undefined });
-    if (!installedAt(engines, record)) {
+    if (!installedAt(layout.engines, record)) {
       throw new Error("installed, yet not counted installed");
     }
     console.log(`${record.id} ${record.cli.install.version}: installed with no script, and ` +
@@ -48,7 +59,38 @@ for (const record of [...served().values()].filter(npmInstalled)) {
     console.error(`${record.id} was not installed:`, error);
   }
 }
+
+const terminal = SYSTEMS[deviceSystem()].terminal;
+for (const record of [...served().values()].filter(npmInstalled)) {
+  if (!signsIn(record) || !signsInHere(record) || failed.includes(record.id)) {
+    continue;
+  }
+  const started = Date.now();
+  let shown: SigninReport | null = null;
+  const signing = signIn(layout, record, (report) => {
+    if (report.state === "open" && shown === null) {
+      shown = report;
+      signing.cancel();
+    }
+  });
+  const bound = setTimeout(() => signing.cancel(), SHOWN_MS);
+  const end = await signing.end;
+  clearTimeout(bound);
+  const page = shown as SigninReport | null;
+  if (page === null || end.state !== "cancelled") {
+    failed.push(`${record.id}'s sign-in`);
+    console.error(`${record.id}'s login on the ${terminal} \`script\` showed no page of its ` +
+                  `record's device shape in ${SHOWN_MS / 1000} s: it ended ${end.state}` +
+                  `${end.reason === null ? "" : ` (${end.reason})`}`);
+    continue;
+  }
+  // Only the page's host and path: its state and challenge are the login's own.
+  const url = new URL(page.url!);
+  console.log(`${record.id}: its login on the ${terminal} \`script\` showed ${url.host}` +
+              `${url.pathname}, of its record's device shape, and was cancelled ` +
+              `(${Math.round((Date.now() - started) / 1000)} s)`);
+}
 if (failed.length > 0) {
-  console.error(`not installed: ${failed.join(", ")}`);
+  console.error(`failed: ${failed.join(", ")}`);
   process.exit(1);
 }

@@ -15,9 +15,12 @@
  * - **Reattach** (a fresh link, so a fresh check, since each check is answered once): when the
  *   runner starts (its host opens the link afresh for it), when its capacity is set, and when
  *   an engine's sign-in or install here changes, which it reads again at each run's end, at
- *   each install's end, and when its host says a sign-in happened.
+ *   each install's end, and at each sign-in's and sign-out's end.
  * - **Install**, the owner's, from the app's window: an engine's CLI installed here by its
- *   record's lock (`installEngine`), its progress told as it goes (`engines`).
+ *   record's lock (`installEngine`), its progress told as it goes (`engines`). An install
+ *   an update cut short left aside is put back as the runner opens (`putBack`).
+ * - **Sign-in and sign-out**, the owner's, from the app's window: an engine's vendor sign-in
+ *   (`signin.ts`), one at a time, each of its reports told as it goes.
  * - **Away.** While the link is down every run's posts are held, and posted at the reattach.
  * - **Every call to the doors** goes by `fetch`, the app's own network: the report, each
  *   run's posts and sync (the key and the run's secret put on, `send`), and the forwarder's;
@@ -28,7 +31,9 @@ import { join } from "node:path";
 
 import { RUNS_CEILING } from "../../contract/src/control.ts";
 import { LOCKS } from "../../sources/src/locks.ts";
-import { npmInstalled, served, servedRecord } from "../../sources/src/served.ts";
+import {
+  npmInstalled, served, servedRecord, type SignsIn, signsIn,
+} from "../../sources/src/served.ts";
 import {
   DEVICE_REPORT_PATH, type DeviceReport, type InstallState, LINK_VERSION, type ReportedRun,
 } from "../../contract/src/device.ts";
@@ -37,7 +42,7 @@ import { ORIGIN } from "../../contract/src/identity.ts";
 import { HEARTBEAT_MS } from "../../sandbox/runner/core/frames.ts";
 import type { StartDoc } from "../../sandbox/runner/protocol.ts";
 import { Forwarder } from "../../sandbox/runner/core/forwarder.ts";
-import { installEngine, type Progress } from "../../sandbox/runner/core/install.ts";
+import { installEngine, type Progress, putBack } from "../../sandbox/runner/core/install.ts";
 import { installedAt } from "../../sandbox/runner/core/layout.ts";
 import type { Fetch, Send } from "../../sandbox/runner/core/send.ts";
 
@@ -46,6 +51,7 @@ import {
   DeviceRun, type HookProgram, reclaimHomes, runSecret, Serial, Writing,
 } from "./run.ts";
 import { launchStart } from "./start.ts";
+import { type Signing, signIn, type SigninReport, signOut, signsInHere } from "./signin.ts";
 import { installed, policyTier, type Signin, signins, statusesOnce } from "./signins.ts";
 
 /** A frame down the link, as the app's link hands it (`app/link.ts` `Frame`). */
@@ -58,13 +64,24 @@ export interface Frame {
 /**
  * An engine this computer installs, as the app's window shows it: installed as its record pins
  * it now, another version installed, none, being installed (`done` of `of` packages), or its
- * last install failed (`said`, why).
+ * last install failed (`said`, why); and whether it is signed in here, as the runner last read
+ * it (null for one whose vendor sign-in is not made on a device).
  */
 export type EngineRow = { readonly engine: string; readonly name: string;
-                          readonly version: string } & (
+                          readonly version: string; readonly signed_in: boolean | null } & (
   | { readonly state: "installed" | "outdated" | "missing" }
   | { readonly state: "installing"; readonly done: number; readonly of: number }
   | { readonly state: "failed"; readonly said: string });
+
+/**
+ * What the owner asks of this runner from the app's window, by its host (`runner-host.ts`
+ * `ask`, `main.ts`): an engine's install, sign-in or sign-out, a code pasted for its sign-in,
+ * or the sign-in going cancelled.
+ */
+export type Ask =
+  | { readonly type: "install" | "login" | "logout"; readonly engine: string }
+  | { readonly type: "code"; readonly engine: string; readonly code: string }
+  | { readonly type: "cancel-login" };
 
 /** What the runner is handed by its host. */
 export interface DeviceOptions {
@@ -101,6 +118,10 @@ export class DeviceRunner {
   readonly #installing = new Map<string, Progress>();
   /** Why each engine's last install here failed, until it is installed again. */
   readonly #failed = new Map<string, string>();
+  /** The sign-ins as last read here, which the window shows. */
+  #signins: readonly Signin[] = [];
+  /** The sign-in going here, the owner's, if one is. */
+  #signing: Signing | null = null;
   #up = false;
 
   private constructor(o: DeviceOptions, forwarder: Forwarder) {
@@ -111,12 +132,18 @@ export class DeviceRunner {
 
   static async open(o: DeviceOptions): Promise<DeviceRunner> {
     // Before it takes any run (so none is live): the key runs' homes a stopped runner left,
-    // kept back.
+    // kept back, and each install an update cut short between its renames left aside.
     await reclaimHomes(o.layout, () => false);
+    for (const rec of served().values()) {
+      if (npmInstalled(rec)) {
+        putBack(o.layout.engines, rec);
+      }
+    }
     let runner: DeviceRunner | null = null;
     const forwarder = await Forwarder.open(o.layout.doorsPort, { [DEVICE_HEADER]: o.key },
                                            o.fetch, (run) => runner!.#runs.has(run));
     runner = new DeviceRunner(o, forwarder);
+    runner.#signins = await signins(o.layout);
     return runner;
   }
 
@@ -163,6 +190,7 @@ export class DeviceRunner {
   /** The sign-ins and installs read again (one changed here): a change reattaches. */
   async signinsChanged(): Promise<void> {
     const now = { signins: await signins(this.#o.layout), installed: installed(this.#o.layout) };
+    this.#signins = now.signins;
     if (this.#reported !== null && JSON.stringify(now) !== JSON.stringify(this.#reported)) {
       this.#o.reattach();
     }
@@ -172,7 +200,9 @@ export class DeviceRunner {
   engines(): EngineRow[] {
     const root = this.#o.layout.engines;
     return [...served().values()].filter(npmInstalled).map((rec): EngineRow => {
-      const row = { engine: rec.id, name: rec.display_name, version: rec.cli.install.version };
+      const row = { engine: rec.id, name: rec.display_name, version: rec.cli.install.version,
+                    signed_in: !signsIn(rec) || !signsInHere(rec) ? null
+                      : this.#signins.some((each) => each.engine === rec.id && each.signed_in) };
       const progress = this.#installing.get(rec.id);
       const said = this.#failed.get(rec.id);
       return progress !== undefined ? { ...row, state: "installing", ...progress }
@@ -218,9 +248,73 @@ export class DeviceRunner {
       console.error(`${engine} was not installed here`, error);
     } finally {
       this.#installing.delete(engine);
-      changed();
     }
     await this.signinsChanged();
+    changed();
+  }
+
+  /**
+   * The owner's sign-in of `engine` here, by its vendor's own login, `told` each of its
+   * reports: one at a time, and only of an engine installed here whose sign-in a device may
+   * make. At its end the sign-ins are read again, so a change reattaches and the next report
+   * names it, and then its end is told.
+   */
+  async login(engine: string, told: (report: SigninReport) => void): Promise<void> {
+    const rec = this.#signer(engine);
+    if (rec === null) {
+      return;
+    }
+    const signing = signIn(this.#o.layout, rec, told);
+    this.#signing = signing;
+    let end: SigninReport;
+    try {
+      end = await signing.end;
+    } finally {
+      this.#signing = null;
+    }
+    await this.signinsChanged();
+    told(end);
+  }
+
+  /** A code the owner pasted for the sign-in of `engine` going here, to its CLI alone. */
+  code(engine: string, pasted: string): void {
+    if (this.#signing?.engine === engine) {
+      this.#signing.code(pasted);
+    }
+  }
+
+  /** The sign-in going here stopped, the owner's cancel. */
+  cancelLogin(): void {
+    this.#signing?.cancel();
+  }
+
+  /** The owner's sign-out of `engine` here, as `login`, its end `told`. */
+  async logout(engine: string, told: (report: SigninReport) => void): Promise<void> {
+    const rec = this.#signer(engine);
+    if (rec === null) {
+      return;
+    }
+    const end = await signOut(this.#o.layout, rec);
+    await this.signinsChanged();
+    told(end);
+  }
+
+  /**
+   * `engine`'s record, when the owner may sign it in or out here now: its sign-in one a device
+   * may make, its CLI installed here, and no other sign-in going; else null, said why.
+   */
+  #signer(engine: string): SignsIn | null {
+    const rec = servedRecord(engine);
+    if (rec === undefined || !signsIn(rec) || !signsInHere(rec)
+        || !installedAt(this.#o.layout.engines, rec)) {
+      console.error(`${JSON.stringify(engine)} is no engine installed here that signs in here`);
+      return null;
+    }
+    if (this.#signing !== null) {
+      console.error(`a sign-in of ${this.#signing.engine} is going here now`);
+      return null;
+    }
+    return rec;
   }
 
   /**
@@ -232,6 +326,7 @@ export class DeviceRunner {
     for (const run of this.#runs.values()) {
       run.cancel();
     }
+    this.#signing?.cancel();
   }
 
   async close(): Promise<void> {

@@ -226,9 +226,10 @@ It needs all four PRs merged. Then, on a Mac:
 2. **Pair.** In the app, Pair. Approve the code in the owner app. The window shows the link
    online. Then, in the window's **Engines**, choose **Install** beside each engine and wait
    for "Installed" (`device-install.md`). No Terminal step installs an engine.
-3. **Sign in.** Until `untangle/device-signin` puts it in the window, sign in to each engine
-   with its own login in its home on this computer (`device-install.md`, "The founder's
-   steps"). The next report names it signed in.
+3. **Sign in.** In the window's **Engines**, choose **Sign in** beside Claude Code (and,
+   once installed, Codex). The browser opens the vendor's page: sign in and approve there, and
+   if the page shows a code, paste it into the box in the window. The row says "Signed in",
+   and the next report names it (`device-signin.md`). No Terminal step signs an engine in.
 4. **Watch:**
    - **the keychain:** quit and reopen; the app stays paired and asks nothing;
    - **sleep and wake:** start a long run and close the lid. The run shows `away`. On wake the

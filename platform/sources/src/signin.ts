@@ -6,16 +6,31 @@
  */
 import type { Control } from "../../contract/src/control";
 import { SIGNIN_CODE_MAX, SIGNIN_URL_MAX } from "../../contract/src/limits";
+import type { EnginePlace } from "../../contract/src/sandbox";
 
-import type { SourceRecord, Sources } from "./schema";
+import type { LoginSpec, SourceRecord, Sources } from "./schema";
 
 /**
- * A sign-in's states, the only ones a frame from the VM may carry: no text the VM chose
- * leaves it but the record's own URL and code.
+ * A sign-in's states, the only ones a frame from the VM (or a report from a device's runner)
+ * may carry: no text the VM chose leaves it but the record's own URL and code.
  */
 export const SIGNIN_STATES = Object.freeze(["starting", "open", "code_sent", "signed_in",
                                             "signed_out", "failed", "cancelled", "refused",
                                             "expired"] as const);
+export type SigninState = (typeof SIGNIN_STATES)[number];
+
+/**
+ * The login a runner at `place` runs: the device's own prompt where its record has one
+ * (`LoginSpec.device`), each of its fields the device's; else the record's one login.
+ */
+export function loginAt(login: LoginSpec, place: EnginePlace): LoginSpec {
+  const own = place === "device" ? login.device : undefined;
+  if (own === undefined) {
+    return login;
+  }
+  const { code_pattern: _code, accepts_code: _accepts, ...shared } = login;
+  return { ...shared, ...own };
+}
 
 /**
  * Why a sign-in was refused, each in plain words: the reason a refusal carries, one of these
@@ -65,20 +80,22 @@ const UNRESERVED = /^[A-Za-z0-9._~-]{1,128}$/;
  * visible ASCII at most `SIGNIN_URL_MAX`, matching the record's `url_pattern` whole,
  * `https` on one of the record's `url.hosts` that is among its login hosts, no user,
  * password, port or fragment, its path the record's `url.path` exactly, each of the
- * record's `url.params` present with exactly its value, the record's `url.free` parameters
- * each at most once with an unreserved value (a state, a PKCE challenge, a user code: never
- * a URL, so no redirect chain), and no other parameter (so no other OAuth client's page).
- * The code: a device code's characters, at most `SIGNIN_CODE_MAX`. Neither credential-shaped
- * (`credentialLike`). Checked in the VM before a prompt leaves it, and again by the owner's
- * object before the owner sees it.
+ * record's `url.params` present with exactly its value (or one of its values), the record's
+ * `url.free` parameters each at most once with an unreserved value (a state, a PKCE
+ * challenge, a user code: never a URL, so no redirect chain), and no other parameter (so no
+ * other OAuth client's page). The code: a device code's characters, at most
+ * `SIGNIN_CODE_MAX`. Neither credential-shaped (`credentialLike`). Each by the login a runner
+ * at `place` runs (`loginAt`). Checked where the prompt is read (the sandbox's VM, a device's
+ * runner) before it leaves, and again before the owner sees it (the owner's object; the
+ * desktop app, before it opens the page).
  */
-export function signinShape(rec: SourceRecord, url: string | null,
+export function signinShape(rec: SourceRecord, place: EnginePlace, url: string | null,
                             code: string | null): SigninRefusal | null {
   const cli = rec.cli;
-  const login = cli?.login;
-  if (cli === undefined || login === undefined) {
+  if (cli === undefined || cli.login === undefined) {
     return "state";
   }
+  const login = loginAt(cli.login, place);
   if (url !== null) {
     if (url.length > SIGNIN_URL_MAX || !/^[\x21-\x7e]+$/.test(url)) {
       return "url";
@@ -104,7 +121,7 @@ export function signinShape(rec: SourceRecord, url: string | null,
       }
       seen.add(key);
       const pinned = login.url.params[key];
-      if (pinned !== undefined ? value !== pinned
+      if (pinned !== undefined ? ![pinned].flat().includes(value)
           : !login.url.free.includes(key) || !UNRESERVED.test(value)) {
         return "url";
       }
@@ -112,7 +129,13 @@ export function signinShape(rec: SourceRecord, url: string | null,
     if (Object.keys(login.url.params).some((key) => !seen.has(key))) {
       return "url";
     }
-    if (credentialLike(url)) {
+    // A pinned parameter holds the record's own value, so only the rest could carry a
+    // credential (Codex's browser page pins `id_token_add_organizations=true`).
+    const unpinned = new URL(parsed);
+    for (const key of Object.keys(login.url.params)) {
+      unpinned.searchParams.delete(key);
+    }
+    if (credentialLike(unpinned.href)) {
       return "credential";
     }
   }

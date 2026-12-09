@@ -3,8 +3,10 @@ name: Desktop app package (macOS)
 # The installable Mac app (docs/decisions/untangle-2026-11/desktop-release.md), packaged and
 # signed on each system's own runner by the scripts the release workflow runs, then checked:
 # its signature, its fuses, its archive, its launch, where it keeps its data, the pinned
-# Node it carries in place of its own binary as Node (device-node.md), and each engine
-# installed as its runner installs it, run on that Node (device-install.md). Each check is
+# Node it carries in place of its own binary as Node (device-node.md), each engine
+# installed as its runner installs it, run on that Node (device-install.md), and each one's
+# sign-in started as the runner starts it, on the Mac's own `script`, its page shown and
+# cancelled (device-signin.md). Each check is
 # a step of its own, and each runs once the app is packaged, whatever an earlier check said, so
 # one run shows every failure.
 #
@@ -109,7 +111,10 @@ jobs:
         run: node desktop/test/packaged.mjs as-node-off --packaged "$RUNNER_TEMP/app"
 
       # The engines as the runner installs them (its core install, from each record's lock and
-      # registry, no npm and no script), each run on the app's Node from launchd's PATH.
-      - name: "8. Each engine installs with no script, and runs on its Node from launchd's PATH"
+      # registry, no npm and no script), each run on the app's Node from launchd's PATH; then
+      # each sign-in a device may make, started as the runner starts it (its real login on the
+      # Mac's BSD `script`, in a fresh home): its page, of its record's device shape, shown and
+      # cancelled. No sign-in is made.
+      - name: "8. Each engine installs with no script and runs on its Node, and shows its sign-in"
         if: ${{ !cancelled() && steps.packaged.outcome == 'success' }}
         run: node desktop/test/engines.mjs --packaged "$RUNNER_TEMP/app"

@@ -67,6 +67,44 @@
         "s": 900,
         "citation": "openai/codex codex-rs/login/src/device_code_auth.rs: Enter this one-time code (expires in 15 minutes) (inflight_research.md section 1, read 2026-11-03)"
       },
+      "device": {
+        "argv": [
+          "{bin}",
+          "-c",
+          "cli_auth_credentials_store=\"file\"",
+          "-c",
+          "forced_login_method=\"chatgpt\"",
+          "login"
+        ],
+        "url_pattern": "(https://auth\\.openai\\.com/[^\\s\\u001b]+)",
+        "url": {
+          "hosts": [
+            "auth.openai.com"
+          ],
+          "path": "/oauth/authorize",
+          "params": {
+            "response_type": "code",
+            "client_id": "app_EMoamEEZ73f0CkXaXp7hrann",
+            "redirect_uri": [
+              "http://127.0.0.1:1455/auth/callback",
+              "http://127.0.0.1:1457/auth/callback"
+            ],
+            "code_challenge_method": "S256",
+            "scope": "openid profile email offline_access api.connectors.read api.connectors.invoke",
+            "id_token_add_organizations": "true",
+            "codex_cli_simplified_flow": "true",
+            "originator": "codex_cli_rs"
+          },
+          "free": [
+            "code_challenge",
+            "state"
+          ]
+        },
+        "expires": {
+          "s": 900,
+          "citation": "openai/codex rust-v0.166.0 codex-rs/login/src/server.rs run_login_server (read 2026-12-09): the browser login's local server waits for its callback with no timer of its own, so 900 s is the platform's own bound on an open sign-in on a device, as long as the device code's 15 minutes"
+        }
+      },
       "use": {
         "device": {
           "verdict": "allowed",

@@ -13,7 +13,12 @@ contextBridge.exposeInMainWorld("tinyassets", {
   cancelPairing: () => ipcRenderer.invoke("desktop:cancel-pairing"),
   unpair: () => ipcRenderer.invoke("desktop:unpair"),
   install: () => ipcRenderer.invoke("desktop:install"),
-  installEngine: (engine) => ipcRenderer.invoke("desktop:install-engine", engine),
+  installEngine: (engine) => ipcRenderer.invoke("desktop:engine-install", engine),
+  signInEngine: (engine) => ipcRenderer.invoke("desktop:engine-login", engine),
+  sendCode: (engine, code) => ipcRenderer.invoke("desktop:engine-code", engine, code),
+  cancelSignIn: () => ipcRenderer.invoke("desktop:engine-cancel"),
+  signOutEngine: (engine) => ipcRenderer.invoke("desktop:engine-logout", engine),
+  openSigninPage: () => ipcRenderer.invoke("desktop:signin-page"),
   onChanged: (callback) => {
     ipcRenderer.removeAllListeners("desktop:changed");
     ipcRenderer.on("desktop:changed", () => callback());

@@ -4,7 +4,8 @@
  * time; a stopped runner that does not exit by `END_MS` is sent SIGKILL, and its exit awaited;
  * and a bundle whose bytes are not the ones it was built with (`app/runner-bundle.ts`) is never
  * started, the app told; and a runner runs on the pinned Node's folder first on its PATH, that
- * Node handed it at its open (`device-node.md`).
+ * Node handed it at its open (`device-node.md`); the owner's asks go to the runner, and a
+ * sign-in's page is opened only while it waits, and only its record's own (`signinShape`).
  */
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
@@ -45,6 +46,7 @@ vi.mock("electron", () => ({
 const { END_MS, RunnerHost } = await import("../app/runner-host.ts");
 const { digestOf } = await import("../app/runner-bundle.ts");
 const { runnerPath } = await import("../install/env.ts");
+const { served } = await import("../../sources/src/served.ts");
 
 class Link extends EventEmitter {
   readonly state = { kind: "online" };
@@ -173,5 +175,33 @@ describe("the runner's host", () => {
     new RunnerHost(new Pairing() as never, bundle, refuse);
     expect(forked).toHaveLength(1);
     expect(refused[2]?.message).toMatch(/^the runner's SHA-256 is not at /);
+  });
+
+  it("hands the owner's asks to the runner, and opens only a waiting sign-in's page held to " +
+     "its record", () => {
+    const host = new RunnerHost(new Pairing() as never, bundle, refuse);
+    const [child] = forked;
+    host.ask({ type: "login", engine: "claude-code" });
+    expect(child!.messages.at(-1)).toEqual({ type: "login", engine: "claude-code" });
+    const login = served().get("claude-code")!.cli.login!.url;
+    const page = `https://${login.hosts[0]}${login.path}?${new URLSearchParams({
+      ...login.params as Record<string, string>, code_challenge: "c".repeat(43),
+      state: "s".repeat(43) }).toString()}`;
+    const told = (report: Record<string, unknown>) => child!.emit("message", {
+      type: "signin", engine: "claude-code", state: "open", url: page, code: null,
+      accepts_code: true, reason: null, ...report });
+    expect(() => host.signinPage()).toThrow(/no sign-in here shows/);
+    told({});
+    expect(host.signinPage()).toBe(page);
+    told({ state: "code_sent" });
+    expect(host.signinPage()).toBe(page);
+    // Off its record's page, or no longer waiting: never opened.
+    for (const report of [{ url: page.replace("claude.com/cai", "claude.ai") },
+                          { url: `${page}&extra=1` }, { engine: "codex" }, { engine: "pi" },
+                          { state: "signed_in" }, { state: "cancelled" }]) {
+      told(report);
+      expect(() => host.signinPage()).toThrow(/no sign-in here shows/);
+    }
+    host.stop();
   });
 });

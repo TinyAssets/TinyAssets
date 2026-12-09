@@ -1847,41 +1847,66 @@ const PARAM_NAME = /^[a-z][a-z0-9_]{0,63}$/;
 /** A model id as a CLI's `--model` takes it: a vendor's id, or its alias with a `/` prefix. */
 const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$/;
 
-/** The vendor's own sign-in in the sandbox (`LoginSpec`), checked whole, frozen. */
+/** A sign-in prompt's fields (`LoginPrompt`): those it must have, and those it may. */
+const PROMPT_FIELDS = Object.freeze(["argv", "url_pattern", "url", "expires"]);
+const PROMPT_MAY = Object.freeze(["accepts_code", "code_pattern"]);
+
+/** A sign-in's prompt (`LoginPrompt`), its fields at `what` as `check.keys` gave them. */
+function loginPrompt(check: ReturnType<typeof checker>, fields: Record<string, unknown>,
+                     what: string, argv: Argv): void {
+  argv(fields["argv"], `${what}.argv`, 16);
+  const expires = check.keys(fields["expires"], `${what}.expires`, ["s", "citation"]);
+  if (!whole(expires["s"], 1)) {
+    check.fail(`${what}.expires.s is the vendor's code's lifetime, whole seconds`);
+  }
+  check.text(expires["citation"], CITATION, `${what}.expires.citation`);
+  const page = check.keys(fields["url"], `${what}.url`, ["hosts", "path", "params", "free"]);
+  if (check.strings(page["hosts"], `${what}.url.hosts`, HOST, 8).length === 0) {
+    check.fail(`${what}.url.hosts names the sign-in page's hosts`);
+  }
+  if (typeof page["path"] !== "string" || !/^\/[!-~]{0,255}$/.test(page["path"])
+      || /[?#]/.test(page["path"])) {
+    check.fail(`${what}.url.path is the sign-in page's path exactly`);
+  }
+  const params = page["params"];
+  const fixed = (item: unknown) => typeof item === "string" && item.length <= 1024;
+  if (!object(params) || Object.keys(params).length > 16
+      || !Object.entries(params).every(([key, item]) => PARAM_NAME.test(key)
+        && (fixed(item) || (Array.isArray(item) && item.length >= 2 && item.length <= 4
+                            && item.every(fixed) && new Set(item).size === item.length)))) {
+    check.fail(`${what}.url.params maps parameter names to their fixed values, each one ` +
+               "value or two to four distinct ones");
+  }
+  const free = check.strings(page["free"], `${what}.url.free`, PARAM_NAME, 8);
+  if (free.some((key) => key in (params as Record<string, unknown>))) {
+    check.fail(`${what}.url.free names parameters the record does not fix`);
+  }
+  for (const key of ["url_pattern", "code_pattern"] as const) {
+    const pattern = fields[key];
+    if (pattern !== undefined && !compiles(pattern, "")) {
+      check.fail(`${what}.${key} is a regular expression`);
+    }
+  }
+  if (fields["accepts_code"] !== undefined && fields["accepts_code"] !== true) {
+    check.fail(`${what}.accepts_code is true or absent`);
+  }
+}
+
+/** The vendor's own sign-in (`LoginSpec`), the device's own prompt too, checked whole. */
 function loginSpec(check: ReturnType<typeof checker>, value: unknown, argv: Argv): LoginSpec {
-  const fields = check.keys(value, "cli.login", ["argv", "url_pattern", "url", "expires",
-                                                 "use", "model"], [
-    "status_argv", "status_equals", "accepts_code", "code_pattern", "state_checks",
-    "complete_on_state", "logout_argv"]);
-  argv(fields["argv"], "cli.login.argv", 16);
+  const fields = check.keys(value, "cli.login", [...PROMPT_FIELDS, "use", "model"], [
+    ...PROMPT_MAY, "status_argv", "status_equals", "state_checks", "complete_on_state",
+    "logout_argv", "device"]);
+  loginPrompt(check, fields, "cli.login", argv);
+  if (fields["device"] !== undefined) {
+    loginPrompt(check, check.keys(fields["device"], "cli.login.device", PROMPT_FIELDS,
+                                  PROMPT_MAY), "cli.login.device", argv);
+  }
   if (fields["status_argv"] !== undefined) {
     argv(fields["status_argv"], "cli.login.status_argv", 16);
   }
   if (fields["logout_argv"] !== undefined) {
     argv(fields["logout_argv"], "cli.login.logout_argv", 16);
-  }
-  const expires = check.keys(fields["expires"], "cli.login.expires", ["s", "citation"]);
-  if (!whole(expires["s"], 1)) {
-    check.fail("cli.login.expires.s is the vendor's code's lifetime, whole seconds");
-  }
-  check.text(expires["citation"], CITATION, "cli.login.expires.citation");
-  const page = check.keys(fields["url"], "cli.login.url", ["hosts", "path", "params", "free"]);
-  if (check.strings(page["hosts"], "cli.login.url.hosts", HOST, 8).length === 0) {
-    check.fail("cli.login.url.hosts names the sign-in page's hosts");
-  }
-  if (typeof page["path"] !== "string" || !/^\/[!-~]{0,255}$/.test(page["path"])
-      || /[?#]/.test(page["path"])) {
-    check.fail("cli.login.url.path is the sign-in page's path exactly");
-  }
-  const params = page["params"];
-  if (!object(params) || Object.keys(params).length > 16
-      || !Object.entries(params).every(([key, item]) => PARAM_NAME.test(key)
-        && typeof item === "string" && item.length <= 1024)) {
-    check.fail("cli.login.url.params maps parameter names to their fixed values");
-  }
-  const free = check.strings(page["free"], "cli.login.url.free", PARAM_NAME, 8);
-  if (free.some((key) => key in (params as Record<string, unknown>))) {
-    check.fail("cli.login.url.free names parameters the record does not fix");
   }
   const use = check.keys(fields["use"], "cli.login.use", ENGINE_PLACES);
   for (const place of ENGINE_PLACES) {
@@ -1894,16 +1919,8 @@ function loginSpec(check: ReturnType<typeof checker>, value: unknown, argv: Argv
   const model = check.keys(fields["model"], "cli.login.model", ["id", "citation"]);
   check.text(model["id"], MODEL_ID, "cli.login.model.id");
   check.text(model["citation"], CITATION, "cli.login.model.citation");
-  for (const key of ["url_pattern", "code_pattern"] as const) {
-    const pattern = fields[key];
-    if (pattern !== undefined && !compiles(pattern, "")) {
-      check.fail(`cli.login.${key} is a regular expression`);
-    }
-  }
-  for (const key of ["accepts_code", "complete_on_state"] as const) {
-    if (fields[key] !== undefined && fields[key] !== true) {
-      check.fail(`cli.login.${key} is true or absent`);
-    }
+  if (fields["complete_on_state"] !== undefined && fields["complete_on_state"] !== true) {
+    check.fail("cli.login.complete_on_state is true or absent");
   }
   const equals = fields["status_equals"];
   if (equals !== undefined && (!object(equals) || !Object.entries(equals).every(([key, item]) =>

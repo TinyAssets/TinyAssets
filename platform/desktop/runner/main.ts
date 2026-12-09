@@ -6,11 +6,14 @@
  * - down: `{type: "open", key, node}` first (the device's key, from the keychain, and the Node
  *   its hooks run on, the one the app carries, `app/runner-bundle.ts`), then each link
  *   frame `{type: "frame", frame}`, the link's state `{type: "link", up}`, the owner's
- *   capacity `{type: "capacity", capacity}`, `{type: "signins"}` once a sign-in here
- *   changed, and the owner's `{type: "install", engine}` from the app's window;
- * - up: `{type: "reattach"}`, for a fresh link and so a fresh check, `{type: "ready"}`, and
- *   `{type: "engines", engines}`, each engine as the window shows it (`EngineRow`), once open
- *   and at each step of an install.
+ *   capacity `{type: "capacity", capacity}`, and the owner's asks from the app's window
+ *   (`Ask`): `{type: "install", engine}`, `{type: "login", engine}`, `{type: "code", engine,
+ *   code}` (a pasted code, for that sign-in's CLI alone), `{type: "cancel-login"}` and
+ *   `{type: "logout", engine}`;
+ * - up: `{type: "reattach"}`, for a fresh link and so a fresh check, `{type: "ready"}`,
+ *   `{type: "engines", engines}`, each engine as the window shows it (`EngineRow`), once open,
+ *   at each step of an install and at each sign-in's or sign-out's end, and
+ *   `{type: "signin", ...}`, each report of a sign-in or sign-out (`SigninReport`).
  *
  * Its calls to the doors go by Electron's `net.fetch`, Chromium's network in this process
  * (the owner's system proxy and certificate store), as the app's own calls do.
@@ -19,8 +22,9 @@ import { net } from "electron";
 
 import { sha256Hex } from "../../contract/src/digest.ts";
 
-import { DeviceRunner, type Frame } from "./device.ts";
+import { type Ask, DeviceRunner, type Frame } from "./device.ts";
 import { dataFolder, deviceLayout, deviceSystem } from "./layout.ts";
+import type { SigninReport } from "./signin.ts";
 
 /** The hook program built into this bundle (`build/runner.mjs`, from `hook-entry.ts`). */
 declare const TA_HOOK_PROGRAM: string;
@@ -30,8 +34,7 @@ type Down =
   | { readonly type: "frame"; readonly frame: Frame }
   | { readonly type: "link"; readonly up: boolean }
   | { readonly type: "capacity"; readonly capacity: number }
-  | { readonly type: "signins" }
-  | { readonly type: "install"; readonly engine: string };
+  | Ask;
 
 const port = process.parentPort;
 let runner: DeviceRunner | null = null;
@@ -50,11 +53,22 @@ function handle(message: Down): void {
     runner.link(message.up);
   } else if (message.type === "capacity") {
     runner.capacity = message.capacity;
-  } else if (message.type === "signins") {
-    void runner.signinsChanged();
   } else if (message.type === "install") {
     void runner.install(message.engine, engines);
+  } else if (message.type === "login") {
+    void runner.login(message.engine, signin).then(engines);
+  } else if (message.type === "code") {
+    runner.code(message.engine, message.code);
+  } else if (message.type === "cancel-login") {
+    runner.cancelLogin();
+  } else if (message.type === "logout") {
+    void runner.logout(message.engine, signin).then(engines);
   }
+}
+
+/** A sign-in's or sign-out's report, told to the host. */
+function signin(report: SigninReport): void {
+  port.postMessage({ type: "signin", ...report });
 }
 
 /** Each engine as the window shows it, told to the host. */

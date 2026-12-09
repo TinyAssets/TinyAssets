@@ -60,7 +60,7 @@ import { COMMAND_MS, EXIT, RUNNERS, type StartDoc, STATE_DIR } from "./protocol"
 import { type Captured, mcpListed, mcpReply, outsideConnects, reply, routeVerdict }
   from "./route";
 import { giveTree, loginFiles, withRunUser } from "./run-user";
-import { binPath, SANDBOX } from "./sandbox";
+import { binPath, SANDBOX, TERMINAL } from "./sandbox";
 import { asUser, shared } from "./users";
 
 /**
@@ -220,7 +220,8 @@ async function loginProbe(engine: string): Promise<number> {
     // answer waits for its close, so no exited child is left unreaped for the user's
     // processes' kill to wait on.
     const cli = spawnBounded(asUser(as, [shared()],
-                                    onTerminal(loginArgv(login, binPath(rec)))),
+                                    onTerminal(loginArgv(login, binPath(rec)),
+                                               TERMINAL)),
                              { env: engineEnv(rec, home), cwd: home,
                                stdio: ["pipe", "pipe", "pipe"] }, COMMAND_MS);
     let text = "";
@@ -238,7 +239,8 @@ async function loginProbe(engine: string): Promise<number> {
   });
   const redirect = shown.url === null ? null : new URL(shown.url).searchParams.get("redirect_uri");
   const local = redirect !== null && /^https?:\/\/(?:localhost|127\.|\[::1\])/.test(redirect);
-  const refused = shown.url === null ? null : signinShape(rec, shown.url, shown.code);
+  const refused = shown.url === null ? null
+    : signinShape(rec, "sandbox", shown.url, shown.code);
   const why = shown.url === null ? "no sign-in URL shown"
     : local ? "the URL sends the browser back to localhost"
       : refused === null ? null : SIGNIN_REFUSALS[refused];
