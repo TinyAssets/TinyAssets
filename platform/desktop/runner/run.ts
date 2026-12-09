@@ -234,41 +234,47 @@ async function endGroup(record: string): Promise<boolean> {
 
 /**
  * Each key run's home a stopped runner left here (the app quit, the computer shut down, before
- * its run's end kept it back), kept back into its engine's store and dropped, as the device's
- * runner opens (`DeviceRunner.open`), as the sandbox's `recover` keeps a rebooted run's: so
- * the session it owes (`Owed`) is in the store, and the device's next run stages it. A runner
- * that opens holds no run (`main.ts`), and one runner holds the device's layout (the app's
- * single-instance lock, and its host forks a runner only once the last has exited,
- * `RunnerHost`), so each key run's home here is a stopped runner's. Its CLI may outlive it (in
- * a process group of its own, `spawnBounded`), so each CLI a stopped runner named
+ * its run's end kept it back), kept back into its engine's store and dropped, as the sandbox's
+ * `recover` keeps a rebooted run's: as the device's runner opens (`DeviceRunner.open`), and
+ * again before each run's staging, under the sync's turn (`#stage`), so the session it owes
+ * (`Owed`) is in the store, and that staging sends it. A run live in this runner (`live`) is
+ * its own: its CLI and its home are left alone, and one runner holds the device's layout (the
+ * app's single-instance lock, and its host forks a runner only once the last has exited,
+ * `RunnerHost`), so each other key run's home here is a stopped runner's. Its CLI may outlive
+ * it (in a process group of its own, `spawnBounded`), so each CLI a stopped runner named
  * (`cliRecord`) is ended first (`endGroup`), its last write in its home before the home is
  * kept back. One not shown to be ended (`groupLeft`'s `unknown`) is never signalled: its home
- * and its record stay, said loudly, for a later open to take once nothing of its group is
- * left, at the latest the next boot's, and its sessions stay owed till then, since its home
- * holds them (`unkept`). A runner killed between its CLI's spawn and its record (a few calls
- * with no await) leaves that CLI unnamed, and its home is kept back under it. A secret goes
- * back only by `keepHome`'s compare-and-swap, so a stale copy never wins (a key run's home
- * carries none). One whose engine is not served here, or named otherwise (an earlier
- * runner's, `run_<id>`), is left as it is, never guessed at.
+ * and its record stay, said loudly, for the next run's staging or open to take once nothing
+ * of its group is left (the next boot's at the latest), and its sessions stay owed till then,
+ * since its home holds them (`unkept`). A runner killed between its CLI's spawn and its
+ * record (a few calls with no await) leaves that CLI unnamed, and its home is kept back under
+ * it. A secret goes back only by `keepHome`'s compare-and-swap, so a stale copy never wins (a
+ * key run's home carries none). One whose engine is not served here, or named otherwise (an
+ * earlier runner's, `run_<id>`), is left as it is, never guessed at.
  */
-export async function reclaimHomes(layout: DeviceLayout): Promise<void> {
+export async function reclaimHomes(layout: DeviceLayout,
+                                   live: (run: string) => boolean = () => false):
+    Promise<void> {
   const clis = dirname(cliRecord(layout, "x"));
   const left = new Set<string>();
   for (const run of existsSync(clis) ? readdirSync(clis).sort() : []) {
+    if (live(run)) {
+      continue;
+    }
     if (await endGroup(`${clis}/${run}`)) {
       remove(`${clis}/${run}`);
     } else {
       left.add(run);
       console.error(`run ${run}'s CLI may still run: its record names a process group not ` +
                     "shown to be that CLI's, or one that outlived its SIGKILL, so nothing is " +
-                    "signalled and its home stays until a later open finds it gone");
+                    "signalled and its home stays until a later reclaim finds it gone");
     }
   }
   const records = served();
   for (const name of existsSync(layout.homes) ? readdirSync(layout.homes).sort() : []) {
     const [, engine = "", run = ""] = KEY_HOME.exec(name) ?? [];
     const rec = records.get(engine);
-    if (rec !== undefined && !left.has(run)) {
+    if (rec !== undefined && !left.has(run) && !live(run)) {
       const home = homeOf(layout, name);
       await keepHome(layout, home, rec);
       dropHome(layout, home);
@@ -323,6 +329,8 @@ export interface RunPlace {
   readonly serial: Serial;
   /** The sessions the device's live runs write now. */
   readonly writing: Writing;
+  /** Whether a run is live in this runner: its CLI and its home its own (`reclaimHomes`). */
+  readonly live: (run: string) => boolean;
   /** The hook program's text (built into the runner's bundle) and its SHA-256. */
   readonly program: HookProgram;
 }
@@ -579,8 +587,8 @@ export class DeviceRun {
    * run cut short before its staging (the app quit, the computer shut down) so leaves it owed:
    * a vendor run's is staged from the engine's home at the device's next run of any
    * conversation; a key run's from the store once its own home is kept back into it
-   * (`reclaimHomes`, as a runner opens and finds its CLI ended), and it stays owed till then,
-   * however many runs stage meanwhile (`unkept`).
+   * (`reclaimHomes`, as a runner opens or a run stages and finds its CLI ended), and it stays
+   * owed till then, however many runs stage meanwhile (`unkept`).
    */
   #owe(rec: Served, sid: string | null): Promise<void> {
     // An id no session file can be named by (`SESSION_ID`) has none to stage.
@@ -615,6 +623,8 @@ export class DeviceRun {
   async #stage(mirror: Mirror, atoms: readonly string[]): Promise<void> {
     const { layout, writing } = this.#place;
     safeDirs("/", layout.state, 0o700);  // the staging's seen files and the owed set
+    // A key run's home left while its CLI's group may live, kept back once it is gone.
+    await reclaimHomes(layout, this.#place.live);
     const records = served();
     const entries = [...new Map([...readOwed(layout), ...this.#owed.values()]
       .filter((each) => records.has(each.engine))

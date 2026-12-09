@@ -169,6 +169,7 @@ export class DeviceRunner {
                                                [RUN_HEADER]: secret } });
     const run = new DeviceRun(start, { layout: this.#o.layout, send, serial: this.#serial,
                                        writing: this.#writing, doors: this.#forwarder.origin,
+                                       live: (each) => this.#runs.has(each),
                                        program: this.#o.program });
     run.away = !this.#up;
     this.#runs.set(start.run, run);

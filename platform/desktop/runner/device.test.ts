@@ -996,7 +996,8 @@ setInterval(() => undefined, 60_000);`);
   });
 
   it("keeps a cut-short key run's session owed while its home waits on a group its CLI " +
-     "left, and sends its last turn once a later open keeps the home back", async () => {
+     "left, and sends its last turn at the device's next run once that group is gone",
+     async () => {
     // Claude Code's fake, which, while its binary's `.hang` is there, leaves a child in its
     // group that outlives the SIGTERM ending its leader (a background child), and runs on.
     install("claude-code", `${CLAUDE_SESSIONS}
@@ -1036,21 +1037,16 @@ if (fs.existsSync(process.argv[1] + ".hang")) {
       expect(other.end).toEqual({ exit_code: 0 });
       expect(sessions()).toEqual([owners("c-2")]);
       expect(owesIt()).toBe(true);
-      await closed(device);
       process.kill(-group, "SIGKILL");
       await until(() => !alive(kid));
-      // A later open finds nothing of the group left, keeps the home back, and the next run
-      // sends the session's last turn.
-      const again = await runner();
-      expect(keys()).toEqual([]);
-      expect(owesIt()).toBe(true);
-      again.device.link(true);
+      // Nothing of the group left: the device's next run, with no new open, keeps the home
+      // back before its staging, which sends the session's last turn.
       newSession("c-3");
-      const third = await ran(again.device,
-                              keyed(RUN3, { conversation: `cv_${"e".repeat(32)}` }));
+      const third = await ran(device, keyed(RUN3, { conversation: `cv_${"e".repeat(32)}` }));
       expect(third.end).toEqual({ exit_code: 0 });
+      expect(keys()).toEqual([]);
       expect(FILES.get(owners("c-1"))?.text).toBe("first\n");
-      await closed(again.device);
+      await closed(device);
     } finally {
       try {
         process.kill(-group, "SIGKILL");
@@ -1058,6 +1054,34 @@ if (fs.existsSync(process.argv[1] + ".hang")) {
         // ended already
       }
     }
+  });
+
+  it("never ends a live key run's CLI nor keeps back its home at another run's staging",
+     async () => {
+    const hanging = hangingClaude();
+    writeFileSync(hanging, "");
+    newSession("c-1");
+    const keys = () => (existsSync(layout.homes) ? readdirSync(layout.homes) : [])
+      .filter((name) => name.startsWith("key-"));
+    const { device } = await runner();
+    device.link(true);
+    await device.frame(launch(keyed(RUN, { prompt: "first" })));
+    await until(() => keys().some((name) => isNamed(RUN, "c-1", join(layout.homes, name))));
+    rmSync(hanging);
+    const cli = Number(readFileSync(`${layout.state}/clis/${RUN}`, "utf8").split(" ")[0]);
+    newSession("c-2");
+    const other = await ran(device, keyed(RUN2, { conversation: `cv_${"d".repeat(32)}` }));
+    expect(other.end).toEqual({ exit_code: 0 });
+    // The live run's CLI runs on, named, and its home is its own still.
+    expect(alive(cli)).toBe(true);
+    expect(existsSync(`${layout.state}/clis/${RUN}`)).toBe(true);
+    expect(keys()).toHaveLength(1);
+    expect(posted(RUN).end).toBeUndefined();
+    await device.frame({ v: LINK_VERSION, type: "cancel", run: RUN });
+    await until(() => posted(RUN).end !== undefined && !device.runs.has(RUN));
+    expect(keys()).toEqual([]);
+    expect(FILES.get(owners("c-1"))?.text).toBe("first\n");
+    await closed(device);
   });
 
   it("never sends a session another live run here writes, nor lets it go, until that run's " +

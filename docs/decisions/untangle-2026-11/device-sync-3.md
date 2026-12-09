@@ -27,10 +27,10 @@ of a session per device, recorded with its traces and its proof in `device-sync.
   owed from the moment its session can have bytes here (`#owe`): the start's is written to
   `state/sessions-owed.json` before its resume and CLI, and each its CLI's lines name
   (`readEvent`) as its line arrives, under the sync's turn, whole or not at all (`safeWrite`).
-  So a runner stopped before its run's end (the app quit, a shutdown) leaves it owed: a
-  vendor run's is sent by the device's next run, from the engine's home; a key run's from the
-  store, once its own home is kept back into it (`reclaimHomes`, below: as the runner next
-  opens, or at a later open while its CLI's group may live), owed till then. A session
+  So a runner stopped before its run's end (the app quit, a shutdown) leaves it owed: a vendor
+  run's is sent by the device's next run, from the engine's home; a key run's from the store,
+  once its own home is kept back into it (`reclaimHomes`, below: as the runner next opens, or
+  before a later run's staging while its CLI's group may live), owed till then. A session
   another live run here writes (`Writing`) is that run's to stage: no other run's staging
   sends it mid-write or lets its id go. It returns the unsent copies, and an id stays owed
   while a copy of it in either home is unsent, or a key run's home here holds one (`unkept`),
@@ -40,14 +40,15 @@ of a session per device, recorded with its traces and its proof in `device-sync.
   session a resume moved between them stays owed by its id. A refused session's
   `ta.sync_refused` (`secret_bytes`) is the device's run event, as the sandbox's is.
 - **A key run's home a stopped runner left, kept back as the runner opens** (`run.ts`
-  `reclaimHomes`, from `DeviceRunner.open`; review of 7d33e7e0c). A key run's CLI writes in a
-  home of its own, kept back into the store only at its run's end, so a runner stopped first
-  stranded its turns there and the next staging dropped the owed id. A key run's home is now
-  named by its engine and its run (`key-<engine>-<run>`, `keyHomeName`), and as the runner
-  opens, each such home on disk is kept back into its engine's store (`keepHome`: a secret
-  only by compare-and-swap, so a stale copy never wins) and dropped. An engine's own home
-  (`engine-<id>`) is never one; one whose engine is not served here, or an earlier runner's
-  (`run_<id>`, which names no engine), is left as it is, never guessed at.
+  `reclaimHomes`, from `DeviceRunner.open` and before each run's staging; review of
+  7d33e7e0c). A key run's CLI writes in a home of its own, kept back into the store only at
+  its run's end, so a runner stopped first stranded its turns there and the next staging
+  dropped the owed id. A key run's home is now named by its engine and its run
+  (`key-<engine>-<run>`, `keyHomeName`), and as the runner opens, each such home on disk is
+  kept back into its engine's store (`keepHome`: a secret only by compare-and-swap, so a stale
+  copy never wins) and dropped. An engine's own home (`engine-<id>`) is never one; one whose
+  engine is not served here, or an earlier runner's (`run_<id>`, which names no engine), is
+  left as it is, never guessed at.
   - The design check, against the review's first read (each run's staging reclaims the homes
     of runs not live here, under the store's lock and the sync's turn): the runner's open
     answers the same, with fewer parts. A runner that opens holds no run (`main.ts`), and one
@@ -55,7 +56,10 @@ of a session per device, recorded with its traces and its proof in `device-sync.
     install's helper's), so every key run's home it finds is a stopped runner's, and no set of
     live runs is needed. A runner leaves such a home only by stopping, so none appears while
     it runs. Both shapes would misjudge a second runner opened in one process on one layout,
-    which nothing does. A reclaim that fails fails the runner's open loudly.
+    which nothing does. A reclaim that fails fails the runner's open loudly. The deferral
+    (below) brought the review's shape back as well: a home whose group outlives the open is
+    taken at a later run's staging, so each staging reclaims too, skipping the runs live here
+    by id, and a reclaim that fails there fails that run.
   - Its engine by the home's name, not by its snapshot: the snapshot is the sandbox's on-disk
     format too (`state-format.json`), and a field added there is a format change, shipped in
     two deploys (`state-format.ts`). The name is the device's alone. `keepHome` needs no
@@ -89,7 +93,7 @@ of a session per device, recorded with its traces and its proof in `device-sync.
     Node has no call for, `KERN_PROCARGS2`, or `ps`'s output parsed), and a member that clears
     its environment carries no marker. So nothing is signalled that the lock's identity does
     not show: a leaderless group, or a leader whose start is unread (`unknown`), is left
-    alone, its run's home and record stay, said loudly, and a later open takes them once
+    alone, its run's home and record stay, said loudly, and a later reclaim takes them once
     nothing of the group is left, at the latest the next boot's (a record of another boot is
     gone). The same holds for a group that outlives its SIGKILL, so no open fails on one and
     no home is kept under it. A vendor run's group left so is not ended either, so the
@@ -109,6 +113,15 @@ of a session per device, recorded with its traces and its proof in `device-sync.
     an id the store sent waits for the next run after its home goes. Chosen over the owed set
     kept in step by hand at each place a home is deferred or kept, which this round's case
     shows is easy to miss.
+  - A home left so is kept back at the device's next run once its group is gone, not only at
+    the next open (review of 98ff74557), which could be days, while a sandbox or another
+    device resumed without its turns. Each run's staging calls `reclaimHomes` first, under the
+    sync's turn. A run live in this runner is its own and is skipped by its id (`live`, the
+    runner's runs from launch until after their end): its CLI's record is never read as left,
+    and its home never kept back under it. Neither the record nor `left` could tell it apart,
+    since a live run's CLI reads as a leader shown to be the CLI. A stopped runner's group
+    that outlived its SIGKILL is signalled again at each staging, up to twice
+    `KILL_GRACE_MS` under the sync's turn; such a group is one stuck in the kernel, and rare.
   - Its CLI is the run's before it is named (review of 454486505): `#spawn` holds it first, and
     a record that cannot be written (a full disk, an unwritable `state`) stops it and awaits its
     end before the run fails, so no CLI runs on with no runner and no record, and no home is
@@ -216,9 +229,12 @@ of a session per device, recorded with its traces and its proof in `device-sync.
   never does at a device.
 - The review of 719f99ae3: a key run cut short whose CLI leaves a child in its group past
   the SIGTERM ending its leader (a background child); the next open defers its home without
-  waiting out `KILL_GRACE_MS`; another conversation's run then leaves the session owed; once
-  the group is gone a later open keeps the home back, and the next run sends the session's
-  last turn. It failed on 719f99ae3.
+  waiting out `KILL_GRACE_MS`; another conversation's run then leaves the session owed. It
+  failed on 719f99ae3.
+- The review of 98ff74557: in that test, once the group is gone, the device's next run, with
+  no new open, keeps the home back and sends the session's last turn; it failed on
+  98ff74557. A live key run's CLI runs on, named, and its home stays its own, through another
+  run's staging.
 - The review of 454486505: a dead CLI's id that is now another process's leaderless group (a
   `setsid` child that exits after forking) is not signalled, and its run's home and record
   stay until a later open finds nothing of that group left, which keeps the home back; a
@@ -257,4 +273,6 @@ of a session per device, recorded with its traces and its proof in `device-sync.
   CLI left unowned when naming it throws; an unnamed CLI stopped with its end not awaited; the
   host forking without the old runner's exit; the host never sending SIGKILL at its bound; the
   host forking at its bound without awaiting its SIGKILL's exit; no key run's home read as a
-  reason to keep an id owed; a group waited on while it has no leader.
+  reason to keep an id owed; a group waited on while it has no leader; no reclaim before a
+  run's staging; a live run's CLI record not skipped; a live run's home not skipped; the
+  device's runner naming no run live.
