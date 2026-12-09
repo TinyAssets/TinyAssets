@@ -33,6 +33,27 @@ of a session per device, recorded with its traces and its proof in `device-sync.
   resume path's alone. Gemini's are `chats/session-*-{sid:8}.jsonl`
   and `chats/{sid}/`. A resume's paths are walked on disk by `keptFiles`, which enters only
   folders a kept path can be under.
+- **Gemini's chats under each home's id for the agent's folder** (#5990's review, thread
+  4851988040). Gemini CLI 0.66.0 keeps a session in `~/.gemini/tmp/<id>/chats/`, `<id>` the
+  id its home's `projects.json` gives the working folder: the registry's, else one a
+  `.project_root` marker names the folder for, else the folder's name as a slug, `-1`, `-2`
+  ... past ids another folder holds (`projectRegistry.ts` `getShortId`, `claimNewSlug`).
+  A device's vendor home is the user's own, so the agent `notes` there may get `notes-1`
+  where the user ran Gemini in `~/notes`: a session gathered at the sandbox's `tmp/notes/`
+  would sit in the stranger's project, and the run would read `tmp/notes-1/` and find nothing.
+  - It is record data, `cli.session_folder`: `under` (the folder of ids), the `registry`
+    (its file and key), the `markers` (their folders and file), the `slug` (its characters,
+    join and fallback), its `cite`. The core reads it as one function, `engine.ts`
+    `folderId`, with no engine's name in code (Direction 2). The record check holds the
+    registry and the markers outside every synced and secret path.
+  - The owner's files hold a session under a fresh home's id (the folder's name as a slug, a
+    store's and a sandbox's, which keep no registry). Each write into a home (the fetch, the
+    gather) puts it under that home's id for the run's folder (`homeRel`), never the
+    source's; each read out of a home (the staging, the gather's source) maps it back
+    (`ownerRel`), so one session is one path at the owner whichever home wrote it.
+  - A copy placed under an id that is not a fresh home's gets the folder's markers, written
+    as the CLI writes them claiming the id (`folderMarks`): the CLI then keeps that id
+    (`findExistingSlugForPath`), and the copy maps back before the CLI has registered it.
 - **pi's resume by its file** (`{session_file}`). pi's `resume_argv` is `--session
   {session_file}`: the core fills it with the one file of the session its `resume_paths` find
   in the run's session home, named where the run's home holds it (`engine.ts` `sessionFile`),
@@ -71,7 +92,17 @@ of a session per device, recorded with its traces and its proof in `device-sync.
      once at another conversation's run.
 - None of these is macOS-only: each runs on Linux in CI, as the rest of `device.test.ts`.
 - `sandbox/runner/core/sync.test.ts`: Gemini's `{sid:N}` matches only the conversation's
-  chats and its subagent folder, by name and on disk (`keptFiles`).
+  chats and its subagent folder, by name and on disk (`keptFiles`). The id a home gives a
+  folder: a fresh home's slug; the registry's own; past a name another folder holds by the
+  registry or a marker; one a marker names; a registry the CLI would reset read as empty; a
+  home's copy mapped to the owner's path and back.
+- `desktop/runner/device.test.ts`, Gemini's chats: a vendor home whose registry gives the
+  agent's name `main` to another folder ends with the fetched session under `main-1`, which
+  a fake Gemini that names its folder as 0.66.0 does reads; the other project's folder is
+  byte for byte as it was; the turn goes back to the owner's one path, `tmp/main/`.
+- `sources/guards/sources.test.ts`: a session folder that is not the session paths' id
+  folder, a marker or registry inside a synced path, and a slug a pattern would read are
+  refused.
 - `sandbox/runner/runner.test.ts` (`npm run test:root -w sandbox`): a sandbox's pi resume
   from the owner's files runs `--session` with the run's home's copy; the resume tests through
   the core's `storeResume`; pi resumes by its file, and fails loudly at none or two.

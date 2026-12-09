@@ -47,10 +47,12 @@
  *   leaves the owner's latest rules there; null text when it holds neither, null for a call
  *   given no hook.
  */
-import { lstatSync } from "node:fs";
-import { join, relative } from "node:path";
+import { lstatSync, readdirSync } from "node:fs";
+import { basename, dirname, join, relative, resolve } from "node:path";
 
-import type { CliSpec, DevicePlacement, Engine, Mcp } from "../../../sources/src/schema";
+import type {
+  CliSpec, DevicePlacement, Engine, Mcp, SessionFolder,
+} from "../../../sources/src/schema";
 import { pluginFiles } from "./plugin";
 import { bundledSources, providerVendor } from "../../../sources/src/catalog";
 import { mcpFileAt, runFiles } from "../../../sources/src/run-files";
@@ -69,7 +71,7 @@ import { forbids } from "../../../contract/src/text";
 import { COMMAND, type DocHook, type DocMcpServer, type StartDoc } from "../protocol";
 
 import { DECIDE_ENV, helperArgv, helperCommand, matcherOf } from "./decide";
-import { walkFiles } from "./fsafe";
+import { safeRead, walkFiles } from "./fsafe";
 import type { Layout } from "./layout";
 
 /** The run's own hooks on `event`, in its system directory; none there, it has none on it. */
@@ -364,7 +366,7 @@ export function invocation(record: Served, start: StartDoc,
   }
   const home = options.home;
   const system = options.system;
-  const agentDir = join(options.layout.workspace, relative(WORKSPACE, AGENTS_DIR), start.agent);
+  const agentDir = agentFolder(options.layout, start.agent);
   const mcp = cli.mcp;
   const servers = runServers(start, mcp.template?.includes("{run_secret}") === true
     ? start.urls.mcp_bare : start.urls.mcp);
@@ -608,6 +610,154 @@ export function resumePaths(record: Served, session: string | null): string[] {
   return record.cli.resume_paths.map((path) => path.slice("{home}/".length)
     .replace(/\{sid(?::(\d+))?\}/g, (_, n?: string) =>
       n === undefined ? session : session.slice(0, Number(n))));
+}
+
+/** An agent's working folder at a place: its folder under the place's workspace. */
+export function agentFolder(layout: Layout, agent: string): string {
+  return join(layout.workspace, relative(WORKSPACE, AGENTS_DIR), agent);
+}
+
+/** Where `spec` names its folders, as segments under a home. */
+const underOf = (spec: SessionFolder) => spec.under.slice("{home}/".length, -1).split("/");
+const inHome = (home: string, path: string) => join(home, path.slice("{home}/".length));
+
+/** A fresh home's id for `folder` (`SessionFolder.slug`): the one the owner's files hold. */
+export function freshId(spec: SessionFolder, folder: string): string {
+  const { keep, join: by, empty } = spec.slug;
+  const sep = by.replace(".", "\\.");
+  return basename(folder).toLowerCase().replace(new RegExp(`[^${keep}]`, "gu"), by)
+    .replace(new RegExp(`${sep}+`, "gu"), by)
+    .replace(new RegExp(`^${sep}|${sep}$`, "gu"), "") || empty;
+}
+
+/**
+ * The home's registry of working folders (`SessionFolder.registry`), each its id: none where
+ * it is missing, not JSON, or holds an id outside the slug's characters, as the CLI reads it
+ * then (Gemini CLI resets it to empty).
+ */
+function registryOf(spec: SessionFolder, home: string): Map<string, string> {
+  const at = inHome(home, spec.registry.path);
+  const bytes = safeRead(dirname(at), at);
+  const ids = new RegExp(`^[${spec.slug.join}${spec.slug.keep}]+$`, "u");
+  try {
+    const listed = bytes === null ? null : (JSON.parse(bytes.toString("utf8")) as
+      Record<string, unknown>)[spec.registry.key];
+    if (typeof listed === "object" && listed !== null && !Array.isArray(listed)
+        && Object.values(listed).every((id) => typeof id === "string" && ids.test(id))) {
+      return new Map(Object.entries(listed as Record<string, string>)
+        .map(([folder, id]) => [resolve(folder), id]));
+    }
+  } catch {
+    // Not JSON: the CLI reads it as empty.
+  }
+  return new Map();
+}
+
+/**
+ * The working folders the markers name for `id` (`SessionFolder.markers`), one a marker dir;
+ * one that is there but no regular file reads as another's (`""`), as the CLI judges it.
+ */
+function markedFor(spec: SessionFolder, home: string, id: string): string[] {
+  return spec.markers.dirs.flatMap((dir) => {
+    const at = join(inHome(home, dir), id, spec.markers.file);
+    if (lstatSync(at, { throwIfNoEntry: false }) === undefined) {
+      return [];
+    }
+    const bytes = safeRead(dirname(at), at);
+    return [bytes === null ? "" : resolve(bytes.toString("utf8").trim())];
+  });
+}
+
+/**
+ * The id `record`'s CLI gives `folder`, a working folder, in `home`, as it decides it at its
+ * start (`cli.session_folder`; Gemini CLI's `ProjectRegistry.getShortId`): the registry's,
+ * where no marker names another folder for it; else one a marker names `folder` for; else a
+ * new one, a fresh home's (`freshId`) or the first after it no other folder holds, in the
+ * registry or by a marker. Null for a CLI that names no session folder by its working folder.
+ */
+export function folderId(record: Served, home: string, folder: string): string | null {
+  const spec = record.cli.session_folder;
+  if (spec === undefined) {
+    return null;
+  }
+  const own = resolve(folder);
+  const registry = registryOf(spec, home);
+  const ours = (id: string) => markedFor(spec, home, id).every((owner) => owner === own);
+  const listed = registry.get(own);
+  if (listed !== undefined && ours(listed)) {
+    return listed;
+  }
+  for (const dir of spec.markers.dirs) {
+    const there = inHome(home, dir);
+    const ids = lstatSync(there, { throwIfNoEntry: false })?.isDirectory() === true
+      ? readdirSync(there).sort() : [];
+    const found = ids.find((id) => markedFor(spec, home, id).includes(own));
+    if (found !== undefined) {
+      return found;
+    }
+  }
+  const taken = new Set([...registry].filter(([each]) => each !== own).map(([, id]) => id));
+  const fresh = freshId(spec, own);
+  for (let n = 0; ; n += 1) {
+    const id = n === 0 ? fresh : `${fresh}${spec.slug.join}${n}`;
+    if (!taken.has(id) && ours(id)) {
+      return id;
+    }
+  }
+}
+
+/** `rel`, a session's path in a home, with `id` for its folder's; one outside it as it is. */
+function withId(spec: SessionFolder, rel: string, id: (at: string) => string | null): string {
+  const under = underOf(spec);
+  const parts = rel.split("/");
+  if (parts.length <= under.length || !under.every((segment, i) => parts[i] === segment)) {
+    return rel;
+  }
+  const named = id(parts[under.length]!);
+  return named === null ? rel
+    : [...parts.slice(0, under.length), named, ...parts.slice(under.length + 1)].join("/");
+}
+
+/**
+ * A session's path in `home` (`rel`) as the owner's files hold it: its folder's id a fresh
+ * home's for the working folder `home` gives it to (by its registry, or a marker), so one
+ * session is one path at the owner whichever home wrote it. One whose id names no working
+ * folder there is as it is: a fresh home's own, or another folder's.
+ */
+export function ownerRel(record: Served, home: string, rel: string): string {
+  const spec = record.cli.session_folder;
+  return spec === undefined ? rel : withId(spec, rel, (id) => {
+    const listed = [...registryOf(spec, home)].find(([, each]) => each === id)?.[0];
+    const owner = listed ?? markedFor(spec, home, id).find((each) => each !== "");
+    return owner === undefined ? null : freshId(spec, owner);
+  });
+}
+
+/**
+ * A session's path as the owner's files hold it (`owned`) where `home`'s CLI reads it for
+ * the working folder `folder`: under the id that home gives the folder (`folderId`), never
+ * the id of the home it came from.
+ */
+export function homeRel(record: Served, home: string, folder: string, owned: string): string {
+  const spec = record.cli.session_folder;
+  return spec === undefined ? owned : withId(spec, owned, () => folderId(record, home, folder));
+}
+
+/**
+ * The markers `home`'s CLI would write claiming the id `rel` names for `folder`, each missing
+ * (`SessionFolder.markers`), where that id is not a fresh home's: written beside a session
+ * placed there, they name the folder the id is for, so the CLI keeps it (Gemini CLI's
+ * `findExistingSlugForPath`) and its copy maps back to the owner's path (`ownerRel`).
+ */
+export function folderMarks(record: Served, home: string, folder: string, rel: string):
+    string[] {
+  const spec = record.cli.session_folder;
+  const id = spec === undefined ? null : rel.split("/")[underOf(spec).length];
+  if (spec === undefined || id === undefined || id === freshId(spec, folder)) {
+    return [];
+  }
+  return spec.markers.dirs.map((dir) => join(inHome(home, dir), id!, spec.markers.file))
+    .filter((at) => lstatSync(at, { throwIfNoEntry: false }) === undefined);
 }
 
 /**

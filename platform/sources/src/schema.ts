@@ -518,7 +518,33 @@ export interface CliSpec {
    * the store lacks them.
    */
   readonly resume_paths: readonly string[];
+  /** Where its session's folder is named by its working folder in its home, if it is. */
+  readonly session_folder?: SessionFolder;
   readonly hosts: Readonly<Record<"registry" | "login" | "provider", readonly string[]>>;
+}
+
+/**
+ * A CLI that names a session's folder by an id its home gives the working folder (Gemini
+ * CLI's `tmp/<id>/`, from its `projects.json`): a home's copy is under that home's id, and
+ * the owner's files hold it under a fresh home's, the working folder's name as a slug
+ * (`folderId`, `ownerRel`, `homeRel`), so a session is one path at the owner whichever home
+ * wrote it and lands where each home's CLI reads it.
+ */
+export interface SessionFolder {
+  /** The folder whose each segment is an id's folder (`{home}/.gemini/tmp/`). */
+  readonly under: string;
+  /** The home's registry: a JSON file whose `key` object maps a working folder to its id. */
+  readonly registry: { readonly path: string; readonly key: string };
+  /** The folders whose `<id>/<file>` names the working folder that owns the id. */
+  readonly markers: { readonly dirs: readonly string[]; readonly file: string };
+  /**
+   * A new id: the working folder's name lowercased, each run of characters outside `keep`
+   * one `join`, trimmed of it, `empty` where nothing is left; where another folder holds it
+   * (in the registry, or by a marker), `<id><join>1`, `<id><join>2`, ...
+   */
+  readonly slug: { readonly keep: string; readonly join: string; readonly empty: string };
+  /** The CLI's source that names its folders so, at its pinned version. */
+  readonly cite: string;
 }
 
 export interface SourceRecord {

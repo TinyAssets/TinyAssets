@@ -105,7 +105,9 @@ import { CHUNK_BYTES, SIGNIN_PASTE_MAX } from "../../contract/src/limits";
 import { AGENTS_DIR, WORKSPACE } from "../../contract/src/paths";
 import { FRAME_UNITS_MAX, readEvent } from "../../contract/src/run-events";
 
-import { type Invocation, invocation, isKept, keptPaths, resumePaths } from "./core/engine";
+import {
+  agentFolder, type Invocation, invocation, isKept, keptPaths, resumePaths,
+} from "./core/engine";
 import { SkillRefused } from "./core/plugin";
 import { DECIDE_ENV, hookTools } from "./core/decide";
 import { FLUSH_MS, HEARTBEAT_MS, lineEvent, Outbox, Poster } from "./core/frames";
@@ -1705,6 +1707,7 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
       outbox.push(pressed);
     }
     await storeResume(SANDBOX, run, rec, start.authority, start.session_id,
+                      agentFolder(SANDBOX, start.agent),
                       storeHome(SANDBOX, rec), [], resumeDoor(start.session_id, (part) =>
         syncAgent({ ...job(part.direction), session: start.session_id!, ...part },
                   work.poster.lapse), known));

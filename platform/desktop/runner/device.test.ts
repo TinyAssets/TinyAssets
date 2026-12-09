@@ -8,8 +8,8 @@
  * link when the capacity is set; an engine not installed refused loudly; and the layout under
  * the data folder's real path.
  */
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync,
-         renameSync, rmSync, symlinkSync, watch, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync,
+         realpathSync, renameSync, rmSync, symlinkSync, watch, writeFileSync } from "node:fs";
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -158,7 +158,8 @@ function keyStart(engine: string, provider: string, over: Partial<StartDoc> = {}
 /** `engine`'s start on the device's own sign-in (its vendor's login), as the object launches it. */
 function loginStart(engine: string, over: Partial<StartDoc> = {}): StartDoc {
   const made = runEnv(bundledSources(), engine, "vendor_login");
-  return { ...keyStart(engine, "anthropic"), credential: "vendor_login",
+  const provider = Object.keys(runEnv(bundledSources(), engine, "api_key").api_key_env)[0]!;
+  return { ...keyStart(engine, provider), credential: "vendor_login",
            config: { generation: 1, egress: { mode: "open", destinations: [] }, env: made.env,
                      inherit: ["PATH"] }, ...over };
 }
@@ -986,6 +987,86 @@ fs.appendFileSync(file, JSON.stringify({ type: "turn", input }) + String.fromCha
       expect(sessions()).toEqual([owners("c-2")]);
       expect(copies.map((at) => readFileSync(at, "utf8")))
         .toEqual(["the vendor run's\n", "the key run's\n"]);
+      await closed(device);
+    });
+  });
+
+  describe("Gemini's chats, under the id each home gives the agent's folder", () => {
+    const SID = "0a1b2c3d-4e5f-4a6b-8c9d-0e1f2a3b4c5d";
+    const NAME = "session-2026-11-22T10-00-0a1b2c3d.jsonl";
+    /**
+     * Gemini CLI as a fake that names its chats' folder as 0.66.0 does (`ProjectRegistry`):
+     * the id `projects.json` gives the working folder, else the first of its name, `-1`,
+     * `-2`... the registry gives no other folder and no `.project_root` names another for; a
+     * resume of a session its folder lacks exits 1.
+     */
+    const GEMINI_SESSIONS = `const fs = require("node:fs"), path = require("node:path");
+const gem = path.join(process.env.GEMINI_CLI_HOME, ".gemini");
+const folder = process.cwd();
+let listed = {};
+try {
+  listed = JSON.parse(fs.readFileSync(path.join(gem, "projects.json"), "utf8")).projects;
+} catch {}
+const owner = (id) => {
+  try {
+    return fs.readFileSync(path.join(gem, "tmp", id, ".project_root"), "utf8").trim();
+  } catch {
+    return null;
+  }
+};
+let id = listed[folder];
+if (id === undefined) {
+  const taken = new Set(Object.values(listed));
+  const fresh = path.basename(folder).toLowerCase();
+  id = fresh;
+  for (let n = 1; taken.has(id) || ![null, folder].includes(owner(id)); n += 1) {
+    id = fresh + "-" + n;
+  }
+}
+const sid = process.argv[process.argv.indexOf("--resume") + 1];
+const chats = path.join(gem, "tmp", id, "chats");
+const named = fs.existsSync(chats) ? fs.readdirSync(chats)
+  .filter((name) => name.endsWith("-" + sid.slice(0, 8) + ".jsonl")) : [];
+if (named.length === 0) {
+  console.error("Invalid session identifier: " + sid);
+  process.exit(1);
+}
+const file = path.join(chats, named[0]);
+console.log(JSON.stringify({ type: "init", session_id: sid }));
+console.log(JSON.stringify({ type: "recalled", text: fs.readFileSync(file, "utf8") }));
+fs.appendFileSync(file, input + String.fromCharCode(10));`;
+    /** Each file under `dir`, with its text. */
+    const tree = (dir: string) => (readdirSync(dir, { recursive: true }) as string[]).sort()
+      .map((rel) => [rel, existsSync(join(dir, rel)) && !lstatSync(join(dir, rel)).isDirectory()
+        ? readFileSync(join(dir, rel), "utf8") : null]);
+
+    it("fetches a session under the id the home's registry leaves the agent's folder, " +
+       "another project's folder of that name untouched", async () => {
+      install("gemini", GEMINI_SESSIONS);
+      const gem = join(engineHome(layout, served().get("gemini")!), ".gemini");
+      const theirs = join(root, "notes", "main");
+      mkdirSync(join(gem, "tmp/main/chats"), { recursive: true });
+      writeFileSync(join(gem, "oauth_creds.json"),
+                    JSON.stringify({ access_token: "a", refresh_token: "r" }));
+      writeFileSync(join(gem, "projects.json"), JSON.stringify({ projects: { [theirs]: "main" } }));
+      writeFileSync(join(gem, "tmp/main/.project_root"), theirs);
+      writeFileSync(join(gem, "tmp/main/chats/session-2026-01-01T00-00-ffffffff.jsonl"),
+                    "theirs\n");
+      const before = tree(join(gem, "tmp/main"));
+      const owners = `/workspace/.sessions/owner/gemini/.gemini/tmp/main/chats/${NAME}`;
+      FILES.set(owners, { version: 20, text: "the owner's turn\n" });
+      const { device } = await runner();
+      device.link(true);
+      const { events, end } = await ran(device, loginStart("gemini", {
+        run: RUN, urls: runUrls(RUN, SECRET), session_id: SID, prompt: "second" }));
+      expect(end).toEqual({ exit_code: 0 });
+      expect(recalled(events)).toBe("the owner's turn\n");
+      expect(readFileSync(join(gem, "tmp/main-1/chats", NAME), "utf8"))
+        .toBe("the owner's turn\nsecond\n");
+      expect(tree(join(gem, "tmp/main"))).toEqual(before);
+      // Sent back to the one path the owner's files hold it at, never the home's own id's.
+      expect(FILES.get(owners)?.text).toBe("the owner's turn\nsecond\n");
+      expect(sessions()).toEqual([owners]);
       await closed(device);
     });
   });

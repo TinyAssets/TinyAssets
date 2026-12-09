@@ -65,12 +65,14 @@ import { sha256Hex } from "../../../contract/src/digest";
 import { createHash } from "node:crypto";
 import { accessSync, constants, existsSync, lstatSync, mkdirSync, realpathSync, renameSync,
          type Stats } from "node:fs";
-import { dirname, join, relative, sep } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { type Served, served } from "../../../sources/src/served";
 
-import { isKept, keptFiles, keptPaths, resumePaths } from "./engine";
+import {
+  folderMarks, homeRel, isKept, keptFiles, keptPaths, ownerRel, resumePaths,
+} from "./engine";
 import { remove, removeEmpty, safeDirs, safePieces, safeRead, safeReadHead, safeStream,
          safeWrite, walkFiles, walkTree } from "./fsafe";
 import { heldSecret } from "./guards";
@@ -147,6 +149,8 @@ export interface StoreSession {
   readonly rec: Served;
   readonly home: SessionHome;
   readonly rel: string;
+  /** Its path in the engine's folder of the owner's files (`ownerRel`). */
+  readonly owner: string;
   readonly path: string;
   readonly digest: string;
   readonly size: number;
@@ -182,7 +186,8 @@ export function storeSessions(layout: Layout, authority: string,
   const sessions: StoreSession[] = [];
   for (const { rec, home, kept } of sources) {
     for (const rel of keptFiles(home.dir, kept)) {
-      const path = `${SESSIONS}/${authority}/${rec.id}/${rel}`;
+      const owner = ownerRel(rec, home.dir, rel);
+      const path = `${SESSIONS}/${authority}/${rec.id}/${owner}`;
       const at = Date.now();
       const stat = lstatSync(join(home.dir, rel));
       const was = seen[path];
@@ -198,7 +203,7 @@ export function storeSessions(layout: Layout, authority: string,
       next[path] = { size: stat.size, mtime_ms: stat.mtimeMs, sha256: sha,
                      ...(was?.sha256 === sha && was.refused !== undefined
                        ? { refused: was.refused } : {}) };
-      sessions.push({ rec, home, rel, digest: sha, path, size: stat.size,
+      sessions.push({ rec, home, rel, owner, digest: sha, path, size: stat.size,
                       mtime_ms: stat.mtimeMs });
     }
   }
@@ -304,7 +309,7 @@ export async function stageSessions(
       seen[session.path] = { ...seen[session.path]!, refused: against };
       continue;
     }
-    safeWrite(layout.sync, join(out, session.rec.id, session.rel), bytes, 0o644, undefined,
+    safeWrite(layout.sync, join(out, session.rec.id, session.owner), bytes, 0o644, undefined,
               0o755);
   }
   keepSeen(layout, seen);
@@ -1079,49 +1084,46 @@ function stillAt(home: SessionHome, rel: string, was: Hashed | undefined): boole
  * Two that are equal are one copy a move cut short between its write and its let-go (a crash,
  * a sleep): the move is made again.
  */
-async function gather(session: string, home: SessionHome, others: readonly SessionHome[],
-                      resumed: readonly string[], prefix: string, door: ResumeDoor):
-    Promise<void> {
+async function gather(session: string, rec: Served, folder: string, home: SessionHome,
+                      others: readonly SessionHome[], resumed: readonly string[],
+                      prefix: string, door: ResumeDoor): Promise<void> {
   const theirs = [];
   for (const other of others) {
-    theirs.push({ other, copies: await hashedIn(other, resumed) });
+    theirs.push({ other, copies: owned(rec, other, await hashedIn(other, resumed)) });
   }
   const paths = [...new Set(theirs.flatMap(({ copies }) => [...copies.keys()]))];
   if (paths.length === 0) {
     return;
   }
-  const ours = await hashedIn(home, resumed);
-  const held = await door.known(paths.map((rel) => `${prefix}${rel}`));
-  const rowOf = (rel: string) => held[`${prefix}${rel}`]?.sha256;
+  const ours = owned(rec, home, await hashedIn(home, resumed));
+  const held = await door.known(paths.map((path) => `${prefix}${path}`));
+  const rowOf = (path: string) => held[`${prefix}${path}`]?.sha256;
   for (const { other, copies } of theirs) {
-    for (const [rel, copy] of copies) {
-      const mine = ours.get(rel);
-      if (copy.sha256 !== rowOf(rel) && mine !== undefined && mine.sha256 !== rowOf(rel)
-          && mine.sha256 !== copy.sha256) {
+    for (const [path, { rel, copy }] of copies) {
+      const mine = ours.get(path);
+      if (copy.sha256 !== rowOf(path) && mine !== undefined && mine.copy.sha256 !== rowOf(path)
+          && mine.copy.sha256 !== copy.sha256) {
         throw new Error(`two copies of session ${session} hold changes of their own, unsent: ` +
-                        `${join(home.dir, rel)} and ${join(other.dir, rel)}; neither is ` +
+                        `${join(home.dir, mine.rel)} and ${join(other.dir, rel)}; neither is ` +
                         "resumed or sent over the other");
       }
     }
   }
   for (const { other, copies } of theirs) {
-    for (const [rel, copy] of copies) {
+    for (const [path, { rel, copy }] of copies) {
       const there = join(other.dir, rel);
-      if (rowOf(rel) !== copy.sha256) {
-        const mine = ours.get(rel);
+      if (rowOf(path) !== copy.sha256) {
+        const mine = ours.get(path);
         const bytes = await other.hold(() =>
           stillHashed(there, copy) ? safeRead(other.dir, there) : null);
-        if (bytes === null || !await home.hold(() => {
-          if (!stillAt(home, rel, mine)) {
-            return false;
-          }
-          safeDirs("/", home.dir, 0o700);
-          safeWrite(home.dir, join(home.dir, rel), bytes, 0o600);
-          return true;
-        })) {
+        const to = bytes === null ? null : await home.hold(() => {
+          const at = mine?.rel ?? homeRel(rec, home.dir, folder, path);
+          return stillAt(home, at, mine?.copy) ? placeIn(rec, home, folder, at, bytes) : null;
+        });
+        if (to === null) {
           continue;
         }
-        ours.set(rel, copy);
+        ours.set(path, { rel: to, copy });
       }
       await other.hold(() => {
         if (stillHashed(there, copy)) {
@@ -1132,6 +1134,26 @@ async function gather(session: string, home: SessionHome, others: readonly Sessi
   }
 }
 
+/** A home's copies (`hashedIn`) by their paths in the owner's files (`ownerRel`). */
+function owned(rec: Served, home: SessionHome, copies: ReadonlyMap<string, Hashed>):
+    Map<string, { rel: string; copy: Hashed }> {
+  return new Map([...copies].map(([rel, copy]) => [ownerRel(rec, home.dir, rel), { rel, copy }]));
+}
+
+/**
+ * `bytes` written at `rel` in `home`, under its lock, and the folder's markers the CLI would
+ * write claiming its id for `folder` (`folderMarks`), so it reads them there; `rel`.
+ */
+function placeIn(rec: Served, home: SessionHome, folder: string, rel: string,
+                 bytes: Uint8Array): string {
+  safeDirs("/", home.dir, 0o700);
+  safeWrite(home.dir, join(home.dir, rel), bytes, 0o600);
+  for (const mark of folderMarks(rec, home.dir, folder, rel)) {
+    safeWrite(home.dir, mark, new TextEncoder().encode(resolve(folder)), 0o600);
+  }
+  return rel;
+}
+
 /**
  * The files a resume of `session` reads, in the run's session home (`home`) before the run's
  * home is made from it or its CLI runs in it (`gather` first takes the session's copies from
@@ -1140,10 +1162,11 @@ async function gather(session: string, home: SessionHome, others: readonly Sessi
  * which keeps no second copy; one the owner's files no longer hold leaves `home`. A copy
  * holding changes of its own is never replaced: the resume reads it, and the run's staging
  * sends it. The sync agent then moves the mirror's rows of what `home` took, and only those
- * (`tookSessions`): a copy a run kept meanwhile is sent against the base it was made on.
+ * (`tookSessions`): a copy a run kept meanwhile is sent against the base it was made on. Each
+ * lands where `home`'s CLI reads it for the run's working folder (`folder`, `homeRel`).
  */
 export async function storeResume(layout: Layout, run: string, rec: Served, authority: string,
-                                  session: string | null, home: SessionHome,
+                                  session: string | null, folder: string, home: SessionHome,
                                   others: readonly SessionHome[], door: ResumeDoor):
     Promise<void> {
   if (session === null) {
@@ -1151,21 +1174,23 @@ export async function storeResume(layout: Layout, run: string, rec: Served, auth
   }
   const prefix = `${SESSIONS}/${authority}/${rec.id}/`;
   const resumed = resumePaths(rec, session);
-  await gather(session, home, others, resumed, prefix, door);
+  await gather(session, rec, folder, home, others, resumed, prefix, door);
   // Hashed under the home's lock, as a let-go deletes (`sessionsRoom`): a copy it lets go
   // after this is one it sees this run resume. The sync agent fetches over no copy holding
   // changes of its own (`fetchSessions`), and what it fetched goes in only where the home
   // still holds the copy hashed: a newer one a run kept meanwhile stays, to be sent.
-  const hashed = await hashedIn(home, resumed);
+  const hashed = owned(rec, home, await hashedIn(home, resumed));
   const { fetched, cursor } = await door.fetch(Object.fromEntries(
-    [...hashed].map(([rel, each]) => [`${prefix}${rel}`, each.sha256])));
+    [...hashed].map(([path, { copy }]) => [`${prefix}${path}`, copy.sha256])));
   const staged = `${sessionsIn(layout, run)}/${rec.id}`;
   const took: Fetch[] = [];
   await home.hold(() => {
     for (const each of fetched) {
-      const rel = each.path.slice(prefix.length);
-      if (!each.path.startsWith(prefix) || !isKept(resumed, rel)
-          || !stillAt(home, rel, hashed.get(rel))) {
+      const path = each.path.slice(prefix.length);
+      const mine = hashed.get(path);
+      const rel = mine?.rel ?? homeRel(rec, home.dir, folder, path);
+      if (!each.path.startsWith(prefix) || !isKept(resumed, path)
+          || !stillAt(home, rel, mine?.copy)) {
         continue;
       }
       if (each.got === null) {
@@ -1173,10 +1198,9 @@ export async function storeResume(layout: Layout, run: string, rec: Served, auth
         took.push(each);
         continue;
       }
-      const bytes = safeRead(staged, join(staged, rel));
+      const bytes = safeRead(staged, join(staged, path));
       if (bytes !== null) {
-        safeDirs("/", home.dir, 0o700);
-        safeWrite(home.dir, join(home.dir, rel), bytes, 0o600);
+        placeIn(rec, home, folder, rel, bytes);
         took.push(each);
       }
     }

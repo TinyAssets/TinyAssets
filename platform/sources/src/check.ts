@@ -32,7 +32,8 @@ import {
   type DefinitionHooks, type DefinitionNative, type DefinitionSkills,
   type Engine, type UseVerdict,
   type Install, type Instructions, type LoginSpec, type Mcp, type OAuthSpec, type PerCredential,
-  type Listing, type Router, type SourceRecord, SourceRecordError, type ToolFilter,
+  type Listing, type Router, type SessionFolder, type SourceRecord, SourceRecordError,
+  type ToolFilter,
   type Unattended, type DevicePlacement, VENDOR_KEYS,
 } from "./schema";
 import { type CredentialKind, ENGINE_PLACES } from "../../contract/src/sandbox";
@@ -384,6 +385,50 @@ function overlaps(a: readonly string[], b: readonly string[]): boolean {
   return true;
 }
 
+/**
+ * A CLI's session folder named by its working folder (`SessionFolder`): every session path a
+ * tree of `under`'s ids (its next segment `*`), the registry and the markers read in the home
+ * and outside every session and secret path (never synced), the slug's characters plain.
+ */
+function folderSpec(check: ReturnType<typeof checker>, value: unknown,
+                    sessions: readonly string[][], secrets: readonly string[][]): SessionFolder {
+  const fields = check.keys(value, "cli.session_folder",
+                            ["under", "registry", "markers", "slug", "cite"]);
+  const outside = (segments: string[] | null, what: string): void => {
+    if (segments === null || [...sessions, ...secrets].some((each) => overlaps(each, segments))) {
+      check.fail(`${what} is a path under {home}, outside every session and secret path`);
+    }
+  };
+  const under = homePath(fields["under"], false);
+  if (under === null || !fields["under"]!.toString().endsWith("/")
+      || !sessions.every((session) => session.length > under.length
+        && under.every((segment, i) => session[i] === segment) && session[under.length] === "*")) {
+    check.fail("cli.session_folder.under is the folder of every session path's id, a `*`");
+  }
+  const registry = check.keys(fields["registry"], "cli.session_folder.registry", ["path", "key"]);
+  outside(homePath(registry["path"], false), "cli.session_folder.registry.path");
+  check.text(registry["key"], /^[a-z_]{1,32}$/u, "cli.session_folder.registry.key");
+  const markers = check.keys(fields["markers"], "cli.session_folder.markers", ["dirs", "file"]);
+  const file = check.text(markers["file"], /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,64}$/u,
+                          "cli.session_folder.markers.file");
+  for (const dir of check.strings(markers["dirs"], "cli.session_folder.markers.dirs",
+                                  /^\{home\}\/.{1,500}\/$/su, 4)) {
+    const segments = homePath(dir, false);
+    outside(segments === null ? null : [...segments, "*", file],
+            "cli.session_folder.markers.dirs' each <id>/<file>");
+  }
+  const slug = check.keys(fields["slug"], "cli.session_folder.slug", ["keep", "join", "empty"]);
+  check.text(slug["keep"], /^(?:[a-z]-[a-z]|[0-9]-[0-9]|[a-z0-9]){1,16}$/u,
+             "cli.session_folder.slug.keep");
+  check.text(slug["join"], /^[-_.]$/u, "cli.session_folder.slug.join");
+  check.text(slug["empty"], /^[a-z0-9]{1,32}$/u, "cli.session_folder.slug.empty");
+  check.https(fields["cite"], "cli.session_folder.cite");
+  return Object.freeze({ ...fields, registry: Object.freeze(registry),
+                         markers: Object.freeze({ ...markers,
+                                                  dirs: Object.freeze(markers["dirs"]) }),
+                         slug: Object.freeze(slug) }) as unknown as SessionFolder;
+}
+
 function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
   if (object(value) && "invoke" in value) {
     check.fail("cli has no invoke: a CLI is an engine, never a backend (ADR-033 decision 2)");
@@ -392,7 +437,7 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
     "install", "credential", "unattended", "engine", "definition", "mcp", "decide", "tools",
     "unattended_argv", "home_env", "no_update", "secret_paths", "session_paths",
     "resume_paths", "hosts"], ["login", "api_key_env", "per_credential", "env", "files",
-               "run_secret_env", "compaction"]);
+               "run_secret_env", "compaction", "session_folder"]);
   const argvs: [string, string[]][] = [];
   const argv = (item: unknown, what: string, max = 64,
                 narrowing: readonly string[] = []): string[] => {
@@ -698,6 +743,8 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
                  "names, *, {sid} and {sid:N} alone, with no . or .. segment");
     }
   }
+  const sessionFolder = fields["session_folder"] === undefined ? undefined
+    : folderSpec(check, fields["session_folder"], sessionSegments, secretSegments);
   const login = signsIn ? loginSpec(check, fields["login"], argv) : undefined;
   if (login !== undefined) {
     for (const state of login.state_checks ?? []) {
@@ -844,6 +891,7 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
     secret_paths: Object.freeze(secrets),
     session_paths: Object.freeze(sessions),
     resume_paths: Object.freeze(resumes),
+    ...(sessionFolder === undefined ? {} : { session_folder: sessionFolder }),
     hosts: Object.freeze(hosts as unknown as CliSpec["hosts"]),
   }) as CliSpec;
   // A file a device's run writes into the engine's home at every start is one the run could

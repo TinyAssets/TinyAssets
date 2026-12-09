@@ -357,6 +357,26 @@
       "{home}/.gemini/tmp/*/chats/session-*-{sid:8}.jsonl",
       "{home}/.gemini/tmp/*/chats/{sid}/"
     ],
+    "session_folder": {
+      "under": "{home}/.gemini/tmp/",
+      "registry": {
+        "path": "{home}/.gemini/projects.json",
+        "key": "projects"
+      },
+      "markers": {
+        "dirs": [
+          "{home}/.gemini/tmp/",
+          "{home}/.gemini/history/"
+        ],
+        "file": ".project_root"
+      },
+      "slug": {
+        "keep": "a-z0-9",
+        "join": "-",
+        "empty": "project"
+      },
+      "cite": "https://github.com/google-gemini/gemini-cli/blob/v0.66.0/packages/core/src/config/projectRegistry.ts"
+    },
     "hosts": {
       "registry": [
         "registry.npmjs.org"
