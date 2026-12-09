@@ -16,7 +16,7 @@
 // launch needs.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, watch } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -205,22 +205,30 @@ async function launch(app) {
 /**
  * The app's instance lock (Chromium's `SingletonLock`, in `userData`) is in the runner's data
  * folder (`runner/layout.ts`), in its `app/` (`app/main.ts`): read from the first lock the app
- * makes under its home's `Library`.
+ * makes under a new home, looked for in the whole home.
  */
 async function userData(app) {
   const home = newHome();
-  // Watched before the app starts, so its lock is seen however soon it is made.
-  const made = new Promise((found) => {
-    const watcher = watch(home, { recursive: true }, (_, name) => {
-      if (name !== null && basename(String(name)) === "SingletonLock") {
-        watcher.close();
-        found(join(home, String(name)));
-      }
-    });
-  });
   const run = started(app, [], home);
   await checked(run, async () => {
-    const lock = await bounded(made, `the app made no SingletonLock under ${home}`);
+    // Looked for under the whole home, so a lock anywhere else in it is named, not missed.
+    let looking = true;
+    const lookedFor = new Promise((found) => {
+      const look = () => {
+        const at = readdirSync(home, { recursive: true })
+          .find((name) => basename(String(name)) === "SingletonLock");
+        if (at !== undefined) {
+          found(join(home, String(at)));
+        } else if (looking) {
+          setTimeout(look, 250);
+        }
+      };
+      look();
+    });
+    const lock = await bounded(lookedFor, `the app made no SingletonLock under ${home}`)
+      .finally(() => {
+        looking = false;
+      });
     // The lock is a link to the process holding it, so it is compared by its path.
     assert.equal(lock, join(dataFolder("darwin", {}, home), "app", "SingletonLock"),
                  "the app's lock is not in its runner's folder");
