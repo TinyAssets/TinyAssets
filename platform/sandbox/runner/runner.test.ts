@@ -1868,17 +1868,28 @@ describe("the route probe", () => {
   const CODEX_HISTORY = "~/.codex/sessions/2026/11/22/rollout-t-th-1.jsonl";
 
   /**
+   * How a CLI answers a resume of a session it does not hold: by its record's resume and fork
+   * flags (the argument before `{sid}`), it exits 1 with its reason on stderr.
+   */
+  const unheld = (engine: string) => {
+    const { resume_argv, fork_argv } = sources.get(engine)!.cli!.engine;
+    return { unheld: { args: [resume_argv, fork_argv ?? []].flatMap((argv) =>
+      argv.includes("{sid}") ? [argv[argv.indexOf("{sid}") - 1]!] : []),
+                       exit: 1, stderr: "No session found matching the id given" } };
+  };
+
+  /**
    * Each keyed engine's fake CLI calling its door the way its record hands it over, its
    * conversation kept where a resume of its session (`SHAPES`) reads (`resume_paths`).
    */
   function honest(): void {
-    box.cli("claude-code", { lines: said("claude-code"),
+    box.cli("claude-code", { lines: said("claude-code"), ...unheld("claude-code"),
                              history: "~/.claude/projects/p/cs-1.jsonl", requests: [
       listed("claude-code"), {
       url: "{env:ANTHROPIC_BASE_URL}/v1/messages", body: "{history}",
       headers: { "x-api-key": "{env:ANTHROPIC_API_KEY}",
                  "x-ta-run": "{after:ANTHROPIC_CUSTOM_HEADERS}" } }] });
-    box.cli("codex", { lines: said("codex"), history: CODEX_HISTORY,
+    box.cli("codex", { lines: said("codex"), history: CODEX_HISTORY, ...unheld("codex"),
                        requests: [listed("codex"), {
       url: "{argv:model_providers.tinyassets.base_url}/responses", body: "{history}",
       headers: { authorization: "Bearer {env:CODEX_API_KEY}" } }, {
@@ -1887,12 +1898,12 @@ describe("the route probe", () => {
       url: "{argv:model_providers.tinyassets.base_url}/responses",
       headers: { authorization: "Bearer {env:CODEX_API_KEY}" },
       body: JSON.stringify({ input: CODEX_COMPACT.marker }) }] });
-    box.cli("gemini", { lines: said("gemini"), history: "~/.gemini/tmp/p/chats/history.txt",
-                        requests: [listed("gemini"), {
+    box.cli("gemini", { lines: said("gemini"), history: "~/.gemini/tmp/p/chats/session-t-g-1.jsonl",
+                        ...unheld("gemini"), requests: [listed("gemini"), {
       url: "{env:GOOGLE_GEMINI_BASE_URL}v1beta/models/m:generateContent", body: "{history}",
       headers: { "x-goog-api-key": "{env:GEMINI_API_KEY}" } }] });
     box.cli("pi", { lines: said("pi"), history: "~/.pi/agent/sessions/p/t_p-1.jsonl",
-                    requests: [listed("pi"), {
+                    ...unheld("pi"), requests: [listed("pi"), {
       url: "{json:~/.pi/agent/models.json#providers.*.baseUrl}/chat/completions",
       body: "{history}", headers: { authorization: "Bearer {placeholder}" } }] });
   }
@@ -1914,7 +1925,8 @@ describe("the route probe", () => {
   };
 
   it("passes every keyed engine whose CLI completes its turn, its resume, its compaction and " +
-     "its resume at another place on the door, as a run runs it", { tags: ["large"] }, () => {
+     "its resume at another place on the door, and refuses a session it does not hold, as a " +
+     "run runs it", { tags: ["large"] }, () => {
     honest();
     const { code, lines } = probe();
     expect(lines.filter((line) => !line.ok)).toEqual([]);
@@ -1922,21 +1934,25 @@ describe("the route probe", () => {
     for (const line of lines) {
       expect(line.turns, `${line.engine} ${line.provider}`).toEqual([
         { exit: 0, answered: true, resumed: false }, { exit: 0, answered: true, resumed: true },
-        { exit: 0, answered: true, resumed: true }]);
+        { exit: 0, answered: true, resumed: true },
+        { exit: 1, answered: false, resumed: true,
+          stderr: "No session found matching the id given" }]);
     }
     expect(lines.find((line) => line.engine === "codex")!.compacted).toBe(true);
     expect(new Set(lines.map((line) => line.engine))).toEqual(
       new Set(["claude-code", "codex", "gemini", "pi"]));
-    // Each probe's third turn ran in another working folder; pi's forked its session there.
+    // Each probe's third and fourth turns ran in another working folder; pi forked there,
+    // the session it held and the one it did not.
     for (const engine of ["claude-code", "codex", "gemini", "pi"]) {
       const ran = box.ran(engine);
-      expect(ran.length % 3, engine).toBe(0);
-      for (let at = 0; at < ran.length; at += 3) {
+      expect(ran.length % 4, engine).toBe(0);
+      for (let at = 0; at < ran.length; at += 4) {
         expect(ran[at + 2]!.cwd, engine).not.toBe(ran[at]!.cwd);
+        expect(ran[at + 3]!.cwd, engine).toBe(ran[at + 2]!.cwd);
       }
     }
     for (const [at, each] of box.ran("pi").entries()) {
-      expect(each.argv.includes("--fork"), `pi's turn ${at % 3 + 1}`).toBe(at % 3 === 2);
+      expect(each.argv.includes("--fork"), `pi's turn ${at % 4 + 1}`).toBe(at % 4 >= 2);
     }
     // A fake sign-in was seeded in the stores and is gone again.
     expect(existsSync(box.path("/var/lib/ta/store/codex/.codex/auth.json"))).toBe(false);
@@ -1956,6 +1972,26 @@ describe("the route probe", () => {
     for (const line of lines.filter((each) => each.engine === "pi")) {
       expect(line.reason, line.provider).toMatch(/no placeholder key/);
     }
+  });
+
+  it("fails a CLI that starts afresh on a moved session it does not hold, its context lost",
+     { tags: ["large"] }, () => {
+    honest();
+    // pi forking an id it cannot find as a new conversation: it answers, with no session.
+    box.cli("pi", { lines: said("pi"), history: "~/.pi/agent/sessions/p/t_p-1.jsonl",
+                    requests: [listed("pi"), {
+      url: "{json:~/.pi/agent/models.json#providers.*.baseUrl}/chat/completions",
+      body: "{history}", headers: { authorization: "Bearer {placeholder}" } }] });
+    const { code, lines } = probe();
+    expect(code).toBe(3);
+    const pi = lines.filter((line) => line.engine === "pi");
+    expect(pi.length).toBeGreaterThan(0);
+    for (const line of pi) {
+      expect(line.reason, line.provider).toBe("the turn resuming a session its place does not " +
+        "hold did not refuse it loudly: it exited 0, gave a final text, asked the model, said " +
+        "nothing on stderr");
+    }
+    expect(lines.filter((line) => line.engine !== "pi" && !line.ok)).toEqual([]);
   });
 
   it("fails a CLI whose resume silently starts afresh: the first turn's word never comes back",
