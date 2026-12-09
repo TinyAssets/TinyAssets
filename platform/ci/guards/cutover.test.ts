@@ -28,8 +28,9 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, posix } from "node:path";
 
-import { type Command, forEachChild, type HereDoc, parse as parseBash, type RedirectDescriptor,
-         type SyntaxNode as Node, type Word, type WordPart } from "unbash";
+import { type Command, forEachChild, type HereDoc, parse as parseBash, type Redirect,
+         type RedirectDescriptor, type Redirection, type SyntaxNode as Node, type Word,
+         type WordPart } from "unbash";
 import { describe, expect, it } from "vitest";
 import { isMap, isNode, isScalar, isSeq, parse, parseDocument } from "yaml";
 
@@ -447,19 +448,19 @@ function workflowHeredocs(text: string): Heredoc[] {
  * Each heredoc a bash script `run` feeds a command, as bash parses it (unbash), and each one a
  * heredoc fed to a shell holds in turn (`ssh host 'bash -s' <<'SH'`). GitHub puts each `${{ }}`
  * in before bash runs: an expansion as long stands in for it, so a body is the script's own
- * text and a command it names is not a literal word. A heredoc is its command's input on fd 0,
- * or on fd N when a `<&N` (or `<&N-`) on that command, or on a command in the compound it is
- * on, moves it there; any other fd may reach Python unseen (`/dev/fd/N`), so it is refused.
- * Python reads one as its program when the walk out (`readersOf`) proves its text reaches a
- * Python reader's input (`readsInput`), and a shell's is read in turn; it is neither only when
- * the walk proves each command it reaches runs a literal program that is not one, and anything
- * else is refused. None is read when the script does not parse, or when it changes its own
- * commands or fds past what the parse shows (`shellChange`). One is not read when its
- * delimiter is empty, when no line ends it, when the walk cannot follow its text and no reader
- * runs it, or when Python reads it and a shell expands it first (its tag, or the tag of a
- * heredoc it is in, is not quoted).
+ * text and a command it names is not a literal word. A heredoc is on its fd and each one a dup
+ * copies it to (`fdsOf`). Python reads one as its program when the walk out (`readersOf`)
+ * proves its text reaches a Python reader's input on one of them (`readsInput`), and a shell's
+ * is read in turn; it is neither only when the walk proves each command it reaches runs a
+ * literal program that is not one, and anything else is refused, as is a reader that names an
+ * fd path (`/dev/fd/N`) it is not on. None is read when the script does not parse, or when it
+ * changes its own commands or fds past what the parse shows (`shellChange`). One is not read
+ * when its delimiter is empty, when no line ends it, when the walk cannot follow its text and
+ * no reader runs it, or when Python reads it and a shell expands it first (its tag, or the tag
+ * of a heredoc it is in, is not quoted). In a script `fed` to a shell on its stdin, a Python
+ * reader that takes that stdin (`inherits`) is refused: it reads the rest of the script.
  */
-function heredocs(run: string, expanded = false): Heredoc[] {
+function heredocs(run: string, expanded = false, fed = false): Heredoc[] {
   const ast = parseBash(run.replace(/\$\{\{[\s\S]*?\}\}/g,
     (expression) => `\${${"_".repeat(expression.length - 3)}}`));
   const [error] = ast.errors ?? [];
@@ -469,13 +470,13 @@ function heredocs(run: string, expanded = false): Heredoc[] {
   }
   const parents = new Map<Node, Node>();
   const docs: HereDoc[] = [];
-  const functions = new Map<string, Node>();
+  const functions = new Map<string, Node[]>();
   const index = (node: Node) => forEachChild(node, (child) => {
     parents.set(child, node);
     if (child.type === "HereDoc") {
       docs.push(child);
     } else if (child.type === "Function") {
-      functions.set(child.name.text, child.body);
+      functions.set(child.name.text, [...functions.get(child.name.text) ?? [], child.body]);
     }
     index(child);
   });
@@ -485,16 +486,30 @@ function heredocs(run: string, expanded = false): Heredoc[] {
   if (change !== undefined) {
     return whole(change);
   }
-  return docs.sort((a, b) => a.pos - b.pos).flatMap((doc) => {
+  const line = (from: number, to: number) => run.slice(from, to).replace(/\\\n/g, " ")
+    .replace(/\s+/g, " ").trim();
+  const rest = !fed ? [] : commandsOf(ast).filter((command) =>
+    readsInput(wordsOf(command), "python") && inherits(command, parents))
+    .map((command): [number, Heredoc[]] => [command.pos, [{ python: true, script: "",
+      command: line(command.pos, command.end),
+      unread: "it reads the rest of the script its shell reads from stdin" }]]);
+  return [...rest, ...docs.map((doc) => [doc.pos, readDoc(doc)] as const)]
+    .sort(([a], [b]) => a - b).flatMap(([, found]) => found);
+
+  function readDoc(doc: HereDoc): Heredoc[] {
     const node = parents.get(doc)!;
-    const fd = fdOf(doc.descriptor);
-    const moved = [node, ...commandsOf(node)].some((each) => redirectsOf(each).some((move) =>
-      move.type === "Redirect" && move.operator === "<&" && fdOf(move.descriptor) === "0"
-      && (move.target?.text === fd || move.target?.text === `${fd}-`)));
-    const { readers, why } = fd === "0" || moved ? readersOf(node, parents, functions)
-      : { readers: [], why: `its fd ${fd} is not moved to stdin` };
+    const fds = fdsOf(fdOf(doc.descriptor), node);
+    const walked = readersOf(node, parents, functions);
+    const readers = walked.readers;
+    const unproven = readers.filter(readsName).flatMap(wordsOf).find((word) => {
+      const fd = dynamic(word) ? undefined : FD_PATH.exec(word.value)?.[1];
+      return fd !== undefined && fd !== "0" && !fds.has(fd);
+    });
+    const why = walked.why ?? (unproven !== undefined
+      ? `a reader names \`${unproven.value}\`, which the guard cannot tie to its text`
+      : !fds.has("0") ? `its fd ${[...fds][0]} is not moved to stdin` : undefined);
     const reads = (reader: keyof typeof READERS) =>
-      readers.some((command) => readsInput(wordsOf(command), reader));
+      readers.some((command) => readsInput(wordsOf(command), reader, fds));
     const strip = doc.operator === "<<-";
     const text = run.slice(doc.body.pos, doc.body.end);
     const script = strip ? text.replace(/^\t+/gm, "") : text;
@@ -510,11 +525,11 @@ function heredocs(run: string, expanded = false): Heredoc[] {
           : python || shell ? undefined : why;
     const start = node.type === "Command" ? node.pos
       : Math.max(node.pos, run.lastIndexOf("\n", doc.pos - 1) + 1);
-    return [{ command: run.slice(start, doc.pos).replace(/\\\n/g, " ").replace(/\s+/g, " ")
-      .trim(), python, script, ...unread === undefined ? {} : { unread } },
+    return [{ command: line(start, doc.pos), python, script,
+              ...unread === undefined ? {} : { unread } },
             ...unread === undefined && shell
-              ? heredocs(script, expanded || !doc.delimiter!.quoted) : []];
-  });
+              ? heredocs(script, expanded || !doc.delimiter!.quoted, true) : []];
+  }
 }
 
 /**
@@ -554,11 +569,12 @@ const STORES = /^(?:read|mapfile|readarray)$/;
  * passes on, or a here-string or redirection takes for its command or compound. A call to a
  * function the script defines runs its body's commands on what it takes. `why` says where the
  * walk proves no end for it: a node it does not know (an assignment, a coprocess), a command
- * whose name is not a literal word (a variable, a `${{ }}`), which bash alone knows, or one
- * that reads it into a variable (`STORES`).
+ * whose name is not a literal word (a variable, a `${{ }}`), which bash alone knows, one that
+ * reads it into a variable (`STORES`), or a call to a function the script defines more than
+ * once (redefined, or in `if` branches), whose body bash alone picks.
  */
 function readersOf(start: Node, parents: ReadonlyMap<Node, Node>,
-                   functions: ReadonlyMap<string, Node>):
+                   functions: ReadonlyMap<string, readonly Node[]>):
   { readers: Command[]; why: string | undefined } {
   const found = commandsOf(start);
   const called = new Set<Node>();
@@ -599,11 +615,14 @@ function readersOf(start: Node, parents: ReadonlyMap<Node, Node>,
     return undefined;
   };
   const runs = (command: Command): string | undefined => {
-    const body = command.name === undefined ? undefined : functions.get(command.name.value);
+    const bodies = command.name === undefined ? [] : functions.get(command.name.value) ?? [];
+    const [body] = bodies;
     if (command.name !== undefined && dynamic(command.name)) {
       return "a command it reaches is not named by a literal word";
     } else if (STORES.test(command.name?.value ?? "")) {
       return "a command it reaches reads it into a variable";
+    } else if (bodies.length > 1) {
+      return "a command it reaches calls a function the step defines more than once";
     } else if (body !== undefined && !called.has(body)) {
       called.add(body);
       return commandsOf(body).map(runs).find((why) => why !== undefined);
@@ -617,8 +636,9 @@ function readersOf(start: Node, parents: ReadonlyMap<Node, Node>,
 }
 
 /** The redirections on `node`, a command or a compound's. */
-function redirectsOf(node: Node) {
+function redirectsOf(node: Node): readonly Redirection[] {
   return node.type === "Command" ? [...node.prefix ?? [], ...node.suffix ?? []]
+    .filter((each): each is Redirection => /^(?:Redirect|HereString|HereDoc)$/.test(each.type))
     : node.type === "Redirected" ? node.redirects : [];
 }
 
@@ -647,8 +667,79 @@ function wordsOf(command: Command): Word[] {
     .filter((each): each is Word => each?.type === "Word").sort((a, b) => a.pos - b.pos);
 }
 
-/** The arguments that name a program's input: as a script, its input is its program. */
+/**
+ * The fds that hold a heredoc on fd `fd` of `node`, a command or compound: `fd`, and each one a
+ * dup on `node` or on a command in it copies from one of them (`4<&0`, `<&3`, `<&3-`, `4>&0`:
+ * `>&` dups as `<&` does, onto fd 1 when it names none), in any order, so a reader of any of
+ * them is read.
+ */
+function fdsOf(fd: string, node: Node): Set<string> {
+  const fds = new Set([fd]);
+  const dups = [node, ...commandsOf(node)].flatMap(redirectsOf).filter((each): each is Redirect =>
+    each.type === "Redirect" && (each.operator === "<&" || each.operator === ">&"));
+  for (let size = 0; size !== fds.size;) {
+    size = fds.size;
+    dups.filter((dup) => fds.has(dup.target?.value.replace(/-$/, "") ?? ""))
+      .forEach((dup) => fds.add(dup.descriptor === undefined && dup.operator === ">&" ? "1"
+        : fdOf(dup.descriptor)));
+  }
+  return fds;
+}
+
+/** The arguments that name a program's input on fd 0: as a script, its input is its program. */
 const STDIN: readonly string[] = ["-", "/dev/stdin", "/dev/fd/0", "/proc/self/fd/0"];
+
+/** A path that names an fd of the program that opens it. */
+const FD_PATH = /^\/(?:dev|proc\/self)\/fd\/(\d+)$/;
+
+/** The arguments that name a program's input on one of `fds`. */
+function inputsOf(fds: ReadonlySet<string>): string[] {
+  return [...fds.has("0") ? STDIN : [], ...[...fds].filter((fd) => /^\d+$/.test(fd))
+    .flatMap((fd) => [`/dev/fd/${fd}`, `/proc/self/fd/${fd}`])];
+}
+
+/** Whether a literal word of `command` names a reader: Python or a shell. */
+function readsName(command: Command): boolean {
+  return wordsOf(command).some((word) => !dynamic(word) && Object.values(READERS)
+    .some((reader) => reader.name.test(word.value.split("/").at(-1)!)));
+}
+
+/**
+ * Whether `command`, in a script a shell reads from its stdin (`bash -s`), reads that stdin:
+ * the rest of the script, which bash then does not run. A command, compound, function body or
+ * substitution takes its shell's stdin, unless a redirection on it or around it gives it its
+ * own (`< file`, `<<<`, a heredoc), it runs in the background (bash gives it /dev/null), it is a
+ * pipeline's later element, or it is in a `>(...)`. A substitution runs before its command's
+ * own redirections; a function's body, when a call to it does.
+ */
+function inherits(command: Command, parents: ReadonlyMap<Node, Node>,
+                  seen = new Set<Node>()): boolean {
+  const own = (node: Node) => redirectsOf(node).some((each) => fdOf(each.descriptor) === "0"
+    && (each.type !== "Redirect" || each.operator === "<>"
+      || each.operator === "<" && !STDIN.slice(1).includes(each.target?.value ?? "")
+      || each.operator === "<&" && each.target?.value !== "0"));
+  let substituted = false;
+  for (let node: Node = command, up = parents.get(node); up !== undefined; node = up,
+       up = parents.get(up)) {
+    if (node === command && own(node) || up.type === "Statement" && up.background === true
+        || up.type === "Pipeline" && up.commands[0] !== node
+        || up.type === "ProcessSubstitution" && up.operator === ">") {
+      return false;
+    } else if (up.type === "CommandExpansion" || up.type === "ProcessSubstitution") {
+      substituted = true;
+    } else if (up.type === "Function") {
+      const name = up.name.text;
+      return !seen.has(up) && [...parents.keys()].some((each) => each.type === "Command"
+        && each.name?.value === name && inherits(each, parents, seen.add(up)));
+    } else if (up.type === "Command" || PASSES.has(up.type)) {
+      if (!substituted && own(up)) {
+        return false;
+      }
+      substituted = false;
+    }
+  }
+  return true;
+}
 
 /**
  * Each program whose input a heredoc may be: its name (a shell's `source` and `.` too, which run
@@ -657,13 +748,13 @@ const STDIN: readonly string[] = ["-", "/dev/stdin", "/dev/fd/0", "/proc/self/fd
  * options that read its program from its input whatever follows (a shell's `-s`; bash reads it
  * for `+s` too, dash runs the script after `+s`: read all the same, loud); the long options
  * that take a value (from `python3 --help` and `bash --help`; every other `--name` takes
- * none); and the arguments that name its input as its program.
+ * none). The arguments that name its input as its program are `inputsOf` its fds.
  */
 const READERS = {
   python: { name: /^python(?:3(?:\.\d+)?)?$/, sign: /^-$/, script: /[cm]/, value: /[XW]/,
-            stdin: null, long: /^check-hash-based-pycs$/, input: STDIN },
+            stdin: null, long: /^check-hash-based-pycs$/ },
   shell: { name: /^(?:(?:ba|da|z)?sh|source|\.)$/, sign: /^[-+]$/, script: /c/,
-           value: /[oO]/, stdin: /s/, long: /^(?:rcfile|init-file)$/, input: STDIN },
+           value: /[oO]/, stdin: /s/, long: /^(?:rcfile|init-file)$/ },
 } as const;
 
 /** Whether `word` holds an expansion, so that bash alone knows its words. */
@@ -680,28 +771,31 @@ function dynamic(word: Word): boolean {
  * (after `sudo`, `env`, `ssh host`, `time` and the like), its options read with the data
  * `READERS` gives, and then no script (`fromInput`); or a word that is a command line in turn
  * (`ssh h 'bash -s'`, `env -S "python3 -"`), read as a script. Where bash alone knows a word,
- * it may hold the input's name: read all the same, loud.
+ * it may hold the input's name: read all the same, loud. The input is on `fds`.
  */
-function readsInput(words: readonly Word[], reader: keyof typeof READERS): boolean {
+function readsInput(words: readonly Word[], reader: keyof typeof READERS,
+                    fds: ReadonlySet<string> = new Set(["0"])): boolean {
   return words.some((word, n) => (!dynamic(word)
       && READERS[reader].name.test(word.value.split("/").at(-1)!)
-      && fromInput(words.slice(n + 1), reader))
+      && fromInput(words.slice(n + 1), reader, fds))
     || (/\s/.test(word.value) && word.value.length < word.text.length
       && commandsOf(parseBash(word.value))
-        .some((command) => readsInput(wordsOf(command), reader))));
+        .some((command) => readsInput(wordsOf(command), reader, fds))));
 }
 
 /**
  * Whether `rest`, the words after a reader's name, leave it reading its program from its input:
- * its options, then `--` or not, then one of its `input` names or no argument; or a `stdin`
- * letter among its options, whatever follows. An option's first letter that takes a script
- * ends it; one that takes a value takes the rest of its word (`-Xutf8`), or else the next word;
- * a long option that takes a value takes the next word, unless its word holds it.
+ * its options, then `--` or not, then a name of one of `fds` (`inputsOf`), or no argument when
+ * fd 0 is one; or a `stdin` letter among its options, whatever follows, when fd 0 is one. An
+ * option's first letter that takes a script ends it; one that takes a value takes the rest of
+ * its word (`-Xutf8`), or else the next word; a long option that takes a value takes the next
+ * word, unless its word holds it.
  */
-function fromInput(rest: readonly Word[], reader: keyof typeof READERS): boolean {
-  const { sign, script, value, stdin, long, input } = READERS[reader];
-  const named = (word: Word | undefined) => word === undefined || dynamic(word)
-    || input.includes(word.value);
+function fromInput(rest: readonly Word[], reader: keyof typeof READERS,
+                   fds: ReadonlySet<string>): boolean {
+  const { sign, script, value, stdin, long } = READERS[reader];
+  const named = (word: Word | undefined) => word === undefined ? fds.has("0")
+    : dynamic(word) || inputsOf(fds).includes(word.value);
   let reads = false;
   for (let i = 0; i < rest.length; i += 1) {
     const word = rest[i]!;
@@ -718,13 +812,14 @@ function fromInput(rest: readonly Word[], reader: keyof typeof READERS): boolean
       if (at !== -1 && script.test(letters[at]!)) {
         return reads;
       }
-      reads ||= stdin?.test(at === -1 ? letters : letters.slice(0, at)) ?? false;
+      reads ||= fds.has("0")
+        && (stdin?.test(at === -1 ? letters : letters.slice(0, at)) ?? false);
       i += at === letters.length - 1 ? 1 : 0;
     } else {
       return reads || named(word);
     }
   }
-  return true;
+  return reads || fds.has("0");
 }
 
 /**
