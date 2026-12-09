@@ -3065,8 +3065,12 @@ export class Runs {
    * refused, each moved to the first time it may fire at or after the vendor's stated `reset`
    * (seconds), so it resumes as the vendor's window passes. With no reset stated, a cron
    * stops (no next time) until `#lift`, and a one-shot keeps its time: it cannot repeat.
+   * Every notice of theirs that says their schedules keep their times (an upstream
+   * provider's, whichever engine and credential it names) goes, as `#lift` lets go the
+   * holding ones: it is no longer true.
    */
   #hold(run: RunRow, reset: number | null, now: number): void {
+    this.#host.noticeSaidGone(VENDOR_LIMIT, heldSubject(run), VENDOR_BUSY);
     const after = reset === null ? null : Math.max(now, reset);
     for (const row of this.#sql.exec<ScheduleRow>(
       "SELECT * FROM run_schedules WHERE agent = ? AND client IS ?", run.agent, run.client)
@@ -3120,9 +3124,9 @@ function latest(one: number | null, other: number | null): number | null {
 function vendorNotice(row: RunRow, engine: string, limit: RunLimit | null): string {
   const subject = vendorSubject(row, engine);
   if (limit === "upstream") {
-    return `${subject}: its vendor said the model's provider was busy, a limit of the ` +
-      "provider's, not of this key or its billing, so nothing needs clearing and its schedules " +
-      "keep their times. A run may be refused again while the provider is busy.";
+    return `${subject}${VENDOR_BUSY} a limit of the provider's, not of this key or its ` +
+      "billing, so nothing needs clearing and its schedules keep their times. A run may be " +
+      "refused again while the provider is busy.";
   }
   return `${subject}${VENDOR_HOLDS} Where the vendor stated its reset, it is beside this ` +
     "notice: none of its scheduled runs starts before it, a repeating one next at its first " +
@@ -3136,6 +3140,12 @@ function vendorNotice(row: RunRow, engine: string, limit: RunLimit | null): stri
  * `#lift` knows the notices of the holds it lets go.
  */
 const VENDOR_HOLDS = " for the vendor's own rate limit, usage limit, quota or billing.";
+
+/**
+ * What a `vendorNotice` of an upstream provider's limit says after its subject, and no
+ * other's: how `#hold` knows the notices that say its schedules keep their times.
+ */
+const VENDOR_BUSY = ": its vendor said the model's provider was busy,";
 
 /** What `vendorNotice`'s words of `row` start with, whatever its limit: its agent and engine. */
 function vendorSubject(row: RunRow, engine: string): string {

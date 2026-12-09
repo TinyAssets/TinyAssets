@@ -466,6 +466,9 @@ Rejected:
    `unknown`). It holds what it held, to the same times, and dates the one notice again.
 3. **The other limit's notice is let go.** In the settle-after order the batch tells the hold
    first; `Notices.outdated`, the versions rule `definition.ts` uses, keeps one of the two.
+   Across engines and credentials of one agent and authority, the hold decides: `#hold` lets
+   go every upstream notice of theirs ("its schedules keep their times" is untrue once they
+   are held), and `#lift` every holding one (decision 4), each by `Notices.saidGone`.
 4. **`upstream` lets go every hold of the agent and authority**, as a served run does, an
    earlier run's account hold among them: a hold names no run, and a table of holds is past this
    PR. The next account refusal holds again. Every notice of a holding limit of that agent and
@@ -504,6 +507,10 @@ Rejected:
   refusal only the migration that refuses ...": at the reviewed head a reason that wrote the
   wrong number (`migration 50` in migration 49's) passed every test; the reasons now write
   none, and the refusal names the migration by its place (`unforwardable`).
+- From #5984's second review (of b0e2e126d): `owner/test/runs.test.ts` "lets go an upstream
+  notice of the agent once a later run's limit holds its schedules ...": `main` refused upstream
+  on key A (pi), then held for its account limit on key B (Claude Code); at the reviewed head
+  the upstream notice stayed beside the holding one.
 
 ## Owed
 

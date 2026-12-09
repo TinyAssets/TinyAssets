@@ -123,7 +123,9 @@ need a delete on every way a card ends, in three modules: a hidden link each.
    (`outdated`), so its key and bound above stand. A run of the agent served, or refused by an
    upstream provider, lets go every hold of the agent and authority and, with them, every
    notice of a holding limit of theirs, whichever engine and credential it names
-   (`Notices.saidGone`): none of them holds a schedule then.
+   (`Notices.saidGone`): none of them holds a schedule then. A hold lets go, the same way,
+   every upstream notice of the agent and authority, which says their schedules keep their
+   times.
 
    A state is read only at its own decision (a run's open or placement, its start, a read of
    the instructions, a connection's models read), each a read when nothing moved: as `once`
