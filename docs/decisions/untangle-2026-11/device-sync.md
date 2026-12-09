@@ -259,8 +259,12 @@ the id in the vendor home) can make one, and the run refuses loudly rather than 
   runner's protocol, so the requirement waits for the drop rather than being keyed per run;
   a desktop runner from before #5978 posts none and has no runner protocol, so the drop
   must also find none of those posting.
-- [ ] A probe that pi's `--fork` of an id it cannot find exits 1, never a fresh session
+- [x] A probe that pi's `--fork` of an id it cannot find exits 1, never a fresh session
   (finding 3): `untangle/device-sync-fork-probe`, after `untangle/device-sync-2` merges.
+  - Done there (`device-sync-fork-probe.md`): the route probe's fourth turn, a moved start of
+    a session its place does not hold, must exit non-zero with its reason on stderr, no final
+    text and no model request; for every engine, pi's by `--fork`. pi 1.6.0 exits 1 with
+    `No session found matching '<id>'`, read at its tag and run.
 - [x] The device's half (research §6 C): staging by the run's session ids plus an owed set
   (`state/sessions-owed.json`); the fetch-in through `storeResume`, moved from the sandbox's
   `runner.ts` into the core, before the CLI starts; both device session homes (the vendor

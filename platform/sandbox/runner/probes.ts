@@ -15,7 +15,7 @@
  * - `plan`: what to check, as JSON (`Plan`), run on the host that runs the checks: the
  *   sandboxes and their lifetimes and networks, and every step's command and bound;
  * - `login-probe <engine>`: a record's sign-in up to its prompt, its shape judged;
- * - `route-probe <engine> <provider> <api> <model> <resolver>...`: a keyed engine's three turns
+ * - `route-probe <engine> <provider> <api> <model> <resolver>...`: a keyed engine's four turns
  *   on the door, on one sealed API of its provider's gateway record, given that API's model;
  * - `door-probe`: one heartbeat to the real egress door through E2B's transform, by the
  *   runner's own send under the loader's trust, and one MCP call through the sandbox's
@@ -23,7 +23,7 @@
  * Each prints its result as one JSON line and exits 0 when it passed, 3 when it did not.
  */
 import { sha256Hex } from "../../contract/src/digest";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer, type IncomingMessage } from "node:http";
@@ -293,15 +293,18 @@ interface ProbeTurn {
  * as root, at the doors' real paths: it answers the MCP door as a server does (`mcpReply`)
  * and each model request with a minimal valid reply in that API's wire format, the CLI under
  * `strace` for its connects, with
- * a fake sign-in seeded in every one of its store's `secret_paths`. Three turns: a new
+ * a fake sign-in seeded in every one of its store's `secret_paths`. Four turns: a new
  * conversation; its resume (its home made again from the store with the files the record's
  * `resume_paths` name alone, as the next run's is), compacting first where the record says
- * how (`cli.compaction`); and its resume at another place, the same way but in another
- * working folder (`ELSEWHERE`), its start saying the session moved (the record's `fork_argv`
- * where it has one), as a conversation's next run at another place is. Each turn must exit 0
- * with its final text, the first name its session where the record resumes by one, the others
- * resume it and carry the first turn's own word, a compaction be seen, and the third run in
- * another folder than the first; and every request of all three is judged (`routeVerdict`).
+ * how (`cli.compaction`); its resume at another place, the same way but in another working
+ * folder (`ELSEWHERE`), its start saying the session moved (the record's `fork_argv` where it
+ * has one), as a conversation's next run at another place is; and there, a moved start of a
+ * session the place does not hold. The first three must exit 0 with their final text, the
+ * first name its session where the record resumes by one, the others resume it and carry the
+ * first turn's own word, a compaction be seen, and the third run in another folder than the
+ * first. The fourth must refuse loudly, never start afresh with the conversation's context
+ * lost (Fact 8): a non-zero exit, its reason on stderr (which a run posts as `ta.stderr`), no
+ * final text and no model request. Every request of all four is judged (`routeVerdict`).
  */
 async function probeRoute(rec: Served, provider: string, api: string, model: string,
                           resolvers: readonly string[]): Promise<Record<string, unknown>> {
@@ -508,6 +511,20 @@ async function probeRoute(rec: Served, provider: string, api: string, model: str
     if (!history) {
       throw new Error("the turn at another place's requests carry none of the first turn's " +
                       "history");
+    }
+    const beforeMissing = requests.length;
+    const four = await turn({ ...first, session_id: randomUUID(), session_moved: true }, true,
+                            [], ELSEWHERE);
+    turns.push(four);
+    const asked = requests.slice(beforeMissing).some((request) =>
+      !request.url.split("?")[0]!.endsWith("/mcp"));
+    const quiet = [four.exit === 0 ? "exited 0" : null, four.answered ? "gave a final text" : null,
+                   asked ? "asked the model" : null,
+                   four.stderr.trim() === "" ? "said nothing on stderr" : null]
+      .filter((why) => why !== null);
+    if (quiet.length > 0) {
+      throw new Error("the turn resuming a session its place does not hold did not refuse it " +
+                      `loudly: it ${quiet.join(", ")}`);
     }
   } catch (error) {
     failed = String(error instanceof Error ? error.message : error);
