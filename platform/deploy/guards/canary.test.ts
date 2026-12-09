@@ -6,7 +6,8 @@
  * a keyed check unchecked is a failure, the full run runs once a day and its ending is
  * carried, and the off-account copy must have passed a night inside two once configured; the
  * alarm acts only when armed and the doors serve, pages at the second red in a row or a
- * stopped clock, climbs its ladder, stops at the founder's answer and closes on green.
+ * stopped clock, climbs its ladder, stops at the founder's answer and closes on green alone: a
+ * wait opens, closes and pages nothing.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { createServer, type IncomingHttpHeaders } from "node:http";
@@ -1347,6 +1348,9 @@ const RED: Result = { side: "doors", outcomes: [
   { check: "the app", state: "failed", line: "/app answered 502", code: 2, alone: false }] };
 const GREEN: Result = { side: "doors", outcomes: [
   { check: "the app", state: "passed", line: "served", code: 0, alone: false }] };
+const WAITING: Result = { side: "doors", outcomes: [...GREEN.outcomes,
+  { check: "the full run", state: "waiting", line: "its vendor's reset, reset=+3600s", code: 0,
+    alone: false }] };
 const STOPPED: Result = { side: "doors", outcomes: [
   { check: "the clock", state: "failed", line: "stopped", code: 14, alone: true }] };
 const ARMED = { CANARY_ARMED: "true", GITHUB_RUN_ID: "9", GITHUB_TOKEN: "run-token",
@@ -1457,6 +1461,23 @@ describe("the platform canary's alarm", () => {
     const { w, sent } = hub({ issue: { number: 7 } });
     expect(await alarm(w, GREEN)).toEqual(["green: closed #7"]);
     expect(sent.slice(-2)).toEqual(["POST /issues/7/comments", "PATCH /issues/7"]);
+  });
+
+  it("keeps the open issue open on a wait, saying what waits, and pages no one", async () => {
+    const { h, w, sent, pages } = hub({ issue: { number: 7 },
+                                        comments: [page("2026-11-13T03:00:00Z")] });
+    expect(await alarm(w, WAITING)).toEqual(["waits: #7 stays open, nothing proven"]);
+    expect(sent).not.toContain("PATCH /issues/7");
+    expect(h.comments.at(-1)!["body"]).toBe(
+      "WAITING: a run by hand\n\n- the full run: its vendor's reset, reset=+3600s");
+    expect(pages).toEqual([]);
+  });
+
+  it("opens no issue on a wait, even after a red", async () => {
+    const { h, w, pages } = hub({ previous: { id: 8, conclusion: "failure",
+                                              updated_at: "2026-11-14T08:50:00Z" } });
+    expect(await alarm(w, WAITING)).toEqual(["waits: nothing proven, and no issue is open"]);
+    expect([h.issue, pages]).toEqual([null, []]);
   });
 });
 

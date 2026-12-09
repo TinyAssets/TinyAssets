@@ -77,6 +77,8 @@ pool, not the key's account limit (`vendor-limit-reset.md` part 7: leading, not 
   nothing in the kit reads a wait apart from a pass, and exit 13 stays the failure.
 - **The alarm** (`alarm.ts`) acts on failed checks alone, as for every wait: a wait neither
   pages nor counts as the first red. That is the outcome wanted: no page for a fixture's limit.
+  - Corrected by `alarm-wait-green.md`: reading failed checks alone, a wait also closed an
+    open `platform-down` issue as recovered. Only a run whose every check passed closes it.
 
 ## Rejected
 

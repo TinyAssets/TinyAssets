@@ -1,0 +1,54 @@
+# alarm-wait-green as built (2026-12-09)
+
+`untangle/alarm-wait-green`, found while building `untangle/canary-upstream-wait` (#5996) and
+fixed on discovery in its own PR (Fact 17). Read at main 4990d3d19 (#5988).
+
+## The defect
+
+`platform/deploy/alarm.ts` closed an open `platform-down` issue, "GREEN, recovered", on any
+run with no failed check. Its header says green is every check passed, and the canary's rule
+is that a waiting check is not a pass (`canary.ts`, `canary-vendor-wait.md`). A run whose
+checks wait (a vendor's stated reset, a control record admitting no owner, an off-account copy
+not yet configured) exits 0 and proves nothing, yet closed a red's issue as recovered. Once
+`untangle/canary-upstream-wait` lands, an upstream vendor wait can do this within its day.
+
+## The rule
+
+- **Green, every check passed:** the open issue is closed, with a comment. Unchanged.
+- **Waiting, none failed and one waits:** nothing is proven, so the run neither opens, closes
+  nor pages. While the issue is open it comments `WAITING: <run>` and each waiting check's
+  line, as every red comments its failed lines; with none open it changes nothing.
+- **Red:** unchanged. A red's lines still name only its failed checks.
+
+## Why
+
+- **Not closed:** the issue says the platform is down until a run proves otherwise. A wait
+  proves nothing (Fact 8), so the issue stays until a run whose every check passed.
+- **Never opened, never paged:** `canary-vendor-wait.md` decided a wait neither pages nor
+  counts as the first red, so a fixture's limit pages no one. That stands.
+- **A comment:** without one, an open issue's last word is the last red's, and reads as still
+  red. The comment says reds stopped and what is unproven. It follows the red's cadence (one a
+  run) rather than one per change, which would read the comments for the last state: a second
+  state for the same answer.
+- **Codes only:** the comment copies the canary's waiting lines, which `canary-codes-only.md`
+  holds to codes, counts and times for this public issue as for the failed ones.
+
+## Consequences
+
+- A wait that stands (the off-account copy not configured, the control record closed to all)
+  keeps an open issue open, a comment a run, until a run passes every check or the founder
+  closes the issue. That is the honest state: those checks are unproven.
+- A waiting run between two reds breaks the row (`previousRed` reads the workflow's
+  conclusion, and a wait exits 0): nothing it ran failed. Unchanged.
+
+## Rejected
+
+- **A wait counts as red:** it would page for a fixture's limit, reversing
+  `canary-vendor-wait.md`.
+- **A wait closes the issue (main):** the defect.
+- **No comment:** the open issue would still read as red after the reds stopped.
+
+## Corrected in place
+
+- `canary-vendor-wait.md` "How the deploy kit and the alarm take it": the alarm read failed
+  checks alone, so a wait closed an open issue.

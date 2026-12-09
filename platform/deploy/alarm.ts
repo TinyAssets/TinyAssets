@@ -17,6 +17,8 @@
  *   pages the founder at Pushover's emergency priority: at once when the issue opens, then
  *   1 h, 4 h and 24 h after the last page (and every 24 h after), unless someone commented on
  *   the issue since that page. Each page leaves a `[PAGED` comment, the ladder's one state.
+ * - **Waiting** (none failed, one waits, as for its vendor's stated reset): nothing is proven,
+ *   so it neither opens, closes nor pages. While the issue is open it comments what waits.
  * - **Green** (every check passed): the open issue is closed, with a comment.
  *
  * Any failed GitHub or Pushover call stops it loudly.
@@ -93,9 +95,18 @@ export async function alarm(world: World, result: Result): Promise<string[]> {
   const link = runLink(world.env);
   const run = link ?? "a run by hand";
   const failed = result.outcomes.filter((each) => each.state === "failed");
+  const waits = result.outcomes.filter((each) => each.state === "waiting");
   const open = (await all(world, `/issues?state=open&labels=${LABEL}`))
     .filter((issue) => issue["pull_request"] === undefined)[0];
   const lines = failed.map((each) => `- ${each.check} (exit ${each.code}): ${each.line}`);
+  if (failed.length === 0 && waits.length > 0) {
+    if (open === undefined) {
+      return ["waits: nothing proven, and no issue is open"];
+    }
+    await github(world, "POST", `/issues/${open["number"]}/comments`, { body: [
+      `WAITING: ${run}`, "", ...waits.map((each) => `- ${each.check}: ${each.line}`)].join("\n") });
+    return [`waits: #${open["number"]} stays open, nothing proven`];
+  }
   if (failed.length === 0) {
     if (open === undefined) {
       return ["green"];
@@ -125,7 +136,8 @@ export async function alarm(world: World, result: Result): Promise<string[]> {
       title: `Platform down: ${failed.map((each) => each.check).join(", ")}`, labels: [LABEL],
       body: [`The platform canary failed twice in a row, or a check that spans its own window ` +
              `failed (its clock, the off-account copy). Run: ${run}`, "",
-             ...lines, "", "Each red run comments here, and a green one closes it."].join("\n") });
+             ...lines, "", "Each red or waiting run comments here; only a green one, every " +
+             "check passed, closes it."].join("\n") });
     number = (made as Json)["number"];
     due = "the first page";
   } else {
