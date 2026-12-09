@@ -174,6 +174,16 @@ the intent, then built as the research's part A, and nothing past it.
   proves each engine's cross-place resume at its pinned version (research §6 B), and that pi's
   `--fork` of an id it cannot find exits 1, never a fresh session (finding 3):
   `untangle/device-sync-2`, once this PR's Worker serves the stage.
+  - [x] The sandbox runner speaks protocol 9, passing the start's `session_moved` to the core:
+    `untangle/device-sync-2`. Done there (`device-sync-2.md`): `runner-speaks.json` 9 and
+    `speaks.json` `[8, 9]`; a moved pi start runs `--fork <sid>` in the sandbox.
+  - [x] `SandboxStart.session_moved` required: `untangle/device-sync-2`. Done there: the
+    sandbox Worker refuses a start without it.
+  - [x] The route probe's third turn per engine at another working folder, pi by `fork_argv`:
+    `untangle/device-sync-2`. Done there: its own check fails a third turn in the first's
+    folder.
+  - Left open, beyond the research's B (`device-sync-2.md` "Left"): `runEvents`' `sent_at`
+    required, and the probe of pi's `--fork` of an id it cannot find.
 - [ ] The device's half (research §6 C): staging by the run's session ids plus an owed set
   (`state/sessions-owed.json`); the fetch-in through `storeResume`, moved from the sandbox's
   `runner.ts` into the core, before the CLI starts; both device session homes (the vendor

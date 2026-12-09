@@ -1756,10 +1756,8 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
                 work.poster.lapse));
     const home = homeOf(SANDBOX, run);
     const system = systemOf(SANDBOX, run);
-    // The CLI's doors are the forwarder's; the runner's own calls keep `start.urls`. A runner
-    // of protocol 8 reads no `session_moved` (9's): it resumes every session by its id, as
-    // `untangle/device-sync-2`'s runner of 9 stops doing.
-    const doors = relocated({ ...start, session_moved: false }, DOORS);
+    // The CLI's doors are the forwarder's; the runner's own calls keep `start.urls`.
+    const doors = relocated(start, DOORS);
     // The tools the owner's rules name that the CLI's own hook matches, asked first: its
     // file is written only for those.
     const decide = "unsupported" in cli.decide ? null : cli.decide;
