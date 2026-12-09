@@ -1,8 +1,8 @@
 """The queue-attempt cap counts a removal only when its run failed a test the diff selected.
 
-`scripts/queue_attempts.py` (drift audit F3): pytest ids against the run's own
-selection, vitest ids against whether the diff touches `platform/`; anything it
-cannot read counts.
+`scripts/queue_attempts.py` (drift audit F3): vitest ids against whether the diff touches
+`platform/`; anything it cannot read counts.
+The old suite's pytest ids count against the run's own selection.
 """
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ sys.path.insert(0, str(_ROOT / "scripts"))
 import queue_attempts as qa  # noqa: E402
 
 
-def test_vitest_and_pytest_failures_are_read_from_a_jobs_log() -> None:
+def test_vitest_failures_are_read_from_a_jobs_log() -> None:
     owner = "\n".join([
         "2026-11-04T18:06:59.3960436Z \x1b[31m⎯⎯ Failed Tests 2 ⎯⎯\x1b[39m",
         "2026-11-04T18:06:59.3962713Z \x1b[41m\x1b[1m FAIL \x1b[22m\x1b[49m \x1b[30m\x1b[45m"
@@ -31,6 +31,31 @@ def test_vitest_and_pytest_failures_are_read_from_a_jobs_log() -> None:
         "platform/owner/test/archive-mail.test.ts > segments > are streamed (review N5)",
         "platform/owner/test/boot.test.ts",
     ]
+
+
+VITEST = "platform/owner/test/a.test.ts > s > n"
+LEG = "platform-tests (owner, npm run test:workerd -w owner)"
+#: A required check (`docs/ops/merge-queue-ruleset.json`): the Tests run's gate.
+GATE = "required-tests"
+
+
+@pytest.mark.parametrize("jobs, changed, counts", [
+    # A vitest failure counts only when the diff touches platform/.
+    ({LEG: [VITEST], GATE: []}, ["docs/a.md"], False),
+    ({LEG: [VITEST], GATE: []}, ["platform/doors/x.ts"], True),
+    # Fail closed: a failed job that names no test, only the gate, unreadable data.
+    ({LEG: [VITEST], "platform-app": []}, ["docs/a.md"], True),
+    ({GATE: []}, ["docs/a.md"], True),
+    ({LEG: [VITEST]}, None, True),
+])
+def test_a_removal_counts_only_when_it_failed_a_test_the_diff_selected(
+        jobs, changed, counts) -> None:
+    assert qa.attempt_counts(jobs, stopped=set(),
+                             selection=None,
+                             changed=changed)[0] is counts
+
+
+def test_the_old_suites_pytest_ids_count_by_the_runs_selection(monkeypatch) -> None:
     shard = "\n".join([
         "2026-11-04T11:53:17.5136093Z ",
         "2026-11-04T11:53:17.5136100Z **Not this PR's (1):** retried with the patch",
@@ -45,37 +70,30 @@ def test_vitest_and_pytest_failures_are_read_from_a_jobs_log() -> None:
     ])
     assert qa.job_failures("required-tests shard 4/6", shard) == [
         "tests/test_owner_router.py::test_box[False]"]
+    pytest_id, shard_job = "tests/test_router.py::test_x", "required-tests shard 4/6"
+    for jobs, changed, selection, counts in [
+        # A pytest failure counts when its file is in the run's selection, or that is ALL.
+        ({shard_job: [pytest_id]}, ["platform/x.ts"], ["tests/test_other.py"], False),
+        ({shard_job: [pytest_id]}, ["platform/x.ts"], ["tests/test_router.py"], True),
+        ({shard_job: [pytest_id]}, ["tinyassets/x.py"], None, True),
+        # One selected failure among unselected ones counts.
+        ({LEG: [VITEST], shard_job: [pytest_id]}, ["platform/x.ts"], ["tests/test_other.py"],
+         True),
+    ]:
+        assert qa.attempt_counts(jobs, stopped=set(), selection=selection,
+                                 changed=changed)[0] is counts, (jobs, changed, selection)
 
+    def bad_selection(repo, run):
+        raise UnicodeDecodeError("utf-8", bytes([255]), 0, 1, "not utf-8")
 
-VITEST = "platform/owner/test/a.test.ts > s > n"
-PYTEST = "tests/test_router.py::test_x"
-SHARD = "required-tests shard 4/6"
-LEG = "platform-tests (owner, npm run test:workerd -w owner)"
-
-
-@pytest.mark.parametrize("jobs, changed, selection, counts", [
-    # A vitest failure counts only when the diff touches platform/.
-    ({LEG: [VITEST], "required-tests": []}, ["docs/a.md"], None, False),
-    ({LEG: [VITEST], "required-tests": []}, ["platform/doors/x.ts"], None, True),
-    # A pytest failure counts when its file is in the run's selection, or that is ALL.
-    ({SHARD: [PYTEST]}, ["platform/x.ts"], ["tests/test_other.py"], False),
-    ({SHARD: [PYTEST]}, ["platform/x.ts"], ["tests/test_router.py"], True),
-    ({SHARD: [PYTEST]}, ["tinyassets/x.py"], None, True),
-    # One selected failure among unselected ones counts.
-    ({LEG: [VITEST], SHARD: [PYTEST]}, ["platform/x.ts"], ["tests/test_other.py"], True),
-    # Fail closed: a failed job that names no test, only the aggregate, unreadable data.
-    ({LEG: [VITEST], "platform-app": []}, ["docs/a.md"], None, True),
-    ({"required-tests": []}, ["docs/a.md"], None, True),
-    ({LEG: [VITEST]}, None, None, True),
-])
-def test_a_removal_counts_only_when_it_failed_a_test_the_diff_selected(
-        jobs, changed, selection, counts) -> None:
-    assert qa.attempt_counts(jobs, stopped=set(), changed=changed,
-                             selection=selection)[0] is counts
+    # An unreadable selection counts.
+    _evidence(monkeypatch)
+    monkeypatch.setattr(qa, "_selection", bad_selection)
+    assert qa.classify_removal("o/r", 7, "2026-11-04T12:00:00Z")[0] is True
 
 
 def _run_44079286405(monkeypatch, shard_step: str, shard_log: str):
-    """Merge group run 44079286405 as the API answers: shard 5/6 failed, then the aggregate."""
+    """Merge group run 44079286405 as the API answers: shard 5/6 failed, then the gate."""
     listing = "\n".join([
         '{"id": 134025918203, "name": "required-tests shard 5/6", '
         f'"failed_step": "{shard_step}"}}',
@@ -90,8 +108,17 @@ def _run_44079286405(monkeypatch, shard_step: str, shard_log: str):
     monkeypatch.setattr(qa, "_gh", lambda *args: (
         logs[args[1].split("/")[-2]] if args[1].endswith("/logs") else listing))
     jobs, stopped = qa._failed_jobs("o/r", 44079286405)
-    return qa.attempt_counts(jobs, stopped=stopped, changed=["platform/owner/src/a.ts"],
-                             selection=["tests/test_owner_router.py"])
+    return qa.attempt_counts(jobs, stopped=stopped,
+                             selection=None,
+                             changed=["platform/owner/src/a.ts"])
+
+
+def test_a_job_whose_first_failed_step_is_githubs_own_failed_no_test(monkeypatch) -> None:
+    # The shard, stopped in GitHub's own checkout step, failed no test.
+    assert _run_44079286405(monkeypatch, "Run actions/checkout@v4", "")[0] is False
+    # It still counts when nothing shows the tests never started: a step of the
+    # workflow's own failed, and the runner's log names no test.
+    assert _run_44079286405(monkeypatch, "Install", "")[0] is True
 
 
 def test_a_shard_whose_image_build_was_refused_failed_no_test(monkeypatch) -> None:
@@ -106,11 +133,7 @@ def test_a_shard_whose_image_build_was_refused_failed_no_test(monkeypatch) -> No
     counts, failing, why = _run_44079286405(monkeypatch, "Run this shard of the selection",
                                             refused)
     assert (counts, failing) == (False, []) and "stopped before any test ran" in why
-    # The same shard, stopped in GitHub's own checkout step, failed no test either.
-    assert _run_44079286405(monkeypatch, "Run actions/checkout@v4", "")[0] is False
-    # It still counts when nothing shows the tests never started: a step of the
-    # workflow's own failed, or the runner's log names no test.
-    assert _run_44079286405(monkeypatch, "Install", "")[0] is True
+    # Without the oracle's line, the runner's log names no test, and it counts.
     assert _run_44079286405(monkeypatch, "Run this shard of the selection",
                             refused.replace(qa.NO_TEST_RAN, "[oracle]"))[0] is True
 
@@ -142,17 +165,8 @@ def test_the_removals_own_run_is_this_queue_entrys_newest_failed_one() -> None:
     assert qa.queued_at(events, "2026-11-04T09:00:00Z") is None
 
 
-def test_a_removal_whose_evidence_cannot_be_read_counts(monkeypatch) -> None:
-    def boom(*args):
-        raise subprocess.CalledProcessError(1, ["gh"], stderr="HTTP 502")
-
-    monkeypatch.setattr(qa, "_gh", boom)
-    counts, run, _, why = qa.classify_removal("o/r", 7, "2026-11-04T12:00:00Z")
-    assert counts is True and run is None and "could not be read" in why
-
-    def bad_selection(repo, run):
-        raise UnicodeDecodeError("utf-8", bytes([255]), 0, 1, "not utf-8")
-
+def _evidence(monkeypatch) -> None:
+    """A removal's evidence, read in full: one queue entry's run failed one vitest test."""
     monkeypatch.setattr(qa, "_timeline", lambda repo, number: [
         {"event": "added_to_merge_queue", "created_at": "2026-11-04T11:00:00Z"}])
     monkeypatch.setattr(qa, "_runs", lambda repo, since: [
@@ -161,10 +175,19 @@ def test_a_removal_whose_evidence_cannot_be_read_counts(monkeypatch) -> None:
     monkeypatch.setattr(qa, "_failed_jobs", lambda repo, run: ({
         "platform-tests (owner, x -w owner)": ["platform/owner/a.test.ts > s"]}, set()))
     monkeypatch.setattr(qa, "_changed", lambda repo, number: ["docs/a.md"])
-    monkeypatch.setattr(qa, "_selection", bad_selection)
-    assert qa.classify_removal("o/r", 7, "2026-11-04T12:00:00Z")[0] is True
-    # The same removal, read in full, does not count: the vitest test is unselected.
+
+
+def test_a_removal_whose_evidence_cannot_be_read_counts(monkeypatch) -> None:
+    def boom(*args):
+        raise subprocess.CalledProcessError(1, ["gh"], stderr="HTTP 502")
+
+    monkeypatch.setattr(qa, "_gh", boom)
+    counts, run, _, why = qa.classify_removal("o/r", 7, "2026-11-04T12:00:00Z")
+    assert counts is True and run is None and "could not be read" in why
+
+    _evidence(monkeypatch)
     monkeypatch.setattr(qa, "_selection", lambda repo, run: None)
+    # Read in full, the removal does not count: the vitest test is unselected.
     assert qa.classify_removal("o/r", 7, "2026-11-04T12:00:00Z")[0] is False
     # The PR's files list may be cut at the API's 3000: the diff is unknown, so it counts.
     monkeypatch.setattr(qa, "_changed", lambda repo, number: qa.changed_paths(

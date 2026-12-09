@@ -176,13 +176,31 @@ The site's links to the deleted `openspec/specs` (the developers page, `lib/site
   - #5343 was not waited for: it is a stale draft whose doc hunks fall inside the moved old
     parts, now in `docs/retiring/`, where they re-apply if it is revived
     (`manifest-split-docs.md`).
-- [ ] `.github/workflows/tests.yml`: the old suite's jobs into a workflow of their own the
+- [x] `.github/workflows/tests.yml`: the old suite's jobs into a workflow of their own the
   manifest deletes (untangle/manifest-split-tests).
+  - Done by exact whole-line edits, not a split (section 6). `required-tests` gates the old
+    suite through its `needs`, which cannot reach another workflow: a split needs a new
+    required context and two ruleset changes, or a called workflow that adds a job to a
+    chain already at the queue's ceiling.
 - [ ] The hygiene gate's pytest half; `pr-scope-guard.yml`'s old-suite comment; and the
   process tests' old-suite fixtures (`test_queue_attempts.py`'s `qa.NO_TEST_RAN`,
   `test_review_check.py`, `test_rulebook_ratchet.py`). Each row in `ci/guards/rules.ts` is
   dropped as the ratchet asks (untangle/p6-tests-beside).
-- [ ] `scripts/main_red.py`'s junit and quarantine reading (untangle/p6-queue-helpers).
+  - `pr-scope-guard.yml`'s part is done, its row dropped (untangle/manifest-split-tests,
+    section 6).
+- [x] `secrets-expiry-check.yml`'s Cloudflare and Pushover rows, and its issue body, name
+  `platform/deploy/checklist.md` as their runbook; the manifest's edit then takes only the old
+  host's rows. checklist.md names `CLOUDFLARE_API_TOKEN` and both Pushover keys but not
+  `CLOUDFLARE_ZONE_ID`, so this item adds the zone id there or takes that row. Until it lands,
+  the cutover's expiry issues name no runbook: the edit cuts each kept row's `runbook` line and
+  the body's `Rotation runbook:` line (untangle/expiry-runbook-checklist).
+  - As built: the zone id's row goes whole at the cutover, since only the two DNS workflows it
+    deletes read that secret, and so does its line in `environment.test.ts`'s harmless list,
+    which the list's in-use check would otherwise fail. The kept rows name checklist.md's
+    `#before-you-run-it`, which now says how to replace each; the body reads `item["runbook"]`,
+    no fallback, and `load_metadata` checks each row's name and runbook first. `cutover.test.ts`
+    holds each kept row's runbook file and anchor on each phase.
+- [x] `scripts/main_red.py`'s junit and quarantine reading (untangle/p6-queue-helpers).
 - [ ] The dry run applies every edit (`edited`) and runs the edited tests instead of setting
   them aside. That needs the TS, JSON and Markdown names made exact too
   (untangle/manifest-apply).
@@ -196,3 +214,63 @@ The site's links to the deleted `openspec/specs` (the developers page, `lib/site
   (`rules.ts`' edit takes the helper; `owed.ts`' takes `"cutover"` from `GUARDS`), inside
   the window. The window's runner refuses to open while a row is owed
   (`untangle/window-owed-check`).
+
+## 6. As built: untangle/manifest-split-tests (2026-12-08)
+
+The guard checked mentions, Python names and that an edited workflow parses. It read no
+steps, so four workflow edits left commands that fail once applied: `required-tests` red on
+every event (steps that lost only their names, reading needs that left), `Diff scope
+declared` red on every PR (`python  --base`), a release reading `Get-Content  -Raw`, and an
+expiry script with `"name": ,`. The research is the old-suite split's (2026-12-08); this PR
+is its first item.
+
+- **`ci/guards/cutover.test.ts` `workflowProblems`,** run on each phase's tree, so a file a
+  later phase deletes is held as the earlier one leaves it (`restart-daemon.yml`, the hold's
+  rollback). The "edited YAML parses" check moved here from `leftProblems`. In an edited
+  workflow:
+  - (a) a job that stays is cut only by whole items of its lists (a step, a need, a matrix
+    leg) and whole lines of a `run`: `cutInside` compares each job before and after and names
+    any value cut inside it (`strategy.matrix`, `env`, a step's `name`, `if`, `with`, `uses`);
+    a step that loses only its name is one such case. A list's item is gone exactly when a cut
+    covers its start, and those left pair in order with the items after: a match guessed by
+    likeness paired a step that lost its `if` with a later step alike but for its `run`;
+  - (b) no job needs a job the edit removes, and none reads `needs.<job>` of a job its `needs`
+    lacks;
+  - (c) no step that stays loses a deleted path from a line of its `run` that keeps the rest:
+    the command that loses its argument;
+  - and every heredoc a step runs is read (`heredocs`), each Python one compiles, and one it
+    cannot read fails. Python runs one when a `python` in its command has no script, `-c` or
+    `-m`, whatever arguments and redirections come before `<<` (`python3 - "$arg" <<'PY'`,
+    `python3 << 'ENDSCRIPT'`, over ssh, in a `"$(...)"`, into a `fi`); one a shell runs is
+    read in turn. Not read: no end line, a delimiter not a word, an unquoted tag Python runs,
+    a compound whose start is not found. It reads all 29 Python heredocs in the repository's
+    workflows; the old pattern read only `python - <<TAG`.
+  It reads the cuts by `ci/kit/cutover.ts` `reaches`, now exported, against the steps'
+  positions in the YAML. All four checks failed on main's manifest first. Two probes run the
+  real `tests.yml` edit with a reviewer's case each: without its leaving `needs` name
+  (`required-tests` then needs six jobs that are gone), and with main's import-leg name
+  (`npm run test -w import`, which left `command:  -- --shard=1/1`).
+- **(c) is narrowed to cuts inside a line (the coordinator's option 1).** The research's
+  rule, "take the step whole", would take `desktop-chat-release.yml`'s signing and
+  version-format checks and the whole of `secrets-expiry-check.yml`'s expiry check, whose
+  Cloudflare and Pushover rows the manifest keeps. A cut of whole lines from a `run` is the
+  script's to hold: the YAML parses and the Python compiles here, and the PR's body proves
+  each edited shell.
+- **`tests.yml`:** each old job's and step's comment moved inside it; `required-tests`'
+  `needs` is a block list. The edit's names are whole lines only. Its leaving `needs` are
+  one multi-line name with their comment, since `      - cutover-dry-run` is a prefix of
+  `      - cutover-dry-run-checks`. The checkout and Python only the old steps use are one
+  multi-line name, so no step is renamed (the research asked for names): no running job's
+  text changes but comments and the `needs` layout. `      - name: Upload junit` also names
+  `heavy-tests`' step, which leaves with its job. Every required context and watchdog is as
+  it was.
+- **`pr-scope-guard.yml`:** the `Test shape` step by its whole line, its comment inside it;
+  the release-critical names carry the bar that joins each, leaving
+  `^(\.github/workflows/|scripts/review_checks\.py$|platform/deploy/)`, held by a case that
+  no other path matches; the old-suite comment as one multi-line name.
+- **The retro-check (Fact 17):** `desktop-chat-release.yml` names its two version-policy
+  lines whole; `secrets-expiry-check.yml` the old host's four rows whole and each runbook
+  line; `restart-daemon.yml` its converge step and the `install_watchdog` input whole, so its
+  edited form parses and keeps `reason`. `main-red.yml`, `okf-watch.yml`,
+  `platform-deploy.yml` and `openspec/config.yaml` change only comment text and parse.
+- The rows for `tests.yml` and `pr-scope-guard.yml` are dropped from `ci/guards/rules.ts`.
