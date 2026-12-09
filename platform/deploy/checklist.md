@@ -29,35 +29,22 @@ at the cutover.
 
 ## Before you run it
 
-The setup is done: Workers Paid, the Cloudflare token's scopes, the `production`
+The setup is done but for the token's one scope below: Workers Paid, the `production`
 environment limited to `main` with no required reviewer, its secrets (made by
 `scripts/platform_setup.py`, every value set only where it is absent), the repository
 variables, and both migration locks pinned. Later runs need only what follows.
 
-**The Cloudflare token's scopes for `routes` and `handback`: nothing new is owed, if its
-record holds.**
-- **What the kit needs.** `routes` lists the egress host's DNS records before any change.
-  Cloudflare's API reference accepts either DNS Read or DNS Write (Edit) for that listing.
-  On a doors' host under the zone (the stage's), `routes` also makes that host's DNS record,
-  and `handback` deletes it. `handback` deletes the DNS record the custom domain made, if
-  the detach leaves it. Both need DNS Write. So **DNS Edit covers all of it**. Attaching and detaching the custom domain
-  need **Workers Scripts edit** on the account, which the kit's deploys need too.
-- **The edge kill.** `dark`, `routes` and mode `edge` list the zone's rulesets and make or
-  set the edge kill's two WAF custom rules (Cloudflare's Rulesets API), which needs **Zone
-  WAF Edit**. Without it the plan job's listing fails, and every deploy stops there with
-  nothing changed.
-- **What the token holds.** The infra-ops reference (`.claude/skills/infra-ops/references/
-  cloudflare.md`) records this secret with Zone DNS Edit and Account Workers Scripts edit,
-  and `emergency-dns.yml` writes DNS records with it. The stage's first `routes` (run
-  45059834265, 2026-11-22) read and wrote the zone's DNS records with it. You added Zone
-  WAF Edit on `tinyassets.io` on 2026-11-23.
+**The Cloudflare token: one scope is owed, for mode `logs` (below).** Its
+scopes are the one list in its entry below (`CLOUDFLARE_API_TOKEN`).
+- **What the token holds.** `emergency-dns.yml` writes DNS records with it. The stage's first
+  `routes` (run 45059834265, 2026-11-22) read and wrote the zone's DNS records with it. You
+  added Zone WAF Edit on `tinyassets.io` on 2026-11-23.
 - **How to check without reading the token.**
   - In the Cloudflare dashboard, My Profile → API Tokens lists each token's permissions and
     never shows its value.
   - The `routes` plan job's DNS listing proves the read: without it, the plan job stops with
     nothing changed.
-  - If DNS Edit were missing, only the handback's last step (that one DNS delete) would fail,
-    loudly, with every route already back.
+  - What DNS Edit does is in the token's entry below.
 
 Before the cutover only, not for `dark`: the AuthKit GitHub sign-in app (absent from the
 login page today; Google is live), or a decision to drop GitHub sign-in; and the optional
@@ -73,9 +60,34 @@ What the kit reads, all from the store, never a host:
   given); the platform canary and H2's probes mint their own keys (`deploy/probe-keys.ts`),
   and the apply job's own
   `GITHUB_TOKEN` (`actions: read`) is what the canary reads the off-account copy's nights
-  with. The workflow's guard holds its apply job to that list.
-- The `production` secret `CLOUDFLARE_API_TOKEN`. The account is the doors' zone's, read from
-  the zone (`Cloudflare.zone`), so no account id is stored.
+  with. The workflow's guard holds its apply job to that list. To replace a Pushover key,
+  `gh secret set <name> --env production`, then dispatch `dark` with `rotate` naming it.
+- The `production` secret `CLOUDFLARE_API_TOKEN`, one token with these scopes, each for the
+  calls that need it (`deploy/cloudflare.ts`, and wrangler's from `deploy.ts`); the platform
+  canary's calls (`canary.ts`, `probe-keys.ts`) are among them:
+  - Account, Workers Scripts, Edit: the Workers, their secrets, versions and deployments
+    (wrangler's `deploy`, `versions upload` and `versions deploy`; a rollback's deployment),
+    and the egress custom domain (`wrangler triggers deploy` attaches it, `handback` detaches).
+  - Account, Workers KV Storage, Edit: the namespaces, made if absent, and the records in them
+    (the control record, rollout records, the probes' keys).
+  - Account, Workers R2 Storage, Edit: the buckets, made if absent, their lock rules, and the
+    operator's answers (modes `owner` and `rotation`, `operator.ts`).
+  - Account, Queues, Edit: the queues, made if absent, the consumers wrangler's deploy adds,
+    and the operator's messages.
+  - Account, Workers Observability, Edit (the API's Workers Observability Write): mode `logs`'
+    query alone.
+  - Zone `tinyassets.io`, Zone, Read: finding the zone and its account (`/zones?name=`), the
+    first call of every mode.
+  - Zone `tinyassets.io`, Workers Routes, Edit: the zone's routes, which `routes` and
+    `handback` change.
+  - Zone `tinyassets.io`, DNS, Edit: `routes` lists the egress host's records (DNS Read would
+    do) and makes a stage host's; `handback` deletes it and any record the custom domain left.
+  - Zone `tinyassets.io`, Zone WAF, Edit: the edge kill's two custom rules (`dark`, `routes`,
+    `edge`); without it the plan job's listing stops every deploy with nothing changed.
+
+  The account is the doors' zone's, read from the zone (`Cloudflare.zone`), so no account id
+  is stored. To replace the token, make one with these scopes and
+  `gh secret set CLOUDFLARE_API_TOKEN --env production`; each run reads it.
 - The repository variables `OWNER_ISSUER` and `WORKOS_CLIENT_ID`.
 
 More on two of them:
@@ -553,11 +565,10 @@ It never counts as "absent".
   public and a line may quote an owner's content, which no redaction by shape takes out, so it
   reads only while the control record admits no owner but its canary (the stage's accounts),
   and the stage's end deletes it; after that, read the Workers' logs in the dashboard. **Its one owed step is
-  yours:** the query (Workers Observability's `telemetry/query`) takes **Workers Observability
-  Write** (in the dashboard, Account, Workers Observability, Edit), which the deploy token
-  lacks; until it is added, the mode stops naming it. Add it to the `CLOUDFLARE_API_TOKEN`
-  token, under the account (My Profile, API Tokens, edit). Nothing else changes. `wrangler tail`
-  is no fallback: it streams only what is logged after it starts.
+  yours:** the query (Workers Observability's `telemetry/query`) takes the one scope of the
+  token's list (`CLOUDFLARE_API_TOKEN`, above) the deploy token lacks; until it is added, the
+  mode stops naming it. Add it in My Profile, API Tokens, edit. Nothing else changes.
+  `wrangler tail` is no fallback: it streams only what is logged after it starts.
 - **Open the gates with mode `control`** when you are ready (the cutover's Step 14): canary
   owners first (`set`: `outside=on canary+=<owner>`), then everyone (`ordinary=all`), and
   `inbound=true` for `/hooks/inbound`. The plan job shows each field's old and new value; the

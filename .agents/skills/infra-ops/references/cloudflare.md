@@ -80,22 +80,11 @@ Cloudflare REST API v4 — `GET/PATCH /zones/{zone_id}/settings/{setting_name}`.
 
 ## Token scope reference
 
-Minimum scopes for the workflow uptime stack:
-- **Zone:DNS:Edit** (scoped to tinyassets.io) — DNS record CRUD for emergency routing + future non-Worker records.
-- **Zone:Workers Routes:Edit** (scoped to tinyassets.io) — add/remove apex `/mcp*` Worker binding.
-- **Account:Workers Scripts:Edit** — deploy or rollback the Worker code itself.
-
-The platform's deploy kit (`platform/deploy/deploy.ts`, `platform-deploy.yml`) uses the
-`CLOUDFLARE_API_TOKEN` secret of the `production` environment. It needs Account R2, Workers KV Storage, Queues and
-Workers Scripts edit, Zone Workers Routes edit, and Zone DNS Edit:
-- mode `routes` lists the egress host's DNS records (the API reference accepts DNS Read or
-  DNS Write);
-- mode `handback` deletes the record the egress custom domain made (DNS Write).
-
-DNS Edit is the scope recorded above; the stage's first `routes` (run 45059834265,
-2026-11-22) read and wrote DNS with this secret. So nothing is owed while that record holds.
-To check without the token's value: the dashboard's My Profile → API Tokens page lists its
-permissions (`platform/deploy/checklist.md`).
+The `production` secret `CLOUDFLARE_API_TOKEN` is one token: the platform's deploy kit and
+canary, and until the cutover the old stack's DNS and Worker workflows. Its scopes, each with
+the calls that need it, what is owed and how to check them without the token's value, are
+the one list in `platform/deploy/checklist.md` ("Before you run it", its
+`CLOUDFLARE_API_TOKEN` entry).
 
 Token naming: `workflow-<purpose>` (e.g. `workflow-cutover`, `workflow-ci-deploy`).
 
