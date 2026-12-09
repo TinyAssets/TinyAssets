@@ -270,6 +270,43 @@ describe("the source records", () => {
     expect(providerVendor(bundledSources(), "groq").limit_reset).toBeUndefined();
   });
 
+  it("say which limit a vendor refused a call for only as a gateway source's answer path and " +
+     "its account and upstream values, each in one class, and a cite, one place a provider",
+     () => {
+    const limit = openrouter["limit_class"] as Record<string, unknown>;
+    expect(sourceRecord(openrouter).limit_class).toEqual({
+      path: ["error", "metadata", "limit_source"],
+      account: ["openrouter_free_tier_per_minute", "openrouter_free_tier_daily"],
+      upstream: ["upstream_provider_shared_pool"],
+      cite: "https://openrouter.ai/blog/tutorials/llm-api-rate-limits/" });
+    for (const bad of [{ account: ["upstream_provider_shared_pool"] },
+                       { account: [] }, { upstream: [] }, { account: "daily" },
+                       { upstream: ["shared pool"] }, { upstream: [""] },
+                       { account: ["daily", "daily"] }, { account: Array<string>(9).fill("a") },
+                       { path: [] }, { path: "error" }, { path: ["error", 1] },
+                       { path: Array<string>(9).fill("error") },
+                       { cite: "http://openrouter.ai/docs" }, { most: 3 }]) {
+      expect(() => sourceRecord({ ...openrouter, limit_class: { ...limit, ...bad } }),
+             JSON.stringify(bad)).toThrow(SourceRecordError);
+    }
+    for (const missing of ["path", "account", "upstream", "cite"]) {
+      const { [missing]: _gone, ...rest } = limit;
+      expect(() => sourceRecord({ ...openrouter, limit_class: rest }), missing)
+        .toThrow(SourceRecordError);
+    }
+    expect(() => sourceRecord({ ...claude, limit_class: limit })).toThrow(SourceRecordError);
+    // A source that states none carries none.
+    expect(sourceRecord(anthropic).limit_class).toBeUndefined();
+    // The gateway finds it by its key's provider alone, so a provider's records state one.
+    const twin = { ...openrouter, id: "openrouter_twin", display_name: "Twin" };
+    expect(providerVendor(catalogOf([...bundledRecords(), twin]), "openrouter").limit_class)
+      .toEqual(sourceRecord(openrouter).limit_class);
+    expect(() => catalogOf([...bundledRecords(), { ...twin, limit_class: { ...limit,
+                                                                            upstream: ["x"] } }]))
+      .toThrow("its limit_class are not its provider's other records'");
+    expect(providerVendor(bundledSources(), "groq").limit_class).toBeUndefined();
+  });
+
   it("take an issuer, bare or with a path, and its RFC 9207 flag", () => {
     for (const issuer of ["https://auth.openai.com", "https://auth.openai.com/tenant"]) {
       const record = sourceRecord({ ...rfc6749, oauth: {

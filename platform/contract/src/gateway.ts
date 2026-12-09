@@ -123,8 +123,26 @@ export type MeterOutcome =
        * the epoch, where the source's record says where its vendor states one
        * (`limit_reset`).
        */
-      readonly reset?: number }
+      readonly reset?: number;
+      /**
+       * Whose limit its vendor refused the call for, where the source's record maps the class
+       * its vendor states (`limit_class`); none where it states none the record maps.
+       */
+      readonly limit?: VendorLimit }
   | { readonly state: "unknown" };
+
+/**
+ * Whose limit a vendor refused a metered call for: the key's own account's (a rate limit,
+ * quota or billing of the owner's), or an upstream provider's (its busy pool, which the owner
+ * cannot clear).
+ */
+export const VENDOR_LIMITS = Object.freeze(["account", "upstream"] as const);
+export type VendorLimit = (typeof VENDOR_LIMITS)[number];
+
+/** Whether `limit` is one a refused call settles with (`MeterOutcome`'s `failed`). */
+export function vendorLimit(limit: unknown): limit is VendorLimit {
+  return (VENDOR_LIMITS as readonly unknown[]).includes(limit);
+}
 
 /**
  * Whether `cost` is one a metered call settles at, in dollars: a number from 0 to

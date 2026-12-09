@@ -1,11 +1,10 @@
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
 
 import { project } from "../ci/project";
-import { auxiliary, once, pool, workerConfig } from "../ci/workers";
+import { auxiliary, workerConfig } from "../ci/workers";
 
 const CODEMODE = dirname(fileURLToPath(import.meta.url));
 
@@ -18,16 +17,14 @@ export default defineConfig({
   test: {
     projects: [
       project("codemode", "workerd", {
-        plugins: [
-          cloudflareTest(once(async () => pool({
-            miniflare: {
-              compatibilityDate: workerConfig(CODEMODE).compatibility_date,
-              compatibilityFlags: ["nodejs_compat"],
-              serviceBindings: { CODEMODE_VM: workerConfig(CODEMODE).name },
-              workers: [await auxiliary(CODEMODE, {})],
-            },
-          }))),
-        ],
+        pool: async () => ({
+          miniflare: {
+            compatibilityDate: workerConfig(CODEMODE).compatibility_date,
+            compatibilityFlags: ["nodejs_compat"],
+            serviceBindings: { CODEMODE_VM: workerConfig(CODEMODE).name },
+            workers: [await auxiliary(CODEMODE, {})],
+          },
+        }),
       }),
       project("codemode", "guards"),
     ],

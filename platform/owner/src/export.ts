@@ -188,7 +188,7 @@ export function exported(): Readonly<Record<string, ExportTable>> {
     egress_reservations: t("id lease_id epoch run source charge rule max_output_tokens " +
                            "est_tokens est_cost tokens cost day month served connection_id " +
                            "version method path generation bytes_hint opened_at beat_at state " +
-                           "code ended outcome status bytes settled_at", "id",
+                           "code ended outcome status bytes settled_at limit_class", "id",
                            { token: "the sandbox's egress token" }),
     // Runs, their inputs, schedules and conversations, and the sandbox time they took.
     runs: t("seq id agent conversation source credential place model state initiator client " +

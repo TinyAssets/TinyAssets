@@ -920,7 +920,8 @@ describe("a restore refuses, writing nothing", () => {
       gens.push(await headerOnly(o, schema));
     }
     const stub = await lose(o);
-    const before = `migration ${FLOOR} cannot bring it forward, as it came ${FORWARD[FLOOR - 1]}`;
+    const before = `migration ${FLOOR} cannot bring it forward, as it came before a restore ` +
+      `could bring a generation forward and ${FORWARD[FLOOR - 1]}`;
     for (const [at, schema] of schemas.entries()) {
       const refused = await failure(() => stub.restoreBegin(platform(o.name), {
         namespace: space!["ns"] as string, gen: gens[at]! }));

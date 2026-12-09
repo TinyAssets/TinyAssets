@@ -577,6 +577,8 @@ export interface SourceRecord {
   readonly fallbacks?: Fallbacks;
   /** A gateway source's: where its vendor states when the limit it refused a call for resets. */
   readonly limit_reset?: LimitReset;
+  /** A gateway source's: where its vendor states whose limit it refused a call for. */
+  readonly limit_class?: LimitClass;
   readonly cli?: CliSpec;
 }
 
@@ -584,7 +586,7 @@ export interface SourceRecord {
  * The fields a gateway source's vendor states the same for every record of its provider
  * (`check.ts` `checkedTogether`), read by the provider alone (`catalog.ts` `providerVendor`).
  */
-export const VENDOR_KEYS = Object.freeze(["fallbacks", "limit_reset"] as const);
+export const VENDOR_KEYS = Object.freeze(["fallbacks", "limit_reset", "limit_class"] as const);
 export type Vendor = Pick<SourceRecord, (typeof VENDOR_KEYS)[number]>;
 
 /**
@@ -601,6 +603,23 @@ export interface LimitReset {
   readonly header?: string;
   readonly path?: readonly string[];
   readonly unit: "s" | "ms";
+  readonly cite: string;
+}
+
+/**
+ * Where a gateway source's vendor states, on a model call it refused for a limit, whose limit
+ * it was, from the vendor's page (`cite`): `path`, the field of its JSON answer that names the
+ * limiter (by the gateway's answer-path rule), and the values there that name the key's own
+ * account's limits (`account`) and an upstream provider's (`upstream`), each value in one
+ * class. The gateway reads it on a refused call and settles the call failed with the class,
+ * never the value (`contract/src/gateway.ts` `MeterOutcome`'s `limit`); any other value, or
+ * none, is no class. The owner holds a run's schedules by it (`owner/src/runs.ts` `#limited`):
+ * an upstream provider's holds none. A source naming none states none.
+ */
+export interface LimitClass {
+  readonly path: readonly string[];
+  readonly account: readonly string[];
+  readonly upstream: readonly string[];
   readonly cite: string;
 }
 
