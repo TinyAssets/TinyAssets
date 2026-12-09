@@ -135,13 +135,13 @@ function spendOf(sent: Promise<Forwarded>, end: Outcome): Promise<MeterOutcome> 
 async function settleOnce(env: DoorsEnv, bound: Bound, request: SettleSent):
     Promise<void> {
   try {
-    await bound.stub.egressSettle(bound.binding, request);
+    await bound.stub.egressSettle(bound.binding, hand("egress_settle", request));
   } catch (first) {
     if (refusalOf(first) !== null) {
       throw first;  // the object answered, or the runtime refused it overloaded: no retry
     }
     const again = rebound(env, bound);
-    await again.stub.egressSettle(again.binding, request);
+    await again.stub.egressSettle(again.binding, hand("egress_settle", request));
   }
 }
 
@@ -603,9 +603,9 @@ async function egress(request: Request, env: DoorsEnv, ctx: ExecutionContext,
       // The settle follows the reserve this door sent, so it settles the charge that reserve
       // held, whatever order the two calls reach the object in.
       settled = Promise.all([spendOf(sent, end), reserving])
-        .then(([spend]) => settleOnce(env, bound, hand("egress_settle", {
+        .then(([spend]) => settleOnce(env, bound, {
           reservation, outcome: end, status, bytes, spend,
-          ...(resealed === undefined ? {} : { resealed }) })))
+          ...(resealed === undefined ? {} : { resealed }) }))
         .then(() => undefined, (error: unknown) => {
           console.error("egress settle failed; the object settles it as lost", error);
         })

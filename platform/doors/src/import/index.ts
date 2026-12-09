@@ -60,6 +60,7 @@
 import { object } from "../../../contract/src/checks";
 import { chunkedId, inlineId } from "../../../contract/src/content";
 import { sha256Hex } from "../../../contract/src/digest";
+import { hand } from "../../../contract/src/handed";
 import { HEX64 } from "../../../contract/src/ids";
 import {
   answerName, BUNDLE_FORMAT, BUNDLE_INDEX, BUNDLE_OWNER, type BundleIndex, CHECK_PARTS, chunkName,
@@ -460,10 +461,11 @@ async function admitted(env: DoorsEnv, message: ImportMessage, index: Index):
                       "the bundle's owner is not one the old stack admitted: never admitted");
   }
   const { binding, stub } = bindPlatformFor(env, message.owner);
-  await stub.tierSet(binding, { tier: owner["tier"] as "free" | "paid" });
-  let state = await stub.admissionSet(binding, { admit: true });
+  await stub.tierSet(binding, hand("tier_change", { tier: owner["tier"] as "free" | "paid" }));
+  let state = await stub.admissionSet(binding, hand("admission_admit", { admit: true }));
   for (const reason of reasons as string[]) {
-    state = await stub.admissionSet(binding, { reason, suspended: true });
+    state = await stub.admissionSet(binding,
+                                    hand("admission_change", { reason, suspended: true }));
   }
   await putOwner(env, message.owner, { s: "admitted", t: now() });
   return { op: "admit", bundle: message.bundle, tier: owner["tier"], ...state };

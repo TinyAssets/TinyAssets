@@ -9,7 +9,6 @@ import { Refusal } from "./refusal.ts";
 import { codePoints, isPrintable } from "./text.ts";
 import { ARGUMENTS_CHARS } from "./limits.ts";
 import { type RingRequest, ringRequest } from "./gateway.ts";
-import { hand } from "./handed.ts";
 import type { WakeKind } from "./wake-records.ts";
 
 /** What a wake says changed: mail to the agent, a room's rows, or the board's. */
@@ -118,5 +117,5 @@ export function doorbellRequest(kind: WakeKind, subscriptionIdValue: string, wak
   for (const [name, value] of Object.entries(p.headers)) {
     headers[name] = String(filled(value, values));
   }
-  return hand("ring_request", ringRequest({ headers, body, event_id: eventId }));
+  return ringRequest({ headers, body, event_id: eventId });
 }
