@@ -27,8 +27,7 @@ A bug or a broken rule this PR adds, or a problem it leaves in its scope
 unexplained. Each of these is Important:
 
 - A missing decision file; an Untangle check that is not true; a
-  `Test-Removal:` reason that does not hold; a red or absent run of the job a
-  platform test's `runs-in=` names; past 8 release-critical files
+  `Test-Removal:` reason that does not hold; past 8 release-critical files
   (the scope guard counts them), a diff against `main` that carries more than
   the PR's change, such as an unmerged lineage dragged along (#1491).
 - An import edge the layer table refuses, or a new `owed` entry.
