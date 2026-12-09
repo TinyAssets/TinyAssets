@@ -60,6 +60,7 @@
  * dropped silently.
  */
 import { keyed } from "../../contract/src/checks";
+import { hand } from "../../contract/src/handed";
 import {
   secret, SECRET_MAX, SERVICE_PROVIDER, serviceSource,
 } from "../../contract/src/egress-scope";
@@ -178,7 +179,7 @@ function passedOn(error: unknown): never {
  */
 async function abandoned({ bound: { binding, stub } }: ConnectContext, connection: string,
                          error: unknown): Promise<never> {
-  await stub.connectionRevoke(binding, { connection });
+  await stub.connectionRevoke(binding, hand("connection_revoke", { connection }));
   return passedOn(error);
 }
 
@@ -190,9 +191,9 @@ async function connectKey(context: ConnectContext) {
   const key = pastedKey(body["key"]);
   const sealing = sealedSource(record, "api_key");
   const name = displayName(body["display_name"], record);
-  const { connection, version } = await stub.connectionPrepare(binding, {
-    source: record.id, kind: "api_key", display_name: name,
-    provider: record.upstream!.provider, revocable: false });
+  const { connection, version } = await stub.connectionPrepare(binding, hand(
+    "connection_prepare", { source: record.id, kind: "api_key", display_name: name,
+                            provider: record.upstream!.provider, revocable: false }));
   let blob: string;
   let kid: string;
   let verified: Verified;
@@ -203,8 +204,8 @@ async function connectKey(context: ConnectContext) {
     // The owner holds the key: nothing was issued here, so the connection is given up.
     return abandoned(context, connection, error);
   }
-  return stub.connectionCommit(binding, {
-    connection, version, blob, kid, models: [...verified.models], egress: verified.egress });
+  return stub.connectionCommit(binding, hand("connection_commit", {
+    connection, version, blob, kid, models: [...verified.models], egress: verified.egress }));
 }
 
 /** The key, held to the gateway's own grammar: what it would refuse is refused here first. */
@@ -245,9 +246,9 @@ async function connectConnector(context: ConnectContext) {
   if (typeof name !== "string") {
     throw new Refusal("invalid", "display_name is text");
   }
-  const { connection, version } = await stub.connectionPrepare(binding, {
-    source: host, kind: "api_key", display_name: name, provider: SERVICE_PROVIDER,
-    revocable: false });
+  const { connection, version } = await stub.connectionPrepare(binding, hand(
+    "connection_prepare", { source: host, kind: "api_key", display_name: name,
+                            provider: SERVICE_PROVIDER, revocable: false }));
   let blob: string;
   let kid: string;
   let verified: Verified;
@@ -257,8 +258,8 @@ async function connectConnector(context: ConnectContext) {
   } catch (error) {
     return abandoned(context, connection, error);
   }
-  return stub.connectionCommit(binding, {
-    connection, version, blob, kid, models: [...verified.models], egress: verified.egress });
+  return stub.connectionCommit(binding, hand("connection_commit", {
+    connection, version, blob, kid, models: [...verified.models], egress: verified.egress }));
 }
 
 /** The provider's authorize URL for this flow: its record's endpoint and parameters, then ours. */
@@ -292,10 +293,10 @@ async function beginOAuth(context: ConnectContext) {
   const { bound: { binding, stub }, sources } = context;
   const body = fields(context.body, ["source"], ["display_name"]);
   const record = connectable(sources, body["source"], "oauth");
-  const prepared = await stub.connectionPrepare(binding, {
+  const prepared = await stub.connectionPrepare(binding, hand("connection_prepare", {
     source: record.id, kind: "oauth2", display_name: displayName(body["display_name"], record),
     provider: record.upstream!.provider, revocable: revocable(record.oauth),
-    redirect_uri: redirectFor(record) });
+    redirect_uri: redirectFor(record) }));
   const flow = prepared.flow!;
   // The binding lasts as long as the flow, in whole seconds (the object's are fractional).
   const life = Math.max(0, Math.floor(flow.expires_at - now()));
@@ -395,7 +396,7 @@ async function finishOAuth(context: ConnectContext) {
   if (!connectBound(request, state)) {
     throw new Refusal("refused", "this connection was not started in this browser");
   }
-  const flow = await stub.flowFinish(binding, { state });
+  const flow = await stub.flowFinish(binding, hand("flow_finish", { state }));
   const { connection, version } = flow;
   let record: SourceRecord;
   try {
@@ -408,14 +409,15 @@ async function finishOAuth(context: ConnectContext) {
       throw new Refusal("refused", MIXED_UP);
     }
   } catch (error) {
-    await stub.connectionRevoke(binding, { connection });
+    await stub.connectionRevoke(binding, hand("connection_revoke", { connection }));
     throw error;
   }
   let exchanged: Awaited<ReturnType<DoorsEnv["GATEWAY"]["exchange"]>>;
   try {
     exchanged = await env.GATEWAY.exchange(
       binding.owner, connection, version,
-      { code, verifier: flow.verifier, redirect_uri: flow.redirect_uri },
+      hand("authorization_grant",
+           { code, verifier: flow.verifier, redirect_uri: flow.redirect_uri }),
       sealedSource(record, "oauth"));
   } catch (error) {
     return abandoned(context, connection, error);
@@ -427,21 +429,22 @@ async function finishOAuth(context: ConnectContext) {
   } catch (error) {
     // The provider issued a credential: it is committed failed, never dropped, so the
     // object revokes it at the provider or tells the owner to delete it there.
-    await stub.connectionCommit(binding, {
+    await stub.connectionCommit(binding, hand("connection_commit", {
       connection, version, blob, kid, models: [], expires_at,
-      failed: gatewayRefusal(error) ?? "internal" });
+      failed: gatewayRefusal(error) ?? "internal" }));
     return passedOn(error);
   }
-  const view = await stub.connectionCommit(binding, {
+  const view = await stub.connectionCommit(binding, hand("connection_commit", {
     connection, version, blob, kid, models: [...verified.models], expires_at,
-    egress: verified.egress });
+    egress: verified.egress }));
   return new Headed(view, { "Set-Cookie": clearedConnectCookie(state) });
 }
 
 /** `connections/revoke`: in the object first; its lane asks the provider. */
 async function revoke({ bound: { binding, stub }, body }: ConnectContext) {
   const { connection } = fields(body, ["connection"]);
-  return stub.connectionRevoke(binding, { connection: connection as string });
+  return stub.connectionRevoke(binding,
+                               hand("connection_revoke", { connection: connection as string }));
 }
 
 /** `connections/list`: every connection, never its blob. */
@@ -462,7 +465,8 @@ export const DOORBELL_VERSION = 1;
 export async function sealDoorbell(env: DoorsEnv, owner: string, subscription: string,
                                    input: { record: string; url: string; secret: string }) {
   try {
-    return await env.GATEWAY.sealDoorbell(owner, subscription, DOORBELL_VERSION, input);
+    return await env.GATEWAY.sealDoorbell(owner, subscription, DOORBELL_VERSION,
+                                          hand("doorbell_input", input));
   } catch (error) {
     throw gatewayFault(error);
   }
@@ -471,7 +475,8 @@ export async function sealDoorbell(env: DoorsEnv, owner: string, subscription: s
 export async function verifyDoorbell(env: DoorsEnv, owner: string, subscription: string,
                                      input: { record: string; url: string; secret: string }) {
   try {
-    return await env.GATEWAY.verifyDoorbell(owner, subscription, DOORBELL_VERSION, input);
+    return await env.GATEWAY.verifyDoorbell(owner, subscription, DOORBELL_VERSION,
+                                            hand("doorbell_input", input));
   } catch (error) {
     throw gatewayFault(error);
   }

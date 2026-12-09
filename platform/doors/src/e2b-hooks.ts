@@ -29,6 +29,7 @@ import { timingSafeEqual } from "node:crypto";
 
 import { object, whole } from "../../contract/src/checks";
 import { sha256 } from "../../contract/src/digest";
+import { hand } from "../../contract/src/handed";
 import { HOOK_BODY_MAX } from "../../contract/src/limits";
 import { E2B_HOOK_EVENTS } from "../../contract/src/identity";
 import { utf8Text } from "../../contract/src/text";
@@ -144,5 +145,5 @@ export async function e2bLifecycle(request: Request, env: DoorsEnv): Promise<Res
   }
   const { route: _route, ...billed } = event;
   return answered(asJson, async () => answer(200, await ownerObject(env, route.owner)
-    .sandboxBilled({ ...billed, authority: route.authority })));
+    .sandboxBilled(hand("billed_event", { ...billed, authority: route.authority }))));
 }

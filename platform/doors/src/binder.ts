@@ -20,7 +20,7 @@
  */
 import {
   type AccountBinding, apiKeyOrigin, type Binding, BINDING_PARSERS, type BindingKind,
-  type BindingOf, type InboundBinding, PLATFORM_CALLER, type SandboxToken,
+  bindingKind, type BindingOf, type InboundBinding, PLATFORM_CALLER, type SandboxToken,
 } from "../../contract/src/binding";
 import { sha256Hex } from "../../contract/src/digest";
 import { FOREIGN_OWNER, reservedOwner } from "../../contract/src/ids";
@@ -341,12 +341,13 @@ export function bindRun(env: DoorsEnv, owner: string, tokenHash: string, generat
  * and the object then drops its copy), which the object keeps as its one copy and reads its
  * tier numbers and its switched-on sign-ins from (`admission.ts`, `signins.ts`). No request
  * names it. A record not read whole (served from the doors' kept copy, or malformed) hands
- * none (`FRESH_ONLY`): the object keeps its own and starts no sign-in. Both kinds' parsers take it
- * as the doors read it, so the binding stays its kind.
+ * none (`FRESH_ONLY`): the object keeps its own and starts no sign-in. It is built again
+ * through its kind's parser, as the binder builds every binding it hands, so it stays its kind.
  */
 export function withAccount<B extends AccountBinding | InboundBinding>(
     { binding, stub }: Bound<B>, read: ControlRead): Bound<B> {
-  return { binding: { ...binding, ...handed(read) }, stub };
+  const carried = { ...binding, ...handed(read) };
+  return { binding: BINDING_PARSERS[bindingKind(carried)](carried) as B, stub };
 }
 
 /** The record a binding carries for `read` (`freshRecord`), or none when it was not fresh. */

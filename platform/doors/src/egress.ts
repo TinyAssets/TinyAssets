@@ -50,8 +50,9 @@
  */
 import {
   type EgressService, type MeterOutcome, outcomeOf, refusedStatus, type Reservation,
-  type Reserve,
+  type Reserve, UNKNOWN_OUTCOME,
 } from "../../contract/src/gateway";
+import { hand } from "../../contract/src/handed";
 import {
   DECIDE_HEADER, decideCredential, DEVICE_HEADER, EGRESS_BEAT_S, EGRESS_ORIGIN, egressDoor,
   GENERATION_HEADER, generationIn, type Outcome, RESEALED_HEADER, RUN_HEADER, RUNNER_HEADER,
@@ -124,10 +125,10 @@ function spendOf(sent: Promise<Forwarded>, end: Outcome): Promise<MeterOutcome> 
   const read = sent.then(({ response, outcome }): Promise<MeterOutcome> | MeterOutcome =>
     end === "complete" || refusedStatus(response.status)
       ? new Response(outcome).text().then(outcomeOf)
-      : { state: "unknown" });
+      : UNKNOWN_OUTCOME);
   const late = new Promise<MeterOutcome>((resolve) =>
-    setTimeout(() => resolve({ state: "unknown" }), OUTCOME_WAIT_MS));
-  return Promise.race([read, late]).catch((): MeterOutcome => ({ state: "unknown" }));
+    setTimeout(() => resolve(UNKNOWN_OUTCOME), OUTCOME_WAIT_MS));
+  return Promise.race([read, late]).catch((): MeterOutcome => UNKNOWN_OUTCOME);
 }
 
 /** Settle through the stub that opened the call, then once more through a fresh one. */
@@ -528,8 +529,8 @@ async function egress(request: Request, env: DoorsEnv, ctx: ExecutionContext,
   if (carries && bytesHint !== null && bytesHint > EGRESS_BODY_MAX) {
     throw refused("egress_too_large");
   }
-  const opened = await stub.egressOpen(binding, {
-    run, connection, method: request.method, path, bytes_hint: bytesHint });
+  const opened = await stub.egressOpen(binding, hand("egress_request", {
+    run, connection, method: request.method, path, bytes_hint: bytesHint }));
   if (!opened.ok) {
     return asEgress(new Refusal(opened.code, opened.message), opened.receipt);
   }
@@ -566,9 +567,8 @@ async function egress(request: Request, env: DoorsEnv, ctx: ExecutionContext,
       // A call the door stopped is never reserved: nothing will be sent for it.
       return Promise.resolve({ refused: `egress_${stopped}` });
     }
-    const asked = bound.stub.egressReserve(binding, { reservation, model: call.model,
-                                                      tier: call.tier,
-                                                      fallbacks: call.fallbacks })
+    const asked = bound.stub.egressReserve(binding, hand("egress_reserve", {
+      reservation, model: call.model, tier: call.tier, fallbacks: call.fallbacks }))
       .then((reserved): Reservation => {
         if (reserved.ok) {
           return { metering: reserved.metering };
@@ -603,9 +603,9 @@ async function egress(request: Request, env: DoorsEnv, ctx: ExecutionContext,
       // The settle follows the reserve this door sent, so it settles the charge that reserve
       // held, whatever order the two calls reach the object in.
       settled = Promise.all([spendOf(sent, end), reserving])
-        .then(([spend]) => settleOnce(env, bound, {
+        .then(([spend]) => settleOnce(env, bound, hand("egress_settle", {
           reservation, outcome: end, status, bytes, spend,
-          ...(resealed === undefined ? {} : { resealed }) }))
+          ...(resealed === undefined ? {} : { resealed }) })))
         .then(() => undefined, (error: unknown) => {
           console.error("egress settle failed; the object settles it as lost", error);
         })

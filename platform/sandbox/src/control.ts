@@ -100,6 +100,7 @@
  * until it lands.
  */
 import { sha256Hex } from "../../contract/src/digest";
+import { hand } from "../../contract/src/handed";
 import { AUTHORITY, HEX32, randomHex, RUN_ID, SIGNIN_ID } from "../../contract/src/ids";
 import { DurableObject } from "cloudflare:workers";
 
@@ -186,6 +187,11 @@ const RETRY_MAX_MS = LEASE_TTL_S * 1000;
 
 function backoff(tries: number): number {
   return Math.min(RETRY_BASE_MS * 2 ** Math.max(0, tries - 1), RETRY_MAX_MS);
+}
+
+/** A start's or a sign-in's answer, as the owner takes it (`started`, `not_started`). */
+function startAnswer(got: Started): Started {
+  return hand(got.started ? "started" : "not_started", got);
 }
 
 /**
@@ -1475,7 +1481,7 @@ export class SandboxControl extends DurableObject<SandboxEnv> {
     try {
       const got = await made();
       if ("started" in got) {
-        return got;
+        return startAnswer(got);
       }
       const { ceilings, job } = got;
       const { request } = job;
@@ -1532,7 +1538,7 @@ export class SandboxControl extends DurableObject<SandboxEnv> {
       // Whatever it came to, the look is armed: a sandbox a start resumed or made and no job
       // launched in (its lease, if any, never written to its row) is reaped idle, not left
       // running to its ceiling; a slot owed the line is given back.
-      return await this.#serial(() => launch().finally(() => this.#arm()));
+      return startAnswer(await this.#serial(() => launch().finally(() => this.#arm())));
     } catch (error) {
       if (launching || refusalOf(error) !== null) {
         throw error;
@@ -1570,7 +1576,7 @@ export class SandboxControl extends DurableObject<SandboxEnv> {
       throw new Error("a re-apply names its authority and its lease");
     }
     const plan = reapplyNetwork(request.network.network);
-    return this.#serial(async () => {
+    return hand("network_answer", await this.#serial(async (): Promise<NetworkApplied> => {
       const e2b = this.#e2b();
       const row = this.#row(request.authority);
       if (row === null || row.lease_id !== request.lease.lease_id) {
@@ -1596,7 +1602,7 @@ export class SandboxControl extends DurableObject<SandboxEnv> {
                         widened(whole, this.#launchedHosts(row.authority, row.lease_id)) ?? whole);
       this.#sql.exec("UPDATE sandboxes SET network_due = NULL WHERE authority = ?", row.authority);
       return { state: "applied" };
-    });
+    }));
   }
 
   /**
@@ -2125,8 +2131,9 @@ export class SandboxControl extends DurableObject<SandboxEnv> {
     this.#sql.exec("DELETE FROM meter_log WHERE seq <= ?", after);
     const events = this.#sql.exec<MeterEvent & Record<string, SqlStorageValue>>(
       "SELECT seq, authority, kind, at FROM meter_log WHERE seq > ? ORDER BY seq LIMIT ?", after,
-      METER_BATCH).toArray().map(({ seq, authority, kind, at }) => ({ seq, authority, kind, at }));
-    return { events, next: events.at(-1)?.seq ?? after };
+      METER_BATCH).toArray().map(({ seq, authority, kind, at }) =>
+      hand("meter_event", { seq, authority, kind, at }));
+    return hand("meter_read", { events, next: events.at(-1)?.seq ?? after });
   }
 
   /**

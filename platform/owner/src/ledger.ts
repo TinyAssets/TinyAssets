@@ -97,7 +97,7 @@ import { AGENT_ID, codePoints, printable, utf8Bytes, utf8Decoder } from "../../c
 import { sha256Hex } from "../../contract/src/digest";
 import { canonical } from "../../contract/src/canonical";
 import { keyed, whole } from "../../contract/src/checks";
-import { taken } from "../../contract/src/handed";
+import { hand, taken } from "../../contract/src/handed";
 import {
   handedRun, HEX16, HEX64, randomHex, SUBSCRIPTION_ID,
 } from "../../contract/src/ids";
@@ -2853,7 +2853,8 @@ export class Ledger {
         throw new Refusal("subscription_limit",
                           `subscription_limit: ${SUBSCRIPTIONS_PER_AGENT} doorbell ` +
                           "subscriptions an agent; end one first",
-                          { facts: { limit: "subscriptions", max: SUBSCRIPTIONS_PER_AGENT } });
+                          { facts: hand("subscription_limit", {
+                            limit: "subscriptions", max: SUBSCRIPTIONS_PER_AGENT }) });
       }
       const grace = push.events?.rotation_grace_s ?? 0;
       const previous = held === undefined || grace === 0 ? [null, null, null]

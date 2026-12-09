@@ -56,7 +56,7 @@ import runnerSpeaks from "../sandbox/runner/runner-speaks.json" with { type: "js
 import speaks from "../sandbox/runner/speaks.json" with { type: "json" };
 import { type Answer, type Args, type DoorArgs, type DoorRow, fieldTypes, takesType }
   from "../contract/src/doors.ts";
-import { type Listed, type Shape, takes } from "../contract/src/handed.ts";
+import { hands, type Listed, type Shape, takes } from "../contract/src/handed.ts";
 
 import { WORKERS } from "./facts.ts";
 
@@ -160,9 +160,9 @@ interface Words {
 function fieldProblems(handed: Listed, taken: Listed, words: Words): string[] {
   const [requires, optional] = takes(taken);
   const took = new Set([...requires, ...optional]);
-  const always = [...handed.required, ...handed.always ?? []];
+  const [always, sometimes] = hands(handed);
   return [
-    ...[...always, ...handed.optional].filter((field) => !took.has(field)).map(words.untaken),
+    ...[...always, ...sometimes].filter((field) => !took.has(field)).map(words.untaken),
     ...requires.filter((field) => !always.includes(field)).map(words.unhanded),
   ];
 }

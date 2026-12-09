@@ -126,6 +126,9 @@ other strict cross-Worker parser is data under the same rule, which runs both wa
   shapes** are not the deploy order's: the tool table's, the runner protocol's, `forward`'s.
 - **Types are not held to the data**, as in #5808: a JSON module's strings widen. A sender
   whose literal gains a field the data lacks is refused by its parser's own tests.
+  Corrected (`handed-senders.md`): only where a test fed the sender's value to the parser,
+  and a parser takes a dropped field; every sender now hands through `hand`, held to what the
+  listing says a sender hands.
 - **The rollout's other rules still read a secret change's version by its own tag**
   (`atOnce`, `forwardOnly`, the rollout record's `before`): untagged, it goes to 100% at once
   and a rollback stops at it, as before this PR; the record's tag is held to Cloudflare's own,

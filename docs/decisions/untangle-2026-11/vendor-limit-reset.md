@@ -600,10 +600,13 @@ nothing called on stage, production or a vendor.
   reverses `canary-codes-only.md` and `canary-vendor-wait.md` for an upstream refusal in place.
 - [ ] live: once parts 2 and 3 serve the stage, a refused full run prints `limit=upstream`,
   `limit=account reset=+Ns` or `limit=unknown`, which says whose limit refused it.
-- [ ] `untangle/handed-senders`: no sender is held to `handed.json`'s handed fields; only
+- [x] `untangle/handed-senders`: no sender is held to `handed.json`'s handed fields; only
   parsers read it (`taken`), so a sender that hands a field listed `dropped` passes every check,
   and the deploy guard then allows the step that stops taking it. Part 7's part 2 holds
   `spend_ended`'s refused settles alone, in the gateway's test.
+  - Done (`handed-senders.md`): every sender of every shape hands it through `hand`, held to
+    what its listing says a sender hands, and the contract's guard holds each shape handed by
+    name where its sender runs; the gateway test's check for `spend_ended` alone went.
 
 - [x] `untangle/vendor-limit-reset-gateway` (part 2): the gateway reads the record's
   `limit_reset` header on a refused call (`gateway/src/forward.ts`, the branch for a status
@@ -616,9 +619,11 @@ nothing called on stage, production or a vendor.
 - [x] live: the next `vendor_limit` full run on stage prints `reset=+Ns` or `reset=none`, which
   says whether its refusal was the account's own limit. Done: stage deploy 48244386536's canary
   printed `run: refused=429x4 reset=none`.
-  `none` does not say whose limit it was (part 7's Why: OpenRouter's documented account body
-  carries no reset either); the open line `limit=upstream`, `limit=account` or
-  `limit=unknown` (part 3's live wait) answers that.
+  `none` does not say whose limit it was: an upstream provider's 429 carries no reset, and
+  whether the account limit met inside a `models` walk, as the canary's calls are, keeps one is
+  undocumented (part 3's Why); part 7's Why calls an upstream refusal "leading, not proven".
+  The open line `limit=upstream`, `limit=account` or `limit=unknown` (part 7's live wait,
+  above) answers that.
 - [x] `untangle/canary-vendor-wait` (the research's step 4, after part 2): a full run that
   ended `vendor_limit` with a stated reset waits, exit 0, saying the answer path is unproven,
   its held record due at the reset; with none it fails, exit 13. It reverses
@@ -638,9 +643,11 @@ nothing called on stage, production or a vendor.
   body (part 3), prints `reset=+Ns` or `reset=none`: N about the seconds to the next 00:00Z
   means the daily limit, 60 or less the per-minute one, and `none` an upstream refusal. Done:
   stage deploy 48244386536, whose gateway reads the body, printed `reset=none`.
-  `none` does not say whose limit it was (part 7's Why: OpenRouter's documented account body
-  carries no reset either); the open line `limit=upstream`, `limit=account` or
-  `limit=unknown` (part 3's live wait) answers that.
+  `none` does not say whose limit it was: an upstream provider's 429 carries no reset, and
+  whether the account limit met inside a `models` walk, as the canary's calls are, keeps one is
+  undocumented (part 3's Why); part 7's Why calls an upstream refusal "leading, not proven".
+  The open line `limit=upstream`, `limit=account` or `limit=unknown` (part 7's live wait,
+  above) answers that.
 - [x] `untangle/egress-refused-settle` (research first, Fact 14): a client that leaves a
   refused call's answer before its end settles `unknown` (`doors/src/egress.ts` `finish`), its
   stated reset dropped and its reservation kept whole; the gateway's outcome is read on a

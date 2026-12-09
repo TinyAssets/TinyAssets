@@ -46,6 +46,7 @@ import {
 import { keyed } from "../../contract/src/checks";
 import { requireFresh } from "../../contract/src/control";
 import { parseRing } from "../../contract/src/envelope";
+import { hand } from "../../contract/src/handed";
 import { HEX64 } from "../../contract/src/ids";
 import type { NamespaceFound } from "../../contract/src/files";
 import type {
@@ -72,7 +73,8 @@ type Op = (env: DoorsEnv, owner: string, args: OperatorArgs) => Promise<unknown>
 function suspension(env: DoorsEnv, owner: string, { reason }: OperatorArgs,
                     suspended: boolean): Promise<unknown> {
   const { binding, stub } = bindPlatformFor(env, owner);
-  return stub.admissionSet(binding, { reason: reason as string, suspended });
+  return stub.admissionSet(binding,
+                           hand("admission_change", { reason: reason as string, suspended }));
 }
 
 /**
@@ -133,7 +135,7 @@ const OPS: Readonly<Record<OperatorOp, Op>> = Object.freeze({
   },
   "owner.tier": async (env, owner, args) => {
     const { binding, stub } = bindPlatformFor(env, owner);
-    return stub.tierSet(binding, args as unknown as TierRequest);
+    return stub.tierSet(binding, hand("tier_change", args as unknown as TierRequest));
   },
   "owner.suspend": (env, owner, args) => suspension(env, owner, args, true),
   "owner.lift": (env, owner, args) => suspension(env, owner, args, false),

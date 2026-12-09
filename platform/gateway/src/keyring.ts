@@ -25,6 +25,7 @@
  * sweep has resealed every blob under it.
  */
 import { type Domain, openBlob, parseRing, type Ring, sealBlob } from "../../contract/src/envelope";
+import { hand } from "../../contract/src/handed";
 import { CONNECTION_ID, SUBSCRIPTION_ID } from "../../contract/src/ids";
 import { CONNECTION_BLOB_MAX } from "../../contract/src/limits";
 import { principal, utf8Decoder } from "../../contract/src/text";
@@ -111,7 +112,8 @@ async function sealWith(keys: Ring, bound: Binding, plaintext: unknown): Promise
 
 async function resealWith(keys: Ring, bound: Binding, value: unknown): Promise<Resealed> {
   const next = Object.freeze({ ...bound, version: bound.version + 1 });
-  return Object.freeze({ ...(await sealWith(keys, next, value)), version: next.version });
+  return hand("resealed",
+              Object.freeze({ ...(await sealWith(keys, next, value)), version: next.version }));
 }
 
 export async function seal(env: KeyringEnv, bound: Binding,

@@ -20,7 +20,7 @@
  * by them too), so its builder and its reader hold one rule.
  */
 import { keyed, object, whole } from "./checks.ts";
-import { taken } from "./handed.ts";
+import { hand, taken } from "./handed.ts";
 import type {
   CreditRead, EgressScope, ListedModel, ListingRead, ServiceSource, Source,
 } from "./egress-scope.ts";
@@ -163,11 +163,18 @@ export function vendorReset(reset: unknown): reset is number {
     && (reset as number) <= RESET_LATEST_S;
 }
 
+/**
+ * A metered call whose end is unknown: the gateway's, where it may have reached the provider,
+ * and the doors', where the gateway's line never came. It may have cost anything up to its
+ * reservation, which it keeps whole.
+ */
+export const UNKNOWN_OUTCOME: MeterOutcome = Object.freeze({ state: "unknown" });
+
 /** A metered call's success at `cost` dollars, or `unknown` for a cost none settles at. */
 export function succeeded(tokens: number, cost: number, served?: string): MeterOutcome {
   return meteredCost(cost)
     ? { state: "succeeded", tokens, cost, ...(served === undefined ? {} : { served }) }
-    : { state: "unknown" };
+    : UNKNOWN_OUTCOME;
 }
 
 /** What the owner's object answered a reserve: the call's metering, or its refusal's code. */
@@ -195,9 +202,11 @@ export function refusedStatus(status: number): boolean {
   return status < 200 || status >= 300;
 }
 
-/** A metered call's outcome as its one line on the outcome stream. */
+/** A metered call's outcome as its one line on the outcome stream: the gateway's one send of it. */
 export function outcomeLine(outcome: MeterOutcome): string {
-  return `${JSON.stringify(outcome)}\n`;
+  const handed = hand(outcome.state === "succeeded" ? "spend_succeeded" : "spend_ended",
+                      outcome);
+  return `${JSON.stringify(handed)}\n`;
 }
 
 /** The outcome a line says: a success or a failure as written, anything else `unknown`. */
@@ -206,12 +215,11 @@ export function outcomeOf(text: string): MeterOutcome {
   try {
     parsed = JSON.parse(text);
   } catch {
-    return { state: "unknown" };
+    return UNKNOWN_OUTCOME;
   }
   const state = typeof parsed === "object" && parsed !== null
     ? (parsed as { state?: unknown }).state : undefined;
-  return state === "succeeded" || state === "failed" ? parsed as MeterOutcome
-    : { state: "unknown" };
+  return state === "succeeded" || state === "failed" ? parsed as MeterOutcome : UNKNOWN_OUTCOME;
 }
 
 /** A pasted or subscribed callback: its wake kind's record id, its URL and its secret. */

@@ -85,7 +85,7 @@
  */
 import type { SandboxToken } from "../../contract/src/binding";
 import { keyed } from "../../contract/src/checks";
-import { taken } from "../../contract/src/handed";
+import { hand, taken } from "../../contract/src/handed";
 import { CONNECTION_ID, HEX32, randomHex, RUN_ID } from "../../contract/src/ids";
 
 import { apiRules, tierMultiplier } from "../../contract/src/api-rules";
@@ -606,9 +606,9 @@ export class Egress {
                      "max_output_tokens = ?, est_tokens = ?, est_cost = ?, day = ?, month = ? " +
                      "WHERE id = ? AND charge IS NULL", charge.source, charge.max_output_tokens,
                    charge.est_tokens, charge.est_cost, charge.day, charge.month, row.id);
-    return { ok: true, metering: { max_output_tokens: charge.max_output_tokens,
-                                   input_bytes: row.bytes_hint!, model: model.id, tier,
-                                   routed: by.routed } };
+    return { ok: true, metering: hand("metering", {
+      max_output_tokens: charge.max_output_tokens, input_bytes: row.bytes_hint!, model: model.id,
+      tier, routed: by.routed }) };
   }
 
   /**

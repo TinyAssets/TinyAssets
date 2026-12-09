@@ -46,6 +46,7 @@ import {
 } from "./binder";
 import { type Vendor, vendorOf } from "../../contract/src/apps";
 import { sha256 } from "../../contract/src/digest";
+import { hand } from "../../contract/src/handed";
 import { AUTHORIZE_BODY_MAX } from "../../contract/src/limits";
 import {
   CLOCK_MARGIN_S, firstPartyClient, now, SCOPES,
@@ -229,7 +230,8 @@ export async function admit(env: DoorsEnv, owner: string): Promise<{ readonly st
                                  "pending: its state was lost, so it is restored (mode " +
                                  "restore), never admitted afresh");
   }
-  const admission = await platform.stub.admissionSet(platform.binding, { admit: true });
+  const admission = await platform.stub.admissionSet(platform.binding,
+                                                      hand("admission_admit", { admit: true }));
   if (admission.state === "pending") {
     throw new Error("the platform's admit left the owner pending");
   }
