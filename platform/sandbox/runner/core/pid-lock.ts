@@ -207,7 +207,34 @@ export function liveHolder(path: string): number | null {
 
 /** This process as a lock names its holder: its pid, this boot's id and its start. */
 export function holderLine(): string {
-  return `${process.pid} ${bootId()} ${String(startOf(process.pid))}`;
+  return processLine(process.pid);
+}
+
+/**
+ * A process named as a lock names its holder (`holderLine`), which `liveHolder` reads back
+ * while that very process lives: a device's record of its CLI (`run.ts` `#spawn`).
+ */
+export function processLine(pid: number): string {
+  return `${pid} ${bootId()} ${String(startOf(pid))}`;
+}
+
+/**
+ * What a line of `processLine`'s form says now of the process it names: that very process,
+ * living (`same`); gone (dead, of another boot, or its pid another process's, begun at another
+ * time); or not known (`unknown`: its start, or the line's, unreadable), which no caller may
+ * take for either.
+ */
+export function processNamed(line: string): "same" | "gone" | "unknown" {
+  const [pid, boot, began] = line.split(" ");
+  const id = Number(pid);
+  if (boot !== bootId() || !alive(id)) {
+    return "gone";
+  }
+  const now = startOf(id);
+  if (began === undefined || began === "null" || now === null) {
+    return "unknown";
+  }
+  return now === began ? "same" : "gone";
 }
 
 /** A process's start, as its system names it (`SYSTEMS`), or null when there is none. */

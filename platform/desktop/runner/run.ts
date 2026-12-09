@@ -11,25 +11,32 @@
  * 2. Its engine's CLI must be installed here, its record's pinned package (`engineBin`); one
  *    that is not is refused, never a CLI found on the user's `PATH`.
  * 3. A run that carries a hook (the owner's rules naming a tool its CLI's hook matches, or the
- *    agent's own hooks) is refused here until the device's hook files by place land
- *    (`untangle/device-hooks`), so no rule is skipped at a device.
+ *    agent's own hooks) runs only where its record places that hook at a device and the
+ *    device's policy tier holds for its credential (`placesAt`, `tierCovers`); any other is
+ *    refused `device_hooks_owed`, so no rule is skipped at a device.
  * 4. The owner's files are synced in (the core's `syncIn`, by the device's own credential),
  *    and the agent's skills projected, one sync at a time here.
- * 5. Its home: the engine's one home for a vendor sign-in, whose per-run files (Claude Code's
- *    MCP file) make its runs here go one at a time, a ceiling `device-hooks` lifts by moving
- *    them under each run's own folder; a key run's own, made fresh and kept back into the
- *    engine's store at its end, as the sandbox's.
+ * 5. Its home: the engine's one home for a vendor sign-in, which its runs here share, at once,
+ *    each run's own files under its own folder (`{system}`); a key run's own, made fresh from
+ *    the engine's store and kept back into it at its end, as the sandbox's. The vendor home
+ *    and the store are the device's two session homes of an engine (`sessionHomes`): a
+ *    resume's session is gathered into the run's and fetched in from the owner's files before
+ *    its CLI starts (the core's `storeResume`).
  * 6. Its CLI's doors are the forwarder's (`relocated`); its frames are its lines, its session
- *    id read from them.
- * 7. At its end, its files are synced out, what the sync reported said, and its end posted.
+ *    ids read from them, each owed (`#owe`) as it arrives, as the start's is before its resume.
+ * 7. At its end, its sessions are staged out by id (`#stage`), its files synced out, what the
+ *    sync reported said, and its end posted.
  */
-import { existsSync, lstatSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { createInterface } from "node:readline";
 
-import { FRAME_UNITS_MAX, type RunRefusalCode } from "../../contract/src/run-events.ts";
+import {
+  FRAME_UNITS_MAX, readEvent, type RunRefusalCode, SESSION_ID,
+} from "../../contract/src/run-events.ts";
 import { sha256Hex } from "../../contract/src/digest.ts";
 import { EGRESS_ORIGIN, decideDoor } from "../../contract/src/egress.ts";
+import { RUN_ID } from "../../contract/src/ids.ts";
 import { CODE_LOADING_ENV } from "../../sources/src/run-env.ts";
 import type { Decide, DefinitionHooks } from "../../sources/src/schema.ts";
 import { placesAt, type Served, served, tierCovers } from "../../sources/src/served.ts";
@@ -39,7 +46,7 @@ import {
 } from "../../sandbox/runner/core/checks.ts";
 import { DECIDE_ENV, hookTools } from "../../sandbox/runner/core/decide.ts";
 import {
-  type Invocation, invocation, isKept, keptPaths,
+  type Invocation, invocation, isKept, keptPaths, resumePaths,
 } from "../../sandbox/runner/core/engine.ts";
 import { SkillRefused } from "../../sandbox/runner/core/plugin.ts";
 import { WORKSPACE } from "../../contract/src/paths.ts";
@@ -49,17 +56,22 @@ import {
 } from "../../sandbox/runner/core/frames.ts";
 import { remove, safeDirs, safeRead, safeWrite } from "../../sandbox/runner/core/fsafe.ts";
 import {
+  alive, bootId, processLine, processNamed,
+} from "../../sandbox/runner/core/pid-lock.ts";
+import {
   definitionRefusal, homeEnvFile, projectEnvRefusal, secretAtoms,
 } from "../../sandbox/runner/core/guards.ts";
-import { project, skillsOf } from "../../sandbox/runner/core/project.ts";
+import { agentFolder, project, skillsOf } from "../../sandbox/runner/core/project.ts";
 import type { Send } from "../../sandbox/runner/core/send.ts";
 import {
-  type Bounded, dropHome, homeOf, keepHome, KILLED_BY_TERM, makeHome, record, sortedWalk,
-  spawnBounded, storeDir, systemOf,
+  type Bounded, dropHome, homeOf, keepHome, KILL_GRACE_MS, KILLED_BY_TERM, makeHome, readJson,
+  record,
+  type SessionHome, sortedWalk, spawnBounded, storeDir, storeHome, systemOf, withLocked,
 } from "../../sandbox/runner/core/session.ts";
 import {
-  openMirror, type Place, reportSync, sessionsIn, sessionsOut, SyncClient, SyncFenced, syncIn,
-  syncOut, type SyncReport,
+  fetchSessions, heldOf, type Mirror, openMirror, type Place, reportSync, type SessionSource,
+  sessionsIn, sessionsOut, stageSessions, storeResume, SyncClient, SyncFenced, syncIn, syncOut,
+  type SyncReport, tookSessions,
 } from "../../sandbox/runner/core/sync.ts";
 
 import { Fence } from "./fence.ts";
@@ -69,6 +81,222 @@ import { engineHome, policyTier } from "./signins.ts";
 /** Whether a start carries the agent's own hooks. */
 function ownHooks(start: Pick<StartDoc, "hooks">): boolean {
   return Object.values(start.hooks).some((hooks) => hooks.length > 0);
+}
+
+/**
+ * A device's two session homes of an engine (`device-sync.md`): its vendor sign-in's one home
+ * (`engine`, under its own lock) and its store (`store`, a key run's), each a cache of the
+ * owner's files.
+ */
+type HomeKind = "engine" | "store";
+
+function sessionHomes(layout: DeviceLayout, rec: Served): Record<HomeKind, SessionHome> {
+  const name = engineHomeName(rec);
+  return { engine: { dir: homeOf(layout, name), hold: (act) => withLocked(layout, name, act) },
+           store: storeHome(layout, rec) };
+}
+
+/**
+ * A session this device ran whose staging has not landed, by its engine and its id
+ * (`state/sessions-owed.json`): owed from the moment it can have bytes here (`#owe`), and
+ * staged again at each of the device's runs until every file of it, in either of the engine's
+ * homes, is synced as it is, and no key run's home here holds one (`unkept`). So the set
+ * holds the sessions with bytes unsent, those live runs write now (`Writing`), and those a
+ * key run's home not yet kept back holds, no more.
+ */
+interface Owed {
+  readonly engine: string;
+  readonly sid: string;
+}
+
+const owedKey = (each: Owed) => JSON.stringify([each.engine, each.sid]);
+const owedAt = (layout: DeviceLayout) => `${layout.state}/sessions-owed.json`;
+
+/** The device's owed set, read under the sync's turn. */
+function readOwed(layout: DeviceLayout): Owed[] {
+  return existsSync(owedAt(layout)) ? readJson<Owed[]>(owedAt(layout)) : [];
+}
+
+/**
+ * The device's owed set written under the sync's turn, whole or not at all (`safeWrite`: a
+ * temporary file renamed over it), so a runner stopped mid-write leaves the set it had.
+ */
+function writeOwed(layout: DeviceLayout, owed: readonly Owed[]): void {
+  safeDirs("/", layout.state, 0o700);
+  safeWrite(layout.state, owedAt(layout), new TextEncoder().encode(JSON.stringify(owed)), 0o600);
+}
+
+/**
+ * The sessions this device's live runs write now, each counted once for each run that owes it
+ * (`#owe`): no other run's staging sends one mid-write or lets its id go, so it stays owed
+ * until the run writing it stages it at its end, or, that run cut short, the device's next run
+ * does.
+ */
+export class Writing {
+  readonly #runs = new Map<string, number>();
+
+  add(each: Owed): void {
+    this.#runs.set(owedKey(each), this.count(each) + 1);
+  }
+
+  delete(each: Owed): void {
+    const left = this.count(each) - 1;
+    if (left > 0) {
+      this.#runs.set(owedKey(each), left);
+    } else {
+      this.#runs.delete(owedKey(each));
+    }
+  }
+
+  count(each: Owed): number {
+    return this.#runs.get(owedKey(each)) ?? 0;
+  }
+}
+
+/**
+ * A key run's own home's name here, its engine's and its run's (`KEY_HOME`), so a home a
+ * stopped runner left names the store it is kept back into (`reclaimHomes`). An engine's own
+ * home is `engine-<id>` (`engineHomeName`), never one.
+ */
+const keyHomeName = (rec: Served, run: string) => `key-${rec.id}-${run}`;
+/** `keyHomeName`'s form, its run's the contract's (`RUN_ID`, its anchors dropped). */
+const KEY_HOME = new RegExp(`^key-(.+)-(${RUN_ID.source.replace(/^\^|\$$/g, "")})$`);
+
+/**
+ * Where a run's CLI is named while it runs (`#spawn`, `processLine` of its process group's
+ * leader): the runner's own state, never a home its CLI may write.
+ */
+const cliRecord = (layout: DeviceLayout, run: string) => `${layout.state}/clis/${run}`;
+
+/**
+ * What is left in this boot of the process group a CLI's record names (`cliRecord`): its
+ * leader, shown to be that very process (`processNamed`: its pid, boot and start as named),
+ * which alone is ever signalled; `gone`, when nothing of it can be (the record removed by its
+ * runner at its CLI's end, or of another boot, or its leader dead with no group of its id, or
+ * its leader's id another process's: an id is never taken again while a group of it is
+ * there); or `unknown`: a group of its id with no leader, or a leader not shown to be the
+ * CLI's (its start unread). A leaderless group may be the CLI's own, its leader gone while
+ * its children write, or another process's that took its id after the CLI's group ended (a
+ * daemon's `setsid`, fork and exit), which no check here tells apart, so it is never signalled.
+ */
+function groupLeft(record: string): number | "gone" | "unknown" {
+  const text = existsSync(record) ? readFileSync(record, "utf8") : "";
+  const [pid, boot] = text.split(" ");
+  const leader = Number(pid);
+  if (boot !== bootId() || !Number.isSafeInteger(leader) || leader <= 1) {
+    return "gone";
+  }
+  const named = processNamed(text);
+  if (named !== "gone") {
+    return named === "same" ? leader : "unknown";
+  }
+  if (alive(leader)) {
+    return "gone";
+  }
+  try {
+    process.kill(-leader, 0);
+    return "unknown";
+  } catch {
+    return "gone";
+  }
+}
+
+/**
+ * A stopped runner's CLI ended, if it is shown to be left (`groupLeft`): its group sent
+ * SIGTERM, then SIGKILL after `KILL_GRACE_MS`, each only while its leader is still shown to be
+ * the CLI, and waited for. True once nothing of it is left; false while what is left is not
+ * shown to be the CLI's, or outlives both, so its home is not kept back under it.
+ */
+async function endGroup(record: string): Promise<boolean> {
+  for (const signal of ["SIGTERM", "SIGKILL"] as const) {
+    const left = groupLeft(record);
+    if (left === "gone") {
+      return true;
+    }
+    if (left === "unknown") {
+      return false;
+    }
+    try {
+      process.kill(-left, signal);
+    } catch {
+      // gone meanwhile
+    }
+    // Only while its leader is still the CLI: a group gone, or left with none, is not waited on.
+    for (const until = Date.now() + KILL_GRACE_MS; typeof groupLeft(record) === "number";) {
+      if (Date.now() >= until) {
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  }
+  return groupLeft(record) === "gone";
+}
+
+/**
+ * Each key run's home a stopped runner left here (the app quit, the computer shut down, before
+ * its run's end kept it back), kept back into its engine's store and dropped, as the sandbox's
+ * `recover` keeps a rebooted run's: as the device's runner opens (`DeviceRunner.open`), and
+ * again before each run's staging, under the sync's turn (`#stage`), so the session it owes
+ * (`Owed`) is in the store, and that staging sends it. A run live in this runner (`live`) is
+ * its own: its CLI and its home are left alone, and one runner holds the device's layout (the
+ * app's single-instance lock, and its host forks a runner only once the last has exited,
+ * `RunnerHost`), so each other key run's home here is a stopped runner's. Its CLI may outlive
+ * it (in a process group of its own, `spawnBounded`), so each CLI a stopped runner named
+ * (`cliRecord`) is ended first (`endGroup`), its last write in its home before the home is
+ * kept back. One not shown to be ended (`groupLeft`'s `unknown`) is never signalled: its home
+ * and its record stay, said loudly, for the next run's staging or open to take once nothing
+ * of its group is left (the next boot's at the latest), and its sessions stay owed till then,
+ * since its home holds them (`unkept`). A runner killed between its CLI's spawn and its
+ * record (a few calls with no await) leaves that CLI unnamed, and its home is kept back under
+ * it. A secret goes back only by `keepHome`'s compare-and-swap, so a stale copy never wins (a
+ * key run's home carries none). One whose engine is not served here, or named otherwise (an
+ * earlier runner's, `run_<id>`), is left as it is, never guessed at.
+ */
+export async function reclaimHomes(layout: DeviceLayout, live: (run: string) => boolean):
+    Promise<void> {
+  const clis = dirname(cliRecord(layout, "x"));
+  const left = new Set<string>();
+  for (const run of existsSync(clis) ? readdirSync(clis).sort() : []) {
+    if (live(run)) {
+      continue;
+    }
+    if (await endGroup(`${clis}/${run}`)) {
+      remove(`${clis}/${run}`);
+    } else {
+      left.add(run);
+      console.error(`run ${run}'s CLI may still run: its record names a process group not ` +
+                    "shown to be that CLI's, or one that outlived its SIGKILL, so nothing is " +
+                    "signalled and its home stays until a later reclaim finds it gone");
+    }
+  }
+  const records = served();
+  for (const name of existsSync(layout.homes) ? readdirSync(layout.homes).sort() : []) {
+    const [, engine = "", run = ""] = KEY_HOME.exec(name) ?? [];
+    const rec = records.get(engine);
+    if (rec !== undefined && !left.has(run) && !live(run)) {
+      const home = homeOf(layout, name);
+      await keepHome(layout, home, rec);
+      dropHome(layout, home);
+    }
+  }
+}
+
+/**
+ * The files each key run's home here holds, by its engine: a home not yet kept back into the
+ * engine's store, a live run's or one a stopped runner left while its CLI's group may still
+ * run (`reclaimHomes`). A key run's home holds only its run's sessions (`makeHome`), and goes
+ * only once kept back (`keepHome`, then `dropHome`), so an id with a file in one is not yet in
+ * the store, and stays owed (`Owed`); no staging reads one.
+ */
+function unkept(layout: DeviceLayout): Map<string, string[]> {
+  const held = new Map<string, string[]>();
+  for (const name of existsSync(layout.homes) ? readdirSync(layout.homes) : []) {
+    const engine = KEY_HOME.exec(name)?.[1];
+    if (engine !== undefined) {
+      held.set(engine, [...(held.get(engine) ?? []), ...sortedWalk(homeOf(layout, name))]);
+    }
+  }
+  return held;
 }
 
 /** Work that runs one at a time by its key (one sync here). */
@@ -98,6 +326,10 @@ export interface RunPlace {
   /** Where its CLI calls its doors here (the forwarder's origin). */
   readonly doors: string;
   readonly serial: Serial;
+  /** The sessions the device's live runs write now. */
+  readonly writing: Writing;
+  /** Whether a run is live in this runner: its CLI and its home its own (`reclaimHomes`). */
+  readonly live: (run: string) => boolean;
   /** The hook program's text (built into the runner's bundle) and its SHA-256. */
   readonly program: HookProgram;
 }
@@ -123,6 +355,13 @@ export class DeviceRun {
   readonly outbox = new Outbox();
   readonly poster: Poster;
   readonly #place: RunPlace;
+  /**
+   * The sessions it owes (`#owe`), by `owedKey`: its start's, and each its CLI reported
+   * (`readEvent`), a new conversation's or a pi fork's.
+   */
+  readonly #owed = new Map<string, Owed>();
+  /** Its CLI's reported ids being owed, in the sync's turn; its end awaits them. */
+  #owing: Promise<unknown> = Promise.resolve();
   #cli: Bounded | null = null;
   #stopped = false;
   #pump: ReturnType<typeof setInterval> | null = null;
@@ -156,15 +395,18 @@ export class DeviceRun {
     const place: Place = { local: layout.workspace, sessionsIn: sessionsIn(layout, this.start.run),
                            sessionsOut: sessionsOut(layout, this.start.run),
                            authority: this.start.authority, records: served() };
+    let rec: Served | null = null;
     try {
-      const rec = record(this.start.engine);
+      rec = record(this.start.engine);
       if (!existsSync(layout.bin(rec))) {
         this.#refuse("engine_not_installed");
       }
       const hook = await this.#hookOf(rec);
-      await serial.run("sync", () => this.#syncIn(client, place, rec));
+      await serial.run("sync", () => this.#syncIn(client, place, rec!));
       synced = true;
-      exitCode = this.start.credential === "vendor_login"
+      await this.#owe(rec, this.start.session_id);
+      await this.#resume(client, place, rec);
+      exitCode = this.#kind() === "engine"
         ? await this.#runCli(rec, engineHome(layout, rec), hook)
         : await this.#keyRun(rec, hook);
     } catch (error) {
@@ -177,24 +419,28 @@ export class DeviceRun {
     } finally {
       try {
         remove(systemOf(layout, this.start.run));
+        const owing = await this.#owing.then(() => null, (error: unknown) => error);
         if (synced) {
-          await serial.run("sync", async () => {
-            const mirror = openMirror(this.#mirror());
-            try {
-              const startedAt = Date.now();
-              reportSync(this.outbox, await syncOut(client, place, mirror, this.start.lease,
-                                                    this.#atoms()) as SyncReport | null,
-                         startedAt);
-            } finally {
-              mirror.close();
-            }
+          await this.#mirrored(async (mirror) => {
+            const atoms = this.#atoms();
+            await this.#stage(mirror, atoms);
+            const startedAt = Date.now();
+            reportSync(this.outbox, await syncOut(client, place, mirror, this.start.lease,
+                                                  atoms) as SyncReport | null, startedAt);
+            remove(place.sessionsOut);
           });
+        }
+        if (owing !== null) {
+          throw owing;
         }
       } catch (error) {
         this.outbox.push(error instanceof SyncFenced ? { type: "ta.sync_fenced" }
           : { type: "ta.runner_error", message: String(error) });
         exitCode = exitCode === 0 ? 1 : exitCode;
       } finally {
+        for (const each of this.#owed.values()) {
+          this.#place.writing.delete(each);
+        }
         clearInterval(this.#pump ?? undefined);
         await this.poster.finish(exitCode);
       }
@@ -293,6 +539,119 @@ export class DeviceRun {
     return `${this.#place.layout.sync}/mirror.db`;
   }
 
+  /** `act` on the device's mirror, under the sync's turn. */
+  #mirrored<T>(act: (mirror: Mirror) => T | Promise<T>): Promise<T> {
+    return this.#place.serial.run("sync", async () => {
+      const mirror = openMirror(this.#mirror());
+      try {
+        return await act(mirror);
+      } finally {
+        mirror.close();
+      }
+    });
+  }
+
+  /** Which of its engine's session homes the run's sessions stay in between runs. */
+  #kind(): HomeKind {
+    return this.start.credential === "vendor_login" ? "engine" : "store";
+  }
+
+  /**
+   * A resume's session in the run's session home before its CLI starts (the core's
+   * `storeResume`): gathered from the engine's other home here, then fetched from the owner's
+   * files where the home lacks it or holds it stale, by the device's own calls under the
+   * sync's turn.
+   */
+  async #resume(client: SyncClient, place: Place, rec: Served): Promise<void> {
+    const { layout } = this.#place;
+    const homes = sessionHomes(layout, rec);
+    const kind = this.#kind();
+    const session = this.start.session_id;
+    await storeResume(layout, this.start.run, rec, this.start.authority, session,
+                      agentFolder(layout.workspace, this.start.agent), homes[kind],
+                      homes[kind === "engine" ? "store" : "engine"], {
+      fetch: (have) => this.#mirrored(async (mirror) => {
+        safeDirs("/", place.sessionsIn, 0o700);
+        return await fetchSessions(client, place, mirror, rec.id, resumePaths(rec, session),
+                                   new Map(Object.entries(have)));
+      }),
+      took: (took, cursor) => this.#mirrored((mirror) => tookSessions(mirror, took, cursor)),
+      known: (paths) => this.#mirrored((mirror) => heldOf(mirror, paths)),
+    });
+  }
+
+  /**
+   * `sid`'s session owed (`Owed`) from the moment it can have bytes here, under the sync's
+   * turn: the start's before its resume and CLI, each its CLI reports as its line arrives. A
+   * run cut short before its staging (the app quit, the computer shut down) so leaves it owed:
+   * a vendor run's is staged from the engine's home at the device's next run of any
+   * conversation; a key run's from the store once its own home is kept back into it
+   * (`reclaimHomes`, as a runner opens or a run stages and finds its CLI ended), and it stays
+   * owed till then, however many runs stage meanwhile (`unkept`).
+   */
+  #owe(rec: Served, sid: string | null): Promise<void> {
+    // An id no session file can be named by (`SESSION_ID`) has none to stage.
+    if (sid === null || !SESSION_ID.test(sid)) {
+      return Promise.resolve();
+    }
+    const each: Owed = { engine: rec.id, sid };
+    if (this.#owed.has(owedKey(each))) {
+      return Promise.resolve();
+    }
+    this.#owed.set(owedKey(each), each);
+    this.#place.writing.add(each);
+    const { layout, serial } = this.#place;
+    return serial.run("sync", async () => {
+      const owed = readOwed(layout);
+      if (!owed.some((one) => owedKey(one) === owedKey(each))) {
+        writeOwed(layout, [...owed, each]);
+      }
+    });
+  }
+
+  /**
+   * The run's sessions staged out by their ids (`device-sync.md`), never the rest of a home
+   * the user's own CLI may share: those it owes (`#owe`) and each the owed set names, from
+   * both of its engine's homes here, but one another live run here writes (`Writing`), which
+   * is that run's to stage. An id stays owed while a file of it is unsent, or a key run's home
+   * here not yet kept back holds one (`unkept`), which is never read: so a staging refused or
+   * cut short is offered again at this device's next run of any conversation, and a cut-short
+   * key run's session once its home is kept back. A session holding a secret's bytes is
+   * refused, as the sandbox's is.
+   */
+  async #stage(mirror: Mirror, atoms: readonly string[]): Promise<void> {
+    const { layout, writing } = this.#place;
+    safeDirs("/", layout.state, 0o700);  // the staging's seen files and the owed set
+    // A key run's home left while its CLI's group may live, kept back once it is gone.
+    await reclaimHomes(layout, this.#place.live);
+    const records = served();
+    const entries = [...new Map([...readOwed(layout), ...this.#owed.values()]
+      .filter((each) => records.has(each.engine))
+      .map((each) => [owedKey(each), each])).values()];
+    const others = (each: Owed) =>
+      writing.count(each) > (this.#owed.has(owedKey(each)) ? 1 : 0);
+    const ours = entries.filter((each) => !others(each));
+    const sources = [...new Set(ours.map((each) => each.engine))].flatMap((engine) => {
+      const own = records.get(engine)!;
+      const kept = ours.filter((each) => each.engine === engine)
+        .flatMap((each) => resumePaths(own, each.sid));
+      return Object.values(sessionHomes(layout, own))
+        .map((home): SessionSource => ({ rec: own, home, kept }));
+    });
+    const { refused, unsent } = await stageSessions(
+      layout, this.start.authority, this.start.run, atoms,
+      (paths) => Promise.resolve(heldOf(mirror, paths)), sources);
+    for (const path of refused) {
+      this.outbox.push({ type: "ta.sync_refused", path, code: "secret_bytes" });
+    }
+    const held = unkept(layout);
+    writeOwed(layout, [...entries.filter(others), ...ours.filter((each) =>
+      (held.get(each.engine) ?? []).some((rel) =>
+        isKept(resumePaths(records.get(each.engine)!, each.sid), rel))
+      || unsent.some((session) => session.rec.id === each.engine
+        && isKept(resumePaths(session.rec, each.sid), session.rel)))]);
+  }
+
   /** The owner's files synced in, and the agent's skills projected, under the sync's turn. */
   async #syncIn(client: SyncClient, place: Place, rec: Served): Promise<void> {
     const { layout } = this.#place;
@@ -316,7 +675,8 @@ export class DeviceRun {
   async #keyRun(rec: Served, hook: { tools: string[]; digest: string } | undefined):
       Promise<number> {
     const { layout } = this.#place;
-    const home = await makeHome(layout, this.start.run, rec, false, this.start.session_id);
+    const home = await makeHome(layout, keyHomeName(rec, this.start.run), rec, false,
+                                this.start.session_id);
     try {
       return await this.#runCli(rec, home, hook);
     } finally {
@@ -365,7 +725,8 @@ export class DeviceRun {
     const program = hook === undefined ? null : this.#program();
     const call = this.#invoked(() => invocation(rec, relocated(this.start, this.#place.doors),
                                                 process.env, {
-      layout, home, system, skills: [...skillsOf(layout.workspace, this.start.agent).values()],
+      layout, home, sessions: sessionHomes(layout, rec)[this.#kind()].dir, system,
+      skills: [...skillsOf(layout.workspace, this.start.agent).values()],
       ...(hook === undefined ? {} : { hook }) }));
     if (!existsSync(join(call.cwd, "agent.json"))) {
       this.#refuse("agent_missing");
@@ -407,7 +768,7 @@ export class DeviceRun {
       if (altered || !fence.now()) {
         this.#refuse("rules_altered");
       }
-      const code = await this.#spawn(call, home);
+      const code = await this.#spawn(call, home, rec);
       if (altered || !await fence.held()) {
         this.#refuse("rules_altered");
       }
@@ -417,13 +778,34 @@ export class DeviceRun {
     }
   }
 
-  /** The CLI spawned by `call`, its lines its frames, to its exit. */
-  async #spawn(call: Invocation, home: string): Promise<number> {
+  /** The CLI spawned by `call`, its lines its frames and its session ids, to its exit. */
+  async #spawn(call: Invocation, home: string, rec: Served): Promise<number> {
     const cli = spawnBounded(call.argv, {
       cwd: call.cwd, env: { ...call.env, TMPDIR: join(home, "tmp") },
       stdio: [call.stdin === null ? "ignore" : "pipe", "pipe", "pipe"] },
     Number.POSITIVE_INFINITY);
+    // Named at once, with no await before it, so a runner stopped from here on leaves it named
+    // for the next to end (`reclaimHomes`); a spawn that failed has no process to name.
     this.#cli = cli;
+    const named = cliRecord(this.#place.layout, this.start.run);
+    try {
+      if (cli.child.pid !== undefined) {
+        safeDirs("/", dirname(named), 0o700);
+        safeWrite(dirname(named), named, new TextEncoder().encode(processLine(cli.child.pid)),
+                  0o600);
+      }
+    } catch (error) {
+      // Unnamed, it would outlive a stopped runner unseen, and a key run's home would be kept
+      // back under it: it is stopped, its output let run out so its close comes, and its end
+      // awaited before the run's.
+      cli.child.stdin?.on("error", () => undefined);
+      cli.child.stdout?.resume();
+      cli.child.stderr?.resume();
+      cli.stop();
+      await cli.exit.catch(() => undefined);
+      this.#cli = null;
+      throw error;
+    }
     if (this.#stopped) {
       cli.stop();
     }
@@ -438,10 +820,14 @@ export class DeviceRun {
     });
     createInterface({ input: cli.child.stdout! }).on("line", (line) => {
       if (line.trim() !== "") {
-        this.outbox.push(lineEvent(line));
+        const event = lineEvent(line);
+        this.outbox.push(event);
+        const { session_id } = readEvent(rec.cli.engine.events, event);
+        this.#owing = Promise.all([this.#owing, this.#owe(rec, session_id)]);
       }
     });
     const code = await cli.exit;
+    remove(named);
     this.#cli = null;
     if (code !== 0 && stderr !== "") {
       this.outbox.push({ type: "ta.stderr", text: stderr });

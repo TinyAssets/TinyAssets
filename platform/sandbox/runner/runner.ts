@@ -105,7 +105,9 @@ import { CHUNK_BYTES, SIGNIN_PASTE_MAX } from "../../contract/src/limits";
 import { WORKSPACE } from "../../contract/src/paths";
 import { FRAME_UNITS_MAX, readEvent } from "../../contract/src/run-events";
 
-import { type Invocation, invocation, isKept, keptPaths, resumePaths } from "./core/engine";
+import {
+  type Invocation, invocation, isKept, keptPaths, resumePaths,
+} from "./core/engine";
 import { SkillRefused } from "./core/plugin";
 import { DECIDE_ENV, hookTools } from "./core/decide";
 import { FLUSH_MS, HEARTBEAT_MS, lineEvent, Outbox, Poster } from "./core/frames";
@@ -122,10 +124,10 @@ import { diskLow, type DiskLow, diskOf, keepReserve, letGoSessions, low, markUse
 import { credentialShaped, loginArgv, onTerminal, plain, type Prompt, prompted,
          statesHold } from "./core/login";
 import {
-  carryIn, carryOut, type Fetch, fetchSessions, type Held, heldOf, keepSeen, openMirror, SESSIONS,
-  sessionsIn, sessionsOut, sessionsSeen, synced, stageSessions, stillHashed, storeSessions,
-  reportSync, type StoreSession, SyncClient, SyncFenced, syncIn, syncOut, type SyncReport,
-  tookSessions,
+  carryIn, carryOut, type Fetch, fetchSessions, type Held, heldOf, keepSeen, openMirror,
+  type ResumeDoor, sessionsIn, sessionsOut, sessionsSeen, synced, stageSessions, stillHashed,
+  storeResume, storeSessions, storeSources, reportSync, type StoreSession, SyncClient,
+  SyncFenced, syncIn, syncOut, type SyncReport, tookSessions,
 } from "./core/sync";
 import { sha256Hex, sha256Stream } from "../../contract/src/digest";
 import { CARRY_FILE, CARRY_MAX_BYTES, type CarryAnswer, CODE_SUFFIX, type Command, COMMAND,
@@ -134,7 +136,7 @@ import { CARRY_FILE, CARRY_MAX_BYTES, type CarryAnswer, CODE_SUFFIX, type Comman
          RUNNERS, type SigninDoc, type StartDoc, type StateAnswer, STATE_DIR } from "./protocol";
 import { type Bounded, dropHome, engineEnv, generationsDir, homeOf, keepHome, KILLED_BY_TERM,
          locksDir, nextGeneration, readJson, record, sortedWalk, spawnBounded, storeDir,
-         systemOf, withStore } from "./core/session";
+         storeHome, systemOf, withStore } from "./core/session";
 import { loginFiles, withRunUser } from "./run-user";
 import { binPath, SANDBOX, SYNC_HOME } from "./sandbox";
 import { DOORS, openForwarder } from "./forward";
@@ -417,45 +419,18 @@ class Job {
   }
 }
 
+/** A sync-agent job of a resume's. */
+type ResumeJob = Pick<SyncJob, "direction" | "have" | "took">;
+
 /**
- * The files a resume of `session` reads, in its engine's store before its home is made: the
- * sync agent fetches those the store lacks or holds stale (`fetchSessions`), each moved from
- * the sync agent's directory of this run's (`in/<run>`) into the store, which keeps no second
- * copy; one the owner's files no longer hold leaves the store. A store copy holding changes of
- * its own is never replaced: the resume reads it, and the run's staging sends it. The sync
- * agent then moves the mirror's rows of what the store took, and only those (`tookSessions`):
- * a copy a run kept meanwhile is sent against the base it was made on.
+ * The sync agent's part of a resume (`storeResume`), by its jobs as `ta-sync`: a fenced lease
+ * fails the run as fenced, and any other failure fails it loudly, before its CLI starts on a
+ * store it cannot trust.
  */
-async function storeResume(rec: Served, run: string, authority: string, session: string | null,
-                           sync: (job: Pick<SyncJob, "direction" | "have" | "took">) =>
-                             Promise<SyncAnswer>): Promise<void> {
-  if (session === null) {
-    return;
-  }
-  const store = join(STORE, rec.id);
-  const prefix = `${SESSIONS}/${authority}/${rec.id}/`;
-  const resumed = resumePaths(rec, session);
-  // Hashed under the store's lock, as a let-go deletes (`sessionsRoom`): a copy it lets go
-  // after this is one it sees this run resume. The sync agent fetches over no copy holding
-  // changes of its own (`fetchSessions`), and what it fetched goes in only where the store
-  // still holds the copy hashed: a newer one a run kept meanwhile stays, to be sent.
-  const hashed = await withStore(SANDBOX, rec, () => {
-    const found = new Map<string, { sha256: string; size: number; mtime_ms: number }>();
-    for (const rel of existsSync(store) ? sortedWalk(store) : []) {
-      const bytes = isKept(resumed, rel) ? safeRead(store, join(store, rel)) : null;
-      if (bytes !== null) {
-        const stat = lstatSync(join(store, rel));
-        found.set(rel, { sha256: sha256Hex(bytes), size: stat.size, mtime_ms: stat.mtimeMs });
-      }
-    }
-    return found;
-  });
-  const still = (rel: string) => {
-    const was = hashed.get(rel);
-    return was === undefined ? lstatSync(join(store, rel), { throwIfNoEntry: false }) === undefined
-      : stillHashed(join(store, rel), was);
-  };
-  const answered = async (job: Pick<SyncJob, "direction" | "have" | "took">) => {
+function resumeDoor(session: string | null, sync: (job: ResumeJob) => Promise<SyncAnswer>,
+                    known: (paths: readonly string[]) => Promise<Record<string, Held>>):
+    ResumeDoor {
+  const answered = async (job: ResumeJob) => {
     const done = await sync(job);
     if (done.code === FENCED) {
       throw new SyncFenced("the sync door fenced the lease");
@@ -466,34 +441,14 @@ async function storeResume(rec: Served, run: string, authority: string, session:
     }
     return done.report;
   };
-  const { fetched, cursor } = await answered({ direction: "fetch", have: Object.fromEntries(
-    [...hashed].map(([rel, each]) => [`${prefix}${rel}`, each.sha256])) }) as
-    { fetched: Fetch[]; cursor: number };
-  const staged = `${sessionsIn(SANDBOX, run)}/${rec.id}`;
-  const took: Fetch[] = [];
-  await withStore(SANDBOX, rec, () => {
-    for (const each of fetched) {
-      const rel = each.path.slice(prefix.length);
-      if (!each.path.startsWith(prefix) || !isKept(resumed, rel) || !still(rel)) {
-        continue;
-      }
-      if (each.got === null) {
-        remove(join(store, rel));
-        took.push(each);
-        continue;
-      }
-      const bytes = safeRead(staged, join(staged, rel));
-      if (bytes !== null) {
-        safeDirs("/", store, 0o700);
-        safeWrite(store, join(store, rel), bytes, 0o600);
-        took.push(each);
-      }
-    }
-    remove(sessionsIn(SANDBOX, run));
-  });
-  if (took.length > 0) {
-    await answered({ direction: "took", took: { fetched: took, cursor } });
-  }
+  return {
+    fetch: async (have) => await answered({ direction: "fetch", have }) as
+      { fetched: Fetch[]; cursor: number },
+    took: async (took, cursor) => {
+      await answered({ direction: "took", took: { fetched: took, cursor } });
+    },
+    known,
+  };
 }
 
 /** Every secret's atoms, from every engine's store (its `secret_paths` files). */
@@ -973,7 +928,7 @@ async function carryOutCommand(authority: string, withinArg: string): Promise<nu
   safeWrite(STATE, CARRY_PID, new TextEncoder().encode(holderLine()), 0o600);
   const list = `${STATE}/carry.list`;
   try {
-    const { sessions, seen } = storeSessions(SANDBOX, authority);
+    const { sessions, seen } = storeSessions(SANDBOX, authority, storeSources(SANDBOX));
     keepSeen(SANDBOX, seen);  // what it hashed kept, so a try cut short hashes no copy twice
     const { report } = await syncAgent({ direction: "carry-out", authority,
                                          paths: sessions.map((each) => each.path) },
@@ -1617,7 +1572,7 @@ async function sessionsRoom(start: StartDoc, run: string,
   if (!low(diskOf(STATE))) {
     return null;
   }
-  const { sessions, seen } = storeSessions(SANDBOX, start.authority);
+  const { sessions, seen } = storeSessions(SANDBOX, start.authority, storeSources(SANDBOX));
   keepSeen(SANDBOX, seen);
   const held = sessions.length === 0 ? {} : await known(sessions.map((each) => each.path));
   const local = (session: StoreSession) => join(STORE, session.rec.id, session.rel);
@@ -1751,9 +1706,10 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
     if (pressed !== null) {
       outbox.push(pressed);
     }
-    await storeResume(rec, run, start.authority, start.session_id, (part) =>
-      syncAgent({ ...job(part.direction), session: start.session_id!, ...part },
-                work.poster.lapse));
+    await storeResume(SANDBOX, run, rec, start.authority, start.session_id, agentDir,
+                      storeHome(SANDBOX, rec), null, resumeDoor(start.session_id, (part) =>
+        syncAgent({ ...job(part.direction), session: start.session_id!, ...part },
+                  work.poster.lapse), known));
     const home = homeOf(SANDBOX, run);
     const system = systemOf(SANDBOX, run);
     // The CLI's doors are the forwarder's; the runner's own calls keep `start.urls`.
@@ -1769,7 +1725,7 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
     const skills = [...skillsOf(WORKSPACE, start.agent).values()];
     writeHookProgram();
     let call = invoked(outbox, rec, doors, process.env, {
-      layout: SANDBOX, home, system, skills, ...hook,
+      layout: SANDBOX, home, sessions: storeHome(SANDBOX, rec).dir, system, skills, ...hook,
       ...(recovering ? { prompt: CONTINUE_PROMPT } : {}) });
     await writeShared(rec.id, call.shared, asked?.generation ?? 0);
     if (recovering && !call.resumed) {
@@ -1867,7 +1823,8 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
           }
           await killAll(as);
           call = invoked(outbox, rec, { ...doors, session_id: state.session_id }, process.env, {
-            layout: SANDBOX, home, system, prompt: CONTINUE_PROMPT, skills, ...hook });
+            layout: SANDBOX, home, sessions: home, system, prompt: CONTINUE_PROMPT, skills,
+            ...hook });
           if (!call.resumed) {
             break;
           }
@@ -1890,7 +1847,8 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
       roomForEnd();
       if (synced) {
         const secrets = atoms();
-        const refused = await stageSessions(SANDBOX, start.authority, run, secrets, known);
+        const { refused } = await stageSessions(SANDBOX, start.authority, run, secrets, known,
+                                                storeSources(SANDBOX));
         for (const path of refused) {
           outbox.push({ type: "ta.sync_refused", path, code: "secret_bytes" });
         }

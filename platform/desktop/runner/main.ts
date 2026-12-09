@@ -51,6 +51,12 @@ function handle(message: Down): void {
   }
 }
 
+// Its end (`RunnerHost` kills this process): each run's CLI stopped with it (`halt`).
+process.on("SIGTERM", () => {
+  runner?.halt();
+  process.exit(128 + 15);
+});
+
 port.on("message", (event: { data: Down }) => {
   const message = event.data;
   if (message.type !== "open") {

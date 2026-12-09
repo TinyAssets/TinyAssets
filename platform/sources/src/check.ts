@@ -32,7 +32,8 @@ import {
   type DefinitionHooks, type DefinitionNative, type DefinitionSkills,
   type Engine, type UseVerdict,
   type Install, type Instructions, type LoginSpec, type Mcp, type OAuthSpec, type PerCredential,
-  type Listing, type Router, type SourceRecord, SourceRecordError, type ToolFilter,
+  type Listing, type Router, type SessionFolder, type SourceRecord, SourceRecordError,
+  type ToolFilter,
   type Unattended, type DevicePlacement, VENDOR_KEYS,
 } from "./schema";
 import { type CredentialKind, ENGINE_PLACES } from "../../contract/src/sandbox";
@@ -182,7 +183,7 @@ const PLACEHOLDERS: readonly string[] = Object.freeze([
   "{mcp_config}", "{base_url}", "{tools}", "{tool}", "{run_secret}", "{system}",
   "{matcher}", "{decide}", "{decide_argv}", "{decide_url}", "{decide_header}", "{decide_env}",
   "{skill}", "{dispatcher}", "{dispatcher_argv}", "{hook_events}", "{event}", "{native}",
-  "{on_failure}", "{inline}", "{instructions}", "{fallbacks}",
+  "{on_failure}", "{inline}", "{instructions}", "{fallbacks}", "{session_file}",
 ]);
 /** The placeholders only the hook's template takes (`cli.decide.template`). */
 const HOOK_PLACEHOLDERS: readonly string[] = Object.freeze([
@@ -205,7 +206,10 @@ const RUNS_CARRY = Object.freeze({
  * reads stdin, the prompt goes there instead (`engine.stdin`).
  */
 const PROMPT_ARG = /^--[A-Za-z0-9][A-Za-z0-9-]*=\{prompt\}$/;
-/** The argvs that go on with a session, by its id (`{sid}`): in its place, or moved. */
+/**
+ * The argvs that go on with a session, by its id (`{sid}`) or its one file in the run's home
+ * (`{session_file}`): in its place, or moved.
+ */
 const RESUMES: readonly string[] = Object.freeze(["cli.engine.resume_argv",
                                                   "cli.engine.fork_argv"]);
 /** The one shape `{name}` takes, for the same reason: an agent's server may be named `-y`. */
@@ -329,8 +333,11 @@ function settingsOf(path: string, text: string):
 const DOTTED = /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*){0,7}$/;
 /** A path segment: no `.` or `..`, a `*` only whole (any one segment). */
 const SEGMENT = /^(?:\*|(?!\.{1,2}$)[A-Za-z0-9._-]{1,128})$/;
-/** A resume path's segment: a name's characters, `*` and `{sid}`, never `.` or `..`. */
-const RESUME_SEGMENT = /^(?!\.{1,2}$)(?:[A-Za-z0-9._*-]|\{sid\}){1,128}$/;
+/**
+ * A resume path's segment: a name's characters, `*`, `{sid}` and `{sid:N}` (the id's first N
+ * characters), never `.` or `..`.
+ */
+const RESUME_SEGMENT = /^(?!\.{1,2}$)(?:[A-Za-z0-9._*-]|\{sid(?::[1-9][0-9]?)?\}){1,128}$/;
 const DATE = /^20\d\d-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$/;
 const REASON = /^[^\p{Cc}]{1,512}$/u;
 const TEMPLATE_MAX = 64 * 1024;
@@ -378,6 +385,50 @@ function overlaps(a: readonly string[], b: readonly string[]): boolean {
   return true;
 }
 
+/**
+ * A CLI's session folder named by its working folder (`SessionFolder`): every session path a
+ * tree of `under`'s ids (its next segment `*`), the registry and the markers read in the home
+ * and outside every session and secret path (never synced), the slug's characters plain.
+ */
+function folderSpec(check: ReturnType<typeof checker>, value: unknown,
+                    sessions: readonly string[][], secrets: readonly string[][]): SessionFolder {
+  const fields = check.keys(value, "cli.session_folder",
+                            ["under", "registry", "markers", "slug", "cite"]);
+  const outside = (segments: string[] | null, what: string): void => {
+    if (segments === null || [...sessions, ...secrets].some((each) => overlaps(each, segments))) {
+      check.fail(`${what} is a path under {home}, outside every session and secret path`);
+    }
+  };
+  const under = homePath(fields["under"], false);
+  if (under === null || !fields["under"]!.toString().endsWith("/")
+      || !sessions.every((session) => session.length > under.length
+        && under.every((segment, i) => session[i] === segment) && session[under.length] === "*")) {
+    check.fail("cli.session_folder.under is the folder of every session path's id, a `*`");
+  }
+  const registry = check.keys(fields["registry"], "cli.session_folder.registry", ["path", "key"]);
+  outside(homePath(registry["path"], false), "cli.session_folder.registry.path");
+  check.text(registry["key"], /^[a-z_]{1,32}$/u, "cli.session_folder.registry.key");
+  const markers = check.keys(fields["markers"], "cli.session_folder.markers", ["dirs", "file"]);
+  const file = check.text(markers["file"], /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,64}$/u,
+                          "cli.session_folder.markers.file");
+  for (const dir of check.strings(markers["dirs"], "cli.session_folder.markers.dirs",
+                                  /^\{home\}\/.{1,500}\/$/su, 4)) {
+    const segments = homePath(dir, false);
+    outside(segments === null ? null : [...segments, "*", file],
+            "cli.session_folder.markers.dirs' each <id>/<file>");
+  }
+  const slug = check.keys(fields["slug"], "cli.session_folder.slug", ["keep", "join", "empty"]);
+  check.text(slug["keep"], /^(?:[a-z]-[a-z]|[0-9]-[0-9]|[a-z0-9]){1,16}$/u,
+             "cli.session_folder.slug.keep");
+  check.text(slug["join"], /^[-_.]$/u, "cli.session_folder.slug.join");
+  check.text(slug["empty"], /^[a-z0-9]{1,32}$/u, "cli.session_folder.slug.empty");
+  check.https(fields["cite"], "cli.session_folder.cite");
+  return Object.freeze({ ...fields, registry: Object.freeze(registry),
+                         markers: Object.freeze({ ...markers,
+                                                  dirs: Object.freeze(markers["dirs"]) }),
+                         slug: Object.freeze(slug) }) as unknown as SessionFolder;
+}
+
 function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
   if (object(value) && "invoke" in value) {
     check.fail("cli has no invoke: a CLI is an engine, never a backend (ADR-033 decision 2)");
@@ -386,7 +437,7 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
     "install", "credential", "unattended", "engine", "definition", "mcp", "decide", "tools",
     "unattended_argv", "home_env", "no_update", "secret_paths", "session_paths",
     "resume_paths", "hosts"], ["login", "api_key_env", "per_credential", "env", "files",
-               "run_secret_env", "compaction"]);
+               "run_secret_env", "compaction", "session_folder"]);
   const argvs: [string, string[]][] = [];
   const argv = (item: unknown, what: string, max = 64,
                 narrowing: readonly string[] = []): string[] => {
@@ -677,7 +728,7 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
     }
   }
   // What a resume reads is some of the sessions, so never a secret: under a session path, a
-  // segment's `*` a run of characters in it, `{sid}` the session id.
+  // segment's `*` a run of characters in it, `{sid}` the session id, `{sid:N}` its first N.
   const resumes = check.strings(fields["resume_paths"], "cli.resume_paths", /^.{1,512}$/su, 16);
   if (resumes.length === 0) {
     check.fail("cli.resume_paths lists at least one path: every engine resumes");
@@ -689,9 +740,11 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
         || !sessionSegments.some((session) => session.length <= segments.length
           && session.every((segment, i) => segment === segments[i]))) {
       check.fail(`cli.resume_paths ${path} is under one of cli.session_paths, each segment ` +
-                 "names, * and {sid} alone, with no . or .. segment");
+                 "names, *, {sid} and {sid:N} alone, with no . or .. segment");
     }
   }
+  const sessionFolder = fields["session_folder"] === undefined ? undefined
+    : folderSpec(check, fields["session_folder"], sessionSegments, secretSegments);
   const login = signsIn ? loginSpec(check, fields["login"], argv) : undefined;
   if (login !== undefined) {
     for (const state of login.state_checks ?? []) {
@@ -705,15 +758,16 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
   }
 
   // Placeholders the runner knows, `{sid}` only where a run resumes, and `{mcp_config}`
-  // only beside the file it names.
+  // only beside the file it names. `{sid:N}` is seen too: only resume paths carry it, and
+  // the runner fills no argv's or template's (it would hand the CLI the text).
   for (const [what, text] of [...argvs.flatMap(([what, list]) =>
     list.map((item): [string, string] => [what, item])), ...templates]) {
-    for (const found of text.match(/\{[a-z_]+\}/g) ?? []) {
+    for (const found of text.match(/\{[a-z_]+(?::\d+)?\}/g) ?? []) {
       if (!PLACEHOLDERS.includes(found)) {
         check.fail(`${what} uses ${found}, which is not a placeholder the runner fills`);
       }
-      if (found === "{sid}" && !RESUMES.includes(what)) {
-        check.fail(`${what} uses {sid}, which only the resume and fork argvs carry`);
+      if ((found === "{sid}" || found === "{session_file}") && !RESUMES.includes(what)) {
+        check.fail(`${what} uses ${found}, which only the resume and fork argvs carry`);
       }
       // A prompt is read as text, never as an option or a file include: on stdin, or
       // joined to its option in the engine's own argv.
@@ -838,6 +892,7 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
     secret_paths: Object.freeze(secrets),
     session_paths: Object.freeze(sessions),
     resume_paths: Object.freeze(resumes),
+    ...(sessionFolder === undefined ? {} : { session_folder: sessionFolder }),
     hosts: Object.freeze(hosts as unknown as CliSpec["hosts"]),
   }) as CliSpec;
   // A file a device's run writes into the engine's home at every start is one the run could
@@ -1016,11 +1071,15 @@ function engineSpec(check: ReturnType<typeof checker>, value: unknown, argv: Arg
   if ([run, resume, fork ?? run].some((list) => list[0] !== "{bin}")) {
     check.fail("cli.engine's argv, resume_argv and fork_argv each run {bin}");
   }
-  if (!resume.some((item) => item.includes("{sid}"))) {
-    check.fail("cli.engine.resume_argv carries {sid}: a run resumes by its session id");
+  const named = (list: readonly string[]) =>
+    list.some((item) => item.includes("{sid}") || item.includes("{session_file}"));
+  if (!named(resume)) {
+    check.fail("cli.engine.resume_argv carries {sid} or {session_file}: a run resumes its " +
+               "session");
   }
-  if (fork !== undefined && !fork.some((item) => item.includes("{sid}"))) {
-    check.fail("cli.engine.fork_argv carries {sid}: a run forks the session it moved with");
+  if (fork !== undefined && !named(fork)) {
+    check.fail("cli.engine.fork_argv carries {sid} or {session_file}: a run forks the session " +
+               "it moved with");
   }
   if (fields["stdin"] !== undefined && fields["stdin"] !== "{prompt}") {
     check.fail("cli.engine.stdin is {prompt} or absent");

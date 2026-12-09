@@ -90,9 +90,13 @@ step #5978 took. It follows the precedent of each protocol's two steps
     a marker, so a resumed home holds only the chats, and the id is the working folder's
     basename: the agent's name at every place (`agentFolder`). The third turn's folder,
     `/var/lib/ta-route-elsewhere/agents/route-probe`, claims `route-probe`, the first's.
-  - A device's long-lived vendor home keeps its own registry and markers, which name its own
-    folder for that agent, so the same holds there; one whose data folder moved takes
-    `<agent>-1` (research §2.3), loudly, as the resume then finds nothing.
+  - A device's long-lived vendor home is the user's own: its registry and markers may give
+    the agent's name to another folder (the user ran Gemini in a `~/<agent>` there), and its
+    folder then takes `<agent>-1` (`claimNewSlug`), as one whose data folder moved does. So a
+    session gathered or fetched into a home goes under that home's own id for the agent's
+    folder, read from its `projects.json` and markers or decided as Gemini would, never the
+    source's id; the owner's files hold a fresh home's (record data, `cli.session_folder`;
+    `untangle/device-sync-3`, `device-sync-3.md`).
 - `template-move-protocol.md`'s `untangle/runner-protocol-6-contract` line (the Worker
   speaking 6 alone) was past: #5950 dropped 5, and the Worker speaks `[8, 9]`. Ticked there
   as past, so `--owed` lists it no more (an open owed line deleted unticked is refused).

@@ -394,7 +394,8 @@ async function probeRoute(rec: Served, provider: string, api: string, model: str
     const system = systemOf(SANDBOX, name);
     const trace = `${STATE}/route-${name}.trace`;
     const call = invocation(rec, relocated(start, DOORS), process.env, {
-      layout, home, system, skills: [...skillsOf(layout.workspace, start.agent).values()] });
+      layout, home, sessions: store, system,
+      skills: [...skillsOf(layout.workspace, start.agent).values()] });
     if (call.resumed !== resumed) {
       throw new Error(resumed ? "a resumed turn does not resume the first"
         : "the first turn resumes nothing");

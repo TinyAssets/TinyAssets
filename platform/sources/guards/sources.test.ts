@@ -64,6 +64,7 @@ const rfc6749 = { ...openai, id: "test_oauth", display_name: "Test OAuth", conne
 const claude = records.get("claude-code") as Record<string, unknown>;
 const anthropic = records.get("anthropic") as Record<string, unknown>;
 const pi = records.get("pi") as Record<string, unknown>;
+const geminiRecord = records.get("gemini") as Record<string, unknown>;
 type Json = Record<string, unknown>;
 const claudeCli = claude["cli"] as Json;
 
@@ -919,12 +920,23 @@ describe("an engine record that does not fit", () => {
       at(s, "env")["X"] = "{config}"; })],
     ["a session id outside the resume argv", cli((s) => {
       (at(s, "engine")["argv"] as string[]).push("{sid}"); })],
+    ["a session id's first characters in an argv, which only resume paths carry", cli((s) => {
+      (at(s, "engine")["resume_argv"] as string[]).push("--x={sid:8}"); })],
     ["a resume by id with no {sid}", cli((s) => {
       at(s, "engine")["resume_argv"] = ["{bin}", "-p", "--continue"]; })],
     ["a fork with no {sid}", cli((s) => {
       at(s, "engine")["fork_argv"] = ["{bin}", "--mode", "json", "--continue"]; }, pi)],
     ["a fork that runs something else", cli((s) => {
       (at(s, "engine")["fork_argv"] as string[])[0] = "/bin/sh"; }, pi)],
+    ["a session folder that is not the session paths' id folder", cli((s) => {
+      at(s, "session_folder")["under"] = "{home}/.gemini/"; }, geminiRecord)],
+    ["a session folder's marker inside a synced session path", cli((s) => {
+      at(s, "session_folder.markers")["file"] = "chats"; }, geminiRecord)],
+    ["a session folder's registry inside a synced session path", cli((s) => {
+      at(s, "session_folder.registry")["path"] = "{home}/.gemini/tmp/x/chats/p.json"; },
+        geminiRecord)],
+    ["a session folder's slug with characters a pattern reads", cli((s) => {
+      at(s, "session_folder.slug")["keep"] = "a-z]|.*"; }, geminiRecord)],
     ["a fork with its prompt in the argv though it is on stdin", cli((s) => {
       (at(s, "engine")["fork_argv"] as string[]).push("--prompt={prompt}"); }, pi)],
     ["a resume with no session id to resume by", cli((s) => {

@@ -65,17 +65,19 @@ import { sha256Hex } from "../../../contract/src/digest";
 import { createHash } from "node:crypto";
 import { accessSync, constants, existsSync, lstatSync, mkdirSync, realpathSync, renameSync,
          type Stats } from "node:fs";
-import { dirname, join, relative, sep } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { type Served, served } from "../../../sources/src/served";
 
-import { isKept, keptPaths } from "./engine";
+import {
+  folderMarks, homeRel, isKept, keptFiles, keptPaths, ownerRel, resumePaths,
+} from "./engine";
 import { remove, removeEmpty, safeDirs, safePieces, safeRead, safeReadHead, safeStream,
          safeWrite, walkFiles, walkTree } from "./fsafe";
 import { heldSecret } from "./guards";
 import type { Layout } from "./layout";
-import { readJson, storeDir, withStore } from "./session";
+import { readJson, type SessionHome, storeHome } from "./session";
 import type { Outbox } from "./frames";
 import { failureOf, type Send } from "./send";
 import { type SYNC_DOORS, type SyncDoor } from "../../../contract/src/egress";
@@ -139,12 +141,16 @@ function readSeen(layout: Layout): Record<string, SeenSession> {
 }
 
 /**
- * A session in an engine's store: its engine, its path in the home and in the owner's files,
+ * A session in one of a place's session homes (`SessionHome`, the engine's store or a
+ * device's vendor home): its engine and home, its path in the home and in the owner's files,
  * its bytes' hash, and its size and change time.
  */
 export interface StoreSession {
   readonly rec: Served;
+  readonly home: SessionHome;
   readonly rel: string;
+  /** Its path in the engine's folder of the owner's files (`ownerRel`). */
+  readonly owner: string;
   readonly path: string;
   readonly digest: string;
   readonly size: number;
@@ -152,29 +158,43 @@ export interface StoreSession {
 }
 
 /**
- * Every engine's session in its store (`authority`'s paths in the owner's files), each hash
- * read again only when its size or change time moved since it was last hashed (or that time
- * was too recent to trust, `RACY_MS`), and the hashes to keep (`sessionsSeen`, `keepSeen`).
+ * An engine's sessions in one of a place's session homes: the files there its `kept` paths
+ * name (`isKept`), its record's `session_paths` or the files of some sessions' resumes.
  */
-export function storeSessions(layout: Layout, authority: string):
+export interface SessionSource {
+  readonly rec: Served;
+  readonly home: SessionHome;
+  readonly kept: readonly string[];
+}
+
+/** Every engine's store, every session in it: the sandbox's one session home an engine. */
+export function storeSources(layout: Layout): SessionSource[] {
+  return [...served().values()].map((rec) => ({ rec, home: storeHome(layout, rec),
+                                                kept: keptPaths(rec).sessions }));
+}
+
+/**
+ * The sessions of `sources` (`authority`'s paths in the owner's files), each hash read again
+ * only when its size or change time moved since it was last hashed (or that time was too
+ * recent to trust, `RACY_MS`), and the hashes to keep (`sessionsSeen`, `keepSeen`).
+ */
+export function storeSessions(layout: Layout, authority: string,
+                              sources: readonly SessionSource[]):
     { sessions: StoreSession[]; seen: Record<string, SeenSession> } {
   const seen = readSeen(layout);
   const next: Record<string, SeenSession> = {};
   const sessions: StoreSession[] = [];
-  for (const each of served().values()) {
-    const store = `${storeDir(layout)}/${each.id}`;
-    for (const rel of walkFiles(store)) {
-      if (!isKept(keptPaths(each).sessions, rel)) {
-        continue;
-      }
-      const path = `${SESSIONS}/${authority}/${each.id}/${rel}`;
+  for (const { rec, home, kept } of sources) {
+    for (const rel of keptFiles(home.dir, kept)) {
+      const owner = ownerRel(rec, home.dir, rel);
+      const path = `${SESSIONS}/${authority}/${rec.id}/${owner}`;
       const at = Date.now();
-      const stat = lstatSync(join(store, rel));
+      const stat = lstatSync(join(home.dir, rel));
       const was = seen[path];
       let sha = was !== undefined && was.size === stat.size && was.mtime_ms === stat.mtimeMs
         && stat.mtimeMs < at - RACY_MS ? was.sha256 : null;
       if (sha === null) {
-        const bytes = safeRead(store, join(store, rel));
+        const bytes = safeRead(home.dir, join(home.dir, rel));
         if (bytes === null) {
           continue;
         }
@@ -183,7 +203,7 @@ export function storeSessions(layout: Layout, authority: string):
       next[path] = { size: stat.size, mtime_ms: stat.mtimeMs, sha256: sha,
                      ...(was?.sha256 === sha && was.refused !== undefined
                        ? { refused: was.refused } : {}) };
-      sessions.push({ rec: each, rel, digest: sha, path, size: stat.size,
+      sessions.push({ rec, home, rel, owner, digest: sha, path, size: stat.size,
                       mtime_ms: stat.mtimeMs });
     }
   }
@@ -224,44 +244,63 @@ export function heldOf(mirror: Mirror, paths: readonly string[]): Record<string,
 }
 
 /**
- * The root runner's step before a run's sync-out: every engine's session whose bytes are not
- * the ones the owner's files were last synced with (`known`: the sync mirror's row of each
- * path, read under the sync agent's lock) staged into the sync agent's `out/<run>`: this
- * run's, and any an earlier sync-out left unsent (refused at a full storage, changed while
- * sent, fenced, cut short), so each is offered again until it lands, whether or not a later
- * run touches it, and one the owner's files changed meanwhile is a conflict copy there. A
- * session synced as it is is never copied, and one the owner's files changed since (`unread`)
- * is a stale copy: it leaves the store, if it is still the copy hashed, and a resume fetches
- * the owner's. One holding a secret's bytes is never staged; it is returned (as
- * `{home}/<path>`) once, until it or the secrets change.
+ * The root runner's step before a run's sync-out (a device's own): each session of `sources`
+ * (the place's session homes) whose bytes are not the ones the owner's files were last synced
+ * with (`known`: the sync mirror's row of each path, read under the sync agent's lock) staged
+ * into the sync agent's `out/<run>`: this run's, and any an earlier sync-out left unsent
+ * (refused at a full storage, changed while sent, fenced, cut short), so each is offered
+ * again until it lands, whether or not a later run touches it, and one the owner's files
+ * changed meanwhile is a conflict copy there. A session synced as it is is never copied, and
+ * one the owner's files changed since (`unread`) is a stale copy: it leaves its home, if it is
+ * still the copy hashed, and a resume fetches the owner's. One holding a secret's bytes is
+ * never staged; it is returned (as `{home}/<path>`) once, until it or the secrets change. Two
+ * unsent copies of one path, in two homes, that differ are never staged: the later sent would
+ * go against the base the earlier moved, over it (`storeResume` gathers a session into one
+ * home); two equal are one copy, staged once. Each unsent copy is returned (`unsent`), staged
+ * or not.
  */
 export async function stageSessions(
   layout: Layout, authority: string, run: string, secrets: readonly string[],
   known: (paths: readonly string[]) => Promise<Record<string, Held>>,
-): Promise<string[]> {
+  sources: readonly SessionSource[],
+): Promise<{ refused: string[]; unsent: StoreSession[] }> {
   const out = sessionsOut(layout, run);
   remove(out);
   const against = sha256Hex(new TextEncoder().encode(JSON.stringify([...secrets].sort())));
-  const { sessions, seen } = storeSessions(layout, authority);
+  const { sessions, seen } = storeSessions(layout, authority, sources);
   const held = sessions.length === 0 ? {} : await known(sessions.map((each) => each.path));
   const refused: string[] = [];
+  const unsent: StoreSession[] = [];
   for (const session of sessions) {
-    const store = `${storeDir(layout)}/${session.rec.id}`;
+    const local = join(session.home.dir, session.rel);
     const row = held[session.path];
     if (synced(session, row)) {
       if (row?.unread === true) {
-        await withStore(layout, session.rec, () => {
-          if (stillHashed(join(store, session.rel), session)) {
-            remove(join(store, session.rel));
+        await session.home.hold(() => {
+          if (stillHashed(local, session)) {
+            remove(local);
           }
         });
       }
       continue;
     }
+    unsent.push(session);
+  }
+  const first = new Map<string, StoreSession>();
+  const twice = new Set<string>();
+  for (const each of unsent) {
+    const was = first.get(each.path);
+    if (was === undefined) {
+      first.set(each.path, each);
+    } else if (was.digest !== each.digest) {
+      twice.add(each.path);
+    }
+  }
+  for (const session of [...first.values()].filter((each) => !twice.has(each.path))) {
     if (seen[session.path]!.refused === against) {
       continue;
     }
-    const bytes = safeRead(store, join(store, session.rel));
+    const bytes = safeRead(session.home.dir, join(session.home.dir, session.rel));
     if (bytes === null) {
       continue;
     }
@@ -270,11 +309,11 @@ export async function stageSessions(
       seen[session.path] = { ...seen[session.path]!, refused: against };
       continue;
     }
-    safeWrite(layout.sync, join(out, session.rec.id, session.rel), bytes, 0o644, undefined,
+    safeWrite(layout.sync, join(out, session.rec.id, session.owner), bytes, 0o644, undefined,
               0o755);
   }
   keepSeen(layout, seen);
-  return refused;
+  return { refused, unsent };
 }
 
 export class SyncFenced extends Error {
@@ -368,7 +407,7 @@ interface Known {
  * What the sandbox last synced: the feed's cursor, and each path's version and identity,
  * read and written a row at a time.
  */
-interface Mirror {
+export interface Mirror {
   cursor(): number;
   setCursor(cursor: number): void;
   get(path: string): Known | undefined;
@@ -985,6 +1024,189 @@ export async function fetchSessions(client: SyncClient, place: Place, mirror: Mi
     after = paths.at(-1)!;
   }
   return { fetched, cursor: mirror.cursor() };
+}
+
+/**
+ * The sync agent's part of a resume (`storeResume`), run by the place's shell its own way: the
+ * sandbox's sync-agent jobs (another user's), a device's own calls under its sync's turn.
+ */
+export interface ResumeDoor {
+  /** The resume's files fetched into the run's `sessionsIn` (`fetchSessions`), by `have`. */
+  fetch(have: Readonly<Record<string, string>>): Promise<{ fetched: Fetch[]; cursor: number }>;
+  /** The rows of what the home took moved (`tookSessions`). */
+  took(took: readonly Fetch[], cursor: number): Promise<void>;
+  /** What the mirror holds of each of `paths` (`heldOf`). */
+  known(paths: readonly string[]): Promise<Record<string, Held>>;
+}
+
+/** A home's copy of a file, as hashed under its lock. */
+interface Hashed {
+  readonly sha256: string;
+  readonly size: number;
+  readonly mtime_ms: number;
+}
+
+/** `home`'s files of `kept`, each hashed, under its lock. */
+function hashedIn(home: SessionHome, kept: readonly string[]): Promise<Map<string, Hashed>> {
+  return home.hold(() => {
+    const found = new Map<string, Hashed>();
+    for (const rel of keptFiles(home.dir, kept)) {
+      const bytes = safeRead(home.dir, join(home.dir, rel));
+      if (bytes !== null) {
+        const stat = lstatSync(join(home.dir, rel));
+        found.set(rel, { sha256: sha256Hex(bytes), size: stat.size, mtime_ms: stat.mtimeMs });
+      }
+    }
+    return found;
+  });
+}
+
+/** Whether `rel` in `home` is still as `was` hashed it, or still absent where it was none. */
+function stillAt(home: SessionHome, rel: string, was: Hashed | undefined): boolean {
+  const at = join(home.dir, rel);
+  return was === undefined ? lstatSync(at, { throwIfNoEntry: false }) === undefined
+    : stillHashed(at, was);
+}
+
+/**
+ * A resume's copies (`resumed`) in the place's other session home (`other`: at a device,
+ * its vendor home or its store, whichever the run's is not; none in a sandbox, which has one)
+ * gathered into the run's `home`, so a place holds one copy of a session (`device-sync.md`):
+ * one the owner's files hold as it is (its hash the mirror's row) is let go, and the resume
+ * fetches it where `home` lacks it; one holding changes of its own is moved into `home` where
+ * `home` holds none or one synced as is, so the resume reads its turns and the run's staging
+ * sends it. Each is judged by the copy hashed, and moved or let go only while it is still that
+ * copy, under each home's lock in turn (never both at once).
+ *
+ * Two copies holding changes of their own, one in `home` and one in `other`, that differ
+ * fail the resume loudly, nothing moved or let go (`stageSessions` sends neither): no run here
+ * reaches it, as each resume gathers its session into one home and a new session is made in
+ * one, and before this no device staged or fetched a session (`device-sync.md`, its proof).
+ * Two that are equal are one copy a move cut short between its write and its let-go (a crash,
+ * a sleep): the move is made again.
+ */
+async function gather(session: string, rec: Served, folder: string, home: SessionHome,
+                      other: SessionHome | null, resumed: readonly string[],
+                      prefix: string, door: ResumeDoor): Promise<void> {
+  if (other === null) {
+    return;
+  }
+  const copies = owned(rec, other, await hashedIn(other, resumed));
+  if (copies.size === 0) {
+    return;
+  }
+  const ours = owned(rec, home, await hashedIn(home, resumed));
+  const held = await door.known([...copies.keys()].map((path) => `${prefix}${path}`));
+  const rowOf = (path: string) => held[`${prefix}${path}`]?.sha256;
+  for (const [path, { rel, copy }] of copies) {
+    const mine = ours.get(path);
+    if (copy.sha256 !== rowOf(path) && mine !== undefined && mine.copy.sha256 !== rowOf(path)
+        && mine.copy.sha256 !== copy.sha256) {
+      throw new Error(`two copies of session ${session} hold changes of their own, unsent: ` +
+                      `${join(home.dir, mine.rel)} and ${join(other.dir, rel)}; neither is ` +
+                      "resumed or sent over the other");
+    }
+  }
+  for (const [path, { rel, copy }] of copies) {
+    const there = join(other.dir, rel);
+    if (rowOf(path) !== copy.sha256) {
+      const mine = ours.get(path);
+      const bytes = await other.hold(() =>
+        stillHashed(there, copy) ? safeRead(other.dir, there) : null);
+      const placed = bytes !== null && await home.hold(() => {
+        const at = mine?.rel ?? homeRel(rec, home.dir, folder, path);
+        if (!stillAt(home, at, mine?.copy)) {
+          return false;
+        }
+        placeIn(rec, home, folder, at, bytes);
+        return true;
+      });
+      if (!placed) {
+        continue;
+      }
+    }
+    await other.hold(() => {
+      if (stillHashed(there, copy)) {
+        remove(there);
+      }
+    });
+  }
+}
+
+/** A home's copies (`hashedIn`) by their paths in the owner's files (`ownerRel`). */
+function owned(rec: Served, home: SessionHome, copies: ReadonlyMap<string, Hashed>):
+    Map<string, { rel: string; copy: Hashed }> {
+  return new Map([...copies].map(([rel, copy]) => [ownerRel(rec, home.dir, rel), { rel, copy }]));
+}
+
+/**
+ * `bytes` written at `rel` in `home`, under its lock, and the folder's markers the CLI would
+ * write claiming its id for `folder` (`folderMarks`), so it reads them there.
+ */
+function placeIn(rec: Served, home: SessionHome, folder: string, rel: string,
+                 bytes: Uint8Array): void {
+  safeDirs("/", home.dir, 0o700);
+  safeWrite(home.dir, join(home.dir, rel), bytes, 0o600);
+  for (const mark of folderMarks(rec, home.dir, folder, rel)) {
+    safeWrite(home.dir, mark, new TextEncoder().encode(resolve(folder)), 0o600);
+  }
+}
+
+/**
+ * The files a resume of `session` reads, in the run's session home (`home`) before the run's
+ * home is made from it or its CLI runs in it (`gather` first takes the session's copies from
+ * the place's `other` home): the sync agent fetches those `home` lacks or holds stale
+ * (`fetchSessions`), each moved from the run's own directory (`sessionsIn`) into `home`,
+ * which keeps no second copy; one the owner's files no longer hold leaves `home`. A copy
+ * holding changes of its own is never replaced: the resume reads it, and the run's staging
+ * sends it. The sync agent then moves the mirror's rows of what `home` took, and only those
+ * (`tookSessions`): a copy a run kept meanwhile is sent against the base it was made on. Each
+ * lands where `home`'s CLI reads it for the run's working folder (`folder`, `homeRel`).
+ */
+export async function storeResume(layout: Layout, run: string, rec: Served, authority: string,
+                                  session: string | null, folder: string, home: SessionHome,
+                                  other: SessionHome | null, door: ResumeDoor):
+    Promise<void> {
+  if (session === null) {
+    return;
+  }
+  const prefix = `${SESSIONS}/${authority}/${rec.id}/`;
+  const resumed = resumePaths(rec, session);
+  await gather(session, rec, folder, home, other, resumed, prefix, door);
+  // Hashed under the home's lock, as a let-go deletes (`sessionsRoom`): a copy it lets go
+  // after this is one it sees this run resume. The sync agent fetches over no copy holding
+  // changes of its own (`fetchSessions`), and what it fetched goes in only where the home
+  // still holds the copy hashed: a newer one a run kept meanwhile stays, to be sent.
+  const hashed = owned(rec, home, await hashedIn(home, resumed));
+  const { fetched, cursor } = await door.fetch(Object.fromEntries(
+    [...hashed].map(([path, { copy }]) => [`${prefix}${path}`, copy.sha256])));
+  const staged = `${sessionsIn(layout, run)}/${rec.id}`;
+  const took: Fetch[] = [];
+  await home.hold(() => {
+    for (const each of fetched) {
+      const path = each.path.slice(prefix.length);
+      const mine = hashed.get(path);
+      const rel = mine?.rel ?? homeRel(rec, home.dir, folder, path);
+      if (!each.path.startsWith(prefix) || !isKept(resumed, path)
+          || !stillAt(home, rel, mine?.copy)) {
+        continue;
+      }
+      if (each.got === null) {
+        remove(join(home.dir, rel));
+        took.push(each);
+        continue;
+      }
+      const bytes = safeRead(staged, join(staged, path));
+      if (bytes !== null) {
+        placeIn(rec, home, folder, rel, bytes);
+        took.push(each);
+      }
+    }
+    remove(sessionsIn(layout, run));
+  });
+  if (took.length > 0) {
+    await door.took(took, cursor);
+  }
 }
 
 /**

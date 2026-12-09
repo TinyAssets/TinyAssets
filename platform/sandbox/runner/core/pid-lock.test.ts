@@ -13,8 +13,10 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { alive, bootId, holderLine, startOf, systemOf, tryLock, unlock, withLock }
-  from "./pid-lock";
+import {
+  alive, bootId, holderLine, processLine, processNamed, startOf, systemOf, tryLock, unlock,
+  withLock,
+} from "./pid-lock";
 
 const LOCK_MODULE = join(import.meta.dirname, "pid-lock.ts");
 
@@ -188,6 +190,19 @@ describe("the runner's lock", () => {
     expect(began).toMatch(/^[0-9]+$/);
     writeFileSync(lock, `${pid!} ${boot!} ${String(Number(began) + 1)}`);  // another process's
     expect(tryLock(lock)).toBe(true);
+  });
+
+  it("names a process its line names as that very one, gone, or not known, never guessed",
+     () => {
+    const line = processLine(process.pid);
+    const [pid, boot, began] = line.split(" ");
+    expect(processNamed(line)).toBe("same");
+    expect(processNamed(`${String(deadPid())} ${boot}`)).toBe("gone");
+    expect(processNamed(`${pid} a-boot-before-this-one ${began}`)).toBe("gone");
+    expect(processNamed(`${pid} ${boot} ${String(Number(began) + 1)}`)).toBe("gone");
+    // Its start unread when it was named, or not named at all: not known.
+    expect(processNamed(`${pid} ${boot} null`)).toBe("unknown");
+    expect(processNamed(`${pid} ${boot}`)).toBe("unknown");
   });
 
   it("is taken over from a holder whose lock names no boot", () => {

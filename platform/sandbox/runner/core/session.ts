@@ -88,17 +88,40 @@ const LOCK_WAIT_MS = COMMAND_MS;
 /**
  * The engine's store held by this process alone while `act` runs (a home copied from it, a
  * run's secrets written back, a sign-in's or sign-out's generation), by its lock
- * (`pid-lock.ts`). The wait sleeps, so the runner's heartbeats go on, and it is
- * bounded (`LOCK_WAIT_MS`): past it the call fails loudly. Every hold is short and
- * synchronous, and none is nested.
+ * (`withLocked`, named by the engine).
  */
 export async function withStore<T>(layout: Layout, rec: Served, act: () => T): Promise<T> {
+  return withLocked(layout, rec.id, act);
+}
+
+/**
+ * The place's lock `name` held by this process alone while `act` runs (`pid-lock.ts`). The
+ * wait sleeps, so the runner's heartbeats go on, and it is bounded (`LOCK_WAIT_MS`): past it
+ * the call fails loudly. Every hold is short and synchronous, and none is nested.
+ */
+export async function withLocked<T>(layout: Layout, name: string, act: () => T): Promise<T> {
   const locks = locksDir(layout);
   safeDirs("/", locks, 0o700);
   // `.lock`: a name no earlier runner's lock (a directory at `<id>`) ever had, so neither
   // form is read by the other's runner, across an adoption or a rollback.
-  return withLock(`${locks}/${rec.id}.lock`, LOCK_WAIT_MS, () => new Error(
-    `the store of ${rec.id} stayed locked past ${LOCK_WAIT_MS} ms`), act);
+  return withLock(`${locks}/${name}.lock`, LOCK_WAIT_MS, () => new Error(
+    `the lock ${name} stayed held past ${LOCK_WAIT_MS} ms`), act);
+}
+
+/**
+ * A place's session home: a folder where an engine's sessions stay between its runs (the
+ * engine's store, `storeHome`; at a device, also its vendor sign-in's one home), read and
+ * written under its lock (`hold`). Each is a cache of the owner's files, fetched into by a
+ * session's id and staged out of by it (`sync.ts` `storeResume`, `stageSessions`).
+ */
+export interface SessionHome {
+  readonly dir: string;
+  hold<T>(act: () => T): Promise<T>;
+}
+
+/** The engine's store as a session home: every sandbox run's, and a device's key runs'. */
+export function storeHome(layout: Layout, rec: Served): SessionHome {
+  return { dir: `${storeDir(layout)}/${rec.id}`, hold: (act) => withStore(layout, rec, act) };
 }
 
 /**

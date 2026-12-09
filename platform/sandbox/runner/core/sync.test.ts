@@ -33,7 +33,7 @@ import { CHUNK_BYTES, INLINE_BYTES, INTENT_ID_BYTES, MAX_PATH_BYTES, MAX_SYNC_OP
 import { sha256Hex } from "../../../contract/src/digest";
 import { WORKSPACE } from "../../../contract/src/paths";
 import { served } from "../../../sources/src/served";
-import { isKept, resumePaths } from "./engine";
+import { folderId, homeRel, isKept, keptFiles, ownerRel, resumePaths } from "./engine";
 import { walkFiles } from "./fsafe";
 import { AGENT_PEAK, HEAP_PER_LIST_BYTE, SANDBOX_HEAP } from "../sizing";
 import { Outbox } from "./frames";
@@ -1119,13 +1119,105 @@ describe("what a resume reads of an engine's store", () => {
             reads("codex", "t-1", `${rollout}t-1.jsonl.zst`),
             reads("codex", "t-1", `${rollout}t-2.jsonl`),
             reads("pi", "p-1", `${pi}p-1.jsonl`), reads("pi", "p-1", `${pi}p-10.jsonl`),
-            reads("codex", "t.1", `${rollout}tx1.jsonl`),
-            reads("gemini", "g-1", ".gemini/tmp/main/chats/session-2026-11-22T10-00-ab.jsonl")])
-      .toEqual([true, true, false, true, false, false, true]);
+            reads("codex", "t.1", `${rollout}tx1.jsonl`)])
+      .toEqual([true, true, false, true, false, false]);
     expect(resumePaths(rec("pi"), null)).toEqual([]);
     for (const sid of ["a/b", "*", ""]) {
       expect(() => resumePaths(rec("pi"), sid)).toThrow("is not one name");
     }
+  });
+});
+
+describe("what a resume reads of Gemini's chats", () => {
+  // Gemini names a chat `session-<time>-<the id's first 8>.jsonl` (`-<n>-` before them on a
+  // name's collision), its subagents' under `<the whole id>/` (`chatRecordingService.ts`).
+  const sid = "0a1b2c3d-4e5f-4a6b-8c9d-0e1f2a3b4c5d";
+  const chats = ".gemini/tmp/main/chats";
+  const own = [`${chats}/${sid}/sub-1.jsonl`, `${chats}/session-2026-11-22T10-00-0a1b2c3d.jsonl`,
+               `${chats}/session-2026-11-22T10-00-2-0a1b2c3d.jsonl`];
+  const others = [`${chats}/session-2026-11-22T10-00-ffffffff.jsonl`,
+                  `${chats}/0a1b2c3d/sub-1.jsonl`,
+                  `${chats}/session-2026-11-22T10-00-0a1b2c3d.json`,
+                  `${chats}/ffffffff-4e5f-4a6b-8c9d-0e1f2a3b4c5d/sub-1.jsonl`,
+                  ".gemini/tmp/main/logs.json"];
+
+  it("is the conversation's own chats and its subagents' folder, never another's", () => {
+    const gemini = served().get("gemini")!;
+    const reads = (rel: string) => isKept(resumePaths(gemini, sid), rel);
+    expect(own.map(reads)).toEqual([true, true, true]);
+    expect(others.map(reads)).toEqual([false, false, false, false, false]);
+  });
+
+  it("is found in a home by those files alone", () => {
+    const home = mkdtempSync(join(tmpdir(), "gemini-home-"));
+    try {
+      for (const rel of [...own, ...others]) {
+        mkdirSync(join(home, dirname(rel)), { recursive: true });
+        writeFileSync(join(home, rel), "{}");
+      }
+      expect([...keptFiles(home, resumePaths(served().get("gemini")!, sid))]).toEqual(own);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("the id a home gives Gemini's working folder (its record's session_folder)", () => {
+  const gemini = served().get("gemini")!;
+  const chat = (id: string) => `.gemini/tmp/${id}/chats/session-1-0a1b2c3d.jsonl`;
+  const homes: string[] = [];
+  afterEach(() => {
+    for (const home of homes.splice(0)) {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+  /** A home whose registry is `projects` and whose `tmp/<id>/.project_root` each names one. */
+  const homeWith = (projects: unknown, marked: Record<string, string> = {}) => {
+    const home = mkdtempSync(join(tmpdir(), "gemini-home-"));
+    homes.push(home);
+    mkdirSync(join(home, ".gemini/tmp"), { recursive: true });
+    writeFileSync(join(home, ".gemini/projects.json"), JSON.stringify({ projects }));
+    for (const [id, folder] of Object.entries(marked)) {
+      mkdirSync(join(home, ".gemini/tmp", id), { recursive: true });
+      writeFileSync(join(home, ".gemini/tmp", id, ".project_root"), folder);
+    }
+    return home;
+  };
+
+  it("is the folder's name as a slug in a fresh home, the one the owner's files hold", () => {
+    const home = homeWith({});
+    expect(folderId(gemini, home, "/w/agents/My Agent!")).toBe("my-agent");
+    expect(folderId(gemini, home, "/w/agents/...")).toBe("project");
+    expect(homeRel(gemini, home, "/w/agents/main", chat("elsewhere"))).toBe(chat("main"));
+    expect(ownerRel(gemini, home, chat("main"))).toBe(chat("main"));
+  });
+
+  it("is the registry's own, or the first after its name no other folder holds", () => {
+    expect(folderId(gemini, homeWith({ "/w/agents/main": "kept" }), "/w/agents/main"))
+      .toBe("kept");
+    // Its name held by another folder in the registry, and the next by another's marker.
+    const taken = homeWith({ "/home/u/main": "main" }, { "main-1": "/home/u/other" });
+    expect(folderId(gemini, taken, "/w/agents/main")).toBe("main-2");
+    // A registry entry another folder's marker contradicts is the CLI's to drop.
+    expect(folderId(gemini, homeWith({ "/w/agents/main": "x" }, { x: "/else" }),
+                    "/w/agents/main")).toBe("main");
+    // A registry the CLI would reset (an id outside its characters) reads as empty.
+    expect(folderId(gemini, homeWith({ "/home/u/main": "Main!" }), "/w/agents/main"))
+      .toBe("main");
+  });
+
+  it("is the one a marker names the folder for, where the registry has none", () => {
+    expect(folderId(gemini, homeWith({}, { zz: "/w/agents/main" }), "/w/agents/main"))
+      .toBe("zz");
+  });
+
+  it("maps a home's copy to the owner's path by the folder its id is for, and back", () => {
+    const home = homeWith({ "/home/u/main": "main", "/w/agents/main": "main-1" });
+    expect(ownerRel(gemini, home, chat("main-1"))).toBe(chat("main"));
+    expect(homeRel(gemini, home, "/w/agents/main", chat("main"))).toBe(chat("main-1"));
+    // A path outside the session folders, and an engine with none, as they are.
+    expect(ownerRel(gemini, home, ".gemini/settings.json")).toBe(".gemini/settings.json");
+    expect(ownerRel(served().get("claude-code")!, home, chat("main-1"))).toBe(chat("main-1"));
   });
 });
 

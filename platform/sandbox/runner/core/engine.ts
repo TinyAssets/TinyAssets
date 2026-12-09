@@ -1,8 +1,8 @@
 /**
  * One run's invocation, from its engine's source record as data (ADR-034 decision 4.3;
  * `sources/src/schema.ts`'s `CliSpec`): the argv, stdin, environment, cwd and the files
- * the record's templates make. Pure: the runner (`../runner.ts`) does the I/O. No provider is
- * named here; every difference is the record's.
+ * the record's templates make. It reads, never writes: the runner (`../runner.ts`) does the
+ * rest of the I/O. No provider is named here; every difference is the record's.
  *
  * - The environment is the run's allow-list alone (`config.env`, the lease's `runEnv` and
  *   `sandboxEnv`), its templates filled, and the process basics it keeps (`config.inherit`)
@@ -15,8 +15,10 @@
  *   (`definition.native.argv`, every run), the agent's skills where the engine
  *   takes each by its argv (`definition.skills.argv_each`), the MCP arguments, the update
  *   switch, then the record's `argv`, or `resume_argv` past its binary (`fork_argv` where the
- *   start says its session moved and the record has one). The prompt goes on stdin where the
- *   record says so, or joined to its option (`--prompt={prompt}`), never bare.
+ *   start says its session moved and the record has one), its session named by its id
+ *   (`{sid}`) or by its one file in the run's home (`{session_file}`, `sessionFile`). The
+ *   prompt goes on stdin where the record says so, or joined to its option
+ *   (`--prompt={prompt}`), never bare.
  * - The run's MCP servers (`cli.mcp`): its door, `urls.mcp` (or `urls.mcp_bare` where the
  *   record's template sends the run's secret as a header, `{run_secret}`, so the secret is out
  *   of the URL), then the agent's own as its admission kept them (`mcp_servers`), each in the
@@ -45,10 +47,12 @@
  *   leaves the owner's latest rules there; null text when it holds neither, null for a call
  *   given no hook.
  */
-import { lstatSync } from "node:fs";
-import { join } from "node:path";
+import { lstatSync, readdirSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 
-import type { CliSpec, DevicePlacement, Engine, Mcp } from "../../../sources/src/schema";
+import type {
+  CliSpec, DevicePlacement, Engine, Mcp, SessionFolder,
+} from "../../../sources/src/schema";
 import { pluginFiles } from "./plugin";
 import { bundledSources, providerVendor } from "../../../sources/src/catalog";
 import { mcpFileAt, runFiles } from "../../../sources/src/run-files";
@@ -66,6 +70,7 @@ import { forbids } from "../../../contract/src/text";
 import { COMMAND, type DocHook, type DocMcpServer, type StartDoc } from "../protocol";
 
 import { DECIDE_ENV, helperArgv, helperCommand, matcherOf } from "./decide";
+import { safeRead, walkFiles } from "./fsafe";
 import type { Layout } from "./layout";
 import { agentFolder } from "./project";
 
@@ -334,6 +339,13 @@ export function invocation(record: Served, start: StartDoc,
                                       readonly layout: Layout;
                                       /** The run's own home and system directory. */
                                       readonly home: string; readonly system: string;
+                                      /**
+                                       * The run's session home: where its session's files are
+                                       * as the invocation is made (a store, or the engine's
+                                       * home a vendor run or a live run writes), its home
+                                       * holding them at the same paths once made.
+                                       */
+                                      readonly sessions: string;
                                       /** The agent's skills' directories (`skillsOf`). */
                                       readonly skills: readonly string[];
                                       /**
@@ -417,6 +429,10 @@ export function invocation(record: Served, start: StartDoc,
   const base = !resumed ? cli.engine.argv
     : start.session_moved ? cli.engine.fork_argv ?? cli.engine.resume_argv
       : cli.engine.resume_argv;
+  if (base.some((arg) => arg.includes("{session_file}"))) {
+    values["session_file"] = sessionFile(record, options.sessions, home,
+                                         start.session_id!);
+  }
   const prompt = asText(options.prompt ?? start.prompt, cli.engine.commands);
   const promptValues = { ...values, prompt };
   const credential = cli.per_credential?.[start.credential];
@@ -579,9 +595,10 @@ export function keptPaths(record: Served): { secrets: string[]; sessions: string
 }
 
 /**
- * The store files a resume of `session` reads (the record's `resume_paths`, `{sid}` filled),
- * each from its home; none for a new conversation (null). One outside `SESSION_ID`'s shape
- * (a `/` or a `*` would reach past its own files) fails loudly.
+ * The store files a resume of `session` reads (the record's `resume_paths`, `{sid}` filled
+ * with the id, `{sid:N}` with its first N characters), each from its home; none for a new
+ * conversation (null). One outside `SESSION_ID`'s shape (a `/` or a `*` would reach past its
+ * own files) fails loudly.
  */
 export function resumePaths(record: Served, session: string | null): string[] {
   if (session === null) {
@@ -590,8 +607,168 @@ export function resumePaths(record: Served, session: string | null): string[] {
   if (!SESSION_ID.test(session)) {
     throw new Error(`the session id ${JSON.stringify(session)} is not one name`);
   }
-  return record.cli.resume_paths.map((path) =>
-    path.slice("{home}/".length).replaceAll("{sid}", session));
+  return record.cli.resume_paths.map((path) => path.slice("{home}/".length)
+    .replace(/\{sid(?::(\d+))?\}/g, (_, n?: string) =>
+      n === undefined ? session : session.slice(0, Number(n))));
+}
+
+/** Where `spec` names its folders, as segments under a home. */
+const underOf = (spec: SessionFolder) => spec.under.slice("{home}/".length, -1).split("/");
+const inHome = (home: string, path: string) => join(home, path.slice("{home}/".length));
+
+/** A fresh home's id for `folder` (`SessionFolder.slug`): the one the owner's files hold. */
+export function freshId(spec: SessionFolder, folder: string): string {
+  const { keep, join: by, empty } = spec.slug;
+  const sep = by.replace(".", "\\.");
+  return basename(folder).toLowerCase().replace(new RegExp(`[^${keep}]`, "gu"), by)
+    .replace(new RegExp(`${sep}+`, "gu"), by)
+    .replace(new RegExp(`^${sep}|${sep}$`, "gu"), "") || empty;
+}
+
+/**
+ * The home's registry of working folders (`SessionFolder.registry`), each its id: none where
+ * it is missing, not JSON, or holds an id outside the slug's characters, as the CLI reads it
+ * then (Gemini CLI resets it to empty).
+ */
+function registryOf(spec: SessionFolder, home: string): Map<string, string> {
+  const at = inHome(home, spec.registry.path);
+  const bytes = safeRead(dirname(at), at);
+  const ids = new RegExp(`^[${spec.slug.join}${spec.slug.keep}]+$`, "u");
+  try {
+    const listed = bytes === null ? null : (JSON.parse(bytes.toString("utf8")) as
+      Record<string, unknown>)[spec.registry.key];
+    if (typeof listed === "object" && listed !== null && !Array.isArray(listed)
+        && Object.values(listed).every((id) => typeof id === "string" && ids.test(id))) {
+      return new Map(Object.entries(listed as Record<string, string>)
+        .map(([folder, id]) => [resolve(folder), id]));
+    }
+  } catch {
+    // Not JSON: the CLI reads it as empty.
+  }
+  return new Map();
+}
+
+/**
+ * The working folders the markers name for `id` (`SessionFolder.markers`), one a marker dir;
+ * one that is there but no regular file reads as another's (`""`), as the CLI judges it.
+ */
+function markedFor(spec: SessionFolder, home: string, id: string): string[] {
+  return spec.markers.dirs.flatMap((dir) => {
+    const at = join(inHome(home, dir), id, spec.markers.file);
+    if (lstatSync(at, { throwIfNoEntry: false }) === undefined) {
+      return [];
+    }
+    const bytes = safeRead(dirname(at), at);
+    return [bytes === null ? "" : resolve(bytes.toString("utf8").trim())];
+  });
+}
+
+/**
+ * The id `record`'s CLI gives `folder`, a working folder, in `home`, as it decides it at its
+ * start (`cli.session_folder`; Gemini CLI's `ProjectRegistry.getShortId`): the registry's,
+ * where no marker names another folder for it; else one a marker names `folder` for; else a
+ * new one, a fresh home's (`freshId`) or the first after it no other folder holds, in the
+ * registry or by a marker. Null for a CLI that names no session folder by its working folder.
+ */
+export function folderId(record: Served, home: string, folder: string): string | null {
+  const spec = record.cli.session_folder;
+  if (spec === undefined) {
+    return null;
+  }
+  const own = resolve(folder);
+  const registry = registryOf(spec, home);
+  const ours = (id: string) => markedFor(spec, home, id).every((owner) => owner === own);
+  const listed = registry.get(own);
+  if (listed !== undefined && ours(listed)) {
+    return listed;
+  }
+  for (const dir of spec.markers.dirs) {
+    const there = inHome(home, dir);
+    const ids = lstatSync(there, { throwIfNoEntry: false })?.isDirectory() === true
+      ? readdirSync(there).sort() : [];
+    const found = ids.find((id) => markedFor(spec, home, id).includes(own));
+    if (found !== undefined) {
+      return found;
+    }
+  }
+  const taken = new Set([...registry].filter(([each]) => each !== own).map(([, id]) => id));
+  const fresh = freshId(spec, own);
+  for (let n = 0; ; n += 1) {
+    const id = n === 0 ? fresh : `${fresh}${spec.slug.join}${n}`;
+    if (!taken.has(id) && ours(id)) {
+      return id;
+    }
+  }
+}
+
+/** `rel`, a session's path in a home, with `id` for its folder's; one outside it as it is. */
+function withId(spec: SessionFolder, rel: string, id: (at: string) => string | null): string {
+  const under = underOf(spec);
+  const parts = rel.split("/");
+  if (parts.length <= under.length || !under.every((segment, i) => parts[i] === segment)) {
+    return rel;
+  }
+  const named = id(parts[under.length]!);
+  return named === null ? rel
+    : [...parts.slice(0, under.length), named, ...parts.slice(under.length + 1)].join("/");
+}
+
+/**
+ * A session's path in `home` (`rel`) as the owner's files hold it: its folder's id a fresh
+ * home's for the working folder `home` gives it to (by its registry, or a marker), so one
+ * session is one path at the owner whichever home wrote it. One whose id names no working
+ * folder there is as it is: a fresh home's own, or another folder's.
+ */
+export function ownerRel(record: Served, home: string, rel: string): string {
+  const spec = record.cli.session_folder;
+  return spec === undefined ? rel : withId(spec, rel, (id) => {
+    const listed = [...registryOf(spec, home)].find(([, each]) => each === id)?.[0];
+    const owner = listed ?? markedFor(spec, home, id).find((each) => each !== "");
+    return owner === undefined ? null : freshId(spec, owner);
+  });
+}
+
+/**
+ * A session's path as the owner's files hold it (`owned`) where `home`'s CLI reads it for
+ * the working folder `folder`: under the id that home gives the folder (`folderId`), never
+ * the id of the home it came from.
+ */
+export function homeRel(record: Served, home: string, folder: string, owned: string): string {
+  const spec = record.cli.session_folder;
+  return spec === undefined ? owned : withId(spec, owned, () => folderId(record, home, folder));
+}
+
+/**
+ * The markers `home`'s CLI would write claiming the id `rel` names for `folder`, each missing
+ * (`SessionFolder.markers`), where that id is not a fresh home's: written beside a session
+ * placed there, they name the folder the id is for, so the CLI keeps it (Gemini CLI's
+ * `findExistingSlugForPath`) and its copy maps back to the owner's path (`ownerRel`).
+ */
+export function folderMarks(record: Served, home: string, folder: string, rel: string):
+    string[] {
+  const spec = record.cli.session_folder;
+  const id = spec === undefined ? null : rel.split("/")[underOf(spec).length];
+  if (spec === undefined || id === undefined || id === freshId(spec, folder)) {
+    return [];
+  }
+  return spec.markers.dirs.map((dir) => join(inHome(home, dir), id!, spec.markers.file))
+    .filter((at) => lstatSync(at, { throwIfNoEntry: false }) === undefined);
+}
+
+/**
+ * The one file a resume of `session` reads (`{session_file}`), found in the run's session
+ * home (`sessions`) and named where the run's `home` holds it: a CLI handed a path opens that
+ * file and never searches for the id elsewhere, so a session written at another place fails
+ * loudly instead of meeting pi's question on stdin (`device-sync.md`). None, or more than
+ * one, fails the run loudly.
+ */
+function sessionFile(record: Served, sessions: string, home: string, session: string): string {
+  const found = [...keptFiles(sessions, resumePaths(record, session))];
+  if (found.length !== 1) {
+    throw new Error(`the resume of ${session} finds ${found.length} session files in its ` +
+                    "session home, not one");
+  }
+  return join(home, found[0]!);
 }
 
 /**
@@ -601,14 +778,41 @@ export function resumePaths(record: Served, session: string | null): string[] {
 export function isKept(kept: readonly string[], rel: string): boolean {
   const parts = rel.split("/");
   return kept.some((path) => {
-    const tree = path.endsWith("/");
-    const want = (tree ? path.slice(0, -1) : path).split("/");
+    const { tree, want } = shapeOf(path);
     if (tree ? parts.length <= want.length : parts.length !== want.length) {
       return false;
     }
-    return want.every((segment, i) => segment.includes("*")
-      ? new RegExp(`^${segment.split("*").map((piece) =>
-        piece.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join("[^/]*")}$`, "su").test(parts[i]!)
-      : segment === parts[i]);
+    return want.every((segment, i) => matches(segment, parts[i]!));
   });
+}
+
+/** The files of `kept` in `dir` (`isKept`), no folder walked that none of them is under. */
+export function* keptFiles(dir: string, kept: readonly string[]): Generator<string> {
+  const holds = (rel: string) => {
+    const parts = rel.split("/");
+    return kept.some((path) => {
+      const { tree, want } = shapeOf(path);
+      return (tree || parts.length < want.length) && want.slice(0, parts.length)
+        .every((segment, i) => matches(segment, parts[i]!));
+    });
+  };
+  for (const rel of walkFiles(dir, { sorted: true, skip: (rel, isDir) => isDir && !holds(rel) })) {
+    if (isKept(kept, rel)) {
+      yield rel;
+    }
+  }
+}
+
+/** A kept path's segments, and whether it names a tree (`a/`). */
+function shapeOf(path: string): { tree: boolean; want: string[] } {
+  const tree = path.endsWith("/");
+  return { tree, want: (tree ? path.slice(0, -1) : path).split("/") };
+}
+
+/** Whether a path's `part` is `segment`'s, a `*` any run of characters within it. */
+function matches(segment: string, part: string): boolean {
+  return segment.includes("*")
+    ? new RegExp(`^${segment.split("*").map((piece) =>
+      piece.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join("[^/]*")}$`, "su").test(part)
+    : segment === part;
 }

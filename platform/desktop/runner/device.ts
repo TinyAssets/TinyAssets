@@ -32,7 +32,9 @@ import { Forwarder } from "../../sandbox/runner/core/forwarder.ts";
 import type { Fetch, Send } from "../../sandbox/runner/core/send.ts";
 
 import { type DeviceLayout, deviceSystem } from "./layout.ts";
-import { DeviceRun, type HookProgram, runSecret, Serial } from "./run.ts";
+import {
+  DeviceRun, type HookProgram, reclaimHomes, runSecret, Serial, Writing,
+} from "./run.ts";
 import { launchStart } from "./start.ts";
 import { installed, policyTier, type Signin, signins, statusesOnce } from "./signins.ts";
 
@@ -67,6 +69,7 @@ export class DeviceRunner {
   readonly #forwarder: Forwarder;
   readonly #runs = new Map<string, DeviceRun>();
   readonly #serial = new Serial();
+  readonly #writing = new Writing();
   #capacity: number;
   /** The sign-ins and installs the last report named, to tell a change from none. */
   #reported: { readonly signins: readonly Signin[]; readonly installed: readonly string[] }
@@ -82,6 +85,9 @@ export class DeviceRunner {
   }
 
   static async open(o: DeviceOptions): Promise<DeviceRunner> {
+    // Before it takes any run (so none is live): the key runs' homes a stopped runner left,
+    // kept back.
+    await reclaimHomes(o.layout, () => false);
     let runner: DeviceRunner | null = null;
     const forwarder = await Forwarder.open(o.layout.doorsPort, { [DEVICE_HEADER]: o.key },
                                            o.fetch, (run) => runner!.#runs.has(run));
@@ -137,10 +143,19 @@ export class DeviceRunner {
     }
   }
 
-  async close(): Promise<void> {
+  /**
+   * Every live run's CLI stopped at once (its group sent SIGTERM, `cancel`), as the runner's
+   * process exits: a CLI that outlives it anyway stays named, and the next runner ends it
+   * before its home is kept back (`reclaimHomes`).
+   */
+  halt(): void {
     for (const run of this.#runs.values()) {
       run.cancel();
     }
+  }
+
+  async close(): Promise<void> {
+    this.halt();
     await this.#forwarder.close();
   }
 
@@ -154,7 +169,8 @@ export class DeviceRunner {
       this.#o.fetch(url, { ...init, headers: { ...init.headers, [DEVICE_HEADER]: key,
                                                [RUN_HEADER]: secret } });
     const run = new DeviceRun(start, { layout: this.#o.layout, send, serial: this.#serial,
-                                       doors: this.#forwarder.origin,
+                                       writing: this.#writing, doors: this.#forwarder.origin,
+                                       live: (each) => this.#runs.has(each),
                                        program: this.#o.program });
     run.away = !this.#up;
     this.#runs.set(start.run, run);

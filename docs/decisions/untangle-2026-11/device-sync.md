@@ -164,6 +164,75 @@ the intent, then built as the research's part A, and nothing past it.
   first; its notices let go by its row, which a fence revoked. And the review of `810a0bb05`'s:
   a device's key its id's first six alone.
 
+## Decision: one copy of a session per device (`untangle/device-sync-3`, 2026-12-09)
+
+A device's two homes share one sync mirror, so one row per owner path. A staged session is
+sent against that row's version (`syncOut`'s `offer`, `base: known.version`), and
+`fetchSessions` keeps any held copy whose hash differs from a row that is not unread, as
+changes of its own. Research §3.1 covered only the first move between the homes ("a
+conversation moving from a vendor run to a key run at the same device today resumes from a
+store that lacks the session ... With both homes staged and fetched through the owner's
+files, it resumes"), not the move back, nor a copy left unsent. Three traces, on main at
+8b2d4fc5f with C's staging and fetch and nothing else:
+
+1. **Vendor, key, vendor.** A vendor run writes S (v1), staged and synced: the row is v1. A
+   key run resumes S into the store, which lacks it, fetches v1, writes v2, and staging sends
+   v2: the row is v2, unread false (the device's own write). Back on the vendor sign-in, the
+   vendor home holds v1, whose hash differs from a row not unread, so the fetch keeps it as
+   changes of its own: the CLI resumes stale v1 and writes v1'. Staging sends v1' against the
+   row's version, the owner's file is at it, and the commit overwrites v2. The key run's turns
+   are gone, with no conflict copy (Fact 8).
+2. **An unsynced copy left behind.** Letting a synced copy go (the first fix) is not enough. A
+   vendor run writes X, its staging refused (`storage_full`): owed, the row still v0. A key
+   run of the conversation keeps X in the vendor home (unsynced), fetches v0 into the store
+   and writes Y. Both homes hold unsynced copies of one owner path; staging holds one file a
+   path per run, so one shadows the other, and the shadowed one, staged at a later run, is
+   sent against the row Y's commit moved, over Y, never as a conflict copy. The same loss a
+   step later, and the key run resumed without X's turn.
+3. **Two unsynced copies.** If both homes ever hold changes of their own, neither can be sent
+   safely: the owner's commit takes one op a path (`owner/src/files.ts` `#syncOps`), so the
+   second could only go out in a later commit against the base it was made on, but a staged
+   session's base is always the row's, which the first moves. Naming it a conflict copy on
+   the device would copy the owner's naming rule (a hidden link).
+
+**Chosen: one copy of a session per device, gathered into the resuming home** (`core/sync.ts`
+`gather`, before the fetch). A resume of S into the run's home takes S's copies from the
+place's other homes: a synced copy (its hash the row's) is let go, and the fetch brings it
+where the home lacks it; an unsynced one is moved in where the home holds none or one synced
+as is, so the CLI reads its turns and the run's staging sends it against its own base. Each
+copy is judged by its hash as read under its home's lock, and moved or let go only while it
+is still that copy. Each home's lock is held in turn, never both at once, so two runs taking
+them in opposite orders cannot wait each other out to the lock's bound. Two unsynced copies
+that differ, one in the run's home and one in another (trace 3), fail that run loudly with a
+run error naming the session and both paths (no contents): nothing is moved, let go or staged
+for it (`stageSessions` sends neither of two differing unsent copies of one path), and the
+device runs other conversations as before. Two equal copies are one copy, a move cut short
+between its write and its let-go (a crash, a sleep): the next resume makes the move again,
+and staging sends one.
+
+**Why no device reaches trace 3** (the proof). A session's turns are written only by a run of
+its conversation, which is busy for the run, so one run at a time writes S, and only in its
+run's home. After C each resume of S first gathers every copy of S into that home, and a new
+session is made in the one home its run uses; so after any run S's unsynced bytes are in one
+home, or in two as equal copies (a move cut short). Before C no device staged or fetched a
+session (`device-case.md`: no device has synced yet), and a key run resuming a session the
+vendor home held failed before its CLI wrote ("No conversation found", no rollout,
+`invalidSessionIdentifier`, "No session found", each exit 1; finding 1), so no device holds
+two copies today. Only a write from outside TinyAssets's runs (the user's own CLI resuming
+the id in the vendor home) can make one, and the run refuses loudly rather than choose.
+
+**Rejected:**
+
+- **A mirror row per home** (each home synced as its own place). The owner's files hold one
+  session per conversation; two rows of one path would send each home's copy against its own
+  base, so the second is a conflict copy at every move between the homes. Every vendor-to-key
+  move would fork the conversation's history in two, and a resume could read only one. One
+  copy per device keeps one history and the mirror's one row per path.
+- **Holding the other home's copy back unsent, reported** (trace 3's option (i)): nothing is
+  lost, but it never reaches the owner without a person, for a case no run reaches.
+- **A base per held copy** (option (ii)): the owed file and `syncOut`'s session input gain a
+  base, a format change and a design step for research, for the same unreachable case.
+
 ## Owed
 
 - [x] The sandbox runner speaks protocol 9 (`runner-speaks.json`), passing the start's
@@ -196,14 +265,24 @@ the intent, then built as the research's part A, and nothing past it.
     a session its place does not hold, must exit non-zero with its reason on stderr, no final
     text and no model request; for every engine, pi's by `--fork`. pi 1.6.0 exits 1 with
     `No session found matching '<id>'`, read at its tag and run.
-- [ ] The device's half (research §6 C): staging by the run's session ids plus an owed set
+- [x] The device's half (research §6 C): staging by the run's session ids plus an owed set
   (`state/sessions-owed.json`); the fetch-in through `storeResume`, moved from the sandbox's
   `runner.ts` into the core, before the CLI starts; both device session homes (the vendor
   engine home and the key store); Gemini's `resume_paths` narrowed by a `{sid:N}` step; pi's
   resume by file (`{session_file}`), so a device whose data folder moved fails loudly instead
   of meeting the prompt; `run.ts`'s stale header items 3 and 5: `untangle/device-sync-3`,
   built beside B and merged after it (finding 2: no fetch-in before the place's runner forks),
-  on top of D.
+  on top of D. Done there (`device-sync-3.md`):
+  - [x] staging by the run's session ids plus an owed set (`state/sessions-owed.json`), its
+    entries `{engine, sid}`;
+  - [x] the fetch-in through `storeResume`, moved from the sandbox's `runner.ts` into the
+    core, before the CLI starts;
+  - [x] both device session homes (the vendor engine home and the key store), one copy of a
+    session per device (the decision above);
+  - [x] Gemini's `resume_paths` narrowed by a `{sid:N}` step;
+  - [x] pi's resume by file (`{session_file}`), so a device whose data folder moved fails
+    loudly instead of meeting the prompt;
+  - [x] `run.ts`'s stale header items 3 and 5 (and 6 and 7).
 - The case and normalization fold (research §3.6) is owed already, by `stage-batch-3.md`'s
   `untangle/device-runner` line; `untangle/device-case` (research §6 D) builds it, beside
   this PR, in `core/sync.ts`, which this PR does not touch.
