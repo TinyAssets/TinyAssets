@@ -907,7 +907,6 @@ describe("the CLI's own pre-tool hook (R5 P-hooks)", () => {
       .toEqual({ type: "ta.refused", code: "engine_settings_refused", path: local });
     expect(box.ran("claude-code")).toHaveLength(1);
     rmSync(box.path(local));
-    doors.files.delete(local);
     box.cli("claude-code", { lines: SHAPES["claude-code"]!.lines,
                              writes: { "~/.claude/settings.json": agentHook } });
     const replaced = await run("claude-code");
@@ -2370,7 +2369,8 @@ describe("the sync", () => {
       .toEqual(["the owner's again", ["write /workspace/agents/main/notes.md"]]);
   });
 
-  // The owner's write below makes their folder, a record of its own the feed names.
+  // The commit door keeps nothing, so the owner's write below makes their folder anew, a
+  // record of its own the feed names: the owner removed and remade it.
   it.each([["a reset", () => { doors.files.prune(); }], ["the feed", () => undefined]])(
     "leaves a link in a synced folder's place where %s names the owner's folder: its files " +
     "held until the link is gone", async (_, names) => {

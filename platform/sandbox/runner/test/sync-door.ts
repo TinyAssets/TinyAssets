@@ -157,7 +157,7 @@ export function feedOf(files: Files, reads: string[], refuse: Set<string> = new 
         .map(([path, file]) => ({ path, kind: kindOf(file), version: file.version }))
         .sort((one, other) => one.version - other.version);
       return { status: 200, body: { changes, reset: after < files.floor, cursor: Math.max(after,
-        ...changes.map((change) => change.version)) } };
+        files.floor, ...changes.map((change) => change.version)) } };
     }
     if (door === "list") {
       const under = `${body["dir"] as string}/`;
