@@ -194,12 +194,18 @@ The site's links to the deleted `openspec/specs` (the developers page, `lib/site
   - `test_queue_attempts.py`'s part was untangle/p6-queue-helpers' (#5979), which dropped its
     row: both its problems test `queue_attempts.py`'s old half (the old-suite split's
     research, section 4).
-- [ ] `secrets-expiry-check.yml`'s Cloudflare and Pushover rows, and its issue body, name
+- [x] `secrets-expiry-check.yml`'s Cloudflare and Pushover rows, and its issue body, name
   `platform/deploy/checklist.md` as their runbook; the manifest's edit then takes only the old
   host's rows. checklist.md names `CLOUDFLARE_API_TOKEN` and both Pushover keys but not
   `CLOUDFLARE_ZONE_ID`, so this item adds the zone id there or takes that row. Until it lands,
   the cutover's expiry issues name no runbook: the edit cuts each kept row's `runbook` line and
   the body's `Rotation runbook:` line (untangle/expiry-runbook-checklist).
+  - As built: the zone id's row goes whole at the cutover, since only the two DNS workflows it
+    deletes read that secret, and so does its line in `environment.test.ts`'s harmless list,
+    which the list's in-use check would otherwise fail. The kept rows name checklist.md's
+    `#before-you-run-it`, which now says how to replace each; the body reads `item["runbook"]`,
+    no fallback, and `load_metadata` checks each row's name and runbook first. `cutover.test.ts`
+    holds each kept row's runbook file and anchor on each phase.
 - [x] `scripts/main_red.py`'s junit and quarantine reading (untangle/p6-queue-helpers).
 - [ ] The dry run applies every edit (`edited`) and runs the edited tests instead of setting
   them aside. That needs the TS, JSON and Markdown names made exact too
