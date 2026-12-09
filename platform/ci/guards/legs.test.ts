@@ -11,7 +11,9 @@
  * runs the process's own tests, `scripts/tests` alone, with plain pytest on the runner and
  * nothing of the old stack installed. Held here: every workspace `platform/package.json`
  * lists has its tests run by a leg, its `test` script whole or each `npm run` part of it;
- * every workspace with a large test has its `test:sizes` run; every Vitest leg names its
+ * every project a workspace's config makes is picked by a Vitest leg leaving the large tests
+ * out, and every project holding a large test by a sizes leg running them; no leg's script
+ * has a `pre` or `post` script, which npm would run around it; every Vitest leg names its
  * shard, `1/1` when whole, and every shard of a command has its leg; the typecheck has its
  * leg; every Vitest leg uploads its report (the input of `ci/budgets.mjs`) and no other leg
  * takes the reporters; no leg is excluded, conditional or allowed to fail; and each leg runs
@@ -33,6 +35,7 @@ import { join, matchesGlob } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { keyed } from "../../contract/src/checks";
+import { PROJECTS } from "../classes";
 import { packagesOf } from "../kit/imports";
 import { dealt, declared, problems as recordProblems, RECORDED, shardOf } from "../record";
 import { largeTests, type PlatformGuard, platformGuards } from "../timeouts";
@@ -181,25 +184,65 @@ export function sharded(job: Data): { whole: Set<string>; found: string[] } {
 }
 
 /**
+ * A package's scripts; for a workspace, also the projects its config makes, and the projects
+ * whose folder (`PROJECTS`) holds a large test.
+ */
+export interface Space {
+  readonly scripts: Record<string, string>;
+  readonly projects: string[];
+  readonly large: string[];
+}
+
+/** `platform` itself (`.`) and each workspace it lists, keyed by folder. */
+export type Spaces = Record<string, Space>;
+
+/**
+ * The spaces as they are on disk, each config loaded as Vitest loads it, and each test file
+ * Vitest would find (a new one not yet added too).
+ */
+export async function readSpaces(): Promise<Spaces> {
+  const files = execFileSync("git", ["-C", REPO, "ls-files", "--cached", "--others",
+                                     "--exclude-standard", "platform/*.test.ts"],
+                             { encoding: "utf8" }).split("\n").filter(Boolean)
+    .filter((file) => largeTests(readFileSync(join(REPO, file), "utf8"), file).length > 0);
+  const manifest = json("package.json");
+  const found: Spaces = { ".": { scripts: manifest.scripts, projects: [], large: [] } };
+  for (const ws of manifest.workspaces as string[]) {
+    const config = (await import(join(PLATFORM, ws, "vitest.config.ts"))).default;
+    found[ws] = {
+      scripts: json(`${ws}/package.json`).scripts,
+      projects: (config.test?.projects ?? []).map((each: Data) => String(each.test?.name)),
+      large: Object.entries(PROJECTS)
+        .filter(([, folder]) => files.some((file) => file.startsWith(`platform/${ws}/${folder}/`)))
+        .map(([name]) => name),
+    };
+  }
+  return found;
+}
+
+/**
  * Workspaces whose tests no leg of `jobs`' leg jobs runs, or legs no workspace's tests are. A
  * workspace's tests are every project its config makes, each picked by a leg whose script is
- * `vitestRun`'s form leaving the large tests out, whatever its `test` script says; and every
- * `npm run` part of its `test` script (its memory legs, the desktop's app) has a leg.
+ * `vitestRun`'s form leaving the large tests out, and every project holding a large test,
+ * picked by a sizes leg's script running them, whatever its `test` script says; and every
+ * `npm run` part of its `test` script (its memory legs, the desktop's app) has a leg. No
+ * leg's script has a `pre` or `post` script, which npm runs around it unread by these.
  */
-export async function coverageProblems(jobs: Data): Promise<string[]> {
+export function coverageProblems(jobs: Data, spaces: Spaces): string[] {
   const tests = sharded(jobs["platform-tests"]);
+  const sizes = sharded(jobs["platform-sizes"]).whole;
   const found: string[] = [...tests.found];
-  const manifest = json("package.json");
+  const root = spaces["."]!.scripts;
   const have = new Set([...tests.whole, ...commands(jobs["platform-checks"])]);
-  if (manifest.scripts.typecheck !== "tsc --noEmit" || !have.has("npm run typecheck")) {
+  if (root.typecheck !== "tsc --noEmit" || !have.has("npm run typecheck")) {
     found.push("the typecheck has no leg");
   }
-  if (manifest.scripts.test !== "npm run test --workspaces") {
+  if (root.test !== "npm run test --workspaces") {
     found.push("platform's test script is not every workspace's");
   }
   const covered = new Set(["npm run typecheck"]);
-  for (const ws of manifest.workspaces as string[]) {
-    const scripts = json(`${ws}/package.json`).scripts;
+  for (const ws of Object.keys(spaces).filter((key) => key !== ".")) {
+    const scripts = spaces[ws]!.scripts;
     if (have.has(`npm run test -w ${ws}`)) {
       covered.add(`npm run test -w ${ws}`);
       continue;
@@ -223,36 +266,42 @@ export async function coverageProblems(jobs: Data): Promise<string[]> {
       found.push(`a leg runs what no workspace's tests are: ${command}`);
     }
   }
-  const picked = new Map<string, Set<string>>();
-  for (const command of have) {
-    const ws = /^npm run [\w:-]+ -w ([\w-]+)$/.exec(command)?.[1];
-    const run = vitestRun(script(command));
-    if (ws !== undefined && run?.tags === "!large") {
-      const each = picked.get(ws) ?? new Set<string>();
-      picked.set(ws, each);
-      run.projects.forEach((name) => each.add(name));
-      if (run.projects.length === 0) {
-        each.add("*");
-      }
-    }
-  }
-  for (const ws of manifest.workspaces as string[]) {
-    const config = (await import(join(PLATFORM, ws, "vitest.config.ts"))).default;
-    const runs = picked.get(ws) ?? new Set<string>();
-    for (const name of (config.test?.projects ?? []).map((each: Data) => each.test?.name)) {
-      if (!runs.has("*") && !runs.has(name)) {
-        found.push(`${ws}'s ${name} project is run by no leg of vitest run --tags-filter=!large`);
-      }
+  found.push(...unpicked(have, "!large", spaces, (space) => space.projects),
+             ...unpicked(sizes, "large", spaces, (space) => space.large));
+  for (const command of [...have, ...sizes]) {
+    const [, name, ws = "."] = /^npm run ([\w:-]+)(?: -w ([\w-]+))?$/.exec(command) ?? [];
+    if (["pre", "post"].some((at) => spaces[ws]?.scripts[`${at}${name}`] !== undefined)) {
+      found.push(`npm runs a pre or post script of its own around ${command}`);
     }
   }
   return found;
 }
 
+/**
+ * The projects `need` names in each space that no leg of `legs` picks, as a script of
+ * `vitestRun`'s form with `tags` (one picking no project picks every one).
+ */
+function unpicked(legs: Iterable<string>, tags: VitestRun["tags"], spaces: Spaces,
+                  need: (space: Space) => readonly string[]): string[] {
+  const picked = new Map<string, Set<string>>();
+  for (const command of legs) {
+    const ws = /^npm run [\w:-]+ -w ([\w-]+)$/.exec(command)?.[1];
+    const run = vitestRun(script(command, spaces));
+    if (ws !== undefined && run?.tags === tags) {
+      const each = picked.get(ws) ?? new Set<string>();
+      picked.set(ws, each);
+      (run.projects.length === 0 ? ["*"] : run.projects).forEach((name) => each.add(name));
+    }
+  }
+  return Object.entries(spaces).flatMap(([ws, space]) => need(space)
+    .filter((name) => !picked.get(ws)?.has("*") && !picked.get(ws)?.has(name))
+    .map((name) => `${ws}'s ${name} project is run by no leg of vitest run --tags-filter=${tags}`));
+}
+
 /** The script an `npm run <script>[ -w <workspace>]` leg runs. */
-function script(command: string): string {
+function script(command: string, spaces: Spaces): string {
   const match = /^npm run ([\w:-]+)(?: -w ([\w-]+))?$/.exec(command);
-  const manifest = match?.[2] === undefined ? "package.json" : `${match[2]}/package.json`;
-  return String(match === null ? "" : json(manifest).scripts[match[1]!]);
+  return String(match === null ? "" : spaces[match[2] ?? "."]?.scripts[match[1]!]);
 }
 
 /**
@@ -260,54 +309,30 @@ function script(command: string): string {
  * no other leg is there: a Vitest leg among the checks would measure nothing, and the
  * reporters break any other leg.
  */
-export function reportProblems(jobs: Data): string[] {
+export function reportProblems(jobs: Data, spaces: Spaces): string[] {
   const found: string[] = [];
   for (const command of sharded(jobs["platform-tests"]).whole) {
-    if (vitestRun(script(command)) === null) {
+    if (vitestRun(script(command, spaces)) === null) {
       found.push(`a platform-tests leg is not a Vitest run, so takes no reporter: ${command}`);
     }
   }
   for (const command of commands(jobs["platform-checks"])) {
-    if (vitestRun(script(command)) !== null) {
+    if (vitestRun(script(command, spaces)) !== null) {
       found.push(`a Vitest leg uploads no report from platform-checks: ${command}`);
     }
   }
   return found;
 }
 
-/** The workspaces that hold a large test, from their test files' text. */
-export function workspacesWithLarge(): string[] {
-  const files = execFileSync("git", ["-C", REPO, "ls-files", "platform/*.test.ts"],
-                             { encoding: "utf8" }).split("\n").filter(Boolean);
-  const found = new Set<string>();
-  for (const file of files) {
-    if (largeTests(readFileSync(join(REPO, file), "utf8"), file).length > 0) {
-      found.add(file.split("/")[1]!);
-    }
-  }
-  return [...found].sort();
-}
-
 /**
- * Every workspace with a large test has every shard of its `test:sizes` run, nothing else, each
- * a script of `vitestRun`'s form running the large tests.
+ * Each sizes leg runs every shard of a workspace script of `vitestRun`'s form running the
+ * large tests, nothing else. Which projects they must pick is coverage's (`coverageProblems`).
  */
-export function sizesProblems(job: Data, withLarge: string[]): string[] {
+export function sizesProblems(job: Data, spaces: Spaces): string[] {
   const { whole, found } = sharded(job);
-  const sized = new Set<string>();
   for (const command of whole) {
-    const match = /^npm run test:sizes -w ([\w-]+)$/.exec(command);
-    if (match === null) {
-      found.push(`a sizes leg runs something other than a workspace's test:sizes: ${command}`);
-    } else if (vitestRun(script(command))?.tags !== "large") {
-      found.push(`${command} is not vitest run, its projects and --tags-filter=large alone`);
-    } else {
-      sized.add(match[1]!);
-    }
-  }
-  for (const ws of withLarge) {
-    if (!sized.has(ws)) {
-      found.push(`${ws} holds a large test that no sizes leg runs`);
+    if (vitestRun(script(command, spaces))?.tags !== "large") {
+      found.push(`a sizes leg is not vitest run, its projects and --tags-filter=large: ${command}`);
     }
   }
   return found;
@@ -494,14 +519,18 @@ export async function guardProblems(guards: readonly FoundGuard[],
 }
 
 describe("platform-tests, platform-checks and platform-sizes", () => {
+  const read = readSpaces();
+
   it("run every workspace's tests, whole, each leg its command alone", async () => {
     const jobs = tests().jobs;
+    const spaces = await read;
     for (const name of [...LEG_JOBS, "platform-sizes"]) {
       expect(legJobProblems(jobs[name], name)).toEqual([]);
     }
-    expect(await coverageProblems(jobs)).toEqual([]);
-    expect(reportProblems(jobs)).toEqual([]);
-    expect(sizesProblems(jobs["platform-sizes"], workspacesWithLarge())).toEqual([]);
+    expect(coverageProblems(jobs, spaces)).toEqual([]);
+    expect(reportProblems(jobs, spaces)).toEqual([]);
+    expect(sizesProblems(jobs["platform-sizes"], spaces)).toEqual([]);
+    expect(Object.values(spaces).some((space) => space.large.length > 0)).toBe(true);
   });
 
   it("run the owner's and the gateway's workerd memory legs, each with its control", () => {
@@ -560,8 +589,12 @@ describe("platform-tests, platform-checks and platform-sizes", () => {
     "no watchdog": (job) => { delete job["timeout-minutes"]; },
     "an exclude": (job) => { job.strategy.matrix.exclude = [{ leg: "runner" }]; },
   };
-  // Each a leg dropped, changed or moved to the wrong job, which must fail.
-  const legMutations: Record<string, (jobs: Data) => void> = {
+  const scripts = (ws: string, more: Record<string, string>) => (spaces: Spaces): void => {
+    Object.assign(spaces[ws]!.scripts, more);
+  };
+  // Each a leg dropped, changed or moved to the wrong job, or a script or test moved under
+  // the legs, which must fail.
+  const legMutations: Record<string, (jobs: Data, spaces: Spaces) => void> = {
     "drop codemode leg": (jobs) => drop("codemode")(jobs["platform-tests"]),
     "drop runner leg": (jobs) => drop("runner")(jobs["platform-tests"]),
     "drop ci leg": (jobs) => drop("ci")(jobs["platform-tests"]),
@@ -579,38 +612,61 @@ describe("platform-tests, platform-checks and platform-sizes", () => {
     "the typecheck given the reporters": move("typecheck", "platform-tests"),
     "the memory leg given the reporters": move("gateway memory", "platform-tests"),
     "a Vitest leg that uploads no report": move("doors", "platform-checks"),
+    "a wrapper starting Vitest unnamed, among the checks": (jobs, spaces) => {
+      scripts("files", { test: "node run.mjs" })(spaces);
+      drop("files")(jobs["platform-tests"]);
+      legs(jobs["platform-checks"]).push({ leg: "files", command: "npm run test -w files" });
+    },
+    "a leg dropped from test, and its legs": (jobs, spaces) => {
+      scripts("owner", { test: "npm run test:memory" })(spaces);
+      drop("owner 1/2")(jobs["platform-tests"]);
+      drop("owner 2/2")(jobs["platform-tests"]);
+    },
+    "a large test in a project no sizes leg picks": (_, spaces) => {
+      spaces["sandbox"]!.large.push("workerd");
+    },
+    "a sizes script picking one project of two holding large tests": (_, spaces) => {
+      scripts("owner", { "test:sizes": "vitest run --project workerd --tags-filter=large" })(
+        spaces);
+    },
+    "no sizes leg for a workspace's large tests": (jobs) =>
+      drop("doors")(jobs["platform-sizes"]),
+    "a pre script around a leg's": (_, spaces) =>
+      scripts("owner", { "pretest:workerd": "node -e \"require('fs').rmSync('test/x.test.ts')\"" })(
+        spaces),
+    "a post script around a sizes leg's": (_, spaces) =>
+      scripts("ci", { "posttest:sizes": "true" })(spaces),
   };
-  const problems = async (jobs: Data): Promise<string[]> => [
+  const problems = (jobs: Data, spaces: Spaces): string[] => [
     ...LEG_JOBS.flatMap((name) => legJobProblems(jobs[name], name)),
-    ...await coverageProblems(jobs), ...reportProblems(jobs)];
+    ...coverageProblems(jobs, spaces), ...reportProblems(jobs, spaces),
+    ...sizesProblems(jobs["platform-sizes"], spaces)];
   for (const job of LEG_JOBS) {
     for (const [name, mutate] of Object.entries(mutations)) {
       it(`catch the mutation in ${job}: ${name}`, async () => {
         const jobs = structuredClone(tests().jobs);
         mutate(jobs[job]);
-        expect(await problems(jobs)).not.toEqual([]);
+        expect(problems(jobs, await read)).not.toEqual([]);
       });
     }
   }
   for (const [name, mutate] of Object.entries(legMutations)) {
     it(`catch the mutation: ${name}`, async () => {
       const jobs = structuredClone(tests().jobs);
-      mutate(jobs);
-      expect(await problems(jobs)).not.toEqual([]);
+      const spaces = structuredClone(await read);
+      mutate(jobs, spaces);
+      expect(problems(jobs, spaces)).not.toEqual([]);
     });
   }
 
-  it("catch a dropped or stray sizes shard and an unrun large test", () => {
+  it("catch a dropped or stray sizes shard", async () => {
     const job = structuredClone(tests().jobs["platform-sizes"]);
-    const withLarge = workspacesWithLarge();
-    expect(withLarge.length).toBeGreaterThan(0);
     const dropped = structuredClone(job);
     dropped.strategy.matrix.include = legs(dropped).slice(1);
-    expect(sizesProblems(dropped, withLarge)).not.toEqual([]);
+    expect(sizesProblems(dropped, await read)).not.toEqual([]);
     const stray = structuredClone(job);
-    legs(stray)[0].command = "npm run test -w owner";
-    expect(sizesProblems(stray, withLarge)).not.toEqual([]);
-    expect(sizesProblems(job, [...withLarge, "doors-not-in-sizes"])).not.toEqual([]);
+    legs(stray)[0].command = "npm run test -w owner -- --shard=1/3";
+    expect(sizesProblems(stray, await read)).not.toEqual([]);
   });
 
   it("read a Vitest script's projects and class, and nothing else as one", () => {

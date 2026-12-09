@@ -299,14 +299,17 @@ export function reach(rules: ImportRules): Map<string, string> {
 
 /**
  * The packages `entry` (a script, from `platform/`) needs installed: what its reach by relative
- * specifiers names that is neither relative nor Node's own. A script a job runs before
- * `npm ci` needs none.
+ * specifiers names that is neither relative nor Node's own, and `<computed in path>` for each
+ * file there that computes one, which could name any. A script a job runs before `npm ci`
+ * needs none.
  */
 export function packagesOf(entry: string): string[] {
   const found = new Set<string>();
   for (const [path, source] of walk(workerSources(), [entry])) {
     for (const specifier of specifiers(path, source)) {
-      if (specifier !== null && !specifier.startsWith(".") && !isBuiltin(specifier)) {
+      if (specifier === null) {
+        found.add(`<computed in ${path}>`);
+      } else if (!specifier.startsWith(".") && !isBuiltin(specifier)) {
         found.add(specifier);
       }
     }
