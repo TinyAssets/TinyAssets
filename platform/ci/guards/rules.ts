@@ -20,11 +20,8 @@ export const OWED: readonly Owed[] = Object.freeze([
   // (untangle/p6-tests-beside).
   cutover(".github/workflows/pr-scope-guard.yml"),
   cutover("scripts/test_hygiene_gate.py"),
-  cutover("scripts/tests/test_queue_attempts.py"),
   cutover("scripts/tests/test_review_check.py"),
   cutover("scripts/tests/test_rulebook_ratchet.py"),
-  // Main-red's reading of the old suite's junit and quarantine (untangle/p6-queue-helpers).
-  cutover("scripts/main_red.py"),
   // The site's links to the old specs, at the site's cutover PR (tasks.md §10 step 5).
   cutover("WebSite/site-react/app/developers/page.tsx"),
   cutover("WebSite/site-react/lib/site.ts"),

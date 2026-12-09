@@ -285,8 +285,8 @@ keep running (the untangle skill's "Process first", founder 2026-11-15).
     `untangle-2026-11/p6-tests-beside.md`);
   - [x] queue-freshness and rerun-cancelled-checks deleted on their measured runs
     (`untangle/p6-queue-deletes`; `untangle-2026-11/p6-queue-deletes.md`);
-  - [ ] main-red and queue-attempts reading the ruleset and the jobs, not the old suite
-    (`untangle/p6-queue-helpers`).
+  - [x] main-red and queue-attempts reading the ruleset and the jobs, not the old suite
+    (`untangle/p6-queue-helpers`; `untangle-2026-11/p6-queue-helpers.md`).
 - [x] P7's builder page: the untangle skill's "How this project uses it" and
   `docs/reference/executable-gates.md` hold the briefs' rules; `README.md` and
   `CONTRIBUTING.md` point at them (`untangle-2026-11/p7.md`).
@@ -322,7 +322,7 @@ keep running (the untangle skill's "Process first", founder 2026-11-15).
   nothing is built for the old suite that the cutover deletes (the founder, 2026-11-21;
   `untangle-2026-11/passes-after-cutover.md`); the `process` leg, which stays, has 8 minutes,
   6x its slowest run (`untangle/p6-tests-beside`; `untangle-2026-11/p6-tests-beside.md` item 6).
-- [ ] `main_red.py` `REQUIRED_JOB` and `queue_attempts.py` `AGGREGATE_JOB` name the Tests
+- [x] `main_red.py` `REQUIRED_JOB` and `queue_attempts.py` `AGGREGATE_JOB` name the Tests
   aggregate by its job name, and nothing ties them to `tests.yml`: a rename leaves main-red
   reading no job (`untangle/aggregate-name`; found by `untangle/required-checks`).
 - [x] An owed item may name a `process/` or `land/` branch as well as an `untangle/` or `fix/`

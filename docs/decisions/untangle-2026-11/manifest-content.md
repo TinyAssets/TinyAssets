@@ -179,7 +179,7 @@ The site's links to the deleted `openspec/specs` (the developers page, `lib/site
   process tests' old-suite fixtures (`test_queue_attempts.py`'s `qa.NO_TEST_RAN`,
   `test_review_check.py`, `test_rulebook_ratchet.py`). Each row in `ci/guards/rules.ts` is
   dropped as the ratchet asks (untangle/p6-tests-beside).
-- [ ] `scripts/main_red.py`'s junit and quarantine reading (untangle/p6-queue-helpers).
+- [x] `scripts/main_red.py`'s junit and quarantine reading (untangle/p6-queue-helpers).
 - [ ] The dry run applies every edit (`edited`) and runs the edited tests instead of setting
   them aside. That needs the TS, JSON and Markdown names made exact too
   (untangle/manifest-apply).
