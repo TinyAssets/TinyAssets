@@ -87,6 +87,22 @@ on `runnerPath` of its Node and handed it at `open`, and none starts while the N
 `test/root-macos.ts`: Codex runs as the user on the helper's `runnerEnv`, on the install's
 Node, while a `node` planted in `/usr/local/bin` never runs.
 
+### What the runs showed
+
+- On both Macs, the packaged Node said `v22.23.5` with `flags=0x10002(adhoc,runtime)` and the
+  three runtime entitlements; the binary started as Node took its lock as the app and ran no
+  script; Codex (`codex-cli 0.166.0`), Gemini (`0.66.0`) and pi (`1.6.0`) ran on it from
+  launchd's PATH, Gemini without its optional native builds, as the research inferred. The
+  macOS root trial's Codex ran on the install's runtime, the planted `node` unrun.
+- Signed with the app's entitlements alone (`allow-jit`), the Node still ran every engine: only
+  step 6 tells the two signatures apart.
+- Mutations, each run once: `RunAsNode` left on fails step 7 ("the app exited (0) before it
+  made its lock: the app's binary ran this as Node"); the Node signed with the kind's
+  entitlements fails step 6; the runner's PATH without the Node's folder fails step 8 ("env:
+  node: No such file or directory"); all on both Macs. `/usr/local/bin` back first on the
+  helper's runner PATH fails the macOS root trial (the planted `node` ran). The host forking
+  the runner without `runnerPath` fails `runner/host.test.ts`.
+
 ## Owed
 
 - [ ] Step 8 installs the engines by npm, as nothing else installs them on a Mac yet: once
