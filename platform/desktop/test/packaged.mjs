@@ -105,12 +105,13 @@ function newHome() {
 
 /**
  * The app at `app` started with `args`, on `home` (a new one, removed at its quit) or, with
- * none, on the runner's own: the process, its output, its home.
+ * none, on the runner's own: the process, its output, its home. It leads a process group of
+ * its own, which its helpers (renderer, GPU, network, utility) join.
  */
 function started(app, args, home = null, extra = {}) {
   const env = { ...process.env, ...home === null ? {} : { HOME: home }, ...extra };
   const child = spawn(join(app, "Contents", "MacOS", PRODUCT), args,
-                      { env, stdio: ["ignore", "pipe", "pipe"] });
+                      { env, stdio: ["ignore", "pipe", "pipe"], detached: true });
   const said = { text: "" };
   for (const stream of [child.stdout, child.stderr]) {
     stream.on("data", (chunk) => {
@@ -132,7 +133,9 @@ function bounded(promise, what) {
 
 /**
  * The app quit by `by` (SIGTERM, as a log-out quits it), and its home removed. One still
- * running past the bound is killed, so no check leaves it behind, and fails.
+ * running past the bound is killed, so no check leaves it behind, and fails. Its helpers
+ * outlive a killed app for a moment, writing in its home, so its group is ended, and seen
+ * gone, before the home is removed.
  */
 async function quit(run, by) {
   run.child.kill(by);
@@ -143,9 +146,25 @@ async function quit(run, by) {
     if (run.child.exitCode === null && run.child.signalCode === null) {
       run.child.kill("SIGKILL");
     }
+    await bounded(groupGone(run.child.pid), "the app's helpers did not end");
     if (run.home !== null) {
       rmSync(run.home, { recursive: true, force: true });
     }
+  }
+}
+
+/** Every process of the group `pid` leads sent SIGKILL, until none is left. */
+async function groupGone(pid) {
+  for (;;) {
+    try {
+      process.kill(-pid, "SIGKILL");
+    } catch (error) {
+      if (error.code === "ESRCH") {
+        return;
+      }
+      throw error;
+    }
+    await new Promise((done) => setTimeout(done, 50));
   }
 }
 
