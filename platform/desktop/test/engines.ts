@@ -12,6 +12,7 @@
 // `SHOWN_MS`, and is cancelled. No sign-in is made: no account, and no code is sent.
 //
 //   engines.mjs --packaged <dir>
+import { spawn } from "node:child_process";
 import { join, resolve } from "node:path";
 
 import { runnerAt } from "../app/runner-bundle.ts";
@@ -22,6 +23,7 @@ import { SYSTEMS } from "../install/system.ts";
 import { deviceLayout, deviceSystem } from "../runner/layout.ts";
 import { signIn, type SigninReport, signsInHere } from "../runner/signin.ts";
 import { installEngine } from "../../sandbox/runner/core/install.ts";
+import { onTerminal } from "../../sandbox/runner/core/login.ts";
 import { installedAt } from "../../sandbox/runner/core/layout.ts";
 import { LOCKS } from "../../sources/src/locks.ts";
 import { npmInstalled, served, signsIn } from "../../sources/src/served.ts";
@@ -82,6 +84,19 @@ for (const record of [...served().values()].filter(npmInstalled)) {
     console.error(`${record.id}'s login on the ${terminal} \`script\` showed no page of its ` +
                   `record's device shape in ${SHOWN_MS / 1000} s: it ended ${end.state}` +
                   `${end.reason === null ? "" : ` (${end.reason})`}`);
+    // What the system's `script` itself says, piped as the runner pipes it, around a command
+    // that prints no secret: whether the terminal or the CLI failed.
+    const [command, ...args] = onTerminal(["/bin/echo", "on a terminal"], terminal);
+    const echo = spawn(command!, args, { stdio: ["pipe", "pipe", "pipe"] });
+    let said = "";
+    echo.stdout.on("data", (data: Buffer) => { said += data.toString("utf8"); });
+    echo.stderr.on("data", (data: Buffer) => { said += data.toString("utf8"); });
+    const shut = setTimeout(() => echo.kill("SIGKILL"), 10_000);
+    const exit = await new Promise((done) => echo.on("close", (code, signal) =>
+      done(code ?? signal)));
+    clearTimeout(shut);
+    console.error(`the ${terminal} \`script\` around echo, its stdin a pipe left open: ` +
+                  `exit ${String(exit)}, ${JSON.stringify(said.slice(0, 2000))}`);
     continue;
   }
   // Only the page's host and path: its state and challenge are the login's own.
