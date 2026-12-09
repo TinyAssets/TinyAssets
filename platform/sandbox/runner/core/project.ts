@@ -40,6 +40,14 @@ function isLink(path: string): boolean {
 }
 
 /**
+ * The agent's own folder (`workspace` the local `/workspace`): where its definition is, and
+ * the working folder its runs start in (`engine.ts` `invocation`).
+ */
+export function agentFolder(workspace: string, agent: string): string {
+  return join(workspace, relative(WORKSPACE, AGENTS_DIR), agent);
+}
+
+/**
  * The agent's skills (`workspace` the local `/workspace`): each one's local directory by its
  * name, in the union's order.
  */
@@ -64,7 +72,7 @@ export function project(workspace: string, agent: string, skillsPaths: readonly 
       unlinkSync(link);
     }
   }
-  const agentDir = join(workspace, relative(WORKSPACE, AGENTS_DIR), agent);
+  const agentDir = agentFolder(workspace, agent);
   const chosen = skillsOf(workspace, agent);
   const made: string[] = [];
   for (const path of skillsPaths) {

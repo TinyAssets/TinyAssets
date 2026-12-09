@@ -95,5 +95,8 @@ the stage owner has a sandbox, so it can.
   the carry, merged only once the stage serves this (live: this change's deploy). The kit's
   `ordered` refuses a deploy of it before then; the base-branch guard only its merge until this is
   on main. Done (#5857).
-- [ ] untangle/runner-protocol-6-contract: protocol 6's contract, the Worker speaking 6 alone,
+- [x] untangle/runner-protocol-6-contract: protocol 6's contract, the Worker speaking 6 alone,
   once no deployed runner speaks 5.
+  - Past, closed by `untangle/device-sync-2` (`device-sync-2.md`): #5950 dropped 5 (the
+    Worker `[6, 7]`), and each protocol's contract step since drops its oldest; the Worker
+    now speaks `[8, 9]`. No Worker speaks one protocol alone.

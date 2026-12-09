@@ -255,12 +255,17 @@ is its first item.
       `heredocs` and `readsInput`): a heredoc is read as Python's when a `python` on its line,
       before its `<<` or after the first `|` past it that is not `||` or `>|` (with the lines
       a `\` continues the line into; the heredoc starts after them), has no script, `-c` or
-      `-m` among its options (a value attached, `-Xutf8`, or apart, `-X utf8`; a long option
-      passed over, with the next word where `READERS` says it takes a value: Python's
-      `--check-hash-based-pycs`, a shell's `--rcfile` and `--init-file`), and then, after an
-      optional `--`: `-`, `/dev/stdin`, `/dev/fd/0`, `/proc/self/fd/0`, a quoted word, a
-      redirection or nothing. Where that over-reads, the guard refuses loudly rather than
-      skip, so these are read as Python's and refused:
+      `-m` among its options (a value attached, `-Xutf8`, or apart, `-X utf8`, a word as the
+      shell splits it, so `-X $(echo utf8)` takes the whole `$(...)` or backtick word; a
+      shell's with `-` or `+`, `+o posix` taking its value as `-o` does, and its `-s` reading
+      its input whatever follows, `+s` too (bash's does; dash's runs the script after it, so
+      there it over-reads, loudly), all data in `READERS`; a long option passed over, with the
+      next word where `READERS` says it takes a value: Python's `--check-hash-based-pycs`, a
+      shell's `--rcfile` and `--init-file`), and then,
+      after an optional `--`: `-`, `/dev/stdin`, `/dev/fd/0`, `/proc/self/fd/0`, a quoted
+      word, an expansion (`$PYFLAGS`, `${ARGS[@]}`, `$(...)`, backticks; it may hold the `-`
+      or a script, and is read all the same), a redirection or nothing. Where that over-reads,
+      the guard refuses loudly rather than skip, so these are read as Python's and refused:
       - a heredoc after a `python3` on its line, unquoted (`python3 - <<'PY'; cat <<B`);
       - a heredoc before a `| python3 -` on its line that the `|` does not pipe on from
         (`cat <<'A' > f; a | python3 -`), compiled as Python;
