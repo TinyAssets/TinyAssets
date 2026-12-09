@@ -2,8 +2,11 @@
  * The runner's one lock (`pid-lock.ts`): held by a live holder of this boot alone; taken
  * over from a holder that is gone (dead, or of another or an unnamed boot), by one taker
  * alone however many race for it; waited for, sleeping, and refused loudly past the wait's bound.
+ * Every case here runs on each system the runner runs on (Linux in the root suite, macOS in
+ * `platform-desktop-macos.yml` `process-lock`); what only Linux can show is in
+ * `pid-lock-boot.test.ts`.
  */
-import { spawn, spawnSync } from "node:child_process";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,13 +15,19 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { bootId, holderLine, tryLock, unlock, withLock } from "./pid-lock";
 
+const LOCK_MODULE = join(import.meta.dirname, "pid-lock.ts");
+
 const dirs: string[] = [];
+const children: ChildProcess[] = [];
 function lockPath(): string {
   const dir = mkdtempSync(join(tmpdir(), "ta-lock-"));
   dirs.push(dir);
   return join(dir, "lock");
 }
 afterEach(() => {
+  for (const child of children.splice(0)) {
+    child.kill("SIGKILL");
+  }
   for (const dir of dirs.splice(0)) {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -30,12 +39,31 @@ function deadPid(): number {
                           { encoding: "utf8" }).stdout);
 }
 
+/** A live process of its own that has taken the lock at `lock`, until the test ends. */
+async function liveHolder(lock: string): Promise<ChildProcess> {
+  const holder = `
+    const { tryLock } = await import(process.argv[1]);
+    process.stdout.write(tryLock(process.argv[2]) ? "1" : "0");
+    process.stdin.resume();`;
+  const child = spawn(process.execPath, ["--input-type=module", "-e", holder, LOCK_MODULE, lock],
+                      { stdio: ["pipe", "pipe", "inherit"] });
+  children.push(child);
+  const said = await new Promise<string>((resolve, reject) => {
+    child.stdout!.once("data", (data: Buffer) => resolve(data.toString("utf8")));
+    child.once("exit", (code) => reject(new Error(`the holder exited (${String(code)})`)));
+  });
+  expect(said).toBe("1");
+  return child;
+}
+
 describe("the runner's lock", () => {
   it("is held by its live holder alone, named whole, until it lets go", () => {
     const lock = lockPath();
     expect(tryLock(lock)).toBe(true);
     expect(readFileSync(lock, "utf8")).toBe(holderLine());
     expect(holderLine()).toMatch(new RegExp(`^${process.pid} ${bootId()} [0-9]+$`));
+    // Each system's boot id is a UUID (Linux's boot_id, macOS's boot session).
+    expect(bootId()).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
     expect(tryLock(lock)).toBe(false);
     // Nothing but the lock beside it: what named it was linked into place, then let go.
     expect(readdirSync(join(lock, ".."))).toEqual(["lock"]);
@@ -49,18 +77,19 @@ describe("the runner's lock", () => {
     expect(tryLock(lock)).toBe(true);
     writeFileSync(lock, "1 a-boot-before-this-one");  // pid 1: always alive, another boot
     expect(tryLock(lock)).toBe(true);
-    writeFileSync(lock, `1 ${bootId()}`);  // pid 1 of this boot: held
+    // pid 1 of this boot: held, though it is root's and a taker that is not may not signal it.
+    writeFileSync(lock, `1 ${bootId()}`);
     expect(tryLock(lock)).toBe(false);
   });
 
-  it("is taken over from a holder whose pid another process took since, begun at another time",
-     () => {
+  it("is held by another live process, and taken over once its pid names one begun at " +
+     "another time", async () => {
     const lock = lockPath();
-    const pid1 = readFileSync("/proc/1/stat", "utf8");
-    const began = pid1.slice(pid1.lastIndexOf(")") + 2).split(" ")[19]!;
-    writeFileSync(lock, `1 ${bootId()} ${began}`);  // pid 1 itself: held
+    await liveHolder(lock);
     expect(tryLock(lock)).toBe(false);
-    writeFileSync(lock, `1 ${bootId()} ${String(Number(began) + 1)}`);  // another process's
+    const [pid, boot, began] = readFileSync(lock, "utf8").split(" ");
+    expect(began).toMatch(/^[0-9]+$/);
+    writeFileSync(lock, `${pid!} ${boot!} ${String(Number(began) + 1)}`);  // another process's
     expect(tryLock(lock)).toBe(true);
   });
 
@@ -70,23 +99,6 @@ describe("the runner's lock", () => {
     expect(tryLock(lock)).toBe(true);
     writeFileSync(lock, "1");  // no boot named at all
     expect(tryLock(lock)).toBe(true);
-  });
-
-  it("is refused loudly, taking nothing over, by a taker that cannot read its boot id", () => {
-    const lock = lockPath();
-    writeFileSync(lock, `1 ${bootId()}`);  // a live holder of this boot
-    // The taker in a mount namespace of its own, its boot id hidden under a tmpfs.
-    const taker = "const { tryLock } = await import(process.argv[1]); tryLock(process.argv[2]);";
-    const done = spawnSync("unshare", [
-      "--mount", "--propagation", "private", "--", "/bin/sh", "-c",
-      'mount -t tmpfs tmpfs /proc/sys/kernel/random && exec "$0" --input-type=module -e "$1" ' +
-        '"$2" "$3"',
-      process.execPath, taker, join(import.meta.dirname, "pid-lock.ts"), lock,
-    ], { encoding: "utf8" });
-    expect(done.status, done.stderr).not.toBe(0);
-    expect(done.stderr).toContain("boot_id");
-    expect(readFileSync(lock, "utf8")).toBe(`1 ${bootId()}`);
-    expect(readdirSync(join(lock, ".."))).toEqual(["lock"]);
   });
 
   it("is waited for while held, and refused loudly past the wait's bound", async () => {
@@ -129,8 +141,8 @@ describe("the runner's lock", () => {
         writeSync(1, tryLock(process.argv[2] + "." + round) ? "1" : "0");
       }`;
     const takers = Array.from({ length: TAKERS }, () => {
-      const child = spawn(process.execPath, ["--input-type=module", "-e", taker,
-                                             join(import.meta.dirname, "pid-lock.ts"), base],
+      const child = spawn(process.execPath, ["--input-type=module", "-e", taker, LOCK_MODULE,
+                                             base],
                           { stdio: ["pipe", "pipe", "inherit"] });
       const said = { text: "", child };
       child.stdout.on("data", (data: Buffer) => { said.text += data.toString("utf8"); });
@@ -171,8 +183,8 @@ describe("the runner's lock", () => {
       syncBuiltinESMExports();
       const { tryLock } = await import(process.argv[1]);
       tryLock(process.argv[2]);`;
-    const killed = spawnSync(process.execPath, ["--input-type=module", "-e", taker,
-                                                join(import.meta.dirname, "pid-lock.ts"), lock]);
+    const killed = spawnSync(process.execPath, ["--input-type=module", "-e", taker, LOCK_MODULE,
+                                                lock]);
     expect(killed.signal).toBe("SIGKILL");
     expect(readdirSync(join(lock, "..")).filter((name) => name.endsWith(".gone"))).toHaveLength(1);
     expect(tryLock(lock)).toBe(false);  // its claim stands while it may still be taking

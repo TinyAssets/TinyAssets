@@ -1,6 +1,6 @@
 name: Desktop protected install (macOS)
 
-# Two jobs, each proving what only a Mac can.
+# Three jobs, each proving what only a Mac can.
 #
 # fold-disk: the device's sync on disks that hold two names as one entry (letter case, and
 # accents written as one code point or two), on APFS images it makes with hdiutil, one
@@ -14,6 +14,11 @@ name: Desktop protected install (macOS)
 # fresh-download installer as root, its launch daemon loaded, then proved and tampered with. macOS has no mount namespace, so the
 # trial writes the machine's own paths: it runs only on this throwaway runner (root.mjs refuses
 # elsewhere). The Linux trials are the desktop app leg's, in tests.yml.
+#
+# process-lock: the runner's one lock (platform/sandbox/runner/core/pid-lock.test.ts) on
+# macOS's own boot id and process start (docs/decisions/untangle-2026-11/
+# pid-lock-platforms.md), which the desktop runner takes for its engines' stores and runs.
+# Linux runs the same file in the root suite (tests.yml).
 #
 # Only a pull request that changes what either proves runs them (no platform build on every
 # PR, ADR-020's lean pipeline), and they publish nothing.
@@ -36,6 +41,8 @@ on:
       - "platform/contract/src/sync-ignore.ts"
       - "platform/sandbox/runner/test/sync-door.ts"
       - "platform/desktop/runner/fold.test.ts"
+      - "platform/sandbox/runner/core/pid-lock.ts"
+      - "platform/sandbox/runner/core/pid-lock.test.ts"
       - ".github/workflows/platform-desktop-macos.yml"
   workflow_dispatch:
 
@@ -90,3 +97,26 @@ jobs:
       # The desktop's tests are plain Node projects: no install script is theirs.
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm run test:guards -w desktop -- runner/fold.test.ts
+
+  process-lock:
+    name: macOS process lock
+    runs-on: macos-15
+    # A watchdog: the install and the lock's tests take a few minutes.
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: platform
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: platform/package-lock.json
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      # The runner project's lock file, which needs no root: plain Vitest, not the root suite.
+      - run: >-
+          npm exec -w sandbox --
+          vitest run --project runner --tags-filter=!large runner/core/pid-lock.test.ts
