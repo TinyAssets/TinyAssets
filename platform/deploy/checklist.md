@@ -434,9 +434,14 @@ It never counts as "absent".
     run that ended `vendor_limit` with a reset its vendor stated, after the run settled and
     still ahead, waits (exit 0, never a pass, the line naming the reset and that the answer
     path is unproven), and every canary before that reset, the deploy's too, waits on its
-    record without a run; with no such reset it fails. A deploy's canary takes a held record
-    it cannot read as none, and says so (`canary-vendor-wait.md`). It
-    boots one sandbox a day, and one each deploy. That source is a key
+    record without a run. A `limit=upstream` run with no reset (its vendor's upstream
+    provider, as the gateway read it) waits too, for up to a day after the record's
+    `unproven_since` (the first full run since the last pass), and holds nothing, so every
+    canary boots a sandbox until that day passes; past it, it fails. Any other with no such
+    reset (`limit=unknown`, or `account`) fails. A deploy's canary takes a held record it
+    cannot read, or of the wrong shape, as none (its line names one it cannot read), but then an
+    upstream refusal fails (`canary-vendor-wait.md`, `canary-upstream-wait.md`). Otherwise
+    it boots one sandbox a day, and one each deploy. That source is a key
     and the owner has no plan, so the run waits for the owner's choice of the key
     (`key_offered`). The canary answers it for that run alone through the operator channel
     (`canary.move`, only for an owner the record names in `canary`), as the owner's "This
@@ -444,9 +449,9 @@ It never counts as "absent".
     (`docs/decisions/untangle-2026-11/canary-key-choice.md`). A failed run's line prints its
     error's size, never its text (the job's log is public; the receipt keeps it), and ends
     with its owner's state, read the same way (`canary.state`): its notices' types, each
-    connection's state, and the run's refused calls by status and the reset its vendor stated,
-    as codes, counts and times (`bring-forward-live.md`, `canary-codes-only.md`,
-    `vendor-limit-reset.md`).
+    connection's state, and the run's refused calls by status, the reset its vendor stated
+    and whose limit refused them (`limit=`), as codes, counts and times
+    (`bring-forward-live.md`, `canary-codes-only.md`, `vendor-limit-reset.md`).
 
     **The canary's key: no person mints it, nothing stores it.** Each run, the canary (the
     workflow's and the kit's after each mode alike) reads the control record with the
