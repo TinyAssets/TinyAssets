@@ -183,7 +183,9 @@ the intent, then built as the research's part A, and nothing past it.
     `untangle/device-sync-2`. Done there: its own check fails a third turn in the first's
     folder.
   - Left open, beyond the research's B (`device-sync-2.md` "Left"): `runEvents`' `sent_at`
-    required, and the probe of pi's `--fork` of an id it cannot find.
+    required, keyed on the run's runner protocol (the coordinator's decision, 2026-12-09),
+    which the owner that takes a run's posts does not know today; and the probe of pi's
+    `--fork` of an id it cannot find, its own PR after `untangle/device-sync-2` merges.
 - [ ] The device's half (research §6 C): staging by the run's session ids plus an owed set
   (`state/sessions-owed.json`); the fetch-in through `storeResume`, moved from the sandbox's
   `runner.ts` into the core, before the CLI starts; both device session homes (the vendor

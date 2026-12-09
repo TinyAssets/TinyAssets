@@ -57,18 +57,24 @@ step #5978 took. It follows the precedent of each protocol's two steps
 
 - **What #5978 owed this branch beyond the research's B** (`device-sync.md`'s owed line, kept
   open with this PR's parts ticked under it):
-  - `runEvents`' `sent_at` required. A desktop runner from before #5978 posts none, and
-    nothing here knows when none does.
-  - The probe of pi's `--fork` of an id it cannot find exiting 1 (`device-sync.md` finding 3).
-    The research's B has no such turn, and the probe's fake CLIs cannot exit 1 on a missing
-    session without a harness change of its own.
+  - `runEvents`' `sent_at` required. Decided (coordinator, 2026-12-09): keyed on the run's
+    runner protocol, refused from a runner of 9 or more, so it is unconditional once 8 is
+    dropped. Not built here: the owner takes a run's posts (`owner/src/runs.ts`
+    `runEvents`, through the egress doors), and only the sandbox Worker knows the runner's
+    protocol (`control.ts` `#speaking`); its start's answer (`Started`) names none and the
+    owner keeps none for a run. A device's runner has no protocol of these.
+  - The probe of pi's `--fork` of an id it cannot find exiting 1 (`device-sync.md` finding 3):
+    its own PR after this one merges (coordinator, 2026-12-09). The research's B has no such
+    turn, and the probe's fake CLIs cannot exit 1 on a missing session without a harness
+    change of its own.
 - **Codex's compaction before the third turn.** The second turn compacts Codex's session
   (`cli.compaction`), so the third resumes the compacted one. Codex 0.166.0 keeps the
   conversation's user messages in its compacted history, so the first turn's word should
   come back; the `pair` job proves it at the pinned version, and fails the probe by name if
   it does not.
-- `template-move-protocol.md`'s open `untangle/runner-protocol-6-contract` line (the Worker
-  speaking 6 alone) is past: the Worker speaks `[8, 9]`. Not this PR's file.
+- `template-move-protocol.md`'s `untangle/runner-protocol-6-contract` line (the Worker
+  speaking 6 alone) was past: #5950 dropped 5, and the Worker speaks `[8, 9]`. Ticked there
+  as past, so `--owed` lists it no more (an open owed line deleted unticked is refused).
 
 ## The tests that fail first
 
