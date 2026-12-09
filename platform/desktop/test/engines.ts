@@ -12,7 +12,7 @@
 // `SHOWN_MS`, and is cancelled. No sign-in is made: no account, and no code is sent.
 //
 //   engines.mjs --packaged <dir>
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { join, resolve } from "node:path";
 
 import { runnerAt } from "../app/runner-bundle.ts";
@@ -32,6 +32,8 @@ import { temporaryFolder } from "../../sources/test/temporary.mjs";
 
 /** How long a login may take to show its page: its CLI's start on a cold disk, with room. */
 const SHOWN_MS = 90_000;
+/** How long a cancelled sign-in may take to end, every process of it. */
+const ENDED_MS = 30_000;
 
 const at = process.argv.indexOf("--packaged");
 if (at < 0 || process.argv[at + 1] === undefined) {
@@ -63,6 +65,18 @@ for (const record of [...served().values()].filter(npmInstalled)) {
 }
 
 const terminal = SYSTEMS[deviceSystem()].terminal;
+/**
+ * Each process still running a sign-in here: one whose command names this probe's engines
+ * folder (the CLI, `script`, the shell before it), or that shell's `cat`, by its parent.
+ */
+function left(): string[] {
+  const rows = execFileSync("/bin/ps", ["-axo", "pid=,ppid=,command="], { encoding: "utf8" })
+    .split("\n").map((line) => line.trim().split(/\s+/)).filter((row) => row.length > 2);
+  const ours = new Set(rows.filter((row) => row.slice(2).join(" ").includes(layout.engines))
+    .map((row) => row[0]));
+  return rows.filter((row) => ours.has(row[0]) || ours.has(row[1]))
+    .map((row) => row.slice(2).join(" ").slice(0, 200));
+}
 for (const record of [...served().values()].filter(npmInstalled)) {
   if (!signsIn(record) || !signsInHere(record) || failed.includes(record.id)) {
     continue;
@@ -76,8 +90,17 @@ for (const record of [...served().values()].filter(npmInstalled)) {
     }
   });
   const bound = setTimeout(() => signing.cancel(), SHOWN_MS);
-  const end = await signing.end;
+  // Its end, within `ENDED_MS` of its cancel at the latest: one whose terminal outlives it
+  // holds its output open, and never ends.
+  const end = await Promise.race([signing.end, new Promise<null>((done) =>
+    setTimeout(() => done(null), SHOWN_MS + ENDED_MS).unref())]);
   clearTimeout(bound);
+  if (end === null) {
+    failed.push(`${record.id}'s sign-in`);
+    console.error(`${record.id}'s sign-in did not end within ${ENDED_MS / 1000} s of its ` +
+                  `cancel; still running: ${JSON.stringify(left())}`);
+    continue;
+  }
   const page = shown as SigninReport | null;
   if (page === null || end.state !== "cancelled") {
     failed.push(`${record.id}'s sign-in`);
@@ -97,6 +120,16 @@ for (const record of [...served().values()].filter(npmInstalled)) {
     clearTimeout(shut);
     console.error(`the ${terminal} \`script\` around echo, its stdin a pipe left open: ` +
                   `exit ${String(exit)}, ${JSON.stringify(said.slice(0, 2000))}`);
+    continue;
+  }
+  // Every process of it ended with it: its CLI, `script`, and what hands `script` its stdin.
+  for (const deadline = Date.now() + ENDED_MS; left().length > 0 && Date.now() < deadline;) {
+    await new Promise((done) => setTimeout(done, 200));
+  }
+  if (left().length > 0) {
+    failed.push(`${record.id}'s sign-in`);
+    console.error(`${record.id}'s sign-in ended at its cancel, but left running: ` +
+                  JSON.stringify(left()));
     continue;
   }
   // Only the page's host and path: its state and challenge are the login's own.

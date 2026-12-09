@@ -869,6 +869,8 @@ if (verb === "auth" && sub === "logout") {
   fs.rmSync(signed, { force: true });
   process.exit(0);
 }
+// Its own process and its parent, for a test to see both gone at a cancel.
+fs.writeFileSync(process.env.CLAUDE_CONFIG_DIR + "/pids", process.pid + " " + process.ppid);
 console.log("Browser didn't open? Use the url below to sign in:");
 console.log(${JSON.stringify(shown)});
 console.log("Paste code here if prompted >");
@@ -965,7 +967,7 @@ process.stdin.on("data", (data) => {
     await closed(device);
   });
 
-  it("ends a sign-in at the owner's cancel, and one past its record's deadline", async () => {
+  it("ends a sign-in at the owner's cancel, every process of it with it", async () => {
     installSigning();
     const { device } = await runner();
     const { told, tell } = reports();
@@ -975,15 +977,23 @@ process.stdin.on("data", (data) => {
     const other = reports();
     await device.login(CLAUDE.id, other.tell);
     expect(other.told).toEqual([]);
+    const pids = readFileSync(join(engineHome(layout, CLAUDE), ".claude", "pids"), "utf8")
+      .split(" ").map(Number);
+    expect(pids.every(alive)).toBe(true);
     device.cancelLogin();
     await going;
     expect(told.at(-1)!.state).toBe("cancelled");
-    const quick = { ...CLAUDE, cli: { ...CLAUDE.cli, login: {
-      ...CLAUDE.cli.login, expires: { s: 0.5, citation: "a test's" } } } } as SignsIn;
-    const late = reports();
-    expect((await signIn(layout, quick, late.tell).end).state).toBe("expired");
+    // Its CLI and what ran it on its terminal.
+    await until(() => !pids.some(alive), 2000);
     expect(row(device).signed_in).toBe(false);
     await closed(device);
+  });
+
+  it("ends a sign-in past its record's deadline", async () => {
+    installSigning();
+    const quick = { ...CLAUDE, cli: { ...CLAUDE.cli, login: {
+      ...CLAUDE.cli.login, expires: { s: 0.5, citation: "a test's" } } } } as SignsIn;
+    expect((await signIn(layout, quick, () => undefined).end).state).toBe("expired");
   });
 
   it("signs in no engine not installed here, nor one whose sign-in a device may not make",

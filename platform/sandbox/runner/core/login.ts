@@ -62,13 +62,20 @@ function quoted(arg: string): string {
  * How each system's `script` runs a command on a terminal of its own, its typescript
  * discarded: util-linux's (the sandbox's, a Linux device's) takes the command as one shell
  * line, its exit the command's (`-e`), each write flushed (`-f`); BSD's (macOS's) takes the
- * file, then the command's own argv, with no shell. A device's system names its own
- * (`desktop/install/system.ts`).
+ * file, then the command's own argv. macOS's refuses a stdin that is a socket
+ * (`tcgetattr/ioctl: Operation not supported on socket`, the package check's step 8), and a
+ * Node child's piped stdin is a socketpair there, so `cat` hands it the stdin over a pipe of
+ * the shell's own, the command's argv passed whole as the shell's arguments; once `script`
+ * ends, its `cat` is ended too (a pipeline waits for both), and the shell exits as `script`
+ * did. Every process of either is in the group its runner starts and stops
+ * (`spawnBounded`). A device's system names its own (`desktop/install/system.ts`).
  */
 const TERMINALS = Object.freeze({
   "util-linux": (argv: readonly string[]) =>
     ["script", "-qfec", argv.map(quoted).join(" "), "/dev/null"],
-  bsd: (argv: readonly string[]) => ["script", "-q", "/dev/null", ...argv],
+  bsd: (argv: readonly string[]) =>
+    ["/bin/sh", "-c", "/bin/cat | { /usr/bin/script -q /dev/null \"$@\"; s=$?; " +
+     "/usr/bin/pkill -PIPE -P $$ -x cat; exit $s; }", "sh", ...argv],
 });
 export type Terminal = keyof typeof TERMINALS;
 

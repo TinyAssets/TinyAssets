@@ -35,10 +35,12 @@ the research's §3, and its tests §8 B (`device-install.research.md`, read from
   page and to a sign-in still waiting (`open` or `code_sent`). The security guard allows that
   handoff alone (`desktop/guards/security.test.ts`).
 - **`onTerminal` by system**: the core's `login.ts` holds each `script`'s form (util-linux's
-  `script -qfec "<cmd>" /dev/null`, BSD's `script -q /dev/null <argv...>`), and each system in
-  `desktop/install/system.ts` names its own (`terminal`: Linux `util-linux`, macOS `bsd`). The
-  sandbox's is a constant beside its layout (`sandbox/runner/sandbox.ts` `TERMINAL`). No
-  native pty module.
+  `script -qfec "<cmd>" /dev/null`; BSD's `/bin/sh -c '/bin/cat | { /usr/bin/script -q
+  /dev/null "$@"; ...}' sh <argv...>`, below), and each system in `desktop/install/system.ts`
+  names its own (`terminal`: Linux `util-linux`, macOS `bsd`). The sandbox's is a constant
+  beside its layout (`sandbox/runner/sandbox.ts` `TERMINAL`). No native pty module. Each
+  sign-in runs in a process group of its own (`spawnBounded`), and a cancel signals the
+  group.
 - **Codex's `login.device`** (§3.4): its device code needs a ChatGPT setting, so a device runs
   its browser login instead: the same argv without `--device-auth`, the CLI opening the
   browser and its loopback finishing the sign-in. Its page is pinned as data:
@@ -54,6 +56,17 @@ the research's §3, and its tests §8 B (`device-install.research.md`, read from
 
 ## What the build settled past the research
 
+- **macOS's `script` takes its stdin over a pipe** (found in CI, closing the research's §3.6
+  "behaviour with a piped stdin unprobed"). At `318fd3990` both Macs' step 8 failed: each
+  login ended at once, before its CLI started, and the step's check of `script` around
+  `/bin/echo` printed `script: tcgetattr/ioctl: Operation not supported on socket`, exit 1
+  (run 48416455960, then the run at `077083f97`). macOS's `script` accepts only `ENOTTY` from
+  a stdin that is not a terminal, and a Node child's piped stdin on macOS is a socketpair,
+  which answers `EOPNOTSUPP`. The main session chose the pipe route, keeping BSD `script` as
+  the pty: `/bin/sh` puts a real `pipe(2)` between `/bin/cat`, which reads the runner's
+  stdin, and `script`, then ends that `cat` once `script` ends (`pkill -PIPE -P $$ -x cat`,
+  since a pipeline waits for both) and exits as `script` did. A pasted code still goes only
+  over the child's stdin; nothing is in an argv, the environment or a file.
 - **A pinned parameter may list two to four values.** Codex's login server falls back from
   port 1455 to 1457 (`server.rs`, `FALLBACK_PORT`, kept "in sync with the Codex CLI Hydra
   redirect URI allow-list"), so its `redirect_uri` is one of two. A list is distinct values
@@ -85,7 +98,8 @@ the research's §3, and its tests §8 B (`device-install.research.md`, read from
   reattaches, and the next report says so, with the code in no report; a logout reattaches
   and reads signed out; a page off the record's host, or one carrying a token's shape, ends it
   `refused` with the page never told; a code with a line break, past `SIGNIN_PASTE_MAX` or
-  empty is never sent; cancel ends it `cancelled`, and its deadline `expired`; one sign-in at a
+  empty is never sent; cancel ends it `cancelled`, its CLI and the CLI's parent gone with it,
+  and its deadline `expired`; one sign-in at a
   time, none of an engine not installed or forbidden on a device; an install left at
   `.pi.old` reads installed after `open`.
 - `desktop/runner/host.test.ts`: the owner's asks go to the runner; the page is opened only
@@ -100,7 +114,10 @@ the research's §3, and its tests §8 B (`device-install.research.md`, read from
 - The package check (`platform-desktop-package.yml` step 8, `desktop/test/engines.mjs`), on
   `macos-15` and `macos-15-intel`: the real `claude auth login` and `codex login`, run by
   `signIn` under the BSD `script` in a fresh engine home, each show a page of the record's
-  device shape within 90 s and are cancelled. No sign-in is made.
+  device shape within 90 s and are cancelled; each ends within 30 s of its cancel, and no
+  process of it (the CLI, `script`, the shell and its `cat`) is left running. A login that
+  shows no page has the step print what `script` itself says around `/bin/echo`. No sign-in
+  is made.
 - Each mutation was run once against its test and failed it (the PR's body holds the table).
 
 ## Owed
