@@ -18,6 +18,7 @@ import Gateway, { ConnectGateway, EgressGateway } from "../src/index";
 import { doorbellSecret, sealDoorbell } from "../src/doorbell";
 import { open, openValue } from "../src/keyring";
 import { statedReset } from "../src/forward";
+import { handedShapes } from "../../contract/src/handed";
 import { until } from "../../ci/workerd";
 import {
   ALICE, ANTHROPIC, C1, C2, granting, meterable, OPENAI, OPENROUTER_FIRST, outcome, posted,
@@ -522,8 +523,65 @@ describe("the gateway Worker", () => {
     expect(await outcome(left)).toEqual({ state: "failed" });
   });
 
-  it("says how a refused call's reset was read, one line of codes and counts, and settles a " +
-     "body's reset whose caller's stop closes once it read the refusal's last byte", async () => {
+  it("settles a refused call with whose limit its record's body path names, beside a reset " +
+     "from either carrier, and none for a value its record maps to neither", async () => {
+    const egress = new EgressGateway(createExecutionContext(), env);
+    const blob = (await connect.seal("alice", C1, 1, "sk-or", OPENROUTER)).blob;
+    const forwarded = (words: Record<string, string>) => egress.forward("alice", C1, 1, blob,
+      posted("/api/v1/chat/completions", JSON.stringify({
+        model: "openrouter/auto", stream: true, messages: [{ role: "user", content: "hi" }] }),
+      steer({ mode: "say", status: "429", ...words })), granting(), new ReadableStream());
+    // The settle hands only fields its shape lists as handed, which its parser's version
+    // before takes (`handed.json`), not those taken and not yet handed (`dropped`).
+    const { required, optional } = handedShapes().spend_ended;
+    const settled = async (body: string, words: Record<string, string> = {}) => {
+      const answer = await forwarded({ say: body, ...words });
+      // The caller's answer is the vendor's, byte for byte, whatever the gateway read of it.
+      expect(await answer.response.text()).toBe(body);
+      const found = await outcome(answer) as object;
+      expect([...required, ...optional]).toEqual(expect.arrayContaining(Object.keys(found)));
+      return found;
+    };
+    // OpenRouter's refused body names its limiter at `error.metadata.limit_source`.
+    const naming = (source: unknown, reset?: string) => JSON.stringify({ error: { code: 429,
+      message: "Rate limit exceeded", metadata: { limit_source: source,
+        ...reset === undefined ? {} : { headers: { "X-RateLimit-Reset": reset } } } } });
+    expect(await settled(naming("upstream_provider_shared_pool")))
+      .toEqual({ state: "failed", limit: "upstream" });
+    expect(await settled(naming("openrouter_free_tier_daily", "1796774400000")))
+      .toEqual({ state: "failed", reset: 1796774400, limit: "account" });
+    // A header's reset is read first, and the body is still read for whose limit it was.
+    const header = { header: "x-ratelimit-reset", value: "1765195260000" };
+    expect(await settled(naming("openrouter_free_tier_per_minute"), header))
+      .toEqual({ state: "failed", reset: 1765195260, limit: "account" });
+    // A value its record maps to neither class, in another case, not text, or none: no class.
+    for (const source of ["some_new_limiter", "UPSTREAM_PROVIDER_SHARED_POOL", 429, null,
+                          ["upstream_provider_shared_pool"], undefined]) {
+      expect(await settled(naming(source, "1796774400000")), String(source))
+        .toEqual({ state: "failed", reset: 1796774400 });
+    }
+    // A read its caller's leaving cuts names no class, and keeps the header's reset.
+    const body = naming("upstream_provider_shared_pool");
+    const left = await forwarded({ say: body, cut: String(body.length / 2 | 0),
+                                   id: "classleft", ...header });
+    const reader = left.response.body!.getReader();
+    expect((await reader.read()).done).toBe(false);
+    await reader.cancel();
+    await cut("classleft");
+    expect(await outcome(left)).toEqual({ state: "failed", reset: 1765195260 });
+    // A source whose record names no class (OpenAI's) states none, whatever its body says.
+    const openai = (await connect.seal("alice", C2, 1, "sk-fwd", OPENAI)).blob;
+    const model = await responsesModel();
+    const unnamed = await egress.forward("alice", C2, 1, openai, posted("/v1/responses",
+      JSON.stringify({ model: model.id, input: "hi" }),
+      steer({ mode: "say", status: "429", say: body })), granting(), new ReadableStream());
+    await unnamed.response.text();
+    expect(await outcome(unnamed)).toEqual({ state: "failed" });
+  });
+
+  it("says how a refused call's reset and whose limit it was were read, one line of codes and " +
+     "counts, and settles a body's reset whose caller's stop closes once it read the refusal's " +
+     "last byte", async () => {
     const warn = vi.spyOn(console, "warn");
     const egress = new EgressGateway(createExecutionContext(), env);
     const blob = (await connect.seal("alice", C1, 1, "sk-or", OPENROUTER)).blob;
@@ -543,39 +601,54 @@ describe("the gateway Worker", () => {
     const sized = (how: string, body: string, media = "other") =>
       line(`${how} (${new TextEncoder().encode(body).byteLength} bytes of ${media})`);
     const json = { header: "content-type", value: "application/json; charset=utf-8" };
-    const copy = (headers: unknown) => JSON.stringify({ error: { code: 429,
+    const copy = (headers: unknown, source?: string) => JSON.stringify({ error: { code: 429,
       message: "Rate limit exceeded",
       metadata: { error_type: "rate_limit_exceeded",
-                  ...headers === undefined ? {} : { headers } } } });
-    // OpenRouter's documented body names no reset: two of the path's four keys are there.
+                  ...headers === undefined ? {} : { headers },
+                  ...source === undefined ? {} : { limit_source: source } } } });
+    // OpenRouter's documented body names no reset: two of the path's four keys are there, and
+    // two of its class path's three.
     const documented = copy(undefined);
+    const noClass = "class path reached 2 of 3";
     expect(await said({ say: documented, ...json })).toEqual({ outcome: { state: "failed" },
-      lines: [sized("path reached 2 of 4", documented, "application/json")] });
+      lines: [sized(`path reached 2 of 4, ${noClass}`, documented, "application/json")] });
     // A copy under a lowercase key reaches three of them, and names none of its value.
     const lower = copy({ "x-ratelimit-reset": "1796774400000" });
     expect(await said({ say: lower })).toEqual({ outcome: { state: "failed" },
-      lines: [sized("path reached 3 of 4", lower)] });
+      lines: [sized(`path reached 3 of 4, ${noClass}`, lower)] });
     const refusedValue = copy({ "X-RateLimit-Reset": "soon" });
     expect(await said({ say: refusedValue })).toEqual({ outcome: { state: "failed" },
-      lines: [sized("value refused", refusedValue)] });
+      lines: [sized(`value refused, ${noClass}`, refusedValue)] });
     const stated = copy({ "X-RateLimit-Reset": "1796774400000" });
     expect(await said({ say: stated, header: "content-type", value: "text/event-stream" }))
       .toEqual({ outcome: { state: "failed", reset: 1796774400 },
-                 lines: [sized("body", stated, "text/event-stream")] });
-    expect(await said({ say: stated, header: "x-ratelimit-reset", value: "1765195260000" }))
-      .toEqual({ outcome: { state: "failed", reset: 1765195260 }, lines: [line("header")] });
+                 lines: [sized(`body, ${noClass}`, stated, "text/event-stream")] });
+    // Whose limit: its class, or `value refused` for one its record maps to neither, never
+    // the vendor's value; a header's reset beside a body still read.
+    const upstream = copy(undefined, "upstream_provider_shared_pool");
+    expect(await said({ say: upstream })).toEqual({
+      outcome: { state: "failed", limit: "upstream" },
+      lines: [sized("path reached 2 of 4, class upstream", upstream)] });
+    const daily = copy({ "X-RateLimit-Reset": "1796774400000" }, "openrouter_free_tier_daily");
+    expect(await said({ say: daily, header: "x-ratelimit-reset", value: "1765195260000" }))
+      .toEqual({ outcome: { state: "failed", reset: 1765195260, limit: "account" },
+                 lines: [sized("header, class account", daily)] });
+    const unmapped = copy(undefined, "some_new_limiter");
+    expect(await said({ say: unmapped })).toEqual({ outcome: { state: "failed" },
+      lines: [sized("path reached 2 of 4, class value refused", unmapped)] });
     expect(await said({ say: "Rate limit exceeded" })).toEqual({ outcome: { state: "failed" },
-      lines: [sized("not JSON", "Rate limit exceeded")] });
+      lines: [sized("not JSON, class not JSON", "Rate limit exceeded")] });
     expect(await said({ say: "" })).toEqual({ outcome: { state: "failed" },
-      lines: [sized("no body", "")] });
+      lines: [sized("no body, class no body", "")] });
     // A refusal with no body at all: a 304, the one null-body status outside 2xx (workerd's
     // fetch hands any other an empty body, the case above).
     expect(await said({ status: "304" })).toEqual({ outcome: { state: "failed" },
-      lines: [line("no body").replace("(429)", "(304)")] });
+      lines: [line("no body, class no body").replace("(429)", "(304)")] });
     const past = await said({ say: stated, pad: String(16 * 1024) });
     expect(past.outcome).toEqual({ state: "failed" });
     expect(past.lines).toHaveLength(1);
-    expect(past.lines[0]).toMatch(/^.* read its reset: past bound \(([0-9]+) bytes of other\)$/);
+    expect(past.lines[0])
+      .toMatch(/^.* read its reset: past bound, class past bound \(([0-9]+) bytes of other\)$/);
     expect(Number(/\(([0-9]+) bytes/.exec(past.lines[0]!)![1])).toBeGreaterThan(16 * 1024);
     // The doors' `finish` closes the stop at the call's end, which aborts the provider's
     // request. Closed once the caller holds the refusal's last byte, the body's reset is still
@@ -610,8 +683,8 @@ describe("the gateway Worker", () => {
       while (!(await caller.read()).done) { /* the rest, if the stop left any */ }
       expect(await outcome(ended), String(whole))
         .toEqual(whole ? { state: "failed", reset: 1796774400 } : { state: "failed" });
-      expect(lines(), String(whole))
-        .toEqual([whole ? sized("body", stated) : line("read failed")]);
+      expect(lines(), String(whole)).toEqual([whole ? sized(`body, ${noClass}`, stated)
+        : line("read failed, class read failed")]);
     }
     // A caller that leaves mid-refusal cuts the read with the provider's request.
     warn.mockClear();
@@ -624,7 +697,7 @@ describe("the gateway Worker", () => {
     expect((await reader.read()).done).toBe(false);
     await reader.cancel();
     expect(await outcome(left)).toEqual({ state: "failed" });
-    expect(lines()).toEqual([line("read failed")]);
+    expect(lines()).toEqual([line("read failed, class read failed")]);
     // A source whose record names no reset (OpenAI's) says so.
     warn.mockClear();
     const openai = (await connect.seal("alice", C2, 1, "sk-fwd", OPENAI)).blob;
@@ -634,8 +707,8 @@ describe("the gateway Worker", () => {
       steer({ mode: "say", status: "429", say: stated })), granting(), new ReadableStream());
     await unnamed.response.text();
     expect(await outcome(unnamed)).toEqual({ state: "failed" });
-    expect(lines()).toEqual(
-      ["a metered openai-responses call its provider refused (429) read its reset: no path"]);
+    expect(lines()).toEqual(["a metered openai-responses call its provider refused (429) " +
+      "read its reset: no path, class no path"]);
     warn.mockRestore();
   });
 
