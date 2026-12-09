@@ -9,7 +9,12 @@
  * boot's id takes nothing and fails loudly. A wait sleeps, so the waiter's event loop goes
  * on (a run's heartbeats), at `FIRST_MS` and backing off to at most `MOST_MS`, and fails
  * loudly past its bound.
+ *
+ * Each system names its boot and a process's start in its own way, read from its entry in
+ * `SYSTEMS` alone (`docs/decisions/untangle-2026-11/pid-lock-platforms.md`): Linux and macOS,
+ * every system the runner runs on. Any other refuses every lock, loudly (`systemOf`).
  */
+import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { closeSync, linkSync, lstatSync, openSync, readFileSync, rmSync,
          writeSync } from "node:fs";
@@ -26,7 +31,113 @@ const MOST_MS = 1_000;
  */
 const CLAIM_MS = 10_000;
 
-/** Whether `pid` names a running process. */
+/** Where a system's fact is read: a file, or what a command prints. */
+type Source = { readonly file: string } | { readonly argv: readonly string[] };
+
+/** How one system names its boot and a process's start. */
+export interface ProcessSystem {
+  /** Where this boot's id is read: made anew at each boot, the same all through it. */
+  readonly boot: Source;
+  /** Where the start of the process `pid` is read. */
+  readonly start: (pid: number) => Source;
+  /** The start, the same for the process's whole life, in what `start` read; or null. */
+  readonly began: (text: string) => string | null;
+}
+
+/**
+ * The environment a command reads in: `ps` prints a start in the locale's form and the zone's
+ * time, so the C locale and UTC, which `lstartBegan` reads.
+ */
+const COMMAND_ENV = Object.freeze({ LC_ALL: "C", TZ: "UTC0" });
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov",
+                "Dec"];
+/** C's `%c`, as `ps -o lstart` prints a start: `Wed Dec  9 10:11:12 2026`. */
+const LSTART = new RegExp(`^(?:Sun|Mon|Tue|Wed|Thu|Fri|Sat) (${MONTHS.join("|")}) +` +
+                          "([0-9]{1,2}) ([0-9]{2}):([0-9]{2}):([0-9]{2}) ([0-9]{4})$");
+
+/** A process's start in its `/proc/<pid>/stat`: clock ticks since boot, its 22nd field. */
+function statBegan(stat: string): string | null {
+  // The fields after the command's name, which may hold spaces, closed by its last `)`.
+  return stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19] ?? null;
+}
+
+/**
+ * A process's start as `ps -o lstart=` prints it in `COMMAND_ENV`: seconds since the epoch,
+ * the second the kernel recorded it began. Any other form is refused loudly.
+ */
+function lstartBegan(text: string): string {
+  const found = LSTART.exec(text.trim());
+  if (found === null) {
+    throw new Error(`ps names a process's start ${JSON.stringify(text)}, not in C's form`);
+  }
+  const [, month, day, hour, minute, second, year] = found;
+  return String(Date.UTC(Number(year), MONTHS.indexOf(month!), Number(day), Number(hour),
+                         Number(minute), Number(second)) / 1000);
+}
+
+/**
+ * Each system the runner runs on, by Node's name for it. Linux: the kernel's boot id and a
+ * process's start in ticks since boot (`/proc`). macOS: the kernel's boot session UUID
+ * (`kern.bootsessionuuid`) and the start the kernel recorded, to the second (`ps`).
+ */
+const SYSTEMS: Readonly<Record<string, ProcessSystem>> = Object.freeze({
+  linux: {
+    boot: { file: "/proc/sys/kernel/random/boot_id" },
+    start: (pid) => ({ file: `/proc/${pid}/stat` }),
+    began: statBegan,
+  },
+  darwin: {
+    boot: { argv: ["/usr/sbin/sysctl", "-n", "kern.bootsessionuuid"] },
+    start: (pid) => ({ argv: ["/bin/ps", "-o", "lstart=", "-p", String(pid)] }),
+    began: lstartBegan,
+  },
+});
+
+/**
+ * The system `platform` names, or a loud refusal: a system whose boot and process starts the
+ * lock cannot read would take a lock that does not lock.
+ */
+export function systemOf(platform: string): ProcessSystem {
+  if (!Object.hasOwn(SYSTEMS, platform)) {
+    throw new Error(`a ${platform} computer names no boot or process start the runner's lock ` +
+                    "reads, so it takes no lock (untangle/device-windows)");
+  }
+  return SYSTEMS[platform]!;
+}
+
+/**
+ * What `source` holds, or null where it names nothing: no such file, or a command that
+ * found no such process (exit 1, printing nothing). Anything else fails loudly.
+ */
+function read(source: Source): string | null {
+  if ("file" in source) {
+    try {
+      return readFileSync(source.file, "utf8");
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === "ENOENT" || code === "ESRCH") {
+        return null;
+      }
+      throw error;
+    }
+  }
+  const [command, ...args] = source.argv;
+  const done = spawnSync(command!, args, { encoding: "utf8", env: COMMAND_ENV });
+  if (done.error !== undefined) {
+    throw done.error;
+  }
+  if (done.status === 0) {
+    return done.stdout;
+  }
+  if (done.status === 1 && done.stdout.trim() === "" && done.stderr.trim() === "") {
+    return null;
+  }
+  throw new Error(`${source.argv.join(" ")} failed (exit ${String(done.status)}, ` +
+                  `signal ${String(done.signal)}): ${done.stderr.trim()}`);
+}
+
+/** Whether `pid` names a running process (one this process may not signal is running). */
 export function alive(pid: number | null): boolean {
   if (pid === null || !Number.isInteger(pid) || pid <= 0) {
     return false;
@@ -34,21 +145,33 @@ export function alive(pid: number | null): boolean {
   try {
     process.kill(pid, 0);
     return true;
-  } catch {
-    return false;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
   }
 }
+
+/** This boot's id, once read: it is the same all through this process's life. */
+let thisBoot: string | undefined;
 
 /**
  * This boot's id: a pid names a process only within the boot it was taken in. Unreadable or
  * empty, it throws: without it no lock tells a live holder of this boot from a gone one.
  */
 export function bootId(): string {
-  const id = readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim();
-  if (id === "") {
-    throw new Error("this boot's id reads empty: no lock can be taken without it");
+  if (thisBoot === undefined) {
+    const source = systemOf(process.platform).boot;
+    const text = read(source);
+    if (text === null) {
+      throw new Error(`this boot's id cannot be read (${JSON.stringify(source)}): no lock can ` +
+                      "be taken without it");
+    }
+    const id = text.trim();
+    if (id === "") {
+      throw new Error("this boot's id reads empty: no lock can be taken without it");
+    }
+    thisBoot = id;
   }
-  return id;
+  return thisBoot;
 }
 
 /**
@@ -72,15 +195,11 @@ export function holderLine(): string {
   return `${process.pid} ${bootId()} ${String(startOf(process.pid))}`;
 }
 
-/** A process's start, in clock ticks since boot (`/proc/<pid>/stat`, its 22nd field), or null. */
-function startOf(pid: number): string | null {
-  try {
-    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
-    // The fields after the command's name, which may hold spaces, closed by its last `)`.
-    return stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19] ?? null;
-  } catch {
-    return null;
-  }
+/** A process's start, as its system names it (`SYSTEMS`), or null when there is none. */
+export function startOf(pid: number): string | null {
+  const system = systemOf(process.platform);
+  const text = read(system.start(pid));
+  return text === null ? null : system.began(text);
 }
 
 function holderOf(path: string, boot: string): number | null {

@@ -13,7 +13,8 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { bootId, holderLine, tryLock, unlock, withLock } from "./pid-lock";
+import { alive, bootId, holderLine, startOf, systemOf, tryLock, unlock, withLock }
+  from "./pid-lock";
 
 const LOCK_MODULE = join(import.meta.dirname, "pid-lock.ts");
 
@@ -40,7 +41,7 @@ function deadPid(): number {
 }
 
 /** A live process of its own that has taken the lock at `lock`, until the test ends. */
-async function liveHolder(lock: string): Promise<ChildProcess> {
+async function childHolding(lock: string): Promise<ChildProcess> {
   const holder = `
     const { tryLock } = await import(process.argv[1]);
     process.stdout.write(tryLock(process.argv[2]) ? "1" : "0");
@@ -55,6 +56,75 @@ async function liveHolder(lock: string): Promise<ChildProcess> {
   expect(said).toBe("1");
   return child;
 }
+
+/** A live process of its own, idle until the test ends. */
+async function liveChild(): Promise<number> {
+  const child = spawn(process.execPath, ["-e", "process.stdin.resume()"],
+                      { stdio: ["pipe", "ignore", "inherit"] });
+  children.push(child);
+  await new Promise((resolve, reject) => {
+    child.once("spawn", resolve);
+    child.once("error", reject);
+  });
+  return child.pid!;
+}
+
+/** This boot's id as a process of its own reads it, anew. */
+function bootInChild(): string {
+  const reader = "const { bootId } = await import(process.argv[1]); " +
+    "process.stdout.write(bootId());";
+  const done = spawnSync(process.execPath, ["--input-type=module", "-e", reader, LOCK_MODULE],
+                         { encoding: "utf8" });
+  expect(done.status, done.stderr).toBe(0);
+  return done.stdout;
+}
+
+describe("each system's way of naming a process", () => {
+  it("reads Linux's start from /proc/<pid>/stat, a name with spaces and `)` in it too", () => {
+    // In proc(5)'s form, the command's name holding `) (` and spaces.
+    const stat = "4242 (a) (b c) S 1 4242 4242 0 -1 4194560 120 0 0 0 0 0 0 0 20 0 1 0 " +
+      "987654 2265088 196 18446744073709551615 1 1 0 0 0 0 0 4096 0 0 0 0 17 3 0 0 0 0 0\n";
+    expect(systemOf("linux").began(stat)).toBe("987654");
+  });
+
+  it("reads macOS's start from ps's lstart in C's form and UTC, to the second", () => {
+    // `LC_ALL=C TZ=UTC0 ps -o lstart= -p <pid>`: C's `%c`, its day padded, then ps's column.
+    const darwin = systemOf("darwin");
+    expect(darwin.began("Wed Dec  9 10:11:12 2026    \n"))
+      .toBe(String(Date.UTC(2026, 11, 9, 10, 11, 12) / 1000));
+    expect(darwin.began("Sat Feb 29 23:59:59 2028\n"))
+      .toBe(String(Date.UTC(2028, 1, 29, 23, 59, 59) / 1000));
+    // Another locale's or zone's form is refused loudly, never read as no start.
+    expect(() => darwin.began("Mi  9 Dez 10:11:12 2026\n")).toThrow(/not in C's form/);
+    expect(() => darwin.began("Wed Dec  9 10:11:12 CET 2026\n")).toThrow(/not in C's form/);
+  });
+
+  it("refuses loudly on a system it cannot read, so no lock there fails to lock", () => {
+    expect(() => systemOf("win32")).toThrow(/untangle\/device-windows/);
+    expect(() => systemOf("freebsd")).toThrow(/takes no lock/);
+  });
+
+  it("names a live process by a start fixed for its life, a later one's later, a dead one's " +
+     "none, in a boot whose id each process reads the same", async () => {
+    const first = await liveChild();
+    const began = startOf(first);
+    expect(began).toMatch(/^[0-9]+$/);
+    expect(alive(first)).toBe(true);
+    // Read again once the clock's second has turned: a start worked out as now less the time
+    // since (`ps -o etime`) would move with it, a recorded one does not.
+    const turned = (Math.floor(Date.now() / 1_000) + 1) * 1_000;
+    while (Date.now() <= turned) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    expect(startOf(first)).toBe(began);
+    const later = await liveChild();
+    expect(Number(startOf(later))).toBeGreaterThan(Number(began));
+    const dead = deadPid();
+    expect([alive(dead), startOf(dead)]).toEqual([false, null]);
+    expect(bootId()).not.toBe("");
+    expect([bootInChild(), bootInChild()]).toEqual([bootId(), bootId()]);
+  });
+});
 
 describe("the runner's lock", () => {
   it("is held by its live holder alone, named whole, until it lets go", () => {
@@ -85,7 +155,7 @@ describe("the runner's lock", () => {
   it("is held by another live process, and taken over once its pid names one begun at " +
      "another time", async () => {
     const lock = lockPath();
-    await liveHolder(lock);
+    await childHolding(lock);
     expect(tryLock(lock)).toBe(false);
     const [pid, boot, began] = readFileSync(lock, "utf8").split(" ");
     expect(began).toMatch(/^[0-9]+$/);
