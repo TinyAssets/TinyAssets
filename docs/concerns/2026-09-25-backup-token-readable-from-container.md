@@ -49,4 +49,5 @@ The 14 `/etc/tinyassets/env.bak*` files on the host also still contain both valu
 4. **Make it a guarantee.** Add a test or invariant that the container `env_file` carries no
    credential the daemon doesn't use.
 
-Steps 1 and 2 need the founder (credential creation and revocation): see `docs/host-actions.md`.
+Steps 1 and 2 need the founder (credential creation and revocation): see
+`docs/retiring/host-actions.md`.

@@ -333,6 +333,16 @@ export function eventShown(event) {
     return { words: unnamedWords(event.count, paths.length),
              facts: { type, count: event.count, paths } };
   }
+  if (type === "ta.sync_collided" && whole(event.count) && event.count >= 1
+      && Array.isArray(event.collided) && event.collided.length >= 1
+      && event.collided.every((each) => typeof each?.path === "string"
+                                        && typeof each.kept === "string")) {
+    return { words: "This computer's disk holds these names as one (they differ only in " +
+      "letter case or accents), so each path is not on this computer and the kept one beside " +
+      "it is; your files keep both. Rename one to have both here.",
+             facts: { type, count: event.count, collided: event.collided
+               .map((each) => ({ path: each.path, kept: each.kept })) } };
+  }
   if (type === "ta.sync_ignore_slow" && whole(event.match_ms)) {
     return { words: `Matching /workspace/.ta/sync-ignore took ${
       Math.round(event.match_ms / 1000)} s of this sync; its lines with * or ? cost the most.`,

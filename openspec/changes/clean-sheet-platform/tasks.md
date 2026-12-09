@@ -227,8 +227,8 @@ d3 §A10), held to the tree by `ci/guards/cutover.test.ts`.
 - [ ] **Step 15. Manifest phase 2, the deletion** (Direction 5): two or three PRs in one window,
   each under GitHub's 3,000-file limit and proved by the manifest's dry run (d3 §F5). It
   deletes the old stack, the import window above, the old stack's workflows (`dr-drill.yml`
-  among them), its docs, rules and specs, and `docs/architecture.md`'s S36 row then reads
-  converged.
+  among them), its docs, rules and specs, and `docs/retiring/`: the old map and the whole Shape
+  registry, S36 among its rows (#5975).
   - **Old tests leave with their code** (Direction 6): `tests/` whole, as the manifest lists
     it, once the process's tests it holds are carried out to `scripts/tests/` (the manifest's
     moves). None is skipped, quarantined or rewritten to pass. A
@@ -1233,8 +1233,9 @@ real data, in step 5 (d3 §P).
 - [ ] The device's later reach, each researched first: local engines such as Ollama
   (`untangle/device-local-engines`); an owner setting that keeps device sessions on the
   device, saving storage and giving up resume elsewhere (`untangle/device-only-sessions`).
-- [ ] The Shape registry's founder-approved rows, carried here before `docs/architecture.md`'s
-  registry goes (`founder-answers.md` call 18). Homes already: B1, the bubble agent tracks the
+- [ ] The Shape registry's founder-approved rows, carried here before the registry, now in
+  `docs/retiring/architecture.md` (#5975), goes (`founder-answers.md` call 18). Homes already:
+  B1, the bubble agent tracks the
   frontier, is Step 19's comparison, its loop changing only `platform/starter/` unless a primitive
   is approved; B2, agents on unmodified engines, is ADR-034; S6, one extension unit, is the
   package (Step 5); N1, one inbound door, is `/hooks/inbound`; N5, the owner's egress gate, is

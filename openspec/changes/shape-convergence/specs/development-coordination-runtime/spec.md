@@ -2,7 +2,7 @@
 
 ### Requirement: Declared shapes have one path and an executable guard
 Every declared shape SHALL appear as one row of the Shape registry in
-`docs/architecture.md` (a shape is declared by README Direction, an accepted
+`docs/retiring/architecture.md` (a shape is declared by README Direction, an accepted
 ADR or an accepted spec), and SHALL have a structural guard that runs on every
 pull request. For a drifted shape, the guard SHALL fail when the old path's
 measured count rises above its recorded ceiling. For a converged shape, it
@@ -67,6 +67,7 @@ are:
 - `docs/decisions/`
 - `docs/concerns/`
 - `docs/host-actions.md`
+- `docs/retiring/`, the old stack's part of the two files above, deleted at the cutover
 - `docs/reference/`
 - `docs/getting-started/`
 - operations runbooks under `docs/ops/`
