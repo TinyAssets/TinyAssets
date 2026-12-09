@@ -1,13 +1,12 @@
 import { join } from "node:path";
 
-import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
 
 import { keyring } from "./fixtures";
 import { control, gate, methodsOf, ownerGate } from "./gate";
 import { PLATFORM } from "./paths";
 import { project } from "./project";
-import { auxiliary, once, pool, workerConfig } from "./workers";
+import { auxiliary, workerConfig } from "./workers";
 
 const OWNER = join(PLATFORM, "owner");
 const FILES = join(PLATFORM, "files");
@@ -32,38 +31,36 @@ export default defineConfig({
       // sandbox Workers run beside it, each with the secret its config requires; these tests
       // call none of them.
       project("ci", "workerd", {
-        plugins: [
-          cloudflareTest(once(async () => pool({
-            miniflare: {
-              compatibilityDate: workerConfig(OWNER).compatibility_date,
-              compatibilityFlags: ["nodejs_compat"],
-              durableObjects: {
-                OWNER: { className: "OwnerDO", scriptName: OWNER_GATE, useSQLite: true },
-                REAL_OWNER: { className: "OwnerDO", scriptName: workerConfig(OWNER).name,
-                              useSQLite: true },
-              },
-              serviceBindings: {
-                FILES: FILES_GATE, REAL_FILES: workerConfig(FILES).name,
-                FILES_GATE: control(FILES_GATE), OWNER_GATE: control(OWNER_GATE),
-              },
-              workers: [
-                await auxiliary(OWNER, {
-                  bindings: { ROUTING_KEYRING: keyring() },
-                  serviceBindings: { FILES: FILES_GATE },
-                }),
-                await auxiliary(FILES, { bindings: { FILES_KEYRING: keyring() } }),
-                await auxiliary(join(PLATFORM, "gateway"), {
-                  bindings: { GATEWAY_KEYRING: keyring() } }),
-                await auxiliary(join(PLATFORM, "codemode"), {}),
-                await auxiliary(join(PLATFORM, "sandbox"), {
-                  bindings: { E2B_API_KEY: "e2b_unused_in_kit_tests" } }),
-                gate(FILES_GATE, methodsOf(join(PLATFORM, "contract", "src", "files.ts"),
-                                             "ChunkStore"), { worker: FILES }),
-                ownerGate(OWNER_GATE),
-              ],
+        pool: async () => ({
+          miniflare: {
+            compatibilityDate: workerConfig(OWNER).compatibility_date,
+            compatibilityFlags: ["nodejs_compat"],
+            durableObjects: {
+              OWNER: { className: "OwnerDO", scriptName: OWNER_GATE, useSQLite: true },
+              REAL_OWNER: { className: "OwnerDO", scriptName: workerConfig(OWNER).name,
+                            useSQLite: true },
             },
-          }))),
-        ],
+            serviceBindings: {
+              FILES: FILES_GATE, REAL_FILES: workerConfig(FILES).name,
+              FILES_GATE: control(FILES_GATE), OWNER_GATE: control(OWNER_GATE),
+            },
+            workers: [
+              await auxiliary(OWNER, {
+                bindings: { ROUTING_KEYRING: keyring() },
+                serviceBindings: { FILES: FILES_GATE },
+              }),
+              await auxiliary(FILES, { bindings: { FILES_KEYRING: keyring() } }),
+              await auxiliary(join(PLATFORM, "gateway"), {
+                bindings: { GATEWAY_KEYRING: keyring() } }),
+              await auxiliary(join(PLATFORM, "codemode"), {}),
+              await auxiliary(join(PLATFORM, "sandbox"), {
+                bindings: { E2B_API_KEY: "e2b_unused_in_kit_tests" } }),
+              gate(FILES_GATE, methodsOf(join(PLATFORM, "contract", "src", "files.ts"),
+                                           "ChunkStore"), { worker: FILES }),
+              ownerGate(OWNER_GATE),
+            ],
+          },
+        }),
       }),
     ],
   },
