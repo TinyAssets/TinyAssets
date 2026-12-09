@@ -297,6 +297,26 @@ export function reach(rules: ImportRules): Map<string, string> {
   return walk(all, [...all.keys()].filter((path) => owns(rules, path)));
 }
 
+/**
+ * The packages `entry` (a script, from `platform/`) needs installed: what its reach by relative
+ * specifiers names that is neither relative nor Node's own, and `<computed in path>` for each
+ * file there that computes one, which could name any. A script a job runs before `npm ci`
+ * needs none.
+ */
+export function packagesOf(entry: string): string[] {
+  const found = new Set<string>();
+  for (const [path, source] of walk(workerSources(), [entry])) {
+    for (const specifier of specifiers(path, source)) {
+      if (specifier === null) {
+        found.add(`<computed in ${path}>`);
+      } else if (!specifier.startsWith(".") && !isBuiltin(specifier)) {
+        found.add(specifier);
+      }
+    }
+  }
+  return [...found].sort();
+}
+
 /** The extensions a script is imported without (`resolved` drops them), as a bundler tries. */
 const SCRIPTS = Object.freeze([".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"]);
 

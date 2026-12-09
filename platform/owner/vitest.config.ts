@@ -1,13 +1,12 @@
 import { join } from "node:path";
 
-import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
 
 import { keyring } from "../ci/fixtures";
 import { PLATFORM } from "../ci/paths";
 import { project } from "../ci/project";
 import { control, gate, methodsOf } from "../ci/gate";
-import { auxiliary, fake, fakeConfig, main, once, pool, workerConfig } from "../ci/workers";
+import { auxiliary, fake, fakeConfig, main, workerConfig } from "../ci/workers";
 import { QUEUES } from "../contract/src/queue-names";
 
 /** The sandbox tokens' routing keyring (`ROUTING_KEYRING`), made fresh for each run. */
@@ -111,7 +110,7 @@ export default defineConfig({
     projects: [
       // Runs in workerd: the owner's real entry (`OWNER`, above).
       project("owner", "workerd", {
-        plugins: [cloudflareTest(once(async () => pool(await OWNER())))],
+        pool: OWNER,
         test: { setupFiles: ["./test/gates.ts"] },
       }),
       // Static guards over the source and config, in Node.
