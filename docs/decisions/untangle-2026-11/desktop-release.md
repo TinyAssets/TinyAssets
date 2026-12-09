@@ -270,8 +270,10 @@ token reads the owner surface only (`desktop-app.md`). It goes off in
   `untangle/device-release-updates` lands the list (`untangle/desktop-version-feed`).
 - [ ] The signed path, on the founder's Developer ID certificate: `sign-app` in `production`
   with the `developer-id` kind, notarization and stapling, the install words a browser
-  download, then the helper installing and updating the app (`release.json` gains `app`)
-  (`untangle/desktop-release-signed`, with `untangle/device-install-macos-signed`).
+  download, then the helper installing and updating the app (`release.json` gains `app`).
+  The package check proves the second gap of "The runner's bundle" closed: rewriting a signed
+  build's `app.asar`, staged SHA-256 and `Info.plist` hash together is refused, at the write or
+  at launch (`untangle/desktop-release-signed`, with `untangle/device-install-macos-signed`).
 - [ ] `runAsNode` off: the app carries the release's own Node, `layout.node` and the engines'
   `node` point at it, and the fuse table and its check change with it. In the same branch, the
   runner a device starts is fetched by digest into a place the user cannot write and forked
