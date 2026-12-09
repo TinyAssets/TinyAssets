@@ -255,8 +255,9 @@ Rejected:
   a field its listing does not allow, a dropped one or none it requires.
 - No open PR touches `handed.json` or a sender's send (read 2026-12-09: #5992, #5692, #5343).
 - Every RPC send re-swept after review 6257841978 (each `SENDS` method's property calls across
-  every Worker's `src/`; 28 sends, each now `hand(...)` at the call; 29 calls, one no send): `egressOpen` 1,
-  `egressReserve` 1, `egressSettle` 2 (`doors/src/egress.ts`); `connectionPrepare` 3,
+  every Worker's `src/`; 28 sends, each now `hand(...)` at the call; 29 calls, one no send):
+  `egressOpen` 1, `egressReserve` 1, `egressSettle` 2 (`doors/src/egress.ts`);
+  `connectionPrepare` 3,
   `connectionCommit` 4, `connectionRevoke` 3, `flowFinish` 1, `exchange` 1, `sealDoorbell` 1,
   `verifyDoorbell` 1 (`doors/src/connect.ts`); `sandboxBilled` 1 (`e2b-hooks.ts`);
   `admissionSet` 4 (`authorize.ts`, `operator.ts`, `import/index.ts` 2); `tierSet` 2
