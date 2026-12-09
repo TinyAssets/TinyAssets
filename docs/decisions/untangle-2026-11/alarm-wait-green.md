@@ -67,8 +67,9 @@ not yet configured) exits 0 and proves nothing, yet closed a red's issue as reco
     loud, never silent, and it never costs a page.
   - It asks only about those who commented after the last page (since the last wait), the
     newest first, and stops at the first writer (review of 1061b21ff): the only comments
-    `pageDue` reads as an answer, so a crowd of commenters cannot spend the token's rate
-    limit and lose the founder's answer to a refusal.
+    `pageDue` reads as an answer. That bounds the asks to those commenters; a crowd that
+    comments after the founder's answer is still asked first, and past the token's rate limit
+    can cost the answer to a refusal: an extra page with the unread line, never a missed one.
 - A waiting run between two reds breaks the row (`previousRed` reads the workflow's
   conclusion, and a wait exits 0): nothing it ran failed. Unchanged.
 
