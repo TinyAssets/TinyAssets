@@ -57,12 +57,12 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 const LSTART = new RegExp(`^(?:${DAYS.join("|")}) (${MONTHS.join("|")}) +` +
                           "([0-9]{1,2}) ([0-9]{2}):([0-9]{2}):([0-9]{2}) ([0-9]{4})$");
 
-/** `date` in C's `%c`, but its day of the month unpadded, as `lstartBegan` compares it. */
+/** `date` in C's `%c`, its day of the month padded with a space as `%e` pads it. */
 function cDate(date: Date): string {
   const two = (n: number) => String(n).padStart(2, "0");
-  return `${DAYS[date.getUTCDay()]!} ${MONTHS[date.getUTCMonth()]!} ${date.getUTCDate()} ` +
-    `${two(date.getUTCHours())}:${two(date.getUTCMinutes())}:${two(date.getUTCSeconds())} ` +
-    `${date.getUTCFullYear()}`;
+  return `${DAYS[date.getUTCDay()]!} ${MONTHS[date.getUTCMonth()]!} ` +
+    `${String(date.getUTCDate()).padStart(2, " ")} ${two(date.getUTCHours())}:` +
+    `${two(date.getUTCMinutes())}:${two(date.getUTCSeconds())} ${date.getUTCFullYear()}`;
 }
 
 /** A process's start in its `/proc/<pid>/stat`: clock ticks since boot, its 22nd field. */
@@ -85,7 +85,7 @@ function lstartBegan(text: string): string {
                       Number(minute), Number(second));
   // Date.UTC rolls a day, hour or minute past its end over in silence (`Feb 30` is `Mar 2`),
   // and the weekday is not its input: the date written back must be the text read.
-  if (cDate(new Date(at)) !== text.trim().replace(/ +/g, " ")) {
+  if (cDate(new Date(at)) !== text.trim()) {
     throw new Error(`ps names a process's start ${JSON.stringify(text)}, not a date in C's form`);
   }
   return String(at / 1000);

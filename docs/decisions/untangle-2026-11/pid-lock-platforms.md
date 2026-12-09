@@ -80,4 +80,6 @@ is read once per process and kept, as it cannot change while the process lives.
   Its pid-1 start case is now a live child holder, so it reads no `/proc` itself; the
   boot-id-hidden case, which needs a Linux mount namespace, is `pid-lock-boot.test.ts`.
 - Each system's parsing is unit-tested on text in its documented form; the macOS job reads
-  the real `sysctl` and `ps`.
+  the real `sysctl` and `ps`. Two readers in other zones and locales must read a live pid's
+  start as this process does, which holds `COMMAND_ENV` on macOS (Linux's `/proc` reads no
+  environment, so there the case cannot fail).

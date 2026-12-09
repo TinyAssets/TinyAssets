@@ -99,7 +99,9 @@ describe("each system's way of naming a process", () => {
     expect(() => darwin.began("Wed Dec  9 10:11:12 CET 2026\n")).toThrow(/not in C's form/);
     // So is a date no calendar has, or a weekday not its date's, never rolled over.
     for (const text of ["Wed Dec 32 10:11:12 2026", "Fri Feb 30 10:11:12 2026",
-                        "Wed Dec  9 24:11:12 2026", "Thu Dec  9 10:11:12 2026"]) {
+                        "Wed Dec  9 24:11:12 2026", "Thu Dec  9 10:11:12 2026",
+                        // A day padded otherwise than `%e` pads it.
+                        "Wed Dec 9 10:11:12 2026", "Sat Dec  19 10:11:12 2026"]) {
       expect(() => darwin.began(`${text}\n`), text).toThrow(/not a date in C's form/);
     }
   });
@@ -129,6 +131,25 @@ describe("each system's way of naming a process", () => {
     expect([alive(dead), startOf(dead)]).toEqual([false, null]);
     expect(bootId()).not.toBe("");
     expect([bootInChild(), bootInChild()]).toEqual([bootId(), bootId()]);
+  });
+
+  it("names a live process the same to every reader, whatever its zone and locale", async () => {
+    // A holder and a taker in other zones or locales read one start, or the taker would take
+    // a live holder's lock over. Linux's `/proc` reads no environment, so this bites on macOS,
+    // where `ps` prints the start in the reader's zone and locale.
+    const pid = await liveChild();
+    const reader = "const { startOf } = await import(process.argv[1]); " +
+      "process.stdout.write(String(startOf(Number(process.argv[2]))));";
+    const readIn = (env: Record<string, string>): string => {
+      const done = spawnSync(process.execPath, ["--input-type=module", "-e", reader,
+                                                LOCK_MODULE, String(pid)],
+                             { encoding: "utf8", env: { ...process.env, ...env } });
+      expect(done.status, done.stderr).toBe(0);
+      return done.stdout;
+    };
+    expect([readIn({ TZ: "America/New_York", LC_ALL: "de_DE.UTF-8" }),
+            readIn({ TZ: "Pacific/Kiritimati", LC_ALL: "fr_FR.UTF-8" })])
+      .toEqual([startOf(pid), startOf(pid)]);
   });
 });
 
