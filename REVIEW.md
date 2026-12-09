@@ -27,9 +27,9 @@ A bug or a broken rule this PR adds, or a problem it leaves in its scope
 unexplained. Each of these is Important:
 
 - A missing decision file; an Untangle check that is not true; a
-  `Test-Removal:` reason that does not hold; past 8 release-critical files
-  (the scope guard counts them), a diff against `main` that carries more than
-  the PR's change, such as an unmerged lineage dragged along (#1491).
+  `Test-Removal:` reason that does not hold; past 8 release-critical files;
+  a diff against `main` carrying more than the PR's change, such as an
+  unmerged lineage (#1491).
 - An import edge the layer table refuses, or a new `owed` entry.
 - A literal live name or founder number outside configs and data; a code
   read from message text; a product parameter or binding only a test uses; a
@@ -38,13 +38,14 @@ unexplained. Each of these is Important:
   files the agent or its settings can write (`NODE_OPTIONS`), or
   start-checked in an env it does not enforce in.
 - A change `platform/deploy/platform.json` `forward` lacks.
-- A test that cannot fail whatever the code does, read from the code.
+- A test that cannot fail whatever the code does, read from the code; a red
+  or absent run of the job a platform test's `runs-in=` names.
 - A change that loosens a gate, or a PR pipeline mechanism that differs from
   Claude Ship's, or that Ship lacks, with no stated reason.
 - A departure from the decided design that is a shortcut. A better one is a
   finding only until its decision log says so.
-- A credential, secret, binding or env value in the diff, a log or PR text.
-  The repo is public: everything posted is public.
+- A credential, secret, binding or env value in the diff, a log or PR text
+  (the repo is public).
 
 Ask only for what makes the code more correct or simpler. An Important
 finding stands until a later head fixes it in code, or a later review
