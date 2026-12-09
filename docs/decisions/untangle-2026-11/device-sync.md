@@ -114,6 +114,8 @@ the intent, then built as the research's part A, and nothing past it.
 - The pins: protocol 9's digest (`state-format.test.ts`), migration 49's
   (`owner/migrations.json`), the export's shape at schema 49, and the frozen bounds' places
   and shared numbers.
+- The recorders (`platform/ci/record.ts`): the `rpc` and `rv` recorders differ from the base
+  only in `ownerExport`'s header, its schema 48 to 49, declared in the PR's body.
 - Each of the research's mutations was run once against its test and failed it (the PR's
   body holds the table): `session_moved` from the last run's place; `session_place` never
   set; `invocation` ignoring moved; the device's subject `Your sandbox:`; no device mark; a
