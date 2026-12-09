@@ -361,10 +361,9 @@ describe("the Worker kit", () => {
         for (const [word] of forbidden.filter(([, pattern]) => pattern.test(text))) {
           problems.push(`${path} names ${word}`);
         }
-        const pools = text.split("cloudflareTest(").length - 1;
-        const checked = text.split("cloudflareTest(once(async () => pool(").length - 1;
-        if (entry.name === "vitest.config.ts" && pools !== checked) {
-          problems.push(`${path} builds a test pool without pool()`);
+        // A workerd project's pool is project()'s, checked there (`pool()`), and no other.
+        if (text.includes("cloudflareTest(") && path !== "ci/project.ts") {
+          problems.push(`${path} builds a test pool outside project()`);
         }
         const made = text.split("new Miniflare(").length - 1;
         const madeChecked = text.split("new Miniflare(convertV4MiniflareOptions(pool(").length - 1;
