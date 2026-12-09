@@ -46,7 +46,7 @@
  *   given no hook.
  */
 import { lstatSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join } from "node:path";
 
 import type { CliSpec, DevicePlacement, Engine, Mcp } from "../../../sources/src/schema";
 import { pluginFiles } from "./plugin";
@@ -59,7 +59,6 @@ import {
 } from "../../../contract/src/agent-definition";
 import { object } from "../../../contract/src/checks";
 import { DECIDE_HEADER, decideDoor, egressDoor, envStem } from "../../../contract/src/egress";
-import { AGENTS_DIR, WORKSPACE } from "../../../contract/src/paths";
 import { SESSION_ID } from "../../../contract/src/run-events";
 import type { EnginePlace } from "../../../contract/src/sandbox";
 import { forbids } from "../../../contract/src/text";
@@ -68,6 +67,7 @@ import { COMMAND, type DocHook, type DocMcpServer, type StartDoc } from "../prot
 
 import { DECIDE_ENV, helperArgv, helperCommand, matcherOf } from "./decide";
 import type { Layout } from "./layout";
+import { agentFolder } from "./project";
 
 /** The run's own hooks on `event`, in its system directory; none there, it has none on it. */
 export function hooksFile(event: string): string {
@@ -354,7 +354,7 @@ export function invocation(record: Served, start: StartDoc,
   }
   const home = options.home;
   const system = options.system;
-  const agentDir = join(options.layout.workspace, relative(WORKSPACE, AGENTS_DIR), start.agent);
+  const agentDir = agentFolder(options.layout.workspace, start.agent);
   const mcp = cli.mcp;
   const servers = runServers(start, mcp.template?.includes("{run_secret}") === true
     ? start.urls.mcp_bare : start.urls.mcp);
