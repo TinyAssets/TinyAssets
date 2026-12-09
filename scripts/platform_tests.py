@@ -13,7 +13,11 @@ a template's ``${...}`` stays code.
   other asymmetric matchers are not expectations.
 * A skip is ``.skip``, ``.todo``, ``.skipIf``, ``.runIf`` or ``.fails`` on ``it``,
   ``test`` or ``describe``, a ``skip``/``todo`` option or ``fails: true``, or a
-  ``skip(...)`` call on a test's context.
+  ``skip(...)`` call on a test's context. An environment guard is not: exactly
+  ``describe|it|test.skipIf(process.platform !== "<p>")`` or ``.runIf(... === "<p>")``,
+  ``<p>`` one of ``PLATFORMS``. The cases and expectations in its call count in the file's
+  total and apart, so a case moved under one leaves the unguarded count every leg runs.
+  ``ci/guards/legs.test.ts`` proves the job its ``runs-in=`` names runs it.
 
 A file is counted when its name is a test's (``*.test.*``, ``*.e2e.*``) or it imports a
 test runner (``vitest``, ``node:test``), so the kits that make cases for other files are
@@ -41,6 +45,14 @@ _SKIP = re.compile(
     _NOT_AFTER + r"(?:it|test|describe)(?:\s*\.\s*\w+)*?\s*\.\s*(?:skip|todo|skipIf|runIf|fails)\b"
     r"|\.\s*skip\s*\("
     r"|" + _NOT_AFTER + r"(?:(?:skip|todo)\s*:|fails\s*:\s*true\b)"
+)
+#: The platforms an environment guard may name, as `process.platform` spells them.
+PLATFORMS = ("darwin", "linux", "win32")
+#: An environment guard on the code-only text, where its platform's name is blanked, up to
+#: the `(` that opens the guarded call's arguments.
+_GUARD = re.compile(
+    _NOT_AFTER + r"(?:describe|it|test)\s*\.\s*(skipIf|runIf)\s*\(\s*process\s*\.\s*platform"
+    r"\s*(!==|===)\s*([\"'])([^\"'\n]*)\3\s*\)\s*\("
 )
 #: After one of these (or at the start), a `/` opens a regular expression, not a division.
 _REGEX_BEFORE = set("(,=:[!&|?{};+-*%<>~^")
@@ -169,27 +181,64 @@ class Counts:
     cases: int = 0
     expects: int = 0
     skips: int = 0
+    #: Of `cases` and `expects`, those inside an environment guard's call.
+    guarded_cases: int = 0
+    guarded_expects: int = 0
+
+
+def _guards(text: str, code: str) -> list[tuple[int, int]]:
+    """Each environment guard's extent, from its name to its guarded call's `)`."""
+    spans = []
+    for m in _GUARD.finditer(code):
+        if (m.group(1), m.group(2)) not in (("skipIf", "!=="), ("runIf", "===")):
+            continue
+        if text[m.start(4):m.end(4)] not in PLATFORMS:
+            continue
+        depth = 0
+        for at in range(m.end() - 1, len(code)):
+            depth += {"(": 1, ")": -1}.get(code[at], 0)
+            if depth == 0:
+                spans.append((m.start(), at + 1))
+                break
+    return spans
 
 
 def counts(text: str | None) -> Counts:
     if not text:
         return Counts()
     code = code_only(text)
+    spans = _guards(text, code)
+    starts = {start for start, _end in spans}
+
+    def guarded(at: int) -> bool:
+        return any(start <= at < end for start, end in spans)
+
+    cases = [m.start() for m in _CASE.finditer(code)]
+    expects = [m.start() for m in _EXPECT.finditer(code)]
     return Counts(
-        cases=len(_CASE.findall(code)),
-        expects=len(_EXPECT.findall(code)),
-        skips=len(_SKIP.findall(code)),
+        cases=len(cases),
+        expects=len(expects),
+        skips=sum(1 for m in _SKIP.finditer(code) if m.start() not in starts),
+        guarded_cases=sum(map(guarded, cases)),
+        guarded_expects=sum(map(guarded, expects)),
     )
 
 
 def tampering(before: Counts, after: Counts) -> list[str]:
     """Each way `after` holds less than `before`: fewer cases, else fewer expectations
-    (a removed case takes its expectations with it), and more skips."""
+    (a removed case takes its expectations with it), each in total and then outside
+    environment guards, and more skips."""
     found: list[str] = []
+    cases = (before.cases - before.guarded_cases, after.cases - after.guarded_cases)
+    expects = (before.expects - before.guarded_expects, after.expects - after.guarded_expects)
     if after.cases < before.cases:
         found.append(f"cases removed ({before.cases} -> {after.cases})")
+    elif cases[1] < cases[0]:
+        found.append(f"cases removed (unguarded {cases[0]} -> {cases[1]})")
     elif after.expects < before.expects:
         found.append(f"expectations loosened ({before.expects} -> {after.expects})")
+    elif expects[1] < expects[0]:
+        found.append(f"expectations loosened (unguarded {expects[0]} -> {expects[1]})")
     if after.skips > before.skips:
         found.append(f"new skip or todo ({before.skips} -> {after.skips})")
     return found

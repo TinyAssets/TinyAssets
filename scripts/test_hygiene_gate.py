@@ -25,8 +25,9 @@ scope guard) and fails when:
    <why>`` line. A Python test is one pytest collects, under any ``tests/``
    folder (``python_tests.py``). A platform test (``platform/**/*.test.ts``, or a platform
    file that imports a test runner) is read as text by ``platform_tests.py``:
-   a file that loses cases or expectations, or gains a skip, needs the same
-   line. Only the line, beside product code too: refactors move and rewrite
+   a file that loses cases or expectations, in total or outside its
+   ``process.platform`` guards (each with its ``runs-in=`` job), or gains a
+   skip, needs the same line. Only the line, beside product code too: refactors move and rewrite
    tests beside their code on purpose;
 2. a **new** skip/xfail that is not an environment guard lacks ``owner=`` and
    one of ``expires=YYYY-MM-DD`` (at most ``MAX_EXPIRY_DAYS`` out) or

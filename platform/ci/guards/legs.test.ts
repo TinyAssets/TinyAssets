@@ -15,7 +15,8 @@
  * shard, `1/1` when whole, and every shard of a command has its leg; the typecheck has its
  * leg; every Vitest leg uploads its report (the input of `ci/budgets.mjs`) and no other leg
  * takes the reporters; no leg is excluded, conditional or allowed to fail; and each leg runs
- * exactly its command.
+ * exactly its command. A test that runs on one platform only is run, on that platform's
+ * runner, by the job its `runs-in=` names (`guardProblems`).
  *
  * Nothing may change how a command runs: the jobs and their steps carry only the keys listed
  * below, no `shell` (`shell: true {0}` makes every leg a no-op that succeeds), no `env`
@@ -27,15 +28,15 @@
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, matchesGlob } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
 import { keyed } from "../../contract/src/checks";
 import { dealt, declared, problems as recordProblems, RECORDED, shardOf } from "../record";
-import { largeTests } from "../timeouts";
+import { largeTests, type PlatformGuard, platformGuards } from "../timeouts";
 import { PLATFORM, REPO } from "../paths";
-import { type Data, json, workflow } from "../workflows";
+import { type Data, json, workflow, workflowNames } from "../workflows";
 
 const SETUP = [
   // Full history, no file contents until read: the migration lock's guard reads its base.
@@ -277,6 +278,140 @@ export function tagFilterProblems(): string[] {
   return found;
 }
 
+/** A guarded platform's runners: the `runs-on` a job proving its tests names, by its family. */
+const RUNNERS: Readonly<Record<string, RegExp>> = {
+  darwin: /^macos-/, linux: /^ubuntu-/, win32: /^windows-/,
+};
+
+/** A platform guard found in a file, by the file's path from the repository's root. */
+export type FoundGuard = PlatformGuard & { readonly file: string };
+
+/** Every platform guard in a tracked platform source, read as `platformGuards` reads one. */
+export function treeGuards(): FoundGuard[] {
+  const files = execFileSync("git", ["-C", REPO, "ls-files", "platform"], { encoding: "utf8" })
+    .split("\n").filter((file) => /\.(?:ts|mts|mjs|js)$/.test(file));
+  return files.flatMap((file) => {
+    const source = readFileSync(join(REPO, file), "utf8");
+    return /\b(?:skipIf|runIf)\b/.test(source)
+      ? platformGuards(source, file).map((guard) => ({ ...guard, file })) : [];
+  });
+}
+
+/** Whether a workflow's pull requests run on a change to `file` (GitHub's `paths` filter). */
+function triggeredBy(on: Data, file: string): boolean {
+  if (on === "pull_request" || (Array.isArray(on) && on.includes("pull_request"))) {
+    return true;
+  }
+  if (on === null || typeof on !== "object" || !("pull_request" in on)) {
+    return false;
+  }
+  const paths: string[] | undefined = on.pull_request?.paths;
+  const ignored: string[] = on.pull_request?.["paths-ignore"] ?? [];
+  if (ignored.some((glob) => matchesGlob(file, glob))) {
+    return false;
+  }
+  let runs = paths === undefined;
+  for (const glob of paths ?? []) {
+    if (glob.startsWith("!") ? matchesGlob(file, glob.slice(1)) : matchesGlob(file, glob)) {
+      runs = !glob.startsWith("!");
+    }
+  }
+  return runs;
+}
+
+/**
+ * Why a step does not run `file` (a path from its workspace's folder) of workspace `ws`, or
+ * null when it does: `npm run <script> -w <ws>` or `npm test -w <ws>` in the platform folder,
+ * the script a `vitest run` whose projects include the file and whose tags filter keeps it, and
+ * any filters after `--` Vitest's own: some substring of the file's path.
+ */
+async function stepMiss(step: Data, folder: string | undefined, ws: string, file: string,
+                        large: boolean): Promise<string | null> {
+  const run = /^npm (?:run ([\w:-]+)|test) -w ([\w-]+)(?: -- (.+))?$/.exec(String(step.run));
+  if (run === null || (step["working-directory"] ?? folder) !== "platform" || run[2] !== ws) {
+    return "no step is npm run <script> -w " + ws + " in the platform folder";
+  }
+  const name = run[1] ?? "test";
+  const script = String(json(`${ws}/package.json`).scripts?.[name]);
+  const words = /^vitest run((?: \S+)*)$/.exec(script)?.[1]?.trim().split(" ").filter(Boolean);
+  if (words === undefined) {
+    return `${ws}'s ${name} is not a vitest run: ${script}`;
+  }
+  const chosen: string[] = [];
+  let tags = "";
+  for (let at = 0; at < words.length; at++) {
+    const word = words[at]!;
+    if (word === "--project") {
+      chosen.push(words[++at] ?? "");
+    } else if (word.startsWith("--project=")) {
+      chosen.push(word.slice("--project=".length));
+    } else if (word.startsWith("--tags-filter=")) {
+      tags = word.slice("--tags-filter=".length);
+    } else {
+      return `${ws}'s ${name} passes Vitest what this guard does not read: ${word}`;
+    }
+  }
+  if (!["", "!large", "large"].includes(tags) || (tags === "!large" && large)
+      || (tags === "large" && !large)) {
+    return `${ws}'s ${name} filters the guard out by its tags: ${tags}`;
+  }
+  const config = (await import(join(PLATFORM, ws, "vitest.config.ts"))).default;
+  const projects: Data[] = config.test?.projects ?? [];
+  if (!projects.some((each) => (chosen.length === 0 || chosen.includes(each.test?.name))
+      && (each.test?.include ?? []).some((glob: string) => matchesGlob(file, glob)))) {
+    return `no project ${ws}'s ${name} runs includes ${file}`;
+  }
+  const filters = run[3]?.split(" ").filter(Boolean) ?? [];
+  if (filters.some((each) => each.startsWith("-"))) {
+    return `the step passes Vitest what this guard does not read: ${run[3]}`;
+  }
+  return filters.length === 0 || filters.some((each) => file.includes(each)) ? null
+    : `the step's filters leave ${file} out: ${run[3]}`;
+}
+
+/**
+ * Each way a platform guard's tests could go unrun: a guard not of the one exact form the
+ * tamper check counts apart (so it holds everything the check stops counting), no `runs-in=`
+ * job that exists, a job on another platform's runner, no step of the job that runs the file,
+ * and a pull request changing the file that would not run the job.
+ */
+export async function guardProblems(guards: readonly FoundGuard[],
+                                    workflows: Readonly<Record<string, Data>>):
+    Promise<string[]> {
+  const found: string[] = [];
+  for (const guard of guards) {
+    const at = `${guard.file}:${guard.line}`;
+    const runner = guard.platform === null ? undefined : RUNNERS[guard.platform];
+    if (runner === undefined) {
+      found.push(`${at}: not exactly describe|it|test.skipIf(process.platform !== "<p>") or ` +
+                 `.runIf(process.platform === "<p>"), <p> one of ${Object.keys(RUNNERS)}`);
+    }
+    const flow = guard.runsIn === null ? undefined : workflows[guard.runsIn.workflow];
+    const job: Data = flow?.jobs?.[guard.runsIn?.job ?? ""];
+    if (job === undefined) {
+      found.push(`${at}: names no runs-in=<workflow>:<job> that exists: ` +
+                 `${guard.runsIn?.workflow}:${guard.runsIn?.job}`);
+      continue;
+    }
+    if (runner !== undefined
+        && (typeof job["runs-on"] !== "string" || !runner.test(job["runs-on"]))) {
+      found.push(`${at}: ${guard.runsIn!.job} runs on ${job["runs-on"]}, not ${runner}`);
+    }
+    const [, ws, ...rest] = guard.file.split("/");
+    const folder = job.defaults?.run?.["working-directory"];
+    const runs = (job.steps ?? []).filter((step: Data) => step.run !== undefined);
+    const misses = await Promise.all(runs.map((step: Data) =>
+      stepMiss(step, folder, ws!, rest.join("/"), guard.large)));
+    if (!misses.includes(null)) {
+      found.push(`${at}: no step of ${guard.runsIn!.job} runs it: ${misses.join("; ")}`);
+    }
+    if (!triggeredBy(flow.on, guard.file)) {
+      found.push(`${at}: a pull request changing it does not run ${guard.runsIn!.workflow}`);
+    }
+  }
+  return found;
+}
+
 describe("platform-tests, platform-checks and platform-sizes", () => {
   it("run every workspace's tests, whole, each leg its command alone", () => {
     const jobs = tests().jobs;
@@ -396,6 +531,80 @@ describe("platform-tests, platform-checks and platform-sizes", () => {
     legs(stray)[0].command = "npm run test -w owner";
     expect(sizesProblems(stray, withLarge)).not.toEqual([]);
     expect(sizesProblems(job, [...withLarge, "doors-not-in-sizes"])).not.toEqual([]);
+  });
+});
+
+describe("platform guards", () => {
+  const FILE = "platform/desktop/runner/fold.test.ts";
+  const FLOW = "platform-desktop-macos.yml";
+  const FOLD = [
+    'import { describe, expect, it } from "vitest";',
+    "",
+    `// runs-in=${FLOW}:fold-disk`,
+    'describe.skipIf(process.platform !== "darwin")("on folding disks", () => {',
+    '  it("folds", () => { expect(1).toBe(1); });',
+    "});",
+  ].join("\n");
+  /** The fold-disk job's shape (#5977): a Mac runner running the one file. */
+  const MAC: Data = {
+    on: { pull_request: { paths: [FILE, `.github/workflows/${FLOW}`] } },
+    jobs: { "fold-disk": {
+      "runs-on": "macos-15", defaults: { run: { "working-directory": "platform" } },
+      steps: [{ uses: "actions/checkout@v5" }, { run: "npm ci --ignore-scripts" },
+              { run: "npm run test:guards -w desktop -- runner/fold.test.ts" }] } },
+  };
+  const problems = (source: string, flow: Data): Promise<string[]> => guardProblems(
+    platformGuards(source, FILE).map((guard) => ({ ...guard, file: FILE })), { [FLOW]: flow });
+
+  it("reads a guard's platform and job, from its title or the comment above it", () => {
+    expect(platformGuards(FOLD, FILE)).toEqual([{
+      line: 4, platform: "darwin", large: false, runsIn: { workflow: FLOW, job: "fold-disk" } }]);
+    const titled = 'it.runIf(process.platform === "linux")("l runs-in=w.yml:j", () => {});';
+    expect(platformGuards(titled)).toEqual([{
+      line: 1, platform: "linux", large: false, runsIn: { workflow: "w.yml", job: "j" } }]);
+    for (const loose of ['describe.runIf(os.platform() === "darwin")("x", () => {});',
+                         'describe.runIf(process.platform !== "darwin")("x", () => {});',
+                         'vitest.it.skipIf(process.platform !== "darwin")("x", () => {});',
+                         'it.skipIf(process.platform !== "darwin" || ci)("x", () => {});']) {
+      expect(platformGuards(loose), loose).toMatchObject([{ platform: null }]);
+    }
+    expect(platformGuards('it.skipIf(!process.env.X)("x", () => {});')).toEqual([]);
+  });
+
+  it("pass the fold-disk shape", async () => {
+    expect(await problems(FOLD, MAC)).toEqual([]);
+  });
+
+  const at = (from: string, to: string) => (source: string) => source.replace(from, to);
+  // Each one rule broken, which must give one problem.
+  const mutations: Record<string, [(source: string) => string, (flow: Data) => void]> = {
+    "an os.platform() condition": [at("process.platform", "os.platform()"), () => {}],
+    "no runs-in=": [at(`// runs-in=${FLOW}:fold-disk`, "// on a Mac"), () => {}],
+    "a job that does not exist": [at(":fold-disk", ":fold"), () => {}],
+    "the job on ubuntu-latest": [(source) => source, (flow) => {
+      flow.jobs["fold-disk"]["runs-on"] = "ubuntu-latest";
+    }],
+    "no run step": [(source) => source, (flow) => { flow.jobs["fold-disk"].steps.pop(); }],
+    "a filter naming another file": [(source) => source, (flow) => {
+      flow.jobs["fold-disk"].steps[2].run = "npm run test:guards -w desktop -- runner/x.test.ts";
+    }],
+    "tagged large, under a leg that leaves large out": [
+      at('disks", ', 'disks", { tags: ["large"] }, '), () => {}],
+    "a path filter missing the file": [(source) => source, (flow) => {
+      flow.on.pull_request.paths = ["platform/desktop/install/**"];
+    }],
+  };
+  for (const [name, [source, flow]] of Object.entries(mutations)) {
+    it(`catch the mutation: ${name}`, async () => {
+      const mutated = structuredClone(MAC);
+      flow(mutated);
+      expect(await problems(source(FOLD), mutated)).toHaveLength(1);
+    });
+  }
+
+  it("each run by the job its runs-in= names, in this tree", async () => {
+    const workflows = Object.fromEntries(workflowNames().map((name) => [name, workflow(name)]));
+    expect(await guardProblems(treeGuards(), workflows)).toEqual([]);
   });
 });
 
