@@ -122,23 +122,51 @@ export const FORMS: readonly (readonly [string, readonly string[]])[] = [
   [`tee >(cat <<'PY'\n${BROKEN}\n) | python3 -`, ["python, refused"]],
   // Its body after a `)` on its line, which bash warns is unterminated: refused.
   [`tee >(cat <<'PY') | python3 -\n${BROKEN}`, ["unread: no PY line ends it"]],
-  [`x=$(cat <<'PY'\n${BROKEN}\n) | python3 -`, ["not python"]],
   [`coproc { cat <<'PY'; }\n${BROKEN}`,
-   ["unread: the guard cannot follow its text out of a Coproc"]],
-  // An fd moved to stdin on a command in the compound it is on, or by bash's `<&N-`; an fd held
-  // across commands, or read as a file, refused.
+   ["unread: the guard cannot follow its text through the Coproc it is in"]],
+  // An fd moved to stdin on a command in the compound it is on, or by bash's `<&N-`; an fd
+  // read as a file, refused.
   [`{ python3 - <&3; } 3<<'PY'\n${BROKEN}`, ["python, refused"]],
   [`python3 - 3<<'PY' <&3-\n${BROKEN}`, ["python, refused"]],
-  [`exec 3<<'PY'\n${BROKEN}\npython3 - <&3`, ["unread: its fd 3 is not moved to stdin"]],
   [`python3 /dev/fd/3 3<<'PY'\n${BROKEN}`, ["unread: its fd 3 is not moved to stdin"]],
   // Its exact text compiled: a line more (the tag line) or less does not.
   [`python3 - <<'PY!'\nprint(\n1)\nPY!`, ["python"]],
-  // The residue, which a static parse cannot read (manifest-content.md section 6): Python
-  // named by a variable, a heredoc Python runs other than as its input (a `-c` argument, a
-  // file written and run).
-  [`"$PY" - <<'PY'\n${BROKEN}`, ["not python"]],
+  // Review of 6da851634: the walk proves where the text ends, or refuses. A command
+  // substitution's word, in a here-string or an argument passed on; in a variable, refused.
+  [`python3 - <<<"$(cat <<'PY'\n${BROKEN}\n)"`, ["python, refused"]],
+  [`echo "$(cat <<'PY'\n${BROKEN}\n)" | python3 -`, ["python, refused"]],
+  [`printf '%s' "$(cat <<'PY'\n${BROKEN}\n)" | python3 -`, ["python, refused"]],
+  [`x=$(cat <<'PY'\n${BROKEN}\n) | python3 -`,
+   ["unread: the guard cannot follow its text through the Assignment it is in"]],
+  // A call to a function the step defines runs its body; a compound's redirections take its
+  // output or give its input; `source` runs a shell's file.
+  [`f() { python3 -; }; f <<'PY'\n${BROKEN}`, ["python, refused"]],
+  [`{ python3 -; } < <(cat <<'PY'\n${BROKEN}\n)`, ["python, refused"]],
+  [`{ cat <<'PY'; } > >(python3 -)\n${BROKEN}`, ["python, refused"]],
+  [`source /dev/stdin <<'SH'\npython3 - <<'PY'\n${BROKEN}\nSH`,
+   ["not python", "python, refused"]],
+  // A command not named by a literal word (a variable, a `${{ }}`), and a step that changes its
+  // own commands or fds (an alias, alias expansion, a bare `exec`), refused.
+  [`"$PY" - <<'PY'\n${BROKEN}`, ["unread: a command it reaches is not named by a literal word"]],
+  [`\${{ inputs.py }} - <<'PY'\n${BROKEN}`,
+   ["unread: a command it reaches is not named by a literal word"]],
+  [`alias py=python3\npy - <<'PY'\n${BROKEN}`, ["unread: it defines an alias"]],
+  [`shopt -s expand_aliases\n. ./aliases\npy - <<'PY'\n${BROKEN}`,
+   ["unread: it turns alias expansion on"]],
+  [`exec <<'PY'\n${BROKEN}\npython3 -`, ["unread: its bare `exec` moves the shell's own fds, " +
+    "which the guard does not follow"]],
+  [`exec 3<<'PY'\n${BROKEN}\npython3 - <&3`, ["unread: its bare `exec` moves the shell's own " +
+    "fds, which the guard does not follow"]],
+  [`exec > >(python3 -)\ncat <<'PY'\n${BROKEN}`, ["unread: its bare `exec` moves the shell's " +
+    "own fds, which the guard does not follow"]],
+  // The residue, which a static parse cannot read (manifest-content.md section 6): text run as
+  // a program from an argument (`-c`, `eval`), a file written and run, a variable a builtin
+  // reads it into, a wrapper whose program is a variable.
   [`python3 -c "$(cat <<'PY'\n${BROKEN}\n)"`, ["not python"]],
+  [`eval "$(cat <<'SH'\npython3 - <<'PY'\n${BROKEN}\nSH\n)"`, ["not python"]],
   [`cat > x.py <<'PY'\n${BROKEN}\npython3 x.py`, ["not python"]],
+  [`read -rd '' x <<'PY'\n${BROKEN}\necho "$x" | python3 -`, ["not python"]],
+  [`sudo "$PY" - <<'PY'\n${BROKEN}`, ["not python"]],
   // Not read: no line ends it, an empty delimiter, an unquoted tag Python reads (here, or in a
   // heredoc a shell runs), a script bash cannot parse.
   ["python3 - <<'PY'\nprint(1)", ["unread: no PY line ends it"]],
