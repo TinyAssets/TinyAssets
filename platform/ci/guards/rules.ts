@@ -9,16 +9,8 @@ import type { Owed } from "../kit/owed";
 const cutover = (what: string): Owed => Object.freeze({ guard: "cutover", what, fix: "B24" });
 
 export const OWED: readonly Owed[] = Object.freeze([
-  // Mostly the old stack: each split, its old part into a file of its own the manifest
-  // deletes, once the open PRs on them land (untangle/manifest-split-docs after #5696 and
-  // #5343; untangle/manifest-split-tests).
-  cutover("docs/architecture.md"),
-  cutover("docs/host-actions.md"),
-  cutover(".github/workflows/tests.yml"),
-  // The old suite's hygiene half, the scope guard's old-suite paths, and the process tests'
-  // old-suite fixtures, left after #5722 moved the tests beside their code
-  // (untangle/p6-tests-beside).
-  cutover(".github/workflows/pr-scope-guard.yml"),
+  // The old suite's hygiene half and the process tests' old-suite fixtures, left after #5722
+  // moved the tests beside their code (untangle/p6-tests-beside).
   cutover("scripts/test_hygiene_gate.py"),
   cutover("scripts/tests/test_review_check.py"),
   cutover("scripts/tests/test_rulebook_ratchet.py"),

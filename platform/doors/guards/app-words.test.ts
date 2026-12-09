@@ -41,6 +41,15 @@ describe("the runner's events, in the app's words", () => {
                    "with * or ? cost the most." });
   });
 
+  it("says the names this computer's disk holds as one, and the one each keeps", () => {
+    const collided = [{ path: "/workspace/notes.md", kept: "/workspace/Notes.md" }];
+    expect(eventShown({ type: "ta.sync_collided", count: 1, collided }))
+      .toEqual({ facts: { type: "ta.sync_collided", count: 1, collided },
+                 words: "This computer's disk holds these names as one (they differ only in " +
+                   "letter case or accents), so each path is not on this computer and the kept " +
+                   "one beside it is; your files keep both. Rename one to have both here." });
+  });
+
   it("names what scratch went and that the owner's storage is unaffected, never an upgrade",
      () => {
     const shown = eventShown({ type: "ta.scratch_cleared", evicted: ["builder"],
@@ -138,7 +147,14 @@ describe("the runner's events, in the app's words", () => {
                            skipped: [{ path: 7, code: "gone" }] },
                          { type: "ta.sync_skipped", files: "1",
                            skipped: [{ path: "/a", code: "gone" }] },
-                         { type: "ta.sync_skipped", skipped: [{ path: "/a", code: "gone" }] }]) {
+                         { type: "ta.sync_skipped", skipped: [{ path: "/a", code: "gone" }] },
+                         { type: "ta.sync_collided", count: 0, collided: [] },
+                         { type: "ta.sync_collided", count: "1",
+                           collided: [{ path: "/a", kept: "/A" }] },
+                         { type: "ta.sync_collided", count: 1, collided: [{ path: "/a" }] },
+                         { type: "ta.sync_collided", count: 1,
+                           collided: [{ path: 7, kept: "/A" }] },
+                         { type: "ta.sync_collided", count: 1, collided: "/a" }]) {
       const shown = eventShown(event);
       expect(shown.words).toBeNull();
       expect(shown.facts).toBe(event);
