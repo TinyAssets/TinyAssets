@@ -218,10 +218,10 @@ Rejected:
    see, each recorded rather than chased:
    - a value from `hand` changed before the send (`const t = hand(...); (t as any).x = 1`):
      the guard reads what is handed, not what happens to it after;
-   - a cast that erases the stub's type and a key that is no literal
-     (`(stub as unknown as Record<string, Function>)[key](...)`, or `(stub as any)[key]`):
-     neither the receiver nor the key names a method, so nothing is there to find (run on
-     `operator.ts`, it passes);
+   - a cast that erases the stub's type, whatever the key
+     (`(stub as unknown as Record<string, Function>).tierSet(...)` or `[key](...)`, a cast to
+     an inline type with the method, or `(stub as any)[key]`): the name resolves to no
+     declaration in `SERVICES`, so nothing is there to find (run on `operator.ts`, it passes);
    - a new method sending a listed shape, until it is listed; "exactly one of the two" fails
      for a new shape in neither. The bindings in `BUILT` are read from
    `handBinding`, not listed: a list named the import kind's shapes, which the cutover takes

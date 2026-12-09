@@ -83,8 +83,8 @@ const READ = byWorker(readIn);
  * Each owner or gateway method a shape is sent through, by the argument that carries it and
  * the shapes it may carry: every reference the compiler finds to one in its sender's Worker
  * or the contract is a call that hands that argument by name (`hand("<shape>", ...)`, or a
- * `const` assigned from one). A cast that erases the stub's type, with a key that is no
- * literal, finds none, and a value changed after `hand` is not read: `handed-senders.md`.
+ * `const` assigned from one). A cast that erases the stub's type, whatever the key, finds
+ * none, and a value changed after `hand` is not read: `handed-senders.md`.
  */
 const SENDS: Readonly<Record<string, readonly [number, readonly ShapeName[]]>> = {
   egressOpen: [1, ["egress_request"]],
