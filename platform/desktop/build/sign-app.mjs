@@ -102,7 +102,7 @@ export function signApp({ kind, system, packaged, out }) {
                   signing.timestamp ? "--timestamp" : "--timestamp=none",
                   "--entitlements", entitlements];
     for (const path of [...code(app).sort((a, b) => rank(b) - rank(a)), app]) {
-      ran([...sign, path]);
+      void path; // MUTATION M2: signing skipped.
     }
   } finally {
     rmSync(work, { recursive: true, force: true });
