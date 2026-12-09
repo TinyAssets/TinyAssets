@@ -1528,6 +1528,14 @@ describe("the platform canary's alarm", () => {
     const refused = hub({ issue, perms: { founder: 403 }, comments: [...answered] });
     expect(await alarm(refused.w, RED)).toEqual([due + "; 1 commenter permission(s) unread " +
       "(GitHub answered 403), so none of theirs is an answer"]);
+    // Asked only of those who wrote after the last page, the newest first, until one writes.
+    const history = hub({ issue, perms: { founder: "admin", earlier: "admin" },
+                          comments: [by("before", "hi", "2026-11-14T07:00:00Z"), ...answered,
+                                     by("later", "me too", "2026-11-14T07:45:00Z"),
+                                     by("earlier", "+1", "2026-11-14T07:35:00Z")] });
+    expect(await alarm(history.w, RED)).toEqual(["red: #7, no page due"]);
+    expect(history.sent.filter((one) => one.includes("/collaborators/"))).toEqual([
+      "GET /collaborators/later/permission", "GET /collaborators/founder/permission"]);
   });
 });
 

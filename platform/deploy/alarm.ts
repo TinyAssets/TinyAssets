@@ -74,15 +74,38 @@ async function previousRed(world: World): Promise<boolean> {
     && world.now().getTime() - Date.parse(String(previous["updated_at"])) <= CLOCK_MS;
 }
 
+const at = (comment: Json) => Date.parse(String(comment["created_at"]));
+const login = (comment: Json) => (comment["user"] as Json | undefined)?.["login"];
+const ours = (comment: Json, mark: string) => login(comment) === BOT
+  && String(comment["body"] ?? "").trimStart().startsWith(mark);
+
 /**
- * Which of the comments' authors can write to the repository, as GitHub states each one's
- * permission, and the status of each statement it refused: that author is then no answer, so
- * the ladder pages on, and the line says so. A 404 is GitHub's word for no collaborator.
+ * The ladder in the issue's comments since its last wait, for a red after a wait is a new
+ * outage, its ladder and its answer its own: its pages' times, oldest first, and the comments
+ * after the last page that the workflow did not write.
  */
-async function writers(world: World, listed: readonly Json[]):
+function ladder(listed: readonly Json[]): { paged: number[]; after: Json[] } {
+  const waited = Math.max(-Infinity, ...listed.filter((one) => ours(one, WAITING)).map(at));
+  const comments = listed.filter((comment) => at(comment) > waited);
+  const paged = comments.filter((one) => ours(one, PAGED)).map(at).sort((a, b) => a - b);
+  const last = paged.at(-1) ?? Infinity;
+  return { paged, after: comments.filter((one) => at(one) > last && login(one) !== BOT) };
+}
+
+/** Who could have answered the last page: each author after it once, the newest first. */
+export function answerers(listed: readonly Json[]): string[] {
+  return [...new Set(ladder(listed).after.sort((a, b) => at(b) - at(a)).map(login)
+    .filter((one): one is string => typeof one === "string"))];
+}
+
+/**
+ * Which of `logins` can write to the repository, as GitHub states each one's permission,
+ * asked in turn until one can (one answer is enough), and the status of each statement it
+ * refused: that author is then no answer, so the ladder pages on, and the line says so. A 404
+ * is GitHub's word for no collaborator.
+ */
+async function writers(world: World, logins: readonly string[]):
     Promise<{ writers: Set<string>; refused: number[] }> {
-  const logins = new Set(listed.map((comment) => (comment["user"] as Json | undefined)?.["login"])
-    .filter((login): login is string => typeof login === "string" && login !== BOT));
   const found = new Set<string>();
   const refused: number[] = [];
   for (const login of logins) {
@@ -91,6 +114,7 @@ async function writers(world: World, listed: readonly Json[]):
                                   `/collaborators/${encodeURIComponent(login)}/permission`);
       if (WRITES.has(String((stated as Json)["permission"]))) {
         found.add(login);
+        break;
       }
     } catch (error: unknown) {
       if (!(error instanceof GitHubRefused)) {
@@ -104,25 +128,15 @@ async function writers(world: World, listed: readonly Json[]):
   return { writers: found, refused };
 }
 
-/**
- * Why this tick pages, or null: the ladder over the issue's comments since its last wait, for a
- * red after a wait is a new outage, its ladder and its answer its own.
- */
+/** Why this tick pages, or null: the ladder (`ladder`), answered by any of `writers`. */
 export function pageDue(listed: readonly Json[], now: Date, writers: ReadonlySet<string>):
     string | null {
-  const at = (comment: Json) => Date.parse(String(comment["created_at"]));
-  const login = (comment: Json) => (comment["user"] as Json | undefined)?.["login"];
-  const ours = (comment: Json, mark: string) => login(comment) === BOT
-    && String(comment["body"] ?? "").trimStart().startsWith(mark);
-  const waited = Math.max(-Infinity, ...listed.filter((one) => ours(one, WAITING)).map(at));
-  const comments = listed.filter((comment) => at(comment) > waited);
-  const paged = comments.filter((one) => ours(one, PAGED)).map(at).sort((a, b) => a - b);
+  const { paged, after } = ladder(listed);
   const last = paged.at(-1);
   if (last === undefined) {
     return "the first page";
   }
-  if (comments.some((comment) => at(comment) > last && login(comment) !== BOT
-                     && writers.has(String(login(comment))))) {
+  if (after.some((comment) => writers.has(String(login(comment))))) {
     return null;
   }
   const rung = LADDER_S[Math.min(paged.length - 1, LADDER_S.length - 1)]!;
@@ -194,7 +208,7 @@ export async function alarm(world: World, result: Result): Promise<string[]> {
     await github(world, "POST", `/issues/${number}/comments`,
                  { body: [`RED: ${run}`, "", ...lines].join("\n") });
     const listed = await all(world, `/issues/${number}/comments`);
-    const read = await writers(world, listed);
+    const read = await writers(world, answerers(listed));
     due = pageDue(listed, world.now(), read.writers);
     if (read.refused.length > 0) {
       unread = `; ${read.refused.length} commenter permission(s) unread (GitHub answered ` +
