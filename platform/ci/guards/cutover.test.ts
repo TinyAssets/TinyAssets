@@ -1293,12 +1293,18 @@ describe("the cutover's manifest", () => {
       "    steps:\n      - run: echo a\n      - run: echo b\n";
     const callers = "it runs in its callers' jobs, which the guard cannot read: it is a local " +
       "action or a called workflow (`workflow_call`)";
+    // A called workflow whose edit takes `workflow_call` away, and one whose `on` is a list.
+    const uncalled = callee.replace("on:\n", "on:\n  push:\n");
+    const listed = callee.replace("on:\n  workflow_call:\n", "on: [push, workflow_call]\n");
+    const callee2 = ".github/workflows/callee.yml";
     expect([[path, aliasing, "      - run: echo a"], [act, steps2, "      run: echo a"],
-            [".github/workflows/callee.yml", callee, "      - run: echo a"]]
+            [callee2, callee, "      - run: echo a"], [callee2, uncalled, "  workflow_call:"],
+            [callee2, listed, "      - run: echo a"]]
       .map(([at, text, name]) => yamlProblems(at!, text!, edited(at!, text!, [name!]),
         reaches(at!, text!, [name!]), () => null).filter((each) => each.includes("cannot read"))))
       .toEqual([[`job g's step 2 runs a script the guard cannot read: it names Python where ` +
-                 "the guard does not read what it runs (`python3 -c 1`)"], [callers], [callers]]);
+                 "the guard does not read what it runs (`python3 -c 1`)"], [callers], [callers],
+                [callers], [callers]]);
     // Each form the reviews found, and more (`fixtures/heredoc-forms.ts`).
     const labels = (found: readonly Heredoc[]) => {
       const compiled = noCompiles(found.map(({ python, script }) => python ? script : ""));

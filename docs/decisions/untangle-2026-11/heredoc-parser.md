@@ -170,7 +170,7 @@ calls: 26 hold 79 refusals, 6 of them kept by the cutover with 17 (`tests.yml` 7
   cut (review 6258114263's case), an `on` input cut, an `include` leg cut, a `$GITHUB_ENV`
   line cut, a `${{ env.X }}` step, a job no cut reaches, an alias, a local reusable workflow
   and actions called, a `..` path, an edited action and called workflow, and each shell's and
-  runner's reading. Each part of the rule is held by a mutation the tests catch (55, run by
+  runner's reading. Each part of the rule is held by a mutation the tests catch (57, run by
   hand at each head).
 
 ## Every allowance (review 6258739234)
