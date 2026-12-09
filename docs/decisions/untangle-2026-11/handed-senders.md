@@ -105,3 +105,56 @@ Rejected:
 - **Holding senders in the parsers' tests** (the parser refusing a dropped field in this
   tree's tests): a parser must take what the sender's version before hands, so it cannot
   refuse a dropped field; and most parsers' tests feed hand-built values, not the sender's.
+
+## As built
+
+- `contract/src/handed.ts`: `hands` (what a sender hands) beside `takes`, and `hand`;
+  `deploy/handed.ts` `fieldProblems` reads `hands` for the sender's side.
+- `hand` at each send: the binding parsers' outputs (`contract/src/binding.ts`, 15 shapes) and
+  `withAccount`; `doors/src/egress.ts` (open, reserve, settle), `connect.ts` (11 calls and the
+  two doorbell inputs and the grant), `e2b-hooks.ts`, `authorize.ts`, `operator.ts`;
+  `owner/src/connections.ts` (credit and listing reads), `egress.ts` (metering), `ledger.ts`
+  (`subscription_limit`'s facts); `contract/src/wake-kinds.ts` (`ring_request`);
+  `contract/src/gateway.ts` `outcomeLine` (both spends), `gateway/src/forward.ts` `listing`
+  (`listed_model`), `gateway/src/keyring.ts` `resealWith` (`resealed`);
+  `sandbox/src/control.ts` (`#launch`'s answers, `network`, `meter`).
+- **The outcome line fails loudly** (`gateway/src/index.ts`): an outcome `outcomeLine` refuses
+  is logged and errors the stream, so the door settles the call `unknown`; before, a throw
+  there was swallowed and the stream never ended.
+- **The gateway's test check for `spend_ended` alone went** (`gateway/test/entry.test.ts`):
+  `outcomeLine` holds every settle, of every test, to the same listing.
+
+## Decided past the research
+
+1. **`listed_model` is held in the gateway, not in `listedBy`** (`contract/src/egress-scope.ts`):
+   the sources and the sandbox image import `egress-scope.ts`, and a `hand` there put
+   `handed.json` in the image's build (`sandbox/guards/template.test.ts` refused it: the copied
+   tree has no `handed.json`). The gateway's `listing` is the send.
+2. **`UNKNOWN_OUTCOME` is a frozen literal, not handed itself**: the module-state guard takes
+   only a frozen literal at module level. The gateway's goes through `outcomeLine`; the doors'
+   is the contract's one constant, whose one field the listing requires.
+3. **No type for the senders**: see Rejected; the runtime hold reaches every shape.
+
+## Problems found (untangle step 2)
+
+- No sender was held to the listing (the owed line): every send now goes through `hand`.
+- `deploy/handed.ts` restated what a sender hands inline: `hands`.
+- `withAccount` handed a binding not built through its parser: built through it again.
+- `{"state": "unknown"}` was written seven times across the gateway, the doors and the contract:
+  `UNKNOWN_OUTCOME`.
+- The gateway swallowed a failed outcome line: logged, and the stream errors.
+- Left: `contract/src/operator-message.ts` `OPERATOR_OPS["owner.tier"]` lists `tier_change`'s
+  one field again, for the operator's message, which the doors pass on as the request. It is
+  the channel's own grammar for an outside client's message (what the kit sends), not the
+  deploy order's; `hand("tier_change", ...)` now refuses any difference in the doors' tests.
+- Left: `contract/guards/binding.test.ts` holds each binding shape's listing to a copy of what
+  the binder builds (`BUILT`). The direction `hand` does not hold (every listed field is built
+  by some binding) is what it adds, so it stays.
+
+## Retro-check (Fact 17)
+
+- Every sender's own tests ran with `hand` in place (contract, deploy, gateway, doors, owner,
+  sandbox): none throws, so no sender on main 89b1043b3, or on b1ed10060 after the merge, hands
+  a field its listing does not allow, a dropped one or none it requires.
+- No open PR touches `handed.json` or a sender's send (read 2026-12-09: #5992, #5692, #5343).
+- Built work it would have changed: #5995's one-off check in the gateway's test, removed here.

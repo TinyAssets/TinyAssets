@@ -599,8 +599,10 @@ nothing called on stage, production or a vendor.
   its record's `unproven_since`, and fails, exit 13, past it; `unknown` fails, exit 13. It
   reverses `canary-codes-only.md` and `canary-vendor-wait.md` for an upstream refusal in place.
   Done (`canary-upstream-wait.md`).
-- [ ] live: once parts 2 and 3 serve the stage, a refused full run prints `limit=upstream`,
+- [x] live: once parts 2 and 3 serve the stage, a refused full run prints `limit=upstream`,
   `limit=account reset=+Ns` or `limit=unknown`, which says whose limit refused it.
+  Done: stage deploy run 48259648598 (main b1ed10060, 2026-12-09T08:27Z) printed
+  `run: refused=429x4 reset=none limit=upstream` on its refused full run.
 - [x] `untangle/handed-senders`: no sender is held to `handed.json`'s handed fields; only
   parsers read it (`taken`), so a sender that hands a field listed `dropped` passes every check,
   and the deploy guard then allows the step that stops taking it. Part 7's part 2 holds
