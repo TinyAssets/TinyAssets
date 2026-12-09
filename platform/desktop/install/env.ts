@@ -40,7 +40,7 @@ export function runnerPath(node: string): string {
   if (folder.includes(":")) {
     throw new Error(`the runner's Node is in ${folder}, which no PATH can name (it holds a ":")`);
   }
-  return SYSTEM_PATH;
+  return `${folder}:${SYSTEM_PATH}`;
 }
 
 /** The caller's variables that pass to root: its proxy and its certificates, nothing else. */
