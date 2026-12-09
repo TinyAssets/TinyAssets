@@ -54,7 +54,7 @@ export async function stageApp({ version, out }) {
     outfile: join(out, "app", "main.mjs"),
   });
   cpSync(join(desktop, "app", "preload.cjs"), join(out, "app", "preload.cjs"));
-  cpSync(join(desktop, "app", "page"), join(out, "app", "page"), { recursive: true });
+  // MUTATION M1: page/ left out of staging.
   mkdirSync(dirname(join(out, RUNNER_BUNDLE)), { recursive: true });
   writeFileSync(join(out, RUNNER_BUNDLE), (await build("desktop/runner/main.ts")).bytes);
   writeFileSync(join(out, "package.json"), `${JSON.stringify({
