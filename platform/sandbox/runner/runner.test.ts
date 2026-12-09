@@ -2375,6 +2375,28 @@ describe("the sync", () => {
       .toEqual(["the owner's again", ["write /workspace/agents/main/notes.md"]]);
   });
 
+  it.each([["a reset", () => { doors.reset = true; }],
+           ["the feed", () => { doors.dirs.set("/workspace/agents/main/docs", 9_999); }]])(
+    "leaves a link in a synced folder's place where %s names the owner's folder: its files " +
+    "held until the link is gone", async (_, names) => {
+    const docs = "/workspace/agents/main/docs";
+    const hidden = "/workspace/agents/main/hidden";
+    box.cli("claude-code", { lines: SHAPES["claude-code"]!.lines,
+                             writes: { "docs/a.md": "a" } });
+    await run("claude-code");
+    linkIntoHidden(docs, hidden, "hidden");
+    doors.files.set(`${docs}/a.md`, { text: "the owner's again", version: 10_000 });
+    names();
+    box.cli("claude-code", { lines: SHAPES["claude-code"]!.lines });
+    expect([(await run("claude-code")).end, lstatSync(box.path(docs)).isSymbolicLink(),
+            readdirSync(box.path(hidden))]).toEqual([{ exit_code: 0 }, true, []]);
+    // The run takes the link away: the next sync-out takes the owner's version.
+    rmSync(box.path(docs));
+    box.cli("claude-code", { lines: SHAPES["claude-code"]!.lines });
+    await run("claude-code");
+    expect(readFileSync(box.path(`${docs}/a.md`), "utf8")).toBe("the owner's again");
+  });
+
   it("refuses a session holding a secret's bytes once, not again each run it stays", async () => {
     const token = "sk-ant-oat01-" + "Y".repeat(40);
     box.cli("claude-code", {

@@ -760,6 +760,13 @@ export class Doors {
   readonly posts: Posted[] = [];
   /** Files the sync feed serves, by path: text, and its version. */
   files = new Map<string, { text: string; version: number }>();
+  /** Folders the sync feed names as made, by path: each one's version. */
+  dirs = new Map<string, number>();
+  /**
+   * Whether the next feed read answers a reset, once: the tree read again by listing, each
+   * folder `files` implies or `dirs` names among its entries.
+   */
+  reset = false;
   /** How many event posts answer 503 `events_busy` before one is taken. */
   busy = 0;
   /** Event posts answered 403 (the run ended by the object). */
@@ -838,12 +845,42 @@ export class Doors {
         }
         if (path === "/sync/changes") {
           const after = body["after"] as number;
-          const changes = [...this.files.entries()].filter(([, file]) => file.version > after)
-            .map(([file, { version }]) => ({ version, path: file, op: "write", kind: "file",
-                                             content_id: "x", size: 1, mode: 0, writer: "owner",
-                                             at: 1 }));
+          if (this.reset) {
+            this.reset = false;
+            return json(200, { changes: [], reset: true, cursor: Math.max(
+              after, ...[...this.files.values()].map((file) => file.version),
+              ...this.dirs.values()) });
+          }
+          const changes = [
+            ...[...this.files.entries()].filter(([, file]) => file.version > after)
+              .map(([file, { version }]) => ({ version, path: file, op: "write", kind: "file",
+                                               content_id: "x", size: 1, mode: 0,
+                                               writer: "owner", at: 1 })),
+            ...[...this.dirs.entries()].filter(([, version]) => version > after)
+              .map(([dir, version]) => ({ version, path: dir, op: "mkdir", kind: "dir",
+                                          writer: "owner", at: 1 }))]
+            .sort((a, b) => a.version - b.version);
           return json(200, { changes, cursor: Math.max(after, ...changes.map((c) => c.version)),
                              reset: false });
+        }
+        if (path === "/sync/list") {
+          // One page: the entries right under `dir`, each folder a file's path implies at
+          // version 1 unless `dirs` names it.
+          const under = `${body["dir"] as string}/`;
+          const entries = new Map<string, { path: string; kind: string; version: number }>();
+          for (const [at, version] of [
+            ...[...this.files.entries()].map(([file, { version }]) => [file, version] as const),
+            ...this.dirs.entries()]) {
+            if (!at.startsWith(under)) {
+              continue;
+            }
+            const child = under + at.slice(under.length).split("/")[0]!;
+            entries.set(child, child === at && this.files.has(at)
+              ? { path: child, kind: "file", version }
+              : { path: child, kind: "dir", version: this.dirs.get(child) ?? 1 });
+          }
+          return json(200, { entries: [...entries.values()].sort(
+            (a, b) => (a.path < b.path ? -1 : 1)), next: null });
         }
         if (path === "/sync/read") {
           this.onRead(body["path"] as string);

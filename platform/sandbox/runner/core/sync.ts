@@ -549,14 +549,18 @@ function foldedOnto(place: Pick<Place, "local">, path: string): string | null {
   try {
     found = realpathSync.native(join(place.local, ...want));
   } catch (error) {
-    // Gone since that look (a run's removal meanwhile): no entry, so no fold.
-    if (["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) {
+    // Changed since that look, which only a writer during the sync does: gone (a run's
+    // removal meanwhile), or a part swapped for a link into a folder this user may not search
+    // (EACCES). No entry of this path's either way, so no fold.
+    if (["ENOENT", "ENOTDIR", "EACCES"].includes((error as NodeJS.ErrnoException).code ?? "")) {
       return null;
     }
     throw error;
   }
-  const kept = relative(realpathSync.native(place.local), found).split(sep).join("/");
-  return kept === want.join("/") ? null : `${WORKSPACE}/${kept}`;
+  const kept = relative(realpathSync.native(place.local), found).split(sep);
+  // Out of the workspace (`..`) only where such a writer swapped a part for a link: no fold.
+  return kept[0] === ".." || kept.join("/") === want.join("/") ? null
+    : `${WORKSPACE}/${kept.join("/")}`;
 }
 
 function clientReadOnly(path: string): boolean {
@@ -694,16 +698,19 @@ function same(now: Stats | null, was: Stats | null): boolean {
  * sync-out after takes each marked path (`syncOut`'s scan).
  *
  * A path whose entry is not its own is neither: one behind a link or a folder this user may
- * not search (`entryOf`), or one the disk holds as another entry's (`foldedOnto`). The entry
- * there is untouched, never written or removed through. The owner's file there is held, a
- * marked row with no bytes (`mark`'s row), which sync-out takes once the path's entry is its
- * own (and reports while the disk holds it as another's); a folder is no file, each under it
- * held by its own path; and gone, the hold is let go.
+ * not search (`entryOf`), or one the disk holds as another entry's (`foldedOnto`). An owner's
+ * folder is on the way to its files, so a link at its own path stands there as one on the way
+ * does. The entry there is untouched, never written or removed through. The owner's file
+ * there is held, a marked row with no bytes (`mark`'s row), which sync-out takes once the
+ * path's entry is its own (and reports while the disk holds it as another's); a folder is no
+ * file, each under it held by its own path; and gone, the hold is let go.
  */
 async function theirs(client: SyncClient, place: Place, mirror: Mirror,
                       select: () => Selection, path: string, kind: string | null,
                       sent: Identity | undefined): Promise<void> {
-  if (entryOf(place, path) === "behind" || foldedOnto(place, path) !== null) {
+  const entry = entryOf(place, path);
+  if (entry === "behind" || (kind === "dir" && entry?.isSymbolicLink() === true)
+      || foldedOnto(place, path) !== null) {
     if (kind === "file") {
       mirror.put(path, { ...NOTHING, unread: true });
     } else if (kind === null) {

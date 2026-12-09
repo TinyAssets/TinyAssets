@@ -32,7 +32,9 @@ None of it was reported.
   No fold table copies a disk's rule. A link on the way never reaches the real path (the
   link-on-the-way bullet below), so the first build's check that the two names are one entry
   (`lstat` dev and ino), which told such a link from a fold, could no longer differ and is
-  gone (`fix/sync-link-on-path`).
+  gone (`fix/sync-link-on-path`). A real path out of the workspace (`..`), or one refused
+  (EACCES), is no fold: only a writer during the sync, swapping a part for a link after
+  `entryOf` looked, makes either, so no test reaches it without one.
 - **A link where that part ends is never a fold,** and its target is never resolved: the
   walk never follows one, and a link into a folder the sync agent may not search made the
   real path throw (EACCES) at every later sync (review of 0b9924023). It is read as a
@@ -52,10 +54,15 @@ None of it was reported.
   passes a `behind` row: L1's "neither removed nor held", every other change still sent, and
   a move carries. `theirs` leaves the entry untouched and holds the owner's file as a fold's
   is held, without the report, until the path is its own again; then sync-out's scan takes
-  it. Before, one `lstat` of the whole path followed the link. Into a folder the agent may not
-  search, it threw (EACCES) at every sync-out, carry and sync-in while the link stood, and an
-  owner's removal could reach `remove` through the link. Main left a link on the way at
-  sync-in to `fsafe.ts`'s refusal, which failed the whole sync-in; the hold replaces it.
+  it. An owner's folder is on the way to its files, so where a reset or the feed names one
+  at the link's own path, the link stands as one on the way does: left as it is, each file
+  under it held (review of `0a0670ca5`: `safeDirs` refused the link, and that failed every
+  sync-in while it stood). The owner's file at a link's own path is still renamed over the
+  link, as above. Before, one `lstat` of the whole path followed the link. Into a folder the
+  agent may not search, it threw (EACCES) at every sync-out, carry and sync-in while the
+  link stood, and an owner's removal could reach `remove` through the link. Main left a link
+  on the way at sync-in to `fsafe.ts`'s refusal, which failed the whole sync-in; the hold
+  replaces it.
 - **A hold is the marked mirror row** `mark()` already writes (`{...NOTHING, unread: true}`).
   There is no new table, and the mirror's format does not change. `theirs` asks first: a file
   is held, a folder returns (each file under it is held by its own path), and gone lets the
