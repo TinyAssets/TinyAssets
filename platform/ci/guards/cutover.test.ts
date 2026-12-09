@@ -28,7 +28,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, posix } from "node:path";
 
-import { type Command, forEachChild, parse as parseBash, type Pipeline, type RedirectDescriptor,
+import { type Command, forEachChild, type HereDoc, parse as parseBash, type RedirectDescriptor,
          type SyntaxNode as Node, type Word, type WordPart } from "unbash";
 import { describe, expect, it } from "vitest";
 import { isMap, isNode, isScalar, isSeq, parse, parseDocument } from "yaml";
@@ -373,22 +373,50 @@ interface Heredoc {
 
 /**
  * How the guard reads a step's `run`, by its shell's first word (`shell:`, or the job's or the
- * workflow's `defaults.run.shell`, or GitHub's bash): parsed as bash; compiled whole as Python
- * (`python {0}`); or not scanned, a shell that runs no bash and so no heredoc of bash's. Any
- * other shell is refused.
+ * workflow's `defaults.run.shell`, or its runner's default, `runnerShell`): parsed as bash;
+ * compiled whole as Python (`python {0}`); or not scanned, a shell that runs no bash and so no
+ * heredoc of bash's. Any other shell is refused.
  */
 const SHELLS: Readonly<Record<string, "bash" | "python" | "none">> = {
   bash: "bash", sh: "bash", python: "python", pwsh: "none", powershell: "none", cmd: "none",
 };
+
+/**
+ * The shell GitHub runs a step of `job` in when nothing names one: pwsh on a Windows runner,
+ * bash on any other. Each runner `runs-on` can name is read, an expression only as a value of
+ * the job's matrix (`${{ matrix.os }}`); undefined when one is not known, or when they are
+ * Windows and not.
+ */
+function runnerShell(job: Data): "bash" | "pwsh" | undefined {
+  let runners = [JSON.stringify(job["runs-on"] ?? "")];
+  const matrix = (job.strategy ?? {}).matrix;
+  for (const [expression, name] of runners[0]!.matchAll(/\$\{\{\s*([^}]*?)\s*\}\}/g)) {
+    const key = /^matrix\.([\w-]+)$/.exec(name!)?.[1];
+    const values = key === undefined || !object(matrix) ? []
+      : [matrix[key] ?? [], ...((matrix.include ?? []) as Data[]).map((each) => each[key] ?? [])]
+        .flat();
+    if (values.length === 0 || values.some((each) => typeof each !== "string"
+        || each.includes("${{"))) {
+      return undefined;
+    }
+    runners = runners.flatMap((runner) => values.map((each) => runner.replace(expression, each)));
+  }
+  const windows = runners.filter((runner) => /windows/i.test(runner)).length;
+  return windows === 0 ? "bash" : windows === runners.length ? "pwsh" : undefined;
+}
 
 /** The heredocs the step `step` of `job` in `workflow` runs, by its shell (`SHELLS`). */
 function stepHeredocs(workflow: Data, job: Data, step: Data): Heredoc[] {
   if (typeof step.run !== "string") {
     return [];
   }
-  const shell = String(step.shell ?? job.defaults?.run?.shell ?? workflow.defaults?.run?.shell
-    ?? "bash");
-  const how = SHELLS[shell.trim().split(/\s+/)[0]!];
+  const shell = step.shell ?? job.defaults?.run?.shell ?? workflow.defaults?.run?.shell
+    ?? runnerShell(job);
+  if (shell === undefined) {
+    return [{ command: "", python: false, script: step.run,
+              unread: "its job's `runs-on` may be Windows or not, so its shell is not known" }];
+  }
+  const how = SHELLS[String(shell).trim().split(/\s+/)[0]!];
   return how === "bash" ? heredocs(step.run)
     : how === "python" ? [{ command: "", python: true, script: step.run }]
       : how === "none" ? []
@@ -407,12 +435,13 @@ function workflowHeredocs(text: string): Heredoc[] {
  * Each heredoc a bash script `run` feeds a command, as bash parses it (unbash), and each one a
  * heredoc fed to a shell holds in turn (`ssh host 'bash -s' <<'SH'`). GitHub puts each `${{ }}`
  * in before bash runs: a word as long stands in for it, so a body is the script's own text.
- * Python reads one as its program when it is its command's input (its fd 0, or moved there by
- * a `<&` on that command) and a reader of it runs Python on its input (`readsInput`): its
- * command, every command in a compound it feeds, and every command its pipe goes on to. None
+ * A heredoc is its command's input on fd 0, or on fd N when a `<&N` (or `<&N-`) on that
+ * command, or on a command in the compound it is on, moves it there; any other fd may reach
+ * Python unseen (`/dev/fd/N`, a move elsewhere), so it is refused. Python reads one as its
+ * program when one of its readers (`readersOf`) runs Python on its input (`readsInput`). None
  * is read when the script does not parse; one is not read when its delimiter is empty, when no
- * line ends it, or when Python reads it and a shell expands it first (its tag, or the tag of a
- * heredoc it is in, is not quoted).
+ * line ends it, when the walk out cannot follow its text, or when Python reads it and a shell
+ * expands it first (its tag, or the tag of a heredoc it is in, is not quoted).
  */
 function heredocs(run: string, expanded = false): Heredoc[] {
   const ast = parseBash(run.replace(/\$\{\{[\s\S]*?\}\}/g,
@@ -422,41 +451,95 @@ function heredocs(run: string, expanded = false): Heredoc[] {
     return [{ command: "", python: false, script: run,
               unread: `bash cannot parse it (${error.message})` }];
   }
-  const found: Heredoc[] = [];
-  const visit = (node: Node, pipeline?: Pipeline) => {
-    const redirects = node.type === "Command" ? [...node.prefix ?? [], ...node.suffix ?? []]
-      : node.type === "Redirected" ? node.redirects : [];
-    for (const doc of redirects.filter((each) => each.type === "HereDoc")) {
-      const fd = fdOf(doc.descriptor);
-      const input = fd === "0" || redirects.some((each) => each.type === "Redirect"
-        && each.operator === "<&" && fdOf(each.descriptor) === "0" && each.target?.text === fd);
-      const later = pipeline?.commands.slice(pipeline.commands.findIndex((each) => each === node)
-        + 1) ?? [];
-      const readers = input ? [commandsOf(node), ...later.map(commandsOf)].flat() : [];
-      const reads = (reader: keyof typeof READERS) => readers.some((command) =>
-        readsInput(wordsOf(command), reader));
-      const strip = doc.operator === "<<-";
-      const text = run.slice(doc.body.pos, doc.body.end);
-      const script = strip ? text.replace(/^\t+/gm, "") : text;
-      const tag = doc.delimiter?.value ?? "";
-      const ended = new RegExp(`^${strip ? "\\t*" : ""}${tag.replace(/[.*+?^${}()|[\]\\]/g,
-        "\\$&")}(?:\\n|$)`).test(run.slice(doc.body.end));
-      const python = reads("python");
-      const unread = tag === "" ? "its delimiter is empty"
-        : !ended ? `no ${tag} line ends it`
+  const parents = new Map<Node, Node>();
+  const docs: HereDoc[] = [];
+  const index = (node: Node) => forEachChild(node, (child) => {
+    parents.set(child, node);
+    if (child.type === "HereDoc") {
+      docs.push(child);
+    }
+    index(child);
+  });
+  index(ast);
+  return docs.sort((a, b) => a.pos - b.pos).flatMap((doc) => {
+    const node = parents.get(doc)!;
+    const fd = fdOf(doc.descriptor);
+    const moved = [node, ...commandsOf(node)].some((each) => redirectsOf(each).some((move) =>
+      move.type === "Redirect" && move.operator === "<&" && fdOf(move.descriptor) === "0"
+      && (move.target?.text === fd || move.target?.text === `${fd}-`)));
+    const readers = fd === "0" || moved ? readersOf(node, parents, ast)
+      : `its fd ${fd} is not moved to stdin`;
+    const reads = (reader: keyof typeof READERS) => typeof readers !== "string"
+      && readers.some((command) => readsInput(wordsOf(command), reader));
+    const strip = doc.operator === "<<-";
+    const text = run.slice(doc.body.pos, doc.body.end);
+    const script = strip ? text.replace(/^\t+/gm, "") : text;
+    const tag = doc.delimiter?.value ?? "";
+    const ended = new RegExp(`^${strip ? "\\t*" : ""}${tag.replace(/[.*+?^${}()|[\]\\]/g,
+      "\\$&")}(?:\\n|$)`).test(run.slice(doc.body.end));
+    const python = reads("python");
+    const unread = tag === "" ? "its delimiter is empty"
+      : !ended ? `no ${tag} line ends it`
+        : typeof readers === "string" ? readers
           : python && (expanded || !doc.delimiter!.quoted)
             ? "its shell expands it: its tag is not quoted" : undefined;
-      const start = node.type === "Command" ? node.pos
-        : Math.max(node.pos, run.lastIndexOf("\n", doc.pos - 1) + 1);
-      found.push({ command: run.slice(start, doc.pos).replace(/\\\n/g, " ").replace(/\s+/g, " ")
-        .trim(), python, script, ...unread === undefined ? {} : { unread } },
-                 ...unread === undefined && !python && reads("shell")
-                   ? heredocs(script, expanded || !doc.delimiter!.quoted) : []);
+    const start = node.type === "Command" ? node.pos
+      : Math.max(node.pos, run.lastIndexOf("\n", doc.pos - 1) + 1);
+    return [{ command: run.slice(start, doc.pos).replace(/\\\n/g, " ").replace(/\s+/g, " ")
+      .trim(), python, script, ...unread === undefined ? {} : { unread } },
+            ...unread === undefined && !python && reads("shell")
+              ? heredocs(script, expanded || !doc.delimiter!.quoted) : []];
+  });
+}
+
+/**
+ * The nodes a heredoc's text flows through on its way out, as bash runs them: a pipeline sends
+ * a node's output to its later elements; a function's body, to each command that calls it;
+ * every other compound, to its own output. A process substitution's text goes into the command
+ * that takes it (as a file, or as its input by `< <(...)`); a command substitution's becomes a
+ * word, no longer input, and the walk ends there.
+ */
+const PASSES = new Set(["Script", "Statement", "CompoundList", "BraceGroup", "Subshell", "If",
+  "While", "For", "ArithmeticFor", "Select", "Case", "CaseItem", "AndOr", "Redirected",
+  "Pipeline", "Function", "ProcessSubstitution", "Word", "Redirect", "Assignment", "Command"]);
+
+/**
+ * The commands that read a heredoc's text, `start` being the command or compound it is the
+ * input of: every command in `start`, and every command its text reaches on its way out to the
+ * script's root (`PASSES`). A string says where the walk cannot follow it: a node it does not
+ * know (a coprocess, whose output only a later `<&` reads).
+ */
+function readersOf(start: Node, parents: ReadonlyMap<Node, Node>, root: Node): Command[] | string {
+  const found = commandsOf(start);
+  const called = new Set<Node>();
+  const out = (from: Node): string | undefined => {
+    for (let node = from, up = parents.get(from); up !== undefined; node = up,
+         up = parents.get(up)) {
+      if (!PASSES.has(up.type)) {
+        return up.type === "CommandExpansion" ? undefined
+          : `the guard cannot follow its text out of a ${up.type}`;
+      } else if (up.type === "Pipeline") {
+        const at = up.commands.findIndex((each) => each === node);
+        found.push(...up.commands.slice(at + 1).flatMap(commandsOf));
+      } else if (up.type === "Command") {
+        found.push(up);
+      } else if (up.type === "Function" && !called.has(up)) {
+        called.add(up);
+        const calls = commandsOf(root).filter((each) => each.name?.value === up.name.text);
+        return calls.map(out).find((why) => why !== undefined);
+      } else if (up.type === "Function") {
+        return undefined;
+      }
     }
-    forEachChild(node, (child) => visit(child, node.type === "Pipeline" ? node : undefined));
+    return undefined;
   };
-  visit(ast);
-  return found;
+  return out(start) ?? found;
+}
+
+/** The redirections on `node`, a command or a compound's. */
+function redirectsOf(node: Node) {
+  return node.type === "Command" ? [...node.prefix ?? [], ...node.suffix ?? []]
+    : node.type === "Redirected" ? node.redirects : [];
 }
 
 /** The fd a redirection's `descriptor` names (`3<<`, `{fd}<<`): "0" when it names none. */
@@ -1073,21 +1156,37 @@ describe("the cutover's manifest", () => {
       .filter((each) => each.command === command).map(({ python }) => python)))
       .toEqual(forms.map((_, n) => [n < forms.length - 2]));
     // Each form the reviews found, and more (`fixtures/heredoc-forms.ts`), read as bash reads it.
-    const label = ({ python, unread }: Heredoc) => unread !== undefined
-      ? `unread: ${unread.replace(/ \(.*\)$/s, "")}` : python ? "python" : "not python";
+    const label = ({ python, script, unread }: Heredoc) => unread !== undefined
+      ? `unread: ${unread.replace(/ \(.*\)$/s, "")}` : !python ? "not python"
+        : noCompile(script) === undefined ? "python" : "python, refused";
     expect(FORMS.map(([run]) => [run, heredocs(run).map(label)]))
       .toEqual(FORMS.map(([run, want]) => [run, want]));
-    // A step's shell, its own or its job's or workflow's default: bash's and sh's parsed,
-    // Python's compiled whole, pwsh's not scanned, any other refused.
+    // A step's shell, its own or its job's or workflow's default, or else its runner's (pwsh
+    // on Windows, bash on any other; each value a matrix gives `runs-on`): bash's and sh's
+    // parsed, Python's compiled whole, pwsh's not scanned, any other refused, and a runner
+    // that may be Windows or not refused.
     const run = "python3 - <<'PY'\nprint(\nPY";
+    const pwsh = "if ($x) { Write-Host 1 }";
+    const on = (runsOn: unknown, matrix?: unknown) => ({ "runs-on": runsOn,
+                                                         strategy: { matrix } });
+    const unknown = "unread: its job's `runs-on` may be Windows or not, so its shell is not known";
     expect([[{}, {}, { run }], [{}, {}, { shell: "bash -e {0}", run }],
             [{ defaults: { run: { shell: "sh" } } }, {}, { run }],
             [{}, {}, { shell: "python {0}", run: "print(" }], [{}, {}, { shell: "pwsh", run }],
             [{}, { defaults: { run: { shell: "pwsh" } } }, { run }],
-            [{}, {}, { shell: "fish", run }]]
+            [{}, {}, { shell: "fish", run }],
+            [{}, on("windows-latest"), { run: pwsh }],
+            [{}, on("${{ matrix.os }}", { include: [{ os: "windows-2022" }] }), { run: pwsh }],
+            [{}, on(["self-hosted", "linux"]), { run }],
+            [{}, on("${{ matrix.os }}", { os: ["ubuntu-latest", "macos-latest"] }), { run }],
+            [{}, on("${{ matrix.os }}", { os: ["ubuntu-latest", "windows-latest"] }), { run }],
+            [{}, on("${{ inputs.runner }}"), { run }],
+            [{}, on("${{ matrix.os }}", "${{ fromJSON(inputs.matrix) }}"), { run }]]
       .map(([workflow, job, step]) => stepHeredocs(workflow!, job!, step!).map(label)))
-      .toEqual([["python"], ["python"], ["python"], ["python"], [], [],
-                ["unread: its shell `fish` is not one the guard reads"]]);
+      .toEqual([["python, refused"], ["python, refused"], ["python, refused"],
+                ["python, refused"], [], [],
+                ["unread: its shell `fish` is not one the guard reads"], [], [],
+                ["python, refused"], ["python, refused"], [unknown], [unknown], [unknown]]);
     // Each refused by its job and step.
     const steps = "jobs:\n  a:\n    steps:\n      - run: 'if a; then'\n" +
       "      - shell: fish\n        run: x\n";

@@ -246,44 +246,53 @@ is its first item.
     the command that loses its argument;
   - and every heredoc a step runs is read, each Python one compiles, and one it cannot read
     fails. The rule, whose source of truth is the code (`ci/guards/cutover.test.ts`
-    `stepHeredocs`, `heredocs`, `readsInput`, `READERS`): every heredoc whose command bash
-    would feed to Python as its input is compiled. Bash is the judge: a step's script is
-    parsed as bash parses it (unbash, pinned to 6.0.5, the newest version at least 14 days
-    old), each `${{ }}` stood in for, since GitHub puts it in before bash runs. A heredoc is
-    Python's when it is its command's input (fd 0, or moved there by a `<&` on that command)
-    and a reader of it runs Python with no script. Its readers are its command, every command
-    in a compound it feeds, and every command its pipe goes on to. Python has no script when
-    its options, read by the data in `READERS` (the signs, the letters that take a script or
-    a value, a shell's `-s`, the long options that take a value), are followed by `--` or
-    not, then `-`, a path that is stdin, or nothing. A word with an expansion may hold any of
-    these, so it is read as if it does (loud). A word that is a command line in turn
-    (`ssh h 'bash -s'`) is parsed again, and a heredoc fed to a shell is read in turn.
-    - By the step's `shell:` (its own, else its job's or its workflow's default, else bash):
-      bash and sh are parsed; `python {0}` is compiled whole; pwsh, powershell and cmd run no
-      bash and are not scanned; any other shell is refused.
+    `stepHeredocs`, `heredocs`, `readersOf`, `readsInput`, `READERS`): every heredoc whose
+    text bash would feed to Python as its program is compiled. Bash is the judge: a step's
+    script is parsed as bash parses it (unbash, pinned to 6.0.5, the newest version at least
+    14 days old), each `${{ }}` stood in for, since GitHub puts it in before bash runs.
+    - A heredoc is its command's input on fd 0, or on fd N when a `<&N` or `<&N-` on that
+      command, or on a command in the compound it is on (`{ python3 - <&3; } 3<<'PY'`),
+      moves it there. Any other fd may reach Python unseen (`/dev/fd/3`, an `exec 3<<'PY'`
+      a later command reads), so it is refused.
+    - Its readers are found by one walk out from what it is the input of (`readersOf`):
+      every command in it, then, from each node on the way to the script's root, every
+      command in the later elements of a pipeline that node is in. Out of a process
+      substitution its text goes into the command that takes it, as a file or as its input
+      (`python3 <(cat <<'PY'`, `python3 - < <(...)`), and on; out of a function's body, to
+      each command that calls it, and on. In a command substitution it becomes a word, no
+      longer input, and the walk ends. A node the walk does not know (a coprocess) is
+      refused.
+    - It is Python's when a reader runs Python with no script: its options, read by the
+      data in `READERS` (the signs, the letters that take a script or a value, a shell's
+      `-s`, the long options that take a value), followed by `--` or not, then `-`, a path
+      that is stdin, or nothing. A word with an expansion may hold any of these, so it is
+      read as if it does (loud). A word that is a command line in turn (`ssh h 'bash -s'`)
+      is parsed again, and a heredoc fed to a shell is read in turn.
+    - By the step's `shell:` (its own, else its job's or its workflow's default, else its
+      runner's: pwsh on Windows, bash on any other, each runner a matrix gives `runs-on`
+      read): bash and sh are parsed; `python {0}` is compiled whole; pwsh, powershell and
+      cmd run no bash and are not scanned; any other shell is refused, as is a runner that
+      may be Windows or not, or one an expression hides.
     - Not read, and refused: a script bash cannot parse, a heredoc with an empty delimiter or
       no end line, and one Python reads after a shell expands it (its tag, or the tag of a
       heredoc it is in, is not quoted).
-    - Over main, the guard reads every heredoc that reaches Python's input, never fewer. The
-      hand scanner's three documented over-reads go, since bash shows none of them feeds
-      Python: a heredoc after a `python3` on its line, one before a `| python3 -` that the
-      pipe does not reach, and one on another fd that nothing moves to stdin. A `<<` shift
-      in arithmetic is no heredoc either. No workflow has these forms.
+    - Over main, the guard reads every heredoc that reaches Python's input, never fewer. Two
+      of the hand scanner's documented over-reads go, since bash shows neither feeds Python:
+      a heredoc after a `python3` on its line, and one before a `| python3 -` that the pipe
+      does not reach. The third, a heredoc on another fd that nothing moves to stdin, is
+      refused rather than compiled. A `<<` shift in arithmetic is no heredoc. No workflow
+      has these forms.
     - The residue, which a static parse cannot see, goes unchecked:
       - Python named by a variable (`"$PY" - <<'PY'`), whose value only the run knows;
-      - an fd held across commands (`exec 3<<'PY'`, then `python3 - <&3`), where the reader
-        is a later command reached through the shell's state;
       - a heredoc whose text Python runs other than as its input: a `-c` argument
         (`python3 -c "$(cat <<'PY'`), or a file it is written to and run
         (`cat > x.py <<'PY'`).
-
-      The hand scanner's fifth residue form, a pipe past the tag line (`cat <<'PY' |`, then
-      `python3 -` after `PY`), is read now.
-    - The probes are `ci/guards/fixtures/heredoc-forms.ts`, each with what is read of it:
-      every form the reviews of #5982, #5989 and #5991 found, the forms the parser's research
-      found that no review had named, each refusal, and the residue. The hand scanner it
-      replaced (`heredocs`, `commandOf`, `past`, `wordLength`, a regex `readsInput`) split
-      words by hand, and every review round found a shell form it missed.
+    - The probes are `ci/guards/fixtures/heredoc-forms.ts`, each with what is read of it and
+      whether its Python compiles: every form the reviews of #5982, #5989, #5991 and #5994
+      found, the forms the parser's research found that no review had named, each refusal,
+      and the residue. The hand scanner it replaced (`heredocs`, `commandOf`, `past`,
+      `wordLength`, a regex `readsInput`) split words by hand, and every review round found a
+      shell form it missed.
   It reads the cuts by `ci/kit/cutover.ts` `reaches`, now exported, against the steps'
   positions in the YAML. All four checks failed on main's manifest first. Two probes run the
   real `tests.yml` edit with a reviewer's case each: without its leaving `needs` name
