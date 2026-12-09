@@ -371,10 +371,12 @@ interface Heredoc {
  * Each heredoc `run` feeds a command (`<<'TAG'` in code, a `$(...)` in quotes included; not in
  * quotes or a comment, not `<<<`), and each one a heredoc feeds a shell (`ssh host 'bash -s'
  * <<'SH'`) has in turn. Its command is its line up to `<<` with the lines a `\` continues into
- * it, or the compound it ends (`fi <<'PY'`, from its `if`). Python runs it as its program when a
- * `python` there has no script, `-c` or `-m` after its options, whatever arguments and
- * redirections follow: `python3 - "$arg" > out <<'PY'`, `python3 << 'ENDSCRIPT'`,
- * `ssh host "python3 -" <<'PY'`. One is not read when its delimiter is not a word (`<<''`, an
+ * it, or the compound it ends (`fi <<'PY'`, from its `if`); it starts after the last line a `\`
+ * continues its line into. Python runs it as its program when a `python` in its command, or
+ * after a `|` past its `<<` on its line (`cat <<'PY' | python3 -`), reads its input
+ * (`readsInput`), whatever arguments and redirections follow: `python3 - "$arg" > out <<'PY'`,
+ * `python3 << 'ENDSCRIPT'`, `ssh host "python3 -" <<'PY'`. One is not read when its delimiter is
+ * not a word (`<<''`, an
  * edit's cut tag), when no `TAG` line ends it, when it goes into
  * a compound or group whose start is not found, or when Python runs it and a shell expands it
  * first (its tag, or the tag of a heredoc it is in, is not quoted).
@@ -383,9 +385,11 @@ function heredocs(run: string, expanded = false): Heredoc[] {
   const lines = run.split("\n");
   const found: Heredoc[] = [];
   const inside: string[] = [];
+  const opened: { n: number; at: number; after: number; strip: boolean; quoted: boolean;
+                  tag: string }[] = [];
   for (let n = 0; n < lines.length; n += 1) {
     const line = lines[n]!;
-    const opened: { at: number; strip: boolean; quoted: boolean; tag: string }[] = [];
+    let continued = false;
     for (let i = 0; i < line.length; i += 1) {
       const [top, char] = [inside.at(-1), line[i]!];
       const op = /^<<(-?)[ \t]*(['"]?)(\\?)(\w+)\2/.exec(line.slice(i));
@@ -396,6 +400,7 @@ function heredocs(run: string, expanded = false): Heredoc[] {
           i += end.length - 1;
         }
       } else if (char === "\\") {
+        continued = i === line.length - 1;
         i += 1;
       } else if (line.startsWith("$((", i) || line.startsWith("$(", i)) {
         inside.push(line.startsWith("$((", i) ? "((" : "(");
@@ -417,33 +422,44 @@ function heredocs(run: string, expanded = false): Heredoc[] {
         i += 2;
       } else if (line.startsWith("<<", i)) {
         // A delimiter not read (`<<''`, `<<$TAG`) is a heredoc all the same: tag "".
-        opened.push({ at: i, strip: op?.[1] === "-",
+        const after = i + (op?.[0].length ?? 2);
+        opened.push({ n, at: i, after, strip: op?.[1] === "-",
                       quoted: op !== null && (op[2] !== "" || op[3] !== ""), tag: op?.[4] ?? "" });
-        i += (op?.[0].length ?? 2) - 1;
+        i = after - 1;
       }
     }
-    let start = n;
-    while (start > 0 && lines[start - 1]!.endsWith("\\")) {
-      start -= 1;
+    // A `\` that ends the line continues its command: its heredocs start after the last line.
+    if (continued && n + 1 < lines.length) {
+      continue;
     }
     let next = n + 1;
-    for (const { at, strip, quoted, tag } of opened) {
+    for (const { n: on, at, after, strip, quoted, tag } of opened.splice(0)) {
       const body = (each: string) => strip ? each.replace(/^\t+/, "") : each;
-      const head = commandOf(lines, start, n, at);
+      let start = on;
+      while (start > 0 && lines[start - 1]!.endsWith("\\")) {
+        start -= 1;
+      }
+      const head = commandOf(lines, start, on, at);
+      // The readers piped on from its command: its line after the first `|` past it (not `||`
+      // or `>|`), every one a later pipe feeds included.
+      const rest = [lines[on]!.slice(after), ...lines.slice(on + 1, n + 1)].join("\n");
+      const pipe = /(?<![|>])\|(?!\|)/.exec(rest);
+      const reads = (reader: keyof typeof READERS) => readsInput(head ?? "", reader)
+        || (pipe !== null && readsInput(rest.slice(pipe.index + 1), reader));
       let end = tag === "" ? next - 1 : next;
       while (tag !== "" && end < lines.length && body(lines[end]!) !== tag) {
         end += 1;
       }
       const script = lines.slice(next, end).map(body).join("\n");
-      const python = head !== null && readsInput(head, "python");
+      const python = reads("python");
       const unread = tag === "" ? "its delimiter is not read"
         : end === lines.length ? `no ${tag} line ends it`
         : head === null ? "it goes into a compound or group whose start is not found"
           : python && (expanded || !quoted) ? "its shell expands it: its tag is not quoted"
             : undefined;
-      const command = lines[n]!.slice(0, at).trim();
+      const command = lines[on]!.slice(0, at).trim();
       found.push({ command, python, script, ...unread === undefined ? {} : { unread } },
-                 ...unread === undefined && !python && readsInput(head!, "shell")
+                 ...unread === undefined && !python && reads("shell")
                    ? heredocs(script, expanded || !quoted) : []);
       next = end + 1;
     }
@@ -483,29 +499,49 @@ function commandOf(lines: readonly string[], start: number, n: number, at: numbe
 }
 
 /** Each program whose input a heredoc may be: its name, the options that take its program as an
- * argument instead, and the options that take a value. */
+ * argument instead, the options that take a value, and the long options that take one (from
+ * `python3 --help` and `bash --help`; every other `--name` takes none). */
 const READERS = {
-  python: { name: "python(?:3(?:\\.\\d+)?)?", script: /[cm]/, value: /[XW]$/ },
-  shell: { name: "(?:ba|da|z)?sh", script: /c/, value: /[oO]$/ },
+  python: { name: "python(?:3(?:\\.\\d+)?)?", script: /[cm]/, value: /[XW]/,
+            long: /^check-hash-based-pycs$/ },
+  shell: { name: "(?:ba|da|z)?sh", script: /c/, value: /[oO]/, long: /^(?:rcfile|init-file)$/ },
 } as const;
 
 /**
  * Whether a `python` (or a shell) in `command` reads its program from its input: no script,
- * `-c` or `-m` after its options (a shell's `-s` reads it whatever follows).
+ * `-c` or `-m` after its options, and then `--`, `-`, a path that is stdin or no argument (a
+ * shell's `-s` reads it whatever follows). An option's first letter that takes a script or a
+ * value takes the rest of its word (`-Xutf8`), or else the next word; a long option that takes
+ * a value takes the next word, unless its word holds it (`--name=value`).
  */
 function readsInput(command: string, reader: keyof typeof READERS): boolean {
-  const { name, script, value } = READERS[reader];
+  const { name, script, value, long } = READERS[reader];
   const word = new RegExp(`(?<![\\w.-])(?:[\\w./-]*/)?${name}(?![\\w.-])`, "g");
-  const option = /^\s+-([A-Za-z]+)(?=[\s"']|$)/;
+  const arg = String.raw`(?:[^\s"']|"[^"]*"|'[^']*')`;
+  const option = new RegExp(String.raw`^\s+(?:--([A-Za-z][\w-]*)|-([A-Za-z]+))(${arg}*)`);
+  const next = new RegExp(String.raw`^\s+${arg}+`);
+  const ends = String.raw`(?=[\s"'<>;|&)]|$)`;
+  const stdin = new RegExp(String.raw`^(?:\s+--${ends})?(?:\s+(?:-|/dev/stdin|/dev/fd/0|` +
+    String.raw`/proc/self/fd/0)${ends}|\s*(?=[<>"';|&)]|$)|\s+\d*[<>])`);
   return [...command.matchAll(word)].some((match) => {
     let tail = command.slice(match.index + match[0].length).replace(/\\\n/g, " ");
-    let stdin = false;
-    for (let flag = option.exec(tail); flag !== null && !script.test(flag[1]!);
-      flag = option.exec(tail)) {
-      stdin ||= reader === "shell" && flag[1]!.includes("s");
-      tail = tail.slice(flag[0].length).replace(value.test(flag[1]!) ? /^\s+\S+/ : /^/, "");
+    let shellStdin = false;
+    for (let flag = option.exec(tail); flag !== null; flag = option.exec(tail)) {
+      const [whole, named, letters = "", attached] = [flag[0], flag[1], flag[2], flag[3]!];
+      if (named !== undefined) {
+        tail = tail.slice(whole.length)
+          .replace(long.test(named) && attached === "" ? next : /^/, "");
+        continue;
+      }
+      const at = [...letters].findIndex((letter) => script.test(letter) || value.test(letter));
+      if (at !== -1 && script.test(letters[at]!)) {
+        break;
+      }
+      shellStdin ||= reader === "shell" && letters.includes("s");
+      tail = tail.slice(whole.length)
+        .replace(at === letters.length - 1 && attached === "" ? next : /^/, "");
     }
-    return stdin || /^(?:\s+-(?=[\s"';|&)]|$)|\s*(?=[<>"';|&)]|$)|\s+\d*[<>])/.test(tail);
+    return shellStdin || stdin.test(tail);
   });
 }
 
@@ -1042,12 +1078,14 @@ describe("the cutover's manifest", () => {
             "ssh h 'bash -s' <<'SH'\npython3 - \"$(a | b)\" <<'PY'\nprint(1)\nPY\nSH"]
       .map((run) => heredocs(run).map(({ python, unread }) => `${unread ?? "read"} ${python}`)))
       .toEqual([...pythonLines.map(() => ["read true"]), ["read false", "read true"]]);
-    // So the guard reads more than bash runs, and refuses it loudly, never skips it silently:
-    // a heredoc after a `python3` on its line, unquoted; a `<<` shift in arithmetic, which
-    // nothing ends; and a heredoc on another fd, which `<&3` may yet feed to Python, compiled.
+    // Where its rule over-reads, the guard refuses loudly: a heredoc after a `python3` on its
+    // line, unquoted; one before a `| python3 -` on its line that the `|` does not pipe on
+    // from, compiled; a `<<` shift in arithmetic, while no later line is its operand alone;
+    // and a heredoc on another fd, which `<&3` may yet feed to Python, compiled.
     // No workflow has these forms; the author splits the line or quotes the tag.
     expect(["(python3 -; cat <<B\n$x\nB\n)",
             "cat <<'A'; python3 - <<'PY'; cat <<B\na\nA\nprint(1)\nPY\n$x\nB",
+            "cat <<'A' > f; a | python3 -\nkey = (\nA",
             "(( n = 1 << 2 ))", "for ((i = 1 << 1; i; i--)); do :; done",
             "python3 - 3<<'PY' <&3\nprint(\nPY",
             "python3 - 3<<'CFG' <<'PY'\nkey = (\nCFG\nprint(1)\nPY"]
@@ -1056,8 +1094,28 @@ describe("the cutover's manifest", () => {
         : `read ${python}${python && noCompile(script) !== undefined ? ", refused" : ""}`)))
       .toEqual([["its shell expands it: its tag is not quoted true"],
                 ["read false", "read true", "its shell expands it: its tag is not quoted true"],
-                ["no 2 line ends it false"], ["no 1 line ends it false"],
+                ["read true, refused"], ["no 2 line ends it false"], ["no 1 line ends it false"],
                 ["read true, refused"], ["read true, refused", "read true"]]);
+    // Python reads its program from its input past an option's attached value or a long
+    // option's value, after `--`, by a path that is stdin, and piped on after the `<<` (a `\`
+    // continues its line: the heredoc starts after it); not after `||` or `>|`.
+    const fed = ["python3 -Xutf8 - <<'PY'", "python3 -Wignore::DeprecationWarning - <<'PY'",
+                 "python3 --check-hash-based-pycs always - <<'PY'",
+                 "python3 -- <<'PY'", "python3 -- - <<'PY'", "python3 /dev/stdin <<'PY'",
+                 "python3 /dev/fd/0 <<'PY'", "cat <<'PY' | python3 -",
+                 "cat <<'PY' \\\n  | python3 -", "python3 - <<'PY' \\\n  > out"];
+    expect([...fed.map((line) => `${line}\nprint(${line.endsWith("out") ? "1)" : ""}\nPY`),
+            "cat <<'PY' || python3 -\nprint(\nPY", "cat <<'PY' >| out; python3 -\nprint(\nPY"]
+      .map((run) => heredocs(run).map(({ python, script, unread }) => `${unread ?? "read"} ${
+        python}${python && noCompile(script) !== undefined ? ", refused" : ""}`)))
+      .toEqual([...fed.slice(0, -1).map(() => ["read true, refused"]), ["read true"],
+                ["read false"], ["read false"]]);
+    // A shell reads its program past a long option, and past its value where it takes one:
+    // its heredoc is read in turn, and the Python in it refused.
+    expect(["bash --norc -s", "bash --rcfile x -s"]
+      .map((line) => heredocs(`${line} <<'SH'\npython3 - <<'PY'\nprint(\nPY\nSH`)
+        .map(({ python, script }) => python && noCompile(script) !== undefined)))
+      .toEqual([[false, true], [false, true]]);
     // An edit that cuts a line from such a script, or its tag.
     const what = "a probe";
     const paths = [".github/workflows/fetch-prod-logs.yml", ".github/workflows/dns-canary.yml",
