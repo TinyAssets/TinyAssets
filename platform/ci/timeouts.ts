@@ -154,9 +154,28 @@ export interface PlatformGuard {
   readonly holdsLarge: boolean;
   /** The platforms of the guards it is inside, nearest first (`null` for a loose one). */
   readonly within: readonly (string | null)[];
+  /**
+   * Its title and those of the suites it is in, outermost first, as a Vitest report names a
+   * test (`ancestorTitles`, then `title`), so the tests it holds are those the report names
+   * below it (`ci/coverage.ts`); null when one is not a literal (or literals joined by `+`).
+   */
+  readonly titles: readonly string[] | null;
 }
 
 const RUNS_IN = /\bruns-in=([\w.-]+):([\w-]+)/;
+
+/** A title's text when it is a literal, or literals joined by `+`; else null. */
+function literalOf(node: ts.Node | undefined): string | null {
+  if (node !== undefined && ts.isParenthesizedExpression(node)) {
+    return literalOf(node.expression);
+  }
+  if (node !== undefined && ts.isBinaryExpression(node)
+      && node.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+    const [left, right] = [literalOf(node.left), literalOf(node.right)];
+    return left === null || right === null ? null : left + right;
+  }
+  return node !== undefined && ts.isStringLiteralLike(node) ? node.text : null;
+}
 
 const readsPlatform = (node: ts.Node): boolean =>
   (ts.isIdentifier(node) && node.text === "platform")
@@ -216,8 +235,12 @@ export function platformGuards(source: string, file = "test.ts"): PlatformGuard[
       const self = guarded ?? node;
       let large = false;
       const within: (string | null)[] = [];
+      const titles: (string | null)[] = [];
       for (let at: ts.Node | undefined = self; at !== undefined; at = at.parent) {
         large ||= taggedLarge(at);
+        if (ts.isCallExpression(at) && TESTS.has(rootName(at.expression) ?? "")) {
+          titles.unshift(literalOf(at.arguments[0]));
+        }
         const outer = at !== self && ts.isCallExpression(at) ? guardOf(at.expression)
           : undefined;
         if (outer !== undefined) {
@@ -225,6 +248,8 @@ export function platformGuards(source: string, file = "test.ts"): PlatformGuard[
         }
       }
       found.push({ line, platform, large, within,
+                   titles: guarded === undefined || titles.includes(null) ? null
+                     : titles as string[],
                    holdsLarge: (guarded?.arguments ?? []).some(holdsLarge),
                    runsIn: named === null ? null : { workflow: named[1]!, job: named[2]! } });
     }

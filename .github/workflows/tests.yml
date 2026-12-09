@@ -1171,6 +1171,29 @@ jobs:
           path: junit.xml
           if-no-files-found: warn
 
+      # Whether every platform test ran, read from what ran (platform/ci/coverage.ts): this
+      # run's platform-tests and platform-sizes reports against every tracked test file, each
+      # test passed in a leg of its class. Steps of the gate, not a job of its own: the queue's
+      # check timeout (35) holds the legs' watchdog (29) and this job's (5) with one minute to
+      # spare, no room for a job between them (platform/ci/guards/required-checks.test.ts).
+      # Last, so they run only once every step above passed, the legs' among them. They add
+      # about 15 s: the install, as in each leg, and half a second of check. Held by
+      # platform/ci/guards/legs.test.ts (ranGateProblems).
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: platform/.node-version
+          cache: npm
+          cache-dependency-path: platform/package-lock.json
+      - run: npm ci
+        working-directory: platform
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: "*-report-*"
+          path: ${{ runner.temp }}/reports
+      - name: Require every platform test to have run
+        working-directory: platform
+        run: node ci/coverage.ts "${{ runner.temp }}/reports"
+
   heavy-tests:
     # The other half of the split: the COMPLETE surface, on a best-effort
     # schedule (one nominal slot per hour; delivered count and spacing are

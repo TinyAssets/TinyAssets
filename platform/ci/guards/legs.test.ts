@@ -9,16 +9,18 @@
  * and the `process` leg succeeded. Those six are the gate's lasting shape: the old stack's
  * Python jobs beside them leave at the cutover, and this guard does not read them. `process`
  * runs the process's own tests, `scripts/tests` alone, with plain pytest on the runner and
- * nothing of the old stack installed. Held here: every workspace `platform/package.json`
- * lists has its tests run by a leg, its `test` script whole or each `npm run` part of it;
- * every project a workspace's config makes is picked by a Vitest leg leaving the large tests
- * out, and every project holding a large test by a sizes leg running them; no leg's script
- * has a `pre` or `post` script, which npm would run around it; every Vitest leg names its
- * shard, `1/1` when whole, and every shard of a command has its leg; the typecheck has its
- * leg; every Vitest leg uploads its report (the input of `ci/budgets.mjs`) and no other leg
- * takes the reporters; no leg is excluded, conditional or allowed to fail; and each leg runs
- * exactly its command. A test that runs on one platform only is run, on that platform's
- * runner, by the job its `runs-in=` names (`guardProblems`).
+ * nothing of the old stack installed. Whether every Vitest test ran is read from what ran:
+ * `required-tests` checks this run's leg reports against every tracked test file
+ * (`ci/coverage.ts`), and this guard holds that step to the gate (`ranGateProblems`) and
+ * names the job of each test file Vitest does not run (`elsewhereProblems`). Held here too:
+ * every workspace `platform/package.json` lists has a leg for each `npm run` part of its
+ * `test` script that is not a Vitest run (the memory legs, the desktop app), or for the
+ * whole; every Vitest leg names its shard, `1/1` when whole, and every shard of a command
+ * has its leg; the typecheck has its leg; every Vitest leg uploads its report (the input of
+ * `ci/budgets.mjs` and `ci/coverage.ts`) and no other leg takes the reporters; no leg is
+ * excluded, conditional or allowed to fail; and each leg runs exactly its command. A test
+ * that runs on one platform only is run, on that platform's runner, by the job its
+ * `runs-in=` names (`guardProblems`).
  *
  * Nothing may change how a command runs: the jobs and their steps carry only the keys listed
  * below, no `shell` (`shell: true {0}` makes every leg a no-op that succeeds), no `env`
@@ -31,14 +33,15 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join, matchesGlob } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 import { describe, expect, it } from "vitest";
 
 import { keyed } from "../../contract/src/checks";
-import { PROJECTS } from "../classes";
+import { ELSEWHERE, REPORTING } from "../coverage";
 import { packagesOf } from "../kit/imports";
 import { dealt, declared, problems as recordProblems, RECORDED, shardOf } from "../record";
-import { largeTests, type PlatformGuard, platformGuards } from "../timeouts";
+import { type PlatformGuard, platformGuards } from "../timeouts";
 import { PLATFORM, REPO } from "../paths";
 import { type Data, json, workflow, workflowNames } from "../workflows";
 
@@ -55,10 +58,13 @@ const COMMAND = "${{ matrix.command }}";
 /** A Vitest leg's reporters: Vitest's two on a GitHub runner, and its JSON report. */
 const REPORTERS = "--reporter=default --reporter=github-actions --reporter=json " +
   "--outputFile.json=${{ runner.temp }}/report.json";
-/** The upload of a Vitest leg's JSON report, the input `ci/budgets.mjs` reads. */
-function upload(name: string): Data {
+/**
+ * The upload of a Vitest leg's JSON report, the input `ci/budgets.mjs` and `ci/coverage.ts`
+ * read, named by `job`'s prefix there and the leg's place in its matrix.
+ */
+function upload(job: keyof typeof REPORTING): Data {
   return { uses: "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
-           with: { name: name + "-${{ strategy.job-index }}",
+           with: { name: REPORTING[job].prefix + "${{ strategy.job-index }}",
                    path: "${{ runner.temp }}/report.json", "if-no-files-found": "error",
                    overwrite: true } };
 }
@@ -68,9 +74,9 @@ function upload(name: string): Data {
  * reporter flags reach Vitest too.
  */
 const STEPS: Record<string, Data[]> = {
-  "platform-tests": [...SETUP, { run: COMMAND + " " + REPORTERS }, upload("tests-report")],
+  "platform-tests": [...SETUP, { run: COMMAND + " " + REPORTERS }, upload("platform-tests")],
   "platform-checks": [...SETUP, { run: COMMAND }],
-  "platform-sizes": [...SETUP, { run: COMMAND + " " + REPORTERS }, upload("sizes-report")],
+  "platform-sizes": [...SETUP, { run: COMMAND + " " + REPORTERS }, upload("platform-sizes")],
 };
 /** The jobs whose legs run, between them, every workspace's tests and the typecheck. */
 const LEG_JOBS = ["platform-tests", "platform-checks"];
@@ -184,55 +190,15 @@ export function sharded(job: Data): { whole: Set<string>; found: string[] } {
 }
 
 /**
- * A package's scripts; for a workspace, also the projects its config makes, and the projects
- * whose folder (`PROJECTS`) holds a large test.
+ * Workspaces whose `test` script no leg of `jobs`' leg jobs runs, whole or each `npm run` part
+ * of it, or legs no workspace's tests are. Whether the Vitest legs ran every test is not read
+ * here, from scripts and configs, but from the legs' reports (`ci/coverage.ts`).
  */
-export interface Space {
-  readonly scripts: Record<string, string>;
-  readonly projects: string[];
-  readonly large: string[];
-}
-
-/** `platform` itself (`.`) and each workspace it lists, keyed by folder. */
-export type Spaces = Record<string, Space>;
-
-/**
- * The spaces as they are on disk, each config loaded as Vitest loads it, and each test file
- * Vitest would find (a new one not yet added too).
- */
-export async function readSpaces(): Promise<Spaces> {
-  const files = execFileSync("git", ["-C", REPO, "ls-files", "--cached", "--others",
-                                     "--exclude-standard", "platform/*.test.ts"],
-                             { encoding: "utf8" }).split("\n").filter(Boolean)
-    .filter((file) => largeTests(readFileSync(join(REPO, file), "utf8"), file).length > 0);
-  const manifest = json("package.json");
-  const found: Spaces = { ".": { scripts: manifest.scripts, projects: [], large: [] } };
-  for (const ws of manifest.workspaces as string[]) {
-    const config = (await import(join(PLATFORM, ws, "vitest.config.ts"))).default;
-    found[ws] = {
-      scripts: json(`${ws}/package.json`).scripts,
-      projects: (config.test?.projects ?? []).map((each: Data) => String(each.test?.name)),
-      large: Object.entries(PROJECTS)
-        .filter(([, folder]) => files.some((file) => file.startsWith(`platform/${ws}/${folder}/`)))
-        .map(([name]) => name),
-    };
-  }
-  return found;
-}
-
-/**
- * Workspaces whose tests no leg of `jobs`' leg jobs runs, or legs no workspace's tests are. A
- * workspace's tests are every project its config makes, each picked by a leg whose script is
- * `vitestRun`'s form leaving the large tests out, and every project holding a large test,
- * picked by a sizes leg's script running them, whatever its `test` script says; and every
- * `npm run` part of its `test` script (its memory legs, the desktop's app) has a leg. No
- * leg's script has a `pre` or `post` script, which npm runs around it unread by these.
- */
-export function coverageProblems(jobs: Data, spaces: Spaces): string[] {
+export function coverageProblems(jobs: Data): string[] {
   const tests = sharded(jobs["platform-tests"]);
-  const sizes = sharded(jobs["platform-sizes"]).whole;
   const found: string[] = [...tests.found];
-  const root = spaces["."]!.scripts;
+  const manifest = json("package.json");
+  const root = manifest.scripts;
   const have = new Set([...tests.whole, ...commands(jobs["platform-checks"])]);
   if (root.typecheck !== "tsc --noEmit" || !have.has("npm run typecheck")) {
     found.push("the typecheck has no leg");
@@ -241,8 +207,8 @@ export function coverageProblems(jobs: Data, spaces: Spaces): string[] {
     found.push("platform's test script is not every workspace's");
   }
   const covered = new Set(["npm run typecheck"]);
-  for (const ws of Object.keys(spaces).filter((key) => key !== ".")) {
-    const scripts = spaces[ws]!.scripts;
+  for (const ws of manifest.workspaces as string[]) {
+    const scripts = json(`${ws}/package.json`).scripts;
     if (have.has(`npm run test -w ${ws}`)) {
       covered.add(`npm run test -w ${ws}`);
       continue;
@@ -266,42 +232,14 @@ export function coverageProblems(jobs: Data, spaces: Spaces): string[] {
       found.push(`a leg runs what no workspace's tests are: ${command}`);
     }
   }
-  found.push(...unpicked(have, "!large", spaces, (space) => space.projects),
-             ...unpicked(sizes, "large", spaces, (space) => space.large));
-  for (const command of [...have, ...sizes]) {
-    const [, name, ws = "."] = /^npm run ([\w:-]+)(?: -w ([\w-]+))?$/.exec(command) ?? [];
-    if (["pre", "post"].some((at) => spaces[ws]?.scripts[`${at}${name}`] !== undefined)) {
-      found.push(`npm runs a pre or post script of its own around ${command}`);
-    }
-  }
   return found;
 }
 
-/**
- * The projects `need` names in each space that no leg of `legs` picks, as a script of
- * `vitestRun`'s form with `tags` (one picking no project picks every one).
- */
-function unpicked(legs: Iterable<string>, tags: VitestRun["tags"], spaces: Spaces,
-                  need: (space: Space) => readonly string[]): string[] {
-  const picked = new Map<string, Set<string>>();
-  for (const command of legs) {
-    const ws = /^npm run [\w:-]+ -w ([\w-]+)$/.exec(command)?.[1];
-    const run = vitestRun(script(command, spaces));
-    if (ws !== undefined && run?.tags === tags) {
-      const each = picked.get(ws) ?? new Set<string>();
-      picked.set(ws, each);
-      (run.projects.length === 0 ? ["*"] : run.projects).forEach((name) => each.add(name));
-    }
-  }
-  return Object.entries(spaces).flatMap(([ws, space]) => need(space)
-    .filter((name) => !picked.get(ws)?.has("*") && !picked.get(ws)?.has(name))
-    .map((name) => `${ws}'s ${name} project is run by no leg of vitest run --tags-filter=${tags}`));
-}
-
 /** The script an `npm run <script>[ -w <workspace>]` leg runs. */
-function script(command: string, spaces: Spaces): string {
+function script(command: string): string {
   const match = /^npm run ([\w:-]+)(?: -w ([\w-]+))?$/.exec(command);
-  return String(match === null ? "" : spaces[match[2] ?? "."]?.scripts[match[1]!]);
+  const manifest = match?.[2] === undefined ? "package.json" : `${match[2]}/package.json`;
+  return String(match === null ? "" : json(manifest).scripts[match[1]!]);
 }
 
 /**
@@ -309,15 +247,15 @@ function script(command: string, spaces: Spaces): string {
  * no other leg is there: a Vitest leg among the checks would measure nothing, and the
  * reporters break any other leg.
  */
-export function reportProblems(jobs: Data, spaces: Spaces): string[] {
+export function reportProblems(jobs: Data): string[] {
   const found: string[] = [];
   for (const command of sharded(jobs["platform-tests"]).whole) {
-    if (vitestRun(script(command, spaces)) === null) {
+    if (vitestRun(script(command)) === null) {
       found.push(`a platform-tests leg is not a Vitest run, so takes no reporter: ${command}`);
     }
   }
   for (const command of commands(jobs["platform-checks"])) {
-    if (vitestRun(script(command, spaces)) !== null) {
+    if (vitestRun(script(command)) !== null) {
       found.push(`a Vitest leg uploads no report from platform-checks: ${command}`);
     }
   }
@@ -326,14 +264,81 @@ export function reportProblems(jobs: Data, spaces: Spaces): string[] {
 
 /**
  * Each sizes leg runs every shard of a workspace script of `vitestRun`'s form running the
- * large tests, nothing else. Which projects they must pick is coverage's (`coverageProblems`).
+ * large tests, nothing else. Whether they ran every large test is `ci/coverage.ts`'s.
  */
-export function sizesProblems(job: Data, spaces: Spaces): string[] {
+export function sizesProblems(job: Data): string[] {
   const { whole, found } = sharded(job);
   for (const command of whole) {
-    if (vitestRun(script(command, spaces))?.tags !== "large") {
+    if (vitestRun(script(command))?.tags !== "large") {
       found.push(`a sizes leg is not vitest run, its projects and --tags-filter=large: ${command}`);
     }
+  }
+  return found;
+}
+
+/** Where `required-tests` puts this run's leg reports. */
+const REPORTS = "${{ runner.temp }}/reports";
+/**
+ * The gate's steps that decide whether every platform test ran, after its step that requires
+ * the legs: the platform's Node, its install, this run's reports, and the check.
+ */
+const RAN: Data[] = [
+  SETUP[1]!,
+  { run: "npm ci", "working-directory": "platform" },
+  { uses: "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
+    with: { pattern: "*-report-*", path: REPORTS } },
+  { name: "Require every platform test to have run", "working-directory": "platform",
+    run: `node ci/coverage.ts "${REPORTS}"` },
+];
+
+/**
+ * Why `required-tests` does not decide, once the legs passed, that every platform test ran:
+ * it must need each job whose reports `ci/coverage.ts` reads, and run `RAN` (each step
+ * exactly, so with no `if` and no failure allowed) in a row after requiring the legs, so
+ * only once they passed.
+ */
+export function ranGateProblems(jobs: Data): string[] {
+  const gate = jobs["required-tests"] ?? {};
+  const found: string[] = [];
+  for (const job of Object.keys(REPORTING)) {
+    if (!(gate.needs ?? []).includes(job)) {
+      found.push(`required-tests does not need ${job}, whose reports it reads`);
+    }
+  }
+  const steps: Data[] = gate.steps ?? [];
+  const legs = steps.findIndex((step) => String(step.name).startsWith("Require the platform's"));
+  const ran = steps.findIndex((_, at) => isDeepStrictEqual(steps.slice(at, at + RAN.length), RAN));
+  if (legs === -1 || ran <= legs) {
+    found.push("required-tests does not run ci/coverage.ts on this run's reports, each step " +
+               "unconditional, after requiring the legs");
+  }
+  return found;
+}
+
+/** A file Vitest would take for a test by its name (its default `include`'s names). */
+const TEST_NAME = /\.(test|spec)\.[cm]?[jt]sx?$/;
+
+/**
+ * Each test file in `files` (paths from the repository root) that `ci/coverage.ts` does not
+ * hold (it holds `*.test.ts`) and `ELSEWHERE` does not name with a job of `jobs` that runs a
+ * workspace script naming it; and each file `ELSEWHERE` names that is not in `files`.
+ */
+export function elsewhereProblems(files: readonly string[], jobs: Data): string[] {
+  const found: string[] = [];
+  for (const file of files.filter((each) => TEST_NAME.test(each) && !each.endsWith(".test.ts"))) {
+    const job = ELSEWHERE[file];
+    const [, ws, path] = /^platform\/([\w-]+)\/(.+)$/.exec(file) ?? [];
+    const runs = (jobs[job ?? ""]?.steps ?? []).some((step: Data) => {
+      const run = /^npm run ([\w:-]+) -w ([\w-]+)$/.exec(String(step.run ?? ""));
+      return run !== null && run[2] === ws
+        && String(json(`${ws}/package.json`).scripts?.[run[1]!]).split(/\s+/).includes(path!);
+    });
+    if (!runs) {
+      found.push(`${file} is a test file Vitest does not run, and no job named for it runs it`);
+    }
+  }
+  for (const file of Object.keys(ELSEWHERE).filter((each) => !files.includes(each))) {
+    found.push(`${file} is named to run elsewhere, but is no tracked file`);
   }
   return found;
 }
@@ -519,18 +524,60 @@ export async function guardProblems(guards: readonly FoundGuard[],
 }
 
 describe("platform-tests, platform-checks and platform-sizes", () => {
-  const read = readSpaces();
-
-  it("run every workspace's tests, whole, each leg its command alone", async () => {
+  it("run every workspace's tests, whole, each leg its command alone", () => {
     const jobs = tests().jobs;
-    const spaces = await read;
     for (const name of [...LEG_JOBS, "platform-sizes"]) {
       expect(legJobProblems(jobs[name], name)).toEqual([]);
     }
-    expect(coverageProblems(jobs, spaces)).toEqual([]);
-    expect(reportProblems(jobs, spaces)).toEqual([]);
-    expect(sizesProblems(jobs["platform-sizes"], spaces)).toEqual([]);
-    expect(Object.values(spaces).some((space) => space.large.length > 0)).toBe(true);
+    expect(coverageProblems(jobs)).toEqual([]);
+    expect(reportProblems(jobs)).toEqual([]);
+    expect(sizesProblems(jobs["platform-sizes"])).toEqual([]);
+  });
+
+  it("decide in required-tests, once the legs passed, that every platform test ran", () => {
+    expect(ranGateProblems(tests().jobs)).toEqual([]);
+    const ran = (jobs: Data): Data => jobs["required-tests"].steps.find(
+      (step: Data) => step.name === "Require every platform test to have run");
+    for (const [name, change] of Object.entries<(jobs: Data) => void>({
+      "the check dropped": (jobs) => {
+        jobs["required-tests"].steps = jobs["required-tests"].steps
+          .filter((step: Data) => step !== ran(jobs));
+      },
+      "the check made conditional": (jobs) => { ran(jobs).if = "false"; },
+      "the check allowed to fail": (jobs) => { ran(jobs)["continue-on-error"] = true; },
+      "the check swallowed": (jobs) => { ran(jobs).run += " || true"; },
+      "the reports from another run": (jobs) => {
+        jobs["required-tests"].steps.find((step: Data) => String(step.uses)
+          .startsWith("actions/download-artifact") && step.with?.pattern === "*-report-*")
+          .with["run-id"] = "1";
+      },
+      "the sizes legs not needed": (jobs) => {
+        jobs["required-tests"].needs = jobs["required-tests"].needs
+          .filter((need: string) => need !== "platform-sizes");
+      },
+      "the check run before the legs are required": (jobs) => {
+        const steps: Data[] = jobs["required-tests"].steps;
+        const at = steps.indexOf(ran(jobs));
+        steps.unshift(...steps.splice(at - 3, 4));
+      },
+    })) {
+      const jobs = structuredClone(tests().jobs);
+      change(jobs);
+      expect(ranGateProblems(jobs), name).not.toEqual([]);
+    }
+  });
+
+  it("name the job of every test file Vitest does not run", () => {
+    const files = execFileSync("git", ["-C", REPO, "ls-files", "--", "platform/*"],
+                               { encoding: "utf8" }).split("\n").filter(Boolean);
+    const jobs = tests().jobs;
+    expect(elsewhereProblems(files, jobs)).toEqual([]);
+    expect(elsewhereProblems([...files, "platform/doors/test/x.spec.ts"], jobs)).not.toEqual([]);
+    const app = structuredClone(jobs);
+    app["platform-app"].steps.at(-1).run = "npm run test -w doors";
+    expect(elsewhereProblems(files, app)).not.toEqual([]);
+    expect(elsewhereProblems(files.filter((file) => !(file in ELSEWHERE)), jobs))
+      .not.toEqual([]);
   });
 
   it("run the owner's and the gateway's workerd memory legs, each with its control", () => {
@@ -589,12 +636,8 @@ describe("platform-tests, platform-checks and platform-sizes", () => {
     "no watchdog": (job) => { delete job["timeout-minutes"]; },
     "an exclude": (job) => { job.strategy.matrix.exclude = [{ leg: "runner" }]; },
   };
-  const scripts = (ws: string, more: Record<string, string>) => (spaces: Spaces): void => {
-    Object.assign(spaces[ws]!.scripts, more);
-  };
-  // Each a leg dropped, changed or moved to the wrong job, or a script or test moved under
-  // the legs, which must fail.
-  const legMutations: Record<string, (jobs: Data, spaces: Spaces) => void> = {
+  // Each a leg dropped, changed or moved to the wrong job, which must fail.
+  const legMutations: Record<string, (jobs: Data) => void> = {
     "drop codemode leg": (jobs) => drop("codemode")(jobs["platform-tests"]),
     "drop runner leg": (jobs) => drop("runner")(jobs["platform-tests"]),
     "drop ci leg": (jobs) => drop("ci")(jobs["platform-tests"]),
@@ -612,61 +655,35 @@ describe("platform-tests, platform-checks and platform-sizes", () => {
     "the typecheck given the reporters": move("typecheck", "platform-tests"),
     "the memory leg given the reporters": move("gateway memory", "platform-tests"),
     "a Vitest leg that uploads no report": move("doors", "platform-checks"),
-    "a wrapper starting Vitest unnamed, among the checks": (jobs, spaces) => {
-      scripts("files", { test: "node run.mjs" })(spaces);
-      drop("files")(jobs["platform-tests"]);
-      legs(jobs["platform-checks"]).push({ leg: "files", command: "npm run test -w files" });
-    },
-    "a leg dropped from test, and its legs": (jobs, spaces) => {
-      scripts("owner", { test: "npm run test:memory" })(spaces);
-      drop("owner 1/2")(jobs["platform-tests"]);
-      drop("owner 2/2")(jobs["platform-tests"]);
-    },
-    "a large test in a project no sizes leg picks": (_, spaces) => {
-      spaces["sandbox"]!.large.push("workerd");
-    },
-    "a sizes script picking one project of two holding large tests": (_, spaces) => {
-      scripts("owner", { "test:sizes": "vitest run --project workerd --tags-filter=large" })(
-        spaces);
-    },
-    "no sizes leg for a workspace's large tests": (jobs) =>
-      drop("doors")(jobs["platform-sizes"]),
-    "a pre script around a leg's": (_, spaces) =>
-      scripts("owner", { "pretest:workerd": "node -e \"require('fs').rmSync('test/x.test.ts')\"" })(
-        spaces),
-    "a post script around a sizes leg's": (_, spaces) =>
-      scripts("ci", { "posttest:sizes": "true" })(spaces),
   };
-  const problems = (jobs: Data, spaces: Spaces): string[] => [
+  const problems = (jobs: Data): string[] => [
     ...LEG_JOBS.flatMap((name) => legJobProblems(jobs[name], name)),
-    ...coverageProblems(jobs, spaces), ...reportProblems(jobs, spaces),
-    ...sizesProblems(jobs["platform-sizes"], spaces)];
+    ...coverageProblems(jobs), ...reportProblems(jobs), ...sizesProblems(jobs["platform-sizes"])];
   for (const job of LEG_JOBS) {
     for (const [name, mutate] of Object.entries(mutations)) {
-      it(`catch the mutation in ${job}: ${name}`, async () => {
+      it(`catch the mutation in ${job}: ${name}`, () => {
         const jobs = structuredClone(tests().jobs);
         mutate(jobs[job]);
-        expect(problems(jobs, await read)).not.toEqual([]);
+        expect(problems(jobs)).not.toEqual([]);
       });
     }
   }
   for (const [name, mutate] of Object.entries(legMutations)) {
-    it(`catch the mutation: ${name}`, async () => {
+    it(`catch the mutation: ${name}`, () => {
       const jobs = structuredClone(tests().jobs);
-      const spaces = structuredClone(await read);
-      mutate(jobs, spaces);
-      expect(problems(jobs, spaces)).not.toEqual([]);
+      mutate(jobs);
+      expect(problems(jobs)).not.toEqual([]);
     });
   }
 
-  it("catch a dropped or stray sizes shard", async () => {
+  it("catch a dropped or stray sizes shard", () => {
     const job = structuredClone(tests().jobs["platform-sizes"]);
     const dropped = structuredClone(job);
     dropped.strategy.matrix.include = legs(dropped).slice(1);
-    expect(sizesProblems(dropped, await read)).not.toEqual([]);
+    expect(sizesProblems(dropped)).not.toEqual([]);
     const stray = structuredClone(job);
     legs(stray)[0].command = "npm run test -w owner -- --shard=1/3";
-    expect(sizesProblems(stray, await read)).not.toEqual([]);
+    expect(sizesProblems(stray)).not.toEqual([]);
   });
 
   it("read a Vitest script's projects and class, and nothing else as one", () => {
@@ -719,11 +736,18 @@ describe("platform guards", () => {
   it("reads a guard's platform and job, from its title or the comment above it", () => {
     expect(platformGuards(FOLD, FILE)).toEqual([{
       line: 4, platform: "darwin", large: false, holdsLarge: false, within: [],
-      runsIn: { workflow: FLOW, job: "fold-disk" } }]);
+      titles: ["on folding disks"], runsIn: { workflow: FLOW, job: "fold-disk" } }]);
     const titled = 'it.runIf(process.platform === "linux")("l runs-in=w.yml:j", () => {});';
     expect(platformGuards(titled)).toEqual([{
       line: 1, platform: "linux", large: false, holdsLarge: false, within: [],
-      runsIn: { workflow: "w.yml", job: "j" } }]);
+      titles: ["l runs-in=w.yml:j"], runsIn: { workflow: "w.yml", job: "j" } }]);
+    // Its titles, as a report names the tests it holds: the suites it is in, then its own,
+    // literals joined by `+` as one; null when a title is computed.
+    expect(platformGuards('describe("out", () => { describe.skipIf(process.platform !== ' +
+                          '"darwin")("a " + "b", () => {}); });')).toMatchObject([{
+      titles: ["out", "a b"] }]);
+    expect(platformGuards('describe(name, () => { it.skipIf(process.platform !== ' +
+                          '"darwin")("a", () => {}); });')).toMatchObject([{ titles: null }]);
     for (const loose of ['describe.runIf(os.platform() === "darwin")("x", () => {});',
                          'describe.runIf(process.platform !== "darwin")("x", () => {});',
                          'vitest.it.skipIf(process.platform !== "darwin")("x", () => {});',
