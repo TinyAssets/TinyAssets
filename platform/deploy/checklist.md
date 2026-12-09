@@ -73,9 +73,11 @@ What the kit reads, all from the store, never a host:
   given); the platform canary and H2's probes mint their own keys (`deploy/probe-keys.ts`),
   and the apply job's own
   `GITHUB_TOKEN` (`actions: read`) is what the canary reads the off-account copy's nights
-  with. The workflow's guard holds its apply job to that list.
+  with. The workflow's guard holds its apply job to that list. To replace a Pushover key,
+  `gh secret set <name> --env production`, then dispatch `dark` with `rotate` naming it.
 - The `production` secret `CLOUDFLARE_API_TOKEN`. The account is the doors' zone's, read from
-  the zone (`Cloudflare.zone`), so no account id is stored.
+  the zone (`Cloudflare.zone`), so no account id is stored. To replace it, make a token with
+  the scopes above and `gh secret set CLOUDFLARE_API_TOKEN --env production`; each run reads it.
 - The repository variables `OWNER_ISSUER` and `WORKOS_CLIENT_ID`.
 
 More on two of them:

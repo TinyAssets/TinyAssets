@@ -647,6 +647,45 @@ function stepCuts(path: string, text: string, cuts: readonly (readonly [number, 
   return said;
 }
 
+const EXPIRY = ".github/workflows/secrets-expiry-check.yml";
+
+/** The rows of `DEFAULT_METADATA` in each Python heredoc the steps of `workflow` run. */
+function expiryRows(workflow: string): Record<string, unknown>[] {
+  const read = "import ast, json, sys\nprint(json.dumps([row for node in " +
+    "ast.walk(ast.parse(sys.stdin.read())) if isinstance(node, ast.Assign) and " +
+    "any(getattr(each, 'id', None) == 'DEFAULT_METADATA' for each in node.targets) " +
+    "for row in ast.literal_eval(node.value)]))";
+  return Object.values((((parse(workflow) ?? {}) as Data).jobs ?? {}) as Record<string, Data>)
+    .flatMap((job) => ((job.steps ?? []) as Data[])
+      .flatMap((step) => heredocs(String(step.run ?? ""))))
+    .filter(({ python }) => python)
+    .flatMap(({ script }) => JSON.parse(execFileSync("python3", ["-I", "-c", read],
+                                                     { input: script, encoding: "utf8" })));
+}
+
+/** The anchors a Markdown text's headings make, as GitHub makes them. */
+const anchors = (text: string) => new Set([...text.matchAll(/^#{1,6} (.+)$/gm)].map(([, at]) =>
+  at!.trim().toLowerCase().replace(/[^\p{L}\p{N} _-]/gu, "").replace(/ /g, "-")));
+
+/**
+ * How a row the expiry check keeps in each phase names no runbook that phase leaves: a row with
+ * none, or a `path#anchor` whose file the phase deletes or whose anchor no heading makes.
+ */
+function runbookProblems(manifest: Manifest, files: ReadonlyMap<string, string>): string[] {
+  return PHASES.flatMap((phase) => {
+    const { left } = leaves(manifest, files, phase);
+    return expiryRows(left.get(EXPIRY) ?? "").flatMap(({ name, runbook }) => {
+      const [path, anchor] = String(runbook).split("#");
+      const text = left.get(path!);
+      const why = typeof runbook !== "string" ? "names no runbook"
+        : text === undefined ? `names ${runbook}, which the phase leaves no file of`
+          : anchor !== undefined && !anchors(text).has(anchor)
+            ? `names ${runbook}, whose anchor no heading makes` : undefined;
+      return why === undefined ? [] : [`${phase}: ${EXPIRY}'s row ${String(name)} ${why}`];
+    });
+  });
+}
+
 /**
  * The file a problem of `leftProblems`, `workflowProblems` or `pythonProblems` is in: what a
  * workspace owes.
@@ -993,6 +1032,36 @@ describe("the cutover's manifest", () => {
       .filter((each) => pattern.test(each))).toEqual([]);
     expect([".github/workflows/tests.yml", "scripts/review_checks.py", "platform/deploy/deploy.ts"]
       .filter((each) => !pattern.test(each))).toEqual([]);
+  });
+
+  it("leaves each row the expiry check keeps naming a runbook each phase leaves", () => {
+    // The workflow as given, and each runbook file it names today.
+    const found = (workflow: string) => runbookProblems(MANIFEST, new Map([[EXPIRY, workflow],
+      ...expiryRows(workflow).flatMap(({ runbook }) => {
+        const path = String(runbook).split("#")[0]!;
+        return REPO_TREE.exists(path) ? [[path, REPO_TREE.text(path)!] as const] : [];
+      })]));
+    const today = REPO_TREE.text(EXPIRY)!;
+    expect(found(today)).toEqual([]);
+    // The cutover takes the old host's rows and the zone id's, whole.
+    const kept = ["CLOUDFLARE_API_TOKEN", "PUSHOVER_USER_KEY", "PUSHOVER_APP_TOKEN"];
+    const names = (phase: Phase) => expiryRows(leaves(MANIFEST, new Map([[EXPIRY, today]]),
+                                                      phase).left.get(EXPIRY)!)
+      .map(({ name }) => name);
+    expect(PHASES.map(names)).toEqual([expiryRows(today).map(({ name }) => name), kept, kept]);
+    // A kept row's runbook the cutover deletes; a kept row with none; an anchor no heading makes.
+    const at = "platform/deploy/checklist.md#before-you-run-it";
+    const line = `\n                  "runbook": "${at}",`;
+    const says = (phases: readonly Phase[], row: string, why: string) =>
+      phases.map((phase) => `${phase}: ${EXPIRY}'s row ${row} ${why}`);
+    const gone = "docs/ops/host-independence-runbook.md#cloudflare-api-token";
+    expect(found(today.replace(at, gone))).toEqual(says(["cutover", "hold"],
+      "CLOUDFLARE_API_TOKEN", `names ${gone}, which the phase leaves no file of`));
+    const last = today.lastIndexOf(line);
+    expect(found(today.slice(0, last) + today.slice(last + line.length)))
+      .toEqual(says(PHASES, "PUSHOVER_APP_TOKEN", "names no runbook"));
+    expect(found(today.replace(at, `${at}-now`))).toEqual(says(PHASES, "CLOUDFLARE_API_TOKEN",
+      `names ${at}-now, whose anchor no heading makes`));
   });
 
   it("finds Python a phase leaves that reads a name nothing binds, and TOML that does not parse",
