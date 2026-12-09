@@ -119,10 +119,10 @@ jobs:
             --base "${BASE_OID}" --head "${HEAD_OID}" \
             --body "$RUNNER_TEMP/pr-body-hygiene.md"
 
-      # The old suite's shape: each `tests/` file the PR changes names current OpenSpec
-      # ids (`verifies`), and no test names an id the PR retires. Read from blobs, like
-      # the step above; it leaves with `tests/` and scripts/test_shape.py at the cutover.
       - name: Test shape (the old suite's verifies ids)
+        # The old suite's shape: each `tests/` file the PR changes names current OpenSpec
+        # ids (`verifies`), and no test names an id the PR retires. Read from blobs, like
+        # the step above; it leaves with `tests/` and scripts/test_shape.py at the cutover.
         if: github.event_name == 'pull_request'
         env:
           HEAD_OID: ${{ github.event.pull_request.head.sha }}
