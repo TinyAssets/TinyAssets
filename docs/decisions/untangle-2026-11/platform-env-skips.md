@@ -22,17 +22,23 @@ One keyword, two halves, each where it can see what it checks:
 2. **The proof** (`platform/ci/guards/legs.test.ts`, in the required `platform-tests` leg).
    `platformGuards()` beside `largeTests()` in `platform/ci/timeouts.ts` reads every guard
    on `platform`; `guardProblems()` fails one that is not the exact form, names no existing
-   `runs-in=<workflow>:<job>`, whose job's `runs-on` is not that platform's runner family,
-   whose job runs no step that takes the file (project `include`, `--tags-filter`, filters),
-   or whose workflow's `pull_request` paths leave the file out.
+   `runs-in=<workflow>:<job>`, sits inside a guard of another platform, whose job's `runs-on`
+   is not that platform's runner family, whose job or proving step carries a key that could
+   skip it or keep it from failing (the legs' own `JOB_KEYS` and `DEFAULTS`; no step `shell`,
+   `env`, `if` or `continue-on-error`), whose job runs no step that takes the file (project
+   `include`, `--tags-filter` against the guard and the cases in it, filters), or whose
+   workflow's `pull_request` paths leave the file out or name `branches`, `branches-ignore`
+   or `types`, which it does not read.
 3. **The review covers the run.** The `runs-in=` job is path-filtered and not a required
-   check, so `REVIEW.md` counts a red or absent run of it as Important.
+   check, so `REVIEW.md` counts a red, pending or absent run of it, on a PR its paths
+   trigger, as Important.
 
 Not built: a `guards` count on `Counts` (nothing but a test would read it).
 
 ## Unproven
 
-- That the review sees non-required check results.
+- A case moved into a guard beside a new unguarded one holds both counts: the gate cannot
+  see it, so the review reads a newly guarded block against what left the unguarded part.
 - The import closure: rule 5 reads the test file's path, not what it imports.
 - Run steps outside `npm run <script> -w <ws>` and `npm test -w <ws>` fail the guard loudly
   until their form is added.

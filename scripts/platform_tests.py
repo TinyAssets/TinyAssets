@@ -23,7 +23,9 @@ A file is counted when its name is a test's (``*.test.*``, ``*.e2e.*``) or it im
 test runner (``vitest``, ``node:test``), so the kits that make cases for other files are
 counted too. A method of the same name (``/re/.test(s)``, ``x.it(...)``) is not counted.
 Not seen, so for the review to read: a row taken from a kit's table (``configTests(...)``)
-or an ``it.each`` table, and a matcher or an argument changed inside an expectation.
+or an ``it.each`` table, a matcher or an argument changed inside an expectation, and an
+existing case moved into a guard beside a new unguarded one (both counts hold, so a newly
+guarded block is read against what left the file's unguarded part).
 """
 
 from __future__ import annotations

@@ -150,49 +150,82 @@ export interface PlatformGuard {
   readonly runsIn: { readonly workflow: string; readonly job: string } | null;
   /** Whether it, or a suite it is in, is tagged `large`. */
   readonly large: boolean;
+  /** Whether a test or suite inside it is tagged `large`. */
+  readonly holdsLarge: boolean;
+  /** The platforms of the guards it is inside, nearest first (`null` for a loose one). */
+  readonly within: readonly (string | null)[];
 }
 
 const RUNS_IN = /\bruns-in=([\w.-]+):([\w-]+)/;
+
+const readsPlatform = (node: ts.Node): boolean =>
+  (ts.isIdentifier(node) && node.text === "platform")
+  || ts.forEachChild(node, readsPlatform) === true;
+
+const isProcessPlatform = (node: ts.Expression): boolean =>
+  ts.isPropertyAccessExpression(node) && node.name.text === "platform"
+  && ts.isIdentifier(node.expression) && node.expression.text === "process";
+
+/**
+ * When `node` is a `skipIf` or `runIf` on a Vitest call whose condition reads the platform:
+ * the call it guards, if any, and its platform when it is of the one exact form, else `null`.
+ */
+function guardOf(node: ts.Node):
+    { guarded: ts.CallExpression | undefined; platform: string | null } | undefined {
+  if (!ts.isCallExpression(node) || !ts.isPropertyAccessExpression(node.expression)) {
+    return undefined;
+  }
+  const callee = node.expression;
+  if (!["skipIf", "runIf"].includes(callee.name.text) || !TESTS.has(rootName(callee) ?? "")
+      || !node.arguments.some(readsPlatform)) {
+    return undefined;
+  }
+  const guarded = ts.isCallExpression(node.parent) && node.parent.expression === node
+    ? node.parent : undefined;
+  const [condition, ...rest] = node.arguments;
+  const operator = callee.name.text === "skipIf" ? ts.SyntaxKind.ExclamationEqualsEqualsToken
+    : ts.SyntaxKind.EqualsEqualsEqualsToken;
+  const platform = guarded !== undefined && ts.isIdentifier(callee.expression)
+    && ["describe", "it", "test"].includes(callee.expression.text) && rest.length === 0
+    && condition !== undefined && ts.isBinaryExpression(condition)
+    && isProcessPlatform(condition.left) && condition.operatorToken.kind === operator
+    && ts.isStringLiteral(condition.right) ? condition.right.text : null;
+  return { guarded, platform };
+}
+
+/** Whether `node` or anything in it is a test or suite tagged `large`. */
+function holdsLarge(node: ts.Node): boolean {
+  return taggedLarge(node) || ts.forEachChild(node, holdsLarge) === true;
+}
 
 /** Each `skipIf` or `runIf` in a file whose condition reads the platform. */
 export function platformGuards(source: string, file = "test.ts"): PlatformGuard[] {
   const kind = /\.m?js$/.test(file) ? ts.ScriptKind.JS : ts.ScriptKind.TS;
   const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, kind);
   const lines = source.split("\n");
-  const readsPlatform = (node: ts.Node): boolean =>
-    (ts.isIdentifier(node) && node.text === "platform")
-    || ts.forEachChild(node, readsPlatform) === true;
-  const isProcessPlatform = (node: ts.Expression): boolean =>
-    ts.isPropertyAccessExpression(node) && node.name.text === "platform"
-    && ts.isIdentifier(node.expression) && node.expression.text === "process";
   const found: PlatformGuard[] = [];
   const visit = (node: ts.Node): void => {
-    const callee = ts.isCallExpression(node) ? node.expression : undefined;
-    if (callee !== undefined && ts.isPropertyAccessExpression(callee)
-        && ["skipIf", "runIf"].includes(callee.name.text)
-        && TESTS.has(rootName(callee) ?? "")
-        && (node as ts.CallExpression).arguments.some(readsPlatform)) {
-      const call = node as ts.CallExpression;
-      const guarded = ts.isCallExpression(call.parent) && call.parent.expression === call
-        ? call.parent : undefined;
-      const [condition, ...rest] = call.arguments;
-      const operator = callee.name.text === "skipIf" ? ts.SyntaxKind.ExclamationEqualsEqualsToken
-        : ts.SyntaxKind.EqualsEqualsEqualsToken;
-      const exact = guarded !== undefined && ts.isIdentifier(callee.expression)
-        && ["describe", "it", "test"].includes(callee.expression.text) && rest.length === 0
-        && condition !== undefined && ts.isBinaryExpression(condition)
-        && isProcessPlatform(condition.left) && condition.operatorToken.kind === operator
-        && ts.isStringLiteral(condition.right) ? condition.right.text : null;
-      const line = sf.getLineAndCharacterOfPosition(call.getStart(sf)).line + 1;
+    const guard = guardOf(node);
+    if (guard !== undefined) {
+      const { guarded, platform } = guard;
+      const line = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
       const title = guarded?.arguments[0];
       const above = lines[line - 2]?.trim() ?? "";
       const named = RUNS_IN.exec(title === undefined ? "" : title.getText(sf))
         ?? (/^(\/\/|\/\*|\*)/.test(above) ? RUNS_IN.exec(above) : null);
+      const self = guarded ?? node;
       let large = false;
-      for (let at: ts.Node | undefined = guarded ?? call; at !== undefined; at = at.parent) {
+      const within: (string | null)[] = [];
+      for (let at: ts.Node | undefined = self; at !== undefined; at = at.parent) {
         large ||= taggedLarge(at);
+        const outer = at !== self && ts.isCallExpression(at) ? guardOf(at.expression)
+          : undefined;
+        if (outer !== undefined) {
+          within.push(outer.platform);
+        }
       }
-      found.push({ line, platform: exact, large,
+      found.push({ line, platform, large, within,
+                   holdsLarge: (guarded?.arguments ?? []).some(holdsLarge),
                    runsIn: named === null ? null : { workflow: named[1]!, job: named[2]! } });
     }
     ts.forEachChild(node, visit);

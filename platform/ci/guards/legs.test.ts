@@ -71,6 +71,8 @@ const STEPS: Record<string, Data[]> = {
 /** The jobs whose legs run, between them, every workspace's tests and the typecheck. */
 const LEG_JOBS = ["platform-tests", "platform-checks"];
 const JOB_KEYS = ["defaults", "name", "runs-on", "steps", "strategy", "timeout-minutes"];
+/** A job's `defaults`: the platform folder, and no shell of its own. */
+const DEFAULTS = { run: { "working-directory": "platform" } };
 
 function tests(): Data {
   return workflow("tests.yml");
@@ -92,7 +94,7 @@ export function legJobProblems(job: Data, name: string): string[] {
   if (!Number.isInteger(job?.["timeout-minutes"]) || job["timeout-minutes"] < 1) {
     found.push(`${name} has no watchdog timeout-minutes`);
   }
-  if (JSON.stringify(job?.defaults) !== JSON.stringify({ run: { "working-directory": "platform" } })) {
+  if (JSON.stringify(job?.defaults) !== JSON.stringify(DEFAULTS)) {
     found.push(`${name}'s defaults.run must be the platform folder alone (no shell)`);
   }
   const strategy = job?.strategy ?? {};
@@ -297,12 +299,16 @@ export function treeGuards(): FoundGuard[] {
   });
 }
 
-/** Whether a workflow's pull requests run on a change to `file` (GitHub's `paths` filter). */
+/**
+ * Whether a workflow's pull requests run on a change to `file` (GitHub's `paths` filter). A
+ * `pull_request` that names `branches`, `branches-ignore` or `types` is not read, so it fails.
+ */
 function triggeredBy(on: Data, file: string): boolean {
   if (on === "pull_request" || (Array.isArray(on) && on.includes("pull_request"))) {
     return true;
   }
-  if (on === null || typeof on !== "object" || !("pull_request" in on)) {
+  if (on === null || typeof on !== "object" || !("pull_request" in on)
+      || !(on.pull_request === null || keyed(on.pull_request, [], ["paths", "paths-ignore"]))) {
     return false;
   }
   const paths: string[] | undefined = on.pull_request?.paths;
@@ -323,13 +329,18 @@ function triggeredBy(on: Data, file: string): boolean {
  * Why a step does not run `file` (a path from its workspace's folder) of workspace `ws`, or
  * null when it does: `npm run <script> -w <ws>` or `npm test -w <ws>` in the platform folder,
  * the script a `vitest run` whose projects include the file and whose tags filter keeps it, and
- * any filters after `--` Vitest's own: some substring of the file's path.
+ * any filters after `--` Vitest's own: some substring of the file's path. The step carries
+ * nothing that could skip it or keep it from failing (`shell`, `env`, `if`,
+ * `continue-on-error`), and a `!large` filter drops none of the guard's tests.
  */
 async function stepMiss(step: Data, folder: string | undefined, ws: string, file: string,
-                        large: boolean): Promise<string | null> {
+                        guard: PlatformGuard): Promise<string | null> {
   const run = /^npm (?:run ([\w:-]+)|test) -w ([\w-]+)(?: -- (.+))?$/.exec(String(step.run));
   if (run === null || (step["working-directory"] ?? folder) !== "platform" || run[2] !== ws) {
     return "no step is npm run <script> -w " + ws + " in the platform folder";
+  }
+  if (!keyed(step, ["run"], ["name", "working-directory"])) {
+    return `the step carries keys that may skip it or keep it from failing: ${step.run}`;
   }
   const name = run[1] ?? "test";
   const script = String(json(`${ws}/package.json`).scripts?.[name]);
@@ -351,8 +362,8 @@ async function stepMiss(step: Data, folder: string | undefined, ws: string, file
       return `${ws}'s ${name} passes Vitest what this guard does not read: ${word}`;
     }
   }
-  if (!["", "!large", "large"].includes(tags) || (tags === "!large" && large)
-      || (tags === "large" && !large)) {
+  if (!["", "!large", "large"].includes(tags) || (tags === "!large" && guard.large)
+      || (tags === "!large" && guard.holdsLarge) || (tags === "large" && !guard.large)) {
     return `${ws}'s ${name} filters the guard out by its tags: ${tags}`;
   }
   const config = (await import(join(PLATFORM, ws, "vitest.config.ts"))).default;
@@ -372,8 +383,9 @@ async function stepMiss(step: Data, folder: string | undefined, ws: string, file
 /**
  * Each way a platform guard's tests could go unrun: a guard not of the one exact form the
  * tamper check counts apart (so it holds everything the check stops counting), no `runs-in=`
- * job that exists, a job on another platform's runner, no step of the job that runs the file,
- * and a pull request changing the file that would not run the job.
+ * job that exists, a guard inside a guard of another platform, a job on another platform's
+ * runner, a job that could be skipped or kept from failing (the legs' own keys), no step of the
+ * job that runs the file, and a pull request changing the file that would not run the job.
  */
 export async function guardProblems(guards: readonly FoundGuard[],
                                     workflows: Readonly<Record<string, Data>>):
@@ -393,15 +405,25 @@ export async function guardProblems(guards: readonly FoundGuard[],
                  `${guard.runsIn?.workflow}:${guard.runsIn?.job}`);
       continue;
     }
+    if (guard.within.some((outer) => outer !== guard.platform)) {
+      found.push(`${at}: inside a guard of another platform, so no runner runs it`);
+    }
     if (runner !== undefined
         && (typeof job["runs-on"] !== "string" || !runner.test(job["runs-on"]))) {
       found.push(`${at}: ${guard.runsIn!.job} runs on ${job["runs-on"]}, not ${runner}`);
+    }
+    if (!keyed(job, ["runs-on", "steps"], JOB_KEYS)
+        || (job.defaults !== undefined
+            && JSON.stringify(job.defaults) !== JSON.stringify(DEFAULTS))) {
+      found.push(`${at}: ${guard.runsIn!.job} carries keys that may skip it or keep it from ` +
+                 `failing (only ${JOB_KEYS}; defaults.run the platform folder alone): ` +
+                 Object.keys(job).sort().join(", "));
     }
     const [, ws, ...rest] = guard.file.split("/");
     const folder = job.defaults?.run?.["working-directory"];
     const runs = (job.steps ?? []).filter((step: Data) => step.run !== undefined);
     const misses = await Promise.all(runs.map((step: Data) =>
-      stepMiss(step, folder, ws!, rest.join("/"), guard.large)));
+      stepMiss(step, folder, ws!, rest.join("/"), guard)));
     if (!misses.includes(null)) {
       found.push(`${at}: no step of ${guard.runsIn!.job} runs it: ${misses.join("; ")}`);
     }
@@ -558,10 +580,12 @@ describe("platform guards", () => {
 
   it("reads a guard's platform and job, from its title or the comment above it", () => {
     expect(platformGuards(FOLD, FILE)).toEqual([{
-      line: 4, platform: "darwin", large: false, runsIn: { workflow: FLOW, job: "fold-disk" } }]);
+      line: 4, platform: "darwin", large: false, holdsLarge: false, within: [],
+      runsIn: { workflow: FLOW, job: "fold-disk" } }]);
     const titled = 'it.runIf(process.platform === "linux")("l runs-in=w.yml:j", () => {});';
     expect(platformGuards(titled)).toEqual([{
-      line: 1, platform: "linux", large: false, runsIn: { workflow: "w.yml", job: "j" } }]);
+      line: 1, platform: "linux", large: false, holdsLarge: false, within: [],
+      runsIn: { workflow: "w.yml", job: "j" } }]);
     for (const loose of ['describe.runIf(os.platform() === "darwin")("x", () => {});',
                          'describe.runIf(process.platform !== "darwin")("x", () => {});',
                          'vitest.it.skipIf(process.platform !== "darwin")("x", () => {});',
@@ -593,6 +617,29 @@ describe("platform guards", () => {
     "a path filter missing the file": [(source) => source, (flow) => {
       flow.on.pull_request.paths = ["platform/desktop/install/**"];
     }],
+    "a pull_request trigger on other branches": [(source) => source, (flow) => {
+      flow.on.pull_request.branches = ["release"];
+    }],
+    "a step shell that runs nothing": [(source) => source, (flow) => {
+      flow.jobs["fold-disk"].steps[2].shell = "true {0}";
+    }],
+    "a step allowed to fail": [(source) => source, (flow) => {
+      flow.jobs["fold-disk"].steps[2]["continue-on-error"] = true;
+    }],
+    "a job that never runs": [(source) => source, (flow) => {
+      flow.jobs["fold-disk"].if = false;
+    }],
+    "a case inside tagged large, under a leg that leaves large out": [
+      at('it("folds", ', 'it("folds", { tags: ["large"] }, '), () => {}],
+    "a guard inside a guard of another platform": [
+      at('  it("folds", () => { expect(1).toBe(1); });',
+         '  describe.skipIf(process.platform !== "linux")(' +
+         `"on Linux runs-in=${FLOW}:fold-linux", () => {\n` +
+         '    it("folds", () => { expect(1).toBe(1); });\n  });'),
+      (flow) => {
+        flow.jobs["fold-linux"] = { ...structuredClone(flow.jobs["fold-disk"]),
+                                    "runs-on": "ubuntu-latest" };
+      }],
   };
   for (const [name, [source, flow]] of Object.entries(mutations)) {
     it(`catch the mutation: ${name}`, async () => {
