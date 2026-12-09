@@ -439,7 +439,7 @@ It never counts as "absent".
     `unproven_since` (the first full run since the last pass), and holds nothing, so every
     canary boots a sandbox until that day passes; past it, it fails. Any other with no such
     reset (`limit=unknown`, or `account`) fails. A deploy's canary takes a held record it
-    cannot read as none, and says so, but then an upstream refusal fails
+    cannot read, or of the wrong shape, as none, and says so, but then an upstream refusal fails
     (`canary-vendor-wait.md`, `canary-upstream-wait.md`). Otherwise it boots one sandbox a
     day, and one each deploy. That source is a key
     and the owner has no plan, so the run waits for the owner's choice of the key

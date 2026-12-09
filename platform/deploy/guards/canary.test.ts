@@ -1091,6 +1091,14 @@ describe("the platform canary", () => {
       "run failed, never waiting: nothing bounds an upstream wait, its held record unread or of " +
       `the wrong shape: ${line}`]);
     expect(shapeless.started).toBe(1);
+    // A parseable record written before unproven_since, as the first deploy after it meets.
+    const old = limited(null, { limit: "upstream" });
+    old.record = { at: new Date(NOW.getTime() - 3600_000).toISOString(), passed: false,
+                   move: null, receipt: { answered: 404 }, owner: null,
+                   run: { run_id: "r0", state: "failed", code: "exit", error: null } };
+    expect(ran(await canary(world(old), { ...AUTO, full: true }))).toEqual([13, "the full " +
+      "run failed, never waiting: nothing bounds an upstream wait, its held record unread or of " +
+      `the wrong shape: ${line}`]);
   });
 
   it("holds no record whose unproven_since is missing, no instant, after its at, set on a " +
