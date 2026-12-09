@@ -95,8 +95,9 @@ had grown past its plan, so this was read again before the fix.
   or by `.call` or `.bind` escaped a syntax walk of `<stub>.<method>(` while one plain call
   remained; and "handed by name", `BUILT`'s bindings and "read by name" matched source text,
   comments included. The compiler (`ci/kit/answer-reads.ts` `readerProgram`, as the sandbox's
-  answer-reads guard uses it) resolves each reference to the method it names, however it is
-  written, and the syntax tree gives each `hand` call's name, never a comment's.
+  answer-reads guard uses it) resolves each reference to the method it names wherever the
+  stub's type survives (decision 4 has the forms it cannot see), and the syntax tree gives
+  each `hand` call's name, never a comment's.
 
 Every place a value is handed, and the one way the guard (`contract/guards/handed.test.ts`)
 finds each:
@@ -107,7 +108,8 @@ finds each:
   `listing_read`): at each call of the 15 methods in `SENDS`, in the doors and the owner.
   Found by `SENDS`: every reference the compiler resolves to a method's declaration
   (`contract/src/owner-doors.ts`, `contract/src/gateway.ts`) is a call whose argument is
-  `hand("<shape>", ...)` or a `const` assigned from one; any other reference fails.
+  `hand("<shape>", ...)` or a `const` assigned from one; any other reference it finds fails
+  (decision 4 has the forms it cannot find).
 - **15 binding shapes**: in `handBinding` (`contract/src/binding.ts`), which the binder's
   `built` hands every binding through. Found by `BUILT`, read from `handBinding`'s `hand`
   calls; `binding.test.ts` runs each binder example through it.
@@ -137,9 +139,10 @@ shape still handed is in exactly one of `SENDS` and `BUILT`.
   call in its sender's Worker or the contract. A shape dropped from a sender's code but left
   in the listing, or a new shape with no `hand`, fails there.
 - **Every send through an owner or gateway method is handed there by name** (the same guard,
-  `SENDS`; the table above): every reference to one of the 15 methods, found by the
-  compiler, is a call that hands the argument by name. Every other shape still handed
-  (`BUILT`) is built at one site and handed there; its sender's tests drive that site.
+  `SENDS`; the table above): every reference to one of the 15 methods the compiler finds is
+  a call that hands the argument by name (decision 4 has what it cannot find). Every other
+  shape still handed (`BUILT`) is built at one site and handed there; its sender's tests
+  drive that site.
 - **`hands` is the one statement of what a sender hands**, as `takes` is of what a parser
   takes: `deploy/handed.ts` reads it, so the hold and the senders read one rule.
 - **The binder hands every binding through `handBinding`**, after the kind's parser, and
@@ -202,12 +205,25 @@ Rejected:
 4. **A guard on every send, not one named send per shape** (review 6257841978's nit: "handed
    by name" held only that some `hand` named each shape, so `import/index.ts`'s three sends
    passed beside `authorize.ts`'s and `operator.ts`'s). The sends are references to 15 owner
-   and gateway methods (`SENDS`), which the compiler finds however they are written (review
-   6259080866 found a syntax walk let a key, a destructuring, `.call` and `.bind` through), so
-   each is a call that hands its argument by name, or fails. It costs one compile of the doors'
+   and gateway methods (`SENDS`), which the compiler finds where the stub's type survives
+   (review 6259080866 found a syntax walk let a key, a destructuring, `.call` and `.bind`
+   through), so each is a call that hands its argument by name, or fails. Review 6260045151
+   found four more forms; three fail now: a method's name on a receiver of type `any`
+   (`(stub as any).tierSet(...)`), a key whose type is no literal on a service's stub
+   (`stub[name]` with `name` a `string`; a literal-typed key or a template one names its
+   method and fails as a key), and a `hand` that is not the contract's (the compiler resolves
+   the callee to `contract/src/handed.ts`'s declaration). It costs one compile of the doors'
    and the owner's sources (about 7 s of the guard's 19 s class); the probe in the guard holds
-   each form. A new method sending a listed shape escapes it until it is listed, and "exactly
-   one of the two" fails for a new shape in neither. The bindings in `BUILT` are read from
+   each form, and each was run once on `doors/src/operator.ts`'s tier send. What it cannot
+   see, each recorded rather than chased:
+   - a value from `hand` changed before the send (`const t = hand(...); (t as any).x = 1`):
+     the guard reads what is handed, not what happens to it after;
+   - a cast that erases the stub's type and a key that is no literal
+     (`(stub as unknown as Record<string, Function>)[key](...)`, or `(stub as any)[key]`):
+     neither the receiver nor the key names a method, so nothing is there to find (run on
+     `operator.ts`, it passes);
+   - a new method sending a listed shape, until it is listed; "exactly one of the two" fails
+     for a new shape in neither. The bindings in `BUILT` are read from
    `handBinding`, not listed: a list named the import kind's shapes, which the cutover takes
    out (`platform/cutover.json`), and the ci cutover guard refused the quoted name; read, they
    leave with the function's lines.
@@ -318,3 +334,8 @@ and "refuses a send by a key, destructured, by `.call` or `.bind`, or not handed
   where its sender runs" fails.
 - `owner/src/egress.ts`'s `hand("metering", ...)` taken out, a comment quoting it left: the
   guard's "metering is handed by name where its sender runs" fails.
+- After review 6260045151, `doors/src/operator.ts`'s tier send, each run once against the
+  guard's compiler test: on `(stub as any)`, it fails ("reached on a receiver of type any");
+  by a template key, or a key typed as the literal `"tierSet"`, it fails ("reached other
+  than by a call"); through a local `hand`, it fails ("sends what it does not hand by name");
+  through a cast to `Record<string, Function>` and a `string` key, it passes (decision 4).

@@ -5,11 +5,11 @@
  * `requested`), so no shape is listed that nothing reads; and each still handed is handed by
  * name in its sender's Worker or the contract (`hand`), so every sender is held to what the
  * listing says it hands. Each is handed one way: sent through an owner or gateway method,
- * whose every reference is a call that hands it there (`SENDS`, found by the compiler, so no
- * send escapes by another syntax); or built at one site and handed there (`BUILT`): an
- * answer, a ring request, or a binding, which the binder hands through `handBinding`. Each is
- * read from the syntax tree, never from text, so a comment names nothing. Which way each is
- * held across a deploy is `deploy/handed.ts`'s.
+ * whose every reference the compiler finds is a call that hands it there (`SENDS`: by a
+ * key, destructured, on `any` or by another `hand`, it fails); or built at one site and
+ * handed there (`BUILT`): an answer, a ring request, or a binding, which the binder hands
+ * through `handBinding`. Each is read from the syntax tree, never from text, so a comment
+ * names nothing. Which way each is held across a deploy is `deploy/handed.ts`'s.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import ts from "typescript";
@@ -81,9 +81,10 @@ const READ = byWorker(readIn);
 
 /**
  * Each owner or gateway method a shape is sent through, by the argument that carries it and
- * the shapes it may carry: every reference to one in its sender's Worker or the contract is
- * a call that hands that argument by name (`hand("<shape>", ...)`, or a `const` assigned
- * from one).
+ * the shapes it may carry: every reference the compiler finds to one in its sender's Worker
+ * or the contract is a call that hands that argument by name (`hand("<shape>", ...)`, or a
+ * `const` assigned from one). A cast that erases the stub's type, with a key that is no
+ * literal, finds none, and a value changed after `hand` is not read: `handed-senders.md`.
  */
 const SENDS: Readonly<Record<string, readonly [number, readonly ShapeName[]]>> = {
   egressOpen: [1, ["egress_request"]],
@@ -136,9 +137,11 @@ function fromPlatform(file: ts.SourceFile, root: string): string {
 /**
  * Each reference to a method in `SENDS` (declared in `SERVICES`) in the files of `program`
  * under `folders`, by the compiler: a call that hands its argument by name passes, and any
- * other is a problem, by its file and line. A call that hands it otherwise, or not at all, and
- * a reference that is no call (by a key, destructured, `.call`, `.bind`, passed on), each
- * fail, so no send escapes the hold by its syntax.
+ * other is a problem, by its file and line. A call that hands it otherwise, or not at all;
+ * a reference that is no call (by a key, destructured, `.call`, `.bind`, passed on); a key
+ * the compiler cannot read on a service's stub (`stub[name]`); and a method's name on a
+ * receiver of type `any`, each fail. "By name" is the contract's `hand`, as the compiler
+ * resolves it. What a `const` from `hand` meets before the send is not read (a mutation).
  */
 function sendProblems(program: ts.Program, root: string, folders: readonly string[]):
     { problems: string[]; calls: Map<string, number> } {
@@ -147,9 +150,28 @@ function sendProblems(program: ts.Program, root: string, folders: readonly strin
   const calls = new Map<string, number>();
   /** The method in `SENDS` `symbol` is, if it is one. */
   const sent = (symbol: ts.Symbol | undefined): string | undefined =>
-    symbol !== undefined && symbol.name in SENDS && (symbol.declarations ?? []).some(
+    symbol !== undefined && Object.hasOwn(SENDS, symbol.name) &&
+      (symbol.declarations ?? []).some(
       (each) => ts.isMethodSignature(each) &&
         SERVICES.includes(fromPlatform(each.getSourceFile(), root))) ? symbol.name : undefined;
+  /** Whether `node`'s type is `any`, which names no declaration. */
+  const untyped = (node: ts.Node) =>
+    (checker.getTypeAtLocation(node).flags & ts.TypeFlags.Any) !== 0;
+  /** Whether `node`'s type carries a method in `SENDS`: a service's stub. */
+  const service = (node: ts.Node) => {
+    const type = checker.getTypeAtLocation(node);
+    return Object.keys(SENDS).some((method) => sent(type.getProperty(method)) !== undefined);
+  };
+  /** Whether `callee` is the contract's `hand` (`contract/src/handed.ts`), however imported. */
+  const isHand = (callee: ts.Expression): boolean => {
+    let symbol = ts.isIdentifier(callee) ? checker.getSymbolAtLocation(callee) : undefined;
+    if (symbol !== undefined && (symbol.flags & ts.SymbolFlags.Alias) !== 0) {
+      symbol = checker.getAliasedSymbol(symbol);
+    }
+    return (symbol?.declarations ?? []).some((each) => ts.isFunctionDeclaration(each) &&
+      each.name?.text === "hand" &&
+      fromPlatform(each.getSourceFile(), root) === "contract/src/handed.ts");
+  };
   /** The shape `argument` hands by name: in a `hand` call, or a `const` assigned from one. */
   const handedBy = (argument: ts.Expression | undefined): string | undefined => {
     if (argument !== undefined && ts.isIdentifier(argument)) {
@@ -159,15 +181,12 @@ function sendProblems(program: ts.Program, root: string, folders: readonly strin
         ? handedBy(declared.initializer) : undefined;
     }
     return argument !== undefined && ts.isCallExpression(argument) &&
-      ts.isIdentifier(argument.expression) && argument.expression.text === "hand" &&
-      argument.arguments[0] !== undefined && ts.isStringLiteral(argument.arguments[0])
-      ? argument.arguments[0].text : undefined;
+      isHand(argument.expression) && argument.arguments[0] !== undefined &&
+      ts.isStringLiteral(argument.arguments[0]) ? argument.arguments[0].text : undefined;
   };
   for (const file of program.getSourceFiles()) {
     const path = fromPlatform(file, root);
-    // A reference spells its method's name in its own file: one that spells none holds none.
-    if (!folders.some((folder) => path.startsWith(`${folder}/src/`)) ||
-        !Object.keys(SENDS).some((method) => file.text.includes(method))) {
+    if (!folders.some((folder) => path.startsWith(`${folder}/src/`))) {
       continue;
     }
     const at = (node: ts.Node) =>
@@ -185,9 +204,24 @@ function sendProblems(program: ts.Program, root: string, folders: readonly strin
             problems.push(`${at(node)}: ${method} sends what it does not hand by name`);
           }
           method = undefined;
+        } else if (method === undefined && Object.hasOwn(SENDS, parent.name.text) &&
+                   untyped(parent.expression)) {
+          problems.push(`${at(node)}: ${parent.name.text} is reached on a receiver of type any`);
         }
-      } else if (ts.isStringLiteral(node) && ts.isElementAccessExpression(parent)) {
-        method = sent(checker.getSymbolAtLocation(node));
+      } else if (ts.isElementAccessExpression(node)) {
+        // The key's names, as its type spells them: each literal of a union of literals.
+        const type = checker.getTypeAtLocation(node.argumentExpression);
+        const names = (type.isUnion() ? type.types : [type]).map((each) =>
+          each.isStringLiteral() ? each.value : undefined);
+        if (names.every((name) => name !== undefined)) {
+          const receiver = checker.getTypeAtLocation(node.expression);
+          method = names.map((name) => sent(receiver.getProperty(name!)) ??
+            (Object.hasOwn(SENDS, name!) && untyped(node.expression) ? name : undefined))
+            .find((name) => name !== undefined);
+        } else if (service(node.expression)) {
+          problems.push(`${at(node)}: a service's method is reached by a key the guard cannot ` +
+                        "read");
+        }
       } else if (ts.isBindingElement(node) && ts.isObjectBindingPattern(parent)) {
         const key = node.propertyName ?? node.name;
         method = ts.isIdentifier(key) || ts.isStringLiteral(key)
@@ -255,8 +289,8 @@ describe("the shapes one Worker hands another (handed.json)", () => {
     expect(Object.keys(SENDS).filter((method) => !calls.has(method))).toEqual([]);
   });
 
-  it("refuses a send by a key, destructured, by `.call` or `.bind`, or not handed by name",
-     () => {
+  it("refuses a send by a key, destructured, by `.call` or `.bind`, on `any`, or not handed " +
+     "by the contract's hand", () => {
        const probe = "doors/src/handed-probe.ts";
        const lines = [
          'import type { OwnerDoors } from "../../contract/src/owner-doors";',
@@ -276,6 +310,15 @@ describe("the shapes one Worker hands another (handed.json)", () => {
          "  await stub.tierSet.call(stub, binding, tier);",
          "  return [tierSet, stub.tierSet.bind(stub), later = tier];",
          "}",
+         "export async function untyped(name: \"tierSet\", key: string) {",
+         "  await (stub as any).tierSet(binding, tier);",
+         "  await stub[name](binding, tier);",
+         "  await stub[key](binding, tier);",
+         "  await stub[`tierSet`](binding, tier);",
+         "  const hand = <T>(_shape: string, value: T) => value;",
+         '  await stub.tierSet(binding, hand("tier_change", { tier: "free" }));',
+         "}",
+         'declare const tier: { tier: "free" };',
        ];
        const { problems } = sendProblems(
          readerProgram([probe], {}, { [probe]: `${lines.join("\n")}\n` }), PLATFORM, ["doors"]);
@@ -287,6 +330,11 @@ describe("the shapes one Worker hands another (handed.json)", () => {
          `${probe}:14: tierSet is reached other than by a call`,
          `${probe}:15: tierSet is reached other than by a call`,
          `${probe}:16: tierSet is reached other than by a call`,
+         `${probe}:19: tierSet is reached on a receiver of type any`,
+         `${probe}:20: tierSet is reached other than by a call`,
+         `${probe}:21: a service's method is reached by a key the guard cannot read`,
+         `${probe}:22: tierSet is reached other than by a call`,
+         `${probe}:24: tierSet sends what it does not hand by name`,
        ]);
      });
 });
