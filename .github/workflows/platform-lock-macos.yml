@@ -1,0 +1,62 @@
+name: Runner process lock (macOS)
+
+# The runner's one lock (platform/sandbox/runner/core/pid-lock.test.ts) on macOS's own boot id
+# and process start (docs/decisions/untangle-2026-11/pid-lock-platforms.md), which the desktop
+# runner takes for its engines' stores and runs. Linux runs the same file in the root suite
+# (tests.yml).
+#
+# A workflow of its own, so a lock change costs only this job's macOS runner, not the
+# protected install's root trial and folding-disk jobs (platform-desktop-macos.yml). Only a
+# pull request that changes what it proves runs it: the lock, its test, what picks the files
+# the runner project runs and how (its config, `ci/project.ts`, `ci/classes.ts`, the setup
+# file `ci/class-check.ts`), and what the install installs (the package files, the lockfile).
+# The accepted residual: the rest of what those configs import (`ci/gate.ts`, `ci/workers.ts`,
+# `ci/deps.ts`, `ci/record.ts`, `runner/protocol.ts`, `runner/test/state-shape.ts` and theirs)
+# is left out, as a Mac runner costs about ten times a Linux one; a Mac-only break there shows
+# on the next lock change. It publishes nothing.
+
+on:
+  pull_request:
+    paths:
+      - "platform/sandbox/runner/core/pid-lock.ts"
+      - "platform/sandbox/runner/core/pid-lock.test.ts"
+      - "platform/sandbox/vitest.config.ts"
+      - "platform/ci/project.ts"
+      - "platform/ci/classes.ts"
+      - "platform/ci/class-check.ts"
+      - "platform/package.json"
+      - "platform/sandbox/package.json"
+      - "platform/package-lock.json"
+      - ".github/workflows/platform-lock-macos.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: platform-lock-macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  process-lock:
+    name: macOS process lock
+    runs-on: macos-15
+    # A watchdog: the install and the lock's tests take a few minutes.
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: platform
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: platform/package-lock.json
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      # The runner project's lock file, which needs no root: plain Vitest, not the root suite.
+      - run: >-
+          npm exec -w sandbox --
+          vitest run --project runner --tags-filter=!large runner/core/pid-lock.test.ts
