@@ -222,12 +222,20 @@ is its first item.
   - (a) a job that stays is cut only by whole items of its lists (a step, a need, a matrix
     leg) and whole lines of a `run`: `cutInside` compares each job before and after and names
     any value cut inside it (`strategy.matrix`, `env`, a step's `name`, `if`, `with`, `uses`);
-    a step that loses only its name is one such case;
+    a step that loses only its name is one such case. A list's item is gone exactly when a cut
+    covers its start, and those left pair in order with the items after: a match guessed by
+    likeness paired a step that lost its `if` with a later step alike but for its `run`;
   - (b) no job needs a job the edit removes, and none reads `needs.<job>` of a job its `needs`
     lacks;
   - (c) no step that stays loses a deleted path from a line of its `run` that keeps the rest:
     the command that loses its argument;
-  - and each Python heredoc a step runs compiles.
+  - and every heredoc a step runs is read (`heredocs`), each Python one compiles, and one it
+    cannot read fails. Python runs one when a `python` in its command has no script, `-c` or
+    `-m`, whatever arguments and redirections come before `<<` (`python3 - "$arg" <<'PY'`,
+    `python3 << 'ENDSCRIPT'`, over ssh, in a `"$(...)"`, into a `fi`); one a shell runs is
+    read in turn. Not read: no end line, a delimiter not a word, an unquoted tag Python runs,
+    a compound whose start is not found. It reads all 29 Python heredocs in the repository's
+    workflows; the old pattern read only `python - <<TAG`.
   It reads the cuts by `ci/kit/cutover.ts` `reaches`, now exported, against the steps'
   positions in the YAML. All four checks failed on main's manifest first. Two probes run the
   real `tests.yml` edit with a reviewer's case each: without its leaving `needs` name

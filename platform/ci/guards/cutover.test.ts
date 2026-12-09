@@ -14,8 +14,8 @@
  *   `discard` callers, `IMPORT_*`); and in each phase, an edited YAML file parses, an edited
  *   workflow's jobs that stay are cut only by whole steps, list items and lines of a `run`,
  *   every line of a `run` stays whole of what goes, its jobs need only jobs that stay and read
- *   only the `needs` they have, and its Python heredocs compile, and its
- *   Python compiles and binds every name it reads, and its TOML parses
+ *   only the `needs` they have, and every heredoc its steps run is read and each Python one
+ *   compiles; and its Python compiles and binds every name it reads, and its TOML parses
  *   (`kit/python_names.py`). What is not yet so is owed by file (`ci/guards/rules.ts`), and
  *   only shrinks;
  * - the layer table's cutover layer (`ci/kit/imports.ts`): what it deletes may import itself,
@@ -29,7 +29,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, posix } from "node:path";
 
 import { describe, expect, it } from "vitest";
-import { isMap, isScalar, isSeq, parse, parseDocument } from "yaml";
+import { isMap, isNode, isScalar, isSeq, parse, parseDocument } from "yaml";
 
 import { type CutoverLayer, cutoverLayer, dryRun, dryRunLegs, edited, type Entry, isGone, LIVE,
          type Manifest, MANIFEST, type Phase, PHASES, pythonLoads,
@@ -356,8 +356,166 @@ function leftProblems(manifest: Manifest, files: ReadonlyMap<string, string>): s
     .map((each) => `${each}: a keep that names nothing that goes: drop it`)];
 }
 
-/** A Python script a step's shell runs from a heredoc (`python - <<'PY'`): its tag and text. */
-const PYTHON_HEREDOC = /\bpython3? +- +<<-? *(['"]?)(\w+)\1.*\n([\s\S]*?)\n[ \t]*\2[ \t]*$/gm;
+/**
+ * A heredoc a step's shell reads: the command line it feeds, up to `<<`; whether Python runs
+ * it; its text; and why it cannot be read.
+ */
+interface Heredoc {
+  readonly command: string;
+  readonly python: boolean;
+  readonly script: string;
+  readonly unread?: string;
+}
+
+/**
+ * Each heredoc `run` feeds a command (`<<'TAG'` in code, a `$(...)` in quotes included; not in
+ * quotes or a comment, not `<<<`), and each one a heredoc feeds a shell (`ssh host 'bash -s'
+ * <<'SH'`) has in turn. Its command is its line up to `<<` with the lines a `\` continues into
+ * it, or the compound it ends (`fi <<'PY'`, from its `if`). Python runs it as its program when a
+ * `python` there has no script, `-c` or `-m` after its options, whatever arguments and
+ * redirections follow: `python3 - "$arg" > out <<'PY'`, `python3 << 'ENDSCRIPT'`,
+ * `ssh host "python3 -" <<'PY'`. One is not read when its delimiter is not a word (`<<''`, an
+ * edit's cut tag), when no `TAG` line ends it, when it goes into
+ * a compound or group whose start is not found, or when Python runs it and a shell expands it
+ * first (its tag, or the tag of a heredoc it is in, is not quoted).
+ */
+function heredocs(run: string, expanded = false): Heredoc[] {
+  const lines = run.split("\n");
+  const found: Heredoc[] = [];
+  const inside: string[] = [];
+  for (let n = 0; n < lines.length; n += 1) {
+    const line = lines[n]!;
+    const opened: { at: number; strip: boolean; quoted: boolean; tag: string }[] = [];
+    for (let i = 0; i < line.length; i += 1) {
+      const [top, char] = [inside.at(-1), line[i]!];
+      const op = /^<<(-?)[ \t]*(['"]?)(\\?)(\w+)\2/.exec(line.slice(i));
+      if (top === "'" || top === "((") {
+        const end = top === "'" ? "'" : "))";
+        if (line.startsWith(end, i)) {
+          inside.pop();
+          i += end.length - 1;
+        }
+      } else if (char === "\\") {
+        i += 1;
+      } else if (line.startsWith("$((", i) || line.startsWith("$(", i)) {
+        inside.push(line.startsWith("$((", i) ? "((" : "(");
+        i += inside.at(-1)!.length;
+      } else if (top === '"') {
+        if (char === '"') {
+          inside.pop();
+        }
+      } else if (char === ")") {
+        // It ends the `$(` or `(` it is in; a case pattern's ends none.
+        if (top === "(") {
+          inside.pop();
+        }
+      } else if (char === "'" || char === '"' || char === "(") {
+        inside.push(char);
+      } else if (char === "#" && (i === 0 || /[\s;]/.test(line[i - 1]!))) {
+        break;
+      } else if (line.startsWith("<<<", i)) {
+        i += 2;
+      } else if (line.startsWith("<<", i)) {
+        // A delimiter not read (`<<''`, `<<$TAG`) is a heredoc all the same: tag "".
+        opened.push({ at: i, strip: op?.[1] === "-",
+                      quoted: op !== null && (op[2] !== "" || op[3] !== ""), tag: op?.[4] ?? "" });
+        i += (op?.[0].length ?? 2) - 1;
+      }
+    }
+    let start = n;
+    while (start > 0 && lines[start - 1]!.endsWith("\\")) {
+      start -= 1;
+    }
+    let next = n + 1;
+    for (const { at, strip, quoted, tag } of opened) {
+      const body = (each: string) => strip ? each.replace(/^\t+/, "") : each;
+      const head = commandOf(lines, start, n, at);
+      let end = tag === "" ? next - 1 : next;
+      while (tag !== "" && end < lines.length && body(lines[end]!) !== tag) {
+        end += 1;
+      }
+      const script = lines.slice(next, end).map(body).join("\n");
+      const python = head !== null && readsInput(head, "python");
+      const unread = tag === "" ? "its delimiter is not read"
+        : end === lines.length ? `no ${tag} line ends it`
+        : head === null ? "it goes into a compound or group whose start is not found"
+          : python && (expanded || !quoted) ? "its shell expands it: its tag is not quoted"
+            : undefined;
+      const command = lines[n]!.slice(0, at).trim();
+      found.push({ command, python, script, ...unread === undefined ? {} : { unread } },
+                 ...unread === undefined && !python && readsInput(head!, "shell")
+                   ? heredocs(script, expanded || !quoted) : []);
+      next = end + 1;
+    }
+    n = next - 1;
+  }
+  return found;
+}
+
+/**
+ * The command a heredoc at `at` of line `n` feeds, its line starting at `start`: that text up
+ * to `<<`, or from the start of the compound it ends; null for a compound or group whose start
+ * is not found.
+ */
+function commandOf(lines: readonly string[], start: number, n: number, at: number): string | null {
+  const from = (m: number) => [...lines.slice(m, n), lines[n]!.slice(0, at)].join("\n");
+  const first = /^\s*([^\s;]*)/.exec(from(start))![1]!;
+  if (/^[})]/.test(first)) {
+    return null;
+  }
+  if (!/^(?:fi|done|esac)$/.test(first)) {
+    return from(start);
+  }
+  let depth = 0;
+  for (let m = start; m >= 0; m -= 1) {
+    const each = lines[m]!.trim();
+    if (/^(?:fi|done|esac)\b/.test(each)) {
+      depth += 1;
+    } else if (/^(?:if|for|while|until|case)\b/.test(each)
+               && !/\b(?:fi|done|esac)\s*;?\s*$/.test(each)) {
+      depth -= 1;
+    }
+    if (depth === 0) {
+      return from(m);
+    }
+  }
+  return null;
+}
+
+/** Each program whose input a heredoc may be: its name, the options that take its program as an
+ * argument instead, and the options that take a value. */
+const READERS = {
+  python: { name: "python(?:3(?:\\.\\d+)?)?", script: /[cm]/, value: /[XW]$/ },
+  shell: { name: "(?:ba|da|z)?sh", script: /c/, value: /[oO]$/ },
+} as const;
+
+/**
+ * Whether a `python` (or a shell) in `command` reads its program from its input: no script,
+ * `-c` or `-m` after its options (a shell's `-s` reads it whatever follows).
+ */
+function readsInput(command: string, reader: keyof typeof READERS): boolean {
+  const { name, script, value } = READERS[reader];
+  const word = new RegExp(`(?<![\\w.-])(?:[\\w./-]*/)?${name}(?![\\w.-])`, "g");
+  const option = /^\s+-([A-Za-z]+)(?=[\s"']|$)/;
+  return [...command.matchAll(word)].some((match) => {
+    let tail = command.slice(match.index + match[0].length).replace(/\\\n/g, " ");
+    let stdin = false;
+    for (let flag = option.exec(tail); flag !== null && !script.test(flag[1]!);
+      flag = option.exec(tail)) {
+      stdin ||= reader === "shell" && flag[1]!.includes("s");
+      tail = tail.slice(flag[0].length).replace(value.test(flag[1]!) ? /^\s+\S+/ : /^/, "");
+    }
+    return stdin || /^(?:\s+-(?=[\s"';|&)]|$)|\s*(?=[<>"';|&)]|$)|\s+\d*[<>])/.test(tail);
+  });
+}
+
+/** Why `script` does not compile as Python, or undefined. */
+function noCompile(script: string): string | undefined {
+  const { status, stderr } = spawnSync("python3",
+    ["-I", "-c", "import sys\ncompile(sys.stdin.read(), 'run', 'exec')"],
+    { input: script, encoding: "utf8" });
+  return status === 0 ? undefined : stderr.trim().split("\n").at(-1);
+}
 
 /**
  * How each YAML file the manifest edits does not hold together as each phase leaves it, a file
@@ -365,9 +523,9 @@ const PYTHON_HEREDOC = /\bpython3? +- +<<-? *(['"]?)(\w+)\1.*\n([\s\S]*?)\n[ \t]
  * workflow, a job that needs a job the edit removes, or reads `needs.<job>` of a job its `needs`
  * lacks; a job that stays cut inside, but by whole items of its lists (a step, a need, a matrix
  * leg) and its steps' `run`s (`cutInside`); a path the manifest deletes cut out of a line of a
- * `run` that stays (a command that loses its argument: take the step or the line whole); or a
- * Python heredoc a step runs that no longer compiles. A cut of whole lines from a `run` is the
- * script's to hold: its parse.
+ * `run` that stays (a command that loses its argument: take the step or the line whole); a
+ * Python heredoc a step runs that no longer compiles, or a heredoc the guard cannot read
+ * (`heredocs`). A cut of whole lines from a `run` is the script's to hold: its parse.
  */
 function workflowProblems(manifest: Manifest, files: ReadonlyMap<string, string>): string[] {
   return PHASES.flatMap((phase) => {
@@ -376,9 +534,10 @@ function workflowProblems(manifest: Manifest, files: ReadonlyMap<string, string>
     const goes = withFolders([...files.keys()].filter((path) => isGone(gone, path)));
     return [...cut].filter(([path]) => /\.ya?ml$/.test(path) && left.has(path))
       .flatMap(([path, { text, names }]) => {
-        const said = yamlProblems(path, text, left.get(path)!);
+        const cuts = reaches(path, text, names);
+        const said = yamlProblems(path, text, left.get(path)!, cuts);
         if (path.startsWith(".github/workflows/")) {
-          said.push(...stepCuts(path, text, reaches(path, text, names), goes, stays));
+          said.push(...stepCuts(path, text, cuts, goes, stays));
         }
         return said.length === 0 ? [] : [`${phase}: ${path} less its edit says ${said.join(", ")}`];
       });
@@ -386,10 +545,11 @@ function workflowProblems(manifest: Manifest, files: ReadonlyMap<string, string>
 }
 
 /**
- * How `content`, a YAML file as its edit leaves it from `text`, is no YAML, or no workflow that
- * runs.
+ * How `content`, a YAML file as its edit leaves it from `text` by `cuts`, is no YAML, or no
+ * workflow that runs.
  */
-function yamlProblems(path: string, text: string, content: string): string[] {
+function yamlProblems(path: string, text: string, content: string,
+                      cuts: readonly (readonly [number, number])[]): string[] {
   let data: Data;
   try {
     data = (parse(content) ?? {}) as Data;
@@ -402,6 +562,7 @@ function yamlProblems(path: string, text: string, content: string): string[] {
   const said: string[] = [];
   const jobs = (data.jobs ?? {}) as Record<string, Data>;
   const before = ((parse(text) as Data).jobs ?? {}) as Record<string, Data>;
+  const nodes = parseDocument(text).get("jobs");
   for (const [id, job] of Object.entries(jobs)) {
     const needs = [job.needs ?? []].flat();
     said.push(...needs.filter((need) => !(need in jobs))
@@ -410,16 +571,16 @@ function yamlProblems(path: string, text: string, content: string): string[] {
       .map(([, need]) => need!));
     said.push(...[...reads].filter((need) => !needs.includes(need))
       .map((need) => `job ${id} reads needs.${need}, which it does not need`));
-    said.push(...cutInside(before[id], job, "")
+    said.push(...cutInside(isMap(nodes) ? nodes.get(id, true) : null, before[id], job, "", cuts)
       .map((at) => `job ${id}'s ${at} is cut inside it`));
     for (const [n, step] of ((job.steps ?? []) as Data[]).entries()) {
-      for (const [, , , script] of String(step.run ?? "").matchAll(PYTHON_HEREDOC)) {
-        const { status, stderr } = spawnSync("python3",
-          ["-I", "-c", "import sys\ncompile(sys.stdin.read(), 'run', 'exec')"],
-          { input: script, encoding: "utf8" });
-        if (status !== 0) {
-          said.push(`job ${id}'s step ${n + 1} runs Python that does not compile (${
-            stderr.trim().split("\n").at(-1)})`);
+      for (const { command, python, script, unread } of heredocs(String(step.run ?? ""))) {
+        const why = unread === undefined && python ? noCompile(script) : undefined;
+        if (unread !== undefined) {
+          said.push(`job ${id}'s step ${n + 1} runs a heredoc the guard cannot read (\`${
+            command} <<\`: ${unread})`);
+        } else if (why !== undefined) {
+          said.push(`job ${id}'s step ${n + 1} runs Python that does not compile (${why})`);
         }
       }
     }
@@ -428,30 +589,30 @@ function yamlProblems(path: string, text: string, content: string): string[] {
 }
 
 /**
- * Where `after`, a job that stays as its edit leaves it, differs from `before`, the job today:
- * each value the job then runs with that a cut reached inside (`strategy.matrix`, `env`, a
- * step's `name`, `if`, `with` or `uses`), by its path in the job. A whole item of a list (a step,
- * a need, a matrix leg) may go, and a step's `run` may change: `stepCuts` and the parse hold it.
+ * Where `after`, a job that stays as its edit leaves it, differs from `before`, the job today
+ * (`node` in the workflow's text): each value the job then runs with that a cut reached inside
+ * (`strategy.matrix`, `env`, a step's `name`, `if`, `with` or `uses`), by its path in the job.
+ * An item of a list is gone exactly when one of `cuts` (`reaches`) covers its start; those left
+ * are paired in order with the list's items after. A step's `run` may change: `stepCuts` and
+ * the parse hold it.
  */
-function cutInside(before: unknown, after: unknown, at: string): string[] {
-  if (Array.isArray(before) && Array.isArray(after)) {
-    // Each item that stays is the first of those left that it differs from least.
-    const said: string[] = [];
-    let from = 0;
-    for (const item of after) {
-      const diffs = before.slice(from).map((each, n) => cutInside(each, item,
-                                                                `${at}[${from + n + 1}]`));
-      const best = diffs.reduce((pick, diff, n) => diff.length < diffs[pick]!.length ? n : pick, 0);
-      said.push(...diffs[best] ?? [`${at}[${from + 1}]`]);
-      from += best + 1;
-    }
-    return said;
+function cutInside(node: unknown, before: unknown, after: unknown, at: string,
+                   cuts: readonly (readonly [number, number])[]): string[] {
+  if (isSeq(node) && Array.isArray(before) && Array.isArray(after)) {
+    const kept = node.items.flatMap((item, n) => isNode(item) && cuts.some(([from, to]) =>
+      from <= item.range![0] && item.range![0] < to) ? [] : [n]);
+    return Array.from({ length: Math.max(kept.length, after.length) }, (_, n) => {
+      const was = kept[n];
+      return was === undefined ? [`${at}[${n + 1}]`]
+        : cutInside(node.items[was], before[was], after[n], `${at}[${was + 1}]`, cuts);
+    }).flat();
   }
-  if (object(before) && object(after)) {
+  if (isMap(node) && object(before) && object(after)) {
     return [...new Set([...Object.keys(before), ...Object.keys(after)])]
       .filter((key) => !(key === "run" && typeof before[key] === "string"
                          && typeof after[key] === "string"))
-      .flatMap((key) => cutInside(before[key], after[key], at === "" ? key : `${at}.${key}`));
+      .flatMap((key) => cutInside(node.get(key, true), before[key], after[key],
+                                  at === "" ? key : `${at}.${key}`, cuts));
   }
   return JSON.stringify(before) === JSON.stringify(after) ? [] : [at];
 }
@@ -673,6 +834,9 @@ describe("the cutover's manifest", () => {
         { edit: ".github/workflows/f.yml", names: ["  old:"], what },
         { edit: ".github/workflows/g.yml", names: ["npm run old", "inputs.old",
                                                    "      - uses: actions/old@v1"], what },
+        { edit: ".github/workflows/h.yml", names: ["        if: c", "      - run: other"], what },
+        { edit: ".github/workflows/i.yml", names: ["        env:", "      - run: other"], what },
+        { edit: ".github/workflows/j.yml", names: ["        with:", "      - uses: e/f@v1"], what },
         { edit: ".github/workflows/r.yml", names: ["Converge"], what }] },
       // A workflow the hold deletes is still held as the cutover leaves it (the rollback).
       hold: { why: what, entries: [{ delete: ".github/workflows/r.yml", what }] } } };
@@ -702,6 +866,14 @@ describe("the cutover's manifest", () => {
         "          - leg: kept\n            command: npm run kept\n    steps:\n" +
         "      - uses: actions/old@v1\n      - name: Run\n        if: inputs.old\n" +
         "        run: echo\n"],
+      // The review's case: a step that loses its `if` (`env`, `with`) while a later one goes
+      // whole, the steps alike but for their `run`s.
+      [".github/workflows/h.yml", steps("      - run: deploy", "        if: c", "      - run: echo",
+                                        "      - run: other")],
+      [".github/workflows/i.yml", steps("      - run: deploy", "        env:", "          A: b",
+                                        "      - run: echo", "      - run: other")],
+      [".github/workflows/j.yml", steps("      - uses: a/b@v1", "        with:", "          x: y",
+                                        "      - uses: c/d@v1", "      - uses: e/f@v1")],
       [".github/workflows/r.yml", steps("      - name: Converge", "        run: echo")],
     ])).map((each) => each.replace(/\(SyntaxError: .*\)$/, "(SyntaxError)"));
     const said = (path: string, ...what: string[]) =>
@@ -715,6 +887,9 @@ describe("the cutover's manifest", () => {
       said("f.yml", "job gate needs old, which the edit removes"),
       said("g.yml", "job x's strategy.matrix.include[1].command is cut inside it",
            "job x's steps[2].if is cut inside it"),
+      said("h.yml", "job x's steps[1].if is cut inside it"),
+      said("i.yml", "job x's steps[1].env is cut inside it"),
+      said("j.yml", "job x's steps[1].with is cut inside it"),
     ];
     expect(found).toEqual([
       ...each.map((one) => `cutover: ${one}`),
@@ -745,6 +920,69 @@ describe("the cutover's manifest", () => {
     expect(found((names) => names.map((name) => name === "          - leg: import"
       ? "npm run test -w import" : name)))
       .toEqual(says("job platform-tests's strategy.matrix.include[14].command is cut inside it"));
+  });
+
+  it("reads every heredoc the repo's workflows run, each form Python runs whatever its " +
+     "arguments and redirections, and finds one it cannot read", () => {
+    const workflows = execFileSync("git", ["ls-files", ".github/workflows"],
+                                   { cwd: REPO, encoding: "utf8" })
+      .split("\n").filter((path) => /\.ya?ml$/.test(path));
+    const read = (path: string) => Object.values(
+      ((parse(REPO_TREE.text(path)!) as Data).jobs ?? {}) as Record<string, Data>)
+      .flatMap((job) => ((job.steps ?? []) as Data[])
+        .flatMap((step) => heredocs(String(step.run ?? ""))));
+    // Each one read, and each Python one compiles.
+    expect(workflows.flatMap((path) => read(path).flatMap(({ command, python, script, unread }) => {
+      const why = unread ?? (python ? noCompile(script) : undefined);
+      return why === undefined ? [] : [`${path}: ${command}: ${why}`];
+    }))).toEqual([]);
+    // The forms, by the command each feeds: Python runs it, or (the last two) another program.
+    const forms = [
+      ["dr-drill.yml", 'python3 - "${DROPLET_ID}" "${droplet_response}"'],
+      ["fetch-prod-logs.yml", 'python3 - "${RUNNER_TEMP}/prod-logs.summary"'],
+      ["install-host-services.yml", 'python - "${response_file}" > "${credentials_file}"'],
+      ["dns-canary.yml", "output=$(python3"],
+      ["release-reconcile.yml", 'PATHS="$(python3 -'],
+      ["dr-drill.yml", "fi"],
+      ["dr-drill.yml", '"root@${DRILL_IP}" "python3 -"'],
+      // In a heredoc the host's shell runs.
+      ["p0-outage-triage.yml", 'rollback_target="$(python3 -'],
+      ["p0-outage-triage.yml", '"sudo python3 /tmp/retire-cheat-loop-deploy-fence.py ' +
+        'guard-host-mutation --command-timeout 120 -- /bin/bash -se"'],
+      ["diagnose-prod-startup.yml", "2>/dev/null"],
+    ] as const;
+    expect(forms.map(([path, command]) => read(`.github/workflows/${path}`)
+      .filter((each) => each.command === command).map(({ python }) => python)))
+      .toEqual(forms.map((_, n) => [n < forms.length - 2]));
+    // Not read: no end, a delimiter not a word, an unquoted tag Python runs (here or in a
+    // heredoc a shell runs), a group whose start is not found.
+    expect(["python3 - <<'PY'\nprint(1)", "python3 - <<''\nprint(1)\n",
+            "python3 - <<PY\nprint(1)\nPY", "ssh h 'bash -s' <<SH\npython3 - <<'PY'\n1\nPY\nSH",
+            "}\n} <<'PY'\nprint(1)\nPY"]
+      .map((run) => heredocs(run).map(({ unread }) => unread ?? "read")))
+      .toEqual([["no PY line ends it"], ["its delimiter is not read"],
+                ["its shell expands it: its tag is not quoted"],
+                ["read", "its shell expands it: its tag is not quoted"],
+                ["it goes into a compound or group whose start is not found"]]);
+    // An edit that cuts a line from such a script, or its tag.
+    const what = "a probe";
+    const paths = [".github/workflows/fetch-prod-logs.yml", ".github/workflows/dns-canary.yml",
+                   ".github/workflows/install-host-services.yml"];
+    expect(workflowProblems(manifestOf(
+      { edit: paths[0]!, names: ['              if line.startswith("TINYASSETS_SUMMARY "):'],
+        what },
+      { edit: paths[1]!, names: ["              try:"], what },
+      { edit: paths[2]!, names: ["'DIAGNOSTIC_PY'"], what }),
+    new Map(paths.map((path) => [path, REPO_TREE.text(path)!])))
+      .filter((each) => each.startsWith("cutover: "))
+      .map((each) => each.replace(/\((\w+Error): .*\)/g, "($1)"))).toEqual([
+      `cutover: ${paths[0]} less its edit says job fetch's step 7 runs Python that does not ` +
+        "compile (SyntaxError)",
+      `cutover: ${paths[1]} less its edit says job dns-check's step 1 runs Python that does ` +
+        "not compile (SyntaxError)",
+      `cutover: ${paths[2]} less its edit says job install's step 5 runs a heredoc the guard ` +
+        "cannot read (`python - \"${response_file}\" <<`: its delimiter is not read)",
+    ]);
   });
 
   it("leaves the scope guard's release-critical list matching only what it lists", () => {
