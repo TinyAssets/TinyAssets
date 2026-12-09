@@ -1307,6 +1307,47 @@ describe("the spend caps", () => {
     }
   });
 
+  it("keep the limit a refused call's vendor stated on its row, account or upstream on a " +
+     "failed spend alone; its run's is the account's where any refused call says so, else " +
+     "unknown where any states none, else upstream", async () => {
+    const r = await gated();
+    const connection = await r.connect("sk-good");
+    const lease = await leased(r);
+    const ended = (reservation: string, status: number, spend: Record<string, unknown>) =>
+      r.stub.egressSettle(lease.as(), settle(reservation, { status, spend }));
+    const kept = async (reservation: string) => (await r.sql(
+      "SELECT limit_class FROM egress_reservations WHERE id = ?", reservation))[0]!["limit_class"];
+    const limit = async () => ((await r.stub.agentStatus(r.bind(), { run_id: lease.run })) as
+      { limit?: unknown }).limit;
+    const first = await admitted(r, lease, connection);
+    for (const bad of [{ ...DONE, limit: "upstream" }, { state: "unknown", limit: "upstream" },
+                       { state: "failed", limit: "unknown" }, { state: "failed", limit: null },
+                       { state: "failed", limit: "Upstream" }, { state: "failed", limit: 1 }]) {
+      expect((await failure(() => ended(first.reservation, 429, bad))).message,
+             JSON.stringify(bad)).toBe("invalid egress settle");
+    }
+    // No call refused, nor one served: the run names no limit.
+    expect(await limit()).toBeNull();
+    expect(await ended(first.reservation, 200, DONE)).toEqual({ settled: true });
+    expect(await kept(first.reservation)).toBeNull();
+    expect(await limit()).toBeNull();
+    for (const [status, spend, row, run] of [
+      [429, { state: "failed", limit: "upstream" }, "upstream", "upstream"],
+      [429, { state: "failed", reset: RESET_LATEST_S, limit: "upstream" }, "upstream",
+       "upstream"],
+      // A refusal that names no limit (another vendor's, or a value its record lists not).
+      [503, { state: "failed" }, null, "unknown"],
+      [429, { state: "failed", limit: "upstream" }, "upstream", "unknown"],
+      [429, { state: "failed", limit: "account" }, "account", "account"],
+      [429, { state: "failed", limit: "upstream" }, "upstream", "account"],
+    ] as const) {
+      const call = await admitted(r, lease, connection);
+      expect(await ended(call.reservation, status, spend)).toEqual({ settled: true });
+      expect(await kept(call.reservation), JSON.stringify(spend)).toBe(row);
+      expect(await limit(), JSON.stringify(spend)).toBe(run);
+    }
+  });
+
   it("record a bill above its hold in full, every cap counting it, and refuse one past " +
      "METERED_COST_MAX, which no counter holds exactly", async () => {
     const probe = await gated();

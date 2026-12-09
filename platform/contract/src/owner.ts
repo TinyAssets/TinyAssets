@@ -36,7 +36,7 @@ import type { Binding } from "./binding.ts";
 import type { TierName } from "./control.ts";
 import type { Outcome } from "./egress.ts";
 import type { CheckPart } from "./import-message.ts";
-import type { Metering, MeterOutcome } from "./gateway.ts";
+import type { Metering, MeterOutcome, VendorLimit } from "./gateway.ts";
 import type { DoorAnswers, DoorRequests, UnreadAnswers } from "./requests.ts";
 import type { EgressCode, RefusalCode } from "./refusal.ts";
 import type { Events } from "./wake-records.ts";
@@ -178,7 +178,17 @@ export interface ProbedRun {
    * (`owner/src/runs.ts` `vendorReset`), in seconds since the epoch; null, none.
    */
   readonly reset: number | null;
+  /** Whose limit its vendor refused its calls for (`RunLimit`); null, none refused. */
+  readonly limit: RunLimit | null;
 }
+
+/**
+ * Whose limit a run's vendor refused its calls for, as its egress door settled them
+ * (`owner/src/egress.ts` `limitOf`): the account's where any refused call says so; else
+ * `unknown` where any states none (another vendor's, an unmapped value, a gateway before
+ * `limit_class`); else an upstream provider's.
+ */
+export type RunLimit = VendorLimit | "unknown";
 
 /** One active connection as the probe reads it (`owner/src/connections.ts` `probe`). */
 export interface ProbedConnection {

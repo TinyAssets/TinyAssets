@@ -117,6 +117,11 @@ need a delete on every way a card ends, in three modules: a hidden link each.
    | `agent_gone` (`policy.ts`), `sync_ignore_changed` (`files.ts`) | event | agent, clauses; writer, clauses | dated at the latest going or write | the write's unit | the agent goes; the list is written |
    | `egress_overspent` (`egress.ts`) | event | the connection | dated at the latest bill | the settle's unit | a model call billed past its hold |
 
+   `vendor_limit` since `vendor-limit-reset.md`: a refused call's settle tells it as a batch
+   does, in its own unit; and since its part 7 an upstream provider's limit has words of its
+   own ("the model's provider was busy ..."), each limit's words letting the other's go
+   (`outdated`), so its key and bound above stand.
+
    A state is read only at its own decision (a run's open or placement, its start, a read of
    the instructions, a connection's models read), each a read when nothing moved: as `once`
    read before.

@@ -3677,6 +3677,54 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
       "71303168 OR (SELECT line FROM change_log WHERE seq = log_capture.last) = " +
       "'{\"t\":\"wide\"}'); END",
   ]),
+  // 49 (`egress.ts`, `runs.ts`; `untangle-2026-11/vendor-limit-reset.md` part 7): whose
+  // limit its vendor refused each call for, as the gateway's settle named it (`account` or
+  // `upstream`), null where it named none, so a run's schedules are held by its calls' limit
+  // (`Egress.limitOf`). Its table is exported, so its capture triggers image the column.
+  Object.freeze([
+    "ALTER TABLE egress_reservations ADD COLUMN limit_class TEXT CHECK (limit_class IS NULL OR " +
+      "limit_class IN ('account', 'upstream'))",
+    "DROP TRIGGER egress_reservations_logged_insert",
+    "DROP TRIGGER egress_reservations_logged_update",
+    "CREATE TRIGGER egress_reservations_logged_insert AFTER INSERT ON egress_reservations WHEN " +
+      "(SELECT capturing FROM log_capture) = 1 BEGIN INSERT INTO change_log (line) SELECT CASE " +
+      "WHEN length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM " +
+      "(SELECT json_object('t', 'row', 'table', 'egress_reservations', 'row', json_object('id', " +
+      "NEW.id, 'lease_id', NEW.lease_id, 'epoch', NEW.epoch, 'run', NEW.run, 'source', " +
+      "NEW.source, 'charge', NEW.charge, 'rule', NEW.rule, 'max_output_tokens', " +
+      "NEW.max_output_tokens, 'est_tokens', NEW.est_tokens, 'est_cost', NEW.est_cost, 'tokens', " +
+      "NEW.tokens, 'cost', NEW.cost, 'day', NEW.day, 'month', NEW.month, 'served', NEW.served, " +
+      "'connection_id', NEW.connection_id, 'version', NEW.version, 'method', NEW.method, " +
+      "'path', NEW.path, 'generation', NEW.generation, 'bytes_hint', NEW.bytes_hint, " +
+      "'opened_at', NEW.opened_at, 'beat_at', NEW.beat_at, 'state', NEW.state, 'code', " +
+      "NEW.code, 'ended', NEW.ended, 'outcome', NEW.outcome, 'status', NEW.status, 'bytes', " +
+      "NEW.bytes, 'settled_at', NEW.settled_at, 'limit_class', NEW.limit_class)) AS image) " +
+      "WHERE (SELECT capturing FROM log_capture) = 1 AND (SELECT bytes FROM log_capture) < " +
+      "71303168; UPDATE log_capture SET capturing = 0, overflow = 1 WHERE capturing = 1 AND " +
+      "(bytes >= 71303168 OR (SELECT line FROM change_log WHERE seq = log_capture.last) = " +
+      "'{\"t\":\"wide\"}'); END",
+    "CREATE TRIGGER egress_reservations_logged_update AFTER UPDATE ON egress_reservations WHEN " +
+      "(SELECT capturing FROM log_capture) = 1 BEGIN INSERT INTO change_log (line) SELECT CASE " +
+      "WHEN length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE '{\"t\":\"wide\"}' END FROM " +
+      "(SELECT json_object('t', 'gone', 'table', 'egress_reservations', 'key', " +
+      "json_array(OLD.id)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND (SELECT " +
+      "bytes FROM log_capture) < 71303168 AND NOT (OLD.id IS NEW.id); INSERT INTO change_log " +
+      "(line) SELECT CASE WHEN length(CAST(image AS BLOB)) <= 1572864 THEN image ELSE " +
+      "'{\"t\":\"wide\"}' END FROM (SELECT json_object('t', 'row', 'table', " +
+      "'egress_reservations', 'row', json_object('id', NEW.id, 'lease_id', NEW.lease_id, " +
+      "'epoch', NEW.epoch, 'run', NEW.run, 'source', NEW.source, 'charge', NEW.charge, 'rule', " +
+      "NEW.rule, 'max_output_tokens', NEW.max_output_tokens, 'est_tokens', NEW.est_tokens, " +
+      "'est_cost', NEW.est_cost, 'tokens', NEW.tokens, 'cost', NEW.cost, 'day', NEW.day, " +
+      "'month', NEW.month, 'served', NEW.served, 'connection_id', NEW.connection_id, 'version', " +
+      "NEW.version, 'method', NEW.method, 'path', NEW.path, 'generation', NEW.generation, " +
+      "'bytes_hint', NEW.bytes_hint, 'opened_at', NEW.opened_at, 'beat_at', NEW.beat_at, " +
+      "'state', NEW.state, 'code', NEW.code, 'ended', NEW.ended, 'outcome', NEW.outcome, " +
+      "'status', NEW.status, 'bytes', NEW.bytes, 'settled_at', NEW.settled_at, 'limit_class', " +
+      "NEW.limit_class)) AS image) WHERE (SELECT capturing FROM log_capture) = 1 AND (SELECT " +
+      "bytes FROM log_capture) < 71303168; UPDATE log_capture SET capturing = 0, overflow = 1 " +
+      "WHERE capturing = 1 AND (bytes >= 71303168 OR (SELECT line FROM change_log WHERE seq = " +
+      "log_capture.last) = '{\"t\":\"wide\"}'); END",
+  ]),
 ]);
 
 /**
@@ -3795,6 +3843,13 @@ const RUNS_RESET = "before a restore could bring a generation forward: migration
   "the reset a run's vendor stated, which a generation's run lines do not hold";
 
 /**
+ * Why no generation from before migration 49 can be brought forward. Declared before the
+ * cutover, when no owner keeps a generation (`untangle-2026-11/vendor-limit-reset.md`).
+ */
+const CALLS_LIMITED = "before a restore could bring a generation forward: migration 49 adds " +
+  "the limit a call's vendor refused it for, which a generation's reservation lines do not hold";
+
+/**
  * How a generation of an older schema is brought forward across each migration, one entry a
  * migration in `MIGRATIONS`' order (`restore.ts`; `untangle-2026-11/r-restore-schema.md`):
  * null where the migration changes no exported table (`export.ts` `exported`), so each line
@@ -3854,6 +3909,7 @@ export const FORWARD: readonly (string | null)[] = Object.freeze([
   null,  // 46
   null,  // 47
   RUNS_RESET,  // 48
+  CALLS_LIMITED,  // 49
 ]);
 
 /**

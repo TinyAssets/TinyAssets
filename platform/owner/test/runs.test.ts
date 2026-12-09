@@ -1143,10 +1143,70 @@ describe("the vendor's limit at the egress door (vendor-limit-reset.md)", () => 
       // a run it does not name, or one the owner does not hold.
       const platform = { owner: r.name, caller: PLATFORM_CALLER, origin: null };
       expect((await r.stub.probeState(platform, { run_id: start.run })).run)
-        .toEqual({ refused: [{ status: 429, count: 1 }], reset });
+        .toEqual({ refused: [{ status: 429, count: 1 }], reset, limit: "unknown" });
       expect((await r.stub.probeState(platform)).run).toBeNull();
       expect((await r.stub.probeState(platform, { run_id: `run_${"0".repeat(32)}` })).run)
         .toBeNull();
+    }
+  });
+
+  it("an upstream-refused vendor_limit run holds no schedule and says its provider was busy, " +
+     "whichever of the settle and the batch lands first; account and unknown hold as before",
+     async () => {
+    const [model] = await catalog(ANTHROPIC);
+    for (const [spend, limit] of [[{ state: "failed", limit: "upstream" }, "upstream"],
+                                  [{ state: "failed", limit: "account" }, "account"],
+                                  [{ state: "failed" }, "unknown"]] as const) {
+      for (const settleFirst of [false, true]) {
+        const what = `${limit}, settle first: ${settleFirst}`;
+        const r = await gated();
+        const connection = await r.connect("sk-good");
+        const { start } = await ownerRun(r.stub, r.bind(), { engine: "pi",
+                                                             pin: keyPin(connection),
+                                                             scopes: [] });
+        await r.stub.agentRun(r.bind(), { agent: "main", input: "brief", cron: "0 7 * * *" });
+        const [due] = await r.sql("SELECT next_at FROM run_schedules") as { next_at: number }[];
+        const egress = r.bind({ sandbox: {
+          kind: "egress", generation: 1, secret: hashed(secretOf(start)), token: verifyToken(
+            env.ROUTING_KEYRING, "egress", egressTokenOf(start.network!.network)!)!.hash } });
+        const opened = await r.stub.egressOpen(egress, {
+          run: start.run, connection, method: "POST", path: "/v1/messages", bytes_hint: 120 });
+        const { reservation } = opened as { reservation: string };
+        expect(await r.stub.egressReserve(egress, { reservation, model: model!.id, tier: null,
+                                                    fallbacks: [] })).toMatchObject({ ok: true });
+        // The gateway's settle of the call its vendor refused, with the limit it named.
+        const settled = async () => expect(await r.stub.egressSettle(egress, {
+          reservation, outcome: "complete", status: 429, bytes: 0, spend }))
+          .toEqual({ settled: true });
+        // pi's own report: its retries of the call spent, the vendor's words, no reset.
+        const limited = () => r.stub.runEvents(runnerBinding(r, start), { frames: [
+          { seq: 1, at: 1, event: { type: "auto_retry_end", success: false,
+                                    finalError: "429 Rate limit exceeded" } }] });
+        await (settleFirst ? settled() : limited());
+        await (settleFirst ? limited() : settled());
+        await r.stub.runEvents(runnerBinding(r, start), { frames: [], end: { exit_code: 1 } });
+        // The run fails loudly in every class, and its receipt names the class.
+        expect(await r.stub.agentStatus(r.bind(), { run_id: start.run }), what)
+          .toMatchObject({ state: "failed", code: "vendor_limit", limit });
+        const [schedule] = await r.sql("SELECT next_at, last_error FROM run_schedules") as
+          { next_at: number | null; last_error: string | null }[];
+        const told = (await r.stub.noticeList(r.bind())).notices
+          .filter((notice) => notice.type === "vendor_limit").map(({ detail }) => detail);
+        expect(told, what).toHaveLength(1);
+        if (limit === "upstream") {
+          // Its provider's busy pool is no limit of the owner's: the cron keeps its time.
+          expect(schedule, what).toEqual({ next_at: due!.next_at, last_error: null });
+          expect(told[0], what).toMatch(/provider was busy/);
+          expect(told[0], what).toMatch(/nothing needs clearing/);
+        } else {
+          // No reset stated: the cron waits until a run is served, as before.
+          expect(schedule, what).toEqual({ next_at: null, last_error: VENDOR_HELD });
+          expect(told[0], what).toMatch(/for the vendor's own rate limit/);
+        }
+        const platform = { owner: r.name, caller: PLATFORM_CALLER, origin: null };
+        expect((await r.stub.probeState(platform, { run_id: start.run })).run, what)
+          .toEqual({ refused: [{ status: 429, count: 1 }], reset: null, limit });
+      }
     }
   });
 });

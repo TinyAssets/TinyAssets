@@ -34,6 +34,8 @@ Rejected:
 - **A per-kind code set read from the body** (`free-models-per-day`,
   `upstream_provider_shared_pool`): the documented body does not tell the kinds apart, so it
   would rest on undocumented vendor strings.
+  - Reversed by part 7: the vendor's API reference says to branch on `limit_source`, and its
+    blog names its values; the record maps them, never code.
 - **Matching vendor text in the engine's record:** it puts a vendor's words in an engine's
   record, copied into every engine on that vendor, and reads the untrusted sandbox's report.
 - **The canary reading the key endpoint** (`GET /api/v1/key`'s `free_model_daily_requests`):
@@ -132,7 +134,8 @@ Rejected:
 - **The record by its provider:** the gateway knows a key's sealed upstream, not its source,
   as a run knows its key's provider and not its source. `catalog.ts` `providerVendor` (once
   `providerFallbacks`) answers the fields a vendor states the same for each record of its
-  provider, `schema.ts` `VENDOR_KEYS` (`fallbacks`, `limit_reset`), and `checkedTogether` holds
+  provider, `schema.ts` `VENDOR_KEYS` (`fallbacks`, `limit_reset`; part 7 adds
+  `limit_class`), and `checkedTogether` holds
   each of them to one value a provider. The runner reads its `fallbacks`, the gateway its
   `limit_reset`.
 - **Handed shape:** `spend_ended.reset` moves from `dropped` to `optional`: the owner on main
@@ -221,10 +224,12 @@ inside a `models` fallback walk keeps the header is undocumented; the canary's c
 
 Rejected:
 
-- **A `limit_kind` code:** a stated reset or none already is the kind (the account's limits
+- **A `limit_kind` code** (reversed by part 7, `limit_class`: the hold differs by it): a
+  stated reset or none already is the kind (the account's limits
   state one, an upstream refusal none; per-minute or daily is its distance), and nothing would
   read a kind differently from its reset.
-- **Reading `limit_source`:** documented in a blog post alone, not the API reference, and only
+- **Reading `limit_source`** (reversed by part 7: an upstream refusal holds nothing, so the
+  kind is acted on): documented in a blog post alone, not the API reference, and only
   the reset is acted on.
 - **An upstream `Retry-After` as a reset:** `limit_reset` is the account limiter's own
   carriers; a retry hint would make the canary wait on busy pools.
@@ -398,7 +403,115 @@ may have sent" (502 `unknown`), "... whose late answer was served" (200, its lin
 `succeeded`) and "settles unknown when the gateway never answers the stop" (the fake clock past
 `OUTCOME_WAIT_MS`) pass on main: they pin the rule's other sides and the bound.
 
+## As built (part 7, whose limit)
+
+`untangle/vendor-limit-class`, part 1 of 3: the expand step. The research
+(`vendor-upstream.research.md`, the coordinator's, not in the repo) read main 86bcfd3da (#5974),
+the `apply` logs of stage deploy 48196134474 and, for field sizes alone, 47991718128, and
+OpenRouter's public docs and blog; no key, and nothing called on stage, production or a vendor.
+
+**Why.** Stage's full runs still end `vendor_limit`, `refused=429x4 reset=none`: on 2026-12-09
+the key's first call of the UTC day, 9.5 hours idle and 31 minutes after the daily reset, was
+refused at its first try. That is most likely an upstream provider's busy pool, not the key's
+account limit (leading, not proven: part 4's line or the key's `used` counter settles it). For
+a free-only owner, `#hold` then stopped every cron of the agent until the owner ran it by hand,
+and the notice told them to clear a limit or billing that is not theirs: untrue, and a limit
+the platform made (Fact 15). OpenRouter names the limiter in its refused body,
+`error.metadata.limit_source` (`upstream_provider_shared_pool` on a live upstream body; its blog
+lists `openrouter_free_tier_per_minute` and `openrouter_free_tier_daily` for its own), and its
+API reference says to branch on `limit_source`. Part 3's rejection of both is reversed here.
+
+- **Record:** `limit_class {path, account, upstream, cite}` (`schema.ts` `LimitClass`, `check.ts`
+  `limitClassSpec`): the path by the gateway's answer-path rule, each list one to eight values
+  of printable ASCII, each once, no value in both lists, the cite an https page. One a provider
+  (`VENDOR_KEYS`). OpenRouter's cites its blog. Nothing reads it until part 2.
+- **Handed shape:** `spend_ended.dropped: ["limit"]`, taken and not yet handed (decided past the
+  research, 1). `MeterOutcome`'s `failed` gains `limit`, `account` or `upstream`
+  (`contract/src/gateway.ts` `VENDOR_LIMITS`, `vendorLimit`). `spendOutcome` takes it on a
+  `failed` spend alone and refuses anything else `invalid`: `unknown` is a run's, never a call's.
+- **Kept:** migration 49 adds `egress_reservations.limit_class`, which the settle sets (exported;
+  `FORWARD`'s `CALLS_LIMITED`, declared before the cutover, when no owner keeps a generation;
+  its capture triggers rebuilt to image it). `Egress.limitOf(run)` is the run's `RunLimit`: null
+  where none of its calls was refused (as `refusedOf` counts them), else `account` where any
+  refused call says so, else `unknown` where any names none (another vendor's, an older
+  gateway's, an unmapped value), else `upstream`.
+- **Hold by limit** (`runs.ts` `#limited`): `upstream` holds nothing, and lets go (`#lift`) a
+  hold a batch made before its calls' limit settled; `account` and `unknown` hold as before. The
+  run settles `failed`, `vendor_limit`, in every class (Fact 8). The egress door hands every
+  refused settle to `Runs.vendorRefused` (once `vendorReset`, for a stated reset alone), so a
+  settle that names or changes the limit after the batch decides the hold again, in either
+  order.
+- **Notice:** one an agent, sandbox, engine and credential, as before. `upstream`'s says its
+  vendor said the model's provider was busy, not a limit of the key or its billing, so nothing
+  needs clearing and its schedules keep their times; `account` and `unknown` keep their words.
+  Each limit's words let the other's go (`Notices.outdated`, through `RunHost.noticeOutdated`),
+  so the notice never tells of a hold that is not there.
+- **Probe and receipt:** `ProbedRun.limit`, and a single run's receipt (`run_status`, and every
+  door that answers one run), carry the run's `RunLimit` or null. A run list leaves it out, as it
+  leaves out the result.
+
+Rejected:
+
+- **`provider_name`** (non-null on upstream refusals): a proxy for the vendor's stated class.
+- **A cross-source re-place on an upstream refusal** (Direction 4): a design of its own, which
+  needs research first (Fact 14).
+
+## Decided past the research (part 7)
+
+1. **`dropped`, not `optional`**, as part 1 found for `reset`: the gateway deploys before the
+   owner, and the handed guard refuses `optional` while the stage serves an owner that does not
+   take it (`deploy/guards/handed.test.ts`, run on this tree). Part 2 moves it to `optional`.
+2. **Every refused settle decides a `vendor_limit` run's hold again**, not only one that states
+   a reset: any refused call can change the run's limit (one that names none makes it
+   `unknown`). It holds what it held, to the same times, and dates the one notice again.
+3. **The other limit's notice is let go.** In the settle-after order the batch tells the hold
+   first; `Notices.outdated`, the versions rule `definition.ts` uses, keeps one of the two.
+4. **`upstream` lets go every hold of the agent and authority**, as a served run does, an
+   earlier run's account hold among them: a hold names no run, and a table of holds is past this
+   PR. The next account refusal holds again.
+5. **A run's limit reads its refused calls by status** (outside 2xx), as `refusedOf` does, so a
+   refusal the gateway settled `unknown` names none, and the run's limit is `unknown`: it holds.
+6. **No limit on a run list's rows:** `limitOf` reads the reservations once a run, and a page is
+   up to `MAX_LIST` runs.
+
+## Problems found (untangle step 2, part 7)
+
+- The notice's subject (agent, sandbox, engine, credential) was inline in its one wording; two
+  wordings would have copied it: `vendorSubject`.
+- The settle door handed the run its reset alone; a second field would have made a second call:
+  one `vendorRefused`, for every refused call.
+
+## The tests that fail first (part 7)
+
+- `sources/guards/sources.test.ts` "say which limit a vendor refused a call for only as ...":
+  OpenRouter's is read; a value in both lists, an empty list, a bad value, path or cite, or a
+  missing field is refused; a provider's records state one. On main the record has none.
+- `owner/test/egress.test.ts` "keep the limit a refused call's vendor stated on its row ...": a
+  `limit` on a served or unknown spend, or any other value, is `invalid`; each row keeps its
+  limit, and the run's follows the precedence. On main every settle with `limit` is `invalid`.
+- `owner/test/runs.test.ts` "an upstream-refused vendor_limit run holds no schedule ...", in
+  both orders, for each limit: `upstream` keeps the cron's `next_at` and says its provider was
+  busy; `account` and `unknown` hold as before. On main the settle is `invalid`, and `next_at`
+  goes null. Its sibling's probe now reads `limit: "unknown"`.
+- `owner/test/connections.test.ts` "names the limit its vendor refused the run's calls for ...":
+  null, then `upstream`, then `account`. On main the probe's run has no `limit`.
+
 ## Owed
+
+- [ ] `untangle/vendor-limit-class` part 2 (part 7's, once this owner serves the stage): the
+  gateway's refused branch (`gateway/src/forward.ts`) tees and reads the body whenever the
+  record names a `limit_reset.path` or a `limit_class.path` (today only where no header stated
+  a reset); `answeredReset` returns the class beside the reset, the settle hands `limit`, and
+  `logRefused` adds `class <code>`, never the value; `spend_ended.limit` moves from `dropped`
+  to `optional`; and `REFUSAL_ANSWER_MAX`'s comment, which calls 923 bytes OpenRouter's account
+  refusal (it is pi's error, and most likely an upstream one), is corrected (Fact 17). Its
+  failing-first tests are `gateway/test/entry.test.ts`'s (the research's list).
+- [ ] `untangle/canary-upstream-wait` (part 7's part 3, after this, beside part 2): the run's
+  line prints `limit=`; an `upstream` `vendor_limit` waits, exit 0, never a pass, within a day of
+  its record's `unproven_since`, and fails, exit 13, past it; `unknown` fails, exit 13. It
+  reverses `canary-codes-only.md` and `canary-vendor-wait.md` for an upstream refusal in place.
+- [ ] live: once parts 2 and 3 serve the stage, a refused full run prints `limit=upstream`,
+  `limit=account reset=+Ns` or `limit=unknown`, which says whose limit refused it.
 
 - [x] `untangle/vendor-limit-reset-gateway` (part 2): the gateway reads the record's
   `limit_reset` header on a refused call (`gateway/src/forward.ts`, the branch for a status
