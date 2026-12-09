@@ -30,7 +30,7 @@ export const FUSES = Object.freeze({
   // runner's hooks and engines run on the release's pinned Node the app carries
   // (`APP_NODE`), and the runner is a utility process, which needs no fuse; with it off,
   // `child_process.fork` throws, and nothing of the app's calls it (`device-node.md`).
-  RunAsNode: true,
+  RunAsNode: false,
   // The app keeps nothing in cookies (its sign-in is sealed by `safeStorage`), and on would
   // open the keychain at every start, which is one-way.
   EnableCookieEncryption: false,
@@ -56,7 +56,7 @@ export const FUSES = Object.freeze({
  * (`install/system.ts` `RUNTIME_ENTITLEMENTS`: V8's, and none that lets a process of the
  * user's into it), as it runs there, never the app's.
  */
-export const OWN_ENTITLEMENTS = Object.freeze({});
+export const OWN_ENTITLEMENTS = Object.freeze({ [`Contents/${APP_NODE}`]: RUNTIME_ENTITLEMENTS });
 
 /**
  * Each kind of signature, by the name the release workflow gives it: the identity `codesign`

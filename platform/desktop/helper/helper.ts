@@ -72,7 +72,7 @@ import { helperSocket } from "./paths.ts";
  */
 export function runnerEnv(account: Account, runtime: string): Record<string, string> {
   return { HOME: account.home, USER: account.name, LOGNAME: account.name,
-           PATH: `/usr/local/bin:${runnerPath(runtime)}`, LANG: "C.UTF-8" };
+           PATH: runnerPath(runtime), LANG: "C.UTF-8" };
 }
 
 /** A device as the app was handed it at pairing (`app/pairing.ts` `Device`). */
