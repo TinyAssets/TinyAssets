@@ -12,8 +12,9 @@
  *   why; under `platform/` and `.github/`, none says what is "deleted at the cutover" unedited or
  *   speaks the cutover's vocabulary (`/workspace/imported`, "old TinyAssets", the `import` and
  *   `discard` callers, `IMPORT_*`); and in each phase, an edited YAML file parses, an edited
- *   workflow's steps that stay keep their names and every line of their `run` whole of what
- *   goes, its jobs read only the `needs` they have and its Python heredocs compile, and its
+ *   workflow's jobs that stay are cut only by whole steps, list items and lines of a `run`,
+ *   every line of a `run` stays whole of what goes, its jobs need only jobs that stay and read
+ *   only the `needs` they have, and its Python heredocs compile, and its
  *   Python compiles and binds every name it reads, and its TOML parses
  *   (`kit/python_names.py`). What is not yet so is owed by file (`ci/guards/rules.ts`), and
  *   only shrinks;
@@ -361,10 +362,12 @@ const PYTHON_HEREDOC = /\bpython3? +- +<<-? *(['"]?)(\w+)\1.*\n([\s\S]*?)\n[ \t]
 /**
  * How each YAML file the manifest edits does not hold together as each phase leaves it, a file
  * a later phase deletes included (restart-daemon.yml, the hold's rollback): no YAML; and in a
- * workflow, a step that stays losing its name, or a path the manifest deletes cut out of a line
- * of its `run` that stays (a command that loses its argument: take the step or the line whole);
- * a job reading `needs.<job>` of a job its `needs` lacks; or a Python heredoc a step runs that
- * no longer compiles. A cut of whole lines from a `run` is the script's to hold: its parse.
+ * workflow, a job that needs a job the edit removes, or reads `needs.<job>` of a job its `needs`
+ * lacks; a job that stays cut inside, but by whole items of its lists (a step, a need, a matrix
+ * leg) and its steps' `run`s (`cutInside`); a path the manifest deletes cut out of a line of a
+ * `run` that stays (a command that loses its argument: take the step or the line whole); or a
+ * Python heredoc a step runs that no longer compiles. A cut of whole lines from a `run` is the
+ * script's to hold: its parse.
  */
 function workflowProblems(manifest: Manifest, files: ReadonlyMap<string, string>): string[] {
   return PHASES.flatMap((phase) => {
@@ -373,7 +376,7 @@ function workflowProblems(manifest: Manifest, files: ReadonlyMap<string, string>
     const goes = withFolders([...files.keys()].filter((path) => isGone(gone, path)));
     return [...cut].filter(([path]) => /\.ya?ml$/.test(path) && left.has(path))
       .flatMap(([path, { text, names }]) => {
-        const said = yamlProblems(path, left.get(path)!);
+        const said = yamlProblems(path, text, left.get(path)!);
         if (path.startsWith(".github/workflows/")) {
           said.push(...stepCuts(path, text, reaches(path, text, names), goes, stays));
         }
@@ -382,8 +385,11 @@ function workflowProblems(manifest: Manifest, files: ReadonlyMap<string, string>
   });
 }
 
-/** How `content`, a YAML file as its edit leaves it, is no YAML, or no workflow that runs. */
-function yamlProblems(path: string, content: string): string[] {
+/**
+ * How `content`, a YAML file as its edit leaves it from `text`, is no YAML, or no workflow that
+ * runs.
+ */
+function yamlProblems(path: string, text: string, content: string): string[] {
   let data: Data;
   try {
     data = (parse(content) ?? {}) as Data;
@@ -394,12 +400,18 @@ function yamlProblems(path: string, content: string): string[] {
     return [];
   }
   const said: string[] = [];
-  for (const [id, job] of Object.entries((data.jobs ?? {}) as Record<string, Data>)) {
+  const jobs = (data.jobs ?? {}) as Record<string, Data>;
+  const before = ((parse(text) as Data).jobs ?? {}) as Record<string, Data>;
+  for (const [id, job] of Object.entries(jobs)) {
     const needs = [job.needs ?? []].flat();
+    said.push(...needs.filter((need) => !(need in jobs))
+      .map((need) => `job ${id} needs ${need}, which the edit removes`));
     const reads = new Set([...JSON.stringify(job).matchAll(/\bneeds\.([\w-]+)/g)]
       .map(([, need]) => need!));
     said.push(...[...reads].filter((need) => !needs.includes(need))
       .map((need) => `job ${id} reads needs.${need}, which it does not need`));
+    said.push(...cutInside(before[id], job, "")
+      .map((at) => `job ${id}'s ${at} is cut inside it`));
     for (const [n, step] of ((job.steps ?? []) as Data[]).entries()) {
       for (const [, , , script] of String(step.run ?? "").matchAll(PYTHON_HEREDOC)) {
         const { status, stderr } = spawnSync("python3",
@@ -416,8 +428,37 @@ function yamlProblems(path: string, content: string): string[] {
 }
 
 /**
+ * Where `after`, a job that stays as its edit leaves it, differs from `before`, the job today:
+ * each value the job then runs with that a cut reached inside (`strategy.matrix`, `env`, a
+ * step's `name`, `if`, `with` or `uses`), by its path in the job. A whole item of a list (a step,
+ * a need, a matrix leg) may go, and a step's `run` may change: `stepCuts` and the parse hold it.
+ */
+function cutInside(before: unknown, after: unknown, at: string): string[] {
+  if (Array.isArray(before) && Array.isArray(after)) {
+    // Each item that stays is the first of those left that it differs from least.
+    const said: string[] = [];
+    let from = 0;
+    for (const item of after) {
+      const diffs = before.slice(from).map((each, n) => cutInside(each, item,
+                                                                `${at}[${from + n + 1}]`));
+      const best = diffs.reduce((pick, diff, n) => diff.length < diffs[pick]!.length ? n : pick, 0);
+      said.push(...diffs[best] ?? [`${at}[${from + 1}]`]);
+      from += best + 1;
+    }
+    return said;
+  }
+  if (object(before) && object(after)) {
+    return [...new Set([...Object.keys(before), ...Object.keys(after)])]
+      .filter((key) => !(key === "run" && typeof before[key] === "string"
+                         && typeof after[key] === "string"))
+      .flatMap((key) => cutInside(before[key], after[key], at === "" ? key : `${at}.${key}`));
+  }
+  return JSON.stringify(before) === JSON.stringify(after) ? [] : [at];
+}
+
+/**
  * What `cuts`, the offsets an edit takes out of `text` (`reaches`), cut from a workflow's steps
- * that stay: a step's name, or a path of `goes` from a line of its `run` that keeps the rest.
+ * that stay: a path of `goes` from a line of a step's `run` that keeps the rest.
  */
 function stepCuts(path: string, text: string, cuts: readonly (readonly [number, number])[],
                   goes: ReadonlySet<string>, stays: ReadonlySet<string>): string[] {
@@ -433,10 +474,6 @@ function stepCuts(path: string, text: string, cuts: readonly (readonly [number, 
         continue;
       }
       const at = `job ${String(job.key)}'s step ${n + 1}`;
-      const name = step.get("name", true);
-      if (isScalar(name) && hits(name.range!).length > 0) {
-        said.push(`${at} loses its name`);
-      }
       const run = step.get("run", true);
       const lost = isScalar(run) ? hits(run.range!).filter(([from, to]) =>
         !lineStart(from) || !lineStart(to))
@@ -619,8 +656,8 @@ describe("the cutover's manifest", () => {
     ]);
   });
 
-  it("finds a workflow each phase leaves broken: a step's name or a line's path cut, a need " +
-     "read and gone, Python that does not compile, no YAML", () => {
+  it("finds a workflow each phase leaves broken: a job cut inside, a line's path cut, a need " +
+     "gone, Python that does not compile, no YAML", () => {
     const what = "a probe";
     const steps = (...lines: string[]) => `jobs:\n  x:\n    steps:\n${lines.join("\n")}\n`;
     const manifest: Manifest = { about: what, phases: {
@@ -633,13 +670,17 @@ describe("the cutover's manifest", () => {
                                                    "      - name: Old"], what },
         { edit: ".github/workflows/d.yml", names: ["\"OLD\""], what },
         { edit: ".github/workflows/e.yml", names: ["a"], what },
+        { edit: ".github/workflows/f.yml", names: ["  old:"], what },
+        { edit: ".github/workflows/g.yml", names: ["npm run old", "inputs.old",
+                                                   "      - uses: actions/old@v1"], what },
         { edit: ".github/workflows/r.yml", names: ["Converge"], what }] },
       // A workflow the hold deletes is still held as the cutover leaves it (the rollback).
       hold: { why: what, entries: [{ delete: ".github/workflows/r.yml", what }] } } };
     const found = workflowProblems(manifest, new Map([
       ["scripts/old.py", ""],
       [".github/workflows/a.yml", "jobs:\n  old:\n    steps:\n" +
-        "      - run: python scripts/old.py\n  gate:\n    needs: [old, kept]\n    steps:\n      - name: Require old\n" +
+        "      - run: python scripts/old.py\n  kept:\n    runs-on: x\n" +
+        "  gate:\n    needs: [old, kept]\n    steps:\n      - name: Require old\n" +
         "        env:\n          R: ${{ needs.old.result }}\n        run: test \"$R\" = success\n"],
       [".github/workflows/b.yml", steps("      - name: Run", "        run: |",
                                         "          python scripts/old.py --flag",
@@ -654,22 +695,56 @@ describe("the cutover's manifest", () => {
                                         "              {\"name\": \"KEPT\"},", "          ]",
                                         "          PY")],
       [".github/workflows/e.yml", "on: [a, b]\n"],
+      [".github/workflows/f.yml", "jobs:\n  old:\n    runs-on: x\n  gate:\n    needs: [old]\n"],
+      // A cut inside a job's matrix or a step's `if`; a whole step may go.
+      [".github/workflows/g.yml", "jobs:\n  x:\n    strategy:\n      matrix:\n        include:\n" +
+        "          - leg: old\n            command: npm run old -- --shard=1/1\n" +
+        "          - leg: kept\n            command: npm run kept\n    steps:\n" +
+        "      - uses: actions/old@v1\n      - name: Run\n        if: inputs.old\n" +
+        "        run: echo\n"],
       [".github/workflows/r.yml", steps("      - name: Converge", "        run: echo")],
     ])).map((each) => each.replace(/\(SyntaxError: .*\)$/, "(SyntaxError)"));
     const said = (path: string, ...what: string[]) =>
       `.github/workflows/${path} less its edit says ${what.join(", ")}`;
     const each = [
       said("a.yml", "job gate reads needs.old, which it does not need",
-           "job gate's step 1 loses its name"),
+           "job gate's steps[1].name is cut inside it"),
       said("b.yml", "job x's step 1 loses scripts/old.py from a line of its run"),
       said("d.yml", "job x's step 1 runs Python that does not compile (SyntaxError)"),
       said("e.yml", "no YAML (Unexpected , in flow sequence at line 1, column 6:)"),
+      said("f.yml", "job gate needs old, which the edit removes"),
+      said("g.yml", "job x's strategy.matrix.include[1].command is cut inside it",
+           "job x's steps[2].if is cut inside it"),
     ];
     expect(found).toEqual([
       ...each.map((one) => `cutover: ${one}`),
-      `cutover: ${said("r.yml", "job x's step 1 loses its name")}`,
+      `cutover: ${said("r.yml", "job x's steps[1].name is cut inside it")}`,
       ...each.map((one) => `hold: ${one}`),
     ]);
+  });
+
+  it("finds tests.yml's own edit broken by the reviewer's cases: a need the edit removes, and " +
+     "the import leg's command cut inside its matrix", () => {
+    const path = ".github/workflows/tests.yml";
+    const found = (change: (names: readonly string[]) => string[]) => {
+      const manifest = structuredClone(MANIFEST);
+      const entry = manifest.phases.cutover.entries.find((each) =>
+        "edit" in each && each.edit === path) as { names: readonly string[] };
+      Object.assign(entry, { names: change(entry.names) });
+      return workflowProblems(manifest, new Map([[path, REPO_TREE.text(path)!]]))
+        .filter((each) => each.startsWith("cutover: "));
+    };
+    const says = (...what: string[]) => [`cutover: ${path} less its edit says ${what.join(", ")}`];
+    expect(found((names) => [...names])).toEqual([]);
+    // Its leaving needs not named: required-tests needs six jobs that are gone.
+    expect(found((names) => names.filter((name) => !name.includes("\n      - select\n"))))
+      .toEqual(says(...["select", "required-tests-shard", "affected-tests", "structural-guards",
+                        "cutover-dry-run", "cutover-dry-run-checks"]
+        .map((need) => `job required-tests needs ${need}, which the edit removes`)));
+    // main's name for the import leg: its command left `-- --shard=1/1`.
+    expect(found((names) => names.map((name) => name === "          - leg: import"
+      ? "npm run test -w import" : name)))
+      .toEqual(says("job platform-tests's strategy.matrix.include[14].command is cut inside it"));
   });
 
   it("leaves the scope guard's release-critical list matching only what it lists", () => {

@@ -186,8 +186,11 @@ The site's links to the deleted `openspec/specs` (the developers page, `lib/site
   - `pr-scope-guard.yml`'s part is done, its row dropped (untangle/manifest-split-tests,
     section 6).
 - [ ] `secrets-expiry-check.yml`'s Cloudflare and Pushover rows, and its issue body, name
-  `platform/deploy/checklist.md` as their runbook, which documents both secrets today; the
-  manifest's edit then takes only the old host's rows (untangle/expiry-runbook-checklist).
+  `platform/deploy/checklist.md` as their runbook; the manifest's edit then takes only the old
+  host's rows. checklist.md names `CLOUDFLARE_API_TOKEN` and both Pushover keys but not
+  `CLOUDFLARE_ZONE_ID`, so this item adds the zone id there or takes that row. Until it lands,
+  the cutover's expiry issues name no runbook: the edit cuts each kept row's `runbook` line and
+  the body's `Rotation runbook:` line (untangle/expiry-runbook-checklist).
 - [ ] `scripts/main_red.py`'s junit and quarantine reading (untangle/p6-queue-helpers).
 - [ ] The dry run applies every edit (`edited`) and runs the edited tests instead of setting
   them aside. That needs the TS, JSON and Markdown names made exact too
@@ -216,13 +219,20 @@ is its first item.
   later phase deletes is held as the earlier one leaves it (`restart-daemon.yml`, the hold's
   rollback). The "edited YAML parses" check moved here from `leftProblems`. In an edited
   workflow:
-  - (a) no step that stays loses its name;
-  - (b) no job reads `needs.<job>` of a job its `needs` lacks;
+  - (a) a job that stays is cut only by whole items of its lists (a step, a need, a matrix
+    leg) and whole lines of a `run`: `cutInside` compares each job before and after and names
+    any value cut inside it (`strategy.matrix`, `env`, a step's `name`, `if`, `with`, `uses`);
+    a step that loses only its name is one such case;
+  - (b) no job needs a job the edit removes, and none reads `needs.<job>` of a job its `needs`
+    lacks;
   - (c) no step that stays loses a deleted path from a line of its `run` that keeps the rest:
     the command that loses its argument;
   - and each Python heredoc a step runs compiles.
   It reads the cuts by `ci/kit/cutover.ts` `reaches`, now exported, against the steps'
-  positions in the YAML. All four checks failed on main's manifest first.
+  positions in the YAML. All four checks failed on main's manifest first. Two probes run the
+  real `tests.yml` edit with a reviewer's case each: without its leaving `needs` name
+  (`required-tests` then needs six jobs that are gone), and with main's import-leg name
+  (`npm run test -w import`, which left `command:  -- --shard=1/1`).
 - **(c) is narrowed to cuts inside a line (the coordinator's option 1).** The research's
   rule, "take the step whole", would take `desktop-chat-release.yml`'s signing and
   version-format checks and the whole of `secrets-expiry-check.yml`'s expiry check, whose
