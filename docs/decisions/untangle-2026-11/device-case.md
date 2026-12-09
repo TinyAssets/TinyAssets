@@ -28,14 +28,34 @@ None of it was reported.
 
 - **One question, asked of the disk:** `foldedOnto(place, path)` in `core/sync.ts`. It takes the
   real path of the deepest part of the path the disk holds and compares it with the
-  workspace's own real path joined to that part as asked. At the first name they differ in,
-  both must be one entry (`lstat` dev and ino) for a fold. Any other difference is a link on
-  the way, which keeps today's handling. No fold table copies a disk's rule.
+  workspace's own real path joined to that part as asked; where they differ, it is a fold.
+  No fold table copies a disk's rule. A link on the way never reaches the real path (the
+  link-on-the-way bullet below), so the first build's check that the two names are one entry
+  (`lstat` dev and ino), which told such a link from a fold, could no longer differ and is
+  gone (`fix/sync-link-on-path`).
 - **A link where that part ends is never a fold,** and its target is never resolved: the
   walk never follows one, and a link into a folder the sync agent may not search made the
   real path throw (EACCES) at every later sync (review of 0b9924023). It is read as a
   link, as on any disk: a synced file a link replaced has its removal sent. A folded name
-  whose kept entry is a link gets that same handling, not a hold.
+  whose kept entry is a link gets that same handling, not a hold: on a folding disk, the
+  device's link at the folded name is replaced by the owner's file (renamed over it, never
+  written through it), the link's target is never written, and only the link entry is lost.
+  That is main's rule for a link at the owner's own path.
+- **A link on the way is the walk's too** (`fix/sync-link-on-path`, from #5977's review
+  6252121537; pre-existing on main). `entryOf` looks at a path's parts from the workspace
+  down, one `lstat` each, never following a link. A part on the way that is a link, or a
+  folder the sync agent may not search, puts the path `behind` it. An `lstat` past such a
+  folder is refused (EACCES). The sync makes its folders searchable and never changes a mode,
+  so that folder is a run's: a run user's own (`0700`) in a sandbox, and at a device, whose
+  runs are the sync's own user, one a run made unsearchable. The sync changes no run's mode
+  to look in it. `rowOut`
+  passes a `behind` row: L1's "neither removed nor held", every other change still sent, and
+  a move carries. `theirs` leaves the entry untouched and holds the owner's file as a fold's
+  is held, without the report, until the path is its own again; then sync-out's scan takes
+  it. Before, one `lstat` of the whole path followed the link. Into a folder the agent may not
+  search, it threw (EACCES) at every sync-out, carry and sync-in while the link stood, and an
+  owner's removal could reach `remove` through the link. Main left a link on the way at
+  sync-in to `fsafe.ts`'s refusal, which failed the whole sync-in; the hold replaces it.
 - **A hold is the marked mirror row** `mark()` already writes (`{...NOTHING, unread: true}`).
   There is no new table, and the mirror's format does not change. `theirs` asks first: a file
   is held, a folder returns (each file under it is held by its own path), and gone lets the
@@ -96,3 +116,6 @@ None of it was reported.
   its own job) as tampering, with only `retired`, `consolidated` or `wrong` to say why, unlike
   the Python gate's environment guards (`runs-in=`). It takes the next free slot,
   process-first, ahead of product work.
+- [x] `fix/sync-link-on-path`: a synced folder a link replaced (a link on the way, into a
+  folder the sync agent may not search) threw at every sync-out, carry and sync-in (#5977's
+  review 6252121537, thread 4849914254); and the folded-link nit (thread 4849914258).

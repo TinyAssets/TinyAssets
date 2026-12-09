@@ -2272,6 +2272,7 @@ function linkIntoHidden(at: string, hidden: string, target: string): void {
   chmodSync(box.path(hidden), 0o700);
   rmSync(box.path(at), { recursive: true });
   symlinkSync(target, box.path(at));
+  lchownSync(box.path(at), POOL_UIDS[0]!, TA_GID);
 }
 
 describe("the sync", () => {

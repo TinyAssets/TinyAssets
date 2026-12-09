@@ -20,7 +20,9 @@
  *   frees its entry before the new name meets it. A name the place's disk holds as another
  *   entry's (a Mac's folds letter case, and accents in two forms: `foldedOnto`) is never
  *   written, removed or fetched through: the owner's file is held, marked (`unread`) with no
- *   bytes, and taken once the disk can hold it. The engines' sessions
+ *   bytes, and taken once the disk can hold it. So is a path behind a link or a folder this
+ *   user may not search, which the walk never goes past (`entryOf`), until it is the path's
+ *   own entry again. The engines' sessions
  *   (`/workspace/.sessions/<authority>/<engine>/...`) are never fetched by the feed: a
  *   session path it names is marked changed in the mirror (`unread`), and a resume fetches
  *   its own files (`fetchSessions`, the record's `resume_paths`), only under that engine's
@@ -44,9 +46,11 @@
  *   (links never; the `.sessions` tree never, from the workspace; nothing the sync-ignore
  *   names, `SYNC_IGNORE`); each name a walk meets is its own, and a row it did not meet is
  *   read for what it is now (`rowOut`): gone, held (reported at every sync-out while the disk
- *   holds it as another's, `ta.sync_collided`), or a name the disk now holds as another's
- *   (its removal sent, as a rename's); a file of up to 4 KiB inline, a larger one through the files
- *   plane's upload doors a chunk at a time, read as it is sent. Each file's identity (its size
+ *   holds it as another's, `ta.sync_collided`), a name the disk now holds as another's (its
+ *   removal sent, as a rename's), or behind a link or a folder this user may not search
+ *   (`entryOf`: neither removed nor held, every other change still sent); a file of up to
+ *   4 KiB inline, a larger one through the files plane's upload doors a chunk at a time, read
+ *   as it is sent. Each file's identity (its size
  *   and modification time) is taken when it is offered, so a change made while the sync runs
  *   is offered again next time, and a file gone meanwhile is skipped and noted. The mirror
  *   is written as each batch commits, so nothing a refusal or a crash cuts short loses what
@@ -475,17 +479,55 @@ function localOf(place: Pick<Place, "local">, path: string): string {
 }
 
 /**
+ * The entry a workspace `path` names, as the walk would meet it (`walkTree`): its parts looked
+ * at from the workspace down, one at a time by `lstat`, no link followed. Its stat (a link at
+ * its end is that link's own), null where the disk holds none (a part gone, or one that is no
+ * folder), or `behind` where a part on the way is a link, or a folder this user may not search
+ * (an `lstat` past it refused, EACCES). The sync makes its folders searchable and never
+ * changes a mode, so such a folder is a run's: in a sandbox a run user's own (`0700`), and at
+ * a device, whose runs are the sync's own user, one a run made so. What is in it is not the
+ * sync's to see, as the walk and `carryOut` hold it, and the sync changes no run's mode to
+ * look. The walk goes past neither, so what is there is no entry of this path's: it is never
+ * read as there or as gone, and never written or removed through. One `lstat` of the whole
+ * path would follow each link on the way, and throw where one names a folder this user may
+ * not search.
+ */
+function entryOf(place: Pick<Place, "local">, path: string): Stats | null | "behind" {
+  let at = place.local;
+  let stat: Stats | undefined;
+  for (const name of relative(WORKSPACE, path).split("/")) {
+    if (stat !== undefined && !stat.isDirectory()) {
+      return stat.isSymbolicLink() ? "behind" : null;
+    }
+    at = join(at, name);
+    try {
+      stat = lstatSync(at);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === "EACCES") {
+        return "behind";
+      }
+      // ENOTDIR: a part looked at as a folder is gone since, another entry in its place.
+      if (code === "ENOENT" || code === "ENOTDIR") {
+        return null;
+      }
+      throw error;
+    }
+  }
+  return stat!;
+}
+
+/**
  * Whether the disk holds `path` as another entry's, as a Mac's does (letter case, and accents
  * written as one code point or two): that entry's workspace path, as the disk stores its
  * names, or null where the entry on the path's way is its own, or none. The disk is asked,
  * never a rule copied from it: the real path (`realpath(3)`, which on macOS reads each name
  * as the volume stores it) of the deepest part of `path` the disk holds, against the
- * workspace's own real path joined to that part as asked. At the first name they differ in,
- * both must be one entry for a fold; any other difference is a link on the way, left to
- * `fsafe.ts`'s refusal as on a disk that never folds. A link where that part ends is its own
- * entry, never a fold (the walk never follows one), so its target is never resolved: it may
- * name anything, a folder this user may not search among them, and it is read as a link, as
- * on any disk. A Linux casefold folder (`chattr +F`) is not seen: its real path is the name
+ * workspace's own real path joined to that part as asked; where they differ, it is a fold.
+ * A path behind a part the walk never goes past (`entryOf`) is no fold, nor is one whose held
+ * part ends in a link (the walk never follows one), so the real path resolves no link: a
+ * link's target may name anything, a folder this user may not search among them, and it is
+ * never resolved. A Linux casefold folder (`chattr +F`) is not seen: its real path is the name
  * as asked (`untangle-2026-11/device-case.md`).
  */
 function foldedOnto(place: Pick<Place, "local">, path: string): string | null {
@@ -494,16 +536,14 @@ function foldedOnto(place: Pick<Place, "local">, path: string): string | null {
   }
   const asked = path.slice(`${WORKSPACE}/`.length).split("/");
   let held = asked.length;
-  let end = entryStat(join(place.local, ...asked));
+  let end = entryOf(place, path);
   while (end === null && held > 1) {
     held -= 1;
-    end = entryStat(join(place.local, ...asked.slice(0, held)));
+    end = entryOf(place, `${WORKSPACE}/${asked.slice(0, held).join("/")}`);
   }
-  if (end === null || end.isSymbolicLink()) {
+  if (end === null || end === "behind" || end.isSymbolicLink()) {
     return null;
   }
-  // The real path resolves only what that `lstat` just resolved: the folders on the way,
-  // links among them, never the entry at its end.
   const want = asked.slice(0, held);
   let found: string;
   try {
@@ -515,16 +555,8 @@ function foldedOnto(place: Pick<Place, "local">, path: string): string | null {
     }
     throw error;
   }
-  const real = realpathSync.native(place.local);
-  const kept = relative(real, found).split(sep);
-  const at = want.findIndex((name, i) => name !== kept[i]);
-  if (at === -1) {
-    return null;
-  }
-  const mine = entryStat(join(real, ...want.slice(0, at + 1)));
-  const its = entryStat(join(real, ...kept.slice(0, at + 1)));
-  return mine !== null && its !== null && mine.dev === its.dev && mine.ino === its.ino
-    ? `${WORKSPACE}/${kept.join("/")}` : null;
+  const kept = relative(realpathSync.native(place.local), found).split(sep).join("/");
+  return kept === want.join("/") ? null : `${WORKSPACE}/${kept}`;
 }
 
 function clientReadOnly(path: string): boolean {
@@ -661,15 +693,17 @@ function same(now: Stats | null, was: Stats | null): boolean {
  * those go out against their bases, the owner's commit keeps them beside its own, and the
  * sync-out after takes each marked path (`syncOut`'s scan).
  *
- * A path the disk holds as another entry's (`foldedOnto`) is neither: the entry is that
- * other name's, untouched. The owner's file there is held, a marked row with no bytes (`mark`'s
- * row), which every sync-out reports and takes once the disk can hold it; a folder is no
- * file, each under it held by its own path; and gone, the hold is let go.
+ * A path whose entry is not its own is neither: one behind a link or a folder this user may
+ * not search (`entryOf`), or one the disk holds as another entry's (`foldedOnto`). The entry
+ * there is untouched, never written or removed through. The owner's file there is held, a
+ * marked row with no bytes (`mark`'s row), which sync-out takes once the path's entry is its
+ * own (and reports while the disk holds it as another's); a folder is no file, each under it
+ * held by its own path; and gone, the hold is let go.
  */
 async function theirs(client: SyncClient, place: Place, mirror: Mirror,
                       select: () => Selection, path: string, kind: string | null,
                       sent: Identity | undefined): Promise<void> {
-  if (foldedOnto(place, path) !== null) {
+  if (entryOf(place, path) === "behind" || foldedOnto(place, path) !== null) {
     if (kind === "file") {
       mirror.put(path, { ...NOTHING, unread: true });
     } else if (kind === null) {
@@ -784,7 +818,7 @@ async function goneFolder(place: Place, mirror: Mirror, select: () => Selection,
 
 /**
  * Whether a regular file of the sandbox's stands on `local`'s way, where the owner's files
- * hold a folder (a link there is left to `fsafe.ts`'s refusal).
+ * hold a folder.
  */
 function onFile(place: Pick<Place, "local">, local: string): boolean {
   const parent = dirname(local);
@@ -1239,17 +1273,23 @@ async function upload(client: SyncClient, op: Op,
  * What sync-out does with a mirror row's path in its removal scan (`syncOut`), and so what a
  * move counts as unsent (`carryOut`), for a row the walk did not meet by its name: nothing
  * (`pass`: a session, outside the workspace, a client's read-only tree, a file still there,
- * or a row a take on this page let go); report it (`held`: the owner's file the disk holds as
- * the `held` entry's, `foldedOnto`); keep it, never removed (`kept`: a path a custom line
- * keeps out, the owner's as it was); take the owner's (`take`: marked, the owner's file this
- * sandbox could not take, where it now can be); or send its removal (`remove`: gone, or a
- * name the disk now holds as another's, as a rename in letter case alone leaves it).
+ * one behind a link or a folder this user may not search, `entryOf`, which is neither there
+ * nor gone, or a row a take on this page let go); report it (`held`: the owner's file the
+ * disk holds as the `held` entry's, `foldedOnto`); keep it, never removed (`kept`: a path a
+ * custom line keeps out, the owner's as it was); take the owner's (`take`: marked, the owner's
+ * file this sandbox could not take, where it now can be); or send its removal (`remove`:
+ * gone, or a name the disk now holds as another's, as a rename in letter case alone leaves
+ * it).
  */
 function rowOut(place: Pick<Place, "local" | "authority">, ignored: Selection["ignored"],
                 mirror: Mirror, path: string):
     "pass" | "kept" | "take" | "remove" | { readonly held: string } {
   if (path.startsWith(`${SESSIONS}/`) || !path.startsWith(`${WORKSPACE}/`)
       || (place.authority !== "owner" && clientReadOnly(path))) {
+    return "pass";
+  }
+  const entry = entryOf(place, path);
+  if (entry === "behind") {
     return "pass";
   }
   const row = mirror.get(path);
@@ -1263,22 +1303,21 @@ function rowOut(place: Pick<Place, "local" | "authority">, ignored: Selection["i
   if (kept !== null) {
     return "remove";
   }
-  if (fileStat(localOf(place, path)) !== null) {
+  if (entry?.isFile() === true) {
     return "pass";
   }
   return row === undefined ? "pass" : row.unread ? "take" : "remove";
 }
 
-/** A path's local identity now: a regular file's stat, or null when it is gone or not one. */
+/**
+ * A path's local identity now: a regular file's stat, or null when it is gone or not one. One
+ * `lstat` (no link followed at its end), for an entry whose parts were just looked at: one a
+ * walk met, or a path `entryOf` read as its own.
+ */
 function fileStat(local: string): Stats | null {
-  const stat = entryStat(local);
-  return stat?.isFile() === true ? stat : null;
-}
-
-/** Whatever entry is at `local` now (no link followed at its end), or null when none is. */
-function entryStat(local: string): Stats | null {
+  let stat: Stats;
   try {
-    return lstatSync(local);
+    stat = lstatSync(local);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT"
         || (error as NodeJS.ErrnoException).code === "ENOTDIR") {
@@ -1286,6 +1325,7 @@ function entryStat(local: string): Stats | null {
     }
     throw error;
   }
+  return stat.isFile() ? stat : null;
 }
 
 /**
