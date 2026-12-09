@@ -520,6 +520,14 @@ export interface FakeCli {
    */
   readonly history?: string;
   /**
+   * A resume of a session it does not hold, as a CLI that finds none answers it: when one of
+   * its arguments is one of `args` (the record's resume or fork flag), and its `history` file
+   * is absent or its name does not hold the id after that flag (a CLI finds a session by its
+   * id), it makes no request, writes `stderr` and exits `exit`.
+   */
+  readonly unheld?: { readonly args: readonly string[]; readonly exit: number;
+                      readonly stderr: string };
+  /**
    * Hook commands it runs as a CLI runs a hook, after its requests: each argv as itself, with
    * `input` written to its stdin and closed, or, without one, its stdin left open; its exit
    * code, stdout and stderr in its record (`hooks`), one still running after 10 s stopped
@@ -584,7 +592,14 @@ const call = async (list) => {
     } catch {}
   }
 };
+const resumes = plan.unheld === undefined ? -1
+  : process.argv.findIndex((arg) => plan.unheld.args.includes(arg));
+const unheld = resumes >= 0 && !(fs.existsSync(where(plan.history))
+  && path.basename(plan.history).includes(process.argv[resumes + 1]));
 const request = async () => {
+  if (unheld) {
+    return;
+  }
   await call(plan.requests);
   if (plan.history) {
     fs.mkdirSync(path.dirname(where(plan.history)), { recursive: true });
@@ -629,6 +644,10 @@ const done = () => {
                      uid: process.getuid(), gid: process.getgid(), groups: process.getgroups(),
                      dumps, owners, hooks }));
   fs.renameSync(seen + ".part", seen);
+  if (unheld) {
+    process.stderr.write(plan.unheld.stderr + "\n");
+    process.exit(plan.unheld.exit);
+  }
   if (process.argv.includes("status")) {
     const status = plan.status || { out: "", exit: 1 };
     process.stdout.write(status.out);
