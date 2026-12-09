@@ -206,8 +206,10 @@ The private key is on the lead's machine at `%USERPROFILE%\.tinyassets\review-ev
 owner-only. Never commit or upload it. Preserve it privately: without it, old
 evidence cannot be recovered. To make a new one, run one of these blocks whole from the
 repository root. Each refuses a kept key, makes the file owner-only before the key is
-written into it, and stops at the first failed step, removing the file it made. Commit
-only the public half; new runs then encrypt to it.
+written into it, and stops at the first failed step. If making the key fails, it removes
+the file it made. If only the last step, the public half, fails, the key is kept: run that
+`openssl pkey` line again from the repository root. Commit only the public half; new runs
+then encrypt to it.
 
 ```powershell
 & {
