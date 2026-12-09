@@ -5,10 +5,12 @@ The merge gate runs only what a diff can reach, so the whole surface runs on mai
 (every push, and the hourly schedule). A red main is acted on at once, so this runs
 after every Tests run on main (.github/workflows/main-red.yml):
 
-* Only the REQUIRED surface counts: the run's jobs whose names are required checks
-  (`docs/ops/merge-queue-ruleset.json`). A red job outside them never triggers anything.
+* Only the REQUIRED surface counts: the run's gate, its one job a required check names
+  (`docs/ops/merge-queue-ruleset.json`). A red job outside it never triggers anything,
+  and a run with no such job, or several, fails this loudly.
 * First red attempt: re-run the failed jobs once. A flake costs one re-run.
-* Still red: raise the alarm, naming the attempt's failed jobs with their links.
+* Still red: raise the alarm, naming the gate's job, then the run's other red jobs,
+  each with its link.
   Nothing is reverted: it is fixed forward, or reverted by a person who has read
   the failure.
 * Green on main's current head: close the alarm.
@@ -47,16 +49,12 @@ def decide(*, attempt: int, required: str | None, head_is_main_tip: bool) -> str
     return "rerun" if attempt < 2 else "alarm"
 
 
-def required_conclusion(jobs: list[dict]) -> str | None:
-    """The verdict of an attempt's required jobs: red if one is, else theirs if they agree."""
-    found = [job["conclusion"] for job in jobs if job["name"] in REQUIRED_CHECKS]
-    red = [conclusion for conclusion in found if conclusion in RED]
-    if red:
-        return red[0]
-    return found[0] if len(set(found)) == 1 else None
-
-
-def render_body(*, sha: str, subject: str, run_url: str, jobs: list[dict]) -> str:
+def render_body(*, sha: str, subject: str, run_url: str, gate: dict, jobs: list[dict]) -> str:
+    """The alarm: the gate's job first, then the run's other red jobs. Those are its legs,
+    and on a scheduled run also jobs it does not need (`tests.yml`'s `needs`, which
+    nothing here reads)."""
+    others = [f"- [{job['name']}]({job['html_url']}): {job['conclusion']}" for job in jobs
+              if job["conclusion"] in RED and job is not gate]
     return "\n".join([
         f"<!-- main-red:{sha} -->",
         f"The required tests went red on main at `{sha[:12]}` ({subject}) and stayed red "
@@ -65,8 +63,10 @@ def render_body(*, sha: str, subject: str, run_url: str, jobs: list[dict]) -> st
         "The cause is not established, and nothing is reverted automatically. Fix it "
         "forward, or revert by hand once the failure has been read.",
         "",
-        "Failed jobs:",
-        *[f"- [{job['name']}]({job['html_url']})" for job in jobs if job["conclusion"] in RED],
+        f"The gate: [{gate['name']}]({gate['html_url']}): {gate['conclusion']}",
+        "",
+        "The run's other red jobs:",
+        *(others or ["- none"]),
     ]) + "\n"
 
 
@@ -83,23 +83,34 @@ def _gh(*args: str) -> str:
     return _run("gh", *args).stdout
 
 
-def attempt_jobs(repo: str, run_id: int, attempt: int) -> list[dict]:
-    """Exactly the jobs of the attempt whose completion is being handled."""
+def attempt_jobs(repo: str, run_id: int, attempt: int) -> tuple[dict, list[dict]]:
+    """The attempt's gate, its one job a required check names, and all its jobs.
+
+    Raises unless exactly one job is the gate: a run with none, or several, has no verdict
+    this reads, and must not pass for green or for no news.
+    """
     out = _gh("api", "--paginate",
               f"repos/{repo}/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100",
               "--jq", ".jobs[] | {name, conclusion, html_url}")
-    return [json.loads(line) for line in out.splitlines() if line.strip()]
+    jobs = [json.loads(line) for line in out.splitlines() if line.strip()]
+    gate = [job for job in jobs if job["name"] in REQUIRED_CHECKS]
+    if len(gate) != 1:
+        raise RuntimeError(
+            f"run {run_id}, attempt {attempt}, of {repo} has {len(gate)} jobs the required "
+            f"checks {sorted(REQUIRED_CHECKS)} name, not one: "
+            f"{[job['name'] for job in gate]} (docs/ops/merge-queue-ruleset.json)")
+    return gate[0], jobs
 
 
 def tip_conclusion(repo: str, tip: str) -> str | None:
-    """The required jobs' verdict on the newest completed main run (push/schedule) of ``tip``."""
+    """The gate's verdict on the newest completed main run (push/schedule) of ``tip``."""
     runs = json.loads(_gh(
         "api", f"repos/{repo}/actions/workflows/tests.yml/runs?head_sha={tip}"
         "&status=completed&per_page=20", "--jq",
         '[.workflow_runs[] | select(.head_branch == "main" and '
         '(.event == "push" or .event == "schedule")) | {id, run_attempt}]'))
     for run in sorted(runs, key=lambda run: run["id"], reverse=True):
-        conclusion = required_conclusion(attempt_jobs(repo, run["id"], run["run_attempt"]))
+        conclusion = attempt_jobs(repo, run["id"], run["run_attempt"])[0]["conclusion"]
         if conclusion == "success" or conclusion in RED:
             return conclusion
     return None
@@ -139,8 +150,8 @@ def handle(repo: str, run_id: int, sha: str, event: str, attempt: int, run_url: 
         # The newer completion will deliver its own event. Do not rerun again
         # or interpret a pending attempt's missing conclusion as a verdict.
         return "defer" if latest["status"] != "completed" else "none"
-    jobs = attempt_jobs(repo, run_id, attempt)
-    required = required_conclusion(jobs)
+    gate, jobs = attempt_jobs(repo, run_id, attempt)
+    required = gate["conclusion"]
     main_tip = _run("git", "ls-remote", "origin", "refs/heads/main").stdout.split()[0]
     if sha != main_tip and tip_conclusion(repo, main_tip) == "success":
         return "none"
@@ -155,7 +166,7 @@ def handle(repo: str, run_id: int, sha: str, event: str, attempt: int, run_url: 
         _gh("run", "rerun", str(run_id), "-R", repo, "--failed")
     elif action == "alarm":
         subject = _run("git", "log", "-1", "--format=%s", sha, check=False).stdout.strip() or sha
-        body = render_body(sha=sha, subject=subject, run_url=run_url, jobs=jobs)
+        body = render_body(sha=sha, subject=subject, run_url=run_url, gate=gate, jobs=jobs)
         if dry_run:
             print(body)
         else:

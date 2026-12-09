@@ -19,6 +19,9 @@
  * needs' watchdogs. That sum is within the queue's timeout: a hung job is then killed by its
  * own watchdog, and the check fails naming it, before the queue fails the group as unreported
  * (`untangle-2026-11/dry-run-timeout.md`).
+ * A job's check is its run's gate: it needs, directly or through the jobs it needs, every job
+ * that runs beside it on those two events, so it fails through them, or alone naming no test.
+ * The queue's handoff and main-red read it so (`scripts/queue_attempts.py`, `main_red.py`).
  * `scripts/ruleset_drift.py` reads the same file, and auto-enroll arms nothing while the live
  * ruleset differs.
  */
@@ -155,6 +158,46 @@ function lateProblems(required: Check[], workflows: Record<string, Data>,
   });
 }
 
+/**
+ * Whether a job whose `if` is `condition` can run on `event`: no condition, or one that is
+ * not only `github.event_name` compared to names joined by `||`, may.
+ */
+function runsOn(condition: unknown, event: string): boolean {
+  if (typeof condition !== "string") return true;
+  const terms = condition.split("||").map((term) =>
+    /^github\.event_name\s*(==|!=)\s*'([\w-]+)'$/.exec(term.trim()));
+  return terms.some((term) => term === null || (term[1] === "==") === (term[2] === event));
+}
+
+/**
+ * Each job beside a required Actions check's job that it does not need, directly or through
+ * the jobs it needs, though both run on an event the check reports on. The check's job is
+ * then its run's gate, which fails only through the jobs it waits on, or alone, naming none:
+ * the queue's handoff reads its failure as theirs (`scripts/queue_attempts.py`), and main-red
+ * reads it as the run's verdict (`scripts/main_red.py`).
+ */
+function gateProblems(required: Check[], workflows: Record<string, Data>): string[] {
+  return required.filter((check) => check.integration_id === ACTIONS).flatMap((check) => {
+    const found = reporter(check, workflows);
+    if (typeof found === "string") return [found];
+    const { jobs } = workflows[found.file];
+    const gate = Object.keys(jobs).find((key) => (jobs[key].name ?? key) === check.context)!;
+    const needed = new Set<string>([gate]);
+    for (const queue = [gate]; queue.length > 0;) {
+      for (const need of [jobs[queue.pop()!].needs ?? []].flat() as string[]) {
+        if (!needed.has(need)) {
+          needed.add(need);
+          queue.push(need);
+        }
+      }
+    }
+    return Object.keys(jobs).filter((key) => !needed.has(key)
+      && REPORTING.some((event) => runsOn(jobs[key].if, event)))
+      .map((key) => `\`${check.context}\` (${found.file}) does not need ${key}, which runs ` +
+                    "beside it on the merge group or a pull request");
+  });
+}
+
 describe("the merge queue's required checks", () => {
   const ruleset = JSON.parse(readFileSync(RULESET, "utf8"));
   const required = requiredChecks(ruleset);
@@ -184,6 +227,34 @@ describe("the merge queue's required checks", () => {
       jobs.before = { "timeout-minutes": timeout };
       leg(jobs).needs = ["before"];
     })).toEqual([expect.stringContaining("before " + timeout + " + platform-recorders")]);
+  });
+
+  it("are each, as an Actions job, its run's gate: it needs every job beside it", () => {
+    expect(gateProblems(required, workflows)).toEqual([]);
+  });
+
+  it("fail a job beside the gate that it does not need, unless it never runs beside it", () => {
+    const tests = (change: (jobs: Data) => void): string[] => {
+      const changed = structuredClone(workflows);
+      change(changed["tests.yml"].jobs);
+      return gateProblems(required, changed);
+    };
+    const gate = (jobs: Data) => jobs["required-tests"];
+    expect(tests((jobs) => { jobs.extra = {}; })).toHaveLength(1);
+    expect(tests((jobs) => { jobs.extra = { if: "github.event_name != 'schedule'" }; }))
+      .toHaveLength(1);
+    expect(tests((jobs) => { jobs.extra = { if: "always()" }; })).toHaveLength(1);
+    expect(tests((jobs) => {
+      gate(jobs).needs = gate(jobs).needs.filter((need: string) => need !== "process");
+    })).toEqual([expect.stringContaining("does not need process")]);
+    // Through a job it needs, or never on the queue or a pull request: no leg missed.
+    expect(tests((jobs) => {
+      jobs.extra = {};
+      jobs.process.needs = ["extra"];
+    })).toEqual([]);
+    expect(tests((jobs) => {
+      jobs.extra = { if: "github.event_name == 'schedule' || github.event_name == 'push'" };
+    })).toEqual([]);
   });
 
   it("are each reported by one workflow, started by the pull request and the merge group",

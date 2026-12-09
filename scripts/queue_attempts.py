@@ -205,8 +205,8 @@ def attempt_counts(jobs: dict[str, list[str]], *,
     """(counts against the head, the failing tests, why). Fails closed.
 
     `stopped` names the failed jobs that stopped before any test ran. A job named by a
-    required check is the run's gate, which fails whenever a leg does: it names a test
-    only through them.
+    required check is the run's gate, which needs every other job of the queue's run, so
+    it names a test only through them (`ruleset_drift.REQUIRED_CHECKS`).
     `selection` is the old suite's Python files its run selected, None for ALL.
     """
     if changed is None:
