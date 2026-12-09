@@ -52,7 +52,7 @@ async function deviceStore(file: string):
  */
 const userData = join(dataFolder(deviceSystem(), process.env), "app");
 mkdirSync(userData, { recursive: true, mode: 0o700 });
-// MUTATION M1b: userData left at Electron's default.
+app.setPath("userData", userData);
 
 /**
  * The runner's bundle (`runner-bundle.ts`), from the app's root: in a packaged app, its archive

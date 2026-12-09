@@ -54,8 +54,7 @@ export const SIGNING = Object.freeze({
   // refuse Electron's own frameworks to its own helpers.
   "ad-hoc": Object.freeze({
     identity: "-",
-    entitlements: Object.freeze(["com.apple.security.cs.allow-jit",
-                                 "com.apple.security.cs.disable-library-validation"]),
+    entitlements: Object.freeze(["com.apple.security.cs.allow-jit"]), // MUTATION M3
     timestamp: false,
     says: /^Signature=adhoc$/m,
   }),
