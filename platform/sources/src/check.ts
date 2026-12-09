@@ -996,7 +996,7 @@ function placedSpec(check: ReturnType<typeof checker>, value: unknown): Placed {
 
 /**
  * `cli.install.inert_scripts`: each a lock package once, at its exact version, why its script
- * is inert, and its cite, which names that version.
+ * is inert, and its cite, which names that package at that version (`/<name>@<version>/`).
  */
 function inertScripts(check: ReturnType<typeof checker>,
                       value: unknown): readonly InertScript[] {
@@ -1012,7 +1012,9 @@ function inertScripts(check: ReturnType<typeof checker>,
     check.text(fields["why"], REASON, `${what}[${at}].why`);
     check.https(fields["cite"], `${what}[${at}].cite`);
     check.text(fields["read"], DATE, `${what}[${at}].read`);
-    if (!String(fields["cite"]).includes(`@${String(fields["version"])}/`)) {
+    const path = String(fields["package"]);
+    const name = path.slice(path.lastIndexOf("node_modules/") + "node_modules/".length);
+    if (!String(fields["cite"]).includes(`/${name}@${String(fields["version"])}/`)) {
       check.fail(`${what}[${at}].cite is the script's source at its version`);
     }
     return Object.freeze({ ...fields }) as unknown as InertScript;

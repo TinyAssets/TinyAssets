@@ -426,6 +426,13 @@ describe("the engine records", () => {
     expect(refused(cli((spec) => {
       (at(spec, "install")["inert_scripts"] as Json[])[0]!["version"] = "99.0.0";
     }, pi))).toMatch(/inert_scripts\[0\]\.cite is the script's source at its version/);
+    // And it is that package's source: another package at the same version is refused.
+    expect(refused(cli((spec) => {
+      const protobufjs = (at(spec, "install")["inert_scripts"] as Json[])[1]!;
+      expect([protobufjs["package"], protobufjs["version"]])
+        .toEqual(["node_modules/protobufjs", "7.6.6"]);
+      protobufjs["cite"] = "https://unpkg.com/@google/genai@7.6.6/package.json";
+    }, pi))).toMatch(/inert_scripts\[1\]\.cite is the script's source at its version/);
   });
 
   it("carry the gateway's own copy of every package the gateway runs on", () => {
