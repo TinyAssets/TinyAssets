@@ -29,12 +29,12 @@ Untangle the code a change touches, or a whole area, and finish the job.
   found, fixed and left (and why), and that the diff adds none of the four kinds.
   Decisions go in `docs/decisions/<log>/<pr>.md`, headed
   `# <PR> as built (<date>)`; a shared log is only corrected. Anything found
-  and left, by builder or reviewer, is fixed or owed there: a `- [ ]` line
-  naming its fix (PR, branch or `live:` wait; `review_checks.py --owed` lists
-  them), ticked when done, or as `- [x] ~~<text>~~` and what was done,
+  and left, by builder or reviewer, is fixed in place or owed there: a `- [ ]`
+  line naming its fix (PR, branch or `live:` wait; `review_checks.py --owed`
+  lists them), ticked when done, or as `- [x] ~~<text>~~` and what was done,
   the rest owed anew. The PR ticks its own `tasks.md` line, adding none.
   `review_checks.py --untangle-check` allows the body before each push; edit it
-  on the open PR, which CI reads.
+  on the open PR, for CI.
 - **Every reviewer**, whatever engine built the PR, follows `REVIEW.md`,
   which includes this skill: it reviews every head and never fixes.
 - After each batch of merges, a step-5 search across everything merged and

@@ -520,15 +520,16 @@ def untangle_check_problems(body: str, paths: list[str]) -> list[str]:
 # ticks it (`- [x]`), and may add after its text what did it (`Done (#5680).`, as
 # `tasks.md`'s ticks do); an open one is never deleted or reworded. A PR that does only
 # part of it, or another thing in its place, closes it as re-scoped: ticked with its text
-# struck through (`- [x] ~~<its text>~~`), then what was done and what was not (never
-# nothing), with what is still owed as a new `- [ ]` line; any `~~` before a space may end
-# the strike, so an item holding `~~ ` closes too. The tick claims nothing the text says
-# and the item still reads as kept. No shared list holds them, so no shared line grows
-# with each PR: on 2026-11-21 six passes each appended to the same two `tasks.md` lists,
-# and each merge made the next PR conflict and rerun CI.
-# `--owed` lists the open ones for the re-check loop; the Untangle check refuses a
-# change that drops one, or opens one that names no fix. An item is identified by its
-# text, so moving it to another decision file in the same change keeps it.
+# struck through (`- [x] ~~<its text>~~`), then what was done and what was not, with what
+# is still owed as a new `- [ ]` line. The gate refuses a strike with nothing after it;
+# the rest is the reviewer's to check. Any `~~` before a space may end the strike, so an
+# item holding `~~ ` closes too. The tick claims nothing the text says and the item still
+# reads as kept. No shared list holds them, so no shared line grows with each PR: on
+# 2026-11-21 six passes each appended to the same two `tasks.md` lists, and each merge
+# made the next PR conflict and rerun CI. `--owed` lists the open ones for the re-check
+# loop; the Untangle check refuses a change that drops one, or opens one that names no
+# fix. An item is identified by its text, so moving it to another decision file in the
+# same change keeps it.
 
 _DECISIONS = "docs/decisions/"
 _OWED_LINE_RE = re.compile(r"^(\s*)[-*+]\s+\[([ xX])\]\s+(.*)$")
