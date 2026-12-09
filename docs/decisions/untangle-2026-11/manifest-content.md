@@ -244,53 +244,46 @@ is its first item.
     lacks;
   - (c) no step that stays loses a deleted path from a line of its `run` that keeps the rest:
     the command that loses its argument;
-  - and every heredoc a step runs is read (`heredocs`), each Python one compiles, and one it
-    cannot read fails. Python runs one when a `python` reads its input in its command, its
-    line up to `<<` (`python3 - "$arg" <<'PY'`, `python3 << 'ENDSCRIPT'`, over ssh, in a
-    `"$(...)"`, into a `fi`), or after a `|` past the `<<` (`cat <<'PY' | python3 -`); one a
-    shell runs is read in turn. Not read: no end line, a delimiter not a word, an unquoted tag
-    Python runs, a compound whose start is not found. It reads all 29 Python heredocs in the
-    repository's workflows; the old pattern read only `python - <<TAG`.
-    - The scanner's rule, whose source of truth is the code (`ci/guards/cutover.test.ts`
-      `heredocs` and `readsInput`): a heredoc is read as Python's when a `python` on its line,
-      before its `<<` or after the first `|` past it that is not `||` or `>|` (with the lines
-      a `\` continues the line into; the heredoc starts after them), has no script, `-c` or
-      `-m` among its options (a value attached, `-Xutf8`, or apart, `-X utf8`, a word as the
-      shell splits it, so `-X $(echo utf8)` takes the whole `$(...)` or backtick word; a
-      shell's with `-` or `+`, `+o posix` taking its value as `-o` does, and its `-s` reading
-      its input whatever follows, `+s` too (bash's does; dash's runs the script after it, so
-      there it over-reads, loudly), all data in `READERS`; a long option passed over, with the
-      next word where `READERS` says it takes a value: Python's `--check-hash-based-pycs`, a
-      shell's `--rcfile` and `--init-file`), and then,
-      after an optional `--`: `-`, `/dev/stdin`, `/dev/fd/0`, `/proc/self/fd/0`, a quoted
-      word, an expansion (`$PYFLAGS`, `${ARGS[@]}`, `$(...)`, backticks; it may hold the `-`
-      or a script, and is read all the same), a redirection or nothing. Where that over-reads,
-      the guard refuses loudly rather than skip, so these are read as Python's and refused:
-      - a heredoc after a `python3` on its line, unquoted (`python3 - <<'PY'; cat <<B`);
-      - a heredoc before a `| python3 -` on its line that the `|` does not pipe on from
-        (`cat <<'A' > f; a | python3 -`), compiled as Python;
-      - a `<<` shift in a bare `((`, read as a heredoc tagged with the shift's right operand,
-        a number or a name: loud while no later line is that operand alone, as in every
-        workflow today (a later line that is, closes it and skips what lies between);
-      - a heredoc on another fd (`3<<'CFG'`), compiled as Python.
+  - and every heredoc a step runs is read, each Python one compiles, and one it cannot read
+    fails. The rule, whose source of truth is the code (`ci/guards/cutover.test.ts`
+    `stepHeredocs`, `heredocs`, `readsInput`, `READERS`): every heredoc whose command bash
+    would feed to Python as its input is compiled. Bash is the judge: a step's script is
+    parsed as bash parses it (unbash, pinned to 6.0.5, the newest version at least 14 days
+    old), each `${{ }}` stood in for, since GitHub puts it in before bash runs. A heredoc is
+    Python's when it is its command's input (fd 0, or moved there by a `<&` on that command)
+    and a reader of it runs Python with no script. Its readers are its command, every command
+    in a compound it feeds, and every command its pipe goes on to. Python has no script when
+    its options, read by the data in `READERS` (the signs, the letters that take a script or
+    a value, a shell's `-s`, the long options that take a value), are followed by `--` or
+    not, then `-`, a path that is stdin, or nothing. A word with an expansion may hold any of
+    these, so it is read as if it does (loud). A word that is a command line in turn
+    (`ssh h 'bash -s'`) is parsed again, and a heredoc fed to a shell is read in turn.
+    - By the step's `shell:` (its own, else its job's or its workflow's default, else bash):
+      bash and sh are parsed; `python {0}` is compiled whole; pwsh, powershell and cmd run no
+      bash and are not scanned; any other shell is refused.
+    - Not read, and refused: a script bash cannot parse, a heredoc with an empty delimiter or
+      no end line, and one Python reads after a shell expands it (its tag, or the tag of a
+      heredoc it is in, is not quoted).
+    - Over main, the guard reads every heredoc that reaches Python's input, never fewer. The
+      hand scanner's three documented over-reads go, since bash shows none of them feeds
+      Python: a heredoc after a `python3` on its line, one before a `| python3 -` that the
+      pipe does not reach, and one on another fd that nothing moves to stdin. A `<<` shift
+      in arithmetic is no heredoc either. No workflow has these forms.
+    - The residue, which a static parse cannot see, goes unchecked:
+      - Python named by a variable (`"$PY" - <<'PY'`), whose value only the run knows;
+      - an fd held across commands (`exec 3<<'PY'`, then `python3 - <&3`), where the reader
+        is a later command reached through the shell's state;
+      - a heredoc whose text Python runs other than as its input: a `-c` argument
+        (`python3 -c "$(cat <<'PY'`), or a file it is written to and run
+        (`cat > x.py <<'PY'`).
 
-      No workflow has these forms; the author splits the line or quotes the tag. What the
-      rule does not read goes unchecked; known: Python reached through a name the line does
-      not spell (a variable, `"$PY" -`, a function, an alias); a pipe that goes on past the
-      heredoc's tag line (`cat <<'PY' |`, then `python3 -` after `PY`), or
-      an fd held across lines (`exec 3<<'PY'`, then `python3 - <&3`); and a heredoc whose
-      text Python runs other than as its input (a `-c` argument, `python3 -c "$(cat <<'PY'`,
-      or a file it is written to, `cat > x.py <<'PY'`).
-
-      untangle/p6-tests-beside tried three narrowings, and its reviews found each one
-      skipping a real `python3` silently, so all three were dropped:
-      - a command start after the last separator (in a `$(...)`, backticks, a `${...}`, a
-        quoted one); for the same reason a reader after a `|` runs to the line's end, not to
-        the next separator;
-      - a bare `((` read as arithmetic (`((echo '))'; python3 - <<'PY')`);
-      - only fd 0 as the input (`python3 - 3<<'PY' <&3`).
-
-      The scanner is as built here, and the branch's probes hold each of those forms.
+      The hand scanner's fifth residue form, a pipe past the tag line (`cat <<'PY' |`, then
+      `python3 -` after `PY`), is read now.
+    - The probes are `ci/guards/fixtures/heredoc-forms.ts`, each with what is read of it:
+      every form the reviews of #5982, #5989 and #5991 found, the forms the parser's research
+      found that no review had named, each refusal, and the residue. The hand scanner it
+      replaced (`heredocs`, `commandOf`, `past`, `wordLength`, a regex `readsInput`) split
+      words by hand, and every review round found a shell form it missed.
   It reads the cuts by `ci/kit/cutover.ts` `reaches`, now exported, against the steps'
   positions in the YAML. All four checks failed on main's manifest first. Two probes run the
   real `tests.yml` edit with a reviewer's case each: without its leaving `needs` name

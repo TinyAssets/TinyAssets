@@ -28,6 +28,8 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, posix } from "node:path";
 
+import { type Command, forEachChild, parse as parseBash, type Pipeline, type RedirectDescriptor,
+         type SyntaxNode as Node, type Word, type WordPart } from "unbash";
 import { describe, expect, it } from "vitest";
 import { isMap, isNode, isScalar, isSeq, parse, parseDocument } from "yaml";
 
@@ -41,6 +43,7 @@ import { treeFiles } from "../kit/sources";
 import { REPO } from "../paths";
 import { actionFiles, type Data, workflow, workflowNames } from "../workflows";
 import { workerFolders } from "../wrangler";
+import { FORMS } from "./fixtures/heredoc-forms";
 
 const APPLY = "node --experimental-strip-types --no-warnings ci/dry-run.ts apply";
 
@@ -357,8 +360,9 @@ function leftProblems(manifest: Manifest, files: ReadonlyMap<string, string>): s
 }
 
 /**
- * A heredoc a step's shell reads: the command line it feeds, up to `<<`; whether Python runs
- * it; its text; and why it cannot be read.
+ * A heredoc a step's script feeds a command: that command up to `<<` (a compound's from its
+ * line); whether Python reads it as its program; its text; and why the guard cannot read it.
+ * A step's whole script (a Python step's, or one the guard cannot read) has no command.
  */
 interface Heredoc {
   readonly command: string;
@@ -368,233 +372,195 @@ interface Heredoc {
 }
 
 /**
- * Each heredoc `run` feeds a command (`<<'TAG'` in code, a `$(...)` in quotes included; not in
- * quotes or a comment, not `<<<`), and each one a heredoc feeds a shell (`ssh host 'bash -s'
- * <<'SH'`) has in turn. Its command is its line up to `<<` with the lines a `\` continues into
- * it, or the compound it ends (`fi <<'PY'`, from its `if`); it starts after the last line a `\`
- * continues its line into. Python runs it as its program when a `python` in its command, or
- * after a `|` past its `<<` on its line (`cat <<'PY' | python3 -`), reads its input
- * (`readsInput`), whatever arguments and redirections follow: `python3 - "$arg" > out <<'PY'`,
- * `python3 << 'ENDSCRIPT'`, `ssh host "python3 -" <<'PY'`. One is not read when its delimiter is
- * not a word (`<<''`, an
- * edit's cut tag), when no `TAG` line ends it, when it goes into
- * a compound or group whose start is not found, or when Python runs it and a shell expands it
- * first (its tag, or the tag of a heredoc it is in, is not quoted).
+ * How the guard reads a step's `run`, by its shell's first word (`shell:`, or the job's or the
+ * workflow's `defaults.run.shell`, or GitHub's bash): parsed as bash; compiled whole as Python
+ * (`python {0}`); or not scanned, a shell that runs no bash and so no heredoc of bash's. Any
+ * other shell is refused.
+ */
+const SHELLS: Readonly<Record<string, "bash" | "python" | "none">> = {
+  bash: "bash", sh: "bash", python: "python", pwsh: "none", powershell: "none", cmd: "none",
+};
+
+/** The heredocs the step `step` of `job` in `workflow` runs, by its shell (`SHELLS`). */
+function stepHeredocs(workflow: Data, job: Data, step: Data): Heredoc[] {
+  if (typeof step.run !== "string") {
+    return [];
+  }
+  const shell = String(step.shell ?? job.defaults?.run?.shell ?? workflow.defaults?.run?.shell
+    ?? "bash");
+  const how = SHELLS[shell.trim().split(/\s+/)[0]!];
+  return how === "bash" ? heredocs(step.run)
+    : how === "python" ? [{ command: "", python: true, script: step.run }]
+      : how === "none" ? []
+        : [{ command: "", python: false, script: step.run,
+             unread: `its shell \`${shell}\` is not one the guard reads` }];
+}
+
+/** The heredocs every step of the workflow `text` runs, in order. */
+function workflowHeredocs(text: string): Heredoc[] {
+  const data = (parse(text) ?? {}) as Data;
+  return Object.values((data.jobs ?? {}) as Record<string, Data>).flatMap((job) =>
+    ((job.steps ?? []) as Data[]).flatMap((step) => stepHeredocs(data, job, step)));
+}
+
+/**
+ * Each heredoc a bash script `run` feeds a command, as bash parses it (unbash), and each one a
+ * heredoc fed to a shell holds in turn (`ssh host 'bash -s' <<'SH'`). GitHub puts each `${{ }}`
+ * in before bash runs: a word as long stands in for it, so a body is the script's own text.
+ * Python reads one as its program when it is its command's input (its fd 0, or moved there by
+ * a `<&` on that command) and a reader of it runs Python on its input (`readsInput`): its
+ * command, every command in a compound it feeds, and every command its pipe goes on to. None
+ * is read when the script does not parse; one is not read when its delimiter is empty, when no
+ * line ends it, or when Python reads it and a shell expands it first (its tag, or the tag of a
+ * heredoc it is in, is not quoted).
  */
 function heredocs(run: string, expanded = false): Heredoc[] {
-  const lines = run.split("\n");
-  const found: Heredoc[] = [];
-  const inside: string[] = [];
-  const opened: { n: number; at: number; after: number; strip: boolean; quoted: boolean;
-                  tag: string }[] = [];
-  for (let n = 0; n < lines.length; n += 1) {
-    const line = lines[n]!;
-    let continued = false;
-    for (let i = 0; i < line.length; i += 1) {
-      const [top, char] = [inside.at(-1), line[i]!];
-      const op = /^<<(-?)[ \t]*(['"]?)(\\?)(\w+)\2/.exec(line.slice(i));
-      if (top === "'" || top === "((") {
-        const end = top === "'" ? "'" : "))";
-        if (line.startsWith(end, i)) {
-          inside.pop();
-          i += end.length - 1;
-        }
-      } else if (char === "\\") {
-        continued = i === line.length - 1;
-        i += 1;
-      } else if (line.startsWith("$((", i) || line.startsWith("$(", i)) {
-        inside.push(line.startsWith("$((", i) ? "((" : "(");
-        i += inside.at(-1)!.length;
-      } else if (top === '"') {
-        if (char === '"') {
-          inside.pop();
-        }
-      } else if (char === ")") {
-        // It ends the `$(` or `(` it is in; a case pattern's ends none.
-        if (top === "(") {
-          inside.pop();
-        }
-      } else if (char === "'" || char === '"' || char === "(") {
-        inside.push(char);
-      } else if (char === "#" && (i === 0 || /[\s;]/.test(line[i - 1]!))) {
-        break;
-      } else if (line.startsWith("<<<", i)) {
-        i += 2;
-      } else if (line.startsWith("<<", i)) {
-        // A delimiter not read (`<<''`, `<<$TAG`) is a heredoc all the same: tag "".
-        const after = i + (op?.[0].length ?? 2);
-        opened.push({ n, at: i, after, strip: op?.[1] === "-",
-                      quoted: op !== null && (op[2] !== "" || op[3] !== ""), tag: op?.[4] ?? "" });
-        i = after - 1;
-      }
-    }
-    // A `\` that ends the line continues its command: its heredocs start after the last line.
-    if (continued && n + 1 < lines.length) {
-      continue;
-    }
-    let next = n + 1;
-    for (const { n: on, at, after, strip, quoted, tag } of opened.splice(0)) {
-      const body = (each: string) => strip ? each.replace(/^\t+/, "") : each;
-      let start = on;
-      while (start > 0 && lines[start - 1]!.endsWith("\\")) {
-        start -= 1;
-      }
-      const head = commandOf(lines, start, on, at);
-      // The readers piped on from its command: its line after the first `|` past it (not `||`
-      // or `>|`), every one a later pipe feeds included.
-      const rest = [lines[on]!.slice(after), ...lines.slice(on + 1, n + 1)].join("\n");
-      const pipe = /(?<![|>])\|(?!\|)/.exec(rest);
-      const reads = (reader: keyof typeof READERS) => readsInput(head ?? "", reader)
-        || (pipe !== null && readsInput(rest.slice(pipe.index + 1), reader));
-      let end = tag === "" ? next - 1 : next;
-      while (tag !== "" && end < lines.length && body(lines[end]!) !== tag) {
-        end += 1;
-      }
-      const script = lines.slice(next, end).map(body).join("\n");
-      const python = reads("python");
-      const unread = tag === "" ? "its delimiter is not read"
-        : end === lines.length ? `no ${tag} line ends it`
-        : head === null ? "it goes into a compound or group whose start is not found"
-          : python && (expanded || !quoted) ? "its shell expands it: its tag is not quoted"
-            : undefined;
-      const command = lines[on]!.slice(0, at).trim();
-      found.push({ command, python, script, ...unread === undefined ? {} : { unread } },
-                 ...unread === undefined && !python && reads("shell")
-                   ? heredocs(script, expanded || !quoted) : []);
-      next = end + 1;
-    }
-    n = next - 1;
+  const ast = parseBash(run.replace(/\$\{\{[\s\S]*?\}\}/g,
+    (expression) => "_".repeat(expression.length)));
+  const [error] = ast.errors ?? [];
+  if (error !== undefined) {
+    return [{ command: "", python: false, script: run,
+              unread: `bash cannot parse it (${error.message})` }];
   }
+  const found: Heredoc[] = [];
+  const visit = (node: Node, pipeline?: Pipeline) => {
+    const redirects = node.type === "Command" ? [...node.prefix ?? [], ...node.suffix ?? []]
+      : node.type === "Redirected" ? node.redirects : [];
+    for (const doc of redirects.filter((each) => each.type === "HereDoc")) {
+      const fd = fdOf(doc.descriptor);
+      const input = fd === "0" || redirects.some((each) => each.type === "Redirect"
+        && each.operator === "<&" && fdOf(each.descriptor) === "0" && each.target?.text === fd);
+      const later = pipeline?.commands.slice(pipeline.commands.findIndex((each) => each === node)
+        + 1) ?? [];
+      const readers = input ? [commandsOf(node), ...later.map(commandsOf)].flat() : [];
+      const reads = (reader: keyof typeof READERS) => readers.some((command) =>
+        readsInput(wordsOf(command), reader));
+      const strip = doc.operator === "<<-";
+      const text = run.slice(doc.body.pos, doc.body.end);
+      const script = strip ? text.replace(/^\t+/gm, "") : text;
+      const tag = doc.delimiter?.value ?? "";
+      const ended = new RegExp(`^${strip ? "\\t*" : ""}${tag.replace(/[.*+?^${}()|[\]\\]/g,
+        "\\$&")}(?:\\n|$)`).test(run.slice(doc.body.end));
+      const python = reads("python");
+      const unread = tag === "" ? "its delimiter is empty"
+        : !ended ? `no ${tag} line ends it`
+          : python && (expanded || !doc.delimiter!.quoted)
+            ? "its shell expands it: its tag is not quoted" : undefined;
+      const start = node.type === "Command" ? node.pos
+        : Math.max(node.pos, run.lastIndexOf("\n", doc.pos - 1) + 1);
+      found.push({ command: run.slice(start, doc.pos).replace(/\\\n/g, " ").replace(/\s+/g, " ")
+        .trim(), python, script, ...unread === undefined ? {} : { unread } },
+                 ...unread === undefined && !python && reads("shell")
+                   ? heredocs(script, expanded || !doc.delimiter!.quoted) : []);
+    }
+    forEachChild(node, (child) => visit(child, node.type === "Pipeline" ? node : undefined));
+  };
+  visit(ast);
   return found;
 }
 
-/**
- * The command a heredoc at `at` of line `n` feeds, its line starting at `start`: that text up
- * to `<<`, or from the start of the compound it ends; null for a compound or group whose start
- * is not found.
- */
-function commandOf(lines: readonly string[], start: number, n: number, at: number): string | null {
-  const from = (m: number) => [...lines.slice(m, n), lines[n]!.slice(0, at)].join("\n");
-  const first = /^\s*([^\s;]*)/.exec(from(start))![1]!;
-  if (/^[})]/.test(first)) {
-    return null;
-  }
-  if (!/^(?:fi|done|esac)$/.test(first)) {
-    return from(start);
-  }
-  let depth = 0;
-  for (let m = start; m >= 0; m -= 1) {
-    const each = lines[m]!.trim();
-    if (/^(?:fi|done|esac)\b/.test(each)) {
-      depth += 1;
-    } else if (/^(?:if|for|while|until|case)\b/.test(each)
-               && !/\b(?:fi|done|esac)\s*;?\s*$/.test(each)) {
-      depth -= 1;
-    }
-    if (depth === 0) {
-      return from(m);
-    }
-  }
-  return null;
+/** The fd a redirection's `descriptor` names (`3<<`, `{fd}<<`): "0" when it names none. */
+function fdOf(descriptor: RedirectDescriptor | undefined): string {
+  return descriptor === undefined ? "0" : "value" in descriptor ? String(descriptor.value)
+    : `{${descriptor.name}}`;
 }
 
-/** Each program whose input a heredoc may be: its name, the signs its short options take, the
- * options that take its program as an argument instead, the options that take a value, the
+/** Every simple command in `node`, itself included. */
+function commandsOf(node: Node): Command[] {
+  const found: Command[] = [];
+  const visit = (each: Node) => {
+    if (each.type === "Command") {
+      found.push(each);
+    }
+    forEachChild(each, visit);
+  };
+  visit(node);
+  return found;
+}
+
+/** The words of `command` in the order bash reads them: its name and arguments. */
+function wordsOf(command: Command): Word[] {
+  return [command.name, ...command.suffix ?? []]
+    .filter((each): each is Word => each?.type === "Word").sort((a, b) => a.pos - b.pos);
+}
+
+/** The arguments that name a program's input: as a script, its input is its program. */
+const STDIN: readonly string[] = ["-", "/dev/stdin", "/dev/fd/0", "/proc/self/fd/0"];
+
+/**
+ * Each program whose input a heredoc may be: its name; the signs its short options take; the
+ * options that take its program as an argument instead; the options that take a value; the
  * options that read its program from its input whatever follows (a shell's `-s`; bash reads it
- * for `+s` too, dash runs the script after `+s`: read all the same, loud), and the long options
- * that take a value (from `python3 --help` and `bash --help`; every other `--name` takes none).
+ * for `+s` too, dash runs the script after `+s`: read all the same, loud); the long options
+ * that take a value (from `python3 --help` and `bash --help`; every other `--name` takes
+ * none); and the arguments that name its input as its program.
  */
 const READERS = {
-  python: { name: "python(?:3(?:\\.\\d+)?)?", sign: "-", script: /[cm]/, value: /[XW]/,
-            stdin: null, long: /^check-hash-based-pycs$/ },
-  shell: { name: "(?:ba|da|z)?sh", sign: "[-+]", script: /c/, value: /[oO]/, stdin: /s/,
-           long: /^(?:rcfile|init-file)$/ },
+  python: { name: /^python(?:3(?:\.\d+)?)?$/, sign: /^-$/, script: /[cm]/, value: /[XW]/,
+            stdin: null, long: /^check-hash-based-pycs$/, input: STDIN },
+  shell: { name: /^(?:ba|da|z)?sh$/, sign: /^[-+]$/, script: /c/, value: /[oO]/, stdin: /s/,
+           long: /^(?:rcfile|init-file)$/, input: STDIN },
 } as const;
 
-/**
- * Where the construct at `at` of `text` ends, as the shell reads it: a quoted string, a `$(...)`
- * (or a `(` in one) with what nests in it, a backtick word, an escaped character, or one
- * character; undefined when it is never closed.
- */
-function past(text: string, at: number, inParens = false): number | undefined {
-  const [open, close] = text.startsWith("$(", at) ? [2, ")"]
-    : inParens && text[at] === "(" ? [1, ")"]
-      : [1, ({ "'": "'", '"': '"', "`": "`" } as Record<string, string>)[text[at]!]];
-  if (close === undefined) {
-    return text[at] === "\\" ? at + 2 : at + 1;
-  }
-  for (let i = at + open; i < text.length;) {
-    if (text[i] === close) {
-      return i + 1;
-    }
-    const next = close === "'" ? i + 1
-      : close === ")" ? past(text, i, true)
-        : text[i] === "\\" ? i + 2
-          : text.startsWith("$(", i) || (close === '"' && text[i] === "`") ? past(text, i)
-            : i + 1;
-    if (next === undefined) {
-      return undefined;
-    }
-    i = next;
-  }
-  return undefined;
-}
-
-/** How long the word `text` starts with is, as the shell splits it; one never closed ends it. */
-function wordLength(text: string): number {
-  let at = 0;
-  while (at < text.length && !/\s/.test(text[at]!)) {
-    const next = past(text, at);
-    if (next === undefined) {
-      break;
-    }
-    at = next;
-  }
-  return Math.min(at, text.length);
+/** Whether `word` holds an expansion, so that bash alone knows its words. */
+function dynamic(word: Word): boolean {
+  const known = new Set(["Literal", "SingleQuoted", "AnsiCQuoted"]);
+  const walk = (parts: readonly WordPart[] | undefined): boolean => (parts ?? []).some((part) =>
+    part.type === "DoubleQuoted" || part.type === "LocaleString" ? walk(part.parts)
+      : !known.has(part.type));
+  return walk(word.parts);
 }
 
 /**
- * Whether a `python` (or a shell) in `command` reads its program from its input: no script,
- * `-c` or `-m` after its options (with the signs `READERS` gives), and then `--`, `-`, a path
- * that is stdin, a quoted word, an expansion (`$FLAGS`, `$(...)`, backticks), a redirection or
- * no argument (a shell's `-s` reads it whatever follows). An option's first letter that takes
- * a script or a value takes the rest of its word (`-Xutf8`), or else the next word; a long
- * option that takes a value takes the next word, unless its word holds it (`--name=value`). A
- * word is as the shell splits it (`wordLength`): `-X $(echo utf8)` takes the whole `$(...)`.
+ * Whether one of `words`, a command's, runs `reader` on its input: the reader named by a word
+ * (after `sudo`, `env`, `ssh host`, `time` and the like), its options read with the data
+ * `READERS` gives, and then no script (`fromInput`); or a word that is a command line in turn
+ * (`ssh h 'bash -s'`, `env -S "python3 -"`), read as a script. Where bash alone knows a word,
+ * it may hold the input's name: read all the same, loud.
  */
-function readsInput(command: string, reader: keyof typeof READERS): boolean {
-  const { name, sign, script, value, stdin, long } = READERS[reader];
-  const word = new RegExp(`(?<![\\w.-])(?:[\\w./-]*/)?${name}(?![\\w.-])`, "g");
-  const option = new RegExp(String.raw`^\s+(?:--([A-Za-z][\w-]*)|${sign}([A-Za-z]+))`);
-  // The text after the next word, or `text` when no word follows its spaces.
-  const skip = (text: string) => {
-    const spaces = /^\s+/.exec(text)?.[0] ?? "";
-    const length = spaces === "" ? 0 : wordLength(text.slice(spaces.length));
-    return length === 0 ? text : text.slice(spaces.length + length);
-  };
-  const ends = String.raw`(?=[\s"'<>;|&)]|$)`;
-  const input = new RegExp(String.raw`^(?:\s+--${ends})?(?:\s+(?:-|/dev/stdin|/dev/fd/0|` +
-    String.raw`/proc/self/fd/0)${ends}|\s*(?=[<>"'$\`;|&)]|$)|\s+\d*[<>])`);
-  return [...command.matchAll(word)].some((match) => {
-    let tail = command.slice(match.index + match[0].length).replace(/\\\n/g, " ");
-    let reads = false;
-    for (let flag = option.exec(tail); flag !== null; flag = option.exec(tail)) {
-      const [named, letters = ""] = [flag[1], flag[2]];
-      const rest = tail.slice(flag[0].length);
-      const attached = wordLength(rest);
-      if (named !== undefined) {
-        tail = long.test(named) && attached === 0 ? skip(rest) : rest.slice(attached);
-        continue;
-      }
+function readsInput(words: readonly Word[], reader: keyof typeof READERS): boolean {
+  return words.some((word, n) => (!dynamic(word)
+      && READERS[reader].name.test(word.value.split("/").at(-1)!)
+      && fromInput(words.slice(n + 1), reader))
+    || (/\s/.test(word.value) && word.value.length < word.text.length
+      && commandsOf(parseBash(word.value))
+        .some((command) => readsInput(wordsOf(command), reader))));
+}
+
+/**
+ * Whether `rest`, the words after a reader's name, leave it reading its program from its input:
+ * its options, then `--` or not, then one of its `input` names or no argument; or a `stdin`
+ * letter among its options, whatever follows. An option's first letter that takes a script
+ * ends it; one that takes a value takes the rest of its word (`-Xutf8`), or else the next word;
+ * a long option that takes a value takes the next word, unless its word holds it.
+ */
+function fromInput(rest: readonly Word[], reader: keyof typeof READERS): boolean {
+  const { sign, script, value, stdin, long, input } = READERS[reader];
+  const named = (word: Word | undefined) => word === undefined || dynamic(word)
+    || input.includes(word.value);
+  let reads = false;
+  for (let i = 0; i < rest.length; i += 1) {
+    const word = rest[i]!;
+    const option = /^--([A-Za-z][\w-]*)(=[\s\S]*)?$/.exec(word.value);
+    if (dynamic(word)) {
+      return true;
+    } else if (word.value === "--") {
+      return reads || named(rest[i + 1]);
+    } else if (option !== null) {
+      i += long.test(option[1]!) && option[2] === undefined ? 1 : 0;
+    } else if (sign.test(word.value[0] ?? "") && /^[A-Za-z]/.test(word.value.slice(1))) {
+      const letters = word.value.slice(1);
       const at = [...letters].findIndex((letter) => script.test(letter) || value.test(letter));
       if (at !== -1 && script.test(letters[at]!)) {
-        break;
+        return reads;
       }
-      reads ||= stdin?.test(letters) ?? false;
-      tail = at === letters.length - 1 && attached === 0 ? skip(rest) : rest.slice(attached);
+      reads ||= stdin?.test(at === -1 ? letters : letters.slice(0, at)) ?? false;
+      i += at === letters.length - 1 ? 1 : 0;
+    } else {
+      return reads || named(word);
     }
-    return reads || input.test(tail);
-  });
+  }
+  return true;
 }
 
 /** Why `script` does not compile as Python, or undefined. */
@@ -662,11 +628,13 @@ function yamlProblems(path: string, text: string, content: string,
     said.push(...cutInside(isMap(nodes) ? nodes.get(id, true) : null, before[id], job, "", cuts)
       .map((at) => `job ${id}'s ${at} is cut inside it`));
     for (const [n, step] of ((job.steps ?? []) as Data[]).entries()) {
-      for (const { command, python, script, unread } of heredocs(String(step.run ?? ""))) {
+      for (const { command, python, script, unread } of stepHeredocs(data, job, step)) {
         const why = unread === undefined && python ? noCompile(script) : undefined;
         if (unread !== undefined) {
-          said.push(`job ${id}'s step ${n + 1} runs a heredoc the guard cannot read (\`${
-            command} <<\`: ${unread})`);
+          said.push(command === ""
+            ? `job ${id}'s step ${n + 1} runs a script the guard cannot read: ${unread}`
+            : `job ${id}'s step ${n + 1} runs a heredoc the guard cannot read (\`${
+              command} <<\`: ${unread})`);
         } else if (why !== undefined) {
           said.push(`job ${id}'s step ${n + 1} runs Python that does not compile (${why})`);
         }
@@ -743,10 +711,7 @@ function expiryRows(workflow: string): Record<string, unknown>[] {
     "ast.walk(ast.parse(sys.stdin.read())) if isinstance(node, ast.Assign) and " +
     "any(getattr(each, 'id', None) == 'DEFAULT_METADATA' for each in node.targets) " +
     "for row in ast.literal_eval(node.value)]))";
-  return Object.values((((parse(workflow) ?? {}) as Data).jobs ?? {}) as Record<string, Data>)
-    .flatMap((job) => ((job.steps ?? []) as Data[])
-      .flatMap((step) => heredocs(String(step.run ?? ""))))
-    .filter(({ python }) => python)
+  return workflowHeredocs(workflow).filter(({ python }) => python)
     .flatMap(({ script }) => JSON.parse(execFileSync("python3", ["-I", "-c", read],
                                                      { input: script, encoding: "utf8" })));
 }
@@ -1072,15 +1037,12 @@ describe("the cutover's manifest", () => {
       .toEqual(says("job platform-tests's strategy.matrix.include[14].command is cut inside it"));
   });
 
-  it("reads every heredoc the repo's workflows run, each form Python runs whatever its " +
-     "arguments and redirections, and finds one it cannot read", () => {
+  it("reads every heredoc the repo's workflows run, each form as bash reads it, by its step's " +
+     "shell, and refuses one it cannot read", () => {
     const workflows = execFileSync("git", ["ls-files", ".github/workflows"],
                                    { cwd: REPO, encoding: "utf8" })
       .split("\n").filter((path) => /\.ya?ml$/.test(path));
-    const read = (path: string) => Object.values(
-      ((parse(REPO_TREE.text(path)!) as Data).jobs ?? {}) as Record<string, Data>)
-      .flatMap((job) => ((job.steps ?? []) as Data[])
-        .flatMap((step) => heredocs(String(step.run ?? ""))));
+    const read = (path: string) => workflowHeredocs(REPO_TREE.text(path)!);
     // Each one read, and each Python one compiles.
     expect(workflows.flatMap((path) => read(path).flatMap(({ command, python, script, unread }) => {
       const why = unread ?? (python ? noCompile(script) : undefined);
@@ -1091,95 +1053,49 @@ describe("the cutover's manifest", () => {
       ["dr-drill.yml", 'python3 - "${DROPLET_ID}" "${droplet_response}"'],
       ["fetch-prod-logs.yml", 'python3 - "${RUNNER_TEMP}/prod-logs.summary"'],
       ["install-host-services.yml", 'python - "${response_file}" > "${credentials_file}"'],
-      ["dns-canary.yml", "output=$(python3"],
-      ["release-reconcile.yml", 'PATHS="$(python3 -'],
+      // In a `$(...)`, after the compound it ends, and over ssh.
+      ["dns-canary.yml", "python3"],
+      ["release-reconcile.yml", "python3 -"],
       ["dr-drill.yml", "fi"],
-      ["dr-drill.yml", '"root@${DRILL_IP}" "python3 -"'],
+      ["dr-drill.yml", 'ssh -i ~/.ssh/do_deploy -o BatchMode=yes "root@${DRILL_IP}" "python3 -"'],
       // In a heredoc the host's shell runs.
-      ["p0-outage-triage.yml", 'rollback_target="$(python3 -'],
-      ["p0-outage-triage.yml", '"sudo python3 /tmp/retire-cheat-loop-deploy-fence.py ' +
+      ["p0-outage-triage.yml", "python3 -"],
+      ["p0-outage-triage.yml", 'ssh -i ~/.ssh/do_deploy -o BatchMode=yes ' +
+        '"${DO_SSH_USER}@${DO_DROPLET_HOST}" ' +
+        '"sudo python3 /tmp/retire-cheat-loop-deploy-fence.py ' +
         'guard-host-mutation --command-timeout 120 -- /bin/bash -se"'],
-      ["diagnose-prod-startup.yml", "2>/dev/null"],
+      ["diagnose-prod-startup.yml", "timeout 35s ssh -i ~/.ssh/do_deploy -o BatchMode=yes " +
+        "-o ConnectTimeout=10 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 " +
+        '"${DO_SSH_USER}@${DO_DROPLET_HOST}" bash -s -- "${journal_window[0]}" ' +
+        '"${journal_window[1]}" 2>/dev/null'],
     ] as const;
     expect(forms.map(([path, command]) => read(`.github/workflows/${path}`)
       .filter((each) => each.command === command).map(({ python }) => python)))
       .toEqual(forms.map((_, n) => [n < forms.length - 2]));
-    // Not read: no end, a delimiter not a word, an unquoted tag Python runs (here or in a
-    // heredoc a shell runs), a group whose start is not found.
-    expect(["python3 - <<'PY'\nprint(1)", "python3 - <<''\nprint(1)\n",
-            "python3 - <<PY\nprint(1)\nPY", "ssh h 'bash -s' <<SH\npython3 - <<'PY'\n1\nPY\nSH",
-            "}\n} <<'PY'\nprint(1)\nPY"]
-      .map((run) => heredocs(run).map(({ unread }) => unread ?? "read")))
-      .toEqual([["no PY line ends it"], ["its delimiter is not read"],
-                ["its shell expands it: its tag is not quoted"],
-                ["read", "its shell expands it: its tag is not quoted"],
-                ["it goes into a compound or group whose start is not found"]]);
-    // A heredoc's command is its whole line up to `<<`: whatever separators, substitutions,
-    // expansions, parentheses or other fds stand there, a `python3` there reads it as Python's.
-    // A narrower reading tried in a review skipped each of these silently.
-    const pythonLines = ["python3 - \"$(git rev-parse HEAD | cut -c1-7)\" <<'PY'",
-                         "python3 - $(date | tr -d :) <<'PY'", "python3 - <(a | b) <<'PY'",
-                         "python3 - `date | tr -d :` <<'PY'", "python3 - ${PATHS//;/ } <<'PY'",
-                         "python3 - \"`echo \"a|b\"`\" <<'PY'",
-                         "python3 - \"${X:-\"a;b\"}\" <<'PY'", "python3 - 2>&1 <<'PY'",
-                         "a | python3 - \\\n  \"$(b | c)\" <<'PY'",
-                         "((cd platform && npm ci) || exit 1)\npython3 - <<'PY'",
-                         "[[ $v =~ ((a)|b) ]]\npython3 - <<'PY'",
-                         "((echo '))'; python3 - <<'PY')", "(( n == \"))\" )); python3 - <<'PY'"];
-    expect([...pythonLines.map((line) => `${line}\nprint(1)\nPY`),
-            "ssh h 'bash -s' <<'SH'\npython3 - \"$(a | b)\" <<'PY'\nprint(1)\nPY\nSH"]
-      .map((run) => heredocs(run).map(({ python, unread }) => `${unread ?? "read"} ${python}`)))
-      .toEqual([...pythonLines.map(() => ["read true"]), ["read false", "read true"]]);
-    // Where its rule over-reads, the guard refuses loudly: a heredoc after a `python3` on its
-    // line, unquoted; one before a `| python3 -` on its line that the `|` does not pipe on
-    // from, compiled; a `<<` shift in arithmetic, while no later line is its operand alone;
-    // and a heredoc on another fd, which `<&3` may yet feed to Python, compiled.
-    // No workflow has these forms; the author splits the line or quotes the tag.
-    expect(["(python3 -; cat <<B\n$x\nB\n)",
-            "cat <<'A'; python3 - <<'PY'; cat <<B\na\nA\nprint(1)\nPY\n$x\nB",
-            "cat <<'A' > f; a | python3 -\nkey = (\nA",
-            "(( n = 1 << 2 ))", "for ((i = 1 << 1; i; i--)); do :; done",
-            "python3 - 3<<'PY' <&3\nprint(\nPY",
-            "python3 - 3<<'CFG' <<'PY'\nkey = (\nCFG\nprint(1)\nPY"]
-      .map((run) => heredocs(run).map(({ python, script, unread }) => unread !== undefined
-        ? `${unread} ${python}`
-        : `read ${python}${python && noCompile(script) !== undefined ? ", refused" : ""}`)))
-      .toEqual([["its shell expands it: its tag is not quoted true"],
-                ["read false", "read true", "its shell expands it: its tag is not quoted true"],
-                ["read true, refused"], ["no 2 line ends it false"], ["no 1 line ends it false"],
-                ["read true, refused"], ["read true, refused", "read true"]]);
-    // Python reads its program from its input past an option's value, attached or apart (a
-    // word as the shell splits it: a `$(...)` or backticks whole), a long option's value or an
-    // expansion (read as a quoted word is), after `--`, by a path that is stdin, and piped on
-    // after the `<<` (a `\` continues its line: the heredoc starts after it); not after `||` or
-    // `>|`.
-    const fed = ["python3 -Xutf8 - <<'PY'", "python3 -Wignore::DeprecationWarning - <<'PY'",
-                 "python3 -X utf8 - <<'PY'", "python3 --check-hash-based-pycs always - <<'PY'",
-                 "python3 -X $(echo utf8) - <<'PY'", "python3 -X `echo utf8` - <<'PY'",
-                 "python3 --check-hash-based-pycs $(x y) - <<'PY'",
-                 "python3 -X $(a b $(c d) e) - <<'PY'",
-                 "python3 $PYFLAGS - <<'PY'", "python3 ${ARGS[@]} - <<'PY'",
-                 "python3 $(cat flags) - <<'PY'", "python3 `cat flags` - <<'PY'",
-                 "python3 -- <<'PY'", "python3 -- - <<'PY'", "python3 /dev/stdin <<'PY'",
-                 "python3 /dev/fd/0 <<'PY'", "python3 /proc/self/fd/0 <<'PY'",
-                 "cat <<'PY' | python3 -",
-                 "cat <<'PY' \\\n  | python3 -", "python3 - <<'PY' \\\n  > out"];
-    expect([...fed.map((line) => `${line}\nprint(${line.endsWith("out") ? "1)" : ""}\nPY`),
-            "cat <<'PY' || python3 -\nprint(\nPY", "cat <<'PY' >| out; python3 -\nprint(\nPY"]
-      .map((run) => heredocs(run).map(({ python, script, unread }) => `${unread ?? "read"} ${
-        python}${python && noCompile(script) !== undefined ? ", refused" : ""}`)))
-      .toEqual([...fed.slice(0, -1).map(() => ["read true, refused"]), ["read true"],
-                ["read false"], ["read false"]]);
-    // A shell reads its program past a long option, and past its value where it takes one,
-    // and past a `+` option (`+o` takes a value as `-o` does), and from its input after `-s`
-    // whatever follows (bash's `+s` too): its heredoc is read in turn, and the Python in it
-    // refused.
-    const shells = ["bash --norc -s", "bash --rcfile x -s", "ssh h 'bash +e'",
-                    "bash +o posix -s", "bash -s x", "bash +s x"];
-    expect(shells
-      .map((line) => heredocs(`${line} <<'SH'\npython3 - <<'PY'\nprint(\nPY\nSH`)
-        .map(({ python, script }) => python && noCompile(script) !== undefined)))
-      .toEqual(shells.map(() => [false, true]));
+    // Each form the reviews found, and more (`fixtures/heredoc-forms.ts`), read as bash reads it.
+    const label = ({ python, unread }: Heredoc) => unread !== undefined
+      ? `unread: ${unread.replace(/ \(.*\)$/s, "")}` : python ? "python" : "not python";
+    expect(FORMS.map(([run]) => [run, heredocs(run).map(label)]))
+      .toEqual(FORMS.map(([run, want]) => [run, want]));
+    // A step's shell, its own or its job's or workflow's default: bash's and sh's parsed,
+    // Python's compiled whole, pwsh's not scanned, any other refused.
+    const run = "python3 - <<'PY'\nprint(\nPY";
+    expect([[{}, {}, { run }], [{}, {}, { shell: "bash -e {0}", run }],
+            [{ defaults: { run: { shell: "sh" } } }, {}, { run }],
+            [{}, {}, { shell: "python {0}", run: "print(" }], [{}, {}, { shell: "pwsh", run }],
+            [{}, { defaults: { run: { shell: "pwsh" } } }, { run }],
+            [{}, {}, { shell: "fish", run }]]
+      .map(([workflow, job, step]) => stepHeredocs(workflow!, job!, step!).map(label)))
+      .toEqual([["python"], ["python"], ["python"], ["python"], [], [],
+                ["unread: its shell `fish` is not one the guard reads"]]);
+    // Each refused by its job and step.
+    const steps = "jobs:\n  a:\n    steps:\n      - run: 'if a; then'\n" +
+      "      - shell: fish\n        run: x\n";
+    expect(yamlProblems(".github/workflows/x.yml", steps, steps, [])).toEqual([
+      "job a's step 1 runs a script the guard cannot read: bash cannot parse it (expected " +
+        "command after 'then')",
+      "job a's step 2 runs a script the guard cannot read: its shell `fish` is not one the " +
+        "guard reads"]);
     // An edit that cuts a line from such a script, or its tag.
     const what = "a probe";
     const paths = [".github/workflows/fetch-prod-logs.yml", ".github/workflows/dns-canary.yml",
@@ -1197,7 +1113,7 @@ describe("the cutover's manifest", () => {
       `cutover: ${paths[1]} less its edit says job dns-check's step 1 runs Python that does ` +
         "not compile (SyntaxError)",
       `cutover: ${paths[2]} less its edit says job install's step 5 runs a heredoc the guard ` +
-        "cannot read (`python - \"${response_file}\" <<`: its delimiter is not read)",
+        "cannot read (`python - \"${response_file}\" <<`: its delimiter is empty)",
     ]);
   });
 
