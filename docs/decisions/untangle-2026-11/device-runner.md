@@ -244,8 +244,9 @@ shell there and an owner check by the file's security descriptor: owed, its own 
   digest; each engine installed by the record's integrity; hosted in the desktop app's utility
   process; the app's words that the rule files are editable on this computer; basic steps with
   neither code mode nor "always allow": `untangle/device-shell`. Done in `device-shell.md`, but
-  for the bytes by digest and the installs (owed there, `untangle/device-install`) and the
-  app's words (owed there, `untangle/device-hooks`).
+  for the bytes by digest and the installs, since done in `device-install.md` (the installs;
+  the bytes by digest closed for the protected install, a stated ceiling for the keychain
+  runner), and the app's words (owed there, `untangle/device-hooks`).
 - [ ] Each engine's cross-place resume proved live, sandbox to device and back, with the
   founder's own sign-ins: `live:` the founder's first device run.
 - [ ] A Windows device (§7): `untangle/device-windows`.

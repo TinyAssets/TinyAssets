@@ -30,6 +30,7 @@ import { dirname, join } from "node:path";
 
 import { sha256Hex } from "../../contract/src/digest.ts";
 import type { Served } from "../../sources/src/served.ts";
+import { markInstalled } from "../../sandbox/runner/core/install.ts";
 import { engineBin } from "../../sandbox/runner/core/layout.ts";
 
 import { helperIdentity, stateFolder } from "../helper/identity.ts";
@@ -259,6 +260,9 @@ function installEngine(into: string, record: Served, locks: string, node: string
   if (done.status !== 0 || !existsSync(engineBin(into, record))) {
     throw new Error(`${record.id} could not be installed from its lock`);
   }
+  // Its mark, as every install of a record's lock writes it: what the runner reads as this
+  // record's install (`installedAt`).
+  markInstalled(home, record);
 }
 
 /**

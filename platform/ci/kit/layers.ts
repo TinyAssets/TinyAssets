@@ -75,8 +75,9 @@ export const SOLE_IMPORTERS: Readonly<Record<string, readonly string[]>> = Objec
 
 /** The contract: its modules and its data files. */
 const CONTRACT = Object.freeze(["platform/contract/src/**", "platform/contract/*.json"]);
-/** The source records, a contract module beside their files. */
-const SOURCES = Object.freeze(["platform/sources/src/**", "platform/sources/records/*.json"]);
+/** The source records, a contract module beside their files, and the engines' locks. */
+const SOURCES = Object.freeze(["platform/sources/src/**", "platform/sources/records/*.json",
+                               "platform/sources/locks/*/package-lock.json"]);
 /** A workspace's tests, in its `test/` folders or named `*.test.*`, wherever they sit. */
 const NOT_TESTS = Object.freeze(["!**/test/**", "!**/*.test.*"]);
 
@@ -158,15 +159,17 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     // (`device-root-install.md`): the install's proof, its installer, and the helper that keeps
     // the device key, starts the runner as its user, and holds its link and its pipe (the
     // runner's `link.ts` and `relay.ts`). Of the runner's core, only where an engine's entry
-    // sits in a layout. Its release's builder builds the bundles a release carries, by the
-    // desktop's build (§13); its checker, which runs where the release is attested, never.
+    // sits in a layout, and the mark that says it is its record's install. Its release's
+    // builder builds the bundles a release carries, by the desktop's build (§13); its checker,
+    // which runs where the release is attested, never.
     name: "the device's install and helper",
     files: ["platform/desktop/install/**", "platform/desktop/helper/**", ...NOT_TESTS],
     may: ["platform/desktop/install/**", "platform/desktop/helper/**",
           "platform/desktop/runner/link.ts", "platform/desktop/runner/relay.ts",
-          "platform/sandbox/runner/core/layout.ts", "platform/desktop/build/runner.mjs",
+          "platform/sandbox/runner/core/{layout,install}.ts", "platform/desktop/build/runner.mjs",
           ...CONTRACT, ...SOURCES, ...NOT_TESTS],
     names: { "platform/sandbox/runner/core/layout.ts": ["engineBin"],
+             "platform/sandbox/runner/core/install.ts": ["markInstalled"],
              "platform/desktop/build/runner.mjs": ["build"] },
   },
   {

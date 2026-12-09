@@ -14,13 +14,21 @@
  *   same run. **`cancel`**: the run stopped, its end posted.
  * - **Reattach** (a fresh link, so a fresh check, since each check is answered once): when the
  *   runner starts (its host opens the link afresh for it), when its capacity is set, and when
- *   an engine's sign-in here changes, which it reads again at each run's end and when its
- *   host says a sign-in happened.
+ *   an engine's sign-in or install here changes, which it reads again at each run's end, at
+ *   each install's end, and when its host says a sign-in happened.
+ * - **Install**, the owner's, from the app's window: an engine's CLI installed here by its
+ *   record's lock (`installEngine`), its progress told as it goes (`engines`).
  * - **Away.** While the link is down every run's posts are held, and posted at the reattach.
  * - **Every call to the doors** goes by `fetch`, the app's own network: the report, each
- *   run's posts and sync (the key and the run's secret put on, `send`), and the forwarder's.
+ *   run's posts and sync (the key and the run's secret put on, `send`), and the forwarder's;
+ *   and so does an install's fetch from its record's registry.
  */
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+
 import { RUNS_CEILING } from "../../contract/src/control.ts";
+import { LOCKS } from "../../sources/src/locks.ts";
+import { npmInstalled, served, servedRecord } from "../../sources/src/served.ts";
 import {
   DEVICE_REPORT_PATH, type DeviceReport, type InstallState, LINK_VERSION, type ReportedRun,
 } from "../../contract/src/device.ts";
@@ -29,6 +37,9 @@ import { ORIGIN } from "../../contract/src/identity.ts";
 import { HEARTBEAT_MS } from "../../sandbox/runner/core/frames.ts";
 import type { StartDoc } from "../../sandbox/runner/protocol.ts";
 import { Forwarder } from "../../sandbox/runner/core/forwarder.ts";
+import {
+  installedAt, installEngine, type Progress,
+} from "../../sandbox/runner/core/install.ts";
 import type { Fetch, Send } from "../../sandbox/runner/core/send.ts";
 
 import { type DeviceLayout, deviceSystem } from "./layout.ts";
@@ -44,6 +55,17 @@ export interface Frame {
   readonly type: string;
   readonly [field: string]: unknown;
 }
+
+/**
+ * An engine this computer installs, as the app's window shows it: installed as its record pins
+ * it now, another version installed, none, being installed (`done` of `of` packages), or its
+ * last install failed (`said`, why).
+ */
+export type EngineRow = { readonly engine: string; readonly name: string;
+                          readonly version: string } & (
+  | { readonly state: "installed" | "outdated" | "missing" }
+  | { readonly state: "installing"; readonly done: number; readonly of: number }
+  | { readonly state: "failed"; readonly said: string });
 
 /** What the runner is handed by its host. */
 export interface DeviceOptions {
@@ -76,6 +98,10 @@ export class DeviceRunner {
     | null = null;
   /** The latest check's epoch: an older one's report is no longer sent. */
   #check = -1;
+  /** Each engine being installed here, and how far. */
+  readonly #installing = new Map<string, Progress>();
+  /** Why each engine's last install here failed, until it is installed again. */
+  readonly #failed = new Map<string, string>();
   #up = false;
 
   private constructor(o: DeviceOptions, forwarder: Forwarder) {
@@ -141,6 +167,61 @@ export class DeviceRunner {
     if (this.#reported !== null && JSON.stringify(now) !== JSON.stringify(this.#reported)) {
       this.#o.reattach();
     }
+  }
+
+  /** Each engine this computer installs (a record npm installs), in the records' order. */
+  engines(): EngineRow[] {
+    const root = this.#o.layout.engines;
+    return [...served().values()].filter(npmInstalled).map((rec): EngineRow => {
+      const row = { engine: rec.id, name: rec.display_name, version: rec.cli.install.version };
+      const progress = this.#installing.get(rec.id);
+      const said = this.#failed.get(rec.id);
+      return progress !== undefined ? { ...row, state: "installing", ...progress }
+        : said !== undefined ? { ...row, state: "failed", said }
+          : { ...row, state: installedAt(root, rec) ? "installed"
+                : existsSync(join(root, rec.id)) ? "outdated" : "missing" };
+    });
+  }
+
+  /**
+   * `engine`'s CLI installed here by its record's lock, `changed` told at each step (`engines`
+   * then says how far), then the installs read again, so a change reattaches and the next
+   * report names it. One being installed is not started again, and one a live run here runs
+   * is not replaced under it.
+   */
+  async install(engine: string, changed: () => void): Promise<void> {
+    const rec = servedRecord(engine);
+    if (rec === undefined || !npmInstalled(rec)) {
+      console.error(`${JSON.stringify(engine)} is no engine this computer installs`);
+      return;
+    }
+    if (this.#installing.has(engine)) {
+      return;
+    }
+    if ([...this.#runs.values()].some((run) => run.start.engine === engine)) {
+      this.#failed.set(engine, `A run of ${rec.display_name} is going here now: install it ` +
+                               "again once that run ends.");
+      changed();
+      return;
+    }
+    this.#failed.delete(engine);
+    this.#installing.set(engine, { done: 0, of: 0 });
+    changed();
+    try {
+      await installEngine({
+        engines: this.#o.layout.engines, record: rec, lock: LOCKS[engine], fetch: this.#o.fetch,
+        progress: (progress) => {
+          this.#installing.set(engine, progress);
+          changed();
+        } });
+    } catch (error) {
+      this.#failed.set(engine, error instanceof Error ? error.message : String(error));
+      console.error(`${engine} was not installed here`, error);
+    } finally {
+      this.#installing.delete(engine);
+      changed();
+    }
+    await this.signinsChanged();
   }
 
   /**

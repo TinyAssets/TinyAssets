@@ -1,7 +1,9 @@
 // The catalog's list of record files (`src/records.ts`), written from `records/`: every
 // `*.json` there is a record, imported in name order. A Worker's bundle has no
-// filesystem, so the list is code. One of `npm run generate`'s generators, which
-// `ci/guards/generated.test.ts` holds current, so a record added is never left out.
+// filesystem, so the list is code. Beside it, each engine's lock by its id (`src/locks.ts`),
+// from `locks/<id>/package-lock.json`, which the runner's install reads and no Worker imports.
+// One of `npm run generate`'s generators, which `ci/guards/generated.test.ts` holds current,
+// so a record or a lock added is never left out.
 import { readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,6 +11,8 @@ import { fileURLToPath } from "node:url";
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const RECORDS_DIR = join(HERE, "records");
 const RECORDS_FILE = join(HERE, "src", "records.ts");
+export const LOCKS_DIR = join(HERE, "locks");
+const LOCKS_FILE = join(HERE, "src", "locks.ts");
 
 /** A record file's binding: its name in camel case (`claude-code.json` is `claudeCode`). */
 function binding(file: string): string {
@@ -40,6 +44,27 @@ export function recordsText(dir: string = RECORDS_DIR): string {
   ].join("\n");
 }
 
+/** `src/locks.ts` as the lock folders in `dir` make it: each engine's lock, by its id. */
+export function locksText(dir: string = LOCKS_DIR): string {
+  const ids = readdirSync(dir).sort();
+  return [
+    "// Written by `npm run generate` (`write-records.ts`) from the lock folders in `locks/`:",
+    "// never by hand.",
+    ...ids.map((id) =>
+      `import ${binding(`${id}.json`)} from "../locks/${id}/package-lock.json";`),
+    "",
+    "/**",
+    " * Each npm engine's lock, by its record's id, as `locks/<id>/package-lock.json` holds it:",
+    " * what the runner's install installs (`sandbox/runner/core/install.ts`). Never written.",
+    " */",
+    "export const LOCKS: Readonly<Record<string, unknown>> = Object.freeze({",
+    ...ids.map((id) => `  ${JSON.stringify(id)}: ${binding(`${id}.json`)},`),
+    "});",
+    "",
+  ].join("\n");
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   writeFileSync(RECORDS_FILE, recordsText());
+  writeFileSync(LOCKS_FILE, locksText());
 }

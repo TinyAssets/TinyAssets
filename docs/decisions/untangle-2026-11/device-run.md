@@ -323,7 +323,7 @@ and code are its two callers' own.
   from `cancel`, reattaches its link when its runner restarts and when its capacity or an
   engine's sign-in changes (a fresh check, since each check is answered once), and sets its
   capacity: `untangle/device-shell`. Done in `device-shell.md`, but for the capacity's setting
-  in the app (owed there, `untangle/device-install`).
+  in the app (owed in `device-install.md`, `untangle/device-capacity`).
 
 ## Sources
 

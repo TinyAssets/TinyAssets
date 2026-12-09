@@ -20,6 +20,7 @@ import { APP_RESOURCE } from "../../contract/src/identity.ts";
 import { type Owner, Refused } from "./account.ts";
 import { type Pairing, PairingFailed, type PairingView } from "./pairing.ts";
 import { installable, installProtected } from "./install.ts";
+import type { RunnerHost } from "./runner-host.ts";
 import { SignInFailed } from "./signin.ts";
 
 const HERE = import.meta.dirname;
@@ -44,8 +45,11 @@ function servePage(): void {
   });
 }
 
-/** What the window shows, as its page reads it (`page/window.js`): this computer's pairing too. */
-export type View = { readonly device: PairingView } & (
+/**
+ * What the window shows, as its page reads it (`page/window.js`): this computer's pairing too,
+ * and each engine its runner installs here (`RunnerHost.engines`; null while none runs).
+ */
+export type View = { readonly device: PairingView; readonly engines: unknown } & (
   | { readonly kind: "signed-out"; readonly kept: boolean; readonly said: string | null }
   | { readonly kind: "signing-in"; readonly kept: boolean }
   | { readonly kind: "signed-in"; readonly kept: boolean; readonly said: string | null;
@@ -76,7 +80,8 @@ function lockDown(): void {
   session.defaultSession.setPermissionCheckHandler(() => false);
 }
 
-export async function openWindow(owner: Owner, pairing: Pairing): Promise<BrowserWindow> {
+export async function openWindow(owner: Owner, pairing: Pairing,
+                                 host: RunnerHost): Promise<BrowserWindow> {
   servePage();
   lockDown();
   const window = new BrowserWindow({
@@ -96,22 +101,24 @@ export async function openWindow(owner: Owner, pairing: Pairing): Promise<Browse
     const paired = await pairing.view();
     const device = paired.state === "paired" ? { ...paired, installable: installable() }
       : paired;
+    const engines = host.engines;
     if (owner.signingIn) {
-      return { device, kind: "signing-in", kept: owner.kept };
+      return { device, engines, kind: "signing-in", kept: owner.kept };
     }
     if (owner.signedIn) {
       try {
         const [account, runs] = await Promise.all([owner.read("account"), owner.read("runs")]);
-        return { device, kind: "signed-in", kept: owner.kept, said: shown, account, runs };
+        return { device, engines, kind: "signed-in", kept: owner.kept, said: shown, account,
+                 runs };
       } catch (error) {
         if (!owner.signedIn) {
-          return { device, kind: "signed-out", kept: owner.kept, said: said(error) };
+          return { device, engines, kind: "signed-out", kept: owner.kept, said: said(error) };
         }
-        return { device, kind: "signed-in", kept: owner.kept, said: said(error), account: null,
-                 runs: null };
+        return { device, engines, kind: "signed-in", kept: owner.kept, said: said(error),
+                 account: null, runs: null };
       }
     }
-    return { device, kind: "signed-out", kept: owner.kept, said: shown };
+    return { device, engines, kind: "signed-out", kept: owner.kept, said: shown };
   };
   const changed = () => {
     if (!window.isDestroyed()) {
@@ -119,6 +126,7 @@ export async function openWindow(owner: Owner, pairing: Pairing): Promise<Browse
     }
   };
   pairing.on("changed", changed);
+  host.on("changed", changed);
   /** A call from anything but this window's own page is refused. */
   const ours = (event: IpcMainInvokeEvent): void => {
     if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame
@@ -184,6 +192,13 @@ export async function openWindow(owner: Owner, pairing: Pairing): Promise<Browse
     } catch (error) {
       failure = `The protected copy was not installed. ${said(error)}`;
       changed();
+    }
+  });
+  // An engine's install, by its id: the runner installs only a record's (`DeviceRunner.install`).
+  ipcMain.handle("desktop:install-engine", (event, engine: unknown) => {
+    ours(event);
+    if (typeof engine === "string" && /^[a-z0-9-]{1,64}$/.test(engine)) {
+      host.install(engine);
     }
   });
   ipcMain.handle("desktop:open-app", async (event) => {

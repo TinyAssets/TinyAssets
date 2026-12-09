@@ -183,9 +183,14 @@ running as the user, for two reasons:
 Both need a writer on the user's account, which today can already run code as the app through
 `runAsNode` (below), so neither widens what is exposed. Forking a checked copy would not close
 the first: the copy would sit in a folder the same user can write. The boundary against such a
-writer comes only with the signed path (a Developer ID signature the system checks) and the
-runner fetched by digest into a place the user cannot write, owed below to
-`untangle/desktop-release-signed` and `untangle/device-install`.
+writer comes only with the signed path (a Developer ID signature the system checks), owed
+below to `untangle/desktop-release-signed`. The runner fetched by digest into a place the user
+cannot write is the protected install's (#5902, #5903): its runner comes from the attested
+release, root-owned, and root starts it from the bytes it checked. For this keychain runner it
+is a technical ceiling until the signed path (Fact 15): macOS gives an unsandboxed app no
+folder its own user cannot write without an administrator's prompt, and a loader in `app.asar`
+that evaluates checked bytes would still sit in a file the same writer can rewrite with its
+hash (`device-install.md`, "The runner by digest").
 
 ### `runAsNode` stays on
 
@@ -198,7 +203,7 @@ since the keychain grants the app's items to the app's code requirement, that co
 Electron's checklist item 19 names exactly this, and Electron recommends the fuse off. What
 bounds it meanwhile: a keychain-kept device runs no ruled run (`store.ts`), and the sign-in
 token reads the owner surface only (`desktop-app.md`). It goes off in
-`untangle/device-install`, where the app carries the release's own pinned Node and
+`untangle/device-node`, where the app carries the release's own pinned Node and
 `layout.node` points at it, owed below.
 
 ### Found while reading, fixed here (Fact 17)
@@ -218,7 +223,7 @@ token reads the owner surface only (`desktop-app.md`). It goes off in
 - **A3.5, the founder's macOS ask was out of date:** it asked for a 99 USD membership that has
   been active since before 2026-09-03. Corrected in `desktop-app.md`: no spending, a Developer
   ID Application certificate from the Account Holder.
-- A3.3 is `runAsNode` (above, `untangle/device-install`), and A3.4, the device report's
+- A3.3 is `runAsNode` (above, `untangle/device-node`), and A3.4, the device report's
   release and the floor for the app's own runner, is the version feed's (owed below).
 
 ## The founder's install (once this is merged and the founder says go)
@@ -274,11 +279,18 @@ token reads the owner surface only (`desktop-app.md`). It goes off in
   The package check proves the second gap of "The runner's bundle" closed: rewriting a signed
   build's `app.asar`, staged SHA-256 and `Info.plist` hash together is refused, at the write or
   at launch (`untangle/desktop-release-signed`, with `untangle/device-install-macos-signed`).
-- [ ] `runAsNode` off: the app carries the release's own Node, `layout.node` and the engines'
+- [x] `runAsNode` off: the app carries the release's own Node, `layout.node` and the engines'
   `node` point at it, and the fuse table and its check change with it. In the same branch, the
   runner a device starts is fetched by digest into a place the user cannot write and forked
   from the bytes that were checked, so a writer on the user's account can no longer swap it
   between the check and the fork ("The runner's bundle") (`untangle/device-install`).
+  Re-homed by `device-install.md`: the runner by digest is closed for the protected install
+  (#5902, #5903; its updates are `untangle/device-release-updates`) and, for the keychain
+  runner, a stated technical ceiling lifted only with the signed path
+  (`untangle/desktop-release-signed`); `runAsNode` off is owed on the next line.
+- [ ] `runAsNode` off: the app carries the release's own Node, `layout.node` and the engines'
+  `node` point at it, and the fuse table and its check change with it
+  (`untangle/device-node`).
 - [ ] Windows: a build only with a Windows runner and a signing identity, since Smart App
   Control blocks an unsigned app with no override (`untangle/device-windows`).
 - [ ] At the cutover, the site's desktop link pointed at the release page and the repository's

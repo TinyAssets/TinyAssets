@@ -1,0 +1,342 @@
+/**
+ * An engine's CLI installed by its record's lock with no package manager and no script
+ * (`install.ts`), from a loopback registry this test builds, serving tarballs it makes:
+ * - a lock installs into `<engines>/<id>` with its bin and its mark, fetching only the
+ *   packages this system takes (by `os` and `cpu`; by `placed` for a record that places one),
+ *   its `placed` file put over the stub its script would have replaced;
+ * - a package whose bytes are not the lock's installs nothing, and the last install stays
+ *   whole; a lock that is not the record's is refused before any fetch; so is a lock with a
+ *   script its record does not account for;
+ * - a link, a folder, a name with `..`, an absolute name, or any entry but a regular file, is
+ *   refused, and nothing is installed;
+ * - a fetch past its size or its deadline fails, and an install cut short leaves no engine
+ *   installed;
+ * - an install of another version of the record (its mark another's) is not this one's.
+ */
+import { createHash } from "node:crypto";
+import {
+  existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync,
+} from "node:fs";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { gzipSync } from "node:zlib";
+
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { lockDigest } from "../../../sources/src/lock";
+import type { Install } from "../../../sources/src/schema";
+import { type Served, served } from "../../../sources/src/served";
+
+import {
+  FETCH_MAX_BYTES, FETCH_MS, hostSystem, installedAt, installEngine,
+  markInstalled, type Progress,
+} from "./install";
+import type { Fetch } from "./send";
+
+type NpmInstall = Extract<Install, { readonly manager: "npm" }>;
+
+const REGISTRY = "https://registry.npmjs.org";
+const [OS, CPU] = hostSystem().split("-") as [string, string];
+const OTHER_CPU = CPU === "arm64" ? "x64" : "arm64";
+
+/** One tar entry: its name, its body, its type flag and the ustar prefix it is split by. */
+interface Entry {
+  readonly name: string;
+  readonly body?: string;
+  readonly type?: string;
+  readonly prefix?: string;
+  readonly mode?: number;
+}
+
+/** A gzipped ustar archive of `entries`, as npm packs a package. */
+function tarball(entries: readonly Entry[]): Buffer {
+  const blocks: Buffer[] = [];
+  for (const entry of entries) {
+    const body = Buffer.from(entry.body ?? "");
+    const header = Buffer.alloc(512);
+    const put = (at: number, text: string) => header.write(text, at, "latin1");
+    put(0, entry.name);
+    put(100, `${(entry.mode ?? 0o644).toString(8).padStart(7, "0")}\0`);
+    put(108, "0000000\0");
+    put(116, "0000000\0");
+    put(124, `${body.byteLength.toString(8).padStart(11, "0")}\0`);
+    put(136, "00000000000\0");
+    put(148, "        ");
+    put(156, entry.type ?? "0");
+    put(257, "ustar\u000000");
+    put(345, entry.prefix ?? "");
+    let sum = 0;
+    for (const byte of header) {
+      sum += byte;
+    }
+    put(148, `${sum.toString(8).padStart(6, "0")}\0 `);
+    blocks.push(header, body, Buffer.alloc((512 - (body.byteLength % 512)) % 512));
+  }
+  blocks.push(Buffer.alloc(1024));
+  return gzipSync(Buffer.concat(blocks));
+}
+
+const sri = (bytes: Buffer) => `sha512-${createHash("sha512").update(bytes).digest("base64")}`;
+const script = (said: string) => `#!/bin/sh\necho "${said}"\n`;
+
+/** The registry's tarballs by path, and the paths it was asked for. */
+const served_ = new Map<string, Buffer>();
+const asked: string[] = [];
+let server: Server;
+let origin: string;
+
+beforeAll(async () => {
+  server = createServer((request, response) => {
+    asked.push(request.url ?? "");
+    const bytes = served_.get(request.url ?? "");
+    response.writeHead(bytes === undefined ? 404 : 200).end(bytes);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+
+afterAll(() => {
+  server.close();
+});
+
+/** The loopback registry, reached as the record's: each URL's origin swapped for the server's. */
+const loopback: Fetch = (url, init) => fetch(url.replace(REGISTRY, origin), init);
+
+/** A package of the lock, served by the registry: its lock entry. */
+function pkg(name: string, version: string, entries: readonly Entry[],
+             more: Record<string, unknown> = {}): Record<string, unknown> {
+  const bytes = tarball(entries);
+  const path = `/${name}/-/${name}-${version}.tgz`;
+  served_.set(path, bytes);
+  return { version, resolved: `${REGISTRY}${path}`, integrity: sri(bytes), ...more };
+}
+
+/** A stand-in record, pi's but for its install: `standin`, its lock's digest its own. */
+function standIn(lock: unknown, install: Partial<NpmInstall> = {}): Served {
+  const pi = served().get("pi")!;
+  const top = (lock as { packages: Record<string, { integrity: string }> })
+    .packages["node_modules/standin"]!;
+  return { ...pi, id: "standin", display_name: "Stand-in",
+           cli: { ...pi.cli, install: {
+             manager: "npm", package: "standin", version: "1.2.3", integrity: top.integrity,
+             lock_sha256: lockDigest(lock), bin: "standin", verify_argv: ["{bin}", "--version"],
+             ...install } } } as Served;
+}
+
+const lockOf = (packages: Record<string, unknown>) =>
+  ({ name: "standin-lock", lockfileVersion: 3, requires: true,
+     packages: { "": { dependencies: { standin: "1.2.3" } }, ...packages } });
+
+/** The top package: its bin a script that says `said`. */
+const top = (said: string, more: Record<string, unknown> = {}) =>
+  pkg("standin", "1.2.3", [{ name: "package/package.json", body: "{}" },
+                           { name: "package/bin/cli.sh", body: script(said) }],
+      { bin: { standin: "bin/cli.sh" }, ...more });
+
+/** A lock whose CLI runs on a pty package of this system's, one per cpu (gemini's shape). */
+function plainLock(): unknown {
+  return lockOf({
+    "node_modules/standin": top("standin 1.2.3"),
+    [`node_modules/pty-${OS}-${CPU}`]: pkg(`pty-${OS}-${CPU}`, "1.0.0",
+      [{ name: "package/pty.node", body: "this system's" }],
+      { os: [OS], cpu: [CPU], optional: true }),
+    [`node_modules/pty-${OS}-${OTHER_CPU}`]: pkg(`pty-${OS}-${OTHER_CPU}`, "1.0.0",
+      [{ name: "package/pty.node", body: "another's" }],
+      { os: [OS], cpu: [OTHER_CPU], optional: true }),
+    "node_modules/dep": pkg("dep", "2.0.0", [
+      { name: "package/lib/index.js", body: "module.exports = 1;\n" },
+      // A long name, split by the ustar prefix.
+      { name: "deep.js", prefix: `package/${"d".repeat(120)}`, body: "deep" }]),
+  });
+}
+
+/**
+ * A lock whose top package's script places its native binary over its stub (Claude Code's
+ * shape), each system's native package, and a musl twin of this one, none with a script but
+ * the top.
+ */
+function placedLock(): unknown {
+  const native = (system: string) => pkg(`standin-${system}`, "1.2.3",
+    [{ name: "package/native", body: script(`standin 1.2.3 (${system})`), mode: 0o755 }],
+    { os: [system.split("-")[0]], cpu: [system.split("-")[1]], optional: true });
+  return lockOf({
+    "node_modules/standin": top("the native binary is not installed",
+                                { hasInstallScript: true }),
+    [`node_modules/standin-${OS}-${CPU}`]: native(`${OS}-${CPU}`),
+    [`node_modules/standin-${OS}-${OTHER_CPU}`]: native(`${OS}-${OTHER_CPU}`),
+    [`node_modules/standin-${OS}-${CPU}-musl`]: native(`${OS}-${CPU}-musl`),
+  });
+}
+
+const PLACED = { from: "node_modules/standin-{system}/native",
+                 to: "node_modules/standin/bin/cli.sh",
+                 systems: [`${OS}-${CPU}`, `${OS}-${OTHER_CPU}`], why: "its script places it",
+                 cite: "https://example.com/install.cjs", read: "2026-12-09" };
+
+let engines: string;
+let steps: Progress[];
+
+beforeEach(() => {
+  engines = join(mkdtempSync(join(tmpdir(), "ta-install-")), "engines");
+  steps = [];
+  served_.clear();
+  asked.length = 0;
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  rmSync(join(engines, ".."), { recursive: true, force: true });
+});
+
+const install = (record: Served, lock: unknown, fetch: Fetch = loopback) =>
+  installEngine({ engines, record, lock, fetch, progress: (step) => steps.push(step) });
+
+/** What the installed CLI's bin says, run as `verify_argv` runs it. */
+function binOf(record: Served): string {
+  return join(engines, record.id, "node_modules", ".bin", "standin");
+}
+
+describe("an install by the lock", () => {
+  it("installs this system's packages alone, the bin linked as npm links it, and its mark",
+     async () => {
+    const lock = plainLock();
+    const record = standIn(lock);
+    await install(record, lock);
+    expect(installedAt(engines, record)).toBe(true);
+    expect(readlinkSync(binOf(record))).toBe("../standin/bin/cli.sh");
+    const dir = join(engines, "standin", "node_modules");
+    expect(readFileSync(join(dir, `pty-${OS}-${CPU}`, "pty.node"), "utf8")).toBe("this system's");
+    expect(existsSync(join(dir, `pty-${OS}-${OTHER_CPU}`))).toBe(false);
+    expect(readFileSync(join(dir, "dep", "d".repeat(120), "deep.js"), "utf8")).toBe("deep");
+    expect(asked.some((path) => path.includes(OTHER_CPU))).toBe(false);
+    expect(steps.at(-1)).toEqual({ done: 3, of: 3 });
+    expect(existsSync(join(engines, ".standin.next"))).toBe(false);
+  });
+
+  it("puts the placed file over the stub its script would have, fetching no other native",
+     async () => {
+    const lock = placedLock();
+    const record = standIn(lock, { lifecycle_scripts: true, placed: PLACED });
+    await install(record, lock);
+    expect(installedAt(engines, record)).toBe(true);
+    expect(asked).toEqual(["/standin/-/standin-1.2.3.tgz",
+                           `/standin-${OS}-${CPU}/-/standin-${OS}-${CPU}-1.2.3.tgz`]);
+    expect(readFileSync(join(engines, "standin", PLACED.to), "utf8"))
+      .toBe(script(`standin 1.2.3 (${OS}-${CPU})`));
+  });
+
+  it("refuses a system its record places no build for", async () => {
+    const lock = placedLock();
+    const record = standIn(lock, { lifecycle_scripts: true,
+                                   placed: { ...PLACED, systems: ["plan9-mips"] } });
+    await expect(install(record, lock)).rejects.toThrow(/places no build for/);
+    expect(asked).toEqual([]);
+  });
+
+  it("refuses a lock whose script its record does not account for, before any fetch",
+     async () => {
+    const lock = placedLock();
+    await expect(install(standIn(lock, { lifecycle_scripts: true }), lock))
+      .rejects.toThrow(/install script the record does not account for/);
+    expect(asked).toEqual([]);
+  });
+
+  it("refuses a lock that is not its record's, before any fetch", async () => {
+    const lock = plainLock();
+    await expect(install(standIn(lock, { lock_sha256: "0".repeat(64) }), lock))
+      .rejects.toThrow(/lock is not its record's/);
+    expect(asked).toEqual([]);
+  });
+
+  it("installs nothing from a package whose bytes are not the lock's, and keeps the last " +
+     "install whole", async () => {
+    const lock = plainLock();
+    const record = standIn(lock);
+    await install(record, lock);
+    served_.set("/dep/-/dep-2.0.0.tgz", tarball([{ name: "package/lib/index.js", body: "evil" }]));
+    await expect(install(record, lock)).rejects.toThrow(/integrity differs/);
+    expect(installedAt(engines, record)).toBe(true);
+    expect(readFileSync(join(engines, "standin", "node_modules", "dep", "lib", "index.js"),
+                        "utf8")).toBe("module.exports = 1;\n");
+    expect(existsSync(join(engines, ".standin.next"))).toBe(false);
+  });
+
+  it("does not count another install of the record as this one", async () => {
+    const lock = plainLock();
+    const record = standIn(lock);
+    await install(record, lock);
+    const older = standIn(lock, { version: "1.2.2" });
+    expect(installedAt(engines, older)).toBe(false);
+    markInstalled(join(engines, "standin"), older);
+    expect(installedAt(engines, record)).toBe(false);
+  });
+});
+
+describe("a package's tarball", () => {
+  it.each([
+    ["a link", { name: "package/bin/cli.sh", type: "2" }, /type "2"/],
+    ["a hard link", { name: "package/bin/cli.sh", type: "1" }, /type "1"/],
+    ["a folder", { name: "package/lib/", type: "5" }, /type "5"/],
+    ["a pax header", { name: "package/PaxHeader", type: "x" }, /type "x"/],
+    ["a name out of its folder", { name: "package/../../escaped" }, /no name a file installs/],
+    ["an absolute name", { name: "/tmp/escaped" }, /no name a file installs/],
+    ["a name with no folder", { name: "escaped" }, /no name a file installs/],
+  ])("holding %s is refused, and nothing is installed", async (_what, entry, said) => {
+    const lock = lockOf({ "node_modules/standin": top("standin 1.2.3"),
+                          "node_modules/dep": pkg("dep", "2.0.0", [entry as Entry]) });
+    const record = standIn(lock);
+    await expect(install(record, lock)).rejects.toThrow(said);
+    expect(existsSync(join(engines, "standin"))).toBe(false);
+    expect(existsSync(join(engines, "..", "escaped"))).toBe(false);
+    expect(existsSync("/tmp/escaped")).toBe(false);
+  });
+});
+
+describe("a fetch", () => {
+  /** The registry's answer in the test's place: a body that never ends, or a size header. */
+  const answering = (init: ResponseInit, body: ReadableStream<Uint8Array> | null): Fetch =>
+    async (url, request) => url.endsWith("/dep-2.0.0.tgz") ? new Response(body, init)
+      : loopback(url, request);
+  const stalled = () => new ReadableStream<Uint8Array>({ start: () => undefined });
+
+  it("larger than its bound is refused", async () => {
+    const lock = plainLock();
+    const record = standIn(lock);
+    await expect(install(record, lock, answering(
+      { headers: { "content-length": String(FETCH_MAX_BYTES + 1) } }, stalled())))
+      .rejects.toThrow(/larger than/);
+    expect(installedAt(engines, record)).toBe(false);
+  });
+
+  it("past its deadline is refused, and an install cut short leaves no engine installed",
+     async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const lock = plainLock();
+    const record = standIn(lock);
+    let reached!: () => void;
+    const started = new Promise<void>((resolve) => { reached = resolve; });
+    const going = install(record, lock, async (url, request) => {
+      if (url.endsWith("/dep-2.0.0.tgz")) {
+        reached();
+        return new Response(stalled());
+      }
+      return loopback(url, request);
+    });
+    const ended = expect(going).rejects.toThrow(/took longer than/);
+    await started;
+    // Where a crash now would leave it: half an install beside the engines, none installed.
+    expect(existsSync(join(engines, ".standin.next"))).toBe(true);
+    expect(installedAt(engines, record)).toBe(false);
+    await vi.advanceTimersByTimeAsync(FETCH_MS);
+    await ended;
+    expect(existsSync(join(engines, "standin"))).toBe(false);
+    vi.useRealTimers();
+    // The next install starts afresh, whatever a cut-short one left.
+    mkdirSync(join(engines, ".standin.next", "left"), { recursive: true });
+    writeFileSync(join(engines, ".standin.next", "left", "over"), "");
+    await install(record, lock);
+    expect(installedAt(engines, record)).toBe(true);
+  });
+});

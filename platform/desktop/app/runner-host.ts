@@ -16,9 +16,15 @@
  * stops it. The fork reads the file again by path, so this guards against an accidental or
  * stale bundle, not a writer on the user's account (`desktop-release.md`, "The runner's
  * bundle"). With none built, this computer runs no agents and never reports, so it is no place
- * a run is sent to, and the app says why in its log. A release's runner is to be fetched by
- * digest from the doors and checked (`untangle/device-install`).
+ * a run is sent to, and the app says why in its log. That bound is a stated ceiling until the
+ * signed path (`desktop-release.md`, "The runner's bundle"); a runner fetched by digest into a
+ * place the user cannot write is the protected install's (`device-root-install.md`).
+ *
+ * The engines the runner installs here go up as it tells them (`engines`, each as the window
+ * shows it, none while no runner runs), and the owner's Install goes down to it (`install`);
+ * each change is said (`changed`).
  */
+import { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
 
 import { type UtilityProcess, utilityProcess } from "electron";
@@ -36,7 +42,7 @@ const MOST_S = 60;
  */
 export const END_MS = 10_000;
 
-export class RunnerHost {
+export class RunnerHost extends EventEmitter<{ changed: [] }> {
   readonly #pairing: Pairing;
   readonly #runner: RunnerAt;
   readonly #refused: (error: RunnerUnfit) => void;
@@ -47,6 +53,8 @@ export class RunnerHost {
   /** A stopped runner whose exit is awaited: no runner is forked meanwhile. */
   #ending = false;
   #stopped = false;
+  /** The engines as the running runner last told them; none while no runner runs. */
+  #engines: unknown = null;
   readonly #frame = (frame: Frame) => this.#child?.postMessage({ type: "frame", frame });
   readonly #state = (state: LinkState) =>
     this.#child?.postMessage({ type: "link", up: state.kind === "online" });
@@ -57,6 +65,7 @@ export class RunnerHost {
    * a check not to be the bundle it was built with is not started, and `refused` is told, once.
    */
   constructor(pairing: Pairing, runner: RunnerAt, refused: (error: RunnerUnfit) => void) {
+    super();
     this.#pairing = pairing;
     this.#runner = runner;
     this.#refused = refused;
@@ -65,6 +74,16 @@ export class RunnerHost {
     }
     pairing.on("changed", this.#changed);
     this.#follow();
+  }
+
+  /** Each engine the runner installs here, as it last told them; null while none runs. */
+  get engines(): unknown {
+    return this.#engines;
+  }
+
+  /** The owner's install of `engine`, asked of the running runner (none: nothing to ask). */
+  install(engine: string): void {
+    this.#child?.postMessage({ type: "install", engine });
   }
 
   /** The runner stopped for good, at the app's quit. */
@@ -119,6 +138,9 @@ export class RunnerHost {
         link.reattach();
       } else if (message.type === "ready") {
         this.#failures = 0;
+      } else if (message.type === "engines" && this.#child === child) {
+        this.#engines = (message as { engines?: unknown }).engines ?? null;
+        this.emit("changed");
       }
     });
     child.once("exit", () => {
@@ -152,6 +174,10 @@ export class RunnerHost {
     this.#link?.off("frame", this.#frame);
     this.#link?.off("state", this.#state);
     this.#link = null;
+    if (this.#engines !== null) {
+      this.#engines = null;
+      this.emit("changed");
+    }
   }
 
   /**

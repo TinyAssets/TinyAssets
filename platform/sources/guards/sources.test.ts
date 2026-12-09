@@ -32,6 +32,8 @@ import {
   bundledRecords, bundledSources, catalogOf, providerVendor,
 } from "../src/catalog";
 import { sealedSource, sealedValues, sourceRecord } from "../src/check";
+import { LOCKS as LOCK_JSON } from "../src/locks";
+import { lockDigest, scriptProblems } from "../src/lock";
 import { RUN_BASICS, runEnv } from "../src/run-env";
 import { type Install, type SourceRecord, SourceRecordError } from "../src/schema";
 import { placesAt } from "../src/served";
@@ -397,6 +399,18 @@ describe("the engine records", () => {
       const scripted = Object.values(lock.packages).some((item) =>
         item["hasInstallScript"] === true);
       expect(install.lifecycle_scripts === true, record.id).toBe(scripted);
+      // The lock the runner's install reads (`src/locks.ts`) is this one, by the digest it checks.
+      expect(lockDigest(LOCK_JSON[record.id]), record.id).toBe(install.lock_sha256);
+    }
+  });
+
+  it("say what each install script does where an engine installs with none: the file it " +
+     "places, or why it changes nothing the CLI runs on", () => {
+    // Claude Code's script places its native binary; the others' are no-ops or optional
+    // native builds. A pin bump whose lock adds a script, or drops one, fails here.
+    for (const record of engines.filter((each) => each.cli!.install.manager === "npm")) {
+      const install = record.cli!.install as Extract<Install, { manager: "npm" }>;
+      expect(scriptProblems(install, LOCK_JSON[record.id]), record.id).toEqual([]);
     }
   });
 

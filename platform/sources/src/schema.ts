@@ -87,15 +87,49 @@ export type OAuthSpec = Rfc6749 | UserKey;
  * version, integrity and the digest of its committed lock (`platform/sources/locks/<id>/`),
  * a pip package by version and the digest of its committed hashed requirements, or a
  * binary by its https URL and SHA-256.
+ *
+ * An npm package installs with no script too (`sandbox/runner/core/install.ts`), so each lock
+ * package with an install script says what its script does there, as data: the one file a
+ * script places (`placed`), or why the script changes nothing the CLI runs on
+ * (`inert_scripts`); the sources guard holds every scripted package to one of them.
  */
 export type Install =
   | { readonly manager: "npm"; readonly package: string; readonly version: string;
       readonly integrity: string; readonly lock_sha256: string; readonly bin: string;
-      readonly verify_argv: readonly string[]; readonly lifecycle_scripts?: true }
+      readonly verify_argv: readonly string[]; readonly lifecycle_scripts?: true;
+      readonly placed?: Placed; readonly inert_scripts?: readonly InertScript[] }
   | { readonly manager: "pip"; readonly package: string; readonly version: string;
       readonly lock_sha256: string; readonly bin: string; readonly verify_argv: readonly string[] }
   | { readonly manager: "binary"; readonly url: string; readonly sha256: string;
       readonly version: string; readonly bin: string; readonly verify_argv: readonly string[] };
+
+/**
+ * The file an npm package's install script puts in place, done by the install with no script:
+ * `from`, with `{system}` this computer's `<os>-<cpu>` (one of `systems`), hard-linked (or
+ * copied) over `to`, both paths in the engine's folder. It stands in for the script of the
+ * package `to` is in, and names the one platform package of `from` this system installs, so
+ * no other platform package (a musl twin of a glibc one) is fetched. From the script's own
+ * source (`cite`, read on `read`).
+ */
+export interface Placed {
+  readonly from: string;
+  readonly to: string;
+  readonly systems: readonly string[];
+  readonly why: string;
+  readonly cite: string;
+  readonly read: string;
+}
+
+/**
+ * A lock package (its path in the lock, `node_modules/…`) whose install script the install
+ * with no script skips, and why that changes nothing the CLI runs on, from its source.
+ */
+export interface InertScript {
+  readonly package: string;
+  readonly why: string;
+  readonly cite: string;
+  readonly read: string;
+}
 
 /**
  * One run of the engine (ADR-034 decision 4.3): a new conversation's argv, and the argv

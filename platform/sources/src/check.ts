@@ -24,6 +24,7 @@ import {
 } from "../../contract/src/run-events";
 import { CREDENTIAL_NAME, forbids, SOURCE_ID } from "../../contract/src/text";
 
+import { PACKAGE_PATH } from "./lock";
 import { CODE_LOADING_ENV, RUN_BASICS } from "./run-env";
 import { runFiles } from "./run-files";
 import {
@@ -31,8 +32,9 @@ import {
   type Fallbacks, type LimitClass, type LimitReset,
   type DefinitionHooks, type DefinitionNative, type DefinitionSkills,
   type Engine, type UseVerdict,
-  type Install, type Instructions, type LoginSpec, type Mcp, type OAuthSpec, type PerCredential,
-  type Listing, type Router, type SessionFolder, type SourceRecord, SourceRecordError,
+  type InertScript, type Install, type Instructions, type LoginSpec, type Mcp, type OAuthSpec,
+  type PerCredential, type Placed, type Listing, type Router, type SessionFolder,
+  type SourceRecord, SourceRecordError,
   type ToolFilter,
   type Unattended, type DevicePlacement, VENDOR_KEYS,
 } from "./schema";
@@ -933,7 +935,8 @@ function installSpec(check: ReturnType<typeof checker>, value: unknown, argv: Ar
   };
   if (manager === "npm") {
     const fields = check.keys(value, "cli.install", ["manager", "package", "version",
-      "integrity", "bin", "verify_argv", "lock_sha256"], ["lifecycle_scripts"]);
+      "integrity", "bin", "verify_argv", "lock_sha256"],
+      ["lifecycle_scripts", "placed", "inert_scripts"]);
     if (!/^(?:@[a-z0-9-]+\/)?[a-z0-9-]+$/.test(String(fields["package"]))
         || !/^sha512-[A-Za-z0-9+/]{86}==$/.test(String(fields["integrity"]))
         || !HEX64.test(String(fields["lock_sha256"]))
@@ -941,7 +944,12 @@ function installSpec(check: ReturnType<typeof checker>, value: unknown, argv: Ar
       check.fail("cli.install pins an npm package by exact version, integrity and lock digest");
     }
     pinned(fields, "pins an npm package");
-    return Object.freeze(fields) as unknown as Install;
+    return Object.freeze({
+      ...fields,
+      ...fields["placed"] === undefined ? {} : { placed: placedSpec(check, fields["placed"]) },
+      ...fields["inert_scripts"] === undefined ? {}
+        : { inert_scripts: inertScripts(check, fields["inert_scripts"]) },
+    }) as unknown as Install;
   }
   if (manager === "pip") {
     const fields = check.keys(value, "cli.install", ["manager", "package", "version", "bin",
@@ -964,6 +972,47 @@ function installSpec(check: ReturnType<typeof checker>, value: unknown, argv: Ar
     return Object.freeze(fields) as unknown as Install;
   }
   return check.fail("cli.install.manager is npm, pip or binary");
+}
+
+/**
+ * `cli.install.placed`: two paths in the engine's folder, `from` naming `{system}` once, each
+ * of `systems` an os-cpu.
+ */
+function placedSpec(check: ReturnType<typeof checker>, value: unknown): Placed {
+  const what = "cli.install.placed";
+  const fields = check.keys(value, what, ["from", "to", "systems", "why", "cite", "read"]);
+  const from = check.text(fields["from"], /^[^{}]*\{system\}[^{}]*$/, `${what}.from`);
+  check.text(from.replace("{system}", "os-cpu"), PACKAGE_PATH, `${what}.from`);
+  check.text(fields["to"], PACKAGE_PATH, `${what}.to`);
+  const systems = check.strings(fields["systems"], `${what}.systems`, /^[a-z0-9]+-[a-z0-9]+$/, 8);
+  if (systems.length === 0) {
+    check.fail(`${what}.systems names at least one system`);
+  }
+  check.text(fields["why"], REASON, `${what}.why`);
+  check.https(fields["cite"], `${what}.cite`);
+  check.text(fields["read"], DATE, `${what}.read`);
+  return Object.freeze({ ...fields, systems: Object.freeze([...systems]) }) as unknown as Placed;
+}
+
+/** `cli.install.inert_scripts`: each a lock package once, why its script is inert, its cite. */
+function inertScripts(check: ReturnType<typeof checker>,
+                      value: unknown): readonly InertScript[] {
+  const what = "cli.install.inert_scripts";
+  if (!Array.isArray(value) || value.length === 0 || value.length > 16) {
+    return check.fail(`${what} is a list of 1 to 16 packages`);
+  }
+  const out = value.map((item: unknown, at) => {
+    const fields = check.keys(item, `${what}[${at}]`, ["package", "why", "cite", "read"]);
+    check.text(fields["package"], PACKAGE_PATH, `${what}[${at}].package`);
+    check.text(fields["why"], REASON, `${what}[${at}].why`);
+    check.https(fields["cite"], `${what}[${at}].cite`);
+    check.text(fields["read"], DATE, `${what}[${at}].read`);
+    return Object.freeze({ ...fields }) as unknown as InertScript;
+  });
+  if (new Set(out.map((item) => item.package)).size !== out.length) {
+    check.fail(`${what} names each package once`);
+  }
+  return Object.freeze(out);
 }
 
 /** An unattended verdict: allowed only with the vendor page and the day it was read. */

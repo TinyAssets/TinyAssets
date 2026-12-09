@@ -1,8 +1,11 @@
 // The desktop window's page (`app/page/window.js`) on views the app's own end-to-end test
 // (`app.e2e.mjs`) never reaches, as no CI runner has a protected install: this computer's
 // protected copy's key, shown while it pairs and while a pairing from before the install waits
-// to move to it (`device-root-install.md` §12), for the owner to match on the approval page.
-// The page and preload are the app's; the view is the test's (`window-fixture.cjs`).
+// to move to it (`device-root-install.md` §12), for the owner to match on the approval page;
+// and each engine's install as it stands, with its Install button (`untangle/device-install`),
+// which the app shows only for its real records: their installs are the package check's
+// (`engines.mjs`). The page and preload are the app's; the view is the test's
+// (`window-fixture.cjs`).
 //
 // Run: `npm run test:app` in platform/desktop.
 import assert from "node:assert/strict";
@@ -81,4 +84,46 @@ test("with no protected copy, no key is shown", async () => {
                              protectedKey: null }, "WXYZ-5678");
   assert.match(text, /WXYZ-5678/);
   assert.doesNotMatch(text, /has the key/);
+});
+
+test("each engine shows how it stands here, and Install asks the app for that one", async () => {
+  await app.evaluate(({ BrowserWindow }, view) => {
+    globalThis.view = view;
+    globalThis.installs = [];
+    BrowserWindow.getAllWindows()[0].webContents.send("desktop:changed");
+  }, { ...SIGNED_IN, device: { state: "pairing", user_code: "WXYZ-9012",
+                               verification_uri: "https://tinyassets.io/device",
+                               protectedKey: null },
+       engines: [
+         { engine: "claude-code", name: "Claude Code", version: "2.1.309", state: "missing" },
+         { engine: "codex", name: "Codex", version: "0.1.0", state: "outdated" },
+         { engine: "gemini", name: "Gemini CLI", version: "0.2.0", state: "installing",
+           done: 3, of: 12 },
+         { engine: "pi", name: "pi", version: "0.3.0", state: "failed",
+           said: "pi's lock is not its record's (lock_sha256)" }] });
+  const section = page.locator("section", { hasText: "Engines" });
+  await section.waitFor();
+  const text = await section.innerText();
+  assert.match(text, /Claude Code Not installed here\./);
+  assert.match(text, /Codex Another version is installed here: update it to 0\.1\.0\./);
+  assert.match(text, /Gemini CLI Installing… 3 of 12 packages\./);
+  assert.match(text, /pi Not installed: pi's lock is not its record's \(lock_sha256\)/);
+  // One installing has no button: it is not started twice.
+  assert.equal(await section.getByRole("button", { name: /Gemini CLI/ }).count(), 0);
+  await section.getByRole("button", { name: "Install Claude Code" }).click();
+  await section.getByRole("button", { name: "Update Codex" }).click();
+  assert.deepEqual(await app.evaluate(() => globalThis.installs), ["claude-code", "codex"]);
+});
+
+test("an engine installed as its record pins it shows its version, with no button", async () => {
+  await app.evaluate(({ BrowserWindow }, view) => {
+    globalThis.view = view;
+    BrowserWindow.getAllWindows()[0].webContents.send("desktop:changed");
+  }, { ...SIGNED_IN, device: { state: "pairing", user_code: "WXYZ-3456",
+                               verification_uri: "https://tinyassets.io/device",
+                               protectedKey: null },
+       engines: [{ engine: "pi", name: "pi", version: "0.3.0", state: "installed" }] });
+  const section = page.locator("section", { hasText: "Installed (version 0.3.0)." });
+  await section.waitFor();
+  assert.equal(await section.getByRole("button").count(), 0);
 });

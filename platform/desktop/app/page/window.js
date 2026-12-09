@@ -191,6 +191,38 @@ function computer({ device }, signedIn) {
           "key in, so it cannot be paired."));
 }
 
+/**
+ * Each engine this computer's runner installs (`EngineRow`), by its state, and the owner's
+ * Install where there is one to make: none while no runner runs here (unpaired, or the
+ * protected copy's helper runs it, which installs its own).
+ */
+const ENGINE = Object.freeze({
+  installed: (row) => [`Installed (version ${row.version}).`, null],
+  outdated: (row) => [`Another version is installed here: update it to ${row.version}.`,
+                      "Update"],
+  missing: () => ["Not installed here.", "Install"],
+  installing: (row) => [row.of === 0 ? "Installing…"
+    : `Installing… ${row.done} of ${row.of} packages.`, null],
+  failed: (row) => [`Not installed: ${row.said}`, "Install"],
+});
+
+function engines({ engines: rows }) {
+  if (rows === null || rows === undefined) {
+    return null;
+  }
+  return h("section", {},
+    h("h2", {}, "Engines"),
+    h("p", { class: "muted" }, "Each engine is its maker's own command-line agent, installed " +
+      "here as TinyAssets pins it, byte for byte. Your agents run on the ones installed here."),
+    rows.map((row) => {
+      const [said, label] = (ENGINE[row.state] ?? ENGINE.missing)(row);
+      return h("div", { class: "engine" },
+        h("p", {}, h("strong", {}, row.name), ` ${said}`),
+        label === null ? null : act(`${label} ${row.name}`,
+                                    () => window.tinyassets.installEngine(row.engine)));
+    }));
+}
+
 function paint(...children) {
   main.replaceChildren(h("h1", {}, "TinyAssets"), ...children.flat());
 }
@@ -214,11 +246,13 @@ async function render() {
           h("p", {}, "Sign in to use TinyAssets on this computer. Signing in opens your browser."),
           act("Sign in", () => window.tinyassets.signIn()),
           keptNote(view),
-          computer(view, false));
+          computer(view, false),
+          engines(view));
     return;
   }
   paint(said(view),
         computer(view, true),
+        engines(view),
         view.account === null ? null : plan(view.account),
         view.runs === null ? null : runs(view.runs),
         h("p", {}, act("Open TinyAssets", () => window.tinyassets.openApp()),

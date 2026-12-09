@@ -3,18 +3,22 @@
  * `signins`, `device-run.md` §1): for each record that signs in, whether its vendor's own CLI
  * here says it is signed in, by the record's own check (`status_argv` and `status_equals`, or
  * `state_checks` over its home), in the engine's one home here (`engineHomeName`). An engine
- * whose CLI is not installed here is not signed in here. Nothing of a credential is read into
- * the report: a status check's answer is read for its `status_equals` fields alone.
+ * whose record's CLI is not installed here (`installedAt`) is not signed in here. Nothing of a
+ * credential is read into the report: a status check's answer is read for its
+ * `status_equals` fields alone.
  */
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 import type { DevicePlacement } from "../../sources/src/schema.ts";
 import { type Served, served, signsIn } from "../../sources/src/served.ts";
 import { COMMAND_MS } from "../../sandbox/runner/protocol.ts";
 import { safeDirs, safeRead } from "../../sandbox/runner/core/fsafe.ts";
+import { installedAt } from "../../sandbox/runner/core/install.ts";
 import { statesHold } from "../../sandbox/runner/core/login.ts";
-import { engineEnv, homeOf, spawnBounded } from "../../sandbox/runner/core/session.ts";
+import {
+  engineEnv, homeDirs, homeOf, spawnBounded,
+} from "../../sandbox/runner/core/session.ts";
 
 import { type DeviceLayout, type DeviceSystem, engineHomeName } from "./layout.ts";
 
@@ -28,10 +32,7 @@ export interface Signin {
 export function engineHome(layout: DeviceLayout, rec: Served): string {
   const home = homeOf(layout, engineHomeName(rec));
   safeDirs("/", home, 0o700);
-  for (const value of Object.values(rec.cli.home_env)) {
-    safeDirs(home, value.replaceAll("{home}", home), 0o700);
-  }
-  safeDirs(home, join(home, "tmp"), 0o700);
+  homeDirs(home, rec);
   return home;
 }
 
@@ -61,7 +62,7 @@ function statusMatches(rec: Served, status: Record<string, unknown>): boolean {
 export async function signedIn(layout: DeviceLayout, rec: Served,
                                status: Statuses = statusesOnce(layout)): Promise<boolean> {
   const login = rec.cli.login;
-  if (login === undefined || !existsSync(layout.bin(rec))) {
+  if (login === undefined || !installedAt(layout.engines, rec)) {
     return false;
   }
   if (login.status_argv === undefined) {
@@ -83,7 +84,7 @@ export async function signedIn(layout: DeviceLayout, rec: Served,
 async function loginStatus(layout: DeviceLayout,
                            rec: Served): Promise<Record<string, unknown> | null> {
   const argv = rec.cli.login?.status_argv;
-  if (argv === undefined || !existsSync(layout.bin(rec))) {
+  if (argv === undefined || !installedAt(layout.engines, rec)) {
     return null;
   }
   const home = engineHome(layout, rec);
@@ -104,9 +105,10 @@ async function loginStatus(layout: DeviceLayout,
   }
 }
 
-/** Each engine whose record's pinned CLI is installed here (`engineBin`), in records' order. */
+/** Each engine whose record's pinned CLI is installed here (`installedAt`), in records' order. */
 export function installed(layout: DeviceLayout): string[] {
-  return [...served().values()].filter((rec) => existsSync(layout.bin(rec))).map((rec) => rec.id);
+  return [...served().values()].filter((rec) => installedAt(layout.engines, rec))
+    .map((rec) => rec.id);
 }
 
 /**

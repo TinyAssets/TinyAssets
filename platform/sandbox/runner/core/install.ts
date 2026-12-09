@@ -1,0 +1,458 @@
+/**
+ * An engine's CLI installed by its record's lock, with no package manager and no install
+ * script, at any place (`docs/decisions/untangle-2026-11/device-install.md`): the lock is the
+ * whole install, each package by its `resolved` URL and `integrity`, so nothing but the lock,
+ * the registry and this module runs.
+ *
+ * - **The lock** is the record's: its SHA-256 the record's `lock_sha256`, its scripts each
+ *   accounted for by the record (`scriptProblems`), or nothing is fetched.
+ * - **Each package** this system takes (an optional one whose `os` or `cpu` excludes it, or a
+ *   platform package the record's `placed` does not name for it, is skipped) is fetched only
+ *   from the record's `hosts.registry` over https, within `FETCH_MS` and `FETCH_MAX_BYTES`,
+ *   checked by its SHA-512 against the lock's `integrity` before a byte of it is unpacked, then
+ *   unpacked as regular files alone under its own path (the tarball's top folder stripped, as
+ *   npm strips it). Any other entry, a name that is absolute or holds `..`, or more than
+ *   `UNPACKED_MAX_BYTES` fails the install loudly (Fact 8).
+ * - **Then** the record's `placed` (the one file a script would have put in place), and its
+ *   bin linked at `node_modules/.bin`, as `npm ci` lays it out (`layout.ts` `engineBin`); its
+ *   `verify_argv` run, its output naming the record's version; and the marker
+ *   (`markInstalled`) written last.
+ * - **All of it in `<engines>/.<id>.next`**, renamed over `<engines>/<id>` only once whole, so
+ *   no run and no `installedAt` sees half an install, and a failed one leaves the last whole.
+ *
+ * The tar reader is this module's own: the pinned tarballs hold ustar regular files alone, so
+ * a reader of exactly that refuses everything else by construction, with no dependency.
+ */
+import { createHash } from "node:crypto";
+import {
+  chmodSync, closeSync, copyFileSync, createReadStream, linkSync, lstatSync,
+  mkdirSync, openSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync, writeSync,
+} from "node:fs";
+import { join, posix } from "node:path";
+import { pipeline } from "node:stream";
+import { createGunzip } from "node:zlib";
+
+import {
+  lockDigest, type LockEntry, lockPackages, scriptProblems,
+} from "../../../sources/src/lock";
+import type { Install } from "../../../sources/src/schema";
+import type { Served } from "../../../sources/src/served";
+
+import { COMMAND_MS } from "../protocol";
+
+import { safeStream } from "./fsafe";
+import type { Fetch } from "./send";
+import { engineEnv, homeDirs, spawnBounded } from "./session";
+
+/**
+ * One package's fetch, body included, its bound: about 150 MB of a native package (Codex's)
+ * at 2 Mbit/s.
+ */
+export const FETCH_MS = 10 * 60_000;
+/** One package's tarball, its bound: four times the largest pinned (Codex's native). */
+export const FETCH_MAX_BYTES = 1024 ** 3;
+/** One package unpacked, its bound: four times the largest pinned (Codex's, 456 MB). */
+export const UNPACKED_MAX_BYTES = 2 * 1024 ** 3;
+
+/** An install that cannot be made from its record and lock, and why: nothing was installed. */
+export class InstallRefused extends Error {
+  override readonly name = "InstallRefused";
+}
+
+/** How far an install is: `done` of the `of` packages it fetches, unpacked. */
+export interface Progress {
+  readonly done: number;
+  readonly of: number;
+}
+
+export interface InstallOptions {
+  /** Where each engine's CLI is installed (`<engines>/<id>`, `layout.ts` `engineBin`). */
+  readonly engines: string;
+  readonly record: Served;
+  /** The record's lock (`sources/src/locks.ts`), as its file holds it. */
+  readonly lock: unknown;
+  /** The place's network, which reaches the registry. */
+  readonly fetch: Fetch;
+  readonly progress: (progress: Progress) => void;
+}
+
+type NpmInstall = Extract<Install, { readonly manager: "npm" }>;
+
+const SHA512 = /^sha512-([A-Za-z0-9+/]{86}==)$/;
+const MARKER = ".installed";
+
+/** This computer's system as npm and the records name one: `<os>-<cpu>`. */
+export function hostSystem(): string {
+  return `${process.platform}-${process.arch}`;
+}
+
+/** The marker's text: the record's whole install, so any change to it is another install. */
+function markerOf(record: Served): string {
+  return `${JSON.stringify(record.cli.install)}\n`;
+}
+
+/** The marker of `record`'s install written in `dir`, its engine's folder, last of all. */
+export function markInstalled(dir: string, record: Served): void {
+  writeFileSync(join(dir, MARKER), markerOf(record), { mode: 0o644 });
+}
+
+/** Whether `record`'s CLI is installed under `engines` as its record pins it now. */
+export function installedAt(engines: string, record: Served): boolean {
+  try {
+    return readFileSync(join(engines, record.id, MARKER), "utf8") === markerOf(record);
+  } catch {
+    return false;
+  }
+}
+
+function npmOf(record: Served): NpmInstall {
+  const install = record.cli.install;
+  if (install.manager !== "npm") {
+    throw new InstallRefused(`${record.id} is not an npm package, which this installs`);
+  }
+  return install;
+}
+
+/** Whether npm's `os` or `cpu` list takes `value` (a `!` entry excludes it). */
+function takes(list: unknown, value: string): boolean {
+  if (list === undefined) {
+    return true;
+  }
+  if (!Array.isArray(list) || !list.every((item) => typeof item === "string")) {
+    throw new InstallRefused("a lock package's os or cpu is not a list of names");
+  }
+  const named = list as string[];
+  const allowed = named.filter((item) => !item.startsWith("!"));
+  return !named.includes(`!${value}`) && (allowed.length === 0 || allowed.includes(value));
+}
+
+/** The packages `system` takes, by path, in the lock's order. */
+function wanted(record: Served, install: NpmInstall,
+                packages: Readonly<Record<string, LockEntry>>,
+                system: string): [string, LockEntry][] {
+  const [os = "", cpu = ""] = system.split("-");
+  const placed = install.placed;
+  if (placed !== undefined && !placed.systems.includes(system)) {
+    throw new InstallRefused(`${record.id} places no build for ${system}`);
+  }
+  const placedFrom = placed?.from.replace("{system}", system) ?? null;
+  const out: [string, LockEntry][] = [];
+  for (const [path, entry] of Object.entries(packages)) {
+    if (path === "" || entry.dev === true) {
+      continue;
+    }
+    const platform = entry.os !== undefined || entry.cpu !== undefined;
+    const fits = takes(entry.os, os) && takes(entry.cpu, cpu)
+      && (placedFrom === null || !platform || placedFrom.startsWith(`${path}/`));
+    if (!fits) {
+      if (entry.optional === true) {
+        continue;
+      }
+      throw new InstallRefused(`${path} is not for ${system}, and is not optional`);
+    }
+    if (entry.link === true) {
+      throw new InstallRefused(`${path} is a link in the lock, which this installs no package as`);
+    }
+    out.push([path, entry]);
+  }
+  return out;
+}
+
+/** `entry`'s `resolved`, an https URL on the record's registry, or a refusal. */
+function urlOf(record: Served, path: string, entry: LockEntry): string {
+  let url: URL | null = null;
+  try {
+    url = typeof entry.resolved === "string" ? new URL(entry.resolved) : null;
+  } catch {
+    url = null;
+  }
+  if (url === null || url.protocol !== "https:" || url.port !== "" || url.username !== ""
+      || url.password !== "" || !record.cli.hosts.registry.includes(url.hostname)) {
+    throw new InstallRefused(`${path} is not fetched from ${record.id}'s registry over https ` +
+                             `(${JSON.stringify(entry.resolved)})`);
+  }
+  return url.href;
+}
+
+/** `url` fetched into `file`, whole, its SHA-512 `integrity`'s, within the bounds; or why not. */
+async function fetched(fetch: Fetch, url: string, file: string, integrity: unknown):
+    Promise<void> {
+  const expected = typeof integrity === "string" ? SHA512.exec(integrity)?.[1] : undefined;
+  if (expected === undefined) {
+    throw new InstallRefused(`${url} has no sha512 integrity in the lock`);
+  }
+  const stop = new AbortController();
+  let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
+  const bound = setTimeout(() => {
+    stop.abort();
+    void reader?.cancel().catch(() => undefined);
+  }, FETCH_MS);
+  const fd = openSync(file, "wx", 0o600);
+  try {
+    const answer = await fetch(url, { signal: stop.signal, redirect: "error" });
+    if (answer.status !== 200 || answer.body === null) {
+      throw new InstallRefused(`${url} answered ${answer.status}`);
+    }
+    if (Number(answer.headers.get("content-length") ?? 0) > FETCH_MAX_BYTES) {
+      throw new InstallRefused(`${url} is larger than ${FETCH_MAX_BYTES} bytes`);
+    }
+    const hash = createHash("sha512");
+    let size = 0;
+    reader = answer.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (stop.signal.aborted) {
+        throw new InstallRefused(`${url} took longer than ${FETCH_MS} ms`);
+      }
+      if (done) {
+        break;
+      }
+      size += value.byteLength;
+      if (size > FETCH_MAX_BYTES) {
+        throw new InstallRefused(`${url} is larger than ${FETCH_MAX_BYTES} bytes`);
+      }
+      hash.update(value);
+      for (let at = 0; at < value.byteLength;) {
+        at += writeSync(fd, value, at, value.byteLength - at);
+      }
+    }
+    if (hash.digest("base64") !== expected) {
+      throw new InstallRefused(`${url} is not the lock's (its integrity differs)`);
+    }
+  } catch (error) {
+    if (stop.signal.aborted && !(error instanceof InstallRefused)) {
+      throw new InstallRefused(`${url} took longer than ${FETCH_MS} ms`);
+    }
+    throw error;
+  } finally {
+    clearTimeout(bound);
+    closeSync(fd);
+  }
+}
+
+/** One ustar header's regular file: its path below the top folder, size and mode, or a refusal. */
+function fileOf(block: Buffer): { path: string; size: number; mode: number } {
+  const text = (from: number, to: number) => {
+    const raw = block.subarray(from, to);
+    const end = raw.indexOf(0);
+    return raw.subarray(0, end === -1 ? raw.length : end).toString("utf8");
+  };
+  const octal = (from: number, to: number, what: string) => {
+    const value = text(from, to).trim();
+    if (!/^[0-7]{1,12}$/.test(value)) {
+      throw new InstallRefused(`a tar entry's ${what} is not an octal number`);
+    }
+    return parseInt(value, 8);
+  };
+  let sum = 0;
+  for (let at = 0; at < 512; at += 1) {
+    sum += at >= 148 && at < 156 ? 32 : block[at]!;
+  }
+  if (octal(148, 156, "checksum") !== sum
+      || block.subarray(257, 265).toString("latin1") !== "ustar\u000000") {
+    throw new InstallRefused("a tar header is not a whole ustar one");
+  }
+  const name = [text(345, 500), text(0, 100)].filter((part) => part !== "").join("/");
+  const type = block[156]!;
+  if (type !== 0x30 && type !== 0) {
+    throw new InstallRefused(`${JSON.stringify(name)} is a tar entry of type ` +
+                             `${JSON.stringify(String.fromCharCode(type))}: only regular files ` +
+                             "install");
+  }
+  const segments = name.split("/");
+  if (name.startsWith("/") || segments.length < 2
+      || segments.some((segment) => segment === "" || segment === "." || segment === "..")) {
+    throw new InstallRefused(`${JSON.stringify(name)} is no name a file installs under`);
+  }
+  return { path: segments.slice(1).join("/"), size: octal(124, 136, "size"),
+           mode: (octal(100, 108, "mode") & 0o111) === 0 ? 0o644 : 0o755 };
+}
+
+/** The gzipped tarball `file` unpacked under `into`, regular files alone, or a refusal. */
+async function unpacked(file: string, into: string): Promise<void> {
+  mkdirSync(into, { recursive: true, mode: 0o755 });
+  let header = Buffer.alloc(0);
+  let out: ReturnType<typeof safeStream> | null = null;
+  let left = 0;
+  let pad = 0;
+  let zeros = 0;
+  let total = 0;
+  try {
+    const gunzipped = pipeline(createReadStream(file), createGunzip(), () => undefined);
+    for await (const piece of gunzipped as AsyncIterable<Buffer>) {
+      total += piece.byteLength;
+      if (total > UNPACKED_MAX_BYTES) {
+        throw new InstallRefused(`a package unpacks to more than ${UNPACKED_MAX_BYTES} bytes`);
+      }
+      for (let at = 0; at < piece.byteLength;) {
+        if (left > 0) {
+          const n = Math.min(left, piece.byteLength - at);
+          out!.append(piece.subarray(at, at + n));
+          at += n;
+          left -= n;
+          if (left === 0) {
+            out!.commit();
+            out = null;
+          }
+        } else if (pad > 0) {
+          const n = Math.min(pad, piece.byteLength - at);
+          at += n;
+          pad -= n;
+        } else if (zeros === 2) {
+          at = piece.byteLength;
+        } else {
+          const n = Math.min(512 - header.byteLength, piece.byteLength - at);
+          header = Buffer.concat([header, piece.subarray(at, at + n)]);
+          at += n;
+          if (header.byteLength < 512) {
+            continue;
+          }
+          const block = header;
+          header = Buffer.alloc(0);
+          if (block.every((byte: number) => byte === 0)) {
+            zeros += 1;
+            continue;
+          }
+          if (zeros > 0) {
+            throw new InstallRefused("a tar entry follows the archive's end");
+          }
+          const entry = fileOf(block);
+          out = safeStream(into, join(into, entry.path), entry.mode, undefined, 0o755);
+          left = entry.size;
+          pad = (512 - (entry.size % 512)) % 512;
+          if (left === 0) {
+            out.commit();
+            out = null;
+          }
+        }
+      }
+    }
+    if (zeros < 2 || left > 0 || pad > 0 || header.byteLength > 0) {
+      throw new InstallRefused("a package's tarball ends before its archive does");
+    }
+  } finally {
+    out?.abort();
+  }
+}
+
+/** The record's `placed`: `from` for `system` linked over `to` (copied across devices). */
+function place(next: string, install: NpmInstall, system: string): void {
+  const placed = install.placed;
+  if (placed === undefined) {
+    return;
+  }
+  const from = join(next, placed.from.replace("{system}", system));
+  const to = join(next, placed.to);
+  if (!lstatSync(from, { throwIfNoEntry: false })?.isFile()) {
+    throw new InstallRefused(`${placed.from} for ${system} is not in its package`);
+  }
+  rmSync(to, { force: true });
+  try {
+    linkSync(from, to);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code !== "EXDEV" && code !== "EPERM") {
+      throw error;
+    }
+    copyFileSync(from, to);
+  }
+  chmodSync(to, 0o755);
+}
+
+/** The record's bin linked at `node_modules/.bin/<bin>`, its target the package's own bin. */
+function linkBin(next: string, install: NpmInstall, packages: Readonly<Record<string, LockEntry>>):
+    string {
+  const bins = packages[`node_modules/${install.package}`]?.bin;
+  const target = typeof bins === "string" ? bins
+    : typeof bins === "object" && bins !== null
+      ? (bins as Record<string, unknown>)[install.bin] : undefined;
+  const normal = typeof target === "string" ? posix.normalize(target) : "";
+  if (normal === "" || normal.startsWith("/") || normal.startsWith("../") || normal === "..") {
+    throw new InstallRefused(`${install.package} names no bin ${install.bin} in its lock`);
+  }
+  const file = join(next, "node_modules", install.package, normal);
+  if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) {
+    throw new InstallRefused(`${install.package}'s bin ${normal} is not in its package`);
+  }
+  chmodSync(file, 0o755);
+  mkdirSync(join(next, "node_modules", ".bin"), { recursive: true, mode: 0o755 });
+  const bin = join(next, "node_modules", ".bin", install.bin);
+  symlinkSync(posix.join("..", install.package, normal), bin);
+  return bin;
+}
+
+/** The installed CLI's `verify_argv`, in a home of its own, naming the record's version. */
+async function verified(record: Served, install: NpmInstall, bin: string, home: string):
+    Promise<void> {
+  rmSync(home, { recursive: true, force: true });
+  mkdirSync(home, { mode: 0o700 });
+  try {
+    homeDirs(home, record);
+    const check = spawnBounded(install.verify_argv.map((arg) => arg.replaceAll("{bin}", bin)),
+                               { env: engineEnv(record, home), cwd: home,
+                                 stdio: ["ignore", "pipe", "pipe"] }, COMMAND_MS);
+    const said: Buffer[] = [];
+    check.child.stdout!.on("data", (chunk: Buffer) => { said.push(chunk); });
+    check.child.stderr!.on("data", (chunk: Buffer) => { said.push(chunk); });
+    const code = await check.exit;
+    const text = Buffer.concat(said).toString("utf8");
+    if (code !== 0 || !text.includes(install.version)) {
+      throw new InstallRefused(`${record.id}'s ${install.verify_argv.join(" ")} exited ${code}, ` +
+                               `not naming ${install.version}: ${text.slice(0, 300).trim()}`);
+    }
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+}
+
+/**
+ * `record`'s CLI installed under `engines` from `lock`, as this module's head says: the last
+ * whole install replaced only by a new whole one, or kept, with the refusal thrown.
+ */
+export async function installEngine(o: InstallOptions): Promise<void> {
+  const { record } = o;
+  const install = npmOf(record);
+  if (lockDigest(o.lock) !== install.lock_sha256) {
+    throw new InstallRefused(`${record.id}'s lock is not its record's (lock_sha256)`);
+  }
+  const problems = scriptProblems(install, o.lock);
+  if (problems.length > 0) {
+    throw new InstallRefused(`${record.id} installs no script: ${problems.join("; ")}`);
+  }
+  const system = hostSystem();
+  const packages = lockPackages(o.lock);
+  const fetching = wanted(record, install, packages, system);
+  const plan = fetching.map(([path, entry]) => ({ path, url: urlOf(record, path, entry),
+                                                  integrity: entry.integrity }));
+  mkdirSync(o.engines, { recursive: true, mode: 0o700 });
+  const next = join(o.engines, `.${record.id}.next`);
+  rmSync(next, { recursive: true, force: true });
+  mkdirSync(next, { mode: 0o755 });
+  try {
+    o.progress({ done: 0, of: plan.length });
+    for (const [done, step] of plan.entries()) {
+      const tarball = join(next, ".tarball.tgz");
+      try {
+        await fetched(o.fetch, step.url, tarball, step.integrity);
+        await unpacked(tarball, join(next, step.path));
+      } finally {
+        rmSync(tarball, { force: true });
+      }
+      o.progress({ done: done + 1, of: plan.length });
+    }
+    place(next, install, system);
+    const bin = linkBin(next, install, packages);
+    await verified(record, install, bin, join(o.engines, `.${record.id}.home`));
+    markInstalled(next, record);
+    const dest = join(o.engines, record.id);
+    const old = join(o.engines, `.${record.id}.old`);
+    rmSync(old, { recursive: true, force: true });
+    if (lstatSync(dest, { throwIfNoEntry: false }) !== undefined) {
+      renameSync(dest, old);
+    }
+    renameSync(next, dest);
+    rmSync(old, { recursive: true, force: true });
+  } finally {
+    rmSync(next, { recursive: true, force: true });
+  }
+}

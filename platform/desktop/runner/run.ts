@@ -55,6 +55,7 @@ import {
   FLUSH_MS, HEARTBEAT_MS, lineEvent, Outbox, Poster,
 } from "../../sandbox/runner/core/frames.ts";
 import { remove, safeDirs, safeRead, safeWrite } from "../../sandbox/runner/core/fsafe.ts";
+import { installedAt } from "../../sandbox/runner/core/install.ts";
 import {
   alive, bootId, processLine, processNamed,
 } from "../../sandbox/runner/core/pid-lock.ts";
@@ -398,7 +399,7 @@ export class DeviceRun {
     let rec: Served | null = null;
     try {
       rec = record(this.start.engine);
-      if (!existsSync(layout.bin(rec))) {
+      if (!installedAt(layout.engines, rec)) {
         this.#refuse("engine_not_installed");
       }
       const hook = await this.#hookOf(rec);
