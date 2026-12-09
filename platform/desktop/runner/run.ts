@@ -252,8 +252,7 @@ async function endGroup(record: string): Promise<boolean> {
  * key run's home carries none). One whose engine is not served here, or named otherwise (an
  * earlier runner's, `run_<id>`), is left as it is, never guessed at.
  */
-export async function reclaimHomes(layout: DeviceLayout,
-                                   live: (run: string) => boolean = () => false):
+export async function reclaimHomes(layout: DeviceLayout, live: (run: string) => boolean):
     Promise<void> {
   const clis = dirname(cliRecord(layout, "x"));
   const left = new Set<string>();

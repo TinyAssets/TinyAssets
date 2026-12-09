@@ -85,8 +85,9 @@ export class DeviceRunner {
   }
 
   static async open(o: DeviceOptions): Promise<DeviceRunner> {
-    // Before it takes any run: the key runs' homes a stopped runner left, kept back.
-    await reclaimHomes(o.layout);
+    // Before it takes any run (so none is live): the key runs' homes a stopped runner left,
+    // kept back.
+    await reclaimHomes(o.layout, () => false);
     let runner: DeviceRunner | null = null;
     const forwarder = await Forwarder.open(o.layout.doorsPort, { [DEVICE_HEADER]: o.key },
                                            o.fetch, (run) => runner!.#runs.has(run));
