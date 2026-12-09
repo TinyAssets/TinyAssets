@@ -43,7 +43,7 @@ import { type Call, type Door, type DoorUnits, type LiveSession, type ObjectRead
 import type { OwnerEnv } from "./env";
 import type { OwnerStorage } from "./gate";
 import type { Notices } from "./notices";
-import type { DevicePlace, Runs } from "./runs";
+import { type DevicePlace, type Runs, SYNC_UNNAMED } from "./runs";
 import { deviceReportRequest } from "./reports";
 import { type Connection, NOT_BINDER_SHAPE, type SocketKind, type Sockets } from "./sockets";
 
@@ -353,9 +353,23 @@ export class Devices {
       Math.floor(now), id, Math.floor(now) - SEEN_INTERVAL_S);
   }
 
-  /** In a unit: the device's row gone. Whether it stood. */
+  /**
+   * In the caller's unit: whether device `id`'s sync report whose sync started `at` (its own
+   * clock, ms) is newer than the last it applied, and if so, marks it the last
+   * (`device_syncs`), as a sandbox's lease does (`Files.syncReported`): its runs' batches land
+   * in any order, an away run's after a reattach. A device gone marks nothing.
+   */
+  syncReported(id: string, at: number): boolean {
+    return this.named(id) !== null && this.#storage.sql.exec(
+      "INSERT INTO device_syncs (key_id, unnamed_at) VALUES (?, ?) ON CONFLICT (key_id) DO " +
+        "UPDATE SET unnamed_at = excluded.unnamed_at WHERE unnamed_at < excluded.unnamed_at " +
+        "RETURNING 1", id, at).toArray().length > 0;
+  }
+
+  /** In a unit: the device's row gone, and what is kept beside it. Whether it stood. */
   remove(id: string): boolean {
     this.#storage.sql.exec("DELETE FROM device_helpers WHERE key_id = ?", id);
+    this.#storage.sql.exec("DELETE FROM device_syncs WHERE key_id = ?", id);
     return this.#storage.sql.exec("DELETE FROM devices WHERE key_id = ? RETURNING key_id", id)
       .toArray().length === 1;
   }
@@ -629,20 +643,24 @@ function helperOf(devices: Pick<Devices, "named">, os: string, key: unknown,
 }
 
 /**
- * The subject of device `device`'s notice: its name and its key id's first six, so two
+ * The subject of device `device`'s notices: its name and its key id's first six, so two
  * computers of one name keep their own; null once it is gone.
  */
-function noticeSubject(devices: Pick<Devices, "named">, device: string): string | null {
+export function noticeSubject(devices: Pick<Devices, "named">, device: string): string | null {
   const name = devices.named(device);
   return name === null ? null : `${name} (${device.slice(0, 6)})`;
 }
 
-/** In a unit: device `device`'s notice that no helper holds it let go, as it goes. */
+/**
+ * In a unit: device `device`'s states let go, as it goes: that no helper holds it, and that its
+ * files have names that do not sync (`runs.ts` `unnamedNotice`).
+ */
 function letGo(o: Pick<DevicesDoorNeeds, "devices" | "notices">, device: string, now: number):
     void {
   const subject = noticeSubject(o.devices, device);
   if (subject !== null) {
     o.notices.state(NOT_PROTECTED, subject, null, now);
+    o.notices.state(SYNC_UNNAMED, subject, null, now);
   }
 }
 

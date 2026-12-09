@@ -159,7 +159,7 @@ function keyStart(engine: string, provider: string, over: Partial<StartDoc> = {}
     () => "4".repeat(32), { ...made, run: RUN, secret: SECRET, connection, api: "x" });
   return { run: RUN, agent: "main", conversation: `cv_${"c".repeat(32)}`, engine,
            credential: "api_key", model: "model-1", fallbacks: [], session_id: null,
-           prompt: "hello",
+           session_moved: false, prompt: "hello",
            unattended: true, authority: "owner", lease: { lease_id: "b".repeat(32), epoch: 7 },
            config: { generation: 1, egress: { mode: "open", destinations: [] },
                      env: { ...made.env, ...keyed }, inherit: ["PATH"] },
@@ -307,6 +307,7 @@ describe("this computer's runner", () => {
                        { ...start, mcp_servers: { own: { command: "x", args: [1], env: {} } } },
                        { ...start, mcp_servers: { own: { url: "https://x", command: "x" } } },
                        { ...start, fallbacks: [""] }, { ...start, fallbacks: "m-1" },
+                       { ...start, session_moved: "yes" }, { ...start, session_moved: null },
                        { ...start, fallbacks: Array.from({ length: RUN_FALLBACKS + 1 },
                                                          (_, at) => `m-${at}`) }]) {
       await device.frame({ v: LINK_VERSION, type: "launch", start: bad });
@@ -314,9 +315,10 @@ describe("this computer's runner", () => {
     expect(device.runs.size).toBe(0);
     expect(took).toEqual([]);
     // A start with each of its own servers' two shapes is one it runs, and one from an owner
-    // from before fallbacks hands none.
-    const { fallbacks: _none, ...before } = start;
-    expect(launchStart(before)?.fallbacks).toEqual([]);
+    // from before fallbacks and `session_moved` hands neither: its session is not moved.
+    const { fallbacks: _none, session_moved: _moved, ...before } = start;
+    expect(launchStart(before)).toMatchObject({ fallbacks: [], session_moved: false });
+    expect(launchStart({ ...start, session_moved: true })?.session_moved).toBe(true);
     await device.frame({ v: LINK_VERSION, type: "launch", start: { ...before, mcp_servers: {
       own: { url: "https://mcp.example/x" }, cmd: { command: "x", args: ["a"], env: {} } } } });
     expect(device.runs.size).toBe(1);

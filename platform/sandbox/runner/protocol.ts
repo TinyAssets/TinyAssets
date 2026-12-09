@@ -243,6 +243,12 @@ export interface StartDoc {
    */
   readonly fallbacks: readonly string[];
   readonly session_id: string | null;
+  /**
+   * Whether `session_id` was last written at another place (`SandboxStart.session_moved`),
+   * protocol 9's: the core's `invocation` then resumes it by its record's `fork_argv`. The
+   * Worker writes it, none as false; a runner of 8 hands `invocation` none of it.
+   */
+  readonly session_moved: boolean;
   readonly prompt: string;
   readonly unattended: boolean;
   readonly authority: string;

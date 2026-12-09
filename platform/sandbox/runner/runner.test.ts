@@ -364,6 +364,31 @@ describe("the invocation", () => {
         .toThrow("a value that reads as a flag is never a bare argument");
     });
 
+  it("resumes a session written at another place by its record's fork where it has one, " +
+     "and by its id where it has none or the session never moved", () => {
+    // pi's `--session` naming another folder's session asks on stdin whether to fork it
+    // (`device-sync.md`): its record's `fork_argv` forks it instead.
+    const call = (engine: string, session_moved: boolean) => invocation(served().get(engine)!,
+      pureStart(engine, { session_id: "sid-1", session_moved }), {},
+      { layout: SANDBOX, home: "/h", system: "/s", skills: [] }).argv;
+    const after = (argv: readonly string[], flag: string) =>
+      argv.includes(flag) ? argv[argv.indexOf(flag) + 1] : null;
+    const moved = call("pi", true);
+    expect([after(moved, "--fork"), after(moved, "--session")]).toEqual(["sid-1", null]);
+    const kept = call("pi", false);
+    expect([after(kept, "--fork"), after(kept, "--session")]).toEqual([null, "sid-1"]);
+    expect(after(call("claude-code", true), "--resume")).toBe("sid-1");
+  });
+
+  it("never forks on a runner of protocol 8, which reads no session_moved: a moved pi " +
+     "session resumes by its id", async () => {
+    box.cli("pi", { lines: SHAPES["pi"]!.lines });
+    await run("pi", { session_id: "p-1", session_moved: true });
+    const argv = box.ran("pi").at(-1)!.argv;
+    expect(argv).not.toContain("--fork");
+    expect(argv[argv.indexOf("--session") + 1]).toBe("p-1");
+  });
+
   it("gives Gemini its system settings in a root-owned run directory outside its home, " +
      "with folder trust", async () => {
     const start = startDoc("gemini", { config: config("gemini") });
@@ -410,7 +435,8 @@ function pureStart(engine: string, over: Partial<StartDoc> = {}): StartDoc {
                  endpoints: [] } }],
     () => "4".repeat(32), { ...made, run: PURE_RUN, secret: PURE_SECRET, connection, api: "x" });
   return { run: PURE_RUN, agent: "main", conversation: `cv_${"c".repeat(32)}`, engine,
-           credential, model: "model-1", fallbacks: [], session_id: null, prompt: "p",
+           credential, model: "model-1", fallbacks: [], session_id: null, session_moved: false,
+           prompt: "p",
            unattended: false, authority: "owner", lease: { lease_id: "b".repeat(32), epoch: 1 },
            config: { generation: 1, egress: { mode: "open", destinations: [] },
                      env: { ...made.env, ...keyed }, inherit: ["PATH"] },
@@ -1617,7 +1643,8 @@ describe("an API-key run's base URL", () => {
       () => "4".repeat(32), { ...made, run: RUN, secret: SECRET, api: "x",
                               connection: credential === "api_key" ? CONNECTION : null });
     return { run: RUN, agent: "main", conversation: `cv_${"c".repeat(32)}`, engine, credential,
-             model: "model-1", fallbacks: [], session_id: null, prompt: "p", unattended: false,
+             model: "model-1", fallbacks: [], session_id: null, session_moved: false,
+             prompt: "p", unattended: false,
              authority: "owner",
              lease: { lease_id: "b".repeat(32), epoch: 1 },
              config: { generation: 1, egress: { mode: "open", destinations: [] },

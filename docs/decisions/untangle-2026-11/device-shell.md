@@ -186,7 +186,9 @@ never stacked:
      engine's;
    - a cross-place resume's sessions fetched in (the sandbox's `storeResume`);
    - pi's resume from another place by `--fork`, as record data beside `resume_argv`.
-   - Until it lands, a conversation resumes only at the place of its last run.
+   - Until it lands, a conversation's session is handed to whichever place takes its next
+     run, and a place that lacks it fails loudly there: nothing kept a conversation at the
+     place of its last run. It is built as the four PRs of `device-sync.md`.
 4. **`untangle/device-install`:**
    - the runner's bytes fetched by digest from the doors and checked;
    - each engine installed by its record's integrity under `engines/`;
@@ -331,6 +333,17 @@ reattaches, so the next report says it.
 - [ ] Sessions staged out by session id where the home is the engine's, a cross-place resume's
   sessions fetched in, and pi's resume from another place by `--fork` (§9.3):
   `untangle/device-sync`.
+  - Split in four by `device-sync.md`, and ticked once its live check passes, at the
+    founder's step 7b.
+  - [x] pi's resume from another place by `--fork`, as record data beside `resume_argv`:
+    `untangle/device-sync`. Done there (`device-sync.md`): `fork_argv`, chosen by the core's
+    `invocation` when the start says the session moved (runner protocol 9), the owner
+    knowing where each session was written (`conversations.session_place`); the device
+    reads it.
+  - Left, each owed in `device-sync.md`: the sandbox's runner forking a moved pi session
+    (protocol 9) and the route probe's cross-place turn (`untangle/device-sync-2`); sessions
+    staged out by session id from both of a device's homes, and a cross-place resume's
+    sessions fetched in (`untangle/device-sync-3`).
 - [ ] The runner's bytes by digest, each engine installed by its record's integrity, each
   engine's vendor sign-in on the device, the capacity setting, the Morphy-like window, and the
   release's signing (§9.4, §10):

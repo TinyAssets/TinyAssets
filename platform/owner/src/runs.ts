@@ -207,6 +207,8 @@ export const PREFERENCE_UNMET = "preference_unmet";
 export const SOURCE_MOVED = "source_moved";
 /** The notice of a run given a model no entry of the ranking ranks. */
 export const MODEL_UNRANKED = "model_unranked";
+/** The notice of a place whose files have names that do not sync (`unnamedNotice`). */
+export const SYNC_UNNAMED = "sync_unnamed";
 const UNRANKED_DETAIL = "no entry of the model ranking ranks it, so it ranked below every " +
   `ranked model; rank it in ${RANKING}`;
 /**
@@ -309,10 +311,16 @@ export interface RunHost {
   /** In the unit, once a mail's run settled, however: its mail no longer held for it. */
   mailSettled(mail: string, agent: string): void;
   /**
-   * In the unit: whether a sync report of `lease`'s sandbox, its sync started `at` on its VM's
-   * clock, is newer than the last the lease applied; and if so, the lease marks it applied.
+   * In the unit: whether a sync report of `place`, its sync started `at` on that place's
+   * clock, is newer than the last the place applied; and if so, the place marks it applied:
+   * a sandbox's under `lease`, the run's, a device's its own (`device_syncs`).
    */
-  syncReported(lease: LiveLease, at: number): boolean;
+  syncReported(place: string, lease: LiveLease, at: number): boolean;
+  /**
+   * The subject of device `device`'s notices, its name and its key id's first six
+   * (`devices.ts` `noticeSubject`); null once it is gone.
+   */
+  deviceSubject(device: string): string | null;
   /** In the unit: the owner's notice of an event that recurs (`Notices.once`). */
   noticeOnce(type: string, detail: string): void;
   /** Whether the owner's files hold a file at `path` (a skill's manifest a refusal names). */
@@ -486,6 +494,8 @@ export interface Admitted {
   /** The models its vendor may serve a call on instead (`Source.fallbacks`). */
   readonly fallbacks: readonly string[];
   readonly session_id: string | null;
+  /** Whether its session was written at another place than its own (`SandboxStart`). */
+  readonly session_moved: boolean;
   readonly lease: { readonly lease_id: string; readonly epoch: number };
   /** Whose sandbox it runs in. */
   readonly authority: string;
@@ -947,19 +957,21 @@ function refusedOf(event: unknown, cli: CliSpec, agent: string,
 }
 
 /**
- * A sandbox's sync-out's report of its files or folders whose names are not UTF-8, which never
- * sync (`ta.sync_unnamed`, zero included): how many, and when the sync started on its VM's
- * clock (null from a runner that does not say, which never reports none), each a whole
- * number; null for any other event, or a count of no such shape. The VM is untrusted (round
- * 8, R8-1), so only whether the count is none or some reaches the owner's notice: the count
- * and the paths are the VM's, and the run's events, which the app shows, keep them.
+ * A sync-out's report, a sandbox's or a device's, of its files or folders whose names are not
+ * UTF-8, which never sync (`ta.sync_unnamed`, zero included): how many, and when the sync
+ * started on its place's clock (null from a runner that does not say, which never reports
+ * none), each a whole number; null for any other event, or a count of no such shape. The VM is
+ * untrusted (round 8, R8-1), so only whether the count is none or some reaches the owner's
+ * notice: the count and the paths are the VM's, and the run's events, which the app shows,
+ * keep them.
  */
 /**
- * How far ahead of the object's clock a sandbox's VM may say its sync started. A start past
- * it is no clock's, so it changes nothing: one report could otherwise set its lease's mark
- * past every later one (`syncReported`). A sandbox's clock is its host's, set at its start, so
- * it differs from the Worker's by little. One lease's TTL is the time the platform already
- * lets a sandbox go unheard (`LEASE_TTL_S`), and so the skew it already allows a sandbox.
+ * How far ahead of the object's clock a place may say its sync started. A start past it is no
+ * clock's, so it changes nothing: one report could otherwise set its place's mark past every
+ * later one (`syncReported`). A sandbox's clock is its host's, set at its start, so it differs
+ * from the Worker's by little. One lease's TTL is the time the platform already lets a sandbox
+ * go unheard (`LEASE_TTL_S`), and so the skew it already allows a sandbox; a device's run is
+ * held to the same.
  */
 const SYNC_AHEAD_MS = LEASE_TTL_S * 1000;
 
@@ -974,13 +986,15 @@ function unnamedReport(event: unknown): { count: number; at: number | null } | n
 }
 
 /**
- * The owner's notice of a sandbox whose files or folders have names that are not UTF-8: a
- * state of the sandbox, the authority's own workspace, which every agent's run there syncs.
+ * The owner's notice of a place whose files or folders have names that are not UTF-8: a state
+ * of the place's workspace, which every agent's run there syncs. A sandbox's subject is the
+ * authority's (`Your sandbox:`, `<client>'s sandbox:`), its files in it; a device's is its
+ * notices' own (`<name> (<six>):`), its files in its TinyAssets folder.
  */
-function unnamedNotice(sandbox: string): string {
-  return `${sandbox} files or folders in it have names that are not UTF-8, which do not sync ` +
-    "to your files. The runs that find them name them in their events; rename them to sync " +
-    "them.";
+function unnamedNotice(subject: string, folder: string): string {
+  return `${subject} files or folders ${folder} have names that are not UTF-8, which do not ` +
+    "sync to your files. The runs that find them name them in their events; rename them to " +
+    "sync them.";
 }
 
 /** `text` cut to at most `bytes` UTF-8 bytes on a character boundary, and whether it was. */
@@ -1249,18 +1263,23 @@ export class Runs {
       : opened?.lease ?? live!;
     let conversationId: string;
     let session: string | null = null;
+    let moved = false;
     if (conversation === null) {
       conversationId = this.#newConversation(ask, chosen.engine, now);
     } else {
       conversationId = conversation.id;
       // Another engine cannot resume this one's session: it starts a new one. So does an id
       // outside the shape, kept before it narrowed or brought back by a restore (the
-      // table's CHECK is wider); the update below clears it.
+      // table's CHECK is wider); the update below clears it, and where it was written.
       const kept = conversation.session_id;
       session = conversation.source === chosen.engine && kept !== null && SESSION_ID.test(kept)
         ? kept : null;
-      this.#sql.exec("UPDATE conversations SET source = ?, session_id = ?, last_at = ? " +
-                       "WHERE id = ?", chosen.engine, session, now, conversationId);
+      // Moved where the run's events named it at another place: a run that ended before its
+      // engine named one (refused before its CLI started) leaves it where it was.
+      moved = session !== null && conversation.session_place !== chosen.place;
+      this.#sql.exec("UPDATE conversations SET source = ?, session_id = ?, session_place = ?, " +
+                       "last_at = ? WHERE id = ?", chosen.engine, session,
+                     session === null ? null : conversation.session_place, now, conversationId);
     }
     this.#sql.exec("UPDATE conversations SET last_run = ? WHERE id = ?", runId, conversationId);
     let prompt = ask.prompt;
@@ -1327,7 +1346,7 @@ export class Runs {
     }
     return { run: runId, conversation: conversationId, existing: false, engine: chosen.engine,
              credential: chosen.credential, connection: chosen.connection, model: chosen.model,
-             fallbacks: chosen.fallbacks, session_id: session,
+             fallbacks: chosen.fallbacks, session_id: session, session_moved: moved,
              lease: { lease_id: lease.lease_id, epoch: lease.epoch },
              authority, secret, tokens: opened?.tokens ?? null,
              network: opened?.network ?? null, scopes, config, prompt };
@@ -1737,12 +1756,13 @@ export class Runs {
    * than it waits.
    */
   #conversation(ask: Ask, waiting: string | null):
-      { id: string; source: string; session_id: string | null; busy: boolean } {
+      { id: string; source: string; session_id: string | null; session_place: string | null;
+        busy: boolean } {
     const found = typeof ask.conversation === "string" && CONVERSATION_ID.test(ask.conversation)
       ? this.#sql.exec<{ id: string; agent: string; source: string; client: string | null;
-                         session_id: string | null }>(
-        "SELECT id, agent, source, client, session_id FROM conversations WHERE id = ?",
-        ask.conversation).toArray()[0] : undefined;
+                         session_id: string | null; session_place: string | null }>(
+        "SELECT id, agent, source, client, session_id, session_place FROM conversations " +
+          "WHERE id = ?", ask.conversation).toArray()[0] : undefined;
     if (found === undefined || found.agent !== ask.agent
         || found.client !== (ask.origin?.client ?? null)) {
       throw new Refusal("no_conversation", NO_CONVERSATION);
@@ -2385,21 +2405,27 @@ export class Runs {
     }
     const { last, result, resultCut, error, session, deferred, limit, relayed } =
       batch(row, record.cli, frames, (path) => this.#host.held(path));
-    // A state of the run's sandbox, which each sync-out reports, zero included
-    // (`unnamedReport`): some tells it, none lets it go, each only when newer by its sync's
-    // start than the last its sandbox's lease applied, as another run's sync there can land
-    // first and a refused batch is posted again (`syncReported`). A batch with no such report
-    // (a fenced or failed sync, a run on a computer of the owner's, whose place is no sandbox)
-    // leaves it as it is (Fact 8), as does an older runner's, which says no start: only some,
-    // which it tells; and one whose start is past the object's clock (`SYNC_AHEAD_MS`).
-    const report = row.place !== "sandbox" ? undefined : frames
+    // A state of the run's place, a sandbox or a device, which each sync-out reports, zero
+    // included (`unnamedReport`): some tells it, none lets it go, each only when newer by its
+    // sync's start than the last its place applied, as another run's sync there can land first,
+    // an away run's batches after a reattach, and a refused batch is posted again
+    // (`syncReported`). A batch with no such report (a fenced or failed sync) leaves it as it
+    // is (Fact 8), as does an older runner's, which says no start: only some, which it tells;
+    // and one whose start is past the object's clock (`SYNC_AHEAD_MS`).
+    const device = deviceOf(row.place);
+    const named = device === null ? null : this.#host.deviceSubject(device);
+    const at = row.place === "sandbox"
+      ? { subject: row.client === null ? "Your sandbox:" : `${row.client}'s sandbox:`,
+          folder: "in it" }
+      : named === null ? null : { subject: `${named}:`, folder: "in its TinyAssets folder" };
+    const report = at === null ? undefined : frames
       .filter((frame) => frame.seq > row.last_seq).map((frame) => unnamedReport(frame.event))
       .filter((each) => each !== null).at(-1);
-    if (report !== undefined && (report.at === null ? report.count > 0
-      : report.at <= now * 1000 + SYNC_AHEAD_MS && this.#host.syncReported(lease, report.at))) {
-      const sandbox = row.client === null ? "Your sandbox:" : `${row.client}'s sandbox:`;
-      this.#host.noticeState("sync_unnamed", sandbox,
-                             report.count === 0 ? null : unnamedNotice(sandbox));
+    if (at !== null && report !== undefined && (report.at === null ? report.count > 0
+      : report.at <= now * 1000 + SYNC_AHEAD_MS
+        && this.#host.syncReported(row.place!, lease, report.at))) {
+      this.#host.noticeState(SYNC_UNNAMED, at.subject, report.count === 0 ? null
+        : unnamedNotice(at.subject, at.folder));
     }
     // A run tells the owner its first refusal, whatever its batches hold, keyed on its agent
     // and the code alone: at most four notices an agent while they are kept, however many
@@ -2447,9 +2473,10 @@ export class Runs {
     if (limit !== null && (row.code !== VENDOR_LIMIT || limit.reset !== null)) {
       this.#limited(row, reset, now);
     }
+    // A session is the place's that named it: a run elsewhere is told it moved.
     if (session !== null) {
-      this.#sql.exec("UPDATE conversations SET session_id = ? WHERE id = ?", session,
-                     row.conversation);
+      this.#sql.exec("UPDATE conversations SET session_id = ?, session_place = ? WHERE id = ?",
+                     session, row.place, row.conversation);
     }
     let settled: RunState | null = null;
     if (end !== null) {

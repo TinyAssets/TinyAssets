@@ -443,7 +443,8 @@ function startDocument(start: SandboxStart): StartDoc {
   return {
     run: start.run, agent: start.agent, conversation: start.conversation, engine: start.engine,
     credential: start.credential, model: start.model, fallbacks: start.fallbacks,
-    session_id: start.session_id,
+    // An owner from before `session_moved` hands none: its session is read as not moved.
+    session_id: start.session_id, session_moved: start.session_moved ?? false,
     prompt: start.prompt, unattended: start.unattended, authority: start.authority,
     lease: { lease_id: lease.lease_id, epoch: lease.epoch },
     config: { generation: config.generation, egress: config.egress, env: config.env,
@@ -1397,13 +1398,15 @@ export class SandboxControl extends DurableObject<SandboxEnv> {
       if (!RUN_ID.test(start.run) || !AUTHORITY.test(start.authority)
           || !CREDENTIAL_KINDS.includes(start.credential)
           || typeof start.model !== "string" || start.model === ""
-          || !startFallbacks(start.fallbacks) || !LEASE.test(start.lease.lease_id)
+          || !startFallbacks(start.fallbacks)
+          || !["boolean", "undefined"].includes(typeof start.session_moved)
+          || !LEASE.test(start.lease.lease_id)
           || (start.tokens === null) !== (start.network === null)
           || !routeShaped(start.route)
           || !httpsDoors(start.urls) || !hostList(start.hosts)) {
         throw new Error("a sandbox start names its run, its credential, its model and its " +
-                        "fallbacks, its authority, its lease, its vendor hosts and its https " +
-                        "doors on the egress host");
+                        "fallbacks, whether its session moved, its authority, its lease, its " +
+                        "vendor hosts and its https doors on the egress host");
       }
       const ceilings = await this.#control();
       if (ceilings === null) {

@@ -8,10 +8,11 @@
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { sqlIn, until } from "../../ci/workerd";
+import { secretOf, sqlIn, until } from "../../ci/workerd";
 import { AGENTS_DIR } from "../../contract/src/paths";
 import { served } from "../../sources/src/served";
 import { RUNS_CEILING } from "../../contract/src/control";
+import type { SandboxStart } from "../../contract/src/sandbox";
 import {
   claimMessage, DEVICE_CLOSE, helperFingerprint, helperFingerprintFile, reportMessage,
 } from "../../contract/src/device";
@@ -24,12 +25,13 @@ import {
 } from "../src/devices";
 import { AWAY_BOUND, DEVICE_BUSY, DEVICE_LOST } from "../src/runs";
 import {
-  attach, cancelled, CLAUDE, helper, keyed, lanePass, launched, paired, placedAt, report,
-  signedReport, status, submit,
+  asRun, attach, cancelled, CLAUDE, deviceToken, helper, keyed, lanePass, launched, paired,
+  placedAt, report, signedReport, status, submit,
 } from "./device-support";
 import { gated, type Gated } from "./gateway-support";
 import {
-  defineAgent, keyPin, later, meteredFallback, ownerFile, ownerPlaces, pinSource, recorder,
+  defineAgent, keyPin, later, meteredFallback, ownerFile, ownerPlaces, ownerRun, pinSource,
+  recorder, runnerBinding, startOf,
 } from "./runs-support";
 import { signedIn } from "./ledger-support";
 import { failure } from "./support";
@@ -665,5 +667,120 @@ describe("the protected install's helper, the one word for a device's install (Â
     await r.stub.deviceRevoke(r.bind({ session: (await r.stub.sessionOpen(
       r.bind({ authenticated_at: signedIn() }))).session }), { device_id: devices[0]! });
     expect(await told()).toEqual([said(devices[1]!)]);
+  });
+});
+
+/** Claude Code's stream-json event naming its session, as its record's matcher reads it. */
+const INIT = (session: string) => ({ type: "system", subtype: "init", session_id: session });
+
+/** `events` as one batch's frames, from `seq` on. */
+function framed(seq: number, ...events: unknown[]) {
+  return events.map((event, i) => ({ seq: seq + i, at: 1_800_000_000 + i, event }));
+}
+
+describe("a conversation's session across its places", () => {
+  it("tells a run its session moved only when the session was named at another place, and " +
+     "keeps a run refused before its engine started from moving it", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+    const at = (place: "sandbox" | "device") => ownerPlaces(r.stub, r.bind(), (places) => ({
+      ...places, agents: { main: { places: [place] } } }));
+    const device = await paired(r);
+    const link = await attach(r, device);
+    await report(r, device, link);
+    const atDevice = async (conversation: string): Promise<SandboxStart> =>
+      (await placedAt(r, device, link, "main", conversation)).start;
+    const ended = (start: SandboxStart, ...events: unknown[]) => r.stub.runEvents(
+      asRun(r, deviceToken("device", device, secretOf(start)), start.run),
+      { frames: framed(1, ...events), end: { exit_code: events.length === 0 ? 0 : 1 } });
+    // At the sandbox, its first run names sess-1.
+    await at("sandbox");
+    const first = await submit(r, "main");
+    const conversation = first.conversation_id;
+    let start = await startOf(r.stub, first.run_id);
+    expect(start).toMatchObject({ session_id: null, session_moved: false });
+    await r.stub.runEvents(runnerBinding(r, start), { frames: framed(1, INIT("sess-1")),
+                                                      end: { exit_code: 0 } });
+    expect(await sqlIn(r.stub, "SELECT session_id, session_place FROM conversations"))
+      .toEqual([{ session_id: "sess-1", session_place: "sandbox" }]);
+    // At the device: moved. Refused there before its engine started, it names no session.
+    await at("device");
+    start = await atDevice(conversation);
+    expect(start).toMatchObject({ session_id: "sess-1", session_moved: true });
+    await ended(start, { type: "ta.refused", code: "agent_missing" });
+    // So the sandbox's next run is not moved, though the last run was the device's.
+    await at("sandbox");
+    start = await startOf(r.stub, (await submit(r, "main", conversation)).run_id);
+    expect(start).toMatchObject({ session_id: "sess-1", session_moved: false });
+    await r.stub.runEvents(runnerBinding(r, start), { frames: [], end: { exit_code: 0 } });
+    // At the device again: moved, and its fork names a new session there.
+    await at("device");
+    start = await atDevice(conversation);
+    expect(start).toMatchObject({ session_id: "sess-1", session_moved: true });
+    await r.stub.runEvents(asRun(r, deviceToken("device", device, secretOf(start)), start.run),
+      { frames: framed(1, INIT("sess-2")), end: { exit_code: 0 } });
+    expect(await sqlIn(r.stub, "SELECT session_id, session_place FROM conversations"))
+      .toEqual([{ session_id: "sess-2", session_place: `device:${device}` }]);
+    start = await atDevice(conversation);
+    expect(start).toMatchObject({ session_id: "sess-2", session_moved: false });
+    await ended(start);
+    // And back at the sandbox, it moved.
+    await at("sandbox");
+    start = await startOf(r.stub, (await submit(r, "main", conversation)).run_id);
+    expect(start).toMatchObject({ session_id: "sess-2", session_moved: true });
+  });
+});
+
+describe("a device's sync report", () => {
+  /** The owner's notice of a place's files whose names are not UTF-8, in its words. */
+  const said = (subject: string, folder: string) => `${subject}: files or folders ${folder} ` +
+    "have names that are not UTF-8, which do not sync to your files. The runs that find them " +
+    "name them in their events; rename them to sync them.";
+
+  it("keeps the device's notice its own, under its name: told by some, let go only by a none " +
+     "started later, and by its revoke", async () => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "desk", CLAUDE);
+    await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+    await ownerPlaces(r.stub, r.bind(), (places) => ({ ...places,
+      agents: { desk: { places: ["device"] }, main: { places: ["sandbox"] } } }));
+    const told = async () => (await r.stub.noticeList(r.bind())).notices
+      .filter((notice) => notice.type === "sync_unnamed").map((notice) => notice.detail).sort();
+    const synced = (count: number, at: number) => ({ type: "ta.sync_unnamed",
+      paths: count === 0 ? [] : ["/workspace/f\\xffo"], count, synced_at: at });
+    // The sandbox's own notice, which the device's never touches.
+    const atSandbox = await ownerRun(r.stub, r.bind(), undefined, "main");
+    await r.stub.runEvents(runnerBinding(r, atSandbox.start),
+                           { frames: framed(1, synced(1, 1_000)) });
+    const sandbox = said("Your sandbox", "in it");
+    expect(await told()).toEqual([sandbox]);
+    const device = await paired(r);
+    const link = await attach(r, device);
+    await report(r, device, link);
+    const posts = new Map<string, number>();
+    const post = async (start: SandboxStart, event: unknown) => {
+      const seq = (posts.get(start.run) ?? 0) + 1;
+      posts.set(start.run, seq);
+      await r.stub.runEvents(asRun(r, deviceToken("device", device, secretOf(start)),
+                                   start.run), { frames: framed(seq, event) });
+    };
+    const a = (await placedAt(r, device, link, "desk")).start;
+    const b = (await placedAt(r, device, link, "desk")).start;
+    const desk = said(`Desk (${device.slice(0, 6)})`, "in its TinyAssets folder");
+    // B's sync, started second, finds some; A's, started first, lands after with none.
+    await post(b, synced(1, 2_000));
+    expect(await told()).toEqual([desk, sandbox].sort());
+    await post(a, synced(0, 1_000));
+    expect(await told()).toEqual([desk, sandbox].sort());
+    // A sync started after B's that finds none lets it go; one that finds some tells it again.
+    await post(a, synced(0, 3_000));
+    expect(await told()).toEqual([sandbox]);
+    await post(b, synced(1, 4_000));
+    expect(await told()).toEqual([desk, sandbox].sort());
+    // Its revoke lets it go, and its mark with it.
+    await r.stub.deviceRevoke(r.bind({ session: (await r.stub.sessionOpen(
+      r.bind({ authenticated_at: signedIn() }))).session }), { device_id: device });
+    expect(await told()).toEqual([sandbox]);
+    expect(await sqlIn(r.stub, "SELECT COUNT(*) AS n FROM device_syncs")).toEqual([{ n: 0 }]);
   });
 });
