@@ -28,13 +28,15 @@ One keyword, two halves, each where it can see what it checks:
    only `DEFAULTS`), the job's (`JOB_KEYS` but `strategy`), and its steps exactly
    `GUARD_SETUP` then one proving step carrying only `run`, `name` and `working-directory`.
    The proving step must take the file (project `include`, `--tags-filter` against the guard
-   and the cases in it, filters), and the workflow's `pull_request` paths must take it and
+   and the cases in it, filters that are plain path words with no shell syntax, one a
+   substring of the file's path), and the workflow's `pull_request` paths must take it and
    name no `branches`, `branches-ignore` or `types`, which the guard does not read. The
    workflow's other jobs cannot reach this one: each runs on its own runner with its own
    `env` and `$GITHUB_ENV`, and this job has no `needs`.
 3. **The review covers the run.** The `runs-in=` job is path-filtered and not a required
    check, so `REVIEW.md` counts a red or absent run of it, on a PR the job's paths trigger,
-   as Important, and the reviewer posts only once that run settles.
+   as Important, and the reviewer posts once every other check settles: a run never started
+   or cancelled is absent.
 
 Not built: a `guards` count on `Counts` (nothing but a test would read it).
 

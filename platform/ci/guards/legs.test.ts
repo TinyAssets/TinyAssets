@@ -350,7 +350,8 @@ function triggeredBy(on: Data, file: string): boolean {
  * Why a step does not run `file` (a path from its workspace's folder) of workspace `ws`, or
  * null when it does: `npm run <script> -w <ws>` or `npm test -w <ws>` in the platform folder,
  * the script a `vitest run` whose projects include the file and whose tags filter keeps it, and
- * any filters after `--` Vitest's own: some substring of the file's path. The step carries
+ * any filters after `--` plain path words, one a substring of the file's path (no flag, and no
+ * shell syntax such as `|| true` that could keep a failure from failing the step). The step carries
  * nothing that could skip it or keep it from failing (`shell`, `env`, `if`,
  * `continue-on-error`), and a `!large` filter drops none of the guard's tests.
  */
@@ -394,8 +395,8 @@ async function stepMiss(step: Data, folder: string | undefined, ws: string, file
     return `no project ${ws}'s ${name} runs includes ${file}`;
   }
   const filters = run[3]?.split(" ").filter(Boolean) ?? [];
-  if (filters.some((each) => each.startsWith("-"))) {
-    return `the step passes Vitest what this guard does not read: ${run[3]}`;
+  if (filters.some((each) => !/^[\w./][\w./-]*$/.test(each))) {
+    return `the step passes the shell or Vitest what this guard does not read: ${run[3]}`;
   }
   return filters.length === 0 || filters.some((each) => file.includes(each)) ? null
     : `the step's filters leave ${file} out: ${run[3]}`;
@@ -644,6 +645,19 @@ describe("platform guards", () => {
     "no run step": [(source) => source, (flow) => { flow.jobs["fold-disk"].steps.pop(); }],
     "a filter naming another file": [(source) => source, (flow) => {
       proving(flow).run = "npm run test:guards -w desktop -- runner/x.test.ts";
+    }],
+    "a filter flag": [(source) => source, (flow) => { proving(flow).run += " --passWithNoTests"; }],
+    "a step that swallows its failure (||)": [(source) => source, (flow) => {
+      proving(flow).run += " || true";
+    }],
+    "a step that swallows its failure (;)": [(source) => source, (flow) => {
+      proving(flow).run += " ; true";
+    }],
+    "a step that pipes its failure away": [(source) => source, (flow) => {
+      proving(flow).run += " | cat";
+    }],
+    "a step that exits 0 after": [(source) => source, (flow) => {
+      proving(flow).run += " && exit 0";
     }],
     "tagged large, under a leg that leaves large out": [
       at('disks", ', 'disks", { tags: ["large"] }, '), () => {}],
