@@ -58,6 +58,29 @@ of a session per device, recorded with its traces and its proof in `device-sync.
     format too (`state-format.json`), and a field added there is a format change, shipped in
     two deploys (`state-format.ts`). The name is the device's alone. `keepHome` needs no
     snapshot to keep sessions, and writes back no secret without one.
+  - A stopped runner's CLI outlives it (review of acb9de3b8): `spawnBounded` starts each in a
+    process group of its own, and nothing ends that group when the runner dies (a link
+    replaced, a crash, an app quit), so a reclaim could keep a home under a CLI still writing
+    it. Re-checked before building: ending the groups at a clean exit cannot cover a crash or
+    a SIGKILL, and the sandbox's answer does not fit (its `recover` runs after a reboot, which
+    ended every process, and each run there is a user whose processes all end with it). So
+    the runner names each CLI as it spawns it (`state/clis/<run>`, the runner's own state,
+    never a home the CLI writes), in the pid lock's form (`processLine`: its pid, the boot's
+    id and its start; one process identity, not a second), with no await between spawn and
+    record. As the runner opens, before any home is kept back, each named CLI's group still
+    left (`groupLeft`: its leader still that process, or gone with a member left, since an id
+    is never reused while its group is there; a leader's id another process now holds is a
+    group gone, never signalled) is sent SIGTERM, then SIGKILL after `KILL_GRACE_MS`, and
+    waited for (`endGroup`); one that outlives both fails the open loudly, so no home is kept
+    under it and none is stranded. A clean exit stops its CLIs too (`DeviceRunner.halt`, from
+    the entries' SIGTERM and the helper's close), and the next open confirms them gone. This
+    ends a vendor run's left CLI as well, before the next run stages its session.
+  - `KEY_HOME`'s run form is the contract's (`RUN_ID`'s source, its anchors dropped), so the
+    two cannot drift.
+  - Found while building it, not fixed here: the pid lock reads Linux's `/proc` alone
+    (`bootId`, `startOf`), so on macOS every lock the device takes fails, and with C every
+    device run's staging and resume take one. Its own PR (the lock on macOS) is named in the
+    PR body.
   - The sandbox has no such gap: its `recover` (`runner.ts`) keeps each rebooted run's home
     back into the store the same way (`keepHome`, `dropHome`), its engine named by the run's
     start document, before it starts the run again; and its staging reads its whole store by
@@ -144,6 +167,11 @@ of a session per device, recorded with its traces and its proof in `device-sync.
   pi's not-moved test passes there, since main fetches no pi session; its mutation shows it.
   The two cut-short tests, added after that run, each assert a session staged, which main
   never does at a device.
+- The review of acb9de3b8: the cut-short runner is a process of its own, killed (SIGKILL), as a
+  quit or crash leaves it. A key run's CLI still writing when the next runner opens is ended
+  first, and the store holds its last write as the open returns; a record whose id another
+  process now holds, or of another boot, signals nothing; `halt` stops a live run's CLI. Each
+  failed on acb9de3b8.
 - The review of 7d33e7e0c: a key run cut short after its CLI named its session; the next
   runner's open keeps its home back and drops it, and another conversation's run sends the
   session; the engine's home and an earlier runner's home (`run_<id>`) stay as they are. It
@@ -159,4 +187,7 @@ of a session per device, recorded with its traces and its proof in `device-sync.
   whole chats tree; a reported id owed only at the run's end; no `Writing` guard; the device
   gathering from no other home; the placeholder scan blind to `{sid:N}`; no reclaim as the
   runner opens; a left home dropped, never kept back; the engine's own home taken for a key
-  run's; an earlier runner's home dropped; a key run's home named by its run alone.
+  run's; an earlier runner's home dropped; a key run's home named by its run alone; the
+  CLI's group never recorded; left CLIs not ended before the homes are kept back; the group
+  signalled, never waited for; a leader's id another process holds taken for the CLI; `halt`
+  stopping nothing; `KEY_HOME`'s run form drifted from `RUN_ID`'s.

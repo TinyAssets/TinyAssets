@@ -47,11 +47,20 @@ const pipe = new Socket({ fd: 3, readable: true, writable: true });
 const up = (message: Up) => pipe.write(`${JSON.stringify(message)}\n`);
 const relay = relayedFetch(up);
 let runner: Promise<DeviceRunner> | null = null;
+/** The runner once open, so its end stops each run's CLI at once (`halt`). */
+let opened: DeviceRunner | null = null;
+
+/** This runner's end: each run's CLI stopped with it, then its exit. */
+function end(code: number): never {
+  opened?.halt();
+  process.exit(code);
+}
+process.on("SIGTERM", () => end(128 + 15));
 
 /** The runner, opened at the device's layout, its install's state as the helper proved it. */
 async function open(o: Extract<Down, { type: "open" }>): Promise<DeviceRunner> {
   const layout = deviceLayout(dataFolder(deviceSystem(), process.env), o.engines);
-  const opened = await DeviceRunner.open({
+  opened = await DeviceRunner.open({
     layout, key: KEY_STAND_IN, fetch: relay.fetch,
     reattach: () => up({ type: "reattach" }),
     program: { text: TA_HOOK_PROGRAM, digest: sha256Hex(TA_HOOK_PROGRAM) },
@@ -78,7 +87,7 @@ lines(pipe, (heard) => {
       opened.link(message.state.kind === "online");
       if (message.state.kind === "revoked") {
         await opened.close();
-        process.exit(0);
+        end(0);
       }
     });
   } else {
@@ -86,4 +95,4 @@ lines(pipe, (heard) => {
   }
 });
 // The helper gone, its runner goes with it.
-pipe.on("close", () => process.exit(0));
+pipe.on("close", () => end(0));

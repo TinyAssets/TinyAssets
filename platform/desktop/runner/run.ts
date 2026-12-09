@@ -36,6 +36,7 @@ import {
 } from "../../contract/src/run-events.ts";
 import { sha256Hex } from "../../contract/src/digest.ts";
 import { EGRESS_ORIGIN, decideDoor } from "../../contract/src/egress.ts";
+import { RUN_ID } from "../../contract/src/ids.ts";
 import { CODE_LOADING_ENV } from "../../sources/src/run-env.ts";
 import type { Decide, DefinitionHooks } from "../../sources/src/schema.ts";
 import { placesAt, type Served, served, tierCovers } from "../../sources/src/served.ts";
@@ -55,12 +56,16 @@ import {
 } from "../../sandbox/runner/core/frames.ts";
 import { remove, safeDirs, safeRead, safeWrite } from "../../sandbox/runner/core/fsafe.ts";
 import {
+  alive, bootId, liveHolder, processLine,
+} from "../../sandbox/runner/core/pid-lock.ts";
+import {
   definitionRefusal, homeEnvFile, projectEnvRefusal, secretAtoms,
 } from "../../sandbox/runner/core/guards.ts";
 import { agentFolder, project, skillsOf } from "../../sandbox/runner/core/project.ts";
 import type { Send } from "../../sandbox/runner/core/send.ts";
 import {
-  type Bounded, dropHome, homeOf, keepHome, KILLED_BY_TERM, makeHome, readJson, record,
+  type Bounded, dropHome, homeOf, keepHome, KILL_GRACE_MS, KILLED_BY_TERM, makeHome, readJson,
+  record,
   type SessionHome, sortedWalk, spawnBounded, storeDir, storeHome, systemOf, withLocked,
 } from "../../sandbox/runner/core/session.ts";
 import {
@@ -153,7 +158,72 @@ export class Writing {
  * home is `engine-<id>` (`engineHomeName`), never one.
  */
 const keyHomeName = (rec: Served, run: string) => `key-${rec.id}-${run}`;
-const KEY_HOME = /^key-(.+)-(run_[0-9a-f]{32})$/;
+/** `keyHomeName`'s form, its run's the contract's (`RUN_ID`, its anchors dropped). */
+const KEY_HOME = new RegExp(`^key-(.+)-(${RUN_ID.source.replace(/^\^|\$$/g, "")})$`);
+
+/**
+ * Where a run's CLI is named while it runs (`#spawn`, `processLine` of its process group's
+ * leader): the runner's own state, never a home its CLI may write.
+ */
+const cliRecord = (layout: DeviceLayout, run: string) => `${layout.state}/clis/${run}`;
+
+/**
+ * The process group a CLI's record names (`cliRecord`) while any of it is left in this boot:
+ * its leader still that process (`liveHolder`: its start as named), or gone with a member of
+ * its group left (an id is never taken again while a group of it is there, so a group with no
+ * leader is that one). A leader's id another process now holds means the group is gone, and
+ * nothing is signalled.
+ */
+function groupLeft(record: string): number | null {
+  // Removed meanwhile: its runner saw its CLI end.
+  const text = existsSync(record) ? readFileSync(record, "utf8") : "";
+  const [pid, boot] = text.split(" ");
+  const leader = Number(pid);
+  if (boot !== bootId() || !Number.isSafeInteger(leader) || leader <= 1) {
+    return null;
+  }
+  if (alive(leader)) {
+    return liveHolder(record);
+  }
+  try {
+    process.kill(-leader, 0);
+    return leader;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A stopped runner's CLI ended: its group sent SIGTERM, then SIGKILL after `KILL_GRACE_MS`,
+ * each only while the record still names it, and waited for. One that outlives both fails
+ * loudly: no home it may write is kept back under it.
+ */
+async function endGroup(record: string): Promise<void> {
+  const gone = async () => {
+    for (const until = Date.now() + KILL_GRACE_MS; groupLeft(record) !== null;) {
+      if (Date.now() >= until) {
+        return false;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    return true;
+  };
+  for (const signal of ["SIGTERM", "SIGKILL"] as const) {
+    const leader = groupLeft(record);
+    if (leader === null) {
+      return;
+    }
+    try {
+      process.kill(-leader, signal);
+    } catch {
+      // gone meanwhile
+    }
+    if (await gone()) {
+      return;
+    }
+  }
+  throw new Error(`the CLI ${record} names outlived its SIGKILL: no home it writes is kept back`);
+}
 
 /**
  * Each key run's home a stopped runner left here (the app quit, the computer shut down, before
@@ -161,12 +231,19 @@ const KEY_HOME = /^key-(.+)-(run_[0-9a-f]{32})$/;
  * runner opens (`DeviceRunner.open`), as the sandbox's `recover` keeps a rebooted run's: so
  * the session it owes (`Owed`) is in the store, and the device's next run stages it. A runner
  * that opens holds no run (`main.ts`), and one runner holds the device's layout (the app's
- * single-instance lock), so each key run's home here is a stopped runner's. A secret goes back
- * only by `keepHome`'s compare-and-swap, so a stale copy never wins (a key run's home carries
- * none). One whose engine is not served here, or named otherwise (an earlier runner's,
- * `run_<id>`), is left as it is, never guessed at.
+ * single-instance lock), so each key run's home here is a stopped runner's. Its CLI may
+ * outlive it (in a process group of its own, `spawnBounded`), so each CLI a stopped runner
+ * named (`cliRecord`) is ended first (`endGroup`), its last write in its home before the home
+ * is kept back. A secret goes back only by `keepHome`'s compare-and-swap, so a stale copy
+ * never wins (a key run's home carries none). One whose engine is not served here, or named
+ * otherwise (an earlier runner's, `run_<id>`), is left as it is, never guessed at.
  */
 export async function reclaimHomes(layout: DeviceLayout): Promise<void> {
+  const clis = dirname(cliRecord(layout, "x"));
+  for (const run of existsSync(clis) ? readdirSync(clis).sort() : []) {
+    await endGroup(`${clis}/${run}`);
+    remove(`${clis}/${run}`);
+  }
   const records = served();
   for (const name of existsSync(layout.homes) ? readdirSync(layout.homes).sort() : []) {
     const rec = records.get(KEY_HOME.exec(name)?.[1] ?? "");
@@ -653,6 +730,14 @@ export class DeviceRun {
       cwd: call.cwd, env: { ...call.env, TMPDIR: join(home, "tmp") },
       stdio: [call.stdin === null ? "ignore" : "pipe", "pipe", "pipe"] },
     Number.POSITIVE_INFINITY);
+    // Named at once, with no await before it, so a runner stopped from here on leaves it named
+    // for the next to end (`reclaimHomes`); a spawn that failed has no process to name.
+    const named = cliRecord(this.#place.layout, this.start.run);
+    if (cli.child.pid !== undefined) {
+      safeDirs("/", dirname(named), 0o700);
+      safeWrite(dirname(named), named, new TextEncoder().encode(processLine(cli.child.pid)),
+                0o600);
+    }
     this.#cli = cli;
     if (this.#stopped) {
       cli.stop();
@@ -675,6 +760,7 @@ export class DeviceRun {
       }
     });
     const code = await cli.exit;
+    remove(named);
     this.#cli = null;
     if (code !== 0 && stderr !== "") {
       this.outbox.push({ type: "ta.stderr", text: stderr });

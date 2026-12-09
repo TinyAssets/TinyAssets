@@ -69,7 +69,15 @@ export function liveHolder(path: string): number | null {
 
 /** This process as a lock names its holder: its pid, this boot's id and its start. */
 export function holderLine(): string {
-  return `${process.pid} ${bootId()} ${String(startOf(process.pid))}`;
+  return processLine(process.pid);
+}
+
+/**
+ * A process named as a lock names its holder (`holderLine`), which `liveHolder` reads back
+ * while that very process lives: a device's record of its CLI (`run.ts` `#spawn`).
+ */
+export function processLine(pid: number): string {
+  return `${pid} ${bootId()} ${String(startOf(pid))}`;
 }
 
 /** A process's start, in clock ticks since boot (`/proc/<pid>/stat`, its 22nd field), or null. */

@@ -142,10 +142,19 @@ export class DeviceRunner {
     }
   }
 
-  async close(): Promise<void> {
+  /**
+   * Every live run's CLI stopped at once (its group sent SIGTERM, `cancel`), as the runner's
+   * process exits: a CLI that outlives it anyway stays named, and the next runner ends it
+   * before its home is kept back (`reclaimHomes`).
+   */
+  halt(): void {
     for (const run of this.#runs.values()) {
       run.cancel();
     }
+  }
+
+  async close(): Promise<void> {
+    this.halt();
     await this.#forwarder.close();
   }
 

@@ -10,7 +10,9 @@
  */
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync,
          realpathSync, renameSync, rmSync, symlinkSync, watch, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -26,6 +28,7 @@ import { runEnv } from "../../sources/src/run-env.ts";
 import { served } from "../../sources/src/served.ts";
 import type { StartDoc } from "../../sandbox/runner/protocol.ts";
 import { feedOf, Files } from "../../sandbox/runner/test/sync-door.ts";
+import { alive, processLine } from "../../sandbox/runner/core/pid-lock.ts";
 
 import { sha256Hex } from "../../contract/src/digest.ts";
 import { RUN_FALLBACKS } from "../../contract/src/limits.ts";
@@ -234,6 +237,52 @@ async function until(done: () => boolean, ms = 10_000): Promise<void> {
 const launch = (start: StartDoc) => ({ v: LINK_VERSION, type: "launch", start });
 
 /**
+ * `start` launched by a runner in a process of its own (this file's `DeviceRunner`, bundled by
+ * the workspace's esbuild, as the app's is), and that process killed (SIGKILL) once `ready`, as
+ * an app quit or a crash leaves it: its run never reaches its end, and its CLI, in a process
+ * group of its own, lives on.
+ */
+async function quitAfter(start: StartDoc, ready: () => boolean): Promise<void> {
+  const entry = join(root, "quit-runner.mjs");
+  const options = join(root, "quit-runner.json");
+  writeFileSync(options, JSON.stringify({ data: join(root, "data"), origin, key: KEY,
+                                          program: PROGRAM, start }));
+  const require = createRequire(join(import.meta.dirname, "..", "..", "package.json"));
+  (require("esbuild") as { buildSync: (options: unknown) => void }).buildSync({
+    stdin: { contents: `
+      import { readFileSync } from "node:fs";
+      import { LINK_VERSION } from "../../contract/src/device.ts";
+      import { EGRESS_ORIGIN } from "../../contract/src/egress.ts";
+      import { ORIGIN } from "../../contract/src/identity.ts";
+      import { DeviceRunner } from "./device.ts";
+      import { deviceLayout } from "./layout.ts";
+      const o = JSON.parse(readFileSync(process.argv[2], "utf8"));
+      const device = await DeviceRunner.open({
+        layout: deviceLayout(o.data), key: o.key, program: o.program, install: "proven",
+        reattach: () => undefined,
+        fetch: (url, init) =>
+          fetch(url.replace(EGRESS_ORIGIN, o.origin).replace(ORIGIN, o.origin), init) });
+      device.link(true);
+      await device.frame({ v: LINK_VERSION, type: "launch", start: o.start });
+      setInterval(() => undefined, 60_000);
+    `, resolveDir: import.meta.dirname, loader: "ts" },
+    outfile: entry, bundle: true, platform: "node", target: "node22", format: "esm",
+    external: ["electron"],
+    banner: { js: "import { createRequire as __r } from 'node:module'; " +
+                  "const require = __r(import.meta.url);" },
+    logLevel: "error" });
+  const child = spawn(process.execPath, [entry, options],
+                      { stdio: ["ignore", "ignore", "inherit"] });
+  const exited = new Promise((resolve) => child.once("exit", resolve));
+  try {
+    await until(ready, 20_000);
+  } finally {
+    child.kill("SIGKILL");
+    await exited;
+  }
+}
+
+/**
  * The runner closed, and every run it held ended, its end posted: no call of a test's run
  * reaches the next test's doors.
  */
@@ -365,6 +414,42 @@ describe("this computer's runner", () => {
     await until(() => posted().end !== undefined);
     expect(posted().end).toEqual({ exit_code: 0 });
     await closed(device);
+  });
+
+  it("stops every run's CLI at once as its process ends (halt)", async () => {
+    installPi("setInterval(() => undefined, 1000);");
+    const { device } = await runner();
+    device.link(true);
+    await device.frame(launch(piStart()));
+    await until(() => posted().frames.some((frame) => frame.event["type"] === "seen"));
+    device.halt();
+    await until(() => posted().end !== undefined);
+    expect(posted().end).toEqual({ exit_code: 128 + 15 });
+    await closed(device);
+  });
+
+  it("signals no process a CLI's record no longer names: its id another's, or of another boot",
+     async () => {
+    const other = spawn(process.execPath, ["-e", "setInterval(() => undefined, 1000)"],
+                        { detached: true, stdio: "ignore" });
+    await until(() => alive(other.pid!));
+    const [pid, boot, start] = processLine(other.pid!).split(" ");
+    const clis = `${layout.state}/clis`;
+    mkdirSync(clis, { recursive: true });
+    writeFileSync(`${clis}/${RUN}`, `${pid} ${boot} ${Number(start) + 1}`);
+    writeFileSync(`${clis}/${`run_${"7".repeat(32)}`}`, `${pid} another-boot ${start}`);
+    try {
+      const { device } = await runner();
+      expect(alive(other.pid!)).toBe(true);
+      expect(readdirSync(clis)).toEqual([]);
+      await closed(device);
+    } finally {
+      try {
+        process.kill(-other.pid!, "SIGKILL");
+      } catch {
+        // ended already
+      }
+    }
   });
 
   it("stops a run at its cancel, its end posted", async () => {
@@ -745,10 +830,12 @@ if (fs.existsSync(process.argv[1] + ".hang")) {
     return `${layout.bin(claude())}.hang`;
   };
   const owedSet = () => JSON.parse(readFileSync(`${layout.state}/sessions-owed.json`, "utf8"));
-  /** `run`'s CLI has named session `sid` and written it in `home`, its line posted. */
+  /** Whether `run`'s CLI has named session `sid` and written it in `home`, its line posted. */
+  const isNamed = (run: string, sid: string, home = vendorHome()) =>
+    existsSync(inHome(home, sid))
+      && posted(run).frames.some((frame) => frame.event["session_id"] === sid);
   const named = (run: string, sid: string, home = vendorHome()) =>
-    until(() => existsSync(inHome(home, sid))
-      && posted(run).frames.some((frame) => frame.event["session_id"] === sid));
+    until(() => isNamed(run, sid, home));
 
   it("sends a session whose run was cut short after its CLI named it, at the device's next " +
      "run of another conversation", async () => {
@@ -756,10 +843,7 @@ if (fs.existsSync(process.argv[1] + ".hang")) {
     writeFileSync(hanging, "");
     newSession("c-1");
     // The runner the app quits under: its run never reaches its end, nor its staging.
-    const quit = await runner();
-    quit.device.link(true);
-    await quit.device.frame(launch(vendor(RUN, { prompt: "first" })));
-    await named(RUN, "c-1");
+    await quitAfter(vendor(RUN, { prompt: "first" }), () => isNamed(RUN, "c-1"));
     rmSync(hanging);
     const { device } = await runner();
     device.link(true);
@@ -769,7 +853,6 @@ if (fs.existsSync(process.argv[1] + ".hang")) {
     expect(sessions().sort()).toEqual([owners("c-1"), owners("c-2")]);
     expect(FILES.get(owners("c-1"))?.text).toBe("first\n");
     await closed(device);
-    await closed(quit.device);
   });
 
   it("sends a key run's session whose run was cut short after its CLI named it, its home kept " +
@@ -785,15 +868,11 @@ if (fs.existsSync(process.argv[1] + ".hang")) {
     const earlier = `run_${"9".repeat(32)}`;
     mkdirSync(join(layout.homes, earlier), { recursive: true });
     writeFileSync(join(layout.homes, earlier, "turn"), "its own\n");
-    const quit = await runner();
-    quit.device.link(true);
     const homes = () => readdirSync(layout.homes).sort();
-    await quit.device.frame(launch(keyed(RUN, { prompt: "first" })));
     // The run's own home, whatever its name: the one beside these that holds its session.
-    await until(() => homes().some((name) => name !== "engine-claude-code" && name !== earlier
-                                   && existsSync(inHome(join(layout.homes, name), "c-1"))));
-    await named(RUN, "c-1", join(layout.homes, homes().find((name) =>
-      existsSync(inHome(join(layout.homes, name), "c-1")))!));
+    await quitAfter(keyed(RUN, { prompt: "first" }), () => homes().some((name) =>
+      name !== "engine-claude-code" && name !== earlier
+        && isNamed(RUN, "c-1", join(layout.homes, name))));
     rmSync(hanging);
     const { device } = await runner();
     expect(homes()).toEqual(["engine-claude-code", earlier].sort());
@@ -806,7 +885,28 @@ if (fs.existsSync(process.argv[1] + ".hang")) {
     expect(readFileSync(users, "utf8")).toBe("the user's history\n");
     expect(readFileSync(join(layout.homes, earlier, "turn"), "utf8")).toBe("its own\n");
     await closed(device);
-    await closed(quit.device);
+  });
+
+  it("ends a stopped runner's CLI still writing before its home is kept back, its last write " +
+     "in the store", async () => {
+    // Claude Code's fake, which after its turn keeps running, and at its SIGTERM writes once
+    // more, a moment later, then ends.
+    install("claude-code", `${CLAUDE_SESSIONS}
+process.on("SIGTERM", () => setTimeout(() => {
+  fs.appendFileSync(file, "last" + String.fromCharCode(10));
+  process.exit(0);
+}, 300));
+setInterval(() => undefined, 60_000);`);
+    newSession("c-1");
+    // The runner that stops: its CLI outlives it, writing.
+    const held = () => (existsSync(layout.homes) ? readdirSync(layout.homes) : [])
+      .filter((name) => isNamed(RUN, "c-1", join(layout.homes, name)));
+    await quitAfter(keyed(RUN, { prompt: "first" }), () => held().length === 1);
+    const { device } = await runner();
+    // As the next runner opens: the CLI ended first, so the store holds its last write.
+    expect(readFileSync(inHome(storeOf("claude-code"), "c-1"), "utf8")).toBe("first\nlast\n");
+    expect(held()).toEqual([]);
+    await closed(device);
   });
 
   it("never sends a session another live run here writes, nor lets it go, until that run's " +
