@@ -663,9 +663,32 @@ function expiryRows(workflow: string): Record<string, unknown>[] {
                                                      { input: script, encoding: "utf8" })));
 }
 
-/** The anchors a Markdown text's headings make, as GitHub makes them. */
-const anchors = (text: string) => new Set([...text.matchAll(/^#{1,6} (.+)$/gm)].map(([, at]) =>
-  at!.trim().toLowerCase().replace(/[^\p{L}\p{N} _-]/gu, "").replace(/ /g, "-")));
+/**
+ * The anchors a Markdown text's headings make, as GitHub makes them: none inside a fenced code
+ * block, and a repeated one's with `-1`, `-2` and on.
+ */
+function anchors(text: string): Set<string> {
+  const made = new Set<string>();
+  const seen = new Map<string, number>();
+  let fence: string | null = null;
+  for (const line of text.split("\n")) {
+    const mark = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+    if (mark !== undefined && (fence === null
+        || (mark[0] === fence[0] && mark.length >= fence.length && line.trim() === mark))) {
+      fence = fence === null ? mark : null;
+      continue;
+    }
+    const heading = fence === null ? /^#{1,6} (.+)$/.exec(line)?.[1] : undefined;
+    if (heading !== undefined) {
+      const slug = heading.trim().toLowerCase().replace(/[^\p{L}\p{N} _-]/gu, "")
+        .replace(/ /g, "-");
+      const n = seen.get(slug) ?? 0;
+      seen.set(slug, n + 1);
+      made.add(n === 0 ? slug : `${slug}-${n}`);
+    }
+  }
+  return made;
+}
 
 /**
  * How a row the expiry check keeps in each phase names no runbook that phase leaves: a row with
@@ -1062,6 +1085,10 @@ describe("the cutover's manifest", () => {
       .toEqual(says(PHASES, "PUSHOVER_APP_TOKEN", "names no runbook"));
     expect(found(today.replace(at, `${at}-now`))).toEqual(says(PHASES, "CLOUDFLARE_API_TOKEN",
       `names ${at}-now, whose anchor no heading makes`));
+    // A shell comment in a fenced block is no heading; a repeated heading's anchor takes `-1`.
+    expect(anchors("# A\n\n```sh\n# Before you run it\n```\n")).toEqual(new Set(["a"]));
+    expect(anchors("## Steps\n\n~~~\n## Steps\n~~~\n\n## Steps\n"))
+      .toEqual(new Set(["steps", "steps-1"]));
   });
 
   it("finds Python a phase leaves that reads a name nothing binds, and TOML that does not parse",
