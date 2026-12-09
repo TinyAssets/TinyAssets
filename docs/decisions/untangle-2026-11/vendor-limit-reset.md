@@ -530,10 +530,11 @@ Rejected:
   to `optional`; and `REFUSAL_ANSWER_MAX`'s comment, which calls 923 bytes OpenRouter's account
   refusal (it is pi's error, and most likely an upstream one), is corrected (Fact 17). Its
   failing-first tests are `gateway/test/entry.test.ts`'s (the research's list).
-- [ ] `untangle/canary-upstream-wait` (part 7's part 3, after this, beside part 2): the run's
+- [x] `untangle/canary-upstream-wait` (part 7's part 3, after this, beside part 2): the run's
   line prints `limit=`; an `upstream` `vendor_limit` waits, exit 0, never a pass, within a day of
   its record's `unproven_since`, and fails, exit 13, past it; `unknown` fails, exit 13. It
   reverses `canary-codes-only.md` and `canary-vendor-wait.md` for an upstream refusal in place.
+  Done (`canary-upstream-wait.md`).
 - [ ] live: once parts 2 and 3 serve the stage, a refused full run prints `limit=upstream`,
   `limit=account reset=+Ns` or `limit=unknown`, which says whose limit refused it.
 

@@ -32,9 +32,10 @@ pool, not the key's account limit (`vendor-limit-reset.md` part 7: leading, not 
   its vendor stated, at the gateway or by its engine, `vendor-limit-reset.md`). A run whose
   vendor stated none (an upstream pool's 429), or any other code with a reset, fails, exit 13,
   as before.
-  - To be reversed for an upstream pool's refusal by `untangle/canary-upstream-wait`
-    (`vendor-limit-reset.md` part 7, owed): it waits, within a day, on the class the gateway
-    reads from the vendor's own field.
+  - Reversed for an upstream pool's refusal by `canary-upstream-wait.md`
+    (`vendor-limit-reset.md` part 7, its part 3): on the class the gateway reads from the
+    vendor's own field (`limit=upstream`) it waits, holding nothing, until the answer path has
+    been unproven a day; `unknown`, or no class, still fails.
 - **Only a limit that still holds waits** (#5969's review): the reset must fall after the run
   settled, as its receipt holds it, and still be ahead when the line is written. The owner
   settles `vendor_limit` once any batch brought the refusal and keeps the latest reset, so a

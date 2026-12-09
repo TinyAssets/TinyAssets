@@ -62,8 +62,13 @@
  *   stated, after the run settled and still ahead, waits, never passes: its answer path is
  *   unproven, and its line names the reset from now. Its record is held until that reset
  *   (within its day), by `--full` too, so no deploy spends a run the vendor refuses before it
- *   (`canary-vendor-wait.md`). With no such reset it fails, as any other. `--full` takes a
- *   record it cannot read as none, and says so.
+ *   (`canary-vendor-wait.md`). A full run its vendor's upstream provider refused
+ *   (`limit=upstream`, the class the gateway read from the vendor's own field) waits too, never
+ *   passes, and holds nothing: every canary runs one again, until its answer path has been
+ *   unproven a day, counted from the first full run since the last that passed (its record's
+ *   `unproven_since`); past that one so refused fails (`canary-upstream-wait.md`). Any other,
+ *   `limit=unknown` among them, fails. `--full` takes a record it cannot read as none, and
+ *   says so.
  *
  * `--side` holds the side asked for (exit 8 if the other serves). `--clock` (the workflow's own
  * schedule, the watchdog) checks that the clock dispatched a run in the last 30 minutes.
@@ -102,6 +107,7 @@ import { EGRESS_HOST } from "../contract/src/egress.ts";
 import { RUN_WAIT_MS } from "../contract/src/limits.ts";
 import { NAVIGATE } from "../contract/src/navigation.ts";
 import { OPERATOR_KEYRING } from "../contract/src/operator-message.ts";
+import type { ProbedRun, RunLimit } from "../contract/src/owner.ts";
 import { KEY_OFFERED } from "../contract/src/placement.ts";
 import { VENDOR_LIMIT } from "../contract/src/run-events.ts";
 import { SOURCE_ID } from "../contract/src/text.ts";
@@ -704,6 +710,12 @@ interface FullRun {
   readonly receipt: Json | null;
   /** A failed run's owner's state (`stateOf`), or null: unread, or a run that passed. */
   readonly owner: Json | null;
+  /**
+   * Since when its answer path is unproven, for a failed run: the `at` of the first full run
+   * since the last that passed, as the held record it ran over carried it, else its own.
+   * Null for a run that passed.
+   */
+  readonly unproven_since: string | null;
 }
 
 /** A value of a public line: a code, or `?`. */
@@ -765,33 +777,38 @@ const CONNECTION: Readonly<Record<string, (value: unknown, at: unknown) => strin
 
 /**
  * A canary owner's state as its record keeps it: its clock, its notices' types, each active
- * connection's `CONNECTION` fields, and its full run's refused calls and reset, nothing else of
- * the answer.
+ * connection's `CONNECTION` fields, and each of its full run's `ProbedRun` fields (its refused
+ * calls, reset and whose limit refused them), nothing else of the answer. A field the contract
+ * adds to `ProbedRun` fails the types here until the record keeps it.
  */
 function stateOf(state: Json): Json {
   const connections = Array.isArray(state["connections"]) ? state["connections"] as unknown[]
     : [];
   const run = state["run"] as Json | null | undefined;
+  const kept: { readonly [name in keyof ProbedRun]: unknown } | null = run === null ? null
+    : { refused: run?.["refused"], reset: run?.["reset"], limit: run?.["limit"] };
   return { at: state["at"], notices: state["notices"], connections: connections.map((one) =>
     Object.fromEntries(Object.keys(CONNECTION).map((name) =>
-      [name, (one as Json | null)?.[name]]))),
-           run: run === null ? null : { refused: run?.["refused"], reset: run?.["reset"] } };
+      [name, (one as Json | null)?.[name]]))), run: kept };
 }
 
 /**
  * A full run's part of its owner's state (`ProbedRun`), as its failed line prints it: each
- * status its vendor refused its calls with and how many (`429x4`), and its reset from the
- * owner's clock (`at`); `none` where the owner holds no such run.
+ * status its vendor refused its calls with and how many (`429x4`), its reset from the owner's
+ * clock (`at`), and whose limit refused them (`RunLimit`, `none` for none refused); `none`
+ * where the owner holds no such run.
  */
 function runLine(run: unknown, at: unknown): string {
   if (run === null) {
     return "none";
   }
   const refused = (run as Json | undefined)?.["refused"];
+  const limit = (run as Json | undefined)?.["limit"];
   return `refused=${!Array.isArray(refused) ? "?" : refused.length === 0 ? "none"
     : refused.map((one) => `${count((one as Json | null)?.["status"])}x${
       count((one as Json | null)?.["count"])}`).join(",")
-  } reset=${since((run as Json | undefined)?.["reset"], at)}`;
+  } reset=${since((run as Json | undefined)?.["reset"], at)} limit=${
+    limit === null ? "none" : code(limit)}`;
 }
 
 /**
@@ -918,14 +935,18 @@ function heldOf(text: string): FullRun | null {
   const object = (value: unknown) => typeof value === "object" && value !== null
     && !Array.isArray(value);
   const record = held as Json;
-  const at = object(held) && typeof record["at"] === "string" ? Date.parse(record["at"]) : NaN;
+  const time = (value: unknown) => typeof value === "string" ? Date.parse(value) : NaN;
+  const at = object(held) ? time(record["at"]) : NaN;
+  const unproven = object(held) ? time(record["unproven_since"]) : NaN;
   if (Number.isNaN(at) || typeof record["passed"] !== "boolean"
       || !(object(record["run"]) || (record["run"] === null && record["passed"] === false))
       || ![record["move"], record["receipt"], record["owner"]]
-        .every((value) => value === null || object(value))) {
+        .every((value) => value === null || object(value))
+      || (record["passed"] ? record["unproven_since"] !== null : !(unproven <= at))) {
     return null;
   }
-  return { ...record as unknown as FullRun, at: new Date(at).toISOString() };
+  return { ...record as unknown as FullRun, at: new Date(at).toISOString(),
+           unproven_since: record["passed"] ? null : new Date(unproven).toISOString() };
 }
 
 /**
@@ -940,6 +961,21 @@ function resetOf({ passed, run, receipt, owner }: FullRun): number | null {
   const settled = receipt?.["settled"];
   return !passed && run?.["code"] === VENDOR_LIMIT && Number.isSafeInteger(reset)
     && typeof settled === "number" && (reset as number) > settled ? reset as number : null;
+}
+
+/**
+ * When a full run that ended `vendor_limit` on its vendor's upstream provider's limit
+ * (`ProbedRun.limit`), with no reset stated (`resetOf`), stops waiting, in ms since the epoch: a
+ * day after its answer path went unproven (`unproven_since`), where that falls after the run
+ * (`canary-upstream-wait.md`). Null for any other run: another limit's, an unknown one's, one
+ * a reset holds, or one already a day unproven.
+ */
+function upstreamTill(record: FullRun): number | null {
+  const { at, passed, run, owner, unproven_since } = record;
+  const till = Date.parse(unproven_since ?? "") + FULL_RUN_EVERY_MS;
+  return !passed && run?.["code"] === VENDOR_LIMIT && resetOf(record) === null
+    && (owner?.["run"] as Json | null | undefined)?.["limit"] === ("upstream" satisfies RunLimit)
+    && till > Date.parse(at) ? till : null;
 }
 
 /**
@@ -964,6 +1000,20 @@ function waited(record: FullRun, now: Date, of: string): Ending {
     `deploy's, or the clock's once it dispatches): ${lineOf(record)}` };
 }
 
+/**
+ * A full run that waits on its vendor's upstream provider (`canary-upstream-wait.md`): never a
+ * pass, how long its answer path has been unproven, and when, a day unproven (`till`), a run so
+ * refused fails, each named from `now`. It holds nothing, so the next canary runs one.
+ */
+function busy(record: FullRun, till: number, now: Date): Ending {
+  const at = now.getTime() / 1000;
+  return { waits: `the full run waits, the answer path unproven for ${
+    since(at, (till - FULL_RUN_EVERY_MS) / 1000)}: its vendor's providers refused ` +
+    "every model the canary owner's key may use (upstream), no limit of the key's; the next " +
+    `canary runs it again, and one so refused fails from ${since(till / 1000, at)}, a day ` +
+    `unproven: ${lineOf(record)}` };
+}
+
 /** Said of a full run `--full` ran where its held record could not be read. */
 const UNREAD = "; its held record unread, so --full ran it as with none";
 
@@ -985,7 +1035,7 @@ async function fullRun(world: Keyed, forced: boolean): Promise<Ending> {
     return heldOrRan(world, now, forced, text);
   }
   try {
-    const ended = await ran(world, now);
+    const ended = await ran(world, now, now.toISOString());
     return typeof ended === "string" ? `${ended}${UNREAD}` : { waits: `${ended.waits}${UNREAD}` };
   } catch (error) {
     (error as Error).message += UNREAD;
@@ -1004,10 +1054,12 @@ async function heldOrRan(world: Keyed, now: Date, forced: boolean, text: string 
     throw new Failure(13, `${FULL_RUN} holds no full run's record; a full run (--full) ` +
                           "writes one");
   }
-  // A record from the future is not held. `--full` holds a wait alone: a deploy proves its own
-  // code's full run, but the vendor refuses the key until that reset.
+  // A record from the future is not held, nor an upstream wait, which states no time. `--full`
+  // holds a reset's wait alone: a deploy proves its own code's full run, but the vendor refuses
+  // the key until that reset.
+  const past = held !== null && Date.parse(held.at) <= now.getTime();
   const reset = held === null ? null : resetOf(held);
-  if (held !== null && Date.parse(held.at) <= now.getTime() && now.getTime() < heldTill(held)
+  if (past && now.getTime() < heldTill(held) && upstreamTill(held) === null
       && (reset !== null || !forced)) {
     if (reset !== null) {
       return waited(held, now, ` of ${held.at}`);
@@ -1018,11 +1070,15 @@ async function heldOrRan(world: Keyed, now: Date, forced: boolean, text: string 
     }
     return `the full run of ${held.at} passed: ${lineOf(held)}`;
   }
-  return ran(world, now);
+  // A held red or wait carries when its answer path went unproven; a pass carries none.
+  return ran(world, now, (past ? held.unproven_since : null) ?? now.toISOString());
 }
 
-/** The full run now, recorded however it ends. */
-async function ran(world: Keyed, now: Date): Promise<Ending> {
+/**
+ * The full run now, recorded however it ends; a failed one's answer path unproven since
+ * `unproven` (`FullRun.unproven_since`).
+ */
+async function ran(world: Keyed, now: Date, unproven: string): Promise<Ending> {
   const { cloudflare, account } = world.platform;
   const turn = { message: FULL_RUN_MESSAGE, client_send_id: `canary-${now.getTime()}`,
                  wait_ms: RUN_WAIT_MS };
@@ -1052,7 +1108,7 @@ async function ran(world: Keyed, now: Date): Promise<Ending> {
     }
     const passed = run["state"] === "succeeded" && typeof run["result"] === "string"
       && run["result"].trim() !== "";
-    record = { at: now.toISOString(), passed, move,
+    record = { at: now.toISOString(), passed, move, unproven_since: passed ? null : unproven,
       ...passed ? { run: fieldsOf(run), receipt: null, owner: null }
         : await failedFields(world, run) };
   } catch (error) {
@@ -1065,7 +1121,7 @@ async function ran(world: Keyed, now: Date): Promise<Ending> {
     if (known || !(error instanceof Refusal && error.status >= 400 && error.status < 500)) {
       try {
         await kept({ at: now.toISOString(), passed: false, run: known ? fieldsOf(run) : null,
-                     move, receipt: null, owner: null });
+                     move, receipt: null, owner: null, unproven_since: unproven });
       } catch (unwritten) {
         // The failure that ended the run stays the one thrown, never masked by the write's.
         (error as Error).message += ` (and its record went unwritten: ${
@@ -1075,10 +1131,14 @@ async function ran(world: Keyed, now: Date): Promise<Ending> {
     throw error;
   }
   await failingAs(13, () => kept(record));
-  // A reset already past when its line is written is no wait: the run's red.
+  // A reset already past when its line is written is no wait, nor a day unproven: the run's red.
   const stated = resetOf(record);
   if (stated !== null && world.now().getTime() < stated * 1000) {
     return waited(record, world.now(), "");
+  }
+  const upstream = upstreamTill(record);
+  if (upstream !== null && world.now().getTime() < upstream) {
+    return busy(record, upstream, world.now());
   }
   if (!record.passed) {
     throw new Failure(13, `the full run failed: ${lineOf(record)}`);
