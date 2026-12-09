@@ -51,7 +51,7 @@ branch.
      before a byte is unpacked; then unpacked as regular files and folders alone under its
      own path, the top folder stripped, within `UNPACKED_MAX_BYTES`, each pax header taken
      only as it restates the next entry (below). Any other entry type, an absolute name or one
-     holding `.` or `..`, fails the install loudly (Fact 8);
+     with an empty or `..` part, fails the install loudly (Fact 8);
   4. the record's `placed` file linked over its stub (copied across devices), and
      `node_modules/.bin/<bin>` linked as `npm ci` links it, so `engineBin` and the protected
      install's proof are unchanged;

@@ -440,6 +440,15 @@ describe("the engine records", () => {
     }, pi))).toMatch(/inert_scripts\[1\]\.cite is the script's source at its version/);
   });
 
+  it("read the placed script again when a pin bump moves its package to another version", () => {
+    const install = sourceRecord(claude).cli!.install as Extract<Install, { manager: "npm" }>;
+    const lock = structuredClone(LOCK_JSON["claude-code"]) as { packages: Record<string, Json> };
+    const path = "node_modules/@anthropic-ai/claude-code";
+    lock.packages[path] = { ...lock.packages[path], version: "2.2.0" };
+    expect(scriptProblems(install, lock)).toEqual([
+      `${path} is 2.2.0 in the lock, but placed.cite was not read at it`]);
+  });
+
   it("carry the gateway's own copy of every package the gateway runs on", () => {
     type Lock = { packages: Record<string, { version?: string; integrity?: string }> };
     const read = (path: string) => JSON.parse(readFileSync(path, "utf8")) as Lock;

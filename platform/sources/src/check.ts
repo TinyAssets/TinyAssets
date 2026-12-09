@@ -24,7 +24,7 @@ import {
 } from "../../contract/src/run-events";
 import { CREDENTIAL_NAME, forbids, SOURCE_ID } from "../../contract/src/text";
 
-import { PACKAGE_PATH } from "./lock";
+import { citesAt, PACKAGE_PATH } from "./lock";
 import { CODE_LOADING_ENV, RUN_BASICS } from "./run-env";
 import { runFiles } from "./run-files";
 import {
@@ -1013,10 +1013,8 @@ function inertScripts(check: ReturnType<typeof checker>,
     check.text(fields["why"], REASON, `${what}[${at}].why`);
     check.https(fields["cite"], `${what}[${at}].cite`);
     check.text(fields["read"], DATE, `${what}[${at}].read`);
-    const path = String(fields["package"]);
-    const name = path.slice(path.lastIndexOf("node_modules/") + "node_modules/".length);
-    const cited = new URL(String(fields["cite"])).pathname;
-    if (!cited.startsWith(`/${name}@${String(fields["version"])}/`)) {
+    if (!citesAt(String(fields["cite"]), String(fields["package"]),
+                 String(fields["version"]))) {
       check.fail(`${what}[${at}].cite is the script's source at its version`);
     }
     return Object.freeze({ ...fields }) as unknown as InertScript;

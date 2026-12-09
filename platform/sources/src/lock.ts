@@ -58,12 +58,21 @@ function packageHolding(packages: Readonly<Record<string, LockEntry>>,
 }
 
 /**
+ * Whether `cite`'s path starts with the package at lock path `path` at `version`
+ * (`/<name>@<version>/`, as unpkg's do), so a script's cite is its own source at that version.
+ */
+export function citesAt(cite: string, path: string, version: string): boolean {
+  const name = path.slice(path.lastIndexOf("node_modules/") + "node_modules/".length);
+  return new URL(cite).pathname.startsWith(`/${name}@${version}/`);
+}
+
+/**
  * Why `install`'s scripts are not all accounted for in `lock`, one line each: a package with
  * an install script that neither `placed` stands in for (the package `placed.to` is in) nor
  * `inert_scripts` names, a `placed` or `inert_scripts` naming a package with no script, and
- * an `inert_scripts` entry read at another version than the lock's, so a pin bump that moves
- * a scripted package is refused until its script is read again. An install with no script
- * installs only a lock with none.
+ * an `inert_scripts` entry, or `placed`'s cite, read at another version than the lock's, so a
+ * pin bump that moves a scripted package is refused until its script is read again. An
+ * install with no script installs only a lock with none.
  */
 export function scriptProblems(install: NpmInstall, lock: unknown): string[] {
   const packages = lockPackages(lock);
@@ -90,6 +99,12 @@ export function scriptProblems(install: NpmInstall, lock: unknown): string[] {
   }
   if (install.placed !== undefined && placedIn === null) {
     found.push(`${install.placed.to} is in no package of the lock`);
+  }
+  const placedAt = placedIn === null ? undefined : packages[placedIn]?.version;
+  if (install.placed !== undefined && placedIn !== null
+      && !citesAt(install.placed.cite, placedIn, String(placedAt))) {
+    found.push(`${placedIn} is ${String(placedAt)} in the lock, but placed.cite was not read ` +
+               `at it`);
   }
   return found;
 }
