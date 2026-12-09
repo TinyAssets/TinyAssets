@@ -6,24 +6,25 @@ one PR (#4164) was removed for failed checks six times on the way to merging.
 Each retry costs a full merge-group run and holds every PR queued behind it.
 
 A removal counts against the head only when its run failed a test the entry's
-diff selected (drift audit F3). The PR's own run already ran every vitest leg
-and its affected Python tests, so a failure seen only in the queue is a flake,
-main drift or an entry ahead, unless the diff selected that test:
+diff selected (drift audit F3). The PR's own run already ran every test its diff
+selected, so a failure seen only in the queue is a flake, main drift or an entry
+ahead, unless the diff selected that test:
 
-- a pytest id (`tests/x.py::name`) when its file is in the run's own selection
-  (`affected-selection`: `affected_tests.py --gate`), or the selection is ALL;
 - a vitest id (`platform/<ws>/<file> > <suite> > <name>`) when the diff touches
   `platform/`. Workspaces import one another, so a workspace is not a boundary.
+- an old-suite pytest id (`tests/x.py::name`) when its file is in the run's own
+  selection (`affected-selection`: `affected_tests.py --gate`), or that is ALL.
 
 Once it has a removal it fails closed. All of these count, as every removal did before:
 - any error reading GitHub;
 - no failed Tests run of this PR's queue entry between its enqueue and this removal;
-- an unreadable log, selection or diff;
+- an unreadable log or diff;
+- an unreadable selection of the old suite's tests;
 - a failed job that names no test (typecheck, the browser job, a lost runner),
   unless it shows it stopped before any test ran: its first failed step is
-  GitHub's own (`Set up job`, or an unnamed `actions/*` step such as checkout),
-  or its log holds the oracle's `NO_TEST_RAN` line (the image build, the
-  runtime fetch, the jail probe; run 44079286405's 429 from the registry).
+  GitHub's own (`Set up job`, or an unnamed `actions/*` step such as checkout).
+  An old-suite shard also shows it by the oracle's `NO_TEST_RAN` line (the image
+  build, the runtime fetch, the jail probe; run 44079286405's 429 from the registry).
 
 Everything is keyed by the head SHA, never by a timestamp:
 
@@ -65,18 +66,14 @@ from datetime import datetime
 from urllib.parse import quote
 
 from linux_oracle import NO_TEST_RAN
+from ruleset_drift import REQUIRED_CHECKS
 
-#: The line a failed job's log starts with when it stopped before any test ran: the old
-#: oracle's, which no job prints once the old suite is gone (the cutover's edit empties it).
-STOPPED_LINES = (NO_TEST_RAN,)
 CAP = 2
 LABEL = "queue-handoff"
 CAPPED_EXIT = 3
 LEDGER_MARKER = "<!-- queue-attempts-ledger -->"
 RECORD_MARKER = "<!-- queue-handoff:{head} -->"
 GH_TIMEOUT = 60
-#: The aggregate fails whenever a leg does; it names a test only through them.
-AGGREGATE_JOB = "required-tests"
 
 _PR_QUERY = """query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){
 pullRequest(number:$number){state headRefOid headRefName headRepository{nameWithOwner}
@@ -85,8 +82,6 @@ timelineItems(last:5,itemTypes:[REMOVED_FROM_MERGE_QUEUE_EVENT]){
 nodes{... on RemovedFromMergeQueueEvent{createdAt reason}}}}}}"""
 _LEDGER_LINE = re.compile(
     r"^<!-- (?P<kind>attempt|not-counted) (?P<sha>[0-9a-f]{40}) (?P<at>\S+) -->$", re.M)
-_FAILED_HEADER = "**FAILED — this PR introduces test failures"
-_BULLET = re.compile(r"`(tests/[^`]+::[^`]+)`")
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 _STAMP = re.compile(r"^﻿?\d{4}-\d\d-\d\dT[\d:.]+Z ?")
 #: Vitest's summary line: ` FAIL  [project]  <file> > <suite> > <name>`, or a
@@ -156,22 +151,27 @@ def is_capped(head: str, labels: set[str], comment_bodies: list[str]) -> bool:
     return LABEL in labels and any(record in body for body in comment_bodies)
 
 
-def _python_ids(text: str) -> list[str]:
-    """Node ids under the gate's NEW-failures heading only.
+def _lines(log: str) -> list[str]:
+    """A job log's lines, less their timestamps and colours."""
+    return [_STAMP.sub("", _ANSI.sub("", raw)) for raw in log.splitlines()]
+
+
+def _python_ids(lines: list[str]) -> list[str]:
+    """The old suite's node ids under its gate's NEW-failures heading only.
 
     The same summary also lists stale quarantine entries, which are PASSING
     tests, and the failures the attribution excused; reading every backticked
     id would name those as this PR's.
     """
     found: set[str] = set()
-    for block in text.split(_FAILED_HEADER)[1:]:
+    for block in "\n".join(lines).split("**FAILED — this PR introduces test failures")[1:]:
         for line in block.splitlines()[1:]:
             # count=1: after an empty match at the start, a second, non-empty
             # match from the same place would eat the whole line.
             line = re.sub(r"^.*?(?=- `|\*\*|$)", "", line, count=1).strip()
             if line.startswith("**"):
                 break  # the next section (e.g. stale entries) starts here
-            found.update(_BULLET.findall(line))
+            found.update(re.findall(r"`(tests/[^`]+::[^`]+)`", line))
     return sorted(found)
 
 
@@ -186,49 +186,40 @@ def _vitest_ids(lines: list[str], workspace: str | None) -> list[str]:
 
 
 def job_failures(job: str, log: str) -> list[str]:
-    """The test ids one failed job's log names.
-
-    Pytest ids come from the gate's FAILED heading; vitest ids from its summary,
-    under the leg's workspace (`-w <ws>` in the job's name). The whole job log,
-    not `gh run view --log-failed`, which cut run 41246700526's leg before its
-    summary.
+    """The test ids one failed job's log names: vitest ids from its summary, under the
+    leg's workspace (`-w <ws>` in the job's name), from the whole job log, not
+    `gh run view --log-failed`, which cut run 41246700526's leg before its summary.
+    The old suite's pytest ids come from its gate's FAILED heading.
     """
-    lines = [_STAMP.sub("", _ANSI.sub("", raw)) for raw in log.splitlines()]
+    lines = _lines(log)
     ws = _WORKSPACE.search(job)
-    return sorted(set(_python_ids("\n".join(lines)))
-                  | set(_vitest_ids(lines, ws[1] if ws else None)))
+    found = set(_vitest_ids(lines, ws[1] if ws else None))
+    found.update(_python_ids(lines))
+    return sorted(found)
 
 
-def stopped_before_tests(failed_step: str | None, log: str) -> bool:
-    """Whether a failed job shows it stopped before any test ran."""
-    if failed_step and _GITHUB_STEP.match(failed_step):
-        return True
-    return any(_STAMP.sub("", _ANSI.sub("", raw)).startswith(STOPPED_LINES)
-               for raw in log.splitlines())
-
-
-def is_selected(test_id: str, *, changed: list[str], selection: list[str] | None) -> bool:
-    """Whether the entry's diff selected this test. `selection` None means ALL."""
-    if test_id.startswith("platform/"):
-        return any(path.startswith("platform/") for path in changed)
-    return selection is None or test_id.split("::", 1)[0] in selection
-
-
-def attempt_counts(jobs: dict[str, list[str]], *, stopped: set[str],
-                   changed: list[str] | None,
-                   selection: list[str] | None) -> tuple[bool, list[str], str]:
+def attempt_counts(jobs: dict[str, list[str]], *,
+                   selection: list[str] | None,
+                   stopped: set[str],
+                   changed: list[str] | None) -> tuple[bool, list[str], str]:
     """(counts against the head, the failing tests, why). Fails closed.
 
-    `stopped` names the failed jobs that stopped before any test ran.
+    `stopped` names the failed jobs that stopped before any test ran. A job named by a
+    required check is the run's gate, which needs every other job of the queue's run, so
+    it names a test only through them (`ruleset_drift.REQUIRED_CHECKS`).
+    `selection` is the old suite's Python files its run selected, None for ALL.
     """
     if changed is None:
         return True, [], "the PR's diff could not be read"
-    legs = {job: ids for job, ids in jobs.items() if job != AGGREGATE_JOB} or jobs
+    legs = {job: ids for job, ids in jobs.items() if job not in REQUIRED_CHECKS} or jobs
     unnamed = sorted(job for job, ids in legs.items() if not ids and job not in stopped)
     if unnamed:
         return True, [], f"a failed job names no test: {', '.join(unnamed)}"
     ids = sorted({test_id for found in legs.values() for test_id in found})
-    selected = [t for t in ids if is_selected(t, changed=changed, selection=selection)]
+    touched = any(path.startswith("platform/") for path in changed)
+    selected = [t for t in ids if t.startswith("platform/") and touched]
+    selected += [t for t in ids if not t.startswith("platform/")
+                 and (selection is None or t.split("::", 1)[0] in selection)]
     if selected:
         return True, selected, "it failed a test the diff selected"
     if not ids:
@@ -370,7 +361,9 @@ def _failed_jobs(repo: str, run_id: int) -> tuple[dict[str, list[str]], set[str]
     for job in (json.loads(line) for line in raw.splitlines() if line.strip()):
         log = _gh("api", f"repos/{repo}/actions/jobs/{job['id']}/logs")
         found[job["name"]] = job_failures(job["name"], log)
-        if stopped_before_tests(job["failed_step"], log):
+        if _GITHUB_STEP.match(job["failed_step"] or ""):
+            stopped.add(job["name"])
+        if any(line.startswith(NO_TEST_RAN) for line in _lines(log)):
             stopped.add(job["name"])
     return found, stopped
 
@@ -387,8 +380,8 @@ def classify_removal(repo: str, number: int,
             return True, None, [], "no failed Tests run of this queue entry was found"
         jobs, stopped = _failed_jobs(repo, run)
         counts, ids, why = attempt_counts(jobs, stopped=stopped,
-                                          changed=_changed(repo, number),
-                                          selection=_selection(repo, run))
+                                          selection=_selection(repo, run),
+                                          changed=_changed(repo, number))
         return counts, run, ids, why
     except Exception as exc:  # noqa: BLE001 - fail closed: an unread removal counts
         return True, None, [], f"the evidence could not be read ({type(exc).__name__}: {exc})"
