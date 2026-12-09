@@ -166,7 +166,7 @@ the intent, then built as the research's part A, and nothing past it.
 
 ## Owed
 
-- [ ] The sandbox runner speaks protocol 9 (`runner-speaks.json`), passing the start's
+- [x] The sandbox runner speaks protocol 9 (`runner-speaks.json`), passing the start's
   `session_moved` to the core, so it forks a moved pi session; `SandboxStart.session_moved`
   required once no owner from before it is served, and `runEvents`' `sent_at` once no runner
   or desktop from before it posts (its unshifted path gone); the template's route probe gains
@@ -182,10 +182,16 @@ the intent, then built as the research's part A, and nothing past it.
   - [x] The route probe's third turn per engine at another working folder, pi by `fork_argv`:
     `untangle/device-sync-2`. Done there: its own check fails a third turn in the first's
     folder.
-  - Left open, beyond the research's B (`device-sync-2.md` "Left"): `runEvents`' `sent_at`
-    required, keyed on the run's runner protocol (the coordinator's decision, 2026-12-09),
-    which the owner that takes a run's posts does not know today; and the probe of pi's
-    `--fork` of an id it cannot find, its own PR after `untangle/device-sync-2` merges.
+  - Its two parts past the research's B (`device-sync-2.md` "Left") are owed on the two
+    lines below, each naming its own fix.
+- [ ] `runEvents`' `sent_at` required, its unshifted path gone: `live:` protocol 8's drop
+  (the Worker speaking no protocol below 9), after which every sandbox runner posts it (the
+  coordinator's decision, 2026-12-09). The owner that takes a run's posts never learns its
+  runner's protocol, so the requirement waits for the drop rather than being keyed per run;
+  a desktop runner from before #5978 posts none and has no runner protocol, so the drop
+  must also find none of those posting.
+- [ ] A probe that pi's `--fork` of an id it cannot find exits 1, never a fresh session
+  (finding 3): `untangle/device-sync-fork-probe`, after `untangle/device-sync-2` merges.
 - [ ] The device's half (research §6 C): staging by the run's session ids plus an owed set
   (`state/sessions-owed.json`); the fetch-in through `storeResume`, moved from the sandbox's
   `runner.ts` into the core, before the CLI starts; both device session homes (the vendor

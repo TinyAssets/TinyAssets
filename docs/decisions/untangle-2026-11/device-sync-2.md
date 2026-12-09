@@ -43,8 +43,11 @@ step #5978 took. It follows the precedent of each protocol's two steps
 
 - **One function names an agent's folder at a place** (`core/project.ts` `agentFolder`).
   - `core/engine.ts` `invocation` and `core/project.ts` `project` each joined the workspace,
-    `AGENTS_DIR` and the agent by hand, and the probe's third turn needed the same rule for
-    its second root: a third copy. All three now call it.
+    `AGENTS_DIR` and the agent by hand, as `runner.ts` did for its `agent.json` check, and
+    the probe's third turn needed the same rule for its second root. All four now call it.
+  - Not this rule: the owner's stored path of an agent's folder, `${AGENTS_DIR}/${agent}`
+    (`owner/src/runs.ts` twice, `owner/src/owner-do.ts`, beside `contract/src/agent-definition.ts`
+    `agentPath`), is the owner's name for it, the same at every place.
 - **Protocol 9's window, closed.**
   - `runner.ts` overwrote `session_moved` with false (the expand step's hold).
   - `control.ts` read a missing `session_moved` as false, and `SandboxStart.session_moved` was
@@ -55,23 +58,41 @@ step #5978 took. It follows the precedent of each protocol's two steps
 
 ## Left, with reasons
 
-- **What #5978 owed this branch beyond the research's B** (`device-sync.md`'s owed line, kept
-  open with this PR's parts ticked under it):
-  - `runEvents`' `sent_at` required. Decided (coordinator, 2026-12-09): keyed on the run's
-    runner protocol, refused from a runner of 9 or more, so it is unconditional once 8 is
-    dropped. Not built here: the owner takes a run's posts (`owner/src/runs.ts`
-    `runEvents`, through the egress doors), and only the sandbox Worker knows the runner's
-    protocol (`control.ts` `#speaking`); its start's answer (`Started`) names none and the
-    owner keeps none for a run. A device's runner has no protocol of these.
+- **What #5978 owed this branch beyond the research's B**, each now owed on its own line in
+  `device-sync.md`:
+  - `runEvents`' `sent_at` required: `live:` protocol 8's drop. Keying it per run was
+    decided first (coordinator, 2026-12-09) and is not buildable cheaply: the owner takes a
+    run's posts (`owner/src/runs.ts` `runEvents`, through the egress doors), and only the
+    sandbox Worker knows the runner's protocol (`control.ts` `#speaking`); its start's answer
+    (`Started`) names none and the owner keeps none for a run. A device's runner has no
+    protocol of these, so the drop must also find no desktop from before #5978 posting.
   - The probe of pi's `--fork` of an id it cannot find exiting 1 (`device-sync.md` finding 3):
-    its own PR after this one merges (coordinator, 2026-12-09). The research's B has no such
-    turn, and the probe's fake CLIs cannot exit 1 on a missing session without a harness
-    change of its own.
+    `untangle/device-sync-fork-probe`, after this one merges (coordinator, 2026-12-09). The
+    research's B has no such turn, and the probe's fake CLIs cannot exit 1 on a missing
+    session without a harness change of its own.
 - **Codex's compaction before the third turn.** The second turn compacts Codex's session
   (`cli.compaction`), so the third resumes the compacted one. Codex 0.166.0 keeps the
   conversation's user messages in its compacted history, so the first turn's word should
   come back; the `pair` job proves it at the pinned version, and fails the probe by name if
   it does not.
+- **Gemini's project folder at the third turn's folder** (Gemini CLI 0.66.0, read at
+  https://github.com/google-gemini/gemini-cli/tree/v0.66.0 on 2026-12-09). Its chats sit in
+  `~/.gemini/tmp/<id>/chats/`, and in a home made from `resume_paths` the id depends on the
+  working folder's name alone, never its path:
+  - The project root is the working folder: `targetDir: cwd`, `cwd = process.cwd()`
+    (`packages/cli/src/config/config.ts:590`, `:967`), and the temp folder is the registry's
+    id for it (`packages/core/src/config/storage.ts:299`, `getProjectTempDir` `:230`).
+  - A path the registry (`~/.gemini/projects.json`) and the ownership markers
+    (`tmp/<id>/.project_root`) do not know claims `slugify(basename(path))`
+    (`packages/core/src/config/projectRegistry.ts:308-309`, `claimNewSlug`), and a folder of
+    that name with no marker is claimed, not refused (`ensureOwnershipMarkers`, `:372`).
+  - The record's `resume_paths` (`{home}/.gemini/tmp/*/chats/`) carry neither the registry nor
+    a marker, so a resumed home holds only the chats, and the id is the working folder's
+    basename: the agent's name at every place (`agentFolder`). The third turn's folder,
+    `/var/lib/ta-route-elsewhere/agents/route-probe`, claims `route-probe`, the first's.
+  - A device's long-lived vendor home keeps its own registry and markers, which name its own
+    folder for that agent, so the same holds there; one whose data folder moved takes
+    `<agent>-1` (research §2.3), loudly, as the resume then finds nothing.
 - `template-move-protocol.md`'s `untangle/runner-protocol-6-contract` line (the Worker
   speaking 6 alone) was past: #5950 dropped 5, and the Worker speaks `[8, 9]`. Ticked there
   as past, so `--owed` lists it no more (an open owed line deleted unticked is refused).
