@@ -844,7 +844,8 @@ platform's tests, and `platform/deploy/` is release-critical (d3 §B2–§B4, §
     down the link, each with its caller; the owner's rules on the device, editable there, as
     the app says (`untangle/device-runner`, the research and the core's hook half; then
     `untangle/device-run`, `untangle/device-egress`, `untangle/device-shell`,
-    `untangle/device-hooks`, `untangle/device-sync` and `untangle/device-install`, as
+    `untangle/device-hooks`, `untangle/device-sync` (with `-2`, `-3` and
+    `untangle/device-case`, as `device-sync.md` splits it) and `untangle/device-install`, as
     `device-runner.md`, `device-run.md` and `device-shell.md` split it).
   - [ ] PL6, the desktop app before the cutover (founder, 2026-11-28): the Electron app
     (`platform/desktop/`) hosts the runner, Morphy-like; its sign-in through the platform's auth

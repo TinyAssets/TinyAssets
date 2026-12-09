@@ -4,10 +4,12 @@
  * conversation are held to their grammars (`RUN_ID`, `AGENT_ID`, `CONVERSATION_ID`), since the
  * runner names folders and files by them; its engine to a served CLI record, its credential to
  * the kinds; its fallbacks to the sandbox's rule (`startFallbacks`), none from an owner from
- * before them; its authority to the owner's own (a device takes no outside client's run); its
- * doors to the egress host's run doors; each of its own MCP servers to a URL, or a command
- * with its arguments and environment (`DocMcpServer`); and every other field it reads to its
- * type. Anything else is null, and the launch is not run.
+ * before them; whether its session moved to a boolean, not moved from an owner from before
+ * it (`session_moved`, which the core's `invocation` reads); its authority to the owner's
+ * own (a device takes no outside client's run); its doors to the egress host's run doors;
+ * each of its own MCP servers to a URL, or a command with its arguments and environment
+ * (`DocMcpServer`); and every other field it reads to its type. Anything else is null, and
+ * the launch is not run.
  */
 import { CREDENTIAL_KINDS, startFallbacks } from "../../contract/src/sandbox.ts";
 import { decideDoor, EGRESS_ORIGIN, egressDoor } from "../../contract/src/egress.ts";
@@ -50,13 +52,15 @@ export function launchStart(value: unknown): StartDoc | null {
     return null;
   }
   const { run, agent, conversation, engine, credential, model, fallbacks = [], session_id,
-          prompt, unattended, authority, lease, config, urls, mcp_servers, hooks } = value;
+          session_moved = false, prompt, unattended, authority, lease, config, urls,
+          mcp_servers, hooks } = value;
   const held = isText(run) && RUN_ID.test(run) && isText(agent) && AGENT_ID.test(agent)
     && isText(conversation) && CONVERSATION_ID.test(conversation)
     && isText(engine) && servedRecord(engine)?.cli !== undefined
     && CREDENTIAL_KINDS.some((kind) => kind === credential) && isText(model)
     && startFallbacks(fallbacks)
-    && (session_id === null || isText(session_id)) && isText(prompt)
+    && (session_id === null || isText(session_id)) && typeof session_moved === "boolean"
+    && isText(prompt)
     && typeof unattended === "boolean" && authority === "owner"
     && isObject(lease) && isText(lease["lease_id"]) && isWhole(lease["epoch"])
     && isObject(config) && isWhole(config["generation"]) && isObject(config["egress"])
@@ -74,5 +78,5 @@ export function launchStart(value: unknown): StartDoc | null {
   } catch {
     return null;
   }
-  return { ...value, fallbacks } as unknown as StartDoc;
+  return { ...value, fallbacks, session_moved } as unknown as StartDoc;
 }

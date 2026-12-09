@@ -659,7 +659,7 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
       connections: this.#connections,
       egress: this.#egress, files: this.#files, grants: this.#grants, ledger: this.#ledger,
       notices: this.#notices, policy: this.#policy, relay: this.#relay, signins: this.#signins,
-      starter: this.#starter, link: this.#link,
+      starter: this.#starter, link: this.#link, devices: this.#devices,
     });
     this.#runs = this.#launcher.runs;
     this.#sandboxTime = new SandboxTime(storage, this.#runs.meter(), {

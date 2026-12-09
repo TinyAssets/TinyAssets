@@ -199,7 +199,8 @@ export function exported(): Readonly<Record<string, ExportTable>> {
     run_inputs: t("run prompt bytes origin", "run"),
     run_schedules: t("id agent input trigger cron next_at client stamp origin last_run " +
                      "last_error created_at due_s", "id"),
-    conversations: t("id agent source client session_id last_run created_at last_at", "id"),
+    conversations: t("id agent source client session_id last_run created_at last_at " +
+                     "session_place", "id"),
     // The doors' records: the owner's API keys (never a secret: the directory holds its
     // hash) and its inbound bindings.
     owner_keys: t("key_id client name created_at last_used_at revoked_at", "key_id"),
@@ -229,6 +230,8 @@ export const NOT_EXPORTED: Readonly<Record<string, string>> = Object.freeze({
     "and a restored owner pairs its devices again",
   device_helpers: "a device's helper's public key, which a restore's fence makes moot: every " +
     "device is revoked and pairs again, its helper claiming afresh",
+  device_syncs: "each device's newest applied sync report, a mark its next report sets again, " +
+    "which a restore's fence makes moot: every device is revoked and pairs again",
   owner_sessions: "the owner's session hashes",
   socket_tickets: "single-use socket ticket hashes",
   run_grants: "a live run's grant and its secret's hash",

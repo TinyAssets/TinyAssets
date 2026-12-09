@@ -339,7 +339,7 @@ async function probeRoute(rec: Served, provider: string, api: string, model: str
     && names.base === "connection" ? null : sealedBase(egress, api), run, inPath)).pathname;
   const first: StartDoc = {
     run, agent: "route-probe", conversation: `cv_${hex(16)}`, engine: rec.id,
-    credential: "api_key", model, fallbacks: [], session_id: null,
+    credential: "api_key", model, fallbacks: [], session_id: null, session_moved: false,
     prompt: `Remember the word ${nonce}. Reply with the word OK.`, unattended: false,
     authority: "owner",
     lease: { lease_id: hex(16), epoch: 1 },

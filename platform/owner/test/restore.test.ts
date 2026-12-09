@@ -132,6 +132,10 @@ async function shaped(o: Owner): Promise<void> {
             "0123456789abcdef", MUSE.client);
   await sql("INSERT INTO devices (key_id, name, os, paired_at, seen_at) VALUES (?, 'Desk', " +
             "'linux', 1, 2)", DEVICE);
+  // A conversation whose session its device wrote.
+  await sql("INSERT INTO conversations (id, agent, source, session_id, session_place, " +
+            "created_at, last_at) VALUES (?, 'main', 'pi', 'sess-1', ?, 1, 1)",
+            `cv_${"9".repeat(32)}`, `device:${DEVICE}`);
   await sql("INSERT INTO inbound_bindings (binding_id, kind, agent, enabled, revision, route, " +
             "created_at, changed_at) VALUES (?, 'capability', 'main', 1, 1, ?, 1, 1)",
             "b".repeat(32), "r".repeat(64));
@@ -277,6 +281,9 @@ describe("a restore", () => {
     // The generation it read is this object's newest: none restorable is told from here on.
     expect(await sqlIn(stub, "SELECT lost FROM owner_backup_state")).toEqual([{ lost: 0 }]);
     expect(await rowsOf(stub, FENCED)).toBe(rows);
+    // A conversation's session keeps the place that wrote it.
+    expect(await sqlIn(stub, "SELECT session_id, session_place FROM conversations"))
+      .toEqual([{ session_id: "sess-1", session_place: `device:${DEVICE}` }]);
     expect(await countersOf(stub)).toEqual(counters);
     expect(await stub.storageUsage(o.bind())).toEqual(usage);
     // Every chunk a content names was checked as stored, and nothing was put to R2 or deleted
