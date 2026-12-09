@@ -443,8 +443,7 @@ function startDocument(start: SandboxStart): StartDoc {
   return {
     run: start.run, agent: start.agent, conversation: start.conversation, engine: start.engine,
     credential: start.credential, model: start.model, fallbacks: start.fallbacks,
-    // An owner from before `session_moved` hands none: its session is read as not moved.
-    session_id: start.session_id, session_moved: start.session_moved ?? false,
+    session_id: start.session_id, session_moved: start.session_moved,
     prompt: start.prompt, unattended: start.unattended, authority: start.authority,
     lease: { lease_id: lease.lease_id, epoch: lease.epoch },
     config: { generation: config.generation, egress: config.egress, env: config.env,
@@ -1399,7 +1398,7 @@ export class SandboxControl extends DurableObject<SandboxEnv> {
           || !CREDENTIAL_KINDS.includes(start.credential)
           || typeof start.model !== "string" || start.model === ""
           || !startFallbacks(start.fallbacks)
-          || !["boolean", "undefined"].includes(typeof start.session_moved)
+          || typeof start.session_moved !== "boolean"
           || !LEASE.test(start.lease.lease_id)
           || (start.tokens === null) !== (start.network === null)
           || !routeShaped(start.route)

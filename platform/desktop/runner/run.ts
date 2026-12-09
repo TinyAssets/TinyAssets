@@ -45,7 +45,7 @@ import {
 } from "../../sandbox/runner/core/checks.ts";
 import { DECIDE_ENV, hookTools } from "../../sandbox/runner/core/decide.ts";
 import {
-  agentFolder, type Invocation, invocation, isKept, keptPaths, resumePaths,
+  type Invocation, invocation, isKept, keptPaths, resumePaths,
 } from "../../sandbox/runner/core/engine.ts";
 import { SkillRefused } from "../../sandbox/runner/core/plugin.ts";
 import { WORKSPACE } from "../../contract/src/paths.ts";
@@ -57,7 +57,7 @@ import { remove, safeDirs, safeRead, safeWrite } from "../../sandbox/runner/core
 import {
   definitionRefusal, homeEnvFile, projectEnvRefusal, secretAtoms,
 } from "../../sandbox/runner/core/guards.ts";
-import { project, skillsOf } from "../../sandbox/runner/core/project.ts";
+import { agentFolder, project, skillsOf } from "../../sandbox/runner/core/project.ts";
 import type { Send } from "../../sandbox/runner/core/send.ts";
 import {
   type Bounded, dropHome, homeOf, keepHome, KILLED_BY_TERM, makeHome, readJson, record,
@@ -353,7 +353,7 @@ export class DeviceRun {
     const kind = this.#kind();
     const session = this.start.session_id;
     await storeResume(layout, this.start.run, rec, this.start.authority, session,
-                      agentFolder(layout, this.start.agent), homes[kind],
+                      agentFolder(layout.workspace, this.start.agent), homes[kind],
                       [homes[kind === "engine" ? "store" : "engine"]], {
       fetch: (have) => this.#mirrored(async (mirror) => {
         safeDirs("/", place.sessionsIn, 0o700);

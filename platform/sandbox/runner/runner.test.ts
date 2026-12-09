@@ -421,14 +421,21 @@ describe("the invocation", () => {
     }
   });
 
-  it("never forks on a runner of protocol 8, which reads no session_moved: a moved pi " +
-     "session resumes by its id", async () => {
-    const rel = ".pi/agent/sessions/--elsewhere--/2026-11-22T10-00-00_p-1.jsonl";
-    doors.files.set(`/workspace/.sessions/owner/pi/${rel}`, { text: "{}", version: 10 });
+  it("forks a pi session its start says moved, never resuming it by --session", async () => {
     box.cli("pi", { lines: SHAPES["pi"]!.lines });
     await run("pi", { session_id: "p-1", session_moved: true });
     const argv = box.ran("pi").at(-1)!.argv;
-    expect(argv).not.toContain("--fork");
+    expect(argv).not.toContain("--session");
+    expect(argv[argv.indexOf("--fork") + 1]).toBe("p-1");
+  });
+
+  it("resumes a pi session not moved by its file, fetched from the owner's files into the " +
+     "store before its home is made", async () => {
+    const rel = ".pi/agent/sessions/--elsewhere--/2026-11-22T10-00-00_p-1.jsonl";
+    doors.files.set(`/workspace/.sessions/owner/pi/${rel}`, { text: "{}", version: 10 });
+    box.cli("pi", { lines: SHAPES["pi"]!.lines });
+    await run("pi", { session_id: "p-1" });
+    const argv = box.ran("pi").at(-1)!.argv;
     expect(argv[argv.indexOf("--session") + 1]!.endsWith(`/${rel}`)).toBe(true);
   });
 
@@ -1956,19 +1963,31 @@ describe("the route probe", () => {
       JSON.parse(line) as Probed) };
   };
 
-  it("passes every keyed engine whose CLI completes its turn, its resume and its " +
-     "compaction on the door, as a run runs it", { tags: ["large"] }, () => {
+  it("passes every keyed engine whose CLI completes its turn, its resume, its compaction and " +
+     "its resume at another place on the door, as a run runs it", { tags: ["large"] }, () => {
     honest();
     const { code, lines } = probe();
     expect(lines.filter((line) => !line.ok)).toEqual([]);
     expect(code).toBe(0);
     for (const line of lines) {
       expect(line.turns, `${line.engine} ${line.provider}`).toEqual([
-        { exit: 0, answered: true, resumed: false }, { exit: 0, answered: true, resumed: true }]);
+        { exit: 0, answered: true, resumed: false }, { exit: 0, answered: true, resumed: true },
+        { exit: 0, answered: true, resumed: true }]);
     }
     expect(lines.find((line) => line.engine === "codex")!.compacted).toBe(true);
     expect(new Set(lines.map((line) => line.engine))).toEqual(
       new Set(["claude-code", "codex", "gemini", "pi"]));
+    // Each probe's third turn ran in another working folder; pi's forked its session there.
+    for (const engine of ["claude-code", "codex", "gemini", "pi"]) {
+      const ran = box.ran(engine);
+      expect(ran.length % 3, engine).toBe(0);
+      for (let at = 0; at < ran.length; at += 3) {
+        expect(ran[at + 2]!.cwd, engine).not.toBe(ran[at]!.cwd);
+      }
+    }
+    for (const [at, each] of box.ran("pi").entries()) {
+      expect(each.argv.includes("--fork"), `pi's turn ${at % 3 + 1}`).toBe(at % 3 === 2);
+    }
     // A fake sign-in was seeded in the stores and is gone again.
     expect(existsSync(box.path("/var/lib/ta/store/codex/.codex/auth.json"))).toBe(false);
   });

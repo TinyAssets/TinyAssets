@@ -102,11 +102,11 @@ import { type Served, served, signsIn } from "../../sources/src/served";
 import { SIGNIN_REFUSALS, type SigninRefusal, signinShape } from "../../sources/src/signin";
 import { DECIDE_HEADER, decideDoor, RUNNER_HEADER, SYNC_HEADER } from "../../contract/src/egress";
 import { CHUNK_BYTES, SIGNIN_PASTE_MAX } from "../../contract/src/limits";
-import { AGENTS_DIR, WORKSPACE } from "../../contract/src/paths";
+import { WORKSPACE } from "../../contract/src/paths";
 import { FRAME_UNITS_MAX, readEvent } from "../../contract/src/run-events";
 
 import {
-  agentFolder, type Invocation, invocation, isKept, keptPaths, resumePaths,
+  type Invocation, invocation, isKept, keptPaths, resumePaths,
 } from "./core/engine";
 import { SkillRefused } from "./core/plugin";
 import { DECIDE_ENV, hookTools } from "./core/decide";
@@ -117,7 +117,7 @@ import { type CheckAt, envFiles, hooksCheck, startCheck } from "./core/checks";
 import { remove, safeDirs, safePieces, safeRead, safeWrite, walkFiles } from "./core/fsafe";
 import { alive, holderLine, liveHolder, withLock } from "./core/pid-lock";
 import { definitionRefusal, homeEnvFile, projectEnvRefusal, secretAtoms } from "./core/guards";
-import { project, skillsOf } from "./core/project";
+import { agentFolder, project, skillsOf } from "./core/project";
 import { diskLow, type DiskLow, diskOf, keepReserve, letGoSessions, low, markUsed,
          pruneScratch, readIndex, RESERVE_BYTES, SCRATCH, scratchCleared, type ScratchCleared,
          scratchEnv, writeOrRelease } from "./scratch";
@@ -1693,7 +1693,7 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
       throw new SyncFenced("the sync door fenced the lease");
     }
     synced = true;
-    const agentDir = `${AGENTS_DIR}/${start.agent}`;
+    const agentDir = agentFolder(SANDBOX.workspace, start.agent);
     if (!existsSync(`${agentDir}/agent.json`)) {
       throw new Error(`the agent ${start.agent} has no definition in the sandbox`);
     }
@@ -1706,17 +1706,14 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
     if (pressed !== null) {
       outbox.push(pressed);
     }
-    await storeResume(SANDBOX, run, rec, start.authority, start.session_id,
-                      agentFolder(SANDBOX, start.agent),
+    await storeResume(SANDBOX, run, rec, start.authority, start.session_id, agentDir,
                       storeHome(SANDBOX, rec), [], resumeDoor(start.session_id, (part) =>
         syncAgent({ ...job(part.direction), session: start.session_id!, ...part },
                   work.poster.lapse), known));
     const home = homeOf(SANDBOX, run);
     const system = systemOf(SANDBOX, run);
-    // The CLI's doors are the forwarder's; the runner's own calls keep `start.urls`. A runner
-    // of protocol 8 reads no `session_moved` (9's): it resumes every session by its id, as
-    // `untangle/device-sync-2`'s runner of 9 stops doing.
-    const doors = relocated({ ...start, session_moved: false }, DOORS);
+    // The CLI's doors are the forwarder's; the runner's own calls keep `start.urls`.
+    const doors = relocated(start, DOORS);
     // The tools the owner's rules name that the CLI's own hook matches, asked first: its
     // file is written only for those.
     const decide = "unsupported" in cli.decide ? null : cli.decide;

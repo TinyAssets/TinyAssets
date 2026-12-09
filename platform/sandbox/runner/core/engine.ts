@@ -48,7 +48,7 @@
  *   given no hook.
  */
 import { lstatSync, readdirSync } from "node:fs";
-import { basename, dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 
 import type {
   CliSpec, DevicePlacement, Engine, Mcp, SessionFolder,
@@ -63,7 +63,6 @@ import {
 } from "../../../contract/src/agent-definition";
 import { object } from "../../../contract/src/checks";
 import { DECIDE_HEADER, decideDoor, egressDoor, envStem } from "../../../contract/src/egress";
-import { AGENTS_DIR, WORKSPACE } from "../../../contract/src/paths";
 import { SESSION_ID } from "../../../contract/src/run-events";
 import type { EnginePlace } from "../../../contract/src/sandbox";
 import { forbids } from "../../../contract/src/text";
@@ -73,6 +72,7 @@ import { COMMAND, type DocHook, type DocMcpServer, type StartDoc } from "../prot
 import { DECIDE_ENV, helperArgv, helperCommand, matcherOf } from "./decide";
 import { safeRead, walkFiles } from "./fsafe";
 import type { Layout } from "./layout";
+import { agentFolder } from "./project";
 
 /** The run's own hooks on `event`, in its system directory; none there, it has none on it. */
 export function hooksFile(event: string): string {
@@ -366,7 +366,7 @@ export function invocation(record: Served, start: StartDoc,
   }
   const home = options.home;
   const system = options.system;
-  const agentDir = agentFolder(options.layout, start.agent);
+  const agentDir = agentFolder(options.layout.workspace, start.agent);
   const mcp = cli.mcp;
   const servers = runServers(start, mcp.template?.includes("{run_secret}") === true
     ? start.urls.mcp_bare : start.urls.mcp);
@@ -610,11 +610,6 @@ export function resumePaths(record: Served, session: string | null): string[] {
   return record.cli.resume_paths.map((path) => path.slice("{home}/".length)
     .replace(/\{sid(?::(\d+))?\}/g, (_, n?: string) =>
       n === undefined ? session : session.slice(0, Number(n))));
-}
-
-/** An agent's working folder at a place: its folder under the place's workspace. */
-export function agentFolder(layout: Layout, agent: string): string {
-  return join(layout.workspace, relative(WORKSPACE, AGENTS_DIR), agent);
 }
 
 /** Where `spec` names its folders, as segments under a home. */
