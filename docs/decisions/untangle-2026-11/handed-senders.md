@@ -158,3 +158,27 @@ Rejected:
   a field its listing does not allow, a dropped one or none it requires.
 - No open PR touches `handed.json` or a sender's send (read 2026-12-09: #5992, #5692, #5343).
 - Built work it would have changed: #5995's one-off check in the gateway's test, removed here.
+
+## The tests that fail first
+
+`contract/guards/handed.test.ts`, run against main b1ed10060's sources: 85 of its 169 fail.
+- "refuses a sender that hands a field its shape drops, or a shape no longer handed": the
+  listing read with `spend_ended.limit` back in `dropped`, the gateway's own send
+  (`outcomeLine`) of a refused settle with `limit` throws; `resealed` marked `handed: false`
+  is refused whole. On main nothing throws.
+- "%s is handed by name where its sender runs", for each of the 44 shapes: on main no `hand`.
+- "hands %s with its handed fields, and not with one unlisted or one it always hands left
+  out", for each shape.
+
+## Mutations, each run once
+
+- `spend_ended.limit` moved back to `dropped`: `gateway/test/entry.test.ts` fails 2 (the
+  settle's and the line's), each at once, the line logged and the stream errored.
+- The doors' settle hands an extra field: `doors/test/egress.test.ts` fails 31.
+- The owner's metering without `routed` (`always`): `owner/test/egress.test.ts` fails 37.
+- The sandbox's meter read without `next`: the sandbox's `workerd` project fails 4.
+- `billed_event` sent without `hand`: the guard's "billed_event is handed by name ..." fails.
+- `hands` with `dropped` in it: the guard's "refuses a sender that hands a field its shape
+  drops ..." fails.
+- `account.vendor` moved to `dropped`, its parser still building it: `binding.test.ts` fails
+  (`accountBinding` throws).
