@@ -178,6 +178,17 @@ def test_a_change_keeps_every_open_owed_item_until_it_is_ticked(tmp_path: Path) 
     assert restruck.stdout.strip() == "deny" and "reworded" in restruck.stderr
     open_struck = decided({log: struck.replace("- [x] ~~", "- [ ] ~~")})
     assert open_struck.stdout.strip() == "deny" and "reworded" in open_struck.stderr
+    # A strike says what was done: a bare one is refused.
+    bare = decided({log: struck.split("~~ Closed:")[0] + "~~\n"})
+    assert bare.stdout.strip() == "deny" and "reworded" in bare.stderr
+    # An item holding `~~ ` still closes: any such `~~` may end the strike.
+    inner = OWED.replace("retry is", "retry ~~ is")
+    _git(repo, "checkout", "-q", "-B", "pr", base)
+    held = _commit(repo, {log: inner})
+    closed = _commit(repo, {log: inner.replace("- [ ] `b.ts` `g`'s retry ~~", "- [x] ~~`b.ts` "
+                                               "`g`'s retry ~~").replace(
+        "dark deploy).", "dark deploy).~~ Closed: #5731.")})
+    assert _decide(repo, held, closed, check).stdout.strip() == "allow"
     moved = OWED.split("## Owed\n\n")[1]
     assert decided({log: "# x as built\n", "docs/decisions/log/y.md": moved}).stdout.strip() \
         == "allow"

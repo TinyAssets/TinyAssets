@@ -31,10 +31,10 @@ Untangle the code a change touches, or a whole area, and finish the job.
   `# <PR> as built (<date>)`; a shared log is only corrected. Anything found
   and left, by builder or reviewer, is fixed or owed there: a `- [ ]` line
   naming its fix (PR, branch or `live:` wait; `review_checks.py --owed` lists
-  them), ticked when done, in part as `- [x] ~~<text>~~` and what was and was
-  not. The PR ticks its own `tasks.md` line, adding none.
-  `review_checks.py --untangle-check` allows the body before each push; a body
-  edit goes on the open PR, which CI reads.
+  them), ticked when done, or as `- [x] ~~<text>~~` and what was done,
+  the rest owed anew. The PR ticks its own `tasks.md` line, adding none.
+  `review_checks.py --untangle-check` allows the body before each push; edit it
+  on the open PR, which CI reads.
 - **Every reviewer**, whatever engine built the PR, follows `REVIEW.md`,
   which includes this skill: it reviews every head and never fixes.
 - After each batch of merges, a step-5 search across everything merged and

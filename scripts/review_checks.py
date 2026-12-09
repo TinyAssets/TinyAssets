@@ -520,17 +520,19 @@ def untangle_check_problems(body: str, paths: list[str]) -> list[str]:
 # ticks it (`- [x]`), and may add after its text what did it (`Done (#5680).`, as
 # `tasks.md`'s ticks do); an open one is never deleted or reworded. A PR that does only
 # part of it, or another thing in its place, closes it as re-scoped: ticked with its text
-# struck through (`- [x] ~~<its text>~~`), then what was done and what was not, so the
-# tick claims nothing the text says and the item still reads as kept. No shared list holds
-# them, so no shared line grows with each PR: on 2026-11-21 six passes each appended to
-# the same two `tasks.md` lists, and each merge made the next PR conflict and rerun CI.
+# struck through (`- [x] ~~<its text>~~`), then what was done and what was not (never
+# nothing), with what is still owed as a new `- [ ]` line; any `~~` before a space may end
+# the strike, so an item holding `~~ ` closes too. The tick claims nothing the text says
+# and the item still reads as kept. No shared list holds them, so no shared line grows
+# with each PR: on 2026-11-21 six passes each appended to the same two `tasks.md` lists,
+# and each merge made the next PR conflict and rerun CI.
 # `--owed` lists the open ones for the re-check loop; the Untangle check refuses a
 # change that drops one, or opens one that names no fix. An item is identified by its
 # text, so moving it to another decision file in the same change keeps it.
 
 _DECISIONS = "docs/decisions/"
 _OWED_LINE_RE = re.compile(r"^(\s*)[-*+]\s+\[([ xX])\]\s+(.*)$")
-_STRUCK_RE = re.compile(r"^~~(.+?)~~(?:\s|$)")
+_STRUCK_END_RE = re.compile(r"~~(?=\s+\S)")
 _NO_BLOB = re.compile(rb"0+")
 
 
@@ -571,7 +573,8 @@ def owed_problems(base: str, head: str, *, cwd: Path | None = None) -> list[str]
         after += [(path, *item) for item in items(new)]
     kept = {text for *_, text in after}
     done = [text for _, _, ticked, text in after if ticked]
-    kept |= {struck[1] for text in done if (struck := _STRUCK_RE.match(text))}
+    kept |= {text[2:end.start()] for text in done if text.startswith("~~")
+             for end in _STRUCK_END_RE.finditer(text, 3)}
     return [f"{path}: an open owed item is gone without being ticked done (or was reworded): "
             f"{text[:200]}" for path, text in before
             if text not in kept and not any(tick.startswith(text) for tick in done)] + [
