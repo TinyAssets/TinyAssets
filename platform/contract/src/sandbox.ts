@@ -111,10 +111,9 @@ export interface SandboxStart {
   /**
    * Whether `session_id` was last written at another place than this run's
    * (`owner/src/runs.ts`, `conversations.session_place`), so its engine resumes it there by
-   * its record's `fork_argv` where it has one (`device-sync.md`). Absent from an owner from
-   * before it, which reads as not moved.
+   * its record's `fork_argv` where it has one (`device-sync.md`).
    */
-  readonly session_moved?: boolean;
+  readonly session_moved: boolean;
   /** The input, on the engine's stdin or its prompt argument (the record says which). */
   readonly prompt: string;
   /** A run no one waits on: the record's `unattended_argv` applies. */

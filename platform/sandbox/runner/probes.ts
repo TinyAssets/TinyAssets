@@ -15,7 +15,7 @@
  * - `plan`: what to check, as JSON (`Plan`), run on the host that runs the checks: the
  *   sandboxes and their lifetimes and networks, and every step's command and bound;
  * - `login-probe <engine>`: a record's sign-in up to its prompt, its shape judged;
- * - `route-probe <engine> <provider> <api> <model> <resolver>...`: a keyed engine's two turns
+ * - `route-probe <engine> <provider> <api> <model> <resolver>...`: a keyed engine's three turns
  *   on the door, on one sealed API of its provider's gateway record, given that API's model;
  * - `door-probe`: one heartbeat to the real egress door through E2B's transform, by the
  *   runner's own send under the loader's trust, and one MCP call through the sandbox's
@@ -34,7 +34,6 @@ import type { ModelScope, Upstream } from "../../contract/src/egress-scope";
 import { ALL_TRAFFIC, closedNetwork, DNS_SERVERS, egressBaseUrl, runUrls, sandboxEnv,
          sealedBase } from "../../contract/src/egress";
 import { EGRESS_BODY_MAX } from "../../contract/src/limits";
-import { AGENTS_DIR, WORKSPACE } from "../../contract/src/paths";
 import { FRAME_UNITS_MAX, readEvent } from "../../contract/src/run-events";
 import type { NetworkDocument } from "../../contract/src/sandbox";
 import { type Catalog, builtinCatalog, modelInfos } from "../../gateway/src/catalog";
@@ -53,7 +52,8 @@ import { DOOR_NETWORK, doorProbe } from "./door-probe";
 import { DOORS, openForwarder } from "./forward";
 import { remove, safeDirs, safeWrite } from "./core/fsafe";
 import { loginArgv, onTerminal, plain, type Prompt, prompted } from "./core/login";
-import { skillsOf } from "./core/project";
+import type { Layout } from "./core/layout";
+import { agentFolder, skillsOf } from "./core/project";
 import { engineEnv, homeOf, record, sortedWalk, spawnBounded, storeDir,
          systemOf } from "./core/session";
 import { COMMAND_MS, EXIT, RUNNERS, type StartDoc, STATE_DIR } from "./protocol";
@@ -258,14 +258,24 @@ const ROUTE_PROBE_MS = COMMAND_MS;
 
 const hex = (bytes: number) => randomBytes(bytes).toString("hex");
 
+/**
+ * Another place's workspace root, where the third turn's agent folder is: another working
+ * folder for the same agent, as a device's is (its own data folder's).
+ */
+const ELSEWHERE: Layout = Object.freeze({ ...SANDBOX, workspace: "/var/lib/ta-route-elsewhere" });
+
 /** The sealed APIs a provider's key goes to, as the gateway's record for it says. */
 function sealedScope(provider: string, engine: string): ModelScope {
   return { apis: sealing(provider, engine).upstream.apis.map((row) => ({ ...row, meter: null })),
            endpoints: [] };
 }
 
-/** One probe turn's outcome: its exit, the session it named, whether it gave its final text. */
+/**
+ * One probe turn's outcome: its working folder, its exit, the session it named, whether it
+ * gave its final text.
+ */
 interface ProbeTurn {
+  readonly cwd: string;
   /** Its stderr's last `STDERR_TAIL` characters, in the result when it failed. */
   readonly stderr: string;
   readonly exit: number;
@@ -283,13 +293,15 @@ interface ProbeTurn {
  * as root, at the doors' real paths: it answers the MCP door as a server does (`mcpReply`)
  * and each model request with a minimal valid reply in that API's wire format, the CLI under
  * `strace` for its connects, with
- * a fake sign-in seeded in every one of its store's `secret_paths`. Two turns: a new
- * conversation, then its resume (its home made again from the store with the files the
- * record's `resume_paths` name alone, as the next run's is),
- * that one compacting first where the record says how (`cli.compaction`). Each turn must exit
- * 0 with its final text, the first name its session where the record resumes by one, the
- * second resume it, a compaction be seen; and every request of both is judged
- * (`routeVerdict`).
+ * a fake sign-in seeded in every one of its store's `secret_paths`. Three turns: a new
+ * conversation; its resume (its home made again from the store with the files the record's
+ * `resume_paths` name alone, as the next run's is), compacting first where the record says
+ * how (`cli.compaction`); and its resume at another place, the same way but in another
+ * working folder (`ELSEWHERE`), its start saying the session moved (the record's `fork_argv`
+ * where it has one), as a conversation's next run at another place is. Each turn must exit 0
+ * with its final text, the first name its session where the record resumes by one, the others
+ * resume it and carry the first turn's own word, a compaction be seen, and the third run in
+ * another folder than the first; and every request of all three is judged (`routeVerdict`).
  */
 async function probeRoute(rec: Served, provider: string, api: string, model: string,
                           resolvers: readonly string[]): Promise<Record<string, unknown>> {
@@ -366,19 +378,22 @@ async function probeRoute(rec: Served, provider: string, api: string, model: str
     }
   }
   const name = `route-${rec.id}-${process.pid}`;
-  const agentDir = `${AGENTS_DIR}/${first.agent}`;
+  const agentDir = (layout: Layout) => agentFolder(layout.workspace, first.agent);
   const turns: ProbeTurn[] = [];
 
-  /** One turn, as one run runs: its own user and home, then its home kept and dropped. */
-  const turn = async (start: StartDoc, resumed: boolean,
-                      extra: readonly string[]): Promise<ProbeTurn> => {
+  /**
+   * One turn, as one run runs at `layout`'s workspace: its own user and home, then its home
+   * kept and dropped.
+   */
+  const turn = async (start: StartDoc, resumed: boolean, extra: readonly string[],
+                      layout: Layout): Promise<ProbeTurn> => {
     const home = homeOf(SANDBOX, name);
     const system = systemOf(SANDBOX, name);
     const trace = `${STATE}/route-${name}.trace`;
     const call = invocation(rec, relocated(start, DOORS), process.env, {
-      layout: SANDBOX, home, system, skills: [...skillsOf(WORKSPACE, start.agent).values()] });
+      layout, home, system, skills: [...skillsOf(layout.workspace, start.agent).values()] });
     if (call.resumed !== resumed) {
-      throw new Error(resumed ? "the second turn does not resume the first"
+      throw new Error(resumed ? "a resumed turn does not resume the first"
         : "the first turn resumes nothing");
     }
     try {
@@ -390,7 +405,7 @@ async function probeRoute(rec: Served, provider: string, api: string, model: str
         if (carried.length > 0) {
           throw new Error(`an API-key run's home carries the sign-in's ${carried.join(", ")}`);
         }
-        giveTree(agentDir, as);
+        giveTree(call.cwd, as);
         const argv = [call.argv[0]!, ...extra, ...call.argv.slice(1)];
         const probe = spawnBounded(["strace", "-f", "-qq", "-e", "trace=connect", "-o", trace,
                                     "--", ...asUser(as, [shared()], argv)], {
@@ -421,7 +436,8 @@ async function probeRoute(rec: Served, provider: string, api: string, model: str
           }
         });
         const exit = await probe.exit;
-        return { stderr, exit, session_id: session, answered, resumed: call.resumed,
+        return { cwd: call.cwd, stderr, exit, session_id: session, answered,
+                 resumed: call.resumed,
                  connects: outsideConnects(existsSync(trace) ? readFileSync(trace, "utf8") : "",
                                            resolvers) };
       });
@@ -437,11 +453,14 @@ async function probeRoute(rec: Served, provider: string, api: string, model: str
     if (spawnSync("strace", ["-V"], { encoding: "utf8" }).status !== 0) {
       throw new Error("strace is not installed in the probe's sandbox");
     }
-    remove(agentDir);
-    safeDirs("/", agentDir, 0o755);
-    writeFileSync(`${agentDir}/agent.json`, JSON.stringify({ engine: rec.id, scopes: [] }));
-    writeFileSync(`${agentDir}/AGENTS.md`, "# Route probe\n\nReply with the word OK.\n");
-    const one = await turn(first, false, []);
+    for (const layout of [SANDBOX, ELSEWHERE]) {
+      const dir = agentDir(layout);
+      remove(dir);
+      safeDirs("/", dir, 0o755);
+      writeFileSync(`${dir}/agent.json`, JSON.stringify({ engine: rec.id, scopes: [] }));
+      writeFileSync(`${dir}/AGENTS.md`, "# Route probe\n\nReply with the word OK.\n");
+    }
+    const one = await turn(first, false, [], SANDBOX);
     turns.push(one);
     if (one.exit !== 0 || !one.answered) {
       throw new Error(`the first turn did not complete (exit ${one.exit}${one.answered ? ""
@@ -453,7 +472,7 @@ async function probeRoute(rec: Served, provider: string, api: string, model: str
     const before = requests.length;
     const two = await turn({ ...first, session_id: one.session_id,
                              prompt: "Reply with the word OK once more." }, true,
-                           cli.compaction?.argv ?? []);
+                           cli.compaction?.argv ?? [], SANDBOX);
     turns.push(two);
     if (two.exit !== 0 || !two.answered) {
       throw new Error(`the resumed turn did not complete (exit ${two.exit}${two.answered ? ""
@@ -470,10 +489,30 @@ async function probeRoute(rec: Served, provider: string, api: string, model: str
         throw new Error("the resumed turn made no compaction request");
       }
     }
+    // The session the owner keeps after the second turn: the one it named, or the first's.
+    const beforeMove = requests.length;
+    const three = await turn({ ...first, session_id: two.session_id ?? one.session_id,
+                               session_moved: true,
+                               prompt: "Reply with the word OK at another place." }, true, [],
+                             ELSEWHERE);
+    turns.push(three);
+    if (three.cwd === one.cwd) {
+      throw new Error("the turn at another place ran in the first turn's working folder");
+    }
+    if (three.exit !== 0 || !three.answered) {
+      throw new Error(`the turn at another place did not complete (exit ${three.exit}${
+        three.answered ? "" : ", no final text"})`);
+    }
+    history = requests.slice(beforeMove).some((request) => request.body.includes(nonce));
+    if (!history) {
+      throw new Error("the turn at another place's requests carry none of the first turn's " +
+                      "history");
+    }
   } catch (error) {
     failed = String(error instanceof Error ? error.message : error);
   } finally {
-    remove(agentDir);
+    remove(agentDir(SANDBOX));
+    remove(ELSEWHERE.workspace);
     for (const rel of existsSync(store) ? sortedWalk(store) : []) {
       if (!had.has(rel)) {
         remove(join(store, rel));  // the probe's own sessions and its fake sign-in
