@@ -43,7 +43,7 @@ export interface Layout {
   readonly place: EnginePlace;
   /**
    * How a hook starts Node for the hook program: the runner's own Node in the sandbox; on a
-   * device the desktop app's binary, which runs as Node only with `ELECTRON_RUN_AS_NODE`.
+   * device the release's pinned Node, which the runner's starter names.
    */
   readonly node: readonly string[];
   /**

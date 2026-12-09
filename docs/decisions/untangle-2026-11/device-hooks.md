@@ -148,6 +148,9 @@ fuse staying on: a later packaging step that hardens the fuses must keep that on
 hooked run at a device fails its start check (`desktop/test/app.e2e.mjs` runs the program by
 the app's binary as Node).
 
+Corrected by `untangle/device-node` (`device-node.md`): the device's `Layout.node` is the
+release's pinned Node, which the app carries and its host names, and the fuse is off.
+
 ### 6. The one-at-a-time ceiling
 
 Claude Code's MCP file, which carries the run's own MCP door, is the run's own at a device
@@ -171,7 +174,7 @@ into the core, and the device runs them before each start, as the sandbox does.
   templates say `"disableAllHooks": false`, which the flag's settings hold over the user's.
   - Removes: a device run's hooks needing a root-owned file a device cannot have.
 - **How a hook starts Node** (`Layout.node`): the sandbox's Node; the device's app binary with
-  `ELECTRON_RUN_AS_NODE=1`.
+  `ELECTRON_RUN_AS_NODE=1` (since `device-node.md`, the release's pinned Node the app carries).
 - **The device's hook program** (`desktop/runner/hook-entry.ts`, built into the runner by
   `build/runner.mjs`), written by the runner and checked by its digest before each start; it
   finds the runs' folder from its own path.

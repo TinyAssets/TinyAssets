@@ -2,9 +2,11 @@
 // desktop-release.md`): staged (`app.mjs`), then made a `.app` by `@electron/packager` from
 // the Electron the workspace pins, its zip checked against that package's own SHA-256s, its
 // fuses flipped from `mac.mjs`'s table (`@electron/fuses`), its files in `app.asar` but the
-// runner's bundle, which `app.asar.unpacked` holds (`app/main.ts`), and the archive's digest
-// embedded in Electron's framework. It runs on a Mac: only there does packager embed that
-// digest. Nothing here signs: `sign-app.mjs` does, in a job of its own.
+// runner's bundle, which `app.asar.unpacked` holds (`app/main.ts`), the archive's digest
+// embedded in Electron's framework, and the release's pinned Node beside them as a helper tool
+// (`Contents/Helpers/node`, `node.mjs`), which the runner runs its hooks and engines on. It runs
+// on a Mac: only there does packager embed that digest. Nothing here signs: `sign-app.mjs`
+// does, in a job of its own.
 //
 //   node desktop/build/package.mjs --version <n> --system darwin-arm64|darwin-x64 --out <dir>
 //
@@ -18,9 +20,10 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { flipFuses, FuseV1Options, FuseVersion } from "@electron/fuses";
 import { packager } from "@electron/packager";
 
-import { RUNNER_BUNDLE } from "../app/runner-bundle.ts";
+import { APP_NODE, RUNNER_BUNDLE } from "../app/runner-bundle.ts";
 import { stageApp } from "./app.mjs";
 import { BUNDLE_ID, FUSES, ICON, PRODUCT } from "./mac.mjs";
+import { placeNode } from "./node.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, "..", "..", "..");
@@ -59,7 +62,9 @@ export async function packageApp({ version, system, out }) {
       asar: { unpack: `**/${RUNNER_BUNDLE}` },
       // `buildPath` is the app's folder in `Electron.app/Contents/Resources/`.
       afterCopy: [async ({ buildPath }) => {
-        await flipFuses(resolve(buildPath, "..", "..", ".."), fuseConfig());
+        const contents = resolve(buildPath, "..", "..");
+        await flipFuses(resolve(contents, ".."), fuseConfig());
+        await placeNode({ system, at: join(contents, APP_NODE) });
       }],
     });
     rmSync(out, { recursive: true, force: true });

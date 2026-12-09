@@ -126,7 +126,7 @@ beforeEach(async () => {
   await new Promise<void>((resolve) => doors.listen(0, "127.0.0.1", resolve));
   origin = `http://127.0.0.1:${(doors.address() as { port: number }).port}`;
   root = mkdtempSync(join(tmpdir(), "ta-device-"));
-  layout = deviceLayout(join(root, "data"));
+  layout = deviceLayout(join(root, "data"), process.execPath);
 });
 
 afterAll(() => {
@@ -282,7 +282,8 @@ function quitRunner(): string {
       import { deviceLayout } from "./layout.ts";
       const o = JSON.parse(readFileSync(process.argv[2], "utf8"));
       const device = await DeviceRunner.open({
-        layout: deviceLayout(o.data), key: o.key, program: o.program, install: "proven",
+        layout: deviceLayout(o.data, process.execPath), key: o.key, program: o.program,
+        install: "proven",
         reattach: () => undefined,
         fetch: (url, init) =>
           fetch(url.replace(EGRESS_ORIGIN, o.origin).replace(ORIGIN, o.origin), init) });
@@ -1464,7 +1465,7 @@ describe("the device's layout", () => {
     const real = join(root, "real");
     mkdirSync(real);
     symlinkSync(real, join(root, "linked"));
-    const linked = deviceLayout(join(root, "linked", "TinyAssets"));
+    const linked = deviceLayout(join(root, "linked", "TinyAssets"), process.execPath);
     expect(linked.root).toBe(`${realpathSync.native(real)}/TinyAssets`);
     expect(linked.workspace.startsWith(linked.root)).toBe(true);
     expect(linked.ruleOwner).toBe(process.getuid!());

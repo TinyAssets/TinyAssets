@@ -3,8 +3,9 @@
 `untangle/desktop-release`, owed by `desktop-app.md` (its release line): the installable Mac
 build of `platform/desktop/`. The research came first (Fact 14), read from `main` at
 `9e1f3d8c5`; this is its first slice, macOS signed ad hoc, as designed there, with what the
-build settled recorded below. Linux, the app's own version feed, the Developer ID-signed path,
-`runAsNode` off and Windows are each owed below with their branch.
+build settled recorded below. Linux, the app's own version feed, the Developer ID-signed path
+and Windows are each owed below with their branch; `runAsNode` is off since
+`untangle/device-node` (`device-node.md`).
 
 ## The design, from the research
 
@@ -26,6 +27,8 @@ build settled recorded below. Linux, the app's own version feed, the Developer I
 - **Fuses** (Electron's checklist item 19): one table, `build/mac.mjs` `FUSES`, with each
   reason beside it. `package.mjs` flips them with `strictlyRequireAllFuses`, so an Electron
   with a fuse the table leaves out fails the build, and the package check reads each back.
+  `RunAsNode` is off since `untangle/device-node`, which the package check also proves by
+  starting the binary as Node (its step 7, below).
   `--remote-debugging-port` is a Chromium switch, not a fuse, and a packaged app still takes
   it: a process of the user's could drive the window's page, and through it only the
   preload's few calls, never the main process's keys. The package check uses that switch to
@@ -93,7 +96,8 @@ build settled recorded below. Linux, the app's own version feed, the Developer I
   app is packaged whatever an earlier one said:
   1. the app signs ad hoc, `codesign --verify --deep --strict` passes, and `codesign
      --display` says `Signature=adhoc` (`sign-app.mjs`);
-  2. the packaged binary's fuses are the table's, fuse for fuse (`test/packaged.mjs fuses`,
+  2. the packaged binary's fuses are the table's, fuse for fuse, `RunAsNode` off among them
+     (`test/packaged.mjs fuses`,
      `@electron/fuses`' own reader, which its CLI's `read` prints);
   3. `app.asar` lists exactly the staged files, the runner's bundle is its only unpacked file,
      that file is the bytes `build()` makes, and it passes the app's own `checkRunner` against
@@ -180,26 +184,33 @@ running as the user, for two reasons:
   macOS checks no seal of an unquarantined ad-hoc app at launch. So the same writer can rewrite
   `app.asar`, the staged SHA-256 included, and the hash in `Info.plist` together.
 
-Both need a writer on the user's account, which today can already run code as the app through
-`runAsNode` (below), so neither widens what is exposed. Forking a checked copy would not close
-the first: the copy would sit in a folder the same user can write. The boundary against such a
+Both need a writer on the user's account, which, with `runAsNode` off (below), can still run
+code as the app the second way, so the first widens nothing. Forking a checked copy would not
+close the first: the copy would sit in a folder the same user can write. The boundary against such a
 writer comes only with the signed path (a Developer ID signature the system checks) and the
 runner fetched by digest into a place the user cannot write, owed below to
 `untangle/desktop-release-signed` and `untangle/device-install`.
 
-### `runAsNode` stays on
+### `runAsNode` off
 
-The device runner's hooks run on the app's own binary as Node
-(`ELECTRON_RUN_AS_NODE=1`, `runner/layout.ts` `node`), so the fuse cannot go off yet. Its
-exposure until then: any process of the user's can run code as the app's binary
-(`ELECTRON_RUN_AS_NODE=1 /Applications/TinyAssets.app/Contents/MacOS/TinyAssets -e …`), and
-since the keychain grants the app's items to the app's code requirement, that code reads
-"TinyAssets Safe Storage" (the kept sign-in and a keychain-kept device key) with no prompt.
-Electron's checklist item 19 names exactly this, and Electron recommends the fuse off. What
-bounds it meanwhile: a keychain-kept device runs no ruled run (`store.ts`), and the sign-in
-token reads the owner surface only (`desktop-app.md`). It goes off in
-`untangle/device-install`, where the app carries the release's own pinned Node and
-`layout.node` points at it, owed below.
+`untangle/device-node` (`device-node.md`) turned the fuse off. The app carries the release's
+pinned Node (`install/runtime.ts` `NODE_RELEASE`, the protected install's) at
+`TinyAssets.app/Contents/Helpers/node`, signed with the protected install's runtime
+entitlements; the app's host hands it to the runner as `layout.node`, and starts the runner on
+a PATH with its folder first, as the helper does for its runner. So the hooks never run on the
+app's binary, and `ELECTRON_RUN_AS_NODE=1 /Applications/TinyAssets.app/Contents/MacOS/TinyAssets
+-e …` starts the app instead of running the script (the package check's step 7): no process of
+the user's runs a script as the app's code, which the keychain grants "TinyAssets Safe
+Storage" to.
+
+What remains, signed ad hoc: the app is the user's own files, so a writer on the user's
+account can still run code as the app by rewriting `app.asar` with its `Info.plist` hash, or
+in its runner's utility process by swapping the runner's bundle ("The runner's bundle"); and
+can replace `Contents/Helpers/node`, whose code the runner's hooks and engines then run as the
+user, which that writer already is. A keychain-kept device holds no rule kind for such code to
+skip (`store.ts`). The boundary against that writer is the signed path
+(`untangle/desktop-release-signed`) and, for ruled runs, the protected install, whose Node and
+runner are root's.
 
 ### Found while reading, fixed here (Fact 17)
 
@@ -218,7 +229,7 @@ token reads the owner surface only (`desktop-app.md`). It goes off in
 - **A3.5, the founder's macOS ask was out of date:** it asked for a 99 USD membership that has
   been active since before 2026-09-03. Corrected in `desktop-app.md`: no spending, a Developer
   ID Application certificate from the Account Holder.
-- A3.3 is `runAsNode` (above, `untangle/device-install`), and A3.4, the device report's
+- A3.3 is `runAsNode` (above, `untangle/device-node`), and A3.4, the device report's
   release and the floor for the app's own runner, is the version feed's (owed below).
 
 ## The founder's install (once this is merged and the founder says go)
@@ -274,6 +285,9 @@ token reads the owner surface only (`desktop-app.md`). It goes off in
   The package check proves the second gap of "The runner's bundle" closed: rewriting a signed
   build's `app.asar`, staged SHA-256 and `Info.plist` hash together is refused, at the write or
   at launch (`untangle/desktop-release-signed`, with `untangle/device-install-macos-signed`).
+- [x] `runAsNode` off, the first half of the open line below: the app carries the release's
+  own Node, `layout.node` and the engines' `node` point at it, and the fuse table and its check
+  change with it (`untangle/device-node`, #6006, `device-node.md`).
 - [ ] `runAsNode` off: the app carries the release's own Node, `layout.node` and the engines'
   `node` point at it, and the fuse table and its check change with it. In the same branch, the
   runner a device starts is fetched by digest into a place the user cannot write and forked

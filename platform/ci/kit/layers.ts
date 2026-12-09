@@ -142,16 +142,18 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     // §13), and which system's install this is (where its helper's socket and key's file are):
     // it never installs from its own files. Of the runner's layout, only its data folder, which
     // holds the app's own data too (`userData`), so one name decides both
-    // (`desktop-release.md`).
+    // (`desktop-release.md`). Of the install's environments, only the PATH its runner runs on,
+    // which the helper sets alike (`device-node.md`).
     name: "the desktop app",
     files: ["platform/desktop/app/**", ...NOT_TESTS],
     may: ["platform/desktop/app/**", "platform/desktop/runner/link.ts",
           "platform/desktop/runner/layout.ts", "platform/desktop/helper/paths.ts",
           "platform/desktop/install/release.ts", "platform/desktop/install/system.ts",
-          ...CONTRACT, ...NOT_TESTS],
+          "platform/desktop/install/env.ts", ...CONTRACT, ...NOT_TESTS],
     names: { "platform/desktop/runner/layout.ts": ["dataFolder", "deviceSystem"],
              "platform/desktop/install/release.ts": ["RELEASES_PAGE"],
-             "platform/desktop/install/system.ts": ["DEVICE_OS", "InstallSystem", "systemOf"] },
+             "platform/desktop/install/system.ts": ["DEVICE_OS", "InstallSystem", "systemOf"],
+             "platform/desktop/install/env.ts": ["runnerPath"] },
   },
   {
     // The device's protected install and its helper, run as root from the install
@@ -186,14 +188,21 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     // The device runner's bundle, by the workspace's esbuild, from its entry named by path;
     // and the Mac app, staged, packaged and its fuses set by the pinned packager, then signed
     // by `codesign` and zipped by `ditto` (`desktop-release.md`). Of the app, only where its
-    // runner's bundle and its SHA-256 sit; of the release, only the systems the app is built
-    // for and their zips' names.
+    // runner's bundle, its SHA-256 and its Node sit; of the release, only the systems the app is
+    // built for and their zips' names; of the install, its pinned Node, fetched and checked, and
+    // the entitlements that Node is signed with (`device-node.md`).
     name: "the desktop's build",
     files: ["platform/desktop/build/**", ...NOT_TESTS],
     may: ["platform/desktop/build/**", "platform/desktop/app/runner-bundle.ts",
-          "platform/desktop/install/release.ts", ...NOT_TESTS],
-    names: { "platform/desktop/app/runner-bundle.ts": ["digestOf", "RUNNER_BUNDLE"],
-             "platform/desktop/install/release.ts": ["APP_SYSTEMS", "appFile"] },
+          "platform/desktop/install/release.ts", "platform/desktop/install/runtime.ts",
+          "platform/desktop/install/system.ts", ...NOT_TESTS],
+    names: { "platform/desktop/app/runner-bundle.ts": ["APP_NODE", "digestOf", "RUNNER_BUNDLE",
+                                                       "TREE_NODE"],
+             "platform/desktop/install/release.ts": ["APP_SYSTEMS", "appFile"],
+             "platform/desktop/install/runtime.ts": ["NODE_RELEASE", "nodeSystem",
+                                                     "nodeTarball", "pinnedNodeTarball"],
+             "platform/desktop/install/system.ts": ["entitlementsPlist",
+                                                    "RUNTIME_ENTITLEMENTS"] },
     packages: ["@electron/fuses", "@electron/packager", "electron", "esbuild",
                "node:child_process", "node:crypto", "node:fs", "node:module", "node:os",
                "node:path", "node:url"],

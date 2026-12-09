@@ -3,7 +3,8 @@
  * a Node child of the app's main process; `app/runner-host.ts` forks it). Its messages, by
  * `process.parentPort`:
  *
- * - down: `{type: "open", key}` first (the device's key, from the keychain), then each link
+ * - down: `{type: "open", key, node}` first (the device's key, from the keychain, and the Node
+ *   its hooks run on, the one the app carries, `app/runner-bundle.ts`), then each link
  *   frame `{type: "frame", frame}`, the link's state `{type: "link", up}`, the owner's
  *   capacity `{type: "capacity", capacity}`, and `{type: "signins"}` once a sign-in here
  *   changed;
@@ -23,7 +24,7 @@ import { dataFolder, deviceLayout, deviceSystem } from "./layout.ts";
 declare const TA_HOOK_PROGRAM: string;
 
 type Down =
-  | { readonly type: "open"; readonly key: string }
+  | { readonly type: "open"; readonly key: string; readonly node: string }
   | { readonly type: "frame"; readonly frame: Frame }
   | { readonly type: "link"; readonly up: boolean }
   | { readonly type: "capacity"; readonly capacity: number }
@@ -64,7 +65,8 @@ port.on("message", (event: { data: Down }) => {
     return;
   }
   void DeviceRunner.open({
-    layout: deviceLayout(dataFolder(deviceSystem(), process.env)), key: message.key,
+    layout: deviceLayout(dataFolder(deviceSystem(), process.env), message.node),
+    key: message.key,
     fetch: (url, init) => net.fetch(url, init),
     reattach: () => port.postMessage({ type: "reattach" }),
     program: { text: TA_HOOK_PROGRAM, digest: sha256Hex(TA_HOOK_PROGRAM) },

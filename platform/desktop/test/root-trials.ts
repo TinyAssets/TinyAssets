@@ -46,7 +46,9 @@ import { PROVEN, proveInstall } from "../install/proof.ts";
 import {
   RELEASE_BUNDLE, RELEASE_BUNDLE_MAX, RELEASE_JSON, REPOSITORY,
 } from "../install/release.ts";
-import { NODE_RELEASE, nodeSystem, nodeTarball, nodeTarballs } from "../install/runtime.ts";
+import {
+  NODE_RELEASE, nodeSystem, nodeTarball, nodeTarballs, pinnedNodeTarball,
+} from "../install/runtime.ts";
 import { type Account, installSystem } from "../install/system.ts";
 import type { ReleaseSigner } from "../install/verify.ts";
 import type { LinkNet, LinkSocket } from "../runner/link.ts";
@@ -84,12 +86,7 @@ const TOOL_ENV = { PATH: process.env["PATH"] ?? SYSTEM_PATH, HOME: "/mnt/root" }
  */
 const NODE_TARBALL = `/mnt/ta-node/${nodeTarball(nodeSystem())}`;
 const NODE = await (async () => {
-  const answer = await fetch(`https://nodejs.org/dist/${NODE_RELEASE.version}/${
-    nodeTarball(nodeSystem())}`);
-  const bytes = new Uint8Array(await answer.arrayBuffer());
-  if (!answer.ok || sha256Hex(bytes) !== NODE_RELEASE.sha256[nodeSystem()]) {
-    throw new Error(`nodejs.org did not answer the pinned ${nodeTarball(nodeSystem())}`);
-  }
+  const bytes = await pinnedNodeTarball();
   mkdirSync("/mnt/ta-node/node", { recursive: true });
   writeFileSync(NODE_TARBALL, bytes);
   const unpacked = spawnSync("tar", ["-xJf", NODE_TARBALL, "-C", "/mnt/ta-node/node",

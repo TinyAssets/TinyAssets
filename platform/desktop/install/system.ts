@@ -139,9 +139,17 @@ function plist(lines: readonly string[]): string {
   ].join("\n");
 }
 
-/** The entitlements file the runtime is signed with: each of `RUNTIME_ENTITLEMENTS`, true. */
-export function entitlementsPlist(): string {
-  return plist(RUNTIME_ENTITLEMENTS.flatMap((key) => [`\t<key>${key}</key>`, "\t<true/>"]));
+/**
+ * An entitlements file granting each of `keys`: the runtime is signed with
+ * `RUNTIME_ENTITLEMENTS`, and the desktop app's code with its signature's (`build/mac.mjs`).
+ */
+export function entitlementsPlist(keys: readonly string[]): string {
+  return plist(keys.flatMap((key) => [`\t<key>${key}</key>`, "\t<true/>"]));
+}
+
+/** The entitlements an entitlements file grants, as `codesign --display --entitlements - --xml`. */
+export function entitlementKeys(entitlements: string): string[] {
+  return [...entitlements.matchAll(/<key>([^<]+)<\/key>/g)].map((key) => key[1]!);
 }
 
 /** The helper's systemd unit, which runs it by `argv` (a path with no space). */
@@ -221,7 +229,7 @@ export function runtimeOpen(display: string, entitlements: string): string | nul
     return "the runtime is not signed with the hardened runtime, so a process of the user's " +
            "could attach to the runner";
   }
-  const extra = [...entitlements.matchAll(/<key>([^<]+)<\/key>/g)].map((key) => key[1]!)
+  const extra = entitlementKeys(entitlements)
     .filter((key) => !RUNTIME_ENTITLEMENTS.includes(key));
   return extra.length === 0 ? null : `the runtime's signature grants ${extra.join(", ")}, so a ${
     ""}process of the user's could reach into the runner`;

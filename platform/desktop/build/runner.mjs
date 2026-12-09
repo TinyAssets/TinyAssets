@@ -11,15 +11,22 @@
 // nothing; a release (`install/build-release.mjs`) builds them again with the committed one,
 // into the files the release workflow then attests.
 //
+// A run from this tree runs its hooks and engines on the release's pinned Node too, which the
+// same command puts in `out/` (`node.mjs`, `app/runner-bundle.ts` `TREE_NODE`), fetched again
+// only when the one there is not the pinned version, as after a new pin.
+//
 //   node desktop/build/runner.mjs   writes each into desktop/out/, its SHA-256 beside it
-//                                   (`writeBundle`), and says it
+//                                   (`writeBundle`), and the pinned Node, and says them
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { digestOf, RUNNER_BUNDLE } from "../app/runner-bundle.ts";
+import { digestOf, RUNNER_BUNDLE, TREE_NODE } from "../app/runner-bundle.ts";
+import { NODE_RELEASE, nodeSystem } from "../install/runtime.ts";
+import { placeNode } from "./node.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const platform = join(here, "..", "..");
@@ -107,4 +114,9 @@ if (process.argv[1] !== undefined
     writeBundle(out, built);
     console.log(`${out} ${built.sha}`);
   }
+  const node = join(here, "..", TREE_NODE);
+  const placed = spawnSync(node, ["--version"], { encoding: "utf8" }).stdout?.trim();
+  console.log(placed === NODE_RELEASE.version
+    ? `${node} ${placed}, already there`
+    : await placeNode({ system: nodeSystem(), at: node }));
 }
