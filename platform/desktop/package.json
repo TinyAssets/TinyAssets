@@ -10,6 +10,9 @@
     "build:runner": "node build/runner.mjs"
   },
   "devDependencies": {
+    "@electron/asar": "4.3.4",
+    "@electron/fuses": "2.1.3",
+    "@electron/packager": "20.3.0",
     "@sigstore/bundle": "5.0.1",
     "@sigstore/mock": "0.13.1",
     "@sigstore/protobuf-specs": "0.5.2",

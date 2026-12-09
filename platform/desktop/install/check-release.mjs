@@ -1,8 +1,9 @@
 // A release of the protected install, checked before it is attested (`docs/decisions/
 // untangle-2026-11/device-root-install.md` §13): the release workflow's checking step, in the
 // job that attests, and the root trials'. It checks that the manifest (`release.json`) that
-// `build-release.mjs` wrote is of its shape and of the version given, and that each file it
-// names is there with its size and SHA-256, then writes `SHA256SUMS`, which the release page
+// `build-release.mjs` wrote is of its shape and of the version given, that each file it
+// names is there with its size and SHA-256, and that the desktop app's zip for each system is
+// there (`appFile`, `desktop-release.md`), then writes `SHA256SUMS`, which the release page
 // lists. It attests and publishes nothing: the workflow attests what was checked
 // (`actions/attest`), and publishes it once the attestation verifies (`verify-release.mjs`).
 //
@@ -17,7 +18,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { sha256Hex } from "../../contract/src/digest.ts";
-import { INSTALLER_SCRIPT, RELEASE_JSON, releaseOf, releaseTag } from "./release.ts";
+import {
+  APP_SYSTEMS, appFile, INSTALLER_SCRIPT, RELEASE_JSON, releaseOf, releaseTag,
+} from "./release.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -32,8 +35,8 @@ export const NOT_PUBLISHED = "so this release is not published";
 export class Unpublished extends Error {}
 
 /**
- * The release `version` (as given) built in `out`, its manifest of that version and each of
- * its files the one it names: `SHA256SUMS` written beside them.
+ * The release `version` (as given) built in `out`, its manifest of that version, each of its
+ * files the one it names, and the app's zip for each system: `SHA256SUMS` written beside them.
  */
 export function checkRelease({ version, out }) {
   let release;
@@ -53,7 +56,13 @@ export function checkRelease({ version, out }) {
       throw new Unpublished(`${name} is not the file release.json names, ${NOT_PUBLISHED}`);
     }
   }
-  const sums = [INSTALLER_SCRIPT, RELEASE_JSON, ...Object.keys(release.files)]
+  const apps = APP_SYSTEMS.map(appFile);
+  for (const name of apps) {
+    if (!existsSync(join(out, name))) {
+      throw new Unpublished(`${name}, the desktop app's zip, is not there, ${NOT_PUBLISHED}`);
+    }
+  }
+  const sums = [INSTALLER_SCRIPT, RELEASE_JSON, ...Object.keys(release.files), ...apps]
     .map((name) => `${sha256Hex(readFileSync(join(out, name)))}  ${name}`);
   writeFileSync(join(out, "SHA256SUMS"), `${sums.join("\n")}\n`);
   return { release, installer: sha256Hex(readFileSync(join(out, INSTALLER_SCRIPT))) };

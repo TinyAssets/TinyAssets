@@ -23,7 +23,7 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import {
-  existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync,
+  existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync,
 } from "node:fs";
 import { createServer } from "node:net";
 import { hostname, tmpdir } from "node:os";
@@ -46,6 +46,7 @@ import {
 import { KEY_NAME_MAX } from "../../contract/src/limits.ts";
 import { HAND_OFF_HOSTS, startDoors } from "../../doors/test/e2e-doors.mjs";
 import { buildHooks } from "../build/runner.mjs";
+import { dataFolder } from "../runner/layout.ts";
 
 installed();
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -100,15 +101,28 @@ function hear(pattern, ms) {
   });
 }
 
+/** The environment that puts the device runner's data folder under `dir` (`runner/layout.ts`). */
+const dataHome = (dir) => ({ XDG_DATA_HOME: join(dir, "data") });
+
 /**
- * The desktop app on `userData`, its doors at `at`, `store` its keychain's switches and env;
- * its device runner's data folder under `userData` (`runner/layout.ts`), the bundle
+ * The app's own data (Electron's `userData`) for a launch on `dir`: in the runner's data folder,
+ * as `main.ts` sets it, made here for a test that writes there before the app starts.
+ */
+function appData(dir) {
+  const folder = join(dataFolder("linux", dataHome(dir)), "app");
+  mkdirSync(folder, { recursive: true });
+  return folder;
+}
+
+/**
+ * The desktop app on `dir`, its doors at `at`, `store` its keychain's switches and env; its
+ * device runner's data folder, and its own data in it (`appData`), under `dir`, the bundle
  * `build:runner` wrote before the test.
  */
-async function launch(userData, at, store) {
+async function launch(dir, at, store) {
   const app = await electron.launch({
-    env: { ...ENV, ...store.env, XDG_DATA_HOME: join(userData, "data") },
-    args: [...switches(at), ...store.args, `--user-data-dir=${userData}`, MAIN] });
+    env: { ...ENV, ...store.env, ...dataHome(dir) },
+    args: [...switches(at), ...store.args, MAIN] });
   for (const stream of [app.process().stdout, app.process().stderr]) {
     stream?.on("data", (chunk) => {
       said += String(chunk);
@@ -225,7 +239,7 @@ test("the owner signs in in their own browser, and the window shows their plan a
   assert.match(main, /Recent runs\s+No runs yet\./);
   // No keychain: nothing of the sign-in is written, and the window says so.
   assert.match(main, /you will sign in again each time you open the app/);
-  assert.equal(existsSync(join(USER_DATA, "signin.bin")), false);
+  assert.equal(existsSync(join(appData(USER_DATA), "signin.bin")), false);
   // The owner's browser holds no session of the app's, which the app could never close.
   assert.deepEqual(await browser.evaluate(({ session }) =>
     session.defaultSession.cookies.get({ name: "__Host-ta-owner" })), []);
@@ -303,7 +317,7 @@ test("the window never leaves the app's own page", async () => {
 
 describe("on a computer with a keychain", () => {
   const kept = mkdtempSync(join(tmpdir(), "ta-desktop-kept-"));
-  const file = join(kept, "signin.bin");
+  const file = join(appData(kept), "signin.bin");
   const keychain = { args: ["-r", join(HERE, "keychain.cjs")],
                      env: { KEYCHAIN_SEAL: SEAL, KEYCHAIN_ROTATED: ROTATED } };
   /** A keychain that opens but refuses to seal: locked, or its prompt refused. */
@@ -418,7 +432,7 @@ describe("on a computer with a keychain", () => {
 
   /** This computer's name, as the app gives it to the doors. */
   const NAME = hostname().slice(0, KEY_NAME_MAX);
-  const device = join(kept, "device.bin");
+  const device = join(appData(kept), "device.bin");
   /** The owner's own app in their browser, its devices screen's paired list. */
   const pairedList = () => tab.locator("section", { has: tab.getByRole("heading",
                                                                         { name: "Paired" }) });
