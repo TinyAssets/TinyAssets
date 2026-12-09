@@ -499,52 +499,101 @@ function commandOf(lines: readonly string[], start: number, n: number, at: numbe
 }
 
 /** Each program whose input a heredoc may be: its name, the signs its short options take, the
- * options that take its program as an argument instead, the options that take a value, and the
- * long options that take one (from `python3 --help` and `bash --help`; every other `--name`
- * takes none). */
+ * options that take its program as an argument instead, the options that take a value, the
+ * options that read its program from its input whatever follows (a shell's `-s`; bash reads it
+ * for `+s` too, dash runs the script after `+s`: read all the same, loud), and the long options
+ * that take a value (from `python3 --help` and `bash --help`; every other `--name` takes none).
+ */
 const READERS = {
   python: { name: "python(?:3(?:\\.\\d+)?)?", sign: "-", script: /[cm]/, value: /[XW]/,
-            long: /^check-hash-based-pycs$/ },
-  shell: { name: "(?:ba|da|z)?sh", sign: "[-+]", script: /c/, value: /[oO]/,
+            stdin: null, long: /^check-hash-based-pycs$/ },
+  shell: { name: "(?:ba|da|z)?sh", sign: "[-+]", script: /c/, value: /[oO]/, stdin: /s/,
            long: /^(?:rcfile|init-file)$/ },
 } as const;
 
 /**
+ * Where the construct at `at` of `text` ends, as the shell reads it: a quoted string, a `$(...)`
+ * (or a `(` in one) with what nests in it, a backtick word, an escaped character, or one
+ * character; undefined when it is never closed.
+ */
+function past(text: string, at: number, inParens = false): number | undefined {
+  const [open, close] = text.startsWith("$(", at) ? [2, ")"]
+    : inParens && text[at] === "(" ? [1, ")"]
+      : [1, ({ "'": "'", '"': '"', "`": "`" } as Record<string, string>)[text[at]!]];
+  if (close === undefined) {
+    return text[at] === "\\" ? at + 2 : at + 1;
+  }
+  for (let i = at + open; i < text.length;) {
+    if (text[i] === close) {
+      return i + 1;
+    }
+    const next = close === "'" ? i + 1
+      : close === ")" ? past(text, i, true)
+        : text[i] === "\\" ? i + 2
+          : text.startsWith("$(", i) || (close === '"' && text[i] === "`") ? past(text, i)
+            : i + 1;
+    if (next === undefined) {
+      return undefined;
+    }
+    i = next;
+  }
+  return undefined;
+}
+
+/** How long the word `text` starts with is, as the shell splits it; one never closed ends it. */
+function wordLength(text: string): number {
+  let at = 0;
+  while (at < text.length && !/\s/.test(text[at]!)) {
+    const next = past(text, at);
+    if (next === undefined) {
+      break;
+    }
+    at = next;
+  }
+  return Math.min(at, text.length);
+}
+
+/**
  * Whether a `python` (or a shell) in `command` reads its program from its input: no script,
- * `-c` or `-m` after its options (a shell's `-e` or `+e`), and then `--`, `-`, a path that is
- * stdin, a quoted word, an expansion (`$FLAGS`, `$(...)`, backticks), a redirection or no
- * argument (a shell's `-s` reads it whatever follows). An option's first letter that takes a
- * script or a value takes the rest of its word (`-Xutf8`), or else the next word; a long option
- * that takes a value takes the next word, unless its word holds it (`--name=value`).
+ * `-c` or `-m` after its options (with the signs `READERS` gives), and then `--`, `-`, a path
+ * that is stdin, a quoted word, an expansion (`$FLAGS`, `$(...)`, backticks), a redirection or
+ * no argument (a shell's `-s` reads it whatever follows). An option's first letter that takes
+ * a script or a value takes the rest of its word (`-Xutf8`), or else the next word; a long
+ * option that takes a value takes the next word, unless its word holds it (`--name=value`). A
+ * word is as the shell splits it (`wordLength`): `-X $(echo utf8)` takes the whole `$(...)`.
  */
 function readsInput(command: string, reader: keyof typeof READERS): boolean {
-  const { name, sign, script, value, long } = READERS[reader];
+  const { name, sign, script, value, stdin, long } = READERS[reader];
   const word = new RegExp(`(?<![\\w.-])(?:[\\w./-]*/)?${name}(?![\\w.-])`, "g");
-  const arg = String.raw`(?:[^\s"']|"[^"]*"|'[^']*')`;
-  const option = new RegExp(String.raw`^\s+(?:--([A-Za-z][\w-]*)|${sign}([A-Za-z]+))(${arg}*)`);
-  const next = new RegExp(String.raw`^\s+${arg}+`);
+  const option = new RegExp(String.raw`^\s+(?:--([A-Za-z][\w-]*)|${sign}([A-Za-z]+))`);
+  // The text after the next word, or `text` when no word follows its spaces.
+  const skip = (text: string) => {
+    const spaces = /^\s+/.exec(text)?.[0] ?? "";
+    const length = spaces === "" ? 0 : wordLength(text.slice(spaces.length));
+    return length === 0 ? text : text.slice(spaces.length + length);
+  };
   const ends = String.raw`(?=[\s"'<>;|&)]|$)`;
-  const stdin = new RegExp(String.raw`^(?:\s+--${ends})?(?:\s+(?:-|/dev/stdin|/dev/fd/0|` +
+  const input = new RegExp(String.raw`^(?:\s+--${ends})?(?:\s+(?:-|/dev/stdin|/dev/fd/0|` +
     String.raw`/proc/self/fd/0)${ends}|\s*(?=[<>"'$\`;|&)]|$)|\s+\d*[<>])`);
   return [...command.matchAll(word)].some((match) => {
     let tail = command.slice(match.index + match[0].length).replace(/\\\n/g, " ");
-    let shellStdin = false;
+    let reads = false;
     for (let flag = option.exec(tail); flag !== null; flag = option.exec(tail)) {
-      const [whole, named, letters = "", attached] = [flag[0], flag[1], flag[2], flag[3]!];
+      const [named, letters = ""] = [flag[1], flag[2]];
+      const rest = tail.slice(flag[0].length);
+      const attached = wordLength(rest);
       if (named !== undefined) {
-        tail = tail.slice(whole.length)
-          .replace(long.test(named) && attached === "" ? next : /^/, "");
+        tail = long.test(named) && attached === 0 ? skip(rest) : rest.slice(attached);
         continue;
       }
       const at = [...letters].findIndex((letter) => script.test(letter) || value.test(letter));
       if (at !== -1 && script.test(letters[at]!)) {
         break;
       }
-      shellStdin ||= reader === "shell" && letters.includes("s");
-      tail = tail.slice(whole.length)
-        .replace(at === letters.length - 1 && attached === "" ? next : /^/, "");
+      reads ||= stdin?.test(letters) ?? false;
+      tail = at === letters.length - 1 && attached === 0 ? skip(rest) : rest.slice(attached);
     }
-    return shellStdin || stdin.test(tail);
+    return reads || input.test(tail);
   });
 }
 
@@ -1099,12 +1148,16 @@ describe("the cutover's manifest", () => {
                 ["read false", "read true", "its shell expands it: its tag is not quoted true"],
                 ["read true, refused"], ["no 2 line ends it false"], ["no 1 line ends it false"],
                 ["read true, refused"], ["read true, refused", "read true"]]);
-    // Python reads its program from its input past an option's value, attached or apart, a
-    // long option's value or an expansion (read as a quoted word is), after `--`, by a path
-    // that is stdin, and piped on after the `<<` (a `\` continues its line: the heredoc starts
-    // after it); not after `||` or `>|`.
+    // Python reads its program from its input past an option's value, attached or apart (a
+    // word as the shell splits it: a `$(...)` or backticks whole), a long option's value or an
+    // expansion (read as a quoted word is), after `--`, by a path that is stdin, and piped on
+    // after the `<<` (a `\` continues its line: the heredoc starts after it); not after `||` or
+    // `>|`.
     const fed = ["python3 -Xutf8 - <<'PY'", "python3 -Wignore::DeprecationWarning - <<'PY'",
                  "python3 -X utf8 - <<'PY'", "python3 --check-hash-based-pycs always - <<'PY'",
+                 "python3 -X $(echo utf8) - <<'PY'", "python3 -X `echo utf8` - <<'PY'",
+                 "python3 --check-hash-based-pycs $(x y) - <<'PY'",
+                 "python3 -X $(a b $(c d) e) - <<'PY'",
                  "python3 $PYFLAGS - <<'PY'", "python3 ${ARGS[@]} - <<'PY'",
                  "python3 $(cat flags) - <<'PY'", "python3 `cat flags` - <<'PY'",
                  "python3 -- <<'PY'", "python3 -- - <<'PY'", "python3 /dev/stdin <<'PY'",
@@ -1118,10 +1171,11 @@ describe("the cutover's manifest", () => {
       .toEqual([...fed.slice(0, -1).map(() => ["read true, refused"]), ["read true"],
                 ["read false"], ["read false"]]);
     // A shell reads its program past a long option, and past its value where it takes one,
-    // and past a `+` option (`+o` takes a value as `-o` does): its heredoc is read in turn,
-    // and the Python in it refused.
+    // and past a `+` option (`+o` takes a value as `-o` does), and from its input after `-s`
+    // whatever follows (bash's `+s` too): its heredoc is read in turn, and the Python in it
+    // refused.
     const shells = ["bash --norc -s", "bash --rcfile x -s", "ssh h 'bash +e'",
-                    "bash +o posix -s"];
+                    "bash +o posix -s", "bash -s x", "bash +s x"];
     expect(shells
       .map((line) => heredocs(`${line} <<'SH'\npython3 - <<'PY'\nprint(\nPY\nSH`)
         .map(({ python, script }) => python && noCompile(script) !== undefined)))
