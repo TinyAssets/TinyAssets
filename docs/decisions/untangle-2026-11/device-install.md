@@ -148,7 +148,8 @@ So the reader takes these two shapes, and nothing more (the coordinator's call):
   stop. That mode holds no rule, so nothing a same-user writer could skip was held
   (`desktop-release.md`, "The runner's bundle").
 - `desktop-release.md`'s owed `runAsNode`/runner-by-digest item stays open, since its keychain
-  half is not built: `process/owed-struck-close` lets it be closed as re-scoped, and closes it.
+  half is not built. `process/owed-struck-close` (#6008) adds the struck form that closes an
+  item as re-scoped; `untangle/device-signin` closes this one with it (owed below).
 
 ## The founder's steps (keychain mode, after this PR)
 
@@ -208,6 +209,10 @@ So the reader takes these two shapes, and nothing more (the coordinator's call):
   Finder: `untangle/device-node` (C). Done in #6006 (`device-node.md`).
 - [ ] The capacity setting kept in the app, sent at each runner open, and the helper's op:
   `untangle/device-capacity` (D).
+- [ ] `desktop-release.md`'s `runAsNode`/runner-by-digest item closed as re-scoped, struck
+  through by #6008's form: the `runAsNode` half done by #6006, the protected install's by
+  #5902/#5903, the keychain runner's a ceiling until `untangle/desktop-release-signed`:
+  `untangle/device-signin` (B), once #6008 is on main.
 - [ ] A helped runner's vendor sign-in, after a probe that a root daemon's child reaches the
   user's login keychain: `untangle/device-install-helper-signin`.
 - [ ] One script-free install for every place: the protected install and the sandbox's
