@@ -251,14 +251,19 @@ is its first item.
     read in turn. Not read: no end line, a delimiter not a word, an unquoted tag Python runs,
     a compound whose start is not found. It reads all 29 Python heredocs in the repository's
     workflows; the old pattern read only `python - <<TAG`.
-    - The scanner may read more as Python than bash runs, never less, except for a shift's
-      number standing alone on a later line (below). That is the accepted trade: the guard
-      may refuse loudly, never skip silently. A heredoc's command is its whole line up to
-      `<<`, so these are read as Python's and refused loudly:
+    - The scanner's rule: a heredoc whose `python` stands before its `<<` on its line (with
+      no script, `-c` or `-m`) is read as Python's. Where that over-reads, the guard refuses
+      loudly rather than skip: a heredoc's command is its whole line up to `<<`, so these are
+      read as Python's and refused:
       - a heredoc after a `python3` on its line, unquoted (`python3 - <<'PY'; cat <<B`);
-      - a `<<` shift in a bare `((`, read as a heredoc whose tag is the shift's number: loud
-        while no later line is that number, as in every workflow today;
+      - a `<<` shift in a bare `((`, read as a heredoc tagged with the shift's right operand,
+        a number or a name: loud while no later line is that operand alone, as in every
+        workflow today (a later line that is, closes it and skips what lies between);
       - a heredoc on another fd (`3<<'CFG'`), compiled as Python.
+
+      The rule does not read a heredoc that reaches Python another way, which goes unchecked:
+      one piped on to Python after the `<<` (`cat <<'PY' | python3 -`), or one Python reads
+      by path (`python3 /dev/stdin <<'PY'`).
 
       No workflow has these forms; the author splits the line or quotes the tag.
       untangle/p6-tests-beside tried three narrowings, and its reviews found each one

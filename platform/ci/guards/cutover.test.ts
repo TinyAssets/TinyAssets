@@ -1042,9 +1042,9 @@ describe("the cutover's manifest", () => {
             "ssh h 'bash -s' <<'SH'\npython3 - \"$(a | b)\" <<'PY'\nprint(1)\nPY\nSH"]
       .map((run) => heredocs(run).map(({ python, unread }) => `${unread ?? "read"} ${python}`)))
       .toEqual([...pythonLines.map(() => ["read true"]), ["read false", "read true"]]);
-    // So the guard reads more than bash runs, and refuses it loudly, never skips it silently:
-    // a heredoc after a `python3` on its line, unquoted; a `<<` shift in arithmetic, which
-    // nothing ends; and a heredoc on another fd, which `<&3` may yet feed to Python, compiled.
+    // Where its rule over-reads, the guard refuses loudly: a heredoc after a `python3` on its
+    // line, unquoted; a `<<` shift in arithmetic, while no later line is its operand alone;
+    // and a heredoc on another fd, which `<&3` may yet feed to Python, compiled.
     // No workflow has these forms; the author splits the line or quotes the tag.
     expect(["(python3 -; cat <<B\n$x\nB\n)",
             "cat <<'A'; python3 - <<'PY'; cat <<B\na\nA\nprint(1)\nPY\n$x\nB",
