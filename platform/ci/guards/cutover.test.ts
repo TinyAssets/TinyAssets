@@ -552,27 +552,30 @@ const prefixes = (word: string): string => [...word].reduceRight((rest, char) =>
 /**
  * A Python interpreter's or launcher's name, in a text as `spelled` gives it: a word that ends
  * in one (`python`, `python3`, `python3.N`, a build's suffix: `python3.13t`, `pythonw`,
- * `python3-dbg`; `ipython`, `jython`, `micropython`, `pypy3`, `graalpy`; Windows' `py` and
- * `.exe`), or an option glued to one (`-Spython3`, `-vSpython3`), but as a file's runner (the
+ * `python3-dbg`; `ipython`, `jython`, `micropython`, `rustpython`, `pypy3`, `graalpy`,
+ * `pyston`; Windows' `py` and `.exe`; `uv run`, `pipx run`, `conda run`), or an option glued to
+ * one (`-Spython3`, `-vSpython3`), but as a file's runner (the
  * name, then spaces or tabs, then a path of path characters ending in `.py` and then a space or
  * the end: `python3 x.py`, `sudo python3 /tmp/x.py`); or a word that may begin to before an
- * expansion (`python3.$V`, `py$x`, `py{thon3,}`).
+ * expansion (`python3.$V`, `py$x`, `py{thon3,}`). The list is closed: a name outside it (any
+ * other program that runs Python) passes.
  */
 const NAMES_PYTHON = new RegExp("(?:^|[^\\w.$-]|(?<=(?:^|\\s)-[A-Za-z\\d]+))(?:(?:(?:(?:[ij]"
-  + "|micro)?python|pypy|graalpy)(?:\\d+(?:\\.\\d+)?)?(?:[dmtw]|-dbg)*|pyw?)(?:\\.exe)?"
+  + "|micro|rust)?python|pypy|graalpy|pyston)(?:\\d+(?:\\.\\d+)?)?(?:[dmtw]|-dbg)*|pyw?"
+  + "|(?:uv|pipx|conda)[ \\t]+run)(?:\\.exe)?"
   + "(?![\\w.-])(?![ \\t]+[\\w./~][\\w./~@+-]*\\.py(?=\\s|$))"
   + `|(?:${prefixes("python")}|${prefixes("pypy")})(?:\\d+(?:\\.\\d*)?)?${EXPANSION})`);
 
 /**
  * `text` as a shell that parses it again may spell it (`bash -c`, `ssh`, `sudo sh -c`, pwsh,
  * cmd), in two spellings: quotes and escapes (`"`, `'`, a backslash, a backtick, `^`) taken
- * out; and the same with a backslash a path's separator (`C:\Py\python.exe`). Each `$` or `%`
- * (cmd's `%X%`) is an expansion's stand-in.
+ * out; and the same with a backslash a path's separator (`C:\Py\python.exe`). Each `$`, `%`
+ * (cmd's `%X%`) and glob character (`*`, `?`, `[`: `pyt*n3`) is an expansion's stand-in.
  */
 function spelled(text: string): string {
   const bare = text.replace(/["'`^]/g, "");
   return [bare.replaceAll("\\", ""), bare.replaceAll("\\", "/")].join("\n")
-    .replace(/[$%]/g, EXPANSION);
+    .replace(/[$%*?[]/g, EXPANSION);
 }
 
 /** The words of `command`, as it runs them: its name, then its arguments. */
@@ -675,9 +678,10 @@ function workflowProblems(manifest: Manifest, files: ReadonlyMap<string, string>
 
 /**
  * How `content`, a YAML file as its edit leaves it from `text` by `cuts`, is no YAML, or no
- * workflow or local action that runs. Of an action's steps, the guard reads each; of a
- * workflow's, each one a cut can reach (`reached`,
- * `stepHeredocs`), and the steps of each local action or reusable workflow such a step or job
+ * workflow that runs. An edited local action or called workflow (`workflow_call`) is refused:
+ * its callers are not read. Of a workflow's steps, the guard reads each one a cut can reach
+ * (`reached`, `stepHeredocs`), and the steps of each local action or reusable workflow such a
+ * step or job
  * calls, whole, by `open` (a path as the phase leaves it): what it passes them may have changed.
  * A job no cut reaches runs as it did, so its Python is as it was.
  */
@@ -693,6 +697,13 @@ function yamlProblems(path: string, text: string, content: string,
   const action = /(?:^|\/)action\.ya?ml$/.test(path);
   if (!action && !path.startsWith(".github/workflows/")) {
     return [];
+  }
+  // A local action or a called workflow runs in its callers' jobs, which are not read here.
+  const callable = (each: Data) => [each.on ?? []].flat().includes("workflow_call")
+    || object(each.on) && "workflow_call" in each.on;
+  if (action || callable(data) || callable((parse(text) ?? {}) as Data)) {
+    return ["it runs in its callers' jobs, which the guard cannot read: it is a local action " +
+      "or a called workflow (`workflow_call`)"];
   }
   const said: string[] = [];
   const jobs = (data.jobs ?? {}) as Record<string, Data>;
@@ -713,10 +724,11 @@ function yamlProblems(path: string, text: string, content: string,
     if (typeof uses !== "string" || !uses.startsWith("./")) {
       return [];
     }
-    const target = uses.slice(2).replace(/\/+$/, "");
+    // A path as the tree names it (`a/../b` is `b`); one outside the repository is not read.
+    const target = posix.normalize(uses.slice(2)).replace(/\/+$/, "");
     const called = /\.ya?ml$/.test(target);
-    const body = called ? open(target) : open(`${target}/action.yml`)
-      ?? open(`${target}/action.yaml`);
+    const body = target.startsWith("..") ? null : called ? open(target)
+      : open(`${target}/action.yml`) ?? open(`${target}/action.yaml`);
     const data = body === null ? undefined : (parse(body) ?? {}) as Data;
     if (seen.has(target)) {
       return [];
@@ -731,10 +743,6 @@ function yamlProblems(path: string, text: string, content: string,
       : ((data.runs.steps ?? []) as Data[]).flatMap((step, k) =>
         says(`${at} via ${target}'s step ${k + 1}`, {}, {}, step, next));
   };
-  if (action) {
-    // A local action runs in the steps that call it, wherever they are: each of its steps.
-    return calls("the action", `./${posix.dirname(path)}`, new Set());
-  }
   for (const [id, job] of Object.entries(jobs)) {
     const needs = [job.needs ?? []].flat();
     said.push(...needs.filter((need) => !(need in jobs))
@@ -1260,22 +1268,37 @@ describe("the cutover's manifest", () => {
       "job e's step 3 uses ./.github/actions/js, whose code the guard cannot read",
       "job e's step 4 via .github/actions/loop's step 2 runs a script the guard cannot read: " +
         "it names Python where the guard does not read what it runs (`python3 -c 1`)"]]);
+    // A call's path as the tree names it (`a/../b` is `b`), so the phase's deletion holds; one
+    // outside the repository is refused.
+    const tree = (at: string) => files.get(at) ?? (at.startsWith(".github/actions/gone/") ? null
+      : [".github/actions/gone/action.yml", "../x/action.yml"].includes(posix.normalize(at))
+        ? "runs:\n  using: composite\n  steps: []\n" : null);
+    const climbs = caller.replace("  f:\n", "      - uses: ./.github/actions/../actions/gone\n" +
+      "      - uses: ./../x\n  f:\n");
+    expect(yamlProblems(path, climbs, edited(path, climbs, ["          tool: cat"]),
+      reaches(path, climbs, ["          tool: cat"]), tree)
+      .filter((each) => /step [56] /.test(each))).toEqual([
+      "job e's step 5 uses ./.github/actions/../actions/gone, whose code the guard cannot read",
+      "job e's step 6 uses ./../x, whose code the guard cannot read"]);
     // A cut reaches every step of a workflow with an alias, whose anchor's value is in each job
-    // that names it; and every step of a local action, wherever its callers are.
+    // that names it. An edited local action or called workflow is refused: its callers are not
+    // read.
     const aliasing = "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n" +
       "      - run: echo a\n      - &s\n        run: echo kept\n  g:\n" +
       "    runs-on: ubuntu-latest\n    steps:\n      - *s\n      - run: python3 -c 1\n";
     const act = ".github/actions/act/action.yml";
     const steps2 = "runs:\n  using: composite\n  steps:\n    - shell: bash\n      run: echo a\n" +
-      "    - shell: bash\n      run: python3 -c 1\n";
-    const named = (at: string) => `${at} runs a script the guard cannot read: it names Python ` +
-      "where the guard does not read what it runs (`python3 -c 1`)";
-    expect([[path, aliasing, "      - run: echo a"], [act, steps2, "      run: echo a"]]
+      "    - shell: bash\n      run: echo b\n";
+    const callee = "on:\n  workflow_call:\njobs:\n  a:\n    runs-on: ubuntu-latest\n" +
+      "    steps:\n      - run: echo a\n      - run: echo b\n";
+    const callers = "it runs in its callers' jobs, which the guard cannot read: it is a local " +
+      "action or a called workflow (`workflow_call`)";
+    expect([[path, aliasing, "      - run: echo a"], [act, steps2, "      run: echo a"],
+            [".github/workflows/callee.yml", callee, "      - run: echo a"]]
       .map(([at, text, name]) => yamlProblems(at!, text!, edited(at!, text!, [name!]),
-        reaches(at!, text!, [name!]), (each) => each === act ? edited(act, steps2, [name!]) : null)
-        .filter((each) => each.includes("cannot read"))))
-      .toEqual([[named("job g's step 2")],
-                [named("the action via .github/actions/act's step 2")]]);
+        reaches(at!, text!, [name!]), () => null).filter((each) => each.includes("cannot read"))))
+      .toEqual([[`job g's step 2 runs a script the guard cannot read: it names Python where ` +
+                 "the guard does not read what it runs (`python3 -c 1`)"], [callers], [callers]]);
     // Each form the reviews found, and more (`fixtures/heredoc-forms.ts`).
     const labels = (found: readonly Heredoc[]) => {
       const compiled = noCompiles(found.map(({ python, script }) => python ? script : ""));

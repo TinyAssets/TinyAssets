@@ -247,6 +247,16 @@ export const FORMS: readonly (readonly [string, readonly string[]])[] = [
   ["bash -c 'C:\\Py\\python.exe -c x'", [NAMES]],
   ["env -vSpython3 -c x", [NAMES]],
   ["cmd //c 'pyt%X%hon3 -c x'", [NAMES]],
+  // Review 6259305027: a glob may make a name; the launchers' list, which is closed.
+  ["/usr/bin/pyt*n3 -c x", [NAMES]],
+  ["pytho[n]3 -c x", [NAMES]],
+  ["bash -c 'pyt?on3 -c x'", [NAMES]],
+  ["bash -c 'uv run - < f'", [NAMES]],
+  ["pipx run x", [NAMES]],
+  ["sudo sh -c 'conda run -n e x'", [NAMES]],
+  ["rustpython -c x", [NAMES]],
+  ["ssh h 'pyston -c x'", [NAMES]],
+  ["uv run x.py", []],
   ["python3 - 'python3 -c x' <<'PY'\nprint(1)\nPY", ["python", NAMES]],
   ["echo numpy py.typed py312 python3-config --with-python", []],
   // The one form: a literal interpreter, its path or not, an assignment before it, arguments

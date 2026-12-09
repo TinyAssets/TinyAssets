@@ -256,9 +256,11 @@ is its first item.
       reaches runs as it did, so its Python is as it was, and it is not read. In a workflow
       with an alias (`*name`), a cut reaches every step. On the manifest that is 66 steps of
       the 8 workflows, none refused.
-    - A local reusable workflow or action a reached job or step calls (`uses: ./...`), and an
-      edited `action.yml`, is read whole, each of its steps as a reached step; one whose code
-      is not in the tree or not composite steps is refused.
+    - A local reusable workflow or action a reached job or step calls (`uses: ./...`) is read
+      whole, each of its steps as a reached step, by its path with `..` resolved; one whose
+      code is not in the tree, not composite steps, or outside the repository is refused. An
+      edited local action or called workflow (`workflow_call`) is refused: its callers are not
+      read.
     - By the step's `shell:`, a bare name (its own, else its job's or its workflow's default,
       else its runner's: pwsh on Windows, bash on any other): bash and sh are parsed (unbash,
       pinned to 6.0.5, the newest version at least 14 days old), each `${{ }}` stood in for by
@@ -277,12 +279,13 @@ is its first item.
       walk of where data goes. Its tag is quoted, a line ends it, and its text compiles.
     - Refused there, true or not: a script bash cannot parse; every other heredoc; and a name
       of Python (an interpreter's or launcher's as a path's last part or glued to options:
-      `python3`, `python3.13t`, `pypy3`, `ipython`, Windows' `py` and `python.exe`,
-      `-vSpython3`; or one that may begin before an expansion: `python3.$V`, `py$x`,
-      `{python3,}`) in a command's words as bash gives them (quotes and escapes taken out,
-      joined as it runs them; the one form's but its name) or in a word no command runs (an
-      assignment's value), in the text as a shell that parses it again may spell it
-      (`spelled`: `py""thon3`, `p\ython3`, `C:\Py\python.exe`, `pyt%X%hon3`), but as a file's
+      `python3`, `python3.13t`, `pypy3`, `ipython`, `pyston`, Windows' `py` and `python.exe`,
+      `uv run`, `-vSpython3`, a closed list; or one that may begin before an expansion or a
+      glob: `python3.$V`, `py$x`, `{python3,}`, `pyt*n3`) in a command's words as bash gives
+      them (quotes and escapes taken out, joined as it runs them; the one form's but its name)
+      or in a word no command runs (an assignment's value), in the text as a shell that parses
+      it again may spell it (`spelled`: `py""thon3`, `p\ython3`, `C:\Py\python.exe`,
+      `pyt%X%hon3`), but as a file's
       runner: the name, spaces or tabs, a path of path characters ending in `.py`, then a
       space or the end (`python3 x.py`, `sudo python3 /tmp/x.py`; not `-m`, whose module may
       read stdin, nor `python3 >out.py`). So every form the reviews named (a reader through a
@@ -294,7 +297,8 @@ is its first item.
       a run another workflow starts), and a remote action's or workflow's code; Python a step
       a cut reaches runs from no heredoc, where no word's text names it (an interpreter an
       expansion or expression names or makes, `"$PYTHON" -c '...'`, `$(echo pyt)hon3`, pwsh's
-      `("pyt" + "hon3")`; a wrapper script that runs Python; Python a read program makes from
+      `("pyt" + "hon3")`; a program outside the closed list of names that runs Python, a
+      wrapper script among them; Python a read program makes from
       data); and a file's program, whatever wrote or links it, since a file's runner names
       Python freely (`printf ... > x.py; python3 x.py`).
     - The probes are `ci/guards/fixtures/heredoc-forms.ts`, each with what is read of it as the
@@ -302,7 +306,8 @@ is its first item.
       #6000 found, the forms the parser's research found that no review had named, each
       allowance's edge, and the residue; and the `reached` probes beside it in
       `cutover.test.ts` (a top-level `env` cut, an `on` input, a matrix `include` leg, a
-      `$GITHUB_ENV` line, `${{ env.X }}`, an alias, local calls and an edited action).
+      `$GITHUB_ENV` line, `${{ env.X }}`, an alias, local calls, a `..` path, and an edited
+      action and called workflow).
   It reads the cuts by `ci/kit/cutover.ts` `reaches`, now exported, against the steps'
   positions in the YAML. All four checks failed on main's manifest first. Two probes run the
   real `tests.yml` edit with a reviewer's case each: without its leaving `needs` name
