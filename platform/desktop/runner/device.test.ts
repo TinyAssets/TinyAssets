@@ -777,25 +777,26 @@ if (fs.existsSync(process.argv[1] + ".hang")) {
     const hanging = hangingClaude();
     writeFileSync(hanging, "");
     newSession("c-1");
-    // The user's own vendor home, and a run's home an earlier runner left, whose snapshot
-    // names no engine: each stays as it is.
+    // The user's own vendor home, and a run's home an earlier runner left, named by its run
+    // alone: each stays as it is.
     const users = join(vendorHome(), ".claude/history.jsonl");
     mkdirSync(dirname(users), { recursive: true });
     writeFileSync(users, "the user's history\n");
     const earlier = `run_${"9".repeat(32)}`;
     mkdirSync(join(layout.homes, earlier), { recursive: true });
     writeFileSync(join(layout.homes, earlier, "turn"), "its own\n");
-    mkdirSync(`${layout.state}/kept`, { recursive: true });
-    writeFileSync(`${layout.state}/kept/${earlier}.json`,
-                  JSON.stringify({ generation: 0, secrets: {}, signedIn: false }));
     const quit = await runner();
     quit.device.link(true);
-    const keyHome = join(layout.homes, RUN);
+    const homes = () => readdirSync(layout.homes).sort();
     await quit.device.frame(launch(keyed(RUN, { prompt: "first" })));
-    await named(RUN, "c-1", keyHome);
+    // The run's own home, whatever its name: the one beside these that holds its session.
+    await until(() => homes().some((name) => name !== "engine-claude-code" && name !== earlier
+                                   && existsSync(inHome(join(layout.homes, name), "c-1"))));
+    await named(RUN, "c-1", join(layout.homes, homes().find((name) =>
+      existsSync(inHome(join(layout.homes, name), "c-1")))!));
     rmSync(hanging);
     const { device } = await runner();
-    expect(existsSync(keyHome)).toBe(false);
+    expect(homes()).toEqual(["engine-claude-code", earlier].sort());
     device.link(true);
     newSession("c-2");
     const other = await ran(device, keyed(RUN2, { conversation: `cv_${"d".repeat(32)}` }));

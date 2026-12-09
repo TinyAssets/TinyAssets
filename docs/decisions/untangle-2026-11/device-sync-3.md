@@ -39,22 +39,25 @@ of a session per device, recorded with its traces and its proof in `device-sync.
   `ta.sync_refused` (`secret_bytes`) is the device's run event, as the sandbox's is.
 - **A key run's home a stopped runner left, kept back as the runner opens** (`run.ts`
   `reclaimHomes`, from `DeviceRunner.open`; review of 7d33e7e0c). A key run's CLI writes in a
-  home of its own (`homeOf(layout, run)`), kept back into the store only at its run's end, so
-  a runner stopped first stranded its turns there and the next staging dropped the owed id.
-  As the runner opens, each run's home on disk (`RUN_ID`; an engine's home, `engine-<id>`,
-  never) is kept back into its engine's store (`keepHome`: a secret only by compare-and-swap,
-  so a stale copy never wins) and dropped. Its engine is the one its snapshot names (`engine`,
-  new in `Snapshot`; `madeFor`). One with no snapshot holds nothing a CLI wrote (the snapshot
-  comes before any CLI, and a keep back removes it), and goes; one whose snapshot names no
-  engine served here (an earlier runner's) is left as it is, never guessed at.
+  home of its own, kept back into the store only at its run's end, so a runner stopped first
+  stranded its turns there and the next staging dropped the owed id. A key run's home is now
+  named by its engine and its run (`key-<engine>-<run>`, `keyHomeName`), and as the runner
+  opens, each such home on disk is kept back into its engine's store (`keepHome`: a secret
+  only by compare-and-swap, so a stale copy never wins) and dropped. An engine's own home
+  (`engine-<id>`) is never one; one whose engine is not served here, or an earlier runner's
+  (`run_<id>`, which names no engine), is left as it is, never guessed at.
   - The design check, against the review's first read (each run's staging reclaims the homes
     of runs not live here, under the store's lock and the sync's turn): the runner's open
     answers the same, with fewer parts. A runner that opens holds no run (`main.ts`), and one
     runner holds a layout (the app's single-instance lock; the app's runner or the protected
-    install's helper's), so every run's home it finds is a stopped runner's, and no set of
-    live runs is needed. A runner cut short leaves its homes only by stopping, so none appears
-    while a runner runs. Both shapes would misjudge a second runner opened in one process on
-    one layout, which nothing does. A reclaim that fails fails the runner's open loudly.
+    install's helper's), so every key run's home it finds is a stopped runner's, and no set of
+    live runs is needed. A runner leaves such a home only by stopping, so none appears while
+    it runs. Both shapes would misjudge a second runner opened in one process on one layout,
+    which nothing does. A reclaim that fails fails the runner's open loudly.
+  - Its engine by the home's name, not by its snapshot: the snapshot is the sandbox's on-disk
+    format too (`state-format.json`), and a field added there is a format change, shipped in
+    two deploys (`state-format.ts`). The name is the device's alone. `keepHome` needs no
+    snapshot to keep sessions, and writes back no secret without one.
   - The sandbox has no such gap: its `recover` (`runner.ts`) keeps each rebooted run's home
     back into the store the same way (`keepHome`, `dropHome`), its engine named by the run's
     start document, before it starts the run again; and its staging reads its whole store by
@@ -143,8 +146,8 @@ of a session per device, recorded with its traces and its proof in `device-sync.
   never does at a device.
 - The review of 7d33e7e0c: a key run cut short after its CLI named its session; the next
   runner's open keeps its home back and drops it, and another conversation's run sends the
-  session; the engine's home and an earlier runner's home with no engine stay as they are.
-  It failed on 7d33e7e0c.
+  session; the engine's home and an earlier runner's home (`run_<id>`) stay as they are. It
+  failed on 7d33e7e0c.
 - The review of e9e458396: a run cut short after its CLI named its session, and another
   conversation's run then sending it; a session another live run writes neither sent nor let
   go until that run's end sends it, its id gone at the next run; `{sid:8}` in an argv refused
@@ -155,5 +158,5 @@ of a session per device, recorded with its traces and its proof in `device-sync.
   refusal; both staged; equal copies refused as two; equal copies held back as two; Gemini's
   whole chats tree; a reported id owed only at the run's end; no `Writing` guard; the device
   gathering from no other home; the placeholder scan blind to `{sid:N}`; no reclaim as the
-  runner opens; a left home dropped, never kept back; every home taken for a run's; a home
-  whose snapshot names no engine dropped; the snapshot naming no engine.
+  runner opens; a left home dropped, never kept back; the engine's own home taken for a key
+  run's; an earlier runner's home dropped; a key run's home named by its run alone.
