@@ -221,12 +221,14 @@ Rejected:
    - a cast that erases the stub's type, whatever the key
      (`(stub as unknown as Record<string, Function>).tierSet(...)` or `[key](...)`, a cast to
      an inline type with the method, or `(stub as any)[key]`): the name resolves to no
-     declaration in `SERVICES`, so nothing is there to find (run on `operator.ts`, it passes);
+     declaration in `SERVICES`, so nothing is there to find (the `Record` cast with a `string`
+     key was run on `operator.ts` and passes; the others pass by the same reading of the code);
    - a new method sending a listed shape, until it is listed; "exactly one of the two" fails
-     for a new shape in neither. The bindings in `BUILT` are read from
-   `handBinding`, not listed: a list named the import kind's shapes, which the cutover takes
-   out (`platform/cutover.json`), and the ci cutover guard refused the quoted name; read, they
-   leave with the function's lines.
+     for a new shape in neither.
+
+   The bindings in `BUILT` are read from `handBinding`, not listed: a list named the import
+   kind's shapes, which the cutover takes out (`platform/cutover.json`), and the ci cutover
+   guard refused the quoted name; read, they leave with the function's lines.
 5. **`ring_request` is held where it is built, not at `ringDoorbell`** (review 6259080866):
    the one hold that throws before the wake is marked rung is in `doorbellRequest`, and the
    owner's one `ringDoorbell` call passes on the value it built, through the wake's `ring`
