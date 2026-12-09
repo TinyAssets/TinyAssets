@@ -11,11 +11,12 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, inject, it } from "vitest";
+import type { ViteUserConfig } from "vitest/config";
 
 import { classProblem } from "../class-rule";
 import { BUDGETS, budget, CLASS_CHECK, derived, LARGE, limit, medium, type ProjectName,
          PROJECTS, RUNNER, SMALL_MS, speedOf } from "../classes";
-import { project } from "../project";
+import { configProblems, type Extra, project } from "../project";
 import { largeTests, timeoutLiterals, timerWaits } from "../timeouts";
 import { PLATFORM, REPO } from "../paths";
 import { json } from "../workflows";
@@ -30,51 +31,17 @@ function tracked(...globs: string[]): string[] {
 type Options = Record<string, unknown>;
 type Project = { test: Options & { name: string } } & Options;
 
-/** Every workspace's vitest config, loaded: its root test options and its projects. */
-async function configs(): Promise<{ ws: string; root: Options; projects: Project[] }[]> {
+/** Every workspace's vitest config, loaded, and its projects. */
+async function configs(): Promise<{ ws: string; config: ViteUserConfig; projects: Project[] }[]> {
   return Promise.all((json("package.json").workspaces as string[]).map(async (ws) => {
     const config = (await import(join(PLATFORM, ws, "vitest.config.ts"))).default as
-      { test: Options & { projects: Project[] } };
-    const { projects, ...root } = config.test;
-    return { ws, root, projects };
+      ViteUserConfig;
+    return { ws, config, projects: (config.test?.projects ?? []) as Project[] };
   }));
 }
 
-/** Each way a project's options are other than its size class's, from its one key. */
-function projectProblems(ws: string, each: Project): string[] {
-  const { name } = each.test;
-  const key = `${ws}/${name}`;
-  const want = Object.hasOwn(BUDGETS.medium, key) ? medium(key) : null;
-  const problems: string[] = [];
-  const say = (what: string) => problems.push(`${key}: ${what}`);
-  if (!Object.hasOwn(PROJECTS, name)) {
-    say(`not one of the projects ${Object.keys(PROJECTS).join(", ")}`);
-  } else if (JSON.stringify(each.test["include"])
-             !== JSON.stringify([`${PROJECTS[name as ProjectName]}/**/*.test.ts`])) {
-    say("its tests are not its folder's");
-  }
-  if (want === null) {
-    say("no measured budget");
-  } else {
-    for (const option of ["testTimeout", "hookTimeout", "provide"] as const) {
-      if (JSON.stringify(each.test[option]) !== JSON.stringify(want[option])) {
-        say(`${option} is not its class's`);
-      }
-    }
-  }
-  if (!(each.test["tags"] as unknown[] | undefined)?.includes(LARGE)) {
-    say("the large tag is not its");
-  }
-  if ((each.test["setupFiles"] as unknown[] | undefined)?.[0] !== CLASS_CHECK) {
-    say("the class check is not its first setup file");
-  }
-  for (const option of ["reporters", "strictTags"]) {
-    if (each.test[option] !== undefined || each[option] !== undefined) {
-      say(`sets ${option}`);
-    }
-  }
-  return problems;
-}
+/** A config of `projects` alone, as a workspace's holds them. */
+const of = (...projects: unknown[]) => ({ test: { projects } }) as ViteUserConfig;
 
 describe("test timeouts", () => {
   it("no platform test sets one", () => {
@@ -195,10 +162,8 @@ describe("size classes", () => {
      async () => {
     expect(tracked("platform/*/vitest.config.ts").length)
       .toBe((json("package.json").workspaces as string[]).length);
-    for (const { ws, root, projects } of await configs()) {
-      expect(Object.keys(root), ws).toEqual([]);
-      expect(projects.length, ws).toBeGreaterThan(0);
-      expect(projects.flatMap((each) => projectProblems(ws, each)), ws).toEqual([]);
+    for (const { ws, config } of await configs()) {
+      expect(configProblems(ws, config), ws).toEqual([]);
     }
   });
 
@@ -206,7 +171,7 @@ describe("size classes", () => {
     const made = project("ci", "guards") as Project;
     expect(made.test).toEqual({ name: "guards", include: ["guards/**/*.test.ts"], tags: [LARGE],
                                 environment: "node", ...medium("ci/guards") });
-    expect(projectProblems("ci", made)).toEqual([]);
+    expect(configProblems("ci", of(made))).toEqual([]);
     const own = project("owner", "workerd", { test: { setupFiles: ["./x.ts"] } }) as Project;
     expect(own.test["environment"]).toBeUndefined();
     expect(own.test["setupFiles"]).toEqual([CLASS_CHECK, "./x.ts"]);
@@ -219,7 +184,47 @@ describe("size classes", () => {
     for (const test of [{ testTimeout: 60_000 }, { hookTimeout: 1 }, { tags: [] },
                         { setupFiles: [] }, { include: ["test/**/*.test.ts"] },
                         { name: "unit" }, { strictTags: false }, { reporters: ["dot"] }]) {
-      expect(projectProblems("ci", changed(test)), JSON.stringify(test)).not.toEqual([]);
+      expect(configProblems("ci", of(changed(test))), JSON.stringify(test)).not.toEqual([]);
+    }
+  });
+
+  // Each a way a config could drop a file or a case from its leg, which must be one problem.
+  const hide = { name: "hide", config: () => ({ test: { exclude: ["guards/legs.test.ts"] } }) };
+  const made = () => project("ci", "guards") as Project;
+  const tested = (test: Options) => of({ ...made(), test: { ...made().test, ...test } });
+  const hiding: Record<string, ViteUserConfig> = {
+    "an exclude": tested({ exclude: ["guards/legs.test.ts"] }),
+    "an include negation": tested({ include: ["guards/**/*.test.ts", "!guards/legs.test.ts"] }),
+    "a project's passWithNoTests": tested({ passWithNoTests: true }),
+    "a name pattern": tested({ testNamePattern: "^$" }),
+    "allowOnly": tested({ allowOnly: true }),
+    "bail": tested({ bail: 1 }),
+    "typecheck alone": tested({ typecheck: { enabled: true, only: true } }),
+    "a dir": tested({ dir: "test" }),
+    "in-source tests": tested({ includeSource: ["src/**/*.ts"] }),
+    "a project's root": of({ ...made(), root: "test" }),
+    "extends": of({ ...made(), extends: "./other.config.ts" }),
+    "a plugin's config": of({ ...made(), plugins: [hide] }),
+    "a project from a path": of(made(), "./other.config.ts"),
+    "a project twice": of(made(), made()),
+    "no project": of(),
+    "the config's passWithNoTests": { test: { passWithNoTests: true, projects: [made()] } },
+    "the config's root": { root: "test", test: { projects: [made()] } },
+  };
+  for (const [mutation, config] of Object.entries(hiding)) {
+    it(`see ${mutation}`, () => {
+      expect(configProblems("ci", config)).toHaveLength(1);
+    });
+  }
+
+  it("refuse, as a config loads, an extra that project() does not take", () => {
+    const extras: Record<string, unknown> = {
+      "a test option": { test: { exclude: ["guards/legs.test.ts"] } },
+      "a root": { root: "test" },
+      "a plugin not the pool's": { plugins: [hide] },
+    };
+    for (const [what, extra] of Object.entries(extras)) {
+      expect(() => project("ci", "guards", extra as Extra), what).toThrow(/^ci\/guards: a /);
     }
   });
 });

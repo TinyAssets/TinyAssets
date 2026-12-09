@@ -259,18 +259,30 @@ export function sizesProblems(job: Data, withLarge: string[]): string[] {
   return found;
 }
 
-/** Each workspace's test scripts leave the large tests out, and its sizes script runs them. */
-export function tagFilterProblems(): string[] {
+/**
+ * Why a Vitest script is not `vitest run` (or the runner's root wrapper), the projects it picks
+ * and its class filter alone, or null: a test script leaves the large tests out, a sizes script
+ * runs them, and no flag or filter drops a file or a case (its config is held by
+ * `configProblems`).
+ */
+export function scriptProblem(name: string, script: string): string | null {
+  const wanted = name === "test:sizes" ? "large" : "!large";
+  const run = /^(?:vitest run|node root-tests\.mjs)(?: --project \w+)* --tags-filter=(\S+)$/
+    .exec(script);
+  return run?.[1] === wanted ? null
+    : `${name} must be vitest run, its --project choices and --tags-filter=${wanted} alone: ` +
+      script;
+}
+
+/** Each workspace's Vitest scripts, each its projects and its class filter alone. */
+export function scriptProblems(): string[] {
   const found: string[] = [];
   for (const ws of json("package.json").workspaces as string[]) {
     const scripts: Record<string, string> = json(`${ws}/package.json`).scripts;
     for (const [name, script] of Object.entries(scripts)) {
-      if (!VITEST.test(script)) {
-        continue;
-      }
-      const wanted = name === "test:sizes" ? "--tags-filter=large" : "--tags-filter=!large";
-      if (!script.includes(wanted)) {
-        found.push(`${ws}'s ${name} must run ${wanted}: ${script}`);
+      const problem = VITEST.test(script) ? scriptProblem(name, script) : null;
+      if (problem !== null) {
+        found.push(`${ws}'s ${problem}`);
       }
     }
   }
@@ -286,7 +298,7 @@ describe("platform-tests, platform-checks and platform-sizes", () => {
     expect(coverageProblems(jobs)).toEqual([]);
     expect(reportProblems(jobs)).toEqual([]);
     expect(sizesProblems(jobs["platform-sizes"], workspacesWithLarge())).toEqual([]);
-    expect(tagFilterProblems()).toEqual([]);
+    expect(scriptProblems()).toEqual([]);
   });
 
   it("run the owner's and the gateway's workerd memory legs, each with its control", () => {
@@ -396,6 +408,27 @@ describe("platform-tests, platform-checks and platform-sizes", () => {
     legs(stray)[0].command = "npm run test -w owner";
     expect(sizesProblems(stray, withLarge)).not.toEqual([]);
     expect(sizesProblems(job, [...withLarge, "doors-not-in-sizes"])).not.toEqual([]);
+  });
+
+  it("hold each Vitest script to its projects and its class filter", () => {
+    for (const [name, script] of [["test", "vitest run --tags-filter=!large"],
+                                  ["test:sizes", "vitest run --tags-filter=large"],
+                                  ["test", "vitest run --project workerd --project guards " +
+                                           "--tags-filter=!large"],
+                                  ["test:root", "node root-tests.mjs --tags-filter=!large"]]) {
+      expect(scriptProblem(name!, script!), script).toBeNull();
+    }
+    for (const flags of ["--exclude=guards/legs.test.ts", "-t ^$", "--passWithNoTests",
+                         "guards", "--bail=1", "--allowOnly", "--dir test", "--root test",
+                         "--config other.config.ts", "--typecheck.only"]) {
+      const script = `vitest run ${flags} --tags-filter=!large`;
+      expect(scriptProblem("test", script), script).not.toBeNull();
+    }
+    for (const script of ["vitest run --tags-filter=large", "vitest run",
+                          "vitest run --tags-filter=!large || true"]) {
+      expect(scriptProblem("test", script), script).not.toBeNull();
+    }
+    expect(scriptProblem("test:sizes", "vitest run --tags-filter=!large")).not.toBeNull();
   });
 });
 
