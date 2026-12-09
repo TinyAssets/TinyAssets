@@ -80,6 +80,7 @@ import { type Held, LANE_CALL_MS } from "./schedule";
 import type { Starter } from "./starter";
 import type { Signins } from "./signins";
 import type { TierName, Tiers } from "../../contract/src/control";
+import type { RunLimit } from "../../contract/src/owner";
 import {
   type CredentialKind, type NetworkPlan, type RunConfig, SANDBOX_WAITING, type SandboxStart,
   SIGNIN_REQUIRED,
@@ -204,7 +205,7 @@ export interface LauncherNeeds extends Pick<DoorUnits, "door" | "sync">,
     usable(): readonly Usable[];
     egressible(): readonly Egressible[];
   };
-  readonly egress: Pick<Egress, "end" | "spent">;
+  readonly egress: Pick<Egress, "end" | "limitOf" | "spent">;
   readonly files: Pick<Files, "held" | "leaseAcquire" | "leaseRelease" | "leaseRenew"
     | "leasesLapsed" | "liveLeases" | "networkAnswered" | "networkSent" | "nextEpoch"
     | "openFile" | "range" | "sandboxLease" | "stat" | "syncReported">;
@@ -216,7 +217,7 @@ export interface LauncherNeeds extends Pick<DoorUnits, "door" | "sync">,
   readonly ledger: Pick<Ledger, "agents" | "answer" | "callbacks" | "hold" | "mailDue" | "mailFor"
     | "misses" | "nextMail" | "post" | "postedAs" | "release" | "roomOf" | "settled" | "taken"
     | "undeliverable" | "withdraw">;
-  readonly notices: Pick<Notices, "add" | "once" | "refused" | "state">;
+  readonly notices: Pick<Notices, "add" | "once" | "outdated" | "refused" | "saidGone" | "state">;
   readonly policy: {
     egressGeneration(): number;
     models(): SpendCaps;
@@ -376,6 +377,18 @@ export class Launcher implements RunHost {
 
   noticeState(type: string, subject: string, detail: string | null): void {
     this.#o.notices.state(type, subject, detail, clock());
+  }
+
+  noticeOutdated(type: string, subject: string, current: string): void {
+    this.#o.notices.outdated(type, subject, current);
+  }
+
+  noticeSaidGone(type: string, subject: string, words: string): void {
+    this.#o.notices.saidGone(type, subject, words);
+  }
+
+  limitOf(run: string): RunLimit | null {
+    return this.#o.egress.limitOf(run);
   }
 
   devices(now: number): readonly DevicePlace[] {

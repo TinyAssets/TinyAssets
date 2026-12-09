@@ -142,6 +142,21 @@
     "unit": "ms",
     "cite": "https://openrouter.ai/blog/tutorials/llm-api-rate-limits/"
   },
+  "limit_class": {
+    "path": [
+      "error",
+      "metadata",
+      "limit_source"
+    ],
+    "account": [
+      "openrouter_free_tier_per_minute",
+      "openrouter_free_tier_daily"
+    ],
+    "upstream": [
+      "upstream_provider_shared_pool"
+    ],
+    "cite": "https://openrouter.ai/blog/tutorials/llm-api-rate-limits/"
+  },
   "oauth": {
     "protocol": "pkce_key_exchange",
     "authorization_endpoint": "https://openrouter.ai/auth",

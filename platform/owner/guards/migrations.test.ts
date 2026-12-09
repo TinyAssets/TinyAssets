@@ -100,8 +100,8 @@ describe("no REPLACE against an exported table (review L5-2)", () => {
  * it is of. A shape is one schema's: changed with no migration, two generations of one schema
  * would read two ways. Pinned again, with its count, at each new migration.
  */
-const EXPORT_SHAPE = { schema: 49, sha256:
-  "c16beaa94dca83566a0d0a642cb85243c00a871b5dfa391b0e6171252a9a7e72" };
+const EXPORT_SHAPE = { schema: 50, sha256:
+  "e239ff48a5fe1303c5421f194190696e8fe02f450f1da6bc55a5aff9260f5b2b" };
 
 describe("every migration says how a generation from before it is brought forward", () => {
   it("one entry a migration, null only where its text names no exported table, nor reaches " +
@@ -144,12 +144,26 @@ describe("every migration says how a generation from before it is brought forwar
     expect(named).toEqual([]);
   });
 
-  it("brings a generation forward from schema 49 on (migration 49 adds a conversation's " +
-     "session place), and none before it or newer than the code",
+  it("brings a generation forward from schema 50 on (migration 50 adds a call's vendor " +
+     "limit), and none before it or newer than the code",
      () => {
     const schemas = Array.from({ length: MIGRATIONS.length + 1 }, (_, at) => at + 1);
     expect(schemas.filter((schema) => unforwardable(schema) === null))
-      .toEqual(schemas.filter((schema) => schema >= 49 && schema <= MIGRATIONS.length));
+      .toEqual(schemas.filter((schema) => schema >= 50 && schema <= MIGRATIONS.length));
+  });
+
+  it("names in a refusal only the migration that refuses, by its place: no reason writes a " +
+     "migration's or a schema's number", () => {
+    // Every reason, not only the floor's a refusal reads today: a later migration's floor
+    // makes an older reason the one told.
+    expect(FORWARD.flatMap((reason, at) => reason !== null
+      && /\b(?:migration|schema)s?[ -]\d+/i.test(reason) ? [`${at + 1}: ${reason}`] : []))
+      .toEqual([]);
+    const named = (schema: number) => new Set([...unforwardable(schema)!
+      .matchAll(/\bmigration (\d+)/g)].map((each) => Number(each[1])));
+    const floor = FORWARD.findLastIndex((reason) => reason !== null) + 1;
+    expect(Array.from({ length: floor - 1 }, (_, at) => named(at + 1)))
+      .toEqual(Array.from({ length: floor - 1 }, () => new Set([floor])));
   });
 
   it("holds the export's shape to the schema it is of", () => {

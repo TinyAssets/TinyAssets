@@ -1,13 +1,12 @@
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
 
 import { control, gate, methodsOf } from "../ci/gate";
 import { project } from "../ci/project";
 import {
-  auxiliary, configBindings, fake, fakeConfig, main, once, pool, workerConfig,
+  auxiliary, configBindings, fake, fakeConfig, main, workerConfig,
 } from "../ci/workers";
 
 import { PROTOCOL } from "./runner/protocol";
@@ -43,32 +42,30 @@ export default defineConfig({
       // tests only, is a line of the test Worker's own, for the tests of the line alone (its
       // back-off alarm, its schema).
       project("sandbox", "workerd", {
-        plugins: [
-          cloudflareTest(once(async () => pool(main(SANDBOX, {
-            bindings: { E2B_API_KEY },
-            durableObjects: {
-              SLOTS: { className: "SandboxSlots", scriptName: SLOTS_GATE, useSQLite: true },
-              LINE: { className: "SandboxSlots", useSQLite: true },
-            },
-            serviceBindings: { E2B: fakeConfig(FAKE_E2B).name, SLOTS_GATE: control(SLOTS_GATE) },
-            outboundService: fakeConfig(FAKE_E2B).name,
-            workers: [
-              await auxiliary(SANDBOX, { bindings: { E2B_API_KEY },
-                                         outboundService: fakeConfig(FAKE_E2B).name }),
-              gate(SLOTS_GATE, methodsOf(join(SANDBOX, "src", "slots.ts"), "SlotLine"),
-                   { worker: SANDBOX, className: "SandboxSlots" }),
-              // The ring's and the pager's queue consumer in tests: each ring and each page
-              // recorded at once, by its queue (`PAGER`). The fake's loader and runner answer
-              // by the runner protocol's record (`PROTOCOL`), its runner speaking this
-              // runner's protocol unless a test scripts another.
-              fake(FAKE_E2B, {
-                bindings: { PROTOCOL: PROTOCOLS[String(PROTOCOL)]!, RUNNER_PROTOCOL: PROTOCOL,
-                            PAGER },
-                queueConsumers: { [RING]: { maxBatchSize: 1, maxBatchTimeout: 0 },
-                                  [PAGER]: { maxBatchSize: 1, maxBatchTimeout: 0 } } }),
-            ],
-          })))),
-        ],
+        pool: async () => main(SANDBOX, {
+          bindings: { E2B_API_KEY },
+          durableObjects: {
+            SLOTS: { className: "SandboxSlots", scriptName: SLOTS_GATE, useSQLite: true },
+            LINE: { className: "SandboxSlots", useSQLite: true },
+          },
+          serviceBindings: { E2B: fakeConfig(FAKE_E2B).name, SLOTS_GATE: control(SLOTS_GATE) },
+          outboundService: fakeConfig(FAKE_E2B).name,
+          workers: [
+            await auxiliary(SANDBOX, { bindings: { E2B_API_KEY },
+                                       outboundService: fakeConfig(FAKE_E2B).name }),
+            gate(SLOTS_GATE, methodsOf(join(SANDBOX, "src", "slots.ts"), "SlotLine"),
+                 { worker: SANDBOX, className: "SandboxSlots" }),
+            // The ring's and the pager's queue consumer in tests: each ring and each page
+            // recorded at once, by its queue (`PAGER`). The fake's loader and runner answer
+            // by the runner protocol's record (`PROTOCOL`), its runner speaking this
+            // runner's protocol unless a test scripts another.
+            fake(FAKE_E2B, {
+              bindings: { PROTOCOL: PROTOCOLS[String(PROTOCOL)]!, RUNNER_PROTOCOL: PROTOCOL,
+                          PAGER },
+              queueConsumers: { [RING]: { maxBatchSize: 1, maxBatchTimeout: 0 },
+                                [PAGER]: { maxBatchSize: 1, maxBatchTimeout: 0 } } }),
+          ],
+        }),
         test: { globalSetup: [RUNNER_BUILD] },
       }),
       // The runner, in Node, against fake CLIs and a fake doors server.

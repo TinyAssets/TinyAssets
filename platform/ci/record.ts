@@ -29,7 +29,14 @@ import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 
 import { PLATFORM, REPO } from "./paths.ts";
-import { RECORDS } from "./project.ts";
+
+/**
+ * A workspace's recorders' folder: its `*.record.ts`, which no project's `include` names, and
+ * the config that runs them, `record.config.ts` (`project.ts` `recording`). This runner loads
+ * before any install (its job runs it on a bare checkout, and it installs each tree itself), so
+ * it imports nothing but Node's and its own files: `project.ts` imports this, not the reverse.
+ */
+export const RECORDS = "test/record";
 
 /** Each recorder: its workspace, its files under `test/record/`, and its lines' prefix. */
 const TABLE = Object.freeze([
