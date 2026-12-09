@@ -117,6 +117,17 @@ describe("the runner's host", () => {
     expect(said).toHaveBeenCalledWith(expect.stringContaining(bundle.node));
   });
 
+  it("starts no runner whose Node's folder no PATH can name, says why, and throws nothing", () => {
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    mkdirSync(join(dir, "a:b"));
+    const node = join(dir, "a:b", "node");
+    writeFileSync(node, "");
+    new RunnerHost(new Pairing() as never, { ...bundle, node }, refuse);
+    expect(forked).toHaveLength(0);
+    expect(refused).toHaveLength(0);
+    expect(said).toHaveBeenCalledWith(expect.stringContaining("which no PATH can name"));
+  });
+
   it("sends a stopped runner that has not exited by its bound SIGKILL, and still awaits its " +
      "exit", () => {
     const killed = vi.spyOn(process, "kill").mockImplementation(() => true);

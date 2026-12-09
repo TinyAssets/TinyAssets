@@ -22,7 +22,9 @@ engines' install and the runner fetched by digest.
   opened in Finder had launchd's PATH, where macOS has no `node`, so Codex, Gemini and pi could
   not start; and the helped runner's PATH began with `/usr/local/bin`, which Homebrew gives an
   Intel Mac's user to write, so a ruled run of theirs started a `node` any process of the
-  user's could replace.
+  user's could replace. So a device run sees the system's own tools alone, never
+  `/opt/homebrew/bin` or `/usr/local/bin`, even when the app is opened from a terminal or the
+  tree.
 - **`RunAsNode: false`** in `build/mac.mjs` `FUSES`.
 
 ## As built
@@ -34,7 +36,8 @@ engines' install and the runner fetched by digest.
   and SHA-256 (`runtime.ts` `pinnedNodeTarball`, which the root trials now use too, in place of
   their two copies of that fetch), its `bin/node` alone unpacked. `build/package.mjs` places it
   in `Contents/Helpers/` beside the fuse flip; `build/runner.mjs` (`npm run build:runner`)
-  places it in `out/bin/`.
+  places it in `out/bin/`, fetching it again only when the one there does not answer the pinned
+  version, as after a new pin.
 - `build/mac.mjs` `OWN_ENTITLEMENTS`: code signed with entitlements of its own, by path, whatever
   the kind; `build/sign-app.mjs` signs it so, and refuses an entry whose code is not in the app.
   The entitlements file is written by `install/system.ts` `entitlementsPlist(keys)`, which the
@@ -42,10 +45,11 @@ engines' install and the runner fetched by digest.
 - `install/env.ts` `runnerPath(node)`: the runner's PATH, one place, which the app's host
   (`app/runner-host.ts`, the utility process's `env`) and the helper (`helper/helper.ts`
   `runnerEnv`, its spawn's `env`) both set. A Node in a folder whose name holds a `:` is refused
-  loudly, since no PATH can name it.
+  loudly, since no PATH can name it: the app's host then starts no runner and logs why, and the
+  app runs on.
 - `runner/layout.ts` `deviceLayout(folder, node, engines?)`: `node` is `[node]`.
 - `ci/kit/layers.ts`: the app may take `runnerPath`; the desktop's build may take the Node's
-  pin, its fetch and the runtime's entitlements, and `APP_NODE`/`TREE_NODE`.
+  pin (`NODE_RELEASE`), its fetch and the runtime's entitlements, and `APP_NODE`/`TREE_NODE`.
 
 ### Electron with `RunAsNode` off
 
@@ -101,7 +105,8 @@ Node, while a `node` planted in `/usr/local/bin` never runs.
   entitlements fails step 6; the runner's PATH without the Node's folder fails step 8 ("env:
   node: No such file or directory"); all on both Macs. `/usr/local/bin` back first on the
   helper's runner PATH fails the macOS root trial (the planted `node` ran). The host forking
-  the runner without `runnerPath` fails `runner/host.test.ts`.
+  the runner without `runnerPath` fails `runner/host.test.ts`, and so does the host calling
+  `runnerPath` unguarded on a Node whose folder holds a `:` (it threw out of `#follow`).
 
 ## Owed
 

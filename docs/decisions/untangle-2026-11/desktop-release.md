@@ -286,12 +286,8 @@ runner are root's.
   build's `app.asar`, staged SHA-256 and `Info.plist` hash together is refused, at the write or
   at launch (`untangle/desktop-release-signed`, with `untangle/device-install-macos-signed`).
 - [x] `runAsNode` off: the app carries the release's own Node, `layout.node` and the engines'
-  `node` point at it, and the fuse table and its check change with it. In the same branch, the
-  runner a device starts is fetched by digest into a place the user cannot write and forked
-  from the bytes that were checked, so a writer on the user's account can no longer swap it
-  between the check and the fork ("The runner's bundle") (`untangle/device-install`).
-  The `runAsNode` half is done by `untangle/device-node` (`device-node.md`); the runner's half
-  is owed on the next line.
+  `node` point at it, and the fuse table and its check change with it (`untangle/device-node`,
+  `device-node.md`).
 - [ ] The runner a device starts is fetched by digest into a place the user cannot write and
   forked from the bytes that were checked, so a writer on the user's account can no longer
   swap it between the check and the fork ("The runner's bundle") (`untangle/device-install`).

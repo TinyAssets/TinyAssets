@@ -107,6 +107,15 @@ export class RunnerHost {
                     `${missing.join(" and ")} (\`npm run build:runner -w desktop\`)`);
       return;
     }
+    let path: string;
+    try {
+      path = runnerPath(this.#runner.node);
+    } catch (error) {
+      // An app moved into a folder whose name holds a ":" (a "/" in Finder): no PATH can name
+      // its Node's folder, so this computer runs no agents, and the app runs on.
+      console.error(`this computer runs no agents: ${(error as Error).message}`);
+      return;
+    }
     if (this.#unfit()) {
       return;
     }
@@ -114,7 +123,7 @@ export class RunnerHost {
       serviceName: "TinyAssets runner", stdio: "inherit",
       // The user's own environment, which the key is never in, on the runner's PATH; each
       // CLI's is its record's allow-list alone (`invocation`).
-      env: { ...process.env, PATH: runnerPath(this.#runner.node) } });
+      env: { ...process.env, PATH: path } });
     this.#child = child;
     this.#link = link;
     child.postMessage({ type: "open", key, node: this.#runner.node });
