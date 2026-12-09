@@ -207,9 +207,10 @@ owner-only. Never commit or upload it. Preserve it privately: without it, old
 evidence cannot be recovered. To make a new one, run one of these blocks whole from the
 repository root. Each refuses a kept key, makes the file owner-only before the key is
 written into it, and stops at the first failed step. If making the key fails, it removes
-the file it made. If only the last step, the public half, fails, the key is kept: run that
-`openssl pkey` line again from the repository root. Commit only the public half; new runs
-then encrypt to it.
+the file it made. If only the last step, the public half, fails, the key is kept: from the
+repository root, run `openssl pkey -in "$env:USERPROFILE\.tinyassets\review-evidence.key" -pubout -out mobile/review-evidence-recipient.pub`
+in PowerShell, or `openssl pkey -in ~/.tinyassets/review-evidence.key -pubout -out mobile/review-evidence-recipient.pub`
+on macOS or Linux. Commit only the public half; new runs then encrypt to it.
 
 ```powershell
 & {
