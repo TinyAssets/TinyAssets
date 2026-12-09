@@ -786,9 +786,11 @@ command line. **Reserve the IP first:** the job's two Cloudflare tokens are mint
    condition and no end date, so it is revoked by hand after the window. Then
    `gh secret set IMPORT_SPACES_ACCESS_KEY_ID --env production` and
    `gh secret set IMPORT_SPACES_SECRET_ACCESS_KEY --env production`.
-4. **The exclusion list.** Read the principals from the old stack's records and
-   `docs/host-actions.md`, then `gh secret set IMPORT_EXCLUSION_LIST --env production`. An
-   empty list stops `bundle`.
+4. **The exclusion list.** The old stack's principal is the account's WorkOS user id
+   (`user_…`): yours (WorkOS → Users), and the old canary account's, the repository
+   variable `TINYASSETS_CANARY_USER_ID`. Then
+   `gh secret set IMPORT_EXCLUSION_LIST --env production`. An empty list stops `bundle`,
+   and so does a name that is no owner in the backup.
 5. **The R2 key, through Cloudflare's API.** The dashboard's R2 token form gives one
    permission to every bucket it names, which would let the key write the live files bucket,
    every user's file chunks. One API token with bucket-level policies cannot. You need:
