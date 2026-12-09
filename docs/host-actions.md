@@ -204,11 +204,22 @@ upload**, using ephemeral X25519 + HKDF-SHA256 + AES-256-GCM to the committed
 recipient public key. No encryption key is derived from the reviewer password.
 The private key is on the lead's machine at `%USERPROFILE%\.tinyassets\review-evidence.key`,
 owner-only. Never commit or upload it. Preserve it privately: without it, old
-evidence cannot be recovered. To make a new one (never over a kept key), run
-`openssl genpkey -algorithm X25519 -out <that path>` and make the file owner-only,
-then commit only `openssl pkey -in <that path> -pubout` (the public PEM) as
-`mobile/review-evidence-recipient.pub`; new runs then encrypt to it. After downloading
-and unzipping an Actions artifact, decrypt locally on that same machine:
+evidence cannot be recovered. To make a new one, from the repository root: the file is
+made owner-only before the key is written into it, and never over a kept key. Commit
+only the public half; new runs then encrypt to it.
+
+```powershell
+$key = "$env:USERPROFILE\.tinyassets\review-evidence.key"
+if (Test-Path $key) { throw "a key is already there: keep it, or move it aside first" }
+New-Item -ItemType File -Force -Path $key | Out-Null
+icacls $key /inheritance:r /grant:r "${env:USERNAME}:F"
+openssl genpkey -algorithm X25519 -out $key
+openssl pkey -in $key -pubout -out mobile/review-evidence-recipient.pub
+```
+
+(On macOS or Linux: refuse if the file exists, then `umask 077` before `genpkey`.)
+
+After downloading and unzipping an Actions artifact, decrypt locally on that same machine:
 
 ```powershell
 python mobile/scripts/review_evidence.py decrypt review-devicefarm.enc private-review-video

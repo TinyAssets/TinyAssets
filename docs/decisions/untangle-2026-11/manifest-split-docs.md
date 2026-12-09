@@ -39,7 +39,8 @@ whole. A pointer elsewhere would be a link the guard cannot see, so none was add
 - **The physical-iPhone review video** stays (`ios-review-video.yml` stays). Its key's making
   was dropped, not moved: it was done in #5180, and the file's rule deletes a done row
   (#5975's review). The manifest deletes `review_evidence_keygen.py`, the public key has been
-  committed since #5180, and the kept text says where the private key is.
+  committed since #5180, and the kept text says where the private key is and how to make a
+  new one with openssl in the script's place, owner-only and never over a kept key.
 - **Firebase** split: the Android build still reads `ANDROID_GOOGLE_SERVICES_JSON_B64` after the
   cutover (`android-release.yml`, and `materialize_google_services.py` names the heading), so
   the heading and the Android half stay. The server half (`tinyassets/notify/fcm.py`, the
