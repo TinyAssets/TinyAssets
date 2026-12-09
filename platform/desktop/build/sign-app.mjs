@@ -1,7 +1,8 @@
 // The packaged Mac app (`package.mjs`) signed and zipped, as a release ships it
 // (`docs/decisions/untangle-2026-11/desktop-release.md`): every piece of its code signed from
 // the inside out by Apple's `codesign`, with the hardened runtime and the entitlements of the
-// signature's kind (`mac.mjs` `SIGNING`), the whole then verified strictly, its kind read back
+// signature's kind (`mac.mjs` `SIGNING`), but the code that has its own (`OWN_ENTITLEMENTS`:
+// the pinned Node, `device-node.md`), the whole then verified strictly, its kind read back
 // from the signature, and the app zipped by `ditto`, which keeps the frameworks' links and so
 // their seals, under the name the release gives it (`release.ts` `appFile`).
 //
@@ -20,11 +21,12 @@ import {
   rmSync, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { extname, join, resolve, sep } from "node:path";
+import { extname, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { APP_SYSTEMS, appFile } from "../install/release.ts";
-import { PRODUCT, SIGNING } from "./mac.mjs";
+import { entitlementsPlist } from "../install/system.ts";
+import { OWN_ENTITLEMENTS, PRODUCT, SIGNING } from "./mac.mjs";
 
 /** The first four bytes of a Mach-O file, thin or fat, either byte order. */
 const MACH_O = new Set(["feedface", "cefaedfe", "feedfacf", "cffaedfe", "cafebabe", "bebafeca"]);
@@ -90,19 +92,24 @@ export function signApp({ kind, system, packaged, out }) {
   const app = join(packaged, `${PRODUCT}.app`);
   const work = mkdtempSync(join(tmpdir(), "ta-sign-"));
   try {
-    const entitlements = join(work, "entitlements.plist");
-    writeFileSync(entitlements, [
-      '<?xml version="1.0" encoding="UTF-8"?>',
-      '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" ' +
-        '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
-      '<plist version="1.0">', "<dict>",
-      ...signing.entitlements.flatMap((key) => [`\t<key>${key}</key>`, "\t<true/>"]),
-      "</dict>", "</plist>", ""].join("\n"));
-    const sign = ["codesign", "--sign", signing.identity, "--force", "--options", "runtime",
-                  signing.timestamp ? "--timestamp" : "--timestamp=none",
-                  "--entitlements", entitlements];
-    for (const path of [...code(app).sort((a, b) => rank(b) - rank(a)), app]) {
-      ran([...sign, path]);
+    /** An entitlements file in `work` granting `keys`, by its name there. */
+    const plist = (name, keys) => {
+      const file = join(work, `${name}.plist`);
+      writeFileSync(file, entitlementsPlist(keys));
+      return file;
+    };
+    const kinds = plist("kind", signing.entitlements);
+    const own = Object.fromEntries(Object.entries(OWN_ENTITLEMENTS).map(([path, keys], at) =>
+      [path, plist(`own-${at}`, keys)]));
+    const found = code(app).sort((a, b) => rank(b) - rank(a));
+    const missing = Object.keys(own).filter((path) => !found.includes(join(app, path)));
+    if (missing.length > 0) {
+      throw new Error(`the app holds no code at ${missing.join(", ")}, which mac.mjs signs`);
+    }
+    for (const path of [...found, app]) {
+      ran(["codesign", "--sign", signing.identity, "--force", "--options", "runtime",
+           signing.timestamp ? "--timestamp" : "--timestamp=none",
+           "--entitlements", own[relative(app, path)] ?? kinds, path]);
     }
   } finally {
     rmSync(work, { recursive: true, force: true });

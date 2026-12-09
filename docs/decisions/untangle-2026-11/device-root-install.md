@@ -79,7 +79,8 @@ as the installed copy.
   `embeddedAsarIntegrityValidation` (macOS and Windows) make the app load only its `app.asar`,
   checked against the hash in its signed bundle: "it is impossible to load non-validated code"
   [E1]. `runAsNode` stays on, because the hooks run on the app's binary as Node
-  (`ELECTRON_RUN_AS_NODE`).
+  (`ELECTRON_RUN_AS_NODE`). Corrected: it is off since `untangle/device-node`
+  (`device-node.md`), the hooks on the release's pinned Node the app carries.
 - **Updates without a user-writable stage:** Electron's Squirrel.Mac updates in place through
   its `ShipIt` helper, from a cache the user can write. That is the staging a later start would
   trust, so it is not used. The daemon fetches an update itself into a root-owned staging

@@ -11,15 +11,20 @@
 // nothing; a release (`install/build-release.mjs`) builds them again with the committed one,
 // into the files the release workflow then attests.
 //
+// A run from this tree runs its hooks and engines on the release's pinned Node too, which the
+// same command puts in `out/` (`node.mjs`, `app/runner-bundle.ts` `TREE_NODE`).
+//
 //   node desktop/build/runner.mjs   writes each into desktop/out/, its SHA-256 beside it
-//                                   (`writeBundle`), and says it
+//                                   (`writeBundle`), and the pinned Node, and says them
 import { createHash } from "node:crypto";
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { digestOf, RUNNER_BUNDLE } from "../app/runner-bundle.ts";
+import { digestOf, RUNNER_BUNDLE, TREE_NODE } from "../app/runner-bundle.ts";
+import { nodeSystem } from "../install/runtime.ts";
+import { placeNode } from "./node.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const platform = join(here, "..", "..");
@@ -107,4 +112,5 @@ if (process.argv[1] !== undefined
     writeBundle(out, built);
     console.log(`${out} ${built.sha}`);
   }
+  console.log(await placeNode({ system: nodeSystem(), at: join(here, "..", TREE_NODE) }));
 }

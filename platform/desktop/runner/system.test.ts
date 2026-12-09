@@ -6,15 +6,15 @@
  */
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { DEVICE_OSES, helperFingerprintFile } from "../../contract/src/device.ts";
-import { carried } from "../install/env.ts";
+import { carried, runnerPath } from "../install/env.ts";
 import {
   accountId, accountOf, aclWrite, DAEMON_LABEL, DEVICE_OS, entitlementsPlist, helperDaemon,
-  helperUnit, rootEnv, runtimeOpen, sipHeld, SYSTEMS,
+  helperUnit, rootEnv, RUNTIME_ENTITLEMENTS, runtimeOpen, sipHeld, SYSTEMS,
 } from "../install/system.ts";
 
 let dir = "";
@@ -98,6 +98,15 @@ describe("each system's protected install", () => {
     expect(carried(SYSTEMS.darwin.own, handed)).toEqual(["NODE_OPTIONS"]);
   });
 
+  it("runs a runner on its own Node's folder first, then the system's, never /usr/local", () => {
+    const node = "/Applications/TinyAssets.app/Contents/Helpers/node";
+    const path = runnerPath(node).split(":");
+    expect(path[0]).toBe(dirname(node));
+    expect(path.filter((folder) => folder.startsWith("/usr/local"))).toEqual([]);
+    expect(path).toEqual(expect.arrayContaining(["/usr/bin", "/bin"]));
+    expect(() => runnerPath("/Users/a/x:y/node")).toThrow(/no PATH can name/);
+  });
+
   it("on Linux, makes the build account only where there is none", () => {
     expect(SYSTEMS.linux.makeAccount("root")).toEqual([]);
     expect(SYSTEMS.linux.makeAccount("ta-no-such-account")[0]?.[0]).toBe("useradd");
@@ -154,15 +163,16 @@ describe("macOS's checks, as they read what the system says", () => {
      "signed with", () => {
     const hardened = "Executable=/x/runtime/node\nIdentifier=node\nFormat=Mach-O thin (arm64)\n" +
       "CodeDirectory v=20500 size=99 flags=0x10002(adhoc,runtime) hashes=1+7 location=embedded\n";
-    expect(runtimeOpen(hardened, entitlementsPlist())).toBeNull();
+    const signed = entitlementsPlist(RUNTIME_ENTITLEMENTS);
+    expect(runtimeOpen(hardened, signed)).toBeNull();
     // Node's own release as it comes: a debugger may attach, and code may be loaded into it.
-    const official = entitlementsPlist().replace("</dict>",
+    const official = signed.replace("</dict>",
       "\t<key>com.apple.security.get-task-allow</key>\n\t<true/>\n" +
       "\t<key>com.apple.security.cs.disable-library-validation</key>\n\t<true/>\n</dict>");
     expect(runtimeOpen(hardened, official)).toBe("the runtime's signature grants " +
       "com.apple.security.get-task-allow, com.apple.security.cs.disable-library-validation, " +
       "so a process of the user's could reach into the runner");
-    expect(runtimeOpen(hardened.replace("(adhoc,runtime)", "(adhoc)"), entitlementsPlist()))
+    expect(runtimeOpen(hardened.replace("(adhoc,runtime)", "(adhoc)"), signed))
       .toMatch(/not signed with the hardened runtime/);
     expect(runtimeOpen("", "")).toMatch(/not signed with the hardened runtime/);
   });

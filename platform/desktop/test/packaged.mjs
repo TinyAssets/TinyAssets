@@ -7,17 +7,21 @@
 //   node desktop/test/packaged.mjs archive --packaged <dir>     `app.asar` holds what is staged
 //   node desktop/test/packaged.mjs launch --packaged <dir>      the app opens its window
 //   node desktop/test/packaged.mjs user-data --packaged <dir>   its lock in the runner's folder
+//   node desktop/test/packaged.mjs runtime --packaged <dir>     it carries the pinned Node
+//   node desktop/test/packaged.mjs as-node-off --packaged <dir> its binary runs no script
+//   node desktop/test/packaged.mjs engines --packaged <dir>     Node's engines run on its Node
 //
-// The app's lock is read on a home of its own, new. Its window opens on the runner's own home,
-// where a hosted runner, new each job, has never run it: a new home has no login keychain, so
-// the app's first keychain read (`app/keychain.ts`, before its window) would wait on a dialog
-// nobody can answer. Its window is read over Chromium's remote debugging
-// (`--remote-debugging-port`): the fuses refuse the Node inspector Playwright's Electron
-// launch needs.
+// The app's lock is read on a home of its own, new, as is its start as Node. Its window opens
+// on the runner's own home, where a hosted runner, new each job, has never run it: a new home
+// has no login keychain, so the app's first keychain read (`app/keychain.ts`, before its
+// window) would wait on a dialog nobody can answer. Its window is read over Chromium's remote
+// debugging (`--remote-debugging-port`): the fuses refuse the Node inspector Playwright's
+// Electron launch needs.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
-  mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync,
+  closeSync, copyFileSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync,
+  realpathSync, rmSync, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, relative, resolve } from "node:path";
@@ -27,14 +31,30 @@ import { extractFile, listPackage } from "@electron/asar";
 import { FuseState, FuseV1Options, getCurrentFuseWire } from "@electron/fuses";
 import { chromium } from "playwright";
 
+import { sha256Hex } from "../../contract/src/digest.ts";
+import { engineBin } from "../../sandbox/runner/core/layout.ts";
 import { checkRunner, digestOf, RUNNER_BUNDLE, runnerAt } from "../app/runner-bundle.ts";
 import { stageApp } from "../build/app.mjs";
 import { FUSES, PRODUCT } from "../build/mac.mjs";
 import { build } from "../build/runner.mjs";
+import { runnerPath } from "../install/env.ts";
+import { NODE_RELEASE } from "../install/runtime.ts";
+import { entitlementKeys, RUNTIME_ENTITLEMENTS, runtimeOpen } from "../install/system.ts";
 import { dataFolder } from "../runner/layout.ts";
 
 /** How long the app has to open its window, or to quit: a liveness bound only. */
 const BOUND_MS = 60_000;
+
+/** The engines' records and their locks, by id. */
+const SOURCES = join(import.meta.dirname, "..", "..", "sources");
+
+/** The PATH launchd gives an app opened in Finder, which the app's host replaces. */
+const LAUNCHD_PATH = "/usr/bin:/bin:/usr/sbin:/sbin";
+
+/** The Node the packaged `app` carries, where its runner's host finds it (`runnerAt`). */
+function nodeOf(app) {
+  return runnerAt(join(app, "Contents", "Resources", "app.asar")).node;
+}
 
 /** Each fuse the app's binary carries is the table's, and the table names no other. */
 async function fuses(app) {
@@ -95,8 +115,8 @@ function newHome() {
  * The app at `app` started with `args`, on `home` (a new one, removed at its quit) or, with
  * none, on the runner's own: the process, its output, its home.
  */
-function started(app, args, home = null) {
-  const env = home === null ? process.env : { ...process.env, HOME: home };
+function started(app, args, home = null, extra = {}) {
+  const env = { ...process.env, ...home === null ? {} : { HOME: home }, ...extra };
   const child = spawn(join(app, "Contents", "MacOS", PRODUCT), args,
                       { env, stdio: ["ignore", "pipe", "pipe"] });
   const said = { text: "" };
@@ -215,32 +235,42 @@ async function launch(app) {
 }
 
 /**
+ * The first instance lock (Chromium's `SingletonLock`) the app `run` makes under its home,
+ * looked for in the whole home, so a lock anywhere in it is named, not missed; refused if the
+ * app exits first, or past the bound.
+ */
+async function lockMade(run) {
+  let looking = true;
+  const lookedFor = new Promise((found, failed) => {
+    const look = () => {
+      const at = readdirSync(run.home, { recursive: true })
+        .find((name) => basename(String(name)) === "SingletonLock");
+      if (at !== undefined) {
+        found(join(run.home, String(at)));
+      } else if (looking) {
+        setTimeout(look, 250);
+      }
+    };
+    look();
+    run.exited.then(({ code, signal }) => failed(new Error(
+      `the app exited (${code ?? signal}) before it made its lock: ${run.said.text}`)));
+  });
+  return await bounded(lookedFor, `the app made no SingletonLock under ${run.home}`)
+    .finally(() => {
+      looking = false;
+    });
+}
+
+/**
  * The app's instance lock (Chromium's `SingletonLock`, in `userData`) is in the runner's data
  * folder (`runner/layout.ts`), in its `app/` (`app/main.ts`): read from the first lock the app
- * makes under a new home, looked for in the whole home.
+ * makes under a new home.
  */
 async function userData(app) {
   const home = newHome();
   const run = started(app, [], home);
   await checked(run, async () => {
-    // Looked for under the whole home, so a lock anywhere else in it is named, not missed.
-    let looking = true;
-    const lookedFor = new Promise((found) => {
-      const look = () => {
-        const at = readdirSync(home, { recursive: true })
-          .find((name) => basename(String(name)) === "SingletonLock");
-        if (at !== undefined) {
-          found(join(home, String(at)));
-        } else if (looking) {
-          setTimeout(look, 250);
-        }
-      };
-      look();
-    });
-    const lock = await bounded(lookedFor, `the app made no SingletonLock under ${home}`)
-      .finally(() => {
-        looking = false;
-      });
+    const lock = await lockMade(run);
     // The lock is a link to the process holding it, so it is compared by its path.
     assert.equal(lock, join(dataFolder("darwin", {}, home), "app", "SingletonLock"),
                  "the app's lock is not in its runner's folder");
@@ -251,7 +281,102 @@ async function userData(app) {
   }, "SIGKILL");
 }
 
-const CHECKS = Object.freeze({ fuses, archive, launch, "user-data": userData });
+/**
+ * The app carries the release's pinned Node where its runner's host finds it, which says its
+ * version, signed with the hardened runtime and exactly the protected install's runtime's
+ * entitlements (`mac.mjs` `OWN_ENTITLEMENTS`), never the app's.
+ */
+async function runtime(app) {
+  const at = nodeOf(app);
+  const version = spawnSync(at, ["--version"], { encoding: "utf8", env: { PATH: LAUNCHD_PATH } });
+  assert.equal(version.stdout.trim(), NODE_RELEASE.version,
+               `the app's Node says ${version.stdout}${version.stderr}`);
+  const display = spawnSync("codesign", ["--display", "--verbose=1", at], { encoding: "utf8" });
+  const entitlements = spawnSync("codesign", ["--display", "--entitlements", "-", "--xml", at],
+                                 { encoding: "utf8" });
+  assert.equal(runtimeOpen(display.stderr, entitlements.stdout), null);
+  assert.deepEqual(entitlementKeys(entitlements.stdout).sort(), [...RUNTIME_ENTITLEMENTS].sort(),
+                   "the app's Node is not signed with the runtime's entitlements alone");
+  console.log(`${at}: ${NODE_RELEASE.version}, ${display.stderr.match(/flags=\S+/)?.[0]}, ${
+    entitlementKeys(entitlements.stdout).join(", ")}`);
+}
+
+/**
+ * The app's binary started as Node (`ELECTRON_RUN_AS_NODE=1`, a script by `-e`) runs no script
+ * (the `RunAsNode` fuse off): it starts as the app, which takes its lock under a new home, and
+ * the script's mark never shows.
+ */
+async function asNodeOff(app) {
+  const mark = "the app's binary ran this as Node";
+  const run = started(app, ["-e", `console.log(${JSON.stringify(mark)})`], newHome(),
+                      { ELECTRON_RUN_AS_NODE: "1" });
+  await checked(run, async () => {
+    const lock = await lockMade(run);
+    assert.ok(!run.said.text.includes(mark), "the app's binary ran a script as Node");
+    console.log(`started as the app, its lock at ${lock}, no script run`);
+    // Killed, as `userData`'s: a new home has no login keychain.
+  }, "SIGKILL");
+}
+
+/** The first `bytes` bytes of the file at `path`, as text. */
+function head(path, bytes = 64) {
+  const fd = openSync(path, "r");
+  try {
+    const read = Buffer.alloc(bytes);
+    return read.subarray(0, readSync(fd, read, 0, bytes, 0)).toString("utf8");
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/**
+ * Each engine whose CLI starts by `#!/usr/bin/env node` runs on the app's Node from an app
+ * opened in Finder: installed from its record's lock (by npm, scripts off), its `verify_argv`
+ * run on launchd's PATH as the app's host replaces it for its runner (`runnerPath`), and says
+ * its record's version. Claude Code's CLI is native: its bin, the stub its install script
+ * replaces, starts by no Node, and is passed over.
+ */
+async function engines(app) {
+  const at = nodeOf(app);
+  const work = mkdtempSync(join(tmpdir(), "ta-engines-"));
+  try {
+    const ran = [];
+    for (const id of readdirSync(join(SOURCES, "locks")).sort()) {
+      const record = JSON.parse(readFileSync(join(SOURCES, "records", `${id}.json`), "utf8"));
+      const { install } = record.cli;
+      const into = join(work, "engines", id);
+      mkdirSync(into, { recursive: true });
+      for (const file of ["package.json", "package-lock.json"]) {
+        copyFileSync(join(SOURCES, "locks", id, file), join(into, file));
+      }
+      assert.equal(sha256Hex(readFileSync(join(into, "package-lock.json"), "utf8")),
+                   install.lock_sha256, `${id}'s lock is not its record's`);
+      const npm = spawnSync("npm", ["ci", "--ignore-scripts", "--no-audit", "--no-fund"],
+                            { cwd: into, encoding: "utf8" });
+      assert.equal(npm.status, 0, `npm ci of ${id}'s lock: ${npm.stderr}`);
+      const bin = engineBin(join(work, "engines"), record);
+      if (!head(realpathSync(bin)).startsWith("#!/usr/bin/env node")) {
+        console.log(`${id}: its CLI starts by no Node`);
+        continue;
+      }
+      const home = join(work, "homes", id);
+      mkdirSync(home, { recursive: true });
+      const argv = install.verify_argv.map((arg) => arg.replaceAll("{bin}", bin));
+      const done = spawnSync(argv[0], argv.slice(1), {
+        encoding: "utf8", env: { PATH: runnerPath(at), HOME: home } });
+      assert.ok(done.status === 0 && done.stdout.includes(install.version),
+                `${id} on the app's Node (${done.status}): ${done.stdout}${done.stderr}`);
+      console.log(`${id} on the app's Node: ${done.stdout.trim()}`);
+      ran.push(id);
+    }
+    assert.notDeepEqual(ran, [], "no engine's CLI starts by Node");
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
+const CHECKS = Object.freeze({ fuses, archive, launch, "user-data": userData, runtime,
+                               "as-node-off": asNodeOff, engines });
 
 if (process.argv[1] !== undefined
     && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {

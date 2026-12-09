@@ -3,22 +3,30 @@
  * fake: a runner is forked only once the last one's exit is seen, so one runner runs at a
  * time; a stopped runner that does not exit by `END_MS` is sent SIGKILL, and its exit awaited;
  * and a bundle whose bytes are not the ones it was built with (`app/runner-bundle.ts`) is never
- * started, the app told.
+ * started, the app told; and a runner runs on the pinned Node's folder first on its PATH, that
+ * Node handed it at its open (`device-node.md`).
  */
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/** A runner's utility process: its kills counted, its exit the test's to give. */
+/** A runner's utility process: its options and messages kept, its kills counted, its exit the
+ * test's to give. */
 class Child extends EventEmitter {
   static next = 900_000;
   readonly pid = Child.next++;
+  readonly messages: unknown[] = [];
   kills = 0;
-  postMessage(): void {}
+  constructor(readonly options: { env?: Record<string, string | undefined> }) {
+    super();
+  }
+  postMessage(message: unknown): void {
+    this.messages.push(message);
+  }
   kill(): boolean {
     this.kills += 1;
     return true;
@@ -27,8 +35,8 @@ class Child extends EventEmitter {
 
 const forked: Child[] = [];
 vi.mock("electron", () => ({
-  utilityProcess: { fork: () => {
-    const child = new Child();
+  utilityProcess: { fork: (_: string, __: string[], options: Child["options"]) => {
+    const child = new Child(options);
     forked.push(child);
     return child;
   } },
@@ -36,6 +44,7 @@ vi.mock("electron", () => ({
 
 const { END_MS, RunnerHost } = await import("../app/runner-host.ts");
 const { digestOf } = await import("../app/runner-bundle.ts");
+const { runnerPath } = await import("../install/env.ts");
 
 class Link extends EventEmitter {
   readonly state = { kind: "online" };
@@ -48,7 +57,7 @@ class Pairing extends EventEmitter {
 }
 
 let dir = "";
-let bundle = { bundle: "", digest: "" };
+let bundle = { bundle: "", digest: "", node: "" };
 /** Each refusal the host gave the app. */
 const refused: Error[] = [];
 const refuse = (error: Error) => {
@@ -58,7 +67,10 @@ beforeEach(() => {
   forked.length = 0;
   refused.length = 0;
   dir = mkdtempSync(join(tmpdir(), "ta-host-"));
-  bundle = { bundle: join(dir, "bundle.mjs"), digest: digestOf(join(dir, "bundle.mjs")) };
+  bundle = { bundle: join(dir, "bundle.mjs"), digest: digestOf(join(dir, "bundle.mjs")),
+             node: join(dir, "bin", "node") };
+  mkdirSync(join(dir, "bin"));
+  writeFileSync(bundle.node, "");
   writeFileSync(bundle.bundle, "");
   writeFileSync(bundle.digest, `${createHash("sha256").update("").digest("hex")}\n`);
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -86,6 +98,23 @@ describe("the runner's host", () => {
     host.stop();
     forked[1]!.emit("exit", 0);
     expect(forked).toHaveLength(2);
+  });
+
+  it("runs the runner on the pinned Node's folder first on its PATH, and hands it that Node",
+     () => {
+    const host = new RunnerHost(new Pairing() as never, bundle, refuse);
+    const [child] = forked;
+    expect(child!.options.env?.["PATH"]).toBe(runnerPath(bundle.node));
+    expect(child!.messages[0]).toEqual({ type: "open", key: "key", node: bundle.node });
+    host.stop();
+  });
+
+  it("starts no runner while its Node is not there, and says so", () => {
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    rmSync(bundle.node);
+    new RunnerHost(new Pairing() as never, bundle, refuse);
+    expect(forked).toHaveLength(0);
+    expect(said).toHaveBeenCalledWith(expect.stringContaining(bundle.node));
   });
 
   it("sends a stopped runner that has not exited by its bound SIGKILL, and still awaits its " +

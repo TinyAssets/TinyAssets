@@ -33,7 +33,6 @@ import { fileURLToPath } from "node:url";
 
 import { spawnSync } from "node:child_process";
 
-import electronBinary from "electron";
 import { _electron as electron } from "playwright";
 
 import { installed } from "../../ci/deps.ts";
@@ -45,7 +44,9 @@ import {
 } from "../../contract/src/identity.ts";
 import { KEY_NAME_MAX } from "../../contract/src/limits.ts";
 import { HAND_OFF_HOSTS, startDoors } from "../../doors/test/e2e-doors.mjs";
+import { runnerAt } from "../app/runner-bundle.ts";
 import { buildHooks } from "../build/runner.mjs";
+import { NODE_RELEASE } from "../install/runtime.ts";
 import { dataFolder } from "../runner/layout.ts";
 
 installed();
@@ -289,20 +290,23 @@ test("a sign-in refused in the browser says why, in the doors' words, and one ca
 
 // Last of this window's: Playwright then waits on the page's refused navigation, so the URL
 // is read from the app's own main process.
-test("the app's binary runs the device's hook program as Node does (ELECTRON_RUN_AS_NODE)",
-     async () => {
-  // A run's hooks start the hook program by the desktop app's own binary as Node
-  // (`runner/layout.ts` `node`): what Electron answers is what Node answers, an unknown
-  // command refused by its usage exit.
+test("the pinned Node the app hands its runner runs the device's hook program", async () => {
+  // A run's hooks start the hook program by the Node the app's host hands its runner
+  // (`runnerAt` `node`, `runner/layout.ts` `node`), the release's pinned one, which a run from
+  // this tree has as a release does: it answers as this Node does, an unknown command refused
+  // by its usage exit.
+  const pinned = runnerAt(join(HERE, "..")).node;
+  assert.equal(spawnSync(pinned, ["--version"], { encoding: "utf8" }).stdout.trim(),
+               NODE_RELEASE.version);
   const program = join(USER_DATA, "hooks.cjs");
   writeFileSync(program, await buildHooks());
-  const run = (binary, env) => spawnSync(binary, ["--no-warnings", program, "no-such-command"],
-                                         { env: { ...ENV, ...env }, encoding: "utf8" });
-  const node = run(process.execPath, {});
-  const app = run(electronBinary, { ELECTRON_RUN_AS_NODE: "1" });
+  const run = (binary) => spawnSync(binary, ["--no-warnings", program, "no-such-command"],
+                                    { env: ENV, encoding: "utf8" });
+  const node = run(process.execPath);
+  const ran = run(pinned);
   assert.match(node.stderr, /ta-device: no hook command no-such-command/);
   assert.notEqual(node.status, 0);
-  assert.deepEqual([app.status, app.stderr], [node.status, node.stderr]);
+  assert.deepEqual([ran.status, ran.stderr], [node.status, node.stderr]);
 });
 
 test("the window never leaves the app's own page", async () => {

@@ -18,11 +18,17 @@
  * bundle"). With none built, this computer runs no agents and never reports, so it is no place
  * a run is sent to, and the app says why in its log. A release's runner is to be fetched by
  * digest from the doors and checked (`untangle/device-install`).
+ *
+ * The runner is handed the Node its hooks run on at its open, and runs on a PATH with that
+ * Node's folder first (`runnerPath`), so the engines it starts by `#!/usr/bin/env node` run on
+ * it too, whatever PATH the app was opened with (`docs/decisions/untangle-2026-11/
+ * device-node.md`).
  */
 import { existsSync } from "node:fs";
 
 import { type UtilityProcess, utilityProcess } from "electron";
 
+import { runnerPath } from "../install/env.ts";
 import type { Frame, Link, LinkState } from "./link.ts";
 import type { Pairing } from "./pairing.ts";
 import { checkRunner, type RunnerAt, RunnerUnfit } from "./runner-bundle.ts";
@@ -95,9 +101,10 @@ export class RunnerHost {
       }
       return;
     }
-    if (!existsSync(this.#runner.bundle)) {
+    const missing = [this.#runner.bundle, this.#runner.node].filter((path) => !existsSync(path));
+    if (missing.length > 0) {
       console.error("this computer runs no agents: its runner is not built at " +
-                    `${this.#runner.bundle} (\`npm run build:runner -w desktop\`)`);
+                    `${missing.join(" and ")} (\`npm run build:runner -w desktop\`)`);
       return;
     }
     if (this.#unfit()) {
@@ -105,12 +112,12 @@ export class RunnerHost {
     }
     const child = utilityProcess.fork(this.#runner.bundle, [], {
       serviceName: "TinyAssets runner", stdio: "inherit",
-      // The user's own environment, which the key is never in; each CLI's is its record's
-      // allow-list alone (`invocation`).
-      env: { ...process.env } });
+      // The user's own environment, which the key is never in, on the runner's PATH; each
+      // CLI's is its record's allow-list alone (`invocation`).
+      env: { ...process.env, PATH: runnerPath(this.#runner.node) } });
     this.#child = child;
     this.#link = link;
-    child.postMessage({ type: "open", key });
+    child.postMessage({ type: "open", key, node: this.#runner.node });
     child.postMessage({ type: "link", up: link.state.kind === "online" });
     link.on("frame", this.#frame);
     link.on("state", this.#state);

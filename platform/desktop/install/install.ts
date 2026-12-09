@@ -36,7 +36,9 @@ import { helperIdentity, stateFolder } from "../helper/identity.ts";
 import { SYSTEM_PATH } from "./env.ts";
 import { fileDigest, MANIFEST, type Manifest, PROVEN } from "./proof.ts";
 import { RELEASE_BUNDLE, RELEASE_JSON } from "./release.ts";
-import { entitlementsPlist, type Ids, installSystem, rootEnv } from "./system.ts";
+import {
+  entitlementsPlist, type Ids, installSystem, rootEnv, RUNTIME_ENTITLEMENTS,
+} from "./system.ts";
 
 /** What the installer installs, from where, for whom. */
 export interface InstallOptions {
@@ -276,7 +278,7 @@ export function install(o: InstallOptions): void {
   chmodSync(join(next, PROVEN.runtime), 0o755);
   if (system.signRuntime !== null) {
     const entitlements = join(next, ".entitlements.plist");
-    writeFileSync(entitlements, entitlementsPlist(), { mode: 0o600 });
+    writeFileSync(entitlements, entitlementsPlist(RUNTIME_ENTITLEMENTS), { mode: 0o600 });
     const argv = system.signRuntime(join(next, PROVEN.runtime), entitlements);
     if (spawnSync(argv[0]!, argv.slice(1), { stdio: "inherit", env: rootEnv() }).status !== 0) {
       throw new Error(`the runtime could not be signed (${argv.join(" ")})`);
