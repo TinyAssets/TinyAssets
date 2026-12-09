@@ -3,8 +3,9 @@
 Prepared 2026-09-03 from the shipping app, Apple Developer's current form
 documentation, and the live Apple Developer account. Standing founder authorization
 dated 2026-09-03 covers ordinary required Apple setup through submission and release,
-subject to action-time confirmations required by product policy and the explicit
-exceptions in `docs/host-actions.md`.
+subject to action-time confirmations required by product policy. Resubmission also
+waits for the founder's go
+([Apple row](../host-actions.md#apple-record-the-review-video-and-resubmit)).
 
 ## Account and immutable identifiers
 
