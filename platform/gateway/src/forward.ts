@@ -15,8 +15,8 @@
  * own answer streams back, status and body, so the client sees its own API; only the secret
  * is redacted from it, in every spelling a provider could quote it back in (`redact.ts`). A
  * metered call's answer is also read, on a branch: a served one by its meters, a refused one
- * for the reset its vendor states (`limit_reset`), to `REFUSAL_ANSWER_MAX`, and how that
- * read ended is logged as codes (`logRefused`). A
+ * for the reset its vendor states (`limit_reset`) and whose limit it was (`limit_class`), to
+ * `REFUSAL_ANSWER_MAX`, and how that read ended is logged as codes (`logRefused`). A
  * call is cut at `FORWARD_DEADLINE_MS`, and redirects are never followed. A silent answer is
  * its engine's to give up on: each engine's own client ends a stream that sends nothing for
  * 300 s or less (`limits-audit.md`, "Left to the engines"), and its leaving cancels the
@@ -41,11 +41,11 @@ import {
 } from "../../contract/src/egress-scope";
 import {
   type KeyCredit, metering, MODEL_NAME, type MeterOutcome, type ModelListing, type Resealed,
-  refusedStatus, type Reservation, type Reserve, type SealedModels, succeeded, vendorReset,
-  type Verified,
+  refusedStatus, type Reservation, type Reserve, type SealedModels, succeeded, VENDOR_LIMITS,
+  type VendorLimit, vendorLimit, vendorReset, type Verified,
 } from "../../contract/src/gateway";
 import { taken } from "../../contract/src/handed";
-import { boundedJson, boundedRead, type Unread } from "./answer";
+import { boundedJson, boundedRead, type Bounded, type Unread } from "./answer";
 import { type GatewayCode, Refusal } from "../../contract/src/refusal";
 import { codeOf, failureResponse, upstreamCode } from "./failure";
 import {
@@ -58,7 +58,7 @@ import {
 } from "./meter";
 import { type Binding, type KeyringEnv, open, type Opened, reseal } from "./keyring";
 import { bundledSources, providerVendor } from "../../sources/src/catalog";
-import type { LimitReset } from "../../sources/src/schema";
+import type { LimitReset, Vendor } from "../../sources/src/schema";
 import { sealedValues } from "../../sources/src/check";
 import {
   gatewaySlots, heldDeadlineMs, Hold, raced, weighedBody, weightSlots,
@@ -171,19 +171,20 @@ function logDropped(sent: Headers, forwarded: Headers, status: number, api: stri
 const MEDIA_SHOWN: readonly string[] = Object.freeze(["application/json", "text/event-stream"]);
 
 /**
- * Logs how the reset of a metered call its provider refused was read (`ResetRead`): its API,
- * its status, the code, and, where the refusal's body was read, the bytes read and its media
- * type (`MEDIA_SHOWN`, else `other`). A record's `limit_reset` that no longer matches what its
- * vendor answers settles every refusal with no reset, which nothing else shows; this line
- * shows it, as `logDropped` shows a header its rules lack. One line per refused metered call,
- * codes and counts only, never the vendor's text, a value or a header's value.
+ * Logs how the reset of a metered call its provider refused, and whose limit it was, were read
+ * (`ResetRead`): its API, its status, the two codes, and, where the refusal's body was read,
+ * the bytes read and its media type (`MEDIA_SHOWN`, else `other`). A record's `limit_reset` or
+ * `limit_class` that no longer matches what its vendor answers settles every refusal with no
+ * reset or no class, which nothing else shows; this line shows it, as `logDropped` shows a
+ * header its rules lack. One line per refused metered call, codes and counts only, never the
+ * vendor's text, a value or a header's value.
  */
 function logRefused(api: string, status: number, read: ResetRead, headers: Headers): void {
   const type = headers.get("content-type")?.split(";")[0]!.trim().toLowerCase();
   const media = MEDIA_SHOWN.find((shown) => shown === type) ?? "other";
   const sized = read.bytes === undefined ? "" : ` (${read.bytes} bytes of ${media})`;
   console.warn(`a metered ${api} call its provider refused (${status}) read its reset: ` +
-               `${read.how}${sized}`);
+               `${read.how}, class ${read.limit}${sized}`);
 }
 
 /** The header value the sealed template makes of the credential's secret. */
@@ -403,40 +404,77 @@ function resetOf(unit: LimitReset["unit"], value: unknown): number | undefined {
   return vendorReset(reset) ? reset : undefined;
 }
 
+/** Why a refused call's reset or class was read as none (`ResetRead`). */
+type Unstated = "no path" | Unread | "read failed" | `path reached ${number} of ${number}`
+  | "value refused";
+
 /**
- * How a refused call's reset was read (`logRefused`): its `reset` where the record's header
- * (`header`) or body path (`body`) stated one, else why none, and the bytes of the body read.
- * Why none: the record names no path and no header stated one (`no path`), its read found no
- * JSON (`Unread`) or failed (`read failed`), the JSON holds `d` of the path's `n` keys in turn
- * (`path reached d of n`), or holds them all and the value is no reset (`value refused`).
- * Codes and counts only: no vendor text or value leaves the read but the reset.
+ * How a refused call's reset and whose limit it was were read (`logRefused`): its `reset` where
+ * the record's header (`header`) or body path (`body`) stated one, its `limit` where the
+ * record's class path holds a value the record maps (`limit_class`), each else why none, and
+ * the bytes of the body read. Why none: the record names no path (and, for the reset, no
+ * header stated one: `no path`), the body's read found no JSON (`Unread`) or failed (`read
+ * failed`), the JSON holds `d` of the path's `n` keys in turn (`path reached d of n`), or holds
+ * them all and the value is no reset, or one the record maps to neither class (`value
+ * refused`). Codes and counts only: no vendor text or value leaves the read but the reset and
+ * the class.
  */
 interface ResetRead {
   readonly reset?: number;
-  readonly how: "header" | "body" | "no path" | Unread | "read failed"
-    | `path reached ${number} of ${number}` | "value refused";
+  readonly how: "header" | "body" | Unstated;
+  readonly limit: VendorLimit | Unstated;
   readonly bytes?: number;
 }
 
+/** A refusal's body as read: its bounded read, `read failed`, or `null` where none was read. */
+type RefusalBody = Bounded | "read failed" | null;
+
+/** The value at `path` in a refusal's `body`, or why none (`ResetRead`). */
+function bodyValue(path: readonly string[] | undefined, body: RefusalBody):
+    { readonly value: unknown } | { readonly why: Unstated } {
+  if (path === undefined) {
+    return { why: "no path" };
+  }
+  if (body === null || body === "read failed") {
+    return { why: body ?? "no body" };
+  }
+  if (!("json" in body)) {
+    return { why: body.unread };
+  }
+  const json = body.json;
+  const held = path.findIndex((_, at) => valueAtPath(json, path.slice(0, at + 1)) === undefined);
+  return held === -1 ? { value: valueAtPath(json, path) }
+    : { why: `path reached ${held} of ${path.length}` };
+}
+
 /**
- * The reset a vendor stated at `path` in the JSON `answer` to a call it refused, a branch of
- * the refusal its caller also gets, read to `REFUSAL_ANSWER_MAX`, or why none (`ResetRead`).
+ * A refused call's reset and whose limit it was (`ResetRead`), from its `vendor`'s record: the
+ * reset its header `stated`, else its body's, and the class its body names.
  */
-function answeredReset(unit: LimitReset["unit"], path: readonly string[],
-                       answer: ReadableStream<Uint8Array>): Promise<ResetRead> {
-  return boundedRead(new Response(answer), REFUSAL_ANSWER_MAX).then((read): ResetRead => {
-    if (!("json" in read)) {
-      return { how: read.unread, bytes: read.bytes };
-    }
-    const reset = resetOf(unit, valueAtPath(read.json, path));
-    if (reset !== undefined) {
-      return { reset, how: "body", bytes: read.bytes };
-    }
-    const held = path.findIndex((_, at) =>
-      valueAtPath(read.json, path.slice(0, at + 1)) === undefined);
-    return { how: held === -1 ? "value refused" : `path reached ${held} of ${path.length}`,
-             bytes: read.bytes };
-  }, (): ResetRead => ({ how: "read failed" }));
+function refusalRead(vendor: Vendor, stated: number | undefined, body: RefusalBody): ResetRead {
+  const atReset = bodyValue(vendor.limit_reset?.path, body);
+  const bodyReset = "value" in atReset ? resetOf(vendor.limit_reset!.unit, atReset.value)
+    : undefined;
+  const reset = stated ?? bodyReset;
+  const how = stated !== undefined ? "header" : "why" in atReset ? atReset.why
+    : bodyReset !== undefined ? "body" : "value refused";
+  const atClass = bodyValue(vendor.limit_class?.path, body);
+  const limit = "why" in atClass ? atClass.why : VENDOR_LIMITS.find((named) =>
+    (vendor.limit_class![named] as readonly unknown[]).includes(atClass.value))
+    ?? "value refused";
+  return { ...reset === undefined ? {} : { reset }, how, limit,
+           ...body === null || body === "read failed" ? {} : { bytes: body.bytes } };
+}
+
+/**
+ * A refused call's reset and whose limit it was (`refusalRead`), its `answer`, a branch of the
+ * refusal its caller also gets, read to `REFUSAL_ANSWER_MAX`; `null` where none is read.
+ */
+function answeredReset(vendor: Vendor, stated: number | undefined,
+                       answer: ReadableStream<Uint8Array> | null): Promise<ResetRead> {
+  const body: Promise<RefusalBody> = answer === null ? Promise.resolve(null)
+    : boundedRead(new Response(answer), REFUSAL_ANSWER_MAX).catch(() => "read failed" as const);
+  return body.then((read) => refusalRead(vendor, stated, read));
 }
 
 /** One admitted call: metered (its reserve and catalog), or, with none, a free call. */
@@ -589,23 +627,23 @@ async function send(env: KeyringEnv, bound: Binding, blob: unknown, request: Req
   let source = upstream.body;
   if (metered !== null && call !== null && priced !== null) {
     if (refusedStatus(upstream.status)) {
-      // A refusal before any output: the provider produced nothing.
-      const spec = providerVendor(bundledSources(), priced.provider).limit_reset;
-      const stated = statedReset(spec, upstream.headers);
-      let read: Promise<ResetRead> = Promise.resolve(stated !== undefined
-        ? { reset: stated, how: "header" }
-        : { how: spec?.path === undefined ? "no path" : "no body" });
-      if (stated === undefined && spec?.path !== undefined && source !== null) {
-        const [toCaller, toRead] = source.tee();
-        source = toCaller;
-        read = answeredReset(spec.unit, spec.path, toRead);
+      // A refusal before any output: the provider produced nothing. Its body is read where
+      // the record names a path into it, for either field.
+      const vendor = providerVendor(bundledSources(), priced.provider);
+      let toRead: ReadableStream<Uint8Array> | null = null;
+      if (source !== null
+          && (vendor.limit_reset?.path !== undefined || vendor.limit_class !== undefined)) {
+        [source, toRead] = source.tee();
       }
+      const read = answeredReset(vendor, statedReset(vendor.limit_reset, upstream.headers),
+                                 toRead);
       const { api } = call.model;
       const { status } = upstream;
       outcome = read.then((found): MeterOutcome => {
         logRefused(api, status, found, upstream.headers);
-        return found.reset === undefined ? FAILED
-          : Object.freeze({ state: "failed", reset: found.reset });
+        const { reset, limit } = found;
+        return Object.freeze({ state: "failed", ...reset === undefined ? {} : { reset },
+                               ...vendorLimit(limit) ? { limit } : {} });
       });
     } else if (source !== null) {
       const [toCaller, toMeters] = source.tee();
@@ -823,9 +861,11 @@ function recorded(values: Source): boolean {
 /** The most of a key's limits answer read (`credit`). */
 const CREDIT_ANSWER_MAX = 64 * 1024;
 /**
- * The most of a refused call's answer read for the reset its vendor states in it
- * (`answeredReset`): OpenRouter's account-limit refusal was 923 bytes on 2026-12-08, with
- * room for its text to grow. An answer past it states no reset; its call is still settled.
+ * The most of a refused call's answer read for the reset and the class its vendor states in it
+ * (`answeredReset`): a vendor's refusal is a short JSON error, with room for its text to grow.
+ * The 923 bytes stage's canary saw on 2026-12-08 were pi's error, most likely for an upstream
+ * provider's refusal, not OpenRouter's account refusal. An answer past it states neither; its
+ * call is still settled.
  */
 const REFUSAL_ANSWER_MAX = 16 * 1024;
 /**

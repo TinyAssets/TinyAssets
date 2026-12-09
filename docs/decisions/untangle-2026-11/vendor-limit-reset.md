@@ -520,16 +520,80 @@ Rejected:
   `UNREPLAYABLE` rewritten "comes at or before migrations 7 and 9, which ..." passed; it now
   reads `migrations N` and `schemas N` too, and that rewrite fails.
 
+## As built (part 7's part 2, the gateway reads whose limit)
+
+`untangle/vendor-limit-class` part 2, the Owed line below, once part 1's owner served the stage
+(deploy 48244386536). No research of its own: part 7's, read against main 1cb1a5dd0 (#5984);
+nothing called on stage, production or a vendor.
+
+- **The read:** a refused metered call's body is teed and read to `REFUSAL_ANSWER_MAX`
+  whenever its provider's record names a path into it, `limit_reset.path` or `limit_class`
+  (`forward.ts`), whether or not a header stated a reset; before, only where none did. One read
+  serves both (`answeredReset`, `refusalRead`): the reset as before, a header's first, and the
+  class, the value at `limit_class.path` found in the record's `account` or `upstream` list (by
+  `VENDOR_LIMITS`, so the classes are named once), else none. A value it maps to neither
+  (another case, not text, a list) is none: the run's limit is then `unknown`, and it holds.
+- **The settle** hands `{"state": "failed", "reset"?, "limit"?}`; `handed.json`
+  `spend_ended.limit` moves from `dropped` to `optional` (the stage's owner takes it, #5984).
+- **The line** (`logRefused`) adds `, class <code>` after the reset's: `account`, `upstream`,
+  or why none in the reset's own words (`no path`, `no body`, `past bound`, `not JSON`,
+  `read failed`, `path reached d of n`, `value refused`), never the value. The deploy kit's
+  `logs` filter, `read its reset`, still finds it.
+- **A failed read keeps a header's reset:** a caller that leaves mid-refusal cuts the read
+  (`read failed`), and the call settles with the header's reset and no class.
+- **Corrected in place (Fact 17):** `REFUSAL_ANSWER_MAX`'s comment called the 923 bytes stage's
+  canary saw OpenRouter's account refusal; they were pi's error, most likely for an upstream
+  provider's refusal.
+
+## Decided past the research (part 7's part 2)
+
+1. **The body is read wherever the record names a path, for either field**, the Owed line's
+   rule, so a header's reset beside it changes nothing; OpenRouter's record names both.
+2. **One vocabulary for why none.** The class's reasons are the reset's (`Unstated`), found by
+   one walk of the answer path (`bodyValue`): `value refused` is, for the class, a value the
+   record maps to neither list.
+3. **The handed listing is held by its sender's test.** Nothing tied what the gateway hands to
+   `handed.json`: `limit` put back to `dropped` passed every check, as a parser takes both
+   alike. The new test holds each refused settle to the fields `spend_ended` lists as handed;
+   the check for every sender is owed below.
+
+## Problems found (untangle step 2, part 7's part 2)
+
+- The refused branch built a `ResetRead` in two places (inline where nothing was read, and in
+  `answeredReset`): one function now, handed `null` where no body is read.
+- The answer path's walk (`path reached d of n`) was inline in the reset's read, and the class
+  needed it again: `bodyValue`.
+- No sender is held to `handed.json`'s handed fields, only parsers read it (`taken`): owed.
+- Left, measured: a refusal its client cancels before its body arrived reads
+  `class read failed`, and its run's limit is then `unknown`, which holds, as its body's reset
+  is lost; `untangle/refusal-read-past-stop` (closed) names a `read failed` on a real vendor's
+  refusal as the trigger to research again.
+
+## The tests that fail first (part 7's part 2)
+
+- `gateway/test/entry.test.ts` "settles a refused call with whose limit its record's body path
+  names ...": OpenRouter's `upstream_provider_shared_pool` settles `limit: "upstream"`; its
+  daily limit with its body's reset, `account` and the reset; its per-minute one with a
+  header's reset, `account`, the body read beside the header; a value it maps to neither, in
+  another case, a number, null, a list or none, no class and the reset kept; a read its caller
+  cuts keeps the header's reset; OpenAI's record states none; and every settle hands only
+  `spend_ended`'s handed fields. On main no settle has `limit`.
+- "says how a refused call's reset and whose limit it was were read ..." (part 4's, rewritten):
+  each line adds `, class <code>`: `upstream`, `account` beside a header's reset, `value
+  refused` for an unmapped value, `path reached 2 of 3` for OpenRouter's documented body, the
+  read's own reasons, and `no path` for OpenAI's. On main no line names a class.
+
 ## Owed
 
-- [ ] `untangle/vendor-limit-class` part 2 (part 7's, once this owner serves the stage): the
+- [x] `untangle/vendor-limit-class` part 2 (part 7's, once this owner serves the stage): the
   gateway's refused branch (`gateway/src/forward.ts`) tees and reads the body whenever the
   record names a `limit_reset.path` or a `limit_class.path` (today only where no header stated
   a reset); `answeredReset` returns the class beside the reset, the settle hands `limit`, and
   `logRefused` adds `class <code>`, never the value; `spend_ended.limit` moves from `dropped`
   to `optional`; and `REFUSAL_ANSWER_MAX`'s comment, which calls 923 bytes OpenRouter's account
   refusal (it is pi's error, and most likely an upstream one), is corrected (Fact 17). Its
-  failing-first tests are `gateway/test/entry.test.ts`'s (the research's list).
+  failing-first tests are `gateway/test/entry.test.ts`'s (the research's list). Done in its
+  branch (part 7's part 2 above).
 - [x] `untangle/canary-upstream-wait` (part 7's part 3, after this, beside part 2): the run's
   line prints `limit=`; an `upstream` `vendor_limit` waits, exit 0, never a pass, within a day of
   its record's `unproven_since`, and fails, exit 13, past it; `unknown` fails, exit 13. It
@@ -537,6 +601,10 @@ Rejected:
   Done (`canary-upstream-wait.md`).
 - [ ] live: once parts 2 and 3 serve the stage, a refused full run prints `limit=upstream`,
   `limit=account reset=+Ns` or `limit=unknown`, which says whose limit refused it.
+- [ ] `untangle/handed-senders`: no sender is held to `handed.json`'s handed fields; only
+  parsers read it (`taken`), so a sender that hands a field listed `dropped` passes every check,
+  and the deploy guard then allows the step that stops taking it. Part 7's part 2 holds
+  `spend_ended`'s refused settles alone, in the gateway's test.
 
 - [x] `untangle/vendor-limit-reset-gateway` (part 2): the gateway reads the record's
   `limit_reset` header on a refused call (`gateway/src/forward.ts`, the branch for a status
@@ -546,8 +614,12 @@ Rejected:
   this part's owner serves the stage. live: the next `vendor_limit`
   full run on stage prints `reset=+Ns` or `reset=none`, which says whether its refusal was the
   account's own limit. Done in its branch, but for its live wait, open below.
-- [ ] live: the next `vendor_limit` full run on stage prints `reset=+Ns` or `reset=none`, which
-  says whether its refusal was the account's own limit.
+- [x] live: the next `vendor_limit` full run on stage prints `reset=+Ns` or `reset=none`, which
+  says whether its refusal was the account's own limit. Done: stage deploy 48244386536's canary
+  printed `run: refused=429x4 reset=none`.
+  `none` does not say whose limit it was (part 7's Why: OpenRouter's documented account body
+  carries no reset either); the open line `limit=upstream`, `limit=account` or
+  `limit=unknown` (part 3's live wait) answers that.
 - [x] `untangle/canary-vendor-wait` (the research's step 4, after part 2): a full run that
   ended `vendor_limit` with a stated reset waits, exit 0, saying the answer path is unproven,
   its held record due at the reset; with none it fails, exit 13. It reverses
@@ -563,9 +635,13 @@ Rejected:
     `probeState` marked `dropped` until the stage serves no doors version that calls it, then
     removed. It was not taken either: it renames one internal door across contract, owner and
     doors for no change in what the canary reads.
-- [ ] live: the next `vendor_limit` full run on stage, once its gateway reads the refusal's
+- [x] live: the next `vendor_limit` full run on stage, once its gateway reads the refusal's
   body (part 3), prints `reset=+Ns` or `reset=none`: N about the seconds to the next 00:00Z
-  means the daily limit, 60 or less the per-minute one, and `none` an upstream refusal.
+  means the daily limit, 60 or less the per-minute one, and `none` an upstream refusal. Done:
+  stage deploy 48244386536, whose gateway reads the body, printed `reset=none`.
+  `none` does not say whose limit it was (part 7's Why: OpenRouter's documented account body
+  carries no reset either); the open line `limit=upstream`, `limit=account` or
+  `limit=unknown` (part 3's live wait) answers that.
 - [x] `untangle/egress-refused-settle` (research first, Fact 14): a client that leaves a
   refused call's answer before its end settles `unknown` (`doors/src/egress.ts` `finish`), its
   stated reset dropped and its reservation kept whole; the gateway's outcome is read on a
