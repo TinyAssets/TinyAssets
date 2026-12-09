@@ -1074,6 +1074,25 @@ describe("the platform canary", () => {
     }
   });
 
+  it("fails, never waits, an upstream refusal a deploy's full run meets over a held record it " +
+     "cannot read or of the wrong shape: nothing bounds its wait, so it never restarts one",
+     async () => {
+    const line = `${LIMITED}none limit=upstream`;
+    const unread = limited(null, { limit: "upstream" });
+    unread.unreadable = true;
+    expect(ran(await canary(world(unread), { ...AUTO, full: true }))).toEqual([13, "the full " +
+      "run failed, never waiting: nothing bounds an upstream wait, its held record unread or of " +
+      `the wrong shape: ${line}; its held record unread, so --full ran it as with none`]);
+    // Its record counts from its own red, which the next canary's bound starts from.
+    expect(unread.record).toMatchObject({ unproven_since: (unread.record as Json)["at"] });
+    const shapeless = limited(null, { limit: "upstream" });
+    shapeless.record = "{\"at\":";
+    expect(ran(await canary(world(shapeless), { ...AUTO, full: true }))).toEqual([13, "the full " +
+      "run failed, never waiting: nothing bounds an upstream wait, its held record unread or of " +
+      `the wrong shape: ${line}`]);
+    expect(shapeless.started).toBe(1);
+  });
+
   it("holds no record whose unproven_since is missing, no instant, after its at, set on a " +
      "pass or none on a red: a fixed line, starting none", async () => {
     const at = new Date(NOW.getTime() - 3600_000).toISOString();

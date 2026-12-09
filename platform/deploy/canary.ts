@@ -68,7 +68,8 @@
  *   unproven a day, counted from the first full run since the last that passed (its record's
  *   `unproven_since`); past that one so refused fails (`canary-upstream-wait.md`). Any other,
  *   `limit=unknown` among them, fails. `--full` takes a record it cannot read as none, and
- *   says so.
+ *   says so; there, and over a record of the wrong shape, nothing bounds an upstream wait, so
+ *   an upstream refusal fails.
  *
  * `--side` holds the side asked for (exit 8 if the other serves). `--clock` (the workflow's own
  * schedule, the watchdog) checks that the clock dispatched a run in the last 30 minutes.
@@ -779,14 +780,14 @@ const CONNECTION: Readonly<Record<string, (value: unknown, at: unknown) => strin
  * A canary owner's state as its record keeps it: its clock, its notices' types, each active
  * connection's `CONNECTION` fields, and each of its full run's `ProbedRun` fields (its refused
  * calls, reset and whose limit refused them), nothing else of the answer. A field the contract
- * adds to `ProbedRun` fails the types here until the record keeps it.
+ * adds to `ProbedRun`, optional or not, fails the types here until the record keeps it.
  */
 function stateOf(state: Json): Json {
   const connections = Array.isArray(state["connections"]) ? state["connections"] as unknown[]
     : [];
   const run = state["run"] as Json | null | undefined;
-  const kept: { readonly [name in keyof ProbedRun]: unknown } | null = run === null ? null
-    : { refused: run?.["refused"], reset: run?.["reset"], limit: run?.["limit"] };
+  const kept: { readonly [name in keyof ProbedRun]-?: unknown } | null = run === null
+    ? null : { refused: run?.["refused"], reset: run?.["reset"], limit: run?.["limit"] };
   return { at: state["at"], notices: state["notices"], connections: connections.map((one) =>
     Object.fromEntries(Object.keys(CONNECTION).map((name) =>
       [name, (one as Json | null)?.[name]]))), run: kept };
@@ -1035,7 +1036,7 @@ async function fullRun(world: Keyed, forced: boolean): Promise<Ending> {
     return heldOrRan(world, now, forced, text);
   }
   try {
-    const ended = await ran(world, now, now.toISOString());
+    const ended = await ran(world, now, null);
     return typeof ended === "string" ? `${ended}${UNREAD}` : { waits: `${ended.waits}${UNREAD}` };
   } catch (error) {
     (error as Error).message += UNREAD;
@@ -1070,15 +1071,19 @@ async function heldOrRan(world: Keyed, now: Date, forced: boolean, text: string 
     }
     return `the full run of ${held.at} passed: ${lineOf(held)}`;
   }
-  // A held red or wait carries when its answer path went unproven; a pass carries none.
-  return ran(world, now, (past ? held.unproven_since : null) ?? now.toISOString());
+  // A held red or wait carries when its answer path went unproven; a pass, none, and a record
+  // `--full` runs over for its wrong shape, no bound at all.
+  return ran(world, now, text !== undefined && held === null ? null
+    : (past ? held.unproven_since : null) ?? now.toISOString());
 }
 
 /**
  * The full run now, recorded however it ends; a failed one's answer path unproven since
- * `unproven` (`FullRun.unproven_since`).
+ * `unproven` (`FullRun.unproven_since`), or null where its held record went unread or was of
+ * the wrong shape: nothing then bounds an upstream wait, so an upstream refusal fails, and its
+ * record counts from its own red.
  */
-async function ran(world: Keyed, now: Date, unproven: string): Promise<Ending> {
+async function ran(world: Keyed, now: Date, unproven: string | null): Promise<Ending> {
   const { cloudflare, account } = world.platform;
   const turn = { message: FULL_RUN_MESSAGE, client_send_id: `canary-${now.getTime()}`,
                  wait_ms: RUN_WAIT_MS };
@@ -1108,7 +1113,8 @@ async function ran(world: Keyed, now: Date, unproven: string): Promise<Ending> {
     }
     const passed = run["state"] === "succeeded" && typeof run["result"] === "string"
       && run["result"].trim() !== "";
-    record = { at: now.toISOString(), passed, move, unproven_since: passed ? null : unproven,
+    record = { at: now.toISOString(), passed, move,
+      unproven_since: passed ? null : unproven ?? now.toISOString(),
       ...passed ? { run: fieldsOf(run), receipt: null, owner: null }
         : await failedFields(world, run) };
   } catch (error) {
@@ -1121,7 +1127,8 @@ async function ran(world: Keyed, now: Date, unproven: string): Promise<Ending> {
     if (known || !(error instanceof Refusal && error.status >= 400 && error.status < 500)) {
       try {
         await kept({ at: now.toISOString(), passed: false, run: known ? fieldsOf(run) : null,
-                     move, receipt: null, owner: null, unproven_since: unproven });
+                     move, receipt: null, owner: null,
+                     unproven_since: unproven ?? now.toISOString() });
       } catch (unwritten) {
         // The failure that ended the run stays the one thrown, never masked by the write's.
         (error as Error).message += ` (and its record went unwritten: ${
@@ -1138,6 +1145,11 @@ async function ran(world: Keyed, now: Date, unproven: string): Promise<Ending> {
   }
   const upstream = upstreamTill(record);
   if (upstream !== null && world.now().getTime() < upstream) {
+    if (unproven === null) {
+      throw new Failure(13, "the full run failed, never waiting: nothing bounds an upstream " +
+                            "wait, its held record unread or of the wrong shape: " +
+                            lineOf(record));
+    }
     return busy(record, upstream, world.now());
   }
   if (!record.passed) {

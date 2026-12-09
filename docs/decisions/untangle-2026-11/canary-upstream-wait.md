@@ -51,8 +51,12 @@ owner keeps it per run.
    counts from the first run since the last pass, and a red or a reset's wait before an
    upstream refusal leaves the answer path as unproven as one more refusal does.
 3. **A record the canary cannot use carries nothing:** one from the future, of the wrong shape,
-   or unread under `--full` (its line says so, `canary-vendor-wait.md`): the run counts from
-   its own `at`.
+   or unread under `--full` (its line says so, `canary-vendor-wait.md`): the run's record counts
+   from its own `at`. But where `--full` ran over a record it could not read, or one of the
+   wrong shape, nothing bounds an upstream wait, and counting from now would restart the only
+   bound: an upstream refusal then fails, exit 13 (`the full run failed, never waiting: nothing
+   bounds an upstream wait, …`), never waits (#5996's review). The next canary's bound starts
+   from that red. A record from the future, and none at all, keep counting from now.
 4. **The record's shape requires `unproven_since`:** null on a pass, an instant at or before its
    `at` on a red. A record written before this change is of the wrong shape: the deploy's
    `--full` writes over it, as `canary-held-record.md` did, and any other canary fails it with
@@ -63,15 +67,17 @@ owner keeps it per run.
    while that end falls after its `at`. A record whose day ended before it is a red, held its
    day; one whose day ends between its `at` and its line fails and holds nothing, so the next
    canary runs one, which fails.
-6. **`stateOf` keeps every `ProbedRun` field by the contract's type** (`keyof ProbedRun`), so a
-   field the contract adds fails the types until the record keeps it (below).
+6. **`stateOf` keeps every `ProbedRun` field by the contract's type** (`keyof ProbedRun`, each
+   required, `-?`), so a field the contract adds, optional or not, fails the types until the
+   record keeps it (below).
 
 ## Problems found (untangle step 2)
 
 - **A hidden link:** `stateOf` copied the probe's run field by field, so `ProbedRun.limit`
   (#5984) was dropped from the record, and the line could not print it, with nothing to say
-  so. Its kept fields are now typed by `keyof ProbedRun`: adding `tries: number` to
-  `ProbedRun` fails `tsc` at `stateOf` (TS2322).
+  so. Its kept fields are now typed by `keyof ProbedRun`, each required (`-?`): adding
+  `tries: number`, or `tries?: number` (#5996's review), to `ProbedRun` fails `tsc` at `stateOf`
+  (TS2322).
 - **The hold had no input on the record's history:** `heldOrRan` read the held record and `ran`
   wrote the next, so carrying anything across meant a second read. `ran` now takes the one
   value it carries, `unproven`.
@@ -96,9 +102,6 @@ owner keeps it per run.
 - [ ] `untangle/alarm-wait-green`: research, then build, whether a canary run with a waiting
   check and no failed one closes an open `platform-down` issue (`alarm.ts` "Green"), now that a
   full run's upstream wait can follow a red within its day.
-- [ ] live: once part 2 serves the stage, a refused full run prints `limit=upstream` and waits
-  (exit 0, the deploy going on), `limit=account reset=+Ns` and waits to it, or `limit=unknown`
-  and fails (`vendor-limit-reset.md` part 7's live line).
 
 ## The tests that fail first
 
@@ -117,3 +120,7 @@ owner keeps it per run.
   none on a red …": on main each is held.
 
 The vendor-wait and held-record tests' lines and records gain `limit=` and `unproven_since`.
+
+From #5996's review (of e0145a5d8), failing there: "fails, never waits, an upstream refusal a
+deploy's full run meets over a held record it cannot read or of the wrong shape …": at
+e0145a5d8 both waited, exit 0, the unread one counting from now.
