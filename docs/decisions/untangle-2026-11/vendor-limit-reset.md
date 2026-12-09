@@ -511,6 +511,11 @@ Rejected:
   notice of the agent once a later run's limit holds its schedules ...": `main` refused upstream
   on key A (pi), then held for its account limit on key B (Claude Code); at the reviewed head
   the upstream notice stayed beside the holding one.
+- From #5984's third review (of 3e643dd59): the migrations guard "names in a refusal only the
+  migration that refuses ..." read only the floor's reason; it now reads every reason for a
+  migration's or a schema's number. At the reviewed head `SESSIONS_PLACED` rewritten
+  "migration 50 adds ..." passed; it fails now, and `UNREPLAYABLE` and `LEASE_SYNC_MARKED` name
+  what they refer to by what it did.
 
 ## Owed
 

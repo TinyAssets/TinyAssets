@@ -152,7 +152,13 @@ describe("every migration says how a generation from before it is brought forwar
       .toEqual(schemas.filter((schema) => schema >= 50 && schema <= MIGRATIONS.length));
   });
 
-  it("names in a refusal only the migration that refuses, by its place", () => {
+  it("names in a refusal only the migration that refuses, by its place: no reason writes a " +
+     "migration's or a schema's number", () => {
+    // Every reason, not only the floor's a refusal reads today: a later migration's floor
+    // makes an older reason the one told.
+    expect(FORWARD.flatMap((reason, at) => reason !== null
+      && /\b(?:migration|schema)[ -]\d+/i.test(reason) ? [`${at + 1}: ${reason}`] : []))
+      .toEqual([]);
     const named = (schema: number) => new Set([...unforwardable(schema)!
       .matchAll(/\bmigration (\d+)/g)].map((each) => Number(each[1])));
     const floor = FORWARD.findLastIndex((reason) => reason !== null) + 1;

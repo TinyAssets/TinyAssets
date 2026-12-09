@@ -3771,12 +3771,12 @@ export const MIGRATIONS: readonly Migration[] = Object.freeze([
 ]);
 
 /**
- * Why no generation from before its migration can be brought forward: neither migration 7's nor
- * 9's writes to an exported table are a function of what a generation holds.
+ * Why no generation from before its migration can be brought forward, for each of the first
+ * nine: neither the re-keying of collection history (migration 7) nor the backfill from other
+ * tables' rows (migration 9) writes an exported table as a function of what a generation holds.
  */
-const UNREPLAYABLE = "is one of the first nine, of which migration 7 re-keys collection history " +
-  "by insertion order and migration 9 reads other tables' rows, neither of which a generation " +
-  "holds";
+const UNREPLAYABLE = "comes at or before the migrations that re-key collection history by " +
+  "insertion order and read other tables' rows, neither of which a generation holds";
 
 /** Why no generation from before its migration can be brought forward. */
 const ROOMS_BACKFILLED = "makes each room's rows from the mail's rows, which a generation's " +
@@ -3851,7 +3851,8 @@ const RUNS_AWAY = "remakes the runs with a device's away state and a hold for ro
  * before the cutover, when no owner keeps a generation (`untangle-2026-11/sync-unnamed-clear.md`).
  */
 const LEASE_SYNC_MARKED = "alters the sandbox leases, whose triggers write the runs, so it is " +
-  "held to a reason, though a schema-40 generation's lines are otherwise unchanged";
+  "held to a reason, though the lines of a generation from just before it are otherwise " +
+  "unchanged";
 
 /**
  * Why no generation from before its migration can be brought forward. Declared before the
@@ -3900,9 +3901,10 @@ const CALLS_LIMITED = "adds the limit a call's vendor refused it for, which a ge
  * null where the migration changes no exported table (`export.ts` `exported`), so each line
  * of the schema before is the same line after it; else what it does that no generation from
  * before it is brought forward across, in the words a restore refuses it with
- * (`unforwardable`, which names the migration by its place, so no reason writes its number).
- * The migrations guard holds one entry a migration, and a null one's text to naming no
- * exported table, nor a table whose triggers write one (`guards/migrations.test.ts`). A
+ * (`unforwardable`, which names the migration by its place, so no reason writes a migration's
+ * or a schema's number). The migrations guard holds one entry a migration, every reason to no
+ * such number, and a null one's text to naming no exported table, nor a table whose triggers
+ * write one (`guards/migrations.test.ts`). A
  * migration that changes an exported table declares a form that brings each line forward
  * alone, built in its own PR; declaring one refused after the cutover strands every owner's
  * kept generations, which is the founder's call.
