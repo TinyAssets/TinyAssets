@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parent.parent
-REGISTRY = ROOT / "docs/architecture.md"
+REGISTRY = "docs/retiring/architecture.md"
 
 
 @dataclass(frozen=True)
@@ -228,7 +228,7 @@ SHAPES: dict[str, Shape] = {
         (("packaging/claude-plugin/plugins/tinyassets-universe-server/runtime/**", ""),),
         ceiling=0,
     ),
-    "S20": Shape(("docs/architecture.md", "docs/decisions/**", "openspec/**")),
+    "S20": Shape(("docs/architecture.md", REGISTRY, "docs/decisions/**", "openspec/**")),
     "S21": Shape(
         ("openspec/changes/**",),
         (("openspec/changes/*/proposal.md", r"(?i)\bsuperseded by\b"),),
@@ -356,6 +356,7 @@ PUBLIC_ROOTS = frozenset({"/", "/mcp", "/api", "/hooks/inbound", "/app"})
 DOC_HOMES = (
     "docs/architecture.md",
     "docs/host-actions.md",
+    "docs/retiring/",
     "docs/decisions/",
     "docs/concerns/",
     "docs/reference/",
@@ -1102,7 +1103,7 @@ def check(root: Path = ROOT, *, added: set[str] | None = None) -> list[str]:
     problems.extend(control_plane_policy_problems(root))
     problems.extend(metering_import_problems(root))
     problems.extend(dead_entry_problems(root))
-    rows = registry_rows((root / "docs/architecture.md").read_text(encoding="utf-8"))
+    rows = registry_rows((root / REGISTRY).read_text(encoding="utf-8"))
     missing = sorted(rows.keys() - SHAPES.keys())
     extra = sorted(SHAPES.keys() - rows.keys())
     if missing or extra:
