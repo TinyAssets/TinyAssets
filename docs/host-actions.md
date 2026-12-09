@@ -204,20 +204,41 @@ upload**, using ephemeral X25519 + HKDF-SHA256 + AES-256-GCM to the committed
 recipient public key. No encryption key is derived from the reviewer password.
 The private key is on the lead's machine at `%USERPROFILE%\.tinyassets\review-evidence.key`,
 owner-only. Never commit or upload it. Preserve it privately: without it, old
-evidence cannot be recovered. To make a new one, from the repository root: the file is
-made owner-only before the key is written into it, and never over a kept key. Commit
+evidence cannot be recovered. To make a new one, run one of these blocks whole from the
+repository root. Each refuses a kept key, makes the file owner-only before the key is
+written into it, and stops at the first failed step, removing the file it made. Commit
 only the public half; new runs then encrypt to it.
 
 ```powershell
-$key = "$env:USERPROFILE\.tinyassets\review-evidence.key"
-if (Test-Path $key) { throw "a key is already there: keep it, or move it aside first" }
-New-Item -ItemType File -Force -Path $key | Out-Null
-icacls $key /inheritance:r /grant:r "${env:USERNAME}:F"
-openssl genpkey -algorithm X25519 -out $key
-openssl pkey -in $key -pubout -out mobile/review-evidence-recipient.pub
+& {
+  $ErrorActionPreference = 'Stop'
+  $key = "$env:USERPROFILE\.tinyassets\review-evidence.key"
+  if (Test-Path $key) { throw "a key is already there: keep it, or move it aside first" }
+  New-Item -ItemType File -Force -Path $key | Out-Null
+  try {
+    icacls $key /inheritance:r /grant:r "${env:USERNAME}:F" | Out-Null
+    if ($LASTEXITCODE) { throw "icacls failed" }
+    openssl genpkey -algorithm X25519 -out $key
+    if ($LASTEXITCODE) { throw "openssl genpkey failed" }
+  } catch { Remove-Item -Force $key; throw }
+  openssl pkey -in $key -pubout -out mobile/review-evidence-recipient.pub
+  if ($LASTEXITCODE) { throw "openssl pkey failed; the new key is kept" }
+}
 ```
 
-(On macOS or Linux: refuse if the file exists, then `umask 077` before `genpkey`.)
+On macOS or Linux the key is `~/.tinyassets/review-evidence.key`:
+
+```sh
+(
+  set -e
+  key=~/.tinyassets/review-evidence.key
+  if [ -e "$key" ]; then echo "a key is already there: keep it, or move it aside first" >&2; exit 1; fi
+  mkdir -p ~/.tinyassets
+  umask 077
+  openssl genpkey -algorithm X25519 -out "$key" || { rm -f "$key"; exit 1; }
+  openssl pkey -in "$key" -pubout -out mobile/review-evidence-recipient.pub
+)
+```
 
 After downloading and unzipping an Actions artifact, decrypt locally on that same machine:
 
