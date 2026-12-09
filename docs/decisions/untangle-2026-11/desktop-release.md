@@ -293,11 +293,15 @@ runner are root's.
 - [x] `runAsNode` off, the first half of the open line below: the app carries the release's
   own Node, `layout.node` and the engines' `node` point at it, and the fuse table and its check
   change with it (`untangle/device-node`, #6006, `device-node.md`).
-- [ ] `runAsNode` off: the app carries the release's own Node, `layout.node` and the engines'
+- [x] ~~`runAsNode` off: the app carries the release's own Node, `layout.node` and the engines'
   `node` point at it, and the fuse table and its check change with it. In the same branch, the
   runner a device starts is fetched by digest into a place the user cannot write and forked
   from the bytes that were checked, so a writer on the user's account can no longer swap it
-  between the check and the fork ("The runner's bundle") (`untangle/device-install`).
+  between the check and the fork ("The runner's bundle") (`untangle/device-install`).~~
+  Closed: `runAsNode` off by #6006 (`device-node.md`); the protected install's runner is
+  fetched by digest, root-owned and forked from the checked bytes (#5902, #5903); the
+  keychain runner's was not built, a stated ceiling (Fact 15) until the signed path, owed
+  above (`untangle/desktop-release-signed`; `device-install.md`, "The runner by digest").
 - [ ] Windows: a build only with a Windows runner and a signing identity, since Smart App
   Control blocks an unsigned app with no override (`untangle/device-windows`).
 - [ ] At the cutover, the site's desktop link pointed at the release page and the repository's
