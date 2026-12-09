@@ -1,6 +1,6 @@
 /**
  * The shell forms the cutover guard's reader is held to (`cutover.test.ts` `heredocs`), as the
- * script of a step an edit changes, each with what it reads of the form, in order: for each
+ * script of a step a cut reaches, each with what it reads of the form, in order: for each
  * heredoc, `python` (the one form read, `python3 - <<'TAG'`, whose text compiles), `python,
  * refused` (it does not), or `unread: ` and why; then a word that names Python elsewhere. Every
  * form a review named is here: none that bash feeds to Python is read as anything but Python
@@ -206,6 +206,15 @@ export const FORMS: readonly (readonly [string, readonly string[]])[] = [
   ["x=python3; $x -c 'print('", [NAMES]],
   ["printf 'print(\\n' | python3 -m code", [NAMES]],
   ["python3 -m pip list", [NAMES]],
+  // Review 6258114263. A name wholly in a brace expansion: refused. A file's runner in any
+  // command's words, or in a word another shell runs, names Python freely; any other use, or a
+  // file an expansion names, is refused.
+  ["{python3,} -c 'print('", [NAMES]],
+  ["{python3,-c} 'print('", [NAMES]],
+  ["sudo python3 /tmp/x.py --flag\nssh h \"sudo python3 /tmp/x.py arg\"", []],
+  ["sudo python3 -c 'print('", [NAMES]],
+  ["python3 -u x.py", [NAMES]],
+  ["python3 $D/x.py", [NAMES]],
   // The one form: a literal interpreter, its path or not, an assignment before it, arguments
   // after `-`, output redirected, fds other than 0 set. Not it: a second input on fd 0, another
   // heredoc, `-c`, a here-string, an interpreter named but not run, a name an expansion holds.
@@ -220,7 +229,7 @@ export const FORMS: readonly (readonly [string, readonly string[]])[] = [
   ["python3 - <<< 'print(1)'", [NAMES]],
   ["echo /usr/bin/python3.12 x", [NAMES]],
   ["\"$VENV/bin/python3\" - <<'PY'\nprint(1)\nPY", [FORM, NAMES]],
-  ["python3 scripts/x.py --flag\necho setup-python python_names.py $python pyx p", []],
+  ["python3 scripts/x.py --flag\necho python_names.py setup-python $python pyx p", []],
   // The residue (manifest-content.md section 6): Python run by an interpreter no word's text
   // names, from no heredoc: one an expansion names or makes, one a shell re-parses from a word's
   // text under another spelling; and a file's program, whatever wrote it.

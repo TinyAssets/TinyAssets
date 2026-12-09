@@ -244,12 +244,17 @@ is its first item.
     lacks;
   - (c) no step that stays loses a deleted path from a line of its `run` that keeps the rest:
     the command that loses its argument;
-  - and in each step the edit changes, its script or its shell, Python that does not compile
-    fails, and so does anything there the guard does not read. A step the edit leaves as it
-    was runs as it did, so its Python is as it was, and it is not read. The rule, whose source
-    of truth is the code (`ci/guards/cutover.test.ts` `yamlProblems`, `stepHeredocs`,
-    `heredocs`), and why it is this shape (#6000, `heredoc-parser.md`, after five review rounds
-    each found bash data flow a walk of it missed):
+  - and in each step a cut can reach, Python that does not compile fails, and so does anything
+    there the guard does not read. The rule, whose source of truth is the code
+    (`ci/guards/cutover.test.ts` `yamlProblems`, `reached`, `stepHeredocs`, `heredocs`), and
+    why it is this shape (#6000, `heredoc-parser.md`, after five review rounds each found bash
+    data flow a walk of it missed):
+    - Which steps: a cut outside every job (`on`, `env`, `defaults`, any top-level key)
+      reaches every step; a cut anywhere inside a job (a `run`, a whole step, its `strategy`,
+      `env`, `container`) reaches all its steps, since a step passes `$GITHUB_ENV`, outputs and
+      files on, and the steps of each job that needs it, as far as `needs` goes. A job no cut
+      reaches runs as it did, so its Python is as it was, and it is not read. On the manifest
+      that is 66 steps of the 8 workflows, none refused.
     - By the step's `shell:` (its own, else its job's or its workflow's default, else its
       runner's: pwsh on Windows, bash on any other): bash and sh are parsed (unbash, pinned to
       6.0.5, the newest version at least 14 days old), each `${{ }}` stood in for by an
@@ -265,23 +270,28 @@ is its first item.
       nothing else setting fd 0, by the fd each redirection sets (`0>&3` and `0>f` do, as `<`
       does) (`python3 - "$a" <<'PY'`). Bash's grammar makes its text Python's program, with no
       walk of where data goes. Its tag is quoted, a line ends it, and its text compiles.
-    - Refused there, true or not: a script bash cannot parse; every other heredoc; and a word
-      whose text, as bash gives it (quotes and escapes taken out), names Python (one ending in
-      `python`, `python3` or `python3.N`) or may begin to before an expansion (`python3.$V`,
-      `py$x`), but as the form's command or a file's runner (`python3 x.py`; not `-m`, whose
-      module may read stdin). So every form the reviews named (a reader through a pipe, a
-      substitution, a function, an fd path or dup, a shell fed its script, `-c`, `-m`, `eval`,
-      a file a heredoc writes, a sourced file, a variable's program, a quoted or escaped name)
-      is refused in a changed step.
-    - The residue: Python a changed step runs from no heredoc, where no word's text names it
-      (an interpreter an expansion names or makes, `"$PYTHON" -c '...'`; a name a shell
-      re-parses from a word under another spelling, `bash -c 'py""thon3 ...'`; a wrapper
-      script that runs Python); and a file's program, whatever wrote it, since a file's runner
-      names Python freely (`printf ... > x.py; python3 x.py`). In pwsh and cmd, only the name
-      is looked for.
-    - The probes are `ci/guards/fixtures/heredoc-forms.ts`, each with what is read of it as a
-      changed step's script: every form the reviews of #5982, #5989, #5991, #5994 and #6000
-      found, the forms the parser's research found that no review had named, and the residue.
+    - Refused there, true or not: a script bash cannot parse; every other heredoc; and a name
+      of Python (one ending in `python`, `python3` or `python3.N`, or that may begin to before
+      an expansion: `python3.$V`, `py$x`, `{python3,}`) in a command's words as bash gives
+      them (quotes and escapes taken out, joined as it runs them; the one form's apart) or in
+      a word no command runs (an assignment's value), but as a file's runner, a name followed
+      by a literal `*.py` path wherever it is (`python3 x.py`, `sudo python3 /tmp/x.py`; not
+      `-m`, whose module may read stdin). So every form the reviews named (a reader through a
+      pipe, a substitution, a function, an fd path or dup, a shell fed its script, `-c`, `-m`,
+      `eval`, a file a heredoc writes, a sourced file, a variable's program, a quoted, escaped
+      or braced name) is refused in a step a cut reaches.
+    - The residue: data that reaches a job other than through `needs` (a cache, an artifact,
+      a run another workflow starts); Python a step a cut reaches runs from no heredoc, where
+      no word's text names it (an interpreter an expansion names or makes,
+      `"$PYTHON" -c '...'`; a name a shell re-parses from a word under another spelling,
+      `bash -c 'py""thon3 ...'`; a wrapper script that runs Python); and a file's program,
+      whatever wrote it, since a file's runner names Python freely
+      (`printf ... > x.py; python3 x.py`). In pwsh and cmd, only the name is looked for.
+    - The probes are `ci/guards/fixtures/heredoc-forms.ts`, each with what is read of it as the
+      script of a step a cut reaches: every form the reviews of #5982, #5989, #5991, #5994 and
+      #6000 found, the forms the parser's research found that no review had named, and the
+      residue; and the `reached` probes beside it in `cutover.test.ts` (a top-level `env` cut,
+      an `on` input, a matrix `include` leg, a `$GITHUB_ENV` line, `${{ env.X }}`).
   It reads the cuts by `ci/kit/cutover.ts` `reaches`, now exported, against the steps'
   positions in the YAML. All four checks failed on main's manifest first. Two probes run the
   real `tests.yml` edit with a reviewer's case each: without its leaving `needs` name

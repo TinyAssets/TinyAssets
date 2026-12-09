@@ -26,8 +26,10 @@ What the manifest touches today:
   `python - <<'PY'`, loses five rows. `restart-daemon.yml`'s heredoc is in the step its edit
   takes whole.
 
-So one heredoc on main is ever cut, and it is in the plainest form. A step the edit leaves
-as it was, its script and its shell, runs as it did: its Python is as it was.
+So one heredoc on main is ever cut, and it is in the plainest form. But what a step runs
+is more than its own text (review 6258114263): the workflow's `env` and `on` inputs, its job's
+matrix, and what earlier steps and the jobs it needs write (`$GITHUB_ENV`, outputs, files). A
+step is left alone only when no cut can reach what it runs with ("Which steps", below).
 
 ## The shapes measured
 
@@ -48,32 +50,47 @@ as it was, its script and its shell, runs as it did: its Python is as it was.
   It keeps the shape every round has found wanting: the walk follows data through bash, and
   the next flows are already in view (a fed script's `read` or `head` taking lines of the
   script, dash reading it a block at a time).
-- **(4) Read only the steps an edit changes, and only one form there.** A step the edit
-  leaves as it was is not read: it runs as it did. In a step it changes, a heredoc is read
+- **(4) Read only the steps an edit can reach, and only one form there.** A job no cut
+  reaches is not read: it runs as it did. In a step a cut reaches, a heredoc is read
   only as `python3 - <<'TAG'`'s, Python's program by bash's own rule, which needs no walk,
   and compiled; any other heredoc there is refused, true or not, and so is a word that names
   Python anywhere but as that command's name or a file's runner (`python3 x.py`). On the
-  manifest it reads 3 steps and the one heredoc, which compiles, and refuses none. The reader
-  goes from 378 lines to 117 (130 with review 6257785972's fixes); no workflow changes.
+  manifest it reads 66 steps of the 8 workflows and the one heredoc, which compiles, and
+  refuses none (first built by a step's own text, 3 steps, which review 6258114263 found
+  too narrow). The reader goes from 378 lines to 117 (138 with reviews 6257785972's and
+  6258114263's fixes); no workflow changes.
 
 ## Decision
 
-(4). It holds the guarantee by construction rather than by emulation: an edit either leaves a
-step's text as it was, or the step's Python is in the one form whose reader is the shell's
+(4). It holds the guarantee by construction rather than by emulation: an edit either reaches
+nothing a job runs with, or the job's Python is in the one form whose reader is the shell's
 grammar, not its data flow. Every form a review has named, (a) and (b) among them, is refused
-in a step an edit changes, or read as Python when it is that form. (1) and (2) refuse or move
+in a step a cut reaches, or read as Python when it is that form. (1) and (2) refuse or move
 far more than the cutover touches; (3) keeps the open-ended walk.
 
 What it gives up: the repo test no longer reads every heredoc of every workflow. That read
-was the walk's own check that it could read the tree; under (4) a later edit that changes a
+was the walk's own check that it could read the tree; under (4) a later edit that reaches a
 step holding any other form is refused at the edit, loudly, and its author takes the step
-whole or writes its Python as `python3 - <<'TAG'`.
+whole or writes its Python as `python3 - <<'TAG'`. Measured over main's 61 workflows, each
+read whole as a cut outside its jobs would have it: 26 hold 76 refusals, 6 of them kept by
+the cutover with 14 (`tests.yml` 7, `ios-review-video.yml` 3, and 1 each in
+`app-store-review-account.yml`, `ios-build.yml`, `review.yml` and `sandbox-template.yml`).
 
 ## The rule as built
 
-- **Which steps.** In a workflow the manifest edits, as each phase leaves it, each step whose
-  script or shell (its own, its job's or workflow's default, or its runner's) is not one the
-  same job ran before the edit.
+- **Which steps** (`reached`). In a workflow the manifest edits, as each phase leaves it,
+  every step a cut can reach. A cut outside every job (a top-level key: `on`, `env`,
+  `defaults`, `jobs` itself) reaches every step. A cut inside a job, anywhere in it (a step's
+  `run`, a whole step, its `strategy`, `env`, `container`, `services`), reaches all its steps
+  and those of each job that needs it, as far as `needs` goes. A job no cut reaches runs as
+  it did, and is not read. Review 6258114263 found the first scope, a step's own shell and
+  script, dodged by a cut to the workflow's `env` or a matrix `include` leg, and proposed an
+  allowlist: skip a step when the cuts are only in `run`s or whole steps. That is not enough:
+  a cut line or step that wrote `$GITHUB_ENV`, an output or a file changes what a later step
+  or a needing job runs. So any cut reaches its whole job and the jobs that need it. On the
+  manifest that reads 66 steps (`tests.yml` 11, `okf-watch.yml` 15, `platform-deploy.yml` 15,
+  `restart-daemon.yml` 7, `desktop-chat-release.yml` 6, `pr-scope-guard.yml` 6,
+  `secrets-expiry-check.yml` 3, `main-red.yml` 3), against 3 before, and refuses none.
 - **By its shell.** bash and sh are parsed (unbash 6.0.5); `python {0}` is compiled whole;
   pwsh, powershell and cmd are not parsed, and one whose text names Python is refused; any
   other shell, and a runner that may be Windows or not, is refused.
@@ -85,13 +102,19 @@ whole or writes its Python as `python3 - <<'TAG'`.
   own. Its tag is quoted, a line ends it, and its text compiles.
 - **Refused in such a step.** A script bash cannot parse; any other heredoc; a heredoc of the
   form with an empty delimiter, no end line or an unquoted tag; and a word whose text, as bash
-  gives it (`textOf`: quotes and escapes taken out, each expansion stood in for), names Python
-  or may begin to before an expansion (`NAMES_PYTHON`: `python3`, `py""thon3`, `p\ython3`,
-  `python3.$V`, `py$x`, `py{thon3,}`), but as the form's command name or a file's runner
-  (first argument a literal `*.py`). `-m` is not a file's runner: its module may take its
+  gives it (`textOf`: quotes and escapes taken out, each expansion stood in for, a brace
+  expansion followed by its own text), names Python or may begin to before an expansion
+  (`NAMES_PYTHON`: `python3`, `py""thon3`, `p\ython3`, `python3.$V`, `py$x`, `py{thon3,}`,
+  `{python3,}`). It is looked for in each command's words, joined as it runs them (the one
+  form's apart), and in each word no command runs (an assignment's value, a redirection's
+  target). A file's runner, a name followed by a literal `*.py` path, names Python freely
+  wherever it is (`python3 x.py`, `sudo python3 /tmp/x.py`, `ssh h "sudo python3 x.py"`, as
+  `restart-daemon.yml` runs its fence). `-m` is not a file's runner: its module may take its
   program from stdin (`python3 -m code`), so `python3 -m x` is refused. On main, 12 steps in
   workflows the cutover keeps run `python -m`; the manifest changes none of them.
-- **The residue.** Python a changed step runs from no heredoc, where no word's text names it:
+- **The residue.** Data that reaches a job other than through `needs` (a cache, an artifact
+  or a run another workflow starts). Python a step a cut reaches runs from no heredoc, where
+  no word's text names it:
   an interpreter an expansion names or makes (`"$PYTHON" -c '...'`, `$(echo py)thon3`), a
   name a shell re-parses from a word's text under another spelling (`bash -c 'py""thon3'`),
   a wrapper script that runs Python; and a file's program, whatever wrote it
@@ -105,7 +128,10 @@ whole or writes its Python as `python3 - <<'TAG'`.
   whose name is not a plain literal would refuse 5 kept steps and still let `sudo "$PY"` and
   `bash -c` through, so it was not taken.
 - **The probes.** `ci/guards/fixtures/heredoc-forms.ts`: every form the reviews of #5982,
-  #5989, #5991, #5994 and #6000 named, each with what the rule reads of it in a changed step.
+  #5989, #5991, #5994 and #6000 named, each with what the rule reads of it in a step a cut
+  reaches; and, beside the `reached` test, a top-level `env` cut (review 6258114263's case),
+  an `on` input cut, an `include` leg cut, a `$GITHUB_ENV` line cut, a `${{ env.X }}` step
+  and a job no cut reaches.
 
 ## The research that led here
 
@@ -389,7 +415,7 @@ Read at main 08549533d (#5994). Each case ran under bash 5.2.21 and dash 0.5.12,
 on GitHub's ubuntu-24.04 runner, with a `python3 -` that prints what it read. Nothing was
 called but local shells. The rules below were built on #6000's first head and dropped by the
 decision above; review 6257300499 found (a) and (b) past them. Under the decision, every form
-here is refused in a step an edit changes.
+here is refused in a step a cut reaches.
 
 ### 1. A stdin reader in a script a shell reads from its stdin
 
@@ -426,7 +452,7 @@ fed to a system tool (`jq`, `cat`). Two narrower rules are decidable from the te
 6257300499 noted, and neither refuses a step on main: a step that sources a file leaves each
 later name it does not define unknown, and a program named by a relative path is no system
 tool. The first head left both as residue instead. Under the decision neither is needed: each
-form holds a heredoc not of the one form, refused in a step an edit changes.
+form holds a heredoc not of the one form, refused in a step a cut reaches.
 
 ### 3. A function defined more than once
 
