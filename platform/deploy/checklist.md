@@ -29,7 +29,7 @@ at the cutover.
 
 ## Before you run it
 
-The setup is done: Workers Paid, the Cloudflare token's scopes, the `production`
+The setup is done but for the token's one scope below: Workers Paid, the `production`
 environment limited to `main` with no required reviewer, its secrets (made by
 `scripts/platform_setup.py`, every value set only where it is absent), the repository
 variables, and both migration locks pinned. Later runs need only what follows.
@@ -44,8 +44,7 @@ scopes are the one list in its entry below (`CLOUDFLARE_API_TOKEN`).
     never shows its value.
   - The `routes` plan job's DNS listing proves the read: without it, the plan job stops with
     nothing changed.
-  - If DNS Edit were missing, only the handback's last step (that one DNS delete) would fail,
-    loudly, with every route already back.
+  - What DNS Edit does is in the token's entry below.
 
 Before the cutover only, not for `dark`: the AuthKit GitHub sign-in app (absent from the
 login page today; Google is live), or a decision to drop GitHub sign-in; and the optional
