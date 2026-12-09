@@ -786,18 +786,21 @@ command line. **Reserve the IP first:** the job's two Cloudflare tokens are mint
    condition and no end date, so it is revoked by hand after the window. Then
    `gh secret set IMPORT_SPACES_ACCESS_KEY_ID --env production` and
    `gh secret set IMPORT_SPACES_SECRET_ACCESS_KEY --env production`.
-4. **The exclusion list.** Three lines, the old stack's three owners that start fresh
+4. **The exclusion list,** set after the run's `census`, which needs none, and before its
+   `bundle`. The old stack's owners that start fresh, one a line
    (`openspec/changes/owner-daemon-in-box/design.md`, "Canary owners"):
    - your WorkOS user id (`user_…`, WorkOS → Users);
    - the core canary's, the Actions variable `TINYASSETS_CANARY_USER_ID` (the
      repository's or the `production` environment's);
    - the literal `canary`, the probe service principal's owner, whose box its `/mcp`
-     reaches (`tinyassets/auth/provider.py` `CANARY`).
+     reaches (`tinyassets/auth/provider.py` `CANARY`), when the census report's
+     `owners.not_authkit` (owners whose principal is no WorkOS id) is 1. At 0 the backup
+     holds no `canary` box: leave the line out. Above 1 it holds an owner no line names,
+     which `bundle` would import: stop and find whose it is first.
 
    Then `gh secret set IMPORT_EXCLUSION_LIST --env production`. An empty list stops
    `bundle`, and so does a name that is no owner in the backup, before anything is
-   written: if it counts one such name and the other two are right, the backup holds no
-   `canary` box, so drop that line and run it again.
+   written.
 5. **The R2 key, through Cloudflare's API.** The dashboard's R2 token form gives one
    permission to every bucket it names, which would let the key write the live files bucket,
    every user's file chunks. One API token with bucket-level policies cannot. You need:
