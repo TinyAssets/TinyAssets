@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import inspect
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -88,7 +89,7 @@ def test_a_run_with_no_gate_or_several_fails_loudly(monkeypatch) -> None:
             main_red.attempt_jobs("o/r", 7, 2)
 
 
-def test_the_alarm_names_the_gate_then_the_runs_other_red_jobs(monkeypatch, capsys) -> None:
+def test_the_alarm_names_the_gate_then_the_jobs_that_did_not_pass(monkeypatch, capsys) -> None:
     sha = "a" * 40
     _serve(monkeypatch, [_job(LEG, "timed_out"), _job(GATE, "failure"),
                          _job("platform-checks", "success"), _job("heavy-tests", "skipped"),
@@ -104,6 +105,17 @@ def test_the_alarm_names_the_gate_then_the_runs_other_red_jobs(monkeypatch, caps
     [body] = posted
     assert f"`{sha[:12]}` (a subject)" in body and "https://x/run/7" in body
     assert body.endswith(f"The gate: [{GATE}](https://x/job/{GATE}): failure\n\n"
-                         "The run's other red jobs:\n"
+                         "The run's other jobs that did not pass:\n"
                          f"- [{LEG}](https://x/job/{LEG}): timed_out\n"
                          "- [platform-tests](https://x/job/platform-tests): cancelled\n")
+
+
+def test_passed_is_the_set_queue_attempts_reads_as_passed():
+    """`PASSED` and `queue_attempts.py`'s `_failed_jobs` filter must name one set, or the
+    alarm and the queue handoff disagree about which jobs failed."""
+    import queue_attempts
+
+    source = inspect.getsource(queue_attempts._failed_jobs)
+    # The filter's literal is split across Python strings: `!= '\n'"skipped"`.
+    found = re.findall(r'\.conclusion != (?:\'\s*\')?"(\w+)"', source)
+    assert len(found) == 3 and set(found) == set(main_red.PASSED)

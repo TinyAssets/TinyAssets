@@ -9,8 +9,8 @@ after every Tests run on main (.github/workflows/main-red.yml):
   (`docs/ops/merge-queue-ruleset.json`). A red job outside it never triggers anything,
   and a run with no such job, or several, fails this loudly.
 * First red attempt: re-run the failed jobs once. A flake costs one re-run.
-* Still red: raise the alarm, naming the gate's job, then the run's other red jobs,
-  each with its link.
+* Still red: raise the alarm, naming the gate's job, then the run's other jobs that
+  did not pass, each with its link.
   Nothing is reverted: it is fixed forward, or reverted by a person who has read
   the failure.
 * Green on main's current head: close the alarm.
@@ -54,9 +54,9 @@ def decide(*, attempt: int, required: str | None, head_is_main_tip: bool) -> str
 
 
 def render_body(*, sha: str, subject: str, run_url: str, gate: dict, jobs: list[dict]) -> str:
-    """The alarm: the gate's job first, then the run's other red jobs. Those are its legs,
-    and on a scheduled run also jobs it does not need (`tests.yml`'s `needs`, which
-    nothing here reads)."""
+    """The alarm: the gate's job first, then the run's other jobs that did not pass.
+    Those are its legs, and on a scheduled run also jobs it does not need (`tests.yml`'s
+    `needs`, which nothing here reads)."""
     others = [f"- [{job['name']}]({job['html_url']}): {job['conclusion']}" for job in jobs
               if job["conclusion"] not in PASSED and job is not gate]
     return "\n".join([
@@ -69,7 +69,7 @@ def render_body(*, sha: str, subject: str, run_url: str, gate: dict, jobs: list[
         "",
         f"The gate: [{gate['name']}]({gate['html_url']}): {gate['conclusion']}",
         "",
-        "The run's other red jobs:",
+        "The run's other jobs that did not pass:",
         *(others or ["- none"]),
     ]) + "\n"
 
