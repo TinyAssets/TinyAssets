@@ -15,9 +15,12 @@ import { whole } from "../../contract/src/checks";
 import { type DeviceReport, INSTALL_STATES, type InstallState } from "../../contract/src/device";
 import { RUN_ID } from "../../contract/src/ids";
 
-/** The runner's report, exactly: frames numbered from 1 and rising, and an optional end. */
+/**
+ * The runner's report, exactly: frames numbered from 1 and rising, an optional end, and its
+ * sender's clock when it posted them (`sent_at`, milliseconds; null from a sender before it).
+ */
 export function eventsRequest(r: Record<string, unknown>): {
-  frames: PostedFrame[]; end: { exit_code: number | null } | null } {
+  frames: PostedFrame[]; end: { exit_code: number | null } | null; sent: number | null } {
   const frames = r["frames"];
   if (!Array.isArray(frames)) {
     throw new Refusal("invalid", "invalid run events");
@@ -44,7 +47,11 @@ export function eventsRequest(r: Record<string, unknown>): {
     }
     end = { exit_code: code as number | null };
   }
-  return { frames: frames as PostedFrame[], end };
+  const sent = r["sent_at"];
+  if (sent !== undefined && (!Number.isSafeInteger(sent) || (sent as number) < 0)) {
+    throw new Refusal("invalid", "a post's sent_at is its sender's clock, a whole number");
+  }
+  return { frames: frames as PostedFrame[], end, sent: sent === undefined ? null : sent as number };
 }
 
 /** The engine, its reports in one batch at most `ENGINE_SIGNINS`, each engine once. */

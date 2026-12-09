@@ -255,8 +255,11 @@ describe.each(Object.keys(SHAPES))("a run of %s", (engine) => {
     const { start, end } = await run(engine);
     expect(end).toEqual({ exit_code: 0 });
     const posts = doors.events();
-    // The first post is the empty heartbeat, before the sign-ins and the sync.
-    expect(posts[0]!.body).toEqual({ frames: [] });
+    // The first post is the empty heartbeat, before the sign-ins and the sync, with the
+    // runner's clock as it sent it.
+    const { sent_at: sentAt, ...heartbeat } = posts[0]!.body;
+    expect(heartbeat).toEqual({ frames: [] });
+    expect(Number.isSafeInteger(sentAt)).toBe(true);
     expect(doors.posts.indexOf(posts[0]!)).toBe(0);
     expect(posts.every((post) => post.headers["x-ta-runner"] === "r".repeat(64))).toBe(true);
     const frames = posts.flatMap((post) => post.body["frames"] as
@@ -364,6 +367,31 @@ describe("the invocation", () => {
         .toThrow("a value that reads as a flag is never a bare argument");
     });
 
+  it("resumes a session written at another place by its record's fork where it has one, " +
+     "and by its id where it has none or the session never moved", () => {
+    // pi's `--session` naming another folder's session asks on stdin whether to fork it
+    // (`device-sync.md`): its record's `fork_argv` forks it instead.
+    const call = (engine: string, session_moved: boolean) => invocation(served().get(engine)!,
+      pureStart(engine, { session_id: "sid-1", session_moved }), {},
+      { layout: SANDBOX, home: "/h", system: "/s", skills: [] }).argv;
+    const after = (argv: readonly string[], flag: string) =>
+      argv.includes(flag) ? argv[argv.indexOf(flag) + 1] : null;
+    const moved = call("pi", true);
+    expect([after(moved, "--fork"), after(moved, "--session")]).toEqual(["sid-1", null]);
+    const kept = call("pi", false);
+    expect([after(kept, "--fork"), after(kept, "--session")]).toEqual([null, "sid-1"]);
+    expect(after(call("claude-code", true), "--resume")).toBe("sid-1");
+  });
+
+  it("never forks on a runner of protocol 8, which reads no session_moved: a moved pi " +
+     "session resumes by its id", async () => {
+    box.cli("pi", { lines: SHAPES["pi"]!.lines });
+    await run("pi", { session_id: "p-1", session_moved: true });
+    const argv = box.ran("pi").at(-1)!.argv;
+    expect(argv).not.toContain("--fork");
+    expect(argv[argv.indexOf("--session") + 1]).toBe("p-1");
+  });
+
   it("gives Gemini its system settings in a root-owned run directory outside its home, " +
      "with folder trust", async () => {
     const start = startDoc("gemini", { config: config("gemini") });
@@ -410,7 +438,8 @@ function pureStart(engine: string, over: Partial<StartDoc> = {}): StartDoc {
                  endpoints: [] } }],
     () => "4".repeat(32), { ...made, run: PURE_RUN, secret: PURE_SECRET, connection, api: "x" });
   return { run: PURE_RUN, agent: "main", conversation: `cv_${"c".repeat(32)}`, engine,
-           credential, model: "model-1", fallbacks: [], session_id: null, prompt: "p",
+           credential, model: "model-1", fallbacks: [], session_id: null, session_moved: false,
+           prompt: "p",
            unattended: false, authority: "owner", lease: { lease_id: "b".repeat(32), epoch: 1 },
            config: { generation: 1, egress: { mode: "open", destinations: [] },
                      env: { ...made.env, ...keyed }, inherit: ["PATH"] },
@@ -1617,7 +1646,8 @@ describe("an API-key run's base URL", () => {
       () => "4".repeat(32), { ...made, run: RUN, secret: SECRET, api: "x",
                               connection: credential === "api_key" ? CONNECTION : null });
     return { run: RUN, agent: "main", conversation: `cv_${"c".repeat(32)}`, engine, credential,
-             model: "model-1", fallbacks: [], session_id: null, prompt: "p", unattended: false,
+             model: "model-1", fallbacks: [], session_id: null, session_moved: false,
+             prompt: "p", unattended: false,
              authority: "owner",
              lease: { lease_id: "b".repeat(32), epoch: 1 },
              config: { generation: 1, egress: { mode: "open", destinations: [] },
@@ -2262,6 +2292,19 @@ describe("the projection", () => {
   });
 });
 
+/**
+ * A run user's folder at `hidden` the sync agent may not search (`0700`), and a link to
+ * `target` in the place of `at`, as a run leaves them.
+ */
+function linkIntoHidden(at: string, hidden: string, target: string): void {
+  mkdirSync(box.path(hidden));
+  chownSync(box.path(hidden), POOL_UIDS[0]!, TA_GID);
+  chmodSync(box.path(hidden), 0o700);
+  rmSync(box.path(at), { recursive: true });
+  symlinkSync(target, box.path(at));
+  lchownSync(box.path(at), POOL_UIDS[0]!, TA_GID);
+}
+
 describe("the sync", () => {
   it("never syncs a file that holds a secret's bytes; syncs the sessions and the rest",
      async () => {
@@ -2299,13 +2342,7 @@ describe("the sync", () => {
     box.cli("claude-code", { lines: SHAPES["claude-code"]!.lines,
                              writes: { "notes.md": "plain notes" } });
     await run("claude-code");
-    // A run user's folder the sync agent may not search, and a link into it in the file's place.
-    const hidden = "/workspace/agents/main/hidden";
-    mkdirSync(box.path(hidden));
-    chownSync(box.path(hidden), POOL_UIDS[0]!, TA_GID);
-    chmodSync(box.path(hidden), 0o700);
-    rmSync(box.path(notes));
-    symlinkSync("hidden/notes.md", box.path(notes));
+    linkIntoHidden(notes, "/workspace/agents/main/hidden", "hidden/notes.md");
     let before = doors.ops().length;
     box.cli("claude-code", { lines: SHAPES["claude-code"]!.lines });
     await run("claude-code");
@@ -2319,6 +2356,75 @@ describe("the sync", () => {
     expect([lstatSync(box.path(notes)).isSymbolicLink(), readFileSync(box.path(notes), "utf8"),
             doors.ops().slice(before).filter((op) => op.path === notes)])
       .toEqual([false, "the owner's again", []]);
+  });
+
+  it("reads a synced folder a link or a run user's own folder replaced as theirs, whatever " +
+     "they hold: its files neither removed nor held, and the run's other changes sent",
+     async () => {
+    box.cli("claude-code", { lines: SHAPES["claude-code"]!.lines,
+                             writes: { "docs/a.md": "a", "own/b.md": "b" } });
+    await run("claude-code");
+    // A link into a folder the sync agent may not search, in the folder's place; and a run
+    // user's own folder it may not search, where its synced folder was.
+    linkIntoHidden("/workspace/agents/main/docs", "/workspace/agents/main/hidden", "hidden");
+    const own = box.path("/workspace/agents/main/own");
+    rmSync(own, { recursive: true });
+    mkdirSync(own);
+    chownSync(own, POOL_UIDS[0]!, TA_GID);
+    chmodSync(own, 0o700);
+    const before = doors.ops().length;
+    box.cli("claude-code", { lines: SHAPES["claude-code"]!.lines,
+                             writes: { "notes.md": "the run's other change" } });
+    expect([(await run("claude-code")).end,
+            doors.ops().slice(before).filter((op) => op.path.startsWith("/workspace/agents/"))
+              .map((op) => `${op.op} ${op.path}`),
+            doors.frames().filter((event) => event["type"] === "ta.sync_collided")])
+      .toEqual([{ exit_code: 0 }, ["write /workspace/agents/main/notes.md"], []]);
+  });
+
+  it("takes the owner's next version of a file under a link in its folder's place once the " +
+     "link is gone, never written or removed through it meanwhile", async () => {
+    const a = "/workspace/agents/main/docs/a.md";
+    box.cli("claude-code", { lines: SHAPES["claude-code"]!.lines,
+                             writes: { "docs/a.md": "a" } });
+    await run("claude-code");
+    linkIntoHidden("/workspace/agents/main/docs", "/workspace/agents/main/hidden", "hidden");
+    doors.files.set(a, { text: "the owner's again", version: 10_000 });
+    const before = doors.ops().length;
+    box.cli("claude-code", { lines: SHAPES["claude-code"]!.lines,
+                             writes: { "notes.md": "the run's other change" } });
+    expect((await run("claude-code")).end).toEqual({ exit_code: 0 });
+    expect(readdirSync(box.path("/workspace/agents/main/hidden"))).toEqual([]);
+    // The run takes the link away: the next sync-out takes the owner's version.
+    rmSync(box.path("/workspace/agents/main/docs"));
+    box.cli("claude-code", { lines: SHAPES["claude-code"]!.lines });
+    await run("claude-code");
+    expect([readFileSync(box.path(a), "utf8"),
+            doors.ops().slice(before).filter((op) => op.path.startsWith("/workspace/agents/"))
+              .map((op) => `${op.op} ${op.path}`)])
+      .toEqual(["the owner's again", ["write /workspace/agents/main/notes.md"]]);
+  });
+
+  it.each([["a reset", () => { doors.reset = true; }],
+           ["the feed", () => { doors.dirs.set("/workspace/agents/main/docs", 9_999); }]])(
+    "leaves a link in a synced folder's place where %s names the owner's folder: its files " +
+    "held until the link is gone", async (_, names) => {
+    const docs = "/workspace/agents/main/docs";
+    const hidden = "/workspace/agents/main/hidden";
+    box.cli("claude-code", { lines: SHAPES["claude-code"]!.lines,
+                             writes: { "docs/a.md": "a" } });
+    await run("claude-code");
+    linkIntoHidden(docs, hidden, "hidden");
+    doors.files.set(`${docs}/a.md`, { text: "the owner's again", version: 10_000 });
+    names();
+    box.cli("claude-code", { lines: SHAPES["claude-code"]!.lines });
+    expect([(await run("claude-code")).end, lstatSync(box.path(docs)).isSymbolicLink(),
+            readdirSync(box.path(hidden))]).toEqual([{ exit_code: 0 }, true, []]);
+    // The run takes the link away: the next sync-out takes the owner's version.
+    rmSync(box.path(docs));
+    box.cli("claude-code", { lines: SHAPES["claude-code"]!.lines });
+    await run("claude-code");
+    expect(readFileSync(box.path(`${docs}/a.md`), "utf8")).toBe("the owner's again");
   });
 
   it("refuses a session holding a secret's bytes once, not again each run it stays", async () => {
@@ -3682,14 +3788,17 @@ describe("a template move's carry", () => {
   it("reads a synced file a link replaced as gone, whatever the link names: a removal not sent",
      () => {
     lived();
-    // A run user's folder the sync agent may not search, and a link into it in the file's place.
-    mkdirSync(box.path("/workspace/proj/hidden"));
-    chownSync(box.path("/workspace/proj/hidden"), POOL_UIDS[0]!, TA_GID);
-    chmodSync(box.path("/workspace/proj/hidden"), 0o700);
-    rmSync(box.path("/workspace/proj/AGENTS.md"));
-    symlinkSync("hidden/AGENTS.md", box.path("/workspace/proj/AGENTS.md"));
+    linkIntoHidden("/workspace/proj/AGENTS.md", "/workspace/proj/hidden", "hidden/AGENTS.md");
     const out = box.runner(COMMAND.carryOut, "owner", soon());
     expect([out.code, existsSync(box.path(CARRY_FILE))], out.why).toEqual([3, false]);
+  });
+
+  it("carries a synced folder a link replaced, whatever the link names: its files a link's, " +
+     "no removal unsent", () => {
+    lived();
+    linkIntoHidden("/workspace/proj", "/workspace/hidden", "hidden");
+    const out = box.runner(COMMAND.carryOut, "owner", soon());
+    expect([out.code, existsSync(box.path(CARRY_FILE))], out.why).toEqual([0, true]);
   });
 
   it("carries a client's sandbox whose read-only tree's file is gone, which no sync-out " +

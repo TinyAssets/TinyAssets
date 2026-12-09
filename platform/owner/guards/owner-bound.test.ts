@@ -731,6 +731,10 @@ export function termsFor(bounds: Bounds = {}): Readonly<Record<string, Term>> {
     // The devices' helpers: one a device at most, its key id and the helper's public key.
     device_helpers: { rows: MAX_DEVICES, bytes: ROW + 16 + 43,
                       by: "MAX_DEVICES, each its key id and its helper's public key" },
+    // The devices' newest applied sync reports (`WITHOUT ROWID`, keyed by the key id): a row
+    // only while its device's stands (`Devices.syncReported`, `remove`).
+    device_syncs: { rows: MAX_DEVICES, bytes: ROW + 16 + NUMBER,
+                    by: "MAX_DEVICES, each its key id and its sync's start" },
     // The pairings in flight: each its code's hash, user code, name, system, answer and times,
     // the helper's key that asked, and the device it replaces.
     device_pairings: { rows: MAX_PAIRINGS,

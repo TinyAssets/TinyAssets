@@ -104,6 +104,12 @@ export type Install =
 export interface Engine {
   readonly argv: readonly string[];
   readonly resume_argv: readonly string[];
+  /**
+   * The argv that resumes a session written at another place (`StartDoc.session_moved`), by
+   * its id, where the engine resumes one there only as a new session of its own (pi's
+   * `--fork`, whose new id its events report); absent, `resume_argv` resumes it anywhere.
+   */
+  readonly fork_argv?: readonly string[];
   readonly stdin?: "{prompt}";
   /**
    * How the engine reads a prompt as one of its own commands: one that starts with `lead` (a

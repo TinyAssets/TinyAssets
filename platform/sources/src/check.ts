@@ -205,6 +205,9 @@ const RUNS_CARRY = Object.freeze({
  * reads stdin, the prompt goes there instead (`engine.stdin`).
  */
 const PROMPT_ARG = /^--[A-Za-z0-9][A-Za-z0-9-]*=\{prompt\}$/;
+/** The argvs that go on with a session, by its id (`{sid}`): in its place, or moved. */
+const RESUMES: readonly string[] = Object.freeze(["cli.engine.resume_argv",
+                                                  "cli.engine.fork_argv"]);
 /** The one shape `{name}` takes, for the same reason: an agent's server may be named `-y`. */
 const NAME_ARG = /^--[A-Za-z0-9][A-Za-z0-9-]*=\{name\}$/;
 /**
@@ -709,12 +712,12 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
       if (!PLACEHOLDERS.includes(found)) {
         check.fail(`${what} uses ${found}, which is not a placeholder the runner fills`);
       }
-      if (found === "{sid}" && what !== "cli.engine.resume_argv") {
-        check.fail(`${what} uses {sid}, which only the resume argv carries`);
+      if (found === "{sid}" && !RESUMES.includes(what)) {
+        check.fail(`${what} uses {sid}, which only the resume and fork argvs carry`);
       }
       // A prompt is read as text, never as an option or a file include: on stdin, or
       // joined to its option in the engine's own argv.
-      if (found === "{prompt}" && (!["cli.engine.argv", "cli.engine.resume_argv"].includes(what)
+      if (found === "{prompt}" && (!["cli.engine.argv", ...RESUMES].includes(what)
                                    || !PROMPT_ARG.test(text))) {
         check.fail(`${what} carries {prompt} other than as --option={prompt} in the engine's ` +
                    "argv: a prompt goes on stdin, or joined to its option, never bare");
@@ -1005,20 +1008,29 @@ function engineSpec(check: ReturnType<typeof checker>, value: unknown, argv: Arg
                "decision 2)");
   }
   const fields = check.keys(value, "cli.engine", ["argv", "resume_argv", "model_argv", "events"],
-                            ["stdin", "commands"]);
+                            ["stdin", "commands", "fork_argv"]);
   const run = argv(fields["argv"], "cli.engine.argv");
   const resume = argv(fields["resume_argv"], "cli.engine.resume_argv");
-  if (run[0] !== "{bin}" || resume[0] !== "{bin}") {
-    check.fail("cli.engine's argv and resume_argv each run {bin}");
+  const fork = fields["fork_argv"] === undefined ? undefined
+    : argv(fields["fork_argv"], "cli.engine.fork_argv");
+  if ([run, resume, fork ?? run].some((list) => list[0] !== "{bin}")) {
+    check.fail("cli.engine's argv, resume_argv and fork_argv each run {bin}");
   }
   if (!resume.some((item) => item.includes("{sid}"))) {
     check.fail("cli.engine.resume_argv carries {sid}: a run resumes by its session id");
+  }
+  if (fork !== undefined && !fork.some((item) => item.includes("{sid}"))) {
+    check.fail("cli.engine.fork_argv carries {sid}: a run forks the session it moved with");
   }
   if (fields["stdin"] !== undefined && fields["stdin"] !== "{prompt}") {
     check.fail("cli.engine.stdin is {prompt} or absent");
   }
   const prompted = fields["stdin"] !== undefined;
-  for (const [what, list] of [["argv", run], ["resume_argv", resume]] as const) {
+  const lists: [string, readonly string[]][] = [["argv", run], ["resume_argv", resume]];
+  if (fork !== undefined) {
+    lists.push(["fork_argv", fork]);
+  }
+  for (const [what, list] of lists) {
     if (prompted === list.some((item) => item.includes("{prompt}"))) {
       check.fail(`cli.engine.${what} carries {prompt} exactly when the prompt is not on stdin`);
     }
@@ -1046,6 +1058,7 @@ function engineSpec(check: ReturnType<typeof checker>, value: unknown, argv: Arg
     : engineCommands(check, fields["commands"]);
   return Object.freeze({
     argv: Object.freeze(run), resume_argv: Object.freeze(resume),
+    ...(fork === undefined ? {} : { fork_argv: Object.freeze(fork) }),
     ...(prompted ? { stdin: "{prompt}" as const } : {}),
     ...(commands === undefined ? {} : { commands }),
     model_argv: Object.freeze(model),

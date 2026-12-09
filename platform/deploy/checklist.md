@@ -44,7 +44,6 @@ scopes are the one list in its entry below (`CLOUDFLARE_API_TOKEN`).
     never shows its value.
   - The `routes` plan job's DNS listing proves the read: without it, the plan job stops with
     nothing changed.
-  - What DNS Edit does is in the token's entry below.
 
 Before the cutover only, not for `dark`: the AuthKit GitHub sign-in app (absent from the
 login page today; Google is live), or a decision to drop GitHub sign-in; and the optional
@@ -82,6 +81,9 @@ What the kit reads, all from the store, never a host:
     `handback` change.
   - Zone `tinyassets.io`, DNS, Edit: `routes` lists the egress host's records (DNS Read would
     do) and makes a stage host's; `handback` deletes it and any record the custom domain left.
+    Without it, `routes` on a stage host stops with only the route record written (add the
+    record yourself, under mode `routes` below), and `handback` puts every route back, then
+    fails loudly on the delete, naming the record: add the scope and run `handback` again.
   - Zone `tinyassets.io`, Zone WAF, Edit: the edge kill's two custom rules (`dark`, `routes`,
     `edge`); without it the plan job's listing stops every deploy with nothing changed.
 

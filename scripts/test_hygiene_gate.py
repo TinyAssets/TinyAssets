@@ -20,22 +20,22 @@ nothing from the PR executes -- it runs from the base checkout of the
 scope guard) and fails when:
 
 1. **tampering** -- a test that exists at the merge base is removed, has
-   fewer assertions, or gains a skip/xfail; or a known-failing entry is
-   added -- and the body has no ``Test-Removal: retired|consolidated|wrong --
-   <why>`` line. A Python test is one pytest collects, under any ``tests/``
-   folder (``python_tests.py``). A platform test (``platform/**/*.test.ts``, or a platform
+   fewer assertions, or gains a skip/xfail -- and the body has no
+   ``Test-Removal: retired|consolidated|wrong -- <why>`` line. A Python test
+   is one pytest collects, under any ``tests/`` folder
+   (``python_tests.py``). A platform test (``platform/**/*.test.ts``, or a platform
    file that imports a test runner) is read as text by ``platform_tests.py``:
-   a file that loses cases or expectations, or gains a skip, needs the same
-   line. Only the line, beside product code too: refactors move and rewrite
+   a file that loses cases or expectations, in total or outside its
+   ``process.platform`` guards (each with its ``runs-in=`` job), or gains a
+   skip, needs the same line. Only the line, beside product code too: refactors move and rewrite
    tests beside their code on purpose;
 2. a **new** skip/xfail that is not an environment guard lacks ``owner=`` and
    one of ``expires=YYYY-MM-DD`` (at most ``MAX_EXPIRY_DAYS`` out) or
    ``runs-in=<where it does run>``;
-3. the PR touches a test file holding an **expired** ``expires=`` marker, or
-   a ``flaky`` ledger entry for that file is expired. Expiry is enforced only
-   on PRs that touch the file -- never on main, never in the merge queue, so
-   a calendar day cannot block an unrelated PR. The weekly inventory reports
-   the rest;
+3. the PR touches a test file holding an **expired** ``expires=`` marker.
+   Expiry is enforced only on PRs that touch the file -- never on main, never
+   in the merge queue, so a calendar day cannot block an unrelated PR. The
+   weekly inventory reports the rest;
 4. a **new** test does what actually flakes or pollutes: reaches the
    network, writes under a real home / cwd / absolute path instead of
    ``tmp_path``, or sleeps ``SLEEP_BLOCK_S`` seconds or more. Real-calendar
@@ -43,8 +43,7 @@ scope guard) and fails when:
    blocked. A line ending ``# hermetic-ok: <reason>`` is exempt.
 
 Size is deliberately NOT gated here: deleting tests to fit a count deletes
-cheap, valuable ones. Wall-clock, CI skips and the quarantine count are
-budgeted in ``scripts/ci_required_tests.py`` instead.
+cheap, valuable ones.
 
 Usage::
 
@@ -466,18 +465,6 @@ def unhermetic(func: ast.FunctionDef, lines: list[str]) -> list[tuple[int, str]]
     return hermeticity(func, lines)[0]
 
 
-def _ledger(text: str | None) -> dict[str, tuple]:
-    """node id -> (is_flaky, node, fields), through the gate's own parser."""
-    from ci_required_tests import split_ledger_line
-
-    out = {}
-    for raw in (text or "").splitlines():
-        parsed = split_ledger_line(raw)
-        if parsed is not None:
-            out[parsed[1]] = (parsed[0], parsed[1], tuple(sorted(parsed[2].items())))
-    return out
-
-
 def compute_delta(base: str, head: str, root: Path, today: dt.date) -> Delta:
     delta = Delta()
     base = merge_base(base, head, root)
@@ -580,21 +567,43 @@ def compute_delta(base: str, head: str, root: Path, today: dt.date) -> Delta:
         for what in platform_tests.tampering(before, after):
             delta.platform_tampering.append(Finding((new if new_test else old) or "", what))
 
-    before_ledger, after_ledger = (
-        _ledger(_show(base, LEDGER, root)),
-        _ledger(_show(head, LEDGER, root)),
-    )
-    for node, line in after_ledger.items():
-        if before_ledger.get(node) != line:
+    _ledger_delta(delta, base, head, root, test_changes, today)
+    return delta
+
+
+def _ledger_delta(delta: Delta, base: str, head: str, root: Path,
+                  test_changes: list[tuple[str | None, str | None]], today: dt.date) -> None:
+    """The old suite's known-failing ledger (``LEDGER``), read through its own parser.
+
+    - An entry added or changed is **tampering**: it needs the body's ``Test-Removal:`` line
+      like a removed test.
+    - An entry's ``expires=`` date past ``today``, on a test file the PR touches, is
+      **expired**, as an expired marker is.
+
+    Wall-clock, CI skips and the quarantine count are budgeted in
+    ``scripts/ci_required_tests.py``.
+    """
+    from ci_required_tests import split_ledger_line
+
+    def entries(text: str | None) -> dict[str, tuple]:
+        out = {}
+        for raw in (text or "").splitlines():
+            parsed = split_ledger_line(raw)
+            if parsed is not None:
+                out[parsed[1]] = (parsed[0], parsed[1], tuple(sorted(parsed[2].items())))
+        return out
+
+    before, after = entries(_show(base, LEDGER, root)), entries(_show(head, LEDGER, root))
+    for node, line in after.items():
+        if before.get(node) != line:
             delta.tampering.append(
                 Finding(node, f"known-failing entry added or changed: {' '.join(map(str, line))}")
             )
     touched = {new or old for old, new in test_changes}
-    for node, (_flaky, _node, fields) in after_ledger.items():
+    for node, (_flaky, _node, fields) in after.items():
         when = dict(fields).get("expires", "")
         if when and node.split("::", 1)[0] in touched and when < today.isoformat():
             delta.expired.append(Finding(node, f"quarantine entry expired {when}"))
-    return delta
 
 
 def evaluate(delta: Delta, body: str) -> list[str]:

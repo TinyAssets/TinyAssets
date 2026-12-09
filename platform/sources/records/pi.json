@@ -92,6 +92,13 @@
         "--session",
         "{sid}"
       ],
+      "fork_argv": [
+        "{bin}",
+        "--mode",
+        "json",
+        "--fork",
+        "{sid}"
+      ],
       "stdin": "{prompt}",
       "model_argv": [
         "--provider",

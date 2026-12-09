@@ -233,7 +233,8 @@ shell there and an owner check by the file's security descriptor: owed, its own 
   owed there (`untangle/device-hooks`).
 - [x] pi's resume from another place by `--fork` (§1), as record data beside `resume_argv`,
   taken when the conversation's last run was at another place: `untangle/device-shell`. Moved
-  by `device-shell.md`'s split, and owed there (`untangle/device-sync`).
+  by `device-shell.md`'s split, and owed there (`untangle/device-sync`), which takes it when
+  the session was written at another place instead (`device-sync.md`).
 - [x] A run's sessions staged out by its session id (`resume_paths`) where its home is the
   engine's, since that home holds every run's: `untangle/device-shell`. Moved by
   `device-shell.md`'s split, and owed there (`untangle/device-sync`).

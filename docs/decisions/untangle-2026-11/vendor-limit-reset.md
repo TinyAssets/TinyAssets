@@ -429,7 +429,7 @@ API reference says to branch on `limit_source`. Part 3's rejection of both is re
   research, 1). `MeterOutcome`'s `failed` gains `limit`, `account` or `upstream`
   (`contract/src/gateway.ts` `VENDOR_LIMITS`, `vendorLimit`). `spendOutcome` takes it on a
   `failed` spend alone and refuses anything else `invalid`: `unknown` is a run's, never a call's.
-- **Kept:** migration 49 adds `egress_reservations.limit_class`, which the settle sets (exported;
+- **Kept:** migration 50 adds `egress_reservations.limit_class`, which the settle sets (exported;
   `FORWARD`'s `CALLS_LIMITED`, declared before the cutover, when no owner keeps a generation;
   its capture triggers rebuilt to image it). `Egress.limitOf(run)` is the run's `RunLimit`: null
   where none of its calls was refused (as `refusedOf` counts them), else `account` where any

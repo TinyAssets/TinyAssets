@@ -14,8 +14,9 @@
  *   unattended run, what keeps the engine's own layers out
  *   (`definition.native.argv`, every run), the agent's skills where the engine
  *   takes each by its argv (`definition.skills.argv_each`), the MCP arguments, the update
- *   switch, then the record's `argv` or `resume_argv` past its binary. The prompt goes on stdin
- *   where the record says so, or joined to its option (`--prompt={prompt}`), never bare.
+ *   switch, then the record's `argv`, or `resume_argv` past its binary (`fork_argv` where the
+ *   start says its session moved and the record has one). The prompt goes on stdin where the
+ *   record says so, or joined to its option (`--prompt={prompt}`), never bare.
  * - The run's MCP servers (`cli.mcp`): its door, `urls.mcp` (or `urls.mcp_bare` where the
  *   record's template sends the run's secret as a header, `{run_secret}`, so the secret is out
  *   of the URL), then the agent's own as its admission kept them (`mcp_servers`), each in the
@@ -316,7 +317,7 @@ export interface Invocation {
    * absolute path under the run's `{system}`: written beside `files`, as they are.
    */
   readonly copies: ReadonlyMap<string, Uint8Array>;
-  /** Whether it resumes the conversation (its `resume_argv`). */
+  /** Whether it resumes the conversation (its `resume_argv`, or its `fork_argv`). */
   readonly resumed: boolean;
   /** The hook file every run of the engine shares, by path, and its text (null: none). */
   readonly shared: { readonly path: string; readonly text: string | null } | null;
@@ -411,7 +412,11 @@ export function invocation(record: Served, start: StartDoc,
   const carried = hooks === null || options.hook === undefined ? []
     : ownHooks ? used : Object.keys(HOOK_EVENTS) as HookEvent[];
   const resumed = start.session_id !== null;
-  const base = resumed ? cli.engine.resume_argv : cli.engine.argv;
+  // A session written at another place resumes by the record's fork where it has one: pi's
+  // `--session` would ask on stdin whether to fork it (`device-sync.md`).
+  const base = !resumed ? cli.engine.argv
+    : start.session_moved ? cli.engine.fork_argv ?? cli.engine.resume_argv
+      : cli.engine.resume_argv;
   const prompt = asText(options.prompt ?? start.prompt, cli.engine.commands);
   const promptValues = { ...values, prompt };
   const credential = cli.per_credential?.[start.credential];

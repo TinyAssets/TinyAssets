@@ -182,12 +182,18 @@ The site's links to the deleted `openspec/specs` (the developers page, `lib/site
     suite through its `needs`, which cannot reach another workflow: a split needs a new
     required context and two ruleset changes, or a called workflow that adds a job to a
     chain already at the queue's ceiling.
-- [ ] The hygiene gate's pytest half; `pr-scope-guard.yml`'s old-suite comment; and the
+- [x] The hygiene gate's pytest half; `pr-scope-guard.yml`'s old-suite comment; and the
   process tests' old-suite fixtures (`test_queue_attempts.py`'s `qa.NO_TEST_RAN`,
   `test_review_check.py`, `test_rulebook_ratchet.py`). Each row in `ci/guards/rules.ts` is
   dropped as the ratchet asks (untangle/p6-tests-beside).
   - `pr-scope-guard.yml`'s part is done, its row dropped (untangle/manifest-split-tests,
     section 6).
+  - The hygiene gate's ledger rules are one function, `_ledger_delta`, which the edit names
+    whole with `LEDGER` and its call; the two tests name nothing that goes. Three rows dropped
+    (untangle/p6-tests-beside).
+  - `test_queue_attempts.py`'s part was untangle/p6-queue-helpers' (#5979), which dropped its
+    row: both its problems test `queue_attempts.py`'s old half (the old-suite split's
+    research, section 4).
 - [x] `secrets-expiry-check.yml`'s Cloudflare and Pushover rows, and its issue body, name
   `platform/deploy/checklist.md` as their runbook; the manifest's edit then takes only the old
   host's rows. checklist.md names `CLOUDFLARE_API_TOKEN` and both Pushover keys but not
@@ -245,6 +251,23 @@ is its first item.
     read in turn. Not read: no end line, a delimiter not a word, an unquoted tag Python runs,
     a compound whose start is not found. It reads all 29 Python heredocs in the repository's
     workflows; the old pattern read only `python - <<TAG`.
+    - The scanner may read more as Python than bash runs, never less. That is the accepted
+      trade: the guard may refuse loudly, never skip silently. A heredoc's command is its
+      whole line up to `<<`, so these are read as Python's and refused loudly:
+      - a heredoc after a `python3` on its line, unquoted (`python3 - <<'PY'; cat <<B`);
+      - a `<<` shift in a bare `((`, read as a heredoc whose tag is the shift's number: loud
+        while no later line is that number, as in every workflow today;
+      - a heredoc on another fd (`3<<'CFG'`), compiled as Python.
+
+      No workflow has these forms; the author splits the line or quotes the tag.
+      untangle/p6-tests-beside tried three narrowings, and its reviews found each one
+      skipping a real `python3` silently, so all three were dropped:
+      - a command start after the last separator (in a `$(...)`, backticks, a `${...}`, a
+        quoted one);
+      - a bare `((` read as arithmetic (`((echo '))'; python3 - <<'PY')`);
+      - only fd 0 as the input (`python3 - 3<<'PY' <&3`).
+
+      The scanner is as built here, and the branch's probes hold each of those forms.
   It reads the cuts by `ci/kit/cutover.ts` `reaches`, now exported, against the steps'
   positions in the YAML. All four checks failed on main's manifest first. Two probes run the
   real `tests.yml` edit with a reviewer's case each: without its leaving `needs` name

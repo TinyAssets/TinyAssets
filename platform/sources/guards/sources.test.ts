@@ -678,8 +678,8 @@ describe("the engine records", () => {
   it("never pass a prompt as a bare argument", () => {
     for (const record of engines) {
       const { engine } = record.cli!;
-      const carried = [...engine.argv, ...engine.resume_argv].filter((item) =>
-        item.includes("{prompt}"));
+      const carried = [...engine.argv, ...engine.resume_argv, ...engine.fork_argv ?? []]
+        .filter((item) => item.includes("{prompt}"));
       if (engine.stdin === "{prompt}") {
         expect(carried, record.id).toEqual([]);
       } else {
@@ -921,6 +921,12 @@ describe("an engine record that does not fit", () => {
       (at(s, "engine")["argv"] as string[]).push("{sid}"); })],
     ["a resume by id with no {sid}", cli((s) => {
       at(s, "engine")["resume_argv"] = ["{bin}", "-p", "--continue"]; })],
+    ["a fork with no {sid}", cli((s) => {
+      at(s, "engine")["fork_argv"] = ["{bin}", "--mode", "json", "--continue"]; }, pi)],
+    ["a fork that runs something else", cli((s) => {
+      (at(s, "engine")["fork_argv"] as string[])[0] = "/bin/sh"; }, pi)],
+    ["a fork with its prompt in the argv though it is on stdin", cli((s) => {
+      (at(s, "engine")["fork_argv"] as string[]).push("--prompt={prompt}"); }, pi)],
     ["a resume with no session id to resume by", cli((s) => {
       at(s, "engine.events")["session_id"] = []; })],
     ["an engine that runs something else", cli((s) => {

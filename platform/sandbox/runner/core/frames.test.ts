@@ -140,6 +140,27 @@ describe("a job's posts", () => {
     expect(poster.refused).toBeNull();
   });
 
+  it("carry the sender's clock as each is sent, a post held and sent again its later one",
+     async () => {
+    const door = { answer: taken as () => Promise<Response> };
+    const { poster } = await posting(door);
+    const sent = () => vi.mocked(fetch).mock.calls
+      .map((call) => (JSON.parse(String(call[1]!.body)) as { sent_at: number }).sent_at);
+    expect(sent()).toEqual([Date.now()]);
+    door.answer = async () => { throw new TypeError("fetch failed"); };
+    poster.outbox.push({ type: "ta.line", text: "held" });
+    const first = poster.tick();
+    const failedAt = Date.now();
+    await vi.advanceTimersByTimeAsync(HEARTBEAT_MS / 4);
+    await first;
+    door.answer = taken;
+    const resentAt = Date.now();
+    await poster.tick();
+    expect(resentAt).toBeGreaterThan(failedAt);
+    expect(sent().slice(1)).toEqual([failedAt, resentAt]);
+    expect(poster.outbox.pending).toBe(0);
+  });
+
   it("put the place's credential on each post", async () => {
     const { poster } = await posting({ answer: taken });
     const call = vi.mocked(fetch).mock.calls[0]!;
