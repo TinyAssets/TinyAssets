@@ -118,11 +118,14 @@ None of it was reported.
 - [ ] live: after the desktop release that carries #5977, the founder's Mac, with `Notes.md`
   and `notes.md` in the owner's files: the run's events name the held and the kept name, and
   the owner's two files are unchanged after the run.
-- [ ] `process/platform-env-skips`: `scripts/platform_tests.py` counts a new file's
+- [x] `process/platform-env-skips`: `scripts/platform_tests.py` counts a new file's
   environment-guarded skip (`describe.skipIf(process.platform !== "darwin")`, which runs in
   its own job) as tampering, with only `retired`, `consolidated` or `wrong` to say why, unlike
   the Python gate's environment guards (`runs-in=`). It takes the next free slot,
   process-first, ahead of product work.
+  - The gate counts an exact-form platform guard apart, and `legs.test.ts` proves its
+    `runs-in=` job runs the file on that platform's runner. `fold.test.ts` names
+    `platform-desktop-macos.yml:fold-disk` (`platform-env-skips.md`).
 - [x] `fix/sync-link-on-path`: a synced folder a link replaced (a link on the way, into a
   folder the sync agent may not search) threw at every sync-out, carry and sync-in (#5977's
   review 6252121537, thread 4849914254); and the folded-link nit (thread 4849914258).

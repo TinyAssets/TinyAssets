@@ -11,6 +11,8 @@
  * - `vi.setConfig` or `vitest.setConfig`, which changes the budget for the rest of a file;
  * - and, for a test, the plain forms (`it(name, fn, 60_000)`, `{ timeout: 5 }`,
  *   `{ "timeout": 5 }`), so the common case is named before anything runs.
+ * The same reading of Vitest's calls finds a file's large tests and its platform guards, for
+ * `guards/legs.test.ts`, which proves a leg runs each.
  */
 import ts from "typescript";
 
@@ -106,31 +108,130 @@ export function timeoutLiterals(source: string, file = "test.ts"): TimeoutLitera
   return found;
 }
 
-/** The lines of each test or suite a file tags `large` (`{ tags: ["large"] }`). */
+/** Whether `node` is a test or suite tagged `large` (`{ tags: ["large"] }`). */
+function taggedLarge(node: ts.Node): node is ts.CallExpression {
+  const large = (tags: ts.Expression): boolean =>
+    (ts.isStringLiteralLike(tags) && tags.text === "large")
+    || (ts.isArrayLiteralExpression(tags) && tags.elements.some(
+      (element) => ts.isStringLiteralLike(element) && element.text === "large"));
+  return ts.isCallExpression(node) && TESTS.has(rootName(node.expression) ?? "")
+    && node.arguments.some((arg) => ts.isObjectLiteralExpression(arg) && arg.properties.some(
+      (prop) => ts.isPropertyAssignment(prop) && ts.isIdentifier(prop.name)
+        && prop.name.text === "tags" && large(prop.initializer)));
+}
+
+/** The lines of each test or suite a file tags `large`. */
 export function largeTests(source: string, file = "test.ts"): number[] {
   const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   const lines: number[] = [];
-  const large = (node: ts.Expression): boolean =>
-    (ts.isStringLiteralLike(node) && node.text === "large")
-    || (ts.isArrayLiteralExpression(node) && node.elements.some(
-      (element) => ts.isStringLiteralLike(element) && element.text === "large"));
   const visit = (node: ts.Node): void => {
-    if (ts.isCallExpression(node)) {
-      const name = rootName(node.expression);
-      if (name !== null && TESTS.has(name)) {
-        for (const arg of node.arguments) {
-          if (ts.isObjectLiteralExpression(arg) && arg.properties.some(
-            (prop) => ts.isPropertyAssignment(prop) && ts.isIdentifier(prop.name)
-              && prop.name.text === "tags" && large(prop.initializer))) {
-            lines.push(sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1);
-          }
-        }
-      }
+    if (taggedLarge(node)) {
+      lines.push(sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1);
     }
     ts.forEachChild(node, visit);
   };
   visit(sf);
   return lines;
+}
+
+/**
+ * A test or suite that runs on one platform only (`skipIf`/`runIf` on a condition that reads
+ * the platform), and where it does run.
+ */
+export interface PlatformGuard {
+  readonly line: number;
+  /**
+   * The platform when the guard is exactly `describe|it|test.skipIf(process.platform !==
+   * "<p>")(…)` or `.runIf(process.platform === "<p>")(…)`, the one form the tamper check
+   * (`scripts/platform_tests.py`) counts apart from its skips; else `null`.
+   */
+  readonly platform: string | null;
+  /** The job it names as `runs-in=<workflow>:<job>`, in its title or a comment just above. */
+  readonly runsIn: { readonly workflow: string; readonly job: string } | null;
+  /** Whether it, or a suite it is in, is tagged `large`. */
+  readonly large: boolean;
+  /** Whether a test or suite inside it is tagged `large`. */
+  readonly holdsLarge: boolean;
+  /** The platforms of the guards it is inside, nearest first (`null` for a loose one). */
+  readonly within: readonly (string | null)[];
+}
+
+const RUNS_IN = /\bruns-in=([\w.-]+):([\w-]+)/;
+
+const readsPlatform = (node: ts.Node): boolean =>
+  (ts.isIdentifier(node) && node.text === "platform")
+  || ts.forEachChild(node, readsPlatform) === true;
+
+const isProcessPlatform = (node: ts.Expression): boolean =>
+  ts.isPropertyAccessExpression(node) && node.name.text === "platform"
+  && ts.isIdentifier(node.expression) && node.expression.text === "process";
+
+/**
+ * When `node` is a `skipIf` or `runIf` on a Vitest call whose condition reads the platform:
+ * the call it guards, if any, and its platform when it is of the one exact form, else `null`.
+ */
+function guardOf(node: ts.Node):
+    { guarded: ts.CallExpression | undefined; platform: string | null } | undefined {
+  if (!ts.isCallExpression(node) || !ts.isPropertyAccessExpression(node.expression)) {
+    return undefined;
+  }
+  const callee = node.expression;
+  if (!["skipIf", "runIf"].includes(callee.name.text) || !TESTS.has(rootName(callee) ?? "")
+      || !node.arguments.some(readsPlatform)) {
+    return undefined;
+  }
+  const guarded = ts.isCallExpression(node.parent) && node.parent.expression === node
+    ? node.parent : undefined;
+  const [condition, ...rest] = node.arguments;
+  const operator = callee.name.text === "skipIf" ? ts.SyntaxKind.ExclamationEqualsEqualsToken
+    : ts.SyntaxKind.EqualsEqualsEqualsToken;
+  const platform = guarded !== undefined && ts.isIdentifier(callee.expression)
+    && ["describe", "it", "test"].includes(callee.expression.text) && rest.length === 0
+    && condition !== undefined && ts.isBinaryExpression(condition)
+    && isProcessPlatform(condition.left) && condition.operatorToken.kind === operator
+    && ts.isStringLiteral(condition.right) ? condition.right.text : null;
+  return { guarded, platform };
+}
+
+/** Whether `node` or anything in it is a test or suite tagged `large`. */
+function holdsLarge(node: ts.Node): boolean {
+  return taggedLarge(node) || ts.forEachChild(node, holdsLarge) === true;
+}
+
+/** Each `skipIf` or `runIf` in a file whose condition reads the platform. */
+export function platformGuards(source: string, file = "test.ts"): PlatformGuard[] {
+  const kind = /\.m?js$/.test(file) ? ts.ScriptKind.JS : ts.ScriptKind.TS;
+  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, kind);
+  const lines = source.split("\n");
+  const found: PlatformGuard[] = [];
+  const visit = (node: ts.Node): void => {
+    const guard = guardOf(node);
+    if (guard !== undefined) {
+      const { guarded, platform } = guard;
+      const line = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
+      const title = guarded?.arguments[0];
+      const above = lines[line - 2]?.trim() ?? "";
+      const named = RUNS_IN.exec(title === undefined ? "" : title.getText(sf))
+        ?? (/^(\/\/|\/\*|\*)/.test(above) ? RUNS_IN.exec(above) : null);
+      const self = guarded ?? node;
+      let large = false;
+      const within: (string | null)[] = [];
+      for (let at: ts.Node | undefined = self; at !== undefined; at = at.parent) {
+        large ||= taggedLarge(at);
+        const outer = at !== self && ts.isCallExpression(at) ? guardOf(at.expression)
+          : undefined;
+        if (outer !== undefined) {
+          within.push(outer.platform);
+        }
+      }
+      found.push({ line, platform, large, within,
+                   holdsLarge: (guarded?.arguments ?? []).some(holdsLarge),
+                   runsIn: named === null ? null : { workflow: named[1]!, job: named[2]! } });
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return found;
 }
 
 /**
