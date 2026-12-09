@@ -28,8 +28,8 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, posix } from "node:path";
 
-import { type Command, forEachChild, type HereDoc, parse as parseBash, type RedirectDescriptor,
-         type Redirection, type SyntaxNode as Node, type Word, type WordPart } from "unbash";
+import { type Command, forEachChild, type HereDoc, parse as parseBash, type Redirection,
+         type SyntaxNode as Node, type Word, type WordPart } from "unbash";
 import { describe, expect, it } from "vitest";
 import { isMap, isNode, isScalar, isSeq, parse, parseDocument } from "yaml";
 
@@ -459,12 +459,13 @@ function workflowHeredocs(text: string): Heredoc[] {
  * then a word that names Python anywhere the guard does not read. GitHub puts each `${{ }}` in
  * before bash runs: an expansion as long stands in for it. The guard reads one form, whose
  * reader needs no walk: a heredoc on fd 0 of a command named by a literal Python interpreter
- * whose first argument is `-`, or none (`python3 - "$a" <<'PY'`), and no other input on fd 0;
- * Python reads its text as its program. Every other heredoc is refused, true or not, as is a
- * word that names Python (`NAMES_PYTHON`) but as such a command's name or a file's runner
- * (`python3 x.py`, `python3 -m x`), since what it reads is not in the text the guard reads. None
- * is read when the script does not parse. One is not read when its delimiter is empty, when no
- * line ends it, or when its tag is not quoted, so that a shell expands it first.
+ * whose first argument is `-`, or none (`python3 - "$a" <<'PY'`), and nothing else setting fd 0
+ * (`setsFd`); Python reads its text as its program. Every other heredoc is refused, true or not,
+ * as is a word whose text, as bash gives it (`textOf`), names Python or may begin to before an
+ * expansion (`NAMES_PYTHON`), but as such a command's name or a file's runner (`python3 x.py`),
+ * since what it reads is not in the text the guard reads.
+ * None is read when the script does not parse. One is not read when its delimiter is empty, when
+ * no line ends it, or when its tag is not quoted, so that a shell expands it first.
  */
 function heredocs(run: string): Heredoc[] {
   const ast = parseBash(run.replace(/\$\{\{[\s\S]*?\}\}/g,
@@ -477,29 +478,30 @@ function heredocs(run: string): Heredoc[] {
   const parents = new Map<Node, Node>();
   const docs: HereDoc[] = [];
   const commands: Command[] = [];
+  const words: Word[] = [];
   const index = (node: Node) => forEachChild(node, (child) => {
     parents.set(child, node);
     if (child.type === "HereDoc") {
       docs.push(child);
     } else if (child.type === "Command") {
       commands.push(child);
+    } else if (child.type === "Word") {
+      words.push(child);
     }
     index(child);
   });
   index(ast);
   const line = (from: number, to: number) => run.slice(from, to).replace(/\\\n/g, " ")
     .replace(/\s+/g, " ").trim();
-  const read: (readonly [number, number])[] = commands
-    .filter((command) => runsPython(command) === "file")
-    .map(({ name }) => [name!.pos, name!.end]);
+  const read = new Set<Node>(commands.filter((command) => runsPython(command) === "file")
+    .map(({ name }) => name!));
   const found = docs.sort((a, b) => a.pos - b.pos).map((doc): Heredoc => {
     const node = parents.get(doc)!;
     const plain = node.type === "Command" && runsPython(node) === "stdin"
-      && fdOf(doc.descriptor) === "0" && redirectsOf(node).filter((each) =>
-        fdOf(each.descriptor) === "0" && (each.type !== "Redirect" || each.operator[0] === "<"))
+      && setsFd(doc) === "0" && redirectsOf(node).filter((each) => setsFd(each) === "0")
         .length === 1;
     if (plain) {
-      read.push([node.name!.pos, node.name!.end], [doc.body.pos, doc.body.end]);
+      read.add(node.name!).add(doc.body);
     }
     const strip = doc.operator === "<<-";
     const text = run.slice(doc.body.pos, doc.body.end);
@@ -516,38 +518,40 @@ function heredocs(run: string): Heredoc[] {
     return { command: line(start, doc.pos), python: plain, script,
              ...unread === undefined ? {} : { unread } };
   });
-  const masked = read.reduce((text, [from, to]) => text.slice(0, from)
-    + text.slice(from, to).replace(/[^\n]/g, " ") + text.slice(to), run);
-  const named = NAMES_PYTHON.exec(masked);
-  if (named === null) {
+  const named = words.find((word) => !read.has(word) && NAMES_PYTHON.test(textOf(word)));
+  if (named === undefined) {
     return found;
   }
-  const at = named.index + named[0].indexOf("python");
-  const end = run.indexOf("\n", at);
+  const end = run.indexOf("\n", named.pos);
   return [...found, { command: "", python: false, script: run, unread: "it names Python where " +
-    `the guard does not read what it runs (\`${line(run.lastIndexOf("\n", at) + 1,
+    `the guard does not read what it runs (\`${line(run.lastIndexOf("\n", named.pos) + 1,
       end === -1 ? run.length : end)}\`)` }];
 }
 
-/** A word that names a Python interpreter, in a script's text: one that ends in `python3.N`. */
-const NAMES_PYTHON = /(?:^|[^\w.$-])python(?:\d+(?:\.\d+)?)?(?![\w.-])/;
+/** What stands in, in `textOf`, for each expansion a word holds, whose words bash alone knows. */
+const EXPANSION = "\u0001";
+
+/**
+ * A Python interpreter's name, in a script's text or a word's (`textOf`): a word that ends in
+ * `python3.N`, or that may begin to before an expansion (`python3.$V`, `py$x`, `py{thon3,}`).
+ */
+const NAMES_PYTHON = new RegExp("(?:^|[^\\w.$-])(?:python(?:\\d+(?:\\.\\d+)?)?(?![\\w.-])"
+  + `|p(?:y(?:t(?:h(?:o(?:n(?:\\d+(?:\\.\\d*)?)?)?)?)?)?)?${EXPANSION})`);
 
 /**
  * How `command` runs Python, when a literal word names it a Python interpreter: on its stdin
- * (`-`, or no argument), on a file (`x.py`, `-m x`), or on anything else (`-c`, an option, a
- * path the text does not name).
+ * (`-`, or no argument), on a file (`x.py`), or on anything else (`-c`, `-m`, an option, a path
+ * the text does not name).
  */
 function runsPython(command: Command): "stdin" | "file" | "other" | undefined {
-  const name = command.name;
-  if (name === undefined || dynamic(name)
-      || !/^python(?:3(?:\.\d+)?)?$/.test(name.value.split("/").at(-1)!)) {
+  const name = command.name === undefined ? EXPANSION : textOf(command.name);
+  if (name.includes(EXPANSION) || !/^python(?:3(?:\.\d+)?)?$/.test(name.split("/").at(-1)!)) {
     return undefined;
   }
-  const [first, second] = (command.suffix ?? []).filter((each): each is Word =>
-    each.type === "Word").sort((a, b) => a.pos - b.pos);
-  return first === undefined || first.value === "-" && !dynamic(first) ? "stdin"
-    : !dynamic(first) && (/^[^-].*\.py$/.test(first.value)
-      || first.value === "-m" && second !== undefined && !dynamic(second)) ? "file" : "other";
+  const [first] = (command.suffix ?? []).filter((each): each is Word =>
+    each.type === "Word").sort((a, b) => a.pos - b.pos).map(textOf);
+  return first === undefined || first === "-" ? "stdin"
+    : !first.includes(EXPANSION) && /^[^-].*\.py$/.test(first) ? "file" : "other";
 }
 
 /** The redirections on `command`. */
@@ -556,19 +560,28 @@ function redirectsOf(command: Command): readonly Redirection[] {
     .filter((each): each is Redirection => /^(?:Redirect|HereString|HereDoc)$/.test(each.type));
 }
 
-/** The fd a redirection's `descriptor` names (`3<<`, `{fd}<<`): "0" when it names none. */
-function fdOf(descriptor: RedirectDescriptor | undefined): string {
-  return descriptor === undefined ? "0" : "value" in descriptor ? String(descriptor.value)
-    : `{${descriptor.name}}`;
+/**
+ * The fd a redirection sets: the one its descriptor names (`3<<`, `0>&3`, `{fd}<`), else 1 for
+ * an output (`>`, `>&`, `&>`) and 0 for an input (`<`, `<&`, `<>`, a here-string or heredoc).
+ */
+function setsFd(redirect: Redirection): string {
+  const { descriptor } = redirect;
+  return descriptor !== undefined ? "value" in descriptor ? String(descriptor.value)
+    : `{${descriptor.name}}`
+    : redirect.type === "Redirect" && /^[>&]/.test(redirect.operator) ? "1" : "0";
 }
 
-/** Whether `word` holds an expansion, so that bash alone knows its words. */
-function dynamic(word: Word): boolean {
-  const known = new Set(["Literal", "SingleQuoted", "AnsiCQuoted"]);
-  const walk = (parts: readonly WordPart[] | undefined): boolean => (parts ?? []).some((part) =>
+/**
+ * `word`'s text as bash gives it, quotes and escapes taken out, each expansion in it (a
+ * parameter, a substitution, a brace expansion) stood in for by `EXPANSION`. A substitution's
+ * own words are words of the script.
+ */
+function textOf(word: Word): string {
+  const walk = (parts: readonly WordPart[]): string => parts.map((part) =>
     part.type === "DoubleQuoted" || part.type === "LocaleString" ? walk(part.parts)
-      : !known.has(part.type));
-  return walk(word.parts);
+      : part.type === "Literal" || part.type === "SingleQuoted" || part.type === "AnsiCQuoted"
+        ? part.value : EXPANSION).join("");
+  return word.parts?.length ? walk(word.parts) : word.value;
 }
 
 /**
@@ -1085,12 +1098,12 @@ describe("the cutover's manifest", () => {
       "jobs:\n  x:\n    runs-on: ubuntu-latest\n    steps:\n" + steps.map(([run, shell]) =>
         `      - run: ${JSON.stringify(run)}\n` + (shell ? `        shell: ${shell}\n` : ""))
         .join("");
-    const fed = "ssh h 'bash -s' <<'SH'\npython3 -\nprint(\nSH";
+    const fed = "ssh h 'bash -s' <<'SH'\npython3 -\nprint(\nSH\npy\"\"thon3 -c 'print('";
     const before = workflow([fed], ["echo old; echo kept"]);
     const refused = ["job x's step 1 runs a heredoc the guard cannot read (`ssh h 'bash -s' <<`: " +
       "it is not the heredoc of `python3 - <<'TAG'`, the one form the guard reads)",
     "job x's step 1 runs a script the guard cannot read: it names Python where the guard does " +
-      "not read what it runs (`python3 -`)"];
+      "not read what it runs (`py\"\"thon3 -c 'print('`)"];
     expect([workflow([fed], ["echo kept"]), workflow([`echo new\n${fed}`]),
             workflow([fed, "sh"])].map((after) => yamlProblems(path, before, after, [])
       .filter((each) => each.includes("cannot read")))).toEqual([[], refused, refused]);

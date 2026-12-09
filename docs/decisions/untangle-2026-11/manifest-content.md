@@ -261,19 +261,24 @@ is its first item.
       `linux` and theirs). A runner whose labels name no OS or two, one an expression hides,
       and runners that are Windows and not, are refused.
     - One form is read: a heredoc on fd 0 of a command named by a literal Python interpreter
-      (`python`, `python3`, `python3.N`, any path) whose first argument is `-` or none, with no
-      other input on fd 0 (`python3 - "$a" <<'PY'`). Bash's grammar makes its text Python's
-      program, with no walk of where data goes. Its tag is quoted, a line ends it, and its text
-      compiles.
+      (`python`, `python3`, `python3.N`, any path) whose first argument is `-` or none, with
+      nothing else setting fd 0, by the fd each redirection sets (`0>&3` and `0>f` do, as `<`
+      does) (`python3 - "$a" <<'PY'`). Bash's grammar makes its text Python's program, with no
+      walk of where data goes. Its tag is quoted, a line ends it, and its text compiles.
     - Refused there, true or not: a script bash cannot parse; every other heredoc; and a word
-      that names Python (one ending in `python`, `python3` or `python3.N`) but as the form's
-      command or a file's runner (`python3 x.py`, `python3 -m x`). So every form the reviews
-      named (a reader through a pipe, a substitution, a function, an fd path or dup, a shell
-      fed its script, `-c`, `eval`, a file written and run, a sourced file, a variable's
-      program) is refused in a changed step.
-    - The residue: Python a changed step runs from no heredoc, by an interpreter no word of its
-      text names (`"$PYTHON" -c '...'`, a wrapper script that runs Python). In pwsh and cmd,
-      only the name is looked for.
+      whose text, as bash gives it (quotes and escapes taken out), names Python (one ending in
+      `python`, `python3` or `python3.N`) or may begin to before an expansion (`python3.$V`,
+      `py$x`), but as the form's command or a file's runner (`python3 x.py`; not `-m`, whose
+      module may read stdin). So every form the reviews named (a reader through a pipe, a
+      substitution, a function, an fd path or dup, a shell fed its script, `-c`, `-m`, `eval`,
+      a file a heredoc writes, a sourced file, a variable's program, a quoted or escaped name)
+      is refused in a changed step.
+    - The residue: Python a changed step runs from no heredoc, where no word's text names it
+      (an interpreter an expansion names or makes, `"$PYTHON" -c '...'`; a name a shell
+      re-parses from a word under another spelling, `bash -c 'py""thon3 ...'`; a wrapper
+      script that runs Python); and a file's program, whatever wrote it, since a file's runner
+      names Python freely (`printf ... > x.py; python3 x.py`). In pwsh and cmd, only the name
+      is looked for.
     - The probes are `ci/guards/fixtures/heredoc-forms.ts`, each with what is read of it as a
       changed step's script: every form the reviews of #5982, #5989, #5991, #5994 and #6000
       found, the forms the parser's research found that no review had named, and the residue.

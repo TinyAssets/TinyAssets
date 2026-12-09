@@ -52,9 +52,9 @@ as it was, its script and its shell, runs as it did: its Python is as it was.
   leaves as it was is not read: it runs as it did. In a step it changes, a heredoc is read
   only as `python3 - <<'TAG'`'s, Python's program by bash's own rule, which needs no walk,
   and compiled; any other heredoc there is refused, true or not, and so is a word that names
-  Python anywhere but as that command's name or a file's runner (`python3 x.py`,
-  `python3 -m x`). On the manifest it reads 3 steps and the one heredoc, which compiles, and
-  refuses none. The reader goes from 378 lines to 117; no workflow changes.
+  Python anywhere but as that command's name or a file's runner (`python3 x.py`). On the
+  manifest it reads 3 steps and the one heredoc, which compiles, and refuses none. The reader
+  goes from 378 lines to 117 (130 with review 6257785972's fixes); no workflow changes.
 
 ## Decision
 
@@ -78,17 +78,32 @@ whole or writes its Python as `python3 - <<'TAG'`.
   pwsh, powershell and cmd are not parsed, and one whose text names Python is refused; any
   other shell, and a runner that may be Windows or not, is refused.
 - **The one form.** A heredoc on fd 0 of a command named by a literal Python interpreter
-  (`python`, `python3`, `python3.N`, any path), whose first argument is `-` or none, with no
-  other input on fd 0. An assignment before it, arguments after `-` and output redirections
-  are its own. Its tag is quoted, a line ends it, and its text compiles.
+  (`python`, `python3`, `python3.N`, any path), whose first argument is `-` or none, and
+  nothing else setting fd 0. A redirection sets the fd its descriptor names, else 0 for an
+  input and 1 for an output (`setsFd`), so `0>&3`, `0>f`, `0<>f` and `<&-` set fd 0 as `<`
+  does. An assignment before it, arguments after `-` and redirections of other fds are its
+  own. Its tag is quoted, a line ends it, and its text compiles.
 - **Refused in such a step.** A script bash cannot parse; any other heredoc; a heredoc of the
-  form with an empty delimiter, no end line or an unquoted tag; and a word that names Python
-  (`NAMES_PYTHON`: one ending in `python`, `python3` or `python3.N`) but as the form's command
-  name or a file's runner (first argument a literal `*.py`, or `-m` and a literal module).
-- **The residue.** Python a changed step runs from no heredoc, by an interpreter no word of
-  its text names (`"$PYTHON" -c '...'`, a wrapper script that runs Python): no word says
-  Python runs, and its program is an argument or a file, not a heredoc. In pwsh and cmd, only
-  the name is looked for.
+  form with an empty delimiter, no end line or an unquoted tag; and a word whose text, as bash
+  gives it (`textOf`: quotes and escapes taken out, each expansion stood in for), names Python
+  or may begin to before an expansion (`NAMES_PYTHON`: `python3`, `py""thon3`, `p\ython3`,
+  `python3.$V`, `py$x`, `py{thon3,}`), but as the form's command name or a file's runner
+  (first argument a literal `*.py`). `-m` is not a file's runner: its module may take its
+  program from stdin (`python3 -m code`), so `python3 -m x` is refused. On main, 12 steps in
+  workflows the cutover keeps run `python -m`; the manifest changes none of them.
+- **The residue.** Python a changed step runs from no heredoc, where no word's text names it:
+  an interpreter an expansion names or makes (`"$PYTHON" -c '...'`, `$(echo py)thon3`), a
+  name a shell re-parses from a word's text under another spelling (`bash -c 'py""thon3'`),
+  a wrapper script that runs Python; and a file's program, whatever wrote it
+  (`printf ... > x.py; python3 x.py`), since a file's runner names Python freely. In pwsh and
+  cmd, only the name is looked for, in the raw text.
+- **Why words' text.** Review 6257785972 found that searching the raw text missed
+  `py""thon3`, `p\ython3` and `python3.$V`. Measured over main's 392 bash run steps, each taken
+  as changed: the raw text names Python in 174 and words' text in 66 (4 in workflows the
+  cutover keeps). All 66 are among the 174; the 108 others name it only in comments and
+  heredoc bodies, and any heredoc but the one form is refused anyway. Refusing every command
+  whose name is not a plain literal would refuse 5 kept steps and still let `sudo "$PY"` and
+  `bash -c` through, so it was not taken.
 - **The probes.** `ci/guards/fixtures/heredoc-forms.ts`: every form the reviews of #5982,
   #5989, #5991, #5994 and #6000 named, each with what the rule reads of it in a changed step.
 

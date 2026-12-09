@@ -37,15 +37,15 @@ export const FORMS: readonly (readonly [string, readonly string[]])[] = [
   [`python3 -Wignore::DeprecationWarning - <<'PY'\n${BROKEN}`, [FORM, NAMES]],
   [`python3 -- <<'PY'\n${BROKEN}`, [FORM, NAMES]],
   [`python3 --check-hash-based-pycs always - <<'PY'\n${BROKEN}`, [FORM, NAMES]],
-  [`bash --norc -s <<'SH'\npython3 - <<'PY'\n${BROKEN}\nSH`, [FORM, NAMES]],
+  [`bash --norc -s <<'SH'\npython3 - <<'PY'\n${BROKEN}\nSH`, [FORM]],
   // A `\` after `<<` continues its line: the heredoc starts after it.
   ["python3 - <<'PY' \\\n  > out\nprint(1)\nPY", ["python"]],
   // #5991's reviews.
   [`python3 $PYFLAGS - <<'PY'\n${BROKEN}`, [FORM, NAMES]],
   [`python3 \${ARGS[@]} - <<'PY'\n${BROKEN}`, [FORM, NAMES]],
   [`python3 $(cat flags) - <<'PY'\n${BROKEN}`, [FORM, NAMES]],
-  [`ssh h 'bash +e' <<'SH'\npython3 - <<'PY'\n${BROKEN}\nSH`, [FORM, NAMES]],
-  [`bash +o posix -s <<'SH'\npython3 - <<'PY'\n${BROKEN}\nSH`, [FORM, NAMES]],
+  [`ssh h 'bash +e' <<'SH'\npython3 - <<'PY'\n${BROKEN}\nSH`, [FORM]],
+  [`bash +o posix -s <<'SH'\npython3 - <<'PY'\n${BROKEN}\nSH`, [FORM]],
   [`python3 -X utf8 - <<'PY'\n${BROKEN}`, [FORM, NAMES]],
   [`python3 /proc/self/fd/0 <<'PY'\n${BROKEN}`, [FORM, NAMES]],
   [`python3 -X $(echo utf8) - <<'PY'\n${BROKEN}`, [FORM, NAMES]],
@@ -92,10 +92,10 @@ export const FORMS: readonly (readonly [string, readonly string[]])[] = [
   ["python3 `cat flags` - <<'PY'\n" + BROKEN, [FORM, NAMES]],
   [`python3 -- - <<'PY'\n${BROKEN}`, [FORM, NAMES]],
   [`python3 /dev/fd/0 <<'PY'\n${BROKEN}`, [FORM, NAMES]],
-  [`bash --rcfile x -s <<'SH'\npython3 - <<'PY'\n${BROKEN}\nSH`, [FORM, NAMES]],
-  [`bash -s x <<'SH'\npython3 - <<'PY'\n${BROKEN}\nSH`, [FORM, NAMES]],
-  [`bash +s x <<'SH'\npython3 - <<'PY'\n${BROKEN}\nSH`, [FORM, NAMES]],
-  [`ssh h 'bash -s' <<'SH'\npython3 - "$(a | b)" <<'PY'\n${BROKEN}\nSH`, [FORM, NAMES]],
+  [`bash --rcfile x -s <<'SH'\npython3 - <<'PY'\n${BROKEN}\nSH`, [FORM]],
+  [`bash -s x <<'SH'\npython3 - <<'PY'\n${BROKEN}\nSH`, [FORM]],
+  [`bash +s x <<'SH'\npython3 - <<'PY'\n${BROKEN}\nSH`, [FORM]],
+  [`ssh h 'bash -s' <<'SH'\npython3 - "$(a | b)" <<'PY'\n${BROKEN}\nSH`, [FORM]],
   [`cat <<'PY' || python3 -\n${BROKEN}`, [FORM, NAMES]],
   [`cat <<'PY' >| out; python3 -\n${BROKEN}`, [FORM, NAMES]],
   [`python3 x.py <<'PY'\n${BROKEN}`, [FORM]],
@@ -141,7 +141,7 @@ export const FORMS: readonly (readonly [string, readonly string[]])[] = [
   [`f() { python3 -; }; f <<'PY'\n${BROKEN}`, [FORM, NAMES]],
   [`{ python3 -; } < <(cat <<'PY'\n${BROKEN}\n)`, [FORM, NAMES]],
   [`{ cat <<'PY'; } > >(python3 -)\n${BROKEN}`, [FORM, NAMES]],
-  [`source /dev/stdin <<'SH'\npython3 - <<'PY'\n${BROKEN}\nSH`, [FORM, NAMES]],
+  [`source /dev/stdin <<'SH'\npython3 - <<'PY'\n${BROKEN}\nSH`, [FORM]],
   // A command not named by a literal word (a variable, a `${{ }}`), an alias, a bare `exec`:
   // refused.
   [`"$PY" - <<'PY'\n${BROKEN}`, [FORM]],
@@ -156,9 +156,9 @@ export const FORMS: readonly (readonly [string, readonly string[]])[] = [
   [`mapfile -t lines <<'PY'\n${BROKEN}`, [FORM]],
   [`readarray -t lines < <(cat <<'PY'\n${BROKEN}\n)`, [FORM]],
   // Review 6255958900. A Python reader in a script a shell reads from its stdin: refused.
-  [`bash -s <<'SH'\npython3 -\n${BROKEN}\nSH`, [FORM, NAMES]],
-  [`ssh h 'bash -s' <<'SH'\n{ f() { python3 -; }; f; }\n${BROKEN}\nSH`, [FORM, NAMES]],
-  [`sh -s <<'SH'\nx=$(python3 - < /dev/null)\nwait | python3 -\npython3 - &\nSH`, [FORM, NAMES]],
+  [`bash -s <<'SH'\npython3 -\n${BROKEN}\nSH`, [FORM]],
+  [`ssh h 'bash -s' <<'SH'\n{ f() { python3 -; }; f; }\n${BROKEN}\nSH`, [FORM]],
+  [`sh -s <<'SH'\nx=$(python3 - < /dev/null)\nwait | python3 -\npython3 - &\nSH`, [FORM]],
   // A call to a function the step defines more than once (again, or in `if` branches).
   [`f() { python3 -; }\nf() { cat; }\nf <<'PY'\n${BROKEN}`, [FORM, NAMES]],
   [`if a; then f() { python3 -; }; else f() { cat; }; fi\nf <<'PY'\n${BROKEN}`, [FORM, NAMES]],
@@ -169,17 +169,17 @@ export const FORMS: readonly (readonly [string, readonly string[]])[] = [
   [`python3 /dev/fd/5 <<'PY'\n${BROKEN}`, [FORM, NAMES]],
   // A reader of stdin (no argument, or a shell's `-s`) and a heredoc on fd 3.
   [`python3 3<<'PY'\n${BROKEN}`, [FORM, NAMES]],
-  [`bash -s 3<<'SH'\npython3 - <<'PY'\n${BROKEN}\nSH`, [FORM, NAMES]],
+  [`bash -s 3<<'SH'\npython3 - <<'PY'\n${BROKEN}\nSH`, [FORM]],
   // Review 6257300499. A fed script's stdin reaching Python through another command, `<(...)`
   // or a dup; an fd path in a command line a word holds; a shell reading its script from a
   // file; an fd the reader's own; each branch the walk had (`<>`, `/dev/stdin`, `$(...)`,
   // `>(...)`, `>&`). All refused.
-  [`bash -s <<'SH'\ncat | python3 -\nprint 1\nSH`, [FORM, NAMES]],
+  [`bash -s <<'SH'\ncat | python3 -\nprint 1\nSH`, [FORM]],
   ["python3 - < <(cat)", [NAMES]],
   ["python3 - 3<&0 <&3", [NAMES]],
   [`bash -c 'python3 /dev/fd/6 6<&0' <<'PY'\n${BROKEN}`, [FORM, NAMES]],
   [`ssh h 'python3 /dev/fd/3 3<&0' <<'PY'\n${BROKEN}`, [FORM, NAMES]],
-  ["bash /dev/fd/3 3<<'SH'\npython3 -\nSH", [FORM, NAMES]],
+  ["bash /dev/fd/3 3<<'SH'\npython3 -\nSH", [FORM]],
   [`python3 /dev/fd/5 5< file <<'PY'\n${BROKEN}`, [FORM, NAMES]],
   ["python3 - < /dev/stdin", [NAMES]],
   ["y=$(python3 -) < f", [NAMES]],
@@ -187,27 +187,52 @@ export const FORMS: readonly (readonly [string, readonly string[]])[] = [
   [`python3 /dev/fd/1 3<<'PY' >&3\n${BROKEN}`, [FORM, NAMES]],
   ["python3 - <> f", [NAMES]],
   [`source ./lib.sh; run_py <<'PY'\n${BROKEN}`, [FORM]],
+  // Review 6257785972. Fd 0 set by an output operator (`0>&3`, dup2(3, 0), after the heredoc),
+  // an open, or a close: not the one form, since Python reads what else is on fd 0.
+  ["python3 - 3< <(printf '%s\\n' 'print(') <<'PY' 0>&3\nprint(1)\nPY", [FORM, NAMES]],
+  ["python3 - 0>f <<'PY'\nprint(1)\nPY", [FORM, NAMES]],
+  ["python3 - 0>>f <<'PY'\nprint(1)\nPY", [FORM, NAMES]],
+  ["python3 - 0<>f <<'PY'\nprint(1)\nPY", [FORM, NAMES]],
+  ["python3 - <&- <<'PY'\nprint(1)\nPY", [FORM, NAMES]],
+  // A word whose text, as bash gives it, names Python, or may begin to before an expansion; and
+  // `-m`, whose module may take its program from stdin. All refused.
+  ["py\"\"thon3 -c 'print('", [NAMES]],
+  ["p\\ython3 -c 'print('", [NAMES]],
+  ["python3.$V -c 'print('", [NAMES]],
+  ["$'\\x70ython3' -c 'print('", [NAMES]],
+  ["py$x -c 'print('", [NAMES]],
+  ["py{thon3,} -c 'print('", [NAMES]],
+  ["\"${P:-python3}\" -c 'print('", [NAMES]],
+  ["x=python3; $x -c 'print('", [NAMES]],
+  ["printf 'print(\\n' | python3 -m code", [NAMES]],
+  ["python3 -m pip list", [NAMES]],
   // The one form: a literal interpreter, its path or not, an assignment before it, arguments
-  // after `-`, output redirected. Not it: a second input on fd 0, another heredoc, `-c`, a
-  // here-string, an interpreter named but not run. A file's runner names Python freely; a word
-  // that only holds the name (`setup-python`, `python_names.py`, `$python`) names none.
+  // after `-`, output redirected, fds other than 0 set. Not it: a second input on fd 0, another
+  // heredoc, `-c`, a here-string, an interpreter named but not run, a name an expansion holds.
+  // A file's runner names Python freely; a word that only holds the name (`setup-python`,
+  // `python_names.py`, `$python`, `pyx`) names none.
   [`/usr/bin/python3 - "$a" <<'PY'\n${BROKEN}`, ["python, refused"]],
   ["PROFILE=x python3 - <<'PY' > out\nprint(1)\nPY", ["python"]],
+  ["python3 - <<'PY' >&2 2>out &>log {fd}<f\nprint(1)\nPY", ["python"]],
   [`python3 - <<'A' <<'PY'\nprint(1)\nA\n${BROKEN}`, [FORM, FORM, NAMES]],
   [`python3 - < f <<'PY'\n${BROKEN}`, [FORM, NAMES]],
   ["python3 -c 'print(1)'", [NAMES]],
   ["python3 - <<< 'print(1)'", [NAMES]],
   ["echo /usr/bin/python3.12 x", [NAMES]],
-  ["python3 scripts/x.py --flag\npython3 -m pip list\necho setup-python python_names.py $python",
-   []],
-  // The residue: Python run by an interpreter no word of the text names, from no heredoc
-  // (manifest-content.md section 6).
+  ["\"$VENV/bin/python3\" - <<'PY'\nprint(1)\nPY", [FORM, NAMES]],
+  ["python3 scripts/x.py --flag\necho setup-python python_names.py $python pyx p", []],
+  // The residue (manifest-content.md section 6): Python run by an interpreter no word's text
+  // names, from no heredoc: one an expansion names or makes, one a shell re-parses from a word's
+  // text under another spelling; and a file's program, whatever wrote it.
   ["\"$PYTHON\" -c 'print(1)'", []],
+  ["$(echo py)thon3 -c 'print('", []],
+  ["bash -c 'py\"\"thon3 -c x'", []],
+  ["printf '%s\\n' 'print(' > x.py\npython3 x.py", []],
   // What #5994 left as residue: text run as a program from an argument (`-c`, `eval`), a file
   // written and run, a wrapper whose program is a variable, a program the step's text does not
   // define (a file it sources, a script). Each holds a heredoc not of the one form: refused.
   [`python3 -c "$(cat <<'PY'\n${BROKEN}\n)"`, [FORM, NAMES]],
-  [`eval "$(cat <<'SH'\npython3 - <<'PY'\n${BROKEN}\nSH\n)"`, [FORM, NAMES]],
+  [`eval "$(cat <<'SH'\npython3 - <<'PY'\n${BROKEN}\nSH\n)"`, [FORM]],
   [`cat > x.py <<'PY'\n${BROKEN}\npython3 x.py`, [FORM]],
   [`sudo "$PY" - <<'PY'\n${BROKEN}`, [FORM]],
   [`. ./lib.sh; run_py <<'PY'\n${BROKEN}`, [FORM]],
@@ -217,7 +242,7 @@ export const FORMS: readonly (readonly [string, readonly string[]])[] = [
   ["python3 - <<'PY'\nprint(1)", ["unread: no PY line ends it"]],
   ["python3 - <<''\nprint(1)\n", ["unread: its delimiter is empty"]],
   ["python3 - <<PY\nprint(1)\nPY", ["unread: its shell expands it: its tag is not quoted"]],
-  ["ssh h 'bash -s' <<SH\npython3 - <<'PY'\n1\nPY\nSH", [FORM, NAMES]],
+  ["ssh h 'bash -s' <<SH\npython3 - <<'PY'\n1\nPY\nSH", [FORM]],
   ["}\n} <<'PY'\nprint(1)\nPY", ["unread: bash cannot parse it"]],
   ["python - \"$f\" <<\n  print(1)\n", ["unread: bash cannot parse it"]],
 ];
