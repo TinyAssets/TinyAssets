@@ -8,9 +8,12 @@
 //   node desktop/test/packaged.mjs launch --packaged <dir>      the app opens its window
 //   node desktop/test/packaged.mjs user-data --packaged <dir>   its lock in the runner's folder
 //
-// The app launches on a home of its own, new, so it starts as on a computer that never ran it.
-// Its window is read over Chromium's remote debugging (`--remote-debugging-port`): the fuses
-// refuse the Node inspector Playwright's Electron launch needs.
+// The app's lock is read on a home of its own, new. Its window opens on the runner's own home,
+// where a hosted runner, new each job, has never run it: a new home has no login keychain, so
+// the app's first keychain read (`app/keychain.ts`, before its window) would wait on a dialog
+// nobody can answer. Its window is read over Chromium's remote debugging
+// (`--remote-debugging-port`): the fuses refuse the Node inspector Playwright's Electron
+// launch needs.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, realpathSync, rmSync, watch } from "node:fs";
@@ -76,11 +79,14 @@ function newHome() {
   return mkdtempSync(join(tmpdir(), "ta-home-"));
 }
 
-/** The app at `app` started on `home`, with `args`: the process, its output, its home. */
-function started(app, args, home = newHome()) {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== "HOME"));
+/**
+ * The app at `app` started with `args`, on `home` (a new one, removed at its quit) or, with
+ * none, on the runner's own: the process, its output, its home.
+ */
+function started(app, args, home = null) {
+  const env = home === null ? process.env : { ...process.env, HOME: home };
   const child = spawn(join(app, "Contents", "MacOS", PRODUCT), args,
-                      { env: { ...env, HOME: home }, stdio: ["ignore", "pipe", "pipe"] });
+                      { env, stdio: ["ignore", "pipe", "pipe"] });
   const said = { text: "" };
   for (const stream of [child.stdout, child.stderr]) {
     stream.on("data", (chunk) => {
@@ -113,7 +119,9 @@ async function quit(run) {
     if (run.child.exitCode === null && run.child.signalCode === null) {
       run.child.kill("SIGKILL");
     }
-    rmSync(run.home, { recursive: true, force: true });
+    if (run.home !== null) {
+      rmSync(run.home, { recursive: true, force: true });
+    }
   }
 }
 
