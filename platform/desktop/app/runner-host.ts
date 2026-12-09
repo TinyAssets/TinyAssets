@@ -12,8 +12,10 @@
  * The runner's bytes are the built bundle (`runner-bundle.ts`: from this tree for a dev run,
  * staged in a packaged app), checked against the SHA-256 it was built with as the host is made,
  * paired or not, so an app whose runner is not its own stops at its start, and again before
- * each start: a bundle changed since is never started, and the app is told (`refused`), which
- * stops it. With none built, this computer runs no agents and never reports, so it is no place
+ * each start: a bundle found changed is not started, and the app is told (`refused`), which
+ * stops it. The fork reads the file again by path, so this guards against an accidental or
+ * stale bundle, not a writer on the user's account (`desktop-release.md`, "The runner's
+ * bundle"). With none built, this computer runs no agents and never reports, so it is no place
  * a run is sent to, and the app says why in its log. A release's runner is to be fetched by
  * digest from the doors and checked (`untangle/device-install`).
  */
@@ -51,8 +53,8 @@ export class RunnerHost {
   readonly #changed = () => this.#follow();
 
   /**
-   * The runner kept running while `pairing` is paired, from its bundle (`runner`); one not the
-   * bundle it was built with is never started, and `refused` is told, once.
+   * The runner kept running while `pairing` is paired, from its bundle (`runner`); one found at
+   * a check not to be the bundle it was built with is not started, and `refused` is told, once.
    */
   constructor(pairing: Pairing, runner: RunnerAt, refused: (error: RunnerUnfit) => void) {
     this.#pairing = pairing;

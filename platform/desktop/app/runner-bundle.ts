@@ -5,9 +5,11 @@
  * (`EnableEmbeddedAsarIntegrityValidation` covers `app.asar` alone), and macOS checks no
  * resource seal at launch. So the bundle's SHA-256 is staged inside the archive, which the
  * integrity covers, and the bundle's bytes are checked against it before each start
- * (`runner-host.ts`): a bundle changed after it was built is never started. A run from this
- * tree has no archive: `build/runner.mjs` writes the bundle and its SHA-256 side by side in
- * `out/`, and the same check reads both there.
+ * (`runner-host.ts`): a bundle found changed after it was built is not started. Signed ad hoc,
+ * this guards against an accidental or stale bundle, not a writer on the user's account
+ * (`desktop-release.md`, "The runner's bundle"). A run from this tree has no archive:
+ * `build/runner.mjs` writes the bundle and its SHA-256 side by side in `out/`, and the same
+ * check reads both there.
  */
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -41,7 +43,7 @@ export function runnerAt(root: string): RunnerAt {
            digest: join(root, digestOf(RUNNER_BUNDLE)) };
 }
 
-/** A runner's bundle that is not the one its app was built with: it is never started. */
+/** A runner's bundle found not to be the one its app was built with: it is not started. */
 export class RunnerUnfit extends Error {}
 
 /** Throws `RunnerUnfit` unless the bundle's bytes are the ones its SHA-256 was built from. */

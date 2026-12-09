@@ -170,6 +170,23 @@ bundle built, the app runs no agents and says so in its log, as before.
 after it; one with no SHA-256), and the package check's step 3 runs the check on the packaged
 files. Its launch (step 4) makes the host, so it reads the SHA-256 from the archive.
 
+What it guards, signed ad hoc: a bundle changed by accident, a stale `out/` from an earlier
+build, or a packaging step that staged the wrong bytes. It does not guard against a process
+running as the user, for two reasons:
+
+- The check reads the bundle, then `utilityProcess.fork` reads it again by path, so a writer
+  that swaps the file between the two reads has its bytes started.
+- The archive's own hash, which the integrity fuse checks it against, is in `Info.plist`, and
+  macOS checks no seal of an unquarantined ad-hoc app at launch. So the same writer can rewrite
+  `app.asar`, the staged SHA-256 included, and the hash in `Info.plist` together.
+
+Both need a writer on the user's account, which today can already run code as the app through
+`runAsNode` (below), so neither widens what is exposed. Forking a checked copy would not close
+the first: the copy would sit in a folder the same user can write. The boundary against such a
+writer comes only with the signed path (a Developer ID signature the system checks) and the
+runner fetched by digest into a place the user cannot write, owed below to
+`untangle/desktop-release-signed` and `untangle/device-install`.
+
 ### `runAsNode` stays on
 
 The device runner's hooks run on the app's own binary as Node
@@ -256,8 +273,10 @@ token reads the owner surface only (`desktop-app.md`). It goes off in
   download, then the helper installing and updating the app (`release.json` gains `app`)
   (`untangle/desktop-release-signed`, with `untangle/device-install-macos-signed`).
 - [ ] `runAsNode` off: the app carries the release's own Node, `layout.node` and the engines'
-  `node` point at it, and the fuse table and its check change with it
-  (`untangle/device-install`).
+  `node` point at it, and the fuse table and its check change with it. In the same branch, the
+  runner a device starts is fetched by digest into a place the user cannot write and forked
+  from the bytes that were checked, so a writer on the user's account can no longer swap it
+  between the check and the fork ("The runner's bundle") (`untangle/device-install`).
 - [ ] Windows: a build only with a Windows runner and a signing identity, since Smart App
   Control blocks an unsigned app with no override (`untangle/device-windows`).
 - [ ] At the cutover, the site's desktop link pointed at the release page and the repository's
