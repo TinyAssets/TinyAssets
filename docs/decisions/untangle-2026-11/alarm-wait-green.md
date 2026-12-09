@@ -38,6 +38,15 @@ not yet configured) exits 0 and proves nothing, yet closed a red's issue as reco
 - A wait that stands (the off-account copy not configured, the control record closed to all)
   keeps an open issue open, a comment a run, until a run passes every check or the founder
   closes the issue. That is the honest state: those checks are unproven.
+- **A red after a wait starts the ladder again** (review of b543882ea): `pageDue` reads only
+  the comments after the issue's last `WAITING:` comment, so it pages from the first rung, and
+  a founder's answer before the wait no longer silences it. On main a wait closed the issue,
+  which ended its ladder; held open, an answered issue would have paged no one for a later,
+  separate outage. With no wait between, an answer still stops the ladder.
+  - The `WAITING:` comment already records the wait, so the ladder reads its one state, the
+    comments, with one constant (`WAITING`) for the writer and the reader, as `[PAGED` is.
+  - Rejected: opening a new issue for a red after a wait. The old one would have to close
+    unproven (the defect), or two would be open at once.
 - A waiting run between two reds breaks the row (`previousRed` reads the workflow's
   conclusion, and a wait exits 0): nothing it ran failed. Unchanged.
 

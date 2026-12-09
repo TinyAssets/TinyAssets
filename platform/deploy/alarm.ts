@@ -18,7 +18,8 @@
  *   1 h, 4 h and 24 h after the last page (and every 24 h after), unless someone commented on
  *   the issue since that page. Each page leaves a `[PAGED` comment, the ladder's one state.
  * - **Waiting** (none failed, one waits, as for its vendor's stated reset): nothing is proven,
- *   so it neither opens, closes nor pages. While the issue is open it comments what waits.
+ *   so it neither opens, closes nor pages. While the issue is open it comments what waits, and
+ *   a red after it starts the ladder again: the comments before it are read no more.
  * - **Green** (every check passed): the open issue is closed, with a comment.
  *
  * Any failed GitHub or Pushover call stops it loudly.
@@ -42,6 +43,8 @@ export const LABEL = "platform-down";
 const LADDER_S: readonly number[] = Object.freeze([3600, 4 * 3600, 24 * 3600]);
 /** What begins the comment each page leaves. */
 const PAGED = "[PAGED";
+/** What begins the comment each waiting run leaves on an open issue. */
+const WAITING = "WAITING:";
 /** The workflow's own token's login, whose comments are never the founder's answer. */
 const BOT = "github-actions[bot]";
 
@@ -65,10 +68,17 @@ async function previousRed(world: World): Promise<boolean> {
     && world.now().getTime() - Date.parse(String(previous["updated_at"])) <= CLOCK_MS;
 }
 
-/** Why this tick pages, or null: the ladder over the issue's comments. */
-export function pageDue(comments: readonly Json[], now: Date): string | null {
+/**
+ * Why this tick pages, or null: the ladder over the issue's comments since its last wait, for a
+ * red after a wait is a new outage, its ladder and its answer its own.
+ */
+export function pageDue(listed: readonly Json[], now: Date): string | null {
   const at = (comment: Json) => Date.parse(String(comment["created_at"]));
-  const marker = (comment: Json) => String(comment["body"] ?? "").trimStart().startsWith(PAGED);
+  const begins = (comment: Json, mark: string) =>
+    String(comment["body"] ?? "").trimStart().startsWith(mark);
+  const waited = Math.max(-Infinity, ...listed.filter((one) => begins(one, WAITING)).map(at));
+  const comments = listed.filter((comment) => at(comment) > waited);
+  const marker = (comment: Json) => begins(comment, PAGED);
   const paged = comments.filter(marker).map(at).sort((a, b) => a - b);
   const last = paged.at(-1);
   if (last === undefined) {
@@ -104,7 +114,8 @@ export async function alarm(world: World, result: Result): Promise<string[]> {
       return ["waits: nothing proven, and no issue is open"];
     }
     await github(world, "POST", `/issues/${open["number"]}/comments`, { body: [
-      `WAITING: ${run}`, "", ...waits.map((each) => `- ${each.check}: ${each.line}`)].join("\n") });
+      `${WAITING} ${run}`, "", ...waits.map((each) => `- ${each.check}: ${each.line}`)]
+      .join("\n") });
     return [`waits: #${open["number"]} stays open, nothing proven`];
   }
   if (failed.length === 0) {

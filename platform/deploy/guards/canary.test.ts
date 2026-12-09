@@ -7,7 +7,7 @@
  * carried, and the off-account copy must have passed a night inside two once configured; the
  * alarm acts only when armed and the doors serve, pages at the second red in a row or a
  * stopped clock, climbs its ladder, stops at the founder's answer and closes on green alone: a
- * wait opens, closes and pages nothing.
+ * wait opens, closes and pages nothing, and a red after it starts the ladder again.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { createServer, type IncomingHttpHeaders } from "node:http";
@@ -1478,6 +1478,21 @@ describe("the platform canary's alarm", () => {
                                               updated_at: "2026-11-14T08:50:00Z" } });
     expect(await alarm(w, WAITING)).toEqual(["waits: nothing proven, and no issue is open"]);
     expect([h.issue, pages]).toEqual([null, []]);
+  });
+
+  it("starts the ladder again at a red after a wait, though the founder answered before it",
+     async () => {
+    const issue = { number: 7 };
+    const answered = [page("2026-11-14T07:30:00Z"),
+                      { body: "looking", created_at: "2026-11-14T07:40:00Z",
+                        user: { login: "founder" } }];
+    const unbroken = hub({ issue, comments: [...answered] });
+    expect(await alarm(unbroken.w, RED)).toEqual(["red: #7, no page due"]);
+    const waited = hub({ issue, comments: [...answered,
+      { body: "WAITING: x", created_at: "2026-11-14T08:00:00Z",
+        user: { login: "github-actions[bot]" } }] });
+    expect(await alarm(waited.w, RED)).toEqual(["red: #7, paged (the first page)"]);
+    expect(waited.pages).toHaveLength(1);
   });
 });
 
