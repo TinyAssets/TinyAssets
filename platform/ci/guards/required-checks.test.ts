@@ -160,13 +160,15 @@ function lateProblems(required: Check[], workflows: Record<string, Data>,
 
 /**
  * Whether a job whose `if` is `condition` can run on `event`: no condition, or one that is
- * not only `github.event_name` compared to names joined by `||`, may.
+ * not only `github.event_name` compared to names joined by `||`, may. GitHub's `==` and
+ * `!=` ignore case, so the names are compared lowercased.
  */
 function runsOn(condition: unknown, event: string): boolean {
   if (typeof condition !== "string") return true;
   const terms = condition.split("||").map((term) =>
     /^github\.event_name\s*(==|!=)\s*'([\w-]+)'$/.exec(term.trim()));
-  return terms.some((term) => term === null || (term[1] === "==") === (term[2] === event));
+  return terms.some((term) =>
+    term === null || (term[1] === "==") === (term[2]!.toLowerCase() === event));
 }
 
 /**
@@ -244,6 +246,9 @@ describe("the merge queue's required checks", () => {
     expect(tests((jobs) => { jobs.extra = { if: "github.event_name != 'schedule'" }; }))
       .toHaveLength(1);
     expect(tests((jobs) => { jobs.extra = { if: "always()" }; })).toHaveLength(1);
+    // GitHub's `==` ignores case, so this runs on every merge group.
+    expect(tests((jobs) => { jobs.extra = { if: "github.event_name == 'MERGE_GROUP'" }; }))
+      .toHaveLength(1);
     expect(tests((jobs) => {
       gate(jobs).needs = gate(jobs).needs.filter((need: string) => need !== "process");
     })).toEqual([expect.stringContaining("does not need process")]);

@@ -91,7 +91,8 @@ def test_a_run_with_no_gate_or_several_fails_loudly(monkeypatch) -> None:
 def test_the_alarm_names_the_gate_then_the_runs_other_red_jobs(monkeypatch, capsys) -> None:
     sha = "a" * 40
     _serve(monkeypatch, [_job(LEG, "timed_out"), _job(GATE, "failure"),
-                         _job("platform-checks", "success"), _job("heavy-tests", "cancelled")])
+                         _job("platform-checks", "success"), _job("heavy-tests", "skipped"),
+                         _job("platform-tests", "cancelled")])
     monkeypatch.setattr(main_red, "_run", lambda *cmd, check=True: subprocess.CompletedProcess(
         cmd, 0, stdout=f"{sha}\trefs/heads/main\n" if "ls-remote" in cmd else "a subject\n"))
     posted: list[str] = []
@@ -104,4 +105,5 @@ def test_the_alarm_names_the_gate_then_the_runs_other_red_jobs(monkeypatch, caps
     assert f"`{sha[:12]}` (a subject)" in body and "https://x/run/7" in body
     assert body.endswith(f"The gate: [{GATE}](https://x/job/{GATE}): failure\n\n"
                          "The run's other red jobs:\n"
-                         f"- [{LEG}](https://x/job/{LEG}): timed_out\n")
+                         f"- [{LEG}](https://x/job/{LEG}): timed_out\n"
+                         "- [platform-tests](https://x/job/platform-tests): cancelled\n")

@@ -33,6 +33,10 @@ LABEL = "main-red"
 GH_TIMEOUT = 120
 #: The conclusions that say the code is red.
 RED = ("failure", "timed_out")
+#: The conclusions of a job that did not fail its run. Every other conclusion, cancelled
+#: included, fails the gate (`tests.yml`), so the alarm names it. This is the set
+#: `queue_attempts.py`'s `_failed_jobs` reads as passed.
+PASSED = ("success", "skipped", "neutral")
 
 
 # ---- the decision (pure) -----------------------------------------------------
@@ -54,7 +58,7 @@ def render_body(*, sha: str, subject: str, run_url: str, gate: dict, jobs: list[
     and on a scheduled run also jobs it does not need (`tests.yml`'s `needs`, which
     nothing here reads)."""
     others = [f"- [{job['name']}]({job['html_url']}): {job['conclusion']}" for job in jobs
-              if job["conclusion"] in RED and job is not gate]
+              if job["conclusion"] not in PASSED and job is not gate]
     return "\n".join([
         f"<!-- main-red:{sha} -->",
         f"The required tests went red on main at `{sha[:12]}` ({subject}) and stayed red "
