@@ -1083,7 +1083,8 @@ describe("the cutover's manifest", () => {
     const path = ".github/workflows/x.yml";
     const workflow = (...steps: (readonly [string, string?])[]) =>
       "jobs:\n  x:\n    runs-on: ubuntu-latest\n    steps:\n" + steps.map(([run, shell]) =>
-        `      - run: ${JSON.stringify(run)}\n${shell ? `        shell: ${shell}\n` : ""}`).join("");
+        `      - run: ${JSON.stringify(run)}\n` + (shell ? `        shell: ${shell}\n` : ""))
+        .join("");
     const fed = "ssh h 'bash -s' <<'SH'\npython3 -\nprint(\nSH";
     const before = workflow([fed], ["echo old; echo kept"]);
     const refused = ["job x's step 1 runs a heredoc the guard cannot read (`ssh h 'bash -s' <<`: " +
