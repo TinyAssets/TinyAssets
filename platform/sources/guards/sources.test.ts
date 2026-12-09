@@ -433,6 +433,11 @@ describe("the engine records", () => {
         .toEqual(["node_modules/protobufjs", "7.6.6"]);
       protobufjs["cite"] = "https://unpkg.com/@google/genai@7.6.6/package.json";
     }, pi))).toMatch(/inert_scripts\[1\]\.cite is the script's source at its version/);
+    // Nor another package whose name ends in its name: the path starts with it.
+    expect(refused(cli((spec) => {
+      const protobufjs = (at(spec, "install")["inert_scripts"] as Json[])[1]!;
+      protobufjs["cite"] = "https://unpkg.com/@someone/protobufjs@7.6.6/scripts/postinstall.js";
+    }, pi))).toMatch(/inert_scripts\[1\]\.cite is the script's source at its version/);
   });
 
   it("carry the gateway's own copy of every package the gateway runs on", () => {
