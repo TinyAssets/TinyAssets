@@ -287,8 +287,8 @@ describe("an install by the lock", () => {
 });
 
 describe("a package's tarball", () => {
-  it("installs its folders, and a file whose pax header restates its own path and size",
-     async () => {
+  it("installs its folders, a file whose pax header restates its own path and size, and a " +
+     "name with a `.` part as the folder it is in", async () => {
     // As `@types/node` packs folders under `node/`, and `buffer-equal-constant-time` a pax
     // header before each file, with node-tar's records beside its path and size.
     const lock = lockOf({ "node_modules/standin": top("standin 1.2.3"),
@@ -300,7 +300,11 @@ describe("a package's tarball", () => {
                             { name: "PaxHeader/node/b.js", type: "x",
                               body: paxBody({ "NODETAR.depth": "1", path: "node/b.js",
                                               "SCHILY.ino": "37102453", size: "2" }) },
-                            { name: "node/b.js", body: "bb" }]) });
+                            { name: "node/b.js", body: "bb" },
+                            // As `agent-base` packs one file twice, once by a `./` name: the
+                            // later entry is the file, as npm's tar leaves it.
+                            { name: "node/./dist/index.js", body: "first" },
+                            { name: "node/dist/index.js", body: "second" }]) });
     const record = standIn(lock);
     await install(record, lock);
     const dep = join(engines, "standin", "node_modules", "dep");
@@ -308,6 +312,7 @@ describe("a package's tarball", () => {
     expect(readFileSync(join(dep, "b.js"), "utf8")).toBe("bb");
     expect(lstatSync(join(dep, "empty")).isDirectory()).toBe(true);
     expect(existsSync(join(dep, "PaxHeader"))).toBe(false);
+    expect(readFileSync(join(dep, "dist", "index.js"), "utf8")).toBe("second");
   });
 
   const pax = (records: Record<string, string>): Entry =>

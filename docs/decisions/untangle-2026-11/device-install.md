@@ -92,13 +92,18 @@ nothing unpacked or run:
 - `buffer-equal-constant-time` holds 7 pax extended headers (type `x`), one before each file,
   each restating that file's `path` and `size`, exactly its ustar header's, beside node-tar's
   `NODETAR.*` and the `SCHILY.*`, `uid` and `gid` records;
+- `agent-base` and `https-proxy-agent` (Gaxios's copies) each pack `dist/index.js` twice,
+  first as `package/./dist/index.js`, with the same size: the second run of the package check
+  refused that `.` part (run 48374978346);
 - every other one is regular files under one top folder (which the reader strips whatever its
-  name, as npm does).
+  name, as npm does), with no empty, `.` or `..` part.
 
 So the reader takes these two shapes, and nothing more (the coordinator's call):
 
 - **A folder entry is a folder**, made under the package's folder, by the same name checks as
   a file's (the top folder alone names the package's folder itself), and holding no bytes;
+- **A `.` part names the folder it is in**, so it is dropped, and an entry written twice is
+  the later one, as npm's tar leaves it; an empty or `..` part is still refused;
 - **A pax header is skipped** only when its `path` and `size` records, where it has them,
   equal the next entry's own header's: it can neither rename nor resize the entry it stands
   before, so its other records change nothing npm's layout keeps, and are ignored. A
@@ -168,13 +173,13 @@ So the reader takes these two shapes, and nothing more (the coordinator's call):
   other native never fetched; a system `placed` names no build for refused; an unaccounted
   script and a lock that is not the record's refused before any fetch; a package whose bytes
   are not the lock's installs nothing and the last install stays whole; another install of the
-  record not counted; a tarball holding a link, hard link, folder, pax header, `../`, an
-  absolute name or no folder refused; folders installed, and a file whose pax header restates
-  its path and size; a device, a global pax header, a GNU long name or link, a folder out of
-  its folder, absolute or holding bytes, and a pax header naming another path or size than its
-  file's, with no entry after it, after another, or of records not whole, each refused; a fetch
-  past its size or deadline refused, the install cut short leaving no engine installed, and a
-  fresh install then whole.
+  record not counted; folders installed, a file whose pax header restates its path and size,
+  and a name with a `.` part as the later of its two entries; a tarball holding a link, hard
+  link, device, global pax header, GNU long name or link, `../`, an absolute name or no folder
+  refused, and so are a folder out of its folder, absolute or holding bytes, and a pax header
+  naming another path or size than its file's, with no entry after it, after another, or of
+  records not whole; a fetch past its size or deadline refused, the install cut short leaving
+  no engine installed, and a fresh install then whole.
 - `desktop/runner/device.test.ts`: each npm record's row, missing, installed, and another
   version's install shown outdated and reported not installed; an install that fails says why,
   asking no host but the record's registry; no install over a live run of the engine. The fake

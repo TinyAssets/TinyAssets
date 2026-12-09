@@ -281,11 +281,13 @@ function headerOf(block: Buffer): {
     }
     return { kind, name, path: "", size, mode: 0 };
   }
-  // A folder's name ends in one `/`, and the top folder's is that folder alone.
-  const segments = (kind === "folder" && name.endsWith("/") ? name.slice(0, -1) : name)
+  // A folder's name ends in one `/`, and the top folder's is that folder alone. A `.` part
+  // names the folder it is in, as `agent-base`'s `package/./dist/index.js` does: dropped.
+  const parts = (kind === "folder" && name.endsWith("/") ? name.slice(0, -1) : name)
     .split("/");
+  const segments = parts.filter((part) => part !== ".");
   if (name.startsWith("/") || segments.length < (kind === "folder" ? 1 : 2)
-      || segments.some((segment) => segment === "" || segment === "." || segment === "..")) {
+      || parts.some((part) => part === "" || part === "..")) {
     throw new InstallRefused(`${JSON.stringify(name)} is no name a file installs under`);
   }
   if (kind === "folder" && size !== 0) {
