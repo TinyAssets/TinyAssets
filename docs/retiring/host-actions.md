@@ -180,22 +180,6 @@ If billing is not switched on, there is nothing to do.
 
 ---
 
-## Apple: make the review-evidence key (done in #5180)
-
-The key of the iOS App Review video's evidence (`docs/host-actions.md`, "Apple: enable
-automated physical-iPhone review video"). Its public half,
-`mobile/review-evidence-recipient.pub`, is committed (#5180). To make it, on the lead's
-machine, run once (stdout contains only the public PEM), replace the recipient file with
-ONLY that public output (plain ASCII/UTF-8), and commit it:
-
-```powershell
-python -m pip install cryptography==46.0.3
-python scripts/review_evidence_keygen.py
-```
-
-The private key is created with an owner-only ACL at
-`%USERPROFILE%\.tinyassets\review-evidence.key`; keygen refuses to overwrite it.
-
 ## AWS: credential vault root key (same account as Device Farm)
 
 Founder decision 2026-10-11: the credential vault's root key is one AWS KMS key
@@ -615,8 +599,10 @@ bounded proof remain explicit founder decisions.
 
 ## Credentials and accounts
 
-### Mint the PAT that unblocks the deploy chain App-merged PRs raise no `push` event, so
-`build-image` and `deploy-prod` never fire; human-merged ones do (measured: **#2259 vs #2260**).
+### Mint the PAT that unblocks the deploy chain
+
+App-merged PRs raise no `push` event, so `build-image` and `deploy-prod` never fire;
+human-merged ones do (measured: **#2259 vs #2260**).
 Mint a fine-grained PAT with **PRs + Contents write**, add it as an Actions secret, and point
 `.github/workflows/auto-enroll-merge.yml` at it.
 

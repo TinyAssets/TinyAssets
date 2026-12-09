@@ -37,8 +37,9 @@ whole. A pointer elsewhere would be a link the guard cannot see, so none was add
 - **The core-canary table** moved: `canary_session.py`'s seeds are read only by
   `deploy-prod.yml` and `uptime-canary.yml`, both old.
 - **The physical-iPhone review video** stays (`ios-review-video.yml` stays). Its key's making
-  moved: the manifest deletes `review_evidence_keygen.py` as old, and the public key has been
-  committed since #5180. The kept text says where the private key is.
+  was dropped, not moved: it was done in #5180, and the file's rule deletes a done row
+  (#5975's review). The manifest deletes `review_evidence_keygen.py`, the public key has been
+  committed since #5180, and the kept text says where the private key is.
 - **Firebase** split: the Android build still reads `ANDROID_GOOGLE_SERVICES_JSON_B64` after the
   cutover (`android-release.yml`, and `materialize_google_services.py` names the heading), so
   the heading and the Android half stay. The server half (`tinyassets/notify/fcm.py`, the
