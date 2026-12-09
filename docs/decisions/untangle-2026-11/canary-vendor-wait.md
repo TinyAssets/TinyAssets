@@ -14,6 +14,8 @@ says nothing of the platform: placement, the sandbox, the engine, the egress doo
 and the sealed key all reached the vendor. Yet each such run read red (exit 13), the held
 record kept that red a day, and an armed canary pages on the second red. The vendor states a
 reset for its own limits alone (`vendor-limit-reset.md`), so a stated reset is what tells it.
+The 2026-12-08 and 12-09 refusals stated none, and were most likely an upstream provider's busy
+pool, not the key's account limit (`vendor-limit-reset.md` part 7: leading, not proven).
 
 ## The outcome
 
@@ -30,6 +32,9 @@ reset for its own limits alone (`vendor-limit-reset.md`), so a stated reset is w
   its vendor stated, at the gateway or by its engine, `vendor-limit-reset.md`). A run whose
   vendor stated none (an upstream pool's 429), or any other code with a reset, fails, exit 13,
   as before.
+  - To be reversed for an upstream pool's refusal by `untangle/canary-upstream-wait`
+    (`vendor-limit-reset.md` part 7, owed): it waits, within a day, on the class the gateway
+    reads from the vendor's own field.
 - **Only a limit that still holds waits** (#5969's review): the reset must fall after the run
   settled, as its receipt holds it, and still be ahead when the line is written. The owner
   settles `vendor_limit` once any batch brought the refusal and keeps the latest reset, so a

@@ -28,7 +28,7 @@ import { CODE_LOADING_ENV, RUN_BASICS } from "./run-env";
 import { runFiles } from "./run-files";
 import {
   type ApiKeyEnv, type CliSpec, type ConnectMethod, type Credit, type Decide, type Definition,
-  type Fallbacks, type LimitReset,
+  type Fallbacks, type LimitClass, type LimitReset,
   type DefinitionHooks, type DefinitionNative, type DefinitionSkills,
   type Engine, type UseVerdict,
   type Install, type Instructions, type LoginSpec, type Mcp, type OAuthSpec, type PerCredential,
@@ -1928,6 +1928,38 @@ function limitResetSpec(check: ReturnType<typeof checker>, value: unknown): Limi
     cite: check.https(fields["cite"], "limit_reset.cite") });
 }
 
+/** A value a vendor's limiter field holds (`limit_class`): printable ASCII, no space. */
+const LIMIT_VALUE = /^[\x21-\x7e]{1,64}$/;
+
+/**
+ * A gateway source's `limit_class` (`schema.ts` `LimitClass`): an answer's path by the
+ * gateway's own rule, the account's and an upstream provider's values, at least one each,
+ * each value in one class once, and the vendor's page.
+ */
+function limitClassSpec(check: ReturnType<typeof checker>, value: unknown): LimitClass {
+  const fields = check.keys(value, "limit_class", ["path", "account", "upstream", "cite"]);
+  let path: readonly string[];
+  try {
+    path = answerPath(fields["path"]);
+  } catch {
+    return check.fail("limit_class.path is refused by the gateway's own check");
+  }
+  const values = (key: "account" | "upstream") => {
+    const listed = check.strings(fields[key], `limit_class.${key}`, LIMIT_VALUE, 8);
+    if (listed.length === 0 || new Set(listed).size !== listed.length) {
+      check.fail(`limit_class.${key} lists values, at least one, each once`);
+    }
+    return Object.freeze([...listed]);
+  };
+  const account = values("account");
+  const upstream = values("upstream");
+  if (account.some((each) => upstream.includes(each))) {
+    check.fail("limit_class names each value in one class");
+  }
+  return Object.freeze({ path, account, upstream,
+                         cite: check.https(fields["cite"], "limit_class.cite") });
+}
+
 /** One record, checked whole: a copy, frozen, or a `SourceRecordError`. */
 export function sourceRecord(value: unknown): SourceRecord {
   const copy: unknown = structuredClone(value);
@@ -1950,7 +1982,7 @@ export function sourceRecord(value: unknown): SourceRecord {
                  [...base, ...GATEWAY_KEYS.filter((key) => key !== "models"), "engines",
                   ...(connect.includes("oauth") ? ["oauth"] : [])],
                  [...optional, "models", "not_interactive", "credit", "listing",
-                  "routers", "fallbacks", "limit_reset"]);
+                  "routers", "fallbacks", "limit_reset", "limit_class"]);
   const record: Record<string, unknown> = {
     id,
     display_name: check.text(fields["display_name"], TEXT, "display_name"),
@@ -2011,6 +2043,9 @@ export function sourceRecord(value: unknown): SourceRecord {
   }
   if (fields["limit_reset"] !== undefined) {
     record["limit_reset"] = limitResetSpec(check, fields["limit_reset"]);
+  }
+  if (fields["limit_class"] !== undefined) {
+    record["limit_class"] = limitClassSpec(check, fields["limit_class"]);
   }
   if (connect.includes("oauth")) {
     const oauth = oauthSpec(check, fields["oauth"]);

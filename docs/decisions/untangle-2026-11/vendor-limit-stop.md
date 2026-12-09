@@ -39,6 +39,9 @@ ADR-034 decision 7: on a subscription, "the vendor's own limits apply. A vendor'
    - Changed by `vendor-limit-reset.md`: the reset is the run's, the later of its engine's and
      the one its vendor stated at the egress door, and a refused call's settle after the batch
      holds again, so either order holds alike.
+   - Changed by `vendor-limit-reset.md` part 7: where its vendor said its calls were refused for
+     an upstream provider's limit, not the key's, nothing is held, and a hold a batch made
+     before that settled is let go: the owner can clear nothing.
    - **A reset stated:** each cron moves to its first time after the reset, and a one-shot to the reset at the earliest.
    - **No reset stated:** each cron stops (no next time). A one-shot keeps its time: it can fire once more at most.
    - **The mark:** each held schedule's `last_error` is `VENDOR_HELD`, a fixed text. The owner reads why the schedule waits, and `#lift` finds what it held.

@@ -144,6 +144,24 @@ export class Notices {
   }
 
   /**
+   * Let go of every notice of `type` whose detail starts with `subject` and says `words` after
+   * it: for a state that ends for every notice of a subject that says it (an agent's schedules
+   * held for its vendor's limit, let go by any of its runs served), whatever else each names.
+   * Writes only when there is one to let go.
+   */
+  saidGone(type: string, subject: string, words: string): void {
+    const [cutType, cutSubject] = kept(type, subject);
+    const of = "FROM owner_notices WHERE type = ? AND substr(detail, 1, ?) = ? AND " +
+      "instr(substr(detail, ?), ?) > 0";
+    const args = [cutType, [...cutSubject].length, cutSubject, [...cutSubject].length + 1,
+                  words] as const;
+    const sql = this.#storage.sql;
+    if (sql.exec(`SELECT 1 ${of}`, ...args).toArray().length > 0) {
+      this.#storage.transactionSync(() => sql.exec(`DELETE ${of}`, ...args));
+    }
+  }
+
+  /**
    * In a revoke's unit: every notice of the outside client `client`'s sandbox let go, states
    * and events alike, since that sandbox has ended: a state of it is false now, and an event's
    * advice there can no longer be followed; each run keeps its own record (`runs`). Every
