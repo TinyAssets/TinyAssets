@@ -245,31 +245,42 @@ is its first item.
   - (c) no step that stays loses a deleted path from a line of its `run` that keeps the rest:
     the command that loses its argument;
   - and every heredoc a step runs is read (`heredocs`), each Python one compiles, and one it
-    cannot read fails. Python runs one when a `python` in its command has no script, `-c` or
-    `-m`, whatever arguments and redirections come before `<<` (`python3 - "$arg" <<'PY'`,
-    `python3 << 'ENDSCRIPT'`, over ssh, in a `"$(...)"`, into a `fi`); one a shell runs is
-    read in turn. Not read: no end line, a delimiter not a word, an unquoted tag Python runs,
-    a compound whose start is not found. It reads all 29 Python heredocs in the repository's
-    workflows; the old pattern read only `python - <<TAG`.
-    - The scanner's rule: a heredoc whose `python` stands before its `<<` on its line (with
-      no script, `-c` or `-m`) is read as Python's. Where that over-reads, the guard refuses
-      loudly rather than skip: a heredoc's command is its whole line up to `<<`, so these are
-      read as Python's and refused:
+    cannot read fails. Python runs one when a `python` reads its input in its command, its
+    line up to `<<` (`python3 - "$arg" <<'PY'`, `python3 << 'ENDSCRIPT'`, over ssh, in a
+    `"$(...)"`, into a `fi`), or after a `|` past the `<<` (`cat <<'PY' | python3 -`); one a
+    shell runs is read in turn. Not read: no end line, a delimiter not a word, an unquoted tag
+    Python runs, a compound whose start is not found. It reads all 29 Python heredocs in the
+    repository's workflows; the old pattern read only `python - <<TAG`.
+    - The scanner's rule, whose source of truth is the code (`ci/guards/cutover.test.ts`
+      `heredocs` and `readsInput`): a heredoc is read as Python's when a `python` on its line,
+      before its `<<` or after the first `|` past it that is not `||` or `>|` (with the lines
+      a `\` continues the line into; the heredoc starts after them), has no script, `-c` or
+      `-m` among its options (a value attached, `-Xutf8`, or apart, `-X utf8`), and then,
+      after an optional `--`: `-`, `/dev/stdin`, `/dev/fd/0`, `/proc/self/fd/0`, a quoted
+      word, a redirection or nothing. Where that over-reads, the guard refuses loudly rather
+      than skip, so these are read as Python's and refused:
       - a heredoc after a `python3` on its line, unquoted (`python3 - <<'PY'; cat <<B`);
+      - a heredoc before a `| python3 -` on its line that the `|` does not pipe on from
+        (`cat <<'A' > f; a | python3 -`), compiled as Python;
       - a `<<` shift in a bare `((`, read as a heredoc tagged with the shift's right operand,
         a number or a name: loud while no later line is that operand alone, as in every
         workflow today (a later line that is, closes it and skips what lies between);
       - a heredoc on another fd (`3<<'CFG'`), compiled as Python.
 
-      The rule does not read a heredoc that reaches Python another way, which goes unchecked:
-      one piped on to Python after the `<<` (`cat <<'PY' | python3 -`), or one Python reads
-      by path (`python3 /dev/stdin <<'PY'`).
+      No workflow has these forms; the author splits the line or quotes the tag. What the
+      rule does not read goes unchecked; known: Python reached through a name the line does
+      not spell (a variable, `"$PY" -`, a function, an alias); a long option before the
+      program (`python3 --check-hash-based-pycs always -`, `bash --norc -s`); a pipe that
+      goes on past the heredoc's tag line (`cat <<'PY' |`, then `python3 -` after `PY`), or
+      an fd held across lines (`exec 3<<'PY'`, then `python3 - <&3`); and a heredoc whose
+      text Python runs other than as its input (a `-c` argument, `python3 -c "$(cat <<'PY'`,
+      or a file it is written to, `cat > x.py <<'PY'`).
 
-      No workflow has these forms; the author splits the line or quotes the tag.
       untangle/p6-tests-beside tried three narrowings, and its reviews found each one
       skipping a real `python3` silently, so all three were dropped:
       - a command start after the last separator (in a `$(...)`, backticks, a `${...}`, a
-        quoted one);
+        quoted one); for the same reason a reader after a `|` runs to the line's end, not to
+        the next separator;
       - a bare `((` read as arithmetic (`((echo '))'; python3 - <<'PY')`);
       - only fd 0 as the input (`python3 - 3<<'PY' <&3`).
 
