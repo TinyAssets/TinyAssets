@@ -7,7 +7,7 @@
 import type { Vendor } from "./apps.ts";
 import { keyed, object, whole } from "./checks.ts";
 import { sha256Hex } from "./digest.ts";
-import { type ShapeName, taken } from "./handed.ts";
+import { hand, type ShapeName, taken } from "./handed.ts";
 import { HEX16, HEX32, HEX64, RUN_ID } from "./ids.ts";
 import { controlOf } from "./control.ts";
 import { Refusal, type RefusalCode } from "./refusal.ts";
@@ -157,7 +157,8 @@ export interface Binding {
 // (`owner/src/door-steps.ts`), so a field the binder sends and the parser lacks is a type
 // error. A parser takes the fields its shapes list (`handed.json`) and refuses anything
 // else as `invalid`. The doors that take no binding (`UNBOUND_DOORS`, `doors.ts`) take the
-// kind `none`.
+// kind `none`. What the binder hands is held to what its shapes list as handed apart from the
+// parsers, by `handBinding`: the object runs the same parsers on what a release before bound.
 
 /**
  * The owner's own account, acting itself or through a verified outside client (an MCP
@@ -428,6 +429,52 @@ export const BINDING_PARSERS = Object.freeze({
 export type BindingKind = keyof typeof BINDING_PARSERS;
 /** The binding of kind `K`, as its parser returns it. */
 export type BindingOf<K extends BindingKind> = ReturnType<(typeof BINDING_PARSERS)[K]>;
+
+/**
+ * `binding`, of kind `kind` as the binder hands it, held to what its shape and each shape
+ * nested in it list as handed (`hand`): the binder hands every binding through it. Not the
+ * parsers': the object parses with them what the doors' version before bound, which this
+ * tree's listing may no longer hand (a field made `always`, a shape no longer handed).
+ */
+export function handBinding<K extends BindingKind>(kind: K, binding: BindingOf<K>):
+    BindingOf<K> {
+  if (binding === undefined) {
+    return binding;
+  }
+  const { origin, source, vendor, sandbox, inbound, import: bundle } = binding as Binding;
+  if (origin !== null) {
+    hand("origin", origin);
+  }
+  if (source !== undefined) {
+    hand("source", source);
+  }
+  if (vendor !== undefined && vendor !== null) {
+    hand("vendor", vendor);
+  }
+  if (sandbox?.kind === "egress") {
+    hand("egress_token", sandbox);
+  } else if (sandbox?.kind === "sync") {
+    hand("sync_token", sandbox);
+  } else if (sandbox !== undefined) {
+    hand("device_token", sandbox);
+  }
+  if (inbound !== undefined) {
+    hand("inbound_route", inbound);
+  }
+  if (bundle !== undefined) {
+    hand("import_bundle", bundle);
+  }
+  switch (kind as BindingKind) {
+    case "account": case "session": return hand("account", binding);
+    case "egress": case "sync": return hand("sandbox", binding);
+    case "run": return hand("run", binding);
+    case "device": return hand("device", binding);
+    case "inbound": return hand("inbound", binding);
+    case "reserved": return hand("reserved", binding);
+    case "import": return hand("import", binding);
+    case "none": return binding;
+  }
+}
 
 /**
  * The kind `value` presents, by the field that kind alone carries: the one parser it must

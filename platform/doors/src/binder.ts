@@ -15,12 +15,14 @@
  * builds a binding (`guards/binder.test.ts`). Each binding is built as one of the
  * contract's kinds, through that kind's parser (`BINDING_PARSERS`), the one the object
  * parses it with: a field the kind lacks is a type error, and a value out of its grammar
- * the parser's `invalid`. The object checks the owner again against its own name and
+ * the parser's `invalid`. What it hands is then held to what its shapes list as handed
+ * (`handBinding`). The object checks the owner again against its own name and
  * stored owner, so a bug here reaching the wrong object fails there.
  */
 import {
   type AccountBinding, apiKeyOrigin, type Binding, BINDING_PARSERS, type BindingKind,
-  type BindingOf, type InboundBinding, PLATFORM_CALLER, type SandboxToken,
+  bindingKind, type BindingOf, handBinding, type InboundBinding, PLATFORM_CALLER,
+  type SandboxToken,
 } from "../../contract/src/binding";
 import { sha256Hex } from "../../contract/src/digest";
 import { FOREIGN_OWNER, reservedOwner } from "../../contract/src/ids";
@@ -148,9 +150,9 @@ export function mcpClient(clientId: string): string {
   return sha256Hex(`tinyassets-mcp-client\0${ISSUER}\0${clientId}`);
 }
 
-/** `binding` as kind `K`'s parser takes it. */
+/** `binding` as kind `K`'s parser takes it, held to what its shapes list as handed. */
 function built<K extends Built>(kind: K, binding: BindingOf<K>): BindingOf<K> {
-  return BINDING_PARSERS[kind](binding) as BindingOf<K>;
+  return handBinding(kind, BINDING_PARSERS[kind](binding) as BindingOf<K>);
 }
 
 /** `binding` as kind `K`'s parser takes it, with its owner's object. */
@@ -341,12 +343,14 @@ export function bindRun(env: DoorsEnv, owner: string, tokenHash: string, generat
  * and the object then drops its copy), which the object keeps as its one copy and reads its
  * tier numbers and its switched-on sign-ins from (`admission.ts`, `signins.ts`). No request
  * names it. A record not read whole (served from the doors' kept copy, or malformed) hands
- * none (`FRESH_ONLY`): the object keeps its own and starts no sign-in. Both kinds' parsers take it
- * as the doors read it, so the binding stays its kind.
+ * none (`FRESH_ONLY`): the object keeps its own and starts no sign-in. It is built again
+ * as the binder builds every binding it hands (`built`), so it stays its kind.
  */
 export function withAccount<B extends AccountBinding | InboundBinding>(
     { binding, stub }: Bound<B>, read: ControlRead): Bound<B> {
-  return { binding: { ...binding, ...handed(read) }, stub };
+  const carried = { ...binding, ...handed(read) };
+  return { binding: built(bindingKind(carried) as Built, carried as BindingOf<Built>) as B,
+           stub };
 }
 
 /** The record a binding carries for `read` (`freshRecord`), or none when it was not fresh. */

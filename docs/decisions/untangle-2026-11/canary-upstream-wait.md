@@ -99,9 +99,10 @@ owner keeps it per run.
 
 ## Owed
 
-- [ ] `untangle/alarm-wait-green`: research, then build, whether a canary run with a waiting
+- [x] `untangle/alarm-wait-green`: research, then build, whether a canary run with a waiting
   check and no failed one closes an open `platform-down` issue (`alarm.ts` "Green"), now that a
   full run's upstream wait can follow a red within its day.
+  Done there (#5997, `alarm-wait-green.md`).
 
 ## The tests that fail first
 

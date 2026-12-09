@@ -122,7 +122,7 @@ import {
 } from "../../contract/src/egress-scope";
 import { base64url, KID, parseBlob } from "../../contract/src/envelope";
 import { fields } from "../../contract/src/doors";
-import { type ShapeName, taken } from "../../contract/src/handed";
+import { hand, type ShapeName, taken } from "../../contract/src/handed";
 import { checkedRecord, MODEL_ID, type ModelRecord } from "../../contract/src/model-record";
 import { bundledSources } from "../../sources/src/catalog";
 import { sealedValues } from "../../sources/src/check";
@@ -590,7 +590,8 @@ export class Connections {
     // Null where its blob reaches no such read (`endpoint_refused`): one not brought forward
     // to its record (its models read failing, or its record reaching further).
     call: (credential, read) => this.#gateway.credit(
-      this.#owner(), credential.connection, credential.version, credential.blob, read)
+      this.#owner(), credential.connection, credential.version, credential.blob,
+      hand("credit_read", read))
       .catch((error: unknown) => {
         if (refusalOf(error)?.code === "endpoint_refused") {
           return null;
@@ -636,7 +637,8 @@ export class Connections {
       }
       try {
         return { sealed, listing: await this.#gateway.listing(
-          this.#owner(), connection, listed.version, listed.blob, read.listing) };
+          this.#owner(), connection, listed.version, listed.blob,
+          hand("listing_read", read.listing)) };
       } catch (error) {
         return { ...refusedAt("listing", error), sealed };
       }

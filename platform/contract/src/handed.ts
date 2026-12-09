@@ -6,7 +6,7 @@
  */
 import table from "../handed.json" with { type: "json" };
 
-import { frozen } from "./checks.ts";
+import { frozen, keyed } from "./checks.ts";
 
 /** A shape's name in `handed.json`. */
 export type ShapeName = keyof typeof table.shapes;
@@ -48,4 +48,30 @@ export function takes({ required, always = [], optional, dropped = [] }: Listed)
 /** What a parser of the shape `name` takes (`takes`). */
 export function taken(name: ShapeName): readonly [readonly string[], readonly string[]] {
   return takes(handedShapes()[name]);
+}
+
+/**
+ * What a sender of `shape` hands, as `keyed` holds it: each required and always field every
+ * time, then any optional one; never a dropped one.
+ */
+export function hands({ required, always = [], optional }: Listed):
+    readonly [readonly string[], readonly string[]] {
+  return [[...required, ...always], optional];
+}
+
+/**
+ * `value`, as the sender of the shape `name` hands it, held to `hands` (and to nothing at all
+ * where the shape is `handed: false`): each sender passes what it hands through here, so one
+ * that hands a field taken and not handed (`dropped`), or one not listed, fails in its own
+ * tests before the deploy hold allows the step that stops taking it. A throw names the shape
+ * and the keys, never a value: it is this tree's bug.
+ */
+export function hand<T>(name: ShapeName, value: T): T {
+  const shape = handedShapes()[name];
+  if (shape.handed === false || !keyed(value, ...hands(shape))) {
+    const keys = typeof value === "object" && value !== null ? Object.keys(value) : [];
+    throw new Error(`a sender handed ${name} as ${JSON.stringify(keys)}, which handed.json ` +
+                    "does not list as what its sender hands");
+  }
+  return value;
 }

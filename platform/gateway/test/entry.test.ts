@@ -18,7 +18,6 @@ import Gateway, { ConnectGateway, EgressGateway } from "../src/index";
 import { doorbellSecret, sealDoorbell } from "../src/doorbell";
 import { open, openValue } from "../src/keyring";
 import { statedReset } from "../src/forward";
-import { handedShapes } from "../../contract/src/handed";
 import { until } from "../../ci/workerd";
 import {
   ALICE, ANTHROPIC, C1, C2, granting, meterable, OPENAI, OPENROUTER_FIRST, outcome, posted,
@@ -531,16 +530,11 @@ describe("the gateway Worker", () => {
       posted("/api/v1/chat/completions", JSON.stringify({
         model: "openrouter/auto", stream: true, messages: [{ role: "user", content: "hi" }] }),
       steer({ mode: "say", status: "429", ...words })), granting(), new ReadableStream());
-    // The settle hands only fields its shape lists as handed, which its parser's version
-    // before takes (`handed.json`), not those taken and not yet handed (`dropped`).
-    const { required, optional } = handedShapes().spend_ended;
     const settled = async (body: string, words: Record<string, string> = {}) => {
       const answer = await forwarded({ say: body, ...words });
       // The caller's answer is the vendor's, byte for byte, whatever the gateway read of it.
       expect(await answer.response.text()).toBe(body);
-      const found = await outcome(answer) as object;
-      expect([...required, ...optional]).toEqual(expect.arrayContaining(Object.keys(found)));
-      return found;
+      return await outcome(answer);
     };
     // OpenRouter's refused body names its limiter at `error.metadata.limit_source`.
     const naming = (source: unknown, reset?: string) => JSON.stringify({ error: { code: 429,

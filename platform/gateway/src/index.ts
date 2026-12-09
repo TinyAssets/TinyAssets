@@ -39,7 +39,7 @@ import {
   type ConnectService, type DoorbellVerified, type EgressService, type Exchanged,
   type GatewayService, type KeyCredit, type MeterOutcome, type ModelListing, outcomeLine,
   type Refreshed, type Resealed, type Reserve, type Revoked, type RingAnswer, type Sealed,
-  type SealedModels, type Verified,
+  type SealedModels, UNKNOWN_OUTCOME, type Verified,
 } from "../../contract/src/gateway";
 import { resealDoorbell, ringDoorbell, sealDoorbell, verifyDoorbell } from "./doorbell";
 import { codeOf, failureResponse, guarded } from "./failure";
@@ -110,13 +110,19 @@ export class EgressGateway extends WorkerEntrypoint<GatewayEnv> implements Egres
                                builtinCatalog());
     } catch (error) {
       sent = { response: failureResponse(codeOf(error, "internal")),
-               outcome: Promise.resolve({ state: "unknown" }) };
+               outcome: Promise.resolve(UNKNOWN_OUTCOME) };
     }
     // A door that stopped reading the outcome (its client left) ends the write: nothing waits.
+    // An outcome its shape's listing refuses (`outcomeLine`) is this tree's bug: it is logged,
+    // and the stream errors, so the door settles the call `unknown`.
     const { readable, writable } = new IdentityTransformStream();
     const writer = writable.getWriter();
-    void sent.outcome.then((outcome) => writer.write(new TextEncoder().encode(
-      outcomeLine(outcome))).then(() => writer.close())).catch(() => undefined);
+    void sent.outcome.then(outcomeLine).then(
+      (line) => writer.write(new TextEncoder().encode(line)).then(() => writer.close()),
+      (error: unknown) => {
+        console.error("a metered call's outcome line was not written", error);
+        return writer.abort(error);
+      }).catch(() => undefined);
     return { response: sent.response, outcome: readable };
   }
 }

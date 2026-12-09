@@ -41,10 +41,10 @@ import {
 } from "../../contract/src/egress-scope";
 import {
   type KeyCredit, metering, MODEL_NAME, type MeterOutcome, type ModelListing, type Resealed,
-  refusedStatus, type Reservation, type Reserve, type SealedModels, succeeded, VENDOR_LIMITS,
-  type VendorLimit, vendorLimit, vendorReset, type Verified,
+  refusedStatus, type Reservation, type Reserve, type SealedModels, succeeded, UNKNOWN_OUTCOME,
+  VENDOR_LIMITS, type VendorLimit, vendorLimit, vendorReset, type Verified,
 } from "../../contract/src/gateway";
-import { taken } from "../../contract/src/handed";
+import { hand, taken } from "../../contract/src/handed";
 import { boundedJson, boundedRead, type Bounded, type Unread } from "./answer";
 import { type GatewayCode, Refusal } from "../../contract/src/refusal";
 import { codeOf, failureResponse, upstreamCode } from "./failure";
@@ -380,7 +380,6 @@ export async function forwardRead(env: KeyringEnv, bound: Binding, blob: unknown
 }
 
 const FAILED: MeterOutcome = Object.freeze({ state: "failed" });
-const UNKNOWN: MeterOutcome = Object.freeze({ state: "unknown" });
 
 /**
  * The reset a vendor stated in `headers`, on a call it refused, where its source's record says
@@ -607,7 +606,7 @@ async function send(env: KeyringEnv, bound: Binding, blob: unknown, request: Req
     // provider is unknown, and keeps its whole reservation.
     return { response: refusal(deadline.aborted ? "deadline" : "upstream_unreachable",
                                resealed),
-             outcome: Promise.resolve(metered === null ? FAILED : UNKNOWN) };
+             outcome: Promise.resolve(metered === null ? FAILED : UNKNOWN_OUTCOME) };
   }
   logDropped(request.headers, headers, upstream.status,
              call?.model.api ?? priced?.apis.map((row) => row.api).join(", ") ?? "service");
@@ -623,7 +622,7 @@ async function send(env: KeyringEnv, bound: Binding, blob: unknown, request: Req
   if (resealed !== undefined) {
     answer.set(RESEALED_HEADER, JSON.stringify(resealed));
   }
-  let outcome: Promise<MeterOutcome> = Promise.resolve(UNKNOWN);
+  let outcome: Promise<MeterOutcome> = Promise.resolve(UNKNOWN_OUTCOME);
   let source = upstream.body;
   if (metered !== null && call !== null && priced !== null) {
     if (refusedStatus(upstream.status)) {
@@ -657,10 +656,11 @@ async function send(env: KeyringEnv, bound: Binding, blob: unknown, request: Req
                                           bearer(credential), call.model, upstream.status,
                                           new Headers(upstream.headers), toMeter, call.pricing),
                              tierPriced])
-        .then(([usage, tier]): MeterOutcome => (usage === null || !tier.priced ? UNKNOWN
+        .then(([usage, tier]): MeterOutcome => (usage === null || !tier.priced
+          ? UNKNOWN_OUTCOME
           // An answer naming no tier was served at the account's default: the dearest.
           : succeeded(usage.tokens, usage.cost * (tier.seen ? 1 : rules.served?.absent ?? 1),
-                      usage.served)), () => UNKNOWN);
+                      usage.served)), () => UNKNOWN_OUTCOME);
     }
   }
   // The caller's cancel ends the provider's request too, whatever else reads the answer; the
@@ -901,7 +901,8 @@ export async function listing(env: KeyringEnv, bound: Binding, blob: unknown,
   const read = listingRead(value);
   const models = await sealedRead(env, bound, blob, read.url, LISTING_ANSWER_MAX,
                                  (body) => listedBy(read, body));
-  return Object.freeze({ models: Object.freeze(models) });
+  return Object.freeze({
+    models: Object.freeze(models.map((model) => hand("listed_model", model))) });
 }
 
 /**
