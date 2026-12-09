@@ -1937,7 +1937,8 @@ describe("the route probe", () => {
       url: "{argv:model_providers.tinyassets.base_url}/responses",
       headers: { authorization: "Bearer {env:CODEX_API_KEY}" },
       body: JSON.stringify({ input: CODEX_COMPACT.marker }) }] });
-    box.cli("gemini", { lines: said("gemini"), history: "~/.gemini/tmp/p/chats/history.txt",
+    box.cli("gemini", { lines: said("gemini"),
+                        history: "~/.gemini/tmp/p/chats/session-2026-11-22T10-00-g-1.jsonl",
                         requests: [listed("gemini"), {
       url: "{env:GOOGLE_GEMINI_BASE_URL}v1beta/models/m:generateContent", body: "{history}",
       headers: { "x-goog-api-key": "{env:GEMINI_API_KEY}" } }] });
@@ -1995,7 +1996,8 @@ describe("the route probe", () => {
   it("judges every request: a resumed turn's call off the door fails, as a first's would",
      { tags: ["large"] }, () => {
     honest();
-    box.cli("pi", { lines: said("pi"), requests: [{
+    box.cli("pi", { lines: said("pi"), history: "~/.pi/agent/sessions/p/t_p-1.jsonl",
+                    requests: [{
       url: "{json:~/.pi/agent/models.json#providers.*.baseUrl}/chat/completions",
       headers: { authorization: "Bearer {placeholder}" } }, {
       if: "--session", url: "{json:~/.pi/agent/models.json#providers.*.baseUrl}/chat/completions",
