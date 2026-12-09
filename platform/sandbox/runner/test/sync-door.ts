@@ -2,7 +2,8 @@
  * The owner's sync doors as a stand-in holds them, for the sync agent's tests on any disk
  * (`../core/sync.test.ts`, and the folding disks' `desktop/runner/fold.test.ts`): a door on
  * loopback, its client, a place to sync in a fresh folder, and the owner's files that apply
- * each commit and feed each change, as the owner's object does.
+ * each commit and feed each change, as the owner's object does. The runner's own test doors
+ * (`harness.ts` `Doors`) serve their feed, listing and read from the same files.
  */
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
@@ -15,8 +16,9 @@ import { SYNC_HEADER } from "../../../contract/src/egress";
 import { sendWith } from "../core/send";
 import { openMirror, type Place, SyncClient } from "../core/sync";
 
+type Answered = { status: number; body: unknown };
 export type Handler = (door: string, body: Record<string, unknown>) =>
-  { status: number; body: unknown } | Promise<{ status: number; body: unknown }>;
+  Answered | Promise<Answered>;
 
 const roots: string[] = [];
 afterAll(() => {
@@ -104,42 +106,58 @@ export const FULL = "storage_full: your storage is full: 24.5 GB of 25.0 GB used
   "needs 2.0 GB more (500 MB free). Free some space (delete files you no longer need) or upgrade " +
   "to paid for 250 GB. {}";
 
-/**
- * The owner's files as a stand-in holds them: each path's version and text, null if gone or
- * a folder (`kind`).
- */
-export type Files = Map<string, { version: number; text: string | null; kind?: "dir" }>;
+/** A path's record in the owner's files: its version and text, null if gone or a folder. */
+type Held = { version: number; text: string | null; kind?: "dir" };
+
+const kindOf = (file: Held | undefined) => file?.kind ?? (file?.text == null ? null : "file");
 
 /**
- * A stand-in feed, read and commit door over `files`, a commit's write against a version that
- * moved on, onto a folder, or under a file (the copy beside that file, the rest of the path
- * below it) kept beside the owner's under a conflict name and its outcome naming the owner's
- * entry, as the owner's object does (`files.ts` `#syncOp`, `#copyPath`), each write making
- * the folders above it that the owner's files lack (`#parents`); `refuse` names what a
- * commit refuses (the owner's storage full). The feed names each path's last change in the
- * order of their versions; a listing (a reset's) names a folder's entries in one page.
+ * The owner's files as a stand-in holds them: each path's record, and the version their feed's
+ * history is pruned to (`files.ts` `feed_floor`), a feed read from behind it a reset.
  */
-export function feedOf(files: Files, reads: string[], refuse: Set<string> = new Set()): Handler {
-  const kindOf = (file: { text: string | null; kind?: "dir" } | undefined) =>
-    file?.kind ?? (file?.text == null ? null : "file");
-  const write = (path: string, text: string) => {
+export class Files extends Map<string, Held> {
+  floor = 0;
+
+  /**
+   * `text` as `path`'s next version, as the owner's object writes it: each folder above it the
+   * owner's files lack made first, a record and a version of its own (`files.ts` `#parents`).
+   */
+  write(path: string, text: string): void {
     const parts = path.split("/");
     for (let end = 3; end < parts.length; end++) {
       const dir = parts.slice(0, end).join("/");
-      if (kindOf(files.get(dir)) === null) {
-        files.set(dir, { version: version += 1, text: null, kind: "dir" });
+      if (kindOf(this.get(dir)) === null) {
+        this.set(dir, { version: nextVersion(), text: null, kind: "dir" });
       }
     }
-    files.set(path, { version: version += 1, text });
-  };
+    this.set(path, { version: nextVersion(), text });
+  }
+
+  /** The feed's history pruned to now: the next read from behind it reads the tree again. */
+  prune(): void {
+    this.floor = Math.max(this.floor, ...[...this.values()].map((file) => file.version));
+  }
+}
+
+/**
+ * A stand-in feed, listing, read and commit door over `files`, a commit's write against a
+ * version that moved on, onto a folder, or under a file (the copy beside that file, the rest
+ * of the path below it) kept beside the owner's under a conflict name and its outcome naming
+ * the owner's entry, as the owner's object does (`files.ts` `#syncOp`, `#copyPath`); `refuse`
+ * names what a commit refuses (the owner's storage full). The feed names each path's last
+ * change in the order of their versions; a listing (a reset's) names a folder's entries in
+ * one page.
+ */
+export function feedOf(files: Files, reads: string[], refuse: Set<string> = new Set()):
+    (door: string, body: Record<string, unknown>) => Answered {
   return (door, body) => {
     if (door === "changes") {
       const after = body["after"] as number;
       const changes = [...files.entries()].filter(([, file]) => file.version > after)
         .map(([path, file]) => ({ path, kind: kindOf(file), version: file.version }))
         .sort((one, other) => one.version - other.version);
-      return { status: 200, body: { changes, reset: false, cursor: Math.max(after,
-        ...changes.map((change) => change.version)) } };
+      return { status: 200, body: { changes, reset: after < files.floor, cursor: Math.max(after,
+        files.floor, ...changes.map((change) => change.version)) } };
     }
     if (door === "list") {
       const under = `${body["dir"] as string}/`;
@@ -184,15 +202,15 @@ export function feedOf(files: Files, reads: string[], refuse: Set<string> = new 
           while (files.get(name(n))?.text != null) {
             n += 1;
           }
-          write(name(n), text);
+          files.write(name(n), text);
         }
         return { path: op.path, outcome: "conflict", current: current === undefined ? null
           : { kind: kindOf(current), version: current.version } };
       }
       if (text === null) {
-        files.set(op.path, { version: version += 1, text });
+        files.set(op.path, { version: nextVersion(), text });
       } else {
-        write(op.path, text);
+        files.write(op.path, text);
       }
       return { path: op.path, outcome: "committed",
                entry: text === null ? null : { version } };

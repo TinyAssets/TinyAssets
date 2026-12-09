@@ -39,7 +39,7 @@ import { AGENT_PEAK, HEAP_PER_LIST_BYTE, SANDBOX_HEAP } from "../sizing";
 import { Outbox } from "./frames";
 import { fetchSessions, openMirror, reportSync, SyncClient, SyncFenced, syncIn, syncOut,
          tookSessions } from "./sync";
-import { type Answer, client, commitAll, feedOf, type Files, FULL, LEASE, mirrorOf, nextVersion,
+import { type Answer, client, commitAll, feedOf, Files, FULL, LEASE, mirrorOf, nextVersion,
          place, serve } from "../test/sync-door";
 
 /** An upload's intent id, as the object makes it: `INTENT_ID_BYTES` as hex. */
@@ -874,8 +874,8 @@ describe("a change the mirror already holds", () => {
     const { place: p, local } = place();
     writeFileSync(join(local, "a.md"), "mine");
     const mirror = mirrorOf();
-    await syncOut(await client(feedOf(new Map(), [])), p, mirror, LEASE, []);
-    const files: Files = new Map([["/workspace/a.md", {
+    await syncOut(await client(feedOf(new Files(), [])), p, mirror, LEASE, []);
+    const files = new Files([["/workspace/a.md", {
       version: mirror.get("/workspace/a.md")!.version!, text: "mine" }]]);
     const reads: string[] = [];
     await syncIn(await client(feedOf(files, reads)), p, mirror);
@@ -899,7 +899,7 @@ describe("the engines' sessions from the owner's files", () => {
     const { place: made } = place();
     const p = { ...made, records };
     mkdirSync(p.sessionsIn);
-    const files = new Map<string, { version: number; text: string | null }>([
+    const files = new Files([
       [`${at}/s1.jsonl`, { version: 5, text: "one" }],
       [`${at}/s1/subagents/a.jsonl`, { version: 6, text: "its subagent" }],
       [`${at}/s2.jsonl`, { version: 7, text: "another conversation" }]]);
@@ -955,7 +955,7 @@ describe("the engines' sessions from the owner's files", () => {
      async () => {
     const { place: made } = place();
     const p = { ...made, records };
-    const files = new Map<string, { version: number; text: string | null }>();
+    const files = new Files();
     const mirror = mirrorOf();
     const door = await client(feedOf(files, []));
     const path = `${at}/s1.jsonl`;
@@ -987,7 +987,7 @@ describe("a workspace file holding changes not sent, when the owner's files chan
   /** A sandbox whose `notes.md` the owner's files hold as it sent it; its door, and theirs. */
   async function synced(text = "v1") {
     const { place: p, local } = place();
-    const files: Files = new Map();
+    const files = new Files();
     const reads: string[] = [];
     const refuse = new Set<string>();
     const mirror = mirrorOf();
@@ -1234,7 +1234,7 @@ describe("a resume's session, when a run keeps a newer copy in the store during 
     const { place: made } = place();
     const p = { ...made, records: new Map([["claude-code", claude]]) };
     mkdirSync(p.sessionsIn);
-    const files: Files = new Map();
+    const files = new Files();
     const mirror = mirrorOf();
     const door = await client(feedOf(files, []));
     const staged = join(p.sessionsOut, "claude-code", ".claude/projects/main/s1.jsonl");
@@ -1326,7 +1326,7 @@ describe("a resume's session, when a run keeps a newer copy in the store during 
 /** A sandbox holding the owner's files as it sent them: its door, its fetches, and theirs. */
 async function sent(write: Record<string, string>) {
   const { place: p, local } = place();
-  const files: Files = new Map();
+  const files = new Files();
   const reads: string[] = [];
   const mirror = mirrorOf();
   const door = await client(feedOf(files, reads));
@@ -1505,7 +1505,7 @@ describe("a gone folder of many names", () => {
       for (let i = 0; i < names; i++) {
         writeFileSync(join(local, "big", `${i}${"x".repeat(240)}`), "");
       }
-      const files: Files = new Map([["/workspace/big", { version: nextVersion(), text: null }]]);
+      const files = new Files([["/workspace/big", { version: nextVersion(), text: null }]]);
       const mirror = mirrorOf();
       let looks = 0;
       let most = 0;
