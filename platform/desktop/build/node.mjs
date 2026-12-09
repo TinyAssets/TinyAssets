@@ -4,7 +4,7 @@
 // nodejs.org and checked against its pinned size and SHA-256 (`pinnedNodeTarball`), and its
 // `bin/node` alone unpacked where the app runs it (`app/runner-bundle.ts` `runnerAt`): a
 // packaged app's `Contents/Helpers/node` (`package.mjs`), or a run from this tree's
-// `out/bin/node` (`runner.mjs`), so the tree runs the Node a release does.
+// `out/bin/node` (`build/runner.mjs`), so the tree runs the Node a release does.
 import { spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
