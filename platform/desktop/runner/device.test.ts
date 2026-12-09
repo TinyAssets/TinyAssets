@@ -25,7 +25,7 @@ import { bundledSources } from "../../sources/src/catalog.ts";
 import { runEnv } from "../../sources/src/run-env.ts";
 import { served } from "../../sources/src/served.ts";
 import type { StartDoc } from "../../sandbox/runner/protocol.ts";
-import { feedOf, type Files } from "../../sandbox/runner/test/sync-door.ts";
+import { feedOf, Files } from "../../sandbox/runner/test/sync-door.ts";
 
 import { sha256Hex } from "../../contract/src/digest.ts";
 import { RUN_FALLBACKS } from "../../contract/src/limits.ts";
@@ -67,7 +67,7 @@ let ruled: string[] = [];
 /** What the fake sync door does once as it is first asked for changes (the sync-in). */
 let onSync: (() => void) | null = null;
 /** The owner's files the fake sync door holds, and the paths its commit refuses, storage full. */
-const FILES: Files = new Map();
+const FILES = new Files();
 const REFUSED = new Set<string>();
 /** The owner's sync doors over them, as the owner's object answers (`feedOf`). */
 const sync = feedOf(FILES, [], REFUSED);
