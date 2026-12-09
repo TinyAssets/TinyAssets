@@ -369,10 +369,11 @@ interface Heredoc {
 
 /**
  * Each heredoc `run` feeds a command (`<<'TAG'` in code, a `$(...)` in quotes included; not in
- * quotes, a comment or arithmetic, `((` or `$((`; not `<<<`), and each one a heredoc feeds a
- * shell (`ssh host 'bash -s' <<'SH'`) has in turn. Its command is its line up to `<<`, past the
- * `<<TAG` before it there, with the lines a `\` continues into the line's first, or the
- * compound it ends (`fi <<'PY'`, from its `if`). Python runs it as its program when a
+ * quotes, a comment or arithmetic, `$((` or a `((` its line's `))` closes; not `<<<`), and each
+ * one a heredoc feeds a shell (`ssh host 'bash -s' <<'SH'`) has in turn. Its command is its line
+ * up to `<<`, from the `;`, `&&`, `||`, `|` or `&` before it there, with the lines a `\`
+ * continues into it when none is, or the compound it ends (`fi <<'PY'`, from its `if`). Only
+ * one on fd 0 is its input (not `3<<'CFG'`). Python runs it as its program when a
  * `python` there has no script, `-c` or `-m` after its options, whatever arguments and
  * redirections follow: `python3 - "$arg" > out <<'PY'`, `python3 << 'ENDSCRIPT'`,
  * `ssh host "python3 -" <<'PY'`. One is not read when its delimiter is not a word (`<<''`, an
@@ -386,8 +387,9 @@ function heredocs(run: string, expanded = false): Heredoc[] {
   const inside: string[] = [];
   for (let n = 0; n < lines.length; n += 1) {
     const line = lines[n]!;
-    const opened: { at: number; past: number; strip: boolean; quoted: boolean; tag: string }[]
-      = [];
+    const opened: { at: number; from: number; input: boolean; strip: boolean; quoted: boolean;
+                    tag: string }[] = [];
+    let from = 0;
     for (let i = 0; i < line.length; i += 1) {
       const [top, char] = [inside.at(-1), line[i]!];
       const op = /^<<(-?)[ \t]*(['"]?)(\\?)(\w+)\2/.exec(line.slice(i));
@@ -411,19 +413,25 @@ function heredocs(run: string, expanded = false): Heredoc[] {
         if (top === "(") {
           inside.pop();
         }
-      } else if (line.startsWith("((", i)) {
-        // A bare `((` is arithmetic, as `$((` is: a `<<` in it is a shift.
+      } else if (line.startsWith("((", i) && closes(line, i + 2)) {
+        // Arithmetic, as `$((` is: a `<<` in it is a shift.
         inside.push("((");
         i += 1;
       } else if (char === "'" || char === '"' || char === "(") {
         inside.push(char);
+      } else if (/[;&|]/.test(char)) {
+        // A command starts after it; `>&`, `<&`, `&>` and `>|` are redirections.
+        if (!/[<>]/.test(line[i - 1] ?? "") && line[i + 1] !== ">") {
+          from = i + 1;
+        }
       } else if (char === "#" && (i === 0 || /[\s;]/.test(line[i - 1]!))) {
         break;
       } else if (line.startsWith("<<<", i)) {
         i += 2;
       } else if (line.startsWith("<<", i)) {
         // A delimiter not read (`<<''`, `<<$TAG`) is a heredoc all the same: tag "".
-        opened.push({ at: i, past: i + (op?.[0].length ?? 2), strip: op?.[1] === "-",
+        opened.push({ at: i, from, input: !/(?:^|[\s;&|(])0*[1-9]\d*$/.test(line.slice(0, i)),
+                      strip: op?.[1] === "-",
                       quoted: op !== null && (op[2] !== "" || op[3] !== ""), tag: op?.[4] ?? "" });
         i += (op?.[0].length ?? 2) - 1;
       }
@@ -433,27 +441,25 @@ function heredocs(run: string, expanded = false): Heredoc[] {
       start -= 1;
     }
     let next = n + 1;
-    let col = 0;
-    for (const { at, past, strip, quoted, tag } of opened) {
+    for (const { at, from, input, strip, quoted, tag } of opened) {
       const body = (each: string) => strip ? each.replace(/^\t+/, "") : each;
-      const head = commandOf(lines, col === 0 ? start : n, n, col, at);
+      const head = commandOf(lines, from === 0 ? start : n, n, from, at);
       let end = tag === "" ? next - 1 : next;
       while (tag !== "" && end < lines.length && body(lines[end]!) !== tag) {
         end += 1;
       }
       const script = lines.slice(next, end).map(body).join("\n");
-      const python = head !== null && readsInput(head, "python");
+      const python = head !== null && input && readsInput(head, "python");
       const unread = tag === "" ? "its delimiter is not read"
         : end === lines.length ? `no ${tag} line ends it`
         : head === null ? "it goes into a compound or group whose start is not found"
           : python && (expanded || !quoted) ? "its shell expands it: its tag is not quoted"
             : undefined;
-      const command = lines[n]!.slice(col, at).trim();
+      const command = lines[n]!.slice(from, at).trim();
       found.push({ command, python, script, ...unread === undefined ? {} : { unread } },
-                 ...unread === undefined && !python && readsInput(head!, "shell")
+                 ...unread === undefined && !python && input && readsInput(head!, "shell")
                    ? heredocs(script, expanded || !quoted) : []);
       next = end + 1;
-      col = past;
     }
     n = next - 1;
   }
@@ -461,9 +467,28 @@ function heredocs(run: string, expanded = false): Heredoc[] {
 }
 
 /**
+ * Whether `line` from `i` holds a `))` that closes a `((` just before it with its parentheses
+ * balanced, as bash reads arithmetic; else the `((` is two subshells (`((cd x) || exit 1)`).
+ */
+function closes(line: string, i: number): boolean {
+  let depth = 0;
+  for (; i < line.length; i += 1) {
+    if (line[i] === "(") {
+      depth += 1;
+    } else if (line[i] === ")") {
+      if (depth === 0) {
+        return line[i + 1] === ")";
+      }
+      depth -= 1;
+    }
+  }
+  return false;
+}
+
+/**
  * The command a heredoc at `at` of line `n` feeds, its line starting at `start` and, on line
- * `n`, at `col` (past the `<<TAG` before it there): that text up to `<<`, or from the start of
- * the compound it ends; null for a compound or group whose start is not found.
+ * `n`, at `col` (past the `;`, `&&`, `||`, `|` or `&` before it there): that text up to `<<`, or
+ * from the start of the compound it ends; null for a compound or group whose start is not found.
  */
 function commandOf(lines: readonly string[], start: number, n: number, col: number,
                    at: number): string | null {
@@ -973,12 +998,19 @@ describe("the cutover's manifest", () => {
                 ["its shell expands it: its tag is not quoted"],
                 ["read", "its shell expands it: its tag is not quoted"],
                 ["it goes into a compound or group whose start is not found"]]);
-    // No heredoc in a bare `((`, whose `<<` is a shift; and a heredoc's command starts after
-    // the `<<TAG` before it on its line, so the last `cat` here is not Python's.
+    // No heredoc in arithmetic, a `((` that a `))` closes, whose `<<` is a shift; a `((` none
+    // closes is two subshells. A heredoc's command starts after the `;`, `&&`, `||`, `|` or
+    // `&` before it, so the last `cat` here is not Python's, while two heredocs can feed one
+    // command; only one fed to fd 0 is its input.
     expect(["(( n = 1 << 2 ))", "for ((i = 1 << 1; i; i--)); do :; done",
-            "cat <<'A'; python3 - <<'PY'; cat <<B\na\nA\nprint(1)\nPY\n$x\nB"]
+            "cat <<'A'; python3 - <<'PY'; cat <<B\na\nA\nprint(1)\nPY\n$x\nB",
+            "((cd platform && npm ci) || exit 1)\npython3 - <<'PY'\nprint(1)\nPY",
+            "[[ $v =~ ((a)|b) ]]\npython3 - <<'PY'\nprint(1)\nPY",
+            "python3 - 3<<'CFG' <<'PY'\nnot python\nCFG\nprint(1)\nPY",
+            "python3 - 2>&1 <<'PY'\nprint(1)\nPY"]
       .map((run) => heredocs(run).map(({ python, unread }) => `${unread ?? "read"} ${python}`)))
-      .toEqual([[], [], ["read false", "read true", "read false"]]);
+      .toEqual([[], [], ["read false", "read true", "read false"], ["read true"], ["read true"],
+                ["read false", "read true"], ["read true"]]);
     // An edit that cuts a line from such a script, or its tag.
     const what = "a probe";
     const paths = [".github/workflows/fetch-prod-logs.yml", ".github/workflows/dns-canary.yml",

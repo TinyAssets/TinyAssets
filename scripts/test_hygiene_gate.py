@@ -576,7 +576,7 @@ def _ledger_delta(delta: Delta, base: str, head: str, root: Path,
 
     - An entry added or changed is **tampering**: it needs the body's ``Test-Removal:`` line
       like a removed test.
-    - A ``flaky`` entry's ``expires=`` date past ``today``, on a test file the PR touches, is
+    - An entry's ``expires=`` date past ``today``, on a test file the PR touches, is
       **expired**, as an expired marker is.
 
     Wall-clock, CI skips and the quarantine count are budgeted in
