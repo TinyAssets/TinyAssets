@@ -681,8 +681,8 @@ function workflowProblems(manifest: Manifest, files: ReadonlyMap<string, string>
  * workflow that runs. An edited local action or called workflow (`workflow_call`) is refused:
  * its callers are not read. Of a workflow's steps, the guard reads each one a cut can reach
  * (`reached`, `stepHeredocs`), and the steps of each local action or reusable workflow such a
- * step or job
- * calls, whole, by `open` (a path as the phase leaves it): what it passes them may have changed.
+ * step or job calls, whole, by `open` (a path as the phase leaves it): what it passes them may
+ * have changed.
  * A job no cut reaches runs as it did, so its Python is as it was.
  */
 function yamlProblems(path: string, text: string, content: string,

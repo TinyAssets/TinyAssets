@@ -2096,12 +2096,13 @@ test("after an approval the list reads itself again until its computer settles, 
   const at = await settlingPage();
   try {
     // Settles: not listed yet, never seen, seen but not on (its attach marks it seen before
-    // its socket opens, and a dropped link opens again), on with nothing said, then what it
-    // installed.
+    // its socket opens), on with nothing said, off again (a dropped link, to open again),
+    // then what it installed.
     await at.opened([{ devices: [], pairings: [LAPTOP] }, { devices: [], pairings: [] },
                      { devices: [computer("dev_l", "Laptop", null, false, null)], pairings: [] },
                      { devices: [computer("dev_l", "Laptop", 5, false, null)], pairings: [] },
                      { devices: [computer("dev_l", "Laptop", 5, true, null)], pairings: [] },
+                     { devices: [computer("dev_l", "Laptop", 5, false, null)], pairings: [] },
                      { devices: [computer("dev_l", "Laptop", 5, true, "missing")],
                        pairings: [] }]);
     await at.approve("Laptop");
@@ -2111,7 +2112,7 @@ test("after an approval the list reads itself again until its computer settles, 
     await at.after(2_999);
     assert.equal(await at.asked(), approvedAt);
     await at.after(1);
-    for (const shown of ["not seen yet", "off now", "on now"]) {
+    for (const shown of ["not seen yet", "off now", "on now", "off now"]) {
       await at.own.getByText(shown).waitFor();
       assert.equal(await at.pending(), 1);
       await at.after(3_000);
