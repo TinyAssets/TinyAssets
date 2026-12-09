@@ -285,12 +285,14 @@ runner are root's.
   The package check proves the second gap of "The runner's bundle" closed: rewriting a signed
   build's `app.asar`, staged SHA-256 and `Info.plist` hash together is refused, at the write or
   at launch (`untangle/desktop-release-signed`, with `untangle/device-install-macos-signed`).
-- [x] `runAsNode` off: the app carries the release's own Node, `layout.node` and the engines'
-  `node` point at it, and the fuse table and its check change with it (`untangle/device-node`,
-  `device-node.md`).
-- [ ] The runner a device starts is fetched by digest into a place the user cannot write and
-  forked from the bytes that were checked, so a writer on the user's account can no longer
-  swap it between the check and the fork ("The runner's bundle") (`untangle/device-install`).
+- [x] `runAsNode` off, the first half of the open line below: the app carries the release's
+  own Node, `layout.node` and the engines' `node` point at it, and the fuse table and its check
+  change with it (`untangle/device-node`, #6006, `device-node.md`).
+- [ ] `runAsNode` off: the app carries the release's own Node, `layout.node` and the engines'
+  `node` point at it, and the fuse table and its check change with it. In the same branch, the
+  runner a device starts is fetched by digest into a place the user cannot write and forked
+  from the bytes that were checked, so a writer on the user's account can no longer swap it
+  between the check and the fork ("The runner's bundle") (`untangle/device-install`).
 - [ ] Windows: a build only with a Windows runner and a signing identity, since Smart App
   Control blocks an unsigned app with no override (`untangle/device-windows`).
 - [ ] At the cutover, the site's desktop link pointed at the release page and the repository's
