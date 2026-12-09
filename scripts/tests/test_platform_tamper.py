@@ -155,6 +155,53 @@ def test_a_move_a_new_case_or_a_comment_is_not_tampering(repo) -> None:
     assert _failures(root, base, {_FILE: None, moved: grown}) == []
 
 
+_DARWIN = 'describe.skipIf(process.platform !== "darwin")("on a Mac runs-in=w.yml:j", () => {\n'
+_ON_A_MAC = (_DARWIN + '  it("folds", () => {\n    expect(fold("A")).toBe("a");\n  });\n'
+             '  it("keeps", () => {\n    expect(keep("A")).toBe("A");\n  });\n});\n')
+
+
+def test_a_new_file_guarded_to_one_platform_is_not_tampering(repo) -> None:
+    root, base = repo
+    assert _failures(root, base, {"platform/desktop/runner/fold.test.ts":
+                                  'import { describe, expect, it } from "vitest";\n\n'
+                                  + _ON_A_MAC}) == []
+
+
+def test_a_new_guarded_block_in_an_existing_file_is_not_tampering(repo) -> None:
+    root, base = repo
+    assert _failures(root, base, {_FILE: _TEST + "\n" + _ON_A_MAC}) == []
+
+
+def test_an_existing_case_guarded_to_one_platform_is_a_removal(repo) -> None:
+    root, base = repo
+    start = _TEST.index('  it("refuses a string"')
+    end = _TEST.index("});\n", start) + 4
+    wrapped = _TEST[:start] + "  " + _DARWIN + _TEST[start:end] + "  });\n" + _TEST[end:]
+    failures = _failures(root, base, {_FILE: wrapped})
+    assert len(failures) == 1 and "cases removed (unguarded 2 -> 1)" in failures[0], failures
+    # Taking the guard off again gives the case back to every leg.
+    assert _failures(root, _commit(root, {}), {_FILE: _TEST}) == []
+
+
+@pytest.mark.parametrize("guard", [
+    'it.skipIf(!process.env.X)("x", () => { expect(1).toBe(1); });\n',
+    'describe.runIf(os.platform() === "darwin")("x", () => {});\n',
+    'describe.skipIf(process.platform !== "darwin" || ci)("x", () => {});\n',
+    'describe.skipIf(process.platform !== "freebsd")("x", () => {});\n',
+    'describe.runIf(process.platform !== "darwin")("x", () => {});\n',
+    'it.skip("x runs-in=w.yml:j", () => {});\n',
+])
+def test_any_other_skip_is_still_a_skip(guard) -> None:
+    assert platform_tests.counts(guard).skips == 1
+
+
+def test_a_guard_counts_what_it_holds_and_no_title() -> None:
+    text = (_ON_A_MAC + 'it.runIf(process.platform === "linux")("l runs-in=w.yml:k", () => {\n'
+            "  expect(1).toBe(1);\n});\n" + 'it("x", () => { expect(2).toBe(2); });\n')
+    assert platform_tests.counts(text) == platform_tests.Counts(
+        cases=4, expects=4, skips=0, guarded_cases=3, guarded_expects=3)
+
+
 def test_a_platform_test_is_counted_as_code_not_as_text() -> None:
     text = (
         'it("an it( a test( an expect(", () => {\n'
