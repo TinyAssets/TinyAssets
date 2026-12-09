@@ -13,8 +13,9 @@ of a session per device, recorded with its traces and its proof in `device-sync.
   (`SessionHome`, a folder and its lock), the place's one other home or none, and the sync
   agent's boundary (`ResumeDoor`: `fetch`, `took`, `known`). The sandbox passes its store, no
   other home (`null`), and its sync-agent jobs (`runner.ts` `resumeDoor`, its fenced and
-  failure errors kept); the device passes the run's home, the engine's other home, and direct calls over its mirror
-  under the sync's turn (`run.ts` `#resume`). The sandbox's own copy is gone.
+  failure errors kept); the device passes the run's home, the engine's other home, and direct
+  calls over its mirror under the sync's turn (`run.ts` `#resume`). The sandbox's own copy is
+  gone.
 - **A device's two session homes** (`run.ts` `sessionHomes`): the engine's vendor home, under
   a lock keyed to it (`core/session.ts` `withLocked`, as `withStore` keys the store's), and its
   key store (`storeHome`). A vendor run's home is the first, a key run's the second; a key
