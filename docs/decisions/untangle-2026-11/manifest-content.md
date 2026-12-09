@@ -310,7 +310,11 @@ is its first item.
         any word of a command, with no list of wrappers, so a wrapper's program is not told
         from its other arguments, and only a command's own name is held to be a literal
         word; many a command takes its input with an expansion among its arguments
-        (`gh api "$url" --input -`, `ssh "$user@$host" 'bash -s'`).
+        (`gh api "$url" --input -`, `ssh "$user@$host" 'bash -s'`). Rejected: an expansion
+        read as a possible program wherever the words after it would read Python's input
+        (measured: it refuses six real `ssh "${DO_SSH_USER}@${HOST}"` steps in five
+        workflows, and `gh api "$url" --input -`), and a list of wrappers with each one's
+        program position (a list of special cases, each needing its own options read).
 
       Main's list, item by item: Python named by a variable (`"$PY" -`) and an alias are now
       refused; a function and a pipe past the heredoc's tag line are read; an fd held across
