@@ -122,10 +122,12 @@ export interface Placed {
 
 /**
  * A lock package (its path in the lock, `node_modules/…`) whose install script the install
- * with no script skips, and why that changes nothing the CLI runs on, from its source.
+ * with no script skips, and why that changes nothing the CLI runs on, from its source at the
+ * lock's version of it (`version`, which `cite` names), so another version is read again.
  */
 export interface InertScript {
   readonly package: string;
+  readonly version: string;
   readonly why: string;
   readonly cite: string;
   readonly read: string;

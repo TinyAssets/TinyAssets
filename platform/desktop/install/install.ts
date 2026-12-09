@@ -30,8 +30,7 @@ import { dirname, join } from "node:path";
 
 import { sha256Hex } from "../../contract/src/digest.ts";
 import type { Served } from "../../sources/src/served.ts";
-import { markInstalled } from "../../sandbox/runner/core/install.ts";
-import { engineBin } from "../../sandbox/runner/core/layout.ts";
+import { engineBin, markInstalled } from "../../sandbox/runner/core/layout.ts";
 
 import { helperIdentity, stateFolder } from "../helper/identity.ts";
 import { SYSTEM_PATH } from "./env.ts";

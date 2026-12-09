@@ -5,6 +5,9 @@
  * `../runner.ts`; the device's, PL5) composes it and hands it one of these, so no core module
  * names a directory of its own. The sandbox's is `../sandbox.ts` `SANDBOX`.
  */
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
 import type { EnginePlace } from "../../../contract/src/sandbox";
 import type { Served } from "../../../sources/src/served";
 
@@ -66,4 +69,30 @@ export function engineBin(root: string, record: Served): string {
   return install.manager === "npm"
     ? `${root}/${record.id}/node_modules/.bin/${install.bin}`
     : `${root}/${record.id}/bin/${install.bin}`;
+}
+
+/**
+ * The mark of an engine's install, in its folder (`<root>/<id>/.installed`): the record's whole
+ * install, written last by every install of its lock (`install.ts` `installEngine`, the
+ * protected installer's), so an install of another pin, or a half one, is not this record's.
+ */
+const MARKER = ".installed";
+
+/** The marker's text: the record's whole install, so any change to it is another install. */
+function markerOf(record: Served): string {
+  return `${JSON.stringify(record.cli.install)}\n`;
+}
+
+/** The marker of `record`'s install written in `dir`, its engine's folder, last of all. */
+export function markInstalled(dir: string, record: Served): void {
+  writeFileSync(join(dir, MARKER), markerOf(record), { mode: 0o644 });
+}
+
+/** Whether `record`'s CLI is installed under `engines` as its record pins it now. */
+export function installedAt(engines: string, record: Served): boolean {
+  try {
+    return readFileSync(join(engines, record.id, MARKER), "utf8") === markerOf(record);
+  } catch {
+    return false;
+  }
 }

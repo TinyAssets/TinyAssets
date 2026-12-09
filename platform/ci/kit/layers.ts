@@ -168,10 +168,9 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     files: ["platform/desktop/install/**", "platform/desktop/helper/**", ...NOT_TESTS],
     may: ["platform/desktop/install/**", "platform/desktop/helper/**",
           "platform/desktop/runner/link.ts", "platform/desktop/runner/relay.ts",
-          "platform/sandbox/runner/core/{layout,install}.ts", "platform/desktop/build/runner.mjs",
+          "platform/sandbox/runner/core/layout.ts", "platform/desktop/build/runner.mjs",
           ...CONTRACT, ...SOURCES, ...NOT_TESTS],
-    names: { "platform/sandbox/runner/core/layout.ts": ["engineBin"],
-             "platform/sandbox/runner/core/install.ts": ["markInstalled"],
+    names: { "platform/sandbox/runner/core/layout.ts": ["engineBin", "markInstalled"],
              "platform/desktop/build/runner.mjs": ["build"] },
   },
   {

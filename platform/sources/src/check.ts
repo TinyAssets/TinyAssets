@@ -994,7 +994,10 @@ function placedSpec(check: ReturnType<typeof checker>, value: unknown): Placed {
   return Object.freeze({ ...fields, systems: Object.freeze([...systems]) }) as unknown as Placed;
 }
 
-/** `cli.install.inert_scripts`: each a lock package once, why its script is inert, its cite. */
+/**
+ * `cli.install.inert_scripts`: each a lock package once, at its exact version, why its script
+ * is inert, and its cite, which names that version.
+ */
 function inertScripts(check: ReturnType<typeof checker>,
                       value: unknown): readonly InertScript[] {
   const what = "cli.install.inert_scripts";
@@ -1002,11 +1005,16 @@ function inertScripts(check: ReturnType<typeof checker>,
     return check.fail(`${what} is a list of 1 to 16 packages`);
   }
   const out = value.map((item: unknown, at) => {
-    const fields = check.keys(item, `${what}[${at}]`, ["package", "why", "cite", "read"]);
+    const fields = check.keys(item, `${what}[${at}]`,
+                              ["package", "version", "why", "cite", "read"]);
     check.text(fields["package"], PACKAGE_PATH, `${what}[${at}].package`);
+    check.text(fields["version"], /^\d+\.\d+\.\d+$/, `${what}[${at}].version`);
     check.text(fields["why"], REASON, `${what}[${at}].why`);
     check.https(fields["cite"], `${what}[${at}].cite`);
     check.text(fields["read"], DATE, `${what}[${at}].read`);
+    if (!String(fields["cite"]).includes(`@${String(fields["version"])}/`)) {
+      check.fail(`${what}[${at}].cite is the script's source at its version`);
+    }
     return Object.freeze({ ...fields }) as unknown as InertScript;
   });
   if (new Set(out.map((item) => item.package)).size !== out.length) {

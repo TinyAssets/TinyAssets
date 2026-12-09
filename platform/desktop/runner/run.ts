@@ -55,7 +55,7 @@ import {
   FLUSH_MS, HEARTBEAT_MS, lineEvent, Outbox, Poster,
 } from "../../sandbox/runner/core/frames.ts";
 import { remove, safeDirs, safeRead, safeWrite } from "../../sandbox/runner/core/fsafe.ts";
-import { installedAt } from "../../sandbox/runner/core/install.ts";
+import { installedAt } from "../../sandbox/runner/core/layout.ts";
 import {
   alive, bootId, processLine, processNamed,
 } from "../../sandbox/runner/core/pid-lock.ts";

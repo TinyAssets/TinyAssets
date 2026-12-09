@@ -13,7 +13,8 @@ import { runnerAt } from "../app/runner-bundle.ts";
 // @ts-expect-error: the build's module is plain JavaScript, typed by its use here
 import { PRODUCT } from "../build/mac.mjs";
 import { runnerPath } from "../install/env.ts";
-import { installedAt, installEngine } from "../../sandbox/runner/core/install.ts";
+import { installEngine } from "../../sandbox/runner/core/install.ts";
+import { installedAt } from "../../sandbox/runner/core/layout.ts";
 import { LOCKS } from "../../sources/src/locks.ts";
 import { npmInstalled, served } from "../../sources/src/served.ts";
 // @ts-expect-error: the probes' shared module is plain JavaScript, typed by its use here

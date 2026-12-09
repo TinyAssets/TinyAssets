@@ -13,6 +13,7 @@ type NpmInstall = Extract<Install, { readonly manager: "npm" }>;
 
 /** A lock's package, as an install reads it. */
 export interface LockEntry {
+  readonly version?: unknown;
   readonly resolved?: unknown;
   readonly integrity?: unknown;
   readonly os?: unknown;
@@ -59,8 +60,10 @@ function packageHolding(packages: Readonly<Record<string, LockEntry>>,
 /**
  * Why `install`'s scripts are not all accounted for in `lock`, one line each: a package with
  * an install script that neither `placed` stands in for (the package `placed.to` is in) nor
- * `inert_scripts` names, and a `placed` or `inert_scripts` naming a package with no script.
- * An install with no script installs only a lock with none.
+ * `inert_scripts` names, a `placed` or `inert_scripts` naming a package with no script, and
+ * an `inert_scripts` entry read at another version than the lock's, so a pin bump that moves
+ * a scripted package is refused until its script is read again. An install with no script
+ * installs only a lock with none.
  */
 export function scriptProblems(install: NpmInstall, lock: unknown): string[] {
   const packages = lockPackages(lock);
@@ -68,6 +71,13 @@ export function scriptProblems(install: NpmInstall, lock: unknown): string[] {
     : packageHolding(packages, install.placed.to);
   const inert = (install.inert_scripts ?? []).map((script) => script.package);
   const found: string[] = [];
+  for (const script of install.inert_scripts ?? []) {
+    const version = packages[script.package]?.version;
+    if (version !== undefined && version !== script.version) {
+      found.push(`${script.package} is ${String(version)} in the lock, but its script was ` +
+                 `read at ${script.version}`);
+    }
+  }
   for (const [path, entry] of Object.entries(packages)) {
     if (entry.hasInstallScript === true && path !== placedIn && !inert.includes(path)) {
       found.push(`${path} has an install script the record does not account for`);

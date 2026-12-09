@@ -20,12 +20,14 @@
       "inert_scripts": [
         {
           "package": "node_modules/@google/genai",
+          "version": "2.32.0",
           "why": "Its preinstall is echo 'preinstall: no-op'.",
           "cite": "https://unpkg.com/@google/genai@2.32.0/package.json",
           "read": "2026-12-09"
         },
         {
           "package": "node_modules/protobufjs",
+          "version": "7.6.6",
           "why": "Its postinstall only warns of a dependent's version scheme; it writes nothing.",
           "cite": "https://unpkg.com/protobufjs@7.6.6/scripts/postinstall.js",
           "read": "2026-12-09"

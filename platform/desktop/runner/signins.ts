@@ -14,7 +14,7 @@ import type { DevicePlacement } from "../../sources/src/schema.ts";
 import { type Served, served, signsIn } from "../../sources/src/served.ts";
 import { COMMAND_MS } from "../../sandbox/runner/protocol.ts";
 import { safeDirs, safeRead } from "../../sandbox/runner/core/fsafe.ts";
-import { installedAt } from "../../sandbox/runner/core/install.ts";
+import { installedAt } from "../../sandbox/runner/core/layout.ts";
 import { statesHold } from "../../sandbox/runner/core/login.ts";
 import {
   engineEnv, homeDirs, homeOf, spawnBounded,

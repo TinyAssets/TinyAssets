@@ -20,12 +20,14 @@
       "inert_scripts": [
         {
           "package": "node_modules/@github/keytar",
+          "version": "7.10.6",
           "why": "Optional native build; the CLI runs without it, keeping no keychain item.",
           "cite": "https://unpkg.com/@github/keytar@7.10.6/package.json",
           "read": "2026-12-09"
         },
         {
           "package": "node_modules/node-pty",
+          "version": "1.0.0",
           "why": "Optional native build; the CLI's pty is @lydell/node-pty's prebuilt one.",
           "cite": "https://unpkg.com/node-pty@1.0.0/package.json",
           "read": "2026-12-09"

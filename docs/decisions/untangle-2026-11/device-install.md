@@ -67,8 +67,10 @@ branch.
   installed here" with Update.
 - **Record data** (Direction 2): `cli.install.placed` (`from` with `{system}`, `to`, the
   `systems` it is built for, `why`, `cite`, `read`) on Claude Code; `cli.install.inert_scripts`
-  (each package, `why`, `cite`, `read`) on Gemini and pi. `sources/src/lock.ts` holds the one
-  reading of a lock, which the record check, the guard and the install share.
+  (each package, its `version`, `why`, `cite` at that version, `read`) on Gemini and pi, so a
+  pin bump that moves a scripted package fails until its script is read again.
+  `sources/src/lock.ts` holds the one reading of a lock, which the record check, the guard and
+  the install share.
 - **The runner and the window:** the runner's `engines()` gives each npm record's row
   (installed, outdated, missing, installing with its packages done, or failed with why); its
   `install` message installs one, refused while a live run of that engine runs here, and the
@@ -186,7 +188,7 @@ So the reader takes these two shapes, and nothing more (the coordinator's call):
   CLIs the file installs now carry the marker, as every install writes it.
 - `sources/guards/sources.test.ts`: the lock the runner reads is the record's by the same
   digest it checks, and every package with an install script is the one `placed` stands in
-  for or is in `inert_scripts`.
+  for or is in `inert_scripts` at the lock's version of it.
 - `desktop/test/window.e2e.mjs` (Linux CI): the Engines section's text for each state, no
   button while installing or once installed, and Install and Update asking for that engine.
 - The package check (`platform-desktop-package.yml` step 8, `desktop/test/engines.mjs`), on

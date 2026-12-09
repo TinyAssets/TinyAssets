@@ -30,9 +30,9 @@ import type { Install } from "../../../sources/src/schema";
 import { type Served, served } from "../../../sources/src/served";
 
 import {
-  FETCH_MAX_BYTES, FETCH_MS, hostSystem, installedAt, installEngine,
-  markInstalled, type Progress,
+  FETCH_MAX_BYTES, FETCH_MS, hostSystem, installEngine, type Progress,
 } from "./install";
+import { installedAt, markInstalled } from "./layout";
 import type { Fetch } from "./send";
 
 type NpmInstall = Extract<Install, { readonly manager: "npm" }>;

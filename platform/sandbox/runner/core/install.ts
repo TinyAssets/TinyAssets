@@ -28,7 +28,7 @@
 import { createHash } from "node:crypto";
 import {
   chmodSync, closeSync, copyFileSync, createReadStream, linkSync, lstatSync,
-  mkdirSync, openSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync, writeSync,
+  mkdirSync, openSync, renameSync, rmSync, symlinkSync, writeSync,
 } from "node:fs";
 import { join, posix } from "node:path";
 import { pipeline } from "node:stream";
@@ -43,6 +43,7 @@ import type { Served } from "../../../sources/src/served";
 import { COMMAND_MS } from "../protocol";
 
 import { safeDirs, safeStream } from "./fsafe";
+import { markInstalled } from "./layout";
 import type { Fetch } from "./send";
 import { engineEnv, homeDirs, spawnBounded } from "./session";
 
@@ -81,30 +82,10 @@ export interface InstallOptions {
 type NpmInstall = Extract<Install, { readonly manager: "npm" }>;
 
 const SHA512 = /^sha512-([A-Za-z0-9+/]{86}==)$/;
-const MARKER = ".installed";
 
 /** This computer's system as npm and the records name one: `<os>-<cpu>`. */
 export function hostSystem(): string {
   return `${process.platform}-${process.arch}`;
-}
-
-/** The marker's text: the record's whole install, so any change to it is another install. */
-function markerOf(record: Served): string {
-  return `${JSON.stringify(record.cli.install)}\n`;
-}
-
-/** The marker of `record`'s install written in `dir`, its engine's folder, last of all. */
-export function markInstalled(dir: string, record: Served): void {
-  writeFileSync(join(dir, MARKER), markerOf(record), { mode: 0o644 });
-}
-
-/** Whether `record`'s CLI is installed under `engines` as its record pins it now. */
-export function installedAt(engines: string, record: Served): boolean {
-  try {
-    return readFileSync(join(engines, record.id, MARKER), "utf8") === markerOf(record);
-  } catch {
-    return false;
-  }
 }
 
 function npmOf(record: Served): NpmInstall {
