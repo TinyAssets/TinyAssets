@@ -100,12 +100,43 @@ function bounded(promise, what) {
   })]).finally(() => clearTimeout(timer));
 }
 
-/** The app quit by SIGTERM, as a log-out quits it, and its home removed. */
+/**
+ * The app quit by SIGTERM, as a log-out quits it, and its home removed. One still running past
+ * the bound is killed, so no check leaves it behind, and fails.
+ */
 async function quit(run) {
   run.child.kill("SIGTERM");
-  const { code, signal } = await bounded(run.exited, "the app did not quit");
-  rmSync(run.home, { recursive: true, force: true });
-  assert.ok(code === 0 || signal === "SIGTERM", `the app quit with ${code ?? signal}`);
+  try {
+    const { code, signal } = await bounded(run.exited, "the app did not quit at its SIGTERM");
+    assert.ok(code === 0 || signal === "SIGTERM", `the app quit with ${code ?? signal}`);
+  } finally {
+    if (run.child.exitCode === null && run.child.signalCode === null) {
+      run.child.kill("SIGKILL");
+    }
+    rmSync(run.home, { recursive: true, force: true });
+  }
+}
+
+/**
+ * `check` on `run`, then the app quit: the first failure is the one thrown, after what the app
+ * itself said, so a failure to quit never hides the check's own.
+ */
+async function checked(run, check) {
+  let failure = null;
+  try {
+    await check();
+  } catch (error) {
+    failure = error;
+  }
+  try {
+    await quit(run);
+  } catch (error) {
+    failure ??= error;
+  }
+  if (failure !== null) {
+    console.error(`the app said:\n${run.said.text}`);
+    throw failure;
+  }
 }
 
 /**
@@ -114,7 +145,7 @@ async function quit(run) {
  */
 async function launch(app) {
   const run = started(app, ["--remote-debugging-port=0"]);
-  try {
+  await checked(run, async () => {
     const endpoint = await bounded(new Promise((found, failed) => {
       const look = () => {
         const at = run.said.text.match(/DevTools listening on (ws:\/\/\S+)/);
@@ -160,9 +191,7 @@ async function launch(app) {
     } finally {
       await browser.close();
     }
-  } finally {
-    await quit(run);
-  }
+  });
 }
 
 /**
@@ -182,15 +211,13 @@ async function userData(app) {
     });
   });
   const run = started(app, [], home);
-  try {
+  await checked(run, async () => {
     const lock = await bounded(made, `the app made no SingletonLock under ${home}`);
     // The lock is a link to the process holding it, so it is compared by its path.
     assert.equal(lock, join(dataFolder("darwin", {}, home), "app", "SingletonLock"),
                  "the app's lock is not in its runner's folder");
     console.log(`the app's lock: ${lock}`);
-  } finally {
-    await quit(run);
-  }
+  });
 }
 
 const CHECKS = Object.freeze({ fuses, archive, launch, "user-data": userData });
