@@ -71,7 +71,10 @@ build settled recorded below. Linux, the app's own version feed, the Developer I
 - `app/main.ts`: `userData` is `<the runner's data folder>/app`, set before the instance lock
   (A3.1, below), and the runner's bundle path is named once, `app/runner-bundle.ts`
   `RUNNER_BUNDLE`, which `main.ts`, `build/runner.mjs`, `build/app.mjs` and
-  `build/package.mjs` read (A3.2).
+  `build/package.mjs` read (A3.2). Its SHA-256 is written beside it (`digestOf`,
+  `build/runner.mjs` `writeBundle`), inside `app.asar` in a packaged app, and
+  `app/runner-host.ts` checks the bundle against it (`checkRunner`) as it is made and before
+  each start (below, "The runner's bundle").
 - `install/release.ts` `APP_SYSTEMS` and `appFile`; `check-release.mjs` requires each system's
   zip and lists it; `test/made-release.ts` writes stand-in zips, so the root trials and
   `runner/release.test.ts` check a release with them.
@@ -81,7 +84,10 @@ build settled recorded below. Linux, the app's own version feed, the Developer I
   while the kind is `ad-hoc`, the signing job installing nothing and its signer loading only
   `node:` modules, their matrices to `APP_SYSTEMS`, and the notes' zip name to `appFile`.
 - `.github/workflows/platform-desktop-package.yml`, the package check, on every pull request
-  that touches the app, its build, `release.ts`, the desktop's `package.json` or the check, on
+  that changes a file the app is built or checked from: the desktop's workspace, each file
+  outside it that esbuild reports the app's bundles read (`stageApp`'s `inputs`: the contract,
+  the sources, the sandbox runner's core, `protocol.ts` and its two `speaks` files), the
+  workspace's install, the icon and the workflow (the same guard holds each to its paths); on
   `macos-15` (arm64) and `macos-15-intel` (x64), with `contents: read` alone, uploading and
   publishing nothing (the same guard holds it). Each check is a step of its own, run once the
   app is packaged whatever an earlier one said:
@@ -90,8 +96,9 @@ build settled recorded below. Linux, the app's own version feed, the Developer I
   2. the packaged binary's fuses are the table's, fuse for fuse (`test/packaged.mjs fuses`,
      `@electron/fuses`' own reader, which its CLI's `read` prints);
   3. `app.asar` lists exactly the staged files, the runner's bundle is its only unpacked file,
-     and that file is the bytes `build()` makes (`archive`, `@electron/asar` `listPackage`,
-     packager's own dependency);
+     that file is the bytes `build()` makes, and it passes the app's own `checkRunner` against
+     the SHA-256 in the archive, where `runnerAt` looks for both (`archive`, `@electron/asar`
+     `listPackage`, at packager's own version and pinned beside it);
   4. the packaged app, launched with `--remote-debugging-port=0`, opens its window at
      `app://page/index.html` and paints the signed-out view with no console error, seen over
      CDP by Playwright's `connectOverCDP` (the `nodeCliInspect` fuse off refuses Playwright's
@@ -143,9 +150,25 @@ system for archives in every Node environment it starts (`lib/node/init.ts`, its
 the archive as the main process does. A reading of the source is not a promise of the docs,
 and nothing here could run it (an Electron run in this session was refused by the permission
 system), so it does not settle the question. The research's fallback is taken: packager's
-`asar.unpack` keeps the runner's bundle in `app.asar.unpacked`, which the signature still
-seals, and `main.ts` starts it from there, so the runner's start needs no archive support at
-all. The package check holds the bundle there (step 3); the first live run starts it.
+`asar.unpack` keeps the runner's bundle in `app.asar.unpacked`, and `main.ts` starts it from
+there, so the runner's start needs no archive support at all. The package check holds the
+bundle there (step 3); the first live run starts it.
+
+### The runner's bundle
+
+`app.asar.unpacked` is outside what the asar integrity fuse covers (`app.asar` alone), and
+macOS checks no resource seal of an ad-hoc app at launch, so the bundle there could be changed
+after it was built and the app would still start it. So `app/runner-bundle.ts` stages the
+bundle's SHA-256 inside `app.asar` (`out/device-runner.mjs.sha256`, read by Electron's own
+`fs` as any file in the archive), and `runner-host.ts` checks the bundle's bytes against it as
+the host is made, paired or not, and again before each start. A bundle that differs, or one
+with no SHA-256, is never forked: the host stops for good and `main.ts` shows the error and
+exits (Fact 8). A run from the tree has no archive: `npm run build:runner -w desktop` writes
+the bundle and its SHA-256 side by side in `out/`, and the same check reads both there; with no
+bundle built, the app runs no agents and says so in its log, as before.
+`runner/host.test.ts` holds it (a bundle changed before the first start, unpaired; one changed
+after it; one with no SHA-256), and the package check's step 3 runs the check on the packaged
+files. Its launch (step 4) makes the host, so it reads the SHA-256 from the archive.
 
 ### `runAsNode` stays on
 
@@ -193,11 +216,13 @@ token reads the owner surface only (`desktop-app.md`). It goes off in
    a=$(uname -m); [ "$a" = x86_64 ] && a=x64
    r=https://github.com/TinyAssets/TinyAssets/releases/download/desktop-v2
    curl -fLO "$r/TinyAssets-darwin-$a.zip"
+   rm -rf /Applications/TinyAssets.app
    ditto -x -k "TinyAssets-darwin-$a.zip" /Applications
    open /Applications/TinyAssets.app
    ```
 
-   Optional, with the GitHub CLI, before `ditto`:
+   `ditto` merges into an app already there, keeping files the new one no longer has, so the
+   old one is removed first. Optional, with the GitHub CLI, before `rm`:
    `gh attestation verify "TinyAssets-darwin-$a.zip" -R TinyAssets/TinyAssets`.
 3. For ruled or hooked runs, also install or upgrade the protected install from the same
    release (`curl -fLO …/desktop-v2/tinyassets-install && sudo sh tinyassets-install`, as

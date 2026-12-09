@@ -28,10 +28,12 @@
  *   attests a release or publishes a `desktop-v` one. The root trials attest with a stand-in
  *   Sigstore on every pull request, and publish nothing; the app's package check
  *   (`platform-desktop-package.yml`) packages, signs and launches the app on every pull request
- *   that touches it, may only read, and uploads and publishes nothing.
+ *   that changes a file it is built or checked from (by esbuild's own account of the app's
+ *   bundles), may only read, and uploads and publishes nothing.
  */
-import { readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, matchesGlob, resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -71,7 +73,9 @@ const IMPORTS = new RegExp(String.raw`^\s*(?:import|export)\b[^;]*?\bfrom\s+["']
 function loaded(entry: string): { files: string[]; packages: string[] } {
   const files = new Set<string>();
   const packages = new Set<string>();
-  const visit = (file: string) => {
+  const visit = (named: string) => {
+    // An import may leave `.ts` off, as TypeScript and esbuild let it.
+    const file = existsSync(join(PLATFORM, named)) ? named : `${named}.ts`;
     if (files.has(file)) {
       return;
     }
@@ -248,6 +252,10 @@ describe("the desktop's attested release", () => {
     const fetched = /curl -fLO "%s\/([^"]+)"/.exec(notes)?.[1] ?? "";
     expect(APP_SYSTEMS.map((system) => fetched.replace("$a", system.split("-")[1]!)))
       .toEqual(APP_SYSTEMS.map(appFile));
+    // An app already installed is removed first: `ditto` merges into it, keeping old files.
+    const removed = notes.indexOf("echo 'rm -rf /Applications/TinyAssets.app'");
+    expect(removed).toBeGreaterThan(-1);
+    expect(removed).toBeLessThan(notes.indexOf("echo 'ditto -x -k "));
   });
 
   it("checks the app on pull requests by a workflow that may only read, and uploads and " +
@@ -273,6 +281,36 @@ describe("the desktop's attested release", () => {
     }
     const text = readFileSync(join(WORKFLOWS, PACKAGE_CHECK), "utf8");
     expect(text).not.toMatch(/contents:\s*write|gh release|upload-artifact|secrets\./);
+  });
+
+  it("checks the app on every pull request that changes a file it is built or checked from",
+     async () => {
+    const { stageApp } = await import(join(PLATFORM, "desktop/build/app.mjs")) as
+      { stageApp: (o: { version: string; out: string }) => Promise<{ inputs: string[] }> };
+    const { ICON } = await import(join(PLATFORM, "desktop/build/mac.mjs")) as { ICON: string };
+    const out = mkdtempSync(join(tmpdir(), "ta-staged-"));
+    let inputs: string[] = [];
+    try {
+      ({ inputs } = await stageApp({ version: "0", out }));
+    } finally {
+      rmSync(out, { recursive: true, force: true });
+    }
+    // What the app's bundles read reaches past the desktop's workspace, by esbuild's account.
+    expect(inputs.filter((file) => !file.startsWith("desktop/"))).toContain(
+      "sandbox/runner/protocol.ts");
+    const data = workflow(PACKAGE_CHECK);
+    // Each script a step runs (from `platform/`), and what it loads.
+    const scripts = jobs(data).flatMap(([, job]) => (job.steps as Data[]).flatMap((step) =>
+      [...String(step.run ?? "").matchAll(/\bnode (\S+)/g)].map(([, script]) => script!)));
+    expect(scripts).toContain(PACKAGER);
+    const files = [
+      ...[...inputs, ...scripts.flatMap((script) => loaded(script).files), "package.json",
+          "package-lock.json"].map((file) => `platform/${file}`),
+      ICON, `.github/workflows/${PACKAGE_CHECK}`];
+    const paths = data.on.pull_request.paths as string[];
+    expect(files.filter((file) => !paths.some((glob) => matchesGlob(file, glob))),
+           "read by the app's build or its check, and in none of its workflow's paths")
+      .toEqual([]);
   });
 
   it("is attested and published by no other workflow, and no workflow names a release key",

@@ -7,8 +7,10 @@
 //   esbuild, Electron left to the process that loads it, JSON built in;
 // - `app/preload.cjs` and `app/page/`, as they are, beside it, where the main process finds
 //   them (`window.ts`);
-// - the device runner's bundle (`./runner.mjs` `build`), where the main process finds it
-//   (`app/runner-bundle.ts`);
+// - the device runner's bundle (`./runner.mjs` `build`), where the main process finds it, and
+//   its SHA-256 beside it (`writeBundle`): the bundle is unpacked, outside what the archive's
+//   integrity covers, so the main process checks it against the SHA-256, which the archive
+//   holds, before it starts it (`app/runner-bundle.ts`);
 // - `package.json`, naming the app (`mac.mjs` `PRODUCT`), its version (the release's, so the
 //   app says which release it is) and its main.
 // Nothing of the protected install: the release carries that apart. A run from this tree runs
@@ -20,7 +22,7 @@ import { fileURLToPath } from "node:url";
 
 import { RUNNER_BUNDLE } from "../app/runner-bundle.ts";
 import { PRODUCT } from "./mac.mjs";
-import { build } from "./runner.mjs";
+import { build, writeBundle } from "./runner.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const desktop = join(here, "..");
@@ -32,7 +34,9 @@ const VERSION = /^(?:0|[1-9][0-9]*)$/;
 
 /**
  * The app of release `version` (`0`: built by a pull request, of no release), staged in `out`,
- * which is emptied first: every file staged, by its path from `out`, sorted.
+ * which is emptied first: every file staged, by its path from `out`, sorted (`files`), and every
+ * file of this tree it is built from, by its path from `platform/`, sorted (`inputs`): what its
+ * bundles read, by esbuild's own account, and what it copies.
  */
 export async function stageApp({ version, out }) {
   if (typeof version !== "string" || !VERSION.test(version)) {
@@ -41,7 +45,7 @@ export async function stageApp({ version, out }) {
   }
   rmSync(out, { recursive: true, force: true });
   mkdirSync(join(out, "app"), { recursive: true });
-  await esbuild.build({
+  const main = await esbuild.build({
     entryPoints: [join(desktop, "app", "main.ts")],
     bundle: true,
     platform: "node",
@@ -52,15 +56,22 @@ export async function stageApp({ version, out }) {
     absWorkingDir: platform,
     logLevel: "warning",
     outfile: join(out, "app", "main.mjs"),
+    metafile: true,
   });
   cpSync(join(desktop, "app", "preload.cjs"), join(out, "app", "preload.cjs"));
   cpSync(join(desktop, "app", "page"), join(out, "app", "page"), { recursive: true });
   mkdirSync(dirname(join(out, RUNNER_BUNDLE)), { recursive: true });
-  writeFileSync(join(out, RUNNER_BUNDLE), (await build("desktop/runner/main.ts")).bytes);
+  const runner = await build("desktop/runner/main.ts");
+  writeBundle(join(out, RUNNER_BUNDLE), runner);
   writeFileSync(join(out, "package.json"), `${JSON.stringify({
     name: PRODUCT.toLowerCase(), productName: PRODUCT, version: `${version}.0.0`,
     main: "app/main.mjs", type: "module" }, null, 2)}\n`);
-  return readdirSync(out, { recursive: true, withFileTypes: true })
+  const filesIn = (dir) => readdirSync(dir, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
-    .map((entry) => join(entry.parentPath, entry.name).slice(out.length + 1)).sort();
+    .map((entry) => join(entry.parentPath, entry.name).slice(dir.length + 1)).sort();
+  const copied = ["preload.cjs", ...filesIn(join(desktop, "app", "page")).map((file) =>
+    join("page", file))].map((file) => join("desktop", "app", file));
+  return { files: filesIn(out),
+           inputs: [...new Set([...Object.keys(main.metafile.inputs), ...runner.inputs,
+                                ...copied])].sort() };
 }

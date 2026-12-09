@@ -1,6 +1,6 @@
 // The packaged Mac app's settings, as data (`docs/decisions/untangle-2026-11/
-// desktop-release.md`): its name and bundle id, Electron's fuses as `package.mjs` flips them and
-// the package check reads them back (`test/packaged.mjs`), and each kind of signature
+// desktop-release.md`): its name, bundle id and icon, Electron's fuses as `package.mjs` flips
+// them and the package check reads them back (`test/packaged.mjs`), and each kind of signature
 // `sign-app.mjs` makes. It loads nothing, so the signing job, which installs nothing, reads it.
 
 /** The app's name: its bundle's (`TinyAssets.app`), its menu's and its windows'. */
@@ -11,6 +11,9 @@ export const PRODUCT = "TinyAssets";
  * the app's items to it, with the Team ID, once the app is Developer ID-signed.
  */
 export const BUNDLE_ID = "io.tinyassets.desktop";
+
+/** The app's icon, by its path from the repository's root. */
+export const ICON = "assets/brand/tinyassets-app.icns";
 
 /**
  * Electron's fuses (Electron's security checklist, item 19), each set, on or off, with why,

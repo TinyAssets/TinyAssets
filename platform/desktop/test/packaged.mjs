@@ -16,16 +16,18 @@
 // launch needs.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import {
+  mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { basename, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { extractFile, listPackage } from "@electron/asar";
 import { FuseState, FuseV1Options, getCurrentFuseWire } from "@electron/fuses";
 import { chromium } from "playwright";
 
-import { RUNNER_BUNDLE } from "../app/runner-bundle.ts";
+import { checkRunner, digestOf, RUNNER_BUNDLE, runnerAt } from "../app/runner-bundle.ts";
 import { stageApp } from "../build/app.mjs";
 import { FUSES, PRODUCT } from "../build/mac.mjs";
 import { build } from "../build/runner.mjs";
@@ -46,13 +48,15 @@ async function fuses(app) {
 
 /**
  * The app's archive holds exactly what `stageApp` stages, the runner's bundle unpacked beside
- * it, and that bundle the bytes `build()` makes of this tree.
+ * it, and that bundle the bytes `build()` makes of this tree, which pass the app's own check
+ * (`checkRunner`) against the SHA-256 the archive holds, where the app looks for both
+ * (`runnerAt`).
  */
 async function archive(app) {
   const resources = join(app, "Contents", "Resources");
   const staged = mkdtempSync(join(tmpdir(), "ta-staged-"));
   try {
-    const files = await stageApp({ version: "0", out: staged });
+    const { files } = await stageApp({ version: "0", out: staged });
     const asar = join(resources, "app.asar");
     const held = listPackage(asar, { isPack: true }).map((line) => line.split(" : "));
     const named = (path) => path.slice(1).split("\\").join("/");
@@ -64,7 +68,15 @@ async function archive(app) {
                      [], "in app.asar, not staged");
     assert.deepEqual(held.filter(([how]) => how === "unpack").map(([, path]) => named(path)),
                      [RUNNER_BUNDLE], "unpacked beside app.asar");
-    const runner = readFileSync(join(resources, "app.asar.unpacked", RUNNER_BUNDLE));
+    // The app's own check first. Electron's `fs` reads a file in the archive by its path;
+    // Node's, here, cannot, so the check is given the archive's copy.
+    const at = runnerAt(asar);
+    assert.equal(at.bundle, join(resources, "app.asar.unpacked", RUNNER_BUNDLE));
+    assert.ok(files.includes(digestOf(RUNNER_BUNDLE)), "the runner's SHA-256 is not staged");
+    const sealed = join(staged, "sealed.sha256");
+    writeFileSync(sealed, extractFile(asar, relative(asar, at.digest)));
+    checkRunner({ bundle: at.bundle, digest: sealed });
+    const runner = readFileSync(at.bundle);
     assert.ok(runner.equals((await build("desktop/runner/main.ts")).bytes),
               "the runner's bundle is not this tree's");
     assert.ok(extractFile(asar, RUNNER_BUNDLE).equals(runner));

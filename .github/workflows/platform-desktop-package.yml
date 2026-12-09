@@ -8,17 +8,25 @@ name: Desktop app package (macOS)
 #
 # It publishes and uploads nothing: it reads the repository alone, and the app it builds is
 # discarded with the runner (platform/ci/guards/release-signing.test.ts). Only a pull request
-# that changes what it packages runs it (no platform build on every PR, ADR-020's lean
-# pipeline). Hosted macOS runners cost a public repository nothing.
+# that changes what it packages or checks runs it (no platform build on every PR, ADR-020's
+# lean pipeline): the desktop's workspace; every file outside it the app is built from (by
+# esbuild's own account of its bundles, `stageApp`'s `inputs`); the workspace's install; the
+# app's icon; and this file. The same guard holds each of them to these paths.
+# Hosted macOS runners cost a public repository nothing.
 
 on:
   pull_request:
     paths:
-      - "platform/desktop/app/**"
-      - "platform/desktop/build/**"
-      - "platform/desktop/install/release.ts"
-      - "platform/desktop/package.json"
-      - "platform/desktop/test/packaged.mjs"
+      - "platform/desktop/**"
+      - "platform/contract/**"
+      - "platform/sources/**"
+      - "platform/sandbox/runner/core/**"
+      - "platform/sandbox/runner/protocol.ts"
+      - "platform/sandbox/runner/speaks.json"
+      - "platform/sandbox/runner/runner-speaks.json"
+      - "platform/package.json"
+      - "platform/package-lock.json"
+      - "assets/brand/tinyassets-app.icns"
       - ".github/workflows/platform-desktop-package.yml"
 
 permissions:

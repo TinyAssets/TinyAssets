@@ -11,14 +11,15 @@
 // nothing; a release (`install/build-release.mjs`) builds them again with the committed one,
 // into the files the release workflow then attests.
 //
-//   node desktop/build/runner.mjs   writes each into desktop/out/, and says its SHA-256
+//   node desktop/build/runner.mjs   writes each into desktop/out/, its SHA-256 beside it
+//                                   (`writeBundle`), and says it
 import { createHash } from "node:crypto";
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { RUNNER_BUNDLE } from "../app/runner-bundle.ts";
+import { digestOf, RUNNER_BUNDLE } from "../app/runner-bundle.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const platform = join(here, "..", "..");
@@ -38,22 +39,32 @@ export const BUNDLES = Object.freeze({
 
 /**
  * The hook program (`runner/hook-entry.ts`), CommonJS, which Node starts without its ES module
- * loader at each decided call and hook event: its text, which the runner carries.
+ * loader at each decided call and hook event: its text, which the runner carries, and the
+ * files it is built from, by their paths from `platform/`.
  */
-export async function buildHooks() {
+async function hooks() {
   const built = await esbuild.build({
     entryPoints: [join(platform, "desktop/runner/hook-entry.ts")], bundle: true,
     platform: "node", target: "node22", format: "cjs", legalComments: "none",
     absWorkingDir: platform, logLevel: "warning", write: false, outfile: "hooks.cjs",
+    metafile: true,
   });
-  return Buffer.from(built.outputFiles[0].contents).toString("utf8");
+  return { text: Buffer.from(built.outputFiles[0].contents).toString("utf8"),
+           inputs: Object.keys(built.metafile.inputs) };
+}
+
+/** The hook program's text (`hooks`). */
+export async function buildHooks() {
+  return (await hooks()).text;
 }
 
 /**
  * A bundle in memory (`entry`'s), its hook program and a Sigstore trusted root (`trustedRoot`,
- * as JSON; none unless named) built into it: its bytes and SHA-256.
+ * as JSON; none unless named) built into it: its bytes, its SHA-256 and the files it is built
+ * from, by their paths from `platform/`, sorted.
  */
 export async function build(entry = "desktop/runner/main.ts", { trustedRoot = null } = {}) {
+  const hook = await hooks();
   const built = await esbuild.build({
     entryPoints: [join(platform, entry)],
     bundle: true,
@@ -63,25 +74,37 @@ export async function build(entry = "desktop/runner/main.ts", { trustedRoot = nu
     external: ["electron"],
     banner: { js: "import { createRequire as __ta } from 'node:module'; " +
                   "const require = __ta(import.meta.url);" },
-    define: { TA_HOOK_PROGRAM: JSON.stringify(await buildHooks()),
+    define: { TA_HOOK_PROGRAM: JSON.stringify(hook.text),
               TA_TRUSTED_ROOT: JSON.stringify(trustedRoot) },
     legalComments: "none",
     absWorkingDir: platform,
     logLevel: "warning",
     write: false,
+    metafile: true,
     outfile: join(dirname(BUNDLE), BUNDLES[entry]),
   });
   const bytes = Buffer.from(built.outputFiles[0].contents);
-  return { bytes, sha: createHash("sha256").update(bytes).digest("hex") };
+  return { bytes, sha: createHash("sha256").update(bytes).digest("hex"),
+           inputs: [...new Set([...Object.keys(built.metafile.inputs), ...hook.inputs])].sort() };
+}
+
+/**
+ * A built bundle written at `path`, and its SHA-256 (hex, then a newline) beside it
+ * (`digestOf`), against which the app checks its runner's bundle before it starts it
+ * (`app/runner-bundle.ts`).
+ */
+export function writeBundle(path, { bytes, sha }) {
+  writeFileSync(path, bytes);
+  writeFileSync(digestOf(path), `${sha}\n`);
 }
 
 if (process.argv[1] !== undefined
     && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   mkdirSync(dirname(BUNDLE), { recursive: true });
   for (const [entry, file] of Object.entries(BUNDLES)) {
-    const { bytes, sha } = await build(entry);
+    const built = await build(entry);
     const out = join(dirname(BUNDLE), file);
-    writeFileSync(out, bytes);
-    console.log(`${out} ${sha}`);
+    writeBundle(out, built);
+    console.log(`${out} ${built.sha}`);
   }
 }

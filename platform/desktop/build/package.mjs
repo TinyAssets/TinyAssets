@@ -20,7 +20,7 @@ import { packager } from "@electron/packager";
 
 import { RUNNER_BUNDLE } from "../app/runner-bundle.ts";
 import { stageApp } from "./app.mjs";
-import { BUNDLE_ID, FUSES, PRODUCT } from "./mac.mjs";
+import { BUNDLE_ID, FUSES, ICON, PRODUCT } from "./mac.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, "..", "..", "..");
@@ -55,7 +55,7 @@ export async function packageApp({ version, system, out }) {
       electronVersion: require("electron/package.json").version,
       download: { checksums: require("electron/checksums.json") },
       appBundleId: BUNDLE_ID,
-      icon: join(repo, "assets", "brand", "tinyassets-app.icns"),
+      icon: join(repo, ICON),
       asar: { unpack: `**/${RUNNER_BUNDLE}` },
       // `buildPath` is the app's folder in `Electron.app/Contents/Resources/`.
       afterCopy: [async ({ buildPath }) => {

@@ -361,11 +361,12 @@ jobs:
             echo 'cd ~/Downloads'
             echo 'a=$(uname -m); [ "$a" = x86_64 ] && a=x64'
             printf 'curl -fLO "%s/TinyAssets-darwin-$a.zip"\n' "$base"
+            echo 'rm -rf /Applications/TinyAssets.app'
             echo 'ditto -x -k "TinyAssets-darwin-$a.zip" /Applications'
             echo 'open /Applications/TinyAssets.app'
             echo '```'
             echo
-            echo "To check the app's download first, before \`ditto\`:"
+            echo "To check the app's download first, before \`rm\`:"
             echo "\`gh attestation verify \"TinyAssets-darwin-\$a.zip\" -R $GITHUB_REPOSITORY\`."
             echo
             echo "The protected install: download \`tinyassets-install\` and run it with"

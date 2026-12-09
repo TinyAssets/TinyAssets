@@ -9,10 +9,13 @@
  * runs at a time: a runner is forked only once the last one's exit is seen (`#end`), so the
  * new one's open (`reclaimHomes`) never meets a run of the old one's.
  *
- * The runner's bytes are the built bundle at `bundle` (`build/runner.mjs`, from this tree, for
- * a dev run); a release's are fetched by digest from the doors and checked
- * (`untangle/device-install`). With none built, this computer runs no agents and never reports,
- * so it is no place a run is sent to, and the app says why in its log.
+ * The runner's bytes are the built bundle (`runner-bundle.ts`: from this tree for a dev run,
+ * staged in a packaged app), checked against the SHA-256 it was built with as the host is made,
+ * paired or not, so an app whose runner is not its own stops at its start, and again before
+ * each start: a bundle changed since is never started, and the app is told (`refused`), which
+ * stops it. With none built, this computer runs no agents and never reports, so it is no place
+ * a run is sent to, and the app says why in its log. A release's runner is to be fetched by
+ * digest from the doors and checked (`untangle/device-install`).
  */
 import { existsSync } from "node:fs";
 
@@ -20,6 +23,7 @@ import { type UtilityProcess, utilityProcess } from "electron";
 
 import type { Frame, Link, LinkState } from "./link.ts";
 import type { Pairing } from "./pairing.ts";
+import { checkRunner, type RunnerAt, RunnerUnfit } from "./runner-bundle.ts";
 
 const FIRST_S = 1;
 const MOST_S = 60;
@@ -32,7 +36,8 @@ export const END_MS = 10_000;
 
 export class RunnerHost {
   readonly #pairing: Pairing;
-  readonly #bundle: string;
+  readonly #runner: RunnerAt;
+  readonly #refused: (error: RunnerUnfit) => void;
   #child: UtilityProcess | null = null;
   #link: Link | null = null;
   #retry: NodeJS.Timeout | null = null;
@@ -45,10 +50,17 @@ export class RunnerHost {
     this.#child?.postMessage({ type: "link", up: state.kind === "online" });
   readonly #changed = () => this.#follow();
 
-  /** The runner kept running while `pairing` is paired, from the bundle at `bundle`. */
-  constructor(pairing: Pairing, bundle: string) {
+  /**
+   * The runner kept running while `pairing` is paired, from its bundle (`runner`); one not the
+   * bundle it was built with is never started, and `refused` is told, once.
+   */
+  constructor(pairing: Pairing, runner: RunnerAt, refused: (error: RunnerUnfit) => void) {
     this.#pairing = pairing;
-    this.#bundle = bundle;
+    this.#runner = runner;
+    this.#refused = refused;
+    if (existsSync(runner.bundle) && this.#unfit()) {
+      return;
+    }
     pairing.on("changed", this.#changed);
     this.#follow();
   }
@@ -81,12 +93,15 @@ export class RunnerHost {
       }
       return;
     }
-    if (!existsSync(this.#bundle)) {
-      console.error(`this computer runs no agents: its runner is not built at ${this.#bundle} ` +
-                    "(`npm run build:runner -w desktop`)");
+    if (!existsSync(this.#runner.bundle)) {
+      console.error("this computer runs no agents: its runner is not built at " +
+                    `${this.#runner.bundle} (\`npm run build:runner -w desktop\`)`);
       return;
     }
-    const child = utilityProcess.fork(this.#bundle, [], {
+    if (this.#unfit()) {
+      return;
+    }
+    const child = utilityProcess.fork(this.#runner.bundle, [], {
       serviceName: "TinyAssets runner", stdio: "inherit",
       // The user's own environment, which the key is never in; each CLI's is its record's
       // allow-list alone (`invocation`).
@@ -114,6 +129,21 @@ export class RunnerHost {
       const ceiling = Math.min(MOST_S, FIRST_S * 2 ** this.#failures);
       this.#retry = setTimeout(() => this.#follow(), Math.random() * ceiling * 1000);
     });
+  }
+
+  /** Whether the runner's bundle is not the one it was built with: if so, refused for good. */
+  #unfit(): boolean {
+    try {
+      checkRunner(this.#runner);
+      return false;
+    } catch (error) {
+      if (!(error instanceof RunnerUnfit)) {
+        throw error;
+      }
+      this.stop();
+      this.#refused(error);
+      return true;
+    }
   }
 
   #unhook(): void {

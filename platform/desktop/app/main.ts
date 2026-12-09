@@ -17,7 +17,7 @@ import { app, type BrowserWindow, dialog } from "electron";
 import { dataFolder, deviceSystem } from "../runner/layout.ts";
 import { Owner } from "./account.ts";
 import { Pairing, type Replacing } from "./pairing.ts";
-import { RUNNER_BUNDLE } from "./runner-bundle.ts";
+import { runnerAt } from "./runner-bundle.ts";
 import { RunnerHost } from "./runner-host.ts";
 import { type DeviceStore, HelperStore, KeychainStore } from "./store.ts";
 import { openWindow, registerPageScheme } from "./window.ts";
@@ -55,12 +55,17 @@ mkdirSync(userData, { recursive: true, mode: 0o700 });
 app.setPath("userData", userData);
 
 /**
- * The runner's bundle (`runner-bundle.ts`), from the app's root: in a packaged app, its archive
- * (`app.asar`) holds the rest, and the bundle is beside it in `app.asar.unpacked`
- * (`build/package.mjs`), a file Node in a utility process loads as any other.
+ * The runner's bundle and the SHA-256 it was built with (`runner-bundle.ts`), from the app's
+ * root: in a packaged app, its archive (`app.asar`), which holds the SHA-256, the bundle beside
+ * it in `app.asar.unpacked` (`build/package.mjs`); in a run from this tree, `out/`.
  */
-const root = dirname(import.meta.dirname);
-const runnerBundle = join(root.endsWith(".asar") ? `${root}.unpacked` : root, RUNNER_BUNDLE);
+const runner = runnerAt(dirname(import.meta.dirname));
+
+/** The app stopped at once, `title` and `error` shown first: it never runs on regardless. */
+function stopped(title: string, error: unknown): void {
+  dialog.showErrorBox(title, error instanceof Error ? error.message : String(error));
+  app.exit(1);
+}
 
 // A second launch focuses the first, so two never hold the same sign-in.
 if (!app.requestSingleInstanceLock()) {
@@ -82,13 +87,10 @@ if (!app.requestSingleInstanceLock()) {
       const owner = await Owner.open(join(userData, "signin.bin"));
       const { store, replacing } = await deviceStore(join(userData, "device.bin"));
       const pairing = await Pairing.open(store, owner, replacing);
-      const host = new RunnerHost(pairing, runnerBundle);
+      const host = new RunnerHost(pairing, runner,
+                                  (error) => stopped("TinyAssets stopped its runner", error));
       app.on("will-quit", () => host.stop());
       window = await openWindow(owner, pairing);
     })
-    .catch((error: unknown) => {
-      dialog.showErrorBox("TinyAssets could not start",
-                          error instanceof Error ? error.message : String(error));
-      app.exit(1);
-    });
+    .catch((error: unknown) => stopped("TinyAssets could not start", error));
 }
