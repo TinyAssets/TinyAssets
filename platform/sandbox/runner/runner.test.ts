@@ -1868,10 +1868,6 @@ describe("the route probe", () => {
   const CODEX_HISTORY = "~/.codex/sessions/2026/11/22/rollout-t-th-1.jsonl";
 
   /**
-   * Each keyed engine's fake CLI calling its door the way its record hands it over, its
-   * conversation kept where a resume of its session (`SHAPES`) reads (`resume_paths`).
-   */
-  /**
    * How a CLI answers a resume of a session it does not hold: by its record's resume and fork
    * flags (the argument before `{sid}`), it exits 1 with its reason on stderr.
    */
@@ -1882,6 +1878,10 @@ describe("the route probe", () => {
                        exit: 1, stderr: "No session found matching the id given" } };
   };
 
+  /**
+   * Each keyed engine's fake CLI calling its door the way its record hands it over, its
+   * conversation kept where a resume of its session (`SHAPES`) reads (`resume_paths`).
+   */
   function honest(): void {
     box.cli("claude-code", { lines: said("claude-code"), ...unheld("claude-code"),
                              history: "~/.claude/projects/p/cs-1.jsonl", requests: [

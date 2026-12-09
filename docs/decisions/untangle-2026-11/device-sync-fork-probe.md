@@ -32,7 +32,9 @@ version.
 
 - **The probe's fourth turn** (`probes.ts` `probeRoute`): at the other place (`ELSEWHERE`), a
   start marked moved naming a fresh UUID, its home made from the store with that id's
-  `resume_paths` files, of which there are none. pi runs its `fork_argv`; every other engine
+  `resume_paths` files: none for that id. Gemini's carry the project's every chat, so its home
+  holds the other turns' chats, and Gemini must refuse the id while it holds others, a
+  stronger proof. pi runs its `fork_argv`; every other engine
   its `resume_argv`, as a run would. It must refuse loudly: a non-zero exit, its reason on
   stderr (which a run posts as `ta.stderr`, `runner.ts`), no final text and no model request.
   The probe names each way a turn fails that, as "it exited 0, gave a final text, asked the
@@ -65,3 +67,11 @@ version.
 
 - The fourth turn's check disabled (`if (quiet.length > 0)` made `if (false)`): the failing
   test fails, its probe passing (code 0, not 3).
+
+## Owed
+
+- [ ] live: only pi's refusal was read in its source and run here; Claude Code's, Codex's and
+  Gemini's rest on research section 1.2. The first deploy's `pair` job after this merges runs
+  the fourth turn on each real CLI at its record's pinned version: each must pass it. One that
+  starts afresh on an unknown id fails its route probe by name, and the template build with
+  it: then record that engine's real answer here and fix its record or the probe.
