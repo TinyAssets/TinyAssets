@@ -5,7 +5,9 @@
  * stops), handed the device's key by message, so it is in no environment or argument of any
  * process; the link's frames and state go down to it as they come, and its asks for a fresh
  * link (`reattach`) come up. A runner that exits is started again after a capped backoff, and
- * its start reattaches the link, since a fresh runner holds no run of the old one's.
+ * its start reattaches the link, since a fresh runner holds no run of the old one's. One runner
+ * runs at a time: a runner is forked only once the last one's exit is seen (`#end`), so the
+ * new one's open (`reclaimHomes`) never meets a run of the old one's.
  *
  * The runner's bytes are the built bundle at `bundle` (`build/runner.mjs`, from this tree, for
  * a dev run); a release's are fetched by digest from the doors and checked
@@ -21,6 +23,12 @@ import type { Pairing } from "./pairing.ts";
 
 const FIRST_S = 1;
 const MOST_S = 60;
+/**
+ * How long a stopped runner has to exit after its SIGTERM before it is sent SIGKILL. A runner
+ * exits at its SIGTERM at once (`main.ts`); this bounds one whose event loop is busy past it
+ * (a large mirror or staging step).
+ */
+export const END_MS = 10_000;
 
 export class RunnerHost {
   readonly #pairing: Pairing;
@@ -29,6 +37,9 @@ export class RunnerHost {
   #link: Link | null = null;
   #retry: NodeJS.Timeout | null = null;
   #failures = 0;
+  /** A stopped runner whose exit is awaited: no runner is forked meanwhile. */
+  #ending = false;
+  #stopped = false;
   readonly #frame = (frame: Frame) => this.#child?.postMessage({ type: "frame", frame });
   readonly #state = (state: LinkState) =>
     this.#child?.postMessage({ type: "link", up: state.kind === "online" });
@@ -44,23 +55,32 @@ export class RunnerHost {
 
   /** The runner stopped for good, at the app's quit. */
   stop(): void {
+    this.#stopped = true;
     clearTimeout(this.#retry ?? undefined);
     this.#pairing.off("changed", this.#changed);
     this.#end();
   }
 
-  /** The runner started while paired, and stopped once not (or once the link is another). */
+  /**
+   * The runner started while paired, and stopped once not (or once the link is another): the
+   * next forked only once the last has exited, its exit following the pairing again.
+   */
   #follow(): void {
+    if (this.#ending || this.#stopped) {
+      return;
+    }
     const key = this.#pairing.key;
     const link = this.#pairing.link;
     if (key === null || link === null) {
       this.#end();
       return;
     }
-    if (this.#child !== null && this.#link === link) {
+    if (this.#child !== null) {
+      if (this.#link !== link) {
+        this.#end();
+      }
       return;
     }
-    this.#end();
     if (!existsSync(this.#bundle)) {
       console.error(`this computer runs no agents: its runner is not built at ${this.#bundle} ` +
                     "(`npm run build:runner -w desktop`)");
@@ -102,11 +122,31 @@ export class RunnerHost {
     this.#link = null;
   }
 
+  /**
+   * The runner stopped: sent SIGTERM, then SIGKILL past `END_MS`, and its exit awaited before
+   * the pairing is followed again (`#follow`).
+   */
   #end(): void {
     clearTimeout(this.#retry ?? undefined);
     const child = this.#child;
     this.#unhook();
     this.#child = null;
-    child?.kill();
+    if (child === null) {
+      return;
+    }
+    this.#ending = true;
+    const kill = setTimeout(() => {
+      try {
+        process.kill(child.pid!, "SIGKILL");
+      } catch {
+        // exited meanwhile: its exit comes
+      }
+    }, END_MS);
+    child.once("exit", () => {
+      clearTimeout(kill);
+      this.#ending = false;
+      this.#follow();
+    });
+    child.kill();
   }
 }

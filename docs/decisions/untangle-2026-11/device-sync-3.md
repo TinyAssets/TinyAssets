@@ -67,20 +67,49 @@ of a session per device, recorded with its traces and its proof in `device-sync.
     the runner names each CLI as it spawns it (`state/clis/<run>`, the runner's own state,
     never a home the CLI writes), in the pid lock's form (`processLine`: its pid, the boot's
     id and its start; one process identity, not a second), with no await between spawn and
-    record. As the runner opens, before any home is kept back, each named CLI's group still
-    left (`groupLeft`: its leader still that process, or gone with a member left, since an id
-    is never reused while its group is there; a leader's id another process now holds is a
-    group gone, never signalled) is sent SIGTERM, then SIGKILL after `KILL_GRACE_MS`, and
-    waited for (`endGroup`); one that outlives both fails the open loudly, so no home is kept
-    under it and none is stranded. A clean exit stops its CLIs too (`DeviceRunner.halt`, from
-    the entries' SIGTERM and the helper's close), and the next open confirms them gone. This
-    ends a vendor run's left CLI as well, before the next run stages its session.
+    record. As the runner opens, before any home is kept back, each named CLI's group whose
+    leader is shown to be that very process (`groupLeft`, by the lock's `processNamed`: its
+    pid, boot and start as named) is sent SIGTERM, then SIGKILL after `KILL_GRACE_MS`, each
+    only while that still holds, and waited for (`endGroup`). A group is gone when its record
+    is of another boot, its leader is dead with no group of its id, or its leader's id is
+    another process's (an id is never reused while a group of it is there). A clean exit stops
+    its CLIs too (`DeviceRunner.halt`, from the entries' SIGTERM and the helper's close), and
+    the next open confirms them gone. This ends a vendor run's left CLI as well, before the
+    next run stages its session.
+  - Never signal a group not shown to be the CLI's (review of 454486505). A group of the
+    record's id with no leader may be the CLI's own, its leader gone while its children write,
+    or another process's that took the id after the CLI's group ended (a daemon's `setsid`,
+    fork and exit, in the same boot of a laptop that sleeps). Re-checked before building,
+    against the review's way (a per-run marker in each CLI's environment, its descendants'
+    too, checked on a member of the group): that needs a scan of the group's members and a
+    read of another process's environment by system (`/proc/<pid>/environ`; on macOS a sysctl
+    Node has no call for, `KERN_PROCARGS2`, or `ps`'s output parsed), and a member that clears
+    its environment carries no marker. So nothing is signalled that the lock's identity does
+    not show: a leaderless group, or a leader whose start is unread (`unknown`), is left
+    alone, its run's home and record stay, said loudly, and a later open takes them once
+    nothing of the group is left, at the latest the next boot's (a record of another boot is
+    gone). The same holds for a group that outlives its SIGKILL, so no open fails on one and
+    no home is kept under it. A vendor run's group left so is not ended either, so the
+    engine's next run may meet its writes, as before this PR.
+  - Its CLI is the run's before it is named (review of 454486505): `#spawn` holds it first, and
+    a record that cannot be written (a full disk, an unwritable `state`) stops it and awaits its
+    end before the run fails, so no CLI runs on with no runner and no record, and no home is
+    kept under it.
+  - One runner holds the layout by construction (review of 454486505): the app's host forks a
+    runner only once the last one's exit is seen (`RunnerHost`), sending it SIGKILL past
+    `END_MS` and awaiting its exit still, so a new runner's open never meets a run of the old
+    one's, however busy its event loop is at its SIGTERM.
+  - The residual: a runner killed (SIGKILL, a crash) between its CLI's spawn and its record, a
+    few synchronous calls with no await, leaves that CLI unnamed, so the next open keeps its
+    home back while it may still write.
   - `KEY_HOME`'s run form is the contract's (`RUN_ID`'s source, its anchors dropped), so the
     two cannot drift.
   - Found while building it, not fixed here: the pid lock reads Linux's `/proc` alone
     (`bootId`, `startOf`), so on macOS every lock the device takes fails, and with C every
     device run's staging and resume take one. Its own PR (the lock on macOS) is named in the
-    PR body.
+    PR body. The records here use the lock's exported identity alone (`bootId`, `alive`,
+    `processLine`, `processNamed`), so its macOS forms cover them unchanged; a start it cannot
+    read leaves a group `unknown`, never signalled and never taken for gone.
   - The sandbox has no such gap: its `recover` (`runner.ts`) keeps each rebooted run's home
     back into the store the same way (`keepHome`, `dropHome`), its engine named by the run's
     start document, before it starts the run again; and its staging reads its whole store by
@@ -167,6 +196,15 @@ of a session per device, recorded with its traces and its proof in `device-sync.
   pi's not-moved test passes there, since main fetches no pi session; its mutation shows it.
   The two cut-short tests, added after that run, each assert a session staged, which main
   never does at a device.
+- The review of 454486505: a dead CLI's id that is now another process's leaderless group (a
+  `setsid` child that exits after forking) is not signalled, and its run's home and record
+  stay until a later open finds nothing of that group left, which keeps the home back; a
+  leader whose start is unread is not signalled and its record stays; a CLI whose record
+  cannot be written is stopped and ended before its run's end; the app's host forks a new
+  link's runner only once the old one's exit is seen, and sends one that has not exited by
+  `END_MS` SIGKILL, awaiting its exit still (`desktop/runner/host.test.ts`); `processNamed`
+  tells a process as named, gone or not known (`pid-lock.test.ts`). The four new device and
+  host tests each failed on 454486505.
 - The review of acb9de3b8: the cut-short runner is a process of its own, killed (SIGKILL), as a
   quit or crash leaves it. A key run's CLI still writing when the next runner opens is ended
   first, and the store holds its last write as the open returns; a record whose id another
@@ -190,4 +228,9 @@ of a session per device, recorded with its traces and its proof in `device-sync.
   run's; an earlier runner's home dropped; a key run's home named by its run alone; the
   CLI's group never recorded; left CLIs not ended before the homes are kept back; the group
   signalled, never waited for; a leader's id another process holds taken for the CLI; `halt`
-  stopping nothing; `KEY_HOME`'s run form drifted from `RUN_ID`'s.
+  stopping nothing; `KEY_HOME`'s run form drifted from `RUN_ID`'s; a leaderless group
+  signalled; a leader not shown to be the CLI signalled; a left group's home kept back anyway;
+  a left group's record removed; an unread start taken for gone; the start compare dropped; a
+  CLI left unowned when naming it throws; an unnamed CLI stopped with its end not awaited; the
+  host forking without the old runner's exit; the host never sending SIGKILL at its bound; the
+  host forking at its bound without awaiting its SIGKILL's exit.

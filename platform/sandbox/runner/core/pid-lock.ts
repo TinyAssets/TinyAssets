@@ -80,6 +80,25 @@ export function processLine(pid: number): string {
   return `${pid} ${bootId()} ${String(startOf(pid))}`;
 }
 
+/**
+ * What a line of `processLine`'s form says now of the process it names: that very process,
+ * living (`same`); gone (dead, of another boot, or its pid another process's, begun at another
+ * time); or not known (`unknown`: its start, or the line's, unreadable), which no caller may
+ * take for either.
+ */
+export function processNamed(line: string): "same" | "gone" | "unknown" {
+  const [pid, boot, began] = line.split(" ");
+  const id = Number(pid);
+  if (boot !== bootId() || !alive(id)) {
+    return "gone";
+  }
+  const now = startOf(id);
+  if (began === undefined || began === "null" || now === null) {
+    return "unknown";
+  }
+  return now === began ? "same" : "gone";
+}
+
 /** A process's start, in clock ticks since boot (`/proc/<pid>/stat`, its 22nd field), or null. */
 function startOf(pid: number): string | null {
   try {

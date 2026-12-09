@@ -10,7 +10,9 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { bootId, holderLine, tryLock, unlock, withLock } from "./pid-lock";
+import {
+  bootId, holderLine, processLine, processNamed, tryLock, unlock, withLock,
+} from "./pid-lock";
 
 const dirs: string[] = [];
 function lockPath(): string {
@@ -62,6 +64,19 @@ describe("the runner's lock", () => {
     expect(tryLock(lock)).toBe(false);
     writeFileSync(lock, `1 ${bootId()} ${String(Number(began) + 1)}`);  // another process's
     expect(tryLock(lock)).toBe(true);
+  });
+
+  it("names a process its line names as that very one, gone, or not known, never guessed",
+     () => {
+    const line = processLine(process.pid);
+    const [pid, boot, began] = line.split(" ");
+    expect(processNamed(line)).toBe("same");
+    expect(processNamed(`${String(deadPid())} ${boot}`)).toBe("gone");
+    expect(processNamed(`${pid} a-boot-before-this-one ${began}`)).toBe("gone");
+    expect(processNamed(`${pid} ${boot} ${String(Number(began) + 1)}`)).toBe("gone");
+    // Its start unread when it was named, or not named at all: not known.
+    expect(processNamed(`${pid} ${boot} null`)).toBe("unknown");
+    expect(processNamed(`${pid} ${boot}`)).toBe("unknown");
   });
 
   it("is taken over from a holder whose lock names no boot", () => {

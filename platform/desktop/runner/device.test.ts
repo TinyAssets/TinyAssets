@@ -10,7 +10,7 @@
  */
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync,
          realpathSync, renameSync, rmSync, symlinkSync, watch, writeFileSync } from "node:fs";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -428,7 +428,8 @@ describe("this computer's runner", () => {
     await closed(device);
   });
 
-  it("signals no process a CLI's record no longer names: its id another's, or of another boot",
+  it("signals no process a CLI's record no longer names, its id another's or of another boot, " +
+     "nor one it does not show to be the CLI, its start unread, whose record stays",
      async () => {
     const other = spawn(process.execPath, ["-e", "setInterval(() => undefined, 1000)"],
                         { detached: true, stdio: "ignore" });
@@ -436,12 +437,14 @@ describe("this computer's runner", () => {
     const [pid, boot, start] = processLine(other.pid!).split(" ");
     const clis = `${layout.state}/clis`;
     mkdirSync(clis, { recursive: true });
+    const unread = `run_${"8".repeat(32)}`;
     writeFileSync(`${clis}/${RUN}`, `${pid} ${boot} ${Number(start) + 1}`);
     writeFileSync(`${clis}/${`run_${"7".repeat(32)}`}`, `${pid} another-boot ${start}`);
+    writeFileSync(`${clis}/${unread}`, `${pid} ${boot} null`);
     try {
       const { device } = await runner();
       expect(alive(other.pid!)).toBe(true);
-      expect(readdirSync(clis)).toEqual([]);
+      expect(readdirSync(clis)).toEqual([unread]);
       await closed(device);
     } finally {
       try {
@@ -450,6 +453,22 @@ describe("this computer's runner", () => {
         // ended already
       }
     }
+  });
+
+  it("stops a CLI it could not name, and awaits its end, before its run's end", async () => {
+    installPi("setInterval(() => undefined, 1000);");
+    const { device } = await runner();
+    // The folder its record goes in a file: naming its CLI throws.
+    mkdirSync(layout.state, { recursive: true });
+    writeFileSync(`${layout.state}/clis`, "");
+    device.link(true);
+    await device.frame(launch(piStart()));
+    await until(() => posted().end !== undefined);
+    expect(posted().frames.map((frame) => frame.event["type"])).toContain("ta.runner_error");
+    const bin = layout.bin(served().get("pi")!);
+    expect(execFileSync("ps", ["-ww", "-e", "-o", "args="], { encoding: "utf8" }).split("\n")
+      .filter((line) => line.includes(bin))).toEqual([]);
+    await closed(device);
   });
 
   it("stops a run at its cancel, its end posted", async () => {
@@ -907,6 +926,56 @@ setInterval(() => undefined, 60_000);`);
     expect(readFileSync(inHome(storeOf("claude-code"), "c-1"), "utf8")).toBe("first\nlast\n");
     expect(held()).toEqual([]);
     await closed(device);
+  });
+
+  it("signals no group a stopped CLI's id names once its leader is gone, its home kept back " +
+     "only by a later open that finds nothing of that group left", async () => {
+    const hanging = hangingClaude();
+    writeFileSync(hanging, "");
+    newSession("c-1");
+    const keys = () => (existsSync(layout.homes) ? readdirSync(layout.homes) : [])
+      .filter((name) => name.startsWith("key-"));
+    await quitAfter(keyed(RUN, { prompt: "first" }), () =>
+      keys().some((name) => isNamed(RUN, "c-1", join(layout.homes, name))));
+    rmSync(hanging);
+    const record = `${layout.state}/clis/${RUN}`;
+    const cli = Number(readFileSync(record, "utf8").split(" ")[0]);
+    process.kill(-cli, "SIGKILL");
+    await until(() => !alive(cli));
+    // Its id then another process's group with no leader, as far as its record says: a
+    // daemon's `setsid`, fork and exit.
+    const daemon = spawn(process.execPath, ["-e", [
+      "const { spawn } = require('node:child_process');",
+      "const kid = spawn(process.execPath, ['-e', 'setInterval(() => undefined, 1000)'],",
+      "                  { stdio: 'ignore' });",
+      "process.stdout.write(String(kid.pid), () => process.exit(0));",
+    ].join(" ")], { detached: true, stdio: ["ignore", "pipe", "ignore"] });
+    let out = "";
+    daemon.stdout.on("data", (data: Buffer) => { out += data.toString("utf8"); });
+    await new Promise((resolve) => daemon.once("exit", resolve));
+    const kid = Number(out);
+    const boot = processLine(process.pid).split(" ")[1];
+    writeFileSync(record, `${daemon.pid!} ${boot} 1`);
+    try {
+      const { device } = await runner();
+      expect(alive(kid)).toBe(true);
+      expect(keys()).toHaveLength(1);
+      expect(existsSync(record)).toBe(true);
+      await closed(device);
+      process.kill(-daemon.pid!, "SIGKILL");
+      await until(() => !alive(kid));
+      const again = await runner();
+      expect(keys()).toEqual([]);
+      expect(existsSync(record)).toBe(false);
+      expect(readFileSync(inHome(storeOf("claude-code"), "c-1"), "utf8")).toBe("first\n");
+      await closed(again.device);
+    } finally {
+      try {
+        process.kill(-daemon.pid!, "SIGKILL");
+      } catch {
+        // ended already
+      }
+    }
   });
 
   it("never sends a session another live run here writes, nor lets it go, until that run's " +
