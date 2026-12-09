@@ -110,9 +110,16 @@ test("each engine shows how it stands here, and Install asks the app for that on
   assert.match(text, /pi Not installed: pi's lock is not its record's \(lock_sha256\)/);
   // One installing has no button: it is not started twice.
   assert.equal(await section.getByRole("button", { name: /Gemini CLI/ }).count(), 0);
-  await section.getByRole("button", { name: "Install Claude Code" }).click();
-  await section.getByRole("button", { name: "Update Codex" }).click();
-  assert.deepEqual(await app.evaluate(() => globalThis.installs), ["claude-code", "codex"]);
+  // The fixture's window is never shown, so it scrolls to no button below its fold: each is
+  // clicked as the page's own click event, which runs the button's handler all the same.
+  await section.getByRole("button", { name: "Install Claude Code" }).dispatchEvent("click");
+  await section.getByRole("button", { name: "Update Codex" }).dispatchEvent("click");
+  const asked = () => app.evaluate(() => globalThis.installs);
+  for (const deadline = Date.now() + 10_000; (await asked()).length < 2;) {
+    assert.ok(Date.now() < deadline, "the app was not asked for both installs");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  assert.deepEqual(await asked(), ["claude-code", "codex"]);
 });
 
 test("an engine installed as its record pins it shows its version, with no button", async () => {
