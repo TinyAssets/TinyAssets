@@ -2275,6 +2275,23 @@ describe("the route record", () => {
       expect(onStage(w)).toEqual([]);
     });
 
+    it("hands the routes back before deleting the host's record, so a refused delete (a token " +
+       "without DNS Edit) never holds them, and names the record", async () => {
+      const options = { held: true, refusingDns: false };
+      const w = world(options);
+      const before = kept(w.routes.values());
+      await runMode(w, "routes", ["--yes"], RUN, stage);
+      options.refusingDns = true;
+      const from = w.events.length;
+      await expect(runMode(w, "handback", ["--yes", "--record", "7001"], ENV, stage)).rejects
+        .toThrow(`deleting the DNS record ${PLACED} failed (403, [10000]): run the handback again`);
+      const ran = w.events.slice(from);
+      expect(ran.findIndex((event) => event.startsWith("cf DELETE /zones/z/dns_records")))
+        .toBeGreaterThan(ran.findLastIndex((event) => ROUTE_CHANGE.test(event)));
+      expect(kept(w.routes.values())).toEqual(before);
+      expect(onStage(w).map((record) => record.id)).toEqual(["dns-made3"]);
+    });
+
     it("makes the host's record again when the one the route record made is gone, and its " +
        "handback deletes the new one", async () => {
       const w = world({ held: true });
