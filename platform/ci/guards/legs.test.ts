@@ -464,7 +464,8 @@ async function stepMiss(step: Data, folder: string | undefined, ws: string, file
  * job that exists, a guard inside a guard of another platform, a job on another platform's
  * runner, a workflow or job carrying a key beyond the allowed ones (which could skip the job or
  * keep it from failing), steps other than `GUARD_SETUP` and one last step that runs the file,
- * and a pull request changing the file that would not run the job.
+ * a pull request changing the file that would not run the job, and another test or suite in
+ * the file that could have its titles (so `ci/coverage.ts` could not tell their tests apart).
  */
 export async function guardProblems(guards: readonly FoundGuard[],
                                     workflows: Readonly<Record<string, Data>>):
@@ -472,6 +473,10 @@ export async function guardProblems(guards: readonly FoundGuard[],
   const found: string[] = [];
   for (const guard of guards) {
     const at = `${guard.file}:${guard.line}`;
+    if (guard.shares !== null) {
+      found.push(`${at}: line ${guard.shares}'s test or suite could have its titles, so a ` +
+                 "report could name that one's tests as this one's");
+    }
     const runner = guard.platform === null ? undefined : RUNNERS[guard.platform];
     if (runner === undefined) {
       found.push(`${at}: not exactly describe|it|test.skipIf(process.platform !== "<p>") or ` +
@@ -736,18 +741,35 @@ describe("platform guards", () => {
   it("reads a guard's platform and job, from its title or the comment above it", () => {
     expect(platformGuards(FOLD, FILE)).toEqual([{
       line: 4, platform: "darwin", large: false, holdsLarge: false, within: [],
-      titles: ["on folding disks"], runsIn: { workflow: FLOW, job: "fold-disk" } }]);
+      titles: ["on folding disks"], span: { from: [4, 1], to: [6, 2] }, shares: null,
+      runsIn: { workflow: FLOW, job: "fold-disk" } }]);
     const titled = 'it.runIf(process.platform === "linux")("l runs-in=w.yml:j", () => {});';
     expect(platformGuards(titled)).toEqual([{
       line: 1, platform: "linux", large: false, holdsLarge: false, within: [],
-      titles: ["l runs-in=w.yml:j"], runsIn: { workflow: "w.yml", job: "j" } }]);
+      titles: ["l runs-in=w.yml:j"], span: { from: [1, 1], to: [1, titled.length - 1] },
+      shares: null, runsIn: { workflow: "w.yml", job: "j" } }]);
     // Its titles, as a report names the tests it holds: the suites it is in, then its own,
-    // literals joined by `+` as one; null when a title is computed.
+    // literals joined by `+` as one; null when a title is computed or formatted per row.
     expect(platformGuards('describe("out", () => { describe.skipIf(process.platform !== ' +
                           '"darwin")("a " + "b", () => {}); });')).toMatchObject([{
       titles: ["out", "a b"] }]);
     expect(platformGuards('describe(name, () => { it.skipIf(process.platform !== ' +
                           '"darwin")("a", () => {}); });')).toMatchObject([{ titles: null }]);
+    expect(platformGuards('describe.each([1])("a", () => { it.skipIf(process.platform !== ' +
+                          '"darwin")("b", () => {}); });')).toMatchObject([{ titles: null }]);
+    // Another test or suite that could have its titles: the same literals (the review's case,
+    // thread 4852195034), or a computed title; not one inside it, around it, or named apart.
+    const guard = 'describe.skipIf(process.platform !== "darwin")("folds", () => {\n' +
+      '  it("x", () => {});\n});\n';
+    for (const [beside, shares] of [['describe("folds", () => { it.todo("y"); });', 4],
+                                    ['describe(name, () => { it.todo("y"); });', 4],
+                                    ['it.todo("folds");', 4],
+                                    ['describe("other", () => { it.todo("folds"); });', null],
+                                    ['describe.each(["folds"])("%s", () => {});', 4]] as const) {
+      expect(platformGuards(guard + beside), beside).toMatchObject([{ shares }]);
+    }
+    expect(platformGuards(`describe("folds", () => {\n${guard}});`)).toMatchObject([{
+      titles: ["folds", "folds"], shares: null }]);
     for (const loose of ['describe.runIf(os.platform() === "darwin")("x", () => {});',
                          'describe.runIf(process.platform !== "darwin")("x", () => {});',
                          'vitest.it.skipIf(process.platform !== "darwin")("x", () => {});',
@@ -765,6 +787,8 @@ describe("platform guards", () => {
   const proving = (flow: Data): Data => flow.jobs["fold-disk"].steps.at(-1);
   // Each one rule broken, which must give one problem.
   const mutations: Record<string, [(source: string) => string, (flow: Data) => void]> = {
+    "a suite beside it with its titles": [
+      (source) => `${source}\ndescribe("on folding disks", () => { it.todo("y"); });`, () => {}],
     "an os.platform() condition": [at("process.platform", "os.platform()"), () => {}],
     "no runs-in=": [at(`// runs-in=${FLOW}:fold-disk`, "// on a Mac"), () => {}],
     "a job that does not exist": [at(":fold-disk", ":fold"), () => {}],

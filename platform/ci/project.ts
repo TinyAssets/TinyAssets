@@ -61,6 +61,9 @@ function options(workspace: string, name: ProjectName, own: Own): Test {
     name,
     include: [`${PROJECTS[name]}/**/*.test.ts`],
     tags: [LARGE],
+    // Each test's place in its file, in its report: `ci/coverage.ts` exempts a `runs-in=`
+    // guard's tests by it.
+    includeTaskLocation: true,
     ...(name === "workerd" ? {} : { environment: "node" }),
     ...(own.globalSetup === undefined ? {} : { globalSetup: own.globalSetup }),
     ...medium(`${workspace}/${name}`),

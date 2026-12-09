@@ -157,12 +157,63 @@ export interface PlatformGuard {
   /**
    * Its title and those of the suites it is in, outermost first, as a Vitest report names a
    * test (`ancestorTitles`, then `title`), so the tests it holds are those the report names
-   * below it (`ci/coverage.ts`); null when one is not a literal (or literals joined by `+`).
+   * below it (`ci/coverage.ts`); null when one is not a literal (or literals joined by `+`),
+   * or is `.each`'s or `.for`'s, which a report names formatted per row.
    */
   readonly titles: readonly string[] | null;
+  /**
+   * Where it is, from its first character to its last, as a report places a test
+   * (`location`, line and column from 1, at the test's call in this file): the tests it holds
+   * are placed within it, wherever else their titles say they are.
+   */
+  readonly span: { readonly from: Place; readonly to: Place };
+  /**
+   * The line of another test or suite in the file, not inside it, whose titles could be its
+   * own (each the same literal, or computed), so that a report could name that one's tests
+   * as this one's; null when none could.
+   */
+  readonly shares: number | null;
 }
 
+/** A place in a file, as a Vitest report's `location` gives one: line, column, each from 1. */
+export type Place = readonly [line: number, column: number];
+
 const RUNS_IN = /\bruns-in=([\w.-]+):([\w-]+)/;
+
+/** Whether `node` is a call that makes a test or suite, not a modifier's (`it.skipIf(c)`). */
+function registers(node: ts.Node): node is ts.CallExpression {
+  return ts.isCallExpression(node) && TESTS.has(rootName(node.expression) ?? "")
+    && !(ts.isCallExpression(node.parent) && node.parent.expression === node);
+}
+
+/** A test's or suite's title, as a report names it, when this file alone says it; else null. */
+function titleOf(call: ts.CallExpression): string | null {
+  for (let at: ts.Expression = call.expression; !ts.isIdentifier(at);) {
+    if (ts.isCallExpression(at)) {
+      if (ts.isPropertyAccessExpression(at.expression)
+          && ["each", "for"].includes(at.expression.name.text)) {
+        return null;
+      }
+      at = at.expression;
+    } else if (ts.isPropertyAccessExpression(at)) {
+      at = at.expression;
+    } else {
+      return null;
+    }
+  }
+  return literalOf(call.arguments[0]);
+}
+
+/** The titles of the test or suite `node` is or is in, outermost first, as `titleOf` reads. */
+function titlesOf(node: ts.Node): (string | null)[] {
+  const titles: (string | null)[] = [];
+  for (let at: ts.Node | undefined = node; at !== undefined; at = at.parent) {
+    if (registers(at)) {
+      titles.unshift(titleOf(at));
+    }
+  }
+  return titles;
+}
 
 /** A title's text when it is a literal, or literals joined by `+`; else null. */
 function literalOf(node: ts.Node | undefined): string | null {
@@ -223,6 +274,28 @@ export function platformGuards(source: string, file = "test.ts"): PlatformGuard[
   const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, kind);
   const lines = source.split("\n");
   const found: PlatformGuard[] = [];
+  const calls: ts.CallExpression[] = [];
+  const collect = (node: ts.Node): void => {
+    if (registers(node)) {
+      calls.push(node);
+    }
+    ts.forEachChild(node, collect);
+  };
+  collect(sf);
+  const place = (at: number): Place => {
+    const { line, character } = sf.getLineAndCharacterOfPosition(at);
+    return [line + 1, character + 1];
+  };
+  /** The line of a test or suite outside `self` whose titles could be `titles`, or null. */
+  const sharing = (self: ts.Node, titles: readonly string[]): number | null => {
+    const other = calls.find((call) => {
+      const theirs = titlesOf(call);
+      return (call.getStart(sf) < self.getStart(sf) || call.getEnd() > self.getEnd())
+        && theirs.length === titles.length
+        && theirs.every((title, i) => title === null || title === titles[i]);
+    });
+    return other === undefined ? null : place(other.getStart(sf))[0];
+  };
   const visit = (node: ts.Node): void => {
     const guard = guardOf(node);
     if (guard !== undefined) {
@@ -235,21 +308,19 @@ export function platformGuards(source: string, file = "test.ts"): PlatformGuard[
       const self = guarded ?? node;
       let large = false;
       const within: (string | null)[] = [];
-      const titles: (string | null)[] = [];
+      const titles = guarded === undefined ? null : titlesOf(guarded);
+      const literal = titles === null || titles.includes(null) ? null : titles as string[];
       for (let at: ts.Node | undefined = self; at !== undefined; at = at.parent) {
         large ||= taggedLarge(at);
-        if (ts.isCallExpression(at) && TESTS.has(rootName(at.expression) ?? "")) {
-          titles.unshift(literalOf(at.arguments[0]));
-        }
         const outer = at !== self && ts.isCallExpression(at) ? guardOf(at.expression)
           : undefined;
         if (outer !== undefined) {
           within.push(outer.platform);
         }
       }
-      found.push({ line, platform, large, within,
-                   titles: guarded === undefined || titles.includes(null) ? null
-                     : titles as string[],
+      found.push({ line, platform, large, within, titles: literal,
+                   span: { from: place(self.getStart(sf)), to: place(self.getEnd() - 1) },
+                   shares: literal === null ? null : sharing(self, literal),
                    holdsLarge: (guarded?.arguments ?? []).some(holdsLarge),
                    runsIn: named === null ? null : { workflow: named[1]!, job: named[2]! } });
     }

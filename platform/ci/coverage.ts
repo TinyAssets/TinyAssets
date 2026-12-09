@@ -14,14 +14,16 @@
  * test is each one a report names, in order: two of one name in a file are two. The one
  * test that may pass in none is one inside a guard that runs it on another platform, in
  * the job its `runs-in=` names (`timeouts.ts` `platformGuards`, which `guardProblems` holds
- * to that job).
+ * to that job): placed within the guard (the report's `location`, which `project()` has every
+ * project give) and named below its titles, a guard no other test or suite could share
+ * titles with.
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { REPO } from "./paths.ts";
-import { platformGuards } from "./timeouts.ts";
+import { type Place, platformGuards } from "./timeouts.ts";
 import { type Data, workflow } from "./workflows.ts";
 
 /** The jobs whose legs upload a Vitest report, each by its artifacts' prefix and its class. */
@@ -90,15 +92,28 @@ function fromRepo(name: string): string {
   return at === -1 ? path : path.slice(at + 1);
 }
 
+/** A guard whose tests run in another job: its titles, and where it is in its file. */
+export interface Held {
+  readonly titles: readonly string[];
+  readonly from: Place;
+  readonly to: Place;
+}
+
+/** Whether `at` is from `from` to `to`, each a line and a column. */
+const within = (at: Place, from: Place, to: Place): boolean =>
+  (at[0] > from[0] || (at[0] === from[0] && at[1] >= from[1]))
+  && (at[0] < to[0] || (at[0] === to[0] && at[1] <= to[1]));
+
 /**
  * Why `reports` do not show every test of `tracked` (paths from the repository root) run in
- * a leg of its class; `exempt(file)` gives the titles of the `runs-in=` guards in a file.
+ * a leg of its class; `exempt(file)` gives the `runs-in=` guards in a file.
  */
 export function ranProblems(reports: readonly Report[], tracked: readonly string[],
-                            exempt: (file: string) => readonly (readonly string[])[]): string[] {
+                            exempt: (file: string) => readonly Held[]): string[] {
   const found: string[] = [];
   const files = new Set<string>();
-  const tests = new Map<string, { file: string; titles: string[]; ran: boolean }>();
+  const tests = new Map<string,
+    { file: string; titles: string[]; at: Place | null; ran: boolean }>();
   for (const { large, json } of reports) {
     for (const result of json.testResults as Data[]) {
       const file = fromRepo(result.name);
@@ -110,7 +125,9 @@ export function ranProblems(reports: readonly Report[], tracked: readonly string
         const index = seen.get(name) ?? 0;
         seen.set(name, index + 1);
         const key = `${name}#${index}`;
-        const entry = tests.get(key) ?? { file, titles, ran: false };
+        const entry = tests.get(key) ?? { file, titles, at: null, ran: false };
+        const { line, column } = test.location ?? {};
+        entry.at ??= Number.isInteger(line) && Number.isInteger(column) ? [line, column] : null;
         entry.ran ||= test.status === "passed"
           && (test.tags ?? []).includes("large") === large;
         tests.set(key, entry);
@@ -128,16 +145,21 @@ export function ranProblems(reports: readonly Report[], tracked: readonly string
       found.push(`${file} is in a report, but is no tracked test file`);
     }
   }
-  const guards = new Map<string, readonly (readonly string[])[]>();
-  /** Whether a guard in `file` that runs in another job holds the test `titles` names. */
-  const held = (file: string, titles: string[]): boolean => {
+  const guards = new Map<string, readonly Held[]>();
+  /**
+   * Whether a guard in `file` that runs in another job holds the test placed at `at` and
+   * named `titles`: placed within it (so not a test of a suite beside it) and named below it
+   * (so not one a function made within it registered elsewhere).
+   */
+  const held = (file: string, titles: string[], at: Place | null): boolean => {
     if (!guards.has(file)) {
       guards.set(file, exempt(file));
     }
-    return guards.get(file)!.some((guard) => guard.every((title, i) => titles[i] === title));
+    return at !== null && guards.get(file)!.some((guard) => within(at, guard.from, guard.to)
+      && guard.titles.every((title, i) => titles[i] === title));
   };
-  for (const { file, titles, ran } of tests.values()) {
-    if (!ran && !held(file, titles)) {
+  for (const { file, titles, at, ran } of tests.values()) {
+    if (!ran && !held(file, titles, at)) {
       found.push(`${file}: "${titles.join(" > ")}" passed in no leg of its class`);
     }
   }
@@ -150,12 +172,20 @@ export function trackedTests(): string[] {
                       { encoding: "utf8" }).split("\n").filter(Boolean);
 }
 
-/** The titles of each guard in `file` that runs its tests in another job (`runs-in=`). */
-export function runsIn(file: string): string[][] {
-  return platformGuards(readFileSync(join(REPO, file), "utf8"), file)
-    .filter((guard) => guard.runsIn !== null && guard.titles !== null)
-    .map((guard) => [...guard.titles!]);
+/**
+ * Each guard in `source` (test file `file`) that runs its tests in another job (`runs-in=`),
+ * with titles a report names its tests by and no other test or suite could share
+ * (`guardProblems` refuses one).
+ */
+export function heldBy(source: string, file: string): Held[] {
+  return platformGuards(source, file)
+    .filter((guard) => guard.runsIn !== null && guard.titles !== null && guard.shares === null)
+    .map((guard) => ({ titles: guard.titles!, ...guard.span }));
 }
+
+/** `heldBy` of tracked test file `file`, from the repository root. */
+export const runsIn = (file: string): Held[] =>
+  heldBy(readFileSync(join(REPO, file), "utf8"), file);
 
 if (import.meta.main) {
   const [dir] = process.argv.slice(2);

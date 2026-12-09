@@ -170,7 +170,8 @@ describe("size classes", () => {
   it("are made from one key each, by project()", () => {
     const made = project("ci", "guards") as Project;
     expect(made.test).toEqual({ name: "guards", include: ["guards/**/*.test.ts"], tags: [LARGE],
-                                environment: "node", ...medium("ci/guards") });
+                                includeTaskLocation: true, environment: "node",
+                                ...medium("ci/guards") });
     expect(configProblems("ci", of(made))).toEqual([]);
     const own = project("owner", "workerd", { pool: async () => ({}),
                                                 test: { setupFiles: ["./x.ts"] } }) as Project;
@@ -184,7 +185,8 @@ describe("size classes", () => {
     const changed = (test: Options) => ({ ...made, test: { ...made.test, ...test } }) as Project;
     for (const test of [{ testTimeout: 60_000 }, { hookTimeout: 1 }, { tags: [] },
                         { setupFiles: [] }, { include: ["test/**/*.test.ts"] },
-                        { name: "unit" }, { strictTags: false }, { reporters: ["dot"] }]) {
+                        { name: "unit" }, { strictTags: false }, { reporters: ["dot"] },
+                        { includeTaskLocation: false }]) {
       expect(configProblems("ci", of(changed(test))), JSON.stringify(test)).not.toEqual([]);
     }
   });
