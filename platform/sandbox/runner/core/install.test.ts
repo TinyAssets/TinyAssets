@@ -15,7 +15,7 @@
  */
 import { createHash } from "node:crypto";
 import {
-  existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync,
+  existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync,
 } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -76,6 +76,18 @@ function tarball(entries: readonly Entry[]): Buffer {
   }
   blocks.push(Buffer.alloc(1024));
   return gzipSync(Buffer.concat(blocks));
+}
+
+/** A pax extended header's body: each record `<length> <key>=<value>\n`, as POSIX writes it. */
+function paxBody(records: Record<string, string>): string {
+  return Object.entries(records).map(([key, value]) => {
+    const rest = ` ${key}=${value}\n`;
+    let length = rest.length + 1;
+    while (`${length}${rest}`.length !== length) {
+      length += 1;
+    }
+    return `${length}${rest}`;
+  }).join("");
 }
 
 const sri = (bytes: Buffer) => `sha512-${createHash("sha512").update(bytes).digest("base64")}`;
@@ -275,17 +287,63 @@ describe("an install by the lock", () => {
 });
 
 describe("a package's tarball", () => {
-  it.each([
-    ["a link", { name: "package/bin/cli.sh", type: "2" }, /type "2"/],
-    ["a hard link", { name: "package/bin/cli.sh", type: "1" }, /type "1"/],
-    ["a folder", { name: "package/lib/", type: "5" }, /type "5"/],
-    ["a pax header", { name: "package/PaxHeader", type: "x" }, /type "x"/],
-    ["a name out of its folder", { name: "package/../../escaped" }, /no name a file installs/],
-    ["an absolute name", { name: "/tmp/escaped" }, /no name a file installs/],
-    ["a name with no folder", { name: "escaped" }, /no name a file installs/],
-  ])("holding %s is refused, and nothing is installed", async (_what, entry, said) => {
+  it("installs its folders, and a file whose pax header restates its own path and size",
+     async () => {
+    // As `@types/node` packs folders under `node/`, and `buffer-equal-constant-time` a pax
+    // header before each file, with node-tar's records beside its path and size.
     const lock = lockOf({ "node_modules/standin": top("standin 1.2.3"),
-                          "node_modules/dep": pkg("dep", "2.0.0", [entry as Entry]) });
+                          "node_modules/dep": pkg("dep", "2.0.0", [
+                            { name: "node/", type: "5" },
+                            { name: "node/assert/", type: "5" },
+                            { name: "node/empty/", type: "5" },
+                            { name: "node/assert/a.js", body: "a" },
+                            { name: "PaxHeader/node/b.js", type: "x",
+                              body: paxBody({ "NODETAR.depth": "1", path: "node/b.js",
+                                              "SCHILY.ino": "37102453", size: "2" }) },
+                            { name: "node/b.js", body: "bb" }]) });
+    const record = standIn(lock);
+    await install(record, lock);
+    const dep = join(engines, "standin", "node_modules", "dep");
+    expect(readFileSync(join(dep, "assert", "a.js"), "utf8")).toBe("a");
+    expect(readFileSync(join(dep, "b.js"), "utf8")).toBe("bb");
+    expect(lstatSync(join(dep, "empty")).isDirectory()).toBe(true);
+    expect(existsSync(join(dep, "PaxHeader"))).toBe(false);
+  });
+
+  const pax = (records: Record<string, string>): Entry =>
+    ({ name: "PaxHeader/package/a.js", type: "x", body: paxBody(records) });
+  const file: Entry = { name: "package/a.js", body: "a" };
+  it.each([
+    ["a link", [{ name: "package/bin/cli.sh", type: "2" }], /type "2"/],
+    ["a hard link", [{ name: "package/bin/cli.sh", type: "1" }], /type "1"/],
+    ["a device", [{ name: "package/dev", type: "3" }], /type "3"/],
+    ["a global pax header", [{ name: "pax_global_header", type: "g", body: paxBody({}) }, file],
+     /type "g"/],
+    ["a GNU long name", [{ name: "././@LongLink", type: "L", body: "package/a.js" }, file],
+     /type "L"/],
+    ["a GNU long link", [{ name: "././@LongLink", type: "K", body: "package/a.js" }, file],
+     /type "K"/],
+    ["a name out of its folder", [{ name: "package/../../escaped" }], /no name a file installs/],
+    ["an absolute name", [{ name: "/tmp/escaped" }], /no name a file installs/],
+    ["a name with no folder", [{ name: "escaped" }], /no name a file installs/],
+    ["a folder out of its folder", [{ name: "package/../../escaped/", type: "5" }],
+     /no name a file installs/],
+    ["an absolute folder", [{ name: "/tmp/escaped/", type: "5" }], /no name a file installs/],
+    ["a folder that holds bytes", [{ name: "package/lib/", type: "5", body: "x" }],
+     /a folder that holds bytes/],
+    ["a pax header naming another path than its file's",
+     [pax({ path: "package/../../escaped", size: "1" }), file], /another path or size/],
+    ["a pax header naming another size than its file's",
+     [pax({ path: "package/a.js", size: "2" }), file], /another path or size/],
+    ["a pax header with no entry after it", [file, pax({ path: "package/a.js" })],
+     /the archive's last entry/],
+    ["a pax header after another", [pax({}), pax({}), file], /a pax header after another/],
+    ["a pax header whose records are not whole", [
+      { name: "PaxHeader/package/a.js", type: "x", body: "99 path=package/a.js\n" }, file],
+     /not whole ones/],
+  ])("holding %s is refused, and nothing is installed", async (_what, entries, said) => {
+    const lock = lockOf({ "node_modules/standin": top("standin 1.2.3"),
+                          "node_modules/dep": pkg("dep", "2.0.0", entries as Entry[]) });
     const record = standIn(lock);
     await expect(install(record, lock)).rejects.toThrow(said);
     expect(existsSync(join(engines, "standin"))).toBe(false);

@@ -10,9 +10,9 @@
  *   platform package the record's `placed` does not name for it, is skipped) is fetched only
  *   from the record's `hosts.registry` over https, within `FETCH_MS` and `FETCH_MAX_BYTES`,
  *   checked by its SHA-512 against the lock's `integrity` before a byte of it is unpacked, then
- *   unpacked as regular files alone under its own path (the tarball's top folder stripped, as
- *   npm strips it). Any other entry, a name that is absolute or holds `..`, or more than
- *   `UNPACKED_MAX_BYTES` fails the install loudly (Fact 8).
+ *   unpacked as regular files and folders alone under its own path (the tarball's top folder
+ *   stripped, as npm strips it). Any other entry, a name that is absolute or holds `..`, or
+ *   more than `UNPACKED_MAX_BYTES` fails the install loudly (Fact 8).
  * - **Then** the record's `placed` (the one file a script would have put in place), and its
  *   bin linked at `node_modules/.bin`, as `npm ci` lays it out (`layout.ts` `engineBin`); its
  *   `verify_argv` run, its output naming the record's version; and the marker
@@ -20,8 +20,10 @@
  * - **All of it in `<engines>/.<id>.next`**, renamed over `<engines>/<id>` only once whole, so
  *   no run and no `installedAt` sees half an install, and a failed one leaves the last whole.
  *
- * The tar reader is this module's own: the pinned tarballs hold ustar regular files alone, so
- * a reader of exactly that refuses everything else by construction, with no dependency.
+ * The tar reader is this module's own: the pinned tarballs hold ustar regular files, folders
+ * (`@types/node`'s) and pax headers that only restate the next file's path and size
+ * (`buffer-equal-constant-time`'s), so a reader of exactly those refuses everything else by
+ * construction, with no dependency (`device-install.md`, "The tarballs' shapes").
  */
 import { createHash } from "node:crypto";
 import {
@@ -40,7 +42,7 @@ import type { Served } from "../../../sources/src/served";
 
 import { COMMAND_MS } from "../protocol";
 
-import { safeStream } from "./fsafe";
+import { safeDirs, safeStream } from "./fsafe";
 import type { Fetch } from "./send";
 import { engineEnv, homeDirs, spawnBounded } from "./session";
 
@@ -230,8 +232,18 @@ async function fetched(fetch: Fetch, url: string, file: string, integrity: unkno
   }
 }
 
-/** One ustar header's regular file: its path below the top folder, size and mode, or a refusal. */
-function fileOf(block: Buffer): { path: string; size: number; mode: number } {
+/** One pax extended header's body, at most: the pinned locks' largest is 984 bytes. */
+const PAX_MAX_BYTES = 64 * 1024;
+
+/**
+ * One ustar header: a regular file or a folder (its path below the top folder, its size and
+ * mode; the top folder itself an empty path), or a pax extended header (`x`, its body's
+ * size), its `name` the header's own whole name; any other type, or a name that is absolute,
+ * holds an empty, `.` or `..` part, or has no top folder, refused.
+ */
+function headerOf(block: Buffer): {
+  kind: "file" | "folder" | "pax"; name: string; path: string; size: number; mode: number;
+} {
   const text = (from: number, to: number) => {
     const raw = block.subarray(from, to);
     const end = raw.indexOf(0);
@@ -253,26 +265,79 @@ function fileOf(block: Buffer): { path: string; size: number; mode: number } {
     throw new InstallRefused("a tar header is not a whole ustar one");
   }
   const name = [text(345, 500), text(0, 100)].filter((part) => part !== "").join("/");
+  const size = octal(124, 136, "size");
   const type = block[156]!;
-  if (type !== 0x30 && type !== 0) {
+  const kind = type === 0x30 || type === 0 ? "file" : type === 0x35 ? "folder"
+    : type === 0x78 ? "pax" : null;
+  if (kind === null) {
     throw new InstallRefused(`${JSON.stringify(name)} is a tar entry of type ` +
                              `${JSON.stringify(String.fromCharCode(type))}: only regular files ` +
-                             "install");
+                             "and folders install");
   }
-  const segments = name.split("/");
-  if (name.startsWith("/") || segments.length < 2
+  if (kind === "pax") {
+    if (size > PAX_MAX_BYTES) {
+      throw new InstallRefused(`${JSON.stringify(name)}'s pax header is larger than ` +
+                               `${PAX_MAX_BYTES} bytes`);
+    }
+    return { kind, name, path: "", size, mode: 0 };
+  }
+  // A folder's name ends in one `/`, and the top folder's is that folder alone.
+  const segments = (kind === "folder" && name.endsWith("/") ? name.slice(0, -1) : name)
+    .split("/");
+  if (name.startsWith("/") || segments.length < (kind === "folder" ? 1 : 2)
       || segments.some((segment) => segment === "" || segment === "." || segment === "..")) {
     throw new InstallRefused(`${JSON.stringify(name)} is no name a file installs under`);
   }
-  return { path: segments.slice(1).join("/"), size: octal(124, 136, "size"),
+  if (kind === "folder" && size !== 0) {
+    throw new InstallRefused(`${JSON.stringify(name)} is a folder that holds bytes`);
+  }
+  return { kind, name, path: segments.slice(1).join("/"), size,
            mode: (octal(100, 108, "mode") & 0o111) === 0 ? 0o644 : 0o755 };
 }
 
-/** The gzipped tarball `file` unpacked under `into`, regular files alone, or a refusal. */
+/**
+ * A pax extended header's `path` and `size` records (POSIX `pax`, "extended header records":
+ * `<length> <keyword>=<value>\n`, the length counting the whole record), every other record
+ * ignored, or a refusal of a body that is not whole records.
+ */
+function paxOf(body: Buffer): { path?: string; size?: string } {
+  const out: { path?: string; size?: string } = {};
+  for (let at = 0; at < body.byteLength;) {
+    const space = body.indexOf(0x20, at);
+    const length = space === -1 ? NaN : Number(body.subarray(at, space).toString("latin1"));
+    const record = body.subarray(at, at + length);
+    if (!Number.isSafeInteger(length) || length <= space - at + 1 || at + length > body.byteLength
+        || record[record.byteLength - 1] !== 0x0a) {
+      throw new InstallRefused("a pax header's records are not whole ones");
+    }
+    const field = record.subarray(space - at + 1, record.byteLength - 1).toString("utf8");
+    const equals = field.indexOf("=");
+    if (equals < 1) {
+      throw new InstallRefused("a pax header's records are not whole ones");
+    }
+    const key = field.slice(0, equals);
+    if (key === "path" || key === "size") {
+      out[key] = field.slice(equals + 1);
+    }
+    at += length;
+  }
+  return out;
+}
+
+/**
+ * The gzipped tarball `file` unpacked under `into`: its regular files and folders alone, each
+ * pax header skipped once its `path` and `size` are the next entry's own (any other record of
+ * it ignored), or a refusal.
+ */
 async function unpacked(file: string, into: string): Promise<void> {
   mkdirSync(into, { recursive: true, mode: 0o755 });
   let header = Buffer.alloc(0);
   let out: ReturnType<typeof safeStream> | null = null;
+  // A pax header's body as it is read, its bytes `paxLeft` still to come.
+  let pax: Buffer[] | null = null;
+  let paxLeft = 0;
+  // The last pax header's records, which the next entry's header must match.
+  let pending: { path?: string; size?: string } | null = null;
   let left = 0;
   let pad = 0;
   let zeros = 0;
@@ -285,7 +350,16 @@ async function unpacked(file: string, into: string): Promise<void> {
         throw new InstallRefused(`a package unpacks to more than ${UNPACKED_MAX_BYTES} bytes`);
       }
       for (let at = 0; at < piece.byteLength;) {
-        if (left > 0) {
+        if (paxLeft > 0) {
+          const n = Math.min(paxLeft, piece.byteLength - at);
+          pax!.push(piece.subarray(at, at + n));
+          at += n;
+          paxLeft -= n;
+          if (paxLeft === 0) {
+            pending = paxOf(Buffer.concat(pax!));
+            pax = null;
+          }
+        } else if (left > 0) {
           const n = Math.min(left, piece.byteLength - at);
           out!.append(piece.subarray(at, at + n));
           at += n;
@@ -310,16 +384,44 @@ async function unpacked(file: string, into: string): Promise<void> {
           const block = header;
           header = Buffer.alloc(0);
           if (block.every((byte: number) => byte === 0)) {
+            if (pending !== null) {
+              throw new InstallRefused("a pax header is the archive's last entry");
+            }
             zeros += 1;
             continue;
           }
           if (zeros > 0) {
             throw new InstallRefused("a tar entry follows the archive's end");
           }
-          const entry = fileOf(block);
+          const entry = headerOf(block);
+          pad = (512 - (entry.size % 512)) % 512;
+          if (entry.kind === "pax") {
+            if (pending !== null) {
+              throw new InstallRefused(`${JSON.stringify(entry.name)} is a pax header after ` +
+                                       "another");
+            }
+            pending = {};
+            pax = [];
+            paxLeft = entry.size;
+            if (paxLeft === 0) {
+              pax = null;
+            }
+            continue;
+          }
+          if (pending !== null) {
+            if ((pending.path !== undefined && pending.path !== entry.name)
+                || (pending.size !== undefined && pending.size !== String(entry.size))) {
+              throw new InstallRefused(`${JSON.stringify(entry.name)}'s pax header names ` +
+                                       "another path or size than its own");
+            }
+            pending = null;
+          }
+          if (entry.kind === "folder") {
+            safeDirs(into, join(into, entry.path), 0o755);
+            continue;
+          }
           out = safeStream(into, join(into, entry.path), entry.mode, undefined, 0o755);
           left = entry.size;
-          pad = (512 - (entry.size % 512)) % 512;
           if (left === 0) {
             out.commit();
             out = null;
@@ -327,7 +429,7 @@ async function unpacked(file: string, into: string): Promise<void> {
         }
       }
     }
-    if (zeros < 2 || left > 0 || pad > 0 || header.byteLength > 0) {
+    if (zeros < 2 || left > 0 || pad > 0 || paxLeft > 0 || header.byteLength > 0) {
       throw new InstallRefused("a package's tarball ends before its archive does");
     }
   } finally {

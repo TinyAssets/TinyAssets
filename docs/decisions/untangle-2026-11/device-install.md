@@ -19,15 +19,17 @@ branch.
   under `~/Library/Application Support/TinyAssets/engines/<id>`, the user's. That is the honest
   place in that mode: a keychain device names no `parent_tier`, so it holds no rule a writer as
   the user could skip, and that writer can already run code as the app while `runAsNode` is on.
-- **The four locks** (`sources/locks/<id>/package-lock.json`) hold plain ustar tarballs of
-  regular files only. Only Claude Code's install script matters: its `postinstall` links the
-  native package's `claude` over a stub that only prints "claude native binary not installed".
+- **The four locks** (`sources/locks/<id>/package-lock.json`): the research read five of
+  their tarballs as ustar regular files alone, and took that for all of them, which was wrong
+  for pi's (below, "The tarballs' shapes"). Only Claude Code's install script matters: its
+  `postinstall` links the native package's `claude` over a stub, which the package check's
+  mutation showed does not run (spawned, `ENOEXEC`).
   Gemini's two scripts are optional native builds the CLI runs without; pi's are a no-op `echo`
   and a version warning; Codex has none. Each lock's musl twins share their glibc package's
   `os` and `cpu`, so a filter by those alone takes both.
 - **The tar reader is our own**: node-tar's current line shipped five releases in the week to
-  2026-12-09, none two weeks old, and a reader of exactly ustar regular files refuses everything
-  else by construction, smaller than the dependency.
+  2026-12-09, none two weeks old, and a reader of exactly the shapes the locks hold refuses
+  everything else by construction, smaller than the dependency.
 - **Two defects found**, each owed to the PR it lands in: the engines' `node` is whatever
   `node` the PATH finds (none from Finder; `untangle/device-node`), and Codex's device-code
   sign-in needs a ChatGPT setting (`untangle/device-signin`). One open risk: a helped runner
@@ -46,9 +48,10 @@ branch.
      musl twins); a system `placed` names no build for is refused;
   3. each fetched only from the record's `hosts.registry` over https, no redirect, within
      `FETCH_MS` and `FETCH_MAX_BYTES`, checked by SHA-512 against the lock's `integrity`
-     before a byte is unpacked; then unpacked as regular files alone under its own path, the
-     top folder stripped, within `UNPACKED_MAX_BYTES`. Any other entry type, an absolute name
-     or one holding `.` or `..`, fails the install loudly (Fact 8);
+     before a byte is unpacked; then unpacked as regular files and folders alone under its
+     own path, the top folder stripped, within `UNPACKED_MAX_BYTES`, each pax header taken
+     only as it restates the next entry (below). Any other entry type, an absolute name or one
+     holding `.` or `..`, fails the install loudly (Fact 8);
   4. the record's `placed` file linked over its stub (copied across devices), and
      `node_modules/.bin/<bin>` linked as `npm ci` links it, so `engineBin` and the protected
      install's proof are unchanged;
@@ -76,6 +79,33 @@ branch.
 - **The protected install writes the same marker** after its `npm ci`
   (`desktop/install/install.ts`), so `installed()` by marker counts its engines; its install
   stays `npm ci` as the build account until `untangle/engine-install-one`.
+
+## The tarballs' shapes
+
+The research read five tarballs (Gemini's, pi's own, one node-pty native, Claude Code's and
+Codex's) and found ustar regular files alone, so the reader took type `0` alone. The package
+check's first run refused pi on both Macs (run 48367330058): two of pi's 123 packages are not
+that shape. Every non-platform tarball of the four locks was then read header by header,
+nothing unpacked or run:
+
+- `@types/node` holds 17 folder entries (type `5`), its top folder `node/`, not `package/`;
+- `buffer-equal-constant-time` holds 7 pax extended headers (type `x`), one before each file,
+  each restating that file's `path` and `size`, exactly its ustar header's, beside node-tar's
+  `NODETAR.*` and the `SCHILY.*`, `uid` and `gid` records;
+- every other one is regular files under one top folder (which the reader strips whatever its
+  name, as npm does).
+
+So the reader takes these two shapes, and nothing more (the coordinator's call):
+
+- **A folder entry is a folder**, made under the package's folder, by the same name checks as
+  a file's (the top folder alone names the package's folder itself), and holding no bytes;
+- **A pax header is skipped** only when its `path` and `size` records, where it has them,
+  equal the next entry's own header's: it can neither rename nor resize the entry it stands
+  before, so its other records change nothing npm's layout keeps, and are ignored. A
+  mismatch, a pax header after another, one that ends the archive, or records that are not
+  whole refuse the install;
+- global pax headers (`g`), GNU long names and links (`L`, `K`), links and devices are
+  refused as before: a pin bump whose lock packs one fails CI's install, not a user's.
 
 ## What the build settled past the research
 
@@ -139,8 +169,12 @@ branch.
   script and a lock that is not the record's refused before any fetch; a package whose bytes
   are not the lock's installs nothing and the last install stays whole; another install of the
   record not counted; a tarball holding a link, hard link, folder, pax header, `../`, an
-  absolute name or no folder refused; a fetch past its size or deadline refused, the install
-  cut short leaving no engine installed, and a fresh install then whole.
+  absolute name or no folder refused; folders installed, and a file whose pax header restates
+  its path and size; a device, a global pax header, a GNU long name or link, a folder out of
+  its folder, absolute or holding bytes, and a pax header naming another path or size than its
+  file's, with no entry after it, after another, or of records not whole, each refused; a fetch
+  past its size or deadline refused, the install cut short leaving no engine installed, and a
+  fresh install then whole.
 - `desktop/runner/device.test.ts`: each npm record's row, missing, installed, and another
   version's install shown outdated and reported not installed; an install that fails says why,
   asking no host but the record's registry; no install over a live run of the engine. The fake
