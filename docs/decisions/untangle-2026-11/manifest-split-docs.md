@@ -83,8 +83,9 @@ recovery text.
   both go at the cutover with the registry.
 - `c12-knowledge-files-export` task 4.3 ("update `docs/architecture.md`" for S17) stays as
   written: that change is deleted at the cutover, and the S17 row is reached through the pointer.
-- [ ] Pointers in files that stay into `host-actions.md` text that was already gone before this
+- [x] Pointers in files that stay into `host-actions.md` text that was already gone before this
   PR: `docs/ops/mobile-launch-handoff.md` ("Store launch: two founder steps", the shot list),
   `docs/ops/android-release-verification.md` (the recruitment tracker),
   `docs/ops/google-play-launch.md` and `mobile/container/README.md` (the CRLF note)
-  (untangle/host-actions-pointers).
+  (untangle/host-actions-pointers). Done there: each now names the row or doc that holds it,
+  and the README states its `gh secret set` trap itself.
