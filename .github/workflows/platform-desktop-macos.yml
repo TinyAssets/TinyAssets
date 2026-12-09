@@ -1,14 +1,22 @@
 name: Desktop protected install (macOS)
 
-# The protected install's macOS root trial (platform/desktop/test/root-macos.ts;
+# Two jobs, each proving what only a Mac can.
+#
+# fold-disk: the device's sync on disks that hold two names as one entry (letter case, and
+# accents written as one code point or two), on APFS images it makes with hdiutil, one
+# case-insensitive and one case-sensitive (platform/desktop/runner/fold.test.ts;
+# docs/decisions/untangle-2026-11/device-case.md). No Linux disk shows it: Linux's realpath
+# returns a name as asked.
+#
+# root-trial: the protected install's macOS root trial (platform/desktop/test/root-macos.ts;
 # docs/decisions/untangle-2026-11/device-root-install.md, "Slice 2, as built"): a release made
 # as the release workflow makes one, attested by a stand-in Sigstore, installed by its
 # fresh-download installer as root, its launch daemon loaded, then proved and tampered with. macOS has no mount namespace, so the
 # trial writes the machine's own paths: it runs only on this throwaway runner (root.mjs refuses
 # elsewhere). The Linux trials are the desktop app leg's, in tests.yml.
 #
-# Only a pull request that changes the protected install runs it (no platform build on every
-# PR, ADR-020's lean pipeline), and it publishes nothing.
+# Only a pull request that changes what either proves runs them (no platform build on every
+# PR, ADR-020's lean pipeline), and they publish nothing.
 
 on:
   pull_request:
@@ -22,6 +30,12 @@ on:
       - "platform/desktop/test/sigstore.ts"
       - "platform/contract/src/device.ts"
       - "platform/sources/locks/**"
+      - "platform/sandbox/runner/core/sync.ts"
+      - "platform/sandbox/runner/core/fsafe.ts"
+      - "platform/sandbox/runner/core/frames.ts"
+      - "platform/contract/src/sync-ignore.ts"
+      - "platform/sandbox/runner/test/sync-door.ts"
+      - "platform/desktop/runner/fold.test.ts"
       - ".github/workflows/platform-desktop-macos.yml"
   workflow_dispatch:
 
@@ -54,3 +68,25 @@ jobs:
       # No install scripts: esbuild needs none, and Electron's download is not the trial's.
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: node desktop/test/root.mjs
+
+  fold-disk:
+    name: macOS folding disks
+    runs-on: macos-15
+    # A watchdog of its own, so the root trial's is not shared: the install and the tests
+    # take a few minutes.
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: platform
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: platform/package-lock.json
+      # The desktop's tests are plain Node projects: no install script is theirs.
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run test:guards -w desktop -- runner/fold.test.ts

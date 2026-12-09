@@ -16,7 +16,6 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmdirSync, rmSync,
          statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { createServer, type Server } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -24,7 +23,7 @@ import { fileURLToPath } from "node:url";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 
-import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   AUTOMATON_STATES, ignoredBy, LIST_BYTES, REMEMBERED_NAME_BYTES, SYNC_IGNORE,
@@ -34,13 +33,14 @@ import { CHUNK_BYTES, INLINE_BYTES, INTENT_ID_BYTES, MAX_PATH_BYTES, MAX_SYNC_OP
 import { sha256Hex } from "../../../contract/src/digest";
 import { WORKSPACE } from "../../../contract/src/paths";
 import { served } from "../../../sources/src/served";
-import { SYNC_HEADER } from "../../../contract/src/egress";
 import { isKept, resumePaths } from "./engine";
 import { walkFiles } from "./fsafe";
-import { sendWith } from "./send";
 import { AGENT_PEAK, HEAP_PER_LIST_BYTE, SANDBOX_HEAP } from "../sizing";
-import { fetchSessions, openMirror, type Place, SyncClient, SyncFenced, syncIn, syncOut,
+import { Outbox } from "./frames";
+import { fetchSessions, openMirror, reportSync, SyncClient, SyncFenced, syncIn, syncOut,
          tookSessions } from "./sync";
+import { type Answer, client, commitAll, feedOf, type Files, FULL, LEASE, mirrorOf, nextVersion,
+         place, serve } from "../test/sync-door";
 
 /** An upload's intent id, as the object makes it: `INTENT_ID_BYTES` as hex. */
 const INTENT_ID_CHARS = 2 * INTENT_ID_BYTES;
@@ -68,91 +68,8 @@ afterEach(() => { listed.closed = () => {}; });
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
-type Handler = (door: string, body: Record<string, unknown>) =>
-  { status: number; body: unknown } | Promise<{ status: number; body: unknown }>;
-
-const roots: string[] = [];
-afterAll(() => {
-  for (const root of roots) {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-const servers: Server[] = [];
-const keptServers: Server[] = [];
-const close = (list: Server[]) => {
-  for (const server of list.splice(0)) {
-    server.closeAllConnections();
-    server.close();
-  }
-};
-afterEach(() => close(servers));
-afterAll(() => close(keptServers));
-
-/** What a stand-in door answers one call: its door's name and its body as sent. */
-type Answer = (door: string, raw: string) =>
-  { status: number; text: string } | Promise<{ status: number; text: string }>;
-
-/**
- * A stand-in sync door on loopback, answering each call by `answer`; its client. It is closed
- * after the test, unless it is `kept` (closed after the file).
- */
-async function serve(answer: Answer, kept = false): Promise<SyncClient> {
-  const server = createServer((request, response) => {
-    const parts: Buffer[] = [];
-    request.on("data", (chunk: Buffer) => { parts.push(chunk); });
-    request.on("end", () => {
-      void (async () => {
-        const got = await answer((request.url ?? "").split("/sync/")[1]!,
-                                 Buffer.concat(parts).toString("utf8"));
-        response.writeHead(got.status, { "content-type": "application/json" });
-        response.end(got.text);
-      })();
-    });
-  });
-  (kept ? keptServers : servers).push(server);
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const { port } = server.address() as { port: number };
-  return new SyncClient(`http://127.0.0.1:${port}`, sendWith({ [SYNC_HEADER]: "tok" }), 1, 2);
-}
-
-function client(handler: Handler, log: string[] = []): Promise<SyncClient> {
-  return serve(async (door, raw) => {
-    log.push(door);
-    const got = await handler(door, JSON.parse(raw) as Record<string, unknown>);
-    return { status: got.status, text: JSON.stringify(got.body) };
-  });
-}
-
-/** A mirror of the sync agent's own kind (`openMirror`), in memory. */
-const mirrorOf = () => openMirror(":memory:");
 /** A text's hash, as the mirror keeps a file's. */
 const sha = (text: string) => sha256Hex(text);
-
-let version = 100;
-function commitAll(body: Record<string, unknown>, sent?: string[]) {
-  const ops = body["ops"] as { path: string; op: string }[];
-  sent?.push(...ops.map((op) => op.path));
-  return { status: 200, body: { outcomes: ops.map((op) => ({
-    path: op.path, outcome: "committed",
-    entry: op.op === "remove" ? null : { version: version += 1 } })) } };
-}
-
-function place(): { place: Place; local: string; root: string } {
-  const root = mkdtempSync(join(tmpdir(), "sync-"));
-  roots.push(root);
-  const local = join(root, "ws");
-  mkdirSync(local, { recursive: true });
-  mkdirSync(join(root, "out"), { recursive: true });
-  return { local, root, place: { local, sessionsIn: join(root, "in"),
-                                 sessionsOut: join(root, "out"), authority: "owner",
-                                 records: new Map() } };
-}
-
-const LEASE = { lease_id: "l", epoch: 1 };
-const FULL = "storage_full: your storage is full: 24.5 GB of 25.0 GB used, and this needs " +
-  "2.0 GB more (500 MB free). Free some space (delete files you no longer need) or upgrade " +
-  "to paid for 250 GB. {}";
 
 describe("the sync client's calls", () => {
   it("are asked again until answered, why one was not sent named in the log once a kind, and " +
@@ -951,93 +868,6 @@ describe("a commit's body", () => {
   });
 });
 
-/**
- * The owner's files as a stand-in holds them: each path's version and text, null if gone or
- * a folder (`kind`).
- */
-type Files = Map<string, { version: number; text: string | null; kind?: "dir" }>;
-
-/**
- * A stand-in feed, read and commit door over `files`, a commit's write against a version that
- * moved on, onto a folder, or under a file (the copy beside that file, the rest of the path
- * below it) kept beside the owner's under a conflict name and its outcome naming the owner's
- * entry, as the owner's object does (`files.ts` `#syncOp`, `#copyPath`), each write making
- * the folders above it that the owner's files lack (`#parents`); `refuse` names what a
- * commit refuses (the owner's storage full). The feed names each path's last change in the
- * order of their versions.
- */
-function feedOf(files: Files, reads: string[], refuse: Set<string> = new Set()): Handler {
-  const kindOf = (file: { text: string | null; kind?: "dir" } | undefined) =>
-    file?.kind ?? (file?.text == null ? null : "file");
-  const write = (path: string, text: string) => {
-    const parts = path.split("/");
-    for (let end = 3; end < parts.length; end++) {
-      const dir = parts.slice(0, end).join("/");
-      if (kindOf(files.get(dir)) === null) {
-        files.set(dir, { version: version += 1, text: null, kind: "dir" });
-      }
-    }
-    files.set(path, { version: version += 1, text });
-  };
-  return (door, body) => {
-    if (door === "changes") {
-      const after = body["after"] as number;
-      const changes = [...files.entries()].filter(([, file]) => file.version > after)
-        .map(([path, file]) => ({ path, kind: kindOf(file), version: file.version }))
-        .sort((one, other) => one.version - other.version);
-      return { status: 200, body: { changes, reset: false, cursor: Math.max(after,
-        ...changes.map((change) => change.version)) } };
-    }
-    if (door === "read") {
-      const path = body["path"] as string;
-      reads.push(path);
-      const file = files.get(path);
-      return file?.kind === "dir"
-        ? { status: 200, body: { entry: { version: file.version, mode: 0, kind: "dir" } } }
-        : file === undefined || file.text === null ? { status: 404, body: {} }
-        : { status: 200, body: { entry: { version: file.version, mode: 0, kind: "file" },
-                                 inline: Buffer.from(file.text).toString("base64") } };
-    }
-    if (door !== "commit") {
-      return { status: 404, body: {} };
-    }
-    const ops = body["ops"] as { op: string; path: string; base: number | null;
-                                 inline?: string }[];
-    return { status: 200, body: { outcomes: ops.map((op) => {
-      if (refuse.has(op.path)) {
-        return { path: op.path, outcome: "refused", reason: FULL, code: "storage_full" };
-      }
-      const now = files.get(op.path);
-      const current = kindOf(now) === null ? undefined : now;
-      const text = op.op === "remove" ? null : Buffer.from(op.inline!, "base64").toString();
-      const parts = op.path.split("/");
-      const blocked = parts.slice(0, -1).map((_, i) => parts.slice(0, i + 1).join("/"))
-        .find((dir) => kindOf(files.get(dir)) === "file");
-      if ((op.base === null ? current !== undefined : current?.version !== op.base)
-          || (text !== null && (current?.kind === "dir" || blocked !== undefined))) {
-        if (text !== null) {
-          const at = blocked ?? op.path;
-          const name = (n: number) => `${at}.ta-conflict-${LEASE.epoch}${n > 1 ? `-${n}` : ""}${
-            op.path.slice(at.length)}`;
-          let n = 1;
-          while (files.get(name(n))?.text != null) {
-            n += 1;
-          }
-          write(name(n), text);
-        }
-        return { path: op.path, outcome: "conflict", current: current === undefined ? null
-          : { kind: kindOf(current), version: current.version } };
-      }
-      if (text === null) {
-        files.set(op.path, { version: version += 1, text });
-      } else {
-        write(op.path, text);
-      }
-      return { path: op.path, outcome: "committed",
-               entry: text === null ? null : { version } };
-    }) } };
-  };
-}
 
 describe("a change the mirror already holds", () => {
   it("is never fetched back: this sandbox's own write stays as it sent it", async () => {
@@ -1135,7 +965,7 @@ describe("the engines' sessions from the owner's files", () => {
     await syncOut(door, p, mirror, LEASE, []);
     // The owner edits it; this sandbox's next run stages its own turn; another run's sync-in
     // marks it changed before this run's sync-out.
-    files.set(path, { version: version += 1, text: "one, the owner's edit" });
+    files.set(path, { version: nextVersion(), text: "one, the owner's edit" });
     writeFileSync(staged, "one, and this run's turn");
     await syncIn(door, p, mirror);
     const report = await syncOut(door, p, mirror, LEASE, []);
@@ -1177,7 +1007,7 @@ describe("a workspace file holding changes not sent, when the owner's files chan
     expect(refused.refused.map((each) => each.code)).toEqual(["storage_full"]);
     s.refuse.clear();
     // The owner edits it meanwhile; the next run's sync-in leaves the sandbox's edit.
-    s.files.set(at, { version: version += 1, text: "the owner's edit" });
+    s.files.set(at, { version: nextVersion(), text: "the owner's edit" });
     await syncIn(s.door, s.p, s.mirror);
     expect([s.reads, s.file()]).toEqual([[], "the run's edit"]);
     // Its sync-out: the owner's edit stays, the run's beside it, said, and the sandbox takes
@@ -1198,7 +1028,7 @@ describe("a workspace file holding changes not sent, when the owner's files chan
   it("written by a run while sync-in fetches the owner's, is kept, and sent as a copy",
      async () => {
     const s = await synced();
-    s.files.set(at, { version: version += 1, text: "the owner's edit" });
+    s.files.set(at, { version: nextVersion(), text: "the owner's edit" });
     const racing = await client((door, body) => {
       if (door === "read") {
         writeFileSync(join(s.local, "notes.md"), "a second run's edit, mid-fetch");
@@ -1216,7 +1046,7 @@ describe("a workspace file holding changes not sent, when the owner's files chan
      async () => {
     const s = await synced();
     writeFileSync(join(s.local, "notes.md"), "the first edit");
-    s.files.set(at, { version: version += 1, text: "the owner's edit" });
+    s.files.set(at, { version: nextVersion(), text: "the owner's edit" });
     const racing = await client((door, body) => {
       if (door === "commit") {
         writeFileSync(join(s.local, "notes.md"), "the second edit, mid-commit");
@@ -1235,7 +1065,7 @@ describe("a workspace file holding changes not sent, when the owner's files chan
      async () => {
     const s = await synced();
     writeFileSync(join(s.local, "draft.md"), "the run's draft");
-    s.files.set("/workspace/draft.md", { version: version += 1, text: "the owner's draft" });
+    s.files.set("/workspace/draft.md", { version: nextVersion(), text: "the owner's draft" });
     await syncIn(s.door, s.p, s.mirror);
     expect(readFileSync(join(s.local, "draft.md"), "utf8")).toBe("the run's draft");
     const report = await syncOut(s.door, s.p, s.mirror, LEASE, []);
@@ -1255,7 +1085,7 @@ describe("a workspace file holding changes not sent, when the owner's files chan
     writeFileSync(join(s.local, "docs", "kept.md"), "the run's edit of it");
     for (const path of [at, "/workspace/docs/kept.md", "/workspace/docs/plain.md",
                         "/workspace/docs"]) {
-      s.files.set(path, { version: version += 1, text: null });
+      s.files.set(path, { version: nextVersion(), text: null });
     }
     await syncIn(s.door, s.p, s.mirror);
     expect([s.file(), readFileSync(join(s.local, "docs", "kept.md"), "utf8"),
@@ -1272,7 +1102,7 @@ describe("a workspace file holding changes not sent, when the owner's files chan
     const s = await synced();
     mkdirSync(join(s.local, "build"));
     writeFileSync(join(s.local, "build", "out.js"), "rebuilt here");
-    s.files.set("/workspace/build/out.js", { version: version += 1, text: "the owner's" });
+    s.files.set("/workspace/build/out.js", { version: nextVersion(), text: "the owner's" });
     await syncIn(s.door, s.p, s.mirror);
     expect(readFileSync(join(s.local, "build", "out.js"), "utf8")).toBe("the owner's");
   });
@@ -1326,7 +1156,7 @@ describe("a resume's session, when a run keeps a newer copy in the store during 
     stage("one");
     await syncOut(door, p, mirror, LEASE, []);
     stage(null);
-    files.set(path, { version: version += 1, text: "the owner's edit" });
+    files.set(path, { version: nextVersion(), text: "the owner's edit" });
     await syncIn(door, p, mirror);
     const fetch = () => fetchSessions(door, p, mirror, "claude-code", resumePaths(claude, "s1"),
                                       new Map([[path, sha("one")]]));
@@ -1358,7 +1188,7 @@ describe("a resume's session, when a run keeps a newer copy in the store during 
     expect((await fetchSessions(s.door, s.p, s.mirror, "claude-code", resumePaths(claude, "s1"),
                                 new Map([[path, sha("the owner's edit")]]))).fetched).toEqual([]);
     // A fetch whose row a sync-out moved meanwhile (another run's turn landed) leaves it.
-    s.files.set(path, { version: version += 1, text: "the owner's second edit" });
+    s.files.set(path, { version: nextVersion(), text: "the owner's second edit" });
     await syncIn(s.door, s.p, s.mirror);
     const stale = await fetchSessions(s.door, s.p, s.mirror, "claude-code",
                                       resumePaths(claude, "s1"),
@@ -1371,12 +1201,12 @@ describe("a resume's session, when a run keeps a newer copy in the store during 
     expect(s.mirror.get(path)).toEqual(landed);
     // A fetch the owner's files moved on from before its take stays marked: fetched again.
     s.stage(null);
-    s.files.set(path, { version: version += 1, text: "the owner's third edit" });
+    s.files.set(path, { version: nextVersion(), text: "the owner's third edit" });
     await syncIn(s.door, s.p, s.mirror);
     const third = await fetchSessions(s.door, s.p, s.mirror, "claude-code",
                                       resumePaths(claude, "s1"),
                                       new Map([[path, sha("a turn landed meanwhile")]]));
-    s.files.set(path, { version: version += 1, text: "the owner's fourth edit" });
+    s.files.set(path, { version: nextVersion(), text: "the owner's fourth edit" });
     await syncIn(s.door, s.p, s.mirror);
     tookSessions(s.mirror, third.fetched, third.cursor);
     const fourth = await fetchSessions(s.door, s.p, s.mirror, "claude-code",
@@ -1389,7 +1219,7 @@ describe("a resume's session, when a run keeps a newer copy in the store during 
   it("gone from the owner's files, keeps its row while the store keeps a copy made since",
      async () => {
     const s = await edited();
-    s.files.set(path, { version: version += 1, text: null });
+    s.files.set(path, { version: nextVersion(), text: null });
     await syncIn(s.door, s.p, s.mirror);
     const gone = await s.fetch();
     expect(gone.fetched.map((each) => each.got)).toEqual([null]);
@@ -1427,9 +1257,9 @@ describe("a path that changes kind in the owner's files", () => {
     writeFileSync(join(s.local, "docs", "new.md"), "the run's new file");
     // The owner removes the folder, as the files door does (its entries first), and makes a file.
     for (const rel of ["docs/kept.md", "docs/plain.md"]) {
-      s.files.set(`/workspace/${rel}`, { version: version += 1, text: null });
+      s.files.set(`/workspace/${rel}`, { version: nextVersion(), text: null });
     }
-    s.files.set("/workspace/docs", { version: version += 1, text: "the owner's docs" });
+    s.files.set("/workspace/docs", { version: nextVersion(), text: "the owner's docs" });
     await syncIn(s.door, s.p, s.mirror);
     expect([s.read("docs/kept.md"), s.read("docs/new.md"), s.read("docs/plain.md")])
       .toEqual(["the run's edit", "the run's new file", null]);
@@ -1451,11 +1281,11 @@ describe("a path that changes kind in the owner's files", () => {
      "folder and what it holds", async () => {
     const s = await sent({ "notes.md": "v1" });
     writeFileSync(join(s.local, "notes.md"), "the run's edit");
-    s.files.set("/workspace/notes.md", { version: version += 1, text: null, kind: "dir" });
-    s.files.set("/workspace/notes.md/a.md", { version: version += 1, text: "theirs" });
-    s.files.set("/workspace/notes.md/sub/c.md", { version: version += 1, text: "deeper" });
-    s.files.set("/workspace/notes.md/b.md", { version: version += 1, text: "gone again" });
-    s.files.set("/workspace/notes.md/b.md", { version: version += 1, text: null });
+    s.files.set("/workspace/notes.md", { version: nextVersion(), text: null, kind: "dir" });
+    s.files.set("/workspace/notes.md/a.md", { version: nextVersion(), text: "theirs" });
+    s.files.set("/workspace/notes.md/sub/c.md", { version: nextVersion(), text: "deeper" });
+    s.files.set("/workspace/notes.md/b.md", { version: nextVersion(), text: "gone again" });
+    s.files.set("/workspace/notes.md/b.md", { version: nextVersion(), text: null });
     await syncIn(s.door, s.p, s.mirror);
     expect(s.read("notes.md")).toBe("the run's edit");
     const report = await syncOut(s.door, s.p, s.mirror, LEASE, []);
@@ -1467,10 +1297,10 @@ describe("a path that changes kind in the owner's files", () => {
 
   it("either way with nothing unsent: the owner's kind, at the sync-in", async () => {
     const s = await sent({ "docs/plain.md": "plain", "notes.md": "v1" });
-    s.files.set("/workspace/docs/plain.md", { version: version += 1, text: null });
-    s.files.set("/workspace/docs", { version: version += 1, text: "the owner's docs" });
-    s.files.set("/workspace/notes.md", { version: version += 1, text: null, kind: "dir" });
-    s.files.set("/workspace/notes.md/a.md", { version: version += 1, text: "theirs" });
+    s.files.set("/workspace/docs/plain.md", { version: nextVersion(), text: null });
+    s.files.set("/workspace/docs", { version: nextVersion(), text: "the owner's docs" });
+    s.files.set("/workspace/notes.md", { version: nextVersion(), text: null, kind: "dir" });
+    s.files.set("/workspace/notes.md/a.md", { version: nextVersion(), text: "theirs" });
     await syncIn(s.door, s.p, s.mirror);
     expect([s.read("docs"), s.read("notes.md/a.md")]).toEqual(["the owner's docs", "theirs"]);
     expect((await syncOut(s.door, s.p, s.mirror, LEASE, [])).committed).toBe(0);
@@ -1486,9 +1316,9 @@ describe("a folder gone from the owner's files", () => {
    */
   function removeDocs(files: Files, below: readonly string[], owner: string | null = null) {
     for (const rel of below) {
-      files.set(`/workspace/docs/${rel}`, { version: version += 1, text: null });
+      files.set(`/workspace/docs/${rel}`, { version: nextVersion(), text: null });
     }
-    files.set("/workspace/docs", { version: version += 1, text: owner });
+    files.set("/workspace/docs", { version: nextVersion(), text: owner });
   }
 
   /**
@@ -1583,7 +1413,7 @@ describe("a gone folder of many names", () => {
       for (let i = 0; i < names; i++) {
         writeFileSync(join(local, "big", `${i}${"x".repeat(240)}`), "");
       }
-      const files: Files = new Map([["/workspace/big", { version: version += 1, text: null }]]);
+      const files: Files = new Map([["/workspace/big", { version: nextVersion(), text: null }]]);
       const mirror = mirrorOf();
       let looks = 0;
       let most = 0;
@@ -1604,5 +1434,57 @@ describe("a gone folder of many names", () => {
     };
     // A listing held whole would be about 300 bytes a name: 6 MB more over 20,000 names.
     expect(await held(22_000) - await held(2_000)).toBeLessThan(1_000_000);
+  });
+});
+
+describe("a folder the sandbox replaced by a link", () => {
+  it("L1: is a link's, whatever its folder holds: its rows neither removed nor held",
+     async () => {
+    const s = await sent({ "docs/a.md": "a" });
+    // The link's folder holds the same names, where the walk never goes (a default line's).
+    mkdirSync(join(s.local, "build", "docs"), { recursive: true });
+    writeFileSync(join(s.local, "build", "docs", "a.md"), "a");
+    rmSync(join(s.local, "docs"), { recursive: true });
+    symlinkSync(join("build", "docs"), join(s.local, "docs"));
+    const report = await syncOut(s.door, s.p, s.mirror, LEASE, []);
+    expect([report.committed, report.collided, s.files.get("/workspace/docs/a.md")?.text])
+      .toEqual([0, [], "a"]);
+  });
+});
+
+describe("the names a disk holds as one, in a sync's events", () => {
+  const reported = (collided: { path: string; kept: string }[], count: number) => {
+    const outbox = new Outbox();
+    reportSync(outbox, { committed: 0, conflicts: [], refused: [], skipped: [],
+                         skipped_unlisted: 0, match_ms: 0, unapplied: [], unapplied_count: 0,
+                         list_bytes_past: 0, unnamed: [], unnamed_count: 0, collided,
+                         collided_count: count }, 0);
+    return outbox.peek().map((frame) => frame.event as { type: string })
+      .filter((event) => event.type === "ta.sync_collided");
+  };
+
+  it("L2: are said at every sync-out while any is held, and never at none", () => {
+    const collided = [{ path: "/workspace/notes.md", kept: "/workspace/Notes.md" }];
+    expect(reported(collided, 250))
+      .toEqual([{ type: "ta.sync_collided", count: 250, collided }]);
+    expect(reported([], 0)).toEqual([]);
+  });
+});
+
+describe("the removal scan, of the rows the walk did not meet", () => {
+  it("L3: a file the walk offered and a run removed meanwhile goes by the next sync",
+     async () => {
+    const s = await sent({ "keep.md": "kept" });
+    writeFileSync(join(s.local, "gone.md"), "gone soon");
+    const racing = await client((door, body) => {
+      if (door === "commit") {
+        rmSync(join(s.local, "gone.md"), { force: true });
+      }
+      return feedOf(s.files, s.reads)(door, body);
+    });
+    await syncOut(racing, s.p, s.mirror, LEASE, []);
+    await syncOut(s.door, s.p, s.mirror, LEASE, []);
+    expect([s.files.get("/workspace/gone.md")?.text, s.mirror.get("/workspace/gone.md"),
+            s.files.get("/workspace/keep.md")?.text]).toEqual([null, undefined, "kept"]);
   });
 });

@@ -111,7 +111,7 @@ today), so it changes whenever that node is re-exposed and must be settable with
 code deploy. Compose's `environment:` **wins over** `env_file:`, so declaring it there
 as `${TINYASSETS_PATCH_INTAKE_RECEIVER_ID:-}` would override the env file with empty
 whenever the host shell does not export it — silently stopping the offer for every new
-user. Getting the id is a founder step: `docs/host-actions.md`.
+user. Getting the id is a founder step: `docs/retiring/host-actions.md`.
 
 ## Auth + identity
 
