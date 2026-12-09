@@ -130,6 +130,7 @@ const owned = (entries: [string, string | null][]): Files =>
     ? { version: nextVersion(), text: null, kind: "dir" as const }
     : { version: nextVersion(), text }]));
 
+// runs-in=platform-desktop-macos.yml:fold-disk
 describe.skipIf(process.platform !== "darwin")(
   "a sync on a disk that folds names (needs a folding disk: macOS, proved by " +
   "platform-desktop-macos.yml fold-disk)", () => {
