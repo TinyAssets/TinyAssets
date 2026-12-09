@@ -19,7 +19,8 @@
  *   to the repository commented on the issue since that page. Each page leaves a `[PAGED`
  *   comment, the ladder's one state. The issue is public, so the ladder reads its own marks
  *   only from the workflow's login and an answer only from a writer: a stranger's comment
- *   neither silences nor restarts it.
+ *   neither silences nor restarts it. A writer is a commenter whose repository permission
+ *   GitHub states as admin or write; one it will not state is no answer, and the line says so.
  * - **Waiting** (none failed, one waits, as for its vendor's stated reset): nothing is proven,
  *   so it neither opens, closes nor pages. While the issue is open it comments what waits, and
  *   a red after it starts the ladder again: the comments before it are read no more.
@@ -50,8 +51,8 @@ const PAGED = "[PAGED";
 const WAITING = "WAITING:";
 /** The workflow's own token's login: the one writer of the alarm's marks, never an answer. */
 const BOT = "github-actions[bot]";
-/** Who can answer a page: those who can write to the repository, never a stranger. */
-const WRITERS: ReadonlySet<string> = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
+/** The repository permissions that answer a page (GitHub's own word for a writer's). */
+const WRITES: ReadonlySet<string> = new Set(["admin", "write"]);
 
 /** Every row of the GitHub listing at `path`. */
 async function all(world: World, path: string): Promise<Json[]> {
@@ -74,10 +75,41 @@ async function previousRed(world: World): Promise<boolean> {
 }
 
 /**
+ * Which of the comments' authors can write to the repository, as GitHub states each one's
+ * permission, and the status of each statement it refused: that author is then no answer, so
+ * the ladder pages on, and the line says so. A 404 is GitHub's word for no collaborator.
+ */
+async function writers(world: World, listed: readonly Json[]):
+    Promise<{ writers: Set<string>; refused: number[] }> {
+  const logins = new Set(listed.map((comment) => (comment["user"] as Json | undefined)?.["login"])
+    .filter((login): login is string => typeof login === "string" && login !== BOT));
+  const found = new Set<string>();
+  const refused: number[] = [];
+  for (const login of logins) {
+    try {
+      const stated = await github(world, "GET",
+                                  `/collaborators/${encodeURIComponent(login)}/permission`);
+      if (WRITES.has(String((stated as Json)["permission"]))) {
+        found.add(login);
+      }
+    } catch (error: unknown) {
+      if (!(error instanceof GitHubRefused)) {
+        throw error;
+      }
+      if (error.status !== 404) {
+        refused.push(error.status);
+      }
+    }
+  }
+  return { writers: found, refused };
+}
+
+/**
  * Why this tick pages, or null: the ladder over the issue's comments since its last wait, for a
  * red after a wait is a new outage, its ladder and its answer its own.
  */
-export function pageDue(listed: readonly Json[], now: Date): string | null {
+export function pageDue(listed: readonly Json[], now: Date, writers: ReadonlySet<string>):
+    string | null {
   const at = (comment: Json) => Date.parse(String(comment["created_at"]));
   const login = (comment: Json) => (comment["user"] as Json | undefined)?.["login"];
   const ours = (comment: Json, mark: string) => login(comment) === BOT
@@ -90,7 +122,7 @@ export function pageDue(listed: readonly Json[], now: Date): string | null {
     return "the first page";
   }
   if (comments.some((comment) => at(comment) > last && login(comment) !== BOT
-                     && WRITERS.has(String(comment["author_association"])))) {
+                     && writers.has(String(login(comment))))) {
     return null;
   }
   const rung = LADDER_S[Math.min(paged.length - 1, LADDER_S.length - 1)]!;
@@ -139,6 +171,7 @@ export async function alarm(world: World, result: Result): Promise<string[]> {
   }
   let number: unknown;
   let due: string | null;
+  let unread = "";
   if (open === undefined) {
     await github(world, "POST", "/labels", { name: LABEL, color: "d73a4a",
                                              description: "The platform canary's alarm" })
@@ -160,10 +193,16 @@ export async function alarm(world: World, result: Result): Promise<string[]> {
     number = open["number"];
     await github(world, "POST", `/issues/${number}/comments`,
                  { body: [`RED: ${run}`, "", ...lines].join("\n") });
-    due = pageDue(await all(world, `/issues/${number}/comments`), world.now());
+    const listed = await all(world, `/issues/${number}/comments`);
+    const read = await writers(world, listed);
+    due = pageDue(listed, world.now(), read.writers);
+    if (read.refused.length > 0) {
+      unread = `; ${read.refused.length} commenter permission(s) unread (GitHub answered ` +
+        `${[...new Set(read.refused)].join(", ")}), so none of theirs is an answer`;
+    }
   }
   if (due === null) {
-    return [`red: #${number}, no page due`];
+    return [`red: #${number}, no page due${unread}`];
   }
   const user = world.env[PAGER.user];
   const token = world.env[PAGER.token];
@@ -179,7 +218,7 @@ export async function alarm(world: World, result: Result): Promise<string[]> {
   }
   await github(world, "POST", `/issues/${number}/comments`,
                { body: `${PAGED} ${world.now().toISOString()}] ${due}` });
-  return [`red: #${number}, paged (${due})`];
+  return [`red: #${number}, paged (${due})${unread}`];
 }
 
 async function main(argv: readonly string[]): Promise<void> {

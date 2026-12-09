@@ -1362,11 +1362,13 @@ interface Hub {
   previous: Json | null;
   issue: Json | null;
   comments: Json[];
+  /** Each login's repository permission as GitHub states it, or the status it answers. */
+  perms: Record<string, string | number>;
 }
 
 function hub(change: Partial<Hub> = {}) {
   const h: Hub = { previous: { id: 8, conclusion: "success", updated_at: "2026-11-14T08:50:00Z" },
-                   issue: null, comments: [], ...change };
+                   issue: null, comments: [], perms: { founder: "admin" }, ...change };
   const sent: string[] = [];
   const pages: URLSearchParams[] = [];
   const w: AlarmWorld = { env: ARMED, now: () => NOW, fetch: async (url, init) => {
@@ -1386,6 +1388,12 @@ function hub(change: Partial<Hub> = {}) {
     }
     if (path === "/labels") {
       return json({}, 422);
+    }
+    const asked = /^\/collaborators\/([^/]+)\/permission$/.exec(path);
+    if (asked !== null) {
+      const perm = h.perms[decodeURIComponent(asked[1]!)];
+      return perm === undefined ? json({ message: "Not Found" }, 404)
+        : typeof perm === "number" ? json({}, perm) : json({ permission: perm });
     }
     if (path === "/issues" && method === "POST") {
       h.issue = { number: 7, ...body };
@@ -1450,12 +1458,12 @@ describe("the platform canary's alarm", () => {
       .toEqual(["red: #7, paged (no answer 1 h after the last page)"]);
     expect(pageDue([page("2026-11-14T07:30:00Z"),
                     { body: "looking", created_at: "2026-11-14T07:40:00Z",
-                      user: { login: "founder" }, author_association: "OWNER" }], NOW))
+                      user: { login: "founder" } }], NOW, new Set(["founder"])))
       .toBeNull();
-    expect(pageDue([page("2026-11-14T03:00:00Z"), page("2026-11-14T06:00:00Z")], NOW))
-      .toBeNull();
-    expect(pageDue([page("2026-11-13T03:00:00Z"), page("2026-11-13T04:00:00Z")], NOW))
-      .toBe("no answer 4 h after the last page");
+    expect(pageDue([page("2026-11-14T03:00:00Z"), page("2026-11-14T06:00:00Z")], NOW,
+                   new Set())).toBeNull();
+    expect(pageDue([page("2026-11-13T03:00:00Z"), page("2026-11-13T04:00:00Z")], NOW,
+                   new Set())).toBe("no answer 4 h after the last page");
   });
 
   it("closes the open issue on green", async () => {
@@ -1486,7 +1494,7 @@ describe("the platform canary's alarm", () => {
     const issue = { number: 7 };
     const answered = [page("2026-11-14T07:30:00Z"),
                       { body: "looking", created_at: "2026-11-14T07:40:00Z",
-                        user: { login: "founder" }, author_association: "OWNER" }];
+                        user: { login: "founder" } }];
     const unbroken = hub({ issue, comments: [...answered] });
     expect(await alarm(unbroken.w, RED)).toEqual(["red: #7, no page due"]);
     const waited = hub({ issue, comments: [...answered,
@@ -1498,21 +1506,28 @@ describe("the platform canary's alarm", () => {
 
   it("reads its marks only from its own login and an answer only from a writer", async () => {
     const issue = { number: 7 };
-    const stranger = (body: string, at: string) =>
-      ({ body, created_at: at, user: { login: "someone" }, author_association: "NONE" });
+    const by = (login: string, body: string, at: string) =>
+      ({ body, created_at: at, user: { login } });
     const answered = [page("2026-11-14T07:30:00Z"),
-                      { body: "looking", created_at: "2026-11-14T07:40:00Z",
-                        user: { login: "founder" }, author_association: "OWNER" }];
+                      by("founder", "looking", "2026-11-14T07:40:00Z")];
     const restart = hub({ issue, comments: [...answered,
-                                            stranger("WAITING: x", "2026-11-14T08:00:00Z")] });
+                                            by("someone", "WAITING: x", "2026-11-14T08:00:00Z")] });
     expect(await alarm(restart.w, RED)).toEqual(["red: #7, no page due"]);
     expect(restart.pages).toEqual([]);
-    expect(pageDue([page("2026-11-14T07:30:00Z"),
-                    stranger("looking", "2026-11-14T07:40:00Z")], NOW))
-      .toBe("no answer 1 h after the last page");
-    expect(pageDue([page("2026-11-14T07:30:00Z"),
-                    stranger("[PAGED 2026-11-14T08:50:00Z] x", "2026-11-14T08:50:00Z")], NOW))
-      .toBe("no answer 1 h after the last page");
+    const due = "red: #7, paged (no answer 1 h after the last page)";
+    for (const perms of [{}, { reader: "read" }]) {
+      const login = Object.keys(perms)[0] ?? "someone";
+      const comments = [page("2026-11-14T07:30:00Z"),
+                        by(login, "looking", "2026-11-14T07:40:00Z")];
+      const unanswered = hub({ issue, perms, comments });
+      expect(await alarm(unanswered.w, RED)).toEqual([due]);
+    }
+    const forged = hub({ issue, comments: [page("2026-11-14T07:30:00Z"),
+      by("someone", "[PAGED 2026-11-14T08:50:00Z] x", "2026-11-14T08:50:00Z")] });
+    expect(await alarm(forged.w, RED)).toEqual([due]);
+    const refused = hub({ issue, perms: { founder: 403 }, comments: [...answered] });
+    expect(await alarm(refused.w, RED)).toEqual([due + "; 1 commenter permission(s) unread " +
+      "(GitHub answered 403), so none of theirs is an answer"]);
   });
 });
 

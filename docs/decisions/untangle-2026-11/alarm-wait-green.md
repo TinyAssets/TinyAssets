@@ -53,10 +53,18 @@ not yet configured) exits 0 and proves nothing, yet closed a red's issue as reco
     each red after a wait is read as a new outage.
 - **Only the alarm's own marks and a writer's answer count** (review of bb41b19cb). The issue
   is public, so `pageDue` reads `WAITING:` and `[PAGED` only from the workflow's login, and an
-  answer only from a comment whose author can write to the repository (`author_association`
-  `OWNER`, `MEMBER` or `COLLABORATOR`). Before, any login's `WAITING:` restarted the ladder (a
-  stranger could force a page at every red), and any login's comment or `[PAGED` silenced or
-  delayed it; the last was on main too, and is fixed here (Fact 17).
+  answer only from a comment whose author can write to the repository: GitHub states the
+  author's repository permission (`GET /collaborators/{login}/permission`) as `admin` or
+  `write`. Before, any login's `WAITING:` restarted the ladder (a stranger could force a page
+  at every red), and any login's comment or `[PAGED` silenced or delayed it; the last was on
+  main too, and is fixed here (Fact 17).
+  - Rejected: the comment's `author_association` (review of 8965b6efd). It is not "can write":
+    `MEMBER` is any member of the owning organization, read-only too, and a member whose
+    membership is private can read as `CONTRIBUTOR` to the workflow's token, so the founder's
+    own answer could be lost.
+  - A permission GitHub will not state (any refusal but 404, its word for no collaborator) is
+    no answer, so the ladder pages on, and the run's line says how many and GitHub's status:
+    loud, never silent, and it never costs a page.
 - A waiting run between two reds breaks the row (`previousRed` reads the workflow's
   conclusion, and a wait exits 0): nothing it ran failed. Unchanged.
 
