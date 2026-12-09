@@ -301,7 +301,11 @@ runner are root's.
   Closed: `runAsNode` off by #6006 (`device-node.md`); the protected install's runner is
   fetched by digest, root-owned and forked from the checked bytes (#5902, #5903); the
   keychain runner's was not built, a stated ceiling (Fact 15) until the signed path, owed
-  above (`untangle/desktop-release-signed`; `device-install.md`, "The runner by digest").
+  on the next line (`device-install.md`, "The runner by digest").
+- [ ] On a signed build, the first gap of "The runner's bundle" closed too: the package
+  check refuses a `device-runner.mjs` swapped between `runner-host.ts`'s check and the
+  fork, the bundle sealed inside the signed app or forked from the checked bytes
+  (`untangle/desktop-release-signed`).
 - [ ] Windows: a build only with a Windows runner and a signing identity, since Smart App
   Control blocks an unsigned app with no override (`untangle/device-windows`).
 - [ ] At the cutover, the site's desktop link pointed at the release page and the repository's

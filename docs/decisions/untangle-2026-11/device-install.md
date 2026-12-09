@@ -148,8 +148,8 @@ So the reader takes these two shapes, and nothing more (the coordinator's call):
   stop. That mode holds no rule, so nothing a same-user writer could skip was held
   (`desktop-release.md`, "The runner's bundle").
 - `desktop-release.md`'s owed `runAsNode`/runner-by-digest item is closed as re-scoped, struck
-  through (#6008's form): its keychain half is the ceiling above, and the rest is the signed
-  path's owed line there.
+  through (#6008's form): its keychain half is the ceiling above, and the rest is owed anew
+  there to `untangle/desktop-release-signed`.
 
 ## The founder's steps (keychain mode, after this PR)
 
