@@ -25,8 +25,8 @@ Untangle check.
 A bug or a broken rule this PR adds, or a problem it leaves in its scope
 unexplained. Each is Important:
 
-- A missing decision file; an untrue Untangle check or
-  `Test-Removal:` reason; past 8 release-critical files
+- A missing decision file; an Untangle check or
+  `Test-Removal:` reason that fails; past 8 release-critical files
   (the scope guard's count); a diff against `main` carrying more than the
   PR's change, e.g. an unmerged lineage (#1491).
 - An import edge the layer table refuses, or a new `owed` entry.
