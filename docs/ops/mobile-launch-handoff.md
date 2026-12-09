@@ -5,8 +5,9 @@ to download the app from Google Play and the Apple App Store.**
 
 Runbooks stay where they are — `docs/ops/google-play-launch.md` and
 `docs/ops/app-store-launch.md` — and founder-only items stay in
-`docs/host-actions.md`. This file is the map between them. The dated sections below
-this one are history; where they disagree with this top section, this section wins.
+`docs/host-actions.md`. This file is the map between them. Everything below is a dated
+record; where it disagrees with the two store rows in `docs/host-actions.md`, the rows
+win.
 
 ---
 
