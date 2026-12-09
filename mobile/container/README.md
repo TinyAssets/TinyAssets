@@ -74,8 +74,8 @@ your call, not the script's.
 **`sign.sh` strips carriage returns from `upload-keystore.env`.** That file was written
 on Windows, so sourcing it directly leaves a trailing `\r` on every value and keytool
 reports `Keystore was tampered with, or password was incorrect` — which sends you
-hunting a corrupt keystore instead of a line ending. The same trap applies to
-`gh secret set`; see `docs/host-actions.md`.
+hunting a corrupt keystore instead of a line ending. The same trap applies to a
+value read from that file into `gh secret set`.
 
 Signing fails closed: it verifies the keystore's certificate against the SHA-256
 pinned in `android-release.yml` before it signs anything, and refuses on mismatch.

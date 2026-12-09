@@ -660,7 +660,7 @@ applies the upload key:
   `gradlew lintRelease bundleRelease` → merged-manifest verification.
 - **Sign**: the workflow's own jarsigner step, including the fail-closed certificate
   pin, with passwords passed via `-storepass:env` so they never reach argv. Strip
-  CRLF from `upload-keystore.env` first — see `docs/host-actions.md` for why.
+  CRLF from `upload-keystore.env` first — see `mobile/container/README.md` for why.
 - **Upload**: the Console's file input accepts the `.aab` directly.
 
 Fresh generation is load-bearing: `cap add android` refuses to overwrite an existing

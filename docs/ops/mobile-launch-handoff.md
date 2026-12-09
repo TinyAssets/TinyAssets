@@ -47,8 +47,8 @@ needs no in-app purchase.
 
 ## What is left, in order
 
-Founder rows, step by step: `docs/host-actions.md` → "Store launch: two founder steps
-(2026-10-04)".
+Founder rows, step by step: `docs/host-actions.md` → "Google Play: finish the closed test and
+launch" and "Apple: record the review video and resubmit".
 
 **Apple**
 
@@ -154,7 +154,7 @@ agent does shortens it.
   the clean notification recording.
 - The only App content declaration needing attention is **Foreground service
   permissions**. Play requires a public demonstration-video link; no verified redacted
-  phone recording exists yet. The exact shot list is in `docs/host-actions.md`. Do not
+  phone recording exists yet. The exact shot list is in `android-release-verification.md`. Do not
   submit or send anything for review before that evidence exists.
 - **Do not** re-derive the `gh secret set` situation. It is denied by the harness
   classifier (tested four times, including piping from a file so no value entered
