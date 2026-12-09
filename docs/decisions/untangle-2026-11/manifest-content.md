@@ -198,8 +198,9 @@ The site's links to the deleted `openspec/specs` (the developers page, `lib/site
     deletes read that secret, and so does its line in `environment.test.ts`'s harmless list,
     which the list's in-use check would otherwise fail. The kept rows name checklist.md's
     `#before-you-run-it`, which now says how to replace each; the body reads `item["runbook"]`,
-    no fallback. `cutover.test.ts` holds each kept row's runbook file and anchor on each phase.
-- [ ] `scripts/main_red.py`'s junit and quarantine reading (untangle/p6-queue-helpers).
+    no fallback, and `load_metadata` checks each row's name and runbook first. `cutover.test.ts`
+    holds each kept row's runbook file and anchor on each phase.
+- [x] `scripts/main_red.py`'s junit and quarantine reading (untangle/p6-queue-helpers).
 - [ ] The dry run applies every edit (`edited`) and runs the edited tests instead of setting
   them aside. That needs the TS, JSON and Markdown names made exact too
   (untangle/manifest-apply).
