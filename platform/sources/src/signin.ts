@@ -4,11 +4,11 @@
  * must have, and whether it is switched on. Checked in the sandbox's VM before a prompt
  * leaves it, and again on the trusted side.
  */
-import type { Control } from "../../contract/src/control";
-import { SIGNIN_CODE_MAX, SIGNIN_URL_MAX } from "../../contract/src/limits";
-import type { EnginePlace } from "../../contract/src/sandbox";
+import type { Control } from "../../contract/src/control.ts";
+import { SIGNIN_CODE_MAX, SIGNIN_URL_MAX } from "../../contract/src/limits.ts";
+import type { EnginePlace } from "../../contract/src/sandbox.ts";
 
-import type { LoginSpec, SourceRecord, Sources } from "./schema";
+import type { LoginSpec, SourceRecord, Sources } from "./schema.ts";
 
 /**
  * A sign-in's states, the only ones a frame from the VM (or a report from a device's runner)

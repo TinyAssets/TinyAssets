@@ -5,12 +5,12 @@
  * module, listed by `records.ts`, which `npm run generate` writes from the folder, so a new
  * record needs no hand-added import.
  */
-import { object } from "../../contract/src/checks";
-import { SOURCE_ID } from "../../contract/src/text";
+import { object } from "../../contract/src/checks.ts";
+import { SOURCE_ID } from "../../contract/src/text.ts";
 
-import { checkedTogether, sourceRecord } from "./check";
-import { RECORDS } from "./records";
-import { SourceRecordError, type Sources, type Vendor } from "./schema";
+import { checkedTogether, sourceRecord } from "./check.ts";
+import { RECORDS } from "./records.ts";
+import { SourceRecordError, type Sources, type Vendor } from "./schema.ts";
 
 /** `records` as a catalog serves them: each checked whole when it is read. */
 export function catalogOf(records: readonly unknown[]): Sources {

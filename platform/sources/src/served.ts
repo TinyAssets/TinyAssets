@@ -6,12 +6,12 @@
  * network is let out to one's vendor hosts (`engineHosts`), so no reader filters the
  * catalog for them again.
  */
-import { bundledSources } from "./catalog";
-import type { HookKind } from "../../contract/src/acts";
-import type { CredentialKind } from "../../contract/src/sandbox";
+import { bundledSources } from "./catalog.ts";
+import type { HookKind } from "../../contract/src/acts.ts";
+import type { CredentialKind } from "../../contract/src/sandbox.ts";
 import type {
   CliSpec, Decide, DefinitionHooks, Install, LoginSpec, SourceRecord,
-} from "./schema";
+} from "./schema.ts";
 
 export type Served = SourceRecord & { readonly cli: CliSpec };
 

@@ -71,6 +71,14 @@ the research's §3, and its tests §8 B (`device-install.research.md`, read from
   CI, darwin-arm64 job 148727811285): step 5 SIGKILLs the app, whose helpers outlived it for
   a moment, writing in its home, so the home's removal failed `ENOTEMPTY`. The app now leads
   a process group of its own in `desktop/test/packaged.mjs`, ended and seen gone first.
+- **The sources the app's main reads name their files whole** (found in CI, the Linux app
+  check, job 148730862311): the app's main runs from the tree unbundled in `app.e2e.mjs` and
+  in a run from the tree, and now reads `sources/src/signin.ts` and `served.ts` to check a
+  sign-in's page. Their imports, and those they reach, named no `.ts`, and the records' JSON
+  no import attribute, which only a bundler forgives: Node's own loader refused the main
+  (`ERR_MODULE_NOT_FOUND`), so no window opened. They are spelled whole now, the records'
+  by their generator (`sources/write-records.ts`). `app.e2e.mjs` ends an app that opens no
+  window, its whole group, and fails with what it said, so a failed hook never hangs the job.
 - **A pinned parameter may list two to four values.** Codex's login server falls back from
   port 1455 to 1457 (`server.rs`, `FALLBACK_PORT`, kept "in sync with the Codex CLI Hydra
   redirect URI allow-list"), so its `redirect_uri` is one of two. A list is distinct values

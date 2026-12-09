@@ -5,28 +5,28 @@
  * (`catalog.ts`). Its gateway part is the gateway's own check (`contract/src/egress-scope.ts`),
  * and `sealedSource` is what the doors hand the gateway to seal.
  */
-import { type HookKind, isHookKind } from "../../contract/src/acts";
+import { type HookKind, isHookKind } from "../../contract/src/acts.ts";
 import {
   HOOK_EVENTS, type HookEvent, RUN_DOOR_SERVER,
-} from "../../contract/src/agent-definition";
-import { apiRules } from "../../contract/src/api-rules";
-import { object, valueAtPath, whole } from "../../contract/src/checks";
-import { RUN_HEADER } from "../../contract/src/egress";
+} from "../../contract/src/agent-definition.ts";
+import { apiRules } from "../../contract/src/api-rules.ts";
+import { object, valueAtPath, whole } from "../../contract/src/checks.ts";
+import { RUN_HEADER } from "../../contract/src/egress.ts";
 import {
   allows, answerPath, type CreditRead, creditRead, HEADER, ID as PROVIDER, keyExchangeSource,
   type Source,
   type ListingRead, listingRead, source as gatewaySource,
-} from "../../contract/src/egress-scope";
-import { HEX64 } from "../../contract/src/ids";
-import { MODEL_ID as MODEL_PATTERN } from "../../contract/src/model-record";
+} from "../../contract/src/egress-scope.ts";
+import { HEX64 } from "../../contract/src/ids.ts";
+import { MODEL_ID as MODEL_PATTERN } from "../../contract/src/model-record.ts";
 import {
   type EngineEvents, type EventMatcher, PATTERN_FLAGS,
-} from "../../contract/src/run-events";
-import { CREDENTIAL_NAME, forbids, SOURCE_ID } from "../../contract/src/text";
+} from "../../contract/src/run-events.ts";
+import { CREDENTIAL_NAME, forbids, SOURCE_ID } from "../../contract/src/text.ts";
 
-import { citesAt, PACKAGE_PATH } from "./lock";
-import { CODE_LOADING_ENV, RUN_BASICS } from "./run-env";
-import { runFiles } from "./run-files";
+import { citesAt, PACKAGE_PATH } from "./lock.ts";
+import { CODE_LOADING_ENV, RUN_BASICS } from "./run-env.ts";
+import { runFiles } from "./run-files.ts";
 import {
   type ApiKeyEnv, type CliSpec, type ConnectMethod, type Credit, type Decide, type Definition,
   type Fallbacks, type LimitClass, type LimitReset,
@@ -37,8 +37,8 @@ import {
   type SourceRecord, SourceRecordError,
   type ToolFilter,
   type Unattended, type DevicePlacement, VENDOR_KEYS,
-} from "./schema";
-import { type CredentialKind, ENGINE_PLACES } from "../../contract/src/sandbox";
+} from "./schema.ts";
+import { type CredentialKind, ENGINE_PLACES } from "../../contract/src/sandbox.ts";
 
 const FLOW_PARAMS: readonly string[] = Object.freeze([
   "response_type", "client_id", "redirect_uri", "state", "code_challenge",

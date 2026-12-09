@@ -13,6 +13,11 @@ export const RECORDS_DIR = join(HERE, "records");
 const RECORDS_FILE = join(HERE, "src", "records.ts");
 export const LOCKS_DIR = join(HERE, "locks");
 const LOCKS_FILE = join(HERE, "src", "locks.ts");
+/**
+ * Each import's attribute, which Node's own loader needs for a JSON file: the desktop app's
+ * main runs from the tree unbundled, and reads the records (`device-signin.md`).
+ */
+const AS_JSON = ' with { type: "json" }';
 
 /** A record file's binding: its name in camel case (`claude-code.json` is `claudeCode`). */
 function binding(file: string): string {
@@ -31,7 +36,7 @@ export function recordsText(dir: string = RECORDS_DIR): string {
   return [
     "// Written by `npm run generate` (`write-records.ts`) from the record files in",
     "// `records/`: never by hand.",
-    ...files.map((file) => `import ${binding(file)} from "../records/${file}";`),
+    ...files.map((file) => `import ${binding(file)} from "../records/${file}"${AS_JSON};`),
     "",
     "/**",
     " * Every record file in `platform/sources/records/`, as it holds it. Never written: each",
@@ -51,7 +56,7 @@ export function locksText(dir: string = LOCKS_DIR): string {
     "// Written by `npm run generate` (`write-records.ts`) from the lock folders in `locks/`:",
     "// never by hand.",
     ...ids.map((id) =>
-      `import ${binding(`${id}.json`)} from "../locks/${id}/package-lock.json";`),
+      `import ${binding(`${id}.json`)} from "../locks/${id}/package-lock.json"${AS_JSON};`),
     "",
     "/**",
     " * Each npm engine's lock, by its record's id, as `locks/<id>/package-lock.json` holds it:",

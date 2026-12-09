@@ -3,9 +3,9 @@
  * list both the writer and the record check read (`check.ts`, the device fence), so the two
  * never drift (`device-shell-hold.md` §6).
  */
-import type { CredentialKind } from "../../contract/src/sandbox";
+import type { CredentialKind } from "../../contract/src/sandbox.ts";
 
-import type { CliSpec } from "./schema";
+import type { CliSpec } from "./schema.ts";
 
 /**
  * One file a run writes: its path template (`{home}/…`, `{system}/…`), its text's template

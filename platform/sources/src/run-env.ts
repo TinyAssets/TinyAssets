@@ -2,10 +2,10 @@
  * What one engine run's environment is made from, by its record (`runEnv`): the sandbox
  * runner builds the run's process from it, and the owner's object hands it over with the run.
  */
-import { forbids } from "../../contract/src/text";
+import { forbids } from "../../contract/src/text.ts";
 
-import { type ApiKeyEnv, SourceRecordError, type Sources } from "./schema";
-import type { CredentialKind } from "../../contract/src/sandbox";
+import { type ApiKeyEnv, SourceRecordError, type Sources } from "./schema.ts";
+import type { CredentialKind } from "../../contract/src/sandbox.ts";
 
 /**
  * The process basics a run keeps from the sandbox template's own environment, beside

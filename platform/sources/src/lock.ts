@@ -5,9 +5,9 @@
  * `inert_scripts`), which every place that installs it with no script holds it to (the runner's
  * install, `sandbox/runner/core/install.ts`) and the sources guard holds every record to.
  */
-import { sha256Hex } from "../../contract/src/digest";
+import { sha256Hex } from "../../contract/src/digest.ts";
 
-import type { Install } from "./schema";
+import type { Install } from "./schema.ts";
 
 type NpmInstall = Extract<Install, { readonly manager: "npm" }>;
 

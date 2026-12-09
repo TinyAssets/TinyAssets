@@ -46,13 +46,13 @@
  * A record from outside the platform's own (an MCP server's authorization server, a source
  * from an owner's package) is marked `curated: false`; none exists yet.
  */
-import type { HookKind } from "../../contract/src/acts";
-import type { HookEvent } from "../../contract/src/agent-definition";
+import type { HookKind } from "../../contract/src/acts.ts";
+import type { HookEvent } from "../../contract/src/agent-definition.ts";
 import type {
   CreditRead, Endpoint, ListingRead, Upstream,
-} from "../../contract/src/egress-scope";
-import type { EngineEvents } from "../../contract/src/run-events";
-import type { CredentialKind, EnginePlace } from "../../contract/src/sandbox";
+} from "../../contract/src/egress-scope.ts";
+import type { EngineEvents } from "../../contract/src/run-events.ts";
+import type { CredentialKind, EnginePlace } from "../../contract/src/sandbox.ts";
 
 export type ConnectMethod = "api_key" | "oauth" | "cli";
 

@@ -15,7 +15,8 @@ import { RECORDS_DIR, recordsText } from "../write-records";
 describe("the catalog's record files", () => {
   it("are every record file, in name order, as each holds it", () => {
     const text = recordsText();
-    const files = [...text.matchAll(/^import \w+ from "\.\.\/records\/([^"]+)";$/gm)]
+    const files = [...text.matchAll(
+      /^import \w+ from "\.\.\/records\/([^"]+)" with \{ type: "json" \};$/gm)]
       .map((m) => m[1]!);
     expect(files.length).toBeGreaterThan(0);
     expect(bundledRecords()).toEqual(files.map((file) =>
@@ -29,8 +30,10 @@ describe("the catalog's record files", () => {
       writeFileSync(join(dir, "9-new_source.v2.json"), "{}");
       writeFileSync(join(dir, "notes.md"), "");
       const text = recordsText(dir);
-      expect(text).toContain('import _9NewSourceV2 from "../records/9-new_source.v2.json";');
-      expect(text).toContain('import anthropic from "../records/anthropic.json";');
+      expect(text).toContain(
+        'import _9NewSourceV2 from "../records/9-new_source.v2.json" with { type: "json" };');
+      expect(text).toContain(
+        'import anthropic from "../records/anthropic.json" with { type: "json" };');
       expect(text).toMatch(/\[\n {2}_9NewSourceV2,\n {2}anthropic,\n\]\);/);
       expect(text).not.toContain("notes");
     } finally {
