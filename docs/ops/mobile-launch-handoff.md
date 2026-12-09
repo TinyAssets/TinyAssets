@@ -76,7 +76,7 @@ Sources: Apple App Review Guidelines, last updated 2026-06-08; Play Help article
   manifest, and locked dependencies all verified that no advertising ID is used. It
   is Actioned in Play but has not been sent for review.
 - WorkOS production now supports Email + Password with its recommended strong policy.
-  The founder/admin remains `jonathan.m.farnsworth@gmail.com`. The dedicated reviewer
+  The founder/admin remains the founder's own account. The dedicated reviewer
   identity is `play-review@tinyassets.io` (`user_01M1N3BFV6N1V1C9PP1NEWCCHP`), routed
   through the TinyAssets `info@tinyassets.io` mailbox to the founder's controlled Gmail.
   WorkOS shows it Verified + Active, with no organization or connected accounts and two
@@ -113,7 +113,7 @@ closed test.
 That 14-day clock is wall-clock. It is the real long pole on Play, and nothing an
 agent does shortens it.
 
-### What the next session should actually do (2026-09-03, superseded by the top section)
+### What the next session should actually do (2026-09-03, superseded by `host-actions.md` rows)
 
 - Install internal release `2 (1.0.1)` from Play; do not rebuild or re-upload it.
   Signed AAB SHA-256:
@@ -149,7 +149,8 @@ release into one `gh workflow run` — but nothing waits on it.
 
 ## Apple App Store
 
-**Checkpoint history (2026-09-09 02:32 PDT; the current state is the top section):** Apple accepted submission
+**Checkpoint history (2026-09-09 02:32 PDT; the current state is the Apple row in
+`docs/host-actions.md`):** Apple accepted submission
 `5c6e4844-2ca2-438c-8aec-a189efb0ebb2` for iOS 1.0 / build 1.0.0 (3).
 App Store Connect shows **Waiting for Review**. On approval, select **Release This
 Version** and verify that the United States product page offers the install.
