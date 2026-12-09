@@ -134,14 +134,15 @@ function spendOf(sent: Promise<Forwarded>, end: Outcome): Promise<MeterOutcome> 
 /** Settle through the stub that opened the call, then once more through a fresh one. */
 async function settleOnce(env: DoorsEnv, bound: Bound, request: SettleSent):
     Promise<void> {
+  const settle = hand("egress_settle", request);
   try {
-    await bound.stub.egressSettle(bound.binding, hand("egress_settle", request));
+    await bound.stub.egressSettle(bound.binding, settle);
   } catch (first) {
     if (refusalOf(first) !== null) {
       throw first;  // the object answered, or the runtime refused it overloaded: no retry
     }
     const again = rebound(env, bound);
-    await again.stub.egressSettle(again.binding, hand("egress_settle", request));
+    await again.stub.egressSettle(again.binding, settle);
   }
 }
 

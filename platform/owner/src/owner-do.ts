@@ -111,7 +111,6 @@ import { Lifecycle } from "agents/lifecycle";
 import { DurableObject } from "cloudflare:workers";
 
 import { requestFields, requestFor, takesStop } from "../../contract/src/doors";
-import { hand } from "../../contract/src/handed";
 import type { AnswerIn, DoorMethods, DoorRows } from "./door-map";
 import {
   type Binds, CALLER_BINDINGS, type CallerKind, type OwnerRow, ownerRow, ownerRows, type TakenBy,
@@ -590,8 +589,7 @@ export class OwnerDO extends DurableObject<OwnerEnv> implements OwnerDoors {
       gate: async () => await this.#control().refusal("outside", owner()) === null,
       // The secret is the gateway's alone: it opens the blob and makes the send.
       ring: (subscription, version, blob, previous, request): Promise<RingAnswer> =>
-        env.GATEWAY.ringDoorbell(owner(), subscription, version, blob, previous,
-                                 hand("ring_request", request)),
+        env.GATEWAY.ringDoorbell(owner(), subscription, version, blob, previous, request),
       reseal: (subscription, version, blob) =>
         env.GATEWAY.resealDoorbell(owner(), subscription, version, blob),
     });

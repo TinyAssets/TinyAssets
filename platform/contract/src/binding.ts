@@ -157,7 +157,8 @@ export interface Binding {
 // (`owner/src/door-steps.ts`), so a field the binder sends and the parser lacks is a type
 // error. A parser takes the fields its shapes list (`handed.json`) and refuses anything
 // else as `invalid`. The doors that take no binding (`UNBOUND_DOORS`, `doors.ts`) take the
-// kind `none`.
+// kind `none`. What the binder hands is held to what its shapes list as handed apart from the
+// parsers, by `handBinding`: the object runs the same parsers on what a release before bound.
 
 /**
  * The owner's own account, acting itself or through a verified outside client (an MCP
@@ -224,18 +225,17 @@ function text(value: unknown, kind: string): string {
 /** A verified outside client: exactly a 64-hex client and family. */
 function origin(value: unknown, kind: string): Origin {
   const { client, family } = fields(value, kind, "origin");
-  return hand("origin", Object.freeze({ client: hex(client, HEX64, kind),
-                                        family: hex(family, HEX64, kind) }));
+  return Object.freeze({ client: hex(client, HEX64, kind), family: hex(family, HEX64, kind) });
 }
 
 /** An API key's id, or an MCP client's OAuth `client_id`. */
 function source(value: unknown, kind: string): Source {
   const { kind: by, ref } = fields(value, kind, "source");
   if (by === "api_key") {
-    return hand("source", Object.freeze({ kind: by, ref: hex(ref, HEX16, kind) }));
+    return Object.freeze({ kind: by, ref: hex(ref, HEX16, kind) });
   }
   return by === "mcp" && typeof ref === "string" && ref !== "" && ref.length <= 512
-    ? hand("source", Object.freeze({ kind: by, ref })) : invalid(kind);
+    ? Object.freeze({ kind: by, ref }) : invalid(kind);
 }
 
 function vendor(value: unknown, kind: string): Vendor | null {
@@ -244,7 +244,7 @@ function vendor(value: unknown, kind: string): Vendor | null {
   }
   const { id, verified } = fields(value, kind, "vendor");
   return typeof id === "string" && typeof verified === "boolean"
-    ? hand("vendor", Object.freeze({ id, verified })) : invalid(kind);
+    ? Object.freeze({ id, verified }) : invalid(kind);
 }
 
 /** The control record as the binder read it fresh: a text the contract parses, or null. */
@@ -271,7 +271,7 @@ export function accountBinding(value: unknown): AccountBinding {
   const kind = "account";
   const given = fields(value, kind, "account");
   const has = (key: string) => key in given;
-  return hand("account", Object.freeze({
+  return Object.freeze({
     owner: principal(given["owner"]), caller: principal(given["caller"]),
     origin: given["origin"] === null ? null : origin(given["origin"], kind),
     ...(has("source") ? { source: source(given["source"], kind) } : {}),
@@ -282,7 +282,7 @@ export function accountBinding(value: unknown): AccountBinding {
     ...(has("expires_at") ? { expires_at: integer(given["expires_at"], 0, kind) } : {}),
     ...(has("vendor") ? { vendor: vendor(given["vendor"], kind) } : {}),
     ...(has("control") ? { control: record(given["control"], kind) } : {}),
-  }));
+  });
 }
 
 /** A session binding (`SessionBinding`): an account binding with its session, or `invalid`. */
@@ -301,17 +301,17 @@ function sandboxToken(value: unknown): SandboxToken {
   if (object(value) && "device" in value) {
     const given = fields(value, kind, "device_token");
     return given["kind"] === "device" || given["kind"] === "device_sync"
-      ? hand("device_token", Object.freeze({ kind: given["kind"] as "device" | "device_sync",
-                                             device: hex(given["device"], HEX16, kind),
-                                             token: hex(given["token"], HEX64, kind),
-                                             secret: hex(given["secret"], HEX64, kind) }))
+      ? Object.freeze({ kind: given["kind"] as "device" | "device_sync",
+                        device: hex(given["device"], HEX16, kind),
+                        token: hex(given["token"], HEX64, kind),
+                        secret: hex(given["secret"], HEX64, kind) })
       : invalid(kind);
   }
   if (object(value) && "egress" in value) {
     const given = fields(value, kind, "sync_token");
     return given["kind"] === "sync"
-      ? hand("sync_token", Object.freeze({ kind: "sync", token: hex(given["token"], HEX64, kind),
-                                           egress: hex(given["egress"], HEX64, kind) }))
+      ? Object.freeze({ kind: "sync", token: hex(given["token"], HEX64, kind),
+                        egress: hex(given["egress"], HEX64, kind) })
       : invalid(kind);
   }
   const given = fields(value, kind, "egress_token");
@@ -320,11 +320,11 @@ function sandboxToken(value: unknown): SandboxToken {
   }
   const token = hex(given["token"], HEX64, kind);
   const generation = integer(given["generation"], 1, kind);
-  return hand("egress_token", Object.freeze("secret" in given
+  return Object.freeze("secret" in given
     ? { kind: "egress", token, generation, secret: hex(given["secret"], HEX64, kind) }
     : "runner" in given
       ? { kind: "egress", token, generation, runner: hex(given["runner"], HEX64, kind) }
-      : { kind: "egress", token, generation }));
+      : { kind: "egress", token, generation });
 }
 
 /** No binding, as a door that takes none is called (`UNBOUND_DOORS`); or `invalid`. */
@@ -340,8 +340,8 @@ function tokenBinding<T extends SandboxToken["kind"]>(value: unknown, ...tokens:
   const owner = own(given, kind);
   const sandbox = sandboxToken(given["sandbox"]);
   return (tokens as string[]).includes(sandbox.kind)
-    ? hand("sandbox", Object.freeze({ owner, caller: owner, origin: null,
-                                      sandbox: sandbox as Extract<SandboxToken, { kind: T }> }))
+    ? Object.freeze({ owner, caller: owner, origin: null,
+                      sandbox: sandbox as Extract<SandboxToken, { kind: T }> })
     : invalid(kind);
 }
 
@@ -362,9 +362,9 @@ export function runBinding(value: unknown): RunBinding {
   const owner = own(given, kind);
   const sandbox = sandboxToken(given["sandbox"]);
   return sandbox.kind === "egress" || sandbox.kind === "device"
-    ? hand("run", Object.freeze({ owner, caller: owner, origin: null,
-                                  sandbox: sandbox as RunBinding["sandbox"],
-                                  run: hex(given["run"], RUN_ID, kind) }))
+    ? Object.freeze({ owner, caller: owner, origin: null,
+                      sandbox: sandbox as RunBinding["sandbox"],
+                      run: hex(given["run"], RUN_ID, kind) })
     : invalid(kind);
 }
 
@@ -373,8 +373,8 @@ export function deviceBinding(value: unknown): DeviceBinding {
   const kind = "device";
   const given = fields(value, kind, "device");
   const owner = own(given, kind);
-  return hand("device", Object.freeze({ owner, caller: owner, origin: null,
-                                       device: hex(given["device"], HEX16, kind) }));
+  return Object.freeze({ owner, caller: owner, origin: null,
+                         device: hex(given["device"], HEX16, kind) });
 }
 
 /** An inbound binding (`InboundBinding`), or `invalid`. */
@@ -383,19 +383,19 @@ export function inboundBinding(value: unknown): InboundBinding {
   const given = fields(value, kind, "inbound");
   const owner = own(given, kind);
   const { binding, revision } = fields(given["inbound"], kind, "inbound_route");
-  return hand("inbound", Object.freeze({
+  return Object.freeze({
     owner, caller: owner, origin: null,
-    inbound: hand("inbound_route", Object.freeze({ binding: hex(binding, HEX32, kind),
-                                                   revision: integer(revision, 1, kind) })),
+    inbound: Object.freeze({ binding: hex(binding, HEX32, kind),
+                             revision: integer(revision, 1, kind) }),
     ...("control" in given ? { control: record(given["control"], kind) } : {}),
-  }));
+  });
 }
 
 /** A reserved binding (`ReservedBinding`), an erasure's too, or `invalid`. */
 export function reservedBinding(value: unknown): ReservedBinding {
   const kind = "reserved";
   const owner = platform(fields(value, kind, "reserved"), kind);
-  return hand("reserved", Object.freeze({ owner, caller: PLATFORM_CALLER, origin: null }));
+  return Object.freeze({ owner, caller: PLATFORM_CALLER, origin: null });
 }
 
 /** An import binding (`ImportBinding`), or `invalid`. */
@@ -404,11 +404,10 @@ export function importBinding(value: unknown): ImportBinding {
   const given = fields(value, kind, "import");
   const owner = platform(given, kind);
   const { bundle } = fields(given["import"], kind, "import_bundle");
-  return hand("import", Object.freeze({
-    owner, caller: PLATFORM_CALLER, origin: null,
-    import: hand("import_bundle", Object.freeze({ bundle: hex(bundle, HEX64, kind) })),
-    ...("control" in given ? { control: record(given["control"], kind) } : {}),
-  }));
+  return Object.freeze({ owner, caller: PLATFORM_CALLER, origin: null,
+                         import: Object.freeze({ bundle: hex(bundle, HEX64, kind) }),
+                         ...("control" in given ? { control: record(given["control"], kind) }
+                           : {}) });
 }
 
 /**
@@ -430,6 +429,52 @@ export const BINDING_PARSERS = Object.freeze({
 export type BindingKind = keyof typeof BINDING_PARSERS;
 /** The binding of kind `K`, as its parser returns it. */
 export type BindingOf<K extends BindingKind> = ReturnType<(typeof BINDING_PARSERS)[K]>;
+
+/**
+ * `binding`, of kind `kind` as the binder hands it, held to what its shape and each shape
+ * nested in it list as handed (`hand`): the binder hands every binding through it. Not the
+ * parsers': the object parses with them what the doors' version before bound, which this
+ * tree's listing may no longer hand (a field made `always`, a shape no longer handed).
+ */
+export function handBinding<K extends BindingKind>(kind: K, binding: BindingOf<K>):
+    BindingOf<K> {
+  if (binding === undefined) {
+    return binding;
+  }
+  const { origin, source, vendor, sandbox, inbound, import: bundle } = binding as Binding;
+  if (origin !== null) {
+    hand("origin", origin);
+  }
+  if (source !== undefined) {
+    hand("source", source);
+  }
+  if (vendor !== undefined && vendor !== null) {
+    hand("vendor", vendor);
+  }
+  if (sandbox?.kind === "egress") {
+    hand("egress_token", sandbox);
+  } else if (sandbox?.kind === "sync") {
+    hand("sync_token", sandbox);
+  } else if (sandbox !== undefined) {
+    hand("device_token", sandbox);
+  }
+  if (inbound !== undefined) {
+    hand("inbound_route", inbound);
+  }
+  if (bundle !== undefined) {
+    hand("import_bundle", bundle);
+  }
+  switch (kind as BindingKind) {
+    case "account": case "session": return hand("account", binding);
+    case "egress": case "sync": return hand("sandbox", binding);
+    case "run": return hand("run", binding);
+    case "device": return hand("device", binding);
+    case "inbound": return hand("inbound", binding);
+    case "reserved": return hand("reserved", binding);
+    case "import": return hand("import", binding);
+    case "none": return binding;
+  }
+}
 
 /**
  * The kind `value` presents, by the field that kind alone carries: the one parser it must

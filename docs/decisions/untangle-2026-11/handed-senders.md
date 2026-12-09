@@ -68,6 +68,61 @@ the deploy guard then allowed the step that stops taking it.
   seven copies. It hands only `state`, which is required, so no step of the listing can
   break it.
 
+## Research again (Fact 14): where a binding is held, after review 6259080866
+
+Review 6259080866 (on ddfd57273) found the binding's hold in the wrong place, and the build
+had grown past its plan, so this was read again before the fix.
+
+- **The owner runs the binder's parsers on receipt** (`owner/src/owner-do.ts` `bindingOf`,
+  `BINDING_PARSERS[kind](binding)`), so a `hand` inside a parser held a release before's
+  binding to this tree's `hands`. Making `account.vendor` `always` (`deploy/handed.ts`'s own
+  first step toward `required`) passes the deploy hold and the doors' tests, but the owner
+  deploys before the doors, and each account binding the doors' version before bound without
+  `vendor` then failed every door call `internal`. `handed: false` on a binding shape made its
+  parser throw on every parse. No test fed the owner a binding from a release before.
+- **The binder builds what it hands at one place**: `built` (`doors/src/binder.ts`), which
+  every kind goes through, `withAccount` included (it now calls `built`). So the hold sits
+  there: `handBinding(kind, binding)` (`contract/src/binding.ts`, beside `BINDING_PARSERS`)
+  hands the kind's shape and each nested one; the parsers parse and hold nothing more. A
+  dropped field never reaches it: the binder's own parse leaves it out.
+- **Two moves made for the guard changed a mismatch's path** (the review's nit): a
+  `ring_request` refused at `ringDoorbell`'s call threw after the wake was marked rung, and
+  settled `unknown`/`answer_lost` though nothing left; a settle refused at either call was
+  caught, rebound and refused again. The ring's hold is back where it is built
+  (`doorbellRequest`, which `owner/src/wakes.ts` `send` runs before `mark()`), and the
+  settle is handed once, into a `const`, before `settleOnce`'s first call.
+- **What the guard read from text** (the review's nits): a send reached by a key, destructured,
+  or by `.call` or `.bind` escaped a syntax walk of `<stub>.<method>(` while one plain call
+  remained; and "handed by name", `BUILT`'s bindings and "read by name" matched source text,
+  comments included. The compiler (`ci/kit/answer-reads.ts` `readerProgram`, as the sandbox's
+  answer-reads guard uses it) resolves each reference to the method it names, however it is
+  written, and the syntax tree gives each `hand` call's name, never a comment's.
+
+Every place a value is handed, and the one way the guard (`contract/guards/handed.test.ts`)
+finds each:
+
+- **15 requests** (`egress_request`, `egress_reserve`, `egress_settle`, `connection_prepare`,
+  `connection_commit`, `connection_revoke`, `flow_finish`, `billed_event`, `admission_admit`,
+  `admission_change`, `tier_change`, `authorization_grant`, `doorbell_input`, `credit_read`,
+  `listing_read`): at each call of the 15 methods in `SENDS`, in the doors and the owner.
+  Found by `SENDS`: every reference the compiler resolves to a method's declaration
+  (`contract/src/owner-doors.ts`, `contract/src/gateway.ts`) is a call whose argument is
+  `hand("<shape>", ...)` or a `const` assigned from one; any other reference fails.
+- **15 binding shapes**: in `handBinding` (`contract/src/binding.ts`), which the binder's
+  `built` hands every binding through. Found by `BUILT`, read from `handBinding`'s `hand`
+  calls; `binding.test.ts` runs each binder example through it.
+- **`ring_request`**: in `doorbellRequest` (`contract/src/wake-kinds.ts`), before the wake is
+  marked. Found by `BUILT`, by name.
+- **11 answers**, each where it is built, once: `spend_succeeded` and `spend_ended`
+  (`outcomeLine`), `listed_model` (`gateway/src/forward.ts` `listing`), `resealed`
+  (`keyring.ts`), `started`, `not_started`, `network_answer`, `meter_read`, `meter_event`
+  (`sandbox/src/control.ts`), `metering` (`owner/src/egress.ts`), `subscription_limit`
+  (`owner/src/ledger.ts`). Found by `BUILT`, by name.
+
+"By name" is a `hand` call with that shape as its first argument (a literal, or either arm of
+a choice of two), in the sender's Worker or the contract, read from the syntax tree. Each
+shape still handed is in exactly one of `SENDS` and `BUILT`.
+
 ## The design: one hand, beside `taken`
 
 - **`hand(name, value)`** (`contract/src/handed.ts`): `value`, held to what a sender of the
@@ -82,18 +137,15 @@ the deploy guard then allowed the step that stops taking it.
   call in its sender's Worker or the contract. A shape dropped from a sender's code but left
   in the listing, or a new shape with no `hand`, fails there.
 - **Every send through an owner or gateway method is handed there by name** (the same guard,
-  `SENDS`): a table from each method a shape is sent through to the argument that carries it
-  and its shapes; every call of that method in the sender's Worker or the contract, read as
-  TypeScript, has `hand("<shape>", ...)` as that argument. Every other shape still handed
-  (`BUILT`: the 11 answers, and the 15 bindings, read as the shapes `contract/src/binding.ts`
-  hands) is built at one site and handed there; its sender's tests drive that site. Each
-  shape still handed is in exactly one of the two.
+  `SENDS`; the table above): every reference to one of the 15 methods, found by the
+  compiler, is a call that hands the argument by name. Every other shape still handed
+  (`BUILT`) is built at one site and handed there; its sender's tests drive that site.
 - **`hands` is the one statement of what a sender hands**, as `takes` is of what a parser
   takes: `deploy/handed.ts` reads it, so the hold and the senders read one rule.
-- **The binding's parsers build through `hand`**: what the binder hands is what they build,
-  so each parser's output is handed, and `withAccount` builds its binding through the kind's
-  parser again, as every other binding is (`BINDING_PARSERS[bindingKind(...)]`), not by a
-  spread after it.
+- **The binder hands every binding through `handBinding`**, after the kind's parser, and
+  `withAccount` builds its binding through `built` again, as every other binding is, not by a
+  spread after it. The parsers hold nothing: the owner runs them on what a release before
+  bound (above).
 - **One `{"state": "unknown"}`** (`contract/src/gateway.ts` `UNKNOWN_OUTCOME`), for every
   place the gateway, the doors and the contract built it; the gateway's is handed through
   `outcomeLine`.
@@ -121,12 +173,13 @@ Rejected:
 
 - `contract/src/handed.ts`: `hands` (what a sender hands) beside `takes`, and `hand`;
   `deploy/handed.ts` `fieldProblems` reads `hands` for the sender's side.
-- `hand` at each send: the binding parsers' outputs (`contract/src/binding.ts`, 15 shapes) and
-  `withAccount`; `doors/src/egress.ts` (open, reserve, and settle at `settleOnce`'s two
-  calls), `connect.ts` (11 calls and the two doorbell inputs and the grant), `e2b-hooks.ts`,
-  `authorize.ts`, `operator.ts`, `import/index.ts` (tier, admit, each reason);
-  `owner/src/connections.ts` (credit and listing reads), `egress.ts` (metering), `ledger.ts`
-  (`subscription_limit`'s facts), `owner-do.ts` (`ring_request`, at `ringDoorbell`);
+- `hand` at each send: `handBinding` (`contract/src/binding.ts`, 15 shapes), through the
+  binder's `built`; `doors/src/egress.ts` (open, reserve, and settle, once, before
+  `settleOnce`'s calls), `connect.ts` (11 calls and the two doorbell inputs and the grant),
+  `e2b-hooks.ts`, `authorize.ts`, `operator.ts`, `import/index.ts` (tier, admit, each
+  reason); `owner/src/connections.ts` (credit and listing reads), `egress.ts` (metering),
+  `ledger.ts` (`subscription_limit`'s facts); `contract/src/wake-kinds.ts` `doorbellRequest`
+  (`ring_request`);
   `contract/src/gateway.ts` `outcomeLine` (both spends), `gateway/src/forward.ts` `listing`
   (`listed_model`), `gateway/src/keyring.ts` `resealWith` (`resealed`);
   `sandbox/src/control.ts` (`#launch`'s answers, `network`, `meter`).
@@ -148,16 +201,28 @@ Rejected:
 3. **No type for the senders**: see Rejected; the runtime hold reaches every shape.
 4. **A guard on every send, not one named send per shape** (review 6257841978's nit: "handed
    by name" held only that some `hand` named each shape, so `import/index.ts`'s three sends
-   passed beside `authorize.ts`'s and `operator.ts`'s). The sends are calls of 16 owner and
-   gateway methods (`SENDS`), so a table and a syntax walk hold each call: cheap and sound for
-   every call written `<stub>.<method>(`, which is every send today. A method reached another
-   way (renamed, passed on) escapes it; a new method sending a listed shape escapes it until
-   it is listed, and the guard's "exactly one of the two" fails for a new shape in neither.
-   For it to read the send, the settle's `hand` moved from its caller into `settleOnce`'s two
-   calls, and `ring_request`'s from `doorbellRequest` to `ringDoorbell`'s call. The bindings
-   in `BUILT` are read from `binding.ts`, not listed: a list named the import kind's shapes,
-   which the cutover takes out (`platform/cutover.json`), and the ci cutover guard refused the
-   quoted name; read, they leave with the parsers.
+   passed beside `authorize.ts`'s and `operator.ts`'s). The sends are references to 15 owner
+   and gateway methods (`SENDS`), which the compiler finds however they are written (review
+   6259080866 found a syntax walk let a key, a destructuring, `.call` and `.bind` through), so
+   each is a call that hands its argument by name, or fails. It costs one compile of the doors'
+   and the owner's sources (about 7 s of the guard's 19 s class); the probe in the guard holds
+   each form. A new method sending a listed shape escapes it until it is listed, and "exactly
+   one of the two" fails for a new shape in neither. The bindings in `BUILT` are read from
+   `handBinding`, not listed: a list named the import kind's shapes, which the cutover takes
+   out (`platform/cutover.json`), and the ci cutover guard refused the quoted name; read, they
+   leave with the function's lines.
+5. **`ring_request` is held where it is built, not at `ringDoorbell`** (review 6259080866):
+   the one hold that throws before the wake is marked rung is in `doorbellRequest`, and the
+   owner's one `ringDoorbell` call passes on the value it built, through the wake's `ring`
+   dependency, so no `const` beside the call can name it. `ringDoorbell` is left out of
+   `SENDS`; a second build site of `ring_request` would be a new `hand` the guard does not
+   ask for, which is this shape's limit.
+6. **No owner or doors test of a mismatch's path**: a mismatch needs a listing other than this
+   tree's, which their `workerd` pools cannot load in place of `handed.json`. The guard's
+   mocked listing holds each hold's site instead: `doorbellRequest` refuses a ring request no
+   longer handed (and `wakes.ts` `send` calls it inside the `try` before `await mark()`), and
+   the settle's `const` is assigned before `settleOnce`'s `try`, so neither call nor the
+   rebind runs.
 
 ## Problems found (untangle step 2)
 
@@ -170,6 +235,11 @@ Rejected:
 - The first build left `doors/src/import/index.ts`'s three sends (`tier_change`,
   `admission_admit`, `admission_change`) unheld, and its guard could not see them: each is
   handed now, and the guard holds every call of every method in `SENDS`.
+- The second held the bindings in the parsers, which the owner runs on a release before's
+  bindings: the hold is the binder's (`handBinding`), and the parsers hold nothing.
+- The second moved the ring's and the settle's holds onto their calls, after the wake's mark
+  and inside the settle's retry: each is back before them.
+- The second's guard read text and a syntax walk: it reads the syntax tree and the compiler.
 - Left: `contract/src/operator-message.ts` `OPERATOR_OPS["owner.tier"]` lists `tier_change`'s
   one field again, for the operator's message, which the doors pass on as the request. It is
   the channel's own grammar for an outside client's message (what the kit sends), not the
@@ -185,7 +255,7 @@ Rejected:
   a field its listing does not allow, a dropped one or none it requires.
 - No open PR touches `handed.json` or a sender's send (read 2026-12-09: #5992, #5692, #5343).
 - Every RPC send re-swept after review 6257841978 (each `SENDS` method's property calls across
-  every Worker's `src/`; 29 sends, each now `hand(...)` at the call): `egressOpen` 1,
+  every Worker's `src/`; 28 sends, each now `hand(...)` at the call; 29 calls, one no send): `egressOpen` 1,
   `egressReserve` 1, `egressSettle` 2 (`doors/src/egress.ts`); `connectionPrepare` 3,
   `connectionCommit` 4, `connectionRevoke` 3, `flowFinish` 1, `exchange` 1, `sealDoorbell` 1,
   `verifyDoorbell` 1 (`doors/src/connect.ts`); `sandboxBilled` 1 (`e2b-hooks.ts`);
@@ -195,6 +265,12 @@ Rejected:
   One more call is no send: `owner/src/connections.ts`'s door hands its taken `flow_finish`
   to its own store (`o.connections.flowFinish`). The 26 shapes in `BUILT` are built once each.
 - Built work it would have changed: #5995's one-off check in the gateway's test, removed here.
+- After review 6259080866: no binding parser holds anything (`hand` is in `binding.ts`'s
+  `handBinding` alone); every binder path to the owner goes through `built` (`binder.ts`
+  `bound`, `withAccount`, the first-party token's). The compiler's sweep of every reference
+  to a `SENDS` method in the doors', the owner's and the contract's sources: each is a call
+  that hands by name, none reached another way: 27 calls, which with `ringDoorbell`'s one
+  are the 28 sends above (the owner's store call resolves to its own `flowFinish`).
 
 ## The tests that fail first
 
@@ -203,7 +279,7 @@ Rejected:
   listing read with `spend_ended.limit` back in `dropped`, the gateway's own send
   (`outcomeLine`) of a refused settle with `limit` throws; `resealed` marked `handed: false`
   is refused whole. On main nothing throws.
-- "%s is handed by name where its sender runs", for each of the 44 shapes: on main no `hand`.
+- "%s is handed by name where its sender runs", for each of the 42 shapes: on main no `hand`.
 - "hands %s with its handed fields, and not with one unlisted or one it always hands left
   out", for each shape.
 
@@ -214,6 +290,14 @@ suspends for each old reason ...") drives the three import sends: with `admissio
 moved to `dropped` it passed on 1f7efc51c and fails now (the admit is refused and retried). No
 new doors test: with the real listing a held send and an unheld one behave alike, so the guard
 is the test that fails first and the import test is the one that drives the send.
+
+After review 6259080866, against ddfd57273's `binding.ts` (its parsers holding the
+bindings): "parses what a release before bound, and holds what this binder hands to the
+listing" fails at the owner's parse of an account bound without `vendor`, once `vendor` is
+`always` (`a sender handed account as ["owner","caller","origin"]`). The probes fail on
+ddfd57273's guard by construction: "reads a shape's name from a call, never from a comment"
+and "refuses a send by a key, destructured, by `.call` or `.bind`, or not handed by name"
+(its four escapes passed the syntax walk).
 
 ## Mutations, each run once
 
@@ -227,5 +311,9 @@ is the test that fails first and the import test is the one that drives the send
   import's admit; it passed with 1f7efc51c's import).
 - `hands` with `dropped` in it: the guard's "refuses a sender that hands a field its shape
   drops ..." fails.
-- `account.vendor` moved to `dropped`, its parser still building it: `binding.test.ts` fails
-  (`accountBinding` throws).
+- `account.vendor` moved to `always`: the doors' tests fail 357 (the binder hands
+  account bindings without `vendor`), and the owner's parse still takes them.
+- `handBinding` without its `hand("vendor", ...)`: the guard's "vendor is handed by name
+  where its sender runs" fails.
+- `owner/src/egress.ts`'s `hand("metering", ...)` taken out, a comment quoting it left: the
+  guard's "metering is handed by name where its sender runs" fails.

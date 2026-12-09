@@ -7,7 +7,9 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { BINDING_PARSERS, type BindingKind, bindingKind, PLATFORM_CALLER } from "../src/binding";
+import {
+  BINDING_PARSERS, type BindingKind, bindingKind, handBinding, PLATFORM_CALLER,
+} from "../src/binding";
 import { handedShapes, type ShapeName } from "../src/handed";
 import { refusalOf } from "../src/refusal";
 
@@ -160,9 +162,11 @@ const KINDS = Object.keys(BINDING_PARSERS) as BindingKind[];
 
 describe("each binding kind's parser", () => {
   it.each(KINDS.flatMap((kind) => BUILT[kind].map((built) => [kind, built] as const)))(
-    "%s takes the binding the binder builds, field for field, which presents it", (kind, built) => {
+    "%s takes the binding the binder builds, field for field, which presents it, and the " +
+    "binder hands it", (kind, built) => {
       expect(BINDING_PARSERS[kind](built)).toEqual(built);
       expect(bindingKind(built)).toBe(kind);
+      expect(handBinding(kind, BINDING_PARSERS[kind](built) as never)).toEqual(built);
     });
 
   it.each(KINDS.flatMap((kind) => MALFORMED[kind].map(([what, bad]) => [kind, what, bad] as const)))(

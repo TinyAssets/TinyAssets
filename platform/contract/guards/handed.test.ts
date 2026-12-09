@@ -4,14 +4,19 @@
  * its parser's Worker or the contract (`taken`, a binding's `fields`, a connection's
  * `requested`), so no shape is listed that nothing reads; and each still handed is handed by
  * name in its sender's Worker or the contract (`hand`), so every sender is held to what the
- * listing says it hands. Each shape sent through an owner or gateway method is handed by name
- * at every send (`SENDS`); every other is built once, where it is answered or bound (`BUILT`).
- * Which way each is held across a deploy is `deploy/handed.ts`'s.
+ * listing says it hands. Each is handed one way: sent through an owner or gateway method,
+ * whose every reference is a call that hands it there (`SENDS`, found by the compiler, so no
+ * send escapes by another syntax); or built at one site and handed there (`BUILT`): an
+ * answer, a ring request, or a binding, which the binder hands through `handBinding`. Each is
+ * read from the syntax tree, never from text, so a comment names nothing. Which way each is
+ * held across a deploy is `deploy/handed.ts`'s.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import ts from "typescript";
 
+import { readerProgram } from "../../ci/kit/answer-reads";
 import { parse, workerSources } from "../../ci/kit/sources";
+import { PLATFORM } from "../../ci/paths";
 import { workerFolders } from "../../ci/wrangler";
 import { hand, handedShapes, type ShapeName } from "../src/handed";
 import table from "../handed.json" with { type: "json" };
@@ -28,15 +33,57 @@ function sources(folder: string): [string, string][] {
     (each) => path.startsWith(`${each}/src/`)));
 }
 
-/** Whether `pattern` is in a source of `folder`'s Worker or of the contract. */
-function named(folder: string, pattern: RegExp): boolean {
-  return sources(folder).some(([, text]) => pattern.test(text));
+/** The strings `expression` is, written out: a literal, or either arm of a choice of them. */
+function literals(expression: ts.Expression | undefined): string[] {
+  return expression === undefined ? []
+    : ts.isStringLiteral(expression) ? [expression.text]
+      : ts.isParenthesizedExpression(expression) ? literals(expression.expression)
+        : ts.isConditionalExpression(expression)
+          ? [...literals(expression.whenTrue), ...literals(expression.whenFalse)] : [];
 }
 
 /**
+ * The strings written out in `node`'s calls of one of `callees`, by its name: in the first
+ * argument alone where `first`, else in any.
+ */
+function literalCalls(node: ts.Node, callees: readonly string[], first = false): string[] {
+  const found: string[] = [];
+  const visit = (each: ts.Node): void => {
+    if (ts.isCallExpression(each) && ts.isIdentifier(each.expression) &&
+        callees.includes(each.expression.text)) {
+      found.push(...(first ? [each.arguments[0]] : each.arguments).flatMap(literals));
+    }
+    ts.forEachChild(each, visit);
+  };
+  visit(node);
+  return found;
+}
+
+/** The shapes `texts` hand by name: each `hand("<shape>", ...)` call's first argument. */
+function handedIn(texts: readonly [string, string][]): Set<string> {
+  return new Set(texts.flatMap(([path, text]) => literalCalls(parse(path, text), ["hand"], true)));
+}
+
+/** The shapes `texts` read by name: in a `taken`, a binding's `fields` or `requested` call. */
+function readIn(texts: readonly [string, string][]): Set<string> {
+  return new Set(texts.flatMap(([path, text]) =>
+    literalCalls(parse(path, text), ["taken", "fields", "requested"])));
+}
+
+/** `read` of each Worker's sources and the contract's, read once a Worker. */
+function byWorker(read: (texts: readonly [string, string][]) => Set<string>) {
+  const found = new Map<string, Set<string>>();
+  return (folder: string) => found.get(folder) ??
+    found.set(folder, read(sources(folder))).get(folder)!;
+}
+const HANDED = byWorker(handedIn);
+const READ = byWorker(readIn);
+
+/**
  * Each owner or gateway method a shape is sent through, by the argument that carries it and
- * the shapes it may carry. Each call of one, in its sender's Worker or the contract, hands
- * that argument by name (`hand("<shape>", ...)`), so no send goes unheld.
+ * the shapes it may carry: every reference to one in its sender's Worker or the contract is
+ * a call that hands that argument by name (`hand("<shape>", ...)`, or a `const` assigned
+ * from one).
  */
 const SENDS: Readonly<Record<string, readonly [number, readonly ShapeName[]]>> = {
   egressOpen: [1, ["egress_request"]],
@@ -54,46 +101,111 @@ const SENDS: Readonly<Record<string, readonly [number, readonly ShapeName[]]>> =
   verifyDoorbell: [3, ["doorbell_input"]],
   credit: [4, ["credit_read"]],
   listing: [4, ["listing_read"]],
-  ringDoorbell: [5, ["ring_request"]],
 };
+/** Where the methods in `SENDS` are declared: the owner's doors and the gateway's. */
+const SERVICES = Object.freeze(["contract/src/owner-doors.ts", "contract/src/gateway.ts"]);
+
+/**
+ * The bindings, each handed by name in `handBinding` (`contract/src/binding.ts`), which the
+ * binder hands every binding through.
+ */
+function bindings(): Set<string> {
+  const file = parse("contract/src/binding.ts", SOURCES.get("contract/src/binding.ts")!);
+  const found = file.statements.find((each) => ts.isFunctionDeclaration(each) &&
+    each.name?.text === "handBinding");
+  return new Set(found === undefined ? [] : literalCalls(found, ["hand"], true));
+}
 
 /**
  * Each other shape still handed, built at one site and handed there by name: what a Worker
- * answers its caller with, and each binding the doors' binder hands the owner, as its parser
- * builds it (each shape `contract/src/binding.ts` hands). Its sender's tests drive that site.
+ * answers its caller with; the ring request, which the owner builds and hands before it marks
+ * a wake rung (`doorbellRequest`) and the gateway's `ringDoorbell` is handed; and each
+ * binding. Its sender's tests drive that site.
  */
 const BUILT: readonly string[] = [
   "spend_succeeded", "spend_ended", "listed_model", "resealed", "started", "not_started",
   "network_answer", "meter_read", "meter_event", "metering", "subscription_limit",
-  ...new Set([...SOURCES.get("contract/src/binding.ts")!.matchAll(/\bhand\("(\w+)"/g)]
-    .map(([, name]) => name!)),
+  "ring_request", ...bindings(),
 ];
 
-/** Each call of `method` in `files`, by its file and line, and the argument it sends. */
-function calls(method: string, files: [string, string][]) {
-  const found: { at: string; argument: ts.Expression | undefined }[] = [];
-  for (const [path, text] of files) {
-    const file = parse(path, text);
+/** A path from `platform/`. */
+function fromPlatform(file: ts.SourceFile, root: string): string {
+  return file.fileName.slice(root.length + 1);
+}
+
+/**
+ * Each reference to a method in `SENDS` (declared in `SERVICES`) in the files of `program`
+ * under `folders`, by the compiler: a call that hands its argument by name passes, and any
+ * other is a problem, by its file and line. A call that hands it otherwise, or not at all, and
+ * a reference that is no call (by a key, destructured, `.call`, `.bind`, passed on), each
+ * fail, so no send escapes the hold by its syntax.
+ */
+function sendProblems(program: ts.Program, root: string, folders: readonly string[]):
+    { problems: string[]; calls: Map<string, number> } {
+  const checker = program.getTypeChecker();
+  const problems: string[] = [];
+  const calls = new Map<string, number>();
+  /** The method in `SENDS` `symbol` is, if it is one. */
+  const sent = (symbol: ts.Symbol | undefined): string | undefined =>
+    symbol !== undefined && symbol.name in SENDS && (symbol.declarations ?? []).some(
+      (each) => ts.isMethodSignature(each) &&
+        SERVICES.includes(fromPlatform(each.getSourceFile(), root))) ? symbol.name : undefined;
+  /** The shape `argument` hands by name: in a `hand` call, or a `const` assigned from one. */
+  const handedBy = (argument: ts.Expression | undefined): string | undefined => {
+    if (argument !== undefined && ts.isIdentifier(argument)) {
+      const declared = checker.getSymbolAtLocation(argument)?.valueDeclaration;
+      return declared !== undefined && ts.isVariableDeclaration(declared) &&
+        (ts.getCombinedNodeFlags(declared) & ts.NodeFlags.Const) !== 0
+        ? handedBy(declared.initializer) : undefined;
+    }
+    return argument !== undefined && ts.isCallExpression(argument) &&
+      ts.isIdentifier(argument.expression) && argument.expression.text === "hand" &&
+      argument.arguments[0] !== undefined && ts.isStringLiteral(argument.arguments[0])
+      ? argument.arguments[0].text : undefined;
+  };
+  for (const file of program.getSourceFiles()) {
+    const path = fromPlatform(file, root);
+    // A reference spells its method's name in its own file: one that spells none holds none.
+    if (!folders.some((folder) => path.startsWith(`${folder}/src/`)) ||
+        !Object.keys(SENDS).some((method) => file.text.includes(method))) {
+      continue;
+    }
+    const at = (node: ts.Node) =>
+      `${path}:${file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1}`;
     const visit = (node: ts.Node): void => {
-      if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) &&
-          node.expression.name.text === method) {
-        const line = file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1;
-        found.push({ at: `${path}:${line}`, argument: node.arguments[SENDS[method]![0]] });
+      const parent = node.parent;
+      let method: string | undefined;
+      if (ts.isPropertyAccessExpression(parent) && parent.name === node) {
+        method = sent(checker.getSymbolAtLocation(node));
+        const call = parent.parent;
+        if (method !== undefined && ts.isCallExpression(call) && call.expression === parent) {
+          calls.set(method, (calls.get(method) ?? 0) + 1);
+          const [index, shapes] = SENDS[method]!;
+          if (!(shapes as readonly string[]).includes(handedBy(call.arguments[index]) ?? "")) {
+            problems.push(`${at(node)}: ${method} sends what it does not hand by name`);
+          }
+          method = undefined;
+        }
+      } else if (ts.isStringLiteral(node) && ts.isElementAccessExpression(parent)) {
+        method = sent(checker.getSymbolAtLocation(node));
+      } else if (ts.isBindingElement(node) && ts.isObjectBindingPattern(parent)) {
+        const key = node.propertyName ?? node.name;
+        method = ts.isIdentifier(key) || ts.isStringLiteral(key)
+          ? sent(checker.getTypeAtLocation(parent).getProperty(key.text)) : undefined;
+      }
+      if (method !== undefined) {
+        problems.push(`${at(node)}: ${method} is reached other than by a call`);
       }
       ts.forEachChild(node, visit);
     };
-    visit(file);
+    ts.forEachChild(file, visit);
   }
-  return found;
+  return { problems, calls };
 }
 
-/** The shape `argument` hands by name, if it is a `hand("<shape>", ...)` call. */
-function handed(argument: ts.Expression | undefined): string | undefined {
-  const name = argument !== undefined && ts.isCallExpression(argument) &&
-    ts.isIdentifier(argument.expression) && argument.expression.text === "hand"
-    ? argument.arguments[0] : undefined;
-  return name !== undefined && ts.isStringLiteral(name) ? name.text : undefined;
-}
+/** The Workers that send through a method in `SENDS`. */
+const SENDERS = [...new Set(Object.values(SENDS).map(([, [shape]]) =>
+  handedShapes()[shape!].from))];
 
 describe("the shapes one Worker hands another (handed.json)", () => {
   it.each(SHAPES)("%s names its two Workers and lists each field once", (_name, shape) => {
@@ -107,14 +219,25 @@ describe("the shapes one Worker hands another (handed.json)", () => {
   });
 
   it.each(SHAPES)("%s is read by name where its parser runs", (name, shape) => {
-    expect(named(shape.to, new RegExp(`\\b(?:taken|fields|requested)\\([^()]*"${name}"\\)`)))
-      .toBe(true);
+    expect(READ(shape.to).has(name)).toBe(true);
   });
 
   it.each(SHAPES.filter(([, shape]) => shape.handed !== false))(
     "%s is handed by name where its sender runs", (name, shape) => {
-      expect(named(shape.from, new RegExp(`\\bhand\\([^,]*"${name}"`))).toBe(true);
+      expect(HANDED(shape.from).has(name)).toBe(true);
     });
+
+  it("reads a shape's name from a call, never from a comment", () => {
+    const probe = (text: string): [string, string][] => [["probe.ts", text]];
+    expect(handedIn(probe('// hand("metering", read)\nexport const a = 1;\n')).size).toBe(0);
+    expect(handedIn(probe('/** hand("metering", read) */\nexport const a = 1;\n')).size)
+      .toBe(0);
+    expect(readIn(probe('// taken("metering")\nexport const a = 1;\n')).size).toBe(0);
+    expect([...handedIn(probe('export const a = hand("metering", read);\n'))])
+      .toEqual(["metering"]);
+    expect([...handedIn(probe('export const a = hand(up ? "started" : "not_started", b);\n'))])
+      .toEqual(["started", "not_started"]);
+  });
 
   it("each shape still handed is sent through a method in SENDS or built at one site", () => {
     const sent = Object.values(SENDS).flatMap(([, shapes]) => shapes);
@@ -123,13 +246,49 @@ describe("the shapes one Worker hands another (handed.json)", () => {
     expect(BUILT.filter((name) => sent.includes(name as ShapeName))).toEqual([]);
   });
 
-  it.each(Object.entries(SENDS))("every call of %s hands its shape by name", (method, sends) => {
-    const [, shapes] = sends;
-    const found = calls(method, sources(handedShapes()[shapes[0]!].from));
-    expect(found.length).toBeGreaterThan(0);
-    expect(found.filter(({ argument }) => !shapes.includes(handed(argument) as ShapeName))
-      .map(({ at }) => at)).toEqual([]);
+  it("every reference to a method in SENDS is a call that hands its shape by name", () => {
+    const roots = [...SOURCES.keys()].filter((path) =>
+      SENDERS.some((folder) => path.startsWith(`${folder}/src/`)));
+    const { problems, calls } = sendProblems(readerProgram(roots), PLATFORM,
+                                               [...SENDERS, "contract"]);
+    expect(problems).toEqual([]);
+    expect(Object.keys(SENDS).filter((method) => !calls.has(method))).toEqual([]);
   });
+
+  it("refuses a send by a key, destructured, by `.call` or `.bind`, or not handed by name",
+     () => {
+       const probe = "doors/src/handed-probe.ts";
+       const lines = [
+         'import type { OwnerDoors } from "../../contract/src/owner-doors";',
+         'import { hand } from "../../contract/src/handed";',
+         "declare const stub: OwnerDoors;",
+         "declare const binding: never;",
+         "export async function probe() {",
+         '  await stub.tierSet(binding, hand("tier_change", { tier: "free" }));',
+         '  const tier = hand("tier_change", { tier: "paid" });',
+         "  await stub.tierSet(binding, tier);",
+         '  await stub.tierSet(binding, { tier: "free" });',
+         '  await stub.admissionSet(binding, hand("tier_change", { tier: "free" }));',
+         '  let later = hand("tier_change", { tier: "free" });',
+         "  await stub.tierSet(binding, later);",
+         '  await stub["tierSet"](binding, tier);',
+         "  const { tierSet } = stub;",
+         "  await stub.tierSet.call(stub, binding, tier);",
+         "  return [tierSet, stub.tierSet.bind(stub), later = tier];",
+         "}",
+       ];
+       const { problems } = sendProblems(
+         readerProgram([probe], {}, { [probe]: `${lines.join("\n")}\n` }), PLATFORM, ["doors"]);
+       expect(problems).toEqual([
+         `${probe}:9: tierSet sends what it does not hand by name`,
+         `${probe}:10: admissionSet sends what it does not hand by name`,
+         `${probe}:12: tierSet sends what it does not hand by name`,
+         `${probe}:13: tierSet is reached other than by a call`,
+         `${probe}:14: tierSet is reached other than by a call`,
+         `${probe}:15: tierSet is reached other than by a call`,
+         `${probe}:16: tierSet is reached other than by a call`,
+       ]);
+     });
 });
 
 describe("a sender, held to what its shape lists as handed (hand)", () => {
@@ -160,7 +319,10 @@ describe("a sender, held to what its shape lists as handed (hand)", () => {
   const listing = async (shapes: Record<string, object>) => {
     vi.resetModules();
     vi.doMock("../handed.json", () => ({ default: { shapes: { ...table.shapes, ...shapes } } }));
-    return { handed: await import("../src/handed"), gateway: await import("../src/gateway") };
+    return { handed: await import("../src/handed"), gateway: await import("../src/gateway"),
+             binding: await import("../src/binding"),
+             wakes: { ...await import("../src/wake-kinds"),
+                      ...await import("../src/wake-records") } };
   };
 
   it("refuses a sender that hands a field its shape drops, or a shape no longer handed",
@@ -180,5 +342,40 @@ describe("a sender, held to what its shape lists as handed (hand)", () => {
        const now = await listing({});
        expect(now.gateway.outcomeLine(failed))
          .toBe('{"state":"failed","reset":1765195260,"limit":"upstream"}\n');
+     });
+
+  // An account binding as the doors' version before bound it, before `vendor` was handed.
+  const before = { owner: "user_owner", caller: "user_owner", origin: null };
+
+  it("parses what a release before bound, and holds what this binder hands to the listing",
+     async () => {
+       // `vendor` made `always` (the step before `required`): the owner, deployed before the
+       // doors, still parses an account bound without it, and this tree's binder may not
+       // hand one so.
+       const always = await listing({ account: { ...table.shapes.account, always: ["vendor"],
+                                                 optional: table.shapes.account.optional
+                                                   .filter((field) => field !== "vendor") } });
+       expect(always.binding.accountBinding(before)).toEqual(before);
+       expect(() => always.binding.handBinding("account", before))
+         .toThrow('a sender handed account as ["owner","caller","origin"]');
+       const vendor = { ...before, vendor: null };
+       expect(always.binding.handBinding("account", always.binding.accountBinding(vendor)))
+         .toEqual(vendor);
+       // A binding shape no longer handed is still parsed, and refused where it is handed.
+       const gone = await listing({ device: { ...table.shapes.device, handed: false } });
+       const device = { ...before, device: "d".repeat(16) };
+       expect(gone.binding.deviceBinding(device)).toEqual(device);
+       expect(() => gone.binding.handBinding("device", device))
+         .toThrow('a sender handed device as ["owner","caller","origin","device"]');
+     });
+
+  it("refuses a ring request where it is built, before the owner marks the wake rung",
+     async () => {
+       const gone = await listing({ ring_request: { ...table.shapes.ring_request,
+                                                    handed: false } });
+       const [kind] = gone.wakes.wakeKinds().filter((each) => each.push !== null);
+       const wake = { agent_id: "a1", changes: [], after: "0".repeat(64), read: [] };
+       expect(() => gone.wakes.doorbellRequest(kind!, "sub_x", wake, "w1", 1))
+         .toThrow('a sender handed ring_request as ["headers","body","event_id"]');
      });
 });
