@@ -67,6 +67,10 @@ the research's §3, and its tests §8 B (`device-install.research.md`, read from
   stdin, and `script`, then ends that `cat` once `script` ends (`pkill -PIPE -P $$ -x cat`,
   since a pipeline waits for both) and exits as `script` did. A pasted code still goes only
   over the child's stdin; nothing is in an argv, the environment or a file.
+- **The package check ends a quit app's whole group before removing its home** (found in
+  CI, darwin-arm64 job 148727811285): step 5 SIGKILLs the app, whose helpers outlived it for
+  a moment, writing in its home, so the home's removal failed `ENOTEMPTY`. The app now leads
+  a process group of its own in `desktop/test/packaged.mjs`, ended and seen gone first.
 - **A pinned parameter may list two to four values.** Codex's login server falls back from
   port 1455 to 1457 (`server.rs`, `FALLBACK_PORT`, kept "in sync with the Codex CLI Hydra
   redirect URI allow-list"), so its `redirect_uri` is one of two. A list is distinct values
