@@ -2262,6 +2262,18 @@ describe("the projection", () => {
   });
 });
 
+/**
+ * A run user's folder at `hidden` the sync agent may not search (`0700`), and a link to
+ * `target` in the place of `at`, as a run leaves them.
+ */
+function linkIntoHidden(at: string, hidden: string, target: string): void {
+  mkdirSync(box.path(hidden));
+  chownSync(box.path(hidden), POOL_UIDS[0]!, TA_GID);
+  chmodSync(box.path(hidden), 0o700);
+  rmSync(box.path(at), { recursive: true });
+  symlinkSync(target, box.path(at));
+}
+
 describe("the sync", () => {
   it("never syncs a file that holds a secret's bytes; syncs the sessions and the rest",
      async () => {
@@ -2299,13 +2311,7 @@ describe("the sync", () => {
     box.cli("claude-code", { lines: SHAPES["claude-code"]!.lines,
                              writes: { "notes.md": "plain notes" } });
     await run("claude-code");
-    // A run user's folder the sync agent may not search, and a link into it in the file's place.
-    const hidden = "/workspace/agents/main/hidden";
-    mkdirSync(box.path(hidden));
-    chownSync(box.path(hidden), POOL_UIDS[0]!, TA_GID);
-    chmodSync(box.path(hidden), 0o700);
-    rmSync(box.path(notes));
-    symlinkSync("hidden/notes.md", box.path(notes));
+    linkIntoHidden(notes, "/workspace/agents/main/hidden", "hidden/notes.md");
     let before = doors.ops().length;
     box.cli("claude-code", { lines: SHAPES["claude-code"]!.lines });
     await run("claude-code");
@@ -2319,6 +2325,53 @@ describe("the sync", () => {
     expect([lstatSync(box.path(notes)).isSymbolicLink(), readFileSync(box.path(notes), "utf8"),
             doors.ops().slice(before).filter((op) => op.path === notes)])
       .toEqual([false, "the owner's again", []]);
+  });
+
+  it("reads a synced folder a link or a run user's own folder replaced as theirs, whatever " +
+     "they hold: its files neither removed nor held, and the run's other changes sent",
+     async () => {
+    box.cli("claude-code", { lines: SHAPES["claude-code"]!.lines,
+                             writes: { "docs/a.md": "a", "own/b.md": "b" } });
+    await run("claude-code");
+    // A link into a folder the sync agent may not search, in the folder's place; and a run
+    // user's own folder it may not search, where its synced folder was.
+    linkIntoHidden("/workspace/agents/main/docs", "/workspace/agents/main/hidden", "hidden");
+    const own = box.path("/workspace/agents/main/own");
+    rmSync(own, { recursive: true });
+    mkdirSync(own);
+    chownSync(own, POOL_UIDS[0]!, TA_GID);
+    chmodSync(own, 0o700);
+    const before = doors.ops().length;
+    box.cli("claude-code", { lines: SHAPES["claude-code"]!.lines,
+                             writes: { "notes.md": "the run's other change" } });
+    expect([(await run("claude-code")).end,
+            doors.ops().slice(before).filter((op) => op.path.startsWith("/workspace/agents/"))
+              .map((op) => `${op.op} ${op.path}`),
+            doors.frames().filter((event) => event["type"] === "ta.sync_collided")])
+      .toEqual([{ exit_code: 0 }, ["write /workspace/agents/main/notes.md"], []]);
+  });
+
+  it("takes the owner's next version of a file under a link in its folder's place once the " +
+     "link is gone, never written or removed through it meanwhile", async () => {
+    const a = "/workspace/agents/main/docs/a.md";
+    box.cli("claude-code", { lines: SHAPES["claude-code"]!.lines,
+                             writes: { "docs/a.md": "a" } });
+    await run("claude-code");
+    linkIntoHidden("/workspace/agents/main/docs", "/workspace/agents/main/hidden", "hidden");
+    doors.files.set(a, { text: "the owner's again", version: 10_000 });
+    const before = doors.ops().length;
+    box.cli("claude-code", { lines: SHAPES["claude-code"]!.lines,
+                             writes: { "notes.md": "the run's other change" } });
+    expect((await run("claude-code")).end).toEqual({ exit_code: 0 });
+    expect(readdirSync(box.path("/workspace/agents/main/hidden"))).toEqual([]);
+    // The run takes the link away: the next sync-out takes the owner's version.
+    rmSync(box.path("/workspace/agents/main/docs"));
+    box.cli("claude-code", { lines: SHAPES["claude-code"]!.lines });
+    await run("claude-code");
+    expect([readFileSync(box.path(a), "utf8"),
+            doors.ops().slice(before).filter((op) => op.path.startsWith("/workspace/agents/"))
+              .map((op) => `${op.op} ${op.path}`)])
+      .toEqual(["the owner's again", ["write /workspace/agents/main/notes.md"]]);
   });
 
   it("refuses a session holding a secret's bytes once, not again each run it stays", async () => {
@@ -3682,14 +3735,17 @@ describe("a template move's carry", () => {
   it("reads a synced file a link replaced as gone, whatever the link names: a removal not sent",
      () => {
     lived();
-    // A run user's folder the sync agent may not search, and a link into it in the file's place.
-    mkdirSync(box.path("/workspace/proj/hidden"));
-    chownSync(box.path("/workspace/proj/hidden"), POOL_UIDS[0]!, TA_GID);
-    chmodSync(box.path("/workspace/proj/hidden"), 0o700);
-    rmSync(box.path("/workspace/proj/AGENTS.md"));
-    symlinkSync("hidden/AGENTS.md", box.path("/workspace/proj/AGENTS.md"));
+    linkIntoHidden("/workspace/proj/AGENTS.md", "/workspace/proj/hidden", "hidden/AGENTS.md");
     const out = box.runner(COMMAND.carryOut, "owner", soon());
     expect([out.code, existsSync(box.path(CARRY_FILE))], out.why).toEqual([3, false]);
+  });
+
+  it("carries a synced folder a link replaced, whatever the link names: its files a link's, " +
+     "no removal unsent", () => {
+    lived();
+    linkIntoHidden("/workspace/proj", "/workspace/hidden", "hidden");
+    const out = box.runner(COMMAND.carryOut, "owner", soon());
+    expect([out.code, existsSync(box.path(CARRY_FILE))], out.why).toEqual([0, true]);
   });
 
   it("carries a client's sandbox whose read-only tree's file is gone, which no sync-out " +
