@@ -362,7 +362,7 @@ const MACOS: InstallSystem = {
     return runtimeOpen(ran(["codesign", "--display", "--verbose=1", runtime]).err,
                        ran(["codesign", "--display", "--entitlements", "-", "--xml", runtime]).out);
   },
-  terminal: "bsd",
+  terminal: "util-linux",
 };
 
 /** Every system the protected install installs on, by Node's name for it. */
