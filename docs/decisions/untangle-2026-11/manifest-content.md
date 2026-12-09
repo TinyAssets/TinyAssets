@@ -251,14 +251,23 @@ is its first item.
     read in turn. Not read: no end line, a delimiter not a word, an unquoted tag Python runs,
     a compound whose start is not found. It reads all 29 Python heredocs in the repository's
     workflows; the old pattern read only `python - <<TAG`.
-    - A heredoc's command is its whole line up to `<<`, so a heredoc after a `python3` on its
-      line (`python3 - <<'PY'; cat <<B`) is read as Python's and, unquoted, refused. That is
-      the accepted trade: the guard may refuse loudly, never skip silently. A start after the
-      last separator was tried in untangle/p6-tests-beside, and three reviews each found a
-      `python3` it skipped silently (in a `$(...)`, backticks, a `${...}`, a quoted one). No
-      workflow has the refused form; its author splits the line. Also from that branch: a
-      bare `((` is arithmetic only when a balanced `))` closes it on its line, and only a
-      heredoc on fd 0 is its command's input (`3<<'CFG'` is not).
+    - The scanner may read more as Python than bash runs, never less. That is the accepted
+      trade: the guard may refuse loudly, never skip silently. A heredoc's command is its
+      whole line up to `<<`, so these are read as Python's and refused loudly:
+      - a heredoc after a `python3` on its line, unquoted (`python3 - <<'PY'; cat <<B`);
+      - a `<<` shift in a bare `((`, read as a heredoc whose tag is the shift's number: loud
+        while no later line is that number, as in every workflow today;
+      - a heredoc on another fd (`3<<'CFG'`), compiled as Python.
+
+      No workflow has these forms; the author splits the line or quotes the tag.
+      untangle/p6-tests-beside tried three narrowings, and its reviews found each one
+      skipping a real `python3` silently, so all three were dropped:
+      - a command start after the last separator (in a `$(...)`, backticks, a `${...}`, a
+        quoted one);
+      - a bare `((` read as arithmetic (`((echo '))'; python3 - <<'PY')`);
+      - only fd 0 as the input (`python3 - 3<<'PY' <&3`).
+
+      The scanner is as built here, and the branch's probes hold each of those forms.
   It reads the cuts by `ci/kit/cutover.ts` `reaches`, now exported, against the steps'
   positions in the YAML. All four checks failed on main's manifest first. Two probes run the
   real `tests.yml` edit with a reviewer's case each: without its leaving `needs` name
