@@ -29,11 +29,12 @@ Untangle the code a change touches, or a whole area, and finish the job.
   found, fixed and left (and why), and that the diff adds none of the four kinds.
   Decisions go in `docs/decisions/<log>/<pr>.md`, headed
   `# <PR> as built (<date>)`; a shared log is only corrected. Anything found
-  and left, by builder or reviewer, is fixed in place or owed there: a `- [ ]`
-  line naming the PR, branch or `live:` wait that fixes it, ticked when done
-  (`review_checks.py --owed` lists them). The PR ticks its own `tasks.md`
-  line, adding none. Before each push, `review_checks.py --untangle-check`
-  on the body allows it; a body edit goes on the open PR, which CI reads.
+  and left, by builder or reviewer, is fixed or owed there: a `- [ ]` line
+  naming its fix (PR, branch or `live:` wait; `review_checks.py --owed` lists
+  them), ticked when done, in part as `- [x] ~~<text>~~` and what was and was
+  not. The PR ticks its own `tasks.md` line, adding none.
+  `review_checks.py --untangle-check` allows the body before each push; a body
+  edit goes on the open PR, which CI reads.
 - **Every reviewer**, whatever engine built the PR, follows `REVIEW.md`,
   which includes this skill: it reviews every head and never fixes.
 - After each batch of merges, a step-5 search across everything merged and
@@ -47,7 +48,7 @@ Untangle the code a change touches, or a whole area, and finish the job.
   them, naming its part 2.
 - An agent runs git only in worktrees it made; a reviewer reads the PR as git
   objects from its own worktree of `origin/main` and never runs its code (the
-  peer-agents skill's reviewer procedure). On a shared host, heavy runs (`test:root`,
+  peer-agents skill). On a shared host, heavy runs (`test:root`,
   `test:sizes`, `test:memory`, the deploy harness) take the host's run lock;
   a timeout under load is rerun under it, never a finding. When done, delete
   only what you wrote outside the repo, and your `node_modules`.
