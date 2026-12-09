@@ -317,7 +317,7 @@ export const LAYERS: readonly Layer[] = Object.freeze([
             "platform/sandbox/root-tests.mjs",
             "platform/<ws>/**/test/**", "platform/<ws>/**/*.test.*",
             "platform/<ws>/memory/**", "!platform/<ws>/guards/**", "!platform/ci/**",
-            "!platform/desktop/test/**", "!platform/desktop/runner/**"],
+            "!platform/desktop/test/**", "!platform/desktop/runner/**/*.test.*"],
     may: TESTS_MAY,
     inherits: true,
   },

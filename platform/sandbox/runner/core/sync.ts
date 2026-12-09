@@ -482,8 +482,11 @@ function localOf(place: Pick<Place, "local">, path: string): string {
  * as the volume stores it) of the deepest part of `path` the disk holds, against the
  * workspace's own real path joined to that part as asked. At the first name they differ in,
  * both must be one entry for a fold; any other difference is a link on the way, left to
- * `fsafe.ts`'s refusal as on a disk that never folds. A Linux casefold folder (`chattr +F`)
- * is not seen: its real path is the name as asked (`untangle-2026-11/device-case.md`).
+ * `fsafe.ts`'s refusal as on a disk that never folds. A link where that part ends is its own
+ * entry, never a fold (the walk never follows one), so its target is never resolved: it may
+ * name anything, a folder this user may not search among them, and it is read as a link, as
+ * on any disk. A Linux casefold folder (`chattr +F`) is not seen: its real path is the name
+ * as asked (`untangle-2026-11/device-case.md`).
  */
 function foldedOnto(place: Pick<Place, "local">, path: string): string | null {
   if (!path.startsWith(`${WORKSPACE}/`)) {
@@ -491,19 +494,23 @@ function foldedOnto(place: Pick<Place, "local">, path: string): string | null {
   }
   const asked = path.slice(`${WORKSPACE}/`.length).split("/");
   let held = asked.length;
-  while (held > 0 && entryStat(join(place.local, ...asked.slice(0, held))) === null) {
+  let end = entryStat(join(place.local, ...asked));
+  while (end === null && held > 1) {
     held -= 1;
+    end = entryStat(join(place.local, ...asked.slice(0, held)));
   }
-  if (held === 0) {
+  if (end === null || end.isSymbolicLink()) {
     return null;
   }
+  // The real path resolves only what that `lstat` just resolved: the folders on the way,
+  // links among them, never the entry at its end.
   const want = asked.slice(0, held);
   let found: string;
   try {
     found = realpathSync.native(join(place.local, ...want));
   } catch (error) {
-    // A link on the way that names nothing, or itself: a link's, as on any disk.
-    if (["ENOENT", "ENOTDIR", "ELOOP"].includes((error as NodeJS.ErrnoException).code ?? "")) {
+    // Gone since that look (a run's removal meanwhile): no entry, so no fold.
+    if (["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) {
       return null;
     }
     throw error;

@@ -32,6 +32,8 @@ on:
       - "platform/sources/locks/**"
       - "platform/sandbox/runner/core/sync.ts"
       - "platform/sandbox/runner/core/fsafe.ts"
+      - "platform/sandbox/runner/core/frames.ts"
+      - "platform/contract/src/sync-ignore.ts"
       - "platform/sandbox/runner/test/sync-door.ts"
       - "platform/desktop/runner/fold.test.ts"
       - ".github/workflows/platform-desktop-macos.yml"

@@ -31,6 +31,11 @@ None of it was reported.
   workspace's own real path joined to that part as asked. At the first name they differ in,
   both must be one entry (`lstat` dev and ino) for a fold. Any other difference is a link on
   the way, which keeps today's handling. No fold table copies a disk's rule.
+- **A link where that part ends is never a fold,** and its target is never resolved: the
+  walk never follows one, and a link into a folder the sync agent may not search made the
+  real path throw (EACCES) at every later sync (review of 0b9924023). It is read as a
+  link, as on any disk: a synced file a link replaced has its removal sent. A folded name
+  whose kept entry is a link gets that same handling, not a hold.
 - **A hold is the marked mirror row** `mark()` already writes (`{...NOTHING, unread: true}`).
   There is no new table, and the mirror's format does not change. `theirs` asks first: a file
   is held, a folder returns (each file under it is held by its own path), and gone lets the
@@ -89,4 +94,5 @@ None of it was reported.
 - [ ] `process/platform-env-skips`: `scripts/platform_tests.py` counts a new file's
   environment-guarded skip (`describe.skipIf(process.platform !== "darwin")`, which runs in
   its own job) as tampering, with only `retired`, `consolidated` or `wrong` to say why, unlike
-  the Python gate's environment guards (`runs-in=`).
+  the Python gate's environment guards (`runs-in=`). It takes the next free slot,
+  process-first, ahead of product work.
