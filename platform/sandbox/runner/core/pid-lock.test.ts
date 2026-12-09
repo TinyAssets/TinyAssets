@@ -110,15 +110,16 @@ describe("each system's way of naming a process", () => {
     const began = startOf(first);
     expect(began).toMatch(/^[0-9]+$/);
     expect(alive(first)).toBe(true);
-    // Read again once the clock's second has turned: a start worked out as now less the time
-    // since (`ps -o etime`) would move with it, a recorded one does not.
-    const turned = (Math.floor(Date.now() / 1_000) + 1) * 1_000;
-    while (Date.now() <= turned) {
-      await new Promise((resolve) => setTimeout(resolve, 25));
+    // Children begun until one names another start (a tick on Linux, a second on macOS): the
+    // system's unit of a start has turned since the first began, so a start worked out as now
+    // less the time since (`ps -o etime`) would have moved; a recorded one has not.
+    let later = await liveChild();
+    while (startOf(later) === began) {
+      process.kill(later, "SIGKILL");
+      later = await liveChild();
     }
-    expect(startOf(first)).toBe(began);
-    const later = await liveChild();
     expect(Number(startOf(later))).toBeGreaterThan(Number(began));
+    expect(startOf(first)).toBe(began);
     const dead = deadPid();
     expect([alive(dead), startOf(dead)]).toEqual([false, null]);
     expect(bootId()).not.toBe("");
