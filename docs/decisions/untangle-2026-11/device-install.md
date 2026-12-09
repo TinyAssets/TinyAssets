@@ -147,6 +147,8 @@ So the reader takes these two shapes, and nothing more (the coordinator's call):
   rewrite of `app.asar` and its `Info.plist` hash together, which an ad-hoc signature does not
   stop. That mode holds no rule, so nothing a same-user writer could skip was held
   (`desktop-release.md`, "The runner's bundle").
+- `desktop-release.md`'s owed `runAsNode`/runner-by-digest item stays open, since its keychain
+  half is not built: `process/owed-struck-close` lets it be closed as re-scoped, and closes it.
 
 ## The founder's steps (keychain mode, after this PR)
 

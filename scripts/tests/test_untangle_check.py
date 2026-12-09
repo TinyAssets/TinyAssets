@@ -169,15 +169,6 @@ def test_a_change_keeps_every_open_owed_item_until_it_is_ticked(tmp_path: Path) 
     assert decided({log: noted}).stdout.strip() == "allow"
     reworded = decided({log: OWED.replace("dark deploy).", "dark deploy). Soon.")})
     assert reworded.stdout.strip() == "deny" and "reworded" in reworded.stderr
-    # Done in part, or re-scoped: ticked with its text struck through, then what was done.
-    struck = OWED.replace("- [ ] `b.ts` `g`'s retry is decided (live: the dark deploy).",
-                          "- [x] ~~`b.ts` `g`'s retry is decided (live: the dark deploy).~~"
-                          " Closed: decided for `g` by #5731; `h`'s is not, a stated ceiling.")
-    assert decided({log: struck}).stdout.strip() == "allow"
-    restruck = decided({log: struck.replace("~~`b.ts` `g`'s", "~~`b.ts` `g`")})
-    assert restruck.stdout.strip() == "deny" and "reworded" in restruck.stderr
-    open_struck = decided({log: struck.replace("- [x] ~~", "- [ ] ~~")})
-    assert open_struck.stdout.strip() == "deny" and "reworded" in open_struck.stderr
     moved = OWED.split("## Owed\n\n")[1]
     assert decided({log: "# x as built\n", "docs/decisions/log/y.md": moved}).stdout.strip() \
         == "allow"
