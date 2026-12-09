@@ -434,9 +434,14 @@ It never counts as "absent".
     run that ended `vendor_limit` with a reset its vendor stated, after the run settled and
     still ahead, waits (exit 0, never a pass, the line naming the reset and that the answer
     path is unproven), and every canary before that reset, the deploy's too, waits on its
-    record without a run; with no such reset it fails. A deploy's canary takes a held record
-    it cannot read as none, and says so (`canary-vendor-wait.md`). It
-    boots one sandbox a day, and one each deploy. That source is a key
+    record without a run. A `limit=upstream` run with no reset (its vendor's upstream
+    provider, as the gateway read it) waits too, for up to a day after the record's
+    `unproven_since` (the first full run since the last pass), and holds nothing, so every
+    canary boots a sandbox until that day passes; past it, it fails. Any other with no such
+    reset (`limit=unknown`, or `account`) fails. A deploy's canary takes a held record it
+    cannot read, or of the wrong shape, as none (its line names one it cannot read), but then an
+    upstream refusal fails (`canary-vendor-wait.md`, `canary-upstream-wait.md`). Otherwise
+    it boots one sandbox a day, and one each deploy. That source is a key
     and the owner has no plan, so the run waits for the owner's choice of the key
     (`key_offered`). The canary answers it for that run alone through the operator channel
     (`canary.move`, only for an owner the record names in `canary`), as the owner's "This
@@ -444,9 +449,9 @@ It never counts as "absent".
     (`docs/decisions/untangle-2026-11/canary-key-choice.md`). A failed run's line prints its
     error's size, never its text (the job's log is public; the receipt keeps it), and ends
     with its owner's state, read the same way (`canary.state`): its notices' types, each
-    connection's state, and the run's refused calls by status and the reset its vendor stated,
-    as codes, counts and times (`bring-forward-live.md`, `canary-codes-only.md`,
-    `vendor-limit-reset.md`).
+    connection's state, and the run's refused calls by status, the reset its vendor stated
+    and whose limit refused them (`limit=`), as codes, counts and times
+    (`bring-forward-live.md`, `canary-codes-only.md`, `vendor-limit-reset.md`).
 
     **The canary's key: no person mints it, nothing stores it.** Each run, the canary (the
     workflow's and the kit's after each mode alike) reads the control record with the
@@ -744,7 +749,7 @@ rehearsal stops nothing. A handback's restart is its step 2 above.
 | `IMPORT_RESERVED_IP` | One reserved IPv4 in `sfo3` (step 1). | Every run's import host is given it in turn. Free while assigned, $0.01 an hour while not. |
 | `IMPORT_DO_TOKEN` | A custom-scope DigitalOcean token (step 2). | Droplet create, read and delete; image read; SSH key read; tag create and read (the `tag_name` filter and a Droplet's `tags` need `tag:read`); reserved IP read and update. An expiry just after the window. It is not the DR drill's `DIGITALOCEAN_TOKEN`. |
 | `IMPORT_SPACES_ACCESS_KEY_ID` and `IMPORT_SPACES_SECRET_ACCESS_KEY` | A limited-access Spaces key (step 3). | **Read** on `workflow-backups-jonnyton-sfo3` alone, the bucket the nightly backup writes. |
-| `IMPORT_EXCLUSION_LIST` | Your principal and every canary owner's, one a line (`#` starts a comment). They start fresh: backed up, never imported. | none |
+| `IMPORT_EXCLUSION_LIST` | Your principal and every canary owner's (step 4), one a line (`#` starts a comment). They start fresh: backed up, never imported. | none |
 | `IMPORT_R2_ACCESS_KEY_ID` and `IMPORT_R2_SECRET_ACCESS_KEY` | The S3 key pair of one Cloudflare API token, made through the API (step 5). | Workers R2 Storage Bucket Item Write on `staging_bucket` and `final_backup_bucket` (the off-site copy), Workers R2 Storage Bucket Item Read on `files_bucket`: it can never write the live files bucket. The reserved IP only; an end date. |
 | `IMPORT_CLOUDFLARE_API_TOKEN` | One account API token (step 6). | Account · Queues · Edit (send to the producer bound as `IMPORTS` in `platform/doors/wrangler.jsonc`, add and use the HTTP pull consumer of `dead_letter_queue`), Account · Workers KV Storage · Edit (list `directory` and delete a rehearsal's records). The reserved IP only; an end date. |
 | `IMPORT_KEY` | 32 random bytes, base64url (step 7). | The same value as the doors' Worker secret `IMPORT_KEY` |
@@ -781,9 +786,23 @@ command line. **Reserve the IP first:** the job's two Cloudflare tokens are mint
    condition and no end date, so it is revoked by hand after the window. Then
    `gh secret set IMPORT_SPACES_ACCESS_KEY_ID --env production` and
    `gh secret set IMPORT_SPACES_SECRET_ACCESS_KEY --env production`.
-4. **The exclusion list.** Read the principals from the old stack's records and
-   `docs/host-actions.md`, then `gh secret set IMPORT_EXCLUSION_LIST --env production`. An
-   empty list stops `bundle`.
+4. **The exclusion list,** set after the run's `census`, which needs none, and before its
+   `bundle`. The old stack's owners that start fresh, one a line
+   (`openspec/changes/owner-daemon-in-box/design.md`, "Canary owners"):
+   - your WorkOS user id (`user_…`, WorkOS → Users);
+   - the core canary's, the Actions variable `TINYASSETS_CANARY_USER_ID` (the
+     repository's or the `production` environment's);
+   - the literal `canary`, the probe service principal's owner, whose box its `/mcp`
+     reaches (`tinyassets/auth/provider.py` `CANARY`), when the census report's
+     `owners.not_authkit` (owners whose principal is no WorkOS id) is 1. At 0 the backup
+     holds no `canary` box: leave the line out. Above 1 it holds an owner no line names,
+     which `bundle` imports unless it is erased or pending erasure: stop and find whose it is
+     first. At 1, if `bundle` refuses the list while the other two lines are right, that one
+     owner is not `canary`: stop the same way.
+
+   Then `gh secret set IMPORT_EXCLUSION_LIST --env production`. An empty list stops
+   `bundle`, and so does a name that is no owner in the backup, before anything is
+   written.
 5. **The R2 key, through Cloudflare's API.** The dashboard's R2 token form gives one
    permission to every bucket it names, which would let the key write the live files bucket,
    every user's file chunks. One API token with bucket-level policies cannot. You need:

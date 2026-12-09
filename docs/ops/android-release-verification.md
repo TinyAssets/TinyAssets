@@ -176,8 +176,9 @@ upload secrets and publishes a signed AAB plus its checksum as the workflow arti
 - Personal-account production access: at least 12 testers must remain opted into a
   closed test continuously for 14 days before the production-access application.
   Internal testing does not count, and open testing is unavailable until production
-  access is granted. The private recruitment/onboarding tracker and message are in
-  `docs/host-actions.md`; target 15–18 invitees to protect the continuous minimum.
+  access is granted. The testers' Google Group and the opted-in count are in
+  `docs/host-actions.md`, "Google Play: finish the closed test and launch"; target 15–18
+  invitees to protect the continuous minimum.
 - Store media: the final **Wolf Moon Seal** Android and Play icon outputs are included
   in the candidate. The unsafe conversation image was removed and replaced on
   2026-09-03 with an honest 540×960 live signed-out capture. It and the retained
