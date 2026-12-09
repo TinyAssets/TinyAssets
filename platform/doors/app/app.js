@@ -271,9 +271,10 @@ const SETTLE = Object.freeze({ everyMs: 3_000, devicesForMs: 120_000 });
 const SETTLING = { windows: [], shown: null, timer: null };
 
 /**
- * After approvals, the list read again while a window waits for its computer: to be listed,
- * seen, and, once on, to say what it installed. Other computers' states hold no window open; a
- * window whose computer is removed, or past its `until`, ends.
+ * After approvals, the list read again while a window waits for its computer: to be listed, on,
+ * and to have said what it installed. Seen is not on: a computer's attach marks it seen before
+ * its socket opens, and a dropped link opens again. Other computers' states hold no window
+ * open; a window whose computer is removed, or past its `until`, ends.
  */
 function waitAgain(paired) {
   const live = paired.filter((d) => d.revoked_at === null);
@@ -294,7 +295,7 @@ function waitAgain(paired) {
       }
     }
     const its = live.find((d) => d.device_id === window.device);
-    return its !== undefined && (its.seen_at === null || (its.present && its.install === null));
+    return its !== undefined && !(its.present && its.install !== null);
   });
   if (SETTLING.windows.length > 0) {
     SETTLING.timer = setTimeout(() => redraw("devices").catch(report), SETTLE.everyMs);
