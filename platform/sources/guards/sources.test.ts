@@ -920,6 +920,8 @@ describe("an engine record that does not fit", () => {
       at(s, "env")["X"] = "{config}"; })],
     ["a session id outside the resume argv", cli((s) => {
       (at(s, "engine")["argv"] as string[]).push("{sid}"); })],
+    ["a session id's first characters in an argv, which only resume paths carry", cli((s) => {
+      (at(s, "engine")["resume_argv"] as string[]).push("--x={sid:8}"); })],
     ["a resume by id with no {sid}", cli((s) => {
       at(s, "engine")["resume_argv"] = ["{bin}", "-p", "--continue"]; })],
     ["a fork with no {sid}", cli((s) => {

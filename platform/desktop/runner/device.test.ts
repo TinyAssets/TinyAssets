@@ -733,6 +733,70 @@ fs.appendFileSync(file, input + String.fromCharCode(10));`;
     await closed(device);
   });
 
+  /**
+   * Claude Code's fake (`CLAUDE_SESSIONS`), which after its turn keeps running while the file
+   * beside its binary (`hanging`) is there, its session written and named.
+   */
+  const hangingClaude = () => {
+    install("claude-code", `${CLAUDE_SESSIONS}
+if (fs.existsSync(process.argv[1] + ".hang")) {
+  setInterval(() => undefined, 60_000);
+}`);
+    return `${layout.bin(claude())}.hang`;
+  };
+  const owedSet = () => JSON.parse(readFileSync(`${layout.state}/sessions-owed.json`, "utf8"));
+  /** `run`'s CLI has named session `sid` and written it, its line posted. */
+  const named = (run: string, sid: string) => until(() => existsSync(inHome(vendorHome(), sid))
+    && posted(run).frames.some((frame) => frame.event["session_id"] === sid));
+
+  it("sends a session whose run was cut short after its CLI named it, at the device's next " +
+     "run of another conversation", async () => {
+    const hanging = hangingClaude();
+    writeFileSync(hanging, "");
+    newSession("c-1");
+    // The runner the app quits under: its run never reaches its end, nor its staging.
+    const quit = await runner();
+    quit.device.link(true);
+    await quit.device.frame(launch(vendor(RUN, { prompt: "first" })));
+    await named(RUN, "c-1");
+    rmSync(hanging);
+    const { device } = await runner();
+    device.link(true);
+    newSession("c-2");
+    const other = await ran(device, vendor(RUN2, { conversation: `cv_${"d".repeat(32)}` }));
+    expect(other.end).toEqual({ exit_code: 0 });
+    expect(sessions().sort()).toEqual([owners("c-1"), owners("c-2")]);
+    expect(FILES.get(owners("c-1"))?.text).toBe("first\n");
+    await closed(device);
+    await closed(quit.device);
+  });
+
+  it("never sends a session another live run here writes, nor lets it go, until that run's " +
+     "end sends it; a sent session's id then goes at the next run", async () => {
+    const hanging = hangingClaude();
+    writeFileSync(hanging, "");
+    newSession("c-1");
+    const { device } = await runner();
+    device.link(true);
+    await device.frame(launch(vendor(RUN, { prompt: "first" })));
+    await named(RUN, "c-1");
+    rmSync(hanging);
+    newSession("c-2");
+    const other = await ran(device, vendor(RUN2, { conversation: `cv_${"d".repeat(32)}` }));
+    expect(other.end).toEqual({ exit_code: 0 });
+    expect(sessions()).toEqual([owners("c-2")]);
+    expect(owedSet()).toContainEqual({ engine: "claude-code", sid: "c-1" });
+    await device.frame({ v: LINK_VERSION, type: "cancel", run: RUN });
+    await until(() => posted(RUN).end !== undefined && !device.runs.has(RUN));
+    expect(sessions().sort()).toEqual([owners("c-1"), owners("c-2")]);
+    expect(FILES.get(owners("c-1"))?.text).toBe("first\n");
+    newSession("c-3");
+    const third = await ran(device, vendor(RUN3, { conversation: `cv_${"e".repeat(32)}` }));
+    expect(third.end).toEqual({ exit_code: 0 });
+    expect(owedSet()).toEqual([{ engine: "claude-code", sid: "c-3" }]);
+    await closed(device);
+  });
+
   it("fetches a resume's session the owner's files hold into the engine's home before its " +
      "CLI starts, and takes its row", async () => {
     install("claude-code", CLAUDE_SESSIONS);

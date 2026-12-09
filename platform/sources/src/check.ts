@@ -758,10 +758,11 @@ function cliSpec(check: ReturnType<typeof checker>, value: unknown): CliSpec {
   }
 
   // Placeholders the runner knows, `{sid}` only where a run resumes, and `{mcp_config}`
-  // only beside the file it names.
+  // only beside the file it names. `{sid:N}` is seen too: only resume paths carry it, and
+  // the runner fills no argv's or template's (it would hand the CLI the text).
   for (const [what, text] of [...argvs.flatMap(([what, list]) =>
     list.map((item): [string, string] => [what, item])), ...templates]) {
-    for (const found of text.match(/\{[a-z_]+\}/g) ?? []) {
+    for (const found of text.match(/\{[a-z_]+(?::\d+)?\}/g) ?? []) {
       if (!PLACEHOLDERS.includes(found)) {
         check.fail(`${what} uses ${found}, which is not a placeholder the runner fills`);
       }

@@ -9,11 +9,11 @@ of a session per device, recorded with its traces and its proof in `device-sync.
 ## As built
 
 - **One `storeResume`, in the core** (research §3.2). `core/sync.ts` `storeResume(layout, run,
-  rec, authority, session, home, others, door)`: the run's session home (`SessionHome`, a
-  folder and its lock), the place's other homes, and the sync agent's boundary
-  (`ResumeDoor`: `fetch`, `took`, `known`). The sandbox passes its store, no other home, and
-  its sync-agent jobs (`runner.ts` `resumeDoor`, its fenced and failure errors kept); the
-  device passes the run's home, the engine's other home, and direct calls over its mirror
+  rec, authority, session, folder, home, other, door)`: the run's session home
+  (`SessionHome`, a folder and its lock), the place's one other home or none, and the sync
+  agent's boundary (`ResumeDoor`: `fetch`, `took`, `known`). The sandbox passes its store, no
+  other home (`null`), and its sync-agent jobs (`runner.ts` `resumeDoor`, its fenced and
+  failure errors kept); the device passes the run's home, the engine's other home, and direct calls over its mirror
   under the sync's turn (`run.ts` `#resume`). The sandbox's own copy is gone.
 - **A device's two session homes** (`run.ts` `sessionHomes`): the engine's vendor home, under
   a lock keyed to it (`core/session.ts` `withLocked`, as `withStore` keys the store's), and its
@@ -22,9 +22,15 @@ of a session per device, recorded with its traces and its proof in `device-sync.
 - **Staging by id, from both homes, with an owed set** (research §3.1 (I)). `stageSessions`
   takes its sources (`SessionSource`: an engine, a home, the paths kept): the sandbox every
   engine's store by its `session_paths` (`storeSources`), as before; the device both homes of
-  each engine, by the `resume_paths` of the start's session id, each id its CLI's lines named
-  (`readEvent`, `#ids`), and each id owed. It returns the unsent copies, and an id stays in
-  `state/sessions-owed.json` while a copy of it in either home is unsent. An entry is
+  each engine, by the `resume_paths` of the ids the run owes and the owed set names. An id is
+  owed from the moment its session can have bytes here (`#owe`): the start's is written to
+  `state/sessions-owed.json` before its resume and CLI, and each its CLI's lines name
+  (`readEvent`) as its line arrives, under the sync's turn, whole or not at all (`safeWrite`).
+  So a runner stopped before its run's end (the app quit, a shutdown) leaves it owed, and the
+  device's next run sends it. A session another live run here writes (`Writing`) is that
+  run's to stage: no other run's staging sends it mid-write or lets its id go. It returns the
+  unsent copies, and an id stays owed while a copy of it in either home is unsent, so the set
+  holds the sessions with bytes unsent and those live runs write, no more. An entry is
   `{engine, sid}`, not the research's `{engine, home, sid}`: both homes are staged, and a
   session a resume moved between them stays owed by its id. A refused session's
   `ta.sync_refused` (`secret_bytes`) is the device's run event, as the sandbox's is.
@@ -110,8 +116,13 @@ of a session per device, recorded with its traces and its proof in `device-sync.
   pi's not-moved test passes there, since main fetches no pi session; its mutation shows it.
   The two cut-short tests, added after that run, each assert a session staged, which main
   never does at a device.
+- The review of e9e458396: a run cut short after its CLI named its session, and another
+  conversation's run then sending it; a session another live run writes neither sent nor let
+  go until that run's end sends it, its id gone at the next run; `{sid:8}` in an argv refused
+  by the record check. Each failed on e9e458396.
 - Each mutation was run once against its test and failed it (the PR's body holds the table):
   (U) staging the whole home; staging none; no owed set; skipping the fetch; pi by `--session
   <id>`; no let-go of a synced copy; a let-go regardless of hash; two unsent copies with no
   refusal; both staged; equal copies refused as two; equal copies held back as two; Gemini's
-  whole chats tree.
+  whole chats tree; a reported id owed only at the run's end; no `Writing` guard; the device
+  gathering from no other home; the placeholder scan blind to `{sid:N}`.

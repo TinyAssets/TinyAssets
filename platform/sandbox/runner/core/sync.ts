@@ -1069,15 +1069,16 @@ function stillAt(home: SessionHome, rel: string, was: Hashed | undefined): boole
 }
 
 /**
- * A resume's copies (`resumed`) in the place's other session homes (`others`: a device's
- * vendor home or its store) gathered into the run's `home`, so a place holds one copy of a
- * session (`device-sync.md`): one the owner's files hold as it is (its hash the mirror's row)
- * is let go, and the resume fetches it where `home` lacks it; one holding changes of its own
- * is moved into `home` where `home` holds none or one synced as is, so the resume reads its
- * turns and the run's staging sends it. Each is judged by the copy hashed, and moved or let go
- * only while it is still that copy, under each home's lock in turn (never both at once).
+ * A resume's copies (`resumed`) in the place's other session home (`other`: at a device,
+ * its vendor home or its store, whichever the run's is not; none in a sandbox, which has one)
+ * gathered into the run's `home`, so a place holds one copy of a session (`device-sync.md`):
+ * one the owner's files hold as it is (its hash the mirror's row) is let go, and the resume
+ * fetches it where `home` lacks it; one holding changes of its own is moved into `home` where
+ * `home` holds none or one synced as is, so the resume reads its turns and the run's staging
+ * sends it. Each is judged by the copy hashed, and moved or let go only while it is still that
+ * copy, under each home's lock in turn (never both at once).
  *
- * Two copies holding changes of their own, one in `home` and one in another home, that differ
+ * Two copies holding changes of their own, one in `home` and one in `other`, that differ
  * fail the resume loudly, nothing moved or let go (`stageSessions` sends neither): no run here
  * reaches it, as each resume gathers its session into one home and a new session is made in
  * one, and before this no device staged or fetched a session (`device-sync.md`, its proof).
@@ -1085,52 +1086,50 @@ function stillAt(home: SessionHome, rel: string, was: Hashed | undefined): boole
  * a sleep): the move is made again.
  */
 async function gather(session: string, rec: Served, folder: string, home: SessionHome,
-                      others: readonly SessionHome[], resumed: readonly string[],
+                      other: SessionHome | null, resumed: readonly string[],
                       prefix: string, door: ResumeDoor): Promise<void> {
-  const theirs = [];
-  for (const other of others) {
-    theirs.push({ other, copies: owned(rec, other, await hashedIn(other, resumed)) });
+  if (other === null) {
+    return;
   }
-  const paths = [...new Set(theirs.flatMap(({ copies }) => [...copies.keys()]))];
-  if (paths.length === 0) {
+  const copies = owned(rec, other, await hashedIn(other, resumed));
+  if (copies.size === 0) {
     return;
   }
   const ours = owned(rec, home, await hashedIn(home, resumed));
-  const held = await door.known(paths.map((path) => `${prefix}${path}`));
+  const held = await door.known([...copies.keys()].map((path) => `${prefix}${path}`));
   const rowOf = (path: string) => held[`${prefix}${path}`]?.sha256;
-  for (const { other, copies } of theirs) {
-    for (const [path, { rel, copy }] of copies) {
-      const mine = ours.get(path);
-      if (copy.sha256 !== rowOf(path) && mine !== undefined && mine.copy.sha256 !== rowOf(path)
-          && mine.copy.sha256 !== copy.sha256) {
-        throw new Error(`two copies of session ${session} hold changes of their own, unsent: ` +
-                        `${join(home.dir, mine.rel)} and ${join(other.dir, rel)}; neither is ` +
-                        "resumed or sent over the other");
-      }
+  for (const [path, { rel, copy }] of copies) {
+    const mine = ours.get(path);
+    if (copy.sha256 !== rowOf(path) && mine !== undefined && mine.copy.sha256 !== rowOf(path)
+        && mine.copy.sha256 !== copy.sha256) {
+      throw new Error(`two copies of session ${session} hold changes of their own, unsent: ` +
+                      `${join(home.dir, mine.rel)} and ${join(other.dir, rel)}; neither is ` +
+                      "resumed or sent over the other");
     }
   }
-  for (const { other, copies } of theirs) {
-    for (const [path, { rel, copy }] of copies) {
-      const there = join(other.dir, rel);
-      if (rowOf(path) !== copy.sha256) {
-        const mine = ours.get(path);
-        const bytes = await other.hold(() =>
-          stillHashed(there, copy) ? safeRead(other.dir, there) : null);
-        const to = bytes === null ? null : await home.hold(() => {
-          const at = mine?.rel ?? homeRel(rec, home.dir, folder, path);
-          return stillAt(home, at, mine?.copy) ? placeIn(rec, home, folder, at, bytes) : null;
-        });
-        if (to === null) {
-          continue;
+  for (const [path, { rel, copy }] of copies) {
+    const there = join(other.dir, rel);
+    if (rowOf(path) !== copy.sha256) {
+      const mine = ours.get(path);
+      const bytes = await other.hold(() =>
+        stillHashed(there, copy) ? safeRead(other.dir, there) : null);
+      const placed = bytes !== null && await home.hold(() => {
+        const at = mine?.rel ?? homeRel(rec, home.dir, folder, path);
+        if (!stillAt(home, at, mine?.copy)) {
+          return false;
         }
-        ours.set(path, { rel: to, copy });
-      }
-      await other.hold(() => {
-        if (stillHashed(there, copy)) {
-          remove(there);
-        }
+        placeIn(rec, home, folder, at, bytes);
+        return true;
       });
+      if (!placed) {
+        continue;
+      }
     }
+    await other.hold(() => {
+      if (stillHashed(there, copy)) {
+        remove(there);
+      }
+    });
   }
 }
 
@@ -1142,22 +1141,21 @@ function owned(rec: Served, home: SessionHome, copies: ReadonlyMap<string, Hashe
 
 /**
  * `bytes` written at `rel` in `home`, under its lock, and the folder's markers the CLI would
- * write claiming its id for `folder` (`folderMarks`), so it reads them there; `rel`.
+ * write claiming its id for `folder` (`folderMarks`), so it reads them there.
  */
 function placeIn(rec: Served, home: SessionHome, folder: string, rel: string,
-                 bytes: Uint8Array): string {
+                 bytes: Uint8Array): void {
   safeDirs("/", home.dir, 0o700);
   safeWrite(home.dir, join(home.dir, rel), bytes, 0o600);
   for (const mark of folderMarks(rec, home.dir, folder, rel)) {
     safeWrite(home.dir, mark, new TextEncoder().encode(resolve(folder)), 0o600);
   }
-  return rel;
 }
 
 /**
  * The files a resume of `session` reads, in the run's session home (`home`) before the run's
  * home is made from it or its CLI runs in it (`gather` first takes the session's copies from
- * the place's `others`): the sync agent fetches those `home` lacks or holds stale
+ * the place's `other` home): the sync agent fetches those `home` lacks or holds stale
  * (`fetchSessions`), each moved from the run's own directory (`sessionsIn`) into `home`,
  * which keeps no second copy; one the owner's files no longer hold leaves `home`. A copy
  * holding changes of its own is never replaced: the resume reads it, and the run's staging
@@ -1167,14 +1165,14 @@ function placeIn(rec: Served, home: SessionHome, folder: string, rel: string,
  */
 export async function storeResume(layout: Layout, run: string, rec: Served, authority: string,
                                   session: string | null, folder: string, home: SessionHome,
-                                  others: readonly SessionHome[], door: ResumeDoor):
+                                  other: SessionHome | null, door: ResumeDoor):
     Promise<void> {
   if (session === null) {
     return;
   }
   const prefix = `${SESSIONS}/${authority}/${rec.id}/`;
   const resumed = resumePaths(rec, session);
-  await gather(session, rec, folder, home, others, resumed, prefix, door);
+  await gather(session, rec, folder, home, other, resumed, prefix, door);
   // Hashed under the home's lock, as a let-go deletes (`sessionsRoom`): a copy it lets go
   // after this is one it sees this run resume. The sync agent fetches over no copy holding
   // changes of its own (`fetchSessions`), and what it fetched goes in only where the home

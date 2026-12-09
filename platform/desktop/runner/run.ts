@@ -23,7 +23,7 @@
  *    resume's session is gathered into the run's and fetched in from the owner's files before
  *    its CLI starts (the core's `storeResume`).
  * 6. Its CLI's doors are the forwarder's (`relocated`); its frames are its lines, its session
- *    ids read from them.
+ *    ids read from them, each owed (`#owe`) as it arrives, as the start's is before its resume.
  * 7. At its end, its sessions are staged out by id (`#stage`), its files synced out, what the
  *    sync reported said, and its end posted.
  */
@@ -93,12 +93,58 @@ function sessionHomes(layout: DeviceLayout, rec: Served): Record<HomeKind, Sessi
 
 /**
  * A session this device ran whose staging has not landed, by its engine and its id
- * (`state/sessions-owed.json`): staged again at each of the device's runs until every file of
- * it, in either of the engine's homes, is synced as it is.
+ * (`state/sessions-owed.json`): owed from the moment it can have bytes here (`#owe`), and
+ * staged again at each of the device's runs until every file of it, in either of the engine's
+ * homes, is synced as it is. So the set holds the sessions with bytes unsent and those live
+ * runs write now (`Writing`), no more.
  */
 interface Owed {
   readonly engine: string;
   readonly sid: string;
+}
+
+const owedKey = (each: Owed) => JSON.stringify([each.engine, each.sid]);
+const owedAt = (layout: DeviceLayout) => `${layout.state}/sessions-owed.json`;
+
+/** The device's owed set, read under the sync's turn. */
+function readOwed(layout: DeviceLayout): Owed[] {
+  return existsSync(owedAt(layout)) ? readJson<Owed[]>(owedAt(layout)) : [];
+}
+
+/**
+ * The device's owed set written under the sync's turn, whole or not at all (`safeWrite`: a
+ * temporary file renamed over it), so a runner stopped mid-write leaves the set it had.
+ */
+function writeOwed(layout: DeviceLayout, owed: readonly Owed[]): void {
+  safeDirs("/", layout.state, 0o700);
+  safeWrite(layout.state, owedAt(layout), new TextEncoder().encode(JSON.stringify(owed)), 0o600);
+}
+
+/**
+ * The sessions this device's live runs write now, each counted once for each run that owes it
+ * (`#owe`): no other run's staging sends one mid-write or lets its id go, so it stays owed
+ * until the run writing it stages it at its end, or, that run cut short, the device's next run
+ * does.
+ */
+export class Writing {
+  readonly #runs = new Map<string, number>();
+
+  add(each: Owed): void {
+    this.#runs.set(owedKey(each), this.count(each) + 1);
+  }
+
+  delete(each: Owed): void {
+    const left = this.count(each) - 1;
+    if (left > 0) {
+      this.#runs.set(owedKey(each), left);
+    } else {
+      this.#runs.delete(owedKey(each));
+    }
+  }
+
+  count(each: Owed): number {
+    return this.#runs.get(owedKey(each)) ?? 0;
+  }
 }
 
 /** Work that runs one at a time by its key (one sync here). */
@@ -128,6 +174,8 @@ export interface RunPlace {
   /** Where its CLI calls its doors here (the forwarder's origin). */
   readonly doors: string;
   readonly serial: Serial;
+  /** The sessions the device's live runs write now. */
+  readonly writing: Writing;
   /** The hook program's text (built into the runner's bundle) and its SHA-256. */
   readonly program: HookProgram;
 }
@@ -153,8 +201,13 @@ export class DeviceRun {
   readonly outbox = new Outbox();
   readonly poster: Poster;
   readonly #place: RunPlace;
-  /** The session ids its CLI reported (`readEvent`): a new conversation's, a pi fork's. */
-  readonly #ids = new Set<string>();
+  /**
+   * The sessions it owes (`#owe`), by `owedKey`: its start's, and each its CLI reported
+   * (`readEvent`), a new conversation's or a pi fork's.
+   */
+  readonly #owed = new Map<string, Owed>();
+  /** Its CLI's reported ids being owed, in the sync's turn; its end awaits them. */
+  #owing: Promise<unknown> = Promise.resolve();
   #cli: Bounded | null = null;
   #stopped = false;
   #pump: ReturnType<typeof setInterval> | null = null;
@@ -197,6 +250,7 @@ export class DeviceRun {
       const hook = await this.#hookOf(rec);
       await serial.run("sync", () => this.#syncIn(client, place, rec!));
       synced = true;
+      await this.#owe(rec, this.start.session_id);
       await this.#resume(client, place, rec);
       exitCode = this.#kind() === "engine"
         ? await this.#runCli(rec, engineHome(layout, rec), hook)
@@ -211,21 +265,28 @@ export class DeviceRun {
     } finally {
       try {
         remove(systemOf(layout, this.start.run));
+        const owing = await this.#owing.then(() => null, (error: unknown) => error);
         if (synced) {
           await this.#mirrored(async (mirror) => {
             const atoms = this.#atoms();
-            await this.#stage(mirror, atoms, rec!);
+            await this.#stage(mirror, atoms);
             const startedAt = Date.now();
             reportSync(this.outbox, await syncOut(client, place, mirror, this.start.lease,
                                                   atoms) as SyncReport | null, startedAt);
             remove(place.sessionsOut);
           });
         }
+        if (owing !== null) {
+          throw owing;
+        }
       } catch (error) {
         this.outbox.push(error instanceof SyncFenced ? { type: "ta.sync_fenced" }
           : { type: "ta.runner_error", message: String(error) });
         exitCode = exitCode === 0 ? 1 : exitCode;
       } finally {
+        for (const each of this.#owed.values()) {
+          this.#place.writing.delete(each);
+        }
         clearInterval(this.#pump ?? undefined);
         await this.poster.finish(exitCode);
       }
@@ -354,7 +415,7 @@ export class DeviceRun {
     const session = this.start.session_id;
     await storeResume(layout, this.start.run, rec, this.start.authority, session,
                       agentFolder(layout.workspace, this.start.agent), homes[kind],
-                      [homes[kind === "engine" ? "store" : "engine"]], {
+                      homes[kind === "engine" ? "store" : "engine"], {
       fetch: (have) => this.#mirrored(async (mirror) => {
         safeDirs("/", place.sessionsIn, 0o700);
         return await fetchSessions(client, place, mirror, rec.id, resumePaths(rec, session),
@@ -366,27 +427,52 @@ export class DeviceRun {
   }
 
   /**
-   * The run's sessions staged out by their ids (`device-sync.md`), never the rest of a home
-   * the user's own CLI may share: the start's, each its CLI reported, and each the owed set
-   * names (`Owed`), from both of its engine's homes here. An id stays owed while a file of it
-   * is unsent, so a staging refused or cut short is offered again at this device's next run of
-   * any conversation. A session holding a secret's bytes is refused, as the sandbox's is.
+   * `sid`'s session owed (`Owed`) from the moment it can have bytes here, under the sync's
+   * turn: the start's before its resume and CLI, each its CLI reports as its line arrives. A
+   * run cut short before its staging (the app quit, the computer shut down) so leaves it owed,
+   * and the device's next run of any conversation stages it.
    */
-  async #stage(mirror: Mirror, atoms: readonly string[], rec: Served): Promise<void> {
-    const { layout } = this.#place;
-    safeDirs("/", layout.state, 0o700);
-    const owedAt = `${layout.state}/sessions-owed.json`;
-    const records = served();
+  #owe(rec: Served, sid: string | null): Promise<void> {
     // An id no session file can be named by (`SESSION_ID`) has none to stage.
-    const mine = [this.start.session_id, ...this.#ids]
-      .filter((sid): sid is string => sid !== null && SESSION_ID.test(sid))
-      .map((sid): Owed => ({ engine: rec.id, sid }));
-    const entries = [...new Map([...existsSync(owedAt) ? readJson<Owed[]>(owedAt) : [], ...mine]
+    if (sid === null || !SESSION_ID.test(sid)) {
+      return Promise.resolve();
+    }
+    const each: Owed = { engine: rec.id, sid };
+    if (this.#owed.has(owedKey(each))) {
+      return Promise.resolve();
+    }
+    this.#owed.set(owedKey(each), each);
+    this.#place.writing.add(each);
+    const { layout, serial } = this.#place;
+    return serial.run("sync", async () => {
+      const owed = readOwed(layout);
+      if (!owed.some((one) => owedKey(one) === owedKey(each))) {
+        writeOwed(layout, [...owed, each]);
+      }
+    });
+  }
+
+  /**
+   * The run's sessions staged out by their ids (`device-sync.md`), never the rest of a home
+   * the user's own CLI may share: those it owes (`#owe`) and each the owed set names, from
+   * both of its engine's homes here, but one another live run here writes (`Writing`), which
+   * is that run's to stage. An id stays owed while a file of it is unsent, so a staging refused
+   * or cut short is offered again at this device's next run of any conversation. A session
+   * holding a secret's bytes is refused, as the sandbox's is.
+   */
+  async #stage(mirror: Mirror, atoms: readonly string[]): Promise<void> {
+    const { layout, writing } = this.#place;
+    safeDirs("/", layout.state, 0o700);  // the staging's seen files and the owed set
+    const records = served();
+    const entries = [...new Map([...readOwed(layout), ...this.#owed.values()]
       .filter((each) => records.has(each.engine))
-      .map((each) => [JSON.stringify([each.engine, each.sid]), each])).values()];
-    const sources = [...new Set(entries.map((each) => each.engine))].flatMap((engine) => {
+      .map((each) => [owedKey(each), each])).values()];
+    const others = (each: Owed) =>
+      writing.count(each) > (this.#owed.has(owedKey(each)) ? 1 : 0);
+    const ours = entries.filter((each) => !others(each));
+    const sources = [...new Set(ours.map((each) => each.engine))].flatMap((engine) => {
       const own = records.get(engine)!;
-      const kept = entries.filter((each) => each.engine === engine)
+      const kept = ours.filter((each) => each.engine === engine)
         .flatMap((each) => resumePaths(own, each.sid));
       return Object.values(sessionHomes(layout, own))
         .map((home): SessionSource => ({ rec: own, home, kept }));
@@ -397,9 +483,9 @@ export class DeviceRun {
     for (const path of refused) {
       this.outbox.push({ type: "ta.sync_refused", path, code: "secret_bytes" });
     }
-    const owed = entries.filter((each) => unsent.some((session) =>
-      session.rec.id === each.engine && isKept(resumePaths(session.rec, each.sid), session.rel)));
-    safeWrite(layout.state, owedAt, new TextEncoder().encode(JSON.stringify(owed)), 0o600);
+    writeOwed(layout, [...entries.filter(others), ...ours.filter((each) => unsent.some(
+      (session) => session.rec.id === each.engine
+        && isKept(resumePaths(session.rec, each.sid), session.rel)))]);
   }
 
   /** The owner's files synced in, and the agent's skills projected, under the sync's turn. */
@@ -551,9 +637,7 @@ export class DeviceRun {
         const event = lineEvent(line);
         this.outbox.push(event);
         const { session_id } = readEvent(rec.cli.engine.events, event);
-        if (session_id !== null) {
-          this.#ids.add(session_id);
-        }
+        this.#owing = Promise.all([this.#owing, this.#owe(rec, session_id)]);
       }
     });
     const code = await cli.exit;

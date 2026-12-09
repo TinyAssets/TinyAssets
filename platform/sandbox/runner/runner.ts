@@ -1707,7 +1707,7 @@ async function runCommand(run: string, recovering: boolean): Promise<number> {
       outbox.push(pressed);
     }
     await storeResume(SANDBOX, run, rec, start.authority, start.session_id, agentDir,
-                      storeHome(SANDBOX, rec), [], resumeDoor(start.session_id, (part) =>
+                      storeHome(SANDBOX, rec), null, resumeDoor(start.session_id, (part) =>
         syncAgent({ ...job(part.direction), session: start.session_id!, ...part },
                   work.poster.lapse), known));
     const home = homeOf(SANDBOX, run);

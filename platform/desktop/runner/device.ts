@@ -32,7 +32,7 @@ import { Forwarder } from "../../sandbox/runner/core/forwarder.ts";
 import type { Fetch, Send } from "../../sandbox/runner/core/send.ts";
 
 import { type DeviceLayout, deviceSystem } from "./layout.ts";
-import { DeviceRun, type HookProgram, runSecret, Serial } from "./run.ts";
+import { DeviceRun, type HookProgram, runSecret, Serial, Writing } from "./run.ts";
 import { launchStart } from "./start.ts";
 import { installed, policyTier, type Signin, signins, statusesOnce } from "./signins.ts";
 
@@ -67,6 +67,7 @@ export class DeviceRunner {
   readonly #forwarder: Forwarder;
   readonly #runs = new Map<string, DeviceRun>();
   readonly #serial = new Serial();
+  readonly #writing = new Writing();
   #capacity: number;
   /** The sign-ins and installs the last report named, to tell a change from none. */
   #reported: { readonly signins: readonly Signin[]; readonly installed: readonly string[] }
@@ -154,7 +155,7 @@ export class DeviceRunner {
       this.#o.fetch(url, { ...init, headers: { ...init.headers, [DEVICE_HEADER]: key,
                                                [RUN_HEADER]: secret } });
     const run = new DeviceRun(start, { layout: this.#o.layout, send, serial: this.#serial,
-                                       doors: this.#forwarder.origin,
+                                       writing: this.#writing, doors: this.#forwarder.origin,
                                        program: this.#o.program });
     run.away = !this.#up;
     this.#runs.set(start.run, run);
