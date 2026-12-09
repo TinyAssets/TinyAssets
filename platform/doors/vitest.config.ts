@@ -1,13 +1,12 @@
 import { join } from "node:path";
 
-import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
 
 import { keyring } from "../ci/fixtures";
 import { control, ownerGate } from "../ci/gate";
 import { PLATFORM } from "../ci/paths";
 import { project } from "../ci/project";
-import { auxiliary, fake, fakeConfig, main, once, pool } from "../ci/workers";
+import { auxiliary, fake, fakeConfig, main } from "../ci/workers";
 import { QUEUES } from "../contract/src/queue-names";
 import { AUTHKIT } from "./test/fake-providers";
 
@@ -60,35 +59,33 @@ export default defineConfig({
       // (`test/import-setup.ts`), deleted at the cutover with the importer.
       project("doors", "workerd", {
         test: { globalSetup: ["./test/import-setup.ts"], setupFiles: ["./test/gates.ts"] },
-        plugins: [
-          cloudflareTest(once(async () => pool(main(join(PLATFORM, "doors"), {
-              durableObjects: { OWNER: { className: "OwnerDO", scriptName: OWNER_GATE,
-                                         useSQLite: true } },
-              bindings: { ...AUTHKIT, ROUTING_KEYRING: ROUTING_RING,
-                          E2B_WEBHOOK_SECRET: "test-e2b-webhook-signature-secret",
-                          WORKOS_API_KEY: "test-client-secret", OPERATOR_KEYRING,
-                          INBOUND_SLACK_SIGNING_SECRET: SLACK_SECRET },
-              serviceBindings: { PROVIDERS: fakeConfig(FAKE_PROVIDERS).name,
-                                 OWNER_GATE: control(OWNER_GATE),
-                                 SANDBOX_LOG: { name: fakeConfig(FAKE_SANDBOX).name,
-                                                entrypoint: "Log" } },
-              queueConsumers: { [QUEUES.ERASURES]: { maxBatchSize: 1, maxBatchTimeout: 0 } },
-              outboundService: fakeConfig(FAKE_PROVIDERS).name,
-              workers: [
-                await auxiliary(join(PLATFORM, "owner"), {
-                  bindings: { ROUTING_KEYRING: ROUTING_RING },
-                  serviceBindings: { SANDBOX: fakeConfig(FAKE_SANDBOX).name } }),
-                ownerGate(OWNER_GATE),
-                await auxiliary(join(PLATFORM, "gateway"),
-                                { bindings: { GATEWAY_KEYRING: KEYRING },
-                                  outboundService: fakeConfig(FAKE_PROVIDERS).name }),
-                await auxiliary(join(PLATFORM, "codemode"), {}),
-                fake(FAKE_PROVIDERS),
-                fake(FAKE_SANDBOX),
-                await auxiliary(join(PLATFORM, "files"), { bindings: { FILES_KEYRING: KEYRING } }),
-              ],
-            })))),
-        ],
+        pool: async () => main(join(PLATFORM, "doors"), {
+          durableObjects: { OWNER: { className: "OwnerDO", scriptName: OWNER_GATE,
+                                     useSQLite: true } },
+          bindings: { ...AUTHKIT, ROUTING_KEYRING: ROUTING_RING,
+                      E2B_WEBHOOK_SECRET: "test-e2b-webhook-signature-secret",
+                      WORKOS_API_KEY: "test-client-secret", OPERATOR_KEYRING,
+                      INBOUND_SLACK_SIGNING_SECRET: SLACK_SECRET },
+          serviceBindings: { PROVIDERS: fakeConfig(FAKE_PROVIDERS).name,
+                             OWNER_GATE: control(OWNER_GATE),
+                             SANDBOX_LOG: { name: fakeConfig(FAKE_SANDBOX).name,
+                                            entrypoint: "Log" } },
+          queueConsumers: { [QUEUES.ERASURES]: { maxBatchSize: 1, maxBatchTimeout: 0 } },
+          outboundService: fakeConfig(FAKE_PROVIDERS).name,
+          workers: [
+            await auxiliary(join(PLATFORM, "owner"), {
+              bindings: { ROUTING_KEYRING: ROUTING_RING },
+              serviceBindings: { SANDBOX: fakeConfig(FAKE_SANDBOX).name } }),
+            ownerGate(OWNER_GATE),
+            await auxiliary(join(PLATFORM, "gateway"),
+                            { bindings: { GATEWAY_KEYRING: KEYRING },
+                              outboundService: fakeConfig(FAKE_PROVIDERS).name }),
+            await auxiliary(join(PLATFORM, "codemode"), {}),
+            fake(FAKE_PROVIDERS),
+            fake(FAKE_SANDBOX),
+            await auxiliary(join(PLATFORM, "files"), { bindings: { FILES_KEYRING: KEYRING } }),
+          ],
+        }),
       }),
       // Static guards over the source and config, in Node.
       project("doors", "guards"),

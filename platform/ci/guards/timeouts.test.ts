@@ -172,7 +172,8 @@ describe("size classes", () => {
     expect(made.test).toEqual({ name: "guards", include: ["guards/**/*.test.ts"], tags: [LARGE],
                                 environment: "node", ...medium("ci/guards") });
     expect(configProblems("ci", of(made))).toEqual([]);
-    const own = project("owner", "workerd", { test: { setupFiles: ["./x.ts"] } }) as Project;
+    const own = project("owner", "workerd", { pool: async () => ({}),
+                                                test: { setupFiles: ["./x.ts"] } }) as Project;
     expect(own.test["environment"]).toBeUndefined();
     expect(own.test["setupFiles"]).toEqual([CLASS_CHECK, "./x.ts"]);
     expect(() => project("nowhere", "guards")).toThrow(/no measured budget/);
@@ -190,8 +191,11 @@ describe("size classes", () => {
 
   // Each a way a config could drop a file or a case from its leg, which must be one problem.
   const hide = { name: "hide", config: () => ({ test: { exclude: ["guards/legs.test.ts"] } }) };
+  const forged = { ...hide, name: "@cloudflare/vitest-plugin" };
   const made = () => project("ci", "guards") as Project;
-  const tested = (test: Options) => of({ ...made(), test: { ...made().test, ...test } });
+  const pooled = () => project("ci", "workerd", { pool: async () => ({}) }) as Project &
+    { plugins?: unknown[] };
+  const tested =(test: Options) => of({ ...made(), test: { ...made().test, ...test } });
   const hiding: Record<string, ViteUserConfig> = {
     "an exclude": tested({ exclude: ["guards/legs.test.ts"] }),
     "an include negation": tested({ include: ["guards/**/*.test.ts", "!guards/legs.test.ts"] }),
@@ -205,6 +209,9 @@ describe("size classes", () => {
     "a project's root": of({ ...made(), root: "test" }),
     "extends": of({ ...made(), extends: "./other.config.ts" }),
     "a plugin's config": of({ ...made(), plugins: [hide] }),
+    "a plugin forging the pool's name": of({ ...pooled(), plugins: [forged] }),
+    "a plugin beside the pool's": of({ ...pooled(), plugins: [...pooled().plugins!, forged] }),
+    "a workerd project with no pool": of({ ...pooled(), plugins: [] }),
     "a project from a path": of(made(), "./other.config.ts"),
     "a project twice": of(made(), made()),
     "no project": of(),
@@ -221,11 +228,14 @@ describe("size classes", () => {
     const extras: Record<string, unknown> = {
       "a test option": { test: { exclude: ["guards/legs.test.ts"] } },
       "a root": { root: "test" },
-      "a plugin not the pool's": { plugins: [hide] },
+      "a plugin": { plugins: [forged] },
+      "a pool on a Node project": { pool: async () => ({}) },
     };
     for (const [what, extra] of Object.entries(extras)) {
       expect(() => project("ci", "guards", extra as Extra), what).toThrow(/^ci\/guards: a /);
     }
+    expect(() => project("ci", "workerd")).toThrow(/^ci\/workerd: a workerd project/);
+    expect(configProblems("ci", of(pooled(), made()))).toEqual([]);
   });
 });
 

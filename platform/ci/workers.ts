@@ -361,8 +361,8 @@ export function hostSecrets(options: unknown): string[] {
 }
 
 /**
- * A test's Workers' options, checked before they run
- * (`cloudflareTest(once(async () => pool(...)))`, and the doors' browser test's Miniflare):
+ * A test's Workers' options, checked before they run (a `workerd` project's, which
+ * `project.ts` makes its pool from, and the doors' browser test's Miniflare):
  * refused when they read a config through the pool (`wrangler`, or `experimental`'s config
  * file: wrangler's conversion fills either's secrets and vars from the host) or carry any
  * host secret (`hostSecrets`).
@@ -382,7 +382,7 @@ export function pool<Options extends object>(options: Options): Options {
 }
 
 /**
- * `make`, run once, when first asked: a test pool's options (`cloudflareTest(once(...))`), so
+ * `make`, run once, when first asked: a test pool's options (`project.ts`'s pool), so
  * its Workers are built when its project runs, not each time its config is loaded (by a
  * project that is not run, or a guard that reads the config), and built once however many
  * pool workers start.

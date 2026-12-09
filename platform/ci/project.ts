@@ -2,75 +2,85 @@
  * One vitest project of a workspace, made from one key, `<workspace>/<name>`: its name, the
  * folder its tests are in (`PROJECTS`), its size class's budget and the setup file that
  * holds each test to it (`medium()`), and the large tag. Static projects (every one but
- * `workerd`) run in Node. What a project adds of its own (its pool's plugin, setup files after
- * the class check, a global setup) is `extra`, and nothing else is: a project runs every file
- * its folder holds, so a leg's tests are its `include` (`configProblems`). Each refuses an
- * install that is not the lockfile's first (`deps.ts`).
+ * `workerd`) run in Node; a `workerd` project runs in the Workers pool, whose plugin this
+ * makes from its Workers' options, checked (`pool()`) and built once, when it first runs.
+ * What a project adds of its own (its pool's Workers, setup files after the class check, a
+ * global setup) is `extra`, and nothing else is: a project runs every file its folder holds,
+ * so a leg's tests are its `include` (`configProblems`). Each refuses an install that is not
+ * the lockfile's first (`deps.ts`).
  */
 import { isDeepStrictEqual } from "node:util";
 
+import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import type { TestProjectInlineConfiguration, ViteUserConfig } from "vitest/config";
 
 import { keyed } from "../contract/src/checks.ts";
 
 import { CLASS_CHECK, LARGE, medium, type ProjectName, PROJECTS } from "./classes.ts";
 import { installed } from "./deps.ts";
+import { once, pool } from "./workers.ts";
 
 type Inline = TestProjectInlineConfiguration;
 type Test = NonNullable<Inline["test"]>;
 type Options = Record<string, unknown>;
+type Own = Pick<Test, "setupFiles" | "globalSetup">;
+/** The Workers pool's options: its Workers, their bindings and the Miniflare they run in. */
+type PoolOptions = Exclude<Parameters<typeof cloudflareTest>[0], (...args: never[]) => unknown>;
 
 export interface Extra {
-  readonly plugins?: Inline["plugins"];
-  readonly test?: Pick<Test, "setupFiles" | "globalSetup">;
+  /** A `workerd` project's Workers, made when it first runs: the pool's options. */
+  readonly pool?: () => Promise<PoolOptions>;
+  readonly test?: Own;
 }
 
 /**
- * The one plugin a project may carry: the Workers pool's (`@cloudflare/vitest-plugin`). Any
- * other plugin's config hook could set an option that drops a file.
+ * The pool plugins `project()` made. A project's plugin is one of these, never a config's own,
+ * whose config hook could set any option, one that drops a file among them.
  */
-const POOL_PLUGIN = "@cloudflare/vitest-plugin";
+const MADE = new WeakSet<object>();
 
-/** Why `extra` is not one `project()` takes whole, or null. */
-function extraProblem(extra: Extra): string | null {
+/** Why `extra` is not one `project()` takes for project `name`, or null. */
+function extraProblem(name: ProjectName, extra: Extra): string | null {
   const stray = [
-    ...Object.keys(extra).filter((key) => key !== "plugins" && key !== "test"),
+    ...Object.keys(extra).filter((key) => key !== "pool" && key !== "test"),
     ...Object.keys(extra.test ?? {}).filter((key) => key !== "setupFiles" && key !== "globalSetup")
       .map((key) => `test.${key}`),
   ];
   if (stray.length > 0) {
-    return `a project adds only plugins, test.setupFiles and test.globalSetup, not ${stray}`;
+    return `a project adds only pool, test.setupFiles and test.globalSetup, not ${stray}`;
   }
-  const flat = (value: unknown): unknown[] =>
-    (Array.isArray(value) ? value.flatMap(flat) : [value]);
-  const foreign = flat(extra.plugins ?? [])
-    .map((each) => (each as { name?: unknown } | null)?.name ?? String(each))
-    .filter((name) => name !== POOL_PLUGIN);
-  return foreign.length === 0 ? null
-    : `a project's one plugin is ${POOL_PLUGIN}'s, not ${foreign.join(", ")}`;
+  return (name === "workerd") === (extra.pool !== undefined) ? null
+    : "a workerd project, and it alone, runs in the Workers pool (its pool)";
+}
+
+/** A project's test options, from its key and its own setup. */
+function options(workspace: string, name: ProjectName, own: Own): Test {
+  const setup = own.setupFiles === undefined ? [] : [own.setupFiles].flat();
+  return {
+    name,
+    include: [`${PROJECTS[name]}/**/*.test.ts`],
+    tags: [LARGE],
+    ...(name === "workerd" ? {} : { environment: "node" }),
+    ...(own.globalSetup === undefined ? {} : { globalSetup: own.globalSetup }),
+    ...medium(`${workspace}/${name}`),
+    setupFiles: [CLASS_CHECK, ...setup.filter((file) => file !== CLASS_CHECK)],
+  };
 }
 
 export function project(workspace: string, name: ProjectName, extra: Extra = {}): Inline {
   installed();
-  const problem = extraProblem(extra);
+  const problem = extraProblem(name, extra);
   if (problem !== null) {
     throw new Error(`${workspace}/${name}: ${problem}`);
   }
-  const { test: own = {}, plugins } = extra;
-  const options = medium(`${workspace}/${name}`);
-  const setup = own.setupFiles === undefined ? [] : [own.setupFiles].flat();
-  return {
-    ...(plugins === undefined ? {} : { plugins }),
-    test: {
-      name,
-      include: [`${PROJECTS[name]}/**/*.test.ts`],
-      tags: [LARGE],
-      ...(name === "workerd" ? {} : { environment: "node" }),
-      ...(own.globalSetup === undefined ? {} : { globalSetup: own.globalSetup }),
-      ...options,
-      setupFiles: [CLASS_CHECK, ...setup.filter((file) => file !== CLASS_CHECK)],
-    },
-  };
+  const workers = extra.pool;
+  const test = options(workspace, name, extra.test ?? {});
+  if (workers === undefined) {
+    return { test };
+  }
+  const plugin = cloudflareTest(once(async () => pool(await workers())));
+  MADE.add(plugin);
+  return { plugins: [plugin], test };
 }
 
 /**
@@ -103,19 +113,24 @@ export function configProblems(workspace: string, config: ViteUserConfig): strin
       found.push(`${key}: twice`);
     }
     names.add(name);
-    const setupFiles = [own["setupFiles"] ?? []].flat().filter((file) => file !== CLASS_CHECK);
-    const extra = { ...(plugins === undefined ? {} : { plugins }),
-                    test: { setupFiles, ...(own["globalSetup"] === undefined ? {}
-                      : { globalSetup: own["globalSetup"] }) } } as Extra;
-    let want: Options;
-    try {
-      want = project(workspace, name as ProjectName, extra).test as Options;
-    } catch (error) {
-      found.push(`${key}: ${(error as Error).message}`);
-      continue;
+    const made = Array.isArray(plugins) && plugins.length === 1
+      && typeof plugins[0] === "object" && plugins[0] !== null && MADE.has(plugins[0]);
+    if (name === "workerd" ? !made : plugins !== undefined) {
+      found.push(`${key}: its plugins are not the one project() makes for its pool`);
     }
     for (const option of Object.keys(rest)) {
       found.push(`${key}: sets ${option}`);
+    }
+    const setupFiles = ([own["setupFiles"] ?? []].flat() as string[])
+      .filter((file) => file !== CLASS_CHECK);
+    const globalSetup = own["globalSetup"] as Own["globalSetup"];
+    const setup: Own = globalSetup === undefined ? { setupFiles } : { setupFiles, globalSetup };
+    let want: Options;
+    try {
+      want = options(workspace, name as ProjectName, setup) as Options;
+    } catch (error) {
+      found.push(`${key}: ${(error as Error).message}`);
+      continue;
     }
     for (const option of new Set([...Object.keys(own), ...Object.keys(want)])) {
       if (!isDeepStrictEqual(own[option], want[option])) {

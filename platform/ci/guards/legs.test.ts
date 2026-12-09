@@ -220,8 +220,11 @@ export function coverageProblems(jobs: Data): string[] {
   return found;
 }
 
-/** A script that runs Vitest: `vitest run`, or the runner's root wrapper around it. */
-const VITEST = /\bvitest run\b|root-tests\.mjs/;
+/**
+ * A script that starts Vitest: any that names it (`vitest`, `vitest run`, `npx vitest`, its
+ * `vitest.mjs`), or the runner's root wrapper around it.
+ */
+const VITEST = /\bvitest\b|root-tests\.mjs/;
 
 /** The script an `npm run <script>[ -w <workspace>]` leg runs. */
 function script(command: string): string {
@@ -283,17 +286,34 @@ export function sizesProblems(job: Data, withLarge: string[]): string[] {
   return found;
 }
 
+/** A Vitest script, read: what starts it, the projects it picks (none: every one), its class. */
+export interface VitestRun {
+  readonly command: "vitest run" | "node root-tests.mjs";
+  readonly projects: readonly string[];
+  readonly tags: "large" | "!large";
+}
+
 /**
- * Why a Vitest script is not `vitest run` (or the runner's root wrapper), the projects it picks
- * and its class filter alone, or null: a test script leaves the large tests out, a sizes script
- * runs them, and no flag or filter drops a file or a case (its config is held by
+ * A Vitest script read, when it is `vitest run` (or the runner's root wrapper, which picks its
+ * own `--project runner`), the projects it picks and one class filter alone; null otherwise,
+ * since any other flag or filter could drop a file or a case (its config is held by
  * `configProblems`).
+ */
+export function vitestRun(script: string): VitestRun | null {
+  const run = /^(vitest run|node root-tests\.mjs)((?: --project \w+)*) --tags-filter=(!?large)$/
+    .exec(script);
+  return run === null ? null : { command: run[1] as VitestRun["command"],
+                                 projects: run[2]!.split(" --project ").filter(Boolean),
+                                 tags: run[3] as VitestRun["tags"] };
+}
+
+/**
+ * Why a script that starts Vitest is not `vitestRun`'s form with its class's filter, or null:
+ * a test script leaves the large tests out, and a sizes script runs them.
  */
 export function scriptProblem(name: string, script: string): string | null {
   const wanted = name === "test:sizes" ? "large" : "!large";
-  const run = /^(?:vitest run|node root-tests\.mjs)(?: --project \w+)* --tags-filter=(\S+)$/
-    .exec(script);
-  return run?.[1] === wanted ? null
+  return !VITEST.test(script) || vitestRun(script)?.tags === wanted ? null
     : `${name} must be vitest run, its --project choices and --tags-filter=${wanted} alone: ` +
       script;
 }
@@ -304,7 +324,7 @@ export function scriptProblems(): string[] {
   for (const ws of json("package.json").workspaces as string[]) {
     const scripts: Record<string, string> = json(`${ws}/package.json`).scripts;
     for (const [name, script] of Object.entries(scripts)) {
-      const problem = VITEST.test(script) ? scriptProblem(name, script) : null;
+      const problem = scriptProblem(name, script);
       if (problem !== null) {
         found.push(`${ws}'s ${problem}`);
       }
@@ -361,7 +381,7 @@ function triggeredBy(on: Data, file: string): boolean {
 /**
  * Why a step does not run `file` (a path from its workspace's folder) of workspace `ws`, or
  * null when it does: `npm run <script> -w <ws>` or `npm test -w <ws>` in the platform folder,
- * the script a `vitest run` whose projects include the file and whose tags filter keeps it, and
+ * the script a `vitest run` (`vitestRun`) whose projects include the file and whose tags keep it,
  * any filters after `--` plain path words, one a substring of the file's path (no flag, and no
  * shell syntax such as `|| true` that could keep a failure from failing the step). The step carries
  * nothing that could skip it or keep it from failing (`shell`, `env`, `if`,
@@ -378,26 +398,12 @@ async function stepMiss(step: Data, folder: string | undefined, ws: string, file
   }
   const name = run[1] ?? "test";
   const script = String(json(`${ws}/package.json`).scripts?.[name]);
-  const words = /^vitest run((?: \S+)*)$/.exec(script)?.[1]?.trim().split(" ").filter(Boolean);
-  if (words === undefined) {
-    return `${ws}'s ${name} is not a vitest run: ${script}`;
+  const vitest = vitestRun(script);
+  if (vitest?.command !== "vitest run") {
+    return `${ws}'s ${name} is not a vitest run of its projects and class alone: ${script}`;
   }
-  const chosen: string[] = [];
-  let tags = "";
-  for (let at = 0; at < words.length; at++) {
-    const word = words[at]!;
-    if (word === "--project") {
-      chosen.push(words[++at] ?? "");
-    } else if (word.startsWith("--project=")) {
-      chosen.push(word.slice("--project=".length));
-    } else if (word.startsWith("--tags-filter=")) {
-      tags = word.slice("--tags-filter=".length);
-    } else {
-      return `${ws}'s ${name} passes Vitest what this guard does not read: ${word}`;
-    }
-  }
-  if (!["", "!large", "large"].includes(tags) || (tags === "!large" && guard.large)
-      || (tags === "!large" && guard.holdsLarge) || (tags === "large" && !guard.large)) {
+  const { projects: chosen, tags } = vitest;
+  if (tags === "!large" ? guard.large || guard.holdsLarge : !guard.large) {
     return `${ws}'s ${name} filters the guard out by its tags: ${tags}`;
   }
   const config = (await import(join(PLATFORM, ws, "vitest.config.ts"))).default;
@@ -615,9 +621,15 @@ describe("platform-tests, platform-checks and platform-sizes", () => {
       expect(scriptProblem("test", script), script).not.toBeNull();
     }
     for (const script of ["vitest run --tags-filter=large", "vitest run",
-                          "vitest run --tags-filter=!large || true"]) {
+                          "vitest run --tags-filter=!large || true",
+                          "vitest --exclude test/some.test.ts --tags-filter=!large",
+                          "npx vitest --tags-filter=!large",
+                          "node ../node_modules/vitest/vitest.mjs run --tags-filter=!large"]) {
       expect(scriptProblem("test", script), script).not.toBeNull();
     }
+    expect(scriptProblem("test:memory", "node memory/leg.mjs")).toBeNull();
+    expect(vitestRun("vitest run --project workerd --project guards --tags-filter=!large"))
+      .toEqual({ command: "vitest run", projects: ["workerd", "guards"], tags: "!large" });
     expect(scriptProblem("test:sizes", "vitest run --tags-filter=!large")).not.toBeNull();
   });
 });
