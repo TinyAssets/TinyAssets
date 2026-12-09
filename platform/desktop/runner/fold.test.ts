@@ -22,7 +22,7 @@ import { WORKSPACE } from "../../contract/src/paths.ts";
 import { defaultSyncIgnore, SYNC_IGNORE } from "../../contract/src/sync-ignore.ts";
 import { Outbox } from "../../sandbox/runner/core/frames.ts";
 import { reportSync, syncIn, syncOut } from "../../sandbox/runner/core/sync.ts";
-import { client, feedOf, type Files, LEASE, mirrorOf, nextVersion,
+import { client, feedOf, Files, LEASE, mirrorOf, nextVersion,
          place } from "../../sandbox/runner/test/sync-door.ts";
 
 const UPPER = `${WORKSPACE}/Notes.md`;
@@ -90,13 +90,7 @@ async function owner(disk: string, files: Files) {
   const { place: p, local } = place(disk);
   const feed = feedOf(files, []);
   let ops: { op: string; path: string }[] = [];
-  let reset = false;
   const door = await client((name, body) => {
-    if (name === "changes" && reset) {
-      reset = false;
-      return { status: 200, body: { changes: [], reset: true, cursor: Math.max(
-        0, ...[...files.values()].map((file) => file.version)) } };
-    }
     if (name === "commit") {
       ops.push(...(body["ops"] as { op: string; path: string }[])
         .filter((op) => op.path !== SYNC_IGNORE).map(({ op, path }) => ({ op, path })));
@@ -107,8 +101,6 @@ async function owner(disk: string, files: Files) {
   return {
     local, files, mirror,
     syncIn: () => syncIn(door, p, mirror),
-    /** The next sync-in reads the whole tree again, by listing (a reset). */
-    resetNext: () => { reset = true; },
     sync: async () => {
       ops = [];
       await syncIn(door, p, mirror);
@@ -126,7 +118,7 @@ async function owner(disk: string, files: Files) {
 }
 
 const owned = (entries: [string, string | null][]): Files =>
-  new Map(entries.map(([path, text]) => [path, text === null
+  new Files(entries.map(([path, text]) => [path, text === null
     ? { version: nextVersion(), text: null, kind: "dir" as const }
     : { version: nextVersion(), text }]));
 
@@ -247,7 +239,7 @@ describe.skipIf(process.platform !== "darwin")(
       await r.sync();
       r.files.set(UPPER, { version: nextVersion(), text: "renamed" });
       r.files.delete(LOWER);
-      r.resetNext();
+      r.files.prune();
       const { report, ops } = await r.sync();
       expect([r.names(), r.read("Notes.md"), ops, report.collided])
         .toEqual([["Notes.md"], "renamed", [], []]);

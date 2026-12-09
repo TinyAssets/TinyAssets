@@ -38,6 +38,7 @@ import { binPath } from "../sandbox";
 import { incoming, inboxDoc, INSTALL, LEASE_FILE, type LeaseFile, LOADER, RUNNERS,
          type SigninDoc, type StartDoc } from "../protocol";
 import { DIRS, GROUPS, NODE, USERS } from "./layout";
+import { feedOf, Files, nextVersion } from "./sync-door";
 
 export { POOL_GIDS, POOL_UIDS, SYNC_UID, TA_GID } from "./layout";
 
@@ -758,15 +759,9 @@ export function authority(name: string): { readonly ca: string; readonly tls: Tl
 /** The fake doors: what the runner posted, and how the doors answer. */
 export class Doors {
   readonly posts: Posted[] = [];
-  /** Files the sync feed serves, by path: text, and its version. */
-  files = new Map<string, { text: string; version: number }>();
-  /** Folders the sync feed names as made, by path: each one's version. */
-  dirs = new Map<string, number>();
-  /**
-   * Whether the next feed read answers a reset, once: the tree read again by listing, each
-   * folder `files` implies or `dirs` names among its entries.
-   */
-  reset = false;
+  /** The owner's files the sync feed, listing and read serve (`feedOf`). */
+  readonly files = new Files();
+  readonly #feed = feedOf(this.files, []);
   /** How many event posts answer 503 `events_busy` before one is taken. */
   busy = 0;
   /** Event posts answered 403 (the run ended by the object). */
@@ -799,7 +794,6 @@ export class Doors {
   /** Uploads the sync agent aborted, by intent id. */
   readonly aborted: string[] = [];
   #server: TlsServer | null = null;
-  #version = 100;
 
   /**
    * Served at the egress host in `box` (`EGRESS_ORIGIN`, on the box's own loopback), HTTPS
@@ -843,55 +837,13 @@ export class Doors {
         if (path === "/signin") {
           return json(200, { reported: true });
         }
-        if (path === "/sync/changes") {
-          const after = body["after"] as number;
-          if (this.reset) {
-            this.reset = false;
-            return json(200, { changes: [], reset: true, cursor: Math.max(
-              after, ...[...this.files.values()].map((file) => file.version),
-              ...this.dirs.values()) });
+        const owners = /^\/sync\/(changes|list|read)$/.exec(path)?.[1];
+        if (owners !== undefined) {
+          if (owners === "read") {
+            this.onRead(body["path"] as string);
           }
-          const changes = [
-            ...[...this.files.entries()].filter(([, file]) => file.version > after)
-              .map(([file, { version }]) => ({ version, path: file, op: "write", kind: "file",
-                                               content_id: "x", size: 1, mode: 0,
-                                               writer: "owner", at: 1 })),
-            ...[...this.dirs.entries()].filter(([, version]) => version > after)
-              .map(([dir, version]) => ({ version, path: dir, op: "mkdir", kind: "dir",
-                                          writer: "owner", at: 1 }))]
-            .sort((a, b) => a.version - b.version);
-          return json(200, { changes, cursor: Math.max(after, ...changes.map((c) => c.version)),
-                             reset: false });
-        }
-        if (path === "/sync/list") {
-          // One page: the entries right under `dir`, each folder a file's path implies at
-          // version 1 unless `dirs` names it.
-          const under = `${body["dir"] as string}/`;
-          const entries = new Map<string, { path: string; kind: string; version: number }>();
-          for (const [at, version] of [
-            ...[...this.files.entries()].map(([file, { version }]) => [file, version] as const),
-            ...this.dirs.entries()]) {
-            if (!at.startsWith(under)) {
-              continue;
-            }
-            const child = under + at.slice(under.length).split("/")[0]!;
-            entries.set(child, child === at && this.files.has(at)
-              ? { path: child, kind: "file", version }
-              : { path: child, kind: "dir", version: this.dirs.get(child) ?? 1 });
-          }
-          return json(200, { entries: [...entries.values()].sort(
-            (a, b) => (a.path < b.path ? -1 : 1)), next: null });
-        }
-        if (path === "/sync/read") {
-          this.onRead(body["path"] as string);
-          const file = this.files.get(body["path"] as string);
-          if (file === undefined) {
-            return json(404, { error: { code: "not_found" } });
-          }
-          return json(200, { entry: { path: body["path"], kind: "file", version: file.version,
-                                      etag: "e", size: file.text.length, mode: 0, mtime_ms: 1,
-                                      writer: "owner" },
-                             inline: Buffer.from(file.text).toString("base64") });
+          const got = this.#feed(owners, body);
+          return json(got.status, got.body);
         }
         if ((path === "/sync/upload_begin" || path === "/sync/upload_chunks")
             && (typeof body["lease_id"] !== "string" || typeof body["epoch"] !== "number")) {
@@ -924,7 +876,7 @@ export class Doors {
           const ops = body["ops"] as { path: string; op: string }[];
           this.#heldCommit = () => json(200, { outcomes: ops.map((op) => ({ path: op.path,
             outcome: "committed",
-            entry: op.op === "remove" ? null : { version: this.#version += 1 } })) });
+            entry: op.op === "remove" ? null : { version: nextVersion() } })) });
           return;
         }
         if (path === "/sync/commit") {
@@ -935,7 +887,7 @@ export class Doors {
             return reason !== null ? { path: op.path, outcome: "refused", reason,
                                        code: /^[a-z_]+(?=:)/.exec(reason)?.[0] ?? "refused" }
               : { path: op.path, outcome: "committed",
-                  entry: op.op === "remove" ? null : { version: this.#version += 1 } };
+                  entry: op.op === "remove" ? null : { version: nextVersion() } };
           }) });
         }
         return json(404, { error: { code: "not_found" } });
