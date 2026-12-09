@@ -7,7 +7,7 @@
 //   esbuild, Electron left to the process that loads it, JSON built in;
 // - `app/preload.cjs` and `app/page/`, as they are, beside it, where the main process finds
 //   them (`window.ts`);
-// - the device runner's bundle (`runner.mjs` `build`), where the main process finds it
+// - the device runner's bundle (`./runner.mjs` `build`), where the main process finds it
 //   (`app/runner-bundle.ts`);
 // - `package.json`, naming the app (`mac.mjs` `PRODUCT`), its version (the release's, so the
 //   app says which release it is) and its main.

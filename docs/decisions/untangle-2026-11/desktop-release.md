@@ -89,15 +89,18 @@ build settled recorded below. Linux, the app's own version feed, the Developer I
   3. `app.asar` lists exactly the staged files, the runner's bundle is its only unpacked file,
      and that file is the bytes `build()` makes (`archive`, `@electron/asar` `listPackage`,
      packager's own dependency);
-  4. the packaged app, launched with a fresh `HOME` and `--remote-debugging-port=0`, opens
-     its window at `app://page/index.html` and paints the signed-out view with no console
-     error, seen over CDP by Playwright's `connectOverCDP` (the `nodeCliInspect` fuse off
-     refuses Playwright's own Electron launch, which passes `--inspect=0`), then quits on
-     `SIGTERM` (`launch`). This checks the bundled ESM main in the archive, the page served
-     from it, the hardened ad-hoc launch on each arch, and `grantFileProtocolExtraPrivileges`
-     off;
+  4. the packaged app, launched with `--remote-debugging-port=0`, opens its window at
+     `app://page/index.html` and paints the signed-out view with no console error, seen over
+     CDP by Playwright's `connectOverCDP` (the `nodeCliInspect` fuse off refuses Playwright's
+     own Electron launch, which passes `--inspect=0`), then quits on `SIGTERM` (`launch`).
+     This checks the bundled ESM main in the archive, the page served from it, the hardened
+     ad-hoc launch on each arch, and `grantFileProtocolExtraPrivileges` off. It runs on the
+     runner's own home, which a hosted runner, new each job, has never run the app in: on a
+     new `HOME` there is no login keychain, and the app's first keychain read, before its
+     window, waited on a dialog nobody could answer (the first CI run, on both Macs), so no
+     window opened and `SIGTERM` did not quit it;
   5. the window's process takes its instance lock at `<the runner's data folder>/app`
-     (`user-data`: the first `SingletonLock` under the fresh home).
+     (`user-data`: the first `SingletonLock` under a new home of its own).
 - `test/app.e2e.mjs`: its launches no longer pass `--user-data-dir`, which `main.ts` now
   overrides; the kept sign-in and device files are read where the app keeps them.
 - `ci/kit/layers.ts`: the app may take `dataFolder` and `deviceSystem` of the runner's layout;
