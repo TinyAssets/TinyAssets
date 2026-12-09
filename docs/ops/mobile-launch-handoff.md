@@ -10,26 +10,11 @@ this one are history; where they disagree with this top section, this section wi
 
 ---
 
-## The one-line status
+## Status
 
-**Google Play: build 4 (1.0.3) was approved on 2026-09-08 and is live on the closed
-(Alpha) track, but the 12-tester, 14-day clock has not started.**
-
-> **Superseded by the app-URL move (2026-09-30).** The app moved to
-> `https://tinyassets.io/app` with no redirect from `/mcp/app`, and `server.url` is
-> compiled into the shell — so installed `4 (1.0.3)` opens a dead path. **Build and
-> upload `5 (1.0.4)` before inviting any tester**, or the opt-in clock starts on a
-> build that cannot load. `mobile/android-release.json` already carries the bump.
->
-> **Do not build the `5 (1.0.4)` bundle yet.** One native update should reach Play,
-> not two: the owner-notify lane is adding `@capacitor/push-notifications` + FCM
-> config under `mobile/`, and that has to be in the same bundle. Sequence:
-> 1. this URL change lands (web + server + the config bump) — done independently,
-> 2. owner-notify's native part lands,
-> 3. **then** one `Android release AAB` run builds and signs `5 (1.0.4)` with both.
->
-> `versionCode` stays at **5** through both lanes — a second bump would split one
-> user-visible update into two. Whoever builds last owns step 3.
+Each store's current state and next steps are its row in `docs/host-actions.md`
+("Google Play: finish the closed test and launch", "Apple: record the review video and
+resubmit"). What follows here is the dated record.
 
 As of the last record
 (2026-09-09), no tester had opted in, not even the founder. **Apple: iOS 1.0, build 3,
@@ -47,27 +32,9 @@ needs no in-app purchase.
 
 ## What is left, in order
 
-Founder rows, step by step: `docs/host-actions.md` → "Google Play: finish the closed test and
-launch" and "Apple: record the review video and resubmit".
-
-**Apple**
-
-1. Agent verifies the real inline connect flow with the reviewer account and confirms a
-   substantive reply before recording. The founder rejected an interim review key;
-   the inline-connect proposal is not evidence of a working deployed flow.
-2. Founder records the six-step physical-iPhone video.
-3. Agent attaches the video and written answers (`app-store-submission-packet.md`,
-   "Guideline 2.1 response packet") and resubmits build 3, only on the lead's explicit
-   go. No rebuild is needed: sign-in is the hosted AuthKit page.
-4. On approval the release goes out automatically (`AFTER_APPROVAL`). Verify the US
-   product page offers the install before calling the launch done.
-
-**Google Play**
-
-1. Founder opts in and recruits 15–18 testers, so that 12 stay opted in.
-2. 14 wall-clock days with at least 12 continuously opted in.
-3. Apply for production access (Play Console dashboard). Google reviews it separately.
-4. Promote build 4 (or a newer version code) to Production and roll out.
+Both stores' steps, in order and current, are the two rows in `docs/host-actions.md`:
+"Google Play: finish the closed test and launch" and "Apple: record the review video
+and resubmit". This file keeps no second copy of them.
 
 If 12 testers cannot be found, the only rule-level alternative is an **organisation**
 Play developer account: the testing requirement applies only to personal accounts
@@ -154,8 +121,9 @@ agent does shortens it.
   the clean notification recording.
 - The only App content declaration needing attention is **Foreground service
   permissions**. Play requires a public demonstration-video link; no verified redacted
-  phone recording exists yet. The exact shot list is in `android-release-verification.md`. Do not
-  submit or send anything for review before that evidence exists.
+  phone recording exists yet. The exact shot list is in
+  `android-release-verification.md`, Foreground service, "Video proof". Do not submit
+  or send anything for review before that evidence exists.
 - **Do not** re-derive the `gh secret set` situation. It is denied by the harness
   classifier (tested four times, including piping from a file so no value entered
   argv). Do not route around it with `gh api` — that bypasses the intent of the
