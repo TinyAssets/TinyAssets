@@ -40,7 +40,8 @@ import { parse as parseYaml } from "yaml";
 import { PLATFORM, REPO } from "../paths.ts";
 import { workerFolders } from "../wrangler.ts";
 import { type CutoverLayer, cutoverLayer, isGone } from "./cutover.ts";
-import { INLINE, type Layer, LAYERS, SCRIPT, SOLE_IMPORTERS } from "./layers.ts";
+import { INLINE, type Layer, LAYERS, SCRIPT, SOLE_IMPORTERS, type WorkerAlso }
+  from "./layers.ts";
 import type { Found } from "./owed.ts";
 import { KINDS, parse, reporter, scriptsIn, workerSources } from "./sources.ts";
 
@@ -445,21 +446,39 @@ export function workspaceOf(path: string): string | null {
   return /^platform\/([^/]+)\//.exec(path)?.[1] ?? null;
 }
 
-/** Whether `layer`'s files are named by `<worker>`, so its `may` names that Worker's folder. */
-const bindsWorker = (layer: Layer) => layer.files.some((each) => each.includes("<worker>"));
-
 /** The layers `path` (from the repository root) is in: exactly one, unless the table is wrong. */
 export function layersOf(path: string, layers: readonly Layer[] = LAYERS,
                          workers: readonly string[] = workerFolders()): Layer[] {
   return layers.filter((layer) => within(layer.files, path, null, null, workers));
 }
 
+/**
+ * The Worker a file of `ws` is, where `layer`'s files are named by `<worker>`: the folder its
+ * `may` names, and its entry in `also`. Null where they are not.
+ */
+const boundWorker = (layer: Layer, ws: string | null) =>
+  ws !== null && layer.files.some((each) => each.includes("<worker>")) ? ws : null;
+
+/** What `layer` lets a file of `ws` import beyond its `may` and `packages`. */
+const alsoOf = (layer: Layer, ws: string | null): WorkerAlso => {
+  const worker = boundWorker(layer, ws);
+  return worker === null ? {} : layer.also?.[worker] ?? {};
+};
+
 /** Whether `layer`, holding a file of `ws`, may import what lands at `to`. */
 function mayImport(layer: Layer, ws: string | null, to: string,
                    workers: readonly string[]): boolean {
-  const worker = ws !== null && bindsWorker(layer) ? ws : null;
-  return within([...layer.may, ...(worker === null ? [] : layer.also?.[worker] ?? [])], to, ws,
-                worker, workers);
+  return within([...layer.may, ...alsoOf(layer, ws).may ?? []], to, ws, boundWorker(layer, ws),
+                workers);
+}
+
+/** Whether `layer`, holding a file of `ws`, may import the package `specifier` names. */
+function mayImportPackage(layer: Layer, ws: string | null, specifier: string): boolean {
+  if ("unlisted" in layer.packages) {
+    return PACKAGE.test(specifier);
+  }
+  return [...layer.packages, ...alsoOf(layer, ws).packages ?? []]
+    .some((name) => specifier === name || specifier.startsWith(`${name}/`));
 }
 
 /**
@@ -652,9 +671,7 @@ function edgeViolations(layer: Layer, layers: readonly Layer[], from: string, ws
       }
     } else if (specifier.startsWith("#")) {
       out.push(`${from} imports ${specifier}, a name its package maps to a path`);
-    } else if ("unlisted" in layer.packages ? !PACKAGE.test(specifier)
-               : !layer.packages.some((name) => specifier === name
-                                      || specifier.startsWith(`${name}/`))) {
+    } else if (!mayImportPackage(layer, ws, specifier)) {
       out.push(`${from} imports ${specifier}`);
     }
   }

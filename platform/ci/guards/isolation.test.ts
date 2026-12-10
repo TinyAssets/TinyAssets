@@ -124,6 +124,11 @@ describe("the import layers", () => {
     ["a Worker's source reaching a package not its own", {
       "platform/doors/src/probe.ts": 'import { Agent } from "undici";' },
      ["platform/doors/src/probe.ts imports undici"]],
+    ["a Worker's source reaching a package another Worker bundles", {
+      "platform/doors/src/probe.ts": 'import { getModels } from "@earendil-works/pi-ai/models";',
+      "platform/files/src/probe.ts": 'import { x } from "agents/lifecycle";' },
+     ["platform/doors/src/probe.ts imports @earendil-works/pi-ai/models",
+      "platform/files/src/probe.ts imports agents/lifecycle"]],
     ["the owner Worker's entry reaching any package", {
       "platform/owner/src/index.ts": 'import { DurableObject } from "cloudflare:workers";' },
      ["platform/owner/src/index.ts imports cloudflare:workers"]],
@@ -434,6 +439,9 @@ describe("the import layers", () => {
     ["the owner the starter's package, and the sandbox Worker the runner's wire", {
       "platform/owner/src/probe.ts": 'import s from "../../starter/starter.json";',
       "platform/sandbox/src/probe.ts": 'import type { StartDoc } from "../runner/protocol";' }],
+    ["each Worker a package it bundles", {
+      "platform/gateway/src/probe.ts": 'import { getModels } from "@earendil-works/pi-ai/models";',
+      "platform/owner/src/probe.ts": 'import { x } from "agents/lifecycle";' }],
     ["the probes the route probe, the runner its own modules, the template both", {
       "platform/sandbox/runner/probes.ts": 'import { reply } from "./route";',
       "platform/sandbox/runner/probe.ts": 'import { LOADER } from "./protocol";',
