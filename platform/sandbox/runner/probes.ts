@@ -20,6 +20,8 @@
  * - `door-probe`: one heartbeat to the real egress door through E2B's transform, by the
  *   runner's own send under the loader's trust, and one MCP call through the sandbox's
  *   forwarder on its fixed port, each judged by the door's refusal (`door-probe.ts`);
+ * - `egress-probe edge | hold <host> | held`: what E2B's network does to a sandbox on an
+ *   owner's open network, judged by the same door's refusals (`egress-probe.ts`).
  * Each prints its result as one JSON line and exits 0 when it passed, 3 when it did not.
  */
 import { sha256Hex } from "../../contract/src/digest";
@@ -49,6 +51,7 @@ import { relocated } from "./core/forwarder";
 import { lineEvent } from "./core/frames";
 import { sendWith } from "./core/send";
 import { DOOR_NETWORK, doorProbe } from "./door-probe";
+import { EGRESS_COMMAND, egressCommand, NARROWED_NETWORK, OPEN_NETWORK } from "./egress-probe";
 import { DOORS, openForwarder } from "./forward";
 import { remove, safeDirs, safeWrite } from "./core/fsafe";
 import { loginArgv, onTerminal, plain, type Prompt, prompted } from "./core/login";
@@ -78,12 +81,13 @@ const PROBE = Object.freeze({
   login: "login-probe",
   route: "route-probe",
   door: "door-probe",
+  egress: EGRESS_COMMAND,
 } as const);
 
 /** One command in a check sandbox: its argv, its bound, and the network it runs under. */
 export interface PlanStep {
-  /** Which check it is: its result goes to the record's `logins`, `routes` or `door`. */
-  readonly check: "login" | "route" | "door";
+  /** Which check it is: its result goes to the record's `logins`, `routes`, `door` or `egress`. */
+  readonly check: "login" | "route" | "door" | "egress";
   /** This bundle's command and its arguments (`ta-runner <probes> ...argv`). */
   readonly argv: readonly string[];
   readonly timeout_s: number;
@@ -120,6 +124,12 @@ export interface Plan {
 /** `strace` installed on the route probe's sandbox while its network is open, or nothing. */
 const STRACE = "(command -v strace || (apt-get -qq update && apt-get -qq install -y strace)) " +
   ">/dev/null 2>&1; command -v strace >/dev/null";
+
+/**
+ * A host the egress probe's open network lets out and its narrowing drops: `hold` keeps a
+ * connection open to it across the narrowing (`egress-probe.ts`).
+ */
+const DROPPED = "api.e2b.app";
 
 /** A gateway record, its upstream named. */
 type Sealing = SourceRecord & { readonly upstream: Upstream };
@@ -160,7 +170,8 @@ function probeModel(catalog: Catalog, record: Sealing, api: string): string {
 /**
  * The checks: the runner's way to the real egress door through E2B's transform (`door-probe`),
  * first; each record's sign-in under the production egress allowlist widened by that
- * engine's own hosts, as the sandbox Worker widens a sign-in's network; every keyed engine
+ * engine's own hosts, as the sandbox Worker widens a sign-in's network; E2B's network under an
+ * owner's open network, then narrowed to the door (`egress-probe`); every keyed engine
  * on every API of every provider it keys, given that API's model (`probeModel`), on a sandbox
  * whose network denies everything once prepared.
  */
@@ -189,6 +200,14 @@ export function plan(runner: string): Plan {
     sandboxes: [
       { name: "logins", timeout_s: 900, network: closedNetwork([]), setup: [], prepared: null,
         steps: logins },
+      { name: "egress", timeout_s: 600, network: OPEN_NETWORK, setup: [], prepared: null,
+        steps: [
+          { check: "egress", timeout_s: 180, argv: [PROBE.egress, "edge"], network: null },
+          { check: "egress", timeout_s: 60, argv: [PROBE.egress, "hold", DROPPED],
+            network: null },
+          { check: "egress", timeout_s: 60, argv: [PROBE.egress, "held"],
+            network: NARROWED_NETWORK },
+        ] },
       { name: "routes", timeout_s: 1800, network: null,
         setup: [{ argv: ["/bin/sh", "-c", STRACE], timeout_s: 600 }],
         prepared: { allowOut: [], denyOut: [ALL_TRAFFIC], dnsServers: [...DNS_SERVERS],
@@ -595,7 +614,8 @@ export async function main(argv: readonly string[]): Promise<number> {
     process.stdout.write(`${JSON.stringify(plan(TA_RUNNER_SHA))}\n`);
     return OK;
   }
-  if (command !== PROBE.login && command !== PROBE.route && command !== PROBE.door) {
+  if (command !== PROBE.login && command !== PROBE.route && command !== PROBE.door
+      && command !== PROBE.egress) {
     process.stderr.write(`probes: no command ${String(command)}\n`);
     return EXIT.usage;
   }
@@ -610,6 +630,9 @@ export async function main(argv: readonly string[]): Promise<number> {
     const result = await doorProbe(sendWith({}), openForwarder);
     process.stdout.write(`${JSON.stringify(result)}\n`);
     return result.ok ? OK : NO;
+  }
+  if (command === PROBE.egress) {
+    return egressCommand(args);
   }
   const [engine, provider, api, model, ...resolvers] = args;
   if (model === undefined) {

@@ -8,8 +8,10 @@
  * - the platform API, `api.e2b.app`, by the project's API key (`X-API-Key`), through `api`
  *   alone, so every refusal is one `E2bError` with E2B's own `error_code`; here, the calls
  *   every caller makes of a sandbox it holds: its network's replacement
- *   (`PUT /sandboxes/{id}/network`) and its kill; and the team's list (`GET /v2/sandboxes`),
- *   which the sandbox Worker's erasure and the kit's mode retire read;
+ *   (`PUT /sandboxes/{id}/network`), its info (`GET /sandboxes/{id}`, the one reader of it,
+ *   so the Worker and the template's checks read a network back alike) and its kill; and the
+ *   team's list (`GET /v2/sandboxes`), which the sandbox Worker's erasure and the kit's mode
+ *   retire read;
  * - a sandbox's own daemon, envd, on the shared sandbox host `sandbox.e2b.app`, routed by
  *   `E2b-Sandbox-Id` and `E2b-Sandbox-Port`, by the sandbox's envd token
  *   (`X-Access-Token`), as root (HTTP Basic): a file upload (`POST /files`, the bytes as
@@ -113,6 +115,35 @@ export function created(value: unknown): Handle {
   return { sandboxID: sandboxId(value["sandboxID"]), envdAccessToken: value["envdAccessToken"] };
 }
 
+/** What the platform API tells of one sandbox. */
+export interface SandboxInfo {
+  readonly sandboxID: string;
+  readonly state: "running" | "paused";
+  readonly endAt: string;
+  /** What its last pause saved: `filesystem` reboots it on resume, memory lost. */
+  readonly pauseMode: "full" | "filesystem" | null;
+  readonly envdAccessToken: string | null;
+  readonly metadata: Readonly<Record<string, string>>;
+  readonly network: unknown;
+}
+
+function sandboxInfo(value: unknown): SandboxInfo {
+  if (!object(value) || typeof value["sandboxID"] !== "string"
+      || (value["state"] !== "running" && value["state"] !== "paused")
+      || typeof value["endAt"] !== "string") {
+    throw new E2bError(502, null, "E2B's sandbox info is out of shape");
+  }
+  const mode = value["pauseMode"];
+  return {
+    sandboxID: value["sandboxID"], state: value["state"], endAt: value["endAt"],
+    pauseMode: mode === "full" || mode === "filesystem" ? mode : null,
+    envdAccessToken: typeof value["envdAccessToken"] === "string"
+      ? value["envdAccessToken"] : null,
+    metadata: object(value["metadata"]) ? value["metadata"] as Record<string, string> : {},
+    network: value["network"] ?? null,
+  };
+}
+
 function base64(text: string): string {
   let binary = "";
   for (const byte of new TextEncoder().encode(text)) {
@@ -204,6 +235,18 @@ export class E2bTransport {
   /** Replace its network whole (every omitted field is cleared, so none is omitted). */
   async network(id: string, network: NetworkDocument): Promise<void> {
     await this.api("PUT", `/sandboxes/${sandboxId(id)}/network`, network, [204, 200]);
+  }
+
+  /** The sandbox's info, or null when E2B has no such sandbox (killed). */
+  async info(id: string): Promise<SandboxInfo | null> {
+    try {
+      return sandboxInfo((await this.api("GET", `/sandboxes/${sandboxId(id)}`)).json);
+    } catch (error) {
+      if (error instanceof E2bError && error.status === 404) {
+        return null;
+      }
+      throw error;
+    }
   }
 
   async kill(id: string): Promise<void> {

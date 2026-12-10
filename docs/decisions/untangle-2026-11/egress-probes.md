@@ -1,0 +1,86 @@
+# egress-probes as built (2026-12-10)
+
+`untangle/egress-probes`: the egress door's live probes (`tasks.md` §10 step 8 item 4, G4),
+built as the `egress-probes` research recommends (origin/main `06ae10d66`, E2B's docs and
+e2b-dev/infra `08b89af151af`, read 2026-12-10). Most of item 4 was answered once, by hand
+(`sandbox-probe.md`, "Network"); none of those reads re-ran, so an E2B change went unseen.
+They now run at every pair check.
+
+## What it does
+
+- **`runner/egress-probe.ts`**, one command of the probes' bundle, pure but its I/O
+  (`EgressIo`), each step one JSON line of codes, booleans and times:
+  - `edge`, under an owner's open network (`*` and the door, the door's transform setting the
+    door probe's non-token):
+    - plain HTTP to the door's address with `Host` set to the door (the control, which must
+      answer), then `127.0.0.1`, `10.0.0.1`, `169.254.169.254`, `localhost` and
+      `metadata.google.internal`, none of which may get a status line;
+    - the guest's MMDS: a tokenless read refused `401`; with a session token, envd's four
+      known keys alone, none holding the transform's value;
+    - the door mapped to `8.8.8.8` in `/etc/hosts`, the heartbeat posted by the runner's send,
+      answered `egress_token_unknown` (E2B dialled the name), the file restored and read back;
+    - TLS with the door's SNI to its address, `Host: github.com`: Cloudflare's edge (`cf-ray`)
+      or `421` passes, `server: github.com` or silence fails;
+    - `resolv.conf` names `DNS_SERVERS` alone, each answers a query for the door (the
+      control), `8.8.8.8` and `9.9.9.9` answer none within 3 s;
+    - no global IPv6 address, no IPv6 default route (the kernel's null route, `RTF_REJECT`,
+      is no route), and a connect to a public IPv6 address unreachable.
+  - `hold <host>` starts a holder in a session of its own (the pause probe's precedent). It
+    opens S1 to the door, whose heartbeat must be refused `egress_token_unknown`, and S0 to a
+    host the narrowing drops (`api.e2b.app`, data in the plan), which must answer. It listens
+    on a socket in root's state directory.
+  - `held`, after the checks narrowed the network to the door (generation 2, no token): r2
+    on S1 must be refused `egress_token_missing`, or find S1 closed; S0 is asked once more and
+    its answer or cut recorded as `measured.dropped_open`, never judged; r3 on a new
+    connection must be refused `egress_token_missing`.
+  - Silence never passes where an answer is expected, and a check that cannot reach its
+    answer fails with a code (Fact 8).
+- **The plan's third sandbox, `egress`**, between `logins` and `routes`: created on the open
+  network, steps `edge` and `hold` keep it, `held` narrows it. `door-probe` stays first in
+  `logins`.
+- **The read-back** (`template/checks.ts`): after a create with a network and after every
+  replacement, the sandbox's info is read back by the project's key, and its door transform's
+  headers must equal the ones given, or the checks stop before any record or tag, naming the
+  sandbox alone. The Worker's kept re-apply at a resume rests on the same read (`control.ts`
+  `#due`).
+- **One reader of a sandbox's info.** `info` and `SandboxInfo` move from `src/e2b.ts` into
+  `E2bTransport`, beside `network` and `kill`, so the Worker and the checks share it; the
+  checks cannot import the Worker's client (`ci/guards/isolation.test.ts`).
+- **The record.** `passed.json`'s entry gains `egress`: each step's checks and the
+  measurement.
+- **The door probe's oracle is shared.** `door-probe.ts` exports its non-token, its run's
+  URLs, its heartbeat and its code reader, which the egress probe judges by (no copy).
+
+## Settled by E2B's source, not probed
+
+- A paused sandbox's network is not updated: `update_network.go` answers `409` unless the
+  sandbox is running. So the Worker keeping the plan for the resume is right, and
+  `network-narrow-bound.md`'s paused half is answered.
+- Fronting under the allowlist: E2B documents that one allowed hostname on a shared endpoint
+  can reach others there; the allowlist is no data boundary already (`BOUNDARY_NOTE`).
+
+## Untangle (step 2 on the code touched, and its callers)
+
+- Fixed: the stale "8b's live probe" and "8b's template" in `contract/src/egress.ts`
+  (`DNS_SERVERS`) and `owner/src/network.ts`, and `policy-document.ts`'s
+  `EGRESS_IP_LITERAL` citing a one-off read, now name the standing check.
+- Fixed: `SandboxInfo` and its reader lived in the Worker's client while the checks needed
+  them too; they are the transport's now (no second copy).
+- Kept: the egress probe's I/O lives beside its judge. Nothing else speaks HTTP by hand on one
+  connection, and the judge needs exactly that: a request on a pooled client could go on a new
+  socket unseen, which is the case `held` judges.
+- Kept, as the system needs it: the holder's lifetime bound (`HOLDER_LIFE_MS`) and each
+  answer's bound are liveness bounds; no outcome is read from elapsed time but silence, which
+  fails.
+- No shim, alias, copy of a value, one-caller parameter, test-only hook, optional binding or
+  special case added.
+
+## Owed
+
+- [ ] live: the first `sandbox-template.yml` mode `pair` run on main after this merges,
+  dispatched before the next `dark` (the probes' digest moves the pair tag, and the deploy
+  refuses an unpassed pair): every `egress` step passes, and its `passed-json` entry and run
+  id land in a follow-up PR, which ticks `tasks.md` item 4. A failed check is fixed on
+  discovery, as the research's §5 says for each (`r2` `egress_token_unknown`: the forwarder
+  drops its pool and retries once on `egress_policy_stale`). Its `measured.dropped_open`
+  answers `network-narrow-bound.md`'s cut half.

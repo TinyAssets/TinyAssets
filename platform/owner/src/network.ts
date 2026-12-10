@@ -26,7 +26,8 @@
  *   an IP literal is refused here too (`EGRESS_IP_LITERAL`), whatever wrote the document.
  * - `dnsServers` is pinned to one resolver (`DNS_SERVERS`), not E2B's default of all
  *   traffic to 8.8.8.8 whenever a domain is allowed. E2B's own note: it opens the firewall
- *   only, and the sandbox's `/etc/resolv.conf` must name the same server (8b's template).
+ *   only, and the sandbox's `/etc/resolv.conf` must name the same server (the runner's
+ *   `prepare` pins it, and every pair check's `egress-probe` checks it).
  * - **Allowlist mode is not a data boundary in v1.** E2B allows *all* traffic to a DNS
  *   server, on every port (its `dnsServers` text), and its rules name no ports
  *   (`allowOut`/`denyOut` take CIDRs, IPs and names only), so the pinned resolver cannot be
@@ -34,9 +35,9 @@
  *   to an IP) to it, whatever the list says. The list keeps honest tools to the owner's
  *   hosts; it does not stop a sandbox that means to send data elsewhere (`BOUNDARY_NOTE`).
  *   An empty `dnsServers` with names pinned in the template's `/etc/hosts` would close it
- *   for a fixed list; that, and whether E2B's proxy honours the VM's `/etc/hosts` or DNS
- *   for a transformed host (a redirect would carry the egress token elsewhere), are 8b's
- *   live probe.
+ *   for a fixed list (its own research). E2B's proxy dials a transformed host by its name,
+ *   never by the VM's `/etc/hosts`, so a redirect cannot carry the egress token elsewhere:
+ *   every pair check's `egress-probe` checks it.
  * - `rules` holds one transform, on `egress.tinyassets.io` only: E2B's egress proxy sets
  *   the sandbox's egress token (`x-ta-sandbox`) and the egress generation this document was
  *   made under (`x-ta-network-generation`) on every HTTPS request to the door, outside the

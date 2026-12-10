@@ -48,7 +48,8 @@ export const EGRESS_HOST = `${egress.host}`;
 export const EGRESS_ORIGIN = `https://${EGRESS_HOST}`;
 /**
  * The one resolver the sandbox may reach. Which resolver is best is unverified (research
- * §5.4.1); 8b's live probe checks that the sandbox resolves through it and nothing else.
+ * §5.4.1); every pair check's `egress-probe` checks that the sandbox resolves through it and
+ * nothing else.
  */
 export const DNS_SERVERS: readonly string[] = Object.freeze(["1.1.1.1"]);
 /** E2B's `ALL_TRAFFIC`: every address, what a sandbox's `denyOut` names. */

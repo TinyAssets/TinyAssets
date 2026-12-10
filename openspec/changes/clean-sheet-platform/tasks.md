@@ -1039,7 +1039,8 @@ account, the founder's own test (§8) too.
     model-call body and headers pass `api-rules.ts` through the egress door and any other call
     is cited free or refused; no synced file or transcript line holds a `secret_paths` file's
     bytes; project files that set a forbidden variable refuse the run; `HOME={home}` holds all
-    a CLI or its SDK writes;
+    a CLI or its SDK writes; on a Google key, a call with thinking on reports
+    `thoughtsTokenCount + candidatesTokenCount` within its clamped `maxOutputTokens`;
   - Claude Code: `--permission-mode auto` with `--permission-prompts none`; `--tools` and
     `--disallowedTools`; `CLAUDE_CODE_PROJECT_DIR_NAME`; `ENABLE_CLAUDEAI_MCP_SERVERS=false`;
     `auth login` headless with a pasted code; a key run on `ANTHROPIC_BASE_URL`, and whether it
@@ -1060,16 +1061,32 @@ account, the founder's own test (§8) too.
     less, read for every engine, `fact15-caps-2.md`): a stream its provider stalls past it
     settles `aborted` and ends the provider's request; each CLI's real concurrency against a run's cost cap, and whether
     frontier-model calls serialize under the default caps.
-- [ ] 4. The egress door's live probes (G4): E2B filters CIDRs, so 127.0.0.1, 10.0.0.1 and
-  169.254.169.254 are unreachable; whether code in the sandbox can read its own transform
-  header; whether E2B's proxy honours the VM's `/etc/hosts` or DNS for a transformed host, and
-  SNI-fronting under the allowlist; that the project's API key can read transforms; that the
-  sandbox resolves only through the pinned resolver; whether the VM has IPv6; whether Gemini's
-  `thinkingBudget` counts inside `maxOutputTokens`; that a request in flight across
-  `updateNetwork` carries the old generation; each CLI's base-URL variables against the CLI;
-  E2B's transform on `/r/<run>/<secret>/mcp`; whether a WebSocket would carry the frames.
-  Closed: E2B's transform on `/r/<run>/events` to the real door, the runner's own post under
-  the loader's trust, is every pair check's `door-probe` (`untangle/runner-trust`).
+- [ ] 4. The egress door's live probes (G4), standing in every pair check's `egress` sandbox
+  (`egress-probe`; its first `sandbox-template.yml` pair run is owed, `egress-probes.md`):
+  - E2B's proxy never dials a loopback, private or metadata address by `Host` or SNI in
+    open mode;
+  - the guest's MMDS holds nothing of a transform;
+  - a transformed host is dialled by its name, never the VM's `/etc/hosts`, and fronting it
+    reaches only its SNI's edge;
+  - the API key reads each applied transform back;
+  - the sandbox resolves through the pinned resolver alone;
+  - the VM has no IPv6;
+  - a request on a connection opened before `updateNetwork` carries the new transform, or
+    finds its connection closed.
+
+  Closed earlier by every pair check:
+  - [x] E2B's transform on `/r/<run>/events` and `/r/<run>/<secret>/mcp` (`door-probe`, both
+    legs: runs 47937474384 and 48020412680);
+  - [x] each CLI's base-URL variables against the CLI (`route-probe`, all 12 routes: run
+    48020412680).
+
+  Answered by E2B's docs: fronting under the allowlist ("shared endpoints"; the allowlist
+  is no data boundary, `BOUNDARY_NOTE`).
+
+  Moved to item 3: Gemini's thinking tokens inside `maxOutputTokens`, on a Google key.
+
+  Dropped: a WebSocket for the frames (no design uses one; `sandbox-probe.md` saw `101`
+  through the proxy).
 - [ ] 5. The connector tests (`ui-test`): Claude and ChatGPT each add TinyAssets as a custom
   connector, see exactly the custom profile with `code` among it, and run one script of two
   tool calls; a client the owner names `directory` lists no `code`; each calls `inbox_digest`

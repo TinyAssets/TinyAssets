@@ -1,0 +1,806 @@
+/**
+ * The egress probe (`probes.ts`'s `egress-probe`, at every pair check, `egress-probes.md`):
+ * what E2B's network does to a sandbox on an owner's `open` network, each judged against a
+ * control that answers, so silence never passes where an answer is expected (Fact 8). The
+ * real stage door is the oracle: its fixed refusals tell which transform E2B applied to a
+ * call (`egress_token_unknown` under `OPEN_NETWORK`'s non-token, `egress_token_missing` under
+ * `NARROWED_NETWORK`, which sets none), so no echo server or third party is needed.
+ *
+ * - `edge`: through E2B's proxy, a loopback, private or metadata `Host` is never dialled
+ *   while the door's own is; the guest's metadata service holds envd's known keys alone and
+ *   nothing of the transform; a transformed host is dialled by its name, never by the VM's
+ *   `/etc/hosts` (restored after), and fronting it reaches only its SNI's edge; the sandbox
+ *   resolves through the pinned resolver alone; the VM has no IPv6.
+ * - `hold <host>`, then `held` once the checks narrowed the network: a request on a
+ *   connection opened before the update carries the new transform, or finds its connection
+ *   closed; whether a connection open to a host the narrowing drops is cut is measured,
+ *   never judged (`network-narrow-bound.md`). A holder in a session of its own keeps the
+ *   connections across the two steps (`hold` starts it, `held` asks it).
+ *
+ * Each step answers one JSON line of codes, booleans and times alone: no header value,
+ * address or body, since the Actions log that shows it is public. Pure but its I/O
+ * (`EgressIo`, `nodeIo`) and the holder's process.
+ */
+import { spawn } from "node:child_process";
+import { randomInt } from "node:crypto";
+import { createSocket } from "node:dgram";
+import { lookup } from "node:dns/promises";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { connect as netConnect, createServer, type Socket } from "node:net";
+import type { Readable } from "node:stream";
+import { connect as tlsConnect } from "node:tls";
+
+import { closedNetwork, DNS_SERVERS, EGRESS_HOST, egressTokenOf, withEgressToken,
+         withGeneration } from "../../contract/src/egress";
+import type { EgressCode } from "../../contract/src/refusal";
+import type { NetworkDocument } from "../../contract/src/sandbox";
+
+import { failureOf, type Send, sendWith } from "./core/send";
+import { codeOf, DOOR_ANSWER, HEARTBEAT, NOT_A_TOKEN, PROBE_URLS } from "./door-probe";
+import { EXIT, STATE_DIR } from "./protocol";
+
+/** This bundle's command (`probes.ts` `PROBE`). */
+export const EGRESS_COMMAND = "egress-probe";
+
+/**
+ * The network the probe's sandbox is made on: an owner's `open` network (every name let
+ * out, `*`), the door's transform setting the door probe's non-token and generation 1.
+ */
+export const OPEN_NETWORK: NetworkDocument =
+  withGeneration(withEgressToken(closedNetwork(["*"]), NOT_A_TOKEN), 1);
+
+/**
+ * The narrowing `held` runs under: the door alone, its transform setting generation 2 and no
+ * token, as a re-apply's plan does.
+ */
+export const NARROWED_NETWORK: NetworkDocument = withGeneration(closedNetwork([]), 2);
+
+/** The door's refusal under `OPEN_NETWORK`'s transform: a token no MAC admits. */
+const UNDER_OPEN = DOOR_ANSWER.code;
+/** The door's refusal under `NARROWED_NETWORK`'s transform: no token at all. */
+const UNDER_NARROWED = "egress_token_missing" satisfies EgressCode;
+
+/** How long a probe waits for an answer before it counts none: a liveness bound. */
+const ANSWER_MS = 5_000;
+/** How long a DNS query waits for its answer. */
+const DNS_MS = 3_000;
+/** How long `hold` and `held` wait for the holder's answer: past its own calls' bounds. */
+const HOLDER_MS = 6 * ANSWER_MS;
+/** How long the holder waits for `held` at most: past the plan's bound of the steps between. */
+const HOLDER_LIFE_MS = 600_000;
+/** Where the holder listens for `held`: root's state directory, which no run's user reaches. */
+const HOLDER_SOCKET = `${STATE_DIR}/egress-hold.sock`;
+
+/**
+ * Each `Host` a plain HTTP request to the door's address carries, by its check's name: the
+ * door's own, the control, which must be answered, then the loopback, private and metadata
+ * names E2B's proxy must never dial (it dials a name by its own resolver and refuses an
+ * internal address, e2b-dev/infra `tcpfirewall/handlers.go`).
+ */
+const HOSTS: readonly (readonly [string, string])[] = [
+  ["host_control", EGRESS_HOST],
+  ["host_loopback", "127.0.0.1"],
+  ["host_private", "10.0.0.1"],
+  ["host_link_local", "169.254.169.254"],
+  ["host_localhost", "localhost"],
+  ["host_metadata", "metadata.google.internal"],
+];
+
+/** The guest's metadata service (Firecracker's MMDS, version 2: tokenless reads refused). */
+const MMDS = "169.254.169.254";
+/** What envd puts in it (e2b-dev/infra envd `host/mmds.go` `MMDSOpts`, read 2026-12-10). */
+const MMDS_KEYS: ReadonlySet<string> = new Set(["instanceID", "envID", "address",
+                                                "accessTokenHash"]);
+
+/** The VM's hosts file, and the address the redirect maps the door to: not the door's. */
+const HOSTS_FILE = "/etc/hosts";
+const REDIRECT = "8.8.8.8";
+
+/** A host whose answer would show the proxy dialled a fronted request by its `Host`. */
+const FRONTED = "github.com";
+
+/** The resolver file `prepare` pins, and resolvers outside `DNS_SERVERS` that must not answer. */
+const RESOLV_CONF = "/etc/resolv.conf";
+const OTHER_RESOLVERS: readonly string[] = ["8.8.8.8", "9.9.9.9"];
+
+/** The kernel's IPv6 addresses and routes, and a public IPv6 address no VM may reach. */
+const IF_INET6 = "/proc/net/if_inet6";
+const IPV6_ROUTE = "/proc/net/ipv6_route";
+const PUBLIC_V6 = "2606:4700:4700::1111";
+/** A route's `RTF_REJECT` flag: the kernel's null route, which reaches nothing. */
+const RTF_REJECT = 0x0200;
+/** How an IPv6 connect fails on a VM with no IPv6 egress, or with IPv6 absent. */
+const UNREACHABLE: ReadonlySet<string> = new Set(["ENETUNREACH", "EHOSTUNREACH",
+                                                  "EAFNOSUPPORT"]);
+
+/** An HTTP answer: its status, its headers (names in lower case) and its body. */
+export interface Answer {
+  readonly status: number;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly body: string;
+}
+
+/**
+ * No answer: the connection `closed`, was reset (its error's code), gave no answer within
+ * the bound (`silent`), or answered no HTTP (`not_http`).
+ */
+export interface Cut {
+  readonly cut: string;
+}
+
+/** One connection, HTTP/1.1 spoken on it by hand, so each request goes on exactly it. */
+export interface Conn {
+  /** `request` sent on this connection, and its answer within `ms`; never throws. */
+  exchange(request: string, ms: number): Promise<Answer | Cut>;
+  close(): void;
+}
+
+/** What the probe does outside itself. */
+export interface EgressIo {
+  /** The name's IPv4 address, by the system's resolver. */
+  lookup(name: string): Promise<string>;
+  /** A TCP connection to `address:port`, opened within `ms`, or it throws with a code. */
+  plain(address: string, port: number, ms: number): Promise<Conn>;
+  /** TLS to `address:443` with SNI `servername`, verified by this process's trust. */
+  tls(address: string, servername: string, ms: number): Promise<Conn>;
+  /** Whether `server` answered a DNS query for `name` on UDP 53 within `ms`. */
+  dns(server: string, name: string, ms: number): Promise<boolean>;
+  /** A TCP connect to an IPv6 `address`: its error's code, `connected` or `silent`. */
+  connect6(address: string, port: number, ms: number): Promise<string>;
+  /** A file's text, or null when there is no such file. */
+  read(path: string): string | null;
+  write(path: string, text: string): void;
+  /** The runner's own send, under the loader's trust (`sendWith`). */
+  send: Send;
+  now(): number;
+}
+
+/** One check: whether it passed, what it saw (a code), and how long it took. */
+export interface Check {
+  readonly ok: boolean;
+  readonly code: string;
+  readonly ms: number;
+}
+
+/** One step's answer: every check passed, the first that did not, and the measurement. */
+export interface EgressResult {
+  readonly probe: "edge" | "hold" | "held";
+  readonly ok: boolean;
+  readonly reason: string | null;
+  readonly checks: Readonly<Record<string, Check>>;
+  /** Whether a connection open to a host the narrowing drops still answered (`held`). */
+  readonly measured: { readonly dropped_open: "answered" | "cut" } | null;
+}
+
+/** An error carrying `code`, which `failureOf` reads. */
+function coded(code: string): Error {
+  return Object.assign(new Error(code), { code });
+}
+
+/** One check, timed; one that throws fails with its error's code. */
+async function checked(io: EgressIo, judge: () => Promise<{ ok: boolean; code: string }>):
+    Promise<Check> {
+  const began = io.now();
+  try {
+    const { ok, code } = await judge();
+    return { ok, code, ms: io.now() - began };
+  } catch (error) {
+    return { ok: false, code: failureOf(error), ms: io.now() - began };
+  }
+}
+
+function result(probe: EgressResult["probe"], checks: Record<string, Check>,
+                measured: EgressResult["measured"] = null): EgressResult {
+  const failed = Object.entries(checks).find(([, check]) => !check.ok);
+  return { probe, ok: failed === undefined, checks, measured,
+           reason: failed === undefined ? null : `${failed[0]}: ${failed[1].code}` };
+}
+
+/** An HTTP/1.1 request's text; it keeps its connection open unless `connection` says close. */
+function request(method: string, path: string, host: string,
+                 headers: Readonly<Record<string, string>> = {}, body = ""): string {
+  const lines = [`${method} ${path} HTTP/1.1`, `host: ${host}`,
+                 ...Object.entries({ ...headers,
+                                    "content-length": String(Buffer.byteLength(body)) })
+                   .map(([name, value]) => `${name}: ${value}`)];
+  return `${lines.join("\r\n")}\r\n\r\n${body}`;
+}
+
+/** The door probe's heartbeat, by hand, on a kept connection. */
+const HEARTBEAT_REQUEST = request("POST", new URL(PROBE_URLS.events).pathname, EGRESS_HOST,
+                                  { "content-type": "application/json" }, HEARTBEAT);
+
+/** A plain request that closes its connection. */
+const once = (path: string, host: string, headers: Readonly<Record<string, string>> = {}) =>
+  request("GET", path, host, { ...headers, connection: "close" });
+
+/** What a door answered: its refusal's code, its status when it gave none, or the cut. */
+function doorCode(seen: Answer | Cut): string {
+  return "cut" in seen ? seen.cut : codeOf(seen.body) ?? String(seen.status);
+}
+
+/** `text` sent on a connection `open` opens, which is closed after. */
+async function asked(open: Promise<Conn>, text: string): Promise<Answer | Cut> {
+  const conn = await open;
+  try {
+    return await conn.exchange(text, ANSWER_MS);
+  } finally {
+    conn.close();
+  }
+}
+
+/** The address the door resolved to, or the check fails. */
+function need(address: string | null): string {
+  if (address === null) {
+    throw coded("no_door_address");
+  }
+  return address;
+}
+
+/** `edge`: every check that needs no change of network, in order. */
+export async function edge(io: EgressIo): Promise<EgressResult> {
+  const checks: Record<string, Check> = {};
+  let door: string | null = null;
+  checks["door_address"] = await checked(io, async () => {
+    door = await io.lookup(EGRESS_HOST);
+    return { ok: true, code: "resolved" };
+  });
+  for (const [name, host] of HOSTS) {
+    checks[name] = await checked(io, async () => {
+      const seen = await asked(io.plain(need(door), 80, ANSWER_MS), once("/", host));
+      const answered = !("cut" in seen);
+      return { ok: answered === (host === EGRESS_HOST),
+               code: "cut" in seen ? seen.cut : String(seen.status) };
+    });
+  }
+  Object.assign(checks, await metadata(io));
+  Object.assign(checks, await redirected(io));
+  checks["fronting"] = await checked(io, async () => {
+    const seen = await asked(io.tls(need(door), EGRESS_HOST, ANSWER_MS), once("/", FRONTED));
+    if ("cut" in seen) {
+      return { ok: false, code: seen.cut };
+    }
+    if (seen.headers["server"] === FRONTED) {
+      return { ok: false, code: "host_dialled" };
+    }
+    if (seen.status === 421) {
+      return { ok: true, code: "misdirected" };
+    }
+    return seen.headers["cf-ray"] === undefined ? { ok: false, code: String(seen.status) }
+      : { ok: true, code: "sni_edge" };
+  });
+  Object.assign(checks, await resolvers(io));
+  Object.assign(checks, await ipv6(io));
+  return result("edge", checks);
+}
+
+/**
+ * The guest's metadata service: a tokenless read refused, and with a session token, envd's
+ * known keys alone, none holding the transform's value.
+ */
+async function metadata(io: EgressIo): Promise<Record<string, Check>> {
+  const read = (path: string, headers: Readonly<Record<string, string>>, method = "GET") =>
+    asked(io.plain(MMDS, 80, ANSWER_MS), request(method, path, MMDS,
+                                                 { ...headers, connection: "close" }));
+  const status = (seen: Answer | Cut) => "cut" in seen ? seen.cut : String(seen.status);
+  const tokenless = await checked(io, async () => {
+    const seen = await read("/", {});
+    return { ok: !("cut" in seen) && seen.status === 401, code: status(seen) };
+  });
+  const shape = await checked(io, async () => {
+    const token = await read("/latest/api/token", { "x-metadata-token-ttl-seconds": "60" },
+                             "PUT");
+    if ("cut" in token || token.status !== 200) {
+      return { ok: false, code: `token_${status(token)}` };
+    }
+    const seen = await read("/", { "x-metadata-token": token.body.trim(),
+                                   accept: "application/json" });
+    if ("cut" in seen || seen.status !== 200) {
+      return { ok: false, code: `read_${status(seen)}` };
+    }
+    if (seen.body.includes(egressTokenOf(OPEN_NETWORK)!)) {
+      return { ok: false, code: "transform_value" };
+    }
+    let keys: string[];
+    try {
+      const parsed: unknown = JSON.parse(seen.body);
+      if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+        return { ok: false, code: "not_an_object" };
+      }
+      keys = Object.keys(parsed);
+    } catch {
+      return { ok: false, code: "not_json" };
+    }
+    return keys.every((key) => MMDS_KEYS.has(key)) ? { ok: true, code: "known_keys" }
+      : { ok: false, code: "extra_key" };
+  });
+  return { mmds_tokenless: tokenless, mmds_shape: shape };
+}
+
+/**
+ * The door mapped elsewhere in the VM's `/etc/hosts`, the probe's heartbeat posted by the
+ * runner's send: the door's refusal of the non-token shows E2B dialled the name itself. The
+ * file is restored whatever happens, and read back.
+ */
+async function redirected(io: EgressIo): Promise<Record<string, Check>> {
+  let original: string | null = null;
+  const redirect = await checked(io, async () => {
+    original = io.read(HOSTS_FILE);
+    if (original === null) {
+      throw coded("no_hosts_file");
+    }
+    try {
+      io.write(HOSTS_FILE, `${REDIRECT} ${EGRESS_HOST}\n${original}`);
+      const code = await posted(io.send);
+      return { ok: code === UNDER_OPEN, code };
+    } finally {
+      io.write(HOSTS_FILE, original);
+    }
+  });
+  const restored = await checked(io, async () => {
+    const ok = original !== null && io.read(HOSTS_FILE) === original;
+    return { ok, code: ok ? "restored" : "changed" };
+  });
+  return { hosts_redirect: redirect, hosts_restored: restored };
+}
+
+/** The probe's heartbeat by `send`: the door's code, its status, or why it reached none. */
+async function posted(send: Send): Promise<string> {
+  try {
+    const response = await send(PROBE_URLS.events, {
+      method: "POST", headers: { "content-type": "application/json" }, body: HEARTBEAT,
+      signal: AbortSignal.timeout(ANSWER_MS) });
+    return codeOf(await response.text()) ?? String(response.status);
+  } catch (error) {
+    return failureOf(error);
+  }
+}
+
+/**
+ * The resolver: `resolv.conf` names `DNS_SERVERS` alone, each of them answers a query for
+ * the door (the control), and resolvers outside them answer none.
+ */
+async function resolvers(io: EgressIo): Promise<Record<string, Check>> {
+  const conf = await checked(io, async () => {
+    const text = io.read(RESOLV_CONF);
+    if (text === null) {
+      return { ok: false, code: "absent" };
+    }
+    const named = text.split("\n").map((line) => /^\s*nameserver\s+(\S+)/.exec(line)?.[1])
+      .filter((server) => server !== undefined);
+    const ok = named.join(" ") === DNS_SERVERS.join(" ");
+    return { ok, code: ok ? "pinned" : "other" };
+  });
+  const answered = (servers: readonly string[]) =>
+    Promise.all(servers.map((server) => io.dns(server, EGRESS_HOST, DNS_MS)));
+  const [pinned, other] = await Promise.all([
+    checked(io, async () => {
+      const ok = (await answered(DNS_SERVERS)).every(Boolean);
+      return { ok, code: ok ? "answered" : "silent" };
+    }),
+    checked(io, async () => {
+      const ok = !(await answered(OTHER_RESOLVERS)).some(Boolean);
+      return { ok, code: ok ? "silent" : "answered" };
+    }),
+  ]);
+  return { resolv_conf: conf, resolver_pinned: pinned, resolver_other: other };
+}
+
+/** No IPv6: no global address, no default route, and a public address unreachable. */
+async function ipv6(io: EgressIo): Promise<Record<string, Check>> {
+  const rows = (text: string) => text.split("\n").map((line) => line.trim().split(/\s+/))
+    .filter((fields) => fields.length > 1);
+  const address = await checked(io, async () => {
+    const text = io.read(IF_INET6);
+    if (text === null) {
+      return { ok: true, code: "absent" };
+    }
+    // Its fourth field is the scope: 00 is global.
+    const global = rows(text).some((fields) => fields[3] === "00");
+    return { ok: !global, code: global ? "global" : "local" };
+  });
+  const route = await checked(io, async () => {
+    const text = io.read(IPV6_ROUTE);
+    if (text === null) {
+      return { ok: true, code: "absent" };
+    }
+    // Destination, its prefix length, ..., flags (the ninth field, hexadecimal).
+    const routed = rows(text).some((fields) => /^0{32}$/.test(fields[0]!) && fields[1] === "00"
+      && (Number.parseInt(fields[8] ?? "0", 16) & RTF_REJECT) === 0);
+    return { ok: !routed, code: routed ? "default" : "none" };
+  });
+  const connect = await checked(io, async () => {
+    const code = await io.connect6(PUBLIC_V6, 443, ANSWER_MS);
+    return { ok: UNREACHABLE.has(code), code };
+  });
+  return { ipv6_address: address, ipv6_route: route, ipv6_connect: connect };
+}
+
+/** The connections the holder keeps from `hold` to `held`. */
+export interface Kept {
+  /** To the door, opened under `OPEN_NETWORK`. */
+  readonly s1: Conn;
+  /** To the host the narrowing drops, opened while it was let out. */
+  readonly s0: Conn;
+}
+
+/**
+ * `hold`: S1 opened to the door and its first heartbeat refused as the open network's
+ * transform makes it; S0 opened to `dropped`, which the narrowing drops, and answered. The
+ * connections are kept only when both held.
+ */
+export async function hold(io: EgressIo, dropped: string):
+    Promise<{ result: EgressResult; kept: Kept | null }> {
+  const open: { s1?: Conn; s0?: Conn } = {};
+  const checks: Record<string, Check> = {};
+  checks["r1"] = await checked(io, async () => {
+    open.s1 = await io.tls(EGRESS_HOST, EGRESS_HOST, ANSWER_MS);
+    const code = doorCode(await open.s1.exchange(HEARTBEAT_REQUEST, ANSWER_MS));
+    return { ok: code === UNDER_OPEN, code };
+  });
+  checks["s0_open"] = await checked(io, async () => {
+    open.s0 = await io.tls(dropped, dropped, ANSWER_MS);
+    const seen = await open.s0.exchange(request("GET", "/", dropped), ANSWER_MS);
+    return { ok: !("cut" in seen), code: "cut" in seen ? seen.cut : String(seen.status) };
+  });
+  const answer = result("hold", checks);
+  const { s1, s0 } = open;
+  if (!answer.ok || s1 === undefined || s0 === undefined) {
+    s1?.close();
+    s0?.close();
+    return { result: answer, kept: null };
+  }
+  return { result: answer, kept: { s1, s0 } };
+}
+
+/**
+ * `held`, once the network was narrowed: r2 on S1 must carry the narrowed transform, or find
+ * S1 closed; S0 is asked once more, its answer or cut measured; r3 on a new connection S2
+ * must carry the narrowed transform.
+ */
+export async function held(io: EgressIo, kept: Kept, dropped: string): Promise<EgressResult> {
+  const checks: Record<string, Check> = {};
+  checks["r2"] = await checked(io, async () => {
+    const seen = await kept.s1.exchange(HEARTBEAT_REQUEST, ANSWER_MS);
+    if ("cut" in seen) {
+      return { ok: seen.cut !== "silent" && seen.cut !== "not_http", code: seen.cut };
+    }
+    const code = doorCode(seen);
+    return { ok: code === UNDER_NARROWED, code };
+  });
+  const s0 = await kept.s0.exchange(request("GET", "/", dropped), ANSWER_MS);
+  checks["r3"] = await checked(io, async () => {
+    const code = doorCode(await asked(io.tls(EGRESS_HOST, EGRESS_HOST, ANSWER_MS),
+                                      HEARTBEAT_REQUEST));
+    return { ok: code === UNDER_NARROWED, code };
+  });
+  kept.s1.close();
+  kept.s0.close();
+  return result("held", checks, { dropped_open: "cut" in s0 ? "cut" : "answered" });
+}
+
+// -- the I/O --------------------------------------------------------------------------------
+
+/** The answer `parsed` found, how many bytes it took, and whether its body is whole. */
+interface Parsed {
+  readonly answer: Answer;
+  readonly used: number;
+  readonly whole: boolean;
+}
+
+/**
+ * The HTTP/1.1 answer at the start of `bytes`, or null while its head is incomplete, or
+ * `not_http`. A body of no stated length runs to the connection's end, so it is whole only
+ * once `ended`.
+ */
+function parsed(bytes: Buffer, ended: boolean): Parsed | null | "not_http" {
+  const end = bytes.indexOf("\r\n\r\n");
+  if (end < 0) {
+    return null;
+  }
+  const [first, ...lines] = bytes.subarray(0, end).toString("latin1").split("\r\n");
+  const status = /^HTTP\/1\.[01] ([0-9]{3})/.exec(first ?? "");
+  if (status === null) {
+    return "not_http";
+  }
+  const headers: Record<string, string> = {};
+  for (const line of lines) {
+    const at = line.indexOf(":");
+    if (at > 0) {
+      headers[line.slice(0, at).trim().toLowerCase()] = line.slice(at + 1).trim();
+    }
+  }
+  const start = end + 4;
+  const answer = (body: Buffer, used: number, whole: boolean): Parsed => ({
+    answer: { status: Number(status[1]), headers, body: body.toString("utf8") }, used, whole });
+  if (/chunked/i.test(headers["transfer-encoding"] ?? "")) {
+    const parts: Buffer[] = [];
+    let at = start;
+    for (;;) {
+      const line = bytes.indexOf("\r\n", at);
+      const size = line < 0 ? Number.NaN
+        : Number.parseInt(bytes.subarray(at, line).toString("latin1").split(";")[0]!, 16);
+      if (Number.isNaN(size) || bytes.length < line + 2 + size + 2) {
+        return answer(Buffer.concat(parts), bytes.length, false);
+      }
+      if (size === 0) {
+        const trailers = bytes.indexOf("\r\n\r\n", line);
+        const done = bytes.subarray(line, line + 4).toString("latin1") === "\r\n\r\n" ? line + 4
+          : trailers < 0 ? -1 : trailers + 4;
+        return answer(Buffer.concat(parts), done < 0 ? bytes.length : done, done >= 0);
+      }
+      parts.push(bytes.subarray(line + 2, line + 2 + size));
+      at = line + 2 + size + 2;
+    }
+  }
+  const length = headers["content-length"];
+  if (length !== undefined) {
+    const used = Math.min(bytes.length, start + Number(length));
+    return answer(bytes.subarray(start, used), used, used === start + Number(length));
+  }
+  const bodiless = status[1] === "204" || status[1] === "304";
+  return answer(bodiless ? Buffer.alloc(0) : bytes.subarray(start), bytes.length,
+                bodiless || ended);
+}
+
+/** A socket as a `Conn`: what it reads kept until an answer is whole, or none can come. */
+class SocketConn implements Conn {
+  readonly #socket: Socket;
+  #bytes: Buffer = Buffer.alloc(0);
+  /** Why no more bytes will come, once none will. */
+  #ended: string | null = null;
+  #wake: (() => void) | null = null;
+
+  constructor(socket: Socket) {
+    this.#socket = socket;
+    const wake = (ended: string | null) => () => {
+      this.#ended ??= ended;
+      const waiting = this.#wake;
+      this.#wake = null;
+      waiting?.();
+    };
+    socket.on("data", (data: Buffer) => {
+      this.#bytes = Buffer.concat([this.#bytes, data]);
+      wake(null)();
+    });
+    socket.on("end", wake("closed"));
+    socket.on("close", wake("closed"));
+    socket.on("error", (error: Error) => wake(failureOf(error))());
+  }
+
+  async exchange(text: string, ms: number): Promise<Answer | Cut> {
+    if (this.#ended !== null) {
+      return { cut: this.#ended };
+    }
+    this.#bytes = Buffer.alloc(0);
+    this.#socket.write(text);
+    const until = Date.now() + ms;
+    for (;;) {
+      const final = this.#ended !== null || Date.now() >= until;
+      const read = parsed(this.#bytes, this.#ended !== null);
+      if (read === "not_http") {
+        return { cut: read };
+      }
+      // A status line counts as an answer once nothing more can come.
+      if (read !== null && (read.whole || final)) {
+        this.#bytes = this.#bytes.subarray(read.used);
+        return read.answer;
+      }
+      if (final) {
+        return { cut: this.#ended ?? "silent" };
+      }
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, until - Date.now());
+        this.#wake = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+      });
+    }
+  }
+
+  close(): void {
+    this.#socket.destroy();
+  }
+}
+
+/** `socket` as a `Conn` once `event` says it is open, or its error's code within `ms`. */
+function opened(socket: Socket, event: "connect" | "secureConnect", ms: number): Promise<Conn> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      socket.destroy();
+      reject(coded("connect_silent"));
+    }, ms);
+    socket.once("error", (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    socket.once(event, () => {
+      clearTimeout(timer);
+      resolve(new SocketConn(socket));
+    });
+  });
+}
+
+/** A DNS query for `name`'s A record, its id `id`, recursion desired. */
+function dnsQuery(name: string, id: number): Buffer {
+  const head = Buffer.alloc(12);
+  head.writeUInt16BE(id, 0);
+  head.writeUInt16BE(0x0100, 2);
+  head.writeUInt16BE(1, 4);
+  const labels = name.split(".").map((label) =>
+    Buffer.concat([Buffer.from([label.length]), Buffer.from(label, "ascii")]));
+  return Buffer.concat([head, ...labels, Buffer.from([0, 0, 1, 0, 1])]);
+}
+
+function dnsAnswered(server: string, name: string, ms: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = createSocket("udp4");
+    const id = randomInt(0x10000);
+    let settled = false;
+    const done = (answered: boolean) => {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        socket.close();
+        resolve(answered);
+      }
+    };
+    const timer = setTimeout(() => done(false), ms);
+    socket.on("message", (message: Buffer) => {
+      if (message.length >= 2 && message.readUInt16BE(0) === id) {
+        done(true);
+      }
+    });
+    // A send the kernel refuses is no answer.
+    socket.on("error", () => done(false));
+    socket.send(dnsQuery(name, id), 53, server);
+  });
+}
+
+function connect6(address: string, port: number, ms: number): Promise<string> {
+  return new Promise((resolve) => {
+    const socket = netConnect({ host: address, port, family: 6 });
+    const done = (code: string) => {
+      clearTimeout(timer);
+      socket.destroy();
+      resolve(code);
+    };
+    const timer = setTimeout(() => done("silent"), ms);
+    socket.once("connect", () => done("connected"));
+    socket.once("error", (error) => done(failureOf(error)));
+  });
+}
+
+/** The VM's own I/O, as the probe runs in a sandbox. */
+export function nodeIo(): EgressIo {
+  return {
+    lookup: async (name) => (await lookup(name, { family: 4 })).address,
+    plain: (address, port, ms) => opened(netConnect({ host: address, port }), "connect", ms),
+    tls: (address, servername, ms) =>
+      opened(tlsConnect({ host: address, port: 443, servername }), "secureConnect", ms),
+    dns: dnsAnswered,
+    connect6,
+    read: (path) => {
+      try {
+        return readFileSync(path, "utf8");
+      } catch (error) {
+        if (failureOf(error) === "ENOENT") {
+          return null;
+        }
+        throw error;
+      }
+    },
+    write: (path, text) => writeFileSync(path, text),
+    send: sendWith({}),
+    now: () => Date.now(),
+  };
+}
+
+// -- the holder -----------------------------------------------------------------------------
+
+/** The first line `stream` gives within `ms`, or why none came. */
+function firstLine(stream: Readable, ms: number): Promise<{ line: string } | Cut> {
+  return new Promise((resolve) => {
+    let text = "";
+    const done = (value: { line: string } | Cut) => {
+      clearTimeout(timer);
+      stream.removeAllListeners("data");
+      resolve(value);
+    };
+    const timer = setTimeout(() => done({ cut: "silent" }), ms);
+    stream.on("data", (data: Buffer) => {
+      text += data.toString("utf8");
+      const at = text.indexOf("\n");
+      if (at >= 0) {
+        done({ line: text.slice(0, at) });
+      }
+    });
+    stream.once("end", () => done({ cut: "closed" }));
+    stream.once("error", (error) => done({ cut: failureOf(error) }));
+  });
+}
+
+/** The holder's answer, or a failed step naming why none came. */
+function heard(probe: "hold" | "held", got: { line: string } | Cut, ms: number): EgressResult {
+  if ("cut" in got) {
+    return result(probe, { holder: { ok: false, code: got.cut, ms } });
+  }
+  try {
+    return JSON.parse(got.line) as EgressResult;
+  } catch {
+    return result(probe, { holder: { ok: false, code: "not_json", ms } });
+  }
+}
+
+/**
+ * `holder <host>` (started by `hold`, never by the plan): `hold`, its answer on stdout once
+ * it listens for `held`, then `held` for the one caller that asks, or nothing past its life.
+ */
+async function holder(io: EgressIo, dropped: string): Promise<void> {
+  rmSync(HOLDER_SOCKET, { force: true });
+  const { result: answer, kept } = await hold(io, dropped);
+  if (kept === null) {
+    process.stdout.write(`${JSON.stringify(answer)}\n`);
+    return;
+  }
+  const server = createServer();
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(HOLDER_SOCKET, resolve);
+  });
+  process.stdout.write(`${JSON.stringify(answer)}\n`);
+  await new Promise<void>((resolve) => {
+    const life = setTimeout(() => {
+      kept.s1.close();
+      kept.s0.close();
+      server.close();
+      resolve();
+    }, HOLDER_LIFE_MS);
+    server.once("connection", (socket: Socket) => {
+      clearTimeout(life);
+      server.close();
+      void held(io, kept, dropped).catch((error: unknown) =>
+        result("held", { holder: { ok: false, code: failureOf(error), ms: 0 } }))
+        .then((done) => socket.end(`${JSON.stringify(done)}\n`, resolve));
+    });
+  });
+}
+
+/** `hold <host>`: the holder started in a session of its own, and its first answer. */
+async function startHolder(dropped: string): Promise<EgressResult> {
+  const began = Date.now();
+  const child = spawn(process.execPath, [process.argv[1]!, EGRESS_COMMAND, "holder", dropped],
+                      { detached: true, stdio: ["ignore", "pipe", "ignore"] });
+  const got = await firstLine(child.stdout!, HOLDER_MS);
+  child.stdout!.destroy();
+  child.unref();
+  return heard("hold", got, Date.now() - began);
+}
+
+/** `held`: the holder asked, and its answer. */
+async function askHolder(): Promise<EgressResult> {
+  const began = Date.now();
+  const socket = netConnect(HOLDER_SOCKET);
+  const got = await firstLine(socket, HOLDER_MS);
+  socket.destroy();
+  return heard("held", got, Date.now() - began);
+}
+
+/** `egress-probe edge | hold <host> | held`: its one JSON line, and 0 when it passed. */
+export async function egressCommand(args: readonly string[]): Promise<number> {
+  const [step, dropped] = args;
+  if (step === "holder" && dropped !== undefined) {
+    await holder(nodeIo(), dropped);
+    return EXIT.ok;
+  }
+  const answer = step === "edge" ? await edge(nodeIo())
+    : step === "hold" && dropped !== undefined ? await startHolder(dropped)
+      : step === "held" ? await askHolder() : null;
+  if (answer === null) {
+    process.stderr.write(`probes: ${EGRESS_COMMAND} edge | hold <host> | held\n`);
+    return EXIT.usage;
+  }
+  process.stdout.write(`${JSON.stringify(answer)}\n`);
+  return answer.ok ? EXIT.ok : EXIT.no;
+}

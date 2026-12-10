@@ -24,12 +24,16 @@ import type { NetworkDocument } from "../../contract/src/sandbox";
 import type { Forwarder } from "./core/forwarder";
 import { failureOf, type Send } from "./core/send";
 
-/** What the probe's transform sets as the egress token: no MAC check admits it. */
-const NOT_A_TOKEN = "not-a-token";
+/**
+ * What the probe's transform sets as the egress token: no MAC check admits it, so the door
+ * answers it `egress_token_unknown`, and a call through no transform `egress_token_missing`
+ * (the egress probe's oracle, `egress-probe.ts`).
+ */
+export const NOT_A_TOKEN = "not-a-token";
 /** A run of the grammar's, never reached: the door refuses before any object. */
 const PROBE_RUN = `run_${"0".repeat(32)}`;
 /** The probe run's door paths, its secret one of the grammar's. */
-const PROBE_URLS = runUrls(PROBE_RUN, "0".repeat(64));
+export const PROBE_URLS = runUrls(PROBE_RUN, "0".repeat(64));
 
 /**
  * The probe's network: nothing let out but the egress door, its transform setting the
@@ -37,6 +41,9 @@ const PROBE_URLS = runUrls(PROBE_RUN, "0".repeat(64));
  */
 export const DOOR_NETWORK: NetworkDocument =
   withGeneration(withEgressToken(closedNetwork([]), NOT_A_TOKEN), 1);
+
+/** The probe's heartbeat: a batch of no frames. */
+export const HEARTBEAT = JSON.stringify({ frames: [] });
 
 /** The door's answer the probe passes on, and only it. */
 export const DOOR_ANSWER = Object.freeze({
@@ -59,7 +66,7 @@ export interface DoorProbe extends Leg {
 export type OpenForwarder = (live: (run: string) => boolean) => Promise<Forwarder>;
 
 /** The refusal's code in a door's answer (`{error: {code}}`), or null. */
-function codeOf(text: string): string | null {
+export function codeOf(text: string): string | null {
   try {
     const code = (JSON.parse(text) as { error?: { code?: unknown } } | null)?.error?.code;
     return typeof code === "string" ? code : null;
@@ -74,8 +81,7 @@ function codeOf(text: string): string | null {
  */
 export async function doorProbe(send: Send, open: OpenForwarder): Promise<DoorProbe> {
   const direct = await judged(() => send(PROBE_URLS.events, {
-    method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ frames: [] }) }));
+    method: "POST", headers: { "content-type": "application/json" }, body: HEARTBEAT }));
   const forwarded = await throughForwarder(open);
   return { ok: direct.ok && forwarded.ok, ms: direct.ms, forwarded,
            reason: direct.reason ?? (forwarded.reason === null ? null
