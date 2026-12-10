@@ -3,7 +3,7 @@
  * wraps the socket's: `UNABLE_TO_VERIFY_LEAF_SIGNATURE`, `ECONNREFUSED`, `ENOTFOUND`), else
  * the error's name. Never its message, which may carry the URL, nor anything of the request.
  * Its own module, so a place's code that names a failure (the device's too) carries none of the
- * sandbox's sender (`send.ts`).
+ * sandbox's sender (`../send.ts`).
  */
 export function failureOf(error: unknown): string {
   for (let at: unknown = error; at instanceof Error; at = at.cause) {

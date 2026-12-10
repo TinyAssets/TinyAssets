@@ -49,7 +49,7 @@ import { SIGNIN_REFUSALS, signinShape } from "../../sources/src/signin";
 import { invocation, isKept, keptPaths } from "./core/engine";
 import { relocated } from "./core/forwarder";
 import { lineEvent } from "./core/frames";
-import { sendWith } from "./core/send";
+import { sendWith } from "./send";
 import { DOOR_NETWORK, doorProbe } from "./door-probe";
 import { EGRESS_COMMAND, egressCommand, NARROWED_NETWORK, OPEN_NETWORK } from "./egress-probe";
 import { DOORS, openForwarder } from "./forward";

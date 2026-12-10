@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { afterAll, afterEach } from "vitest";
 
 import { SYNC_HEADER } from "../../../contract/src/egress";
-import { sendWith } from "../core/send";
+import { sendWith } from "../send";
 import { openMirror, type Place, SyncClient } from "../core/sync";
 
 type Answered = { status: number; body: unknown };

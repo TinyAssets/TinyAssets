@@ -3,21 +3,20 @@
  * sent on with the place's headers alone, any place's credential a caller set stripped; a
  * page's call, a run not live here and every door but a run's own refused; a standing `GET`'s
  * server-sent events passed as they come, and a `DELETE`; a call whose CLI hangs up aborted
- * upstream, before its answer or in the middle of its stream; a call the doors refused for
- * the transform's headers sent once more by `trustedFetch`, on a fresh connection; and
+ * upstream, before its answer or in the middle of its stream; and
  * `relocated`, which moves only a start's egress-host URLs to the loopback.
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse }
   from "node:http";
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   DECIDE_HEADER, DEVICE_HEADER, EGRESS_ORIGIN, PLACE_CREDENTIALS, RUN_HEADER, runUrls,
 } from "../../../contract/src/egress";
 
 import { callRun, Forwarder, relocated } from "./forwarder";
-import { type Fetch, trustedFetch } from "./send";
+import type { Fetch } from "./send";
 
 const RUN = `run_${"5".repeat(32)}`;
 const SECRET = "6".repeat(64);
@@ -43,8 +42,8 @@ let forwarder: Forwarder | null = null;
 /** The place's network, in a test: the egress host's origin is the fake's. */
 const here: Fetch = (url, init) => cli(url.replace(EGRESS_ORIGIN, origin), init);
 const live = new Set([RUN]);
-const open = async (headers: Record<string, string> = {}, send: Fetch = here) =>
-  forwarder = await Forwarder.open(0, headers, send, (run) => live.has(run));
+const open = async (headers: Record<string, string> = {}) =>
+  forwarder = await Forwarder.open(0, headers, here, (run) => live.has(run));
 const mcp = () => `${forwarder!.origin}/r/${RUN}/${SECRET}/mcp`;
 
 beforeEach(async () => {
@@ -69,7 +68,6 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  vi.restoreAllMocks();
   await forwarder?.close();
   forwarder = null;
   doors.closeAllConnections();
@@ -186,25 +184,6 @@ describe("the forwarder", () => {
     hangUp.abort();
     // The stream the doors still held open closed under them: the forwarder's call went too.
     expect(await cut.promise).toBe(false);
-  });
-
-  it("sends once more by trustedFetch, on a fresh connection, a call the doors refused for " +
-     "the transform's headers, and the CLI gets that answer", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => undefined);
-    let connections = 0;
-    doors.on("connection", () => { connections += 1; });
-    answer = (_, response) => {
-      const refused = took.length === 1;
-      response.writeHead(refused ? 409 : 200, { "content-type": "application/json" });
-      response.end(JSON.stringify(refused ? { error: { code: "egress_policy_stale" } }
-        : { mcp: true }));
-    };
-    await open({}, (url, init) => trustedFetch(url.replace(EGRESS_ORIGIN, origin), init));
-    const got = await cli(mcp(), { method: "POST", body: "{\"id\":2}" });
-    expect(got.status).toBe(200);
-    expect(await got.json()).toEqual({ mcp: true });
-    expect(took.map((call) => call.body)).toEqual(["{\"id\":2}", "{\"id\":2}"]);
-    expect(connections).toBe(2);
   });
 });
 

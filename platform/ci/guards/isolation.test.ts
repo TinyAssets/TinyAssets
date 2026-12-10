@@ -13,7 +13,7 @@ import { describe, expect, it } from "vitest";
 
 import { closure, inlineImports, layerProblems, layersOf, repoLinks, repoScripts }
   from "../kit/imports";
-import type { Layer } from "../kit/layers";
+import { INLINE, type Layer, LAYERS } from "../kit/layers";
 import { type Owed, owedLists, ratchet, unheld } from "../kit/owed";
 import { PLATFORM, REPO } from "../paths";
 import { workerFolders } from "../wrangler";
@@ -53,6 +53,15 @@ describe("the import layers", () => {
     expect(repoScripts().size).toBeGreaterThan(400);
     expect(tree().unplaced).toEqual([]);
     expect(repoLinks()).toEqual([]);
+  });
+
+  it("have every layer state its packages: a list, or unlisted with its reason", () => {
+    const stated = (layer: Layer) => {
+      const reason = (layer.packages as { unlisted?: unknown } | undefined)?.unlisted;
+      return Array.isArray(layer.packages) || (typeof reason === "string" && reason.trim() !== "");
+    };
+    expect([...LAYERS, INLINE].filter((layer) => !stated(layer)).map((layer) => layer.name))
+      .toEqual([]);
   });
 
   it("find every import where its layer may import it, but for exactly what is owed", () => {
@@ -95,6 +104,35 @@ describe("the import layers", () => {
         'import { take } from "../users";\nimport { SANDBOX } from "../sandbox";' },
      ["platform/sandbox/runner/core/probe.ts imports platform/sandbox/runner/users.ts",
       "platform/sandbox/runner/core/probe.ts imports platform/sandbox/runner/sandbox.ts"]],
+    ["the runner's core reaching a package, or the sandbox's sender", {
+      "platform/sandbox/runner/core/probe.ts":
+        'import { Agent } from "undici";\nimport { trustedFetch } from "../send";' },
+     ["platform/sandbox/runner/core/probe.ts imports undici",
+      "platform/sandbox/runner/core/probe.ts imports platform/sandbox/runner/send.ts"]],
+    ["the device's runner reaching the sandbox's sender's package", {
+      "platform/desktop/runner/probe.ts": 'import { Agent } from "undici";' },
+     ["platform/desktop/runner/probe.ts imports undici"]],
+    ["the sandbox's runner reaching a package not its own", {
+      "platform/sandbox/runner/probe.ts": 'import { net } from "electron";' },
+     ["platform/sandbox/runner/probe.ts imports electron"]],
+    ["the probes reaching a package not theirs", {
+      "platform/sandbox/runner/route.ts": 'import { Agent } from "undici";' },
+     ["platform/sandbox/runner/route.ts imports undici"]],
+    ["the template reaching a package not its own", {
+      "platform/sandbox/template/probe.ts": 'import { Agent } from "undici";' },
+     ["platform/sandbox/template/probe.ts imports undici"]],
+    ["a Worker's source reaching a package not its own", {
+      "platform/doors/src/probe.ts": 'import { Agent } from "undici";' },
+     ["platform/doors/src/probe.ts imports undici"]],
+    ["the owner Worker's entry reaching any package", {
+      "platform/owner/src/index.ts": 'import { DurableObject } from "cloudflare:workers";' },
+     ["platform/owner/src/index.ts imports cloudflare:workers"]],
+    ["the desktop app reaching a package not its own", {
+      "platform/desktop/app/probe.ts": 'import { Agent } from "undici";' },
+     ["platform/desktop/app/probe.ts imports undici"]],
+    ["the device's install and helper reaching a package not theirs", {
+      "platform/desktop/helper/probe.ts": 'import { Agent } from "undici";' },
+     ["platform/desktop/helper/probe.ts imports undici"]],
     ["the runner's core taking the wire's root-only paths, or all of it", {
       "platform/sandbox/runner/core/probe.ts": [
         'import { COMMAND, STATE_DIR as at } from "../protocol";',
@@ -400,7 +438,8 @@ describe("the import layers", () => {
       "platform/sandbox/runner/probes.ts": 'import { reply } from "./route";',
       "platform/sandbox/runner/probe.ts": 'import { LOADER } from "./protocol";',
       "platform/sandbox/runner/core/probe.ts":
-        'import type { StartDoc } from "../protocol";\nimport { remove } from "./fsafe";',
+        'import type { StartDoc } from "../protocol";\nimport { remove } from "./fsafe";\n' +
+        'import { createHash } from "node:crypto";',
       "platform/sandbox/template/probe.ts": 'import type { Plan } from "../runner/probes";' }],
     ["the deploy kit the pair, its paths and a Worker's own data, and its tests the same", {
       "platform/deploy/probe.ts": [
@@ -443,8 +482,8 @@ describe("the import layers", () => {
 
   it("sees a file two layers hold, and the last pattern decides", () => {
     const layers: Layer[] = [{ name: "a", files: ["platform/doors/**", "!platform/doors/x/**",
-                                                  "platform/doors/x/y.ts"], may: [] },
-                             { name: "b", files: ["platform/doors/x/**"], may: [] }];
+                                                  "platform/doors/x/y.ts"], may: [], packages: [] },
+                             { name: "b", files: ["platform/doors/x/**"], may: [], packages: [] }];
     expect(layersOf("platform/doors/x/y.ts", layers, WORKERS).map((each) => each.name))
       .toEqual(["a", "b"]);
     expect(layersOf("platform/doors/x/z.ts", layers, WORKERS).map((each) => each.name))
