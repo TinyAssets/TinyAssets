@@ -9,7 +9,8 @@
  *   with its real report, which the doors get vouched for and keyed, and a shell it re-execs
  *   can neither read nor write its pipe to the helper;
  * - **a stand-in runner** on the same proven install: of the calls it tries with the key's
- *   stand-in, only the device's own report is sent on, and the key never reaches it;
+ *   stand-in, only the device's own report is sent on, and the key never reaches it; the runs
+ *   it says it holds are the helper's status's, and none once the helper stops it;
  * - **each change a process of the user's might make**, in turn: the helper says so, starts no
  *   runner, and makes no call with the key, so nothing speaks for the device.
  *
@@ -128,6 +129,9 @@ const TRIED: readonly (readonly [number, string, string])[] = [
   [7, "GET", "https://elsewhere.example/"],
 ];
 
+/** How many runs the stand-in runner says it holds. */
+const RUNS_HELD = 2;
+
 /** What the stand-in runner records of what reached it. */
 interface Saw {
   readonly uid: number;
@@ -141,8 +145,8 @@ interface Saw {
 }
 
 /**
- * A runner that says it is ready, tries each of `TRIED`, each POST claiming a tampered install
- * and Claude Code's tier, and records what reached it.
+ * A runner that says it is ready and holds `RUNS_HELD` runs, tries each of `TRIED`, each POST
+ * claiming a tampered install and Claude Code's tier, and records what reached it.
  */
 const FAKE_RUNNER = `import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
@@ -165,6 +169,7 @@ pipe.on("data", (chunk) => {
       saw.install = m.install;
       saw.pipeShared = spawnSync("sh", ["-c", "test -e /proc/$$/fd/3"]).status === 0;
       up({ type: "ready" });
+      up({ type: "runs", live: ${RUNS_HELD} });
       for (const [id, method, url] of tried) {
         up({ type: "fetch", id, url, method,
              headers: { authorization: "Bearer " + ${JSON.stringify(KEY_STAND_IN)} },
@@ -474,7 +479,20 @@ function said(trial: string, ok: boolean, ran: unknown): void {
   await helper.listen();
   const identity = await claimed(reached);
   rmSync(RECORD, { force: true });
-  await session(() => readJson(RECORD) !== null);
+  // The runs it holds as the helper says them, read once it has said all it says.
+  let held: number | null = null;
+  await session(() => {
+    if (readJson(RECORD) === null) {
+      return false;
+    }
+    held = helper.status(USER.uid).runs;
+    return true;
+  });
+  // Its session closed, the helper stops it, and holds no count of its.
+  for (let waited = 0; waited < 10_000 && helper.status(USER.uid).runner; waited += 100) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  const runsAfter = helper.status(USER.uid).runs;
   const saw = readJson<Saw>(RECORD);
   const checks = await served_();
   await helper.close();
@@ -489,6 +507,7 @@ function said(trial: string, ok: boolean, ran: unknown): void {
     redirect: reached.sent.get(REPORT)?.redirect,
     // Signed by the helper over the vouched bytes it sent, not the runner's claim.
     signedReport: await reportSignedBy(identity.key, reached.sent.get(REPORT), 1),
+    runs: { held, after: runsAfter },
     ...checks,
   };
   said("a runner's calls, on the proven install", saw !== null && saw.uid === USER.uid
@@ -499,6 +518,7 @@ function said(trial: string, ok: boolean, ran: unknown): void {
     && report?.["install"] === "proven"
     && JSON.stringify(report["parent_tier"]) === JSON.stringify(["claude-code"])
     && ran.redirect === "manual" && ran.signedReport && identity.proved
+    && held === RUNS_HELD && runsAfter === 0
     && !ran.keyShown && ran.otherRefused, ran);
 }
 

@@ -28,12 +28,14 @@
  *   anything but the proven runner.
  *
  * Its requests, one JSON object a line, each answered by one with the same `id`:
- * `status`; `claim` (the device code of a pairing the app asked with this helper's key, which
- * the helper polls itself until it is answered, a new one ending the one under way); `cancel`
- * (the claim under way ended); `forget`; `run` (this connection is the user's
- * session: their runner runs while it stays open); `reattach`; `capacity` (the owner's runs at
- * once, which their app keeps: null for off, else held to `runsAtOnce`, and handed to their
- * runner at each start and at once while one runs).
+ * `status` (the install, the pairing without its key, the runner, its link, and how many runs
+ * it holds, `runs`, so the app keeps this computer awake for them); `claim` (the device code
+ * of a pairing the app asked with this helper's key, which the helper polls itself until it
+ * is answered, a new one ending the one under way); `cancel` (the claim under way ended);
+ * `forget`; `run` (this connection is the user's session: their runner runs while it stays
+ * open); `reattach`; `capacity` (the owner's runs at once, which their app keeps: null for off,
+ * else held to `runsAtOnce`, and handed to their runner at each start and at once while one
+ * runs).
  */
 import { Buffer } from "node:buffer";
 import { type ChildProcess, spawn } from "node:child_process";
@@ -48,7 +50,8 @@ import { join } from "node:path";
 import {
   claimMessage, DEVICE_REPORT_PATH, DEVICE_TOKEN_PATH, helperFingerprint, type InstallState,
   PAIR_INTERVAL_S,
-  PAIR_S, PAIR_STATES, REPORT_SIGNATURE_HEADER, reportMessage, runsAtOnce, SLOW_DOWN_S,
+  PAIR_S, PAIR_STATES, REPORT_SIGNATURE_HEADER, reportMessage, runCount, runsAtOnce,
+  SLOW_DOWN_S,
 } from "../../contract/src/device.ts";
 import { sha256Hex } from "../../contract/src/digest.ts";
 import { EGRESS_ORIGIN, egressDoor } from "../../contract/src/egress.ts";
@@ -112,6 +115,8 @@ export interface HelperStatus {
   readonly paired: Omit<HeldDevice, "device_key"> | null;
   readonly runner: boolean;
   readonly link: unknown;
+  /** How many runs their runner holds now, as it last said (`runs`); 0 while none runs. */
+  readonly runs: number;
 }
 
 /** One user's served state. */
@@ -132,6 +137,8 @@ interface User {
   capacity: number | null;
   /** The way down their runner's pipe, while one runs. */
   down: ((message: Down) => void) | null;
+  /** How many runs their runner holds now, as it last said; 0 while none runs. */
+  runs: number;
 }
 
 const DEVICE_FILE = "device.json";
@@ -290,7 +297,7 @@ export class Helper {
     chmodSync(path, 0o600);
     this.#users.set(account.uid, { account, server, runner: null, session: null,
                                    deviceLink: null, link: null, claims: 0, capacity: null,
-                                   down: null });
+                                   down: null, runs: 0 });
   }
 
   #client(uid: number, socket: Socket): void {
@@ -433,7 +440,7 @@ export class Helper {
              paired: held === null ? null : { device_id: held.device_id, name: held.name,
                                               claimed_at: held.claimed_at },
              runner: user?.runner !== null && user?.runner !== undefined,
-             link: user?.link ?? null };
+             link: user?.link ?? null, runs: user?.runs ?? 0 };
   }
 
   #keep(account: Account, device: HeldDevice): void {
@@ -489,6 +496,8 @@ export class Helper {
         link.reattach();
       } else if (message.type === "reattach") {
         user.deviceLink?.reattach();
+      } else if (message.type === "runs" && user.runner === runner && runCount(message.live)) {
+        user.runs = message.live;
       } else if (message.type === "fetch") {
         void this.#send(message, held, install, down);
       }
@@ -556,5 +565,6 @@ export class Helper {
     user.runner = null;
     user.down = null;
     user.link = null;
+    user.runs = 0;
   }
 }

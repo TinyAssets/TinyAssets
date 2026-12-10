@@ -150,8 +150,38 @@ function runsAtOnce(capacity) {
         : act("Turn runs at once off", () => window.tinyassets.setCapacity(null), true)));
 }
 
+/**
+ * The owner's keep awake here (`awake.ts` `KeepAwakeView`): off, on, or on and asking this
+ * computer to stay awake for the runs going here, what it cannot stop, and the owner's turning it
+ * on or off. Where the runner does not say how many runs it holds (an older protected copy), the
+ * window says so, and nothing is held for them.
+ */
+function keepAwake(awake) {
+  const on = awake.value === true;
+  return h("div", {},
+    h("p", {}, !on
+      ? "Keep this computer awake: Off. It may sleep on its own during a run, and the run " +
+        "waits until it wakes."
+      : awake.held
+        ? `Asking this computer to stay awake: ${awake.live === 1 ? "1 run is"
+          : `${awake.live} runs are`} going here.`
+        : "Keep this computer awake: On. While a run is going here, TinyAssets asks this " +
+          "computer not to sleep on its own."),
+    h("p", { class: "muted" }, "The screen can still turn off. Closing a laptop's lid, " +
+      "choosing Sleep, or a low battery still puts it to sleep; the run then waits, and goes on " +
+      "when it wakes."),
+    awake.said === null ? null : h("p", { class: "bad", role: "alert" }, awake.said),
+    awake.live !== null ? null : h("p", { class: "bad" }, "The protected copy of TinyAssets on " +
+      "this computer does not say when it runs agents, so it cannot be kept awake for them. " +
+      "Update it."),
+    !on || awake.kept ? null : h("p", { class: "muted" },
+      "This computer has not kept it, so it lasts until you quit the app."),
+    h("p", {}, on ? act("Turn keep awake off", () => window.tinyassets.setKeepAwake(null), true)
+      : act("Keep awake during runs", () => window.tinyassets.setKeepAwake(true))));
+}
+
 /** This computer's pairing: paired, being paired, or not, and the owner's acts on it. */
-function computer({ device, capacity }, signedIn) {
+function computer({ device, capacity, awake }, signedIn) {
   const title = h("h2", {}, "This computer");
   if (device.state === "pairing") {
     return h("section", {}, title,
@@ -167,7 +197,12 @@ function computer({ device, capacity }, signedIn) {
       h("p", {}, `Paired as ${device.name}.`),
       h("p", { class: device.link.kind === "online" ? "good" : "muted" },
         LINK[device.link.kind](device.link)),
+      h("p", {}, "Closing this window keeps TinyAssets running, so your runs here go on. Open " +
+        "TinyAssets again to come back, or quit it below, or from its icon in the menu bar or " +
+        "tray where your desktop shows one."),
+      h("p", {}, act("Quit TinyAssets", () => window.tinyassets.quit(), true)),
       runsAtOnce(capacity),
+      keepAwake(awake),
       device.install === "proven"
         ? h("p", { class: "muted" }, "Your agents run here as you: the rule and hook files " +
           "they use are files on this computer, which you, and an agent you let edit files or " +

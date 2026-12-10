@@ -332,7 +332,7 @@ those ADRs' bodies are not edited: only their Status lines point here.
      | Attended work from a phone, with no device on and no push main agent connected | No free place can start it now | Yes, mostly: a push main agent takes it once the owner connects one, which the app suggests |
      | A run for an outside client's authority | A client's run with a narrower grant needs its own isolated place, and a device takes only the owner's authority | Yes, for many: the client's own main agent can run a shared definition through the door, as a main place for that client |
      | Work that needs `shell` or `repo` when no main agent that `can` is connected and no device is on | No free place fits it | Yes: a coding agent (Claude Code cloud, the Copilot cloud agent) fits it once connected |
-     | Unattended work with a `due` that no free place meets | No main agent passes in time and the device is off | Partly: push main agents first; the app suggests "keep this computer awake" |
+     | Unattended work with a `due` that no free place meets | No main agent passes in time and the device is off | Partly: push main agents first; "Keep this computer awake" holds a computer only while a run is going there, not idle for a `due` (`desktop-keep-awake.md`) |
      | A pi CLI run on an API key with no device | pi's CLI is the engine, and an engine's loop is untrusted code (ADR-034) | Yes: the device runs pi as it runs any CLI |
      | A subscription that runs only in our sandbox | None in decision 9's table | No such engine today |
      | A hosted sign-in flow | Signing in at the sandbox opens it | No: it is needed only to use the sandbox at all |
