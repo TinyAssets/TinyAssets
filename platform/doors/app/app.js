@@ -6,7 +6,7 @@ import {
   call, follow, randomText, Refused, signIn, signOut, signedIn, whenSignedOut,
 } from "/app/static/api.js";
 import {
-  action, add, bytes, confirmed, factsShown, field, fill, frameLine, h, w, when,
+  DEVICE_ENDED, action, add, bytes, confirmed, factsShown, field, fill, frameLine, h, w, when,
 } from "/app/static/view.js";
 
 /**
@@ -76,20 +76,6 @@ const WAITS = Object.freeze({
     w`key could, if you let it`],
   device_busy: [w`waiting for your computer: it runs as many runs at once as you let it, `,
     w`and this one starts there as soon as one ends`],
-});
-
-/**
- * Why a device's run ended for its computer (`contract/src/device.ts` `DEVICE_ENDS`, ADR-040
- * decision 7), in plain words: its computer came back without it, was removed, was away past
- * the owner's own bound, or TinyAssets quit there.
- */
-const DEVICE_ENDED = Object.freeze({
-  device_lost: w`your computer came back without it, so what it did is not known`,
-  device_revoked: w`your computer was removed while it ran, so what it did is not known`,
-  away_bound: [w`your computer was asleep longer than your policy lets a run wait for it, `,
-    w`so what it did is not known`],
-  device_quit: [w`TinyAssets quit on your computer, so the run ended there before it `,
-    w`finished`],
 });
 
 /** A code in plain words: a start's, a wait's or a device's run's end, else as it came. */

@@ -31,6 +31,19 @@ export function w(strings, ...values) {
                                        ...at < values.length ? [values[at]] : []]);
 }
 
+/**
+ * Why a device's run ended for its computer (`contract/src/device.ts` `DEVICE_ENDS`, ADR-040
+ * decision 7), in plain words: its computer came back without it, was removed, was away past
+ * the owner's own bound, or TinyAssets quit there.
+ */
+export const DEVICE_ENDED = Object.freeze({
+  device_lost: w`your computer came back without it, so what it did is not known`,
+  device_revoked: w`your computer was removed, so what the run did is not known`,
+  away_bound: [w`your computer was asleep longer than your policy lets a run wait for it, `,
+    w`so what it did is not known`],
+  device_quit: w`TinyAssets quit on your computer`,
+});
+
 /** Attributes that hold no text a person reads; every other attribute is drawn as text. */
 const NOT_TEXT = Object.freeze(["href", "type", "id", "rel", "target", "autocomplete",
                                 "spellcheck", "aria-current", "role", "for", "name", "src"]);

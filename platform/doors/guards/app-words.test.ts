@@ -11,7 +11,22 @@ import { describe, expect, it } from "vitest";
 
 type Shown = (event: unknown) => { words: string | null; facts: unknown };
 const VIEW = join(import.meta.dirname, "..", "app", "view.js");
-const { eventShown } = await import(VIEW) as { eventShown: Shown };
+const { eventShown, DEVICE_ENDED } = await import(VIEW) as {
+  eventShown: Shown;
+  DEVICE_ENDED: Record<string, ({ text: string } | { text: string }[])[]>;
+};
+
+describe("the reason a device run ended", () => {
+  it("reports removal without claiming the command entered", () => {
+    expect(DEVICE_ENDED.device_revoked!.flat().map(word => word.text).join(""))
+      .toBe("your computer was removed, so what the run did is not known");
+  });
+
+  it("reports that TinyAssets quit even when the final exit was never received", () => {
+    expect(DEVICE_ENDED.device_quit!.flat().map(word => word.text).join(""))
+      .toBe("TinyAssets quit on your computer");
+  });
+});
 
 describe("the runner's events, in the app's words", () => {
   it("says the sync-ignore lines past their ceilings, which and why", () => {
