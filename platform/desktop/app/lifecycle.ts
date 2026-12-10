@@ -138,7 +138,6 @@ export function runOn(window: BrowserWindow, pairing: Pairing, runs: LiveRuns,
     if (stopped) {
       return;
     }
-    event.preventDefault();
     if (stopping !== null) {
       return;
     }
