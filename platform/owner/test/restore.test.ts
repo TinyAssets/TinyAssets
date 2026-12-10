@@ -314,6 +314,55 @@ describe("a restore", () => {
     expect(await sqlIn(reopened, count)).toEqual([{ refusal_receipts: 3 }]);
   });
 
+  it("resumes from the committed log key after eviction partway through a receipt table",
+     { tags: ["large"] }, async () => {
+    const o = await owner();
+    // Numeric keys of different widths sort differently in the staged log and the source.
+    const sequences = Array.from({ length: 505 }, (_, index) => index + 1);
+    let written = false;
+    const gen = await generate(o.stub, { afterUnit: async ({ gate }) => {
+      if (!written) {
+        await gate.write(() => {
+          const sql = gate.storage.sql;
+          if (sql.exec<{ capturing: number }>("SELECT capturing FROM log_capture")
+                .one().capturing === 1) {
+            sql.exec("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE " +
+                     "i < ?) INSERT INTO policy_receipts (seq, bucket, kind, at, generation) " +
+                     "SELECT i, 'refusal', 'refusal', 1, 1 FROM n", sequences.length);
+            written = true;
+          }
+        });
+      }
+    } });
+    expect(written).toBe(true);
+    const [space] = await sqlIn(o.stub, "SELECT ns FROM file_space");
+    const stub = await lose(o);
+    const operator = platform(o.name);
+    await stub.restoreBegin(operator, { namespace: String(space!["ns"]), gen: gen.gen });
+    // [9] follows [99] in the serialized key order, so the last slice has earlier writes.
+    await sqlIn(stub, "CREATE TRIGGER interrupt_last BEFORE INSERT ON policy_receipts " +
+      "WHEN NEW.seq = 9 BEGIN SELECT RAISE(ABORT, 'last log receipt interrupted'); END");
+    expect((await failure(() => stepped(stub, o.name))).message).toContain("last log receipt interrupted");
+    await reset(stub);
+    const reopened = env.OWNER.getByName(o.name);
+    const [cursor] = await sqlIn(reopened, "SELECT step, after FROM owner_restore");
+    expect(cursor!["step"]).toBe("apply");
+    const { k, n } = JSON.parse(String(cursor!["after"])) as { k: string; n: number };
+    const prefix = sequences.filter((seq) => JSON.stringify([seq]) <= k);
+    expect(prefix.length).toBeGreaterThan(0);
+    expect(prefix.length).toBeLessThan(sequences.length - 1);
+    expect(n).toBe(prefix.length);
+    const rows = "SELECT seq FROM policy_receipts WHERE bucket = 'refusal' ORDER BY seq";
+    expect((await sqlIn(reopened, rows)).map((row) => row["seq"])).toEqual(prefix);
+    expect(await sqlIn(reopened, "SELECT refusal_receipts FROM policy_usage"))
+      .toEqual([{ refusal_receipts: n }]);
+    await sqlIn(reopened, "DROP TRIGGER interrupt_last");
+    expect((await stepped(reopened, o.name)).at(-1)).toMatchObject({ step: "done", gen: gen.gen });
+    expect((await sqlIn(reopened, rows)).map((row) => row["seq"])).toEqual(sequences);
+    expect(await sqlIn(reopened, "SELECT refusal_receipts FROM policy_usage"))
+      .toEqual([{ refusal_receipts: sequences.length }]);
+  });
+
   it("rolls back a failed load page and resumes an identical receipt kept by an older loader",
      async () => {
     const o = await owner();
