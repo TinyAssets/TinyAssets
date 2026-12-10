@@ -165,7 +165,7 @@ function keepAwake(awake) {
       : awake.held
         ? `Keeping this computer awake: ${awake.live === 1 ? "1 run is"
           : `${awake.live} runs are`} going here.`
-        : "Keep this computer awake: On. While a run goes on here, TinyAssets asks this " +
+        : "Keep this computer awake: On. While a run is going here, TinyAssets asks this " +
           "computer not to sleep on its own."),
     h("p", { class: "muted" }, "The screen can still turn off. Closing a laptop's lid, " +
       "choosing Sleep, or a low battery still puts it to sleep; the run then waits, and goes on " +

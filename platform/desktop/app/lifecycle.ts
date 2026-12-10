@@ -82,12 +82,13 @@ export function runOn(window: BrowserWindow, pairing: Pairing, runs: LiveRuns,
     if (window.isMinimized()) {
       window.restore();
     }
+    window.show();
     window.focus();
   };
   app.on("second-instance", show);
   app.on("activate", show);
   window.on("close", (event) => {
-    if (!quitting) {
+    if (!quitting && pairing.paired) {
       event.preventDefault();
       window.hide();
     }
