@@ -533,10 +533,9 @@ function required(sql: Pick<SqlStorage, "exec">, table: string): string[] {
 }
 
 /**
- * A line's table and row (a `row` line's row, or null for a `gone` line), or null for none:
- * every line a restore reads passes here. A line of any schema a restore begins
- * (`unforwardable`) is the same line at this one, since no migration since changes an exported
- * table (`FORWARD`); the first that does brings each line forward here.
+ * Read a row or deletion after `unforwardable` accepts the generation's schema. Row keys use
+ * the destination's export catalog. Headers and chunk lines have no row. A future conversion
+ * of an older line belongs here.
  */
 function rowOf(line: Line): { table: string; k: string; row: Record<string, unknown> | null }
     | null {
