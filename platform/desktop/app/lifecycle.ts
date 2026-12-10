@@ -8,8 +8,8 @@
  * Its icon in the menu bar or tray (Electron's `Tray`, one on every system) says how many runs
  * are going here, and offers "Show TinyAssets" and "Quit TinyAssets". A desktop may show no tray
  * at all (GNOME Shell shows none without an extension), and the app cannot know it, so the tray
- * is never the only way back: the window says how to come back. A tray that cannot be made is
- * said in the log, and the app runs on without it.
+ * is never the only way back: the window says how to come back. A tray that cannot be made, or
+ * one with no display to show it on, is said in the log, and the app runs on without it.
  *
  * A quit while a run is going here asks first, "Keep running" its default, since the quit stops
  * that run and it does not finish; it never asks as the system shuts down or logs out
@@ -118,6 +118,11 @@ export function runOn(window: BrowserWindow, pairing: Pairing, runs: LiveRuns,
 
   let tray: Tray;
   try {
+    // With no display, Chromium's tray on Linux falls back to GTK's, which aborts the whole app
+    // (a fatal `Gtk-ERROR`, not an exception: measured in CI, `desktop-keep-awake.md`).
+    if (app.commandLine.getSwitchValue("ozone-platform") === "headless") {
+      throw new Error("Electron runs with no display here (--ozone-platform=headless)");
+    }
     const image = nativeImage.createFromPath(ICON);
     if (image.isEmpty()) {
       throw new Error(`its image is not at ${ICON}`);

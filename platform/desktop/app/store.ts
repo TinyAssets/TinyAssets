@@ -19,10 +19,11 @@ import { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
 import { createConnection, type Socket } from "node:net";
 
-import { helperFingerprintFile, type InstallState } from "../../contract/src/device.ts";
+import {
+  helperFingerprintFile, type InstallState, runCount,
+} from "../../contract/src/device.ts";
 import { helperSocket } from "../helper/paths.ts";
 import { type InstallSystem, systemOf } from "../install/system.ts";
-import { runCount } from "../runner/relay.ts";
 
 import { helperRefused, type RunsAtOnce } from "./capacity.ts";
 import { keychain, Kept } from "./keychain.ts";

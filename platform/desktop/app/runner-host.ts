@@ -41,11 +41,11 @@ import { existsSync } from "node:fs";
 
 import { type UtilityProcess, utilityProcess } from "electron";
 
+import { runCount } from "../../contract/src/device.ts";
 import { signinShape } from "../../sources/src/signin.ts";
 import { servedRecord } from "../../sources/src/served.ts";
 import { runnerPath } from "../install/env.ts";
 import type { Ask } from "../runner/device.ts";
-import { runCount } from "../runner/relay.ts";
 import type { RunsAtOnce } from "./capacity.ts";
 import type { Frame, Link, LinkState } from "./link.ts";
 import type { Pairing } from "./pairing.ts";

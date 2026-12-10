@@ -50,7 +50,8 @@ import { join } from "node:path";
 import {
   claimMessage, DEVICE_REPORT_PATH, DEVICE_TOKEN_PATH, helperFingerprint, type InstallState,
   PAIR_INTERVAL_S,
-  PAIR_S, PAIR_STATES, REPORT_SIGNATURE_HEADER, reportMessage, runsAtOnce, SLOW_DOWN_S,
+  PAIR_S, PAIR_STATES, REPORT_SIGNATURE_HEADER, reportMessage, runCount, runsAtOnce,
+  SLOW_DOWN_S,
 } from "../../contract/src/device.ts";
 import { sha256Hex } from "../../contract/src/digest.ts";
 import { EGRESS_ORIGIN, egressDoor } from "../../contract/src/egress.ts";
@@ -63,9 +64,7 @@ import { runnerPath } from "../install/env.ts";
 import { PROVEN, type Proof, proveInstall } from "../install/proof.ts";
 import type { Account } from "../install/system.ts";
 import { Link, type LinkNet, NODE_NET } from "../runner/link.ts";
-import {
-  type Call, type Down, KEY_STAND_IN, lines, runCount, type Up,
-} from "../runner/relay.ts";
+import { type Call, type Down, KEY_STAND_IN, lines, type Up } from "../runner/relay.ts";
 
 import { helperIdentity, publicKeyOf, stateFolder } from "./identity.ts";
 import { helperSocket } from "./paths.ts";

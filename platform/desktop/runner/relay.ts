@@ -54,15 +54,6 @@ export type Up =
   | { readonly type: "runs"; readonly live: number }
   | Call;
 
-/**
- * Whether `value` is a count of runs as a runner tells it (`runs`, up this pipe and up the app's
- * own runner's port, `main.ts`): a whole number, 0 or more. The helper, its status's reader
- * and the app's host each take no other.
- */
-export function runCount(value: unknown): value is number {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
-}
-
 /** Each whole line of `stream`, parsed, to `heard`; a line that is not JSON ends it. */
 export function lines(stream: Readable, heard: (message: unknown) => void): void {
   let buffered = "";

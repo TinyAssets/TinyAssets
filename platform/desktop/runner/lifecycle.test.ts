@@ -13,14 +13,21 @@ import { EventEmitter } from "node:events";
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-/** Each tray made, its menu as last set; whether one can be made; the quit's answer. */
+/**
+ * Each tray made, its menu as last set; whether one can be made; the quit's answer; the
+ * switches Electron was started with.
+ */
 const electron = vi.hoisted(() => ({ trays: [] as { menu: unknown; tip: string }[],
-                                     trayFails: false, answer: 0 }));
+                                     trayFails: false, answer: 0,
+                                     switches: {} as Record<string, string> }));
 const { trays } = electron;
 vi.mock("electron", async () => {
   const { EventEmitter: Emitter } = await import("node:events");
   return {
-    app: Object.assign(new Emitter(), { quit: vi.fn() }),
+    app: Object.assign(new Emitter(), {
+      quit: vi.fn(),
+      commandLine: { getSwitchValue: (name: string) => electron.switches[name] ?? "" },
+    }),
     powerMonitor: new Emitter(),
     dialog: { showMessageBox: vi.fn(async () => ({ response: electron.answer })) },
     nativeImage: { createFromPath: () => ({ isEmpty: () => false }) },
@@ -91,6 +98,7 @@ beforeEach(() => {
   trays.length = 0;
   electron.trayFails = false;
   electron.answer = 0;
+  electron.switches = {};
   window = new Window();
   pairing = new Pairing();
   runs = new Runs();
@@ -227,6 +235,25 @@ describe("the tray", () => {
     runOn(other as never, pairing as never, runs as never, awake as never);
     expect(said).toHaveBeenCalledWith("TinyAssets has no icon in the menu bar or tray here: " +
                                       "no status notifier here");
+    other.emit("close", { preventDefault: () => undefined });
+    other.hide();
+    (app as unknown as EventEmitter).emit("second-instance");
+    expect(other.visible).toBe(true);
+    said.mockRestore();
+  });
+
+  it("is not made where Electron has no display, which is said in the log, and the window " +
+     "still hides and shows", () => {
+    const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    (app as unknown as EventEmitter).removeAllListeners();
+    trays.length = 0;
+    electron.switches = { "ozone-platform": "headless" };
+    const other = new Window();
+    runOn(other as never, pairing as never, runs as never, awake as never);
+    expect(trays).toEqual([]);
+    expect(said).toHaveBeenCalledWith("TinyAssets has no icon in the menu bar or tray here: " +
+                                      "Electron runs with no display here " +
+                                      "(--ozone-platform=headless)");
     other.emit("close", { preventDefault: () => undefined });
     other.hide();
     (app as unknown as EventEmitter).emit("second-instance");

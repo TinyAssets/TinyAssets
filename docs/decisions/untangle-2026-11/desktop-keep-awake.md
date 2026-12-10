@@ -98,8 +98,15 @@ capacity uses; `capacity.test.ts`'s tests run unchanged against the move.
   entry, so it wraps `powerSaveBlocker` before it imports `awake.ts`; no `-r test/awake.cjs`.
 - **The second launch in `app.e2e.mjs`** is the Electron binary started again on the same data
   folder, which takes the single-instance path for real and exits 0.
-- **The tray under CI.** Whether `new Tray()` builds with `--ozone-platform=headless` and no
-  session bus was measured on the first push: see the PR body.
+- **The tray under CI, measured.** On the first push (run 48463613714, `ubuntu-latest`),
+  `new Tray()` under `--ozone-platform=headless`, with no session bus, aborted Electron itself:
+  Chromium's tray on Linux falls back from the status notifier to GTK's, and GTK, with no
+  display, ends the process (`Gtk-ERROR **: Can't create a GtkStyleContext without a display
+  connection`), a fatal error no `try` catches. So where Electron runs with no display
+  (`--ozone-platform=headless`) the app makes no tray and says so in the log
+  (`lifecycle.ts`), and `app.e2e.mjs` checks the rest: the close, the hide, the second
+  launch, the words. The tray itself is proved by `lifecycle.test.ts`, and on a real desktop
+  by the founder's 7b line.
 
 ## How it was proved
 
@@ -121,7 +128,8 @@ capacity uses; `capacity.test.ts`'s tests run unchanged against the move.
   running", quits at "Quit and stop them", asks once while open, and never asks with no run,
   at a shutdown, or for a runner that does not say; a paired window hides and an unpaired one
   closes; a second launch and the Dock show it; the tray's status, Show and Quit; a tray that
-  cannot be made is said and the window still hides and shows.
+  cannot be made, or one with no display (headless), is said and the window still hides and
+  shows.
 - `test/window.e2e.mjs` (Electron, CI): off by default, its words and the closing words shown;
   turned on in the window; the blocker started with a run going, one for two runs, stopped at
   the last one's end; kept on across a restart; turned off, the blocker stopped.
