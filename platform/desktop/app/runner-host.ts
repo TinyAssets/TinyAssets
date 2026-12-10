@@ -20,6 +20,9 @@
  * signed path (`desktop-release.md`, "The runner's bundle"); a runner fetched by digest into a
  * place the user cannot write is the protected install's (`device-root-install.md`).
  *
+ * The runner is handed the owner's runs at once (`capacity.ts`) at its open, and again at
+ * each change the owner makes, by its `capacity` message: null for off.
+ *
  * The runner is handed the Node its hooks run on at its open, and runs on a PATH with that
  * Node's folder first (`runnerPath`), so the engines it starts by `#!/usr/bin/env node` run on
  * it too, whatever PATH the app was opened with (`docs/decisions/untangle-2026-11/
@@ -40,6 +43,7 @@ import { signinShape } from "../../sources/src/signin.ts";
 import { servedRecord } from "../../sources/src/served.ts";
 import { runnerPath } from "../install/env.ts";
 import type { Ask } from "../runner/device.ts";
+import type { RunsAtOnce } from "./capacity.ts";
 import type { Frame, Link, LinkState } from "./link.ts";
 import type { Pairing } from "./pairing.ts";
 import { checkRunner, type RunnerAt, RunnerUnfit } from "./runner-bundle.ts";
@@ -63,6 +67,7 @@ interface Signin {
 export class RunnerHost extends EventEmitter<{ changed: [] }> {
   readonly #pairing: Pairing;
   readonly #runner: RunnerAt;
+  readonly #capacity: RunsAtOnce;
   readonly #refused: (error: RunnerUnfit) => void;
   #child: UtilityProcess | null = null;
   #link: Link | null = null;
@@ -79,20 +84,26 @@ export class RunnerHost extends EventEmitter<{ changed: [] }> {
   readonly #state = (state: LinkState) =>
     this.#child?.postMessage({ type: "link", up: state.kind === "online" });
   readonly #changed = () => this.#follow();
+  readonly #capacitySet = () =>
+    this.#child?.postMessage({ type: "capacity", capacity: this.#capacity.value });
 
   /**
-   * The runner kept running while `pairing` is paired, from its bundle (`runner`); one found at
-   * a check not to be the bundle it was built with is not started, and `refused` is told, once.
+   * The runner kept running while `pairing` is paired, from its bundle (`runner`), with the
+   * owner's runs at once (`capacity`); one found at a check not to be the bundle it was built
+   * with is not started, and `refused` is told, once.
    */
-  constructor(pairing: Pairing, runner: RunnerAt, refused: (error: RunnerUnfit) => void) {
+  constructor(pairing: Pairing, runner: RunnerAt, capacity: RunsAtOnce,
+              refused: (error: RunnerUnfit) => void) {
     super();
     this.#pairing = pairing;
     this.#runner = runner;
+    this.#capacity = capacity;
     this.#refused = refused;
     if (existsSync(runner.bundle) && this.#unfit()) {
       return;
     }
     pairing.on("changed", this.#changed);
+    capacity.on("changed", this.#capacitySet);
     this.#follow();
   }
 
@@ -131,6 +142,7 @@ export class RunnerHost extends EventEmitter<{ changed: [] }> {
     this.#stopped = true;
     clearTimeout(this.#retry ?? undefined);
     this.#pairing.off("changed", this.#changed);
+    this.#capacity.off("changed", this.#capacitySet);
     this.#end();
   }
 
@@ -179,7 +191,8 @@ export class RunnerHost extends EventEmitter<{ changed: [] }> {
       env: { ...process.env, PATH: path } });
     this.#child = child;
     this.#link = link;
-    child.postMessage({ type: "open", key, node: this.#runner.node });
+    child.postMessage({ type: "open", key, node: this.#runner.node,
+                        capacity: this.#capacity.value });
     child.postMessage({ type: "link", up: link.state.kind === "online" });
     link.on("frame", this.#frame);
     link.on("state", this.#state);

@@ -31,7 +31,9 @@
  * `status`; `claim` (the device code of a pairing the app asked with this helper's key, which
  * the helper polls itself until it is answered, a new one ending the one under way); `cancel`
  * (the claim under way ended); `forget`; `run` (this connection is the user's
- * session: their runner runs while it stays open); `reattach`.
+ * session: their runner runs while it stays open); `reattach`; `capacity` (the owner's runs at
+ * once, which their app keeps: null for off, else held to `runsAtOnce`, and handed to their
+ * runner at each start and at once while one runs).
  */
 import { Buffer } from "node:buffer";
 import { type ChildProcess, spawn } from "node:child_process";
@@ -46,7 +48,7 @@ import { join } from "node:path";
 import {
   claimMessage, DEVICE_REPORT_PATH, DEVICE_TOKEN_PATH, helperFingerprint, type InstallState,
   PAIR_INTERVAL_S,
-  PAIR_S, PAIR_STATES, REPORT_SIGNATURE_HEADER, reportMessage, SLOW_DOWN_S,
+  PAIR_S, PAIR_STATES, REPORT_SIGNATURE_HEADER, reportMessage, runsAtOnce, SLOW_DOWN_S,
 } from "../../contract/src/device.ts";
 import { sha256Hex } from "../../contract/src/digest.ts";
 import { EGRESS_ORIGIN, egressDoor } from "../../contract/src/egress.ts";
@@ -126,6 +128,10 @@ interface User {
    * ends the one under way (`#claim`).
    */
   claims: number;
+  /** The owner's runs at once, as their app last handed it (`capacity`); null for off. */
+  capacity: number | null;
+  /** The way down their runner's pipe, while one runs. */
+  down: ((message: Down) => void) | null;
 }
 
 const DEVICE_FILE = "device.json";
@@ -137,6 +143,7 @@ interface Ask {
   readonly device_code?: unknown;
   readonly interval?: unknown;
   readonly expires_in?: unknown;
+  readonly capacity?: unknown;
 }
 
 /** Whether `value` is a whole number of seconds, 1 or more. */
@@ -282,7 +289,8 @@ export class Helper {
     chownSync(path, account.uid, account.gid);
     chmodSync(path, 0o600);
     this.#users.set(account.uid, { account, server, runner: null, session: null,
-                                   deviceLink: null, link: null, claims: 0 });
+                                   deviceLink: null, link: null, claims: 0, capacity: null,
+                                   down: null });
   }
 
   #client(uid: number, socket: Socket): void {
@@ -341,6 +349,14 @@ export class Helper {
       }
       case "reattach":
         user.deviceLink?.reattach();
+        return { ok: true };
+      case "capacity":
+        try {
+          user.capacity = runsAtOnce(ask.capacity);
+        } catch (error) {
+          return { ok: false, said: (error as Error).message };
+        }
+        user.down?.({ type: "capacity", capacity: user.capacity });
         return { ok: true };
       default:
         return { ok: false, said: "the helper does not know that request" };
@@ -456,8 +472,9 @@ export class Helper {
     user.runner = runner;
     const pipe = runner.stdio[3] as Socket;
     const down = (message: Down) => pipe.write(`${JSON.stringify(message)}\n`);
+    user.down = down;
     down({ type: "open", claimed_at: held.claimed_at, install,
-           engines: join(this.#o.root, "engines") });
+           engines: join(this.#o.root, "engines"), capacity: user.capacity });
     lines(pipe, (heard) => {
       const message = heard as Up;
       if (message.type === "ready" && user.runner === runner && user.deviceLink === null) {
@@ -537,6 +554,7 @@ export class Helper {
     user.deviceLink = null;
     user.runner?.kill();
     user.runner = null;
+    user.down = null;
     user.link = null;
   }
 }

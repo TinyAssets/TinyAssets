@@ -3,10 +3,11 @@
  * a Node child of the app's main process; `app/runner-host.ts` forks it). Its messages, by
  * `process.parentPort`:
  *
- * - down: `{type: "open", key, node}` first (the device's key, from the keychain, and the Node
- *   its hooks run on, the one the app carries, `app/runner-bundle.ts`), then each link
- *   frame `{type: "frame", frame}`, the link's state `{type: "link", up}`, the owner's
- *   capacity `{type: "capacity", capacity}`, and the owner's asks from the app's window
+ * - down: `{type: "open", key, node, capacity}` first (the device's key, from the keychain,
+ *   the Node its hooks run on, the one the app carries, `app/runner-bundle.ts`, and the
+ *   owner's runs at once, null for off), then each link frame `{type: "frame", frame}`, the
+ *   link's state `{type: "link", up}`, the owner's runs at once as they set it again
+ *   `{type: "capacity", capacity}`, and the owner's asks from the app's window
  *   (`Ask`): `{type: "install", engine}`, `{type: "login", engine}`, `{type: "code", engine,
  *   code}` (a pasted code, for that sign-in's CLI alone), `{type: "cancel-login"}` and
  *   `{type: "logout", engine}`;
@@ -30,10 +31,11 @@ import type { SigninReport } from "./signin.ts";
 declare const TA_HOOK_PROGRAM: string;
 
 type Down =
-  | { readonly type: "open"; readonly key: string; readonly node: string }
+  | { readonly type: "open"; readonly key: string; readonly node: string;
+      readonly capacity: number | null }
   | { readonly type: "frame"; readonly frame: Frame }
   | { readonly type: "link"; readonly up: boolean }
-  | { readonly type: "capacity"; readonly capacity: number }
+  | { readonly type: "capacity"; readonly capacity: number | null }
   | Ask;
 
 const port = process.parentPort;
@@ -95,6 +97,7 @@ port.on("message", (event: { data: Down }) => {
     key: message.key,
     fetch: (url, init) => net.fetch(url, init),
     reattach: () => port.postMessage({ type: "reattach" }),
+    capacity: message.capacity,
     program: { text: TA_HOOK_PROGRAM, digest: sha256Hex(TA_HOOK_PROGRAM) },
     // The app's own runner is no protected install's: its device holds no rule kind
     // (`device-root-install.md` §9); the helper's runner is `helped.ts`.

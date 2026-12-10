@@ -322,8 +322,8 @@ and code are its two callers' own.
 - [x] The device shell answers `signin-check` with its report, launches from `launch`, stops
   from `cancel`, reattaches its link when its runner restarts and when its capacity or an
   engine's sign-in changes (a fresh check, since each check is answered once), and sets its
-  capacity: `untangle/device-shell`. Done in `device-shell.md`, but for the capacity's setting
-  in the app (owed in `device-install.md`, `untangle/device-capacity`).
+  capacity: `untangle/device-shell`. Done in `device-shell.md`; the capacity's setting in the
+  app in `untangle/device-capacity` (`device-capacity.md`).
 
 ## Sources
 
