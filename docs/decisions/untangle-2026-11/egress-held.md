@@ -137,7 +137,7 @@ forwarder's new pool holding a connection opened under the open network, which i
   passed-json entry and run id land in a follow-up PR that ticks tasks.md item 4. It ticks
   "the resend proven live" only when `s1` reads `old` (pinning still live) and `held_ms` is
   under undici's 4 s idle bound, so the warmed socket was still pooled.
-- [x] untangle/sandbox-sender-place (#PR): the sandbox's sender (`trustedFetch`, `sendWith`,
+- [x] untangle/sandbox-sender-place: the sandbox's sender (`trustedFetch`, `sendWith`,
   `TRUST_ENV`, `reloadTrust`, the pool) moved from `runner/core/send.ts` to the sandbox's
   shell beside `forward.ts`, its tests with it; `core/send.ts` keeps the core's `Send`,
-  `SendInit` and `Fetch`.
+  `SendInit` and `Fetch`. Done (#6020).

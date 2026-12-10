@@ -1,6 +1,6 @@
 # sandbox-sender-place as built (2026-12-10)
 
-`untangle/sandbox-sender-place` (#PR): the PR `egress-held.md` owes. The sandbox's sender
+`untangle/sandbox-sender-place` (#6020): the PR `egress-held.md` owes. The sandbox's sender
 leaves the runner's core for the sandbox's shell, the core's layer refuses any package but
 Node's own, and the two tests review thread 4868840875 on #6015 asked for land with it. Built
 from the `sandbox-sender-place` research (outside the repo), read on origin/main `f822116a1`;
