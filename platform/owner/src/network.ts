@@ -54,9 +54,9 @@
  *   packet but UDP's, which it judges per datagram (e2b-dev/infra `tcpfirewall/handlers.go`,
  *   `network/firewall.go`). So an applied narrowing cuts no open TCP flow: run 48480627761
  *   measured both, and every pair check's `egress-probe` measures the cut (`dropped_open`).
- *   A flow lasts until it closes or its run ends, when the runner ends every process of the
- *   run's user, and the owner is told so (`BOUNDARY_NOTE`), as AWS and GCP tell theirs
- *   (`narrow-open-flows.md`).
+ *   A TCP flow may last until it closes or the run or sign-in holding it ends, when the
+ *   runner ends every process of its user, and the owner is told so (`BOUNDARY_NOTE`), as
+ *   AWS and GCP tell theirs (`narrow-open-flows.md`).
  *
  * **The agent's own MCP servers** (`agentServers`) are held to the same rule at each run's
  * admission: one its sandbox's network would never let out is left out of the run, and the
@@ -84,7 +84,8 @@ import type { NetworkPlan, Unexpressed } from "../../contract/src/sandbox";
 export const BOUNDARY_NOTE = "An egress allowlist keeps the sandbox's tools to the listed " +
   "hosts, but is not a data boundary: the sandbox's DNS resolver is reachable on every port, " +
   "so code that means to send data elsewhere can. A change to these hosts applies to new " +
-  "connections; one the sandbox already holds lasts until it closes or its run ends.";
+  "connections; one the sandbox already holds may last until it closes or the run or " +
+  "sign-in holding it ends.";
 
 /** The ports E2B matches a name on: HTTP's `Host` and TLS's SNI. */
 const NAMED_PORTS: readonly number[] = Object.freeze([80, 443]);

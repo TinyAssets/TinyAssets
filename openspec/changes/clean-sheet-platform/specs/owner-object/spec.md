@@ -1195,8 +1195,8 @@ Code mode's executor SHALL run a script by pi-codemode's `RemoteCodemodeSandbox`
 ### Requirement: A change ends the egress streams it covers
 Once its own unit committed, a policy write SHALL end every open egress stream, and a write that changes the egress table SHALL move the egress generation, leaving the sandbox's network stale, egress refused, until the lease's network is re-applied under the new generation (no other policy change moves it): once the write's unit committed, the `runs` lane it wakes re-applies each live lease whose network is behind through the sandbox Worker's `network`, which replaces the live sandbox's network whole, keeping its own egress token and every launched job's vendor hosts, and keeps it for a paused sandbox to apply as it resumes; the lane sends again each one that failed, had no answer, or was kept for a paused sandbox, `NETWORK_RETRY_S` after it was last sent or failed under the current generation, and at once under a newer one. A write that lets out less than before (a name its network let out that the new one does not) SHALL mark every live lease in its unit, and a lease whose sandbox owes that narrowing for `NARROWED_WITHIN_S` (one lease's TTL) with no re-apply at or past its generation applied SHALL be given back in the lane's unit: its sign-ins ended, its runs settled `failed` (`network_unconfirmed`), their CLIs stopped and its sandbox paused through the Worker, and the owner told by a notice; a widening owes nothing. Of the streams, a suspension every one, a connection's revoke that connection's, the lease's close and a lease that replaces a lapsed one the old lease's, and the owner's erasure every one: the object aborts each one's end signal, which its door takes as the end, and marks its row with why.
 A change to the sandbox's network applies to new connections only: a connection the sandbox
-already holds MAY last until it closes or its run ends, when the runner ends every process of
-the run's user, and every network plan SHALL say so to the owner (its note).
+already holds MAY last until it closes or the run or sign-in holding it ends, when the runner
+ends every process of its user, and every network plan SHALL say so to the owner (its note).
 
 #### Scenario: A narrowing the sandbox never confirms
 - **WHEN** the owner narrows the egress policy while a run lives and every re-apply of its lease fails or goes unanswered for `NARROWED_WITHIN_S`
@@ -1205,8 +1205,8 @@ the run's user, and every network plan SHALL say so to the owner (its note).
 #### Scenario: A narrowing while a run holds a connection to a dropped host
 - **WHEN** the owner narrows the egress policy, and the re-apply is applied, while a run
   holds a connection to a host the narrowing drops
-- **THEN** that connection may go on until it closes or the run ends, when the runner ends
-  every process of the run's user; a new connection to that host is refused
+- **THEN** that connection may go on until it closes or the run or sign-in holding it ends,
+  when the runner ends every process of its user; a new connection to that host is refused
 
 #### Scenario: A connection is revoked while two stream
 - **WHEN** the owner revokes one of two connections each streaming a sandbox request

@@ -60,7 +60,7 @@ describe("the network document", () => {
       // E2B judges a TCP connection once, at its accept (`narrow-open-flows.md`).
       expect(networkDocument({ mode, destinations: DESTINATIONS }, 1).note).toContain(
         "A change to these hosts applies to new connections; one the sandbox already holds " +
-        "lasts until it closes or its run ends.");
+        "may last until it closes or the run or sign-in holding it ends.");
     });
 
   it("in allowlist mode allows the policy's names and the door, once each, in order", () => {

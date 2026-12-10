@@ -73,15 +73,16 @@ not.
 
 1. **The owner is told** (`owner/src/network.ts` `BOUNDARY_NOTE`, every network plan's note,
    both modes): "A change to these hosts applies to new connections; one the sandbox already
-   holds lasts until it closes or its run ends." `owner/test/network.test.ts` holds it in each
-   mode.
+   holds may last until it closes or the run or sign-in holding it ends."
+   `owner/test/network.test.ts` holds it in each mode. "May": E2B judges UDP per datagram, so
+   an open UDP flow is cut at once, and the note stays true if E2B ever cuts TCP too.
 2. **The header is corrected.** E2B's transform sets the door's headers on every request as the
    network was when the request's connection opened, not "on every HTTPS request"; a request on
    a connection opened before a re-apply is refused like one through a stale network. A new
    point gives E2B's TCP/UDP split, the run and the bound.
 3. **The owner-object spec** ("A change ends the egress streams it covers") gains the rule and a
-   scenario: an applied narrowing lets a connection the run holds to a dropped host go on until
-   it closes or the run ends, and refuses a new one.
+   scenario: an applied narrowing lets a connection a run or sign-in holds to a dropped host go
+   on until it closes or its holder ends, and refuses a new one.
 4. **`network-narrow-bound.md`**: its ticked Owed line's cut half is answered by the run, and its
    two "unprobed" lines in Found and left are corrected (the cut is measured; E2B's update
    refuses a paused sandbox, as that Owed line already settled).
@@ -101,7 +102,7 @@ not.
 ## Owed
 
 None. Every pair check keeps measuring `dropped_open`; if one ever records a cut, the note
-stays true ("lasts until it closes") and nothing is owed.
+stays true ("may last until it closes") and nothing is owed.
 
 ## Sources
 

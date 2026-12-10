@@ -205,7 +205,8 @@ Sources: [E2B: update sandbox network](https://e2b.dev/docs/api-reference/sandbo
 - An applied update may leave an open connection to a dropped host alive, as AWS's tracked
   connections are (research §2). Stopping the workload ends it. Corrected by
   `narrow-open-flows.md`: measured, E2B does not cut it (run 48480627761, Owed below). It
-  lasts until it closes or its run ends, and the spec and the owner's network note say so.
+  may last until it closes or the run or sign-in holding it ends, and the spec and the owner's
+  network note say so.
 
 ## Owed
 
