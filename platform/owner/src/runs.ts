@@ -116,7 +116,7 @@ import type { RunCapability } from "../../contract/src/capabilities";
 import { AUTHORITY_CHANGED, may, OWNER, type StandingGrant, type Stamped } from "./authority";
 import {
   CONVERSATIONS_KEPT, ERROR_BYTES, INPUT_BYTES, LEASE_TTL_S, MAX_LIST, PLACE_BYTES, QUEUE_BYTES,
-  QUEUE_ROWS, RESULT_BYTES, RUN_FALLBACKS, RUN_WAIT_MS,
+  QUEUE_ROWS, RESULT_BYTES, RUN_WAIT_MS,
 } from "../../contract/src/limits";
 import { type Candidate, type Plan, ranked, type Usable } from "./auto";
 import { pickable, type Ranking } from "../../sources/src/ranking";
@@ -2077,18 +2077,20 @@ export class Runs {
     // The models a key's model `auto` chose may be served on instead when its own is refused
     // (`model-fallbacks.md`): the rest of that connection's that it may pick there (`offered`,
     // `auto`'s order), each a call on which holds no more than one reserved for the chosen,
-    // under the owner's caps; none on a plan, or for a model the agent names, its own choice.
+    // under the owner's caps, as many as its source's vendor takes in a request (`most`; none
+    // where it names no list); none on a plan, or for a model the agent names, its own choice.
     const fallbacksOf = (chosen: Offered, offered: readonly Offered[]): string[] => {
       if (chosen.connection === null || file.model !== null) {
         return [];
       }
       const key = keys.find((one) => one.connection === chosen.connection)!;
       const record = sources.get(key.source);
+      const most = record?.fallbacks?.most ?? 0;
       const modelOf = (id: string) => key.models.find((model) => model.id === id)!;
       const caps = this.#host.caps();
       const fallbacks: string[] = [];
       for (const other of offered) {
-        if (fallbacks.length === RUN_FALLBACKS) {
+        if (fallbacks.length === most) {
           break;
         }
         if (other !== chosen && other.connection === chosen.connection

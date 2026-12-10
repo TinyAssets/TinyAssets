@@ -28,6 +28,7 @@ import { builtinProviders } from "@earendil-works/pi-ai/providers/all";
 import { describe, expect, it } from "vitest";
 
 import { PLATFORM } from "../../ci/paths";
+import { RUN_FALLBACKS } from "../../contract/src/limits";
 import {
   bundledRecords, bundledSources, catalogOf, providerVendor,
 } from "../src/catalog";
@@ -208,16 +209,20 @@ describe("the source records", () => {
   });
 
   it("say where a vendor reads a request's fallback models only as a gateway source's body " +
-     "field every API it speaks lists fallbacks in, cited, one place a provider", () => {
+     "field every API it speaks lists fallbacks in, and how many it takes, cited, one place a " +
+     "provider", () => {
     const fallbacks = openrouter["fallbacks"] as Record<string, unknown>;
+    // OpenRouter refuses a request whose `models` lists more than 3 with a 400.
     expect(sourceRecord(openrouter).fallbacks).toEqual({
-      path: ["models"], cite: "https://openrouter.ai/docs/guides/routing/model-fallbacks" });
+      path: ["models"], most: 3,
+      cite: "https://openrouter.ai/docs/guides/routing/model-fallbacks" });
     // The Messages API lists its own `fallbacks` field; the completions API does not.
     expect(sourceRecord({ ...anthropic, fallbacks: { ...fallbacks, path: ["fallbacks"] } })
       .fallbacks?.path).toEqual(["fallbacks"]);
     for (const bad of [{ path: ["fallbacks"] }, { path: ["route"] }, { path: [] },
                        { path: ["models", "list"] }, { path: "models" },
-                       { cite: "http://openrouter.ai/docs" }, { most: 3 }]) {
+                       { cite: "http://openrouter.ai/docs" }, { most: 0 }, { most: 2.5 },
+                       { most: "3" }, { most: RUN_FALLBACKS + 1 }, { most: undefined }]) {
       expect(() => sourceRecord({ ...openrouter, fallbacks: { ...fallbacks, ...bad } }),
              JSON.stringify(bad)).toThrow(SourceRecordError);
     }
