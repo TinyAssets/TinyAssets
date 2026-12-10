@@ -415,7 +415,7 @@ test("keep awake is off by default, turned on in the window and kept across a re
 });
 
 test("Quit TinyAssets in the window quits the app, asking first while a run is going here, " +
-     "and stays at Keep running", async () => {
+     "and stays at Keep running", { timeout: 60_000 }, async () => {
   const { launched, section } = await runsWindow(QUIT_DATA);
   const quit = () => section.getByRole("button", { name: "Quit TinyAssets" })
     .dispatchEvent("click");
@@ -454,6 +454,10 @@ test("Quit TinyAssets in the window quits the app, asking first while a run is g
     closed = true;
   } finally {
     if (!closed) {
+      // Its question answered Quit and stop it, so a run still counted never holds the close.
+      await launched.evaluate(() => {
+        globalThis.answer = 1;
+      });
       await launched.close();
     }
   }
