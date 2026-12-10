@@ -31,12 +31,12 @@ import { FORWARD, MIGRATIONS } from "../src/schema";
 const LOAD = loadOrder();
 import { erasedWhole, finished } from "./erasure-support";
 import {
-  BURST, digest, type Generated, generate, type Line, objectsOf, type Owner, owner, PAGE, replay,
+  BURST, digest, exportFrom, type Generated, generate, type Line, objectsOf, type Owner, owner, PAGE, replay,
   standing, writtenAt,
 } from "./generation-support";
 import { MUSE, registerOn, signedIn, dm } from "./ledger-support";
 import {
-  drainDue, failure, gateFor, laneAt, laneJobs, OPEN_RECORD, ownerObject, storesOn,
+  admitted, drainDue, failure, gateFor, laneAt, laneJobs, OPEN_RECORD, openRecord, ownerObject, storesOn,
 } from "./support";
 
 type Stub = DurableObjectStub<OwnerDO>;
@@ -771,6 +771,43 @@ const FLOOR = FORWARD.findLastIndex((refused) => refused !== null) + 1;
 const LANDED = "a migration landed while it was under way: begun at schema " +
   `${MIGRATIONS.length - 1}, this object's is ${MIGRATIONS.length}; wipe it and restore again, ` +
   "from the same generation";
+
+describe("a generation before the first file", () => {
+  for (const state of ["admitted", "suspended"] as const) {
+    it(`restores an export made before the first file version while the owner is ${state}`, async () => {
+      const name = `owner-${crypto.randomUUID()}`;
+      const stub = await admitted(name);
+      // No tier limits have reached the owner yet, so its starter has written nothing.
+      const account: Binding = { owner: name, caller: name, origin: null, control: openRecord() };
+      const { session } = await stub.sessionOpen({ ...account, authenticated_at: signedIn() });
+      if (state === "suspended") {
+        await stub.admissionSet(platform(name), { reason: "billing", suspended: true });
+      }
+      const bind = () => state === "suspended" ? { ...account, control: OPEN_RECORD } : account;
+      const o = { name, stub, bind, session: () => ({ ...bind(), session }) };
+      const { lines } = await exportFrom(o, null);
+      expect(lines.filter((line) => ["file_entries", "file_history"].includes(
+        String(line["table"])))).toEqual([]);
+      const source = await stub.restoreSource(platform(name));
+      const gen = source.generations[0]!.gen;
+      expect(source.generations).toMatchObject([{ gen, restorable: true }]);
+      const lost = await lose(o);
+      await lost.restoreBegin(platform(name), { namespace: source.namespace!, gen });
+      expect((await stepped(lost, name)).at(-1))
+        .toMatchObject({ step: "done", gen, state, reasons: state === "suspended" ? ["billing"] : [] });
+      expect(await sqlIn(lost, "SELECT seq, feed_floor FROM file_space"))
+        .toEqual([{ seq: 0, feed_floor: 0 }]);
+      if (state === "suspended") {
+        await lost.admissionSet(platform(name), { reason: "billing", suspended: false });
+      }
+      const ready = { ...account, control: OPEN_RECORD };
+      const path = `${W}/after-restore.txt`;
+      await lost.fileWrite(ready, { path, expected_etag: null, content: "after restore" });
+      expect(new TextDecoder().decode((await lost.fileRead(ready, { path })).inline!))
+        .toBe("after restore");
+    });
+  }
+});
 
 describe("a generation of an older schema", () => {
   it(`of schema ${FLOOR}, the floor, written by an object at it, restores a production-shaped ` +

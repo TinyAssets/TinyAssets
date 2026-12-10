@@ -2782,8 +2782,10 @@ export class Files {
    * every reader's cursor is behind it and reads again whole.
    */
   restored(): void {
-    this.#sql.exec("UPDATE file_space SET seq = max(seq, coalesce((SELECT max(version) FROM " +
-                     "file_entries), 0), coalesce((SELECT max(version) FROM file_history), 0))");
+    this.#sql.exec("UPDATE file_space SET seq = latest FROM (SELECT max(" +
+                   "coalesce((SELECT max(version) FROM file_entries), 0), " +
+                   "coalesce((SELECT max(version) FROM file_history), 0)) AS latest) " +
+                   "WHERE latest > seq");
     this.#sql.exec("UPDATE file_space SET feed_floor = max(feed_floor, seq)");
   }
 
