@@ -1442,6 +1442,63 @@ describe("a restore into a live owner", () => {
       expect(launched(link)).toEqual([pending.run_id]);
     });
 
+  async function finishDeviceRun(r: Awaited<ReturnType<typeof gated>>, device: string,
+                                 start: SandboxStart) {
+    const binding: Binding = {
+      owner: r.name, caller: r.name, origin: null, run: start.run,
+      sandbox: { kind: "device", device, token: "b".repeat(64), secret: sha256Hex(secretOf(start)) },
+    };
+    expect(await r.stub.runEvents(binding, { frames: [], end: { exit_code: 0 } }))
+      .toMatchObject({ settled: "succeeded" });
+  }
+
+  it.each(["release", "undo", "before submission"] as const)(
+    "recognizes the client's completed submission on retry with pin choice %s", async (choice) => {
+      const r = await gated();
+      await defineAgent(r.stub, r.bind(), "desk", CLAUDE);
+      await ownerPlaces(r.stub, r.bind(), (places) => ({
+        ...places, agents: { desk: { places: ["device"] } },
+      }));
+      const first = await paired(r);
+      const before = await generate(r.stub);
+      const link = await attach(r, first);
+      await report(r, first, link);
+      const request = { agent_id: "desk", message: "one request", client_send_id: "same-send" };
+      const original = await r.stub.agentSubmit(r.bind(), request);
+      await until(() => launched(link).includes(original.run_id), "the original launch");
+      const frame = link.frames.find((each) => each.type === "launch")!;
+      const start = frame["start"] as SandboxStart;
+      await finishDeviceRun(r, first, start);
+      expect(await r.stub.agentSubmit(r.bind(), request)).toMatchObject({
+        run_id: original.run_id, state: "succeeded" });
+      expect(launched(link)).toEqual([original.run_id]);
+
+      const hold = await pinnedTo(r.stub, r.name, before.gen);
+      let stub = r.stub;
+      let device = first;
+      if (choice === "release") {
+        await stub.restoreRelease(platform(r.name));
+      } else {
+        stub = await wipedWith(stub, r.name, hold.confirm!);
+        const gen = choice === "undo" ? hold.fresh! : before.gen;
+        await stub.restoreBegin(platform(r.name), { namespace: hold.namespace, gen });
+        expect((await stepped(stub, r.name)).at(-1)).toMatchObject({ step: "done", gen });
+        expect(await sqlIn(stub, "SELECT run FROM run_grants")).toEqual([]);
+        expect(await sqlIn(stub, "SELECT lease_id FROM sandbox_leases")).toEqual([]);
+        later(120);
+        device = await paired({ ...r, stub }, "Replacement");
+      }
+      const restored = { ...r, stub };
+      const back = await attach(restored, device);
+      await report(restored, device, back);
+      await lanePass(restored);
+      expect(launched(back)).toEqual([]);
+      const reply = await stub.agentSubmit(r.bind(), request);
+      await lanePass(restored);
+      expect({ run: reply.run_id, launches: launched(back) })
+        .toEqual({ run: original.run_id, launches: [] });
+    });
+
   async function completedDeviceWait() {
     const r = await gated();
     await defineAgent(r.stub, r.bind(), "desk", CLAUDE);
@@ -1462,12 +1519,7 @@ describe("a restore into a live owner", () => {
         entry.type === "launch" && (entry["start"] as SandboxStart).run === id);
       expect(frame).toBeDefined();
       const start = frame!["start"] as SandboxStart;
-      const binding: Binding = {
-        owner: r.name, caller: r.name, origin: null, run: id,
-        sandbox: { kind: "device", device, token: "b".repeat(64), secret: sha256Hex(secretOf(start)) },
-      };
-      expect(await r.stub.runEvents(binding, { frames: [], end: { exit_code: 0 } }))
-        .toMatchObject({ settled: "succeeded" });
+      await finishDeviceRun(r, device, start);
     }
     await finish(run.run_id);
     return { r, run, waiting, first, device, finish };
