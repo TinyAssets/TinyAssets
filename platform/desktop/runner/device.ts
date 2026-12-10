@@ -20,7 +20,7 @@
  *   record's lock (`installEngine`), its progress told as it goes (`engines`). An install
  *   an update cut short left aside is put back as the runner opens (`putBack`).
  * - **Sign-in and sign-out**, the owner's, from the app's window: an engine's vendor sign-in
- *   (`signin.ts`), one at a time, each of its reports told as it goes.
+ *   or sign-out (`signin.ts`), one of either at a time, each of its reports told as it goes.
  * - **Away.** While the link is down every run's posts are held, and posted at the reattach.
  * - **Every call to the doors** goes by `fetch`, the app's own network: the report, each
  *   run's posts and sync (the key and the run's secret put on, `send`), and the forwarder's;
@@ -91,8 +91,11 @@ export interface DeviceOptions {
   readonly fetch: Fetch;
   /** Opens the link afresh, so the object asks a fresh `signin-check`. */
   readonly reattach: () => void;
-  /** How many runs at once (the owner's own setting here); off: the platform's ceiling. */
-  readonly capacity?: number;
+  /**
+   * The owner's own runs at once here, as its host hands it at the open (`runsAtOnce`, which
+   * the app and the helper hold it to); null, off: the platform's ceiling.
+   */
+  readonly capacity: number | null;
   /** The hook program it carries, which its runs' hooks start (`hook-entry.ts`). */
   readonly program: HookProgram;
   /**
@@ -120,7 +123,7 @@ export class DeviceRunner {
   readonly #failed = new Map<string, string>();
   /** The sign-ins as last read here, which the window shows. */
   #signins: readonly Signin[] = [];
-  /** The sign-in going here, the owner's, if one is. */
+  /** The sign-in or sign-out going here, the owner's, if one is: one at a time (`#hold`). */
   #signing: Signing | null = null;
   #up = false;
 
@@ -152,9 +155,9 @@ export class DeviceRunner {
     return this.#runs;
   }
 
-  /** The owner's capacity set here: said at once, by a fresh check. */
-  set capacity(capacity: number) {
-    this.#capacity = Math.max(0, Math.min(RUNS_CEILING, Math.trunc(capacity)));
+  /** The owner's runs at once set here (as `DeviceOptions.capacity`), said by a fresh check. */
+  set capacity(capacity: number | null) {
+    this.#capacity = capacity ?? RUNS_CEILING;
     this.#o.reattach();
   }
 
@@ -255,16 +258,42 @@ export class DeviceRunner {
 
   /**
    * The owner's sign-in of `engine` here, by its vendor's own login, `told` each of its
-   * reports: one at a time, and only of an engine installed here whose sign-in a device may
-   * make. At its end the sign-ins are read again, so a change reattaches and the next report
-   * names it, and then its end is told.
+   * reports: in the one slot a sign-in or a sign-out holds here (`#hold`).
    */
   async login(engine: string, told: (report: SigninReport) => void): Promise<void> {
+    await this.#hold(engine, told, (rec) => signIn(this.#o.layout, rec, told));
+  }
+
+  /** A code the owner pasted for the sign-in of `engine` going here, to its CLI alone. */
+  code(engine: string, pasted: string): void {
+    if (this.#signing?.engine === engine) {
+      this.#signing.code(pasted);
+    }
+  }
+
+  /** The sign-in or sign-out going here stopped, the owner's cancel. */
+  cancelLogin(): void {
+    this.#signing?.cancel();
+  }
+
+  /** The owner's sign-out of `engine` here, as `login`, in the same slot. */
+  async logout(engine: string, told: (report: SigninReport) => void): Promise<void> {
+    await this.#hold(engine, told, (rec) => signOut(this.#o.layout, rec, told));
+  }
+
+  /**
+   * `engine`'s sign-in or sign-out, `start`ed only when the owner may make one here now
+   * (`#signer`), and held in the one slot (`#signing`) until it ends, so a second one, of
+   * either kind, is refused meanwhile. At its end the sign-ins are read again, so a change
+   * reattaches and the next report names it, and then its end is `told`.
+   */
+  async #hold(engine: string, told: (report: SigninReport) => void,
+              start: (rec: SignsIn) => Signing): Promise<void> {
     const rec = this.#signer(engine);
     if (rec === null) {
       return;
     }
-    const signing = signIn(this.#o.layout, rec, told);
+    const signing = start(rec);
     this.#signing = signing;
     let end: SigninReport;
     try {
@@ -276,32 +305,10 @@ export class DeviceRunner {
     told(end);
   }
 
-  /** A code the owner pasted for the sign-in of `engine` going here, to its CLI alone. */
-  code(engine: string, pasted: string): void {
-    if (this.#signing?.engine === engine) {
-      this.#signing.code(pasted);
-    }
-  }
-
-  /** The sign-in going here stopped, the owner's cancel. */
-  cancelLogin(): void {
-    this.#signing?.cancel();
-  }
-
-  /** The owner's sign-out of `engine` here, as `login`, its end `told`. */
-  async logout(engine: string, told: (report: SigninReport) => void): Promise<void> {
-    const rec = this.#signer(engine);
-    if (rec === null) {
-      return;
-    }
-    const end = await signOut(this.#o.layout, rec);
-    await this.signinsChanged();
-    told(end);
-  }
-
   /**
    * `engine`'s record, when the owner may sign it in or out here now: its sign-in one a device
-   * may make, its CLI installed here, and no other sign-in going; else null, said why.
+   * may make, its CLI installed here, and no other sign-in or sign-out going; else null, said
+   * why.
    */
   #signer(engine: string): SignsIn | null {
     const rec = servedRecord(engine);
@@ -311,7 +318,7 @@ export class DeviceRunner {
       return null;
     }
     if (this.#signing !== null) {
-      console.error(`a sign-in of ${this.#signing.engine} is going here now`);
+      console.error(`a sign-in or sign-out of ${this.#signing.engine} is going here now`);
       return null;
     }
     return rec;
@@ -320,7 +327,9 @@ export class DeviceRunner {
   /**
    * Every live run's CLI stopped at once (its group sent SIGTERM, `cancel`), as the runner's
    * process exits: a CLI that outlives it anyway stays named, and the next runner ends it
-   * before its home is kept back (`reclaimHomes`).
+   * before its home is kept back (`reclaimHomes`). The sign-in or sign-out going is stopped
+   * alike, by its group's SIGTERM alone, since `spawnBounded`'s SIGKILL after it dies with
+   * this process: `script` ends at it, and the CLI with the terminal `script` held.
    */
   halt(): void {
     for (const run of this.#runs.values()) {

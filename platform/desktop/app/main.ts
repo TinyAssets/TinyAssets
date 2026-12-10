@@ -18,21 +18,22 @@ import { dataFolder, deviceSystem } from "../runner/layout.ts";
 import { Owner } from "./account.ts";
 import { Pairing, type Replacing } from "./pairing.ts";
 import { runnerAt } from "./runner-bundle.ts";
+import { RunsAtOnce } from "./capacity.ts";
 import { RunnerHost } from "./runner-host.ts";
 import { type DeviceStore, HelperStore, KeychainStore } from "./store.ts";
 import { openWindow, registerPageScheme } from "./window.ts";
 
 /**
  * Where this computer's device is kept (`store.ts`): the protected install's helper where one
- * runs; else the keychain at `file`. A device the keychain kept from before the helper is
- * never handed to it (its key was where any process of the user's could copy it): the
- * helper's own pairing replaces it, revoking that key, once the owner approves
- * (`device-root-install.md` §12).
+ * runs, handed the owner's runs at once (`capacity`); else the keychain at `file`. A device
+ * the keychain kept from before the helper is never handed to it (its key was where any
+ * process of the user's could copy it): the helper's own pairing replaces it, revoking that
+ * key, once the owner approves (`device-root-install.md` §12).
  */
-async function deviceStore(file: string):
+async function deviceStore(file: string, capacity: RunsAtOnce):
     Promise<{ store: DeviceStore; replacing: Replacing | null }> {
   const local = new KeychainStore(file);
-  const helper = await HelperStore.connect();
+  const helper = await HelperStore.connect(capacity);
   if (helper === null) {
     return { store: local, replacing: null };
   }
@@ -43,12 +44,13 @@ async function deviceStore(file: string):
 }
 
 /**
- * The app's own data (`userData`: its kept sign-in, its keychain-kept device, Chromium's
- * profile), in a folder of its own under its runner's (`runner/layout.ts`), the user's alone.
- * Electron scopes the instance lock below to `userData`, whose default is named by the app's
- * name (a run from this tree's `@tinyassets/desktop`, a packaged app's `TinyAssets`), while the
- * runner's folder is one by system: so one name decides both, and any two runs of the app on
- * one computer share one lock, as they share one runner's folder.
+ * The app's own data (`userData`: its kept sign-in, its keychain-kept device, the owner's
+ * runs at once, Chromium's profile), in a folder of its own under its runner's
+ * (`runner/layout.ts`), the user's alone. Electron scopes the instance lock below to
+ * `userData`, whose default is named by the app's name (a run from this tree's
+ * `@tinyassets/desktop`, a packaged app's `TinyAssets`), while the runner's folder is one by
+ * system: so one name decides both, and any two runs of the app on one computer share one
+ * lock, as they share one runner's folder.
  */
 const userData = join(dataFolder(deviceSystem(), process.env), "app");
 mkdirSync(userData, { recursive: true, mode: 0o700 });
@@ -85,12 +87,13 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady()
     .then(async () => {
       const owner = await Owner.open(join(userData, "signin.bin"));
-      const { store, replacing } = await deviceStore(join(userData, "device.bin"));
+      const capacity = await RunsAtOnce.open(join(userData, "capacity.bin"));
+      const { store, replacing } = await deviceStore(join(userData, "device.bin"), capacity);
       const pairing = await Pairing.open(store, owner, replacing);
-      const host = new RunnerHost(pairing, runner,
+      const host = new RunnerHost(pairing, runner, capacity,
                                   (error) => stopped("TinyAssets stopped its runner", error));
       app.on("will-quit", () => host.stop());
-      window = await openWindow(owner, pairing, host);
+      window = await openWindow(owner, pairing, host, capacity);
     })
     .catch((error: unknown) => stopped("TinyAssets could not start", error));
 }

@@ -22,6 +22,7 @@
  */
 import { randomBytes } from "node:crypto";
 
+import { whole } from "./checks.ts";
 import { RUNS_CEILING } from "./control.ts";
 import { sha256 } from "./digest.ts";
 import { ENGINE_SIGNINS, RUN_ID_CHARS } from "./limits.ts";
@@ -368,4 +369,18 @@ export interface DeviceReport {
    * before it holds no rule kind there, whatever its `parent_tier` says.
    */
   readonly install?: InstallState;
+}
+
+/**
+ * The owner's own limit on how many runs their device takes at once, its "Runs at once" (Fact
+ * 15: their own setting, off by default), as their app keeps it and hands it to the device's
+ * runner: null, off, so the report's `capacity` is the platform's ceiling, `RUNS_CEILING`;
+ * else a whole number of runs from 1 to it. Anything else throws, so a value off it is refused
+ * where it is set, read back or taken, never clamped into one the owner did not choose.
+ */
+export function runsAtOnce(value: unknown): number | null {
+  if (value !== null && !whole(value, 1, RUNS_CEILING)) {
+    throw new RangeError(`runs at once is off, or a whole number from 1 to ${RUNS_CEILING}`);
+  }
+  return value;
 }

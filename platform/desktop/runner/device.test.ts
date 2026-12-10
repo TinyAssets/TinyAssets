@@ -10,7 +10,7 @@
  */
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync,
          realpathSync, renameSync, rmSync, symlinkSync, watch, writeFileSync } from "node:fs";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -223,7 +223,8 @@ async function runner(install: InstallState = "proven"):
     Promise<{ device: DeviceRunner; reattached: () => number }> {
   let reattached = 0;
   const device = await DeviceRunner.open({ layout, key: KEY, fetch: fetchHere, program: PROGRAM,
-                                           reattach: () => { reattached += 1; }, install });
+                                           reattach: () => { reattached += 1; }, install,
+                                           capacity: null });
   return { device, reattached: () => reattached };
 }
 
@@ -267,7 +268,10 @@ async function quitAfter(start: StartDoc, ready: () => boolean): Promise<void> {
   }
 }
 
-/** `quitAfter`'s runner, bundled once for this file: its start is its options file's. */
+/**
+ * `quitAfter`'s runner, bundled once for this file: its start is its options file's, or, where
+ * it names an engine's `login`, that sign-in, the runner halted at its SIGTERM.
+ */
 let quitBundle: string | null = null;
 function quitRunner(): string {
   if (quitBundle !== null) {
@@ -286,12 +290,21 @@ function quitRunner(): string {
       const o = JSON.parse(readFileSync(process.argv[2], "utf8"));
       const device = await DeviceRunner.open({
         layout: deviceLayout(o.data, process.execPath), key: o.key, program: o.program,
-        install: "proven",
+        install: "proven", capacity: null,
         reattach: () => undefined,
         fetch: (url, init) =>
           fetch(url.replace(EGRESS_ORIGIN, o.origin).replace(ORIGIN, o.origin), init) });
-      device.link(true);
-      await device.frame({ v: LINK_VERSION, type: "launch", start: o.start });
+      if (o.login === undefined) {
+        device.link(true);
+        await device.frame({ v: LINK_VERSION, type: "launch", start: o.start });
+      } else {
+        // The app's runner's end (main.ts): halted, then gone at once.
+        process.on("SIGTERM", () => {
+          device.halt();
+          process.exit(128 + 15);
+        });
+        void device.login(o.login, () => undefined);
+      }
       setInterval(() => undefined, 60_000);
     `, resolveDir: import.meta.dirname, loader: "ts" },
     outfile: entry, bundle: true, platform: "node", target: "node22", format: "esm",
@@ -375,7 +388,7 @@ describe("this computer's runner", () => {
     const asked: string[] = [];
     const device = await DeviceRunner.open({
       layout, key: KEY, program: PROGRAM, reattach: () => undefined, install: "proven",
-      fetch: (url, init) => {
+      capacity: null, fetch: (url, init) => {
         if (!url.startsWith(ORIGIN) && !url.startsWith(EGRESS_ORIGIN)) {
           asked.push(new URL(url).host);
           return Promise.resolve(new Response("", { status: 404 }));
@@ -851,7 +864,8 @@ describe("a vendor sign-in from the window", () => {
   /**
    * Claude Code installed here as a fake CLI whose login shows `shown`, then signs in at
    * `CODE`'s line, then runs `then`, and fails at any other; its status says whether it is
-   * signed in, and its logout signs it out.
+   * signed in, and its logout signs it out (each counted in its config folder's `logouts`, held
+   * while that folder holds `hold-logout`).
    */
   function installSigning(shown = page(), then = ""): void {
     const bin = layout.bin(CLAUDE);
@@ -866,6 +880,12 @@ if (verb === "auth" && sub === "status") {
   process.exit(0);
 }
 if (verb === "auth" && sub === "logout") {
+  // Each logout counted, and held while its config folder holds "hold-logout".
+  const dir = process.env.CLAUDE_CONFIG_DIR;
+  fs.appendFileSync(dir + "/logouts", "1");
+  while (fs.existsSync(dir + "/hold-logout")) {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+  }
   fs.rmSync(signed, { force: true });
   process.exit(0);
 }
@@ -874,6 +894,8 @@ fs.writeFileSync(process.env.CLAUDE_CONFIG_DIR + "/pids", process.pid + " " + pr
 console.log("Browser didn't open? Use the url below to sign in:");
 console.log(${JSON.stringify(shown)});
 console.log("Paste code here if prompted >");
+// It waits for its code until it is ended, though its stdin ends, as a live CLI's prompt does.
+setInterval(() => undefined, 1000);
 let got = "";
 process.stdin.on("data", (data) => {
   got += data.toString("utf8");
@@ -927,7 +949,7 @@ process.stdin.on("data", (data) => {
                                                           signed_in: true }]) });
     const out = reports();
     await device.logout(CLAUDE.id, out.tell);
-    expect(out.told.map((report) => report.state)).toEqual(["signed_out"]);
+    expect(out.told.map((report) => report.state)).toEqual(["signing_out", "signed_out"]);
     expect(row(device).signed_in).toBe(false);
     expect(reattached()).toBe(2);
     await closed(device);
@@ -986,6 +1008,70 @@ process.stdin.on("data", (data) => {
     expect(told.at(-1)!.state).toBe("cancelled");
     // Its CLI and what ran it on its terminal.
     await until(() => !pids.some(alive), 2000);
+    expect(row(device).signed_in).toBe(false);
+    await closed(device);
+  });
+
+  /** Whether `pid` runs: a process gone, or ended but not yet reaped, does not. */
+  const running = (pid: number) => {
+    const ps = spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" });
+    return ps.status === 0 && ps.stdout.trim() !== "" && !ps.stdout.trim().startsWith("Z");
+  };
+
+  it("ends every process of a sign-in as its runner's process ends at a quit (halt), by its " +
+     "group's SIGTERM alone", async () => {
+    installSigning();
+    const options = join(root, "quit-runner.json");
+    writeFileSync(options, JSON.stringify({ data: join(root, "data"), origin, key: KEY,
+                                            program: PROGRAM, login: CLAUDE.id }));
+    const quit = spawn(process.execPath, [quitRunner(), options],
+                       { stdio: ["ignore", "ignore", "inherit"] });
+    const exited = new Promise((resolve) => quit.once("exit", (code) => { resolve(code); }));
+    const written = join(engineHome(layout, CLAUDE), ".claude", "pids");
+    let pids: number[] = [];
+    let ended: unknown;
+    try {
+      await until(() => existsSync(written) && readFileSync(written, "utf8").includes(" "),
+                  20_000);
+      // The CLI and what ran it on its terminal, and the group the runner started: `script`,
+      // and on macOS the `sh` and `cat` around it.
+      const table = execFileSync("ps", ["-A", "-o", "pid=,ppid=,pgid="], { encoding: "utf8" })
+        .trim().split("\n").map((line) => line.trim().split(/\s+/).map(Number));
+      const leader = table.find(([pid, ppid, pgid]) => ppid === quit.pid && pgid === pid)![0];
+      pids = [...new Set([...readFileSync(written, "utf8").split(" ").map(Number),
+                          ...table.filter((each) => each[2] === leader).map((each) => each[0]!)])];
+      expect(pids.length).toBeGreaterThanOrEqual(2);
+      expect(pids.every(running)).toBe(true);
+    } finally {
+      quit.kill("SIGTERM");
+      ended = await exited;
+    }
+    expect(ended).toBe(128 + 15);
+    // Long before the group's SIGKILL would have come (`KILL_GRACE_MS`), had the runner lived.
+    await until(() => !pids.some(running), 2000);
+  });
+
+  it("holds a sign-out in the one sign-in's slot, shown waiting: a second sign-out, or a " +
+     "sign-in, asked while it runs is refused", async () => {
+    installSigning();
+    const { device } = await runner();
+    const config = join(engineHome(layout, CLAUDE), ".claude");
+    mkdirSync(config, { recursive: true });
+    writeFileSync(join(config, "signed-in"), "");
+    writeFileSync(join(config, "hold-logout"), "");
+    const { told, tell } = reports();
+    const going = device.logout(CLAUDE.id, tell);
+    await until(() => existsSync(join(config, "logouts")));
+    expect(told).toEqual([expect.objectContaining(
+      { engine: CLAUDE.id, state: "signing_out", url: null, code: null, reason: null })]);
+    const other = reports();
+    await device.logout(CLAUDE.id, other.tell);
+    await device.login(CLAUDE.id, other.tell);
+    expect(other.told).toEqual([]);
+    rmSync(join(config, "hold-logout"));
+    await going;
+    expect(told.map((report) => report.state)).toEqual(["signing_out", "signed_out"]);
+    expect(readFileSync(join(config, "logouts"), "utf8")).toBe("1");
     expect(row(device).signed_in).toBe(false);
     await closed(device);
   });

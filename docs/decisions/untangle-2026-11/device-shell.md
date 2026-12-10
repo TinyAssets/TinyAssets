@@ -135,8 +135,10 @@ sign-in) and when the host says a sign-in happened. A sign-out made outside the 
 the next attach, whose check reads every status afresh. No timer polls the CLIs.
 
 The capacity is the owner's own setting here, off by default (Fact 15), so it is
-`RUNS_CEILING`, the platform's own ceiling, until the owner sets one. The setting's place in
-the app is owed (§8).
+`RUNS_CEILING`, the platform's own ceiling, until the owner sets one. It is "Runs at once" in
+the window's paired section, kept in the app's `userData` (`capacity.bin`, the keychain's
+sealed file), handed to the runner at each `open` and each change, and to the protected
+install's helper by its `capacity` op (`untangle/device-capacity`, `device-capacity.md`).
 
 ### 8. Safety, as the lane asks it
 

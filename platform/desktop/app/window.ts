@@ -21,6 +21,7 @@ import {
 import { APP_RESOURCE } from "../../contract/src/identity.ts";
 import { SIGNIN_REFUSALS } from "../../sources/src/signin.ts";
 import { type Owner, Refused } from "./account.ts";
+import type { RunsAtOnce, RunsAtOnceView } from "./capacity.ts";
 import { type Pairing, PairingFailed, type PairingView } from "./pairing.ts";
 import { installable, installProtected } from "./install.ts";
 import type { RunnerHost } from "./runner-host.ts";
@@ -50,12 +51,12 @@ function servePage(): void {
 
 /**
  * What the window shows, as its page reads it (`page/window.js`): this computer's pairing too,
- * each engine its runner installs here (`RunnerHost.engines`; null while none runs), and the
+ * each engine its runner installs here (`RunnerHost.engines`; null while none runs), the
  * last report of an engine's sign-in or sign-out here (`RunnerHost.signin`), a refusal's
- * reason in words (`said`).
+ * reason in words (`said`), and the owner's runs at once (`capacity.ts`).
  */
 export type View = { readonly device: PairingView; readonly engines: unknown;
-                     readonly signin: unknown } & (
+                     readonly signin: unknown; readonly capacity: RunsAtOnceView } & (
   | { readonly kind: "signed-out"; readonly kept: boolean; readonly said: string | null }
   | { readonly kind: "signing-in"; readonly kept: boolean }
   | { readonly kind: "signed-in"; readonly kept: boolean; readonly said: string | null;
@@ -91,8 +92,8 @@ function lockDown(): void {
   session.defaultSession.setPermissionCheckHandler(() => false);
 }
 
-export async function openWindow(owner: Owner, pairing: Pairing,
-                                 host: RunnerHost): Promise<BrowserWindow> {
+export async function openWindow(owner: Owner, pairing: Pairing, host: RunnerHost,
+                                 capacity: RunsAtOnce): Promise<BrowserWindow> {
   servePage();
   lockDown();
   const window = new BrowserWindow({
@@ -112,29 +113,29 @@ export async function openWindow(owner: Owner, pairing: Pairing,
     const paired = await pairing.view();
     const device = paired.state === "paired" ? { ...paired, installable: installable() }
       : paired;
-    const engines = host.engines;
     const report = host.signin as { readonly reason?: unknown } | null;
-    const signin = report === null ? null : { ...report, said: typeof report.reason === "string"
-      && Object.hasOwn(SIGNIN_REFUSALS, report.reason)
-      ? SIGNIN_REFUSALS[report.reason as keyof typeof SIGNIN_REFUSALS] : null };
+    const here = { device, engines: host.engines, capacity: capacity.view(),
+                   signin: report === null ? null : { ...report,
+                     said: typeof report.reason === "string"
+                       && Object.hasOwn(SIGNIN_REFUSALS, report.reason)
+                       ? SIGNIN_REFUSALS[report.reason as keyof typeof SIGNIN_REFUSALS]
+                       : null } };
     if (owner.signingIn) {
-      return { device, engines, signin, kind: "signing-in", kept: owner.kept };
+      return { ...here, kind: "signing-in", kept: owner.kept };
     }
     if (owner.signedIn) {
       try {
         const [account, runs] = await Promise.all([owner.read("account"), owner.read("runs")]);
-        return { device, engines, signin, kind: "signed-in", kept: owner.kept, said: shown,
-                 account, runs };
+        return { ...here, kind: "signed-in", kept: owner.kept, said: shown, account, runs };
       } catch (error) {
         if (!owner.signedIn) {
-          return { device, engines, signin, kind: "signed-out", kept: owner.kept,
-                   said: said(error) };
+          return { ...here, kind: "signed-out", kept: owner.kept, said: said(error) };
         }
-        return { device, engines, signin, kind: "signed-in", kept: owner.kept,
-                 said: said(error), account: null, runs: null };
+        return { ...here, kind: "signed-in", kept: owner.kept, said: said(error),
+                 account: null, runs: null };
       }
     }
-    return { device, engines, signin, kind: "signed-out", kept: owner.kept, said: shown };
+    return { ...here, kind: "signed-out", kept: owner.kept, said: shown };
   };
   const changed = () => {
     if (!window.isDestroyed()) {
@@ -143,6 +144,7 @@ export async function openWindow(owner: Owner, pairing: Pairing,
   };
   pairing.on("changed", changed);
   host.on("changed", changed);
+  capacity.on("changed", changed);
   /** A call from anything but this window's own page is refused. */
   const ours = (event: IpcMainInvokeEvent): void => {
     if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame
@@ -230,6 +232,19 @@ export async function openWindow(owner: Owner, pairing: Pairing,
   ipcMain.handle("desktop:engine-cancel", (event) => {
     ours(event);
     host.ask({ type: "cancel-login" });
+  });
+  // The owner's runs at once, held to its range here again (`RunsAtOnce.set`), whatever the
+  // page sent: one off it changes nothing, and says why.
+  ipcMain.handle("desktop:capacity", async (event, value: unknown) => {
+    ours(event);
+    failure = null;
+    try {
+      await capacity.set(value);
+    } catch (error) {
+      failure = `Runs at once was not set: ${error instanceof Error ? error.message
+        : String(error)}.`;
+    }
+    changed();
   });
   ipcMain.handle("desktop:signin-page", async (event) => {
     ours(event);

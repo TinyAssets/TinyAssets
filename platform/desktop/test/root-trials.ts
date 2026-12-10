@@ -420,6 +420,9 @@ function said(trial: string, ok: boolean, ran: unknown): void {
   await helper.listen();
   const identity = await claimed(reached);
   const shownStatus = (await ask(USER, "status"))["status"] as { fingerprint: string };
+  // The owner's runs at once, held to its range by the helper, handed to the runner it opens.
+  const runsAtOnce = [await ask(USER, "capacity", { capacity: 0 }),
+                      await ask(USER, "capacity", { capacity: 3 })];
   await session(() => reached.sent.has(REPORT) && existsSync(PROBE));
   const checks = await served_();
   await helper.close();
@@ -440,7 +443,9 @@ function said(trial: string, ok: boolean, ran: unknown): void {
     })(shownStatus),
     signedReport: await reportSignedBy(identity.key, reached.sent.get(REPORT), 7),
     report: report === null ? null : { epoch: report["epoch"], install: report["install"],
-                                       installed: report["installed"] },
+                                       installed: report["installed"],
+                                       capacity: report["capacity"] },
+    runsAtOnce,
     keyedReport: (reached.sent.get(REPORT)?.headers as Record<string, string> | undefined)
       ?.["authorization"] === BEARER,
     keyedLink: linked.bearers.length > 0 && linked.bearers.every((each) => each === BEARER),
@@ -450,6 +455,7 @@ function said(trial: string, ok: boolean, ran: unknown): void {
   said("the built runner, as installed", report?.["epoch"] === 7
     && report["install"] === "proven"
     && JSON.stringify(report["installed"]) === JSON.stringify([ENGINE.id])
+    && report["capacity"] === 3 && runsAtOnce[0]!["ok"] === false && runsAtOnce[1]!["ok"] === true
     && ran.keyedReport && ran.keyedLink && ran.proved && ran.signedReport && ran.identityPrivate
     && ran.fingerprint
     && JSON.stringify(ran.shell) === JSON.stringify(["gone", "refused", "unread"])

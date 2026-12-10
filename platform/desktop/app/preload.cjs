@@ -19,6 +19,7 @@ contextBridge.exposeInMainWorld("tinyassets", {
   cancelSignIn: () => ipcRenderer.invoke("desktop:engine-cancel"),
   signOutEngine: (engine) => ipcRenderer.invoke("desktop:engine-logout", engine),
   openSigninPage: () => ipcRenderer.invoke("desktop:signin-page"),
+  setCapacity: (capacity) => ipcRenderer.invoke("desktop:capacity", capacity),
   onChanged: (callback) => {
     ipcRenderer.removeAllListeners("desktop:changed");
     ipcRenderer.on("desktop:changed", () => callback());

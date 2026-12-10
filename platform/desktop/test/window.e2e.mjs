@@ -6,11 +6,16 @@
 // and its vendor sign-in, with Sign in, the sign-in page's button, the paste box and Sign out
 // (`untangle/device-signin`), which the app shows only for its real records: their installs
 // and sign-ins are the package check's (`engines.mjs`). The page and preload are the app's;
-// the view is the test's (`window-fixture.cjs`).
+// the view is the test's (`window-fixture.cjs`). Last, the owner's runs at once
+// (`untangle/device-capacity`), which the app's paired window alone shows: set in the window,
+// kept in the app's data across a restart, and shown and handed to the runner each time, by
+// the app's own setting (`app/capacity.ts`, on the test keychain, `keychain.cjs`) and runner
+// host (`app/runner-host.ts`), its runner a stand-in that writes down each message it gets.
 //
 // Run: `npm run test:app` in platform/desktop.
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, test } from "node:test";
@@ -19,6 +24,7 @@ import { fileURLToPath } from "node:url";
 import { _electron as electron } from "playwright";
 
 import { installed } from "../../ci/deps.ts";
+import { RUNS_CEILING } from "../../contract/src/control.ts";
 import { helperFingerprintFile } from "../../contract/src/device.ts";
 
 installed();
@@ -182,6 +188,17 @@ test("a sign-in waiting on the owner offers its page, the paste box and Cancel, 
                                     ["engine-cancel"]]);
 });
 
+test("a sign-out going is shown waiting, with no other sign-in or sign-out, nor Cancel",
+     async () => {
+  const report = { engine: "claude-code", state: "signing_out", url: null, code: null,
+                   accepts_code: true, reason: null, said: null };
+  const section = await engineSection(
+    [{ ...CLAUDE, signed_in: true },
+     { engine: "codex", name: "Codex", version: "0.166.0", state: "installed",
+       signed_in: false }], report, "Signing out of Claude Code…");
+  assert.equal(await section.getByRole("button").count(), 0);
+});
+
 test("a sign-in that ended short says how, and offers Sign in again", async () => {
   const report = { engine: "claude-code", state: "refused", url: null, code: null,
                    accepts_code: true, reason: "url",
@@ -206,4 +223,113 @@ test("an engine installed as its record pins it shows its version, with no butto
   const section = page.locator("section", { hasText: "Installed (version 0.3.0)." });
   await section.waitFor();
   assert.equal(await section.getByRole("button").count(), 0);
+});
+
+/** The runs-at-once launches' own `userData`, kept across their restart, and their runner. */
+const RUNS_DATA = mkdtempSync(join(tmpdir(), "ta-window-runs-"));
+const RUNNER = mkdtempSync(join(tmpdir(), "ta-window-runner-"));
+/** Each message the stand-in runner got, a line each. */
+const SAW = join(RUNNER, "saw.jsonl");
+/** The stand-in runner, its SHA-256 beside it, as the app's host checks a bundle. */
+const STAND_IN = join(RUNNER, "stand-in.mjs");
+
+/** The window with the app's own runs at once and runner host, on `RUNS_DATA`, paired. */
+async function runsWindow() {
+  const launched = await electron.launch({
+    env: { ...ENV, KEYCHAIN_SEAL: "test-keychain:", KEYCHAIN_ROTATED: "test-keychain-rotated:",
+           WINDOW_RUNNER: STAND_IN },
+    args: ["--no-sandbox", "--ozone-platform=headless", "--disable-gpu",
+           `--user-data-dir=${RUNS_DATA}`, "-r", join(HERE, "keychain.cjs"),
+           join(HERE, "window-fixture.cjs")] });
+  const shownPage = await launched.firstWindow();
+  await launched.evaluate(({ BrowserWindow }, view) => {
+    globalThis.view = view;
+    BrowserWindow.getAllWindows()[0].webContents.send("desktop:changed");
+  }, { ...SIGNED_IN, device: { state: "paired", name: "Laptop", link: { kind: "online" },
+                               install: "proven", kept: true, mine: true } });
+  const section = shownPage.locator("section", { hasText: "Paired as Laptop." });
+  await section.waitFor();
+  return { launched, section };
+}
+
+/** The messages the runner got, once one of them is `wanted`. */
+async function handed(wanted) {
+  const got = () => existsSync(SAW)
+    ? readFileSync(SAW, "utf8").trim().split("\n").map((line) => JSON.parse(line)) : [];
+  for (const deadline = Date.now() + 10_000; !got().some(wanted);) {
+    assert.ok(Date.now() < deadline, `the runner was not handed what was wanted: ${
+      JSON.stringify(got())}`);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  return got();
+}
+
+/**
+ * `section` once it shows `text`, in its rendered text (`innerText`, which leaves out what is
+ * not rendered), in an element the page renders: not `display: none`, not hidden, under no
+ * `hidden`. Not Playwright's visible, which needs a box of some size: this fixture's window
+ * is never shown (above): its viewport is 1 px wide, so each paragraph's box is 0 wide.
+ */
+async function shows(section, text) {
+  for (const deadline = Date.now() + 10_000; !(await section.innerText()).includes(text);) {
+    assert.ok(Date.now() < deadline, `the window did not show: ${text}`);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  const rendered = await section.getByText(text, { exact: false }).evaluate((element) => {
+    const style = getComputedStyle(element);
+    return { display: style.display, visibility: style.visibility,
+             hidden: element.closest("[hidden]") !== null };
+  });
+  assert.ok(rendered.display !== "none" && rendered.visibility === "visible"
+    && !rendered.hidden, JSON.stringify(rendered));
+}
+
+const opened = (capacity) => (message) => message.type === "open"
+  && message.capacity === capacity;
+const changed = (capacity) => (message) => message.type === "capacity"
+  && message.capacity === capacity;
+
+test("the owner's runs at once is set in the window, refused there off its range, kept " +
+     "across a restart, and shown and handed to the runner each time; off is no limit",
+     async () => {
+  writeFileSync(STAND_IN, `import { appendFileSync } from "node:fs";
+process.parentPort.on("message", (event) => {
+  appendFileSync(${JSON.stringify(SAW)}, JSON.stringify(event.data) + "\\n");
+});
+`);
+  writeFileSync(`${STAND_IN}.sha256`,
+                createHash("sha256").update(readFileSync(STAND_IN)).digest("hex"));
+  let { launched, section } = await runsWindow();
+  try {
+    assert.ok((await section.innerText()).includes("Runs at once: Off. This computer takes " +
+      `as many of your runs at once as TinyAssets allows (${RUNS_CEILING}).`));
+    await handed(opened(null));
+    const box = () => section.getByRole("spinbutton", { name: "Runs at once" });
+    const set = () => section.getByRole("button", { name: "Set runs at once" })
+      .dispatchEvent("click");
+    await box().fill("0");
+    await set();
+    await shows(section, `Runs at once is Off, or a whole number from 1 to ${RUNS_CEILING}.`);
+    assert.deepEqual(await launched.evaluate(() => globalThis.asks), []);
+    await box().fill("3");
+    await set();
+    await shows(section, "Runs at once: 3. This computer takes at most 3 of your runs at once.");
+    assert.deepEqual(await launched.evaluate(() => globalThis.asks), [["capacity", 3]]);
+    await handed(changed(3));
+  } finally {
+    await launched.close();
+  }
+  rmSync(SAW, { force: true });
+  ({ launched, section } = await runsWindow());
+  try {
+    await shows(section, "Runs at once: 3. This computer takes at most 3 of your runs at once.");
+    await handed(opened(3));
+    await section.getByRole("button", { name: "Turn runs at once off" }).dispatchEvent("click");
+    await shows(section, "Runs at once: Off.");
+    await handed(changed(null));
+  } finally {
+    await launched.close();
+    rmSync(RUNS_DATA, { recursive: true, force: true });
+    rmSync(RUNNER, { recursive: true, force: true });
+  }
 });

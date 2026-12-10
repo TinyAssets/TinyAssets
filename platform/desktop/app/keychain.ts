@@ -2,7 +2,8 @@
  * A secret this app keeps across restarts, sealed by the operating system's keychain through
  * Electron's `safeStorage` (macOS Keychain, Windows DPAPI, the Linux desktop's secret store),
  * one file a secret: the owner's sign-in (`account.ts`) and this computer's device key
- * (`pairing.ts`). Nothing of a secret is ever written unsealed.
+ * (`pairing.ts`); and, though it is no secret, the owner's runs at once (`capacity.ts`), so the
+ * app keeps one kind of file. Nothing of a secret is ever written unsealed.
  *
  * Where that store is missing, as on a Linux desktop with no keyring, `safeStorage` would fall
  * back to a fixed key that protects nothing (`basic_text`), so nothing is kept at all. A seal
