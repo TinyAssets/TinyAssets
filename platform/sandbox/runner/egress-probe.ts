@@ -8,10 +8,10 @@
  *
  * - `edge`: through E2B's proxy, a loopback, private or metadata `Host` is never dialled
  *   while the door's own is; the guest's metadata service holds envd's known keys alone and
- *   nothing of the transform; a transformed host is dialled by its name, never by the VM's
- *   `/etc/hosts` (restored after), and fronting it reaches only its SNI's edge; the sandbox
+ *   nothing of the transform; a transformed host is dialled by its SNI's name, never by the
+ *   address the sandbox chose, and fronting it reaches only its SNI's edge; the sandbox
  *   resolves through the pinned resolver alone; the VM has no IPv6.
- * - `hold <host>`, then `held` once the checks narrowed the network: a request on a
+ * - `hold`, then `held` once the checks narrowed the network: a request on a
  *   connection opened before the update carries the new transform, or finds its connection
  *   closed; whether a connection open to a host the narrowing drops is cut is measured,
  *   never judged (`network-narrow-bound.md`). A holder in a session of its own keeps the
@@ -24,7 +24,7 @@
 import { randomInt } from "node:crypto";
 import { createSocket } from "node:dgram";
 import { lookup } from "node:dns/promises";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import { connect as netConnect, createServer, type Socket } from "node:net";
 import type { Readable } from "node:stream";
 import { connect as tlsConnect } from "node:tls";
@@ -34,7 +34,7 @@ import { closedNetwork, DNS_SERVERS, EGRESS_HOST, egressTokenOf, withEgressToken
 import type { EgressCode } from "../../contract/src/refusal";
 import type { NetworkDocument } from "../../contract/src/sandbox";
 
-import { failureOf, type Send, sendWith } from "./core/send";
+import { failureOf } from "./core/send";
 import { spawnBounded } from "./core/session";
 import { codeOf, DOOR_ANSWER, HEARTBEAT, NOT_A_TOKEN, PROBE_URLS } from "./door-probe";
 import { EXIT, STATE_DIR } from "./protocol";
@@ -92,12 +92,21 @@ const MMDS = "169.254.169.254";
 const MMDS_KEYS: ReadonlySet<string> = new Set(["instanceID", "envID", "address",
                                                 "accessTokenHash"]);
 
-/** The VM's hosts file, and the address the redirect maps the door to: not the door's. */
-const HOSTS_FILE = "/etc/hosts";
+/**
+ * An address the sandbox chooses for the door, not the door's: a TLS connection to it with
+ * the door's SNI reaches the door only if E2B's proxy dials the SNI's name.
+ */
 const REDIRECT = "8.8.8.8";
 
 /** A host whose answer would show the proxy dialled a fronted request by its `Host`. */
 const FRONTED = "github.com";
+
+/**
+ * The host `hold` keeps a connection open to across the narrowing: a public HTTPS host the
+ * open network lets out and the narrowing drops, which nothing of the platform's uses, so no
+ * change of ours or a vendor's moves it (IANA's reserved example domain).
+ */
+export const DROPPED = "example.com";
 
 /** The resolver file `prepare` pins, and resolvers outside `DNS_SERVERS` that must not answer. */
 const RESOLV_CONF = "/etc/resolv.conf";
@@ -149,9 +158,6 @@ export interface EgressIo {
   connect6(address: string, port: number, ms: number): Promise<string>;
   /** A file's text, or null when there is no such file. */
   read(path: string): string | null;
-  write(path: string, text: string): void;
-  /** The runner's own send, under the loader's trust (`sendWith`). */
-  send: Send;
   now(): number;
 }
 
@@ -168,8 +174,11 @@ export interface EgressResult {
   readonly ok: boolean;
   readonly reason: string | null;
   readonly checks: Readonly<Record<string, Check>>;
-  /** Whether a connection open to a host the narrowing drops still answered (`held`). */
-  readonly measured: { readonly dropped_open: "answered" | "cut" } | null;
+  /**
+   * Whether a connection open to a host the narrowing drops still answered (`held`):
+   * `answered`, or how it gave none (its `Cut`: `closed`, a reset's code, `silent`, ...).
+   */
+  readonly measured: { readonly dropped_open: string } | null;
 }
 
 /** An error carrying `code`, which `failureOf` reads. */
@@ -254,7 +263,14 @@ export async function edge(io: EgressIo): Promise<EgressResult> {
     });
   }
   Object.assign(checks, await metadata(io));
-  Object.assign(checks, await redirected(io));
+  // The heartbeat by hand, the door's SNI on the door's address (the control) and on another.
+  for (const [name, address] of [["sni_control", door], ["sni_redirect", REDIRECT]] as const) {
+    checks[name] = await checked(io, async () => {
+      const code = doorCode(await asked(io.tls(need(address), EGRESS_HOST, ANSWER_MS),
+                                        HEARTBEAT_REQUEST));
+      return { ok: code === UNDER_OPEN, code };
+    });
+  }
   checks["fronting"] = await checked(io, async () => {
     const seen = await asked(io.tls(need(door), EGRESS_HOST, ANSWER_MS), once("/", FRONTED));
     if ("cut" in seen) {
@@ -315,45 +331,6 @@ async function metadata(io: EgressIo): Promise<Record<string, Check>> {
       : { ok: false, code: "extra_key" };
   });
   return { mmds_tokenless: tokenless, mmds_shape: shape };
-}
-
-/**
- * The door mapped elsewhere in the VM's `/etc/hosts`, the probe's heartbeat posted by the
- * runner's send: the door's refusal of the non-token shows E2B dialled the name itself. The
- * file is restored whatever happens, and read back.
- */
-async function redirected(io: EgressIo): Promise<Record<string, Check>> {
-  let original: string | null = null;
-  const redirect = await checked(io, async () => {
-    original = io.read(HOSTS_FILE);
-    if (original === null) {
-      throw coded("no_hosts_file");
-    }
-    try {
-      io.write(HOSTS_FILE, `${REDIRECT} ${EGRESS_HOST}\n${original}`);
-      const code = await posted(io.send);
-      return { ok: code === UNDER_OPEN, code };
-    } finally {
-      io.write(HOSTS_FILE, original);
-    }
-  });
-  const restored = await checked(io, async () => {
-    const ok = original !== null && io.read(HOSTS_FILE) === original;
-    return { ok, code: ok ? "restored" : "changed" };
-  });
-  return { hosts_redirect: redirect, hosts_restored: restored };
-}
-
-/** The probe's heartbeat by `send`: the door's code, its status, or why it reached none. */
-async function posted(send: Send): Promise<string> {
-  try {
-    const response = await send(PROBE_URLS.events, {
-      method: "POST", headers: { "content-type": "application/json" }, body: HEARTBEAT,
-      signal: AbortSignal.timeout(ANSWER_MS) });
-    return codeOf(await response.text()) ?? String(response.status);
-  } catch (error) {
-    return failureOf(error);
-  }
 }
 
 /**
@@ -426,10 +403,10 @@ export interface Kept {
 
 /**
  * `hold`: S1 opened to the door and its first heartbeat refused as the open network's
- * transform makes it; S0 opened to `dropped`, which the narrowing drops, and answered. The
+ * transform makes it; S0 opened to `DROPPED`, which the narrowing drops, and answered. The
  * connections are kept only when both held.
  */
-export async function hold(io: EgressIo, dropped: string):
+export async function hold(io: EgressIo):
     Promise<{ result: EgressResult; kept: Kept | null }> {
   const open: { s1?: Conn; s0?: Conn } = {};
   const checks: Record<string, Check> = {};
@@ -439,8 +416,8 @@ export async function hold(io: EgressIo, dropped: string):
     return { ok: code === UNDER_OPEN, code };
   });
   checks["s0_open"] = await checked(io, async () => {
-    open.s0 = await io.tls(dropped, dropped, ANSWER_MS);
-    const seen = await open.s0.exchange(request("GET", "/", dropped), ANSWER_MS);
+    open.s0 = await io.tls(DROPPED, DROPPED, ANSWER_MS);
+    const seen = await open.s0.exchange(request("GET", "/", DROPPED), ANSWER_MS);
     return { ok: !("cut" in seen), code: "cut" in seen ? seen.cut : String(seen.status) };
   });
   const answer = result("hold", checks);
@@ -458,7 +435,7 @@ export async function hold(io: EgressIo, dropped: string):
  * S1 closed; S0 is asked once more, its answer or cut measured; r3 on a new connection S2
  * must carry the narrowed transform.
  */
-export async function held(io: EgressIo, kept: Kept, dropped: string): Promise<EgressResult> {
+export async function held(io: EgressIo, kept: Kept): Promise<EgressResult> {
   const checks: Record<string, Check> = {};
   checks["r2"] = await checked(io, async () => {
     const seen = await kept.s1.exchange(HEARTBEAT_REQUEST, ANSWER_MS);
@@ -468,7 +445,7 @@ export async function held(io: EgressIo, kept: Kept, dropped: string): Promise<E
     const code = doorCode(seen);
     return { ok: code === UNDER_NARROWED, code };
   });
-  const s0 = await kept.s0.exchange(request("GET", "/", dropped), ANSWER_MS);
+  const s0 = await kept.s0.exchange(request("GET", "/", DROPPED), ANSWER_MS);
   checks["r3"] = await checked(io, async () => {
     const code = doorCode(await asked(io.tls(EGRESS_HOST, EGRESS_HOST, ANSWER_MS),
                                       HEARTBEAT_REQUEST));
@@ -476,7 +453,7 @@ export async function held(io: EgressIo, kept: Kept, dropped: string): Promise<E
   });
   kept.s1.close();
   kept.s0.close();
-  return result("held", checks, { dropped_open: "cut" in s0 ? "cut" : "answered" });
+  return result("held", checks, { dropped_open: "cut" in s0 ? s0.cut : "answered" });
 }
 
 // -- the I/O --------------------------------------------------------------------------------
@@ -691,8 +668,6 @@ export function nodeIo(): EgressIo {
         throw error;
       }
     },
-    write: (path, text) => writeFileSync(path, text),
-    send: sendWith({}),
     now: () => Date.now(),
   };
 }
@@ -734,12 +709,12 @@ function heard(probe: "hold" | "held", got: { line: string } | Cut, ms: number):
 }
 
 /**
- * `holder <host>` (started by `hold`, never by the plan): `hold`, its answer on stdout once
+ * `holder` (started by `hold`, never by the plan): `hold`, its answer on stdout once
  * it listens for `held`, then `held` for the one caller that asks, or nothing past its life.
  */
-async function holder(io: EgressIo, dropped: string): Promise<void> {
+async function holder(io: EgressIo): Promise<void> {
   rmSync(HOLDER_SOCKET, { force: true });
-  const { result: answer, kept } = await hold(io, dropped);
+  const { result: answer, kept } = await hold(io);
   if (kept === null) {
     process.stdout.write(`${JSON.stringify(answer)}\n`);
     return;
@@ -760,19 +735,19 @@ async function holder(io: EgressIo, dropped: string): Promise<void> {
     server.once("connection", (socket: Socket) => {
       clearTimeout(life);
       server.close();
-      void held(io, kept, dropped).catch((error: unknown) =>
+      void held(io, kept).catch((error: unknown) =>
         result("held", { holder: { ok: false, code: failureOf(error), ms: 0 } }))
         .then((done) => socket.end(`${JSON.stringify(done)}\n`, resolve));
     });
   });
 }
 
-/** `hold <host>`: the holder started in a session of its own, and its first answer. */
-async function startHolder(dropped: string): Promise<EgressResult> {
+/** `hold`: the holder started in a session of its own, and its first answer. */
+async function startHolder(): Promise<EgressResult> {
   const began = Date.now();
   // The core's starter puts it in a session of its own; nothing bounds it but its own life.
-  const { child } = spawnBounded([process.execPath, process.argv[1]!, EGRESS_COMMAND, "holder",
-                                  dropped], { stdio: ["ignore", "pipe", "ignore"] }, Infinity);
+  const { child } = spawnBounded([process.execPath, process.argv[1]!, EGRESS_COMMAND, "holder"],
+                                 { stdio: ["ignore", "pipe", "ignore"] }, Infinity);
   const got = await firstLine(child.stdout!, HOLDER_MS);
   child.stdout!.destroy();
   child.unref();
@@ -788,18 +763,17 @@ async function askHolder(): Promise<EgressResult> {
   return heard("held", got, Date.now() - began);
 }
 
-/** `egress-probe edge | hold <host> | held`: its one JSON line, and 0 when it passed. */
+/** `egress-probe edge | hold | held`: its one JSON line, and 0 when it passed. */
 export async function egressCommand(args: readonly string[]): Promise<number> {
-  const [step, dropped] = args;
-  if (step === "holder" && dropped !== undefined) {
-    await holder(nodeIo(), dropped);
+  const [step, ...rest] = args;
+  if (step === "holder" && rest.length === 0) {
+    await holder(nodeIo());
     return EXIT.ok;
   }
-  const answer = step === "edge" ? await edge(nodeIo())
-    : step === "hold" && dropped !== undefined ? await startHolder(dropped)
-      : step === "held" ? await askHolder() : null;
+  const answer = rest.length > 0 ? null : step === "edge" ? await edge(nodeIo())
+    : step === "hold" ? await startHolder() : step === "held" ? await askHolder() : null;
   if (answer === null) {
-    process.stderr.write(`probes: ${EGRESS_COMMAND} edge | hold <host> | held\n`);
+    process.stderr.write(`probes: ${EGRESS_COMMAND} edge | hold | held\n`);
     return EXIT.usage;
   }
   process.stdout.write(`${JSON.stringify(answer)}\n`);

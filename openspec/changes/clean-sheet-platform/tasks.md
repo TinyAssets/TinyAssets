@@ -1066,8 +1066,8 @@ account, the founder's own test (§8) too.
   - E2B's proxy never dials a loopback, private or metadata address by `Host` or SNI in
     open mode;
   - the guest's MMDS holds nothing of a transform;
-  - a transformed host is dialled by its name, never the VM's `/etc/hosts`, and fronting it
-    reaches only its SNI's edge;
+  - a transformed host is dialled by its SNI's name, never the address the sandbox chose,
+    and fronting it reaches only its SNI's edge;
   - the API key reads each applied transform back;
   - the sandbox resolves through the pinned resolver alone;
   - the VM has no IPv6;

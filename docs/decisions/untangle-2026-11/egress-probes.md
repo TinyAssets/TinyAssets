@@ -17,22 +17,26 @@ They now run at every pair check.
       `metadata.google.internal`, none of which may get a status line;
     - the guest's MMDS: a tokenless read refused `401`; with a session token, envd's four
       known keys alone, none holding the transform's value;
-    - the door mapped to `8.8.8.8` in `/etc/hosts`, the heartbeat posted by the runner's send,
-      answered `egress_token_unknown` (E2B dialled the name), the file restored and read back;
+    - the door probe's heartbeat by hand over TLS with the door's SNI, to the door's own
+      address (the control) and to `8.8.8.8`, an address the sandbox chose: both must be
+      refused `egress_token_unknown`, so E2B's proxy dialled the SNI's name, not the address
+      the sandbox dialled (a foreign server's answer, or none, fails);
     - TLS with the door's SNI to its address, `Host: github.com`: Cloudflare's edge (`cf-ray`)
       or `421` passes, `server: github.com` or silence fails;
     - `resolv.conf` names `DNS_SERVERS` alone, each answers a query for the door (the
       control), `8.8.8.8` and `9.9.9.9` answer none within 3 s;
     - no global IPv6 address, no IPv6 default route (the kernel's null route, `RTF_REJECT`,
       is no route), and a connect to a public IPv6 address unreachable.
-  - `hold <host>` starts a holder in a session of its own (the pause probe's precedent). It
-    opens S1 to the door, whose heartbeat must be refused `egress_token_unknown`, and S0 to a
-    host the narrowing drops (`api.e2b.app`, data in the plan), which must answer. It listens
-    on a socket in root's state directory.
+  - `hold` starts a holder in a session of its own (the pause probe's precedent). It opens S1
+    to the door, whose heartbeat must be refused `egress_token_unknown`, and S0 to
+    `example.com` (`DROPPED`, beside the probe's other destinations: a public HTTPS host the
+    open network lets out and the narrowing drops, which nothing of the platform uses), which
+    must answer. It listens on a socket in root's state directory.
   - `held`, after the checks narrowed the network to the door (generation 2, no token): r2
     on S1 must be refused `egress_token_missing`, or find S1 closed; S0 is asked once more and
-    its answer or cut recorded as `measured.dropped_open`, never judged; r3 on a new
-    connection must be refused `egress_token_missing`.
+    `measured.dropped_open` records `answered` or the cut's own code (`closed`,
+    `ECONNRESET`, `silent`, `not_http`, ...), never judged; r3 on a new connection must be
+    refused `egress_token_missing`.
   - Silence never passes where an answer is expected, and a check that cannot reach its
     answer fails with a code (Fact 8).
 - **The plan's third sandbox, `egress`**, between `logins` and `routes`: created on the open
@@ -83,4 +87,6 @@ They now run at every pair check.
   id land in a follow-up PR, which ticks `tasks.md` item 4. A failed check is fixed on
   discovery, as the research's §5 says for each (`r2` `egress_token_unknown`: the forwarder
   drops its pool and retries once on `egress_policy_stale`). Its `measured.dropped_open`
-  answers `network-narrow-bound.md`'s cut half.
+  answers `network-narrow-bound.md`'s cut half: `answered` is no cut, `closed` or
+  `ECONNRESET` is one, and `silent` proves neither (a cut and a stalled connection read
+  alike).

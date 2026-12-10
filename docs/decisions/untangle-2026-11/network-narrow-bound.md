@@ -213,5 +213,7 @@ Sources: [E2B: update sandbox network](https://e2b.dev/docs/api-reference/sandbo
   `409` for a sandbox that is not running (e2b-dev/infra `api/internal/orchestrator/
   update_network.go`, read 2026-12-10), so the Worker's kept plan for the resume stands and
   nothing is revisited (`egress-probes.md`). The cut half is measured by every pair check
-  (`egress-probe` `held`, `dropped_open`); its first run is owed in `egress-probes.md`. Either
+  (`egress-probe` `held`, `dropped_open`: `answered`, or the cut's own code, where `closed`
+  or `ECONNRESET` is a cut and `silent` proves none); its first run is owed in
+  `egress-probes.md`. Either
   answer leaves this bound as built: stopping the workload ends an open stream.

@@ -35,9 +35,9 @@
  *   to an IP) to it, whatever the list says. The list keeps honest tools to the owner's
  *   hosts; it does not stop a sandbox that means to send data elsewhere (`BOUNDARY_NOTE`).
  *   An empty `dnsServers` with names pinned in the template's `/etc/hosts` would close it
- *   for a fixed list (its own research). E2B's proxy dials a transformed host by its name,
- *   never by the VM's `/etc/hosts`, so a redirect cannot carry the egress token elsewhere:
- *   every pair check's `egress-probe` checks it.
+ *   for a fixed list (its own research). E2B's proxy dials a transformed host by its SNI's
+ *   name, never by the address the sandbox chose, so a redirect cannot carry the egress
+ *   token elsewhere: every pair check's `egress-probe` checks it.
  * - `rules` holds one transform, on `egress.tinyassets.io` only: E2B's egress proxy sets
  *   the sandbox's egress token (`x-ta-sandbox`) and the egress generation this document was
  *   made under (`x-ta-network-generation`) on every HTTPS request to the door, outside the

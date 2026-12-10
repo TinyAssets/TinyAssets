@@ -10,8 +10,9 @@ was well under one sandbox-hour (most of it a 2 vCPU / 512 MiB base sandbox or t
 
 ## Network (G4's owed list)
 
-These were one-off reads. Every pair check now runs them as standing checks (`egress-probe`,
-`docs/decisions/untangle-2026-11/egress-probes.md`), and `door-probe` covers the transform.
+These were one-off reads. Every pair check now checks the same claims (`egress-probe`,
+`docs/decisions/untangle-2026-11/egress-probes.md`; the `/etc/hosts` redirect as the door's
+SNI dialled to another address), and `door-probe` covers the transform.
 
 | Probe | Result |
 |---|---|

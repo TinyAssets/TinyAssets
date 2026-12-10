@@ -20,7 +20,7 @@
  * - `door-probe`: one heartbeat to the real egress door through E2B's transform, by the
  *   runner's own send under the loader's trust, and one MCP call through the sandbox's
  *   forwarder on its fixed port, each judged by the door's refusal (`door-probe.ts`);
- * - `egress-probe edge | hold <host> | held`: what E2B's network does to a sandbox on an
+ * - `egress-probe edge | hold | held`: what E2B's network does to a sandbox on an
  *   owner's open network, judged by the same door's refusals (`egress-probe.ts`).
  * Each prints its result as one JSON line and exits 0 when it passed, 3 when it did not.
  */
@@ -125,12 +125,6 @@ export interface Plan {
 const STRACE = "(command -v strace || (apt-get -qq update && apt-get -qq install -y strace)) " +
   ">/dev/null 2>&1; command -v strace >/dev/null";
 
-/**
- * A host the egress probe's open network lets out and its narrowing drops: `hold` keeps a
- * connection open to it across the narrowing (`egress-probe.ts`).
- */
-const DROPPED = "api.e2b.app";
-
 /** A gateway record, its upstream named. */
 type Sealing = SourceRecord & { readonly upstream: Upstream };
 
@@ -203,8 +197,7 @@ export function plan(runner: string): Plan {
       { name: "egress", timeout_s: 600, network: OPEN_NETWORK, setup: [], prepared: null,
         steps: [
           { check: "egress", timeout_s: 180, argv: [PROBE.egress, "edge"], network: null },
-          { check: "egress", timeout_s: 60, argv: [PROBE.egress, "hold", DROPPED],
-            network: null },
+          { check: "egress", timeout_s: 60, argv: [PROBE.egress, "hold"], network: null },
           { check: "egress", timeout_s: 60, argv: [PROBE.egress, "held"],
             network: NARROWED_NETWORK },
         ] },

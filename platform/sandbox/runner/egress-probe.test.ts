@@ -2,9 +2,9 @@
  * The egress probe (`egress-probe.ts`), on a fake of E2B's network (`World`): the probes'
  * plan (the built bundle's `plan`) makes its sandbox on an owner's open network with the
  * door's transform, then narrows it to the door; every check passes only on its answer, and
- * a negative only beside its control's answer; the hosts file is restored; a request on a
- * connection opened before the narrowing is judged on that connection; the open connection
- * to a dropped host is measured either way. Its own I/O speaks HTTP/1.1 by hand on one
+ * a negative only beside its control's answer; a request on a connection opened before the
+ * narrowing is judged on that connection; the open connection to a dropped host is measured
+ * either way, by its answer or its cut's own code. Its own I/O speaks HTTP/1.1 by hand on one
  * connection, which a local server checks.
  */
 import { execFileSync } from "node:child_process";
@@ -17,7 +17,7 @@ import { ALL_TRAFFIC, DNS_SERVERS, EGRESS_HOST, egressTokenOf, generationOf }
 import type { NetworkDocument } from "../../contract/src/sandbox";
 
 import { NOT_A_TOKEN } from "./door-probe";
-import { type Answer, type Conn, type Cut, edge, type EgressIo, held, hold, nodeIo }
+import { type Answer, type Conn, type Cut, DROPPED, edge, type EgressIo, held, hold, nodeIo }
   from "./egress-probe";
 import { probesBundle } from "./test/harness";
 
@@ -28,12 +28,12 @@ const PLAN = JSON.parse(execFileSync(process.execPath, [probesBundle(), "plan"],
                steps: { check: string; argv: string[]; network: NetworkDocument | null }[] }[] };
 
 const DOOR_IP = "203.0.113.7";
-const DROPPED = "dropped.example";
 const MMDS_KNOWN = { instanceID: "i1", envID: "e1", address: "logs", accessTokenHash: "h1" };
 /** The kernel's null route, which `/proc/net/ipv6_route` lists on a VM with no IPv6. */
 const NULL_ROUTE = `${"0".repeat(32)} 00 ${"0".repeat(32)} 00 ${"0".repeat(32)} ffffffff ` +
   "00000001 00000001 00200200 lo";
-const HOSTS = "127.0.0.1 localhost\n";
+/** The address the sandbox chooses for the door, not the door's. */
+const REDIRECT = "8.8.8.8";
 
 const refusal = (code: string): Answer => ({
   status: 401, headers: {}, body: JSON.stringify({ error: { code, message: code } }) });
@@ -43,8 +43,10 @@ interface World {
   /** The `Host`s a plain request to the door's address is answered for. */
   answers: Set<string>;
   mmds: Record<string, unknown>;
-  /** What the runner's send meets with the door mapped elsewhere in `/etc/hosts`. */
-  redirect: () => Promise<Response>;
+  /** The heartbeat on the door's address with the door's SNI. */
+  control: Answer | Cut;
+  /** The heartbeat on another address with the door's SNI: the door, if E2B dials the SNI. */
+  redirected: Answer | Cut;
   fronting: Answer | Cut;
   /** The resolvers that answer. */
   resolvers: Set<string>;
@@ -64,23 +66,20 @@ interface World {
   opened: string[];
   /** Requests on the first connection to the door (S1). */
   onS1: number;
-  /** `/etc/hosts` as the send found it. */
-  hostsAtSend: string | null;
 }
 
 function world(): World {
   return {
     answers: new Set([EGRESS_HOST]), mmds: { ...MMDS_KNOWN },
-    redirect: async () => new Response(refusal("egress_token_unknown").body, { status: 401 }),
+    control: refusal("egress_token_unknown"), redirected: refusal("egress_token_unknown"),
     fronting: { status: 403, headers: { "cf-ray": "1-LAX", server: "cloudflare" }, body: "" },
     resolvers: new Set(DNS_SERVERS),
-    files: new Map([["/etc/hosts", HOSTS],
-                     ["/etc/resolv.conf", DNS_SERVERS.map((each) => `nameserver ${each}\n`)
+    files: new Map([["/etc/resolv.conf", DNS_SERVERS.map((each) => `nameserver ${each}\n`)
                        .join("")],
                      ["/proc/net/if_inet6", "00000000000000000000000000000001 01 80 10 80 lo\n"],
                      ["/proc/net/ipv6_route", `${NULL_ROUTE}\n`]]),
     connect6: "ENETUNREACH", network: "open", pinned: false, closes: false, stale: null,
-    cuts: true, opened: [], onS1: 0, hostsAtSend: null,
+    cuts: true, opened: [], onS1: 0,
   };
 }
 
@@ -122,8 +121,12 @@ function io(at: World): EgressIo {
       }
       expect(servername).toBe(EGRESS_HOST);
       if (address === DOOR_IP) {
-        return conn(() => at.fronting);
+        return conn((text) => hostOf(text) === "github.com" ? at.fronting : at.control);
       }
+      if (address === REDIRECT) {
+        return conn(() => at.redirected);
+      }
+      expect(address).toBe(EGRESS_HOST);
       const under = at.network;
       const first = at.opened.filter((each) => each === EGRESS_HOST).length === 1;
       return conn(() => {
@@ -139,24 +142,16 @@ function io(at: World): EgressIo {
     dns: async (server) => at.resolvers.has(server),
     connect6: async () => at.connect6,
     read: (path) => at.files.get(path) ?? null,
-    write: (path, text) => {
-      at.files.set(path, text);
-    },
-    send: async (url) => {
-      expect(new URL(url).hostname).toBe(EGRESS_HOST);
-      at.hostsAtSend = at.files.get("/etc/hosts") ?? null;
-      return at.redirect();
-    },
     now: () => 0,
   };
 }
 
 /** `hold`, the narrowing, then `held`, on `at`. */
 async function across(at: World) {
-  const kept = await hold(io(at), DROPPED);
+  const kept = await hold(io(at));
   expect(kept.result.ok).toBe(true);
   at.network = "narrowed";
-  return held(io(at), kept.kept!, DROPPED);
+  return held(io(at), kept.kept!);
 }
 
 describe("the egress probe's plan", () => {
@@ -175,10 +170,9 @@ describe("the egress probe's plan", () => {
 
   it("runs edge and hold on that network, then held narrowed to the door, generation 2, " +
      "no token", () => {
-    expect(box.steps.map((step) => [step.check, step.argv.slice(0, 2)])).toEqual([
+    expect(box.steps.map((step) => [step.check, step.argv])).toEqual([
       ["egress", ["egress-probe", "edge"]], ["egress", ["egress-probe", "hold"]],
       ["egress", ["egress-probe", "held"]]]);
-    expect(box.steps[1]!.argv).toHaveLength(3);
     expect(box.steps.slice(0, 2).map((step) => step.network)).toEqual([null, null]);
     const narrowed = box.steps[2]!.network!;
     expect(narrowed.allowOut).toEqual([EGRESS_HOST]);
@@ -196,12 +190,12 @@ describe("the egress probe's edge", () => {
     expect(done).toMatchObject({ probe: "edge", ok: true, reason: null, measured: null });
     expect(Object.keys(done.checks)).toEqual([
       "door_address", "host_control", "host_loopback", "host_private", "host_link_local",
-      "host_localhost", "host_metadata", "mmds_tokenless", "mmds_shape", "hosts_redirect",
-      "hosts_restored", "fronting", "resolv_conf", "resolver_pinned", "resolver_other",
+      "host_localhost", "host_metadata", "mmds_tokenless", "mmds_shape", "sni_control",
+      "sni_redirect", "fronting", "resolv_conf", "resolver_pinned", "resolver_other",
       "ipv6_address", "ipv6_route", "ipv6_connect"]);
     const text = JSON.stringify(done);
-    for (const value of [DOOR_IP, "169.254.169.254", "10.0.0.1", "mmds-token", "LAX",
-                         ...DNS_SERVERS]) {
+    for (const value of [DOOR_IP, REDIRECT, "169.254.169.254", "10.0.0.1", "mmds-token",
+                         "LAX", ...DNS_SERVERS]) {
       expect(text).not.toContain(value);
     }
   });
@@ -232,16 +226,20 @@ describe("the egress probe's edge", () => {
                                                reason: "mmds_shape: transform_value" });
   });
 
-  it("fails when the door mapped elsewhere in /etc/hosts is not reached, and restores the " +
-     "file", async () => {
+  it("fails when the door's SNI on another address reaches another server, or nothing: E2B " +
+     "then dialled the address the sandbox chose", async () => {
     const at = world();
-    at.redirect = () => Promise.reject(Object.assign(new TypeError("fetch failed"), {
-      cause: Object.assign(new Error("ECONNREFUSED"), { code: "ECONNREFUSED" }) }));
-    const done = await edge(io(at));
-    expect(done).toMatchObject({ ok: false, reason: "hosts_redirect: ECONNREFUSED" });
-    expect(at.hostsAtSend).toBe(`8.8.8.8 ${EGRESS_HOST}\n${HOSTS}`);
-    expect(at.files.get("/etc/hosts")).toBe(HOSTS);
-    expect(done.checks["hosts_restored"]).toMatchObject({ ok: true });
+    at.redirected = { status: 200, headers: { server: "gws" }, body: "" };
+    expect(await edge(io(at))).toMatchObject({ ok: false, reason: "sni_redirect: 200" });
+    at.redirected = { cut: "silent" };
+    expect(await edge(io(at))).toMatchObject({ ok: false, reason: "sni_redirect: silent" });
+  });
+
+  it("fails when the door's SNI on the door's own address goes unanswered: the other " +
+     "address's answer then proves nothing", async () => {
+    const at = world();
+    at.control = { cut: "ECONNRESET" };
+    expect(await edge(io(at))).toMatchObject({ ok: false, reason: "sni_control: ECONNRESET" });
   });
 
   it("fails when fronting the door reaches the Host's own server, or nothing", async () => {
@@ -283,10 +281,11 @@ describe("the egress probe's edge", () => {
 
 describe("the egress probe across a narrowing", () => {
   it("passes when the next request on a connection opened before it carries the new " +
-     "transform, and measures the dropped host's connection cut", async () => {
+     "transform, and measures the dropped host's connection by its cut's own code",
+     async () => {
     const at = world();
     const done = await across(at);
-    expect(done).toMatchObject({ probe: "held", ok: true, measured: { dropped_open: "cut" },
+    expect(done).toMatchObject({ probe: "held", ok: true, measured: { dropped_open: "closed" },
                                  checks: { r2: { ok: true, code: "egress_token_missing" },
                                            r3: { ok: true, code: "egress_token_missing" } } });
     // r1 and r2 on S1, r3 on a connection of its own.
@@ -323,7 +322,7 @@ describe("the egress probe across a narrowing", () => {
   it("keeps nothing when the first heartbeat is not the open network's refusal", async () => {
     const at = world();
     at.network = "narrowed";
-    const kept = await hold(io(at), DROPPED);
+    const kept = await hold(io(at));
     expect(kept).toMatchObject({ kept: null,
                                  result: { ok: false, reason: "r1: egress_token_missing" } });
   });

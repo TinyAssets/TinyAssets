@@ -79,7 +79,7 @@ const answered = (argv) => {
     return [failed ? 3 : 0, JSON.stringify({ probe: rest[0], ok: !failed,
       reason: failed ? "r2: egress_token_unknown" : null,
       checks: { r2: { ok: !failed, code: "egress_token_missing", ms: 30 } },
-      measured: rest[0] === "held" ? { dropped_open: "cut" } : null })];
+      measured: rest[0] === "held" ? { dropped_open: "closed" } : null })];
   }
   if (command === "route-probe") {
     return [failed ? 3 : 0, JSON.stringify({ engine: rest[0], provider: rest[1], api: rest[2],
@@ -263,7 +263,7 @@ describe("the template's checks", () => {
     expect(egress[0]).toContain("network=*,egress.tinyassets.io");
     const probed = egress.filter((call) => / egress-probe /.test(call))
       .map((call) => call.replace(/ \(keepalive\)$/, "").split(" egress-probe ")[1]);
-    expect(probed).toEqual(["edge", expect.stringMatching(/^hold [a-z0-9.-]+$/), "held"]);
+    expect(probed).toEqual(["edge", "hold", "held"]);
     expect(egress[egress.findIndex((call) => / egress-probe held/.test(call)) - 1]).toBe(
       "network egress.tinyassets.io rules=egress.tinyassets.io");
     expect(boxes[2]!.indexOf("network none")).toBeGreaterThan(
@@ -289,7 +289,7 @@ describe("the template's checks", () => {
     // Each egress step's checks, and the narrowing's measurement.
     expect(entry!["egress"]).toEqual(["edge", "hold", "held"].map((probe) => ({
       probe, ok: true, checks: { r2: { ok: true, code: "egress_token_missing", ms: 30 } },
-      measured: probe === "held" ? { dropped_open: "cut" } : null })));
+      measured: probe === "held" ? { dropped_open: "closed" } : null })));
   });
 
   it.each([["the door's post", "door-probe"], ["a sign-in", "login-probe"],
