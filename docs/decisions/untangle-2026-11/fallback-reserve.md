@@ -43,7 +43,9 @@ anything but a list or null, or an entry that is neither a model id nor an objec
 carrying its own output cap would pass the clamp); an id that is no model name
 (`unknown_model`); more than `RUN_FALLBACKS` (`unmetered`). That one recorded ceiling bounds
 the reserve's work and the handed shape: no API's rules carry a cap of their own, the vendor
-holds its own smaller one (the Messages API's 3), and the owner never hands more.
+holds its own smaller one (the Messages API's 3), and the owner never hands more. (Corrected by
+`free-walk-400.md`: OpenRouter's `models` holds 3 too; its record says so, `fallbacks.most`,
+and the owner hands no more than that. The gateway's ceiling is still `RUN_FALLBACKS`.)
 
 ## As built
 
