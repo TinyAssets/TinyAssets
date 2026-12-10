@@ -116,3 +116,13 @@ the pair `tinyassets-sandbox:s17d0baa06d4a3de1-r39fb95f384ef4cfe-pcd8a1c7487f033
 route probes answered and resumed, each listing its MCP tools; the door probe's forwarded leg
 answered. `passed.json` is that run's `passed-json` artifact byte for byte. The pin and
 `forward.changes` do not move; the live line above still holds the wait for the canary's full run.
+
+## The pair for the egress probes and the resend (2026-12-10)
+
+The egress probes (#6012) and the forwarder's resend (#6015, `egress-held.md`) moved the runner
+and the probes, not the image, so the tag stays `s17d0baa06d4a3de1` and a new pair is due.
+`sandbox-template.yml mode=pair` on main f822116a1 (run 48497362554, job 148982857100) passed
+every standing check on the tag with this tree's runner and probes, the `egress` sandbox's
+`edge`, `hold` and `held` among them: the pair
+`tinyassets-sandbox:s17d0baa06d4a3de1-r9ef1ccf89f4f3b4f-p874793b2014ac872`. `passed.json` is
+that run's `passed-json` artifact byte for byte. The pin and `forward.changes` do not move.
