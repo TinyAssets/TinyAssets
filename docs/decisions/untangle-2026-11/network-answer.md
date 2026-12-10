@@ -22,6 +22,9 @@ reach the sandbox".
    refused `egress_policy_stale`, one carrying the new one `egress_network_stale`, since only
    E2B's transform sets that header. No answer within `LANE_CALL_MS` records nothing, as the
    send may still land.
+   Corrected by untangle/egress-held (`egress-held.md`): the fail-closed refusals also fall on
+   a call on a connection opened before the re-apply, since E2B keeps a connection's transform
+   as it opened; the sandbox's sender sends that call once more on a fresh connection.
 3. **Retried, or the sandbox stopped?** A start's lost answer stops its job because the job may
    be running unwatched (`startOutcome`). A re-apply has no job: whatever a lost one did, the
    sandbox holds either the old network or the new one, and sending the same plan again is

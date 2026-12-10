@@ -18,7 +18,8 @@
  *   is a server-sent event stream, and `DELETE` at the end of a session.
  * - **A body whole, an answer as it comes.** A call's body is read whole, bounded at the egress
  *   door's own bound (`EGRESS_BODY_MAX`, `413` past it), so a send can send it again after a
- *   verify failure (`send.ts` `trustedFetch`); its answer streams back as the doors send it.
+ *   verify failure or a refusal of the transform's headers (`send.ts` `trustedFetch`); its
+ *   answer streams back as the doors send it.
  * - **No deadline of its own**, the CLI's: a call whose CLI hangs up is aborted upstream.
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";

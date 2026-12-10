@@ -33,7 +33,7 @@ import egress from "../egress.json" with { type: "json" };
 import { object } from "./checks.ts";
 import type { EgressScope } from "./egress-scope.ts";
 import type { CredentialKind, NetworkRule } from "./sandbox.ts";
-import { Refusal } from "./refusal.ts";
+import { type EgressCode, Refusal } from "./refusal.ts";
 import { CONNECTION_ID, HEX64, RUN_ID, SIGNIN_ID } from "./ids.ts";
 import { forbids } from "./text.ts";
 
@@ -82,6 +82,31 @@ export function closedNetwork(hosts: Iterable<string>): {
 export const SANDBOX_HEADER = "x-ta-sandbox";
 /** The header the transform sets to the egress generation its network was made under. */
 export const GENERATION_HEADER = "x-ta-network-generation";
+
+/**
+ * The egress door's refusals of the headers E2B's transform sets (`SANDBOX_HEADER`,
+ * `GENERATION_HEADER`): no token, one no MAC admits, one past its time (`doors/src/egress.ts`
+ * `sandboxToken`), no live lease of it, and a generation not the current one (the owner's
+ * `EgressLedger.open`). Each is decided from those headers before any byte goes upstream, and
+ * E2B keeps a connection's transform as it was when the connection opened, so the sandbox's
+ * sender sends a call refused so once more on a fresh connection (`trustedFetch`). Never
+ * `egress_network_stale`: only the current transform carries its generation, so a fresh
+ * connection is refused the same.
+ */
+export const TRANSFORM_CODES = Object.freeze([
+  "egress_token_missing", "egress_token_unknown", "egress_token_expired",
+  "egress_lease_closed", "egress_policy_stale",
+] as const satisfies readonly EgressCode[]);
+
+/** The refusal's code in an egress door's answer (`{error: {code}}`), or null. */
+export function egressCodeOf(text: string): string | null {
+  try {
+    const code = (JSON.parse(text) as { error?: { code?: unknown } } | null)?.error?.code;
+    return typeof code === "string" ? code : null;
+  } catch {
+    return null;  // not the door's shape
+  }
+}
 
 /**
  * The headers the egress door's one transform sets in a network document (an owner's plan,

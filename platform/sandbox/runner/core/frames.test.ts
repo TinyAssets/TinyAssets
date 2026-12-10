@@ -11,13 +11,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { LEASE_TTL_S } from "../../../contract/src/limits";
 
 import { HEARTBEAT_MS, Outbox, Poster } from "./frames";
-import { sendWith } from "./send";
+import type { Send } from "./send";
 
 const TTL_MS = LEASE_TTL_S * 1000;
 
 afterEach(() => {
   vi.useRealTimers();
-  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -25,15 +24,15 @@ afterEach(() => {
 async function posting(door: { answer: () => Promise<Response> }, lapses = true) {
   vi.useFakeTimers();
   vi.spyOn(console, "error").mockImplementation(() => undefined);
-  vi.stubGlobal("fetch", vi.fn(() => door.answer()));
+  const send = vi.fn<Send>(() => door.answer());
   const refused: string[] = [];
-  const poster = new Poster("https://egress.test/events", sendWith({ "x-ta-runner": "token" }),
-                            new Outbox(), (why) => refused.push(why), lapses);
+  const poster = new Poster("https://egress.test/events", send, new Outbox(),
+                            (why) => refused.push(why), lapses);
   const lapsed = { now: false };
   void poster.lapse.then(() => { lapsed.now = true; });
   await poster.tick();
   expect(poster.refused).toBeNull();
-  return { poster, refused, lapsed };
+  return { poster, refused, lapsed, send };
 }
 
 const taken = async () => new Response("{}", { status: 200 });
@@ -127,7 +126,6 @@ describe("a job's posts", () => {
       await vi.advanceTimersByTimeAsync(HEARTBEAT_MS / 4);  // past its retry's wait
       await ticked;
     }
-    // The send's own reload of the trust names its line apart (`send.ts`).
     const logged = vi.mocked(console.error).mock.calls.map((call) => String(call[0]))
       .filter((line) => line.startsWith("a post to the event door failed"));
     expect(logged).toHaveLength(2);
@@ -143,8 +141,8 @@ describe("a job's posts", () => {
   it("carry the sender's clock as each is sent, a post held and sent again its later one",
      async () => {
     const door = { answer: taken as () => Promise<Response> };
-    const { poster } = await posting(door);
-    const sent = () => vi.mocked(fetch).mock.calls
+    const { poster, send } = await posting(door);
+    const sent = () => send.mock.calls
       .map((call) => (JSON.parse(String(call[1]!.body)) as { sent_at: number }).sent_at);
     expect(sent()).toEqual([Date.now()]);
     door.answer = async () => { throw new TypeError("fetch failed"); };
@@ -161,10 +159,8 @@ describe("a job's posts", () => {
     expect(poster.outbox.pending).toBe(0);
   });
 
-  it("put the place's credential on each post", async () => {
-    const { poster } = await posting({ answer: taken });
-    const call = vi.mocked(fetch).mock.calls[0]!;
-    expect(call[0]).toBe(poster.url);
-    expect((call[1]!.headers as Record<string, string>)["x-ta-runner"]).toBe("token");
+  it("send each post to its door by the place's send", async () => {
+    const { poster, send } = await posting({ answer: taken });
+    expect(send.mock.calls[0]![0]).toBe(poster.url);
   });
 });

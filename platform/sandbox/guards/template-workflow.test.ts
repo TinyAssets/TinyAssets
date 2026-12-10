@@ -77,10 +77,10 @@ const answered = (argv) => {
   }
   if (command === "egress-probe") {
     return [failed ? 3 : 0, JSON.stringify({ probe: rest[0], ok: !failed,
-      reason: failed ? "r2: egress_token_unknown" : null,
-      checks: { r2: { ok: !failed, code: "egress_token_missing", ms: 30 } },
+      reason: failed ? "forwarded: egress_token_unknown" : null,
+      checks: { forwarded: { ok: !failed, code: "egress_token_missing", ms: 30 } },
       measured: rest[0] === "held"
-        ? { dropped_open: "closed", s1_ended_ms: "open", held_ms: 2_000 } : null })];
+        ? { dropped_open: "closed", s1: "old", s1_ended_ms: "open", held_ms: 2_000 } : null })];
   }
   if (command === "route-probe") {
     return [failed ? 3 : 0, JSON.stringify({ engine: rest[0], provider: rest[1], api: rest[2],
@@ -287,11 +287,13 @@ describe("the template's checks", () => {
     // recorded with their round trips.
     expect(routes.every((route) => (route as { mcp?: unknown }).mcp === true)).toBe(true);
     expect(entry!["door"]).toEqual([{ ok: true, ms: 120, forwarded_ms: 40 }]);
-    // Each egress step's checks, and the narrowing's measurement.
+    // Each egress step's checks (the forwarder's call among them), and the narrowing's
+    // measurement (S1's among it).
     expect(entry!["egress"]).toEqual(["edge", "hold", "held"].map((probe) => ({
-      probe, ok: true, checks: { r2: { ok: true, code: "egress_token_missing", ms: 30 } },
+      probe, ok: true,
+      checks: { forwarded: { ok: true, code: "egress_token_missing", ms: 30 } },
       measured: probe === "held"
-        ? { dropped_open: "closed", s1_ended_ms: "open", held_ms: 2_000 } : null })));
+        ? { dropped_open: "closed", s1: "old", s1_ended_ms: "open", held_ms: 2_000 } : null })));
   });
 
   it.each([["the door's post", "door-probe"], ["a sign-in", "login-probe"],

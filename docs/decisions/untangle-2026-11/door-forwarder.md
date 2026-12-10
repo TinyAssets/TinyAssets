@@ -42,6 +42,10 @@ resume onto another node meets one trust consumer, `core/send.ts`'s reload, and 
 - **`core/send.ts`**: `trustedFetch`, the runtime's `fetch` by any method that reloads the trust
   bundle and sends once more on a TLS verify failure. `sendWith(headers)` is `trustedFetch` with
   headers put on. The `Fetch` type moves here from the device's forwarder.
+  Corrected by untangle/egress-held (`egress-held.md`): `trustedFetch` sends on a pool of its
+  own (undici's `fetch` and `Agent`), and a refusal of the transform's headers
+  (`TRANSFORM_CODES`) is sent once more on a fresh one; `failureOf` moved to `core/failure.ts`,
+  so the device's bundle carries none of the sandbox's sender.
 - **The device** imports the forwarder and `Fetch` from the core and opens it with
   `{ [DEVICE_HEADER]: key }`. It still sends by its app's network (`net.fetch`, or the helper's
   relay), which needs no reload. Its behaviour is otherwise the same.

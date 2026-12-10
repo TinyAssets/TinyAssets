@@ -3,17 +3,12 @@
  * sent on with the place's headers alone, any place's credential a caller set stripped; a
  * page's call, a run not live here and every door but a run's own refused; a standing `GET`'s
  * server-sent events passed as they come, and a `DELETE`; a call whose CLI hangs up aborted
- * upstream, before its answer or in the middle of its stream; a call whose peer failed to
- * verify sent once more by `trustedFetch`, its trust read again; and `relocated`, which moves
- * only a start's egress-host URLs to the loopback.
+ * upstream, before its answer or in the middle of its stream; a call the doors refused for
+ * the transform's headers sent once more by `trustedFetch`, on a fresh connection; and
+ * `relocated`, which moves only a start's egress-host URLs to the loopback.
  */
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse }
   from "node:http";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { getCACertificates } from "node:tls";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -22,12 +17,12 @@ import {
 } from "../../../contract/src/egress";
 
 import { callRun, Forwarder, relocated } from "./forwarder";
-import { type Fetch, TRUST_ENV, trustedFetch } from "./send";
+import { type Fetch, trustedFetch } from "./send";
 
 const RUN = `run_${"5".repeat(32)}`;
 const SECRET = "6".repeat(64);
 const KEY = `ta_key_${"a".repeat(16)}_${"k".repeat(43)}`;
-/** The runtime's `fetch`, the CLI's in these tests, kept before any test stubs the global. */
+/** The runtime's `fetch`, the CLI's in these tests. */
 const cli = globalThis.fetch;
 
 /** One call the fake egress host took. */
@@ -44,7 +39,6 @@ let took: Took[] = [];
 /** How the fake egress host answers a call it took. */
 let answer: (call: Took, response: ServerResponse) => void;
 let forwarder: Forwarder | null = null;
-let dir = "";
 
 /** The place's network, in a test: the egress host's origin is the fake's. */
 const here: Fetch = (url, init) => cli(url.replace(EGRESS_ORIGIN, origin), init);
@@ -72,18 +66,14 @@ beforeEach(async () => {
   });
   await new Promise<void>((resolve) => doors.listen(0, "127.0.0.1", resolve));
   origin = `http://127.0.0.1:${(doors.address() as { port: number }).port}`;
-  dir = mkdtempSync(join(tmpdir(), "ta-forwarder-"));
 });
 
 afterEach(async () => {
-  vi.unstubAllEnvs();
-  vi.unstubAllGlobals();
   vi.restoreAllMocks();
   await forwarder?.close();
   forwarder = null;
   doors.closeAllConnections();
   await new Promise((resolve) => doors.close(resolve));
-  rmSync(dir, { recursive: true, force: true });
 });
 
 describe("the forwarder", () => {
@@ -198,34 +188,23 @@ describe("the forwarder", () => {
     expect(await cut.promise).toBe(false);
   });
 
-  it("sends once more by trustedFetch a call its peer failed to verify, trust read again",
-     async () => {
-    const made = spawnSync("openssl", [
-      "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes",
-      "-keyout", join(dir, "ca.key"), "-out", join(dir, "ca.pem"), "-days", "1", "-subj",
-      "/CN=next node proxy CA"], { encoding: "utf8" });
-    expect(made.status, made.stderr).toBe(0);
-    const ca = readFileSync(join(dir, "ca.pem"), "utf8");
-    const bundle = join(dir, "ca-certificates.crt");
-    writeFileSync(bundle, ca);
-    vi.stubEnv(TRUST_ENV, bundle);
-    // The runtime's `fetch` as the node's proxy answers it: its first call meets a CA this
-    // process does not trust yet; the next reaches the doors.
-    const runtime = vi.fn<Fetch>()
-      .mockRejectedValueOnce(new TypeError("fetch failed", { cause: Object.assign(
-        new Error("unable to verify the first certificate"),
-        { code: "UNABLE_TO_VERIFY_LEAF_SIGNATURE" }) }))
-      .mockImplementation(here);
-    vi.stubGlobal("fetch", runtime);
-    const trusted = () => getCACertificates("default").map((pem) => pem.trim());
-    expect(trusted()).not.toContain(ca.trim());
-    await open({}, trustedFetch);
+  it("sends once more by trustedFetch, on a fresh connection, a call the doors refused for " +
+     "the transform's headers, and the CLI gets that answer", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    let connections = 0;
+    doors.on("connection", () => { connections += 1; });
+    answer = (_, response) => {
+      const refused = took.length === 1;
+      response.writeHead(refused ? 409 : 200, { "content-type": "application/json" });
+      response.end(JSON.stringify(refused ? { error: { code: "egress_policy_stale" } }
+        : { mcp: true }));
+    };
+    await open({}, (url, init) => trustedFetch(url.replace(EGRESS_ORIGIN, origin), init));
     const got = await cli(mcp(), { method: "POST", body: "{\"id\":2}" });
     expect(got.status).toBe(200);
     expect(await got.json()).toEqual({ mcp: true });
-    expect(runtime).toHaveBeenCalledTimes(2);
-    expect(took.map((call) => call.body)).toEqual(["{\"id\":2}"]);
-    expect(trusted()).toContain(ca.trim());
+    expect(took.map((call) => call.body)).toEqual(["{\"id\":2}", "{\"id\":2}"]);
+    expect(connections).toBe(2);
   });
 });
 

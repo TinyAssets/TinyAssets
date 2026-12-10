@@ -15,14 +15,19 @@
  * that run's MCP door through it over plain loopback, as a CLI does. The same refusal proves on
  * E2B's kernel that only root may hold the port, and that the forwarder's own calls verify
  * E2B's re-signed certificate and go out through its transform. Pure but its two calls.
+ *
+ * `egress_token_unknown` is a refusal of the transform's headers (`TRANSFORM_CODES`), so each
+ * leg's send sends it once more on a fresh connection and passes the second refusal on: each
+ * leg's round trip holds one more handshake (`egress-held.md`).
  */
-import { closedNetwork, runUrls, withEgressToken, withGeneration }
+import { closedNetwork, egressCodeOf, runUrls, withEgressToken, withGeneration }
   from "../../contract/src/egress";
 import type { EgressCode } from "../../contract/src/refusal";
 import type { NetworkDocument } from "../../contract/src/sandbox";
 
 import type { Forwarder } from "./core/forwarder";
-import { failureOf, type Send } from "./core/send";
+import { failureOf } from "./core/failure";
+import type { Send } from "./core/send";
 
 /**
  * What the probe's transform sets as the egress token: no MAC check admits it, so the door
@@ -65,16 +70,6 @@ export interface DoorProbe extends Leg {
 /** How the probe opens the sandbox's forwarder: `forward.ts` `openForwarder`. */
 export type OpenForwarder = (live: (run: string) => boolean) => Promise<Forwarder>;
 
-/** The refusal's code in a door's answer (`{error: {code}}`), or null. */
-export function codeOf(text: string): string | null {
-  try {
-    const code = (JSON.parse(text) as { error?: { code?: unknown } } | null)?.error?.code;
-    return typeof code === "string" ? code : null;
-  } catch {
-    return null;  // not the door's shape: named by its status alone
-  }
-}
-
 /**
  * One heartbeat by `send` to the probe run's event door, then one MCP call to its MCP door
  * through the forwarder `open` opens, each judged: `DOOR_ANSWER` passes.
@@ -92,19 +87,29 @@ export async function doorProbe(send: Send, open: OpenForwarder): Promise<DoorPr
 async function throughForwarder(open: OpenForwarder): Promise<Leg> {
   let forwarder: Forwarder;
   try {
-    forwarder = await open((run) => run === PROBE_RUN);
+    forwarder = await probeForwarder(open);
   } catch (error) {
     return { ok: false, reason: `the forwarder did not open: ${String(error)}`, ms: 0 };
   }
   try {
-    return await judged(() => fetch(`${forwarder.origin}${new URL(PROBE_URLS.mcp).pathname}`, {
-      method: "POST",
-      headers: { "content-type": "application/json",
-                 accept: "application/json, text/event-stream" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }) }));
+    return await judged(() => initialize(forwarder));
   } finally {
     await forwarder.close();
   }
+}
+
+/** The sandbox's forwarder `open` opens, live for the probe's run alone. */
+export function probeForwarder(open: OpenForwarder): Promise<Forwarder> {
+  return open((run) => run === PROBE_RUN);
+}
+
+/** The probe run's MCP `initialize` through `forwarder`, over plain loopback, as a CLI calls. */
+export function initialize(forwarder: Forwarder): Promise<Response> {
+  return fetch(`${forwarder.origin}${new URL(PROBE_URLS.mcp).pathname}`, {
+    method: "POST",
+    headers: { "content-type": "application/json",
+               accept: "application/json, text/event-stream" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }) });
 }
 
 /** One call to a door, judged by its answer: `DOOR_ANSWER` passes. */
@@ -117,7 +122,7 @@ async function judged(call: () => Promise<Response>): Promise<Leg> {
     return { ok: false, reason: `the post reached no door: ${failureOf(error)}`,
              ms: Date.now() - began };
   }
-  const code = codeOf(await response.text());
+  const code = egressCodeOf(await response.text());
   const ms = Date.now() - began;
   if (response.status === DOOR_ANSWER.status && code === DOOR_ANSWER.code) {
     return { ok: true, reason: null, ms };

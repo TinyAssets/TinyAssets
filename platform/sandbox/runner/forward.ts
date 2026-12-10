@@ -4,7 +4,8 @@
  * where every run's CLI calls its doors (`DOORS`, by `relocated`). It puts on no credential:
  * E2B's transform sets the egress token on its calls outside the VM, as on the runner's own.
  * It sends by `trustedFetch`, so after a resume onto another node only this process meets that
- * node's proxy CA, and no CLI holds a CA.
+ * node's proxy CA, and no CLI holds a CA; and a call on a pooled connection that kept an older
+ * transform (a re-apply's, or a new lease's on a running sandbox) is sent once more afresh.
  *
  * Its port is below `net.ipv4.ip_unprivileged_port_start`, so only root may hold it. A run's
  * user, or the agent's code it runs, that bound it while the forwarder was down would take
