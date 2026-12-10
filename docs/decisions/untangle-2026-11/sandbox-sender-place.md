@@ -135,9 +135,13 @@ SHAs, and the pair's tag, move. No size gate trips.
 
 ## Owed
 
-- [ ] live: the next pair check (`sandbox-template.yml` mode `pair`) on `s17d0baa06d4a3de1`
+- [x] live: the next pair check (`sandbox-template.yml` mode `pair`) on `s17d0baa06d4a3de1`
   with this tree's runner and probes, whose digests this PR moves from the pair
   `…-r9ef1ccf89f4f3b4f-p874793b2014ac872`, passes every standing check; its record
   (`passed.json`, the run's `passed-json` artifact, and a "pair for" section in
   `template-pin.md`) lands in its own PR after this one merges. Nothing is claimed passed for
   the new digests until then.
+  Passed, run 48512986328, job 149035718727 (main 743c4f4f3 at #6020's merge, 2026-12-10): every
+  standing check, the `egress` sandbox's `edge`, `hold` and `held` among them; the pair
+  `tinyassets-sandbox:s17d0baa06d4a3de1-r990e216b0d6db929-p7c7f8a4a7abaa8bd`, recorded in
+  `template-pin.md` and `passed.json`.
