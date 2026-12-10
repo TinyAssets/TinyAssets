@@ -263,14 +263,17 @@ s.on("error", (e) => process.stdout.write(JSON.stringify({ error: e.code })));`]
     .map((line) => line.trim().split(/\s+/))
     .filter(([uid]) => uid !== undefined && uid !== "" && uid === id.out.trim())
     .map(([, pid, age, ...command]) => ({ pid, age, command: command.join(" ").slice(0, 200) }));
-  let left = listed();
-  for (let waited = 0; waited < LEFT_MS && left.length > 0; waited += 200) {
+  // What was running at the first look, and how long they took to go, said even on a pass.
+  const first = listed();
+  let left = first;
+  let waited = 0;
+  for (; waited < LEFT_MS && left.length > 0; waited += 200) {
     await new Promise((resolve) => setTimeout(resolve, 200));
     left = listed();
   }
   said("the build account is a system account of its own, with nothing left running",
        id.status === 0 && Number(id.out) > 0 && Number(id.out) < 500 && left.length === 0,
-       { uid: id.out.trim(), left });
+       { uid: id.out.trim(), left, first, waited });
 }
 
 // Each change a process of the user's could make if root let it: the install is `tampered`.
