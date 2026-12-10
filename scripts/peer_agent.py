@@ -61,6 +61,7 @@ sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
 
 from tinyassets.providers.base import subprocess_env_without_api_keys  # noqa: E402
+from review_post import Refused, load_writers  # noqa: E402
 
 # codex v0.122+ can exit 0 with empty output on auth failure (see
 # workflow/providers/codex_provider.py). Same heuristic here — stderr only,
@@ -259,14 +260,19 @@ def review_writers_problem(prompt: str, main: str) -> str | None:
     in main's worktree, which the reviewer reads but cannot write. A path outside
     its working directories makes Claude Code deny the poster's call
     (ship-review-nits.md). The poster takes no abbreviated flag, so this one
-    spelling is the only one that names a file."""
+    spelling is the only one that names a file. The file must also read as the
+    poster reads it, by its own loader, or the review stops at its first step."""
     want = f"{main}/.review-writers.json"
     named = {path.rstrip(".,;:)") for path in
              re.findall(r"--writers[=\s]+[`'\"]?([^\s`'\"]+)", prompt)}
-    if named == {want}:
-        return None
-    return (f"the brief must name its writers file as --writers {want}, "
-            f"not {', '.join(sorted(named)) or 'none'}")
+    if named != {want}:
+        return (f"the brief must name its writers file as --writers {want}, "
+                f"not {', '.join(sorted(named)) or 'none'}")
+    try:
+        load_writers(Path(want))
+    except Refused as exc:
+        return f"{exc}; save list_repository_collaborators (every page) there first"
+    return None
 
 
 # Managed settings apply even under `--safe-mode` and `--restricted`. On Linux they
