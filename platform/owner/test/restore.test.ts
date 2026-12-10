@@ -9,7 +9,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { sqlIn } from "../../ci/workerd";
+import { secretOf, sqlIn } from "../../ci/workerd";
 import { type Binding, PLATFORM_CALLER } from "../../contract/src/binding";
 import { migrate } from "../../contract/src/migrate";
 import { sha256Hex } from "../../contract/src/digest";
@@ -29,6 +29,12 @@ import { loadOrder, RESTORING, SEEDED } from "../src/restore";
 import { FORWARD, MIGRATIONS } from "../src/schema";
 
 const LOAD = loadOrder();
+import { DEVICE_LOST } from "../src/runs";
+import {
+  asRun, attach, CLAUDE, deviceToken, lanePass, paired, placedAt, report, status,
+} from "./device-support";
+import { gated } from "./gateway-support";
+import { defineAgent, later } from "./runs-support";
 import { erasedWhole, finished } from "./erasure-support";
 import {
   BURST, digest, type Generated, generate, type Line, objectsOf, type Owner, owner, PAGE, replay,
@@ -176,7 +182,7 @@ const countersOf = (stub: Stub) => runInDurableObject(stub, (_instance: OwnerDO,
 });
 
 /** The object lost: its database deleted and its instance reset, its R2 objects kept. */
-async function lose(o: Owner): Promise<Stub> {
+async function lose(o: Pick<Owner, "stub" | "name">): Promise<Stub> {
   await runInDurableObject(o.stub, async (_instance: OwnerDO, state) => {
     await state.storage.deleteAlarm();
     await state.storage.deleteAll();
@@ -249,6 +255,37 @@ async function source(): Promise<{ o: Owner; gen: Generated; ns: string; rows: s
 }
 
 describe("a restore", () => {
+  it.each([0, 143, null])("restores the recorded end after an empty device report (exit %s)",
+      async (exit) => {
+    const r = await gated();
+    await defineAgent(r.stub, r.bind(), "main", CLAUDE);
+    const device = await paired(r);
+    const link = await attach(r, device);
+    await report(r, device, link);
+    const { run, start } = await placedAt(r, device, link);
+    if (exit !== null) {
+      const binding = asRun(r, deviceToken("device", device, secretOf(start)), run.run_id);
+      await r.stub.runEvents(binding, { frames: [], end: { exit_code: exit } });
+    }
+    later();
+    await lanePass(r);
+    if (exit === null) expect((await status(r, run)).state).toBe("away");
+    const back = await attach(r, device);
+    await report(r, device, back, { runs: [] });
+    const expected = exit === null ? { state: "unknown", exit_code: null, code: DEVICE_LOST }
+      : { state: exit === 0 ? "succeeded" : "failed", exit_code: exit };
+    expect(await status(r, run)).toMatchObject(expected);
+
+    const gen = await generate(r.stub);
+    const [space] = await sqlIn(r.stub, "SELECT ns FROM file_space");
+    const stub = await lose(r);
+    await stub.restoreBegin(platform(r.name), { namespace: String(space!.ns), gen: gen.gen });
+    expect((await stepped(stub, r.name)).at(-1)).toMatchObject({ step: "done" });
+    expect(await status({ ...r, stub }, run)).toMatchObject(expected);
+    expect(await sqlIn(stub, "SELECT run FROM run_grants")).toEqual([]);
+    expect(await sqlIn(stub, "SELECT lease_id FROM sandbox_leases")).toEqual([]);
+  });
+
   it("reads a production-shaped owner back into its own object, every table and counter as " +
      "at E, every chunk read back, nothing put to R2 and no row in an answer", async () => {
     const { o, gen, ns, rows, counters, usage } = await source();
