@@ -14,7 +14,8 @@
  * A quit while a run is going here asks first, "Keep running" its default, since the quit stops
  * that run and it does not finish; it never asks as the system shuts down or logs out
  * (`powerMonitor`'s `shutdown`). Where the runner does not say how many runs it holds (an older
- * protected copy's), none is taken to be going, so the quit does not ask.
+ * protected copy's), none is taken to be going, so the quit does not ask; nor does it once the
+ * window is gone, since no window could be shown again.
  */
 import { join } from "node:path";
 
@@ -98,7 +99,9 @@ export function runOn(window: BrowserWindow, pairing: Pairing, runs: LiveRuns,
   });
   app.on("before-quit", (event) => {
     const live = runs.live ?? 0;
-    if (quitting || shutdown || live === 0) {
+    // Once the window is gone (closed unpaired, `window-all-closed`), nothing could bring it
+    // back, so the quit never waits on a question there: no app is left running without one.
+    if (quitting || shutdown || live === 0 || window.isDestroyed()) {
       quitting = true;
       return;
     }
@@ -133,6 +136,9 @@ export function runOn(window: BrowserWindow, pairing: Pairing, runs: LiveRuns,
                   `${error instanceof Error ? error.message : String(error)}`);
     return;
   }
+  // Said once made, from a non-empty image, so the packaged app's launch check
+  // (`test/packaged.mjs`) can hold the real tray's image to the staged one.
+  console.log(`the icon in the menu bar or tray is made, from ${ICON}`);
   tray.setToolTip("TinyAssets");
   const menu = () => {
     const status = trayStatus(pairing.paired, runs.live, awake.view().held);

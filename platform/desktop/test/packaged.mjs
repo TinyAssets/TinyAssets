@@ -5,7 +5,7 @@
 //
 //   node desktop/test/packaged.mjs fuses --packaged <dir>       each fuse as `mac.mjs` sets it
 //   node desktop/test/packaged.mjs archive --packaged <dir>     `app.asar` holds what is staged
-//   node desktop/test/packaged.mjs launch --packaged <dir>      the app opens its window
+//   node desktop/test/packaged.mjs launch --packaged <dir>      the app opens its window and tray
 //   node desktop/test/packaged.mjs user-data --packaged <dir>   its lock in the runner's folder
 //   node desktop/test/packaged.mjs runtime --packaged <dir>     it carries the pinned Node
 //   node desktop/test/packaged.mjs as-node-off --packaged <dir> its binary runs no script
@@ -246,6 +246,21 @@ async function launch(app) {
         .waitFor({ timeout: BOUND_MS });
       assert.deepEqual(errors, [], "the page logged an error");
       console.log(`${page.url()} shows: ${await page.locator("main").innerText()}`);
+      // Its icon in the menu bar, a real `Tray` made from the staged image (`lifecycle.ts`,
+      // `build/app.mjs`): an image not found there, or empty, is said in the log instead.
+      const tray = await bounded(new Promise((found) => {
+        const look = () => {
+          const at = run.said.text.match(/the icon in the menu bar or tray is made, from (\S+)/);
+          if (at !== null) {
+            found(at[1]);
+          }
+        };
+        look();
+        run.child.stdout.on("data", look);
+        run.child.stderr.on("data", look);
+      }), "the app made no icon in the menu bar");
+      assert.match(tray, /\/Contents\/Resources\/app\.asar\/app\/tray\/trayTemplate\.png$/);
+      console.log(`its icon in the menu bar is made, from ${tray}`);
     } finally {
       await browser.close();
     }

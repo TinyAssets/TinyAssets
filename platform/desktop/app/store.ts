@@ -199,6 +199,25 @@ export class HelperStore extends EventEmitter<{ changed: [] }> implements Device
         this.#waiting.delete(answer["id"] as number);
       }
     });
+    // The helper stops this user's runner once the app's socket closes (`helper.ts`).
+    socket.on("close", () => this.#ended());
+    socket.on("error", (error) => {
+      console.error(`the protected copy's helper's connection failed: ${error.message}`);
+    });
+  }
+
+  /**
+   * No run of the helper's runner is going here once the helper stops that runner: at a
+   * forget, and once this socket closes (`helper.ts` `#stop`). The count is 0 then, never left
+   * at what the last status said, since nothing reads the status again (the pairing's
+   * `HelperLink`, which polls it, ends with the pairing), so keep awake lets go, and the tray
+   * and a quit's question count none.
+   */
+  #ended(): void {
+    if (this.#said !== null && this.live !== 0) {
+      this.#said = { ...this.#said, runs: 0 };
+      this.emit("changed");
+    }
   }
 
   /**
@@ -319,6 +338,7 @@ export class HelperStore extends EventEmitter<{ changed: [] }> implements Device
 
   async forget(): Promise<void> {
     await this.ask("forget");
+    this.#ended();
   }
 
   link(): LinkView {

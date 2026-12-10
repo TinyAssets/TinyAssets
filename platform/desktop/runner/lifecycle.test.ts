@@ -162,6 +162,13 @@ describe("a quit", () => {
     expect(dialog.showMessageBox).not.toHaveBeenCalled();
   });
 
+  it("never asks once the window is gone, so no app is left running without one", async () => {
+    runs.live = 1;
+    window.isDestroyed = () => true;
+    expect(await quit()).toBe(true);
+    expect(dialog.showMessageBox).not.toHaveBeenCalled();
+  });
+
   it("never asks as the system shuts down or logs out", async () => {
     runs.live = 3;
     (powerMonitor as unknown as EventEmitter).emit("shutdown");
@@ -258,6 +265,15 @@ describe("the tray", () => {
     other.hide();
     (app as unknown as EventEmitter).emit("second-instance");
     expect(other.visible).toBe(true);
+    said.mockRestore();
+  });
+
+  it("says in the log that it is made, and from which image", () => {
+    const said = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    (app as unknown as EventEmitter).removeAllListeners();
+    runOn(new Window() as never, pairing as never, runs as never, awake as never);
+    expect(said).toHaveBeenCalledWith(expect.stringMatching(
+      /^the icon in the menu bar or tray is made, from \S*\/app\/tray\/trayTemplate\.png$/));
     said.mockRestore();
   });
 });

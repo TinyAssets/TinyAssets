@@ -36,9 +36,10 @@ was no tray.
   "If you quit, TinyAssets stops it here and it does not finish. To let it finish, close the
   window instead: TinyAssets keeps running without it.", with "Keep running" (the default and
   the cancel) and "Quit and stop it". It never asks once the system says it shuts down or logs
-  out (`powerMonitor` `shutdown`), with no run going, or once a quit has begun, and asks once
-  while its question is open. A quit that goes on lets the window close (`quitting`), so Cmd-Q
-  never only hides it.
+  out (`powerMonitor` `shutdown`), with no run going, once a quit has begun, or once the
+  window is gone (closed unpaired: no window could be shown again, so no app is left running
+  without one), and asks once while its question is open. A quit that goes on lets the window
+  close (`quitting`), so Cmd-Q never only hides it.
 - **"Keep this computer awake"**, the owner's own setting on this computer, off by default
   (Fact 15). It is kept as "Runs at once" is, by one shared module (`app/setting.ts`, below),
   in `awake.bin`. While it is on and a run is going here, the app holds one
@@ -56,7 +57,10 @@ was no tray.
   `{ type: "runs", live }` (`runner/main.ts`); `RunnerHost` keeps it, 0 at its runner's exit or
   end (`live`). The helper's runner sends the same up its pipe (`relay.ts` `Up`, `helped.ts`);
   the helper keeps it per user, 0 when it stops that runner, and says it in its status (`runs`);
-  `HelperStore` reads it from its status poll (`live`). The app reads one count from whichever
+  `HelperStore` reads it from its status poll (`live`), and counts 0 once the helper stops
+  that runner, at a forget (Unpair, or a removal in the owner's app, which ends the poll) and
+  once its socket closes, so no count outlives what reads it; `RunnerHost` counts 0 at an
+  unpair too, as it stops its runner. The app reads one count from whichever
   runs the runner, the helper's store or the app's host (`main.ts`), and keep awake, the tray
   and the quit read that alone. A helper whose status has no `runs` (an older one, updated apart
   from the app) is `null`, never 0: nothing is held for it, the quit does not ask, and the window
@@ -105,14 +109,19 @@ capacity uses; `capacity.test.ts`'s tests run unchanged against the move.
   connection`), a fatal error no `try` catches. So where Electron runs with no display
   (`--ozone-platform=headless`) the app makes no tray and says so in the log
   (`lifecycle.ts`), and `app.e2e.mjs` checks the rest: the close, the hide, the second
-  launch, the words. The tray itself is proved by `lifecycle.test.ts`, and on a real desktop
-  by the founder's 7b line.
+  launch, the words. The real tray is made where the Mac app is packaged: its launch check
+  (`test/packaged.mjs` `launch`, on each macOS job's own window server, with no headless
+  switch) holds the app's log to "the icon in the menu bar or tray is made, from" the staged
+  `app.asar/app/tray/trayTemplate.png`, which is said only once the image read there is not
+  empty, so a wrong `ICON` or an image not staged fails CI. `lifecycle.test.ts` proves the
+  menu's contents, with Electron's `Tray` a stand-in. A Linux desktop's tray, and what the
+  menu bar shows, wait on the founder's 7b line.
 
 ## How it was proved
 
 - `runner/device.test.ts`: the runner tells 1 at a launch and 0 at its end.
 - `runner/host.test.ts`: the host's count follows the running runner's word, is 0 once it
-  exits, and ignores a runner told to stop.
+  exits and at once at an unpair, and ignores a runner told to stop.
 - `runner/helper.test.ts`: the helper's status carries `runs`, 0 while no runner runs;
   `test/root-trials.ts`: a stand-in runner on the proven install says 2, the status says 2, and
   0 once the helper stops it.
@@ -123,13 +132,17 @@ capacity uses; `capacity.test.ts`'s tests run unchanged against the move.
   start finding it on with a run going holds at once; a runner that does not say holds nothing.
 - `runner/capacity.test.ts`: "Runs at once" on the shared module, its tests unchanged; and
   `HelperStore` reads its helper's count from the status, and none, never 0, where the status
-  does not say one (an older helper).
+  does not say one (an older helper); a count of 1, then forgotten, then the socket closed,
+  reads 0 each time, and a real `KeepAwake` on that store lets go of its hold each time.
 - `runner/lifecycle.test.ts`: a quit with a run going asks in §7's words and stays at "Keep
   running", quits at "Quit and stop them", asks once while open, and never asks with no run,
-  at a shutdown, or for a runner that does not say; a paired window hides and an unpaired one
+  at a shutdown, for a runner that does not say, or once the window is gone; a paired window
+  hides and an unpaired one
   closes; a second launch and the Dock show it; the tray's status, Show and Quit; a tray that
   cannot be made, or one with no display (headless), is said and the window still hides and
-  shows.
+  shows; one made says so in the log, with its image's path.
+- `test/packaged.mjs` `launch` (the packaged Mac app, CI's macOS jobs): the real tray made from
+  the staged image.
 - `test/window.e2e.mjs` (Electron, CI): off by default, its words and the closing words shown;
   turned on in the window; the blocker started with a run going, one for two runs, stopped at
   the last one's end; kept on across a restart; turned off, the blocker stopped.

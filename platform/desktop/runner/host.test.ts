@@ -217,7 +217,8 @@ describe("the runner's host", () => {
     expect(sent(forked[1]!)).toEqual([]);
   });
 
-  it("counts the runs going here as the running runner tells them, and none once it exits",
+  it("counts the runs going here as the running runner tells them, and none once it exits " +
+     "or once this computer is unpaired",
      () => {
     const pairing = new Pairing();
     const host = new RunnerHost(pairing as never, bundle, capacity as never, refuse);
@@ -236,6 +237,15 @@ describe("the runner's host", () => {
     pairing.emit("changed");
     expect(host.live).toBe(0);
     forked[1]!.emit("message", { type: "runs", live: 3 });
+    expect(host.live).toBe(0);
+    // Unpaired (Unpair, or a removal in the owner's app): the runner told to stop, and its
+    // count gone at once, not at its exit.
+    forked[1]!.emit("exit", 0);
+    forked[2]!.emit("message", { type: "runs", live: 2 });
+    expect(host.live).toBe(2);
+    pairing.key = null;
+    pairing.link = null;
+    pairing.emit("changed");
     expect(host.live).toBe(0);
     host.stop();
   });

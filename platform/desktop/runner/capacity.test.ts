@@ -7,7 +7,9 @@
  * it, held until the app quits, and said so; and one the protected install's helper refuses
  * (`app/store.ts`, a stand-in helper on its socket), at the app's connect or at a change,
  * said the same way and standing off, the helper told off too. That store also reads how many
- * runs the helper's runner holds from its status, and no count from an older helper's.
+ * runs the helper's runner holds from its status, and no count from an older helper's; and
+ * none once the helper stops that runner, at a forget or once its socket closes, so keep awake
+ * (`app/awake.ts`) lets go.
  */
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
@@ -21,7 +23,19 @@ import { RUNS_CEILING } from "../../contract/src/control.ts";
 /** The stand-in keychain's seal: plain text after a mark, which alone opens. */
 const SEAL = "test-keychain:";
 const keychain = { available: true };
+/** Each hold of this computer awake, started and stopped, as `app/awake.ts` asks it. */
+const holds: unknown[][] = [];
+let nextHold = 1;
 vi.mock("electron", () => ({
+  powerSaveBlocker: {
+    start: (kind: string) => {
+      holds.push(["start", kind]);
+      return nextHold++;
+    },
+    stop: (id: number) => {
+      holds.push(["stop", id]);
+    },
+  },
   safeStorage: {
     isAsyncEncryptionAvailable: async () => keychain.available,
     getSelectedStorageBackend: () => "gnome_libsecret",
@@ -46,6 +60,7 @@ vi.mock("../install/system.ts", async (real) => ({
 
 const { FORGOTTEN, helperRefused, REFUSED, RunsAtOnce } = await import("../app/capacity.ts");
 const { HelperStore } = await import("../app/store.ts");
+const { KeepAwake } = await import("../app/awake.ts");
 
 let userData = "";
 let file = "";
@@ -259,5 +274,36 @@ describe("the owner's runs at once at the protected install's helper", () => {
        await store!.open();
        expect([store!.live, told]).toEqual([null, 3]);
        store!.close();
+     });
+
+  it("counts no run of the helper's runner once the helper stops it, at a forget and once its " +
+     "socket closes, so keep awake lets go", async () => {
+       answer = () => ({ ok: true });
+       holds.length = 0;
+       nextHold = 1;
+       const store = (await HelperStore.connect(await restart()))!;
+       const awake = await KeepAwake.open(join(userData, "awake.bin"), store);
+       await awake.set(true);
+       status = { paired: null, runs: 1 };
+       await store.open();
+       expect([store.live, awake.view().held]).toEqual([1, true]);
+       // Unpaired, or removed in the owner's app: the helper stops its runner at the forget,
+       // and the pairing's poll of its status ends.
+       await store.forget();
+       expect([store.live, awake.view().held]).toEqual([0, false]);
+       await store.open();
+       expect([store.live, awake.view().held]).toEqual([1, true]);
+       // The helper gone, or restarted: it stops its runner once the app's socket closes.
+       for (const socket of sockets) {
+         socket.destroy();
+       }
+       for (const deadline = Date.now() + 5000; store.live !== 0;) {
+         expect(Date.now()).toBeLessThan(deadline);
+         await new Promise((resolve) => setTimeout(resolve, 10));
+       }
+       expect(awake.view().held).toBe(false);
+       expect(holds).toEqual([["start", "prevent-app-suspension"], ["stop", 1],
+                              ["start", "prevent-app-suspension"], ["stop", 2]]);
+       awake.stop();
      });
 });
