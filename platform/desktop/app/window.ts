@@ -144,6 +144,7 @@ export async function openWindow(owner: Owner, pairing: Pairing, host: RunnerHos
   };
   pairing.on("changed", changed);
   host.on("changed", changed);
+  capacity.on("changed", changed);
   /** A call from anything but this window's own page is refused. */
   const ours = (event: IpcMainInvokeEvent): void => {
     if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame

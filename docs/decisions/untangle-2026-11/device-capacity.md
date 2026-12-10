@@ -42,7 +42,13 @@ process ended at a quit, and a sign-out held in the one sign-in's slot.
   no second reattach.
 - **Three refusals, one check.** The window (the number box's own range, so no ask), the app's
   main process (`RunsAtOnce.set` and the kept value's read, by `runsAtOnce`) and the helper's
-  op (`runsAtOnce` again). The host reads only the checked value.
+  op (`runsAtOnce` again). The host reads only the checked value. A limit the helper refuses,
+  at the app's connect before `run` or at a change (an older helper, updated apart from the
+  app, knows no such op), reaches the window as a refused kept value does: said
+  (`RunsAtOnce.refused`, `helperRefused`), the value standing off, and the helper told off,
+  so the window never shows a limit the helper's runner does not take. The kept value stays
+  the owner's, asked again at the next start. A refused off is only logged: the helper's
+  runner takes the ceiling then all the same.
 - **The helper keeps it in memory.** The app asks the op at each connect, so a helper
   restarted, or one new to this user, has it before the runner starts; the helper's state
   holds nothing of it.
@@ -59,7 +65,8 @@ process ended at a quit, and a sign-out held in the one sign-in's slot.
 - `runner/capacity.test.ts`: off where none is kept; kept across a restart (a temp
   `userData`), off as no file; values off the range refused at the set, nothing changed; kept
   values off the range refused at the start, said, never clamped; an unreadable one forgotten
-  and said; no keychain keeps nothing.
+  and said; no keychain keeps nothing; a limit a stand-in helper refuses (`store.ts`), at the
+  app's connect before `run` or at a change, said in the view and off, the helper told off.
 - `runner/host.test.ts`: handed at each open and each change, off as null, nothing after stop.
 - `runner/helper.test.ts`: the helper's op, as the user, takes off, 1, 12 and the ceiling, and
   refuses 0, 1001, 2.5, -1, "3" and none, saying why.

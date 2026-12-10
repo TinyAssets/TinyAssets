@@ -3,10 +3,13 @@
  * the keychain a stand-in for Electron's `safeStorage` (as `test/keychain.cjs`): off where
  * none is kept; kept across a restart, and off as no file; a value off the range refused where
  * it is set, changing nothing; a kept value off the range, or one the keychain cannot open,
- * refused and said at the start, so none is sent, never clamped; and where no keychain keeps
- * it, held until the app quits, and said so.
+ * refused and said at the start, so none is sent, never clamped; where no keychain keeps
+ * it, held until the app quits, and said so; and one the protected install's helper refuses
+ * (`app/store.ts`, a stand-in helper on its socket), at the app's connect or at a change,
+ * said the same way and standing off, the helper told off too.
  */
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -33,7 +36,15 @@ vi.mock("electron", () => ({
   },
 }));
 
-const { FORGOTTEN, REFUSED, RunsAtOnce } = await import("../app/capacity.ts");
+/** Where the stand-in helper listens: this system's own run folder, a test's here. */
+const helperRun = { at: "" };
+vi.mock("../install/system.ts", async (real) => ({
+  ...await real<typeof import("../install/system.ts")>(),
+  systemOf: () => ({ run: helperRun.at }),
+}));
+
+const { FORGOTTEN, helperRefused, REFUSED, RunsAtOnce } = await import("../app/capacity.ts");
+const { HelperStore } = await import("../app/store.ts");
 
 let userData = "";
 let file = "";
@@ -111,4 +122,87 @@ describe("the owner's runs at once", () => {
     expect(runs.view()).toEqual({ value: 6, most: RUNS_CEILING, kept: false, said: null });
     expect(existsSync(file)).toBe(false);
   });
+});
+
+describe("the owner's runs at once at the protected install's helper", () => {
+  /** The helper's answer to its `capacity` op of `value`, a test's. */
+  let answer: (value: unknown) => Record<string, unknown>;
+  /** Each op the helper was asked, in order, a `capacity` op with its value. */
+  let asked: unknown[][];
+  let server: Server;
+  const sockets: Socket[] = [];
+  beforeEach(async () => {
+    asked = [];
+    helperRun.at = userData;
+    server = createServer((socket) => {
+      sockets.push(socket);
+      let buffered = "";
+      socket.on("data", (chunk) => {
+        buffered += chunk.toString("utf8");
+        for (let at = buffered.indexOf("\n"); at >= 0; at = buffered.indexOf("\n")) {
+          const ask = JSON.parse(buffered.slice(0, at)) as { id: number; op: string;
+                                                             capacity?: unknown };
+          buffered = buffered.slice(at + 1);
+          asked.push(ask.op === "capacity" ? [ask.op, ask.capacity] : [ask.op]);
+          const said = ask.op === "capacity" ? answer(ask.capacity)
+            : { ok: true, status: { paired: null } };
+          socket.write(`${JSON.stringify({ id: ask.id, ...said })}\n`);
+        }
+      });
+    });
+    await new Promise<void>((resolve) => {
+      server.listen(join(userData, `${process.getuid!()}.sock`), resolve);
+    });
+  });
+  afterEach(async () => {
+    for (const socket of sockets.splice(0)) {
+      socket.destroy();
+    }
+    await new Promise((resolve) => server.close(resolve));
+  });
+
+  /** The ops the helper was asked once `count` were. */
+  async function heard(count: number): Promise<unknown[][]> {
+    for (const deadline = Date.now() + 5000; asked.length < count;) {
+      expect(Date.now()).toBeLessThan(deadline);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    return asked;
+  }
+
+  it("says a limit an older helper refuses at the app's connect, before its runner runs, " +
+     "and stands off, the helper told off", async () => {
+    // A helper from before the op: it knows no such request.
+    answer = () => ({ ok: false, said: "the helper does not know that request" });
+    await (await restart()).set(3);
+    const runs = await restart();
+    const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const store = await HelperStore.connect(runs);
+    expect(runs.view()).toEqual({ value: null, most: RUNS_CEILING, kept: true,
+                                  said: helperRefused("the helper does not know that request") });
+    expect(await heard(4)).toEqual([["status"], ["capacity", 3], ["capacity", null], ["run"]]);
+    store!.close();
+    said.mockRestore();
+    // The owner's kept value stays theirs.
+    expect((await restart()).value).toBe(3);
+  });
+
+  it("says a limit the helper refuses at a change, and stands off, the helper told off",
+     async () => {
+       // A helper of another range, refusing past 5.
+       answer = (value) => typeof value === "number" && value > 5
+         ? { ok: false, said: "runs at once is off, or a whole number from 1 to 5" }
+         : { ok: true };
+       const runs = await restart();
+       const store = await HelperStore.connect(runs);
+       const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
+       await runs.set(7);
+       expect(await heard(5)).toEqual([["status"], ["capacity", null], ["run"],
+                                       ["capacity", 7], ["capacity", null]]);
+       expect(runs.view()).toEqual({ value: null, most: RUNS_CEILING, kept: true,
+                                     said: helperRefused("runs at once is off, or a whole " +
+                                                         "number from 1 to 5") });
+       store!.close();
+       said.mockRestore();
+     });
 });

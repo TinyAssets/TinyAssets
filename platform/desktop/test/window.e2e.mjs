@@ -268,9 +268,9 @@ async function handed(wanted) {
  * `section` once it shows `text`, in its rendered text (`innerText`, which leaves out what is
  * not rendered), in an element the page renders: not `display: none`, not hidden, under no
  * `hidden`. Not Playwright's visible, which needs a box of some size: this fixture's window
- * is never shown (above), and Playwright found the page's paragraphs there of no size.
+ * is never shown (above): its viewport is 1 px wide, so each paragraph's box is 0 wide.
  */
-async function shows(section, text, t) {
+async function shows(section, text) {
   for (const deadline = Date.now() + 10_000; !(await section.innerText()).includes(text);) {
     assert.ok(Date.now() < deadline, `the window did not show: ${text}`);
     await new Promise((resolve) => setTimeout(resolve, 50));
@@ -278,10 +278,8 @@ async function shows(section, text, t) {
   const rendered = await section.getByText(text, { exact: false }).evaluate((element) => {
     const style = getComputedStyle(element);
     return { display: style.display, visibility: style.visibility,
-             hidden: element.closest("[hidden]") !== null,
-             box: element.getBoundingClientRect().toJSON(), viewport: window.innerWidth };
+             hidden: element.closest("[hidden]") !== null };
   });
-  t.diagnostic(`${text}: ${JSON.stringify(rendered)}`);
   assert.ok(rendered.display !== "none" && rendered.visibility === "visible"
     && !rendered.hidden, JSON.stringify(rendered));
 }
@@ -293,7 +291,7 @@ const changed = (capacity) => (message) => message.type === "capacity"
 
 test("the owner's runs at once is set in the window, refused there off its range, kept " +
      "across a restart, and shown and handed to the runner each time; off is no limit",
-     async (t) => {
+     async () => {
   writeFileSync(STAND_IN, `import { appendFileSync } from "node:fs";
 process.parentPort.on("message", (event) => {
   appendFileSync(${JSON.stringify(SAW)}, JSON.stringify(event.data) + "\\n");
@@ -311,13 +309,11 @@ process.parentPort.on("message", (event) => {
       .dispatchEvent("click");
     await box().fill("0");
     await set();
-    await shows(section, `Runs at once is Off, or a whole number from 1 to ${RUNS_CEILING}.`,
-                t);
+    await shows(section, `Runs at once is Off, or a whole number from 1 to ${RUNS_CEILING}.`);
     assert.deepEqual(await launched.evaluate(() => globalThis.asks), []);
     await box().fill("3");
     await set();
-    await shows(section, "Runs at once: 3. This computer takes at most 3 of your runs at once.",
-                t);
+    await shows(section, "Runs at once: 3. This computer takes at most 3 of your runs at once.");
     assert.deepEqual(await launched.evaluate(() => globalThis.asks), [["capacity", 3]]);
     await handed(changed(3));
   } finally {
@@ -326,11 +322,10 @@ process.parentPort.on("message", (event) => {
   rmSync(SAW, { force: true });
   ({ launched, section } = await runsWindow());
   try {
-    await shows(section, "Runs at once: 3. This computer takes at most 3 of your runs at once.",
-                t);
+    await shows(section, "Runs at once: 3. This computer takes at most 3 of your runs at once.");
     await handed(opened(3));
     await section.getByRole("button", { name: "Turn runs at once off" }).dispatchEvent("click");
-    await shows(section, "Runs at once: Off.", t);
+    await shows(section, "Runs at once: Off.");
     await handed(changed(null));
   } finally {
     await launched.close();

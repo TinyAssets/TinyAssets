@@ -215,18 +215,27 @@ export class HelperStore implements DeviceStore {
     }
     const store = new HelperStore(socket, system);
     await store.#status();
-    await store.#capacity(capacity.value);
-    capacity.on("changed", () => void store.#capacity(capacity.value));
+    capacity.on("changed", () => void store.#capacity(capacity));
+    await store.#capacity(capacity);
     await store.ask("run");
     return store;
   }
 
-  /** The owner's runs at once handed to the helper; one it refuses is said, loudly. */
-  async #capacity(value: number | null): Promise<void> {
+  /**
+   * The owner's runs at once handed to the helper. A limit it refuses is said in the window and
+   * stands off (`RunsAtOnce.refused`), which hands it off in turn; a refused off leaves the
+   * helper's runner taking the ceiling all the same, so it is only logged.
+   */
+  async #capacity(capacity: RunsAtOnce): Promise<void> {
+    const value = capacity.value;
     const answer = await this.ask("capacity", { capacity: value });
-    if (answer["ok"] !== true) {
-      console.error(`the protected copy's helper refused the runs at once: ${
-        String(answer["said"])}`);
+    if (answer["ok"] === true) {
+      return;
+    }
+    const said = String(answer["said"]);
+    console.error(`the protected copy's helper refused the runs at once: ${said}`);
+    if (value !== null) {
+      capacity.refused(said);
     }
   }
 

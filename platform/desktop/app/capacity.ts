@@ -10,8 +10,10 @@
  * A kept value the keychain cannot open (forgotten, as that store forgets any) or one off the
  * range (written by anything but this app) is refused, said in the window, and not sent: the
  * runner takes the ceiling until the owner sets one again, never a value clamped into one they
- * did not choose (Fact 8). Where the keychain keeps nothing, the setting lasts until the app
- * quits, and the window says so.
+ * did not choose (Fact 8). One the protected install's helper refuses (`refused`, an older
+ * helper that knows no such op among them) is said the same way and stands off here, so the
+ * window never shows a limit its runner does not take. Where the keychain keeps nothing, the
+ * setting lasts until the app quits, and the window says so.
  */
 import { EventEmitter } from "node:events";
 
@@ -38,6 +40,12 @@ export const FORGOTTEN = "The runs at once kept on this computer could not be re
 /** What the window says of a kept value off the range: never taken, never clamped. */
 export const REFUSED = "The runs at once kept on this computer is not off or a whole number " +
   `from 1 to ${RUNS_CEILING}, so this computer takes no limit of yours now. Set it again.`;
+
+/** What the window says of a value the protected install's helper refused, with its reason. */
+export function helperRefused(said: string): string {
+  return "The protected copy of TinyAssets on this computer refused your runs at once " +
+    `(${said}), so this computer takes no limit of yours now. Set it again once it is updated.`;
+}
 
 export class RunsAtOnce extends EventEmitter<{ changed: [] }> {
   /** Its sealed file; null where this computer has no keychain the app can use. */
@@ -97,6 +105,18 @@ export class RunsAtOnce extends EventEmitter<{ changed: [] }> {
     }
     this.#value = capacity;
     this.#said = null;
+    this.emit("changed");
+  }
+
+  /**
+   * The value in force refused where it is taken (the protected install's helper, `said` its
+   * reason): said in the window, and off here, so the window shows none of the owner's limit in
+   * force, and each taker is told off (`changed`). The kept value stays the owner's, asked
+   * again at the next start.
+   */
+  refused(said: string): void {
+    this.#said = helperRefused(said);
+    this.#value = null;
     this.emit("changed");
   }
 }
