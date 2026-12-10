@@ -249,6 +249,30 @@ async function source(): Promise<{ o: Owner; gen: Generated; ns: string; rows: s
 }
 
 describe("a restore", () => {
+  it("distinguishes a saved file cursor from the same number after a restore", async () => {
+    const o = await owner();
+    const path = W + "/cursor-proof.txt";
+    const gen = await generate(o.stub);
+    const { namespace } = await o.stub.restoreSource(platform(o.name));
+    const write = (stub: Stub, content: string) =>
+      stub.fileWrite(o.bind(), { path, expected_etag: null, content });
+    await write(o.stub, "earlier view");
+    const earlier = await o.stub.fileChanges(o.bind(), { after: 0, limit: 1000 });
+    expect(earlier.changes.at(-1)?.path).toBe(path);
+    const saved = earlier.cursor;
+    expect((await o.stub.fileChanges(o.bind(), { after: saved, limit: 1000 })))
+      .toMatchObject({ cursor: saved, reset: false, changes: [] });
+    const stub = await lose(o);
+    await stub.restoreBegin(platform(o.name), { namespace: namespace!, gen: gen.gen });
+    expect((await stepped(stub, o.name)).at(-1)?.step).toBe("done");
+    // The reader is offline for the restore and the next write. It still holds saved.
+    await write(stub, "different restored view");
+    const actual = await stub.fileRead(o.bind(), { path });
+    expect(new TextDecoder().decode(actual.inline!)).toBe("different restored view");
+    const repeated = await stub.fileChanges(o.bind(), { after: saved, limit: 1000 });
+    expect(repeated.reset || repeated.changes.some(change => change.path === path)).toBe(true);
+  });
+
   it("reads a production-shaped owner back into its own object, every table and counter as " +
      "at E, every chunk read back, nothing put to R2 and no row in an answer", async () => {
     const { o, gen, ns, rows, counters, usage } = await source();
