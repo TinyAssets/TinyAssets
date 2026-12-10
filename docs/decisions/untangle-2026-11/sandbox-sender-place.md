@@ -29,7 +29,8 @@ main moved only in `desktop/test/root-trials.ts` before the build, which this PR
   `node:http`, `node:path`, `node:sqlite`, `node:stream`, `node:zlib`). Before it, a missing
   list meant any package, which is how `undici` reached the core in #6015 with no guard
   failing. `ci/guards/isolation.test.ts` gains the case of a core file importing `undici`
-  and `../send`, each refused, and its allowed core case takes `node:crypto`.
+  and `../send`, each refused, and its allowed core case takes `node:crypto`. The device
+  runner's layer gains its own list the same way (Untangle, below).
 - **The two owed tests**, in `runner/send.test.ts` on its local doors:
   - "lets go of the old pool's warmed connections after a verify failure": a connection
     warmed at one door, narrowed, then a verify failure at a TLS door; the door's next call
@@ -50,6 +51,7 @@ guard's by `npx vitest run guards/isolation.test.ts` in `platform/ci`.
 | Close the current pool, not `used` | the refusals-at-once test: `/next` on `[4, 5]` |
 | Drop the core layer's `packages` | the new isolation case: no `imports undici` |
 | Leave `undici` in `core/send.ts` | the whole-tree isolation check |
+| Drop the device runner layer's `packages` | the device isolation case: no `imports undici` |
 
 ## Measured
 
@@ -78,12 +80,17 @@ SHAs, and the pair's tag, move. No size gate trips.
   `open` helper's `send` parameter and `vi.restoreAllMocks` served that case alone.
 - Fixed, a stale comment: `core/send.ts`'s `Fetch` said "the runtime's in the runner"; the
   sandbox's is its sender's.
-- Left: `test/sync-door.ts` still sends by `sendWith`, so the core's `sync.test.ts` and the
-  device's `fold.test.ts` and `device.test.ts` load undici (tests only, never a bundle).
-  Whether a plain `fetch` there changes what the sync tests send through is unchecked.
-- Left: the device runner's layer has no `packages` limit. The core's limit already keeps
-  undici out of its bundle through the sandbox runner; limiting the device's own is a
-  separate, unrequested change.
+- Kept: `test/sync-door.ts` sends by `sendWith`, so the core's `sync.test.ts` and the
+  device's `fold.test.ts` and `device.test.ts` load undici (tests only, never a bundle). Its
+  client is the sandbox's sync agent's, built as `runner.ts` builds it
+  (`sendWith({ [SYNC_HEADER]: token })`), so the sync tests send through the sender a sync
+  really goes by. The device's own send, Electron's `net.fetch`, does not run in a Node
+  test, so its fold tests take the same stand-in client.
+- Fixed, a missing guard (review 6276068106): the device runner's layer allowed any package
+  too, so undici could have reached the device's bundle unseen. It gains a `packages` list
+  of what its non-test files import today (`electron`, `node:child_process`, `node:crypto`,
+  `node:events`, `node:fs`, `node:net`, `node:os`, `node:path`, `node:readline`,
+  `node:stream`), and the isolation test a case refusing `undici` from a device runner file.
 - Fact 17 retro-check: this guard would have refused #6015's `undici` import in
   `core/send.ts`. No open PR adds a package import under `runner/core/`.
 - Added: none of the four kinds. No re-export from `core/send.ts`, which would be an alias.

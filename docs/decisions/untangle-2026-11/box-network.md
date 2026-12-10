@@ -137,3 +137,5 @@ not touch.
   `renewed`, on `http://127.0.0.1:<fixed port>`, with no `ta.resumed` and the same pid.
   - Built by untangle/sandbox-door-forwarder; `sandbox-door-forwarder.md` records it, and its
     one open line is the template pin.
+  - Corrected by untangle/sandbox-sender-place (`sandbox-sender-place.md`): the trust
+    variable (`TRUST_ENV`) is named once in `runner/send.ts`, not `core/send.ts`.

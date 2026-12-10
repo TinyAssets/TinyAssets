@@ -100,6 +100,9 @@ describe("the import layers", () => {
         'import { Agent } from "undici";\nimport { trustedFetch } from "../send";' },
      ["platform/sandbox/runner/core/probe.ts imports undici",
       "platform/sandbox/runner/core/probe.ts imports platform/sandbox/runner/send.ts"]],
+    ["the device's runner reaching the sandbox's sender's package", {
+      "platform/desktop/runner/probe.ts": 'import { Agent } from "undici";' },
+     ["platform/desktop/runner/probe.ts imports undici"]],
     ["the runner's core taking the wire's root-only paths, or all of it", {
       "platform/sandbox/runner/core/probe.ts": [
         'import { COMMAND, STATE_DIR as at } from "../protocol";',

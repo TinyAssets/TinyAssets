@@ -189,7 +189,9 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     // the sandbox's. It takes the app's frames by message, so never the app's own modules, and
     // never the sandbox's shell (its root, users and envd commands); of the wire, only what
     // the core may take. Of the install's system table, only each system's entries, whose
-    // `script` runs a sign-in's terminal (`device-signin.md`).
+    // `script` runs a sign-in's terminal (`device-signin.md`). Of packages, Electron (its
+    // `net.fetch`, the app's network it sends by) and Node's own modules, never the sandbox's
+    // sender's undici.
     name: "the device's runner",
     files: ["platform/desktop/runner/**", ...NOT_TESTS],
     may: ["platform/desktop/runner/**", "platform/sandbox/runner/core/**",
@@ -198,6 +200,8 @@ export const LAYERS: readonly Layer[] = Object.freeze([
     names: { "platform/sandbox/runner/protocol.ts": ["COMMAND", "COMMAND_MS", "EXIT",
                                                      "HookCommand", "StartDoc"],
              "platform/desktop/install/system.ts": ["SYSTEMS"] },
+    packages: ["electron", "node:child_process", "node:crypto", "node:events", "node:fs",
+               "node:net", "node:os", "node:path", "node:readline", "node:stream"],
   },
   {
     // The device runner's bundle, by the workspace's esbuild, from its entry named by path;
