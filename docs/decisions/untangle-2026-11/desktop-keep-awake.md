@@ -66,7 +66,8 @@ was no tray.
   app: quit TinyAssets and open it again"), never left waiting: the close is said in the log,
   the link shows offline in those words, and each caller that sends one unasked (a change of
   runs at once, a reattach, a cancelled claim, a removal) logs its refusal. The store is
-  connected once, at the app's start, so it answers again only once the app is opened again. The app reads one count from whichever
+  connected once, at the app's start, so it answers again only once the app is opened again.
+  The app reads one count from whichever
   runs the runner, the helper's store or the app's host (`main.ts`), and keep awake, the tray
   and the quit read that alone. A helper whose status has no `runs` (an older one, updated apart
   from the app) is `null`, never 0: nothing is held for it, the quit does not ask, and the window
