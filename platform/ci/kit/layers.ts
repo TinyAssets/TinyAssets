@@ -237,15 +237,16 @@ export const LAYERS: readonly Layer[] = Object.freeze([
   {
     name: "the runner",
     files: ["platform/sandbox/runner/**", "!platform/sandbox/runner/core/**",
-            "!platform/sandbox/runner/{probes,route,door-probe}.ts", ...NOT_TESTS],
-    may: ["platform/sandbox/runner/**", "!platform/sandbox/runner/{probes,route,door-probe}.ts",
-          ...CONTRACT, ...SOURCES, ...NOT_TESTS],
+            "!platform/sandbox/runner/{probes,route,door-probe,egress-probe}.ts", ...NOT_TESTS],
+    may: ["platform/sandbox/runner/**",
+          "!platform/sandbox/runner/{probes,route,door-probe,egress-probe}.ts", ...CONTRACT,
+          ...SOURCES, ...NOT_TESTS],
   },
   {
     // The plan names each sealed API's model from the gateway's own catalog, the one the
     // same tree's gateway lists connections by.
     name: "the probes",
-    files: ["platform/sandbox/runner/{probes,route,door-probe}.ts"],
+    files: ["platform/sandbox/runner/{probes,route,door-probe,egress-probe}.ts"],
     may: ["platform/sandbox/runner/**", "platform/gateway/src/catalog.ts", ...CONTRACT,
           ...SOURCES, ...NOT_TESTS],
   },

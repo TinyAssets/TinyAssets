@@ -21,7 +21,6 @@
  * address or body, since the Actions log that shows it is public. Pure but its I/O
  * (`EgressIo`, `nodeIo`) and the holder's process.
  */
-import { spawn } from "node:child_process";
 import { randomInt } from "node:crypto";
 import { createSocket } from "node:dgram";
 import { lookup } from "node:dns/promises";
@@ -36,6 +35,7 @@ import type { EgressCode } from "../../contract/src/refusal";
 import type { NetworkDocument } from "../../contract/src/sandbox";
 
 import { failureOf, type Send, sendWith } from "./core/send";
+import { spawnBounded } from "./core/session";
 import { codeOf, DOOR_ANSWER, HEARTBEAT, NOT_A_TOKEN, PROBE_URLS } from "./door-probe";
 import { EXIT, STATE_DIR } from "./protocol";
 
@@ -770,8 +770,9 @@ async function holder(io: EgressIo, dropped: string): Promise<void> {
 /** `hold <host>`: the holder started in a session of its own, and its first answer. */
 async function startHolder(dropped: string): Promise<EgressResult> {
   const began = Date.now();
-  const child = spawn(process.execPath, [process.argv[1]!, EGRESS_COMMAND, "holder", dropped],
-                      { detached: true, stdio: ["ignore", "pipe", "ignore"] });
+  // The core's starter puts it in a session of its own; nothing bounds it but its own life.
+  const { child } = spawnBounded([process.execPath, process.argv[1]!, EGRESS_COMMAND, "holder",
+                                  dropped], { stdio: ["ignore", "pipe", "ignore"] }, Infinity);
   const got = await firstLine(child.stdout!, HOLDER_MS);
   child.stdout!.destroy();
   child.unref();
