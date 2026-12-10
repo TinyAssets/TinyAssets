@@ -19,6 +19,7 @@ import type { Ledger } from "../src/ledger";
 import type { OwnerDO } from "../src/owner-do";
 import { makeChunk, parseTrailer, planSegment, recordRows } from "../src/segments";
 import { exported } from "../src/export";
+import { orderedId } from "../src/ordered";
 import type { ChunkStore } from "../../contract/src/files";
 import {
   batchOf, chained, EVE, exportArchived, hotSources, noRead, sealed, seeded, sentAndAcked,
@@ -51,10 +52,17 @@ describe("the archive lane", () => {
     const [mine] = (await r.read(null)).messages;
     expect([mine!.message_id, mine!.reply_s])
       .toEqual([reply.message_id, Math.round((replyAt! - parentAt!) * 1000) / 1000]);
-    // A forged parent id is no parent.
-    expect((await failure(() => r.post(MUSE, room, { cmid: "r2", body: "x",
-                                                     parent: `msg_${"a".repeat(32)}` })))
-      .message).toBe("parent is not a message to this sender in this room");
+    // A forged parent id is no parent, whatever seq it carries: none (most made-up ids), an
+    // archived message's, a hot one's, or one past every seq.
+    const [held] = await sqlIn(r.stub, "SELECT id_key FROM ledger_ids");
+    const carrying = (seq: number) =>
+      `msg_${orderedId(Buffer.from(held!["id_key"] as string, "hex"), seq)}`;
+    for (const parent of [`msg_${"a".repeat(32)}`, carrying(await seqOf(r, first!)),
+                          carrying(await seqOf(r, reply.message_id)),
+                          carrying(Number.MAX_SAFE_INTEGER)]) {
+      expect((await failure(() => r.post(MUSE, room, { cmid: "r2", body: "x", parent })))
+        .message).toBe("parent is not a message to this sender in this room");
+    }
   });
 
   it("takes only a parent it does not hold as none: a parent read that fails throws",
