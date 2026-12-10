@@ -16,10 +16,13 @@
 // stand-in browser, its key kept, its link to the doors' `/device` open and present, and
 // removed from either end. A window closed quits the app while it is unpaired, and only hides
 // while paired, the app and its link running on until a second launch shows it again
-// (`untangle/desktop-keep-awake`). The test answers in the doors' place only a poll's `slow_down`
-// and a lapsed code, each once. Electron runs with no display (`--ozone-platform=headless`)
-// and without Chromium's OS sandbox (`--no-sandbox`), which a CI runner's user namespaces and
-// a root user refuse; the window's own renderer sandbox (`sandbox: true`) is unchanged.
+// (`untangle/desktop-keep-awake`). Its quit asks its runner to stop and waits for it, the runner
+// exiting 0 by its `stop` inside `END_MS`, a utility process's network still answering while
+// the quit is held (`untangle/desktop-quit-settles`). The test answers in the doors' place only
+// a poll's `slow_down` and a lapsed code, each once. Electron runs with no display
+// (`--ozone-platform=headless`) and without Chromium's OS sandbox (`--no-sandbox`), which a CI
+// runner's user namespaces and a root user refuse; the window's own renderer sandbox
+// (`sandbox: true`) is unchanged.
 //
 // Run: `npm run test:app` in platform/desktop. Electron fetches its binary at its first launch.
 import assert from "node:assert/strict";
@@ -51,6 +54,7 @@ import { runnerAt } from "../app/runner-bundle.ts";
 import { buildHooks } from "../build/runner.mjs";
 import { NODE_RELEASE } from "../install/runtime.ts";
 import { dataFolder } from "../runner/layout.ts";
+import { END_MS } from "../runner/stop.ts";
 
 installed();
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -628,8 +632,43 @@ describe("on a computer with a keychain", () => {
     await windowShown(app, true);
   });
 
-  test("Quit TinyAssets in the paired window quits the app, which opens paired again",
+  test("Quit TinyAssets in the paired window stops its runner by its stop, the network still " +
+       "answering while the quit waits, and quits the app, which opens paired again",
        { timeout: 60_000 }, async () => {
+    // A utility process, as the runner is, asked to fetch the doors once the quit is held at
+    // `will-quit`, holding it until answered: what it says is the runner's network then.
+    const probe = join(kept, "quit-probe.mjs");
+    writeFileSync(probe, `import { net } from "electron";
+process.parentPort.once("message", async ({ data }) => {
+  try {
+    process.parentPort.postMessage("status " + (await net.fetch(data)).status);
+  } catch (error) {
+    process.parentPort.postMessage("failed: " + error.message);
+  }
+});
+`);
+    await app.evaluate(({ app: quitting, utilityProcess }, [script, url]) => {
+      let probed = null;
+      quitting.on("will-quit", (event) => {
+        if (probed === "done") {
+          return;
+        }
+        event.preventDefault();
+        if (probed !== null) {
+          return;
+        }
+        probed = "asked";
+        const child = utilityProcess.fork(script);
+        child.once("message", (answer) => {
+          console.log(`the quit's network, from a utility process while it was held: ${answer}`);
+          probed = "done";
+          child.kill();
+          quitting.quit();
+        });
+        child.postMessage(url);
+      });
+    }, [probe, `${ORIGIN}/app`]);
+    const start = said.length;
     const exited = new Promise((resolve) => app.process().once("exit", resolve));
     // The quit may close the page before the click returns, so the exit is the proof (5 s).
     await page.getByRole("button", { name: "Quit TinyAssets" }).click().catch(async (error) => {
@@ -639,6 +678,13 @@ describe("on a computer with a keychain", () => {
       }
     });
     assert.equal(await exited, 0);
+    // The runner asked by its `stop`, not killed (143), and gone well inside its bound.
+    const quit = said.slice(start);
+    const stopped = /this computer's runner stopped (\d+) ms after it was asked \(exit (\S+)\)/;
+    const [, ms, code] = quit.match(stopped) ?? [];
+    assert.equal(code, "0", quit);
+    assert.ok(Number(ms) < END_MS, `the runner stopped ${ms} ms after it was asked`);
+    assert.match(quit, /the quit's network, from a utility process while it was held: status 200/);
     ({ app, page } = await launch(kept, port, keychain));
     assert.match(await shown("Online:", page), new RegExp(`Paired as ${NAME}\\.`));
   });

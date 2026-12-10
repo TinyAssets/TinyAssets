@@ -16,6 +16,12 @@
  * (`powerMonitor`'s `shutdown`). Where the runner does not say how many runs it holds (an older
  * protected copy's), none is taken to be going, so the quit does not ask; nor does it once the
  * window is gone, since no window could be shown again.
+ *
+ * A quit that goes on waits for the runner's stop (`will-quit`, held until `stop` settles), so
+ * each run going here ends honestly, its end posted and the owner's app saying TinyAssets quit
+ * (`docs/decisions/untangle-2026-11/desktop-quit-settles.md`); its host bounds it (`END_MS`).
+ * At the system's shutdown or logout the app holds that off too (`preventDefault` in
+ * `powerMonitor`'s `shutdown`, Electron's way to delay it) and quits at once, the same way.
  */
 import { join } from "node:path";
 
@@ -53,10 +59,12 @@ export function quitAsk(live: number): MessageBoxOptions {
   return {
     type: "warning",
     message: one ? "A run is going on this computer." : `${live} runs are going on this computer.`,
-    detail: one ? "If you quit, TinyAssets stops it here and it does not finish. To let it " +
-      "finish, close the window instead: TinyAssets keeps running without it."
-      : "If you quit, TinyAssets stops them here and they do not finish. To let them finish, " +
-        "close the window instead: TinyAssets keeps running without it.",
+    detail: one ? "If you quit, TinyAssets stops it here and it ends unfinished, marked as " +
+      "stopped because TinyAssets quit. To let it finish, close the window instead: TinyAssets " +
+      "keeps running without it."
+      : "If you quit, TinyAssets stops them here and they end unfinished, marked as stopped " +
+        "because TinyAssets quit. To let them finish, close the window instead: TinyAssets " +
+        "keeps running without it.",
     buttons: ["Keep running", one ? "Quit and stop it" : "Quit and stop them"],
     defaultId: 0,
     cancelId: 0,
@@ -65,16 +73,20 @@ export function quitAsk(live: number): MessageBoxOptions {
 
 /**
  * The app kept running past `window` while `pairing` is paired, its tray told by `runs` and
- * `awake`, and a quit while one of `runs` is going asked first.
+ * `awake`, a quit while one of `runs` is going asked first, and the quit held until `stop` (the
+ * runner's) settles, keep awake let go first.
  */
 export function runOn(window: BrowserWindow, pairing: Pairing, runs: LiveRuns,
-                      awake: KeepAwake): void {
+                      awake: KeepAwake, stop: () => Promise<void>): void {
   /** A quit has begun: the window closes, and nothing asks again. */
   let quitting = false;
   /** The system is shutting down or logging out: a quit never asks. */
   let shutdown = false;
   /** The quit's question is open: a second quit asks nothing more. */
   let asking = false;
+  /** The runner's stop, once a quit reached `will-quit`; the quit goes on once it settles. */
+  let stopping: Promise<void> | null = null;
+  let stopped = false;
 
   const show = () => {
     if (window.isDestroyed()) {
@@ -94,9 +106,13 @@ export function runOn(window: BrowserWindow, pairing: Pairing, runs: LiveRuns,
       window.hide();
     }
   });
-  powerMonitor.on("shutdown", () => {
+  // Electron's types give this listener no argument, but it is handed the event whose
+  // `preventDefault` holds the system's shutdown off (its `PowerMonitor::ShouldShutdown`).
+  powerMonitor.on("shutdown", ((event: Electron.Event) => {
+    event.preventDefault();
     shutdown = true;
-  });
+    app.quit();
+  }) as () => void);
   app.on("before-quit", (event) => {
     const live = runs.live ?? 0;
     // Once the window is gone (closed unpaired, `window-all-closed`), nothing could bring it
@@ -116,6 +132,22 @@ export function runOn(window: BrowserWindow, pairing: Pairing, runs: LiveRuns,
         quitting = true;
         app.quit();
       }
+    });
+  });
+  app.on("will-quit", (event) => {
+    if (stopped) {
+      return;
+    }
+    event.preventDefault();
+    if (stopping !== null) {
+      return;
+    }
+    awake.stop();
+    stopping = stop().catch((error: unknown) => {
+      console.error("TinyAssets's runner did not stop cleanly", error);
+    }).then(() => {
+      stopped = true;
+      app.quit();
     });
   });
 

@@ -18,6 +18,7 @@ import { sha256Hex } from "../../contract/src/digest.ts";
 import { DeviceRunner } from "./device.ts";
 import { dataFolder, deviceLayout, deviceSystem } from "./layout.ts";
 import { type Down, KEY_STAND_IN, lines, relayedFetch, type Up } from "./relay.ts";
+import { exitStopped } from "./stop.ts";
 
 /** The hook program built into this bundle (`build/runner.mjs`, from `hook-entry.ts`). */
 declare const TA_HOOK_PROGRAM: string;
@@ -47,15 +48,11 @@ const pipe = new Socket({ fd: 3, readable: true, writable: true });
 const up = (message: Up) => pipe.write(`${JSON.stringify(message)}\n`);
 const relay = relayedFetch(up);
 let runner: Promise<DeviceRunner> | null = null;
-/** The runner once open, so its end stops each run's CLI at once (`halt`). */
+/** The runner once open, which its end stops (`exitStopped`, or `halt` with the helper gone). */
 let opened: DeviceRunner | null = null;
 
-/** This runner's end: each run's CLI stopped with it, then its exit. */
-function end(code: number): never {
-  opened?.halt();
-  process.exit(code);
-}
-process.on("SIGTERM", () => end(128 + 15));
+// The system's own stop, at a logout or a shutdown, is the helper's `stop`: the same end.
+process.on("SIGTERM", () => exitStopped(opened));
 
 /** The runner, opened at the device's layout, its install's state as the helper proved it. */
 async function open(o: Extract<Down, { type: "open" }>): Promise<DeviceRunner> {
@@ -91,16 +88,20 @@ lines(pipe, (heard) => {
       opened.capacity = message.capacity;
     });
   } else if (message.type === "link") {
-    void runner?.then(async (opened) => {
+    void runner?.then((opened) => {
       opened.link(message.state.kind === "online");
       if (message.state.kind === "revoked") {
-        await opened.close();
-        end(0);
+        exitStopped(opened);
       }
     });
+  } else if (message.type === "stop") {
+    exitStopped(opened);
   } else {
     relay.down(message);
   }
 });
-// The helper gone, its runner goes with it.
-pipe.on("close", () => end(0));
+// The helper gone, nothing it holds can be posted: each run's CLI stopped, and its exit.
+pipe.on("close", () => {
+  opened?.halt();
+  process.exit(0);
+});

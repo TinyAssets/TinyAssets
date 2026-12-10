@@ -7,7 +7,9 @@
  * link (`reattach`) come up. A runner that exits is started again after a capped backoff, and
  * its start reattaches the link, since a fresh runner holds no run of the old one's. One runner
  * runs at a time: a runner is forked only once the last one's exit is seen (`#end`), so the
- * new one's open (`reclaimHomes`) never meets a run of the old one's.
+ * new one's open (`reclaimHomes`) never meets a run of the old one's. A runner is stopped by
+ * its `stop` message, never a signal (`docs/decisions/untangle-2026-11/desktop-quit-settles.md`),
+ * so it ends its runs, each posting its end, then exits; past `END_MS`, SIGKILL.
  *
  * The runner's bytes are the built bundle (`runner-bundle.ts`: from this tree for a dev run,
  * staged in a packaged app), checked against the SHA-256 it was built with as the host is made,
@@ -46,6 +48,7 @@ import { signinShape } from "../../sources/src/signin.ts";
 import { servedRecord } from "../../sources/src/served.ts";
 import { runnerPath } from "../install/env.ts";
 import type { Ask } from "../runner/device.ts";
+import { END_MS } from "../runner/stop.ts";
 import type { RunsAtOnce } from "./capacity.ts";
 import type { Frame, Link, LinkState } from "./link.ts";
 import type { Pairing } from "./pairing.ts";
@@ -53,12 +56,6 @@ import { checkRunner, type RunnerAt, RunnerUnfit } from "./runner-bundle.ts";
 
 const FIRST_S = 1;
 const MOST_S = 60;
-/**
- * How long a stopped runner has to exit after its SIGTERM before it is sent SIGKILL. A runner
- * exits at its SIGTERM at once (`main.ts`); this bounds one whose event loop is busy past it
- * (a large mirror or staging step).
- */
-export const END_MS = 10_000;
 
 /** A sign-in's report as the runner tells it (`runner/signin.ts` `SigninReport`). */
 interface Signin {
@@ -76,8 +73,8 @@ export class RunnerHost extends EventEmitter<{ changed: [] }> {
   #link: Link | null = null;
   #retry: NodeJS.Timeout | null = null;
   #failures = 0;
-  /** A stopped runner whose exit is awaited: no runner is forked meanwhile. */
-  #ending = false;
+  /** A stopped runner's exit, while it is awaited: no runner is forked meanwhile. */
+  #ending: Promise<void> | null = null;
   #stopped = false;
   /** The engines as the running runner last told them; none while no runner runs. */
   #engines: unknown = null;
@@ -147,13 +144,13 @@ export class RunnerHost extends EventEmitter<{ changed: [] }> {
     return shown.url;
   }
 
-  /** The runner stopped for good, at the app's quit. */
-  stop(): void {
+  /** The runner stopped for good, at the app's quit: resolves at its exit (`#end`). */
+  stop(): Promise<void> {
     this.#stopped = true;
     clearTimeout(this.#retry ?? undefined);
     this.#pairing.off("changed", this.#changed);
     this.#capacity.off("changed", this.#capacitySet);
-    this.#end();
+    return this.#end();
   }
 
   /**
@@ -161,7 +158,7 @@ export class RunnerHost extends EventEmitter<{ changed: [] }> {
    * next forked only once the last has exited, its exit following the pairing again.
    */
   #follow(): void {
-    if (this.#ending || this.#stopped) {
+    if (this.#ending !== null || this.#stopped) {
       return;
     }
     const key = this.#pairing.key;
@@ -246,7 +243,7 @@ export class RunnerHost extends EventEmitter<{ changed: [] }> {
       if (!(error instanceof RunnerUnfit)) {
         throw error;
       }
-      this.stop();
+      void this.stop();
       this.#refused(error);
       return true;
     }
@@ -265,18 +262,19 @@ export class RunnerHost extends EventEmitter<{ changed: [] }> {
   }
 
   /**
-   * The runner stopped: sent SIGTERM, then SIGKILL past `END_MS`, and its exit awaited before
-   * the pairing is followed again (`#follow`).
+   * The runner stopped: sent `stop`, then SIGKILL past `END_MS`, and its exit awaited before
+   * the pairing is followed again (`#follow`); how long it took is said. Resolves at that exit,
+   * or the one already awaited.
    */
-  #end(): void {
+  #end(): Promise<void> {
     clearTimeout(this.#retry ?? undefined);
     const child = this.#child;
     this.#unhook();
     this.#child = null;
     if (child === null) {
-      return;
+      return this.#ending ?? Promise.resolve();
     }
-    this.#ending = true;
+    const asked = Date.now();
     const kill = setTimeout(() => {
       try {
         process.kill(child.pid!, "SIGKILL");
@@ -284,11 +282,15 @@ export class RunnerHost extends EventEmitter<{ changed: [] }> {
         // exited meanwhile: its exit comes
       }
     }, END_MS);
-    child.once("exit", () => {
+    this.#ending = new Promise((resolve) => child.once("exit", (code) => {
       clearTimeout(kill);
-      this.#ending = false;
+      console.log(`this computer's runner stopped ${Date.now() - asked} ms after it was asked ` +
+                  `(exit ${code})`);
+      this.#ending = null;
+      resolve();
       this.#follow();
-    });
-    child.kill();
+    }));
+    child.postMessage({ type: "stop" });
+    return this.#ending;
   }
 }

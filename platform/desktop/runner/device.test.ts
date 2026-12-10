@@ -4,9 +4,10 @@
  * fake CLI at the record's install path: a `signin-check` answered once with the report; a
  * `launch` run as the user in the agent's folder, every call carrying the device's key and the
  * run's secret and none the sandbox's, the key in no CLI's environment, its CLI's doors the
- * forwarder's; posts held while the link is down and sent at the reattach; `cancel`; a fresh
- * link when the capacity is set; an engine not installed refused loudly; and the layout under
- * the data folder's real path.
+ * forwarder's; posts held while the link is down and sent at the reattach; `cancel`; its stop
+ * at a quit, each run told that TinyAssets quit, then ended through its own end, by its host's
+ * `stop` and by a SIGTERM alike (`desktop-quit-settles.md`); a fresh link when the capacity is
+ * set; an engine not installed refused loudly; and the layout under the data folder's real path.
  */
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync,
          realpathSync, renameSync, rmSync, symlinkSync, watch, writeFileSync } from "node:fs";
@@ -34,6 +35,7 @@ import { markInstalled } from "../../sandbox/runner/core/layout.ts";
 
 import { sha256Hex } from "../../contract/src/digest.ts";
 import { RUN_FALLBACKS, SIGNIN_PASTE_MAX } from "../../contract/src/limits.ts";
+import { QUIT_FRAME } from "../../contract/src/run-events.ts";
 // @ts-expect-error: the build's script is JavaScript, typed by its use here.
 import { buildHooks } from "../build/runner.mjs";
 
@@ -272,7 +274,8 @@ async function quitAfter(start: StartDoc, ready: () => boolean): Promise<void> {
 
 /**
  * `quitAfter`'s runner, bundled once for this file: its start is its options file's, or, where
- * it names an engine's `login`, that sign-in, the runner halted at its SIGTERM.
+ * it names an engine's `login`, that sign-in; stopped at its SIGTERM, as the app's runner is
+ * (`main.ts`).
  */
 let quitBundle: string | null = null;
 function quitRunner(): string {
@@ -288,6 +291,7 @@ function quitRunner(): string {
       import { EGRESS_ORIGIN } from "../../contract/src/egress.ts";
       import { ORIGIN } from "../../contract/src/identity.ts";
       import { DeviceRunner } from "./device.ts";
+      import { exitStopped } from "./stop.ts";
       import { deviceLayout } from "./layout.ts";
       const o = JSON.parse(readFileSync(process.argv[2], "utf8"));
       const device = await DeviceRunner.open({
@@ -296,15 +300,11 @@ function quitRunner(): string {
         reattach: () => undefined, live: () => undefined,
         fetch: (url, init) =>
           fetch(url.replace(EGRESS_ORIGIN, o.origin).replace(ORIGIN, o.origin), init) });
+      process.on("SIGTERM", () => exitStopped(device));
       if (o.login === undefined) {
         device.link(true);
         await device.frame({ v: LINK_VERSION, type: "launch", start: o.start });
       } else {
-        // The app's runner's end (main.ts): halted, then gone at once.
-        process.on("SIGTERM", () => {
-          device.halt();
-          process.exit(128 + 15);
-        });
         void device.login(o.login, () => undefined);
       }
       setInterval(() => undefined, 60_000);
@@ -319,12 +319,11 @@ function quitRunner(): string {
 }
 
 /**
- * The runner closed, and every run it held ended, its end posted: no call of a test's run
+ * The runner stopped, and every run it held ended, its end posted: no call of a test's run
  * reaches the next test's doors.
  */
 async function closed(device: DeviceRunner): Promise<void> {
-  await device.close();
-  await until(() => device.runs.size === 0);
+  await device.stop();
 }
 
 describe("this computer's runner", () => {
@@ -530,6 +529,54 @@ describe("this computer's runner", () => {
     await until(() => posted().end !== undefined);
     expect(posted().end).toEqual({ exit_code: 128 + 15 });
     await closed(device);
+  });
+
+  it("at its stop tells each live run TinyAssets quit, ends it through its own end, and " +
+     "resolves only once it has; a launch meanwhile starts nothing", async () => {
+    installPi("setInterval(() => undefined, 1000);");
+    const { device, told } = await runner();
+    device.link(true);
+    await device.frame(launch(piStart()));
+    await until(() => posted().frames.some((frame) => frame.event["type"] === "seen"));
+    const stopping = device.stop();
+    expect(device.stop()).toBe(stopping);
+    await device.frame(launch(piStart({ run: `run_${"9".repeat(32)}` })));
+    await stopping;
+    const types = posted().frames.map((frame) => frame.event["type"]);
+    expect(types.indexOf(QUIT_FRAME)).toBeGreaterThan(types.indexOf("seen"));
+    expect(types.filter((type) => type === QUIT_FRAME)).toHaveLength(1);
+    expect(posted().end).toEqual({ exit_code: 128 + 15 });
+    expect(device.runs.size).toBe(0);
+    expect(told).toEqual([1, 0]);
+  });
+
+  it("stops at a SIGTERM as at its host's stop: the same frames, and its exit", async () => {
+    installPi("setInterval(() => undefined, 1000);");
+    const { device } = await runner();
+    device.link(true);
+    await device.frame(launch(piStart()));
+    await until(() => posted().frames.some((frame) => frame.event["type"] === "seen"));
+    await device.stop();
+    const stopped = posted();
+    took = [];
+    const options = join(root, "quit-runner.json");
+    writeFileSync(options, JSON.stringify({ data: join(root, "data"), origin, key: KEY,
+                                            program: PROGRAM, start: piStart() }));
+    const child = spawn(process.execPath, [quitRunner(), options],
+                        { stdio: ["ignore", "ignore", "inherit"] });
+    const exited = new Promise((resolve) => child.once("exit", resolve));
+    try {
+      await until(() => posted().frames.some((frame) => frame.event["type"] === "seen"),
+                  20_000);
+    } finally {
+      child.kill("SIGTERM");
+    }
+    expect(await exited).toBe(0);
+    const types = (frames: { event: Record<string, unknown> }[]) =>
+      frames.map((frame) => frame.event["type"]);
+    expect(types(posted().frames)).toEqual(types(stopped.frames));
+    expect(types(stopped.frames)).toContain(QUIT_FRAME);
+    expect(posted().end).toEqual(stopped.end);
   });
 
   it("signals no process a CLI's record no longer names, its id another's or of another boot, " +
@@ -1033,7 +1080,7 @@ process.stdin.on("data", (data) => {
     return ps.status === 0 && ps.stdout.trim() !== "" && !ps.stdout.trim().startsWith("Z");
   };
 
-  it("ends every process of a sign-in as its runner's process ends at a quit (halt), by its " +
+  it("ends every process of a sign-in as its runner's process ends at a quit (stop), by its " +
      "group's SIGTERM alone", async () => {
     installSigning();
     const options = join(root, "quit-runner.json");
@@ -1061,7 +1108,7 @@ process.stdin.on("data", (data) => {
       quit.kill("SIGTERM");
       ended = await exited;
     }
-    expect(ended).toBe(128 + 15);
+    expect(ended).toBe(0);
     // Long before the group's SIGKILL would have come (`KILL_GRACE_MS`), had the runner lived.
     await until(() => !pids.some(running), 2000);
   });

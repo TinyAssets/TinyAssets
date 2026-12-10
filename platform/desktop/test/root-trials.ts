@@ -10,7 +10,11 @@
  *   can neither read nor write its pipe to the helper;
  * - **a stand-in runner** on the same proven install: of the calls it tries with the key's
  *   stand-in, only the device's own report is sent on, and the key never reaches it; the runs
- *   it says it holds are the helper's status's, and none once the helper stops it;
+ *   it says it holds are the helper's status's, and none once the helper stops it; at its
+ *   session's close the helper asks it to `stop`, and still relays the call it makes then (its
+ *   runs' last posts), keyed, until it exits; one that does not stop is killed past `END_MS`, and
+ *   a session opened while it stops gets a runner once it has exited
+ *   (`docs/decisions/untangle-2026-11/desktop-quit-settles.md`);
  * - **each change a process of the user's might make**, in turn: the helper says so, starts no
  *   runner, and makes no call with the key, so nothing speaks for the device.
  *
@@ -52,6 +56,7 @@ import {
 } from "../install/runtime.ts";
 import { type Account, installSystem } from "../install/system.ts";
 import type { ReleaseSigner } from "../install/verify.ts";
+import { END_MS } from "../runner/stop.ts";
 import type { LinkNet, LinkSocket } from "../runner/link.ts";
 import { KEY_STAND_IN } from "../runner/relay.ts";
 import { attestedBy, madeRelease, verifyRefused } from "./made-release.ts";
@@ -65,6 +70,10 @@ const STATE = `${BASE}/state`;
 const RUN = `${BASE}/run`;
 const SCOPE = `${BASE}/ptrace_scope`;
 const RECORD = `${BASE}/home/runner-saw.json`;
+/** A line a start of the stand-in runner, so a trial counts its starts. */
+const STARTS = `${BASE}/home/runner-starts`;
+/** While this file is there, the stand-in runner does not stop at its `stop`. */
+const DEAF = `${BASE}/home/runner-deaf`;
 const PROBE = `${BASE}/home/shell-saw.txt`;
 const REPORT = `${ORIGIN}${DEVICE_REPORT_PATH}`;
 const USER: Account = { uid: 50_002, gid: 50_102, home: `${BASE}/home`, name: "trial" };
@@ -142,14 +151,18 @@ interface Saw {
   readonly pipeShared: boolean;
   /** Each tried call's fate, by id: `sent` on, or `refused`. */
   readonly answers: Readonly<Record<string, "sent" | "refused">>;
+  /** The fate of the call it made at its `stop`, before its exit; none before one. */
+  readonly stopCall?: "sent" | "refused";
 }
 
 /**
  * A runner that says it is ready and holds `RUNS_HELD` runs, tries each of `TRIED`, each POST
- * claiming a tampered install and Claude Code's tier, and records what reached it.
+ * claiming a tampered install and Claude Code's tier, and records what reached it; at its
+ * `stop` it sends one more report, as a run's last posts go out at a quit, and exits once that
+ * is answered, unless `DEAF` is there. Each start is a line of `STARTS`.
  */
 const FAKE_RUNNER = `import { spawnSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, writeFileSync } from "node:fs";
 import { Socket } from "node:net";
 const pipe = new Socket({ fd: 3, readable: true, writable: true });
 const up = (message) => pipe.write(JSON.stringify(message) + "\\n");
@@ -166,6 +179,7 @@ pipe.on("data", (chunk) => {
     saw.keyed ||= line.includes(${JSON.stringify(DEVICE.device_key)});
     const m = JSON.parse(line);
     if (m.type === "open") {
+      appendFileSync(${JSON.stringify(STARTS)}, "started\\n");
       saw.install = m.install;
       saw.pipeShared = spawnSync("sh", ["-c", "test -e /proc/$$/fd/3"]).status === 0;
       up({ type: "ready" });
@@ -177,6 +191,14 @@ pipe.on("data", (chunk) => {
                : Buffer.from(JSON.stringify(claim)).toString("base64"),
              redirect: "follow" });
       }
+    } else if (m.type === "stop" && !existsSync(${JSON.stringify(DEAF)})) {
+      up({ type: "fetch", id: 0, url: tried[0][2], method: "POST",
+           headers: { authorization: "Bearer " + ${JSON.stringify(KEY_STAND_IN)} },
+           body: Buffer.from(JSON.stringify(claim)).toString("base64"), redirect: "follow" });
+    } else if ((m.type === "head" || m.type === "fail") && m.id === 0) {
+      saw.stopCall = m.type === "head" ? "sent" : "refused";
+      writeFileSync(${JSON.stringify(RECORD)}, JSON.stringify(saw));
+      process.exit(0);
     } else if (m.type === "head" || m.type === "fail") {
       saw.answers[m.id] = m.type === "head" ? "sent" : "refused";
     }
@@ -488,10 +510,12 @@ function said(trial: string, ok: boolean, ran: unknown): void {
     held = helper.status(USER.uid).runs;
     return true;
   });
+  const closedAt = Date.now();
   // Its session closed, the helper stops it, and holds no count of its.
   for (let waited = 0; waited < 10_000 && helper.status(USER.uid).runner; waited += 100) {
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
+  const stoppedBy = Date.now();
   const runsAfter = helper.status(USER.uid).runs;
   const saw = readJson<Saw>(RECORD);
   const checks = await served_();
@@ -508,6 +532,10 @@ function said(trial: string, ok: boolean, ran: unknown): void {
     // Signed by the helper over the vouched bytes it sent, not the runner's claim.
     signedReport: await reportSignedBy(identity.key, reached.sent.get(REPORT), 1),
     runs: { held, after: runsAfter },
+    // Its call at its `stop` sent on, keyed, before its exit, and well inside the bound.
+    stopCall: saw?.stopCall, stoppedWithin: stoppedBy - closedAt,
+    keyedLast: (reached.sent.get(REPORT)?.headers as Record<string, string> | undefined)
+      ?.["authorization"] === BEARER,
     ...checks,
   };
   said("a runner's calls, on the proven install", saw !== null && saw.uid === USER.uid
@@ -519,7 +547,48 @@ function said(trial: string, ok: boolean, ran: unknown): void {
     && JSON.stringify(report["parent_tier"]) === JSON.stringify(["claude-code"])
     && ran.redirect === "manual" && ran.signedReport && identity.proved
     && held === RUNS_HELD && runsAfter === 0
+    && ran.stopCall === "sent" && ran.keyedLast && ran.stoppedWithin < END_MS
     && !ran.keyShown && ran.otherRefused, ran);
+}
+
+// A stand-in runner that does not stop at its `stop`: killed past `END_MS`, its link closed;
+// a session opened while it stops gets a runner once it has exited.
+{
+  setUp();
+  writeFileSync(DEAF, "");
+  rmSync(STARTS, { force: true });
+  const reached = doors();
+  const linked = link([]);
+  const helper = helperOn(reached, linked);
+  await helper.listen();
+  await claimed(reached);
+  rmSync(RECORD, { force: true });
+  await session(() => readJson(RECORD) !== null);
+  const asked = Date.now();
+  // The app opened again while it stops: its `run` is answered, and waits on that exit.
+  const again = await new Promise<ReturnType<typeof createConnection>>((resolve) => {
+    const s = createConnection(helperSocket(RUN, USER.uid), () => resolve(s));
+  });
+  again.write(`${JSON.stringify({ id: 1, op: "run" })}\n`);
+  const lines = () => existsSync(STARTS) ? readFileSync(STARTS, "utf8").split("\n").length - 1
+    : 0;
+  for (let waited = 0; waited < END_MS + 10_000 && lines() < 2; waited += 100) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  const restartedAfter = Date.now() - asked;
+  const starts = lines();
+  const runner = helper.status(USER.uid).runner;
+  rmSync(DEAF, { force: true });
+  again.destroy();
+  for (let waited = 0; waited < 10_000 && helper.status(USER.uid).runner; waited += 100) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  const checks = await served_();
+  await helper.close();
+  const ran = { starts, runner, restartedAfter, ...checks };
+  said("a runner that does not stop, killed past its bound, and a session opened meanwhile",
+       starts === 2 && runner && restartedAfter >= END_MS - 1_000
+       && restartedAfter < END_MS + 5_000 && !ran.keyShown && ran.otherRefused, ran);
 }
 
 // The fresh-download installer, from releases made as the release workflow makes them, attested

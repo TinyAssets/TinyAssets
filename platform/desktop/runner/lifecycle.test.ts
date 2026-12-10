@@ -2,7 +2,9 @@
  * The app past its window (`app/lifecycle.ts`), Electron's `app`, `dialog`, `powerMonitor` and
  * `Tray` stand-ins: a quit while a run is going here asks first, "Keep running" its default,
  * and quits only at "Quit and stop it"; with no run going, at the system's shutdown, or where
- * the runner does not say how many it holds, it never asks; a paired window hides at its close
+ * the runner does not say how many it holds, it never asks; a quit that goes on is held until
+ * the runner's stop settles, then quits once, keep awake let go first; the system's shutdown is
+ * held off the same way, and quits (`desktop-quit-settles.md`); a paired window hides at its close
  * and an unpaired one closes, as one does once a quit has begun; a second launch and the Dock
  * show it; and the tray says how many runs are going here, with Show and Quit
  * (`desktop-keep-awake.md`). That a hidden window leaves the app and its link online, and that
@@ -81,15 +83,32 @@ class Runs extends EventEmitter {
 }
 class Awake extends EventEmitter {
   held = false;
+  stops = 0;
   view(): { held: boolean } {
     return { held: this.held };
   }
+  stop(): void {
+    this.stops += 1;
+  }
+}
+
+/** The runner's stop: each call counted, each settled when the test says. */
+class Stop {
+  calls = 0;
+  settle: () => void = () => undefined;
+  readonly stop = () => {
+    this.calls += 1;
+    return new Promise<void>((resolve) => {
+      this.settle = resolve;
+    });
+  };
 }
 
 let window = new Window();
 let pairing = new Pairing();
 let runs = new Runs();
 let awake = new Awake();
+let stop = new Stop();
 beforeEach(() => {
   (app as unknown as EventEmitter).removeAllListeners();
   (powerMonitor as unknown as EventEmitter).removeAllListeners();
@@ -103,13 +122,22 @@ beforeEach(() => {
   pairing = new Pairing();
   runs = new Runs();
   awake = new Awake();
-  runOn(window as never, pairing as never, runs as never, awake as never);
+  stop = new Stop();
+  runOn(window as never, pairing as never, runs as never, awake as never, stop.stop);
 });
 
 /** A quit asked of the app (Cmd-Q, the tray's Quit): whether it went on. */
 async function quit(): Promise<boolean> {
   const event = { preventDefault: vi.fn() };
   (app as unknown as EventEmitter).emit("before-quit", event);
+  await new Promise((resolve) => setImmediate(resolve));
+  return event.preventDefault.mock.calls.length === 0;
+}
+
+/** The quit's last step (`will-quit`), all windows closed: whether it went on. */
+async function willQuit(): Promise<boolean> {
+  const event = { preventDefault: vi.fn() };
+  (app as unknown as EventEmitter).emit("will-quit", event);
   await new Promise((resolve) => setImmediate(resolve));
   return event.preventDefault.mock.calls.length === 0;
 }
@@ -127,8 +155,9 @@ describe("a quit", () => {
     expect(await quit()).toBe(false);
     expect(dialog.showMessageBox).toHaveBeenCalledWith({
       type: "warning", message: "A run is going on this computer.",
-      detail: "If you quit, TinyAssets stops it here and it does not finish. To let it finish, " +
-        "close the window instead: TinyAssets keeps running without it.",
+      detail: "If you quit, TinyAssets stops it here and it ends unfinished, marked as stopped " +
+        "because TinyAssets quit. To let it finish, close the window instead: TinyAssets keeps " +
+        "running without it.",
       buttons: ["Keep running", "Quit and stop it"], defaultId: 0, cancelId: 0 });
     expect(app.quit).not.toHaveBeenCalled();
     // A paired window still only hides: no quit has begun.
@@ -141,6 +170,10 @@ describe("a quit", () => {
     expect(await quit()).toBe(false);
     expect(dialog.showMessageBox).toHaveBeenCalledWith(quitAsk(2));
     expect(quitAsk(2)).toMatchObject({ message: "2 runs are going on this computer.",
+                                       detail: "If you quit, TinyAssets stops them here and " +
+                                         "they end unfinished, marked as stopped because " +
+                                         "TinyAssets quit. To let them finish, close the " +
+                                         "window instead: TinyAssets keeps running without it.",
                                        buttons: ["Keep running", "Quit and stop them"] });
     expect(app.quit).toHaveBeenCalledTimes(1);
     // The quit it asked goes on, unasked, and the window closes for it.
@@ -169,11 +202,43 @@ describe("a quit", () => {
     expect(dialog.showMessageBox).not.toHaveBeenCalled();
   });
 
-  it("never asks as the system shuts down or logs out", async () => {
+  it("never asks as the system shuts down or logs out, which it holds off and quits for",
+     async () => {
     runs.live = 3;
-    (powerMonitor as unknown as EventEmitter).emit("shutdown");
+    const event = { preventDefault: vi.fn() };
+    (powerMonitor as unknown as EventEmitter).emit("shutdown", event);
+    expect(event.preventDefault).toHaveBeenCalledTimes(1);
+    expect(app.quit).toHaveBeenCalledTimes(1);
     expect(await quit()).toBe(true);
     expect(dialog.showMessageBox).not.toHaveBeenCalled();
+  });
+
+  it("waits for the runner's stop, keep awake let go, then quits once", async () => {
+    expect(await quit()).toBe(true);
+    expect(await willQuit()).toBe(false);
+    expect([stop.calls, awake.stops]).toEqual([1, 1]);
+    // A second ask while it stops waits on the same stop.
+    expect(await willQuit()).toBe(false);
+    expect(stop.calls).toBe(1);
+    expect(app.quit).not.toHaveBeenCalled();
+    stop.settle();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(app.quit).toHaveBeenCalledTimes(1);
+    // The quit it asked goes on.
+    expect(await willQuit()).toBe(true);
+    expect(stop.calls).toBe(1);
+  });
+
+  it("quits once the runner's stop fails, saying so", async () => {
+    const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    (app as unknown as EventEmitter).removeAllListeners();
+    runOn(new Window() as never, pairing as never, runs as never, awake as never,
+          () => Promise.reject(new Error("no exit")));
+    expect(await willQuit()).toBe(false);
+    expect(app.quit).toHaveBeenCalled();
+    expect(said).toHaveBeenCalledWith("TinyAssets's runner did not stop cleanly",
+                                      expect.any(Error));
+    said.mockRestore();
   });
 
   it("never asks where the runner does not say how many runs it holds", async () => {
@@ -239,7 +304,7 @@ describe("the tray", () => {
     (app as unknown as EventEmitter).removeAllListeners();
     electron.trayFails = true;
     const other = new Window();
-    runOn(other as never, pairing as never, runs as never, awake as never);
+    runOn(other as never, pairing as never, runs as never, awake as never, stop.stop);
     expect(said).toHaveBeenCalledWith("TinyAssets has no icon in the menu bar or tray here: " +
                                       "no status notifier here");
     other.emit("close", { preventDefault: () => undefined });
@@ -256,7 +321,7 @@ describe("the tray", () => {
     trays.length = 0;
     electron.switches = { "ozone-platform": "headless" };
     const other = new Window();
-    runOn(other as never, pairing as never, runs as never, awake as never);
+    runOn(other as never, pairing as never, runs as never, awake as never, stop.stop);
     expect(trays).toEqual([]);
     expect(said).toHaveBeenCalledWith("TinyAssets has no icon in the menu bar or tray here: " +
                                       "Electron runs with no display here " +
@@ -271,7 +336,7 @@ describe("the tray", () => {
   it("says in the log that it is made, and from which image", () => {
     const said = vi.spyOn(console, "log").mockImplementation(() => undefined);
     (app as unknown as EventEmitter).removeAllListeners();
-    runOn(new Window() as never, pairing as never, runs as never, awake as never);
+    runOn(new Window() as never, pairing as never, runs as never, awake as never, stop.stop);
     expect(said).toHaveBeenCalledWith(expect.stringMatching(
       /^the icon in the menu bar or tray is made, from \S*\/app\/tray\/trayTemplate\.png$/));
     said.mockRestore();

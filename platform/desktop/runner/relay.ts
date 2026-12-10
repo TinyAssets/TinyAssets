@@ -9,7 +9,9 @@
  *
  * - down: `open` first (with the owner's runs at once, null for off), then the link's
  *   `frame`s and `link` states, the owner's runs at once as they set it again (`capacity`),
- *   and each call's answer (`head`, its body's `chunk`s, `end`; or `fail`);
+ *   each call's answer (`head`, its body's `chunk`s, `end`; or `fail`), and at the end `stop`,
+ *   its runs ended, then its exit (`stop.ts` `exitStopped`), each of its calls still answered
+ *   until then;
  * - up: `ready` once the runner is open, `reattach`, how many runs it holds at each launch and
  *   each end (`runs`), and each `fetch`.
  */
@@ -28,6 +30,7 @@ export type Down =
   | { readonly type: "open"; readonly claimed_at: number; readonly install: InstallState;
       readonly engines: string; readonly capacity: number | null }
   | { readonly type: "capacity"; readonly capacity: number | null }
+  | { readonly type: "stop" }
   | { readonly type: "frame"; readonly frame: Frame }
   | { readonly type: "link"; readonly state: LinkState }
   | { readonly type: "head"; readonly id: number; readonly status: number;
