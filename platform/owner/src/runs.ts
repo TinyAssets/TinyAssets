@@ -946,7 +946,7 @@ function skillOf(path: string, agent: string): string | null {
 }
 
 /**
- * A runner's refusal of a run before its CLI started (`ta.refused`: a file its engine would
+ * A runner's refusal of a run (`ta.refused`: a file its engine would
  * read beside its agent's definition or in place of its `AGENTS.md`, instructions past what
  * the engine reads, an env file setting what the run never takes) as the run's error: its
  * code, one of the runner's (`RUN_REFUSALS`), and the files it names that it could name
@@ -2475,9 +2475,8 @@ export class Runs {
       .map((frame) => refusedOf(frame.event, record.cli, row.agent,
                                 (path) => this.#host.held(path)))
       .find((each) => each !== null) ?? null;
-    // A computer's refusal is its state changed after its report placed the run there (a
-    // hook it does not carry, an engine gone): its next report says so, and the next run of
-    // the agent goes where it can run.
+    // A device can refuse during preparation or after its engine started. The refusal
+    // identifies the reason without establishing when the engine ran.
     if (refused !== null && refused.code === "skill_refused") {
       // Which skill and why, wherever it ran: the skill's name is the owner's own (a folder
       // the owner's files hold), never the VM's text.
@@ -2489,8 +2488,7 @@ export class Runs {
         "refused until then.");
     } else if (refused !== null) {
       this.#host.noticeOnce(RUN_REFUSED, atDevice(row.place)
-        ? `${row.agent}: a run on your computer was refused before its engine started (${
-          refused.code}): the computer could not run it as its report said. The run says why.`
+        ? `${row.agent}: a run on your computer was refused (${refused.code}). The run says why.`
         : `${row.agent}: a run was refused before its engine started (${refused.code}), as ` +
           "every run of it is until that changes. The run says which file, why, and what to " +
           "change.");

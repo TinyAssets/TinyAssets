@@ -257,7 +257,7 @@ export function readEvent(events: EngineEvents, event: unknown): Read {
 export const VENDOR_LIMIT = "vendor_limit";
 
 /**
- * The runner's refusals of a run before its CLI starts, the codes of its `ta.refused` frame
+ * The runner's reasons for refusing a run, the codes of its `ta.refused` frame
  * (`sandbox/runner/core/guards.ts`; a device's, `desktop/runner/run.ts`): the object repeats a
  * frame's code only when it is one of these (`owner/src/runs.ts`), since the VM is untrusted.
  * A device's are its state changed after its report placed the run there (a hook it does not

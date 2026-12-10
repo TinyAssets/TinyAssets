@@ -341,7 +341,7 @@ export interface HookProgram {
   readonly digest: string;
 }
 
-/** A run refused before its CLI ran, its reason already in its frames. */
+/** A run refused during preparation or execution, its reason already in its frames. */
 class RunRefused extends Error {
   override readonly name = "RunRefused";
 }
