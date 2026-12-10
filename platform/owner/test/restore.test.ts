@@ -264,6 +264,55 @@ describe("a restore", () => {
       .toEqual([{ staged: staged.end, peak: staged.peak }]);
   });
 
+  it("keeps committed base receipts when the next restore page fails twice across eviction",
+     async () => {
+    const o = await owner();
+    const add = "INSERT INTO policy_receipts (seq, bucket, kind, at, generation) " +
+      "VALUES (?, 'refusal', 'refusal', 1, 1)";
+    await sqlIn(o.stub, add, 70);
+    let logged = false;
+    const gen = await generate(o.stub, { afterUnit: async ({ gate }) => {
+      if (!logged) {
+        await gate.write(() => {
+          const { capturing } = gate.storage.sql.exec<{ capturing: number }>(
+            "SELECT capturing FROM log_capture").one();
+          if (capturing === 1) {
+            gate.storage.sql.exec(add, 71);
+            gate.storage.sql.exec(add, 72);
+            logged = true;
+          }
+        });
+      }
+    } });
+    expect(logged).toBe(true);
+    const [space] = await sqlIn(o.stub, "SELECT ns FROM file_space");
+    const stub = await lose(o);
+    const operator = platform(o.name);
+    await stub.restoreBegin(operator, { namespace: space!["ns"] as string, gen: gen.gen });
+    await sqlIn(stub, "CREATE TRIGGER refuse_last BEFORE INSERT ON policy_receipts " +
+      "WHEN NEW.seq = 72 BEGIN SELECT RAISE(ABORT, 'last receipt interrupted'); END");
+    const rows = "SELECT seq FROM policy_receipts WHERE bucket = 'refusal' ORDER BY seq";
+    const count = "SELECT refusal_receipts FROM policy_usage";
+    const cursor = "SELECT gen, step, at, after FROM owner_restore";
+    await expect(stepped(stub, o.name)).rejects.toThrow(/last receipt interrupted/);
+    const position = await sqlIn(stub, cursor);
+    expect(position).toMatchObject([{ gen: gen.gen, step: "apply" }]);
+    expect(await sqlIn(stub, rows)).toEqual([{ seq: 70 }]);
+    expect(await sqlIn(stub, count)).toEqual([{ refusal_receipts: 1 }]);
+
+    await reset(stub);
+    const reopened = env.OWNER.getByName(o.name);
+    await expect(reopened.restoreStep(operator)).rejects.toThrow(/last receipt interrupted/);
+    expect(await sqlIn(reopened, cursor)).toEqual(position);
+    expect(await sqlIn(reopened, rows)).toEqual([{ seq: 70 }]);
+    expect(await sqlIn(reopened, count)).toEqual([{ refusal_receipts: 1 }]);
+
+    await sqlIn(reopened, "DROP TRIGGER refuse_last");
+    expect((await stepped(reopened, o.name)).at(-1)).toMatchObject({ step: "done", gen: gen.gen });
+    expect(await sqlIn(reopened, rows)).toEqual([{ seq: 70 }, { seq: 71 }, { seq: 72 }]);
+    expect(await sqlIn(reopened, count)).toEqual([{ refusal_receipts: 3 }]);
+  });
+
   it("rolls back a failed load page and resumes an identical receipt kept by an older loader",
      async () => {
     const o = await owner();
