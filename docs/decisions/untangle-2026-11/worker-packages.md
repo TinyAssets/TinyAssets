@@ -44,10 +44,30 @@ another bundles, and wrangler would bundle it in unseen: `doors/src/` could impo
 
 - **The check.** `layerProblems` reports `unused` beside `unplaced`, the table's own error,
   never owed: each package a layer lists that none of its files imports (the name or a
-  subpath), each key of `also` that is no Worker, and each package or path an `also` entry
-  names that none of that Worker's files imports. A `{a,b}` path is held per alternative; a
-  `!` path allows nothing, so it is held to nothing.
+  subpath); each path of a layer's own `may` that none of its files lands on; each key of
+  `also` that is no Worker; and each package or path an `also` entry names that none of that
+  Worker's files imports, or that its layer already allows them (review 6278322941, threads
+  4871115867 and 4871115896). A `{a,b}` path is held per alternative; a `!` path allows
+  nothing, so it is held to nothing.
+- **The shared lists are not held.** A layer's own `may` is held but for the patterns of
+  `CONTRACT`, `SOURCES`, `NOT_TESTS` and `TESTS_MAY` (`layers.ts`'s `SHARED`, by value, as a
+  spread keeps no identity): each is shared by many layers and names more than any one of
+  them imports, by design. Every other entry is one layer's own choice and can drift wide as
+  `also` could.
+- **Inherited use counts.** A test layer that `inherits` imports what its workspace's other
+  layers may; where its own `may` does not allow a landing, the layer that does counts it as
+  used (the importer's `platform/deploy/facts.ts`, which only its guards import).
 - **Few files.** Only the whole tree can show an allowance unused, so the whole-tree test
   reads `unused` and the cases that hold a few files against the real table read the other
-  fields alone; the cases for `unused` bring a table of their own.
-- **Found on the tree.** One stale name, deleted: the source records' `node:crypto`.
+  fields alone; the cases for `unused` bring a table of their own, and hold every file their
+  imports land on.
+- **Found on the tree**, each deleted:
+  - the source records' `node:crypto`;
+  - the owner app's pages' `platform/doors/app/**` (they import one another by the path the
+    doors serve them at);
+  - the sandbox's build's `platform/sandbox/build/**`;
+  - the deploy kit's `platform/<worker>/*.json`;
+  - the importer's `platform/ci/paths.ts`;
+  - the wrangler module's `platform/ci/wrangler.ts` and `platform/contract/src/refusal.ts`
+    (of `{paths,wrangler}` and `{checks,refusal}`);
+  - the repository's scripts' `scripts/**`.
